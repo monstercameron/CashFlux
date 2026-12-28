@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
@@ -153,6 +154,10 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 		collidingSet[k] = struct{}{}
 	}
 
+	var gaveWay map[RecordKey]*store.RecordChange
+	toApply, gaveWay = settleWorkedOut(localPending, toApply, collidingSet)
+	res.RewritePending = gaveWay
+
 	if len(collidingSet) > 0 {
 		apply, rewrite, remaining, handled, err := reconcileIdenticalAndAutoMergeable(localPending, toApply, collidingSet)
 		if handled && err == nil && len(remaining) == 0 {
@@ -162,7 +167,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 				return res
 			}
 			res.ApplyRecords = apply
-			res.RewritePending = rewrite
+			maps.Copy(gaveWay, rewrite)
 			return res
 		}
 		if handled && err == nil && len(remaining) > 0 {

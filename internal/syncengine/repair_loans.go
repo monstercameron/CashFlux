@@ -11,25 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
-
-func changesTouchTransfer(changes []store.RecordChange) bool {
-	needle := []byte("transferGroupId")
-	for _, c := range changes {
-		if c.Table != transactionTable {
-			continue
-		}
-		if bytes.Contains(c.Before, needle) || bytes.Contains(c.After, needle) {
-			return true
-		}
-	}
-	return false
-}
 
 func installmentAccountSet(accounts []domain.Account) map[string]domain.Account {
 	out := map[string]domain.Account{}
@@ -41,117 +27,105 @@ func installmentAccountSet(accounts []domain.Account) map[string]domain.Account 
 	return out
 }
 
-func addLoanMonth(dst map[string]map[string]bool, acctID, month string) {
-	if dst[acctID] == nil {
-		dst[acctID] = map[string]bool{}
-	}
-	dst[acctID][month] = true
+// loanSide is what one side has of a loan, compared with both sides together.
+type loanSide struct {
+	account domain.Account
+	rows    []domain.Transaction // of the loan
+	changes []repay.Change       // from this side to both, without the entries that the app books itself
+	scope   repay.Scope          // of the terms that are others, and of these entries
+	same    bool                 // nothing is another one
 }
 
-// touchedLoanMonths returns installment-loan months where a payment transfer was added, changed,
-// or removed by changes. Hand deletions of interest entries alone are intentionally ignored so
-// they are never resurrected.
-func touchedLoanMonths(changes []store.RecordChange, accounts []domain.Account) map[string]map[string]bool {
-	loans := installmentAccountSet(accounts)
-	if len(loans) == 0 {
-		return nil
-	}
-	touched := map[string]map[string]bool{}
-	for _, c := range changes {
-		if c.Table != transactionTable {
-			continue
+// loanSideOf compares a loan of one side with the same loan of both together.
+func loanSideOf(side store.Dataset, account domain.Account, rows []domain.Transaction) loanSide {
+	out := loanSide{account: account, same: true}
+	if i := slices.IndexFunc(side.Accounts, func(a domain.Account) bool { return a.ID == account.ID }); i >= 0 {
+		out.account = side.Accounts[i]
+		if all, from, ok := repay.TermsScope(&out.account, account); ok {
+			out.scope, out.same = repay.Scope{All: all, From: from}, false
 		}
-		for _, raw := range []json.RawMessage{c.Before, c.After} {
-			if len(raw) == 0 || string(raw) == "null" {
+	}
+	before := make(map[string]domain.Transaction)
+	for _, row := range side.Transactions {
+		if row.AccountID == account.ID {
+			out.rows, before[row.ID] = append(out.rows, row), row
+		}
+	}
+	differs := func(c repay.Change) {
+		if !repay.AffectsShares(c) {
+			return
+		}
+		out.same = false
+		for _, row := range []*domain.Transaction{c.Before, c.After} {
+			if row == nil {
 				continue
 			}
-			var tx domain.Transaction
-			if json.Unmarshal(raw, &tx) != nil || !tx.IsTransfer() {
-				continue
+			if !isLoanShare(row.ID) {
+				out.changes = append(out.changes, c)
+				return
 			}
-			if _, isLoan := loans[tx.AccountID]; isLoan {
-				addLoanMonth(touched, tx.AccountID, repay.MonthOf(tx.Date))
+			if month := repay.MonthOf(row.Date); out.scope.From == "" || month < out.scope.From {
+				out.scope.From = month
 			}
 		}
 	}
-	return touched
+	for _, row := range rows {
+		if was, there := before[row.ID]; there {
+			differs(repay.Change{Before: &was, After: &row})
+		} else {
+			differs(repay.Change{After: &row})
+		}
+		delete(before, row.ID)
+	}
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		was := before[id]
+		differs(repay.Change{Before: &was})
+	}
+	return out
 }
 
-// touchedLoanMonthsFromDatasets returns installment-loan months whose payment transfers differ
-// between localDS and serverDS or were touched by localPending.
-func touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS store.Dataset, localPending []store.RecordChange) map[string]map[string]bool {
-	loans := installmentAccountSet(mergedDS.Accounts)
-	if len(loans) == 0 {
-		return nil
-	}
-	touched := touchedLoanMonths(localPending, mergedDS.Accounts)
-	if touched == nil {
-		touched = map[string]map[string]bool{}
-	}
-	byID := make(map[string]domain.Transaction, len(serverDS.Transactions))
-	for _, tx := range serverDS.Transactions {
-		if tx.IsTransfer() {
-			if _, ok := loans[tx.AccountID]; ok {
-				byID[tx.ID] = tx
+// months returns the months in which a payment is another one.
+func (l loanSide) months() map[string]bool {
+	out := map[string]bool{}
+	for _, c := range l.changes {
+		for _, row := range []*domain.Transaction{c.Before, c.After} {
+			if row != nil && row.IsTransfer() {
+				out[repay.MonthOf(row.Date)] = true
 			}
 		}
 	}
-	seen := make(map[string]bool, len(byID))
-	for _, tx := range localDS.Transactions {
-		if !tx.IsTransfer() {
-			continue
-		}
-		if _, ok := loans[tx.AccountID]; !ok {
-			continue
-		}
-		seen[tx.ID] = true
-		other, exists := byID[tx.ID]
-		if !exists || !sameLoanTransfer(tx, other) {
-			addLoanMonth(touched, tx.AccountID, repay.MonthOf(tx.Date))
-			if exists {
-				addLoanMonth(touched, other.AccountID, repay.MonthOf(other.Date))
-			}
-		}
-	}
-	for id, tx := range byID {
-		if !seen[id] {
-			addLoanMonth(touched, tx.AccountID, repay.MonthOf(tx.Date))
-		}
-	}
-	return touched
+	return out
 }
 
-func sameLoanTransfer(a, b domain.Transaction) bool {
-	return a.AccountID == b.AccountID && a.Amount == b.Amount &&
-		dateutil.CalendarDayUTC(a.Date).Equal(dateutil.CalendarDayUTC(b.Date)) &&
-		a.TransferGroupID == b.TransferGroupID
+// leftOut reports whether this side had a payment in a month and no interest with it: somebody deleted it, or the
+// payment is from before interest was booked.
+func (l loanSide) leftOut(month string, now time.Time) bool {
+	b := repay.NewBook(l.account, l.rows, now)
+	payment, paid := b.Anchor(month)
+	return paid && b.Find(repay.ShareID(repay.InterestPrefix, l.account.ID, payment.Date)) < 0
 }
 
-// repairLoanShares deterministically books missing interest/escrow entries for touched loan months
-// that still have a payment (and releases orphaned app-booked entries in touched months with no
-// payment), using the rules of repay.Book, as internal/kernel/loans does. Each
-// booking and release is recorded in Activity. sides are the entries that each side had before.
-func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now time.Time, sides ...[]domain.Transaction) ([]store.RecordChange, error) {
-	if len(touched) == 0 {
-		return nil, nil
-	}
+// repairLoans works out the interest, taxes and insurance of loans anew after the payments of both sides came
+// together, by the rules of repay.Book, as internal/kernel/loans does for a command. What is missing for a payment is
+// booked, what belongs to none goes, and the interest of a month counts what the other side paid before it.
+// When one side had everything already, only what is missing or left over changes. Each entry is recorded in Activity.
+func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]store.RecordChange, error) {
 	loans := installmentAccountSet(ds.Accounts)
-	if len(loans) == 0 {
-		return nil, nil
-	}
 	var out []store.RecordChange
 	paidBy := map[string]string{} // the booked entries and the payments that they belong to
-	for _, accID := range slices.Sorted(maps.Keys(touched)) {
-		acc, ok := loans[accID]
-		if !ok {
+	for _, id := range slices.Sorted(maps.Keys(loans)) {
+		account, b := loans[id], repay.NewBook(loans[id], ds.Transactions, now)
+		var compared []loanSide
+		touched, complete := map[string]bool{}, false
+		for _, side := range sides {
+			one := loanSideOf(side, account, b.Rows)
+			maps.Copy(touched, one.months())
+			compared, complete = append(compared, one), complete || one.same
+		}
+		if len(touched) == 0 && (complete || len(compared) == 0) {
 			continue
 		}
-		months := slices.Sorted(maps.Keys(touched[accID]))
-		if len(months) == 0 {
-			continue
-		}
-		b := repay.NewBook(acc, ds.Transactions, now)
-		save := func(prefix, desc string, booked []repay.Booked, err error) error {
+		save := func(prefix string, booked []repay.Booked, err error) error {
 			for _, one := range booked {
 				if err != nil {
 					return err
@@ -160,23 +134,17 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 					paidBy[one.After.ID] = one.Payment.ID
 				}
 				var change store.RecordChange
-				if change, err = saveLoanShare(ds, b, acc, prefix, desc, one); err == nil {
+				if change, err = saveLoanShare(ds, b, account, prefix, one); err == nil {
 					out = append(out, change)
 				}
 			}
 			return err
 		}
-		booked, err := b.RepairIncluded(touched[accID], sides...)
-		if err := save(repay.IncludedPrefix, "Taxes and insurance, estimated", booked, err); err != nil {
-			return nil, err
-		}
-		for _, month := range months {
-			booked, err := b.RepairInterest(month)
-			if err := save(repay.InterestPrefix, "Interest, estimated", booked, err); err != nil {
-				return nil, err
-			}
+		if err := repairOneLoan(b, compared, touched, complete, now, save); err != nil {
+			return nil, fmt.Errorf("syncengine: interest of loan %s: %w", id, err)
 		}
 	}
+	out = slices.DeleteFunc(flatten(out), func(c store.RecordChange) bool { return bytes.Equal(c.Before, c.After) })
 	if len(out) == 0 {
 		return nil, nil
 	}
@@ -184,7 +152,7 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 	return addRepairEntries(ds, out, func(k RecordKey) time.Time {
 		payment, paid := paidBy[k.ID]
 		if !paid {
-			return newest // the payment is gone, and with it what says when
+			return newest // the payment is gone, or an earlier one is another
 		}
 		last := times[k]
 		if at := times[RecordKey{Table: transactionTable, ID: payment}]; at.After(last) {
@@ -194,51 +162,91 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 	})
 }
 
-// entriesBefore are the entries as they were before some changes to them.
-func entriesBefore(rows []domain.Transaction, changes []store.RecordChange) []domain.Transaction {
-	changed := map[string]bool{}
-	var out []domain.Transaction
-	for _, c := range changes {
-		if c.Table != transactionTable || changed[c.ID] {
+func repairOneLoan(b *repay.Book, sides []loanSide, touched map[string]bool, complete bool, now time.Time, save func(prefix string, booked []repay.Booked, err error) error) error {
+	var rows [][]domain.Transaction
+	for _, side := range sides {
+		rows = append(rows, side.rows)
+	}
+	booked, err := b.RepairIncluded(touched, rows...)
+	if err := save(repay.IncludedPrefix, booked, err); err != nil {
+		return err
+	}
+	for _, month := range slices.Sorted(maps.Keys(touched)) {
+		if _, paid := b.Anchor(month); paid && slices.ContainsFunc(sides, func(l loanSide) bool { return l.leftOut(month, now) }) {
 			continue
 		}
-		changed[c.ID] = true
-		var was domain.Transaction
-		if len(c.Before) > 0 && string(c.Before) != "null" && json.Unmarshal(c.Before, &was) == nil {
-			out = append(out, was)
+		booked, err := b.RepairInterest(month)
+		if err := save(repay.InterestPrefix, booked, err); err != nil {
+			return err
 		}
 	}
-	for _, row := range rows {
-		if !changed[row.ID] {
-			out = append(out, row)
+	if complete {
+		return nil
+	}
+	for _, side := range sides {
+		booked, err := b.Follow(repay.InterestPart, side.changes, side.scope)
+		if err := save(repay.InterestPrefix, booked, err); err != nil {
+			return err
 		}
 	}
-	return out
+	return nil
+}
+
+// interestAnew works out the booked interest of every loan from a month on, or nothing without one.
+func interestAnew(ds *store.Dataset, now time.Time, from string) error {
+	if from == "" {
+		return nil
+	}
+	loans := installmentAccountSet(ds.Accounts)
+	for _, id := range slices.Sorted(maps.Keys(loans)) {
+		b := repay.NewBook(loans[id], ds.Transactions, now)
+		booked, err := b.Follow(repay.InterestPart, nil, repay.Scope{From: from})
+		for _, one := range booked {
+			if err == nil {
+				_, err = saveLoanShare(ds, b, loans[id], repay.InterestPrefix, one)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("syncengine: interest of loan %s: %w", id, err)
+		}
+	}
+	return nil
 }
 
 // saveLoanShare puts one thing that the book did to its entries into the merged records.
-func saveLoanShare(ds *store.Dataset, b *repay.Book, acc domain.Account, prefix, desc string, booked repay.Booked) (store.RecordChange, error) {
-	if booked.After == nil {
-		id := booked.Before.ID
-		raw, err := json.Marshal(*booked.Before)
-		if err != nil {
-			return store.RecordChange{}, fmt.Errorf("syncengine: marshal removed loan share %s: %w", id, err)
+func saveLoanShare(ds *store.Dataset, b *repay.Book, account domain.Account, prefix string, booked repay.Booked) (change store.RecordChange, err error) {
+	id := ""
+	if booked.Before != nil {
+		id = booked.Before.ID
+		if change.Before, err = json.Marshal(*booked.Before); err != nil {
+			return change, fmt.Errorf("marshal loan share %s: %w", id, err)
 		}
-		ds.Transactions = slices.DeleteFunc(ds.Transactions, func(tx domain.Transaction) bool { return tx.ID == id })
-		return store.RecordChange{Table: transactionTable, ID: id, Before: raw}, nil
 	}
-	entry := *booked.After
-	entry.Desc, entry.CategoryID, entry.MemberIDs = desc, latestLoanShareCategory(b, prefix), slices.Clone(booked.Payment.MemberIDs)
-	entry = debtsign.Mark(entry, nil, acc)
-	raw, err := json.Marshal(entry)
-	if err != nil {
-		return store.RecordChange{}, fmt.Errorf("syncengine: marshal repaired loan share %s: %w", entry.ID, err)
+	if booked.After != nil {
+		entry := *booked.After
+		id = entry.ID
+		if booked.Before == nil {
+			entry.Desc, entry.MemberIDs = shareDesc[prefix], slices.Clone(booked.Payment.MemberIDs)
+			if !entry.HasSplits() {
+				entry.CategoryID = latestLoanShareCategory(b, prefix)
+			}
+		}
+		entry = debtsign.Mark(entry, booked.Before, account)
+		if change.After, err = json.Marshal(entry); err != nil {
+			return change, fmt.Errorf("marshal loan share %s: %w", id, err)
+		}
+		if i := b.Find(id); i >= 0 {
+			b.Rows[i] = entry
+		}
 	}
-	ds.Transactions = append(ds.Transactions, entry)
-	if i := b.Find(entry.ID); i >= 0 {
-		b.Rows[i] = entry
-	}
-	return store.RecordChange{Table: transactionTable, ID: entry.ID, After: raw}, nil
+	change.Table, change.ID = transactionTable, id
+	return change, putRecord(ds, RecordKey{Table: transactionTable, ID: id}, change.After)
+}
+
+// shareDesc is what the entries are called, as in internal/kernel/loans.
+var shareDesc = map[string]string{
+	repay.InterestPrefix: "Interest, estimated",
+	repay.IncludedPrefix: "Taxes and insurance, estimated",
 }
 
 func latestLoanShareCategory(b *repay.Book, prefix string) string {

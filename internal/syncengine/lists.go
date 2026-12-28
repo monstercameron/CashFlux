@@ -119,18 +119,6 @@ func allAutoMergeableKeys(keys map[RecordKey]struct{}) bool {
 	return true
 }
 
-func allAutoMergeableKeySlice(keys []RecordKey) bool {
-	if len(keys) == 0 {
-		return false
-	}
-	for _, k := range keys {
-		if !isAutoMergeableKey(k.Table, k.ID) {
-			return false
-		}
-	}
-	return true
-}
-
 // keepLists puts into merged what both devices added to these lists, without what one of them took off.
 // pending are the changes of this device since both had the same; without any, nobody knows what was taken off.
 // adjusted marks lists whose inputs were rolled back because a losing command touched them, so they are

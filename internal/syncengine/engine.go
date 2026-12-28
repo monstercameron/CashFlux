@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -1035,13 +1036,18 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
 	if keys, both := crossed(filteredLog); both {
-		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && allAutoMergeableKeySlice(keys) {
-			keySet := make(map[RecordKey]struct{}, len(keys))
-			for _, k := range keys {
-				keySet[k] = struct{}{}
-			}
-			remoteChanges := allRemoteChanges(remoteBatches)
-			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, remoteChanges, keySet); err == nil && len(remaining) == 0 {
+		keySet := make(map[RecordKey]struct{}, len(keys))
+		for _, k := range keys {
+			keySet[k] = struct{}{}
+		}
+		remoteChanges := allRemoteChanges(remoteBatches)
+		toApply, gaveWay := settleWorkedOut(unseen, remoteChanges, keySet)
+		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && (len(keySet) == 0 || allAutoMergeableKeys(keySet)) {
+			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, toApply, keySet); err == nil && len(remaining) == 0 {
+				maps.Copy(rewrite, gaveWay)
+				for _, k := range keys {
+					keySet[k] = struct{}{}
+				}
 				resendCrossedServerValues(rewrite, remoteChanges, allRemoteChanges(all), keySet)
 				rec.ApplyRecords = apply
 				rec.RewritePending = rewrite
@@ -1102,7 +1108,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	var postRepaired []store.RecordChange
 	if len(rec.ApplyRecords) > 0 && slices.ContainsFunc(rec.ApplyRecords, mayNeedRepair) {
 		var repErr error
-		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units)
+		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units, unseen, allRemoteChanges(remoteBatches))
 		if repErr != nil {
 			return 0, repErr
 		}
@@ -1142,7 +1148,9 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	return len(rec.ApplyRecords), nil
 }
 
-func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units currency.Units) ([]store.RecordChange, error) {
+// repairAfterReceiveLocked makes the records fit together again after changes of others were applied. own are the
+// changes of this device that the others did not know, and others theirs.
+func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units currency.Units, own, others []store.RecordChange) ([]store.RecordChange, error) {
 	raw, err := e.local.ExportRedactedJSON()
 	if err != nil {
 		return nil, fmt.Errorf("export dataset for post-receive repair: %w", err)
@@ -1150,6 +1158,10 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	ds, err := store.Import(raw)
 	if err != nil {
 		return nil, fmt.Errorf("import dataset for post-receive repair: %w", err)
+	}
+	here, there, err := sidesOf(ds, own, others)
+	if err != nil {
+		return nil, err
 	}
 	repaired, err := repairBudgetStarts(raw, ds, applied)
 	if err != nil {
@@ -1163,15 +1175,18 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, err
 	}
 	repaired = append(repaired, goneCh...)
-	if changesTouchTransfer(applied) {
-		if touched := touchedLoanMonths(applied, ds.Accounts); len(touched) > 0 {
-			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now(), entriesBefore(ds.Transactions, applied))
-			if err != nil {
-				return nil, err
-			}
-			repaired = append(repaired, loanCh...)
-		}
+	did, _ := parseAddedAudits(lastChanges(own))
+	theyDid, _ := parseAddedAudits(lastChanges(others))
+	workedOut, sides, err := workOutAgain(&ds, here, there, did, theyDid, func(string) bool { return true })
+	if err != nil {
+		return nil, err
 	}
+	repaired = append(repaired, workedOut...)
+	loanCh, err := repairLoans(&ds, e.cfg.Now(), sides...)
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, loanCh...)
 	if changesTouchBillDebts(applied) {
 		billCh, err := repairBillDebts(&ds)
 		if err != nil {
@@ -1184,6 +1199,13 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, err
 	}
 	repaired = append(repaired, moneyBack...)
+	if changesTouchGoals(applied) || len(repaired) > 0 {
+		goalCh, err := repairGoals(&ds, sides...)
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, goalCh...)
+	}
 	if len(repaired) == 0 {
 		return nil, nil
 	}

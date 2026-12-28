@@ -517,13 +517,7 @@ func inKernel(ds store.Dataset, plan func(*kernel.Tx) error) (store.Dataset, []s
 	if err := db.Load(ds); err != nil {
 		return ds, nil, fmt.Errorf("syncengine: load the household for repairs: %w", err)
 	}
-	at := time.Time{}
-	for _, e := range past {
-		if e.At.After(at) {
-			at = e.At
-		}
-	}
-	host := upkeep{db: db, at: at}
+	host := upkeep{db: db, at: goalDay(&store.Dataset{Goals: ds.Goals, AuditEntries: past})}
 	k, err := kernel.New(kernel.Config{Storage: host, Clock: host, Identity: host, Reactions: goals.Reactions()})
 	if err != nil {
 		return ds, nil, err
@@ -551,9 +545,7 @@ type upkeep struct {
 	at time.Time
 }
 
-// Now is the latest change of the household, on every device the same, in the time zone that is furthest
-// behind. What goals wait for is so never taken before its day; what is late is taken when goals are read.
-func (u upkeep) Now() time.Time      { return u.at.Add(-12 * time.Hour) }
+func (u upkeep) Now() time.Time      { return u.at }
 func (u upkeep) Actor() kernel.Actor { return kernel.Actor{Role: domain.RoleOwner} }
 
 func (u upkeep) Version(context.Context) (kernel.Version, error) {
@@ -647,7 +639,16 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	loanRepairs, err := repairLoanShares(mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, *mergedDS, localPending), refTime, localDS.Transactions, serverDS.Transactions)
+	stays := make(map[string]bool, len(mergedDS.AuditEntries))
+	for _, e := range mergedDS.AuditEntries {
+		stays[e.ID] = true
+	}
+	own, others := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
+	workedOut, sides, err := workOutAgain(mergedDS, localDS, serverDS, onlyIn(own, serverDS.AuditEntries), onlyIn(others, localDS.AuditEntries), func(id string) bool { return stays[id] })
+	if err != nil {
+		return nil, err
+	}
+	loanRepairs, err := repairLoans(mergedDS, refTime, sides...)
 	if err != nil {
 		return nil, err
 	}
@@ -659,5 +660,9 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(goneRepairs, loanRepairs, billRepairs, moneyBackRepairs), nil
+	goalRepairs, err := repairGoals(mergedDS, sides...)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(goneRepairs, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs), nil
 }

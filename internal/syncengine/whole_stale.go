@@ -193,6 +193,9 @@ func droppedElsewhere(
 // It also returns the set of afterDS entry IDs that matched an identical entry in beforeDS so
 // callers do not treat an identical recorded entry as explaining away an overwritten view field.
 func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dropped []auditlog.Entry, identicalAfterIDs map[string]bool) {
+	written := beforeDS.AuditEntries
+	beforeDS.AuditEntries, _ = withoutWorkedOut(written)
+	afterDS.AuditEntries, _ = withoutWorkedOut(afterDS.AuditEntries)
 	afterIDs := make(map[string]bool, len(afterDS.AuditEntries))
 	for _, e := range afterDS.AuditEntries {
 		afterIDs[e.ID] = true
@@ -232,7 +235,7 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 		afterTrans = reconstructSideListTransitions(afterDS.AuditEntries, afterDS)
 	}
 	dropped, identicalAfterIDs = filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans, false)
-	return withoutPutBack(dropped), identicalAfterIDs
+	return asWritten(withoutPutBack(dropped), written), identicalAfterIDs
 }
 
 // withoutPutBack leaves out an undo and the change that put everything back, when the command they are

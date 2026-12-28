@@ -114,13 +114,21 @@ func sortedChanges(changes []store.RecordChange) []store.RecordChange {
 	return changes
 }
 
-// repairedKeys returns the records, and their entries, that only a repair changed on one side.
+// repairedKeys returns the records, and their entries, that only a repair changed on one side, or that a command
+// only left to the app.
 func repairedKeys(info divergedInfo) map[RecordKey]bool {
 	out := make(map[RecordKey]bool, 2*len(info.repairs))
 	for _, e := range info.repairs {
 		out[RecordKey{Table: auditLogTable, ID: e.ID}] = true
 		for _, c := range e.Changes {
 			if k := (RecordKey{Table: c.Table, ID: c.ID}); !info.coupledKeys[k] && !info.descKeys[k] {
+				out[k] = true
+			}
+		}
+	}
+	for _, keys := range info.workedOut {
+		for k := range keys {
+			if !info.coupledKeys[k] && !info.descKeys[k] {
 				out[k] = true
 			}
 		}

@@ -1,0 +1,576 @@
+// SPDX-License-Identifier: MIT
+
+package syncengine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	goalmath "github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// What the app works out by itself depends on the order in which things were done: a goal gives what it has when a
+// purchase comes, and interest counts what was owed by then. After two devices met it has to be what one device
+// gives on which somebody did all of it. So the commands of one side are done again after those of the other one,
+// each at its time, by a kernel with the same reactions as in the app. Where the history does not say any more what
+// a command did, the repairs of loans and goals work with what both sides had.
+
+// errNotRecorded means that the history does not hold what a command did.
+var errNotRecorded = errors.New("syncengine: the values of a command are gone")
+
+// replayTables are those whose records decide what is worked out.
+var replayTables = map[string]bool{accountTable: true, transactionTable: true, goalTable: true, linkTable: true}
+
+var linkTable = kernel.TxnLinks.Table()
+
+// again is what one command did to the records of replayTables, without what the app worked out.
+type again struct {
+	at      time.Time
+	undo    bool // or the undo of one
+	changes []store.RecordChange
+}
+
+// broughtBack returns the first month of which an Undo put a booked entry of a loan back, or nothing.
+func (a again) broughtBack() (first string, err error) {
+	for _, c := range a.changes {
+		if !a.undo || c.Table != transactionTable || !isLoanShare(c.ID) || c.After == nil {
+			continue
+		}
+		var row domain.Transaction
+		if err := json.Unmarshal(c.After, &row); err != nil {
+			return "", fmt.Errorf("syncengine: read a booked entry of the history: %w", err)
+		}
+		if month := repay.MonthOf(row.Date); first == "" || month < first {
+			first = month
+		}
+	}
+	return first, nil
+}
+
+// redoing reads from the history what each of these commands did, which is given in any order. last is what the
+// records are after all of them, on their own side. Commands that keep does not name are left out.
+func redoing(entries []auditlog.Entry, last store.Dataset, keep func(id string) bool) ([]again, error) {
+	entries = slices.Clone(entries)
+	auditlog.Sort(entries) // newest first
+	now := map[RecordKey]json.RawMessage{}
+	reader := &recordReader{ds: last}
+	defer reader.close()
+	var out []again
+	for _, e := range entries {
+		one, byApp := again{at: e.At, undo: len(e.Undoes) > 0}, workedOutChanges(e)
+		for _, c := range e.Changes {
+			k := RecordKey{Table: c.Table, ID: c.ID}
+			if !replayTables[c.Table] {
+				continue
+			}
+			after, read := now[k]
+			if !read {
+				var err error
+				if after, err = reader.get(k); err != nil {
+					return nil, err
+				}
+			}
+			before, err := beforeChange(c, after, e.Dropped)
+			persons := byApp[k] == 0 && !IsUpkeep(e.Command)
+			if err != nil {
+				if !persons {
+					now[k] = nil
+					continue
+				}
+				return nil, fmt.Errorf("%w: %s in %s", err, k, e.ID)
+			}
+			now[k] = before
+			if !persons {
+				continue
+			}
+			if c.Table == goalTable && !c.Added() && !c.Removed() {
+				// The app can have changed the goal in between, so only what this command changed counts.
+				if before, after, err = changedParts(c); err != nil {
+					return nil, err
+				}
+			}
+			one.changes = append(one.changes, store.RecordChange{Table: k.Table, ID: k.ID, Before: before, After: after})
+		}
+		if len(one.changes) > 0 && keep(e.ID) {
+			out = append(out, one)
+		}
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+// beforeChange returns what a record was before a change, given what it was after it.
+func beforeChange(c auditlog.RecordChange, after json.RawMessage, dropped bool) (json.RawMessage, error) {
+	switch {
+	case c.Removed() != (after == nil) || len(c.Hidden) > 0 || c.Table != goalTable && !is(c, after):
+		return nil, errNotRecorded
+	case c.Added():
+		return nil, nil
+	case c.Removed():
+		if c.Record == nil {
+			return nil, errNotRecorded
+		}
+		return c.Record, nil
+	case dropped || len(c.Fields) == 0:
+		return nil, errNotRecorded
+	}
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(after, &parts); err != nil {
+		return nil, fmt.Errorf("syncengine: read a record of the history: %w", err)
+	}
+	for _, f := range c.Fields {
+		if f.Before == nil {
+			delete(parts, f.Key)
+		} else {
+			parts[f.Key] = f.Before
+		}
+	}
+	raw, err := json.Marshal(parts)
+	if err == nil {
+		raw, err = asStored(c.Table, raw)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: write a record of the history: %w", err)
+	}
+	return raw, nil
+}
+
+// asStored writes a record in the form in which it is saved, which its check depends on.
+func asStored(table string, raw json.RawMessage) (json.RawMessage, error) {
+	var record any
+	switch table {
+	case accountTable:
+		record = new(domain.Account)
+	case transactionTable:
+		record = new(domain.Transaction)
+	case linkTable:
+		record = new(domain.TxnLink)
+	default:
+		record = new(domain.Goal)
+	}
+	if err := json.Unmarshal(raw, record); err != nil {
+		return nil, err
+	}
+	return json.Marshal(record)
+}
+
+// is reports whether a record is what a change left.
+func is(c auditlog.RecordChange, after json.RawMessage) bool {
+	if c.Removed() {
+		return after == nil
+	}
+	same := kernel.Describe([]kernel.Change{{Table: c.Table, ID: c.ID, After: after}})
+	return len(same) == 1 && same[0].After == c.After
+}
+
+// changedParts returns the parts of a record that a change made others, as they were and as they are.
+func changedParts(c auditlog.RecordChange) (before, after json.RawMessage, err error) {
+	was, is := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	for _, f := range c.Fields {
+		if f.Before != nil {
+			was[f.Key] = f.Before
+		}
+		is[f.Key] = f.After // null when it is gone
+	}
+	if before, err = json.Marshal(was); err != nil {
+		return nil, nil, fmt.Errorf("syncengine: write a record of the history: %w", err)
+	}
+	if after, err = json.Marshal(is); err != nil {
+		return nil, nil, fmt.Errorf("syncengine: write a record of the history: %w", err)
+	}
+	return before, after, nil
+}
+
+// redo does commands again on what the other side has, and returns the records after it. At the end the accounts,
+// payments and links become those of merged: when both sides changed one, a command can have put back what it was
+// for its own side only.
+func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Dataset, error) {
+	db, err := store.NewMemory()
+	if err != nil {
+		return ds, fmt.Errorf("syncengine: open a store to redo changes: %w", err)
+	}
+	defer db.Close()
+	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals}); err != nil {
+		return ds, fmt.Errorf("syncengine: load the household to redo changes: %w", err)
+	}
+	host := &upkeep{db: db}
+	k, err := kernel.New(kernel.Config{Storage: host, Clock: host, Identity: host, Reactions: slices.Concat(loans.Reactions(), goals.Reactions())})
+	if err != nil {
+		return ds, err
+	}
+	deleted := map[string]deletedGoal{}
+	do := func(changes []store.RecordChange) error {
+		_, err := k.Do(context.Background(), kernel.Command{Name: repairCommand, Needs: kernel.ManageMembers, Plan: func(tx *kernel.Tx) error {
+			for _, c := range changes {
+				if err := redoChange(tx, c, deleted); err != nil {
+					return fmt.Errorf("%s %s: %w", c.Table, c.ID, err)
+				}
+			}
+			return nil
+		}})
+		if err != nil {
+			return fmt.Errorf("syncengine: redo a change: %w", err)
+		}
+		return nil
+	}
+	earliest := goalDay(&store.Dataset{Goals: ds.Goals})
+	host.at = earliest
+	for _, one := range commands {
+		if host.at = one.at.UTC().Add(-12 * time.Hour); host.at.Before(earliest) {
+			host.at = earliest
+		}
+		if err := do(one.changes); err != nil {
+			return ds, err
+		}
+	}
+	done, err := db.Snapshot()
+	if err != nil {
+		return ds, err
+	}
+	left, err := unlike(done, *merged)
+	if err != nil {
+		return ds, err
+	}
+	if len(left) > 0 {
+		if err := do(left); err != nil {
+			return ds, err
+		}
+		if done, err = db.Snapshot(); err != nil {
+			return ds, err
+		}
+	}
+	// What an Undo puts back is of then, and no reaction runs that knows it (loans.bookShares does for a real one).
+	first := ""
+	for _, one := range commands {
+		if month, err := one.broughtBack(); err != nil {
+			return ds, err
+		} else if month != "" && (first == "" || month < first) {
+			first = month
+		}
+	}
+	return done, interestAnew(&done, host.at, first)
+}
+
+// unlike returns what makes the accounts, payments and links of is those of want. What the app books next to a
+// payment of a loan is left out.
+func unlike(is, want store.Dataset) ([]store.RecordChange, error) {
+	accounts, errA := unlikeIn(kernel.Accounts, is.Accounts, want.Accounts)
+	payments, errP := unlikeIn(kernel.Transactions, is.Transactions, want.Transactions)
+	links, errL := unlikeIn(kernel.TxnLinks, is.TxnLinks, want.TxnLinks)
+	out := slices.Concat(accounts, payments, links)
+	return slices.DeleteFunc(out, func(c store.RecordChange) bool { return c.Table == transactionTable && isLoanShare(c.ID) }), errors.Join(errA, errP, errL)
+}
+
+func unlikeIn[T any](in kernel.Collection[T], is, want []T) (out []store.RecordChange, err error) {
+	has := make(map[string]json.RawMessage, len(is))
+	for _, v := range is {
+		if has[in.ID(v)], err = json.Marshal(v); err != nil {
+			return nil, fmt.Errorf("syncengine: write %s: %w", in.Table(), err)
+		}
+	}
+	for _, v := range want {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("syncengine: write %s: %w", in.Table(), err)
+		}
+		id := in.ID(v)
+		if string(has[id]) != string(raw) {
+			out = append(out, store.RecordChange{Table: in.Table(), ID: id, Before: has[id], After: raw})
+		}
+		delete(has, id)
+	}
+	for _, id := range slices.Sorted(maps.Keys(has)) {
+		out = append(out, store.RecordChange{Table: in.Table(), ID: id, Before: has[id]})
+	}
+	return out, nil
+}
+
+func redoChange(tx *kernel.Tx, c store.RecordChange, deleted map[string]deletedGoal) error {
+	switch c.Table {
+	case accountTable:
+		return redoIn(tx, kernel.Accounts, c)
+	case transactionTable:
+		return redoIn(tx, kernel.Transactions, c)
+	case linkTable:
+		return redoIn(tx, kernel.TxnLinks, c)
+	}
+	return redoGoal(tx, c, deleted)
+}
+
+func redoIn[T any](tx *kernel.Tx, in kernel.Collection[T], c store.RecordChange) error {
+	if c.After == nil {
+		_, err := kernel.Delete(tx, in, c.ID)
+		return err
+	}
+	var v T
+	if err := json.Unmarshal(c.After, &v); err != nil {
+		return err
+	}
+	return kernel.Put(tx, in, v)
+}
+
+// deletedGoal is a goal that a command deleted: as it was where the command is done again, and on its own side.
+type deletedGoal struct {
+	here domain.Goal
+	own  json.RawMessage
+}
+
+// redoGoal changes a goal as somebody did. What purchases took of it in the same command is not theirs: it happens
+// again by itself. The money that was set aside, taken out or moved is added to what is there.
+func redoGoal(tx *kernel.Tx, c store.RecordChange, deleted map[string]deletedGoal) error {
+	if c.After == nil {
+		here, there, err := goalbook.Get(tx, c.ID, tx.Today())
+		if err != nil || !there {
+			return err
+		}
+		deleted[c.ID] = deletedGoal{here: here, own: c.Before}
+		_, err = goalbook.Delete(tx, c.ID)
+		return err
+	}
+	var before, after domain.Goal
+	if err := json.Unmarshal(c.After, &after); err != nil {
+		return err
+	}
+	if was, back := deleted[c.ID]; back && c.Before == nil {
+		// It comes back as it was here, with what the other side did to it.
+		if err := goalbook.Create(tx, was.here); err != nil {
+			return err
+		}
+		c.Before = was.own
+	}
+	if c.Before == nil {
+		// What waits for it comes by itself. A goal that an Undo brings back knows what it paid for.
+		after.Spent = slices.DeleteFunc(after.Spent, func(e domain.GoalSpending) bool { return e.Pending })
+		return goalbook.Create(tx, after)
+	}
+	if err := json.Unmarshal(c.Before, &before); err != nil {
+		return err
+	}
+	now, err := goalbook.Require(tx, c.ID, tx.Today())
+	if err != nil {
+		return err
+	}
+	out, err := withParts(now, c.After)
+	if err != nil {
+		return err
+	}
+	out.Spent, out.CurrentAmount, out.Allocations, out.Moves = now.Spent, now.CurrentAmount, slices.Clone(now.Allocations), slices.Clone(now.Moves)
+	for _, m := range after.Moves {
+		if m.ID != "" && !slices.ContainsFunc(before.Moves, func(was domain.GoalMove) bool { return was.ID == m.ID }) {
+			out.Moves = append(out.Moves, m)
+		}
+	}
+	for _, m := range before.Moves {
+		if m.ID != "" && !slices.ContainsFunc(after.Moves, func(is domain.GoalMove) bool { return is.ID == m.ID }) {
+			out.Moves = slices.DeleteFunc(out.Moves, func(own domain.GoalMove) bool { return own.ID == m.ID })
+		}
+	}
+	moved := goalPlaces(after)
+	for place, amount := range goalPlaces(before) {
+		moved[place] -= amount
+	}
+	for _, place := range slices.SortedFunc(maps.Keys(moved), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) }) {
+		if err := addToGoal(&out, place, moved[place]); err != nil {
+			return err
+		}
+	}
+	return goalbook.Put(tx, out)
+}
+
+// withParts returns a goal with some parts as they are given. Null takes a part away.
+func withParts(g domain.Goal, parts json.RawMessage) (domain.Goal, error) {
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return g, err
+	}
+	all, changed := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if err := errors.Join(json.Unmarshal(raw, &all), json.Unmarshal(parts, &changed)); err != nil {
+		return g, err
+	}
+	for key, value := range changed {
+		if all[key] = value; value == nil || string(value) == "null" {
+			delete(all, key)
+		}
+	}
+	if raw, err = json.Marshal(all); err != nil {
+		return g, err
+	}
+	var out domain.Goal
+	err = json.Unmarshal(raw, &out)
+	return out, err
+}
+
+// goalPlaces is what a goal has by account and currency, with what purchases took there.
+func goalPlaces(g domain.Goal) map[[2]string]int64 {
+	out := map[[2]string]int64{}
+	if g.CurrentAmount.Amount != 0 {
+		out[[2]string{"", g.CurrentAmount.Currency}] = g.CurrentAmount.Amount
+	}
+	for _, a := range g.Allocations {
+		out[[2]string{a.AccountID, a.Amount.Currency}] += a.Amount.Amount
+	}
+	for _, e := range g.Spent {
+		if kept := e.Kept(); !e.Pending && kept.Amount != 0 {
+			out[[2]string{e.AccountID, kept.Currency}] += kept.Amount
+		}
+	}
+	return out
+}
+
+func addToGoal(g *domain.Goal, place [2]string, more int64) error {
+	if more == 0 {
+		return nil
+	}
+	amount := money.New(more, place[1])
+	if place[0] == "" {
+		if g.CurrentAmount.IsZero() {
+			g.CurrentAmount = money.Zero(amount.Currency)
+		}
+		sum, err := g.CurrentAmount.Add(amount)
+		if err != nil || sum.IsNegative() {
+			return errors.Join(errNotRecorded, err)
+		}
+		g.CurrentAmount = sum
+		return nil
+	}
+	at := slices.IndexFunc(g.Allocations, func(a domain.GoalAllocation) bool {
+		return a.AccountID == place[0] && a.Amount.Currency == amount.Currency
+	})
+	if at < 0 {
+		g.Allocations = append(g.Allocations, domain.GoalAllocation{AccountID: place[0], Amount: money.Zero(amount.Currency)})
+		at = len(g.Allocations) - 1
+	}
+	sum, err := g.Allocations[at].Amount.Add(amount)
+	if err != nil || sum.IsNegative() {
+		return errors.Join(errNotRecorded, err)
+	}
+	if g.Allocations[at].Amount = sum; sum.IsZero() {
+		g.Allocations = slices.Delete(g.Allocations, at, at+1)
+	}
+	return nil
+}
+
+// takeWorkedOut puts what was worked out in from into ds: the interest, taxes and insurance of loans, and the money
+// of goals. It returns the changes.
+func takeWorkedOut(ds *store.Dataset, from store.Dataset) ([]store.RecordChange, error) {
+	var out []store.RecordChange
+	was, is := sharesOf(ds.Transactions), sharesOf(from.Transactions)
+	for id := range unionOfKeys(was, is) {
+		c := store.RecordChange{Table: transactionTable, ID: id}
+		var err error
+		if before, there := was[id]; there {
+			if c.Before, err = json.Marshal(before); err != nil {
+				return nil, fmt.Errorf("syncengine: write loan share %s: %w", id, err)
+			}
+		}
+		if after, there := is[id]; there {
+			if c.After, err = json.Marshal(after); err != nil {
+				return nil, fmt.Errorf("syncengine: write loan share %s: %w", id, err)
+			}
+		}
+		out = append(out, c)
+	}
+	for _, g := range ds.Goals {
+		i := slices.IndexFunc(from.Goals, func(o domain.Goal) bool { return o.ID == g.ID })
+		if i < 0 {
+			continue
+		}
+		next := g
+		next.Spent, next.Moves, next.CurrentAmount, next.Allocations = from.Goals[i].Spent, from.Goals[i].Moves, from.Goals[i].CurrentAmount, from.Goals[i].Allocations
+		change, err := changeOf(goalTable, g.ID, g, next)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, change)
+	}
+	out = slices.DeleteFunc(out, func(c store.RecordChange) bool { return string(c.Before) == string(c.After) })
+	for _, c := range sortedChanges(out) {
+		if err := putRecord(ds, RecordKey{Table: c.Table, ID: c.ID}, c.After); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func sharesOf(rows []domain.Transaction) map[string]domain.Transaction {
+	out := map[string]domain.Transaction{}
+	for _, row := range rows {
+		if isLoanShare(row.ID) {
+			out[row.ID] = row
+		}
+	}
+	return out
+}
+
+// workOutAgain gives ds what one device would have worked out that did the commands of both sides: first those of the
+// others, and then those of this device, or the other way round when that is refused. It returns what each side is to be compared with after it: one that has
+// everything, or both when the history does not say enough. here and there are what the sides had, own and others
+// what only they did, and stays says which of these are still there.
+func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []auditlog.Entry, stays func(id string) bool) (changes []store.RecordChange, sides []store.Dataset, err error) {
+	both := []store.Dataset{here, there}
+	if !matters(own) || !matters(others) || !slices.ContainsFunc(ds.Goals, goalmath.Follows) && len(installmentAccountSet(ds.Accounts)) == 0 {
+		return nil, both, nil
+	}
+	all := func(entries []auditlog.Entry) bool {
+		return !slices.ContainsFunc(entries, func(e auditlog.Entry) bool { return !stays(e.ID) })
+	}
+	var done store.Dataset
+	found := false
+	for _, order := range []struct {
+		base, last store.Dataset
+		first      []auditlog.Entry // all of them have to stay
+		then       []auditlog.Entry
+	}{{there, here, others, own}, {here, there, own, others}} {
+		if found || !all(order.first) {
+			continue
+		}
+		commands, err := redoing(order.then, order.last, stays)
+		if errors.Is(err, errNotRecorded) {
+			continue
+		} else if err != nil {
+			return nil, both, err
+		}
+		// The rules can refuse it: somebody took out the money that a purchase of the other one needed.
+		done, err = redo(order.base, commands, ds)
+		found = err == nil
+	}
+	if !found {
+		return nil, both, nil
+	}
+	if changes, err = takeWorkedOut(ds, done); err != nil || len(changes) == 0 {
+		return nil, []store.Dataset{done}, err
+	}
+	newest := maxAuditEntryTime(ds.AuditEntries)
+	changes, err = addRepairEntries(ds, changes, func(RecordKey) time.Time { return newest })
+	return changes, []store.Dataset{done}, err
+}
+
+// matters reports whether commands changed something that the app works things out from.
+func matters(entries []auditlog.Entry) bool {
+	return slices.ContainsFunc(entries, func(e auditlog.Entry) bool {
+		return !IsUpkeep(e.Command) && slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return replayTables[c.Table] })
+	})
+}
+
+// onlyIn returns the entries of a history that another one does not have.
+func onlyIn(entries, other []auditlog.Entry) []auditlog.Entry {
+	have := make(map[string]bool, len(other))
+	for _, e := range other {
+		have[e.ID] = true
+	}
+	return slices.DeleteFunc(slices.Clone(entries), func(e auditlog.Entry) bool { return have[e.ID] })
+}

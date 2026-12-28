@@ -25,6 +25,8 @@ type divergedInfo struct {
 	budgetFields   map[string]map[string]bool // budget ID -> field keys touched by any diverged entry
 	budgetDescOnly map[string]bool            // budget ID touched ONLY by purely descriptive diverged entries
 	repairs        []auditlog.Entry           // what sync itself put right on this device
+	// workedOut has the records that the app worked out in a command, by its entry. They are in none of the others.
+	workedOut map[string]map[RecordKey]workedOut
 }
 
 func analyzeDiverged(own, other []auditlog.Entry) divergedInfo {

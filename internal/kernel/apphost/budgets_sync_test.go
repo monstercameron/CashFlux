@@ -5,6 +5,7 @@ package apphost
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -695,41 +696,32 @@ func TestOtherMultiRecordCommandsStayWholeOnCombine(t *testing.T) {
 
 		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
-		if !rec.HasConflict {
-			t.Fatal("expected conflict on auto-booked May interest entry")
+		// Until 2026-12-27 this was a conflict, and one of the payments went with the interest that lost. The app
+		// books it, so there is nothing to choose: both payments stay, with the interest of the month once.
+		if rec.HasConflict || len(rec.ApplyRecords) == 0 {
+			t.Fatalf("somebody has to choose between two entries that the app booked: %+v", rec)
 		}
-		for _, prefer := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
-			for name, pending := range map[string][]store.RecordChange{"by change": mine, "as wholes": nil} {
-				merged, _, err := syncengine.MergeDatasets(deviceFile(t, here), deviceFile(t, there), pending, rec.CollidingKeys, prefer)
-				if err != nil {
-					t.Fatalf("%s/%s: %v", prefer, name, err)
+		for name, pending := range map[string][]store.RecordChange{"by change": mine, "as wholes": nil} {
+			merged, _, err := syncengine.MergeDatasets(deviceFile(t, here), deviceFile(t, there), pending, nil, syncengine.PreferLocal)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			dev := newDevice(t, merged)
+			txns := dev.app.Transactions()
+			var interest []int64
+			paid := int64(0)
+			for _, tx := range txns {
+				if tx.ID == "loan-interest-loan-2026-05" {
+					interest = append(interest, tx.Amount.Amount)
+				} else if tx.AccountID == "loan" {
+					paid += tx.Amount.Amount
 				}
-				dev := newDevice(t, merged)
-				txns := dev.app.Transactions()
-				if len(txns) != 3 {
-					t.Fatalf("%s/%s: got %d transactions (%+v), want 3 (2 transfer legs + 1 interest)", prefer, name, len(txns), txns)
-				}
-				wantAmt := int64(620_00)
-				if prefer == syncengine.PreferServer {
-					wantAmt = 500_00
-				}
-				foundIn, foundOut, foundInterest := false, false, false
-				for _, tx := range txns {
-					switch {
-					case tx.ID == "loan-interest-loan-2026-05" && tx.Amount.Amount == -99_90:
-						foundInterest = true
-					case tx.AccountID == "loan" && tx.Amount.Amount == wantAmt:
-						foundIn = true
-					case tx.AccountID == "chk" && tx.Amount.Amount == -wantAmt:
-						foundOut = true
-					}
-				}
-				if !foundIn || !foundOut || !foundInterest {
-					t.Fatalf("%s/%s: got txns=%+v, want transfer of %d and interest -9990", prefer, name, txns, wantAmt)
-				}
-				if findings := integrity.Run(integrity.Input{Accounts: dev.app.Accounts(), Transactions: txns}); len(findings) > 0 {
-					t.Fatalf("%s/%s: integrity findings after loan payment merge: %+v", prefer, name, findings)
-				}
+			}
+			if len(txns) != 5 || !slices.Equal(interest, []int64{-99_90}) || paid != 1120_00 {
+				t.Errorf("%s: %d entries, interest %v and %d paid, want 5, one of -9990 and 112000", name, len(txns), interest, paid)
+			}
+			if findings := integrity.Run(integrity.Input{Accounts: dev.app.Accounts(), Transactions: txns}); len(findings) > 0 {
+				t.Errorf("%s: integrity findings after loan payment merge: %+v", name, findings)
 			}
 		}
 	})

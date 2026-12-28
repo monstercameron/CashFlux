@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -98,6 +99,9 @@ func effectOfReceipt(t testing.TB, r kernel.Receipt) bookEffect {
 		}
 	}
 	for _, c := range r.Changes {
+		if byLoan(c.Table, c.ID) {
+			continue
+		}
 		// How somebody looks at things is not in Activity, and goes with no command.
 		if !joinedList(c.ID) && len(kernel.Describe([]kernel.Change{c})) > 0 {
 			e.steps = append(e.steps, fieldSteps(t, c.Table, c.ID, c.Before, c.After)...)
@@ -132,7 +136,9 @@ func effectOfReceipt(t testing.TB, r kernel.Receipt) bookEffect {
 func effectOfHousehold(ds store.Dataset) bookEffect {
 	e := bookEffect{accounts: map[string]int64{}}
 	for _, x := range ds.Transactions {
-		e.accounts[x.AccountID] += x.Amount.Amount
+		if !byLoan("transactions", x.ID) {
+			e.accounts[x.AccountID] += x.Amount.Amount
+		}
 	}
 	for _, x := range ds.Accounts {
 		e.accounts[x.ID] += x.OpeningBalance.Amount
@@ -176,12 +182,11 @@ type books struct {
 	t       *testing.T
 	base    *appstate.App
 	start   bookEffect
-	effects map[string]bookEffect      // by entry
-	seen    map[string]auditlog.Entry  // every entry there ever was
-	loan    map[string]json.RawMessage // an interest row, by its id and check
-	bulk    map[string][]string        // the payments of every bulk change, by its tag
-	bulkAt  map[string]time.Time       // when that tag was last given
-	server  map[string]bool            // the commands that count in the copy on the server
+	effects map[string]bookEffect     // by entry
+	seen    map[string]auditlog.Entry // every entry there ever was
+	bulk    map[string][]string       // the payments of every bulk change, by its tag
+	bulkAt  map[string]time.Time      // when that tag was last given
+	server  map[string]bool           // the commands that count in the copy on the server
 	counts  map[string]map[string]bool
 	known   map[string]bool // contradictions that a person made on one device, not a sync
 	names   map[recordRef]map[string]bool
@@ -193,7 +198,7 @@ const bulkInPart = "bulk change in part"
 func newBooks(t *testing.T, base *appstate.App, ds store.Dataset) *books {
 	b := &books{
 		t: t, base: base, start: effectOfHousehold(ds), effects: map[string]bookEffect{}, seen: map[string]auditlog.Entry{},
-		loan: map[string]json.RawMessage{}, bulk: map[string][]string{}, bulkAt: map[string]time.Time{}, server: map[string]bool{}, counts: map[string]map[string]bool{},
+		bulk: map[string][]string{}, bulkAt: map[string]time.Time{}, server: map[string]bool{}, counts: map[string]map[string]bool{},
 		known: map[string]bool{}, names: map[recordRef]map[string]bool{}, failed: map[string]int{},
 	}
 	b.read(ds)
@@ -227,15 +232,6 @@ func (b *books) read(ds store.Dataset) {
 	}
 	for _, x := range ds.Transactions {
 		name("transactions", x.ID, x.Payee, x.Desc)
-		if strings.HasPrefix(x.ID, "loan-interest-") {
-			raw, err := json.Marshal(x)
-			if err != nil {
-				b.t.Fatal(err)
-			}
-			if l := kernel.Describe([]kernel.Change{{Table: "transactions", ID: x.ID, After: raw}}); len(l) > 0 {
-				b.loan[x.ID+l[0].After] = raw
-			}
-		}
 	}
 	for _, x := range ds.Accounts {
 		name("accounts", x.ID, x.Name)
@@ -342,6 +338,21 @@ func (b *books) contradictions(ds store.Dataset) map[string]bool {
 			out["loan interest without a payment: "+m] = true
 		}
 	}
+	for _, x := range ds.Accounts {
+		if !x.IsInstallment() {
+			continue
+		}
+		loan := repay.NewBook(x, ds.Transactions, time.Now())
+		for _, month := range loan.PartMonths(repay.InterestPart, "", true) {
+			if was, is, err := loan.Restate(repay.InterestPart, month); err != nil {
+				out["interest that cannot be worked out: "+month+", "+err.Error()] = true
+			} else if was != nil && is != nil {
+				out[fmt.Sprintf("interest that is not what the payments make: %s is %d, not %d", month, was.Amount.Amount, is.Amount.Amount)] = true
+			} else if was != nil {
+				out["interest that the lender charged too: "+month] = true
+			}
+		}
+	}
 	for _, x := range ds.Budgets {
 		if x.CategoryID != "" && !cats[x.CategoryID] {
 			out["budget without its category: "+x.ID] = true
@@ -436,25 +447,25 @@ func clearedByAge(e auditlog.Entry, now time.Time) bool {
 }
 
 // repaired is what an entry of the app's own repairs did. It has no receipt, so its entry says it.
-func (b *books) repaired(e auditlog.Entry) bookEffect {
-	r := kernel.Receipt{Command: e.Command}
+func (b *books) repaired(e auditlog.Entry) (out bookEffect) {
 	for _, c := range e.Changes {
-		if strings.HasPrefix(c.ID, "loan-interest-") {
-			r.Changes = append(r.Changes, kernel.Change{Table: c.Table, ID: c.ID, Before: b.loan[c.ID+c.Before], After: b.loan[c.ID+c.After]})
+		if byLoan(c.Table, c.ID) {
+			continue
 		}
-	}
-	out := effectOfReceipt(b.t, r)
-	for _, c := range e.Changes {
-		if !strings.HasPrefix(c.ID, "loan-interest-") {
-			if c.Removed() { // it keeps all of the record in place of its parts
-				out.steps = append(out.steps, fieldSteps(b.t, c.Table, c.ID, c.Record, nil)...)
-			}
-			for _, f := range c.Fields {
-				out.steps = append(out.steps, fieldStep{recordRef{c.Table, c.ID}, f.Key, tightJSON(b.t, f.Before), tightJSON(b.t, f.After)})
-			}
+		if c.Removed() { // it keeps all of the record in place of its parts
+			out.steps = append(out.steps, fieldSteps(b.t, c.Table, c.ID, c.Record, nil)...)
+		}
+		for _, f := range c.Fields {
+			out.steps = append(out.steps, fieldStep{recordRef{c.Table, c.ID}, f.Key, tightJSON(b.t, f.Before), tightJSON(b.t, f.After)})
 		}
 	}
 	return out
+}
+
+// byLoan reports whether a record is one that the app books next to the payments of a loan. No command decides
+// what it is, but all payments together, see contradictions.
+func byLoan(table, id string) bool {
+	return table == "transactions" && strings.HasPrefix(id, "loan-interest-")
 }
 
 // tightJSON takes out the spaces that a record keeps from the file it was imported from.

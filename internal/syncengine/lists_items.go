@@ -396,9 +396,10 @@ func redundantLocalAudits(
 			if len(e.Undoes) > 0 || undone[e.ID] {
 				return nil, false
 			}
+			byApp := workedOutChanges(e)
 			for _, c := range e.Changes {
 				rk := RecordKey{Table: c.Table, ID: c.ID}
-				if !known[c.Table] {
+				if !known[c.Table] || byApp[rk] != 0 {
 					continue
 				}
 				if _, isAuto := autoSet[rk]; isAuto {

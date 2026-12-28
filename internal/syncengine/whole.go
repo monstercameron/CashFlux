@@ -109,9 +109,14 @@ func PreviewCombineDatasetsAt(localDS, serverDS store.Dataset, localPending []st
 
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) wholePlan {
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
+	localWhole, serverWhole := localDS.AuditEntries, serverDS.AuditEntries
+	var localWorkedOut, serverWorkedOut map[string]map[RecordKey]workedOut
+	localDS.AuditEntries, localWorkedOut = withoutWorkedOut(localWhole)
+	serverDS.AuditEntries, serverWorkedOut = withoutWorkedOut(serverWhole)
 	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
+	localInfo.workedOut, serverInfo.workedOut = workedOutIn(localWorkedOut, localEntries), workedOutIn(serverWorkedOut, serverEntries)
 	localTrans := reconstructSideListTransitions(localInfo.coupled, localDS)
 	serverTrans := reconstructSideListTransitions(serverInfo.coupled, serverDS)
 
@@ -143,6 +148,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	lostForGood := unrestorable(stale, staleTrans)
 	returning := returningWithAccounts(forced, stale, lostForGood)
 	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	chooseWorkedOut(choice, localInfo.workedOut, serverInfo.workedOut, workedOutIn(localWorkedOut, stale))
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
@@ -179,6 +185,8 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		oldLocal = oldButThere(localDS.AuditEntries, localEntries, serverDS.AuditEntries)
 	}
 	summarizeWholePlan(&plan, localInfo, serverInfo, stale, oldLocal, oldServer, identicalPairs, localTrans, serverTrans, staleTrans)
+	plan.adjLocal.AuditEntries, plan.adjServer.AuditEntries = localWhole, serverWhole
+	plan.dropped = asWritten(plan.dropped, localWhole, serverWhole)
 	return plan
 }
 
