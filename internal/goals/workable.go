@@ -67,21 +67,3 @@ func WorkableTargetDate(goal domain.Goal, surplusMinor int64, activeDeadlinedGoa
 	remaining := goal.TargetAmount.Amount - goal.CurrentAmount.Amount
 	return WorkableDate(remaining, fair, from)
 }
-
-// FairShareCount recovers how many goals a surplus was split across, from the
-// surplus and one goal's fair share.
-//
-// The pace verdict already did that division; re-deriving the count here rather
-// than threading it through every caller keeps the retarget suggestion using the
-// SAME split the verdict used. A zero or larger-than-surplus share means the
-// split is unknown, which reads as "this goal alone".
-func FairShareCount(surplusMinor, fairMinor int64) int {
-	if fairMinor <= 0 || surplusMinor <= 0 || fairMinor > surplusMinor {
-		return 1
-	}
-	n := int(surplusMinor / fairMinor)
-	if n < 1 {
-		return 1
-	}
-	return n
-}
