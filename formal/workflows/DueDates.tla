@@ -1,6 +1,7 @@
 ------------------------------ MODULE DueDates ------------------------------
 (* Workflows that wait for a bill to be due: internal/kernel/workflows,       *)
-(* due.go, and Begun of internal/workflow.                                    *)
+(* due.go, and Begun of internal/workflow. The walks of                       *)
+(* TestWaitingForDueDatesMatchesItsModel compare the two.                      *)
 (*                                                                             *)
 (* A bill is due on some days. A workflow is made or switched on on a day,    *)
 (* and from then on every due date starts it once: whether the app is opened  *)
