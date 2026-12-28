@@ -269,3 +269,25 @@ func TestPickToastStopTargetsNewestAction(t *testing.T) {
 		t.Fatalf("expected fallback to newest dismiss button when no action toast exists")
 	}
 }
+
+// The question before leaving is asked in the language of now, also over a sheet that stays as it is when the
+// language changes, such as the plan of a month.
+func TestTheQuestionBeforeLeavingFollowsTheLanguage(t *testing.T) {
+	asked := map[string]bool{}
+	guardDirty = func(_ context.Context, _ rx.Getter[bool], o ...router.DirtyLeaveOptions) func() {
+		asked[o[0].Message] = true
+		return func() { delete(asked, o[0].Message) }
+	}
+	t.Cleanup(func() { guardDirty = router.GuardDirty; SetLanguage("en") })
+	bundle := Bundle()
+	bundle.AddCatalog("es", i18n.Catalog{Messages: map[string]string{"web.unsaved.leave": "¿Salir?"}})
+	ctx, owner := rx.NewRootContext(i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "en"))
+	defer owner.Dispose()
+	ctx = Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	GuardDirty(ctx, rx.Const(true))
+	ChangeTongue(ctx, "es", Dates())
+	rx.Flush(ctx)
+	if !asked["¿Salir?"] || len(asked) != 1 {
+		t.Errorf("somebody who leaves is asked %v", asked)
+	}
+}
