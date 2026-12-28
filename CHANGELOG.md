@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Budgets says when a bill counts without the interest that is already spent.
 - Bills, Home and Notifications say in one quiet line that expected pay never arrived. "It has arrived" and "It did not come" answer it.
 - "Twice a month" keeps two days of your own choice, such as the 10th and 25th, or the 15th and the last day (#923).
 - In Spanish, quick add understands Spanish days and words, such as "ayer" and "4 de marzo".
@@ -149,6 +150,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The question about the direction of an amount in an import is right in Spanish.
+- Debt no longer charges a card's interest a second time once it is entered.
+- The interest of a card or loan with a bill leaves the money once: in everyday spending, in budgets and in what is left for goals.
+- Interest that is entered on a card is part of what its goal gets a month, as on a loan.
 - A text file with broken letters is read as text.
 - An own field for a number refuses what is no number. The days until a balance is old have an upper limit, a question to the Assistant has at most 20,000 letters, and a very high limit for the AI no longer closes the page.
 - A bill with a mistyped year no longer stops the app.

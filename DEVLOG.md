@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, the interest of a debt
+
+A card goal asked for the interest on top, because "paid off" stops at zero while a debt stands above its beginning.
+`goalplan` keeps what the debt has grown (`Above`) now, so a payment can be interest first and then lower the debt.
+Interest is spending and also part of the bill that pays it: `budgeting.Known` carries accounts and categories together,
+so that every sum finds it by one rule, and a charge on a debt never pays its bill. Debt, Goals, Budgets and Planning are
+compared by a random test over cards and loans. It still allows one difference, interest that nobody has entered yet;
+decided: all of them count it from the start of the month, as Debt does.
+
 ## 2026-12-28: round 8, garbage in
 
 The first round of this dimension. All commands and queries of the kernel got garbage from a harness, all tables of a
