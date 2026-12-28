@@ -135,20 +135,32 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 		if s.CanTransfer {
 			entry(spareID, "spare")
 		}
-		out = append(out, widgets.MenuEntry{Separator: true})
 	}
 	if s.Accounts > 0 && p.phone(t) {
-		out = append(append(out, p.groupingEntries(s)...), widgets.MenuEntry{Separator: true})
+		out = apart(out, p.groupingEntries(s)...)
 	}
-	archived := func(t *rx.Track) bool { return p.look(t).archived }
-	return append(out, widgets.MenuEntry{
-		ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Checked: archived,
-		OnSelect: func() {
-			word := "1"
-			if archived(rx.Untracked()) {
-				word = ""
-			}
-			design.SetWord(p.rc, archivedKey, word)
-		},
-	})
+	if archived := p.look(t).archived; archived || s.PutAway > 0 {
+		out = apart(out, p.archivedEntry(archived))
+	}
+	return out
+}
+
+// apart puts more entries under those that are there, with a line between the two.
+func apart(entries []widgets.MenuEntry, more ...widgets.MenuEntry) []widgets.MenuEntry {
+	if len(entries) > 0 {
+		entries = append(entries, widgets.MenuEntry{Separator: true})
+	}
+	return append(entries, more...)
+}
+
+// archivedEntry shows the archived accounts, or hides them again.
+func (p *page) archivedEntry(shown bool) widgets.MenuEntry {
+	word := "1"
+	if shown {
+		word = ""
+	}
+	return widgets.MenuEntry{
+		ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Checked: rx.Const(shown),
+		OnSelect: func() { design.SetWord(p.rc, archivedKey, word) },
+	}
 }

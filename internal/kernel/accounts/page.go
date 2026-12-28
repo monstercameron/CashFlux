@@ -47,6 +47,8 @@ type Page struct {
 	HasGroups bool
 	// Accounts is how many are in use, whatever the search leaves.
 	Accounts int
+	// PutAway is how many are archived, whether or not Archived lists them.
+	PutAway int
 	// By is the grouping in effect.
 	By      Grouping
 	Members []Owner

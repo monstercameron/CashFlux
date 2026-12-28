@@ -79,3 +79,17 @@ func TestTheSearchFindsArchivedAccounts(t *testing.T) {
 		}
 	}
 }
+
+// The page knows of archived accounts before it lists them, so it offers to show them only when there are any.
+func TestThePageCountsArchivedAccounts(t *testing.T) {
+	_, api := wealthy(t)
+	if got := page(t, api, accounts.View{}); got.PutAway != 1 || got.Archived != nil {
+		t.Errorf("%d are archived, and %+v are listed", got.PutAway, got.Archived)
+	}
+	if _, err := api.SetArchived(t.Context(), "old", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(t, api, accounts.View{}); got.PutAway != 0 {
+		t.Errorf("%d are archived after the only one came back", got.PutAway)
+	}
+}

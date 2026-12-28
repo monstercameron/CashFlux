@@ -21,6 +21,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.spare":         "Spare money",
 	"web.accounts.archived.show": "Show archived accounts",
 	"web.accounts.archived":      "Archived",
+	"web.accounts.archived.all":  "All accounts are archived",
 	"web.accounts.view":          "Group by",
 	"web.accounts.view.kind":     "Kind",
 	"web.accounts.view.bank":     "Bank",

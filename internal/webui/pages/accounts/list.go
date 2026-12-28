@@ -24,6 +24,7 @@ type found int
 const (
 	something found = iota
 	nothingYet
+	allArchived
 	nothingOfMember
 	onlyArchived // what the search found was put away
 	noMatch
@@ -33,6 +34,8 @@ func (s sheet) found() found {
 	switch {
 	case s.Accounts == 0 && s.look.member != "":
 		return nothingOfMember
+	case s.Accounts == 0 && s.PutAway > 0:
+		return allArchived
 	case s.Accounts == 0:
 		return nothingYet
 	case len(s.Sides) == 0 && len(s.Archived) > 0:
@@ -141,6 +144,7 @@ func (p *page) groupingEntries(s sheet) []widgets.MenuEntry {
 type shape struct {
 	found          found
 	member, search string
+	archived       bool
 	sides          int
 	first          accounts.SideKind
 }
@@ -150,6 +154,8 @@ func (s sheet) shape() shape {
 	switch out.found {
 	case nothingOfMember:
 		out.member = s.member()
+	case allArchived:
+		out.archived = s.look.archived
 	case noMatch:
 		out.search = s.look.search
 	case something:
@@ -195,6 +201,11 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 	case nothingOfMember:
 		o.Title = kit.Msg("web.accounts.member.none", design.Named("member", now.member))
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.MemberKey, "") }}}
+	case allArchived:
+		o.Title = kit.Msg("web.accounts.archived.all")
+		if !now.archived {
+			o.Actions = []widgets.Action{{ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, archivedKey, "1") }}}
+		}
 	default:
 		o.Title = kit.Msg("web.accounts.empty.look")
 		if p.data.Peek().CanEdit {

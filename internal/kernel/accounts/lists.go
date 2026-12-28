@@ -28,7 +28,7 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	inUse, away := seen(b.inUse), seen(b.away)
 	page := Page{
 		Today: b.today, CanEdit: canEdit, Accounts: len(inUse), CanSearch: len(inUse) >= searchFrom,
-		HasGroups: len(b.groups) > 0, By: view.By,
+		HasGroups: len(b.groups) > 0, By: view.By, PutAway: len(away),
 	}
 	page.CanTransfer = canEdit && b.canTransfer()
 	for _, m := range b.members {
