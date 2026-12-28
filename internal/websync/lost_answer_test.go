@@ -127,3 +127,41 @@ func TestStartingAgainAfterALostAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A sync that waits for a silent server holds up nobody who presses something else for more than 15 seconds.
+func TestASilentSyncHoldsNobodyUp(t *testing.T) {
+	for what, press := range map[string]func(*websync.Sync, context.Context) error{
+		"signing out": (*websync.Sync).SignOut,
+		"turning off": (*websync.Sync).StopSync,
+		"new password": func(s *websync.Sync, ctx context.Context) error {
+			return s.SetPassword(ctx, settings.PasswordDraft{Old: "old-secret-password", New: "another-horse-battery"})
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			s, tab, app := member(t, newUnitServer(), "Wallet")
+			if err := s.StartSync(t.Context(), ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := app.PutAccount(makeAccount("acc-2", "Savings", 100, "USD")); err != nil {
+				t.Fatal(err)
+			}
+			tab.quiet = tab.calls.Load() + 1
+			synced := make(chan error)
+			go func() { synced <- s.SyncNow(t.Context()) }()
+			synctest.Wait()
+			began := time.Now()
+			if err := press(s, t.Context()); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+			if waited := time.Since(began); waited != 15*time.Second {
+				t.Errorf("%s waited %s", what, waited)
+			}
+			if err := <-synced; err == nil {
+				t.Errorf("%s: the sync without an answer says that it worked", what)
+			}
+			if got := accountsOf(app); got != "Savings Wallet" {
+				t.Errorf("%s: this device has %q", what, got)
+			}
+		})
+	}
+}

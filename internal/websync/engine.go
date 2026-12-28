@@ -308,7 +308,7 @@ type rpcTransport struct{ s *Sync }
 
 // calls makes calls that can carry the household, and end after carryFor.
 func (t rpcTransport) calls(ctx context.Context) (context.Context, context.CancelFunc, serverlink.Calls) {
-	ctx, enough := context.WithTimeout(ctx, carryFor)
+	ctx, enough := t.s.limited(ctx, carryFor)
 	return ctx, enough, serverlink.Calls{Door: t.s.o.Tab}
 }
 

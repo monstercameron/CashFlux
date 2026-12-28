@@ -163,7 +163,10 @@ type Sync struct {
 	// turn serializes sync operations and engine runs. Lock order is strictly
 	// Lock.turn -> Sync.turn -> Engine.opMu -> Keeper.turn -> Device.mu -> Place.mu.
 	// Never call any Lock.* method while holding turn.
-	turn sync.Mutex
+	turn turn
+	// callsEnd is over when the calls to the server must stop. New and takeTurn set it.
+	callsEnd context.Context
+	endCalls context.CancelFunc
 
 	unsent *syncengine.UnsentBook
 
@@ -273,7 +276,8 @@ func New(o Options) *Sync {
 		o.DeviceLabel = "This browser"
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel}
+	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel, turn: newTurn()}
+	s.callsEnd, s.endCalls = context.WithCancel(bgCtx)
 	s.unsent = &syncengine.UnsentBook{
 		Read: func(scope conflictcheckpoint.Scope) (string, error) {
 			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
@@ -1350,7 +1354,7 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 
 // SignOut leaves the server account. Viewers may also sign out.
 func (s *Sync) SignOut(ctx context.Context) error {
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
 
@@ -1399,7 +1403,7 @@ func (s *Sync) SignOutDevice(ctx context.Context, deviceID string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 
 	deviceID = strings.TrimSpace(deviceID)
@@ -1427,7 +1431,7 @@ func (s *Sync) SetPassword(ctx context.Context, draft settings.PasswordDraft) er
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 
 	if len(draft.New) < 12 {
@@ -1447,7 +1451,7 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
 
@@ -1487,7 +1491,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
-	s.turn.Lock()
+	s.takeTurn()
 	defer s.turn.Unlock()
 	if err := s.syncBook(); err != nil {
 		return err
@@ -2623,7 +2627,7 @@ func (s *Sync) openAmounts() settings.Amounts {
 
 // question asks the server something that carries no household, and fails with context.DeadlineExceeded after answerFor.
 func (s *Sync) question(ctx context.Context, who connection.Who, method string, in, out any) error {
-	ctx, enough := context.WithTimeout(ctx, answerFor)
+	ctx, enough := s.limited(ctx, answerFor)
 	defer enough()
 	return serverlink.Calls{Door: s.o.Tab}.Invoke(ctx, who, method, in, out)
 }
