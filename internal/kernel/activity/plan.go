@@ -79,8 +79,8 @@ func (h *household) fill(out *Plan, e entry, reversal kernel.Reversal) error {
 			out.Effect, out.Fields = h.returning(change)
 		}
 	}
-	if e.Command == "studio.editTile" && !out.PutsBack && out.Effect == Removed {
-		out.Effect = Changed
+	if e.Command == "studio.editTile" && !out.PutsBack && out.Effect == Removed || len(h.dealtWith(e)) > 0 {
+		out.Effect = Changed // the bill itself neither goes nor comes back when its mark does
 	}
 	if main.table == kernel.Transactions.Table() {
 		if event, ok := h.eventOf(main.id, relinks(reversal.Changes)); ok {

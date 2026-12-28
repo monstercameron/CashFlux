@@ -36,6 +36,7 @@ func TestAMarkSaysWhichBill(t *testing.T) {
 		last = receipt
 	}
 	do(api.MarkPaid(t.Context(), "recurring:Gym", due))
+	first := last
 	do(api.MarkPaid(t.Context(), "loan", due))
 	do(api.MarkAllPaid(t.Context(), recurring.Bill{ID: "recurring:Phone", Due: due}, recurring.Bill{ID: "recurring:Water", Due: due}))
 	do(api.Skip(t.Context(), "Gym", due.AddDate(0, 1, 0)))
@@ -58,6 +59,11 @@ func TestAMarkSaysWhichBill(t *testing.T) {
 	}
 	if got := list("water"); !slices.Equal(got, want[2:3]) {
 		t.Errorf("the search finds %q", got)
+	}
+	// "Gym will be back" sounded as if the bill had been deleted.
+	marked, err := page.Plan(t.Context(), first.EntryID)
+	if err != nil || marked.Effect != activity.Changed || marked.Change.Name != "Gym" {
+		t.Errorf("the Undo of the first mark says %q about %q, %v", marked.Effect, marked.Change.Name, err)
 	}
 	// What somebody else wrote over the list says nothing about the last mark any more, and nothing breaks.
 	f.Store.Write(t, "appkv", "cashflux:occurrences:paid", "{")
