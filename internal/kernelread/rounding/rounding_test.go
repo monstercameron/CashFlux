@@ -105,7 +105,7 @@ func TestNoCommandTurnsTheSecondOneOn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := kerneltest.New(t, func(c *kernel.Config) { c.Invariants = []kernel.Hook{rounding.Once()} })
-			kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip"})
+			kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: money.New(1000_00, "USD"), CurrentAmount: money.New(0, "USD")})
 			if test.before != "{}" {
 				seedBoth(t, f, test.before, both)
 			}
