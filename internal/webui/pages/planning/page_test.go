@@ -538,6 +538,33 @@ func TestALateAnswerDoesNotBringTheTriedYearBack(t *testing.T) {
 	says(t, s, "after you stop working in 2051.")
 }
 
+// The answer about one year comes when the field already says another. The page never shows the first.
+func TestALateAnswerIsNotShownForAnotherYear(t *testing.T) {
+	b := household(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var times atomic.Int32
+	b.retirement = func(v *planning.Retirement) {
+		if v.Used.Year != nil && *v.Used.Year == 2056 && times.Add(1) == 1 {
+			close(asked)
+			<-answer
+		}
+	}
+	s := b.open(t, "/planning?view=retirement")
+	says(t, s, "after you stop working in 2051.")
+	s.Fill("Stop working in", "2056")
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nobody asked about 2056")
+	}
+	s.Fill("Stop working in", "2057")
+	close(answer)
+	says(t, s, "after you stop working in 2057.")
+	if n := times.Load(); n != 1 {
+		t.Errorf("the page asked %d times about 2056, and only the sheet had to", n)
+	}
+}
+
 func TestAddWhatWasKept(t *testing.T) {
 	b := household(t)
 	b.retirement = func(v *planning.Retirement) {

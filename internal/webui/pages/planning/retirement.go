@@ -130,20 +130,17 @@ func (r *retiring) trying(ctx context.Context, value rx.Getter[planning.Retireme
 		Result: func(ctx context.Context, draft assumed) ([]design.Sentence, error) {
 			saved := r.data.Peek().Saved
 			if reflect.DeepEqual(draft, assumedIn(saved)) {
-				r.tried.Set(nil)
+				design.WhenHeard(ctx, func() { r.tried.Set(nil) })
 				return nil, nil
 			}
 			asked := draft.stamped(saved.Stamp)
 			_, err := r.area.Retirement(ctx, &asked)
-			if ctx.Err() != nil {
-				// The person went back, saved or typed on in the meantime. What was asked is over.
-				return nil, ctx.Err()
-			}
+			// A person can go back, save or type on in the meantime. Then this is not heard.
 			if errors.Is(err, kernel.ErrInvalid) {
-				r.tried.Set(nil)
+				design.WhenHeard(ctx, func() { r.tried.Set(nil) })
 				return nil, err
 			}
-			r.tried.Set(&asked)
+			design.WhenHeard(ctx, func() { r.tried.Set(&asked) })
 			return nil, nil
 		},
 		Save:      func(ctx context.Context, draft assumed) (kernel.Receipt, error) { return r.saving(draft)(ctx) },

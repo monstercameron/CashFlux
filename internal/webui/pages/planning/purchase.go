@@ -77,11 +77,7 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 			}
 		},
 		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
-			err := planning.CheckTried("price", w.Price)
-			if err != nil {
-				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
-			}
-			return nil, err
+			return nil, planning.CheckTried("price", w.Price)
 		},
 		Tried: func(w wish) {
 			if planning.CheckTried("price", w.Price) != nil {

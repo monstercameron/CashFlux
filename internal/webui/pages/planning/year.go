@@ -179,12 +179,7 @@ func (p *planner) trimming(ctx context.Context, first planning.Year) h.Node {
 				func(v trim) *money.Money { return v.Less }, func(v *trim, less *money.Money) { v.Less = less }, func(trim) string { return first.Now.Amount.Currency })}
 		},
 		Result: func(_ context.Context, v trim) ([]design.Sentence, error) {
-			err := planning.CheckTried("less", v.Less)
-			invalid.Set(err != nil)
-			if err != nil {
-				p.try(viewYear, map[string]string{amountKey: ""})
-			}
-			return nil, err
+			return nil, planning.CheckTried("less", v.Less)
 		},
 		Tried: func(v trim) {
 			if planning.CheckTried("less", v.Less) != nil {
