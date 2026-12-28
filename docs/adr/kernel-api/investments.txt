@@ -297,8 +297,7 @@ Rows[]Fee
 Missing[]Fee
 // Unknown is how many those are.
 Unknownint
-// Unpriced are the holdings with a fee and without a price, by name. What they take is not known and is not in
-// Yearly.
+// Unpriced are the holdings with a fee and without a price, by name. Yearly leaves them out.
 Unpriced[]Fee
 }
 type Form struct {

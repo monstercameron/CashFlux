@@ -585,8 +585,7 @@ type Fees struct {
 	Missing []Fee
 	// Unknown is how many those are.
 	Unknown int
-	// Unpriced are the holdings with a fee and without a price, by name. What they take is not known and is not in
-	// Yearly.
+	// Unpriced are the holdings with a fee and without a price, by name. Yearly leaves them out.
 	Unpriced []Fee
 }
 
