@@ -110,7 +110,7 @@ func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 		{engineenv.CreditVarNames[0], len(engineenv.CreditVarNames) + 1},     // and the estimate of the score
 		{"assistant_spend_mtd", len(assistantFlowNames)},
 		{"assistant_highlights", 1},
-		{"budget_food_percent", 3}, // the limit and the spending of one budget, and what is left of all
+		{"budget_food_percent", 5}, // the limit and the spending of one budget and of the everyday amount, and what is left of all
 	}
 	left := all
 	for _, g := range groups {

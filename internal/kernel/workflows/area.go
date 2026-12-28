@@ -219,7 +219,11 @@ func (a area) Form(ctx context.Context, seed Seed) (Form, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Figures = d.words.list()
+		named := ""
+		if out.Draft.Only != nil {
+			named = out.Draft.Only.Name
+		}
+		out.Figures = d.words.list(named)
 		return out, v.choices(&out)
 	})
 	form.CanEdit = a.canEdit()

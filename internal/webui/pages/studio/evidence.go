@@ -111,7 +111,7 @@ func lineRows(ctx context.Context, shown studio.Shown) h.Node {
 func recordRows(ctx context.Context, shown studio.Shown) h.Node {
 	rows := make([]design.Row, len(shown.Rows))
 	for i, record := range shown.Rows {
-		row := design.Row{ID: record.ID, Title: record.Title, Href: recordHref(shown.Link.Of, record.ID)}
+		row := design.Row{ID: record.ID, Title: design.BudgetName(ctx, record.ID, record.Title), Href: recordHref(shown.Link.Of, record.ID)}
 		if !record.Day.IsZero() {
 			row.Facts = append(row.Facts, design.Fact{Text: design.DayAlone(ctx, record.Day, shown.Today)})
 		}

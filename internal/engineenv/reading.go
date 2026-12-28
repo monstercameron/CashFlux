@@ -9,6 +9,7 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -349,7 +350,7 @@ func (r *Reading) rest() map[string]float64 {
 		"txns_unreviewed":       float64(unreviewedCount(d.Transactions)),
 		"txns_review_queue":     float64(reviewqueue.Count(d.Transactions)),
 		"members":               float64(len(d.Members)),
-		"budgets":               float64(len(d.Budgets)),
+		"budgets":               float64(budgeting.InForce(len(d.Budgets), d.HouseholdMethod, d.Everyday, d.Now)),
 		"goals":                 float64(len(d.Goals)),
 		"tasks":                 float64(len(d.Tasks)),
 	}

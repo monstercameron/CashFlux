@@ -17,7 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// In the Flex method the everyday amount is the only budget. Home, Health, Notifications and the assistant judge
+// In the Flex method the everyday amount is the only budget. Home, Health, Studio, Notifications and the assistant judge
 // it as the page of budgets does, and not the old budget for food, which is far over. That one counts again
 // after a change of the method.
 func TestTheEverydayAmountIsTheBudgetEverywhere(t *testing.T) {
@@ -87,6 +87,7 @@ func TestTheEverydayAmountIsTheBudgetEverywhere(t *testing.T) {
 				want = budgetsSaid{standing: budgets.Unknown}
 			}
 			want.check(t, said)
+			checkStudio(t, h, page)
 
 			// With another method the budget for food is what counts, as before.
 			if _, err := h.Budgets.SetMethod(t.Context(), budgets.Simple); err != nil {
@@ -97,6 +98,10 @@ func TestTheEverydayAmountIsTheBudgetEverywhere(t *testing.T) {
 				return // the budget for food cannot be worked out without the rate
 			}
 			budgetsSaid{rows: []string{old}, standing: budgets.OverLimit, amount: 200_00}.check(t, said)
+			if page, err = h.Budgets.Page(t.Context(), budgets.View{From: utcOn(2026, 3, 1), To: utcOn(2026, 3, 31)}); err != nil {
+				t.Fatal(err)
+			}
+			checkStudio(t, h, page)
 		})
 	}
 }

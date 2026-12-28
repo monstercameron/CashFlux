@@ -66,7 +66,7 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	if err != nil {
 		return err
 	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(tx)
 	if err != nil {
 		return err
 	}

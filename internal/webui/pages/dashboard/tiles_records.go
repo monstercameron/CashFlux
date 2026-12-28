@@ -109,7 +109,13 @@ func (p *home) budgetsTile(ctx context.Context) design.Tile {
 		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Budgets != nil && s.Tiles.Budgets.Total == 0 },
-			text: always("web.dashboard.budgets.none"), add: "web.dashboard.budgets.add", href: "/budgets?open=new",
+			text: always("web.dashboard.budgets.none"), add: "web.dashboard.budgets.add",
+			other: func(s sheet) (add, href string) {
+				if s.Tiles.Budgets.Everyday {
+					return "web.dashboard.budgets.everyday", "/budgets?open=" + budgets.EverydayID
+				}
+				return "web.dashboard.budgets.add", "/budgets?open=new"
+			},
 		}),
 		Says: func(t *rx.Track) *design.Sentence { return sayBudgets(ctx, tile(t)) },
 		Body: func(ctx context.Context) h.Node {

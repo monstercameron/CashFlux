@@ -3,6 +3,8 @@
 package budgeting
 
 import (
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -18,6 +20,18 @@ func OneByOne(budgets []domain.Budget, method Methodology) []domain.Budget {
 		return nil
 	}
 	return budgets
+}
+
+// InForce counts the budgets that hold on a day. budgets is how many there are; in the flex method the everyday
+// amount is the only one, once it is set.
+func InForce(budgets int, method Methodology, everyday FlexPlan, day time.Time) int {
+	switch {
+	case method != MethodFlex:
+		return budgets
+	case everyday.In(day).IsPositive():
+		return 1
+	}
+	return 0
 }
 
 // EverydayBudget returns the everyday amount of the flex method as a budget of the month that the view looks

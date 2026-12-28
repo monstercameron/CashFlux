@@ -118,7 +118,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(r)
 	if err != nil {
 		return nil, err
 	}

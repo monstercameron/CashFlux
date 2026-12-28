@@ -6,6 +6,7 @@ package dashboard_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -254,5 +255,27 @@ func TestAttentionActionsHaveDistinctAccessibleNames(t *testing.T) {
 	}
 	if labels[0] == labels[1] {
 		t.Errorf("duplicate accessible names on Home attention actions: %v", labels)
+	}
+}
+
+// In the flex method the everyday amount is the budget, whatever budgets there are from before. Without it the
+// tile leads to where it is set.
+func TestWithoutAnEverydayAmount(t *testing.T) {
+	h := household(t)
+	if _, err := h.Do(t.Context(), kernel.Command{Name: "test.flex", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		now, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		now.BudgetMethodology = "flex"
+		return errors.Join(kernel.PutSettings(tx, now), kernel.SetValue(tx, kernel.SettingValues, "cashflux:onboard-dismissed", "1"))
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	s.WaitFor("what is missing", has(s, "Decide what a month may cost, and see here how it goes."))
+	leads(t, s, "Set the amount", "/budgets?open=everyday")
+	if strings.Contains(s.Text(), "Groceries is") {
+		t.Error("Home speaks of a budget that does not count")
 	}
 }

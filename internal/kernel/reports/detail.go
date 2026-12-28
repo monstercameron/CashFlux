@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
@@ -197,7 +198,7 @@ func (r *report) elsewhere(a asked, out *Detail) error {
 	if len(a.all) > 1 || out.CategoryID == "" || out.CategoryID == None || out.Income {
 		return nil
 	}
-	budgets, err := kernel.List(r.r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(r.r)
 	if err != nil {
 		return err
 	}

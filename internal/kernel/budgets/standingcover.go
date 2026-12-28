@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // standingCovers is the command that does the covers that repeat. The history knows its work by it.
@@ -23,7 +24,9 @@ const standingCovers = "budgets.applyStandingCovers"
 
 func (s service) ApplyStandingCovers(ctx context.Context) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: standingCovers, Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
-		budgets, err := kernel.List(tx, kernel.Budgets)
+		// In the flex method no single budget holds, so none is covered from another. After a change of the method
+		// the cover of the period then present is done.
+		budgets, err := kernelread.HeldBudgets(tx)
 		if err != nil {
 			return err
 		}

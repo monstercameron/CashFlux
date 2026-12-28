@@ -371,6 +371,9 @@ func Vars(d Data) map[string]float64 {
 			atoms[base.Prefix+field] = true
 		}
 	}
+	for _, field := range BudgetVarFields {
+		atoms[EverydayVarPrefix+field] = true
+	}
 	for _, name := range BillsSmartVarNames {
 		atoms[name] = true
 	}
@@ -508,6 +511,12 @@ func computeAtoms(d Data) map[string]float64 {
 // over each budget's own period, in major units of the base currency. The daily_allowance molecule (BG8)
 // divides it by days_left. One budget that cannot be worked out leaves no sum to state.
 func addRemainingDiscretionary(out map[string]float64, d Data, major func(int64) float64) {
+	if d.HouseholdMethod == budgeting.MethodFlex {
+		if everyday, ok := d.BudgetInput().EverydayBudget(); ok && everyday.Valid {
+			out["remaining_discretionary"] = major(max(everyday.Status.Remaining.Amount, 0))
+		}
+		return
+	}
 	var remaining int64
 	for _, b := range d.Budgets {
 		bs, be := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)
@@ -1353,8 +1362,17 @@ func addAccountFlowVars(out map[string]float64, d Data, major func(int64) float6
 // are disambiguated with a numeric suffix (…_2, …_3) in stable budget order.
 // Failed spending leaves its derived variables absent, so formulas and task
 // conditions cannot mistake unknown spending for a real zero. The limit remains known.
+//
+// In the flex method only the everyday amount is a budget. It has the same fields under
+// EverydayVarPrefix, and the single budgets have no values.
 func addBudgetVars(out map[string]float64, d Data, major func(int64) float64) {
-	for _, base := range BudgetVarBases(d.Budgets) {
+	if everyday, ok := d.BudgetInput().EverydayBudget(); ok && everyday.Valid {
+		limit, spent := major(everyday.Status.Limit.Amount), major(everyday.Status.Spent.Amount)
+		out[EverydayVarPrefix+"limit"], out[EverydayVarPrefix+"spent"] = limit, spent
+		out[EverydayVarPrefix+"remaining"], out[EverydayVarPrefix+"over"] = limit-spent, max(spent-limit, 0)
+		out[EverydayVarPrefix+"percent"] = spent / limit * 100 // there is no everyday amount of zero
+	}
+	for _, base := range BudgetVarBases(budgeting.OneByOne(d.Budgets, d.HouseholdMethod)) {
 		observation := observeBudget(base.Budget, d, major)
 		out[base.Prefix+"limit"] = observation.Limit
 		if !observation.SpendingKnown {
@@ -1371,6 +1389,19 @@ func addBudgetVars(out map[string]float64, d Data, major func(int64) float64) {
 // budget "Groceries" contributes budget_groceries_limit / _spent / _remaining / _over
 // / _percent. Shared with the widget/formula catalog so the picker matches the surface.
 var BudgetVarFields = []string{"limit", "spent", "remaining", "over", "percent"}
+
+// EverydayVarPrefix starts the variables of the everyday amount of the flex method. No single budget can have
+// them, whatever it is called.
+const EverydayVarPrefix = "everyday_"
+
+// BudgetInput returns what evaluating a budget the way the page Budgets does needs.
+func (d Data) BudgetInput() budgeting.ViewInput {
+	return budgeting.ViewInput{
+		Ledger: &d.Ledger, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: d.Recurring,
+		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod, Everyday: d.Everyday,
+		Period: budgeting.ViewPeriod{Anchor: d.Now, Now: d.Now.Add(12 * time.Hour), WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
+	}
+}
 
 // BudgetVarBase pairs a budget with the disambiguated variable prefix its values are
 // keyed under ("budget_<slug>_"). It is the single source of truth for per-budget

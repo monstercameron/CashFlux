@@ -322,7 +322,7 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 // prices lists the items that became more expensive. Each is compared in its own currency, because
 // a change of the exchange rate is not a change of the price.
 func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceRise, error) {
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(r)
 	if err != nil {
 		return nil, err
 	}

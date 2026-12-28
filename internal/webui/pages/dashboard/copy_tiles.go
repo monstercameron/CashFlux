@@ -54,6 +54,7 @@ var tileMessages = map[string]string{
 	"web.dashboard.budgets.none":      "Decide what a month may cost, and see here how it goes.",
 	"web.dashboard.budgets.partial":   "What was spent in {currencies} is left out, because there is no exchange rate.",
 	"web.dashboard.budgets.add":       "Add budget",
+	"web.dashboard.budgets.everyday":  "Set the amount",
 	"web.dashboard.budgets.all":       "All budgets",
 	"web.dashboard.budgets.all.count": "All {count} budgets",
 	"web.dashboard.budgets.risk":      "Only budgets near or over their limit",

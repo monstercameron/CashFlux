@@ -142,6 +142,8 @@ type Block struct {
 
 // Row is one record in a list.
 type Row struct {
+	// ID and Title are those of the record. The everyday amount of the flex method is the budget
+	// budgeting.EverydayID and has no title: a page names it in the language of the person.
 	ID, Title string
 	// About is the category of a transaction, otherwise the account it belongs to. It may be empty.
 	About string

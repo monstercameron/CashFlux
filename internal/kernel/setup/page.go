@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
@@ -56,7 +57,11 @@ func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) 
 			out.Starters = slices.Clone(starters)
 		}
 	}
-	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], f.records[kernel.Budgets.Table()], f.records[kernel.Goals.Table()]) {
+	budgets, err := kernelread.BudgetsInForce(r, f.records[kernel.Budgets.Table()], today)
+	if err != nil {
+		return Page{}, err
+	}
+	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], budgets, f.records[kernel.Goals.Table()]) {
 		if !step.Done && step.ID != firststeps.FirstAccount {
 			out.Ahead = append(out.Ahead, FirstStep(step.ID))
 		}

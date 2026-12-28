@@ -341,7 +341,26 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 	categories, end := m.below(limits.CategoryID), dateutil.AddMonths(dateutil.MonthStart(m.today), 1)
 	var rows []record
 	var missing []string
-	for _, budget := range m.records.Data.Budgets {
+	add := func(budget domain.Budget, status budgeting.Status) error {
+		spent, limit := status.Spent, status.Limit
+		row := record{
+			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: status.Percent},
+			kind: string(budget.Period), category: m.categoryName(budget.CategoryID),
+		}
+		err := m.valued(&row)
+		rows = append(rows, row)
+		return err
+	}
+	// The everyday amount is about no category more than about another, so a list of one leaves it out.
+	if everyday, ok := input.EverydayBudget(); ok && categories == nil && who.owns(everyday.Budget.OwnerID) {
+		missing = append(missing, everyday.NoRate...)
+		if everyday.Valid {
+			if err := add(everyday.Budget, everyday.Status); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	for _, budget := range budgeting.OneByOne(m.records.Data.Budgets, input.HouseholdMethod) {
 		if !who.owns(budget.OwnerID) || categories != nil && !slices.ContainsFunc(budget.TrackedCategoryIDs(), func(id string) bool { return categories[id] }) {
 			continue
 		}
@@ -359,16 +378,9 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 			missing = append(missing, lacks...)
 			continue
 		}
-		status := view.Status.Stands()
-		spent, limit := status.Spent, status.Limit
-		row := record{
-			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: status.Percent},
-			kind: string(budget.Period), category: m.categoryName(budget.CategoryID),
-		}
-		if err := m.valued(&row); err != nil {
+		if err := add(budget, view.Status.Stands()); err != nil {
 			return nil, nil, err
 		}
-		rows = append(rows, row)
 	}
 	slices.SortStableFunc(rows, func(a, b record) int { return b.Used - a.Used })
 	return rows, union(missing), nil

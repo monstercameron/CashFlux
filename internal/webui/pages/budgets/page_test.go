@@ -458,3 +458,23 @@ func TestAFailedPlanKeepsNoRoomForAnAnswer(t *testing.T) {
 		t.Errorf("%d answers still keep their room", got)
 	}
 }
+
+// With one amount for everything there is no budget to add. The first steps, Help and the search all lead to the
+// form for a new budget, and it is the everyday amount that opens there.
+func TestAskingForABudgetOpensTheEverydayAmount(t *testing.T) {
+	app, api := household(t)
+	if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?open=new")
+	s.WaitFor("the everyday amount", has(s, "Save amount", "Leave it empty to set no amount."))
+	if strings.Contains(s.Text(), "Add budget") {
+		t.Error("a budget is offered that would not count")
+	}
+	app.Identity.Become(domain.RoleViewer)
+	s = open(t, app, api, "/budgets?open=new")
+	s.WaitFor("the page", has(s, "Everyday spending"))
+	if !closed(s)() {
+		t.Error("a form opened for somebody who may only look")
+	}
+}

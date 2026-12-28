@@ -91,6 +91,7 @@ func unrated(d engineenv.Data) []string {
 	for _, b := range d.Budgets {
 		use(b.Limit)
 	}
+	use(d.Everyday.In(d.Now))
 	for _, g := range d.Goals {
 		use(g.TargetAmount, g.CurrentAmount)
 		for _, part := range g.Allocations {

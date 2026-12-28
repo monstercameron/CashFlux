@@ -72,7 +72,7 @@ func OpenFor(r Records, memberID string) (*Source, error) {
 	}
 	s.whole, s.ofWhole = whole, map[string]bool{}
 	for name, about := range whole.builtIn {
-		if about.Of != "" && about.Subject != OfFields && !r.defines(name) {
+		if (about.Of != "" && about.Subject != OfFields || everydayFigure(about, r.Data)) && !r.defines(name) {
 			s.builtIn[name], s.ofWhole[name] = about, true
 		}
 	}

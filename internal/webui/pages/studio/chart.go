@@ -50,7 +50,7 @@ func course(shown studio.Shown) []design.DayAmount {
 func shareBar(ctx context.Context, shown studio.Shown) h.Node {
 	parts := make([]charts.Share, len(shown.Slices))
 	for i, slice := range shown.Slices {
-		name := slice.Name
+		name := design.BudgetName(ctx, slice.ID, slice.Name)
 		if slice.Rest {
 			name = i18n.T(ctx, "web.studio.chart.rest")
 		}

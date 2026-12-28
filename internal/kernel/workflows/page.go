@@ -170,6 +170,9 @@ func readNames(r kernel.Reader, now time.Time) (names, error) {
 			n.general[base.Prefix+field] = true
 		}
 	}
+	for _, field := range engineenv.BudgetVarFields {
+		n.general[engineenv.EverydayVarPrefix+field] = true
+	}
 	for _, name := range workflow.TransactionVariableNames() {
 		delete(n.general, name)
 		n.transaction[name] = true

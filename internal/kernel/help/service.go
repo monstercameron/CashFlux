@@ -4,9 +4,11 @@ package help
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/setup"
 )
 
@@ -36,7 +38,7 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		if err != nil || sample == set || !s.k.Allows(kernel.EditRecords) {
 			return page, err
 		}
-		steps, archived, err := firstSteps(r)
+		steps, archived, err := firstSteps(r, s.k.Today())
 		if err != nil {
 			return Page{}, err
 		}
@@ -57,7 +59,7 @@ func (s service) Page(ctx context.Context) (Page, error) {
 }
 
 // firstSteps returns the first steps, and whether every account is archived.
-func firstSteps(r kernel.Reader) ([]setup.FirstState, bool, error) {
+func firstSteps(r kernel.Reader, today time.Time) ([]setup.FirstState, bool, error) {
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, false, err
@@ -74,6 +76,10 @@ func firstSteps(r kernel.Reader) ([]setup.FirstState, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	inForce, err := kernelread.BudgetsInForce(r, len(budgets), today)
+	if err != nil {
+		return nil, false, err
+	}
 	goals, err := kernel.List(r, kernel.Goals)
-	return setup.FirstSteps(accounts, txnCount, len(budgets), len(goals)), setup.AllArchived(accounts), err
+	return setup.FirstSteps(accounts, txnCount, inForce, len(goals)), setup.AllArchived(accounts), err
 }

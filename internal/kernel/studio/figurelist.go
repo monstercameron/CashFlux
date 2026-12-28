@@ -48,9 +48,15 @@ func (m *moment) aboutFigure(name string) Label {
 	return label
 }
 
-// byTitle returns the names of all figures by their titles.
+// byTitle returns the names of all figures by their titles, without the built-in ones that have no meaning with
+// the present method of budgeting.
 func (m *moment) byTitle() []string {
-	names := slices.AppendSeq(slices.Collect(maps.Keys(m.own)), maps.Keys(m.builtIn))
+	names := slices.Collect(maps.Keys(m.own))
+	for name, about := range m.builtIn {
+		if !about.Idle {
+			names = append(names, name)
+		}
+	}
 	titles := make(map[string]string, len(names))
 	for _, name := range names {
 		titles[name] = strings.ToLower(m.label(name).text())

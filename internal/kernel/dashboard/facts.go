@@ -313,19 +313,11 @@ func (f *facts) categoryName(id string) string {
 	return ""
 }
 
-// everydayAmounts is 1 when the flex method has its amount, which is a budget too, and 0 otherwise.
-func (f *facts) everydayAmounts() int {
-	if f.method == budgeting.MethodFlex && f.everyday.In(f.today).IsPositive() { // moment: In is the amount of a month and no zone
-		return 1
-	}
-	return 0
-}
-
 // setupSteps tells which steps the household has taken, whoever is in view.
 func (f *facts) setupSteps() (Setup, error) {
 	dismissed, _, err := kernel.Value(f.r, kernel.SettingValues, keySetupDismissed)
 	done := make(map[setup.First]bool)
-	for _, step := range setup.FirstSteps(f.household, len(f.all), len(f.budgets)+f.everydayAmounts(), len(f.goals)) {
+	for _, step := range setup.FirstSteps(f.household, len(f.all), budgeting.InForce(len(f.budgets), f.method, f.everyday, f.today), len(f.goals)) {
 		done[step.ID] = step.Done
 	}
 	return Setup{

@@ -2336,6 +2336,7 @@
 		"web.dashboard.budgets.all": "Todos los presupuestos",
 		"web.dashboard.budgets.all.count": "Los {count} presupuestos",
 		"web.dashboard.budgets.by": "{amount} de más",
+		"web.dashboard.budgets.everyday": "Fijar el importe",
 		"web.dashboard.budgets.lost": "{budgets} no se pueden calcular sin un tipo de cambio para {currencies}.",
 		"web.dashboard.budgets.lostNoCur": "No se puede calcular {budgets}.",
 		"web.dashboard.budgets.none": "Decide cuánto puede costar un mes y mira aquí cómo va.",

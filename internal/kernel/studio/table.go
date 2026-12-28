@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -22,8 +23,10 @@ const (
 // cell is one column of a row: words, a value or a day. All are empty when the row has nothing there.
 type cell struct {
 	words string
-	value *figures.Value
-	day   time.Time
+	// unnamed is the id of a record that a page has to name.
+	unnamed string
+	value   *figures.Value
+	day     time.Time
 	// lacks is the currency whose exchange rate the value would need.
 	lacks string
 }
@@ -80,6 +83,9 @@ func (m *moment) cell(r record, column string) cell {
 	}
 	switch column {
 	case "name":
+		if r.ID == budgeting.EverydayID && r.Title == "" {
+			return cell{unnamed: r.ID}
+		}
 		return cell{words: r.Title}
 	case "category":
 		return cell{words: r.category}
@@ -397,7 +403,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		}
 		for _, row := range rows {
 			key := m.cell(row, s.By)
-			id := key.words
+			id := cmp.Or(key.words, key.unnamed)
 			if by.Kind == OfDays {
 				if key.day.IsZero() {
 					continue

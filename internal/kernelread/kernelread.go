@@ -99,6 +99,33 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	return in, kernel.Turn(r)
 }
 
+// HeldBudgets lists the budgets that hold one by one. In the flex method there are none: what a page says about
+// a single budget, or offers to do with one, has no meaning then.
+func HeldBudgets(r kernel.Reader) ([]domain.Budget, error) {
+	method, err := BudgetMethod(r)
+	if err != nil {
+		return nil, err
+	}
+	budgets, err := kernel.List(r, kernel.Budgets)
+	return budgeting.OneByOne(budgets, method), err
+}
+
+// BudgetMethod returns how the household budgets.
+func BudgetMethod(r kernel.Reader) (budgeting.Methodology, error) {
+	household, err := kernel.Settings(r)
+	return budgeting.ParseMethodology(household.BudgetMethodology), err
+}
+
+// BudgetsInForce counts the budgets that hold today: budgets, or in the flex method the everyday amount.
+func BudgetsInForce(r kernel.Reader, budgets int, today time.Time) (int, error) {
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return 0, err
+	}
+	plan, err := FlexPlan(r, household)
+	return budgeting.InForce(budgets, budgeting.ParseMethodology(household.BudgetMethodology), plan, today), err
+}
+
 // FlexPlan reads what the household allows for everyday spending in the flex method, month by month.
 func FlexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)

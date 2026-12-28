@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
@@ -105,7 +106,7 @@ func (in look) names(goal domain.Goal, out *Goal) error {
 		item, _ := in.Item(id)
 		out.Bill = &Choice{ID: id, Name: cmp.Or(item.Label, goal.Name)}
 	}
-	budgets, err := kernel.List(in.r, kernel.Budgets)
+	budgets, err := kernelread.HeldBudgets(in.r)
 	if err != nil {
 		return err
 	}

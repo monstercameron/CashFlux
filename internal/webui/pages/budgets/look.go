@@ -128,6 +128,11 @@ func (p *plan) asked(t *rx.Track) asked {
 	}
 	out := asked{panel: panelIn(func(word string) string { return p.rc.Query(t, word) }), day: day, member: view.MemberID}
 	page, _ := p.data.Get(t)
+	if page.Pool != nil && out.panel.adds() && p.canEdit() {
+		// With one amount for everything there is no budget to add. Whoever asks for one, such as the first steps,
+		// gets to the amount.
+		out.panel = panel{verb: openVerb, id: everydayID}
+	}
 	for _, line := range page.Budgets {
 		if line.ID == out.panel.id && (out.day.Before(line.From) || out.day.After(line.To)) {
 			out.day = line.From

@@ -9,11 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
@@ -318,11 +320,16 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if out.Budgeted = out.Kind == Income; out.Budgeted {
 			return out, nil
 		}
+		method, err := kernelread.BudgetMethod(b.r)
+		if err != nil {
+			return Details{}, err
+		}
 		budgets, err := kernel.List(b.r, kernel.Budgets)
 		if err != nil {
 			return Details{}, err
 		}
-		out.Budgeted = slices.ContainsFunc(budgets, func(budget domain.Budget) bool { return covers(b.all, budget)[id] })
+		// The flex method has one amount for all everyday spending and leaves no category without a plan.
+		out.Budgeted = method == budgeting.MethodFlex || slices.ContainsFunc(budgets, func(budget domain.Budget) bool { return covers(b.all, budget)[id] })
 		out.Tax, err = b.taxWith(b.byID[id], v.book, v.base)
 		return out, err
 	})
