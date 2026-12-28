@@ -77,14 +77,14 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 			}
 		},
 		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
-			if w.Price != nil && !w.Price.IsPositive() {
+			err := planning.CheckTried("price", w.Price)
+			if err != nil {
 				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "price", Code: planning.ProblemAmountZero}}}
 			}
-			return nil, nil
+			return nil, err
 		},
 		Tried: func(w wish) {
-			if w.Price != nil && !w.Price.IsPositive() {
+			if planning.CheckTried("price", w.Price) != nil {
 				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
 				return
 			}
@@ -109,15 +109,10 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 		return withoutRate(ctx, b.CanEdit, b.Missing)
 	}
 	var save []widgets.Action
-	short := b.State == planning.PurchaseLater || b.State == planning.PurchaseNever || b.State == planning.PurchaseNotNow
-	if short && b.CanEdit {
+	if month, helps := b.SaveBy(); helps && b.CanEdit {
 		values := url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}
-		target := b.By
-		if target.IsZero() {
-			target = b.Month
-		}
-		if !target.IsZero() {
-			values.Set("by", writeMonth(target))
+		if !month.IsZero() {
+			values.Set("by", writeMonth(month))
 		}
 		save = append(save, widgets.Action{ID: "goal", Label: kit.Msg("web.planning.buy.goal"),
 			Href: "/goals?" + values.Encode()})
@@ -155,7 +150,7 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	if b.State == planning.PurchaseLater {
 		return append(short, say("buy.by", design.Figure("month", design.Month(b.By), design.Plain)))
 	}
-	debts := paysDebts(*b.Pace) && b.Pace.Before.IsPositive()
+	debts := b.Pace.OnlyDebts()
 	if debts && b.Stuck == planning.StuckOverspent {
 		return append(short, say("buy.never.debts", amount("amount", b.Pace.Before), amount("debts", *b.Pace.Debts)))
 	}
@@ -176,19 +171,16 @@ func sooner(b planning.Purchase, until design.Part) []design.Sentence {
 	switch {
 	case b.State == planning.PurchaseLater:
 		return append(out, say("buy.again", month("month", b.By)))
-	case paysDebts(*b.Pace) && b.Pace.Before.IsPositive():
+	case b.Pace.OnlyDebts():
 		return append(out, usualMonth(*b.Pace))
 	}
 	return append(out, say("buy.less."+string(b.Stuck), amount("amount", absMoney(b.Pace.Kept))))
 }
 
-// paysDebts is false as well when Debts puts back interest that was spent and not paid.
-func paysDebts(p planning.Pace) bool { return p.Debts != nil && p.Debts.IsPositive() }
-
 // usualMonth names what a usual month keeps with the figure of Year ahead, and what goes out of it
 // before it can be spent.
 func usualMonth(p planning.Pace) design.Sentence {
-	if !paysDebts(p) {
+	if !p.PaysDebts() {
 		return say("buy.pace", amount("amount", p.Before))
 	}
 	return say("buy.pace.debts", amount("amount", p.Before), amount("debts", *p.Debts))

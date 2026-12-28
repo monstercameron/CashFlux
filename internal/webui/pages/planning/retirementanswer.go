@@ -17,13 +17,14 @@ import (
 
 // suggested offers what the household kept in a year as what it adds, while nothing is added.
 func (r *retiring) suggested(ctx context.Context, v planning.Retirement) []widgets.Action {
-	if v.KeptYear == nil || v.Used.Added != nil && !v.Used.Added.IsZero() {
+	kept := v.Suggested()
+	if kept == nil {
 		return nil
 	}
-	return []widgets.Action{{ID: "kept", Label: kit.Lit(msg(ctx, "old.kept", i18n.Str("amount", whole(*v.KeptYear)))), OnClick: func() {
+	return []widgets.Action{{ID: "kept", Label: kit.Lit(msg(ctx, "old.kept", i18n.Str("amount", whole(*kept)))), OnClick: func() {
 		if r.draft != nil {
 			now := r.draft.Peek()
-			now.Added = v.KeptYear
+			now.Added = kept
 			r.draft.Store().Set(now)
 		}
 	}}}

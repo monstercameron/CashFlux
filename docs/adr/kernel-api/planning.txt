@@ -73,6 +73,11 @@ const YearNoAccount
 const YearNoPace
 const YearSame
 const YearUp
+func (p Pace) OnlyDebts() bool
+func (p Pace) PaysDebts() bool
+func (p Purchase) SaveBy() (month time.Time, helps bool)
+func (r Retirement) Suggested() *money.Money
+func CheckTried(field string, amount *money.Money) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
