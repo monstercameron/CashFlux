@@ -32,7 +32,7 @@ func planTitle(ctx context.Context, page budgets.Page) string {
 		return i18n.T(ctx, "web.budgets.plan.member", i18n.Str("member", page.Member))
 	case free == nil && complete(page.Income, page.CarriedIn, page.Planned, page.Saved):
 		return i18n.T(ctx, "web.budgets.plan.noIncome")
-	case free == nil || spare(page): // the page says at its top what has no job
+	case free == nil || page.Spare(): // the page says at its top what has no job
 		return i18n.T(ctx, "web.budgets.plan.title")
 	case free.IsNegative():
 		return i18n.T(ctx, "web.budgets.plan.over", i18n.Str("amount", design.AmountText(free.Abs())))

@@ -103,6 +103,45 @@ func (w Whole) LeftAfterTransfer() money.Money {
 	return w.Left.Amount
 }
 
+// Over is by how much all budgets together are over, and zero while they are not. More can be gone than was allowed
+// although no transaction says so yet: Standing knows the bills that were paid by transfer.
+func (w Whole) Over() money.Money {
+	left := w.LeftAfterTransfer()
+	switch {
+	case !left.IsNegative() && w.Standing != OverLimit:
+		return money.Zero(left.Currency)
+	case w.By.IsPositive():
+		return w.By
+	}
+	return left.Abs()
+}
+
+// Spare reports that some of the income has no job yet and can still get one.
+func (p Page) Spare() bool {
+	return p.Pool == nil && p.Phase != Past && p.Unassigned != nil && p.Unassigned.IsPositive()
+}
+
+// EarnsNothing reports that a plan for all the income has no income to go by.
+func (p Page) EarnsNothing() bool {
+	return p.MemberID == "" && len(p.IncomeCategoriesGone) == 0 && p.Method == ZeroBased && p.Phase != Past &&
+		p.Income.Complete() && !p.Income.Amount.IsPositive()
+}
+
+// PlanLeft is what the plan still allows, or nil when that is not what the answer is about or nothing is left.
+func (p Page) PlanLeft() *money.Money {
+	switch {
+	case p.Whole != nil:
+		if left := p.Whole.LeftAfterTransfer(); left.IsPositive() && p.Whole.Standing != OverLimit {
+			return &left
+		}
+	case p.Opening.Case == AllFine:
+		return &p.Opening.Left.Amount
+	case p.Opening.Case == FlexLeft:
+		return &p.Opening.Amount.Amount
+	}
+	return nil
+}
+
 // gone adds to what was spent what else is gone. A sum that cannot be held leaves that out, as
 // budgeting.Status.Stands does.
 func gone(spent money.Money, also ...money.Money) money.Money {

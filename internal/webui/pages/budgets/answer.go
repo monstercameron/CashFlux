@@ -55,9 +55,9 @@ func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
 	switch {
 	case page.Opening.Case == budgets.FlexUnset:
 		return []widgets.Action{{ID: "change", Label: kit.Msg("web.budgets.flex.set"), Href: panel{verb: openVerb, id: everydayID}.href()}}
-	case earnsNothing(page):
+	case page.EarnsNothing():
 		return []widgets.Action{{ID: "income", Label: kit.Msg("web.budgets.plan.setIncome"), Href: panel{verb: openVerb, id: rulesID}.href()}}
-	case !spare(page):
+	case !page.Spare():
 		return nil
 	case page.Short != nil && page.Method != budgets.ZeroBased: // There is nothing to give out until the accounts are out of trouble.
 		return nil
@@ -87,12 +87,8 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	after := whole.LeftAfterTransfer()
 	left := design.Figure("amount", design.AmountText(after), design.Plain)
 	paid := design.Word("paid", design.AmountText(whole.PaidByTransfer))
-	switch {
-	case after.IsNegative() || whole.Standing == budgets.OverLimit:
-		over := whole.By
-		if !over.IsPositive() {
-			over = after.Abs()
-		}
+	switch over := whole.Over(); {
+	case !over.IsZero():
 		return []design.Sentence{say("whole.over", design.Figure("amount", design.AmountText(over), design.Bad), design.Word("month", design.Month(page.From)))}
 	case after.IsZero():
 		return []design.Sentence{say("spent", day)}
@@ -145,25 +141,10 @@ func standing(ctx context.Context, page budgets.Page) []design.Sentence {
 	if page.Short == nil {
 		return planned(ctx, page)
 	}
-	if left, some := planLeft(page); some {
-		return []design.Sentence{short(ctx, page, "plan.", design.Word("left", design.AmountText(left)))}
+	if left := page.PlanLeft(); left != nil {
+		return []design.Sentence{short(ctx, page, "plan.", design.Word("left", design.AmountText(*left)))}
 	}
 	return append(planned(ctx, page), short(ctx, page, ""))
-}
-
-// planLeft is what the plan still allows, if that is what the answer is about.
-func planLeft(page budgets.Page) (money.Money, bool) {
-	if page.Whole != nil {
-		left := page.Whole.LeftAfterTransfer()
-		return left, left.IsPositive() && page.Whole.Standing != budgets.OverLimit
-	}
-	switch page.Opening.Case {
-	case budgets.AllFine:
-		return page.Opening.Left.Amount, true
-	case budgets.FlexLeft:
-		return page.Opening.Amount.Amount, true
-	}
-	return money.Money{}, false
 }
 
 // short words what the accounts lack, for everyone or for the member in view.
@@ -246,16 +227,6 @@ func partial(ctx context.Context, page budgets.Page) []design.Sentence {
 	return []design.Sentence{say("partial", design.Word("currencies", joinWords(ctx, slices.Compact(missing))))}
 }
 
-// spare reports that some of the income has no job yet and can still get one.
-func spare(page budgets.Page) bool {
-	return page.Pool == nil && page.Phase != budgets.Past && page.Unassigned != nil && page.Unassigned.IsPositive()
-}
-
-// earnsNothing reports that a plan for all the income has no income to go by.
-func earnsNothing(page budgets.Page) bool {
-	return page.MemberID == "" && len(page.IncomeCategoriesGone) == 0 && page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
-}
-
 // unplanned is about the income without a job. That more was given out than comes in is said below,
 // with what to do about it.
 func unplanned(page budgets.Page) []design.Sentence {
@@ -264,11 +235,11 @@ func unplanned(page budgets.Page) []design.Sentence {
 		out = append(out, design.SayCount("web.budgets.answer.incomeGone", n))
 	}
 	switch free := page.Unassigned; {
-	case earnsNothing(page):
+	case page.EarnsNothing():
 		out = append(out, say("noIncome"))
-	case spare(page) && page.Method == budgets.ZeroBased:
+	case page.Spare() && page.Method == budgets.ZeroBased:
 		out = append(out, say("toPlan.month", design.Figure("amount", design.AmountText(*free), design.Plain), design.Word("month", design.Month(page.From))))
-	case spare(page):
+	case page.Spare():
 		out = append(out, say("toPlan", design.Word("amount", design.AmountText(*free))))
 	case page.Method == budgets.ZeroBased && page.Phase != budgets.Past && free != nil && free.IsZero():
 		out = append(out, allPlanned(page))

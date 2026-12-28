@@ -134,9 +134,13 @@ const ZeroBased
 func (l Line) Gone() money.Money
 func (l Line) Group() Group
 func (l Line) LeftAfterTransfer() money.Money
+func (p Page) EarnsNothing() bool
+func (p Page) PlanLeft() *money.Money
+func (p Page) Spare() bool
 func (s Source) KeepsLast() bool
 func (w Whole) Gone() money.Money
 func (w Whole) LeftAfterTransfer() money.Money
+func (w Whole) Over() money.Money
 func Forget(tx *kernel.Tx, id string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
