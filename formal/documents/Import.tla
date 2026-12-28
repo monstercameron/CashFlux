@@ -8,7 +8,9 @@
 (* the comparison leaves open, and adding books the lines that are new in  *)
 (* one commit. Between any two steps somebody types a payment in by hand,  *)
 (* gives an entry another name, changes its day or amount, or deletes it,  *)
-(* and another file is added or taken back.                                *)
+(* and another file is added or taken back. An import can also be undone   *)
+(* on the page Activity, at once or long after. Then its review is open    *)
+(* again, and what another file has stays all the same.                    *)
 (*                                                                         *)
 (* What a file's line became is remembered: the entry it was booked as, or *)
 (* was found to be. So a changed or deleted entry is still recognized.     *)
@@ -28,12 +30,14 @@
 (*   HandOver    an entry that another import also has passes to it        *)
 (*   JoinedToo   also when the other import had booked it itself, and the  *)
 (*               two entries were joined                                   *)
+(*   GoneAgain   an Undo deletes an entry again that a person had deleted  *)
+(*               before the import brought it, whatever file has it        *)
 (*   OnlyOwn     taking back removes the entries of that import, instead   *)
 (*               of putting back a copy of everything                      *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
-CONSTANTS Remember, AnyFormat, KeepFound, SameIDs, CheckNeed, CheckSeen, HandOver, JoinedToo, OnlyOwn
+CONSTANTS Remember, AnyFormat, KeepFound, SameIDs, CheckNeed, CheckSeen, HandOver, JoinedToo, GoneAgain, OnlyOwn
 
 Files == {"June", "summer"}
 Payments == {"rent", "coffee"}
@@ -52,9 +56,12 @@ VARIABLES
     copy,      \* file -> the ledger before it was added, for a model without OnlyOwn
     apart,     \* ghost: payments that two devices booked from two files, and nobody joined
     deleted,   \* ghost: payments whose entry a person deleted
-    hurt       \* ghost: taking back removed something else
+    last,      \* ghost: the file that was just added, and the ledger before that
+    hurt       \* ghost: taking back removed something else, or an Undo at once did not bring back what was there
 
-vars == <<ledger, state, line, known, copy, apart, deleted, hurt>>
+vars == <<ledger, state, line, known, copy, apart, deleted, last, hurt>>
+
+Never == [file |-> "none", ledger |-> {}]
 
 Is(what, id) == [what |-> what, id |-> id]
 Entry(id) == {e \in ledger : e.id = id}
@@ -94,20 +101,21 @@ Init ==
     /\ copy = [f \in Files |-> {}]
     /\ apart = {}
     /\ deleted = {}
+    /\ last = Never
     /\ hurt = FALSE
 
 Read(f) ==
     /\ state[f] \in {"new", "back"}
     /\ state' = [state EXCEPT ![f] = "open"]
     /\ line' = [line EXCEPT ![f] = [p \in Lines(f) |-> Judge(f, p)]]
-    /\ UNCHANGED <<ledger, known, copy, apart, deleted, hurt>>
+    /\ UNCHANGED <<ledger, known, copy, apart, deleted, last, hurt>>
 
 \* The lines are compared again after something changed. Answers that still hold stay.
 Compare(f) ==
     /\ state[f] = "open"
     /\ \E p \in Lines(f) : ~Current(f, p, line[f][p])
     /\ line' = [line EXCEPT ![f] = [p \in Lines(f) |-> IF Current(f, p, @[p]) THEN @[p] ELSE Judge(f, p)]]
-    /\ UNCHANGED <<ledger, state, known, copy, apart, deleted, hurt>>
+    /\ UNCHANGED <<ledger, state, known, copy, apart, deleted, last, hurt>>
 
 \* A person answers, and knows what is true.
 Answer(f, p) ==
@@ -117,7 +125,7 @@ Answer(f, p) ==
           /\ line' = [line EXCEPT ![f][p] = Is("here", @.id)]
        \/ /\ line[f][p].what = "deleted?"
           /\ \E what \in {"left out", "add again"} : line' = [line EXCEPT ![f][p] = Is(what, Nothing)]
-    /\ UNCHANGED <<ledger, state, known, copy, apart, deleted, hurt>>
+    /\ UNCHANGED <<ledger, state, known, copy, apart, deleted, last, hurt>>
 
 \* Without the check, a line that needs an answer is added all the same, as it used to be.
 Adds(l) == l.what \in {"add", "add again"} \/ Open(l)
@@ -141,6 +149,7 @@ Add(f, devices) ==
          ELSE @[p]]]
     /\ copy' = IF OnlyOwn THEN copy ELSE [copy EXCEPT ![f] = ledger]
     /\ deleted' = deleted \ new
+    /\ last' = [file |-> f, ledger |-> ledger]
     /\ UNCHANGED <<apart, hurt>>
 
 \* Two devices each add one of the files. Neither has heard of the other, and both book what the files share.
@@ -156,6 +165,7 @@ AddApart ==
     /\ copy' = IF OnlyOwn THEN copy ELSE [f \in Files |-> ledger]
     /\ apart' = apart \cup shared
     /\ deleted' = deleted \ UNION {Lines(f) : f \in Files}
+    /\ last' = Never
     /\ UNCHANGED hurt
 
 \* A person joins the two entries of a payment. What pointed at the one that goes points at the other one.
@@ -167,38 +177,56 @@ Join(p) ==
         /\ line' = [f \in Files |-> [q \in Lines(f) |-> [line[f][q] EXCEPT !.id = now(@)]]]
         /\ known' = [f \in Files |-> [q \in Payments |-> {now(id) : id \in known[f][q]}]]
         /\ apart' = apart \ {p}
+        /\ last' = Never
         /\ UNCHANGED <<state, copy, deleted, hurt>>
 
-\* The entries that were changed since can be kept.
-TakeBack(f, keepChanged) ==
+\* What ends with an import. passed are the payments whose entry another import has as well, and stay are those
+\* that a person wants to keep.
+Others(f, p) == {g \in Files \ {f} : /\ state[g] = "done" /\ p \in Lines(g) /\ line[g][p].id = line[f][p].id
+                                     /\ (JoinedToo \/ line[g][p].what = "here")}
+Own(f) == {p \in Lines(f) : line[f][p].what \in {"add", "add again"} /\ There(line[f][p].id)}
+
+Leaves(f, passed, stay, undo) ==
     LET id(p) == line[f][p].id
-        own == {p \in Lines(f) : line[f][p].what \in {"add", "add again"} /\ There(id(p))}
-        others(p) == {g \in Files \ {f} : /\ state[g] = "done" /\ p \in Lines(g) /\ line[g][p].id = id(p)
-                                           /\ (JoinedToo \/ line[g][p].what = "here")}
-        passed == IF HandOver THEN {p \in own : others(p) # {}} ELSE {}
-        kept == IF keepChanged THEN {p \in own : \E e \in Entry(id(p)) : e.looks # "same"} ELSE {}
-        gone == own \ (passed \cup kept)
-        heir(p) == CHOOSE g \in others(p) : TRUE
+        gone == Own(f) \ (passed \cup stay)
+        heir(p) == CHOOSE g \in Others(f, p) : TRUE
     IN
     /\ state[f] = "done"
     /\ ledger' = IF OnlyOwn THEN {e \in ledger : e.id \notin {id(p) : p \in gone}} ELSE copy[f]
-    /\ state' = [state EXCEPT ![f] = "back"]
     /\ line' = [g \in Files |-> [p \in Lines(g) |->
          IF p \in passed /\ heir(p) = g THEN Is("add", id(p)) ELSE line[g][p]]]
     /\ known' = [g \in Files |-> [p \in Payments |->
-         IF p \in gone THEN known[g][p] \ {id(p)}
+         IF undo /\ p \in gone /\ line[f][p].what = "add again" THEN known[g][p] \* it is a deleted one again
+         ELSE IF p \in gone THEN known[g][p] \ {id(p)}
          ELSE IF ~KeepFound /\ p \in Lines(f) THEN {}
          ELSE known[g][p]]]
-    /\ hurt' = (hurt \/ \E e \in ledger \ ledger' : e.id \notin {id(p) : p \in own})
     \* What a person had deleted before this import brought it back is deleted again.
     /\ deleted' = deleted \cup {p \in gone : line[f][p].what = "add again"}
+    /\ hurt' = (hurt \/ (\E e \in ledger \ ledger' : e.id \notin {id(p) : p \in Own(f)})
+                    \/ (undo /\ last.file = f /\ ledger' # last.ledger))
+    /\ last' = Never
     /\ UNCHANGED <<copy, apart>>
+
+Changed(f) == {p \in Own(f) : \E e \in Entry(line[f][p].id) : e.looks # "same"}
+
+\* The entries that were changed since can be kept.
+TakeBack(f, keepChanged) ==
+    /\ Leaves(f, IF HandOver THEN {p \in Own(f) : Others(f, p) # {}} ELSE {}, IF keepChanged THEN Changed(f) ELSE {}, FALSE)
+    /\ state' = [state EXCEPT ![f] = "back"]
+
+\* The Undo of Activity. What another import had passed on and a person changed since stays as well.
+Undo(f) ==
+    /\ \E keepChanged \in BOOLEAN :
+         Leaves(f, IF HandOver THEN {p \in Own(f) : Others(f, p) # {} /\ (GoneAgain => line[f][p].what # "add again")} ELSE {},
+                IF keepChanged THEN Changed(f) ELSE {}, TRUE)
+    /\ state' = [state EXCEPT ![f] = "open"]
 
 \* Somebody types in what they do not see. They may call it something else than the bank does.
 Type(p, looks) ==
     /\ \A e \in ledger : e.payment # p
     /\ ledger' = ledger \cup {[id |-> Typed(p), payment |-> p, looks |-> looks]}
     /\ deleted' = deleted \ {p}
+    /\ last' = Never
     /\ UNCHANGED <<state, line, known, copy, apart, hurt>>
 
 \* An entry gets another name or, once a file has confirmed it, another day or amount.
@@ -206,11 +234,13 @@ Change(e, looks) ==
     /\ e.looks # looks
     /\ looks = "changed" => \E f \in Files : e.id \in known[f][e.payment]
     /\ ledger' = (ledger \ {e}) \cup {[e EXCEPT !.looks = looks]}
+    /\ last' = Never
     /\ UNCHANGED <<state, line, known, copy, apart, deleted, hurt>>
 
 Delete(e) ==
     /\ ledger' = ledger \ {e}
     /\ deleted' = deleted \cup {e.payment}
+    /\ last' = Never
     /\ UNCHANGED <<state, line, known, copy, apart, hurt>>
 
 Next ==
@@ -218,6 +248,7 @@ Next ==
          \/ Read(f) \/ Compare(f)
          \/ \E p \in Lines(f) : Answer(f, p)
          \/ \E devices \in {1, 2} : Add(f, devices)
+         \/ Undo(f)
          \/ \E keepChanged \in BOOLEAN : TakeBack(f, keepChanged)
     \/ AddApart
     \/ \E p \in Payments : Join(p)
@@ -236,6 +267,6 @@ NeverSilent == \A f \in Files : state[f] = "done" => \A p \in Lines(f) :
     \/ p \in deleted
     \/ \E e \in ledger : e.payment = p
 
-\* Taking an import back removes nothing else.
+\* Taking an import back removes nothing else, and an Undo at once brings back what was there.
 OneStepBack == ~hurt
 ====

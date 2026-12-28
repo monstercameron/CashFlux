@@ -134,8 +134,12 @@ func bookedTwice(r kernel.Reader) ([][2]string, error) {
 }
 
 // StandsFor returns a function that says which transaction stands for one now, or "" when it is gone.
-func StandsFor(r kernel.Reader) (func(id string) (string, error), error) {
+// besides are transactions that count as there although they are gone.
+func StandsFor(r kernel.Reader, besides ...string) (func(id string) (string, error), error) {
 	there := map[string]bool{}
+	for _, id := range besides {
+		there[id] = true
+	}
 	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		there[t.ID] = true
 		return nil

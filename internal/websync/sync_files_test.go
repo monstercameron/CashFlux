@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -468,7 +469,8 @@ func TestTwoPaymentsForOneDueDate(t *testing.T) {
 }
 
 // Two files of one format share some days. Both devices book the same payments for these, which is no question:
-// nobody loses the days that only one file has, and what somebody changed after the import stays.
+// nobody loses the days that only one file has, and what somebody changed after the import stays. An Undo in Activity
+// leaves the shared days as well, like "Take back": the other file has them.
 func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
 	raw := homeWithRent(t)
 	early, late := bankLine{50, "Early", -11}, bankLine{2, "Late", -12}
@@ -497,7 +499,11 @@ func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
 		for _, back := range backs {
 			t.Run(c.name+", "+back, func(t *testing.T) {
 				ctx := context.Background()
-				devs := reviewCluster(t, ctx, "files", raw)
+				var others []string
+				if strings.HasPrefix(back, "undo") {
+					others = []string{"c"} // a third device sees it all, and has to end up the same
+				}
+				devs := reviewCluster(t, ctx, "files", raw, others...)
 				a, b := devs[0], devs[1]
 				before := len(a.data().Transactions)
 				a.addFile(ctx, "long", "chk", bankCSV(append([]bankLine{early}, statement...)...), nil)
@@ -541,9 +547,6 @@ func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
 					}
 					meet(ctx, t, devs)
 					ds := a.data()
-					if back == "undo long first" && i == 0 {
-						want[0] = 1 // the shared days are those of the long file, as on one device
-					}
 					if n := len(ds.Transactions) - before; n != want[i] {
 						t.Errorf("%d payments are left without %s, want %d", n, id, want[i])
 					}

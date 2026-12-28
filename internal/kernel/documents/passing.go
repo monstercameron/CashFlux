@@ -36,7 +36,7 @@ func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
 }
 
 // heirsOf returns, by the id of a transaction, an import that found it there, or whose own transaction was joined
-// with it.
+// with it. An Undo may have removed the transactions already.
 func heirsOf(tx *kernel.Tx, except string, own map[string]bool) (map[string]*imported, error) {
 	out := map[string]*imported{}
 	if len(own) == 0 {
@@ -46,7 +46,7 @@ func heirsOf(tx *kernel.Tx, except string, own map[string]bool) (map[string]*imp
 	if err != nil {
 		return nil, err
 	}
-	now, err := kernelread.StandsFor(tx)
+	now, err := kernelread.StandsFor(tx, sortedKeys(own)...)
 	if err != nil {
 		return nil, err
 	}
