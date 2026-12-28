@@ -28,7 +28,8 @@ import (
 // purchase comes, and interest counts what was owed by then. After two devices met it has to be what one device
 // gives on which somebody did all of it. So the commands of one side are done again after those of the other one,
 // each at its time, by a kernel with the same reactions as in the app. Where the history does not say any more what
-// a command did, the repairs of loans and goals work with what both sides had.
+// a command did, the repairs of loans and goals work with what both sides had. formal/goals/Meeting.tla has the rule, and
+// formal/workflows/SyncReplay.tla that for an Undo, for what a choice gives up and for what an earlier sync worked out.
 
 // errNotRecorded means that the history does not hold what a command did.
 var errNotRecorded = errors.New("syncengine: the values of a command are gone")
