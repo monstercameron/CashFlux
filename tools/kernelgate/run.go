@@ -833,7 +833,7 @@ func checkLean(update bool) (string, []string) {
 		theorems += bytes.Count(text, []byte("\ntheorem "))
 	}
 	if out, err := command(leanDir, nil, lake, build...); err != nil || strings.Contains(out, "warning:") {
-		return "", append(problems, tail(out, 40)...)
+		return "", append(append(problems, leanWarnings(out)...), tail(out, 40)...)
 	}
 	target := "vectors"
 	if !update {
@@ -856,6 +856,19 @@ func checkLean(update bool) (string, []string) {
 		problems = append(problems, orphanVectors(filepath.Join(filepath.FromSlash(leanDir), "generate"), vectorsDir)...)
 	}
 	return fmt.Sprintf("%d theorems, test numbers current", theorems), problems
+}
+
+// leanWarnings returns the lines of a build that say what is wrong, each with the line after it. They stand
+// where the file was built, which can be far from the end.
+func leanWarnings(out string) []string {
+	var found []string
+	lines := tail(out, math.MaxInt)
+	for i, line := range lines {
+		if strings.Contains(line, "warning:") || strings.Contains(line, "error:") {
+			found = append(found, lines[i:min(i+2, len(lines))]...)
+		}
+	}
+	return found[:min(len(found), 40)]
 }
 
 // leanBase are the Lean files that belong to no area.
