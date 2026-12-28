@@ -8,7 +8,7 @@
 //     was found to be. That holds after the transaction is renamed, moved to another account,
 //     merged or deleted, and when two devices add the same import.
 //   - Nothing silent. Every line of a file is in exactly one of the four states, and Counts add up
-//     to the lines of the file. Add is refused while one line or question is without an answer.
+//     to the lines of the file. What is not among them, such as a worksheet without payments, is in LeftOut. Add is refused while one line or question is without an answer.
 //   - One step back. Add and TakeBack are one commit each, with everything they cause: links,
 //     splits, set-aside money, tasks and what the rules did.
 //   - Agreed to. ReadWithService sends to an AI service only what an Offer named that a person has just
@@ -154,9 +154,11 @@ type Outcome struct {
 	// NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
 	// a service that is set up can read it as well.
 	NeedsService, ServiceToo bool
-	// Others is how many more imports the file became, because it has as many more accounts. They are
-	// in the list of imports. Those that were taken back do not count.
+	// Others is how many more imports the file became, because it has as many more accounts or worksheets.
+	// They are in the list of imports. Those that were taken back do not count.
 	Others int
+	// Sheets says that they are worksheets, and not accounts that the file names.
+	Sheets bool
 }
 
 // Ask says what a service should do.
@@ -302,7 +304,10 @@ type Review struct {
 	Check *Check
 	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
 	NotCompared *kernel.Notice
-	Lines       Lines
+	// LeftOut says what of the file is in none of its imports, one for each NoticeLeft code. It is on the
+	// first import of a file.
+	LeftOut []kernel.Notice
+	Lines   Lines
 	// ReadsAgain: the file is still there, and AskRead can be asked for once more.
 	ReadsAgain bool
 	// SameIDs are the lines that can all be answered with Same, each with its first Other.
@@ -481,8 +486,9 @@ type Details struct {
 	// FileID is the copy in Files, if there is one.
 	FileID string
 	Check  *Check
-	// NotCompared is as in Review.
+	// NotCompared and LeftOut are as in Review.
 	NotCompared *kernel.Notice
+	LeftOut     []kernel.Notice
 	Lines       Lines
 	// NoLines: it is from an earlier version, which kept only how many there were.
 	NoLines bool

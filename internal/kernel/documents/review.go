@@ -119,7 +119,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
 		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
 		Check: c.balances(in).check(c.account), Columns: c.columns(),
-		NotCompared: in.unchecked(c.account), ReadsAgain: in.readsAgain(),
+		NotCompared: in.unchecked(c.account), LeftOut: in.leftOut(), ReadsAgain: in.readsAgain(),
 	}
 	if in.ReadBy != "" {
 		out.Columns = nil // It was told what to put where.
@@ -172,7 +172,7 @@ func (in *imported) row(account domain.Account) Row {
 
 func (h head) row(account string) Row {
 	out := Row{
-		ID: h.ID, File: h.File, Account: account, Part: h.Part, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
+		ID: h.ID, File: h.File, Account: account, Part: cmp.Or(h.Part, h.Sheet), Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
 		Unread: h.Unread, ReadBy: h.ReadBy, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
 	}
 	if h.finished() {
@@ -313,8 +313,8 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 	}
 	out := Details{
 		Row: in.row(account), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
-		NotCompared: in.unchecked(account),
-		Changed:     len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
+		NotCompared: in.unchecked(account), LeftOut: in.leftOut(),
+		Changed: len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
 	}
 	if !in.live() {
 		out.Changed, out.Ticked = 0, 0

@@ -34,9 +34,15 @@ const DoubtUnreadable
 const Empty
 const Leave
 const No
+const NoticeLeftAbove
+const NoticeLeftPages
+const NoticeLeftSheet
+const NoticeLeftTrades
+const NoticeLeftUndated
 const NoticeNotCompared
 const NoticePassed
 const NoticeTakenBack
+const NoticeUnlinked
 const Orders
 const OwnKey
 const Paid
@@ -225,8 +231,9 @@ AccountIDstring
 // FileID is the copy in Files, if there is one.
 FileIDstring
 Check*Check
-// NotCompared is as in Review.
+// NotCompared and LeftOut are as in Review.
 NotCompared*kernel.Notice
+LeftOut[]kernel.Notice
 LinesLines
 // NoLines: it is from an earlier version, which kept only how many there were.
 NoLinesbool
@@ -343,9 +350,11 @@ Finishedbool
 // NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
 // a service that is set up can read it as well.
 NeedsService, ServiceToobool
-// Others is how many more imports the file became, because it has as many more accounts. They are
-// in the list of imports. Those that were taken back do not count.
+// Others is how many more imports the file became, because it has as many more accounts or worksheets.
+// They are in the list of imports. Those that were taken back do not count.
 Othersint
+// Sheets says that they are worksheets, and not accounts that the file names.
+Sheetsbool
 }
 type Page struct {
 // Today is the household's day.
@@ -425,6 +434,9 @@ SumsSums
 Check*Check
 // NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
 NotCompared*kernel.Notice
+// LeftOut says what of the file is in none of its imports, one for each NoticeLeft code. It is on the
+// first import of a file.
+LeftOut[]kernel.Notice
 LinesLines
 // ReadsAgain: the file is still there, and AskRead can be asked for once more.
 ReadsAgainbool

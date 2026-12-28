@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -288,6 +289,9 @@ func balance(ctx context.Context, sums documents.Sums) string {
 func (r *review) check(ctx context.Context) h.Node {
 	return h.Fragment(
 		h.P(h.Text(func(t *rx.Track) string { return checkText(ctx, r.now(t).Check) })),
+		h.If(func(t *rx.Track) bool { return len(r.now(t).LeftOut) > 0 }, func(ctx context.Context) h.Node {
+			return h.P(h.Text(func(t *rx.Track) string { return leftOut(ctx, r.now(t).LeftOut) }))
+		}),
 		h.If(func(t *rx.Track) bool {
 			now := r.now(t)
 			return now.CanEdit && (now.Check == nil || now.Check.Off == nil)
@@ -295,6 +299,15 @@ func (r *review) check(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "balances"}, Label: kit.Msg("web.documents.check.enter"), Variant: kit.Secondary, OnClick: func() { r.open(lineKey, balancesID) }})
 		}),
 	)
+}
+
+// leftOut says what of the file was not read, so that nobody believes that all of it is there.
+func leftOut(ctx context.Context, notices []kernel.Notice) string {
+	texts := make([]string, len(notices))
+	for i, n := range notices {
+		texts[i] = design.Wording(ctx, n.Code, n.Args...)
+	}
+	return strings.Join(texts, " ")
 }
 
 func checkText(ctx context.Context, check *documents.Check) string {

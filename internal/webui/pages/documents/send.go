@@ -224,7 +224,7 @@ func (s *sending) send(o documents.Offer, again func()) {
 			s.close()
 			return
 		}
-		sayOthers(ctx, outcome.Others)
+		sayOthers(ctx, outcome)
 		if s.onRead != nil {
 			s.onRead(outcome)
 			return

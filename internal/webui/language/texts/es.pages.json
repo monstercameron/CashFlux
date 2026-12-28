@@ -2866,6 +2866,7 @@
 		"web.documents.kind.orders": "Pedidos",
 		"web.documents.kind.receipt": "Recibo",
 		"web.documents.kind.statement": "Extracto",
+		"web.documents.leftOut": "Lo que no se leyó de este archivo",
 		"web.documents.line.bad.amount": "No se puede leer el importe.",
 		"web.documents.line.bad.amountZero": "El importe es cero.",
 		"web.documents.line.bad.currency": "Está en {currency}, y la cuenta no.",
@@ -9927,6 +9928,10 @@
 		"web.documents.others": {
 			"one": "Este archivo tiene {count} cuenta más. Espera en la lista de importaciones.",
 			"other": "Este archivo tiene {count} cuentas más. Esperan en la lista de importaciones."
+		},
+		"web.documents.others.sheets": {
+			"one": "Este archivo tiene {count} hoja más. Espera en la lista de importaciones.",
+			"other": "Este archivo tiene {count} hojas más. Esperan en la lista de importaciones."
 		},
 		"web.documents.review.add": {
 			"one": "Añadir {count} movimiento",

@@ -58,6 +58,9 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 		return nil, false, refuse("file", ProblemKind, f.Name) // It is no receipt.
 	}
 	total := len(source.Lines)
+	for _, sheet := range source.More {
+		total += len(sheet.Lines)
+	}
 	for _, account := range source.Accounts {
 		total += len(account.Transactions)
 		parts = append(parts, fromBank(base, account))
@@ -71,15 +74,29 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 	if len(source.Accounts) > 0 {
 		parts = slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 })
 		parts[len(parts)-1].Cut = source.CutOff
+		parts[0].Omitted = named(source.Omitted)
 		holdOne(parts, f, false)
 		return parts, false, nil
 	}
-	parts = byAccount(base, source)
+	for _, sheet := range append([]statement.Source{source}, source.More...) {
+		parts = append(parts, byAccount(base, sheet)...)
+	}
 	if receipt != nil && source.Separator == 0 && len(parts) == 1 {
 		parts[0].Text = text
 	}
 	holdOne(parts, f, pdf)
 	return parts, false, nil
+}
+
+// named are the parts of a file that were left out, without the whole number of an account.
+func named(omitted []statement.Omitted) []statement.Omitted {
+	out := slices.Clone(omitted)
+	for i := range out {
+		if out[i].What == statement.OmittedTrades {
+			out[i].Name = called(out[i].Name)
+		}
+	}
+	return out
 }
 
 // holdOne keeps the raw file bytes while a single import is unfinished so that Smart+ can read it via Offer.

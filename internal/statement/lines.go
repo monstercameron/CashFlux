@@ -204,7 +204,9 @@ func (s Source) directed(l Layout) bool {
 	})
 }
 
-func (s Source) dayOptions() dayOptions { return dayOptions{serial: s.Spreadsheet, last: s.Last} }
+func (s Source) dayOptions() dayOptions {
+	return dayOptions{serial: s.Spreadsheet, from1904: s.From1904, last: s.Last}
+}
 
 // reader holds what is the same for every line of a file.
 type reader struct {

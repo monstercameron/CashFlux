@@ -84,6 +84,7 @@ var listCopy = i18n.Catalog{
 		"web.documents.did.takeBack":    "Import taken back",
 		"web.documents.did.discard":     "Import thrown away",
 		"web.documents.check":           "Statement",
+		"web.documents.leftOut":         "Not read from this file",
 		"web.documents.check.none":      "This file states no balance to compare with.",
 		"web.documents.check.needEnd":   "Enter the ending balance to compare with.",
 		"web.documents.check.needStart": "Enter the starting balance to compare with.",

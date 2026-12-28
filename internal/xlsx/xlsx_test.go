@@ -272,3 +272,60 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// filesOf is a zip archive with these files.
+func filesOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for name, content := range files {
+		addEntry(w, name, content)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func one(text string) string {
+	return `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>` + text + `</t></is></c></row></sheetData></worksheet>`
+}
+
+func TestAWorkbookHasAllItsSheets(t *testing.T) {
+	const related = `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`
+	files := map[string]string{
+		"xl/workbook.xml": `<workbook ` + related + `><workbookPr date1904="1"/><sheets><sheet name="September" sheetId="2" r:id="b"/>` +
+			`<sheet name="Chart" sheetId="4" r:id="c"/><sheet name="August" sheetId="1" state="hidden" r:id="a"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/><Relationship Id="b" Target="/xl/worksheets/data.xml"/>` +
+			`<Relationship Id="c" Target="chartsheets/sheet1.xml"/></Relationships>`,
+		"xl/worksheets/sheet1.xml": one("aug"), "xl/worksheets/data.xml": one("sep"), "xl/worksheets/sheet10.xml": one("ten"), "xl/worksheets/sheet9.xml": one("nine"),
+		"xl/chartsheets/sheet1.xml": "<chartsheet/>",
+	}
+	book, err := xlsx.Open(filesOf(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range book.Sheets {
+		got = append(got, fmt.Sprint(s.Name, " ", s.Rows[0][0], " ", s.Hidden))
+	}
+	if want := []string{"September sep false", "August aug true", "sheet9 nine false", "sheet10 ten false"}; !slices.Equal(got, want) || !book.From1904 {
+		t.Errorf("got %q, 1904: %v, want %q", got, book.From1904, want)
+	}
+	// Without the list of files the tabs are numbered as their files are.
+	delete(files, "xl/_rels/workbook.xml.rels")
+	files["xl/workbook.xml"] = `<workbook><sheets><sheet name="First"/></sheets></workbook>`
+	if book, err = xlsx.Open(filesOf(t, files)); err != nil || book.Sheets[0].Name != "First" || book.Sheets[0].Rows[0][0] != "aug" || len(book.Sheets) != 4 || book.From1904 {
+		t.Errorf("got %+v, %v", book, err)
+	}
+	for _, name := range []string{"xl/workbook.xml", "xl/worksheets/sheet9.xml", "xl/sharedStrings.xml"} {
+		was := files[name]
+		files[name] = "<broken"
+		if _, err := xlsx.Open(filesOf(t, files)); err == nil {
+			t.Errorf("a damaged %s was passed over", name)
+		}
+		if files[name] = was; was == "" {
+			delete(files, name)
+		}
+	}
+}

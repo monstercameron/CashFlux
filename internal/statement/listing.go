@@ -47,6 +47,12 @@ func isLabelForNumber(text string) bool {
 	return false
 }
 
+// endsMarked reports whether a text ends with a whole number that is written like an amount.
+func endsMarked(text string) bool {
+	found := endsWithWholeOne.FindStringSubmatch(" " + text)
+	return found != nil && markedWhole(found[2])
+}
+
 // listed returns the day, the text, the amount and the balance of a line of a printed statement.
 // When whole is true, the currency is known to have no decimals, so whole-number amounts are
 // accepted. What is missing is empty.
@@ -73,7 +79,8 @@ func listed(raw string, whole bool) []string {
 }
 
 // listing reads a text without columns: the lines that begin with a day. Everything else on a printed
-// statement is headings, addresses and sums. When no more of those lines have an amount than have
+// statement is headings, addresses and sums; what ends with an amount is noted as left out, since some
+// banks print the day of several payments only once. When no more of those lines have an amount than have
 // none, the text was not kept in lines, and it is refused.
 func listing(lines []textLine, whole bool) (Source, error) {
 	s := Source{Whole: whole}
@@ -86,6 +93,9 @@ func listing(lines []textLine, whole bool) (Source, error) {
 		}
 		cells := listed(line.text, whole)
 		if cells[0] == "" {
+			if endsWithAmount.MatchString(" "+line.text) || whole && endsMarked(line.text) {
+				s.omit(OmittedUndated, strings.Join(strings.Fields(line.text), " "))
+			}
 			continue
 		}
 		if cells[2] != "" {

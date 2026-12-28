@@ -45,14 +45,21 @@ type Source struct {
 	Separator rune
 	// Last is the latest day written with its year in a text without columns, or zero.
 	Last time.Time
-	// Spreadsheet says that days may be written as the number of a day.
-	Spreadsheet bool
+	// Spreadsheet says that days may be written as the number of a day, and From1904 that such numbers
+	// count from January 1, 1904.
+	Spreadsheet, From1904 bool
 	// Whole says that the statement is in a currency without cents for this household, so
 	// printed lines without columns may end in whole-number amounts.
 	Whole bool
 	// CutOff says that the file ends too early, like a download that broke off. Of an OFX file it is the
 	// last account that ends there, of a table the last line, which is not whole.
 	CutOff bool
+	// Sheet is the name of the worksheet when a file has several with payments, and More are the others of them,
+	// each with its own columns. They can be about several accounts.
+	Sheet string
+	More  []Source
+	// Omitted is what the file has and Lines, Accounts and More have not.
+	Omitted []Omitted
 }
 
 // SourceLine is one line of a table.
@@ -110,7 +117,7 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 		if len(statements) == 0 {
 			return Source{}, ErrEmpty
 		}
-		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut}, nil
+		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut, Omitted: trades(statements)}, nil
 	case trimmed[0] == '{' || trimmed[0] == '[':
 		return Source{}, jsonKind(trimmed)
 	}
@@ -212,6 +219,9 @@ func openPDF(data []byte, currencyCode string, units currency.Units) (Source, er
 		// The text is there, but not in lines that say day, text and amount.
 		return Source{}, ErrPicture
 	}
+	if n := pdftext.Pictures(data); n > 0 {
+		s.Omitted = append(s.Omitted, Omitted{What: OmittedPages, Lines: n})
+	}
 	s.CutOff = false // The text comes out of a file that is whole.
 	return s, nil
 }
@@ -222,15 +232,16 @@ func openArchive(data []byte) (Source, error) {
 		return Source{}, ErrDamaged
 	}
 	var grid [][]string
+	var book xlsx.Book
 	switch {
 	case isXLSX:
-		grid, err = xlsx.Parse(data)
+		book, err = xlsx.Open(data)
 	case isDocx:
 		grid, err = docx.ParseTables(data)
 	default:
 		// The entries come in any order, so ask the readers before giving up.
 		isXLSX = true
-		if grid, err = xlsx.Parse(data); err != nil {
+		if book, err = xlsx.Open(data); err != nil {
 			isXLSX = false
 			if grid, err = docx.ParseTables(data); err != nil {
 				return Source{}, ErrKind
@@ -240,6 +251,23 @@ func openArchive(data []byte) (Source, error) {
 	if err != nil {
 		return Source{}, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
+	if isXLSX {
+		return openBook(book)
+	}
+	return openGrid(grid)
+}
+
+// openGrid makes a source of a table whose cells are known.
+func openGrid(grid [][]string) (Source, error) {
+	records := recordsOf(grid)
+	header := slices.IndexFunc(records[:min(len(records), headerDepth)], func(r SourceLine) bool { return isHeader(r.Cells) })
+	s, err := table(records, header)
+	s.Separator = '\t'
+	return s, err
+}
+
+// recordsOf are the rows of a table that are not blank.
+func recordsOf(grid [][]string) []SourceLine {
 	records := make([]SourceLine, 0, len(grid))
 	for i, cells := range grid {
 		for j := range cells {
@@ -250,10 +278,7 @@ func openArchive(data []byte) (Source, error) {
 			records = append(records, SourceLine{Number: i + 1, Raw: raw, Cells: cells})
 		}
 	}
-	header := slices.IndexFunc(records[:min(len(records), headerDepth)], func(r SourceLine) bool { return isHeader(r.Cells) })
-	s, err := table(records, header)
-	s.Separator, s.Spreadsheet = '\t', isXLSX
-	return s, err
+	return records
 }
 
 // headerDepth is how many lines may come before the names of the columns. Banks put the account and
@@ -267,6 +292,7 @@ func table(records []SourceLine, header int) (Source, error) {
 	switch {
 	case header >= 0:
 		s.Header, s.Lines = records[header].Cells, records[header+1:]
+		s.omitAbove(records[:header])
 	case len(records) > 0 && !anyValue(records[0].Cells):
 		s.Header, s.Lines = records[0].Cells, records[1:]
 	default:

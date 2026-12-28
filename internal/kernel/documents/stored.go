@@ -91,6 +91,7 @@ type layout struct {
 	Header      []string  `json:"header,omitempty"`
 	Separator   rune      `json:"separator,omitempty"`
 	Spreadsheet bool      `json:"spreadsheet,omitempty"`
+	From1904    bool      `json:"from1904,omitempty"` // the numbers of its days count from January 1, 1904
 	Last        time.Time `json:"last,omitzero"`
 	// Cut: the file ends too early. CutLine is the number of the line that is not whole, if one is.
 	Cut      bool              `json:"cut,omitempty"`
@@ -107,6 +108,9 @@ type layout struct {
 	End      *int64    `json:"end,omitempty"`
 	Begin    time.Time `json:"begin,omitzero"`
 	Until    time.Time `json:"until,omitzero"`
+	// Sheet is the worksheet of a file that has several, and Omitted is what of the file is in no import.
+	Sheet   string              `json:"sheet,omitempty"`
+	Omitted []statement.Omitted `json:"omitted,omitempty"`
 	// Printed: the balances are as a statement prints them, which is what is owed for a debt.
 	Printed bool `json:"printed,omitempty"`
 }

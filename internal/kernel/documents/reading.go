@@ -57,7 +57,7 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
 	}
-	out := Outcome{ImportID: importID, NeedsService: unread, Others: len(parts) - 1}
+	out := Outcome{ImportID: importID, NeedsService: unread, Others: len(parts) - 1, Sheets: parts[0].Sheet != "" && parts[0].Part == ""}
 	out.Receipt, err = s.do(ctx, "documents.read", func(tx *kernel.Tx) error {
 		if before, ok, err := readHead(tx, importID); err != nil {
 			return err
@@ -159,13 +159,13 @@ func storeParts(tx *kernel.Tx, importID string, parts []*imported, chosen string
 		named[in.Part]++
 	}
 	for i, in := range parts {
-		in.Alike = named[in.Part] > 1
+		in.Alike = in.Part != "" && named[in.Part] > 1
 		in.ID = importID
 		if i > 0 {
 			in.ID += "-" + strconv.Itoa(i+1)
 		}
 		if in.Kind == Statement {
-			if in.AccountID, err = accountOf(tx, accounts, in, chosen, len(parts) == 1); err != nil {
+			if in.AccountID, err = accountOf(tx, accounts, in, chosen, len(parts) == 1 || len(named) == 1 && in.Part == ""); err != nil {
 				return err
 			}
 		}
@@ -180,10 +180,14 @@ func storeParts(tx *kernel.Tx, importID string, parts []*imported, chosen string
 }
 
 // accountOf finds the account a file is for: the one a person chose, or the one its number or name
-// stood for before, or the only one with those last digits.
+// stood for before, or the only one with those last digits. A worksheet that is called like an account is for
+// that one. alone says that the file names no accounts.
 func accountOf(r kernel.Reader, accounts []domain.Account, in *imported, chosen string, alone bool) (string, error) {
 	usable := func(id string) bool {
 		return slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == id && !a.Archived })
+	}
+	if at := slices.IndexFunc(accounts, func(a domain.Account) bool { return !a.Archived && in.Sheet != "" && words(a.Name) == words(in.Sheet) }); alone && at >= 0 {
+		return accounts[at].ID, nil
 	}
 	if chosen != "" && alone {
 		if !usable(chosen) {
@@ -306,6 +310,7 @@ func byAccount(base head, source statement.Source) []*imported {
 		if in == nil {
 			in = &imported{head: base}
 			in.Part, in.Header, in.Separator, in.Spreadsheet, in.Last = part, source.Header, source.Separator, source.Spreadsheet, source.Last
+			in.From1904, in.Sheet = source.From1904, source.Sheet
 			parts[part] = in
 			order = append(order, part)
 		}
@@ -324,6 +329,7 @@ func byAccount(base head, source statement.Source) []*imported {
 		// When one account follows the other, only the last one is not whole.
 		out[i].Cut = source.CutOff && (i == len(order)-1 || changes >= len(order))
 	}
+	out[0].Omitted = named(source.Omitted)
 	return out
 }
 

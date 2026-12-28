@@ -169,6 +169,23 @@ func TestAFileWithTwoAccountsSaysSo(t *testing.T) {
 	shows(s, "This file has 1 more account. It waits in the list of imports.")
 }
 
+// What of a file was not read is said before it is added, and afterwards with its lines.
+func TestTheReviewSaysWhatWasNotRead(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	text := "Opening,07/01/2026,500.00\nDate,Description,Amount\n2026-07-04,Corner Market,-42.10\n"
+	if _, err := area.Read(t.Context(), "july", documents.File{Name: "July.csv", Data: []byte(text), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	const says = "Lines above the names of the columns that were not read: 1. The first one is “Opening,07/01/2026,500.00”."
+	s := f.Open(t, "/documents", "/documents?review=july", page.Page(area), page.Copy)
+	shows(s, says)
+	s.Press("button", "Add 1 transaction")
+	shows(s, "1 transaction added")
+	s = f.Open(t, "/documents", "/documents?open=july", page.Page(area), page.Copy)
+	shows(s, "Not read from this file", says)
+}
+
 // worker is a service that reads every file as the same statement.
 type worker struct {
 	answer string

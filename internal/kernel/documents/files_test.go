@@ -6,9 +6,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -129,4 +131,114 @@ func TestAReviewIsStillThereAfterTheAppWasClosed(t *testing.T) {
 	h.want()
 	h.add("june")
 	h.want("checking 06-15 RENT -900.00", "checking 06-16 SQ *COFFEE -5.50", "checking 06-30 PAY 2000.00")
+}
+
+// notes are the codes of what a review leaves out, with their arguments.
+func notes(notices []kernel.Notice) []string {
+	var out []string
+	for _, n := range notices {
+		out = append(out, strings.TrimSpace(fmt.Sprintln(append([]any{n.Code}, n.Args...)...)))
+	}
+	return out
+}
+
+// bookOf is an Excel file with these sheets by name, whose days count from 1904 when mac is set.
+func bookOf(t *testing.T, mac bool, names []string, sheets ...[][]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	put := func(name string, content []byte) {
+		part, err := w.Create(name)
+		if err == nil {
+			_, err = part.Write(content)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := ""
+	for i, rows := range sheets {
+		list += fmt.Sprintf(`<sheet name="%s" sheetId="%d"/>`, names[i], i+1)
+		one, err := zip.NewReader(bytes.NewReader(workbookOf(t, rows...)), int64(len(workbookOf(t, rows...))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := one.Open("xl/worksheets/sheet1.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1), content)
+	}
+	put("xl/workbook.xml", []byte(fmt.Sprintf(`<workbook><workbookPr date1904="%v"/><sheets>%s</sheets></workbook>`, mac, list)))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// Every sheet with payments is an import, and the others are named. A sheet that is called like an account
+// is for that account, and the rest for the one that was chosen.
+func TestAWorkbookWithSeveralSheets(t *testing.T) {
+	h := newHome(t)
+	head := []string{"Date", "Description", "Amount"}
+	file := File{Name: "year.xlsx", AccountID: "checking", Data: bookOf(t, false, []string{"May", "Savings", "Summary"},
+		[][]string{head, {"=46160", "RENT", "=-900"}}, [][]string{head, {"=46181", "INTEREST", "=0.42"}, {"=46182", "FEE", "=-1"}}, [][]string{{"Total"}, {"=-900"}})}
+	out, err := h.s.Read(t.Context(), "year", file)
+	if err != nil || out.Others != 1 {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+	may, savings := h.review("year"), h.review("year-2")
+	if may.AccountID != "checking" || may.Part != "May" || may.Counts != (Counts{Lines: 1, New: 1}) || savings.AccountID != "savings" || savings.Part != "Savings" || savings.Counts.Lines != 2 {
+		t.Errorf("got %+v and %+v", may.Row, savings.Row)
+	}
+	if got, want := notes(may.LeftOut), []string{NoticeLeftSheet + " Summary 2"}; !reflect.DeepEqual(got, want) || savings.LeftOut != nil {
+		t.Errorf("left out %q and %q, want %q", got, notes(savings.LeftOut), want)
+	}
+	h.add("year")
+	if d := h.details("year"); len(d.LeftOut) != 1 {
+		t.Errorf("got %+v", d.LeftOut)
+	}
+	h.want("checking 05-18 RENT -900.00")
+}
+
+func TestAWorkbookWithDaysFrom1904(t *testing.T) {
+	h := newHome(t)
+	head := []string{"Date", "Description", "Amount"}
+	for id, day := range map[string]string{"usual": "=46188", "mac": "=44726"} {
+		if _, err := h.s.Read(t.Context(), id, File{Name: "june.xlsx", AccountID: "checking", Data: bookOf(t, id == "mac", []string{"A"}, [][]string{head, {day, "RENT", "=-900"}, {day + ".5", "TEA", "=-4"}})}); err != nil {
+			t.Fatal(err)
+		}
+		if r := h.review(id); r.Counts.New != 2 || !r.Lines.New[0].Day.Equal(on(time.June, 15)) || !r.Lines.New[1].Day.Equal(on(time.June, 15)) {
+			t.Errorf("%s: got %+v", id, r.Lines)
+		}
+	}
+}
+
+// What a file has besides its lines is said, whatever kind of file it is.
+func TestAFileSaysWhatWasNotRead(t *testing.T) {
+	scanned := string(pdfOf("Statement 06/01/2026 to 06/30/2026", "06/15 RENT -900.00", "Total -900.00"))
+	scanned = strings.Replace(scanned, "%%EOF", "8 0 obj\n<< /Type /Page /Contents 9 0 R >>\nendobj\n9 0 obj\n<< /Length 6 >>\nstream\n/I0 Do\nendstream\nendobj\n%%EOF", 1)
+	ofx := "OFXHEADER:100\n<OFX><STMTRS><CURDEF>USD<BANKACCTFROM><ACCTID>111122223333</BANKACCTFROM><BANKTRANLIST><STMTTRN><DTPOSTED>20260615<TRNAMT>-900.00<FITID>1<NAME>RENT</STMTTRN>" +
+		"</BANKTRANLIST></STMTRS><INVSTMTRS><INVACCTFROM><ACCTID>999988887777</INVACCTFROM><INVTRANLIST><BUYSTOCK><INVTRAN><FITID>x</INVTRAN></BUYSTOCK></INVTRANLIST></INVSTMTRS></OFX>"
+	for name, c := range map[string]struct {
+		data string
+		want []string
+	}{
+		"june.pdf": {scanned, []string{NoticeLeftUndated + " 1 Total -900.00", NoticeLeftPages + " 1"}},
+		"june.csv": {"Opening,06/01/2026,500.00\nDate,Description,Amount\n06/15/2026,RENT,-900.00\n", []string{NoticeLeftAbove + " 1 Opening,06/01/2026,500.00"}},
+		"june.ofx": {ofx, []string{NoticeLeftTrades + " 1 7777"}},
+		"all.csv":  {"Date,Description,Amount\n06/15/2026,RENT,-900.00\n", nil},
+	} {
+		h := newHome(t)
+		if _, err := h.s.Read(t.Context(), "file", File{Name: name, Data: []byte(c.data), AccountID: "checking"}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if r := h.review("file"); !reflect.DeepEqual(notes(r.LeftOut), c.want) || r.Counts.Lines != 1 {
+			t.Errorf("%s: %d lines, left out %q, want %q", name, r.Counts.Lines, notes(r.LeftOut), c.want)
+		}
+	}
 }

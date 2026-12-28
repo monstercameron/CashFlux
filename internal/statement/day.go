@@ -16,10 +16,15 @@ var ErrDay = errors.New("statement: not a day")
 type dayOptions struct {
 	// serial allows the number of a day, as spreadsheets store it.
 	serial bool
+	// from1904: such numbers count from January 1, 1904.
+	from1904 bool
 	// last is the latest day in the file that is written with its year. A day without a year is the
 	// last one before it. Zero refuses days without a year.
 	last time.Time
 }
+
+// days1904 is how many days lie between the two days that a spreadsheet can count from.
+const days1904 = 1462
 
 var writtenDays = []string{
 	"2 Jan 2006", "2-Jan-2006", "2-Jan-06", "2 Jan 06", "Jan 2, 2006", "Jan 2 2006", "January 2, 2006", "2 January 2006", "2/Jan/2006",
@@ -33,10 +38,18 @@ func readDay(s string, order DateOrder, o dayOptions) (time.Time, error) {
 	if parts, separator := numbers(s); parts != nil {
 		return numericDay(parts, separator, order, o)
 	}
-	if n, err := strconv.Atoi(s); err == nil {
-		switch {
-		case len(s) == 8:
+	whole := s
+	if o.serial {
+		whole, _, _ = strings.Cut(s, ".") // The rest is the time of the day.
+	}
+	if n, err := strconv.Atoi(whole); err == nil {
+		if len(whole) == 8 {
 			return valid(n/10000, n/100%100, n%100)
+		}
+		if o.from1904 {
+			n += days1904
+		}
+		switch {
 		case o.serial && n > 20000 && n < 80000: // 1954 to 2119
 			return time.Date(1899, 12, 30+n, 0, 0, 0, 0, time.UTC), nil
 		}

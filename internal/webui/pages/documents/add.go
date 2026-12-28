@@ -383,9 +383,13 @@ func (a *adding) readOne(ctx context.Context, file chosen, as documents.File) (d
 }
 
 // sayOthers says that a file became more imports than the one that is shown.
-func sayOthers(ctx context.Context, others int) {
-	if others > 0 {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(others), design.Count("count", others)))})
+func sayOthers(ctx context.Context, outcome documents.Outcome) {
+	key := "web.documents.others"
+	if outcome.Sheets {
+		key = "web.documents.others.sheets"
+	}
+	if n := outcome.Others; n > 0 {
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, key, float64(n), design.Count("count", n)))})
 	}
 }
 
@@ -397,7 +401,7 @@ func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int)
 	}
 	// Of a file that was read before, the others may be finished.
 	if files == 1 && outcome.Known.IsZero() {
-		sayOthers(ctx, outcome.Others)
+		sayOthers(ctx, outcome)
 	}
 	if a.onDone != nil {
 		a.onDone(outcome, files)

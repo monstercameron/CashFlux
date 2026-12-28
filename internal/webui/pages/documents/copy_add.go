@@ -108,6 +108,7 @@ var addCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.documents.did.many":         {One: "{count} file imported", Other: "{count} files imported"},
 		"web.documents.others":           {One: "This file has {count} more account. It waits in the list of imports.", Other: "This file has {count} more accounts. They wait in the list of imports."},
+		"web.documents.others.sheets":    {One: "This file has {count} more sheet. It waits in the list of imports.", Other: "This file has {count} more sheets. They wait in the list of imports."},
 		"web.documents.send.whyOnceMore": {One: "{count} line of {file} was read by {service}. Smart+ can read the file again and takes more care. The new lines take the place of the old ones.", Other: "{count} lines of {file} were read by {service}. Smart+ can read the file again and takes more care. The new lines take the place of the old ones."},
 		"web.documents.send.whyAgain":    {One: "{count} line of {file} was read on this device. Smart+ can read the file as well. It sorts lines into categories and compares them with the statement.", Other: "{count} lines of {file} were read on this device. Smart+ can read the file as well. It sorts lines into categories and compares them with the statement."},
 		"web.documents.send.whyAnswered": {One: "Smart+ can read {file} once more. It starts anew, so what you said about {count} line is asked again.", Other: "Smart+ can read {file} once more. It starts anew, so what you said about {count} lines is asked again."},

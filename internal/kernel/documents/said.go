@@ -37,7 +37,7 @@ type said struct {
 
 // source returns the lines of the file as they were split.
 func (in *imported) source(whole bool) statement.Source {
-	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, Last: in.Last, Whole: whole}
+	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, From1904: in.From1904, Last: in.Last, Whole: whole}
 	for _, l := range in.lines {
 		if l.Number > 0 {
 			s.Lines = append(s.Lines, statement.SourceLine{Number: l.Number, Raw: l.Raw, Cells: s.Cut(l.Raw)})
@@ -203,7 +203,7 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 		}
 		return out
 	}
-	account := Question{Kind: QuestionAccount, Example: in.Part, Options: accounts, Chosen: in.AccountID}
+	account := Question{Kind: QuestionAccount, Example: cmp.Or(in.Part, in.Sheet), Options: accounts, Chosen: in.AccountID}
 	account.Open = !slices.ContainsFunc(accounts, func(c Choice) bool { return c.ID == in.AccountID })
 	out := []Question{account}
 	if d := s.doubts.Order; d.Example != "" {

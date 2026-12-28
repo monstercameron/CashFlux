@@ -105,6 +105,9 @@ func (l *list) sections(ctx context.Context, d documents.Details) []design.Secti
 	if d.Check != nil {
 		out = append(out, l.statement(d.Check))
 	}
+	if len(d.LeftOut) > 0 {
+		out = append(out, design.Section{Title: kit.Msg("web.documents.leftOut"), Body: func(ctx context.Context) h.Node { return h.P(h.T(leftOut(ctx, d.LeftOut))) }})
+	}
 	if d.NoLines {
 		return append(out, design.Section{Title: kit.Msg("web.documents.lines"), Body: func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.was.old").Node(ctx)) }})
 	}
