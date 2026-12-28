@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Groups in the menu, and two more people in a round
+
+The menu got a sixth group. The trap was the arranged menus: they store each page under its group, and the code that completes them marked a page as placed before it looked whether the group is the right one, so a moved page would have gone. Pages move first now, with what a person said about them. The gate found that the shell read the list of groups past the kernel; the group for people's own pages is part of that list now, and a special case went away. One text was both the name of the group "setup" and of the page; they are apart.
+
+Part D of the seventh check found one fault: the preview of an undo worked out balances before the interest was booked again. The helper of all those undo tests now compares what the page promised with what the accounts hold, which four older cases fail without the repair.
+
+A round has 18 agents now: one reads the code as if it went to print, and one throws garbage at every input.
+
 ## 2026-12-28: The same bills booked on two different days
 A test of the sync failed only between 23:00 and midnight, and a change of the test had hidden it. It was a real fault: one
 device had begun a new day and booked more due dates than the other, the sync asked, and "Combine both" dropped all bookings
