@@ -168,6 +168,9 @@ func panelIn(word func(string) string) panel {
 		if key := subKey(id); key != "" {
 			out.sub = word(key)
 		}
+		if id == spareID && out.sub != design.OpenNew {
+			out.sub = "" // a rule can be added and deleted, and has no form of its own
+		}
 		if id == design.OpenNew {
 			out.kind = word(kindKey)
 		}

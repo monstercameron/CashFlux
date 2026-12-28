@@ -268,6 +268,11 @@ func TestEveryAddressOpens(t *testing.T) {
 		"?open=banks&bank=new":               "Support phone",
 		"?open=spare":                        "Add rule",
 		"?open=spare&rule=new":               "Keep in it",
+		"?open=spare&rule=gone":              "Add rule",
+		"?open=groups&group=gone":            "This no longer exists",
+		"?open=banks&bank=gone":              "This no longer exists",
+		"?edit=new":                          "This no longer exists",
+		"?settle=gone":                       "There is nothing to decide here",
 		"?archived=1":                        "Archived",
 		"?open=checking&days=365&view=group": "Everyday Checking holds",
 	} {
@@ -277,6 +282,9 @@ func TestEveryAddressOpens(t *testing.T) {
 			app, api := household(t, checking(), savings(), sapphire(), old)
 			s := open(t, app, api, "/accounts"+address)
 			s.WaitFor(want, has(s, want))
+			if _, key, raw := strings.Cut(s.Text(), "web.accounts."); raw {
+				t.Errorf("it shows the name of a text and not the text: web.accounts.%.40s", key)
+			}
 		})
 	}
 }
