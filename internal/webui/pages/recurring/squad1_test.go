@@ -162,3 +162,20 @@ func TestCalendarDayLinkOpensItsMonth(t *testing.T) {
 		t.Errorf("calendar for day=2026-04-01 showed March 2026:\n%s", s.Text())
 	}
 }
+
+// The form names every rhythm a bill can have, also those that only setup offered once.
+func TestTheFormNamesEveryRhythm(t *testing.T) {
+	for _, rhythm := range domain.Cadences() {
+		item := bills()[0]
+		item.Cadence = rhythm
+		app := household(t, 2_380_00, item)
+		s := app.Open(t, "/recurring", "/recurring?edit="+item.ID, page.Page(recurring.New(app.Kernel)), page.Copy)
+		s.WaitFor("how often field", has(s, "How often"))
+		if text := s.Text(); strings.Contains(text, "web.recurring.") {
+			t.Errorf("%s: the form shows a key: %s", rhythm, text)
+		}
+		if got := s.Field("How often").Value(); got != string(rhythm) {
+			t.Errorf("%s: the form has chosen %q", rhythm, got)
+		}
+	}
+}

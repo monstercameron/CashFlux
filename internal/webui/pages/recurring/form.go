@@ -189,7 +189,7 @@ const (
 )
 
 // cadences are the ones the form offers. An item that comes every day keeps that.
-var cadences = []string{"weekly", "biweekly", "semimonthly", monthly, quarterly, yearly}
+var cadences = []string{"weekly", "biweekly", "every-4-weeks", "semimonthly", monthly, quarterly, "twice-a-year", yearly}
 
 // setText writes a word into a field with a type of its own.
 func setText[T ~string](to *T, word string) { *to = T(word) }
