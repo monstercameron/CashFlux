@@ -220,6 +220,9 @@ DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs, error)
 // again (DebtLeft).
 RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
+// Groups returns the household's own groups in its order, also one that holds nothing or only archived
+// accounts, which Page has nothing to list for.
+Groups(ctx context.Context) (Groups, error)
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 // AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -616,7 +619,15 @@ GroupEdit
 Choices[]GroupChoice
 CanEditbool
 }
+type GroupRow struct {
+ID, Namestring
+Accounts, Archivedint
+}
 type Grouping string
+type Groups struct {
+Rows[]GroupRow
+CanEditbool
+}
 type InstitutionChoice struct {
 kernel.Receipt
 Namestring
@@ -639,7 +650,7 @@ type InstitutionRow struct {
 InstitutionEdit
 // Swatch is the colour to draw, which is the standard one when none is chosen.
 Swatchstring
-Accountsint
+Accounts, Archivedint
 }
 type Institutions struct {
 Rows[]InstitutionRow

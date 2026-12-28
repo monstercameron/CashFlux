@@ -131,5 +131,6 @@ var smallCopy = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.accounts.entry.accounts": {One: "{count} account", Other: "{count} accounts"},
+		"web.accounts.entry.archived": {One: "{count} archived", Other: "{count} archived"},
 	},
 }

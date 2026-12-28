@@ -26,9 +26,12 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 	if err != nil {
 		return Institutions{}, err
 	}
-	held := make(map[string]int)
+	held, archived := map[string]int{}, map[string]int{}
 	for _, account := range accounts {
 		held[account.InstitutionID]++
+		if account.Archived {
+			archived[account.InstitutionID]++
+		}
 	}
 	institution.SortByName(entries)
 	var directory Institutions
@@ -41,6 +44,7 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 			InstitutionEdit: InstitutionEdit{InstitutionDraft: draftOf(entry), Stamp: stamp},
 			Swatch:          institution.SwatchColor(entry),
 			Accounts:        held[entry.ID],
+			Archived:        archived[entry.ID],
 		})
 	}
 	return directory, nil

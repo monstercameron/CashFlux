@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -69,4 +71,23 @@ func TestAHouseholdWithOnlyArchivedAccounts(t *testing.T) {
 	s.WaitFor("what there is", has(s, "All accounts are archived"))
 	s.Press("button", "Show archived accounts")
 	s.WaitFor("the archived account", has(s, "Student Savings"))
+}
+
+// A group that holds nothing, or only archived accounts, was saved and then missing from the list of groups, so
+// nobody could rename or remove it.
+func TestEveryGroupIsListed(t *testing.T) {
+	app, api := household(t, checking(), putAway("old", "Old Savings"))
+	kerneltest.Seed(t, app.Fixture, kernel.AccountGroups,
+		domain.AccountGroup{ID: "past", Name: "Past", Order: 1, AccountIDs: []string{"old"}},
+		domain.AccountGroup{ID: "daily", Name: "Daily", Order: 2, AccountIDs: []string{"checking"}})
+	s := open(t, app, api, "/accounts?view=group&open=groups")
+	s.WaitFor("the groups", has(s, "Past1 account1 archived", "Daily1 account"))
+	s.Press("button", "Add group")
+	enter(s, "Name", "Later")
+	s.Press("button", "Save group")
+	s.WaitFor("the empty group", has(s, "LaterNo accounts"))
+	inDrawer(s, "Edit") // the first one, which has only an archived account
+	s.Press("button", "Remove group")
+	s.WaitFor("the message", has(s, "Group removed."))
+	s.WaitFor("it to be gone", lacks(s, "Past1 account"))
 }

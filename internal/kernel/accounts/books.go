@@ -71,9 +71,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 			return nil, err
 		}
 	}
-	slices.SortFunc(b.groups, func(x, y domain.AccountGroup) int {
-		return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
-	})
+	slices.SortFunc(b.groups, inOrder)
 	b.banks = domain.InstitutionByID(banks)
 	if b.dues, err = b.readDues(); err != nil {
 		return nil, err

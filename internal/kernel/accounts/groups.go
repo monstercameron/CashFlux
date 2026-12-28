@@ -12,6 +12,44 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
+// inOrder compares two groups by the place that the household gave them.
+func inOrder(x, y domain.AccountGroup) int {
+	return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
+}
+
+func (s service) Groups(ctx context.Context) (Groups, error) {
+	out, err := kernel.Query(ctx, s.k, readGroups)
+	out.CanEdit = s.k.Allows(kernel.EditRecords)
+	return out, err
+}
+
+func readGroups(r kernel.Reader) (Groups, error) {
+	groups, err := kernel.List(r, kernel.AccountGroups)
+	if err != nil {
+		return Groups{}, err
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return Groups{}, err
+	}
+	slices.SortFunc(groups, inOrder)
+	var out Groups
+	for _, group := range groups {
+		row := GroupRow{ID: group.ID, Name: group.Name}
+		for _, account := range accounts {
+			if !group.HasAccount(account.ID) {
+				continue
+			}
+			row.Accounts++
+			if account.Archived {
+				row.Archived++
+			}
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
+}
+
 func (s service) GroupForm(ctx context.Context, groupID string) (GroupForm, error) {
 	form, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (GroupForm, error) { return buildGroupForm(r, groupID) })
 	form.CanEdit = s.k.Allows(kernel.EditRecords)

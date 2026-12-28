@@ -114,6 +114,7 @@ var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.pay":            "Pay",
 	"web.accounts.transactions":   "Transactions",
 	"web.accounts.entry.edit":     "Edit",
+	"web.accounts.entry.none":     "No accounts",
 	"web.accounts.entry.editOf":   "Edit {name}",
 	"web.accounts.fact.favor":     "In your favor",
 	"web.accounts.fact.leftOut":   "Not in the totals",

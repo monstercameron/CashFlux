@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -27,7 +26,7 @@ type record struct {
 	match           accounts.Reconciliation
 	transfer        accounts.TransferForm
 	transferPreview *accounts.TransferPreview
-	groups          []accounts.Group
+	groups          accounts.Groups
 	group           accounts.GroupForm
 	banks           accounts.Institutions
 	spare           accounts.Sweeps
@@ -70,9 +69,7 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 	case at.id == groupsID && at.sub != "":
 		out.group, out.err = p.area.GroupForm(ctx, idOf(at.sub))
 	case at.id == groupsID:
-		var all accounts.Page
-		all, out.err = p.area.Page(ctx, accounts.View{By: accounts.ByGroup})
-		out.groups = groupsOf(all)
+		out.groups, out.err = p.area.Groups(ctx)
 	case at.id == banksID:
 		out.banks, out.err = p.area.Institutions(ctx)
 	case at.id == spareID:
@@ -83,25 +80,6 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.details, out.err = p.area.Details(ctx, at.id, want.days)
 	}
 	return out, nil
-}
-
-// groupsOf are the household's own groups. One with things owned and things owed has a part on both
-// sides of the page.
-func groupsOf(all accounts.Page) []accounts.Group {
-	var out []accounts.Group
-	for _, side := range all.Sides {
-		for _, part := range side.Groups {
-			i := slices.IndexFunc(out, func(g accounts.Group) bool { return g.ID == part.ID })
-			switch {
-			case part.ID == "": // the accounts in no group
-			case i < 0:
-				out = append(out, accounts.Group{ID: part.ID, Name: part.Name, Rows: slices.Clone(part.Rows)})
-			default:
-				out[i].Rows = append(out[i].Rows, part.Rows...)
-			}
-		}
-	}
-	return out
 }
 
 // idOf is the id a form is for: none for a new record.
@@ -147,7 +125,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 
 // edits reports that this person may change what the drawer is about.
 func (r record) edits() bool {
-	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit || r.group.CanEdit || r.banks.CanEdit || r.spare.CanEdit
+	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit || r.group.CanEdit || r.groups.CanEdit || r.banks.CanEdit || r.spare.CanEdit || r.rule.CanEdit
 }
 
 // alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by

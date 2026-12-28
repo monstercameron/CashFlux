@@ -48,9 +48,15 @@ func (p *page) directory(ctx context.Context, d directory) h.Node {
 
 func drawerLabel(id string) kit.Text { return kit.Msg("web.accounts." + titles[id]) }
 
-// named is one line of a directory: a name, and how many accounts belong to it.
-func (p *page) named(ctx context.Context, listID, id, name string, held int, canEdit bool) design.Row {
-	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: design.Plural(ctx, "web.accounts.entry.accounts", held)}}}
+// named is one line of a directory: a name, how many accounts belong to it, and how many of them are archived.
+func (p *page) named(ctx context.Context, listID, id, name string, held, archived int, canEdit bool) design.Row {
+	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: i18n.T(ctx, "web.accounts.entry.none")}}}
+	if held > 0 {
+		row.Facts[0].Text = design.Plural(ctx, "web.accounts.entry.accounts", held)
+	}
+	if archived > 0 {
+		row.Facts = append(row.Facts, design.Fact{Text: design.Plural(ctx, "web.accounts.entry.archived", archived)})
+	}
 	if canEdit {
 		at := panel{verb: openVerb, id: listID, sub: id}
 		row.Href = at.href()
@@ -60,17 +66,13 @@ func (p *page) named(ctx context.Context, listID, id, name string, held int, can
 	return row
 }
 
-func (p *page) canEdit(t *rx.Track) bool {
-	s, _ := p.data.Get(t)
-	return s.CanEdit
-}
-
 func (p *page) groupList(ctx context.Context) h.Node {
 	open := p.follow(ctx)
-	return p.directory(ctx, directory{word: "group", listID: groupsID, canEdit: p.canEdit, rows: func(t *rx.Track) []design.Row {
+	return p.directory(ctx, directory{word: "group", listID: groupsID, canEdit: func(t *rx.Track) bool { return open(t).groups.CanEdit }, rows: func(t *rx.Track) []design.Row {
 		var out []design.Row
-		for _, group := range open(t).groups {
-			out = append(out, p.named(ctx, groupsID, group.ID, group.Name, len(group.Rows), p.canEdit(t)))
+		groups := open(t).groups
+		for _, group := range groups.Rows {
+			out = append(out, p.named(ctx, groupsID, group.ID, group.Name, group.Accounts, group.Archived, groups.CanEdit))
 		}
 		return out
 	}})

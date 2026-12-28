@@ -26,7 +26,7 @@ func (p *page) bankList(ctx context.Context) h.Node {
 			banks := open(t).banks
 			out := make([]design.Row, len(banks.Rows))
 			for i, bank := range banks.Rows {
-				out[i] = p.named(ctx, banksID, bank.ID, bank.Name, bank.Accounts, banks.CanEdit)
+				out[i] = p.named(ctx, banksID, bank.ID, bank.Name, bank.Accounts, bank.Archived, banks.CanEdit)
 			}
 			return out
 		},

@@ -157,6 +157,7 @@
 		"web.accounts.empty.text": "Ponle un nombre e indica cuánto hay hoy. Las demás puedes añadirlas después.",
 		"web.accounts.empty.title": "Empieza por la cuenta que más usas",
 		"web.accounts.entry.edit": "Editar",
+		"web.accounts.entry.none": "Sin cuentas",
 		"web.accounts.entry.editOf": "Editar {name}",
 		"web.accounts.fact.favor": "A tu favor",
 		"web.accounts.fact.leftOut": "Fuera de los totales",
@@ -9155,6 +9156,10 @@
 		"web.accounts.entry.accounts": {
 			"one": "{count} cuenta",
 			"other": "{count} cuentas"
+		},
+		"web.accounts.entry.archived": {
+			"one": "{count} archivada",
+			"other": "{count} archivadas"
 		},
 		"web.accounts.match.later": {
 			"one": "{count} movimiento posterior no incluido",

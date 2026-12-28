@@ -93,3 +93,23 @@ func TestThePageCountsArchivedAccounts(t *testing.T) {
 		t.Errorf("%d are archived after the only one came back", got.PutAway)
 	}
 }
+
+// A page has nothing to list for a group without accounts in use, and yet somebody has to find it to rename or remove it.
+func TestGroupsListsEveryGroup(t *testing.T) {
+	f, api := organised(t)
+	kerneltest.Seed(t, f, kernel.AccountGroups,
+		domain.AccountGroup{ID: "past", Name: "Past", Order: 2, AccountIDs: []string{"old"}},
+		domain.AccountGroup{ID: "later", Name: "Later", Order: 3})
+	kerneltest.Seed(t, f, kernel.Institutions, domain.Institution{ID: "empty", Name: "Other bank"})
+	want := accounts.Groups{CanEdit: true, Rows: []accounts.GroupRow{
+		{ID: "daily", Name: "Daily", Accounts: 2, Archived: 1}, {ID: "past", Name: "Past", Accounts: 1, Archived: 1},
+		{ID: "later", Name: "Later"}, {ID: "rest", Name: "Rest", Accounts: 2},
+	}}
+	if got, err := api.Groups(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if got, err := api.Groups(t.Context()); err != nil || got.CanEdit || len(got.Rows) != 4 {
+		t.Errorf("a viewer got %+v, %v", got, err)
+	}
+}

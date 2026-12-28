@@ -130,6 +130,9 @@ type API interface {
 	// again (DebtLeft).
 	RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
+	// Groups returns the household's own groups in its order, also one that holds nothing or only archived
+	// accounts, which Page has nothing to list for.
+	Groups(ctx context.Context) (Groups, error)
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 	// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -177,6 +180,18 @@ type GroupEdit struct {
 	Stamp kernel.Stamp
 }
 
+// Groups are the groups that a household made for its accounts.
+type Groups struct {
+	Rows    []GroupRow
+	CanEdit bool
+}
+
+// GroupRow is one group and how many accounts are in it. Archived are those of them that are not in use.
+type GroupRow struct {
+	ID, Name           string
+	Accounts, Archived int
+}
+
 // GroupForm is a group with the accounts it could hold.
 type GroupForm struct {
 	GroupEdit
@@ -219,12 +234,13 @@ type Institutions struct {
 	CanEdit bool
 }
 
-// InstitutionRow is one institution and how many accounts are held there.
+// InstitutionRow is one institution and how many accounts are held there. Archived are those of them that are
+// not in use.
 type InstitutionRow struct {
 	InstitutionEdit
 	// Swatch is the colour to draw, which is the standard one when none is chosen.
-	Swatch   string
-	Accounts int
+	Swatch             string
+	Accounts, Archived int
 }
 
 // The problems commands report.
