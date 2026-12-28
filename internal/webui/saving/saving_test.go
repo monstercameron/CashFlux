@@ -506,3 +506,22 @@ func TestOnlyAWindowThatSavesCallsAChangeSaved(t *testing.T) {
 		t.Error("an app that keeps nothing has nothing to say about saving")
 	}
 }
+
+// A recovery code can come when the person is on any page, and it is there until somebody has saved it.
+func TestANewRecoveryCodeIsAnnounced(t *testing.T) {
+	status, code := rx.New(settings.SavingStatus{}), rx.New(false)
+	frame := saving.Frame(saving.Options{Status: status.Get, NewCode: code.Get}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+		return frame(ctx, rc, h.P(h.T("The page")))
+	}, saving.Copy)
+	if strings.Contains(s.Text(), "recovery code") {
+		t.Errorf("without a code: %s", s.Text())
+	}
+	code.Set(true)
+	s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "Save your new recovery code") })
+	if href, _ := s.Find("link", "Show it").Attr("href"); href != "/settings?view=cloud&open=recovery" {
+		t.Errorf("it leads to %q", href)
+	}
+	code.Set(false)
+	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "recovery code") })
+}

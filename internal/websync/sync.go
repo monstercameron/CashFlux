@@ -178,6 +178,7 @@ type Sync struct {
 	stateKnown           bool
 	persisted            persistedState
 	starting             *persistedState
+	recoveryTold         bool   // the pages know of the recovery code
 	signInLate           bool   // SignIn has said that there is no answer yet, and one can still come
 	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
 	wrongPasscode        bool
@@ -587,6 +588,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		Own:       server.Own,
 		SameSite:  strings.TrimSpace(s.o.SameSite),
 		Account:   tabState.Account.Name,
+		NewCode:   tabState.Recovery,
 		Devices:   devices,
 		Household: s.activeHouseholdName(),
 		Here:      s.openAmounts(),

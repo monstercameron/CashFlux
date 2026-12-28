@@ -206,6 +206,7 @@ type unitTab struct {
 	who          connection.Who
 	devices      []connection.Device
 	devicesCalls atomic.Int32
+	recovery     connection.Recovery
 }
 
 func newUnitTab(srv *unitServer) *unitTab {
@@ -223,7 +224,21 @@ func (f *unitTab) Heard(context.Context) error { return nil }
 func (f *unitTab) Now() connection.State {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.state
+	now := f.state
+	now.Recovery = f.recovery != connection.Recovery{}
+	return now
+}
+func (f *unitTab) Recovery() connection.Recovery {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.recovery
+}
+func (f *unitTab) RecoverySaved(saved connection.Recovery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recovery == saved {
+		f.recovery = connection.Recovery{}
+	}
 }
 func (f *unitTab) Who() connection.Who {
 	f.mu.Lock()

@@ -83,6 +83,12 @@ type Sync interface {
 	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
 	// seconds without an answer with ProblemSilentPassword.
 	SetPassword(ctx context.Context, draft PasswordDraft) error
+	// RecoveryCode is the one that came with a new account or a new password, while SyncStatus.NewCode is set. It is
+	// zero otherwise. Nobody can show it again once it was saved, or once the app was closed.
+	RecoveryCode(ctx context.Context) (RecoveryCode, error)
+	// RecoverySaved forgets the code that the person has seen. It is refused with ProblemCodeNotSaved at "saved" unless
+	// they say that they have saved it.
+	RecoverySaved(ctx context.Context, seen RecoveryCode, saved bool) error
 	// StopSync turns sync off here. Both copies stay.
 	StopSync(ctx context.Context) error
 	// DeleteServerCopy deletes this household from the server for good and turns sync off. It is
@@ -164,6 +170,9 @@ type SyncStatus struct {
 	// SameSite is the address of the server the app itself came from, or empty.
 	SameSite string
 	Account  string
+	// NewCode means that there is a recovery code that the person has not saved yet. It can also be there while
+	// nobody is signed in.
+	NewCode bool
 	Devices  []SyncDevice
 	// Households are those of the account, for StepStart and SyncOther.
 	Households []ServerHousehold
@@ -439,6 +448,8 @@ const (
 	ProblemNotKept = "settings.problem.notKept"
 	// ProblemOtherWay: the server has no names and passwords.
 	ProblemOtherWay = "settings.problem.otherWay"
+	// ProblemCodeNotSaved: the recovery code would be gone, and nobody said that it is saved.
+	ProblemCodeNotSaved = "settings.problem.codeNotSaved"
 	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.
 	ProblemSignInAgain = "settings.problem.signInAgain"
 )

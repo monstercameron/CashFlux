@@ -76,6 +76,7 @@ var settings = texts{
 	"settings.problem.suspended":        "Whoever runs this server has closed this account for now. Ask them about it.",
 	"settings.problem.notKept":          "This device could not store the sign-in, so you are signed out again. Free up some space, then try again.",
 	"settings.problem.otherWay":         "This server does not take names and passwords.",
+	"settings.problem.codeNotSaved":     "Save the recovery code first. Then turn on “I have saved it”.",
 	"settings.problem.signInAgain":      "The server has signed this device out. Sign in again. If your old password is refused, the new one already counts.",
 	"settings.problem.noLock":           "Set a passcode first. It protects what is saved.",
 	"settings.problem.sample":           "The sample household is not sent to a server. Start your own first.",

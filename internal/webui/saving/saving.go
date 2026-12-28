@@ -48,6 +48,9 @@ type Options struct {
 	Reload func()
 	// Lasting offers once to ask the browser to keep the household. Nil means that this is never offered.
 	Lasting *Lasting
+	// NewCode says that there is a recovery code of the account that nobody has saved yet. It can come late, when the
+	// person is on any page.
+	NewCode rx.Getter[bool]
 	// Switched shows once on the first start after switching from the earlier CashFlux.
 	Switched *Switched
 }
@@ -105,10 +108,23 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		return h.Fragment(
 			h.If(unopened, s.alone),
 			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
-				return frame(ctx, rc, h.Fragment(message, s.switched(), s.lasting(), outlet))
+				return frame(ctx, rc, h.Fragment(message, s.newCode(), s.switched(), s.lasting(), outlet))
 			}),
 		)
 	}
+}
+
+// newCode leads to the recovery code, which is gone once the app is closed.
+func (s *saving) newCode() h.Node {
+	if s.NewCode == nil {
+		return h.Fragment()
+	}
+	return h.If(s.NewCode, func(ctx context.Context) h.Node {
+		return above(design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "new-code"}, Tone: widgets.ToneWarning, Title: kit.Msg("web.saving.code"), Text: kit.Msg("web.saving.code.text"),
+			Actions: []widgets.Action{{ID: "show-code", Label: kit.Msg("web.saving.code.show"), Href: "/settings?view=cloud&open=recovery", Variant: kit.Primary}},
+		}))
+	})
 }
 
 // switched is shown once after switching from the earlier CashFlux, while nothing more urgent is shown.

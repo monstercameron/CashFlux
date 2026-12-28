@@ -46,8 +46,12 @@ func (noSync) Resolve(context.Context, string, settings.Resolution) error { retu
 func (noSync) SignOut(context.Context) (bool, error)                      { return false, notHere() }
 func (noSync) SignOutDevice(context.Context, string) error                { return notHere() }
 func (noSync) SetPassword(context.Context, settings.PasswordDraft) error  { return notHere() }
-func (noSync) StopSync(context.Context) error                             { return notHere() }
-func (noSync) DeleteServerCopy(context.Context, string) error             { return notHere() }
+func (noSync) RecoveryCode(context.Context) (settings.RecoveryCode, error) {
+	return settings.RecoveryCode{}, notHere()
+}
+func (noSync) RecoverySaved(context.Context, settings.RecoveryCode, bool) error { return notHere() }
+func (noSync) StopSync(context.Context) error                                   { return notHere() }
+func (noSync) DeleteServerCopy(context.Context, string) error                   { return notHere() }
 
 // noLock has no lock and nothing saved behind one.
 type noLock struct{ app *appstate.App }

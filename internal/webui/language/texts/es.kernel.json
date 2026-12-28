@@ -616,6 +616,7 @@
 		"settings.problem.choiceUsed": "«%s» todavía se usa, así que tiene que quedarse en la lista.",
 		"settings.problem.choices": "Escribe al menos una opción, y cada una solo una vez.",
 		"settings.problem.colour": "Elige un color, como #2e8b57.",
+		"settings.problem.codeNotSaved": "Guarda primero el código de recuperación. Después activa «Lo he guardado».",
 		"settings.problem.copyMembers": "Esta copia cambia quién puede hacer qué en este hogar. Solo un propietario puede recuperarla.",
 		"settings.problem.answerCurrency": "Elige una moneda de la lista.",
 		"settings.problem.answerThen": "Los importes podrían significar dos cosas en esta moneda. Elige la que tiene los números correctos.",

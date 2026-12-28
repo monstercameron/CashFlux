@@ -60,7 +60,34 @@ func (e *whole) SignIn(_ context.Context, draft settings.SignInDraft) error {
 	if len(draft.Password) < 4 {
 		return refused("password", settings.ProblemSignIn)
 	}
-	return e.change(func() error { e.sync.Account, e.service.ServerReady = draft.Name, true; return nil })
+	return e.change(func() error {
+		e.sync.Account, e.service.ServerReady, e.sync.NewCode = draft.Name, true, draft.New
+		return nil
+	})
+}
+
+// CodeFile is what "Save as a text file" saves.
+func CodeFile(ctx context.Context, code settings.RecoveryCode) settings.File {
+	return codeFile(ctx, code)
+}
+
+func (e *whole) RecoveryCode(context.Context) (settings.RecoveryCode, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.sync.NewCode {
+		return settings.RecoveryCode{}, nil
+	}
+	return settings.RecoveryCode{Server: e.sync.Server, Account: e.sync.Account, Code: "MFRGG2LTEBUW4IDP"}, nil
+}
+
+func (e *whole) RecoverySaved(_ context.Context, seen settings.RecoveryCode, saved bool) error {
+	return e.change(func() error {
+		if seen.Code != "" && !saved {
+			return refused("saved", settings.ProblemCodeNotSaved)
+		}
+		e.sync.NewCode = false
+		return nil
+	})
 }
 
 func (e *whole) StartSync(context.Context, string) error {
@@ -112,7 +139,7 @@ func (e *whole) SetPassword(_ context.Context, draft settings.PasswordDraft) err
 	if len(draft.New) < 12 {
 		return refused("new", settings.ProblemPassword)
 	}
-	return nil
+	return e.change(func() error { e.sync.NewCode = true; return nil })
 }
 
 func (e *whole) DeleteServerCopy(_ context.Context, name string) error {

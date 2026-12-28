@@ -28,6 +28,7 @@ const (
 	conflictDrawer = "conflict"
 	codeDrawer     = "unlock"
 	passwordDrawer = "password"
+	recoveryDrawer = "recovery"
 )
 
 func stateWord(state settings.SyncState) string {
@@ -52,7 +53,7 @@ func (p *page) cloud(ctx context.Context) h.Node {
 		}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
 			switch id {
-			case connectDrawer, conflictDrawer, codeDrawer, passwordDrawer:
+			case connectDrawer, conflictDrawer, codeDrawer, passwordDrawer, recoveryDrawer:
 				return kit.Msg("web.settings.sync." + id + ".title")
 			}
 			return title(cloud)
@@ -60,7 +61,7 @@ func (p *page) cloud(ctx context.Context) h.Node {
 			now := design.Field(data, func(s settings.SyncStatus) settings.SyncStatus { return s })
 			switch id {
 			case connectDrawer:
-				return p.connect(ctx, now, close, data.Reload)
+				return p.codeFirst(now, func() {}, func(ctx context.Context) h.Node { return p.connect(ctx, now, close, data.Reload) })
 			case conflictDrawer:
 				return p.conflict(ctx, close)
 			case codeDrawer:
@@ -69,7 +70,9 @@ func (p *page) cloud(ctx context.Context) h.Node {
 					do: func(ctx context.Context, d codeDraft) error { return p.area.Unlock(ctx, d.Passcode) },
 				})
 			case passwordDrawer:
-				return p.passwordForm(ctx, close)
+				return p.codeFirst(now, close, func(ctx context.Context) h.Node { return p.passwordForm(ctx, close) })
+			case recoveryDrawer:
+				return p.recovery(ctx, now(rx.Untracked()).Account != "", close)
 			}
 			return design.Gone(ctx, close)
 		}),
@@ -177,9 +180,13 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 	return h.IfElse(func(t *rx.Track) bool { return now(t).Account != "" }, func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.account"), Title: kit.Msg("web.settings.sync.account"), Rows: func(t *rx.Track) []design.Row {
+				signOut := p.signOut
+				if now(t).NewCode {
+					signOut = p.open(recoveryDrawer) // signing out would lose it
+				}
 				return []design.Row{{ID: "account", Title: now(t).Account, Detail: now(t).Server, Actions: []widgets.Action{
 					button("change-password", "web.settings.sync.password", p.open(passwordDrawer)),
-					button("sign-out", "web.settings.sync.signOut", p.signOut),
+					button("sign-out", "web.settings.sync.signOut", signOut),
 				}}}
 			}}),
 			h.If(func(t *rx.Track) bool { return len(now(t).Devices) > 0 }, func(ctx context.Context) h.Node {
@@ -248,7 +255,7 @@ func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now se
 func (p *page) passwordForm(ctx context.Context, close func()) h.Node {
 	return ask(ctx, p, question[settings.PasswordDraft]{
 		save: kit.Msg("web.settings.sync.password.save"), done: kit.Msg("web.settings.sync.password.saved"),
-		slow: kit.Msg("web.editor.slow.server"), do: p.area.SetPassword, close: close,
+		slow: kit.Msg("web.editor.slow.server"), do: p.area.SetPassword, close: close, stays: true, // the recovery code follows
 		fields: func(model *validate.TypedForm[settings.PasswordDraft]) []widgets.FormField[settings.PasswordDraft] {
 			return []widgets.FormField[settings.PasswordDraft]{
 				secretInput(model, "old", "web.settings.sync.password.old", "", "current-password",

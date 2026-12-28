@@ -100,7 +100,7 @@ func run() error {
 	var save func(context.Context) error
 	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	var syncer *websync.Sync
-	beforeAt := rx.New(time.Time{})
+	beforeAt, newCode := rx.New(time.Time{}), rx.New(false)
 	if keeps {
 		browserstore.Init()
 		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
@@ -191,7 +191,8 @@ func run() error {
 					tell()
 				}
 			},
-			Changed: func(connection.State) {
+			Changed: func(now connection.State) {
+				newCode.Set(now.Recovery)
 				if syncer != nil {
 					go syncer.NotifyAuthChanged() // it asks signIn, which Changed must not do itself
 				}
@@ -242,6 +243,7 @@ func run() error {
 		devices.KeepUnsent = syncer.KeepUnsent
 		web.Saving = &saving.Options{
 			Saving: keeper, Status: status.Get, Reload: browserdisk.Reload,
+			NewCode:  newCode.Get,
 			Lasting:  askLasting(&here, offer),
 			Switched: askSwitched(&here, switched, beforeAt),
 		}

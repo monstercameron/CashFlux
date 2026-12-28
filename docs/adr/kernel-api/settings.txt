@@ -107,6 +107,7 @@ const ProblemBusy
 const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
+const ProblemCodeNotSaved
 const ProblemColour
 const ProblemCopyMembers
 const ProblemCurrency
@@ -224,6 +225,8 @@ const WeekSunday
 const Weekly
 const WrongRate
 const WrongSaved
+func (RecoveryCode) String() string
+func (c RecoveryCode) GoString() string
 func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool
 func AgeChoices() []int
@@ -1004,6 +1007,12 @@ Codestring
 Before*money.Rate
 Aftermoney.Rate
 }
+type RecoveryCode struct {
+// Server is its address without "https://", and Account the user name.
+Server, Accountstring
+// Code is empty when the server's answer with it was lost. Then only another password brings a new one.
+Codestring
+}
 type Resolution string
 type Rhythm string
 type Safety struct {
@@ -1161,6 +1170,12 @@ SignOutDevice(ctx context.Context, deviceID string) error
 // SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
 // seconds without an answer with ProblemSilentPassword.
 SetPassword(ctx context.Context, draft PasswordDraft) error
+// RecoveryCode is the one that came with a new account or a new password, while SyncStatus.NewCode is set. It is
+// zero otherwise. Nobody can show it again once it was saved, or once the app was closed.
+RecoveryCode(ctx context.Context) (RecoveryCode, error)
+// RecoverySaved forgets the code that the person has seen. It is refused with ProblemCodeNotSaved at "saved" unless
+// they say that they have saved it.
+RecoverySaved(ctx context.Context, seen RecoveryCode, saved bool) error
 // StopSync turns sync off here. Both copies stay.
 StopSync(ctx context.Context) error
 // DeleteServerCopy deletes this household from the server for good and turns sync off. It is
@@ -1215,6 +1230,9 @@ Ownbool
 // SameSite is the address of the server the app itself came from, or empty.
 SameSitestring
 Accountstring
+// NewCode means that there is a recovery code that the person has not saved yet. It can also be there while
+// nobody is signed in.
+NewCodebool
 Devices[]SyncDevice
 // Households are those of the account, for StepStart and SyncOther.
 Households[]ServerHousehold
