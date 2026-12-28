@@ -219,6 +219,32 @@ func TestTooLittleToMove(t *testing.T) {
 	}
 }
 
+// A budget that gives all it can keeps a cent, because it needs a limit, and the form says why. One that spent something
+// can give all it has left, and one that gives less has more than a cent.
+func TestTheNoteAboutTheCentThatStays(t *testing.T) {
+	const note = "A tiny amount stays in each budget so it stays active."
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "gym", Name: "Gym", CategoryID: "gym", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("what it gives", has(s, "gives $38, $2 left"))
+	if strings.Contains(s.Text(), note) {
+		t.Error("it says that a tiny amount stays when $2 do")
+	}
+	enter(s, "Amount", "80")
+	s.WaitFor("the cent that stays", has(s, "gives $39.99, $0.01 left", note))
+
+	app, api = household(t)
+	spare(t, app)
+	s = open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("the form", has(s, "gives $38, $12 left"))
+	enter(s, "Amount", "80")
+	s.WaitFor("all that is left", has(s, "gives $50, $0 left"))
+	if strings.Contains(s.Text(), note) {
+		t.Error("it says that a tiny amount stays when nothing does")
+	}
+}
+
 func TestAllowMore(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?month=2026-02&cover=food")

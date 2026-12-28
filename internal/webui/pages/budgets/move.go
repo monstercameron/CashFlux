@@ -238,12 +238,7 @@ func (v *mover) sourceList(ctx context.Context, b widgets.FieldBinding, m *valid
 		items = append(items, v.sourceRow(ctx, m, s))
 	}
 	hitsMin := func(t *rx.Track) bool {
-		for _, s := range v.live.Get(t).Sources {
-			if s.Gives.IsPositive() && s.After.IsZero() {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(v.live.Get(t).Sources, budgets.Source.KeepsLast)
 	}
 	items = append(items, h.If(hitsMin, func(ctx context.Context) h.Node {
 		return design.QuietNote(ctx, kit.Msg("web.budgets.move.minNote"))

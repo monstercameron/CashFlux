@@ -182,3 +182,20 @@ func TestAMoveForOnePeriodCountsAsOneForGood(t *testing.T) {
 		}
 	}
 }
+
+// A budget that spent nothing gives all but the smallest unit. One that spent something can give all it has left, and one
+// with a bill keeps that.
+func TestTheUnitThatStaysInABudget(t *testing.T) {
+	for used, last := range map[string]bool{"nothing": true, "part": false, "bill": false} {
+		h := newMoveHome(t, parityEnv{cur: "USD", unit: 100}, domain.PeriodMonthly, domain.PeriodMonthly, date(time.March, 14), false, used)
+		for _, asks := range []int64{10_00, 9999_00} {
+			got, err := h.api.CoverOffer(t.Context(), budgets.CoverAsk{To: map[string]money.Money{"to": money.New(asks, "USD")}})
+			if err != nil || len(got.Sources) != 1 {
+				t.Fatalf("%+v, %v", got, err)
+			}
+			if s := got.Sources[0]; s.KeepsLast() != (last && asks > 10_00) {
+				t.Errorf("spent: %s, asked for %d: %+v", used, asks, s)
+			}
+		}
+	}
+}

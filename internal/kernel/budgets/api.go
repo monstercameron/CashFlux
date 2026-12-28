@@ -370,6 +370,11 @@ type Source struct {
 	Free, Kept, Gives, After money.Money
 }
 
+// KeepsLast reports whether it gives all it can and has the smallest unit left, only because a budget needs a limit.
+func (s Source) KeepsLast() bool {
+	return s.Gives.IsPositive() && s.Gives == s.Free && s.Kept.IsZero() && s.After.Amount == 1
+}
+
 // Spread is an amount in the base currency for several savings accounts.
 type Spread struct {
 	Amount money.Money
