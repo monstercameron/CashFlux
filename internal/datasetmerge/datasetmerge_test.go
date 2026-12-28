@@ -370,3 +370,40 @@ func TestBudgetsKeepTheirWeeks(t *testing.T) {
 		t.Errorf("with the same weeks it needs no %v", same.Budgets[0].GridHistory)
 	}
 }
+
+// In one household what is left stays in every budget, because it counts in envelopes; in the other it does not. A budget that
+// comes from one to the other goes on as it was, with what was written down of the time before, and joining again adds nothing.
+func TestBudgetsKeepWhatStaysInThem(t *testing.T) {
+	may := time.Date(2026, time.May, 10, 0, 0, 0, 0, time.UTC)
+	household := func(method budgeting.Methodology, id string) []byte {
+		ds := store.EmptyDataset()
+		ds.Settings.BaseCurrency, ds.Settings.BudgetMethodology = "USD", string(method)
+		if id != "" {
+			since := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+			ds.Budgets = []domain.Budget{{ID: id, Name: id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(100_00),
+				EffectiveFrom: since, RolloverStart: since.AddDate(0, 3, 0), CarriedUntil: map[string]domain.CarriedOver{"2026-03-01": {Since: since, CapPeriods: 2}}}}
+			ds.Categories = []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}}
+		}
+		return written(t, ds)
+	}
+	for _, pair := range [][2]budgeting.Methodology{{budgeting.MethodSimple, budgeting.MethodEnvelope}, {budgeting.MethodEnvelope, budgeting.MethodSimple},
+		{budgeting.MethodEnvelope, budgeting.MethodFlex}, {budgeting.MethodEnvelope, budgeting.MethodEnvelope}} {
+		ours, theirs := pair[0], pair[1]
+		from := household(theirs, "b")
+		joined, _ := merged(t, household(ours, ""), from)
+		if len(joined.Budgets) != 1 || joined.Settings.BudgetMethodology != string(ours) {
+			t.Fatalf("%s to %s: %+v, %+v", theirs, ours, joined.Budgets, joined.Settings)
+		}
+		b, in := joined.Budgets[0], budgeting.ViewInput{HouseholdMethod: ours}
+		if got, want := in.CarriesOn(b, may), theirs == budgeting.MethodEnvelope; got != want || !in.CarriesOn(b, may.AddDate(0, -3, 0)) || in.CarriesOn(b, may.AddDate(0, -2, 0)) {
+			t.Errorf("%s to %s: what is left in May stays: %t, want %t; %+v", theirs, ours, got, want, b)
+		}
+		if (ours == theirs) != (b.Methodology == "") {
+			t.Errorf("%s to %s: its own way is %q", theirs, ours, b.Methodology)
+		}
+		again, report := merged(t, written(t, joined), from)
+		if len(again.Budgets) != 1 || changeFor(report, "budgets").Added != 0 || !reflect.DeepEqual(again.Budgets[0], b) {
+			t.Errorf("joined again there are %+v, %+v", again.Budgets, report)
+		}
+	}
+}

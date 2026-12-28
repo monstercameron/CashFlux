@@ -70,20 +70,24 @@ func (c calendar) planned(b domain.Budget) calendar {
 	return c.of(b)
 }
 
-// carries reports whether what is left in a budget stays in it.
+// carries reports whether what is left in a budget stays in it, as it is set today.
 func (c calendar) carries(b domain.Budget) bool {
 	return budgeting.ViewInput{HouseholdMethod: c.method}.Carries(b)
 }
 
-// startCarry lets a budget that did not carry money over until now do so from the period of the day, or from
-// its first period when it begins later. What was left before that stays out of it.
-func (c calendar) startCarry(b domain.Budget, before bool) (domain.Budget, error) {
-	if before || !c.carries(b) {
+// changeCarry lets a budget that did not carry money over until now do so from the period of the day, or from
+// its first period when it begins later, and one that did stop there. What was before that keeps what it had. was is the budget
+// before the change, and carried whether it did then.
+func (c calendar) changeCarry(b, was domain.Budget, carried bool) (domain.Budget, error) {
+	if carried == c.carries(b) {
 		return b, nil
 	}
 	day := c.of(b).day
 	if day.Before(b.EffectiveFrom) {
 		day = dateutil.DayStart(b.EffectiveFrom)
+	}
+	if carried {
+		return budgeting.StopCarry(b, was, day, c.weekStart, c.payday), nil
 	}
 	return budgeting.StartCarry(b, day, c.weekStart, c.payday)
 }

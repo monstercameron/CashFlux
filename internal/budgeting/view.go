@@ -120,7 +120,7 @@ func (in ViewInput) periodTxns(start, end time.Time) []domain.Transaction {
 	return transactionsInPeriod(txns, start, until)
 }
 
-// Carries reports whether what is left in a budget, or missing from it, stays in it for the next period:
+// Carries reports whether what is left in a budget, or missing from it, stays in it for the next period, as it is set today:
 // either the budget is set to, or it is an envelope.
 func (in ViewInput) Carries(b domain.Budget) bool {
 	return b.Rollover || in.HouseholdMethod.Of(b) == MethodEnvelope
@@ -222,7 +222,8 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	}
 	eval.Limit = win.Base
 	v.Status.Base = win.Base
-	if in.Carries(b) {
+	carries := in.CarriesOn(b, v.Start)
+	if carries {
 		chain, err := EvaluateRolloverView(b, in, v.Covers)
 		if err != nil {
 			v.fail("evaluate prior rollover period", err)
@@ -242,7 +243,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		v.CarryDelta = v.Carry.Amount
 	}
 	v.Boost = eval.PeriodBoosts[KeyOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)]
-	if v.Boost != 0 && !in.Carries(b) {
+	if v.Boost != 0 && !carries {
 		var err error
 		eval.Limit, err = eval.Limit.Add(money.New(v.Boost, eval.Limit.Currency))
 		if err != nil {
@@ -288,6 +289,15 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	}
 	if len(v.Rollover.Prior) > 0 {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
+	} else if in.CarriesOn(v.Budget, start) { // It stopped with this period.
+		then := in
+		then.Period.Anchor = start
+		chain, err := EvaluateRolloverView(v.Budget, then, v.Covers)
+		if err != nil {
+			v.issue("evaluate prior rollover period", err)
+			return
+		}
+		eval.Limit = chain.Current.EffectiveCap
 	}
 	prevTxns := in.periodTxns(start, end)
 	if prevWin.ActiveStart.After(start) {

@@ -18,8 +18,8 @@ import (
 // A budget that carries over also needs what came before. It is the one answer for every page.
 func (in ViewInput) Unrated(v ViewBudget) []string {
 	from := v.Start
-	if in.Carries(v.Budget) {
-		from, _ = carriedSince(v.Budget, v.Start, in.Period)
+	if in.CarriesOn(v.Budget, v.Start) {
+		from, _ = CarriedSince(v.Budget, v.Start, in.Period)
 	}
 	return in.UnratedBetween(v, from, CountedUntil(v.Start, v.End, dateutil.WallClockUTC(in.Period.Now)))
 }
@@ -91,18 +91,4 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 		}
 	}
 	return slices.Sorted(maps.Keys(codes))
-}
-
-// carriedSince returns the first day of the first period from which a budget that carries over has something in the
-// period that begins on current. When nobody recorded it, that is the period before, and assumed is true.
-func carriedSince(b domain.Budget, current time.Time, p ViewPeriod) (first time.Time, assumed bool) {
-	first, assumed = b.RolloverStart, b.RolloverStart.IsZero()
-	if assumed {
-		first, _ = RangeBefore(b, current, p.WeekStart, p.PayCycleAnchor)
-	}
-	first, _ = RangeOn(b, first, p.WeekStart, p.PayCycleAnchor)
-	if first.After(current) {
-		first = current
-	}
-	return first, assumed
 }

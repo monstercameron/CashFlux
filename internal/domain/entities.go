@@ -1046,6 +1046,13 @@ type BudgetGrid struct {
 	Payday    time.Time    `json:"payday,omitzero"`
 }
 
+// CarriedOver is a time in which a budget carried money over: since the first day of a period, or zero when nobody recorded it,
+// and for how many periods, or zero for good.
+type CarriedOver struct {
+	Since      time.Time `json:"since,omitzero"`
+	CapPeriods int       `json:"capPeriods,omitempty"`
+}
+
 // Budget is a spending limit for a category, owned by a member (individual) or
 // the group (shared).
 type Budget struct {
@@ -1066,6 +1073,10 @@ type Budget struct {
 	// RolloverStart is the first period that participates in the carry chain.
 	// Earlier imported ledger history does not create retroactive carry.
 	RolloverStart time.Time `json:"rolloverStart,omitempty"`
+	// CarriedUntil says until which ISO calendar date the budget carried money over, and how, for each time that ended: when
+	// Rollover was turned off, or the envelope method was left. Without such a day to come, today's setting holds, also
+	// for a budget from an older version. Who looks at a period asks budgeting.ViewInput.CarriesOn.
+	CarriedUntil map[string]CarriedOver `json:"carriedUntil,omitempty"`
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.
 	LimitHistory map[string]int64 `json:"limitHistory,omitempty"`

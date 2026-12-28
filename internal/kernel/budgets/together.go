@@ -159,7 +159,7 @@ func (p picture) monthEnd(r kernel.Reader, after, until time.Time) (monthEnd, er
 			return out, err
 		}
 		out.ended = append(out.ended, ended...)
-		if p.figures.Carries(v.Budget) {
+		if p.figures.CarriesOn(v.Budget, v.Start) {
 			stay = append(stay, unknown...)
 		} else {
 			goesOn = append(goesOn, unknown...)
@@ -217,7 +217,6 @@ func (p picture) leftTogether(r kernel.Reader, ended []endedPart) (kernel.Total,
 // from being worked out. For a budget that carries over (rollover or envelope), each period's limit already includes
 // the prior period's ending balance, so only the last period counts instead of summing cumulative balances multiple times.
 func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out []endedPart, unknown []string, err error) {
-	carries := p.figures.Carries(v.Budget)
 	for _, span := range budgeting.EndedIn(v.Budget, after, until, p.weekStart, p.payday) {
 		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
 			continue // The budget had not begun.
@@ -226,8 +225,10 @@ func (p picture) endedParts(v budgeting.ViewBudget, after, until time.Time) (out
 		if !cur.Start.Equal(span.Start) {
 			cur = p.at(v.Budget, span.Start)
 		}
+		carries := p.figures.CarriesOn(v.Budget, span.Start)
 		if carries {
-			out = nil
+			since, _ := budgeting.CarriedSince(v.Budget, span.Start, p.figures.Period)
+			out = slices.DeleteFunc(out, func(o endedPart) bool { return o.carries && !o.start.Before(since) })
 		}
 		if !cur.Valid {
 			return out, p.figures.Unrated(cur), nil

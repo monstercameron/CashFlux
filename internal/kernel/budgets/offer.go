@@ -121,7 +121,9 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 
 // keepsLeft reports whether what the budget leaves or misses counts in its next period, so that borrowing from there
 // would count it twice.
-func (p picture) keepsLeft(b domain.Budget) bool { return p.figures.Carries(b) || p.pooled }
+func (p picture) keepsLeft(b domain.Budget) bool {
+	return p.figures.CarriesOn(b, p.of(b).day) || p.pooled
+}
 
 // fromNext takes what each budget needs from its own next period, as far as that has it.
 func (p picture) fromNext(needs []need, out *CoverOffer) error {

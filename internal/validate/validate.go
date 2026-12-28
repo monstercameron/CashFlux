@@ -293,6 +293,11 @@ func ValidateBudget(b domain.Budget) Issues {
 			is.add("gridHistory", "is invalid")
 		}
 	}
+	for day, was := range b.CarriedUntil {
+		if until, err := time.Parse(time.DateOnly, day); err != nil || !was.Since.Before(until) || was.CapPeriods < 0 {
+			is.add("carriedUntil", "is invalid")
+		}
+	}
 	if b.TrackingOnly {
 		if b.Limit.Amount < 0 {
 			is.add("limit", "cannot be negative")

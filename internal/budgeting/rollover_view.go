@@ -59,7 +59,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 	b = b.WithBaseCurrency(in.Base)
 	p := in.Period
 	current, _ := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
-	first, assumed := carriedSince(b, current, p)
+	first, assumed := CarriedSince(b, current, p)
 	var ledger NettedLedger
 	if in.Ledger != nil {
 		ledger = *in.Ledger
@@ -158,7 +158,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Whole: win.Whole, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer})
 		start = end
 	}
-	chain, err := BuildRolloverChain(inputs, b.RolloverCapPeriods)
+	chain, err := BuildRolloverChain(inputs, carryPeriods(b, current))
 	if err != nil {
 		return RolloverView{}, err
 	}

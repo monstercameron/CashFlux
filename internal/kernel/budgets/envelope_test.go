@@ -3,6 +3,7 @@
 package budgets_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -111,5 +112,73 @@ func TestEnvelopesAreTheSameEverywhere(t *testing.T) {
 	_, err = api.CoverOffer(t.Context(), budgets.CoverAsk{Day: date(time.April, 10), FromNext: true})
 	if !slices.Contains(codes(err), budgets.ProblemFromNext) {
 		t.Errorf("borrowing from the next month: %v", err)
+	}
+}
+
+// A budget lets what is left go, or a household leaves its envelopes, or takes them again. The months before keep what they had,
+// this one follows the change, and Undo takes it back whole.
+func TestTheMonthsBeforeKeepWhatWasCarried(t *testing.T) {
+	carryOver := func(on bool) func(*testing.T, budgets.API) (kernel.Receipt, error) {
+		return func(t *testing.T, api budgets.API) (kernel.Receipt, error) {
+			f := form(t, api, "food", date(time.March, 18))
+			f.Draft.CarryOver = on
+			return api.Edit(t.Context(), budgets.Edit{Draft: f.Draft, Stamp: f.Stamp})
+		}
+	}
+	method := func(m budgets.Method) func(*testing.T, budgets.API) (kernel.Receipt, error) {
+		return func(t *testing.T, api budgets.API) (kernel.Receipt, error) { return api.SetMethod(t.Context(), m) }
+	}
+	own := func(m budgets.Method) func(*testing.T, budgets.API) (kernel.Receipt, error) {
+		return func(t *testing.T, api budgets.API) (kernel.Receipt, error) {
+			f := form(t, api, "food", date(time.March, 18))
+			f.Draft.Method = m
+			return api.Edit(t.Context(), budgets.Edit{Draft: f.Draft, Stamp: f.Stamp})
+		}
+	}
+	for name, tt := range map[string]struct {
+		household budgets.Method
+		carries   bool
+		off, on   func(*testing.T, budgets.API) (kernel.Receipt, error)
+	}{
+		"carry over":           {budgets.Simple, true, carryOver(false), carryOver(true)},
+		"household":            {budgets.Envelope, false, method(budgets.Simple), method(budgets.Envelope)},
+		"the budget's own way": {budgets.Envelope, false, own(budgets.Simple), own("")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			food := limit("food", 10000)
+			food.Rollover, food.RolloverStart = tt.carries, date(time.January, 1)
+			f, api := small(t, food)
+			if _, err := api.SetMethod(t.Context(), tt.household); err != nil {
+				t.Fatal(err)
+			}
+			food = stored(t, f, "food")
+			food.RolloverStart = date(time.January, 1)
+			kerneltest.Seed(t, f, kernel.Budgets, food)
+			kerneltest.Seed(t, f, kernel.Transactions, spend("jan", "food", date(time.January, 5), 4000), spend("feb", "food", date(time.February, 5), 13000), spend("mar", "food", date(time.March, 5), 1000))
+			want := func(when string, months ...int64) {
+				t.Helper()
+				for i, left := range months {
+					if got := lefts(t, api, time.January+time.Month(i))["food"]; got != left {
+						t.Errorf("%s: %s has %d left, want %d", when, time.January+time.Month(i), got, left)
+					}
+				}
+			}
+			want("before", 6000, 3000, 12000, 22000)
+			receipt, err := tt.off(t, api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want("when it stops", 6000, 3000, 9000, 10000)
+			if _, err = f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(stored(t, f, "food"), food) {
+				t.Errorf("after Undo it is %+v (%v), want %+v", stored(t, f, "food"), err, food)
+			}
+			want("after Undo", 6000, 3000, 12000, 22000)
+			for _, change := range []func(*testing.T, budgets.API) (kernel.Receipt, error){tt.off, tt.on} {
+				if _, err = change(t, api); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want("off and on again", 6000, 3000, 12000, 22000)
+		})
 	}
 }

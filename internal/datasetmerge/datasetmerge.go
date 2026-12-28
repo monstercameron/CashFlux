@@ -94,6 +94,7 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 		return fail("join the amounts", err)
 	}
 	keepWeeks(into, from)
+	keepCarry(into, from)
 	j, err := newJoin(into, from)
 	if err != nil {
 		return fail("read the records", err)
@@ -122,6 +123,22 @@ func keepWeeks(into, from *household) {
 	for i, b := range from.ds.Budgets {
 		if b = budgeting.WithGrid(b, theirs); budgeting.OtherGrid(b, ours) {
 			from.ds.Budgets[i] = b
+		}
+	}
+}
+
+// keepCarry gives a budget of the source its own way of budgeting, when what is left would stay in it by the way of one household
+// and not by that of the other. So each of its periods has what it had. The way of the target stays as it is.
+func keepCarry(into, from *household) {
+	ours := budgeting.ViewInput{HouseholdMethod: budgeting.ParseMethodology(into.ds.Settings.BudgetMethodology)}
+	theirs := budgeting.ViewInput{HouseholdMethod: budgeting.ParseMethodology(from.ds.Settings.BudgetMethodology)}
+	for i, b := range from.ds.Budgets {
+		switch carries := theirs.Carries(b); {
+		case carries == ours.Carries(b):
+		case carries:
+			from.ds.Budgets[i].Methodology = string(budgeting.MethodEnvelope)
+		default:
+			from.ds.Budgets[i].Methodology = string(budgeting.MethodSimple)
 		}
 	}
 }

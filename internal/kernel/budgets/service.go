@@ -160,7 +160,7 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 			return b, err
 		}
 	}
-	return in.startCarry(b, in.carries(before))
+	return in.changeCarry(b, before, in.carries(before))
 }
 
 func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {

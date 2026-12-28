@@ -105,8 +105,9 @@ func (l budgetLook) judge(plan budgetPlan) {
 // where it began to carry over, and to the end of the month that is looked at, unless it puts bills aside.
 func (l budgetLook) needed(plan budgetPlan, start, end time.Time) (from, to time.Time) {
 	period := l.records.View.Period
-	if l.records.View.Carries(plan.budget) {
-		return rolloverWindowStart(plan.budget, start, period), end
+	if l.records.View.CarriesOn(plan.budget, start) {
+		from, _ = budgeting.CarriedSince(plan.budget, start, period)
+		return from, end
 	}
 	if len(plan.smoothed) > 0 || !period.Now.After(start) || !period.Now.Before(end) {
 		return start, end
@@ -120,16 +121,4 @@ func (l budgetLook) needed(plan budgetPlan, start, end time.Time) (from, to time
 		end = cutoff
 	}
 	return start, end
-}
-
-func rolloverWindowStart(budget domain.Budget, start time.Time, vp budgeting.ViewPeriod) time.Time {
-	first := budget.RolloverStart
-	if first.IsZero() {
-		first, _ = budgeting.RangeBefore(budget, start, vp.WeekStart, vp.PayCycleAnchor)
-	}
-	first, _ = budgeting.RangeOn(budget, first, vp.WeekStart, vp.PayCycleAnchor)
-	if first.After(start) {
-		first = start
-	}
-	return first
 }

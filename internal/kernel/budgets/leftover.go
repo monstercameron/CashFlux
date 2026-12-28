@@ -307,18 +307,15 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 // excluded says why the leftover of a budget cannot be moved. The month is the finished one: what a budget had for it
 // can still be moved after it got another rhythm.
 func excluded(b domain.Budget, month time.Time, household budgeting.Methodology) string {
-	method := household
-	if own := budgeting.Methodology(b.Methodology); b.Methodology != "" && own.Valid() {
-		method = own
-	}
+	in, envelope := budgeting.ViewInput{HouseholdMethod: household}, !b.Rollover && household.Of(b) == budgeting.MethodEnvelope
 	switch {
 	case b.IsSaving():
 		return ExcludedSaving
-	case b.Rollover:
+	case !envelope && (in.Carries(b) || in.CarriesOn(b, month)):
 		return ExcludedCarryOver
 	case b.Period != domain.PeriodMonthly && !budgeting.MonthlyIn(b, month):
 		return ExcludedPeriod
-	case method == budgeting.MethodEnvelope:
+	case envelope:
 		return ExcludedEnvelope
 	}
 	return ""

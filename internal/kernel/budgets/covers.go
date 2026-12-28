@@ -107,7 +107,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 	}
 	if !move.FromNext.IsZero() {
 		switch {
-		case in.Carries(to) || in.PoolRollover || forGood:
+		case in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || forGood:
 			problems.Add("", ProblemFromNext, to.Name)
 		case move.FromNext.Currency != to.Limit.Currency:
 			problems.Add("", ProblemCurrency, to.Limit.Currency)

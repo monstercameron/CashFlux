@@ -84,12 +84,9 @@ type SweepPlan struct {
 // eligibleForSweep excludes budgets whose leftovers already carry forward,
 // belong to a savings goal, have another period than the month of the day, or use envelope methodology.
 func (c SweepConfig) eligibleForSweep(b domain.Budget, day time.Time, householdMethod Methodology) bool {
-	budgetID := b.ID
-	method := ParseMethodology(string(householdMethod))
-	if b.Methodology != "" && Methodology(b.Methodology).Valid() {
-		method = Methodology(b.Methodology)
-	}
-	return c.Participates(budgetID) && !c.alreadySwept(budgetID) && !b.IsSaving() && !b.TrackingOnly && !b.Rollover && MonthlyIn(b, day) && method != MethodEnvelope
+	household := ViewInput{HouseholdMethod: ParseMethodology(string(householdMethod))}
+	carries := household.Carries(b) || household.CarriesOn(b, day)
+	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !b.IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
 }
 
 // HasLeftover reports whether the plan has anything worth sweeping.
