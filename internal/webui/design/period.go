@@ -29,6 +29,9 @@ type PeriodOpts struct {
 	Today rx.Getter[time.Time]
 	// Years steps through years instead of months.
 	Years bool
+	// AsWideAsMonths is for years that stand where the page has its months otherwise: what is beside them, such as
+	// the switch between the two, then stays under the pointer.
+	AsWideAsMonths bool
 }
 
 // Days is what Period shows, for a query. Both days are included, as everywhere in the kernel.
@@ -115,7 +118,10 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		return Month(day)
 	}
 	if o.Years {
-		width, write = yearNameStyle.Sheet(), func(_ *rx.Track, day time.Time) string { return strconv.Itoa(day.Year()) }
+		write = func(_ *rx.Track, day time.Time) string { return strconv.Itoa(day.Year()) }
+		if !o.AsWideAsMonths {
+			width = yearNameStyle.Sheet()
+		}
 	}
 	label := "web.period." + o.key()
 	key := func(combo string, by int) h.Item {

@@ -41,7 +41,7 @@ func (p *plan) yearly(t *rx.Track) bool {
 
 func (p *plan) years() design.PeriodOpts {
 	opts := p.period()
-	opts.Years = true
+	opts.Years, opts.AsWideAsMonths = true, true
 	return opts
 }
 

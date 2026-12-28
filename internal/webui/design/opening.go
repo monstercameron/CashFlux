@@ -147,11 +147,17 @@ func openingLinks(ctx context.Context, now rx.Getter[Opening]) h.Node {
 
 // openingHeadLead draws only the opening answer (or loading reservation) for the top row of a
 // unified desktop header; links sit in the sub-row beside the scope filter.
-func openingHeadLead(ctx context.Context, now rx.Getter[Opening], extra ...h.Item) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending }, func(ctx context.Context) h.Node {
+func openingHeadLead(ctx context.Context, now rx.Getter[Opening], room rx.Getter[float64], extra ...h.Item) h.Node {
+	return h.If(leadShown(now, room), func(ctx context.Context) h.Node {
 		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now), notesRoom(now)}, extra...)
 		return h.Div(append(items, openingAnswer(ctx, now))...)
 	})
+}
+
+// leadShown says whether the part of the answer is there. It stays while it keeps room, also in the moment in which a
+// page has no answer between two.
+func leadShown(now rx.Getter[Opening], room rx.Getter[float64]) rx.Getter[bool] {
+	return func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending || room(t) > 0 }
 }
 
 // openingAttention draws only the attention list below a unified desktop page header.

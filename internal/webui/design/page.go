@@ -313,11 +313,12 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string], unified 
 
 func unifiedHeadParts(ctx context.Context, o PageOpts) h.Node {
 	now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
-	lead := []h.Item{headLeadStyle.Sheet()}
+	lead, room := []h.Item{headLeadStyle.Sheet()}, rx.Const(0.0)
 	if o.Scope != nil {
-		lead = append(lead, newAnswerRoom(ctx, now).items()...)
+		kept := newAnswerRoom(ctx, now)
+		lead, room = append(lead, kept.items()...), kept.room.Get
 	}
-	items := []h.Item{openingHeadLead(ctx, now, lead...)}
+	items := []h.Item{openingHeadLead(ctx, now, room, lead...)}
 	if actions := pageActions(ctx, o); len(actions) > 0 {
 		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""), h.Data("unified", "true"))...))
 	}

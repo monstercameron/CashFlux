@@ -40,3 +40,21 @@ func TestTheAnswerKeepsItsRoomForTheSwitchBelowIt(t *testing.T) {
 	l.measured(500, 240)
 	room("in a narrower window", 0)
 }
+
+// Budgets has no answer for a moment on the way from a month to the year. The switch between them went up by 109 px and
+// came down again under the pointer that had pressed it.
+func TestTheRoomStaysWhenThereIsNoAnswerForAMoment(t *testing.T) {
+	now, room := rx.NewEqual(Opening{Answer: []Sentence{{}}}, nil), rx.New(0.0)
+	shown := func() bool { return leadShown(now.Get, room.Get)(rx.Untracked()) }
+	if !shown() {
+		t.Error("an answer is not shown")
+	}
+	now.Set(Opening{})
+	if shown() {
+		t.Error("a page without an answer keeps an empty part")
+	}
+	room.Set(151)
+	if !shown() {
+		t.Error("the room went with the answer")
+	}
+}
