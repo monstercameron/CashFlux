@@ -22,19 +22,19 @@ func TestAnswer(t *testing.T) {
 		want    string
 	}{
 		"open":              {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Spendable: usd(250_00)}, "Set aside $650 this month. After all goals, you can spend $250."},
-		"open, member":      {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $650 this month for Maya's goals. After all goals, you can spend $250."},
+		"open, member":      {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $650 this month for Maya and the household. After these goals, Maya can spend $250."},
 		"partly":            {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Spendable: usd(250_00)}, "Set aside $150 more this month. After all goals, you can spend $250."},
-		"partly, member":    {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $150 more this month for Maya's goals. After all goals, you can spend $250."},
+		"partly, member":    {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $150 more this month for Maya and the household. After these goals, Maya can spend $250."},
 		"done":              {goals.Opening{Case: goals.Done, Amount: total(650_00)}, "This month is done: you have set aside $650."},
-		"done, member":      {goals.Opening{Case: goals.Done, Amount: total(650_00), Member: "Maya"}, "This month is done for Maya's goals: $650 is set aside."},
+		"done, member":      {goals.Opening{Case: goals.Done, Amount: total(650_00), Member: "Maya"}, "This month is done for Maya and the household: $650 is set aside."},
 		"lacking":           {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00)}, "Your goals need $80 more this month than the $20 that is left after bills."},
-		"lacking, member":   {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00), Member: "Sam"}, "Sam's goals need $80 more this month than the $20 that is left after bills."},
+		"lacking, member":   {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00), Member: "Sam"}, "The goals of Sam and the household need $80 more this month than the $20 that is left after bills."},
 		"no plan":           {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00)}, "You have set aside $80 of the $900 your goals need."},
-		"no plan, member":   {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00), Member: "Sam"}, "Sam has set aside $80 of $900."},
+		"no plan, member":   {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00), Member: "Sam"}, "The goals of Sam and the household have $80 of the $900 they need."},
 		"paused":            {goals.Opening{Case: goals.AllPaused}, "All your goals that are not reached yet are paused."},
-		"paused, member":    {goals.Opening{Case: goals.AllPaused, Member: "Sam"}, "All of Sam's goals that are not reached yet are paused."},
+		"paused, member":    {goals.Opening{Case: goals.AllPaused, Member: "Sam"}, "All goals of Sam and the household that are not reached yet are paused."},
 		"reached":           {goals.Opening{Case: goals.AllReached}, "All your goals are reached."},
-		"reached, member":   {goals.Opening{Case: goals.AllReached, Member: "Sam"}, "All of Sam's goals are reached."},
+		"reached, member":   {goals.Opening{Case: goals.AllReached, Member: "Sam"}, "All goals of Sam and the household are reached."},
 		"others":            {goals.Opening{Case: goals.OtherKinds, Done: 1, Count: 3}, "1 of 3 goals are done."},
 		"one other":         {goals.Opening{Case: goals.OtherKinds, Done: 0, Count: 1}, "0 of 1 goal is done."},
 		"no rate":           {goals.Opening{Case: goals.NoRate, Amount: total(0, "CHF")}, "Add an exchange rate for CHF to see what your goals need."},
@@ -43,10 +43,10 @@ func TestAnswer(t *testing.T) {
 		"debts counted":     {goals.Opening{Case: goals.Lacking, Amount: total(200_00), Free: usd(400_00), Debts: total(300_00)}, "Your goals need $200 more this month than the $400 that is left after bills. This counts $300 for paying off debts."},
 		"done but debts":    {goals.Opening{Case: goals.Done, Amount: total(650_00), Debts: total(300_00)}, "This month is done: you have set aside $650. Paying off debts takes another $300."},
 		"only debts":        {goals.Opening{Case: goals.Done, Amount: total(0), Debts: total(708_65)}, "Your goals ask for $708.65 this month, to pay off debts."},
-		"debts of a member": {goals.Opening{Case: goals.Done, Amount: total(0), Debts: total(708_65), Member: "Sam"}, "Sam's goals ask for $708.65 this month, to pay off debts."},
+		"debts of a member": {goals.Opening{Case: goals.Done, Amount: total(0), Debts: total(708_65), Member: "Sam"}, "The goals of Sam and the household ask for $708.65 this month, to pay off debts."},
 		"account":           {goals.Opening{Case: goals.InAccount, Amount: total(50_00), Account: "Club", Free: usd(20_00)}, "Your goals have set aside $50 in Club, and $20 is free."},
 		"too much":          {goals.Opening{Case: goals.OverAccount, Amount: total(50_00), Account: "Club", Balance: usd(20_00)}, "Your goals have set aside $50 in Club, which holds $20."},
-		"account, member":   {goals.Opening{Case: goals.InAccount, Amount: total(50_00), Account: "Club", Free: usd(20_00), Member: "Sam"}, "Sam's goals have set aside $50 in Club, and $20 is free."},
+		"account, member":   {goals.Opening{Case: goals.InAccount, Amount: total(50_00), Account: "Club", Free: usd(20_00), Member: "Sam"}, "Your goals have set aside $50 in Club, and $20 is free."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Opening = &tc.opening } })
@@ -81,7 +81,7 @@ func TestDoneWithBehindGoalsNamesBothAndFreeMoney(t *testing.T) {
 	// Without free money, no Allocate link is shown; singular phrasing is used for 1 goal behind.
 	oneBehind := goals.Opening{Case: goals.Done, Amount: total(650_00), Behind: 1, Member: "Maya"}
 	s2 := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Opening = &oneBehind } })
-	s2.sees("This month's $650 is set aside for Maya's goals, but 1 goal is still behind.")
+	s2.sees("This month's $650 is set aside for Maya and the household, but 1 goal is still behind.")
 	s2.lacks("Share out free money")
 }
 
@@ -162,7 +162,7 @@ func TestEmpty(t *testing.T) {
 	s.WaitFor("the idea in the form", func() bool { return s.Field("What is it for?").Value() == "Trip" })
 
 	for address, want := range map[string]string{
-		"/goals?member=maya":   "Maya has no goals",
+		"/goals?member=maya":   "Maya and the household have no goals",
 		"/goals?member=none":   "No goal belongs to the whole household",
 		"/goals?account=euros": "No goal has money in this account",
 		"/goals?group=account": "No goal has money set aside yet",

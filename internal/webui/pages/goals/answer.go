@@ -41,7 +41,8 @@ func answer(ctx context.Context, o goals.Opening) []design.Sentence {
 			key += ".free"
 		}
 	}
-	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
+	inAccount := o.Case == goals.InAccount || o.Case == goals.OverAccount // the goals of everybody count there
+	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds && !inAccount {
 		key += ".member"
 	}
 	owes := !o.Debts.Amount.IsZero()

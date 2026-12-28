@@ -24,7 +24,7 @@ import (
 func (p *home) breakdownTile(ctx context.Context) design.Tile {
 	breakdown := figures(p, func(tiles dashboard.Tiles) *dashboard.Breakdown { return tiles.Breakdown })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Breakdown != nil && len(s.Tiles.Breakdown.Slices) == 0 }, text: always("web.dashboard.breakdown.none"),
 		}),
@@ -81,7 +81,7 @@ func (p *home) showSlice(id string) {
 func (p *home) cashFlowTile(ctx context.Context) design.Tile {
 	flow := figures(p, func(tiles dashboard.Tiles) *dashboard.CashFlow { return tiles.CashFlow })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.cashflow.title"), Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Title: kit.Msg("web.dashboard.cashflow.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool {
 				return s.Tiles.CashFlow != nil && !slices.ContainsFunc(s.Tiles.CashFlow.Months, busy)

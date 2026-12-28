@@ -11,8 +11,8 @@ import (
 
 // View says which goals a page is about. The filters add up.
 type View struct {
-	// MemberID keeps the goals of one member, without the shared ones, or with Household only the
-	// shared ones. What is free always counts the goals of everybody.
+	// MemberID keeps what is in the view of one member, as on Home: their goals and the shared ones, and
+	// their money and that of the household. With Household it keeps only the shared goals, and all money.
 	MemberID string
 	// AccountID keeps the goals that have money set aside in an account.
 	AccountID string
@@ -36,7 +36,7 @@ type Page struct {
 	HasFinished bool
 	// CanOrder reports two active goals or more, in any view.
 	CanOrder bool
-	// Members are those who own a goal, by name. A shared goal adds nobody.
+	// Members are the members of the household, by name, also those without a goal of their own.
 	Members []Choice
 	// Opening is nil when the view has no goal that is not finished.
 	Opening *Opening
@@ -80,9 +80,9 @@ const (
 	// in Open and Partly nothing counts in Amount that goes to a debt; that is Debts. Amount is zero when
 	// only debts ask for money.
 	Done Case = "done"
-	// Lacking means that the goals still need more this month than is free in all accounts, with what
+	// Lacking means that the goals still need more this month than is free, with what
 	// they ask for a debt. Amount is the difference, as in Proposal.Lacking. In this case and the next two
-	// Free is what is free in the whole household, as in Proposal.Free, in its currency; Amount.Missing
+	// Free is what is free for the view, as in Proposal.Free, in the household's currency; Amount.Missing
 	// names what it leaves out.
 	Lacking Case = "lacking"
 	// Open means that nothing was set aside yet this month. Amount is what the goals still need.
@@ -100,11 +100,12 @@ type Opening struct {
 	// there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
 	// them.
 	Debts kernel.Total
-	// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
-	// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
+	// Spendable is what Home says can be spent for the same member, in the four cases about this month: Free
+	// less what all goals of the view still ask for, and never below zero. A page that names
 	// Free says that the goals are not taken off yet, or people take the two for one figure.
 	Spendable money.Money
-	// Member is the name of the member of the view; empty for everyone and for Household.
+	// Member is the name of the member of the view; empty for everyone, for Household and in a view of one
+	// account, where the goals of everybody count.
 	Member string
 	// Account is the name of the account of the view.
 	Account     string

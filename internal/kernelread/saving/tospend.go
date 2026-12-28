@@ -63,7 +63,24 @@ type View struct {
 	Member bool
 }
 
-// ToSpend works out what can be spent. Home, Planning and Allocate show the same figure because all
+// ViewOf is the view of one member: the accounts and goals that are theirs or the household's. Without a member
+// it is everything. Home and Goals ask it, so that they say the same about one person.
+func (b Book) ViewOf(memberID string) View {
+	if memberID == "" {
+		return View{}
+	}
+	inView := make(map[string]bool, len(b.Accounts))
+	for _, a := range b.Accounts {
+		inView[a.ID] = a.InViewOf(memberID)
+	}
+	return View{
+		Member:  true,
+		Account: func(id string) bool { return inView[id] },
+		Goal:    func(goal domain.Goal) bool { return domain.InViewOf(goal.OwnerID, memberID) },
+	}
+}
+
+// ToSpend works out what can be spent. Home, Planning, Goals and Allocate show the same figure because all
 // ask here.
 func (b Book) ToSpend(view View) (ToSpend, error) {
 	inView := func(id string) bool { return view.Account == nil || view.Account(id) }

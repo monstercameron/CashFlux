@@ -97,7 +97,7 @@ func (p *page) members(ctx context.Context) h.Node {
 	shared := kit.Msg("web.goals.shared").Getter(ctx)
 	return design.MemberFilter(ctx, p.rc, func(t *rx.Track) []design.MemberChoice {
 		s, _ := p.data.Get(t)
-		if len(s.Members) == 0 {
+		if len(s.Members) < 2 {
 			return nil
 		}
 		out := make([]design.MemberChoice, len(s.Members), len(s.Members)+1)

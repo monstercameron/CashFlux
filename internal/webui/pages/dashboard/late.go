@@ -86,7 +86,7 @@ func (p *home) lateSummary(ctx context.Context, s sheet, count int) design.Atten
 		ID:     "need-late-group",
 		Tone:   design.Bad,
 		Text:   text,
-		Action: widgets.Action{ID: "open-need-late-group", Label: kit.Msg("web.dashboard.bills.all"), Href: s.address("/recurring", "")},
+		Action: widgets.Action{ID: "open-need-late-group", Label: kit.Msg(s.linkKey("web.dashboard.bills.all", "/recurring")), Href: s.address("/recurring", "")},
 	}
 }
 

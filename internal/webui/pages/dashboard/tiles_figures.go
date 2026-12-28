@@ -27,7 +27,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		Title: kit.Fn(design.Field(p.data, func(s sheet) string {
 			return i18n.T(ctx, "web.dashboard.month.title", i18n.Str("month", monthName(s.Today)))
 		})),
-		Link: p.leadsTo("web.dashboard.reports", "/reports"),
+		Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Month != nil && quiet(s.Tiles.Month.Flow) }, text: always("web.dashboard.month.none"),
 		}),
@@ -106,7 +106,7 @@ func flowRows(ctx context.Context, s sheet) []design.Row {
 func (p *home) worthTile(ctx context.Context) design.Tile {
 	worth := figures(p, func(tiles dashboard.Tiles) *dashboard.Worth { return tiles.Worth })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.why", "/networth"),
+		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo(ctx, "web.dashboard.worth.why", "/networth"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return !s.Setup.Account }, text: always("web.dashboard.accounts.none"),
 			add: "web.dashboard.setup.account", href: addAccount,
@@ -187,10 +187,10 @@ func sideRows(ctx context.Context, s sheet) []design.Row {
 	}
 }
 
-func (p *home) forecastTile(context.Context) design.Tile {
+func (p *home) forecastTile(ctx context.Context) design.Tile {
 	forecast := figures(p, func(tiles dashboard.Tiles) *dashboard.Forecast { return tiles.Forecast })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
+		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo(ctx, "web.dashboard.forecast.link", "/planning"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Forecast != nil && !s.Tiles.Forecast.Known }, text: noForecast,
 			add: "web.dashboard.setup.account", href: addAccount,

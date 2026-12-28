@@ -29,8 +29,8 @@
 // overdue, less the transfers that were decided on Allocate and are still to be made. A transfer that
 // pays a debt and the bill for the same debt count once. Income that is still to come does not count.
 // It is never below zero. Accounts that can hold money for goals are checking, debit, savings and cash
-// accounts that are in use. What is free in the whole household is what Home says can be spent, before
-// the goals get their part. Bills that name no account count there, so it can be less than the accounts
+// accounts that are in use. What is free in the household, or for one member, is what Home says can be
+// spent there, before the goals get their part. Bills that name no account count there, so it can be less than the accounts
 // together.
 //
 // The month's part. With an amount a month of its own a goal gets that. Otherwise, with a day, it is
@@ -202,7 +202,7 @@ const (
 // Proposal is what could be set aside now.
 type Proposal struct {
 	Case ProposalCase
-	// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
+	// Free is what is free for the members asked for, as on Home, Lacking what the goals need beyond it, and Total
 	// what the plan sets aside, round-ups included.
 	Free, Lacking, Total kernel.Total
 	// Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it

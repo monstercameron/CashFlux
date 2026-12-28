@@ -114,18 +114,19 @@ func figures[T any](p *home, pick func(dashboard.Tiles) *T) rx.Getter[T] {
 }
 
 // leadsTo is the link of a tile to the page behind it.
-func (p *home) leadsTo(label, href string) *widgets.Action {
-	return &widgets.Action{ID: "page", Label: kit.Msg(label), Href: p.data.Peek().address(href, "")}
+func (p *home) leadsTo(ctx context.Context, label, href string) *widgets.Action {
+	s := p.data.Peek()
+	return &widgets.Action{ID: "page", Label: kit.Fn(func(t *rx.Track) string { s, _ := p.data.Get(t); return i18n.T(ctx, s.linkKey(label, href)) }), Href: s.address(href, "")}
 }
 
 // leadsToAll is the link of a tile with a list. It says how many there are when the tile leaves some out.
 func (p *home) leadsToAll(ctx context.Context, label, href string, count func(dashboard.Tiles) (all, shown int)) *widgets.Action {
-	to := p.leadsTo(label, href)
+	to := p.leadsTo(ctx, label, href)
 	to.Label = kit.Fn(design.Field(p.data, func(s sheet) string {
-		if all, shown := count(s.Tiles); all > shown {
+		if all, shown := count(s.Tiles); all > shown && s.linkKey(label, href) == label {
 			return i18n.T(ctx, label+".count", design.Count("count", all))
 		}
-		return i18n.T(ctx, label)
+		return i18n.T(ctx, s.linkKey(label, href))
 	}))
 	return to
 }

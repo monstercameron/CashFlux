@@ -90,6 +90,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.sum.cards":     "Not taken off: {amount} owed on cards.",
 	"web.dashboard.sum.link":      "{amount} for goals has no account yet, so it isn’t taken off. {choose}.",
 	"web.dashboard.sum.choose":    "Choose its account on Goals",
+	"web.dashboard.sum.whole":     "Leads to the page of the whole household",
 	"web.dashboard.sum.keep":      "Kept back, as you asked",
 	"web.dashboard.sum.left":      "Left to spend",
 

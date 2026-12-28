@@ -79,11 +79,11 @@ func TestReadSharedMatchesRead(t *testing.T) {
 	if !reflect.DeepEqual(shared.Holders(), plain.Holders()) {
 		t.Errorf("Holders mismatch:\nshared=%+v\n plain=%+v", shared.Holders(), plain.Holders())
 	}
-	pFree, pSpend, err := plain.FreeForGoals()
+	pFree, pSpend, err := plain.FreeForGoals(saving.View{})
 	if err != nil {
 		t.Fatalf("plain.FreeForGoals: %v", err)
 	}
-	sFree, sSpend, err := shared.FreeForGoals()
+	sFree, sSpend, err := shared.FreeForGoals(saving.View{})
 	if err != nil {
 		t.Fatalf("shared.FreeForGoals: %v", err)
 	}

@@ -202,7 +202,7 @@ func checkDailyVector(t *testing.T, lineNo int, c dailyCase) {
 	} else if got.Short != nil {
 		t.Fatalf("line %d: unexpected Daily.Short = %v", lineNo, got.Short)
 	}
-	gotFree, gotSpend, err := read(t, seedDailyFixture(t, c, false)).FreeForGoals()
+	gotFree, gotSpend, err := read(t, seedDailyFixture(t, c, false)).FreeForGoals(saving.View{})
 	if err != nil || gotFree.Amount.Amount != c.wantFGFree || gotSpend.Amount.Amount != c.wantFGSpend {
 		t.Fatalf("line %d: FreeForGoals = (%v %v %v), want (%d %d)", lineNo, gotFree, gotSpend, err, c.wantFGFree, c.wantFGSpend)
 	}

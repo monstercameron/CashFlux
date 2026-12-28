@@ -15,10 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (p *home) tasksTile(context.Context) design.Tile {
+func (p *home) tasksTile(ctx context.Context) design.Tile {
 	tasks := figures(p, func(tiles dashboard.Tiles) *dashboard.Tasks { return tiles.Tasks })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.todo.title"), Link: p.leadsTo("web.dashboard.todo.all", "/todo"),
+		Title: kit.Msg("web.dashboard.todo.title"), Link: p.leadsTo(ctx, "web.dashboard.todo.all", "/todo"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Tasks != nil && s.Tiles.Tasks.Open == 0 }, text: always("web.dashboard.todo.none"),
 			add: "web.dashboard.todo.add", href: "/todo?open=new",

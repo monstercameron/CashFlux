@@ -95,21 +95,26 @@ func measureOf(goal domain.Goal) Measure { return measures[goal.EffectiveKind()]
 // billOf returns the recurring payment that made a goal.
 func billOf(goal domain.Goal) string { return smoothing.SmoothingRecurringID(goal) }
 
-func shared(goal domain.Goal) bool {
-	return goal.OwnerID == "" || goal.OwnerID == domain.GroupOwnerID
-}
+// shared reports whether a goal is the household's.
+func shared(goal domain.Goal) bool { return domain.InViewOf(goal.OwnerID, Household) }
 
 // shows reports whether a goal is in a view, finished or not.
 func (v View) shows(goal domain.Goal) bool {
-	switch {
-	case v.MemberID == Household && !shared(goal):
-		return false
-	case v.MemberID != "" && v.MemberID != Household && goal.OwnerID != v.MemberID:
+	if !domain.InViewOf(goal.OwnerID, v.MemberID) {
 		return false
 	}
 	return v.AccountID == "" || slices.ContainsFunc(goal.Allocations, func(a domain.GoalAllocation) bool {
 		return a.AccountID == v.AccountID && a.Amount.IsPositive()
 	})
+}
+
+// money is whose money the view is about: that of its member and of the household, as on Home. The shared goals
+// alone have no money of their own, so everybody's counts for them.
+func (in look) money(memberID string) saving.View {
+	if memberID == Household {
+		memberID = ""
+	}
+	return in.ViewOf(memberID)
 }
 
 // standing is the one definition of where a goal stands, shared via saving.Book.StandingOf.

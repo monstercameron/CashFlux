@@ -167,6 +167,9 @@ func TestGoalsThatWantTheSameMoney(t *testing.T) {
 	got, err := area.Goal(t.Context(), "third")
 	ok(t, err)
 	same(t, "its own", got.Concern.Kind, ConcernBehind)
+	// Without the shared goals, only one is behind in the view.
+	first.OwnerID, second.OwnerID = "ben", "ben"
+	_, area = household(t, first, second, third)
 	page, err = area.Page(t.Context(), View{MemberID: "ann"})
 	ok(t, err)
 	if len(page.Concerns) != 1 || page.Concerns[0].Kind != ConcernBehind {

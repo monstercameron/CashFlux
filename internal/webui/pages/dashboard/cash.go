@@ -266,5 +266,10 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 			rows = append(rows, row)
 		}
 	}
+	for i := range rows {
+		if s.member != "" && rows[i].Detail == "" && !design.ShowsMember(rows[i].Href) {
+			rows[i].Detail = i18n.T(ctx, "web.dashboard.sum.whole")
+		}
+	}
 	return rows
 }

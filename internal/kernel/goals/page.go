@@ -30,9 +30,7 @@ func (in look) page(view View) (Page, error) {
 		return page, err
 	}
 	for _, m := range members {
-		if slices.ContainsFunc(in.All, func(g domain.Goal) bool { return !shared(g) && g.OwnerID == m.ID }) {
-			page.Members = append(page.Members, Choice{ID: m.ID, Name: m.Name})
-		}
+		page.Members = append(page.Members, Choice{ID: m.ID, Name: m.Name})
 	}
 	byName(page.Members)
 
@@ -231,13 +229,13 @@ func addedOn(goal domain.Goal) time.Time {
 // opening answers the page for the goals of a view that are not finished.
 func (in look) opening(view View, shown []domain.Goal, members []domain.Member, behind int) (*Opening, error) {
 	out := &Opening{}
+	if view.AccountID != "" {
+		return in.inAccount(view.AccountID, out)
+	}
 	for _, m := range members {
 		if m.ID == view.MemberID {
 			out.Member = m.Name
 		}
-	}
-	if view.AccountID != "" {
-		return in.inAccount(view.AccountID, out)
 	}
 	out.Behind = behind
 	var about, active, unknown []goalplan.Goal
@@ -273,11 +271,11 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member, 
 		}
 		return out, nil
 	}
-	return out, in.month(out, about, active, unknown)
+	return out, in.month(out, view.MemberID, about, active, unknown)
 }
 
 // month answers what the active goals still need this month.
-func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error {
+func (in look) month(out *Opening, memberID string, about, active, unknown []goalplan.Goal) error {
 	var have, target, needs, debts, aside []money.Money
 	parts := false
 	for _, g := range active {
@@ -319,7 +317,7 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	there, after, err := in.FreeForGoals()
+	there, after, err := in.FreeForGoals(in.money(memberID))
 	if err != nil {
 		return err
 	}

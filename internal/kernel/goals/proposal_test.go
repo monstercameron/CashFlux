@@ -71,9 +71,13 @@ func TestTheProposalGoesByTheOrder(t *testing.T) {
 
 func TestTheCasesOfAProposal(t *testing.T) {
 	june := on(2026, 6, 30)
+	bens := wish("ben's", time.Time{})
+	bens.OwnerID, bens.Scope = "ben", domain.ScopeIndividual
+	_, others := household(t, bens)
+	same(t, "without goals", propose(t, others, ProposalAsk{MemberID: "ann"}).Rows, []Proposed(nil))
 	f, area := household(t, wish("one", time.Time{}))
 	same(t, "no part", propose(t, area, ProposalAsk{}).Case, ProposalNothing)
-	same(t, "without goals", propose(t, area, ProposalAsk{MemberID: "ann"}).Rows, []Proposed(nil))
+	same(t, "a shared goal", len(propose(t, area, ProposalAsk{MemberID: "ann"}).Rows), 1)
 	_, err := area.SetPlan(t.Context(), "one", some(5000))
 	ok(t, err)
 	put(t, f, domain.Transaction{ID: "roof", AccountID: "savings", CategoryID: "home", Date: f.Today(), Amount: usd(-500000)},

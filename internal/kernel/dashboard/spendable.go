@@ -288,8 +288,8 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 	if err != nil {
 		return saving.ToSpend{}, err
 	}
-	var view saving.View
-	if f.limited {
+	view := book.ViewOf(f.memberID)
+	if f.limited && f.memberID == "" {
 		view = saving.View{
 			Member: true,
 			Account: func(id string) bool {

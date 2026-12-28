@@ -208,9 +208,9 @@ func budgetRows(ctx context.Context, s sheet) []design.Row {
 	return rows
 }
 
-func (p *home) recentTile(context.Context) design.Tile {
+func (p *home) recentTile(ctx context.Context) design.Tile {
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.recent.title"), Link: p.leadsTo("web.dashboard.recent.all", "/transactions"),
+		Title: kit.Msg("web.dashboard.recent.title"), Link: p.leadsTo(ctx, "web.dashboard.recent.all", "/transactions"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return len(s.Tiles.Recent) == 0 }, text: always("web.dashboard.recent.none"),
 			add: "web.dashboard.add", href: "/transactions?open=new",

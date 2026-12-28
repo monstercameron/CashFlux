@@ -423,11 +423,12 @@ Free, Balancemoney.Money
 // there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
 // them.
 Debtskernel.Total
-// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
-// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
+// Spendable is what Home says can be spent for the same member, in the four cases about this month: Free
+// less what all goals of the view still ask for, and never below zero. A page that names
 // Free says that the goals are not taken off yet, or people take the two for one figure.
 Spendablemoney.Money
-// Member is the name of the member of the view; empty for everyone and for Household.
+// Member is the name of the member of the view; empty for everyone, for Household and in a view of one
+// account, where the goals of everybody count.
 Memberstring
 // Account is the name of the account of the view.
 Accountstring
@@ -493,7 +494,7 @@ CanSetAsidebool
 HasFinishedbool
 // CanOrder reports two active goals or more, in any view.
 CanOrderbool
-// Members are those who own a goal, by name. A shared goal adds nobody.
+// Members are the members of the household, by name, also those without a goal of their own.
 Members[]Choice
 // Opening is nil when the view has no goal that is not finished.
 Opening*Opening
@@ -543,7 +544,7 @@ Amountmoney.Money
 }
 type Proposal struct {
 CaseProposalCase
-// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
+// Free is what is free for the members asked for, as on Home, Lacking what the goals need beyond it, and Total
 // what the plan sets aside, round-ups included.
 Free, Lacking, Totalkernel.Total
 // Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it
@@ -743,8 +744,8 @@ Stops[]Stop
 Nowint
 }
 type View struct {
-// MemberID keeps the goals of one member, without the shared ones, or with Household only the
-// shared ones. What is free always counts the goals of everybody.
+// MemberID keeps what is in the view of one member, as on Home: their goals and the shared ones, and
+// their money and that of the household. With Household it keeps only the shared goals, and all money.
 MemberIDstring
 // AccountID keeps the goals that have money set aside in an account.
 AccountIDstring

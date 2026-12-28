@@ -22,7 +22,7 @@ import (
 )
 
 func (f *facts) page() (Page, error) {
-	out := Page{Today: f.today, Empty: len(f.accounts) == 0, InUse: len(f.accounts)}
+	out := Page{Today: f.today, Empty: len(f.accounts) == 0, InUse: len(f.accounts), Member: f.member, Members: f.members}
 	if out.Empty {
 		return out, nil
 	}
@@ -385,7 +385,7 @@ func (f *facts) reserve(out *Page, listed []Account) error {
 			cashMissing = append(cashMissing, account.Currency)
 		}
 	}
-	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.transactions, f.today, f.links), f.accounts, f.rates, f.today, typicalMonths)
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.spent, f.today, f.links), f.household, f.rates, f.today, typicalMonths)
 	if err != nil {
 		return err
 	}

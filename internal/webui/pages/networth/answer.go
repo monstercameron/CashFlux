@@ -19,6 +19,7 @@ import (
 const (
 	accountsPage    = "/accounts"
 	confirmBalances = "/accounts?open=confirm"
+	debtPage        = "/debt"
 	currencyRates   = "/settings?view=currencies"
 )
 
@@ -42,18 +43,22 @@ var answers = map[direction]string{
 }
 
 // opening is nil until the page has loaded, and when there is no account to say anything about.
-func opening(ctx context.Context, p networth.Page, loaded bool) *design.Opening {
+func opening(ctx context.Context, p networth.Page, memberID string, loaded bool) *design.Opening {
 	if !loaded || p.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p)}
+	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p, memberID)}
 }
 
 // answer is what the household is worth and how much that is more or less than before. What casts
 // doubt on the figure is said right after it. The reasons have their own picture.
 func answer(ctx context.Context, p networth.Page) []design.Sentence {
 	a := p.Answer
-	out := []design.Sentence{design.Say(answers[direction{a.Way, a.Below}],
+	key := answers[direction{a.Way, a.Below}]
+	if p.Member != "" && p.Counted > 0 {
+		key += ".member"
+	}
+	out := []design.Sentence{design.Say(key, design.Word("member", p.Member),
 		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change), design.Plain),
 		design.Word("day", opened(p)), currencies(ctx, p.Missing))}
 	if p.Counted == 0 {
@@ -73,10 +78,10 @@ func answer(ctx context.Context, p networth.Page) []design.Sentence {
 	return out
 }
 
-func links(ctx context.Context, p networth.Page) []widgets.Action {
+func links(ctx context.Context, p networth.Page, memberID string) []widgets.Action {
 	var out []widgets.Action
 	if len(p.Old) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(plural(ctx, "web.networth.confirm", len(p.Old))), Href: confirmBalances})
+		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(plural(ctx, "web.networth.confirm", len(p.Old))), Href: design.ForMember(confirmBalances, memberID)})
 	}
 	if missing := p.Missing; len(missing) > 0 && p.CanEdit {
 		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})

@@ -317,12 +317,12 @@ func (b Book) Holders() []Account {
 	return out
 }
 
-// FreeForGoals returns two figures that are never below zero. spendable is what Home says can be spent:
+// FreeForGoals returns two figures for a view that are never below zero. spendable is what Home says can be spent:
 // what the goals still ask for this month is taken off already. free is the same before that is taken off,
 // so it is what can still be set aside for goals. It can be less than the Free of all accounts together,
 // because a bill can be due that names none of them.
-func (b Book) FreeForGoals() (free, spendable kernel.Total, err error) {
-	spend, err := b.ToSpend(View{})
+func (b Book) FreeForGoals(view View) (free, spendable kernel.Total, err error) {
+	spend, err := b.ToSpend(view)
 	if err != nil {
 		return free, spendable, err
 	}

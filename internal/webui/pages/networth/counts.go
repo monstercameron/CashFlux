@@ -18,12 +18,12 @@ import (
 )
 
 // counts says what the figures of the page rest on: how old the balances are and what is missing.
-func counts(ctx context.Context, page rx.Getter[networth.Page], close func()) h.Node {
+func (w *worth) counts(ctx context.Context, page rx.Getter[networth.Page], close func()) h.Node {
 	update := func(t *rx.Track) bool { p := page(t); return p.CanEdit && len(p.Old) > 0 }
 	return h.Key(update, func(ctx context.Context, update bool) h.Node {
 		var actions []widgets.Action
 		if update {
-			actions = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.networth.counts.update"), Href: confirmBalances}}
+			actions = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.networth.counts.update"), Href: w.theirs(confirmBalances)}}
 		}
 		return design.Record(ctx, design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{counted(page(t))} }, Actions: actions,
@@ -46,10 +46,14 @@ func counts(ctx context.Context, page rx.Getter[networth.Page], close func()) h.
 }
 
 func counted(p networth.Page) design.Sentence {
-	if p.Counted == p.InUse {
-		return design.SayCount("web.networth.counts.says", p.InUse)
+	whose, member := "", design.Word("member", p.Member)
+	if p.Member != "" {
+		whose = ".member"
 	}
-	return design.SayCount("web.networth.counts.saysSome", p.InUse, design.Word("counted", design.CountText(p.Counted)))
+	if p.Counted == p.InUse {
+		return design.SayCount("web.networth.counts.says"+whose, p.InUse, member)
+	}
+	return design.SayCount("web.networth.counts.saysSome"+whose, p.InUse, member, design.Word("counted", design.CountText(p.Counted)))
 }
 
 // accountSection lists accounts under a heading while there are any.

@@ -4,7 +4,9 @@ package design
 
 import (
 	"context"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -20,6 +22,36 @@ const MemberKey = "member"
 
 // MemberChoice is a member of the household to choose.
 type MemberChoice struct{ ID, Name string }
+
+// ofMember are the pages that show one member as Home does: what is theirs and what is the household's. The page of
+// investments leaves shared accounts out, so it is not among them.
+var ofMember = map[string]bool{
+	"/": true, "/transactions": true, "/accounts": true, "/todo": true, "/budgets": true, "/goals": true,
+	"/reports": true, "/networth": true, "/activity": true, "/notifications": true,
+}
+
+// ShowsMember reports whether the page of an address can show one member. Whoever leads to one that cannot, from
+// the figures of a member, says that it is about the whole household.
+func ShowsMember(to string) bool {
+	path, query, _ := strings.Cut(to, "?")
+	if path == "/debt" { // the plan is that of the whole household
+		words, _ := url.ParseQuery(query)
+		return words.Get("view") != ""
+	}
+	return ofMember[path]
+}
+
+// ForMember completes an address with the member a page is about, so that the page it leads to is about the same
+// one. The address of a page that cannot show one member stays as it is.
+func ForMember(to, memberID string) string {
+	switch {
+	case memberID == "" || !ShowsMember(to):
+		return to
+	case strings.Contains(to, "?"):
+		return to + "&" + MemberKey + "=" + url.QueryEscape(memberID)
+	}
+	return to + "?" + MemberKey + "=" + url.QueryEscape(memberID)
+}
 
 // inFormWidth keeps a field that stands on a page from taking a whole line of it. In a drawer it fills the line.
 func inFormWidth(field h.Node) h.Node { return h.Div(formWidth.Sheet(), field) }

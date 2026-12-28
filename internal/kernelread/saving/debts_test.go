@@ -99,7 +99,7 @@ func TestAGoalWithoutAPlace(t *testing.T) {
 func TestFreeForGoals(t *testing.T) {
 	b := read(t, household(t))
 	// Home says $3,818.00. The trip still asks for $100 of what it is worked out from.
-	free, spendable, err := b.FreeForGoals()
+	free, spendable, err := b.FreeForGoals(saving.View{})
 	if err != nil || free.Amount != usd(391800) || spendable.Amount != usd(381800) || !free.Complete() {
 		t.Errorf("%+v, %+v, %v", free, spendable, err)
 	}
@@ -107,7 +107,7 @@ func TestFreeForGoals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if free, spendable, err := poor.FreeForGoals(); err != nil || !free.Amount.IsZero() || !spendable.Amount.IsZero() {
+	if free, spendable, err := poor.FreeForGoals(saving.View{}); err != nil || !free.Amount.IsZero() || !spendable.Amount.IsZero() {
 		t.Errorf("everything is set aside: %+v, %+v, %v", free, spendable, err)
 	}
 }

@@ -36,12 +36,13 @@ var tileMessages = map[string]string{
 	"web.dashboard.changes.why":      "{flow} from money in and out, {balances} from balance updates",
 	"web.dashboard.changes.gotIt":    "Got it",
 
-	"web.dashboard.bills.title":     "Coming up",
-	"web.dashboard.bills.none":      "No bills until {day}.",
-	"web.dashboard.bills.rest":      "After the late ones, nothing until {day}.",
-	"web.dashboard.bills.add":       "Add bill",
-	"web.dashboard.bills.all":       "All bills",
-	"web.dashboard.bills.all.count": "All {count} bills",
+	"web.dashboard.bills.title":         "Coming up",
+	"web.dashboard.bills.none":          "No bills until {day}.",
+	"web.dashboard.bills.rest":          "After the late ones, nothing until {day}.",
+	"web.dashboard.bills.add":           "Add bill",
+	"web.dashboard.bills.all":           "All bills",
+	"web.dashboard.bills.all.count":     "All {count} bills",
+	"web.dashboard.bills.all.household": "All bills of the household",
 
 	"web.dashboard.budgets.title":     "Budgets",
 	"web.dashboard.budgets.only":      "{budget} is {amount} over.",
@@ -134,11 +135,12 @@ var tileMessages = map[string]string{
 	"web.dashboard.cashflow.in":    "In",
 	"web.dashboard.cashflow.out":   "Out",
 
-	"web.dashboard.forecast.title": "Cash ahead",
-	"web.dashboard.forecast.says":  "You will have about {amount} in {count} days.",
-	"web.dashboard.forecast.today": "Today",
-	"web.dashboard.forecast.in":    "In {count} days",
-	"web.dashboard.forecast.link":  "Planning",
+	"web.dashboard.forecast.title":          "Cash ahead",
+	"web.dashboard.forecast.says":           "You will have about {amount} in {count} days.",
+	"web.dashboard.forecast.today":          "Today",
+	"web.dashboard.forecast.in":             "In {count} days",
+	"web.dashboard.forecast.link":           "Planning",
+	"web.dashboard.forecast.link.household": "Planning for the household",
 }
 
 var tilePlurals = map[string]i18n.PluralForms{

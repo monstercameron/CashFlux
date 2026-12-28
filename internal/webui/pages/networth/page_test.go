@@ -339,3 +339,31 @@ func TestMilestones(t *testing.T) {
 	s.User.Click(s.QueryAll("#milestones button")[0]) // not by name: monstercameron/GoWebFrameWerks#220
 	sees(t, s, "Passed $10,000", "The pace is the average change")
 }
+
+// The page of one member, where Home leads from the net worth of the same one.
+func TestOneMember(t *testing.T) {
+	app, api := household(t)
+	anas := owned("anas", "Ana checking", domain.TypeChecking, usd(30000))
+	anas.OwnerID, anas.Scope = "ana", domain.ScopeIndividual
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, anas)
+	for address, want := range map[string]string{
+		"/networth?months=1":            "Your net worth is $",
+		"/networth?months=1&member=ana": "The accounts of Ana and the household come to $",
+		"/networth?months=1&member=ben": "The accounts of Ben and the household come to $",
+	} {
+		s := open(t, app, api, address)
+		s.WaitFor("the answer", func() bool { return strings.Contains(s.Text(), want) })
+		own := "You own $6,990."
+		if strings.Contains(address, "ben") {
+			own = "You own $6,690." // without the $300 of Ana
+		}
+		sees(t, s, own)
+		accounts, debts := "/accounts", "Debts"
+		if _, member, ok := strings.Cut(address, "&member="); ok {
+			accounts, debts = "/accounts?member="+member, "Debts of the household"
+		}
+		linksTo(t, s, "All accounts", accounts)
+		linksTo(t, s, debts, "/debt")
+	}
+}

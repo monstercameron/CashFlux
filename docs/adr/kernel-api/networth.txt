@@ -115,6 +115,7 @@ WayWay
 // Reason is the largest step in that direction.
 ReasonReason
 }
+type MemberChoice struct{ ID, Name string }
 type Milestone struct {
 KindMilestoneKind
 Daytime.Time
@@ -208,10 +209,15 @@ From, Totime.Time
 }
 type Page struct {
 Todaytime.Time
-// Empty means there is no account in use, and nothing below but CanEdit is filled in.
+// Empty means there is no account in use in the view, and nothing below but CanEdit, Member and Members is
+// filled in.
 Emptybool
 // CanEdit is false for a member who may only look.
 CanEditbool
+// Member is the name of the member of the view, empty for everyone.
+Memberstring
+// Members are the members of the household, by name.
+Members[]MemberChoice
 WindowWindow
 AnswerAnswer
 
@@ -286,7 +292,8 @@ Cashmoney.Money
 Missing[]string
 // Spending is what an average month costs, taken from the last Months whole months, up to three.
 // Loan payments booked as transfers are in it, and what is paid to cards beyond what was bought with
-// them: that money leaves the accounts too.
+// them: that money leaves the accounts too. For one member it is what left the accounts in the view,
+// whoever spent it, because Cash is what is in those.
 Spendingkernel.Total
 Monthsint
 // Tenths is how long the cash lasts, in tenths of a month. Known is false without spending to
@@ -312,8 +319,8 @@ Amountmoney.Money
 type StepKind string
 type Stretch struct {
 From, Totime.Time
-// Adjustment is as in View.
-Adjustmentstring
+// Adjustment and MemberID are as in View.
+Adjustment, MemberIDstring
 }
 type Unit string
 type View struct {
@@ -321,6 +328,9 @@ type View struct {
 Monthsint
 // Adjustment is the description the app gives to balance corrections, in the person's language.
 Adjustmentstring
+// MemberID shows the accounts that are in the view of one member, as on Home: theirs, those they own a part
+// of, and the household's, each in full. Empty, or the id of nobody, shows all accounts.
+MemberIDstring
 }
 type Way string
 type Window struct {

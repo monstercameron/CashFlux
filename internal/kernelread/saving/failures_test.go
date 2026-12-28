@@ -63,7 +63,7 @@ func TestHugeAmountsAreNeverAFigure(t *testing.T) {
 	if _, err := b.ToSpend(saving.View{}); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("what can be spent: %v", err)
 	}
-	if _, _, err := b.FreeForGoals(); !errors.Is(err, money.ErrOverflow) {
+	if _, _, err := b.FreeForGoals(saving.View{}); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("what is free for goals: %v", err)
 	}
 

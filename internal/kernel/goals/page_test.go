@@ -235,7 +235,7 @@ func TestPlacesAndViews(t *testing.T) {
 		{Amount: kernel.Total{Amount: usd(700)}, Goals: []Share{{"ours", "ours", usd(700)}}},
 	})
 	for view, want := range map[View][]string{
-		{MemberID: "ann"}: {"ann's"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: {"loan", "cash"},
+		{MemberID: "ann"}: {"ann's", "ours"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: {"loan", "cash", "ours"},
 	} {
 		page, err := area.Page(t.Context(), view)
 		ok(t, err)

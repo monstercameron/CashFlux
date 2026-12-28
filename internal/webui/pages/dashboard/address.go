@@ -5,21 +5,22 @@ package dashboard
 import (
 	"maps"
 	"net/url"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // address completes an address with the id of a record, and with the member whose figures are shown.
 func (s sheet) address(to, id string) string {
-	to += url.QueryEscape(id)
-	switch {
-	case s.member == "":
-		return to
-	case strings.Contains(to, "?"):
-		return to + "&member=" + url.QueryEscape(s.member)
+	return design.ForMember(to+url.QueryEscape(id), s.member)
+}
+
+// linkKey is the label of a link. When the figures are those of one member and the page behind it cannot show one,
+// the label says that it is about the household.
+func (s sheet) linkKey(label, href string) string {
+	if s.member != "" && !design.ShowsMember(href) {
+		return label + ".household"
 	}
-	return to + "?member=" + url.QueryEscape(s.member)
+	return label
 }
 
 // How addresses write a day and a month.
