@@ -5,6 +5,7 @@
 package documents_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -44,6 +45,31 @@ func TestTheReviewShowsTheDirectionOfMoney(t *testing.T) {
 	}
 	if sum != 767_90 {
 		t.Errorf("the account changed by %d, want 76790", sum)
+	}
+}
+
+// A question that was answered stays with its answer while others are open. The next one took its place, right under
+// the finger, and the second tap of a double one said how purchases are written.
+func TestAnAnsweredQuestionStaysWhereItIs(t *testing.T) {
+	f := household(t)
+	s := f.Open(t, "/documents", "/documents?open=new&account=checking", page.Page(documents.New(f.Kernel)), page.Copy)
+	s.Fill("Lines from your bank, a receipt or an order", strangeWords)
+	s.Press("button", "Read this text")
+	shows(s, "What does “Zig” mean?", "What does “Zag” mean?")
+	s.Press("button", "Money out") // for the first word
+	s.WaitFor("the answer", func() bool { return len(s.QueryAll("[data-asks]")) == 1 })
+	shows(s, "What does “Zig” mean?", "What does “Zag” mean?")
+	if at := s.Text(); strings.Index(at, "“Zig”") > strings.Index(at, "“Zag”") {
+		t.Error("the question that was answered moved")
+	}
+	pressed := 0
+	for _, option := range s.QueryAll(`#questions button[aria-pressed="true"]`) {
+		if option.Text() == "Money out" {
+			pressed++
+		}
+	}
+	if pressed != 1 {
+		t.Errorf("%d answers are marked, want the one that was given", pressed)
 	}
 }
 

@@ -62,7 +62,7 @@ func (r *review) asks(ctx context.Context, now documents.Review, open bool) h.No
 		})
 	}
 	for _, question := range now.Questions {
-		if question.Open || !open {
+		if !open || r.stays(question) {
 			items = append(items, func(ctx context.Context) h.Node { return r.question(ctx, now, question) })
 		}
 	}
@@ -76,6 +76,18 @@ func (r *review) asks(ctx context.Context, now documents.Review, open bool) h.No
 		})
 	}
 	return stack(ctx, "", items...)
+}
+
+// stays reports whether a question stands among the open ones. One that was answered here stays with its answer until
+// all are: the next question would take its place, and the second tap of a double one would answer that as well.
+func (r *review) stays(question documents.Question) bool {
+	key := string(question.Kind) + " " + question.Example
+	if question.Open {
+		r.asked.Store(key, true)
+		return true
+	}
+	_, here := r.asked.Load(key)
+	return here
 }
 
 func (r *review) question(ctx context.Context, now documents.Review, question documents.Question) h.Node {
@@ -100,6 +112,9 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 		}, nil)
 	}
 	common := kit.Common{ID: "question-" + string(question.Kind), Disabled: rx.Const(!now.CanEdit)}
+	if question.Open {
+		common.Attrs = []h.Item{h.Data("asks", "")}
+	}
 	if question.Kind == documents.QuestionWord { // There is one for each word.
 		common.ID += "-" + strconv.Itoa(slices.IndexFunc(now.Questions, func(q documents.Question) bool { return q.Kind == question.Kind && q.Example == question.Example }))
 	}

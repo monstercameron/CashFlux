@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -28,6 +29,8 @@ type review struct {
 	shown  *rx.Signal[map[string]int]
 	// reading is the panel with the questions about the file.
 	reading *h.ElRef
+	// asked are the questions that were open while this review is on the page, see stays.
+	asked sync.Map
 	// places are the lists of lines, by the words of their titles.
 	places map[string]*h.ElRef
 }
@@ -132,7 +135,11 @@ func (r *review) next(after string) {
 	now := r.now(rx.Untracked())
 	if after == "" && openQuestion(now) {
 		r.reading.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
-		r.reading.Find("select, input, button").Focus()
+		first := r.reading.Find("select[data-asks], [data-asks] button")
+		if !first.IsConnected() {
+			first = r.reading.Find("select, input, button")
+		}
+		first.Focus()
 		return
 	}
 	next := ""
