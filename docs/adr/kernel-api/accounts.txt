@@ -34,6 +34,7 @@ const ProblemArchived
 const ProblemAutomaticAccount
 const ProblemAutomaticRate
 const ProblemBalanceUnknown
+const ProblemBankGone
 const ProblemCurrencyFixed
 const ProblemCustom
 const ProblemDebtBooked

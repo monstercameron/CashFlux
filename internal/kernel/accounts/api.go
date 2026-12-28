@@ -247,6 +247,7 @@ const (
 	ProblemHandleTaken = "accounts.problem.handleTaken"
 	ProblemNameTaken   = "accounts.problem.nameTaken" // the same without a formula name; its argument is the other account
 	ProblemCustom      = "accounts.problem.custom"
+	ProblemBankGone    = "accounts.problem.bankGone" // the institution was deleted while the form was open
 	// ProblemRateKind means booked interest exists and the rate changed without saying whether the
 	// old rate was wrong or the rate changed on a day.
 	ProblemRateKind = "accounts.problem.rateKind"

@@ -217,6 +217,9 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	if err := d.checkCustom(r, &problems); err != nil {
 		return domain.Account{}, kernel.Problems{}, false, err
 	}
+	if err := checkBank(r, base, account, &problems); err != nil {
+		return domain.Account{}, kernel.Problems{}, false, err
+	}
 	account.Custom = d.Custom
 	return account, problems, aprBad, nil
 }
@@ -322,6 +325,19 @@ func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
 		if len(customfields.Validate([]customfields.Def{field}, d.Custom)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
+	}
+	return err
+}
+
+// checkBank refuses an institution that is not in the directory. One that an account names already does not
+// stop any other change of it.
+func checkBank(r kernel.Reader, base, account domain.Account, problems *kernel.Problems) error {
+	if account.InstitutionID == "" || account.InstitutionID == base.InstitutionID {
+		return nil
+	}
+	_, known, err := kernel.Get(r, kernel.Institutions, account.InstitutionID)
+	if !known {
+		problems.Add("institution", ProblemBankGone)
 	}
 	return err
 }
