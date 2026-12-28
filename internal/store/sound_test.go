@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+
+package store
+
+import (
+	"errors"
+	"math"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestADatasetThatContradictsItself(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	if err := SampleDataset().Sound(); err != nil {
+		t.Errorf("the sample household: %v", err)
+	}
+	if err := (Dataset{}).Sound(); err != nil {
+		t.Errorf("nothing: %v", err)
+	}
+	for name, change := range map[string]func(*Dataset){
+		"an account without a currency":             func(ds *Dataset) { ds.Accounts[0].Currency, ds.Accounts[0].OpeningBalance.Currency = "", "" },
+		"an account that opens in another currency": func(ds *Dataset) { ds.Accounts[0].OpeningBalance.Currency = "EUR" },
+		"an opening balance beyond every sum":       func(ds *Dataset) { ds.Accounts[0].OpeningBalance.Amount = math.MinInt64 },
+		"an amount beyond every sum":                func(ds *Dataset) { ds.Transactions[0].Amount = usd(math.MaxInt64) },
+		"a part of a payment beyond every sum": func(ds *Dataset) {
+			ds.Transactions[0].Splits = []domain.CategorySplit{{Amount: usd(1)}, {Amount: usd(math.MaxInt64)}}
+		},
+		"an earlier amount beyond every sum": func(ds *Dataset) { ds.Budgets[0].LimitHistory = map[string]int64{"2026-01-01": math.MaxInt64} },
+		"an earlier amount from no day on":   func(ds *Dataset) { ds.Budgets[0].LimitHistory = map[string]int64{"12026-01-01": 1} },
+		"a budget for no time there is":      func(ds *Dataset) { ds.Budgets[0].Period = "blue moon" },
+		"a balance beyond every sum":         func(ds *Dataset) { ds.BalanceSnapshots[0].BalanceMinor = math.MinInt64 },
+		"a category without an id":           func(ds *Dataset) { ds.Categories[0].ID = "" },
+		"a payment that is there twice":      func(ds *Dataset) { ds.Transactions = append(ds.Transactions, ds.Transactions[0]) },
+	} {
+		ds := SampleDataset()
+		change(&ds)
+		if err := ds.Sound(); !errors.Is(err, ErrContradiction) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Earlier versions let somebody enter more than there is room for today. Their files stay readable.
+	ds := SampleDataset()
+	ds.Accounts[0].OpeningBalance.Amount = 50 * money.MaxMinor
+	if err := ds.Sound(); err != nil {
+		t.Errorf("a large amount: %v", err)
+	}
+}

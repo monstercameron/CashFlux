@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -355,6 +356,8 @@ func TestWhatAFileIs(t *testing.T) {
 	newer := slices.Clone(sqlite)
 	copy(newer[60:], []byte{0, 0, 0, 99})
 	const unknown, damaged, tooNew = ": " + settings.ProblemUnknown, ": " + settings.ProblemDamaged, ": " + settings.ProblemNewer
+	// Somebody changed the currency of an account in the file, and forgot what the account began with.
+	const torn = `{"schemaVersion":3,"accounts":[{"id":"a","name":"A","currency":"EUR","openingBalance":{"Amount":500,"Currency":"USD"}}],"transactions":[]}`
 	for name, test := range map[string]struct {
 		data string
 		kind settings.IncomingKind
@@ -380,6 +383,11 @@ func TestWhatAFileIs(t *testing.T) {
 		"an empty backup":              {`{"datasets":[]}`, "", damaged},
 		"a backup of something newer":  {`{"datasets":["{\"schemaVersion\":99}"]}`, "", tooNew},
 		"a backup without a workspace": {`{"datasets":["{\"schemaVersion\":1}"]}`, settings.IncomingHousehold, ""},
+		"a contradiction":              {torn, "", damaged},
+		"a backup of a contradiction":  {`{"datasets":[` + strconv.Quote(torn) + `]}`, "", damaged},
+		"one of two contradicts":       {`{"datasets":["{\"schemaVersion\":1}",` + strconv.Quote(torn) + `],"workspaceRegistry":"{\"workspaces\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"B\"}],\"activeId\":\"a\"}"}`, "", damaged},
+		"a contradicting workspace":    {`{"version":1,"bundle":{"cashflux:dataset":` + strconv.Quote(torn) + `}}`, "", damaged},
+		"an account without a start":   {`{"schemaVersion":1,"accounts":[{"id":"a","name":"A","currency":"EUR"}],"transactions":[]}`, settings.IncomingHousehold, ""},
 		"a newer workspace":            {`{"version":9,"bundle":{}}`, "", tooNew},
 		"an empty workspace":           {`{"version":1,"bundle":{}}`, "", damaged},
 		"a broken workspace":           {`{"version":"a","bundle":{}}`, "", damaged},

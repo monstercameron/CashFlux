@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -125,7 +126,7 @@ func read(data []byte, passphrase string) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(databaseVersion(data), err)
 		}
-		return household(ds), nil
+		return household(ds)
 	}
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	switch text := bytes.TrimSpace(data); {
@@ -176,8 +177,25 @@ func datasetVersion(raw []byte) int {
 	return probe.SchemaVersion
 }
 
-func household(ds store.Dataset) incoming {
-	return incoming{Incoming: settings.Incoming{Kind: settings.IncomingHousehold}, books: []incomingBook{{ds: portable(ds)}}}
+func household(ds store.Dataset) (incoming, error) {
+	ds, err := fromOutside(ds)
+	return incoming{Incoming: settings.Incoming{Kind: settings.IncomingHousehold}, books: []incomingBook{{ds: ds}}}, err
+}
+
+// fromOutside returns a dataset of a file without what belongs to a device. An old file can leave out that an
+// account begins with nothing, which is nothing in the currency of the account. A file that somebody changed by
+// hand can contradict itself. It is refused before it replaces anything, because hardly a page would open.
+func fromOutside(ds store.Dataset) (store.Dataset, error) {
+	ds.Accounts = slices.Clone(ds.Accounts)
+	for i, account := range ds.Accounts {
+		if account.OpeningBalance == (money.Money{}) {
+			ds.Accounts[i].OpeningBalance.Currency = account.Currency
+		}
+	}
+	if ds.Sound() != nil {
+		return store.Dataset{}, invalid("", settings.ProblemDamaged)
+	}
+	return portable(ds), nil
 }
 
 // payments reports whether text looks like a list of payments from a bank.
@@ -224,7 +242,7 @@ func readJSON(text []byte) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(datasetVersion(text), err)
 		}
-		return household(ds), nil
+		return household(ds)
 	}
 	texts := make(map[string]map[string]string)
 	if len(parts) > 0 && json.Unmarshal(text, &texts) == nil && languages(texts) {
@@ -264,9 +282,12 @@ func readBackup(text []byte) (incoming, error) {
 		if err != nil {
 			return incoming{}, refusal(datasetVersion([]byte(raw)), err)
 		}
-		ds = portable(withLook(ds, envelope.Appearance))
+		ds = withLook(ds, envelope.Appearance)
 		if len(registry.Workspaces) == 0 { // from before there were workspaces
-			return household(ds), nil
+			return household(ds)
+		}
+		if ds, err = fromOutside(ds); err != nil {
+			return incoming{}, err
 		}
 		out.books = append(out.books, incomingBook{Workspace: registry.Workspaces[i], ds: ds})
 	}
@@ -315,7 +336,9 @@ func readBook(text []byte) (incoming, error) {
 	if err != nil {
 		return incoming{}, refusal(datasetVersion(raw), err)
 	}
-	ds = portable(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]}))
+	if ds, err = fromOutside(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]})); err != nil {
+		return incoming{}, err
+	}
 	name := strings.TrimSpace(file.Name)
 	if name == "" {
 		name = "Workspace"
