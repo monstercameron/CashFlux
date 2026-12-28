@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // Tx is what a command's plan reads from and stages records on. It sees its own staged records.
@@ -127,6 +128,9 @@ func (tx *Tx) stage(table, id string, after json.RawMessage) error {
 	before, err := tx.view.record(table, id)
 	if err != nil {
 		return err
+	}
+	if before == nil && !utf8.ValidString(id) { // stored as JSON it would be another id, which Undo could not find
+		return fmt.Errorf("%w: the id %q of a %s record is no text", ErrInternal, id, table)
 	}
 	s := &staged{recordKey: key, before: before, after: after}
 	tx.byKey[key] = s

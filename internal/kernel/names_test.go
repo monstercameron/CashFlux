@@ -4,6 +4,7 @@ package kernel_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -47,5 +48,16 @@ func TestSeen(t *testing.T) {
 		if got := kernel.Seen(name); got != want {
 			t.Errorf("%q: %v", name, got)
 		}
+	}
+}
+
+func TestAnIDThatIsNoTextIsRefused(t *testing.T) {
+	f := kerneltest.New(t)
+	before := f.Store.Dump()
+	if _, err := f.Do(t.Context(), put("test.add", category("a\xffb", "Food"))); !errors.Is(err, kernel.ErrInternal) {
+		t.Errorf("got %v", err)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("the refused record is there")
 	}
 }
