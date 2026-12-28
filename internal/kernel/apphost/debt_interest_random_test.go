@@ -168,6 +168,7 @@ func TestInterestLeavesTheMoneyOnceForEveryDebt(t *testing.T) {
 			d.month(c, "after the payment", april)
 			if d.goal() {
 				d.finish(c, april)
+				d.finish(c.on(onDay(2026, 4, 25)), april) // the bill's day has passed too, and the interest may still not be entered
 			}
 			if t.Failed() {
 				t.Logf("%+v, %d paid and %d charged in a usual month:\n%s", d, paid, charged, c.book("debt"))
@@ -263,11 +264,6 @@ func (d randomDebt) finish(c *debtHome, monthly int64) {
 		c.t.Fatalf("Debt has no plan: %+v", page.Answer)
 	}
 	done := dateutil.MonthStart(page.Plan.Chosen.Done)
-	if d.kind == domain.TypeCreditCard && d.apr > 0 && c.charged(time.April) == 0 && done.Equal(dateutil.AddMonths(row.Finish, 1)) {
-		// Nobody has entered the interest of this month. Debt takes it to be charged with the next payment until the due day, and a goal
-		// asks for it once it is entered, so that much less can be left for one more month.
-		return
-	}
 	if done != row.Finish {
 		c.t.Errorf("on 4/%d Goals ends in %s, and Debt in %s with %d a month", c.now.Day(), row.Finish.Format("Jan 2006"), done.Format("Jan 2006"), monthly)
 	}

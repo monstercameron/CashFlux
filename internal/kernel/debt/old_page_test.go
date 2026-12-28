@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -132,7 +133,7 @@ func TestTheOldPageNamesADamagedBalance(t *testing.T) {
 // every loan, also for one outside the plan.
 func TestABalanceThatIsTooLowIsAConcern(t *testing.T) {
 	// $1,000 at 12%, and a payment of $100 of which $10 is interest.
-	car := with(owes("car", 1000_00, 12, 100_00, 5), func(a *domain.Account) { a.Type = domain.TypeLoan })
+	car := with(owes("car", 1000_00, 12, 100_00, 5), func(a *domain.Account) { a.Type, a.BalanceAsOf = domain.TypeLoan, time.Time{} })
 	checking := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(4000_00)}
 	for name, change := range map[string]func(*domain.Account){
 		"in the plan": func(*domain.Account) {},

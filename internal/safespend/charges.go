@@ -44,8 +44,8 @@ func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money
 // charge adds to a goal what the payments on its debt do not take off it: the interest, taxes and insurance that the app
 // books with them (repay). A payment of $1,017.58 on $6,000.00 at 6 % leaves $5,012.42. So a goal that is to pay that off in
 // six months asks for the $30.00 as well, and does not take them for a part of the payment that is missing afterwards.
-// A card is charged by its bank, and what that comes to is known when it is entered. It is a part of the amount then as on a
-// loan: of $500.00 a month with $110.00 of interest, $390.00 lower the debt. sure says that pay is what is still to come,
+// A card is charged by its bank, and that is a part of the amount as on a loan: of $500.00 a month with $110.00 of interest,
+// $390.00 lower the debt. Until it is entered, repay.Household.BankCharge says what it comes to. sure says that pay is what is still to come,
 // also when that is nothing. It is so from the start in a month that has its taxes, or a cent that is left would ask for
 // another payment with taxes.
 func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money, sure bool) error {
@@ -83,7 +83,8 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 	return nil
 }
 
-// bankCharge adds to a goal the interest that the bank charged on its card this month, less what it gave back.
+// bankCharge adds to a goal the interest that the bank charged on its card this month, less what it gave back, and what it is
+// still to charge.
 func (h Household) bankCharge(g *goalplan.Goal, debt domain.Account) error {
 	charged := money.Zero(debt.Currency)
 	for _, row := range h.Transactions {
@@ -100,7 +101,13 @@ func (h Household) bankCharge(g *goalplan.Goal, debt domain.Account) error {
 	}
 	charged.Amount = max(charged.Amount, 0)
 	var err error
-	g.Charged, err = h.Rates.Convert(charged, g.TargetAmount.Currency)
+	if g.Charged, err = h.Rates.Convert(charged, g.TargetAmount.Currency); err != nil || h.Charges == nil {
+		return err
+	}
+	coming, err := h.Charges(debt, money.Zero(debt.Currency))
+	if err == nil {
+		g.Charge, err = h.Rates.Convert(coming.Interest, g.TargetAmount.Currency)
+	}
 	return err
 }
 

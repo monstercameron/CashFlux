@@ -110,7 +110,7 @@ func TestForeignCurrencyPlanMatchesTheProvedModel(t *testing.T) {
 		foreign := domain.Account{
 			ID: "a-foreign", Name: "Foreign", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
 			Currency: cur, OpeningBalance: money.New(-owed, cur), InterestRateAPR: &apr,
-			MinPayment: money.New(minPay, cur), DueDayOfMonth: dueDay, IncludeInPayoff: &yes,
+			MinPayment: money.New(minPay, cur), DueDayOfMonth: dueDay, IncludeInPayoff: &yes, BalanceAsOf: on(2026, 6, 20),
 		}
 		accounts := []domain.Account{foreign}
 		if usdOwed > 0 {
@@ -118,7 +118,7 @@ func TestForeignCurrencyPlanMatchesTheProvedModel(t *testing.T) {
 			accounts = append(accounts, domain.Account{
 				ID: "b-usd", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
 				Currency: "USD", OpeningBalance: usd(-usdOwed), InterestRateAPR: &uApr,
-				MinPayment: usd(usdMin), DueDayOfMonth: 5,
+				MinPayment: usd(usdMin), DueDayOfMonth: 5, BalanceAsOf: on(2026, 6, 20),
 			})
 		}
 		f, api := dpHousehold(t, accounts...)
@@ -178,7 +178,7 @@ func TestDebtPagePaidAheadMatchesTheProvedModel(t *testing.T) {
 		loan := domain.Account{
 			ID: "a-loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeMortgage,
 			Currency: cur, OpeningBalance: money.New(-(owed + found), cur), InterestRateAPR: &apr,
-			MinPayment: money.New(least, cur), DueDayOfMonth: dueDay, IncludeInPayoff: &yes,
+			MinPayment: money.New(least, cur), DueDayOfMonth: dueDay, IncludeInPayoff: &yes, BalanceAsOf: on(2026, 6, 20),
 		}
 		if includes > 0 {
 			inc := money.New(includes, cur)
@@ -187,7 +187,7 @@ func TestDebtPagePaidAheadMatchesTheProvedModel(t *testing.T) {
 		visaAcc := domain.Account{
 			ID: "b-visa", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
 			Currency: "USD", OpeningBalance: usd(-otherOwed), InterestRateAPR: &otherApr,
-			MinPayment: usd(otherMin), DueDayOfMonth: 5,
+			MinPayment: usd(otherMin), DueDayOfMonth: 5, BalanceAsOf: on(2026, 6, 20),
 		}
 		chk := domain.Account{
 			ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
@@ -250,7 +250,7 @@ func TestDebtPageMissingRatesRoadNeededCombineMatchTheProvedModel(t *testing.T) 
 					ID: fmt.Sprintf("d%d", k), Name: fmt.Sprintf("Debt %d", k),
 					Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: cur,
 					OpeningBalance: money.New(-owed, cur), InterestRateAPR: &apr,
-					MinPayment: money.New(max(int64(1), owed/10), cur), DueDayOfMonth: 15,
+					MinPayment: money.New(max(int64(1), owed/10), cur), DueDayOfMonth: 15, BalanceAsOf: on(2026, 6, 20),
 				}
 				switch outCode {
 				case 1:

@@ -11,7 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Charge is what the app books with a payment on a loan, in the currency of the loan: what of it takes nothing off the debt.
+// Charge is what is still to be charged on a debt this month, in its currency: what of the payments takes nothing off the debt.
 type Charge struct {
 	Interest money.Money
 	// Taxes are those, and the insurance, that belong to this month, and Ahead those of a later due date next to them: a payment
@@ -21,12 +21,17 @@ type Charge struct {
 	Before money.Money
 }
 
-// Charges returns the interest, taxes and insurance that the app would book on a loan when an amount is paid on it today. It is nothing for a debt that its bank charges, such as a card,
-// and when this month has them already.
+// Charges returns the interest, taxes and insurance that the app would book on a loan when an amount is paid on it today, and
+// nothing when this month has them already. A card is charged by its bank, whatever is paid: see BankCharge.
 func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, error) {
 	zero := money.Zero(debt.Currency)
 	out := Charge{zero, zero, zero, zero}
-	if !debt.IsInstallment() || !amount.IsPositive() || amount.Currency != debt.Currency {
+	if !debt.IsInstallment() {
+		var err error
+		out.Interest.Amount, err = h.BankCharge(debt)
+		return out, err
+	}
+	if !amount.IsPositive() || amount.Currency != debt.Currency {
 		return out, nil
 	}
 	today := dateutil.CalendarDayUTC(h.Today)

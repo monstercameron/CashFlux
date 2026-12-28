@@ -38,9 +38,10 @@ func percent(t *testing.T, v float64) *money.Rate {
 	return &rate
 }
 
+// owes is a debt whose balance somebody confirmed today, June 20. What is due earlier in the month has its interest in it.
 func owes(id string, owed int64, apr float64, minimum int64, day int) domain.Account {
 	return domain.Account{ID: id, Name: "The " + id, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
-		OpeningBalance: usd(-owed), InterestRateAPR: &apr, MinPayment: usd(minimum), DueDayOfMonth: day}
+		OpeningBalance: usd(-owed), InterestRateAPR: &apr, MinPayment: usd(minimum), DueDayOfMonth: day, BalanceAsOf: on(2026, 6, 20)}
 }
 
 func with(account domain.Account, change func(*domain.Account)) domain.Account {
@@ -393,8 +394,8 @@ func TestWhatWasPaidAlreadyCounts(t *testing.T) {
 	if got := page(t, api, debt.View{}); got.Answer.Case != debt.Pay || got.Answer.Next.Amount != usd(50_00) {
 		t.Errorf("answer %+v", got.Answer)
 	}
-	// June 28 is paid, so the store charges two months until July 28.
-	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(9_50) || !d.HasBill {
+	// June 28 is paid, so the store charges two months until July 28: $5.00 on the $500.00 of June, and $4.80 on the $480.00 after it.
+	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(9_80) || !d.HasBill {
 		t.Errorf("store %+v", d)
 	}
 }

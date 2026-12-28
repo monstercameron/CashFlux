@@ -50,6 +50,17 @@ def laterRows : List String :=
       | none => "-1"
     s!"{owed}\t{missing}\t{apr}\t{one}\t{apr1}\t{two}\t{apr2}\t{more + 1}\t{ask}\t{tryPay}\t{reach}"
 
+/-- owed now on a card, what was paid on it this month, what was entered as interest or -1; yearly rate in hundredths of a
+percent; what the bank still charges this month, and what the payment of the next month is charged -/
+def bankRows : List String :=
+  (randoms 97 1000).map fun seed =>
+    let owed : Int := draw (next seed) 32 + 1
+    let paid : Int := if seed % 3 = 0 then 0 else draw (next (seed + 1)) 28
+    let entered : Option Int := if seed % 4 = 0 then some (draw (next (seed + 2)) 20 + 1) else none
+    let apr := if seed % 7 = 0 then 0 else next (seed + 3) / 2 ^ 20 % 3600 + 1
+    s!"{owed}\t{paid}\t{entered.getD (-1)}\t{apr}\t{expected apr 120000 owed paid entered}\t{nextCharge apr 120000 owed paid entered}"
+
 def main (args : List String) : IO Unit := do
   write args "debt-goal.tsv" rows
   write args "debt-goal-later.tsv" laterRows
+  write args "bank-charge.tsv" bankRows

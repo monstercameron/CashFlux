@@ -5,7 +5,7 @@ A goal that pays off a debt. What it has is worked out from the debt, so that no
 goal and for the debt again (#734). Monthly interest is charged on the full remaining debt balance,
 not only on a part-balance goal's target, and a payment that does not cover that interest never reaches the goal.
 Go: paidOff, StillAsks, course.above and Goal.Owes in internal/goalplan/debt.go, Household.charge in internal/safespend/charges.go, LeastDebt and Paths in internal/goalplan/path.go,
-Household.Saving in internal/safespend/debts.go. The second half has a rate that changes in a month to come.
+Household.Saving in internal/safespend/debts.go, Household.BankCharge in internal/repay/bank.go. The second half has a rate that changes in a month to come.
 -/
 import CashFlux.GoalAsk
 
@@ -162,6 +162,59 @@ theorem debtInterest_zero (q : Nat) (hq : 0 < q) (owed : Int) : debtInterest 0 q
   · rfl
   · have h : owed * ((0 : Nat) : Int) = 0 * (q : Int) := by simp
     rw [h, round_exact 0 q hq]
+
+/-! ### The interest of this month that nobody has entered yet
+
+A card is charged by its bank, and the entry can come before the payment of the month, after it, or never. -/
+
+/-- What the bank of a card still charges this month: a month of interest on what is owed now with the payments of this month
+put back, and nothing more once an amount is `entered`, because that is in what is owed.
+Go: Household.BankCharge in internal/repay/bank.go, for Goals and for Debt. -/
+def expected (p q : Nat) (owed paid : Int) : Option Int → Int
+  | some _ => 0
+  | none => debtInterest p q (owed + paid)
+
+/-- What is owed in this month with its interest. `began` is without any. -/
+def withInterest (p q : Nat) (began paid : Int) (entered : Option Int) : Int :=
+  let owed := began - paid + entered.getD 0
+  owed + expected p q owed paid entered
+
+/-- **The entered interest takes the place of the expected one**, and never comes on top of it. -/
+theorem interest_counts_once (p q : Nat) (began paid charge : Int) :
+    withInterest p q began paid (some charge) = began + charge - paid ∧
+      withInterest p q began paid none = began + debtInterest p q began - paid := by
+  have back : began - paid + 0 + paid = began := by omega
+  simp only [withInterest, expected, Option.getD_some, Option.getD_none, back]
+  omega
+
+/-- **Whoever enters what was expected changes nothing**, before the payment or after it, so no page names another month then. -/
+theorem entering_changes_nothing (p q : Nat) (began paid : Int) :
+    withInterest p q began paid (some (debtInterest p q began)) = withInterest p q began paid none := by
+  rw [(interest_counts_once p q began paid _).1, (interest_counts_once p q began paid 0).2]
+
+/-- **A payment lowers what is owed by all of it**, whether the bank has charged or not. -/
+theorem payment_leaves_the_interest (p q : Nat) (began paid : Int) (entered : Option Int) :
+    withInterest p q began paid entered = withInterest p q began 0 entered - paid := by
+  cases entered with
+  | none => rw [(interest_counts_once p q began paid 0).2, (interest_counts_once p q began 0 0).2]; omega
+  | some charge => rw [(interest_counts_once p q began paid charge).1, (interest_counts_once p q began 0 charge).1]; omega
+
+/-- What Debt charges with a payment of next month when this one is paid.
+Go: Household.ChargedByBank in internal/repay/bank.go. -/
+def nextCharge (p q : Nat) (owed paid : Int) (entered : Option Int) : Int :=
+  let still := expected p q owed paid entered
+  still + debtInterest p q (owed + still)
+
+/-- **Debt and Goals owe the same next month.** A goal has the interest of this month in what is owed and adds that of the next
+one, and Debt charges both with its payment. -/
+theorem debt_and_goals_agree (p q : Nat) (began paid : Int) (entered : Option Int) :
+    let owed := began - paid + entered.getD 0
+    owed + nextCharge p q owed paid entered =
+      withInterest p q began paid entered + debtInterest p q (withInterest p q began paid entered) := by
+  simp only [nextCharge, withInterest]; omega
+
+/-- Of $5,500.00 at 24 % a year $500.00 are paid before the bank has charged: $5,110.00 are owed with the $110.00 to come. -/
+example : withInterest 2400 120000 550000 50000 none = 511000 ∧ nextCharge 2400 120000 500000 50000 none = 11000 + 10220 := by decide
 
 /-- Remaining debt balance after one payment now and `more` later payments, charging monthly
 interest `p / q` on the full remaining debt balance between payments and stopping once the

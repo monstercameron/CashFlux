@@ -3,12 +3,8 @@
 package kernelread
 
 import (
-	"slices"
-
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -43,24 +39,13 @@ func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summar
 // farAhead is how many payment days may be done before their day; after that many the next one is taken as open.
 const farAhead = 120
 
-// open returns the first payment of a debt that is still to be made, see opening. The bank charges the interest of a card, and
-// once that of this month is entered it is in the balance. So the next payment is not charged for it again, also when that of
-// this month is made already.
+// open returns the first payment of a debt that is still to be made, see opening, with what the bank of a card charges until then.
 func (d *Debts) open(account domain.Account) (repay.Open, error) {
 	out, err := d.opening(account)
-	// The payment is charged for its own month and for MoreMonths before it. Is this month one of them?
-	if err == nil && !account.IsInstallment() && dateutil.MonthsBetween(d.Today, out.Due) <= out.MoreMonths && d.chargedThisMonth(account) {
-		out.MoreMonths--
+	if err != nil {
+		return out, err
 	}
-	return out, err
-}
-
-// chargedThisMonth reports whether the interest of a card is entered on a day of this month up to today.
-func (d *Debts) chargedThisMonth(card domain.Account) bool {
-	return slices.ContainsFunc(d.Rows(card.ID), func(t domain.Transaction) bool {
-		day := dateutil.CalendarDayUTC(t.Date)
-		return t.Amount.IsNegative() && !day.After(d.Today) && !day.Before(dateutil.MonthStart(d.Today)) && lookback.PaidWithDebt(card, t, d.categories[t.CategoryID])
-	})
+	return d.bills.ChargedByBank(account, out)
 }
 
 // opening returns what is left of the oldest open due date of a debt, as Bills has it, or else the next payment day that

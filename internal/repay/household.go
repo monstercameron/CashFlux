@@ -45,8 +45,10 @@ type Household struct {
 	// Rates compare a debt with a bill in another currency. Without a rate the smallest payment of the lender
 	// is what the bill asks for.
 	Rates currency.Rates
-	cache *purchasesCache
-	tried []planned // what the app books, in a household that only tries it out
+	// Categories are the names of the categories by id. With the words of an entry they say what is interest on a card.
+	Categories map[string]string
+	cache      *purchasesCache
+	tried      []planned // what the app books, in a household that only tries it out
 }
 
 type purchasesKey struct {
