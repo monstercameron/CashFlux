@@ -91,7 +91,7 @@ func dpSeedPayment(t *testing.T, f *kerneltest.Fixture, loanID, chkID, cur strin
 
 // TestForeignCurrencyPlanMatchesTheProvedModel compares debt.API.Detail and debt.API.Page for
 // foreign-currency debts (EUR, JPY, KWD, weak COP/CLP, day 31, zero APR, large amounts, multi-debt)
-// against CashFlux.DebtPages.ownSchedule and groupYears via debt-pages-own.tsv.
+// against CashFlux.DebtPages.traceOwn and groupYears via debt-pages-own.tsv.
 func TestForeignCurrencyPlanMatchesTheProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "debt-pages-own.tsv")
 	if len(lines) < 50 {

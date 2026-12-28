@@ -5,7 +5,8 @@ Calculations of the Debt page:
 - paid-ahead with taxes and insurance (`Debts.plan`, `repay.Household.Opening`) and month-1 budget available for
   other debts (`payoff.newRun`, `payoff.payMonth`);
 - missing exchange rates named in plan classification and totals (`Debts.plan`, `Debts.AddTo`, `books.total`);
-- a debt's schedule in its own currency (`books.own`) and calendar-year rollups (`detail.years`);
+- debts in several currencies that share one budget, each in its own (`payoff.Debt.Worth`), and calendar-year
+  rollups (`detail.years`);
 - monthly amount needed to clear (`books.needed` bisection), road sampling (`road.points`),
   consolidation budget partition and direction (`books.combine`, `way`), truncated plan prefix
   (`payoff.Months`), and credit-card excess over limit (`carduse.Excess`).
@@ -20,7 +21,7 @@ import CashFlux.CurrencyConvert
 namespace CashFlux.DebtPages
 open CashFlux CashFlux.MainCurrency CashFlux.Amortize CashFlux.PayoffPlan CashFlux.Debt
 
-/-! ### Currency conversion for non-negative debt amounts (`Debts.plan`, `books.own`) -/
+/-! ### Currency conversion for non-negative debt amounts (`Debts.plan`, `payoff.Debt.In`) -/
 
 /-- Converts a non-negative amount in a debt's own currency (`ownScale` minor units per major unit,
 rate `r = num / den` base major units per own major unit) into base minor units (`baseScale` per
@@ -32,11 +33,6 @@ def toBaseNat (r : Worth) (ownScale baseScale amount : Nat) : Nat :=
 (`max(1, converted)` in `Debts.plan`, `internal/kernelread/debtplan.go:114`). -/
 def toBaseFloor (r : Worth) (ownScale baseScale amount : Nat) : Nat :=
   max 1 (toBaseNat r ownScale baseScale amount)
-
-/-- Converts a non-negative base-currency payment back into the debt's own currency. Matches
-`Rates.Convert(b.amount(row.Paid), d.Account.Currency)` in `books.own`. -/
-def fromBaseNat (r : Worth) (ownScale baseScale amount : Nat) : Nat :=
-  roundNat (amount * (r.den * ownScale)) (r.num * baseScale)
 
 theorem toBaseNat_mono (r : Worth) (ownScale baseScale : Nat) {a b : Nat} (h : a ≤ b) :
     toBaseNat r ownScale baseScale a ≤ toBaseNat r ownScale baseScale b := by
@@ -61,12 +57,6 @@ theorem toBaseNat_zero (r : Worth) (ownScale baseScale : Nat) (hd : 0 < r.den) (
     toBaseNat r ownScale baseScale 0 = 0 := by
   unfold toBaseNat roundNat
   have hpos : 0 < r.den * ownScale := Nat.mul_pos hd hs
-  exact Nat.div_eq_of_lt (by omega)
-
-theorem fromBaseNat_zero (r : Worth) (ownScale baseScale : Nat) (hn : 0 < r.num) (hs : 0 < baseScale) :
-    fromBaseNat r ownScale baseScale 0 = 0 := by
-  unfold fromBaseNat roundNat
-  have hpos : 0 < r.num * baseScale := Nat.mul_pos hn hs
   exact Nat.div_eq_of_lt (by omega)
 
 /-! ### Paid-ahead, taxes & insurance, and month-1 money for other debts (`Debts.plan`, `payoff`) -/
@@ -472,13 +462,9 @@ theorem addTotalEntry_missing_leaves_amount (baseScale : Nat) (t : DebtTotal) (e
   rw [hstep]
   exact ⟨rfl, insertSorted_ne_nil e.currency t.missing, (insertSorted_mem_iff e.currency e.currency t.missing).mpr (Or.inl rfl)⟩
 
-/-! ### A debt's schedule in its own currency (`books.own` and `detail.years`) -/
+/-! ### Debts in several currencies with one budget (`payoff.Debt.Worth` and `detail.years`)
 
-/-- One month of a base-currency debt schedule as input to `books.own`. -/
-structure BaseRow where
-  paid : Nat
-  left : Nat
-  deriving DecidableEq, Repr
+Every debt is charged and paid in its own currency. Only the money that debts share is in the base currency. -/
 
 /-- One month of a debt's schedule in its own currency (`payoff.DebtMonth`). -/
 structure OwnRow where
@@ -487,146 +473,303 @@ structure OwnRow where
   left : Nat
   deriving DecidableEq, Repr
 
-/-- Exact model of `books.own` (`internal/kernel/debt/books.go:290-316`):
-each month accrues interest in the debt's own currency, converts the base-currency payment into the
-debt's own currency, caps it at `owed + interest`, and on any month where the base-currency plan
-reached `row.left = 0`, clears the full remaining `owed + interest`. -/
-def ownSchedule (p q : Nat) (r : Worth) (ownScale baseScale : Nat) : Nat → List BaseRow → List OwnRow
-  | _, [] => []
-  | owed, row :: rest =>
-    let interest := Amortize.interest p q owed
-    let due := owed + interest
-    let converted := fromBaseNat r ownScale baseScale row.paid
-    let pay := if row.left = 0 then due else min converted due
-    let nextOwed := due - pay
-    ⟨interest, pay, nextOwed⟩ :: ownSchedule p q r ownScale baseScale nextOwed rest
+/-- A debt of a plan with its amounts in its own currency (`payoff.Debt` with a `Worth`). -/
+structure OwnDebt where
+  id : Nat
+  balance : Nat
+  rate : Nat
+  minimum : Nat
+  fx : Worth
+  scale : Nat
+
+/-- What an amount that is owed or paid takes of the budget (`payoff.Debt.costs`): never nothing. -/
+def costs (r : Worth) (ownScale baseScale amount : Nat) : Nat :=
+  if amount = 0 then 0 else toBaseFloor r ownScale baseScale amount
+
+/-- How much of a debt an amount of the budget pays at most (`payoff.Debt.buys`), rounded down. -/
+def buys (r : Worth) (ownScale baseScale amount : Nat) : Nat :=
+  amount * (r.den * ownScale) / (r.num * baseScale)
+
+theorem costs_mono (r : Worth) (ownScale baseScale : Nat) {a b : Nat} (h : a ≤ b) :
+    costs r ownScale baseScale a ≤ costs r ownScale baseScale b := by
+  have hm := toBaseNat_mono r ownScale baseScale h
+  unfold costs toBaseFloor
+  split <;> split <;> omega
+
+theorem costs_pos (r : Worth) (ownScale baseScale : Nat) {a : Nat} (h : 0 < a) :
+    0 < costs r ownScale baseScale a := by
+  have := toBaseFloor_ge_one r ownScale baseScale a
+  unfold costs
+  split <;> omega
+
+/-- **What an amount buys never costs more than the amount.** -/
+theorem costs_buys_le (r : Worth) (ownScale baseScale amount : Nat) (hd : 0 < r.den) (hs : 0 < ownScale) :
+    costs r ownScale baseScale (buys r ownScale baseScale amount) ≤ amount := by
+  unfold costs
+  split
+  · omega
+  · rename_i hne
+    have hpos : 0 < amount := by
+      rcases Nat.eq_zero_or_pos amount with h | h
+      · subst h; exact absurd (by simp [buys]) hne
+      · exact h
+    have hD : 0 < r.den * ownScale := Nat.mul_pos hd hs
+    have hle : buys r ownScale baseScale amount * (r.num * baseScale) ≤ amount * (r.den * ownScale) :=
+      Nat.div_mul_le_self _ _
+    have hround : toBaseNat r ownScale baseScale (buys r ownScale baseScale amount) ≤ amount := by
+      unfold toBaseNat roundNat
+      apply Nat.le_of_lt_succ
+      apply Nat.div_lt_of_lt_mul
+      have hexp : 2 * (r.den * ownScale) * (amount + 1) =
+          2 * (amount * (r.den * ownScale)) + 2 * (r.den * ownScale) := by
+        rw [Nat.mul_add, Nat.mul_one, Nat.mul_assoc, Nat.mul_comm (r.den * ownScale) amount]
+      show _ < 2 * (r.den * ownScale) * (amount + 1)
+      rw [hexp]
+      omega
+    unfold toBaseFloor
+    omega
+
+/-- What is owed on a debt once a month of interest is added. -/
+def dueOwn (q : Nat) (d : OwnDebt) : Nat := d.balance + Amortize.interest d.rate q d.balance
+
+/-- Its minimum payment of a month, and never more than what is owed. -/
+def minPaid (q : Nat) (d : OwnDebt) : Nat := min d.minimum (dueOwn q d)
+
+def OwnDebt.cost (baseScale : Nat) (d : OwnDebt) (amount : Nat) : Nat := costs d.fx d.scale baseScale amount
+
+/-- What one debt gets of the money beyond the minimums, and the money that is left (`owing.extra`). -/
+def giveExtra (baseScale money : Nat) (d : OwnDebt) : Nat × Nat :=
+  if d.cost baseScale d.balance ≤ money then (d.balance, money - d.cost baseScale d.balance)
+  else (min d.balance (buys d.fx d.scale baseScale money), 0)
+
+/-- Gives the money to one debt after another. It returns the debts and what the payments cost. -/
+def pourOwn (baseScale : Nat) : Nat → List OwnDebt → List OwnDebt × Nat
+  | _, [] => ([], 0)
+  | money, d :: rest =>
+    let pay := giveExtra baseScale money d
+    let out := pourOwn baseScale pay.2 rest
+    ({ d with balance := d.balance - pay.1 } :: out.1, d.cost baseScale pay.1 + out.2)
+
+/-- Which of two debts gets money first, by what they are worth in the base currency (`Strategy.first`). -/
+def beforeOwn (avalanche : Bool) (baseScale : Nat) (a b : OwnDebt) : Bool :=
+  let plain (d : OwnDebt) : Debt := ⟨d.id, d.cost baseScale d.balance, d.rate, 0⟩
+  before avalanche (plain a) (plain b)
+
+/-- What the minimum payments of a month cost. -/
+def minCosts (q baseScale : Nat) (debts : List OwnDebt) : Nat :=
+  (debts.map fun d => d.cost baseScale (minPaid q d)).sum
+
+/-- One month of the plan: interest and the minimum of every debt in its own currency, and then the rest of the
+budget. It returns the debts and what was paid in the base currency. -/
+def monthOwn (avalanche : Bool) (q baseScale budget : Nat) (debts : List OwnDebt) : List OwnDebt × Nat :=
+  let after := debts.map fun d => { d with balance := dueOwn q d - minPaid q d }
+  let out := pourOwn baseScale (budget - minCosts q baseScale debts) (after.mergeSort (beforeOwn avalanche baseScale))
+  (out.1, minCosts q baseScale debts + out.2)
+
+theorem giveExtra_spec (baseScale money : Nat) (d : OwnDebt) (hd : 0 < d.fx.den) (hs : 0 < d.scale) :
+    (giveExtra baseScale money d).1 ≤ d.balance ∧
+      d.cost baseScale (giveExtra baseScale money d).1 + (giveExtra baseScale money d).2 ≤ money := by
+  unfold giveExtra
+  split
+  · exact ⟨Nat.le_refl _, by dsimp only; omega⟩
+  · refine ⟨Nat.min_le_left _ _, ?_⟩
+    have h1 : costs d.fx d.scale baseScale (min d.balance (buys d.fx d.scale baseScale money)) ≤
+        costs d.fx d.scale baseScale (buys d.fx d.scale baseScale money) :=
+      costs_mono _ _ _ (Nat.min_le_right _ _)
+    have h2 := costs_buys_le d.fx d.scale baseScale money hd hs
+    simp only [OwnDebt.cost]
+    omega
+
+theorem pourOwn_within (baseScale : Nat) (debts : List OwnDebt) :
+    (∀ d ∈ debts, 0 < d.fx.den ∧ 0 < d.scale) → ∀ money, (pourOwn baseScale money debts).2 ≤ money := by
+  induction debts with
+  | nil => intro _ m; exact Nat.zero_le _
+  | cons d rest ih =>
+    intro h m
+    have hd := h d (List.mem_cons_self ..)
+    have h1 := (giveExtra_spec baseScale m d hd.1 hd.2).2
+    have h2 := ih (fun e he => h e (List.mem_cons_of_mem d he)) (giveExtra baseScale m d).2
+    simp only [pourOwn]
+    omega
+
+theorem minCosts_le (q baseScale : Nat) (debts : List OwnDebt) :
+    minCosts q baseScale debts ≤ (debts.map fun d => d.cost baseScale d.minimum).sum := by
+  induction debts with
+  | nil => exact Nat.le_refl _
+  | cons d rest ih =>
+    have h : d.cost baseScale (minPaid q d) ≤ d.cost baseScale d.minimum :=
+      costs_mono _ _ _ (Nat.min_le_left _ _)
+    simp only [minCosts, List.map_cons, List.sum_cons] at *
+    omega
+
+/-- **No month takes more than the budget**, in whatever currencies the debts are, when the budget is at least all
+minimum payments. -/
+theorem monthOwn_within (avalanche : Bool) (q baseScale extra : Nat) (debts : List OwnDebt)
+    (h : ∀ d ∈ debts, 0 < d.fx.den ∧ 0 < d.scale) :
+    (monthOwn avalanche q baseScale (extra + (debts.map fun d => d.cost baseScale d.minimum).sum) debts).2 ≤
+      extra + (debts.map fun d => d.cost baseScale d.minimum).sum := by
+  have h1 := minCosts_le q baseScale debts
+  have h2 := pourOwn_within baseScale
+    ((debts.map fun d => { d with balance := dueOwn q d - minPaid q d }).mergeSort (beforeOwn avalanche baseScale))
+    (by
+      intro e he
+      have he' := (List.mergeSort_perm _ _).mem_iff.mp he
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.mp he'
+      exact h d hd)
+    (extra + (debts.map fun d => d.cost baseScale d.minimum).sum - minCosts q baseScale debts)
+  simp only [monthOwn]
+  omega
+
+theorem pourOwn_mem (baseScale : Nat) (debts : List OwnDebt) :
+    ∀ money, ∀ e ∈ (pourOwn baseScale money debts).1, ∃ d ∈ debts, e.id = d.id ∧ e.balance ≤ d.balance := by
+  induction debts with
+  | nil => intro m e he; simp [pourOwn] at he
+  | cons d rest ih =>
+    intro m e he
+    simp only [pourOwn, List.mem_cons] at he
+    rcases he with rfl | he
+    · exact ⟨d, List.mem_cons_self .., rfl, Nat.sub_le _ _⟩
+    · obtain ⟨x, hx, h1, h2⟩ := ih _ e he
+      exact ⟨x, List.mem_cons_of_mem d hx, h1, h2⟩
+
+/-- **A payment never takes more than is owed with the interest of the month**, and no debt gets what is another's:
+each debt after a month is one from before it that owes no more. -/
+theorem monthOwn_mem (avalanche : Bool) (q baseScale budget : Nat) (debts : List OwnDebt) :
+    ∀ e ∈ (monthOwn avalanche q baseScale budget debts).1, ∃ d ∈ debts, e.id = d.id ∧ e.balance ≤ dueOwn q d := by
+  intro e he
+  obtain ⟨x, hx, h1, h2⟩ := pourOwn_mem baseScale _ _ e he
+  obtain ⟨d, hd, rfl⟩ := List.mem_map.mp ((List.mergeSort_perm _ _).mem_iff.mp hx)
+  exact ⟨d, hd, h1, Nat.le_trans h2 (Nat.sub_le _ _)⟩
+
+/-- Finds a debt by id. -/
+def ownById (id : Nat) (debts : List OwnDebt) : Option OwnDebt := debts.find? (·.id = id)
+
+/-- The months of one debt in its own currency while the plan runs, until it is paid off (`DebtOutcome.Own`). By
+`monthOwn_mem` it never owes more after a month than before its payment, so the smaller of the two is what it owes. -/
+def traceOwn (avalanche : Bool) (q baseScale budget id : Nat) : Nat → List OwnDebt → List OwnRow
+  | 0, _ => []
+  | fuel + 1, debts =>
+    match ownById id debts with
+    | none => []
+    | some d =>
+      if d.balance = 0 then []
+      else
+        let next := (monthOwn avalanche q baseScale budget debts).1
+        let left := min (dueOwn q d) (((ownById id next).map OwnDebt.balance).getD 0)
+        ⟨Amortize.interest d.rate q d.balance, dueOwn q d - left, left⟩ ::
+          traceOwn avalanche q baseScale budget id fuel next
 
 /-- Balance remaining in the debt's own currency after executing `rows` from `owed`. -/
 def ownLastLeft : List OwnRow → Nat → Nat
   | [], owed => owed
   | r :: rest, _ => ownLastLeft rest r.left
 
-theorem ownSchedule_length (p q : Nat) (r : Worth) (ownScale baseScale : Nat) (rows : List BaseRow) :
-    ∀ owed, (ownSchedule p q r ownScale baseScale owed rows).length = rows.length := by
-  induction rows with
-  | nil => intro _; rfl
-  | cons row rest ih =>
-    intro owed
-    simp only [ownSchedule, List.length_cons, ih]
+/-- A row that starts from what was owed: interest is added and the payment taken off. -/
+def Follows : List OwnRow → Nat → Prop
+  | [], _ => True
+  | r :: rest, owed => r.paid + r.left = owed + r.interest ∧ Follows rest r.left
 
-/-- **Every month and the whole schedule in another currency tie out.** What is paid plus what is
-still owed equals what was owed at the start plus all interest charged, to the last minor unit. -/
-theorem ownSchedule_ties_out (p q : Nat) (r : Worth) (ownScale baseScale : Nat) (rows : List BaseRow) :
-    ∀ owed,
-      ((ownSchedule p q r ownScale baseScale owed rows).map OwnRow.paid).sum +
-        ownLastLeft (ownSchedule p q r ownScale baseScale owed rows) owed =
-      owed + ((ownSchedule p q r ownScale baseScale owed rows).map OwnRow.interest).sum := by
+/-- **Rows that follow each other tie out.** What is paid plus what is still owed equals what was owed at the start
+plus all interest charged, to the last minor unit of the debt's own currency. -/
+theorem follows_ties_out (rows : List OwnRow) :
+    ∀ owed, Follows rows owed →
+      (rows.map OwnRow.paid).sum + ownLastLeft rows owed = owed + (rows.map OwnRow.interest).sum := by
   induction rows with
-  | nil => intro owed; simp [ownSchedule, ownLastLeft]
-  | cons row rest ih =>
-    intro owed
-    unfold ownSchedule
-    dsimp only
+  | nil => intro owed _; simp [ownLastLeft]
+  | cons r rest ih =>
+    intro owed ⟨h1, h2⟩
+    have := ih r.left h2
     simp only [List.map_cons, List.sum_cons, ownLastLeft]
-    let i := Amortize.interest p q owed
-    let due := owed + i
-    let pay := if row.left = 0 then due else min (fromBaseNat r ownScale baseScale row.paid) due
-    have hle : pay ≤ due := by
-      dsimp only [pay]
-      split <;> omega
-    have hrest := ih (due - pay)
-    change pay + ((ownSchedule p q r ownScale baseScale (due - pay) rest).map OwnRow.paid).sum +
-        ownLastLeft (ownSchedule p q r ownScale baseScale (due - pay) rest) (due - pay) =
-      owed + (i + ((ownSchedule p q r ownScale baseScale (due - pay) rest).map OwnRow.interest).sum)
     omega
 
-/-- Once a debt in its own currency reaches zero, every remaining month accrues zero interest,
-pays zero, and leaves zero. -/
-theorem ownSchedule_zero_stays_zero (p q : Nat) (r : Worth) (ownScale baseScale : Nat)
-    (hq : 0 < q) (rows : List BaseRow) :
-    ownLastLeft (ownSchedule p q r ownScale baseScale 0 rows) 0 = 0 ∧
-    ∀ m ∈ ownSchedule p q r ownScale baseScale 0 rows, m.interest = 0 ∧ m.paid = 0 ∧ m.left = 0 := by
-  induction rows with
-  | nil => simp [ownSchedule, ownLastLeft]
-  | cons row rest ih =>
-    have hi : Amortize.interest p q 0 = 0 := by
-      unfold Amortize.interest roundNat
-      exact Nat.div_eq_of_lt (by omega)
-    have hpay : (if row.left = 0 then 0 else min (fromBaseNat r ownScale baseScale row.paid) 0) = 0 := by
-      split <;> omega
-    unfold ownSchedule
-    simp only [hi, Nat.add_zero, hpay, Nat.sub_zero, ownLastLeft, List.mem_cons]
-    refine ⟨ih.1, ?_⟩
-    rintro m (rfl | hm)
-    · exact ⟨rfl, rfl, rfl⟩
-    · exact ih.2 m hm
+/-- **Each month of a debt in the plan takes the interest and the payment in its own currency**, to the unit. -/
+theorem traceOwn_row (avalanche : Bool) (q baseScale budget id fuel : Nat) (debts : List OwnDebt) (d : OwnDebt)
+    (hd : ownById id debts = some d) (hb : d.balance ≠ 0) :
+    ∃ r rest, traceOwn avalanche q baseScale budget id (fuel + 1) debts = r :: rest ∧
+      r.interest = Amortize.interest d.rate q d.balance ∧ r.paid + r.left = d.balance + r.interest := by
+  refine ⟨_, _, by simp only [traceOwn, hd, hb, ite_false]; rfl, rfl, ?_⟩
+  simp only [dueOwn]
+  omega
 
-/-- **A debt in another currency ends at zero** whenever the base-currency plan clears it (some row
-in the base schedule reaches `left = 0`). -/
-theorem ownSchedule_ends_at_zero (p q : Nat) (r : Worth) (ownScale baseScale : Nat)
-    (hq : 0 < q) (rows : List BaseRow) :
-    ∀ owed, (∃ row ∈ rows, row.left = 0) →
-      ownLastLeft (ownSchedule p q r ownScale baseScale owed rows) owed = 0 := by
-  induction rows with
-  | nil =>
-    intro _ ⟨_, h, _⟩
-    cases h
-  | cons row rest ih =>
-    intro owed ⟨target, hmem, hzero⟩
-    unfold ownSchedule
+/-- The debt after a month in which only its own minimum is paid. -/
+def onlyMinimum (q : Nat) (d : OwnDebt) : OwnDebt := { d with balance := dueOwn q d - minPaid q d }
+
+/-- With no money beyond its minimum, a debt by itself pays its minimum. -/
+theorem monthOwn_alone (avalanche : Bool) (q baseScale : Nat) (d : OwnDebt) :
+    (monthOwn avalanche q baseScale (d.cost baseScale d.minimum) [d]).1 = [onlyMinimum q d] := by
+  have hsort : ([onlyMinimum q d] : List OwnDebt).mergeSort (beforeOwn avalanche baseScale) = [onlyMinimum q d] := by
+    simp
+  simp only [monthOwn, List.map_cons, List.map_nil]
+  change (pourOwn baseScale _ (([onlyMinimum q d] : List OwnDebt).mergeSort (beforeOwn avalanche baseScale))).1 = _
+  rw [hsort]
+  simp only [pourOwn, minCosts, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  by_cases h : d.minimum ≤ dueOwn q d
+  · -- all of the minimum is paid, so no money is left
+    have hpaid : minPaid q d = d.minimum := Nat.min_eq_left h
+    have hzero : (giveExtra baseScale (d.cost baseScale d.minimum - d.cost baseScale (minPaid q d)) (onlyMinimum q d)).1 = 0 := by
+      rw [hpaid, Nat.sub_self]
+      unfold giveExtra
+      split
+      · rename_i hc
+        rcases Nat.eq_zero_or_pos (onlyMinimum q d).balance with h0 | h0
+        · exact h0
+        · have := costs_pos (onlyMinimum q d).fx (onlyMinimum q d).scale baseScale h0
+          simp only [OwnDebt.cost] at hc
+          omega
+      · simp [buys]
+    rw [hzero, Nat.sub_zero]
+  · -- everything is paid
+    have hz : (onlyMinimum q d).balance = 0 := by
+      simp only [onlyMinimum, minPaid]; omega
+    have : (onlyMinimum q d).balance - (giveExtra baseScale (d.cost baseScale d.minimum - d.cost baseScale (minPaid q d)) (onlyMinimum q d)).1 = (onlyMinimum q d).balance := by omega
+    rw [this]
+
+/-- **A debt by itself is the schedule of its loan**, in its own currency and whatever the base currency is: Debt
+shows what Loans shows (`Amortize.pay`). -/
+theorem traceOwn_alone (avalanche : Bool) (q baseScale : Nat) (fuel : Nat) :
+    ∀ d : OwnDebt, Amortize.interest d.rate q d.balance < d.minimum →
+      traceOwn avalanche q baseScale (d.cost baseScale d.minimum) d.id fuel [d] =
+        (Amortize.pay d.rate q d.minimum false fuel d.balance).map fun r => ⟨r.interest, r.paid, r.left⟩ := by
+  induction fuel with
+  | zero => intro d _; rfl
+  | succ n ih =>
+    intro d hlt
+    have hfind : ownById d.id [d] = some d := by simp [ownById]
+    unfold traceOwn Amortize.pay
+    rw [hfind]
     dsimp only
-    simp only [ownLastLeft]
-    by_cases h0 : row.left = 0
-    · simp only [h0, ↓reduceIte, Nat.sub_self]
-      exact (ownSchedule_zero_stays_zero p q r ownScale baseScale hq rest).1
-    · rcases List.mem_cons.mp hmem with rfl | hrest
-      · exact absurd hzero h0
-      · exact ih _ ⟨target, hrest, hzero⟩
-
-/-- **A debt in another currency ends at zero, and what is paid equals what was owed plus
-interest.** -/
-theorem ownSchedule_cleared_paid_eq_owed_plus_interest (p q : Nat) (r : Worth) (ownScale baseScale : Nat)
-    (hq : 0 < q) (rows : List BaseRow) (owed : Nat) (hclears : ∃ row ∈ rows, row.left = 0) :
-    ownLastLeft (ownSchedule p q r ownScale baseScale owed rows) owed = 0 ∧
-    ((ownSchedule p q r ownScale baseScale owed rows).map OwnRow.paid).sum =
-      owed + ((ownSchedule p q r ownScale baseScale owed rows).map OwnRow.interest).sum := by
-  have hend := ownSchedule_ends_at_zero p q r ownScale baseScale hq rows owed hclears
-  have htie := ownSchedule_ties_out p q r ownScale baseScale rows owed
-  exact ⟨hend, by omega⟩
-
-/-- Finds a debt's balance by id in a list of debts (0 if absent). -/
-def balanceOf (id : Nat) (debts : List Debt) : Nat :=
-  ((debts.find? (·.id = id)).map Debt.balance).getD 0
-
-/-- Extracts one debt's base-currency monthly rows `(paid, left)` while running the multi-debt
-base-currency plan (`month` in `PayoffPlan.lean`), stopping as soon as that debt reaches 0. -/
-def traceBaseRows (avalanche : Bool) (q budget targetId : Nat) : Nat → List Debt → List BaseRow
-  | 0, _ => []
-  | fuel + 1, debts =>
-    let b := balanceOf targetId debts
-    if b = 0 then []
-    else
-      let grown := accrue q debts
-      let bGrown := balanceOf targetId grown
-      let next := (month avalanche q budget debts).1
-      let bAfter := balanceOf targetId next
-      let paid := bGrown - bAfter
-      ⟨paid, bAfter⟩ :: traceBaseRows avalanche q budget targetId fuel next
-
-/-- **If the tracked debt clears within `fuel` months, its traced base-currency rows contain a
-clearing row (`left = 0`)**, so `ownSchedule_cleared_paid_eq_owed_plus_interest` applies directly. -/
-theorem traceBaseRows_has_zero_when_cleared (avalanche : Bool) (q budget targetId : Nat) (fuel : Nat) :
-    ∀ debts, 0 < balanceOf targetId debts →
-      (match (traceBaseRows avalanche q budget targetId fuel debts).getLast? with
-       | some r => r.left = 0
-       | none => False) →
-      ∃ row ∈ traceBaseRows avalanche q budget targetId fuel debts, row.left = 0 := by
-  intro debts _ hlast
-  cases h : (traceBaseRows avalanche q budget targetId fuel debts).getLast? with
-  | none => rw [h] at hlast; exact False.elim hlast
-  | some r =>
-    rw [h] at hlast
-    exact ⟨r, List.mem_of_getLast? h, hlast⟩
+    by_cases hb : d.balance = 0
+    · simp [hb]
+    · simp only [hb, ite_false]
+      rw [monthOwn_alone]
+      have hfind' : ownById d.id [onlyMinimum q d] = some (onlyMinimum q d) := by simp [ownById, onlyMinimum]
+      rw [hfind']
+      have hnext := ih (onlyMinimum q d) (by
+        have hle : (onlyMinimum q d).balance ≤ d.balance := by
+          simp only [onlyMinimum, minPaid, dueOwn]; omega
+        have := Amortize.interest_mono d.rate q hle
+        simp only [onlyMinimum] at *
+        omega)
+      have hid : (onlyMinimum q d).id = d.id := rfl
+      have hcost : (onlyMinimum q d).cost baseScale (onlyMinimum q d).minimum = d.cost baseScale d.minimum := rfl
+      rw [hid, hcost] at hnext
+      rw [hnext]
+      have hoff : d.balance - Amortize.part d.minimum (Amortize.interest d.rate q d.balance) d.balance (false && n == 0) =
+          (onlyMinimum q d).balance := by
+        simp only [Amortize.part, onlyMinimum, minPaid, dueOwn, Bool.false_and, Bool.false_or, decide_eq_true_eq]
+        split <;> omega
+      have hpart : Amortize.part d.minimum (Amortize.interest d.rate q d.balance) d.balance (false && n == 0) ≤ d.balance :=
+        Amortize.part_le _ _ _ _ hlt
+      simp only [List.map_cons, Option.map_some, Option.getD_some]
+      rw [hoff]
+      have hle : (onlyMinimum q d).balance ≤ dueOwn q d := by simp only [onlyMinimum]; omega
+      rw [Nat.min_eq_right hle]
+      have hrow : dueOwn q d - (onlyMinimum q d).balance =
+          Amortize.part d.minimum (Amortize.interest d.rate q d.balance) d.balance (false && n == 0) +
+            Amortize.interest d.rate q d.balance := by
+        simp only [dueOwn]; omega
+      rw [hrow]
+      rfl
 
 /-- One calendar-year rollup (`Year` in `internal/kernel/debt/detail.go:99`). -/
 structure YearSummary where

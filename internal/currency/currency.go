@@ -203,6 +203,36 @@ func (r Rates) ToBase(m money.Money) (money.Money, error) {
 	return r.Convert(m, r.Base)
 }
 
+// Worth returns what one minor unit of a currency is worth in minor units of another one, exactly. Whoever adds up
+// amounts of several currencies month by month keeps each in its own and multiplies by it.
+func (r Rates) Worth(from, to string) (money.Rate, error) {
+	from, to = normalize(from), normalize(to)
+	if from == to {
+		return money.NewRate(1, 1)
+	}
+	rate, err := r.rateToBase(from)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	if to != normalize(r.Base) {
+		toRate, err := r.rateToBase(to)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		if rate, err = rate.Div(toRate); err != nil {
+			return money.Rate{}, err
+		}
+	}
+	if toWhole, fromWhole := r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(from); toWhole != fromWhole {
+		units, err := money.NewRate(toWhole, fromWhole)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		rate = rate.Mul(units)
+	}
+	return rate, nil
+}
+
 // Convert converts a Money value into the target currency by routing through the
 // base currency. The arithmetic is exact, reading each rate as the decimal number that was
 // entered, and rounds once at the end to the target currency's minor units (half away from
@@ -213,26 +243,9 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	if m.Currency == to {
 		return m, nil
 	}
-	rate, err := r.rateToBase(m.Currency)
+	rate, err := r.Worth(m.Currency, to)
 	if err != nil {
 		return money.Money{}, err
-	}
-	if to != normalize(r.Base) {
-		toRate, err := r.rateToBase(to)
-		if err != nil {
-			return money.Money{}, err
-		}
-		if rate, err = rate.Div(toRate); err != nil {
-			return money.Money{}, err
-		}
-	}
-	toWhole, fromWhole := r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(m.Currency)
-	if toWhole != fromWhole {
-		units, err := money.NewRate(toWhole, fromWhole)
-		if err != nil {
-			return money.Money{}, err
-		}
-		rate = rate.Mul(units)
 	}
 	amount, err := rate.Of(m.Amount, money.RoundHalfAwayFromZero)
 	if err != nil {

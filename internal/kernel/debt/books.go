@@ -135,7 +135,7 @@ func (b *books) debts() []payoff.Debt {
 	if b.payoffDebts == nil && len(b.planned) > 0 {
 		out := make([]payoff.Debt, len(b.planned))
 		for i, d := range b.planned {
-			out[i] = d.InBase
+			out[i] = d.Own
 		}
 		b.payoffDebts = out
 	}
@@ -148,8 +148,11 @@ func (b *books) minimums() (int64, error) { return minimums(b.debts()) }
 func minimums(debts []payoff.Debt) (int64, error) {
 	sum := int64(0)
 	for _, d := range debts {
-		var err error
-		if sum, err = money.Add(sum, d.MinPayment); err != nil {
+		least, err := d.Least()
+		if err != nil {
+			return 0, err
+		}
+		if sum, err = money.Add(sum, least); err != nil {
 			return 0, err
 		}
 	}
@@ -283,43 +286,6 @@ func (b *books) needed(extra int64, by payoff.Strategy) (int64, error) {
 		}
 	}
 	return money.Add(least, low)
-}
-
-// own is one debt's part of a plan in its own currency. The plan is worked out in the base currency; the
-// payments of a debt in another one are converted, and its last one clears what is owed there.
-func (b *books) own(d kernelread.PlannedDebt, rows []payoff.DebtMonth) ([]payoff.DebtMonth, error) {
-	if d.Account.Currency == b.base {
-		return rows, nil
-	}
-	out := make([]payoff.DebtMonth, len(rows))
-	owed := d.Terms.Owed
-	for i, row := range rows {
-		months, adds := 1, int64(0)
-		if i == 0 {
-			months, adds = 1+d.Terms.MoreMonths, d.Terms.Ahead-d.Ahead
-		}
-		interest, err := repay.Interest(owed, d.Terms.APRAt(i+1), months)
-		if err != nil {
-			return nil, err
-		}
-		if owed, err = money.Add(owed, interest); err != nil {
-			return nil, err
-		}
-		if owed, err = money.Add(owed, adds); err != nil {
-			return nil, err
-		}
-		paid, err := b.Rates.Convert(b.amount(row.Paid), d.Account.Currency)
-		if err != nil {
-			return nil, err
-		}
-		pay := min(paid.Amount, owed)
-		if row.Left == 0 {
-			pay = owed
-		}
-		owed -= pay
-		out[i] = payoff.DebtMonth{Interest: interest, Paid: pay, Left: owed, Least: row.Least}
-	}
-	return out, nil
 }
 
 // isDebt reports whether an account is a card or a loan, whatever is owed on it.

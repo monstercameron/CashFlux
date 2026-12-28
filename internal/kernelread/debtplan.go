@@ -42,7 +42,11 @@ type PlannedDebt struct {
 	Terms repay.Terms
 	// Ahead was already paid toward the next payment, in the account's currency.
 	Ahead int64
-	// InBase is the debt in the base currency. It is only filled in for a debt in the plan.
+	// Own is the debt as payoff plans it: in its own currency, with what that is worth in the base currency. A page
+	// that names an amount of the plan for this debt takes it from there, so that it is the one that Loans has.
+	Own payoff.Debt
+	// InBase is the debt in the base currency, for sums of several debts. Both are only filled in for a debt in the
+	// plan.
 	InBase payoff.Debt
 }
 
@@ -98,14 +102,16 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	// What a first payment that is not enough for the taxes and insurance in it adds to the debt takes no money from it.
 	debt.Ahead = min(debt.Terms.Ahead, debt.Terms.Payment)
 	adds := debt.Terms.Ahead - debt.Ahead
-	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later, MoreMonths: debt.Terms.MoreMonths}
+	debt.Own = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later, MoreMonths: debt.Terms.MoreMonths,
+		Balance: debt.Terms.Owed, MinPayment: debt.Terms.Payment, Ahead: debt.Ahead, Adds: adds}
+	debt.InBase = debt.Own
 	for _, amount := range []struct {
 		from int64
 		to   *int64
 	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {adds, &debt.InBase.Adds}} {
 		converted, err := d.Rates.Convert(money.New(amount.from, account.Currency), d.Rates.Base)
 		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-			debt.Outside, debt.InBase = NoExchange, payoff.Debt{}
+			debt.Outside, debt.Own, debt.InBase = NoExchange, payoff.Debt{}, payoff.Debt{}
 			return debt, nil
 		}
 		if err != nil {
@@ -115,7 +121,11 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	}
 	// What is left of a debt after rounding to another currency may be nothing, but it is still owed.
 	debt.InBase.Balance, debt.InBase.MinPayment = max(1, debt.InBase.Balance), max(1, debt.InBase.MinPayment)
-	return debt, nil
+	var err error
+	if account.Currency != d.Rates.Base {
+		debt.Own.Worth, err = d.Rates.Worth(account.Currency, d.Rates.Base)
+	}
+	return debt, err
 }
 
 // DebtPlan is the money beyond the minimums and which debt it goes to.

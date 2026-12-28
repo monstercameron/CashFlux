@@ -48,7 +48,7 @@ func TestDebtPageAndDetailParityWithPayoffAndOutOfPlan(t *testing.T) {
 			}
 			for _, d := range all {
 				if d.Outside == kernelread.InPlan {
-					planned = append(planned, d.InBase)
+					planned = append(planned, d.Own)
 				}
 			}
 			saved, err := kernelread.ReadDebtPlan(r)

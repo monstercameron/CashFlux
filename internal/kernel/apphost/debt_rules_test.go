@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -363,5 +364,16 @@ func TestUndoOfAZeroRateBooksTheInterestOfThePaymentsSince(t *testing.T) {
 	}
 	if got, want := run(true), run(false); got != want {
 		t.Errorf("after the Undo:\n%s\nwithout the mistake:\n%s", got, want)
+	}
+}
+
+// Debt names one yen less than Loans and Bills.
+func TestDebtNamesTheAmountOfTheAccount(t *testing.T) {
+	yen := carLoan("yen", 0, 0, 3, 20)
+	yen.Currency, yen.OpeningBalance, yen.MinPayment = "JPY", money.New(-2_820_895, "JPY"), money.New(119_402, "JPY")
+	c := newDebtHome(t, onDay(2026, 3, 10), store.Dataset{Settings: store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"JPY": 0.0067})}, Accounts: []domain.Account{checkingOf(), yen}})
+	l, d := c.loan("yen"), c.debt("yen")
+	if l.Next.Payment != d.Next.Amount || l.Interest != d.Interest {
+		t.Errorf("next payment: Loans %v, Debt %v; all interest: Loans %v, Debt %v", l.Next.Payment, d.Next.Amount, l.Interest, d.Interest)
 	}
 }

@@ -168,18 +168,17 @@ months, ownTotalPaid, ownTotalInterest, ownLastLeft, firstOwnPaid, firstOwnInter
 yearCount, lastYearLeft -/
 def ownRow? (curId dueDay owed aprBps minPay extra usdOwed usdAprBps usdMin : Nat) : Option String :=
   let c := curSpec curId
-  let bBal := toBaseFloor c.rate c.scale 100 owed
-  let bMin := toBaseFloor c.rate c.scale 100 minPay
-  let foreignDebt : Debt := ⟨0, bBal, aprBps, bMin⟩
-  let debts : List Debt :=
+  let foreignDebt : OwnDebt := ⟨0, owed, aprBps, minPay, c.rate, c.scale⟩
+  let debts : List OwnDebt :=
     if usdOwed = 0 then [foreignDebt]
-    else [foreignDebt, ⟨1, usdOwed, usdAprBps, usdMin⟩]
-  let budget := extra + (debts.map Debt.minimum).sum
-  let endPlan := run true 120000 budget 1200 debts
-  if PayoffPlan.owed endPlan.debts ≠ 0 then none
+    else [foreignDebt, ⟨1, usdOwed, usdAprBps, usdMin, one, 100⟩]
+  let budget := extra + (debts.map fun d => d.cost 100 d.minimum).sum
+  -- The plan has to pay off all of them, so the last month of each is one with nothing left.
+  let ends := debts.all fun d =>
+    ((traceOwn true 120000 100 budget d.id 1200 debts).getLast?.map OwnRow.left) == some 0
+  if !ends then none
   else
-    let baseRows := traceBaseRows true 120000 budget 0 1200 debts
-    let ownRows := ownSchedule aprBps 120000 c.rate c.scale 100 owed baseRows
+    let ownRows := traceOwn true 120000 100 budget 0 1200 debts
     let m0 := firstMonthIndex dueDay
     let dated := ownRows.zipIdx.map fun (row, idx) => ((m0 + idx) / 12, row)
     let yrs := groupYears dated

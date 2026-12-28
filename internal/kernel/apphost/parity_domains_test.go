@@ -654,12 +654,12 @@ func (p *parityChecker) compareDebtPayoff() {
 			}
 			return d.PlannedDebts()
 		})
-		var kPayoffDebts []payoff.Debt
+		var kPayoffDebts, converted []payoff.Debt
 		hasRepayTerms := false
 		if err == nil {
 			for _, pd := range planned {
 				if pd.Outside == kernelread.InPlan {
-					kPayoffDebts = append(kPayoffDebts, pd.InBase)
+					kPayoffDebts, converted = append(kPayoffDebts, pd.Own), append(converted, pd.InBase)
 					if pd.InBase.Ahead != 0 || pd.InBase.Adds != 0 || pd.InBase.MoreMonths != 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
 						hasRepayTerms = true
 					}
@@ -667,6 +667,13 @@ func (p *parityChecker) compareDebtPayoff() {
 			}
 		}
 
+		// ownCurrency reports whether a plan differs only because each debt is planned in its own currency.
+		ownCurrency := func(old payoff.Plan, order debt.OldOrder, strat payoff.Strategy) bool {
+			own, ownOK, ownErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat)
+			first, firstOK, firstErr := payoff.BuildPlanChecked(converted, extra, strat)
+			return ownErr == nil && ownOK && firstErr == nil && firstOK && own.Months == order.Months && money.New(own.TotalInterest, p.rates.Base) == order.Interest &&
+				first.Months == old.Months && first.TotalInterest == old.TotalInterest
+		}
 		checkStrategy := func(name string, strat payoff.Strategy, kOrder debt.OldOrder) {
 			rawPlan, rawOK, rawErr := payoff.BuildPlanChecked(oldDebtsRaw, extra, strat)
 			if rawErr != nil || !rawOK || !kOrder.Ends {
@@ -679,6 +686,8 @@ func (p *parityChecker) compareDebtPayoff() {
 						wanted = "W1"
 					} else if hasRepayTerms {
 						wanted = "W8"
+					} else if ownCurrency(rawPlan, kOrder, strat) {
+						wanted = "W12"
 					}
 				}
 				p.cmpInt("debt", name+" months", int64(rawPlan.Months), int64(kOrder.Months), wanted)
@@ -689,6 +698,8 @@ func (p *parityChecker) compareDebtPayoff() {
 					wanted = "W1"
 				} else if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && money.New(kPlan.TotalInterest, p.rates.Base) == kOrder.Interest && hasRepayTerms {
 					wanted = "W8"
+				} else if ownCurrency(rawPlan, kOrder, strat) {
+					wanted = "W12"
 				}
 				p.cmpMoney("debt", name+" total interest", money.New(rawPlan.TotalInterest, p.rates.Base), kOrder.Interest, wanted)
 			}

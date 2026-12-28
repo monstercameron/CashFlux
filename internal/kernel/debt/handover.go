@@ -16,7 +16,7 @@ func (b *books) more(d kernelread.PlannedDebt, now shown) *Handover {
 	if !now.ends {
 		return nil
 	}
-	first := slices.IndexFunc(now.base[d.Account.ID], beyond(d.InBase))
+	first := slices.IndexFunc(now.rows[d.Account.ID], beyond(d.Own))
 	if first < 0 || now.extra > 0 && b.ordered(now.by)[0].Account.ID == d.Account.ID {
 		return nil // it gets the extra from the start
 	}

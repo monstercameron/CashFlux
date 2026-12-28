@@ -67,7 +67,7 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	now, cost := int64(0), fee
 	for _, d := range b.planned {
 		if !replaced(d.Account.ID) {
-			rest, when = append(rest, d.InBase), append(when, clockOf(d))
+			rest, when = append(rest, d.Own), append(when, clockOf(d))
 			continue
 		}
 		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Balance); err != nil {

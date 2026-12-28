@@ -70,11 +70,8 @@ func (b *books) show(extra int64, by payoff.Strategy) (shown, error) {
 			return shown{}, err
 		}
 	}
-	for i, part := range parts {
-		out.base[part.ID] = part.Rows
-		if out.rows[part.ID], err = b.own(b.planned[i], part.Rows); err != nil {
-			return shown{}, err
-		}
+	for _, part := range parts {
+		out.base[part.ID], out.rows[part.ID] = part.Rows, part.Own()
 	}
 	return out, nil
 }
@@ -301,17 +298,17 @@ func (b *books) first(saved shown) (Case, Next, error) {
 	}
 	for month := range 2 {
 		for _, d := range b.ordered(b.saved.Strategy) {
-			rows := saved.base[d.Account.ID]
+			rows := saved.rows[d.Account.ID]
 			if month >= len(rows) || rows[month].Paid == 0 {
 				continue
 			}
 			paid, least := rows[month].Paid, rows[month].Least
 			if month == 0 {
 				var err error
-				if paid, err = money.Add(paid, d.InBase.Ahead); err != nil {
+				if paid, err = money.Add(paid, d.Ahead); err != nil {
 					return "", Next{}, err
 				}
-				least = d.InBase.MinPayment
+				least = d.Terms.Payment
 			}
 			if paid <= least {
 				continue

@@ -93,4 +93,11 @@ var wantedDifferences = []wantedDifference{
 		Reason: "The old year leaves out bills paid by an outgoing transfer, such as car payments, so a budget they pushed over looked nearly unused; the kernel counts them, as the page of the budget does.",
 		Issue:  "R7b squad 2",
 	},
+	{
+		ID:     "W12",
+		Domain: "Debt Payoff",
+		Figure: "Interest and months of a plan with a debt in another currency",
+		Reason: "The old plan turned what is owed and paid on such a debt into the main currency first and rounded the payment there; the kernel plans each debt in its own currency (payoff.Debt.Worth), so that Debt shows what Loans shows. The difference is wanted only when the same debts converted first give the old figures.",
+		Issue:  "R7 sixth check, fault 7",
+	},
 }

@@ -87,8 +87,8 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 
 	// page.go: plan overflow in minimums, monthly, and interest sum.
 	b.planned = []kernelread.PlannedDebt{
-		{Account: domain.Account{ID: "p1", Currency: "USD"}, InBase: payoff.Debt{ID: "p1", MinPayment: huge}},
-		{Account: domain.Account{ID: "p2", Currency: "USD"}, InBase: payoff.Debt{ID: "p2", MinPayment: 1}},
+		{Account: domain.Account{ID: "p1", Currency: "USD"}, Own: payoff.Debt{ID: "p1", MinPayment: huge}},
+		{Account: domain.Account{ID: "p2", Currency: "USD"}, Own: payoff.Debt{ID: "p2", MinPayment: 1}},
 	}
 	if _, err := b.plan(shown{}); err == nil {
 		t.Error("plan minimums overflow succeeded")
@@ -98,7 +98,7 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 	}
 	b.payoffDebts = nil
 	b.planned = []kernelread.PlannedDebt{
-		{Account: domain.Account{ID: "p1", Currency: "USD"}, InBase: payoff.Debt{ID: "p1", MinPayment: huge}},
+		{Account: domain.Account{ID: "p1", Currency: "USD"}, Own: payoff.Debt{ID: "p1", MinPayment: huge}},
 	}
 	if _, err := b.plan(shown{extra: 1}); err == nil {
 		t.Error("plan monthly overflow succeeded")
@@ -132,22 +132,6 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 	// road.go: road sum overflow.
 	if _, err := b.road(0, payoff.Avalanche, overEnd); err == nil {
 		t.Error("road sum overflow succeeded")
-	}
-
-	// books.go: own foreign-currency interest/add/convert errors.
-	eur := kernelread.PlannedDebt{
-		Account: domain.Account{ID: "e", Currency: "EUR"},
-		Terms:   repay.Terms{Owed: huge, APR: 12},
-	}
-	if _, err := b.own(eur, []payoff.DebtMonth{{Paid: 100}}); err == nil {
-		t.Error("own interest/add overflow succeeded")
-	}
-	eurMissing := kernelread.PlannedDebt{
-		Account: domain.Account{ID: "chf", Currency: "CHF"},
-		Terms:   repay.Terms{Owed: 100, APR: 0},
-	}
-	if _, err := b.own(eurMissing, []payoff.DebtMonth{{Paid: 100}}); err == nil {
-		t.Error("own missing currency rate succeeded")
 	}
 
 	// worksheets.go: compare overflow branches (cost, diff, way(MinInt64)).

@@ -174,6 +174,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   interest that they would have had, and the form says how many months change. A loan that was at 0 % from its start asks since when the new rate counts;
   without a day in the past nothing that is booked changes. An Undo from Activity leaves no entries of 0.00 for a rate that is taken back, and books what
   a taken back zero rate left out.
+- **A figure in the currency of an account is never turned into the main currency and back** (`payoff.Debt.Worth`, `DebtPages.lean`): the plan of Debt
+  charges and pays each debt in its own currency, so that Debt shows the payments, the interest and the end that Loans shows. Only money that several
+  debts share is in the main currency: the extra, what a debt that is gone leaves for the others, and sums. What such money pays of a debt in another
+  currency is rounded down, so that no month takes more than there is.
 - **A split stays when an entry gets another amount** (`txnlinks.WithAmount`, for interest, taxes and insurance of loans, edits, merged duplicates and imports that
   are taken back): its lines share the new amount in the proportions that they had, to the cent. After an amount of zero they get equal parts.
 - **Menu:** each member arranges their own: hide a group or an entry, bring back a group or everything, mark favorites, change the order, and make groups with pages and links and one of three layouts. It is only about looking. A page that the household left out in the settings stays out for everybody, and the search finds what somebody hid. The rules are in `internal/kernel/menu`, and the pages the app has are in `internal/apppages`, which the menu, the settings and the kernel read. A typed link is a path of the app or begins with https://.
