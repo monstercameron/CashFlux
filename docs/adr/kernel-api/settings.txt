@@ -221,6 +221,7 @@ const TwiceGone
 const TwiceLess
 const TwiceRun
 const TwiceSpare
+const TwiceStatement
 const TypefaceCashFlux
 const TypefaceDevice
 const TypefaceSerif
@@ -1235,7 +1236,8 @@ ReplacedNames[]DroppedChange
 // Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
 Settled*SyncSettled
 // PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
-// payment on another one, and transfers that the app made on two. They are those that were found since the app was opened.
+// payment on another one, transfers that the app made on two, and statements that are open again. They are those that
+// were found since the app was opened.
 PaidTwice[]PaidTwice
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring

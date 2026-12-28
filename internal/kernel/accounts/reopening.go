@@ -35,7 +35,7 @@ func reopen(tx *kernel.Tx) error {
 			}
 		}
 	}
-	accountsBefore, accountTouched, forced, err := accountChanges(tx)
+	accountsBefore, accountTouched, err := accountChanges(tx)
 	if err != nil {
 		return err
 	}
@@ -70,12 +70,28 @@ func reopen(tx *kernel.Tx) error {
 			if tx.Undoing() && !slices.ContainsFunc(was.Reconciliations, match.Is) {
 				return !reconcile.Holds(account, after, match)
 			}
-			return (forced[id] || !reconcile.Holds(account, after, match)) && held(was, before, match)
+			return reconcile.Broken(match, reconcile.Books{Account: account, Rows: after}, reconcile.Books{Account: was, Rows: before})
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ReopenBroken does the same after a sync, where the change that made a match untrue came from another device than
+// the match. before is the account as each side had it.
+func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) error {
+	account, there, err := kernel.Get(tx, kernel.Accounts, accountID)
+	if err != nil || !there {
+		return err
+	}
+	rows, err := kernel.List(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	return reopenAccount(tx, account, func(match domain.Reconciliation) bool {
+		return reconcile.Broken(match, reconcile.Books{Account: account, Rows: rows}, before...)
+	})
 }
 
 func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Reconciliation) bool) error {
@@ -110,12 +126,6 @@ func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Rec
 	return kernel.Put(tx, kernel.Accounts, account)
 }
 
-// held reports whether a match was there and true before the change.
-func held(was domain.Account, before []domain.Transaction, match domain.Reconciliation) bool {
-	at := slices.IndexFunc(was.Reconciliations, match.Is)
-	return at >= 0 && reconcile.Holds(was, before, was.Reconciliations[at])
-}
-
 // concerned reports whether a change touches an entry that a match of the account covers. Most changes
 // are later than the last statement, and need no further look.
 func concerned(account domain.Account, deltas []kernel.Delta[domain.Transaction]) bool {
@@ -128,17 +138,15 @@ func concerned(account domain.Account, deltas []kernel.Delta[domain.Transaction]
 	})
 }
 
-// accountChanges returns the accounts the command changed as they were, which accounts had a change
-// that can alter a closed reconciliation (opening balance, sign, currency or kind), and which of
-// those always reopen every closed reconciliation (currency or kind).
-func accountChanges(tx *kernel.Tx) (before map[string]domain.Account, touched, forced map[string]bool, err error) {
+// accountChanges returns the accounts the command changed as they were, and which accounts had a change
+// that can alter a closed reconciliation (opening balance, sign, currency or kind).
+func accountChanges(tx *kernel.Tx) (before map[string]domain.Account, touched map[string]bool, err error) {
 	deltas, err := kernel.Deltas(tx, kernel.Accounts)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	before = make(map[string]domain.Account, len(deltas))
 	touched = make(map[string]bool)
-	forced = make(map[string]bool)
 	for _, d := range deltas {
 		if d.Before != nil {
 			before[d.ID] = *d.Before
@@ -157,15 +165,13 @@ func accountChanges(tx *kernel.Tx) (before map[string]domain.Account, touched, f
 		switch {
 		case d.Before.Currency != d.After.Currency,
 			d.Before.Type != d.After.Type,
-			d.Before.Class != d.After.Class:
-			touched[d.ID] = true
-			forced[d.ID] = true
-		case d.Before.OpeningBalance != d.After.OpeningBalance,
+			d.Before.Class != d.After.Class,
+			d.Before.OpeningBalance != d.After.OpeningBalance,
 			d.Before.LiabilitySign != d.After.LiabilitySign:
 			touched[d.ID] = true
 		}
 	}
-	return before, touched, forced, nil
+	return before, touched, nil
 }
 
 // undone returns the rows as they were before the change.

@@ -153,7 +153,7 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
-		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun} {
+		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun, settings.TwiceStatement} {
 			if named := paidTwiceText(ctx, now, what); named != "" {
 				out.Answer = append(out.Answer, design.Say("web.settings.sync.twice."+string(what), design.Word("bills", named)))
 				switch what {
@@ -161,6 +161,8 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 					out.Links = append(out.Links, widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"})
 				case settings.TwiceBoth:
 					out.Links = append(out.Links, widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"})
+				case settings.TwiceStatement:
+					out.Links = append(out.Links, widgets.Action{ID: "sync-accounts", Label: kit.Msg("web.settings.sync.accounts"), Href: "/accounts"})
 				}
 			}
 		}

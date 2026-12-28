@@ -4,6 +4,7 @@ package reconcile
 
 import (
 	"math/big"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -37,6 +38,28 @@ func Holds(account domain.Account, rows []domain.Transaction, match domain.Recon
 		matched.Neg(matched)
 	}
 	return then.Cmp(matched) == 0 || now.Cmp(matched) == 0
+}
+
+// Books are an account and the entries as they were at one moment.
+type Books struct {
+	Account domain.Account
+	Rows    []domain.Transaction
+}
+
+// Broken reports whether a finished match is not true any more because of a change: it was there and true in one
+// of the books before. A command has one of these, and a sync one for each side, for each of them can have
+// matched the statement without knowing what the other one changed. An account that counts in another
+// currency, or that is of another kind, has no match any more, whatever its entries add up to.
+func Broken(match domain.Reconciliation, now Books, before ...Books) bool {
+	holds := Holds(now.Account, now.Rows, match)
+	return slices.ContainsFunc(before, func(was Books) bool {
+		a, b := was.Account, now.Account
+		if holds && a.Currency == b.Currency && a.Type == b.Type && a.Class == b.Class {
+			return false
+		}
+		at := slices.IndexFunc(a.Reconciliations, match.Is)
+		return at >= 0 && Holds(a, was.Rows, a.Reconciliations[at])
+	})
 }
 
 // Covers reports whether an entry can be part of a match: it is ticked, not later than the statement,

@@ -397,6 +397,24 @@ func TestTransfersOfTwoDevicesAreNamed(t *testing.T) {
 	}
 }
 
+// One device matched a statement, and another one changed an entry of it. The page names the account with the day of the
+// statement, says why it is open again, and leads to Accounts.
+func TestAStatementThatIsOpenAgainIsNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+			{Name: "Checking", Due: today.AddDate(0, 0, -1), What: settings.TwiceStatement},
+		}})
+	})
+	s.WaitFor("why the statement is open", has(s, "another one changed or removed one of its entries"))
+	if text := s.Text(); !strings.Contains(text, "The match is open again: Checking (") || len(s.QueryAll(`a[href="/accounts"]`)) == 0 {
+		t.Errorf("the page does not name the statement or does not lead to Accounts: %s", text)
+	}
+	if got := i18n.T(inSpanish(t), "web.settings.sync.twice.statement", i18n.Str("bills", "Nómina (20 dic)")); !strings.Contains(got, "vuelve a estar abierta: Nómina (20 dic)") {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
 // A transfer that goes when a person chooses is named with its amount and its day: it may have been made at the bank.
 func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)

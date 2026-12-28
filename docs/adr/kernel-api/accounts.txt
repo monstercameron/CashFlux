@@ -101,6 +101,7 @@ func Invariants() []kernel.Hook
 func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
+func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) error
 type API interface {
 // Page returns the page of accounts.
 Page(ctx context.Context, view View) (Page, error)

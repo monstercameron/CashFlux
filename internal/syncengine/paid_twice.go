@@ -38,6 +38,9 @@ const (
 	SpareTwice Twice = "spare"
 	// RunGone means that two sides made the same transfer by themselves, and that this one of the two is gone.
 	RunGone Twice = "run"
+	// StatementOpen is no payment: a match with a statement is open again, because one side changed or removed one of its
+	// entries. Name is the account, and Due the day of the statement.
+	StatementOpen Twice = "statement"
 )
 
 // told is a PaidTwice with the name of its bill.
@@ -55,6 +58,12 @@ func (b booking) told(ds *store.Dataset, what Twice) PaidTwice {
 func RepairsIn(changes []store.RecordChange) []auditlog.Entry {
 	all, _ := parseAddedAudits(lastChanges(changes))
 	return slices.DeleteFunc(all, func(e auditlog.Entry) bool { return e.Command != repairCommand })
+}
+
+// ToldIn finds everything that a sync did on another device and that people here have to hear of too. entries are what
+// arrived of the history, and ds is what the household is with them.
+func ToldIn(entries []auditlog.Entry, ds *store.Dataset) []PaidTwice {
+	return slices.Concat(PaidTwiceIn(entries, ds), SpareTwiceIn(entries, ds), StatementsOpenedIn(entries))
 }
 
 // PaidTwiceIn finds in the entries of the history that came from another device what giveWay did there. ds is

@@ -170,7 +170,8 @@ type SyncStatus struct {
 	// Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
 	Settled *SyncSettled
 	// PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
-	// payment on another one, and transfers that the app made on two. They are those that were found since the app was opened.
+	// payment on another one, transfers that the app made on two, and statements that are open again. They are those that
+	// were found since the app was opened.
 	PaidTwice []PaidTwice
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
@@ -313,6 +314,9 @@ const (
 	// TwiceRun is no bill either: two devices made the same transfer by themselves, on other days or of other amounts. One
 	// of the two is there, and this is the other one.
 	TwiceRun Twice = "run"
+	// TwiceStatement is no payment: the match of an account with a statement is open again, because another device than the
+	// one that matched it changed or removed one of its entries. Name is the account, and Due the day of the statement.
+	TwiceStatement Twice = "statement"
 )
 
 // Difference is one record with two versions.

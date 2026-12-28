@@ -574,7 +574,7 @@ func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units cur
 		if err != nil {
 			return fmt.Errorf("read the household after a sync: %w", err)
 		}
-		l.s.notePaidTwice(append(syncengine.PaidTwiceIn(repairs, &ds), syncengine.SpareTwiceIn(repairs, &ds)...))
+		l.s.notePaidTwice(syncengine.ToldIn(repairs, &ds))
 	}
 	return nil
 }

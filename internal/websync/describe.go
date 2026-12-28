@@ -525,7 +525,7 @@ func (s *Sync) arrived(beforeRaw, afterRaw []byte, choice *syncengine.Choice) (d
 		known[e.ID] = true
 	}
 	news := slices.DeleteFunc(slices.Clone(after.AuditEntries), func(e auditlog.Entry) bool { return known[e.ID] })
-	s.notePaidTwice(append(syncengine.PaidTwiceIn(news, &after), syncengine.SpareTwiceIn(news, &after)...))
+	s.notePaidTwice(syncengine.ToldIn(news, &after))
 	return droppedBySnapshot(before, after, choice, s.o.Now())
 }
 

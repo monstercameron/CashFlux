@@ -50,3 +50,40 @@ func TestHolds(t *testing.T) {
 		t.Error("a match in another currency still holds")
 	}
 }
+
+// One side matched the statement and the other one changed something, or a command did both.
+func TestBroken(t *testing.T) {
+	on := func(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
+	match := domain.Reconciliation{At: on(20), StatementDate: on(15), StatementBalance: money.New(150, "USD")}
+	books := func(matched bool, amounts ...int64) Books {
+		out := Books{Account: domain.Account{ID: "a", Currency: "USD", OpeningBalance: money.New(100, "USD")}}
+		if matched {
+			out.Account.Reconciliations = []domain.Reconciliation{match}
+		}
+		for _, amount := range amounts {
+			out.Rows = append(out.Rows, domain.Transaction{AccountID: "a", Date: on(2), Amount: money.New(amount, "USD"), Cleared: true, ClearedAt: on(3)})
+		}
+		return out
+	}
+	kind := books(true, 50)
+	kind.Account.Type = domain.TypeSavings
+	for name, c := range map[string]struct {
+		now    Books
+		before []Books
+		want   bool
+	}{
+		"nothing changed":                        {books(true, 50), []Books{books(true, 50)}, false},
+		"an entry changed":                       {books(true, 51), []Books{books(true, 50)}, true},
+		"it was untrue before":                   {books(true, 51), []Books{books(true, 49)}, false},
+		"nobody had it before":                   {books(true, 51), []Books{books(false, 50)}, false},
+		"the first side matched, the other paid": {books(true, 50, 7), []Books{books(true, 50), books(false, 50, 7)}, true},
+		"the second one matched":                 {books(true, 50, 7), []Books{books(false, 50, 7), books(true, 50)}, true},
+		"both matched, and it adds up":           {books(true, 50), []Books{books(true, 50), books(true, 50)}, false},
+		"the account is of another kind":         {kind, []Books{books(true, 50)}, true},
+		"there was no account":                   {books(true, 51), []Books{{}}, false},
+	} {
+		if got := Broken(match, c.now, c.before...); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

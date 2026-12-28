@@ -7669,6 +7669,8 @@
 		"web.settings.sync.how.text": "La sincronización guarda una copia de tus registros en un servidor y en tus otros dispositivos.",
 		"web.settings.sync.last": "Última vez: {at}.",
 		"web.settings.sync.transfers": "Abrir Movimientos",
+		"web.settings.sync.twice.statement": "Un dispositivo concilió una cuenta con un extracto y otro cambió o eliminó uno de sus movimientos antes de sincronizarse. La conciliación vuelve a estar abierta: {bills}. Repásala en Cuentas.",
+		"web.settings.sync.accounts": "Abrir Cuentas",
 		"web.settings.sync.twice.bill": "{name} ({day})",
 		"web.settings.sync.twice.both": "Una factura se pagó con Pagar en un dispositivo y se anotó a mano en otro: {bills}. Los dos pagos siguen ahí. Si solo se pagó una vez, únelos en Duplicados.",
 		"web.settings.sync.twice.gone": "Alguien anotó el pago de una factura que CashFlux ya había añadido por su cuenta: {bills}. Se queda el que se anotó y el de CashFlux ya no está.",

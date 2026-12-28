@@ -1252,6 +1252,14 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, err
 	}
 	repaired = slices.Concat(repaired, runs, forgotten)
+	if changesTouchStatements(applied) || changesTouchStatements(repaired) {
+		opened, told, err := repairStatements(&ds, here, there)
+		if err != nil {
+			return nil, err
+		}
+		e.tellPaidTwice(told)
+		repaired = append(repaired, opened...)
+	}
 	if len(repaired) == 0 {
 		return nil, nil
 	}
