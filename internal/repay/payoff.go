@@ -221,6 +221,24 @@ func (h Household) itself(bill bills.Bill) (bool, error) {
 	return !back, err
 }
 
+// stillBooking is a household in which the app goes on to book by itself what is dealt with in another one: the same household
+// right before an Undo that takes the bookings back.
+func (h Household) stillBooking(before Household) Household {
+	out := h.Remembering()
+	out.TakenBack = func(itemID string, due time.Time) (bool, error) {
+		if before.Dealt != nil {
+			if dealt, err := before.Dealt(bills.RecurringBill(itemID), due); err != nil || dealt {
+				return false, err
+			}
+		}
+		if h.TakenBack == nil {
+			return false, nil
+		}
+		return h.TakenBack(itemID, due)
+	}
+	return out
+}
+
 // payOff pays bills one after another, each on its day, or today when that has passed and the app does not book it
 // by itself, and lowers the one that
 // would pay more than is owed, with the interest and the taxes that are booked with it (Book.Follow). Those

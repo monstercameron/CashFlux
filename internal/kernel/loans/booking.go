@@ -133,7 +133,7 @@ func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) err
 	if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, b.Account.ID), kernel.Transactions.Table()); err != nil {
 		return err
 	} else if exact {
-		if joined, err := b.joined(tx, changes); err != nil || !joined {
+		if joined, err := b.joined(tx, changes, scope); err != nil || !joined {
 			return err
 		}
 	}
@@ -182,7 +182,7 @@ func (b book) withoutNothing(done []repay.Booked) []repay.Booked {
 // they belong to, they were booked without knowing of it, and when interest comes back and is not what this app
 // works out now, there is a payment that it did not count. Interest that is not in the history is from an earlier
 // version, and stays as it was.
-func (b book) joined(tx *kernel.Tx, changes []repay.Change) (bool, error) {
+func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (bool, error) {
 	try := book{&repay.Book{}}
 	*try.Book = *b.Book
 	try.Rows = slices.Clone(b.Rows)
@@ -196,7 +196,7 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change) (bool, error) {
 		}
 	}
 	if paid {
-		if lost, err := b.LostIncluded(changes); err != nil || lost {
+		if lost, err := b.LostIncluded(changes, scope); err != nil || lost {
 			return true, err
 		}
 	}

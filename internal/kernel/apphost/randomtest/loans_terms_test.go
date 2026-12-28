@@ -437,10 +437,13 @@ func (h *termsHome) dealtWith(today time.Time) {
 }
 
 // replay enters the payments as they are now, in order, for a loan with the terms and the bill of now, and compares the
-// entries. The bill says which due dates were open, so it says as well for which one a payment has taxes.
+// entries. The bill says which due dates were open, so it says as well for which one a payment has taxes, and the exchange
+// rates say how much of a bill in euros a payment is.
 func (h *termsHome) replay() {
 	h.t.Helper()
 	loan, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Account, error) { return kernel.Require(r, kernel.Accounts, "loan") })
+	h.must(err)
+	household, err := kernel.Query(h.t.Context(), h.h.Kernel, kernel.Settings)
 	h.must(err)
 	var bill domain.Recurring
 	if h.bill {
@@ -450,6 +453,9 @@ func (h *termsHome) replay() {
 	other := newLoanHome(h.t, h.seed)
 	other.now = h.now
 	h.must(other.change(func(tx *kernel.Tx) error {
+		if err := kernel.PutSettings(tx, household); err != nil {
+			return err
+		}
 		var err error
 		if h.bill {
 			err = kernel.Put(tx, kernel.Recurring, bill)

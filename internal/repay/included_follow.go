@@ -18,10 +18,7 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earliest := scope.From
 	b.lowered = nil
-	before := b.Before(changes)
-	if scope.Was != nil { // its bills were others: a booking marks a due date and moves the bill on
-		before.home = scope.Was.home
-	}
+	before := b.before(changes, scope)
 	for _, c := range changes {
 		was, is := before.IsPayment(c.Before), b.IsPayment(c.After)
 		if was && is && b.Stated(*c.After) < b.Stated(*c.Before) {
@@ -122,9 +119,15 @@ func (b *Book) withEntries(past map[dueKey]paidDue) (paid []paidDue, taken map[s
 	return paid, taken, nil
 }
 
-// lowerParts notes the payments that were parts of one, or only enough to pay the loan off: none of them was ever a
-// regular one.
+// lowerParts notes the payments that were parts of one, or only enough to pay the loan off, or came on the day of the
+// one that completed a due date: none of them was ever a regular one, and the entry of that day is not theirs.
 func (b *Book) lowerParts(were []paidDue) {
+	for i := range b.Rows {
+		if row := &b.Rows[i]; b.IsPayment(row) && slices.ContainsFunc(were, func(p paidDue) bool { return sameDay(p.by, *row) }) &&
+			!slices.ContainsFunc(were, func(p paidDue) bool { return p.by.ID == row.ID }) {
+			b.lower(row.ID)
+		}
+	}
 	for _, paid := range were {
 		if len(paid.from) > 1 || paid.last {
 			for _, part := range paid.from {
@@ -285,9 +288,11 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 }
 
 // LostIncluded reports whether changes take away the taxes and insurance of a due date that is paid all the same.
-// Whoever booked them did not know of the payment that is left, or its own entry would be there.
-func (b *Book) LostIncluded(changes []Change) (bool, error) {
-	were, err := b.Before(changes).paidDues()
+// Whoever booked them did not know of the payment that is left, or its own entry would be there. A due date that the app
+// books by itself, and leaves to the household because this very Undo takes its booking back, counts as before: a payment
+// by hand was not for it, so nothing is missing.
+func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
+	were, err := b.before(changes, scope).paidDues()
 	if err != nil {
 		return false, err
 	}
@@ -300,12 +305,16 @@ func (b *Book) LostIncluded(changes []Change) (bool, error) {
 	if len(gone) == 0 {
 		return false, nil
 	}
-	are, err := b.paidDues()
+	try := *b
+	try.Rows = slices.Clone(b.Rows)
+	if b.home != nil && scope.Was != nil && scope.Was.home != nil {
+		then := b.home.stillBooking(*scope.Was.home)
+		try.home = &then
+	}
+	are, err := try.paidDues()
 	if err != nil {
 		return false, err
 	}
-	try := *b
-	try.Rows = slices.Clone(b.Rows)
 	for _, paid := range are {
 		if paid.entry != "" || !gone[paid.dueKey] {
 			continue
@@ -315,6 +324,15 @@ func (b *Book) LostIncluded(changes []Change) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// before is Before with the bills of then: a booking marks a due date and moves the bill on, and an Undo of it takes both back.
+func (b *Book) before(changes []Change, scope Scope) *Book {
+	out := b.Before(changes)
+	if scope.Was != nil {
+		out.home = scope.Was.home
+	}
+	return out
 }
 
 // Before is the book as it was before some changes to its entries.
