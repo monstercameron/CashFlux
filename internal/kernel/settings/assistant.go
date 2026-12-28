@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/agentmemory"
 	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 	household "github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -23,6 +25,8 @@ const (
 	// aiCurrency is the one that AI services ask for.
 	aiCurrency = "USD"
 )
+
+var highestAILimit = money.New(aibudget.MostLimit, aiCurrency)
 
 func (s service) Service(ctx context.Context) (Service, error) {
 	out, err := s.Host.Service(ctx)
@@ -67,6 +71,9 @@ func limitIn(stored household.Settings) (*money.Money, error) {
 		return nil, nil
 	}
 	limit, err := dollars(stored.AISpendCapUSD)
+	if errors.Is(err, money.ErrOverflow) || err == nil && limit.Amount > aibudget.MostLimit {
+		limit, err = highestAILimit, nil // what counts of one that was set before there was a highest
+	}
 	return &limit, err
 }
 
@@ -87,8 +94,11 @@ func aiText(r kernel.Reader) (AIText, error) {
 
 func (s service) SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error) {
 	return s.change(ctx, "setAILimit", func(tx *kernel.Tx) error {
-		if limit != nil && (limit.Amount <= 0 || limit.ExceedsMax() || limit.Currency != aiCurrency) {
+		if limit != nil && (limit.Amount <= 0 || limit.Currency != aiCurrency) {
 			return invalid("limit", ProblemLimit)
+		}
+		if limit != nil && limit.Amount > aibudget.MostLimit {
+			return invalid("limit", ProblemLimitTooHigh, highestAILimit)
 		}
 		stored, err := kernel.Settings(tx)
 		if err != nil {

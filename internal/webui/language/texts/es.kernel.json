@@ -636,6 +636,7 @@
 		"settings.problem.keyUsed": "Hay fórmulas o tarjetas que todavía usan este campo, así que tiene que quedarse como está.",
 		"settings.problem.language": "Elige un idioma de la lista.",
 		"settings.problem.limit": "Escribe un importe mayor que cero.",
+		"settings.problem.limitTooHigh": "Escribe %s o menos, o no pongas ningún límite.",
 		"settings.problem.member": "Elige a alguien del hogar.",
 		"settings.problem.name": "Escribe un nombre que todavía esté libre.",
 		"settings.problem.needsPassphrase": "Esta copia de seguridad está cifrada. Escribe su frase de contraseña.",

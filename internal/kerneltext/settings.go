@@ -28,6 +28,7 @@ var settings = texts{
 	"settings.problem.page":           "This page always stays in the menu.",
 	"settings.problem.fixed":          "This alert cannot be changed.",
 	"settings.problem.limit":          "Enter an amount above zero.",
+	"settings.problem.limitTooHigh":   "Enter %s or less, or no limit at all.",
 	"settings.problem.days":           "Enter a number of days from the list.",
 	"settings.problem.member":         "Choose somebody from the household.",
 	"settings.problem.quiet":          "Quiet hours have to begin and end at different times.",

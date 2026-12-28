@@ -276,7 +276,8 @@ const (
 type AI interface {
 	AIDevice
 	// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
-	// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+	// refused at "limit" with ProblemLimit unless it is above zero and in US dollars, and with
+	// ProblemLimitTooHigh when it is more than can be counted.
 	SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
 	// SetAIText saves what every answer should follow, and the facts to remember, for the household.
 	// It is refused at "facts" with ProblemTooLong for a fact that is longer than its argument says,

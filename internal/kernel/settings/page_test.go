@@ -9,11 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 	stored "github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -104,6 +106,16 @@ func TestAssistant(t *testing.T) {
 	for _, bad := range []money.Money{money.New(0, "USD"), money.New(-1, "USD"), money.New(100, "EUR")} {
 		_, err := api.SetAILimit(t.Context(), &bad)
 		expect(t, "limit", err, "limit: "+settings.ProblemLimit)
+	}
+	trillion := money.New(100_000_000_000_000, "USD")
+	_, err := api.SetAILimit(t.Context(), &trillion)
+	expect(t, "more than can be counted", err, "limit: "+settings.ProblemLimitTooHigh)
+	for _, old := range []float64{1e12, 1e300} { // float: how Settings keeps it
+		f.Store.Write(t, "settings", "app", stored.Settings{BaseCurrency: "EUR", AISpendCapUSD: old})
+		counts, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (aibudget.Spending, error) { return aibudget.Read(r, today) })
+		if shown := must(t, api.Service).Limit; err != nil || shown.Amount != *counts.Limit/aicost.PerCent {
+			t.Errorf("Settings shows %v for a limit of %g, and the Assistant keeps to %v (%v)", shown, old, *counts.Limit, err)
+		}
 	}
 	h.fails = "service"
 	if _, err := api.Service(t.Context()); !errors.Is(err, errDevice) {

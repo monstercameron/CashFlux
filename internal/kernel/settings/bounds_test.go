@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -18,12 +19,12 @@ func TestSettingsRefuseAmountsAboveMax(t *testing.T) {
 	over := money.MaxMinor + 1
 	quad := int64(5_000_000_000_000_000_000)
 
-	wantLimit := func(t *testing.T, label string, err error) {
+	wantCode := func(t *testing.T, label, code string, err error) {
 		t.Helper()
 		var invalid *kernel.InvalidError
 		if !errors.As(err, &invalid) || len(invalid.Problems) == 0 ||
-			invalid.Problems[0].Field != "limit" || invalid.Problems[0].Code != settings.ProblemLimit {
-			t.Errorf("%s: got %v, want limit=%s", label, err, settings.ProblemLimit)
+			invalid.Problems[0].Field != "limit" || invalid.Problems[0].Code != code {
+			t.Errorf("%s: got %v, want limit=%s", label, err, code)
 		}
 	}
 
@@ -38,7 +39,7 @@ func TestSettingsRefuseAmountsAboveMax(t *testing.T) {
 		limit := money.New(amt, "USD")
 		edit.Limit = &limit
 		_, err := api.SetAlert(t.Context(), edit)
-		wantLimit(t, "SetAlert "+name, err)
+		wantCode(t, "SetAlert "+name, settings.ProblemLimit, err)
 	}
 
 	// Boundary: SetAlert at MaxMinor succeeds.
@@ -49,20 +50,21 @@ func TestSettingsRefuseAmountsAboveMax(t *testing.T) {
 		t.Fatalf("SetAlert at MaxMinor: %v", err)
 	}
 
-	// 2. SetAILimit refuses monthly AI cap > MaxMinor.
+	// 2. SetAILimit refuses what the Assistant cannot count, which is less than MaxMinor.
 	for name, amt := range map[string]int64{
-		"over max":    over,
-		"quadrillion": quad,
-		"MaxInt64":    math.MaxInt64,
+		"over the highest": aibudget.MostLimit + 1,
+		"at MaxMinor":      money.MaxMinor,
+		"MaxInt64":         math.MaxInt64,
 	} {
 		limit := money.New(amt, "USD")
 		_, err := api.SetAILimit(t.Context(), &limit)
-		wantLimit(t, "SetAILimit "+name, err)
+		wantCode(t, "SetAILimit "+name, settings.ProblemLimitTooHigh, err)
 	}
 
-	// Boundary: SetAILimit at MaxMinor succeeds.
-	if _, err := api.SetAILimit(t.Context(), &atMax); err != nil {
-		t.Fatalf("SetAILimit at MaxMinor: %v", err)
+	// Boundary: the highest limit succeeds.
+	highest := money.New(aibudget.MostLimit, "USD")
+	if _, err := api.SetAILimit(t.Context(), &highest); err != nil {
+		t.Fatalf("SetAILimit at the highest: %v", err)
 	}
 }
 

@@ -235,11 +235,13 @@ const (
 	ProblemPage       = "settings.problem.page"
 	ProblemFixed      = "settings.problem.fixed"
 	ProblemLimit      = "settings.problem.limit"
-	ProblemAILimit    = "settings.problem.aiLimit"
-	ProblemAIPrice    = "settings.problem.aiPrice"
-	ProblemDays       = "settings.problem.days"
-	ProblemMember     = "settings.problem.member"
-	ProblemQuiet      = "settings.problem.quiet"
+	// ProblemLimitTooHigh has as its argument the highest limit, a money.Money.
+	ProblemLimitTooHigh = "settings.problem.limitTooHigh"
+	ProblemAILimit      = "settings.problem.aiLimit"
+	ProblemAIPrice      = "settings.problem.aiPrice"
+	ProblemDays         = "settings.problem.days"
+	ProblemMember       = "settings.problem.member"
+	ProblemQuiet        = "settings.problem.quiet"
 	// ProblemChoice refuses, at its field, a value that is not one of those there are.
 	ProblemChoice = "settings.problem.choice"
 	// ProblemTooLong and ProblemTooMany have as their argument the most there may be, an int.
