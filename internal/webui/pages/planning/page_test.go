@@ -552,7 +552,7 @@ func TestRetirementAnswers(t *testing.T) {
 		"Say when you want to stop working, and the years appear here.": func(v *planning.Retirement) {
 			v.State, v.Used.Year, v.Years = planning.RetirementNoYear, nil, nil
 		},
-		"See if your savings last":            func(v *planning.Retirement) { *v = planning.Retirement{State: planning.RetirementNoAccount} },
+		"See if your savings last":                                func(v *planning.Retirement) { *v = planning.Retirement{State: planning.RetirementNoAccount} },
 		"Your accounts are in CHF, and there is no exchange rate": func(v *planning.Retirement) { v.State, v.Now.Missing = planning.RetirementNoRate, []string{"CHF"} },
 		"would last about 9 to 14 years after": func(v *planning.Retirement) {
 			v.State, v.LastsYears, v.Lower.LastsYears = planning.RetirementShort, 14, 9
