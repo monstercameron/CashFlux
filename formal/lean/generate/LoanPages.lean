@@ -5,7 +5,7 @@ Writes proved test vectors for CashFlux.LoanPages:
 - loan-pages-terms.tsv:
   - kind 0: Terms.With, Terms.Summary, Terms.LeftAtTerm, and loan.years (principal adds up to debt,
     summary equals schedule, LeftAtTerm equals schedule, worked-out vs recorded, a first payment for some months
-    or for a rest incl. negative principal, day 31, 0% APR, last payment, never-clearing, USD/JPY/KWD).
+    or for a rest incl. negative principal, one that changes the interest of taxes booked before, day 31, 0% APR, last payment, never-clearing, USD/JPY/KWD).
   - kind 1: OfPlan and OfSummary from an open payment on, with the payment that is worked out.
 - loan-pages-payments.tsv:
   - kind 0: Payments.On, Payments.Done, Payments.PaidOn, Due.DaysAfter, consecutive-month On window
@@ -55,24 +55,24 @@ def prevDayOfMonth (day ym due : Nat) : Nat :=
 
 /-! ### 1. `loan-pages-terms.tsv` -/
 
-/-- Kind 0 (18 fields):
-0, curId (0=USD, 1=JPY, 2=KWD), owed, aprBps, payment, extra, workedOut, leftTerm, moreMonths, ahead, dueDay,
+/-- Kind 0 (19 fields):
+0, curId (0=USD, 1=JPY, 2=KWD), owed, aprBps, payment, extra, workedOut, leftTerm, moreMonths, ahead, dueDay, restated,
 wantMonths, wantInterest, wantPaid, wantPrincipal, wantClears, wantLeftAtTerm, wantYearCount -/
 def termsRow (curId owed aprBps payment extra : Nat) (workedOut : Bool)
-    (leftTerm : Nat) (more ahead : Int) (dueDay : Nat) : String :=
+    (leftTerm : Nat) (more ahead : Int) (dueDay : Nat) (restated : Int := 0) : String :=
   let n := if workedOut then min leftTerm 1200 else 1200
   let want := payment + extra
   let months := (1 + more).toNat
   let first := (want : Int) - ahead
-  let rows := termsWith aprBps 120000 owed months first want workedOut n
-  let sum := termsSummary aprBps 120000 owed months first want workedOut n leftTerm
+  let rows := termsWith aprBps 120000 owed months restated first want workedOut n
+  let sum := termsSummary aprBps 120000 owed months restated first want workedOut n leftTerm
   let prin := termsWithPrincipal rows
   let clears := termsWithClears owed rows
   let lat := leftAtTerm leftTerm owed clears rows
   let ym0 := 2026 * 12 + 5 -- June 2026 (First = NextDue(dueDay, 2026-06-01))
   let dated := rows.zipIdx.map fun (r, i) => ((ym0 + i) / 12, r)
   let yrs := loanYears dated
-  s!"0\t{curId}\t{owed}\t{aprBps}\t{payment}\t{extra}\t{bool01 workedOut}\t{leftTerm}\t{more}\t{ahead}\t{dueDay}\t{sum.months}\t{sum.interest}\t{sum.paid}\t{prin}\t{bool01 clears}\t{lat}\t{yrs.length}"
+  s!"0\t{curId}\t{owed}\t{aprBps}\t{payment}\t{extra}\t{bool01 workedOut}\t{leftTerm}\t{more}\t{ahead}\t{dueDay}\t{restated}\t{sum.months}\t{sum.interest}\t{sum.paid}\t{prin}\t{bool01 clears}\t{lat}\t{yrs.length}"
 
 /-- Kind 1 (15 fields): `OfPlan` and `OfSummary` of an account from an open payment on.
 1, curId, owed, aprBps, recordedPay, workedOut, leftTerm, dueDay, moreMonths,
@@ -82,7 +82,7 @@ def openRow (curId owed aprBps recordedPay : Nat) (workedOut : Bool)
   let months := (1 + more).toNat
   let n := if workedOut then min leftTerm 1200 else 1200
   let pay := if workedOut then levelAfter aprBps 120000 n months owed else recordedPay
-  let sum := termsSummary aprBps 120000 owed months pay pay workedOut n leftTerm
+  let sum := termsSummary aprBps 120000 owed months 0 pay pay workedOut n leftTerm
   s!"1\t{curId}\t{owed}\t{aprBps}\t{recordedPay}\t{bool01 workedOut}\t{leftTerm}\t{dueDay}\t{more}\t{pay}\t{sum.months}\t{sum.interest}\t{sum.paid}\t{bool01 sum.clears}\t{sum.atBalance}"
 
 def termsVectors : List String :=
@@ -153,6 +153,21 @@ def termsVectors : List String :=
     let ahead : Int := if workedOut || part 10 % 3 > 0 then 0 else ((part 10 / 3 % (payment + payment / 4 + 1) : Nat) : Int) - ((payment / 8 : Nat) : Int)
     let extra := if workedOut || part 9 % 2 = 0 then 0 else (part 9 % 25000)
     (curId, owed, aprBps, payment, extra, workedOut && leftTerm > 0, if workedOut then effTerm else leftTerm, more, ahead, dueDay)
+  -- The payment takes older taxes to its own day, and the interest on them back (or on something new):
+  let restated : List (Nat × Nat × Nat × Nat × Nat × Bool × Nat × Int × Int × Nat × Int) := [
+    (0, 1880000,   600,  130000,  0,      false, 0,   0, 0,      14, -100),
+    -- The interest of its month is booked already, so it is below zero:
+    (0, 1608750,   600,  130000,  0,      false, 24,  -1, 0,     14, -100),
+    (0, 1608750,   600,  130000,  5000,   false, 24,  -1, 60000, 14, -250),
+    -- The rest pays off the debt, or more than the interest is taken back, or a first one is not like the others:
+    (0, 30000,     740,  62000,   0,      true,  1,   0, 0,      15, -100),
+    (0, 1000000,   1200, 10050,   0,      false, 36,  0, 0,      10, 60),
+    (0, 1000000,   1200, 10000,   0,      false, 36,  0, 0,      10, -500),
+    (1, 2000000,   350,  60000,   0,      false, 36,  0, 0,      31, -7),
+    (2, 15000000,  525,  450000,  50000,  false, 36,  1, 20000,  25, -875)
+  ]
+  let randsR := (rands0.take 40).zipIdx.map fun ((c, ow, apr, pay, ex, wo, lt, mo, ah, dd), i) =>
+    (c, ow, apr, pay, ex, wo, lt, mo, ah, dd, ((next (30303 + 17 * i) / 2 ^ 20 % 3000 : Nat) : Int) - 2500)
   let fixed1 : List (Nat × Nat × Nat × Nat × Bool × Nat × Nat × Int) := [
     (0, 1620000,  740,  62000,  false, 35, 15, 1),
     (0, 1000000,  600,  20000,  false, 35, 1, 1),
@@ -178,6 +193,7 @@ def termsVectors : List String :=
       else max 500 (Amortize.interest aprBps 120000 owed * 2 + owed / 24 + 1)
     (curId, owed, aprBps, recordedPay, workedOut, leftTerm, dueDay, ((part 7 % 4 : Nat) : Int) - 1)
   (fixed0 ++ rands0).map (fun (c, ow, apr, pay, ex, wo, lt, mo, ah, dd) => termsRow c ow apr pay ex wo lt mo ah dd) ++
+  (restated ++ randsR).map (fun (c, ow, apr, pay, ex, wo, lt, mo, ah, dd, re) => termsRow c ow apr pay ex wo lt mo ah dd re) ++
   (fixed1 ++ rands1).map (fun (c, ow, apr, pay, wo, lt, dd, mo) => openRow c ow apr pay wo lt dd mo)
 
 /-! ### 2. `loan-pages-payments.tsv` -/

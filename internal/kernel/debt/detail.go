@@ -64,7 +64,7 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	}
 	rows := now.rows[accountID]
 	if _, month := b.next(debt, now); month > 0 {
-		out.NextInterest.Amount = min(rows[month-1].Interest, out.Next.Amount.Amount)
+		out.NextInterest.Amount = max(0, min(rows[month-1].Interest, out.Next.Amount.Amount))
 	}
 	if !now.ends {
 		out.State = Endless

@@ -73,7 +73,7 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 	switch loan.State {
 	case loans.Ends:
 		fact(design.Plain, "ends", i18n.Str("month", design.Month(loan.Ends)))
-		if loan.Interest.IsZero() {
+		if !loan.Interest.IsPositive() {
 			fact(design.Plain, "free")
 		} else {
 			fact(design.Plain, "interest", i18n.Str("interest", design.Whole(loan.Interest)))

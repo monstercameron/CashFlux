@@ -126,7 +126,7 @@ func withInterest(a loans.Answer, ends design.Sentence, free string, costs desig
 	switch {
 	case !a.Interest.Complete():
 		return []design.Sentence{ends, costs, design.Say("web.loans.answer.partial", design.Word("currencies", strings.Join(a.Interest.Missing, ", ")))}
-	case a.Interest.Amount.IsZero():
+	case !a.Interest.Amount.IsPositive():
 		return []design.Sentence{ends, design.Say(free)}
 	}
 	return []design.Sentence{ends, costs}

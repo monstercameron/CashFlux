@@ -414,6 +414,9 @@ func (l loan) next() (*Month, error) {
 	if err != nil {
 		return nil, err
 	}
+	if interest, err = money.Add(interest, l.terms.Restated); err != nil {
+		return nil, err
+	}
 	pays, err := money.Sub(l.terms.Payment, l.terms.Ahead)
 	if err != nil {
 		return nil, err

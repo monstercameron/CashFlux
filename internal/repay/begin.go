@@ -19,6 +19,8 @@ type Line struct {
 	Day time.Time
 	// Amount is what is left of it, and Includes the taxes and insurance that are booked when it is paid.
 	Amount, Includes int64
+	// Interest is what is booked with it, when Open knows that.
+	Interest int64
 }
 
 // Toward is what a line pays of the interest and the debt.
@@ -121,7 +123,9 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	rows := slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
 		return dateutil.CalendarDayUTC(row.Date).After(today)
 	})
-	if book := NewBook(account, rows, h.now()); !book.paidOutside(rows) {
+	book := NewBook(account, rows, h.now())
+	outside := book.paidOutside(rows)
+	if !outside {
 		months, err := book.MonthsOn(open.At)
 		if err != nil {
 			return err
@@ -131,26 +135,39 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	if !hasIncluded(account) {
 		return nil
 	}
-	taxes := func(rows []domain.Transaction) (sum int64) {
-		b := NewBook(account, nil, h.now())
-		for _, row := range rows {
-			if strings.HasPrefix(row.ID, IncludedPrefix+account.ID+"-") {
-				sum -= b.Stated(row)
-			}
-		}
-		return sum
-	}
+	interest := int64(0)
 	for i := range open.Lines {
 		line := &open.Lines[i]
-		after, _, err := h.paying(account, rows, later(line.Day, today), line.Amount, i)
-		if err != nil {
+		var err error
+		if rows, line.Includes, line.Interest, err = h.bookedWith(account, rows, later(line.Day, today), line.Amount, i); err != nil {
 			return err
 		}
-		line.Includes = taxes(after) - taxes(rows)
-		open.Includes += line.Includes
-		rows = after
+		open.Includes, interest = open.Includes+line.Includes, interest+line.Interest
+	}
+	if !outside {
+		open.Interest = &interest
 	}
 	return nil
+}
+
+// bookedWith returns the entries of a loan once an amount is paid on a day, and how much more they hold then for taxes and
+// insurance and for interest. Interest that was booked before can become less, when an older entry for taxes moves to that day.
+func (h Household) bookedWith(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, taxes, interest int64, err error) {
+	if after, _, err = h.paying(account, rows, day, amount, n); err != nil {
+		return nil, 0, 0, err
+	}
+	b := NewBook(account, nil, h.now())
+	for sign, list := range map[int64][]domain.Transaction{1: after, -1: rows} {
+		for _, row := range list {
+			switch {
+			case strings.HasPrefix(row.ID, IncludedPrefix+account.ID+"-"):
+				taxes -= sign * b.Stated(row)
+			case strings.HasPrefix(row.ID, InterestPrefix+account.ID+"-"):
+				interest -= sign * b.Stated(row)
+			}
+		}
+	}
+	return after, taxes, interest, nil
 }
 
 // DuePart is one payment of a month of a schedule.
@@ -160,7 +177,7 @@ type DuePart struct {
 }
 
 // Opened splits the first month of a schedule over the due dates that are open in it, each with its own amount. The
-// interest is booked with the first payment, and what is paid on top goes with the last one.
+// interest is booked with the first payment, or as the lines say, and what is paid on top goes with the last one.
 func (t Terms) Opened(paid, interest, left int64) []DuePart {
 	if len(t.Lines) < 2 {
 		day := t.On
@@ -170,8 +187,13 @@ func (t Terms) Opened(paid, interest, left int64) []DuePart {
 		return []DuePart{{day, paid, interest, left}}
 	}
 	var out []DuePart
-	owed := left + paid // with the interest
+	owed := left + paid - interest
 	for i, line := range t.Lines {
+		with := line.Interest
+		if !t.booked && i == 0 {
+			with = interest
+		}
+		owed += with
 		pays := min(owed, line.Toward())
 		if i == len(t.Lines)-1 {
 			pays = paid
@@ -181,8 +203,7 @@ func (t Terms) Opened(paid, interest, left int64) []DuePart {
 		}
 		owed -= pays
 		paid -= pays
-		out = append(out, DuePart{Day: line.Day, Paid: pays, Left: owed})
+		out = append(out, DuePart{Day: line.Day, Paid: pays, Interest: with, Left: owed})
 	}
-	out[0].Interest = interest
 	return out
 }

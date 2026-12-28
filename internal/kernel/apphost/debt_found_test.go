@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +190,56 @@ func TestAnotherPaymentOfTheDayDoesNotInheritTheTaxes(t *testing.T) {
 	}
 	if got := taxes(); len(got) != 0 {
 		t.Errorf("%v: taxes on %v:\n%s", first.EntryID, got, c.book("car"))
+	}
+}
+
+// nextIsBooked pays what Loans shows for the next payment, and holds the interest that is booked against what it said.
+func (c *debtHome) nextIsBooked(why string) {
+	c.t.Helper()
+	next, before, was := c.loan("car").Next, c.loan("car").Owed, c.interest()
+	day := next.Day
+	if today := c.now.UTC().Truncate(24 * time.Hour); day.Before(today) {
+		day = today
+	}
+	pays := dollars(next.Payment.Amount + next.Includes.Amount)
+	c.on(day).send("chk", "car", pays, day)
+	if got := c.interest() - was; got != next.Interest.Amount || *c.loan("car").Owed != next.Left {
+		c.t.Errorf("%s: %v of %v is booked as interest and %v is left. Loans said %v and %v:\n%s", why, dollars(got), before, c.loan("car").Owed, next.Interest, next.Left, c.book("car"))
+	}
+}
+
+func (c *debtHome) interest() (sum int64) {
+	for _, row := range c.rows() {
+		if strings.HasPrefix(row.ID, repay.InterestPrefix) {
+			sum -= row.Amount.Amount
+		}
+	}
+	return sum
+}
+
+// $1,500.00 came by hand while the app still had payments to book, so it has the taxes of a later due date. That booking
+// is undone, and the next payment takes the taxes to its own day: until then nothing was owed for them, and its interest
+// is $1.00 less. In the second household the interest of the month is booked already, and $1.00 of it is taken back.
+func TestTheNextPaymentShowsTheInterestThatIsBookedAfterUndo(t *testing.T) {
+	for why, home := range map[string]struct {
+		payment, bill int64
+		sent          map[int]int64 // by day from March 1
+		undone        int
+	}{
+		"in another month":         {1_500_00, 1_300_00, map[int]int64{55: 1_500_00}, 63},
+		"in a month with interest": {1_500_00, 1_300_00, map[int]int64{14: 1_500_00, 24: 1_500_00, 32: 1_500_00}, 41},
+	} {
+		c := taxed(t, home.payment, home.bill, true)
+		for _, n := range slices.Sorted(maps.Keys(home.sent)) {
+			day := onDay(2026, 3, 1).AddDate(0, 0, n)
+			c.on(day).send("chk", "car", dollars(home.sent[n]), day)
+		}
+		c.on(onDay(2026, 3, 1).AddDate(0, 0, home.undone))
+		posted, err := c.h.Recurring.PostDue(t.Context())
+		c.must(err)
+		_, err = c.h.Kernel.Undo(t.Context(), posted.Receipt)
+		c.must(err)
+		c.nextIsBooked(why)
 	}
 }
 

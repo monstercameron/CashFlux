@@ -82,7 +82,7 @@ func message(ctx context.Context, l loans.Loan, stop loans.Stop) string {
 	switch {
 	case next == nil:
 		return i18n.T(ctx, "web.loans.course.left")
-	case next.Interest.IsZero() && next.Includes.IsPositive(), next.Interest.Amount > next.Payment.Amount:
+	case next.Interest.IsNegative(), next.Interest.IsZero() && next.Includes.IsPositive(), next.Interest.Amount > next.Payment.Amount:
 		return i18n.T(ctx, "web.loans.course.left")
 	case next.Interest.IsZero():
 		return i18n.T(ctx, "web.loans.course.free")

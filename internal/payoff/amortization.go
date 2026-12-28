@@ -44,6 +44,9 @@ type Loan struct {
 	// any more; it is below zero when more than Payment is asked for.
 	MoreMonths int
 	Ahead      int64
+	// Restated is what the interest that is booked with the first payment differs from that of those months, because
+	// the payment moves an older charge. It can be more than all of it, so that the interest is below zero.
+	Restated int64
 	// First is the date of the first payment, which is one month after the interest starts to run.
 	First time.Time
 	// On is the day on which that payment is really due, when it is late or somebody moved it. The others are counted
@@ -163,7 +166,7 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 	}
 	sum := Summary{Payment: out.Payment}
 	balance, settles := l.Balance, lastStep(l.Later, months)
-	if l.MoreMonths != 0 || l.Ahead != 0 {
+	if l.MoreMonths != 0 || l.Ahead != 0 || l.Restated != 0 {
 		settles = max(settles, 2) // the first payment says nothing about the others
 	}
 	for i := 0; i < months && balance > 0; i++ {
@@ -193,12 +196,20 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 		if err != nil {
 			return Schedule{}, Summary{}, fmt.Errorf("payoff: interest: %w", err)
 		}
+		if i == 0 {
+			if interest, err = money.Add(interest, l.Restated); err != nil {
+				return Schedule{}, Summary{}, fmt.Errorf("payoff: first interest: %w", err)
+			}
+		}
 		if i+1 == settles && pays <= interest {
 			// The debt never goes down any more.
 			short := Shortfall{Payment: i + 1, Interest: interest}
 			return Schedule{Payment: out.Payment, Final: out.Final, Short: short}, Summary{Payment: out.Payment, Final: out.Final, Short: short}, nil
 		}
-		principal := pays - interest
+		principal, err := money.Sub(pays, interest)
+		if err != nil {
+			return Schedule{}, Summary{}, fmt.Errorf("payoff: principal: %w", err)
+		}
 		if principal >= balance || i+1 == l.Term {
 			principal = balance
 		}

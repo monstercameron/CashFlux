@@ -103,12 +103,12 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	debt.Ahead = min(debt.Terms.Ahead, debt.Terms.Payment)
 	adds := debt.Terms.Ahead - debt.Ahead
 	debt.Own = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later, MoreMonths: debt.Terms.MoreMonths,
-		Balance: debt.Terms.Owed, MinPayment: debt.Terms.Payment, Ahead: debt.Ahead, Adds: adds}
+		Balance: debt.Terms.Owed, MinPayment: debt.Terms.Payment, Ahead: debt.Ahead, Adds: adds, Restated: debt.Terms.Restated}
 	debt.InBase = debt.Own
 	for _, amount := range []struct {
 		from int64
 		to   *int64
-	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {adds, &debt.InBase.Adds}} {
+	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {adds, &debt.InBase.Adds}, {debt.Terms.Restated, &debt.InBase.Restated}} {
 		converted, err := d.Rates.Convert(money.New(amount.from, account.Currency), d.Rates.Base)
 		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
 			debt.Outside, debt.Own, debt.InBase = NoExchange, payoff.Debt{}, payoff.Debt{}

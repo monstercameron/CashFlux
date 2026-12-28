@@ -55,6 +55,9 @@ type Terms struct {
 	// booked when the rest of it is paid (Open).
 	MoreMonths int
 	Ahead      int64
+	// Restated is what the interest that is booked with First differs from that of those months, as in payoff.Loan.
+	Restated int64
+	booked   bool // Lines say which interest is booked with each
 	// Includes are the taxes and insurance that are booked with First, on top of its part of Payment.
 	Includes int64
 	// Lines are the due dates that are open in the month of First, and On the last of them, as in Open.
@@ -115,6 +118,13 @@ func of(account domain.Account, stated, includes int64, open Open, keepRows bool
 	if !out.HasRate {
 		out.Standing = NeedsRate
 		return out, payoff.Schedule{}, payoff.Summary{}, nil
+	}
+	if open.Interest != nil {
+		interest, err := Interest(out.Owed, out.APR, 1+out.MoreMonths)
+		if err != nil {
+			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
+		}
+		out.Restated, out.booked = *open.Interest-interest, true
 	}
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
@@ -193,7 +203,7 @@ func (t Terms) With(extra int64) (payoff.Schedule, error) {
 
 func (t Terms) loan(extra int64) payoff.Loan {
 	return payoff.Loan{Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, On: t.On, DueDay: t.Day,
-		Later: t.Later, MoreMonths: t.MoreMonths, Ahead: t.Ahead}
+		Later: t.Later, MoreMonths: t.MoreMonths, Ahead: t.Ahead, Restated: t.Restated}
 }
 
 // Summary returns the payoff totals, end date, and balance at term when that much is paid on top

@@ -75,6 +75,9 @@ func (b *books) combine(offer Offer) (Combined, error) {
 		}
 		// Interest of months in which none was charged has to be paid off as well. The saved plan counts it too.
 		passed, err := repay.Interest(d.InBase.Balance, d.InBase.AprPercent, d.InBase.MoreMonths)
+		if err == nil {
+			passed, err = money.Add(passed, d.InBase.Restated)
+		}
 		if err != nil {
 			return Combined{}, err
 		}

@@ -81,7 +81,7 @@ func way(ctx context.Context, row loans.Row) design.Way {
 		out.Tone, out.Says = design.Bad, i18n.T(ctx, "web.loans.ways.never")
 		out.EndText, out.Ends = i18n.T(ctx, "web.loans.ways.never.end"), i18n.T(ctx, "web.loans.row.never", i18n.Str("payment", design.AmountText(row.Payment)))
 		return out
-	case row.Interest.IsZero():
+	case !row.Interest.IsPositive():
 		out.Says = i18n.T(ctx, "web.loans.row.free")
 	default:
 		out.Says = i18n.T(ctx, "web.loans.ways.interest", i18n.Str("interest", design.Whole(row.Interest)))

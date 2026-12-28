@@ -50,12 +50,13 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 		switch {
 		case strings.HasPrefix(line, "0\t"):
 			kind0++
-			f := parseInt64Fields(t, line, 18)
+			f := parseInt64Fields(t, line, 19)
 			owed, aprBps, payment, extra := f[2], f[3], f[4], f[5]
 			workedOut := f[6] == 1
 			leftTerm, moreMonths, ahead, dueDay := int(f[7]), int(f[8]), f[9], int(f[10])
-			wantMonths, wantInt, wantPaid, wantPrin := int(f[11]), f[12], f[13], f[14]
-			wantClears, wantLeftAtTerm, wantYears := f[15] == 1, f[16], int(f[17])
+			restated := f[11]
+			wantMonths, wantInt, wantPaid, wantPrin := int(f[12]), f[13], f[14], f[15]
+			wantClears, wantLeftAtTerm, wantYears := f[16] == 1, f[17], int(f[18])
 
 			first := bills.NextDue(dueDay, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 			terms := repay.Terms{
@@ -69,6 +70,7 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 				Day:        dueDay,
 				MoreMonths: moreMonths,
 				Ahead:      ahead,
+				Restated:   restated,
 				Left:       leftTerm,
 			}
 			plan, err := terms.With(extra)

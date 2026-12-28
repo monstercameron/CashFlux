@@ -26,6 +26,9 @@ type Open struct {
 	// the first is paid: today when it is late. Without any the payment is on Due. All are from Begin.
 	Lines  []Line
 	On, At time.Time
+	// Interest is what is booked with the payments of its month, when that was worked out by booking them. An entry for
+	// taxes and insurance that comes on another day with them changes it.
+	Interest *int64
 }
 
 // Opening returns the first payment on a debt that is still to be made. each is what is paid every month, from
@@ -35,6 +38,7 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 	out := Open{Due: due, Day: day, MoreMonths: skipped, Includes: Includes(account)}
 	var book *Book
 	var rows []domain.Transaction
+	outside := false
 	today, on := dateutil.CalendarDayUTC(h.Today), dateutil.CalendarDayUTC(due)
 	if on.Before(today) {
 		on = today
@@ -44,7 +48,7 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 			return dateutil.CalendarDayUTC(row.Date).After(today)
 		})
 		book = NewBook(account, rows, h.now()).AskedBy(&h)
-		if !book.paidOutside(rows) {
+		if outside = book.paidOutside(rows); !outside {
 			months, err := book.MonthsOn(on)
 			if err != nil {
 				return Open{}, err
@@ -73,8 +77,16 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 				return Open{}, err
 			}
 		}
-		if out.Includes, err = book.includedWith(on, pays); err != nil {
-			return Open{}, err
+		if hasIncluded(account) {
+			interest := int64(0)
+			if _, out.Includes, interest, err = h.bookedWith(account, rows, on, pays, 0); err != nil {
+				return Open{}, err
+			}
+			if !outside {
+				out.Interest = &interest
+			}
+		} else {
+			out.Includes = 0
 		}
 	}
 	// What the rest takes off the debt, against what a whole payment does.
@@ -94,27 +106,6 @@ func (b *Book) paidOutside(rows []domain.Transaction) bool {
 	return slices.ContainsFunc(rows, func(row domain.Transaction) bool {
 		return row.AccountID != b.Account.ID && dateutil.CalendarDayUTC(row.Date).After(last)
 	})
-}
-
-// includedWith returns the taxes and insurance that are booked when an amount is paid on a day.
-func (b *Book) includedWith(day time.Time, amount int64) (int64, error) {
-	if !hasIncluded(b.Account) {
-		return 0, nil
-	}
-	after := *b
-	payment := domain.Transaction{ID: "~next", AccountID: b.Account.ID, TransferAccountID: "~next", Date: day, Amount: b.Stored(amount)}
-	after.Rows = append(slices.Clone(b.Rows), payment)
-	done, err := after.Follow(IncludedPart, []Change{{After: &payment}}, Scope{})
-	sum := int64(0)
-	for _, booked := range done {
-		if booked.Before != nil {
-			sum += b.Stated(*booked.Before)
-		}
-		if booked.After != nil {
-			sum -= b.Stated(*booked.After)
-		}
-	}
-	return sum, err
 }
 
 // MonthsOn returns for how many months of interest a payment is charged that is made on a day after all others:

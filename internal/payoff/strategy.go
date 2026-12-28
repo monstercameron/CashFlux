@@ -27,6 +27,8 @@ type Debt struct {
 	// MoreMonths is for how many months of interest the first payment is charged besides its own, or -1 when its
 	// own is charged already, as in Loan.
 	MoreMonths int
+	// Restated is what the interest of the first payment differs from that, as in Loan.
+	Restated int64
 	// Adds is what the first payment adds to the debt, when it does not cover the taxes and insurance in it.
 	Adds int64
 	// Term is the month in which the term of a loan ends, or zero. All that is still owed is due then,
@@ -469,7 +471,11 @@ func (d *owing) charge(month int) (int64, error) {
 			return 0, err
 		}
 	}
-	return rate.Of(d.Balance, money.RoundHalfAwayFromZero)
+	interest, err := rate.Of(d.Balance, money.RoundHalfAwayFromZero)
+	if err != nil || month != 1 {
+		return interest, err
+	}
+	return money.Add(interest, d.Restated)
 }
 
 // minimum is the minimum payment of a month. In the first one what was paid ahead is off it.
