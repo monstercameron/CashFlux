@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The past has its own weeks, and one figure is one figure
+The first day of the week was one setting for all time, so changing it redrew finished months. Every budget now writes down by which weeks it counted from which day on, and nothing is moved. The random households are compared with a page of plain sums that shares no code with the app; without that both would have agreed with each other.
+
+What a budget may give and what it has left differ by its bills and one cent, and one field served for both. In "All budgets" a limit was spread over the year by months and a move by days. One rule serves both now, proved in Lean. The price: $10 for one week count as $9.78 in a long month, as the limit of that week always did.
+
+A line that the bank called off was only kept out of an import; now it is compared with the books too. A purchase that was declined and tried again looks the same as one that was taken back, so the app names the payment and a person decides. Studio, Reports, Home and the assistant each had their own idea of "the time before"; there is one rule, `lookback.Period.Before`.
+
 ## 2026-12-28: The date style is used, and two tests stop guessing
 The date style was stored, offered and never read. `design.DateText` is the only function that writes a day now, and a test walks over every page for days in another style. A person's own style comes before the household's. A walk that changes the language on every page found eight places that kept old words; stopping halfway through the change on purpose made a rare failure certain and showed its cause.
 

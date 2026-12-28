@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- When the bank takes back a payment that is already in your books, the review of the import names it and offers to take it out. Undo brings it back with its bill, its parts and the other side of its transfer.
 - The review of an import says how much comes in and how much goes out.
 - A step can be made a to-do of its own from its menu.
 - Net worth can show one person.
@@ -134,6 +135,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A month, quarter or year that is still running is compared with the same days before it on every page: Studio, Reports, Home and the assistant.
+- "Move money" says the same amount left in a budget as the Budgets page, and money that moves changes "All budgets" exactly as the limits do.
+- A new amount for a budget keeps what was added to a later week after a change of rhythm.
+- Another first day of the week or another payday counts from the running period on. Finished months keep their days, amounts, rhythm and what they carried over, also when two households are joined or two devices meet.
 - After a change of the language, an open page no longer keeps some words in the old one (#928).
 - Alerts have their days and words in the language and style of whoever reads them, also outside the app.
 - "Date style" now changes how every day is written, for the household or for one person, at once in every open window (#927). Date fields keep the browser's own format.
