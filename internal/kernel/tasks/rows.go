@@ -46,20 +46,55 @@ func newRows(r kernel.Reader, all, some []domain.Task, today time.Time) (rows, e
 	for _, member := range members {
 		out.members[member.ID] = member.Name
 	}
+	return out, out.findNames(r, some)
+}
+
+// findNames looks up the names of what the tasks are about. Accounts, budgets and goals are few, and every
+// page has them at hand: they are read together, and not one after another from the store. Of the
+// payments, which are many, only those that are needed are read.
+func (r rows) findNames(from kernel.Reader, some []domain.Task) error {
+	wanted := map[LinkKind]map[string]bool{}
 	for i := range some {
-		link := linkKey{some[i].RelatedType, some[i].RelatedID}
-		if _, known := out.links[link]; known || link.id == "" {
-			continue
-		}
-		name, there, err := recordName(r, link.kind, link.id)
-		if err != nil {
-			return rows{}, err
-		}
-		if there {
-			out.links[link] = name
+		if kind, id := some[i].RelatedType, some[i].RelatedID; id != "" {
+			if wanted[kind] == nil {
+				wanted[kind] = map[string]bool{}
+			}
+			wanted[kind][id] = true
 		}
 	}
-	return out, nil
+	for kind, ids := range wanted {
+		found := func(id, name string) {
+			if ids[id] {
+				r.links[linkKey{kind, id}] = name
+			}
+		}
+		if err := eachName(from, kind, ids, found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// eachName hands over the names of the records of a kind, those of ids among them.
+func eachName(r kernel.Reader, kind LinkKind, ids map[string]bool, found func(id, name string)) error {
+	switch kind {
+	case ToAccount:
+		return kernel.EachRef(r, kernel.Accounts, func(a *domain.Account) error { found(a.ID, a.Name); return nil })
+	case ToBudget:
+		return kernel.EachRef(r, kernel.Budgets, func(b *domain.Budget) error { found(b.ID, b.Name); return nil })
+	case ToGoal:
+		return kernel.EachRef(r, kernel.Goals, func(g *domain.Goal) error { found(g.ID, g.Name); return nil })
+	}
+	for id := range ids {
+		name, there, err := recordName(r, kind, id)
+		if err != nil {
+			return err
+		}
+		if there {
+			found(id, name)
+		}
+	}
+	return nil
 }
 
 func (r rows) row(task domain.Task) Row {
