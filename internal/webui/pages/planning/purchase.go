@@ -5,6 +5,7 @@ package planning
 import (
 	"context"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -43,7 +44,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return column(ctx, purchaseAhead(buy, func(context.Context) h.Node { return p.wished(buy) }),
+			return column(ctx, purchaseAhead(buy, func(ctx context.Context) h.Node { return p.wished(ctx, buy) }),
 				func(context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, purchaseSum(buy))
 				})
@@ -53,15 +54,12 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 	}))
 }
 
-// wished draws the form anew when another month is the first to choose. What was typed is in the address.
-func (p *planner) wished(buy rx.Getter[planning.Purchase]) h.Node {
-	first := func(t *rx.Track) string {
-		if months := buy(t).Months; len(months) > 0 {
-			return writeMonth(months[0])
-		}
-		return ""
+// wished draws the form anew when it offers other months, or counts in another currency.
+func (p *planner) wished(ctx context.Context, buy rx.Getter[planning.Purchase]) h.Node {
+	same := func(a, b planning.Purchase) bool {
+		return a.Free.Amount.Currency == b.Free.Amount.Currency && slices.Equal(a.Months, b.Months)
 	}
-	return h.Key(first, func(ctx context.Context, _ string) h.Node { return p.wish(ctx, buy(rx.Untracked())) })
+	return design.Anew(ctx, buy, same, p.wish)
 }
 
 // wish asks for the price and the month. Both go into the address, which asks the kernel.

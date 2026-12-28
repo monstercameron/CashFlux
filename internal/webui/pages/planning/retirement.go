@@ -116,13 +116,17 @@ func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, erro
 
 // sheet tries assumptions and offers to save them.
 func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retirement]) h.Node {
-	currency := value(rx.Untracked()).Now.Amount.Currency
+	currency := func(t *rx.Track) string { return value(t).Now.Amount.Currency }
+	return design.Anew(ctx, currency, nil, func(ctx context.Context, currency string) h.Node { return r.trying(ctx, value, currency) })
+}
+
+func (r *retiring) trying(ctx context.Context, value rx.Getter[planning.Retirement], currency string) h.Node {
 	return design.Worksheet(ctx, design.WorksheetOpts[assumed]{
 		OnPage: true,
 		Fields: func(model *validate.TypedForm[assumed]) []widgets.FormField[assumed] {
-			r.draft = model
 			return assumptionFields(model, currency)
 		},
+		Shown: func(model *validate.TypedForm[assumed]) { r.draft = model },
 		Result: func(ctx context.Context, draft assumed) ([]design.Sentence, error) {
 			saved := r.data.Peek().Saved
 			if reflect.DeepEqual(draft, assumedIn(saved)) {

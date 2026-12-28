@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -28,23 +29,29 @@ func (r *report) copies(ctx context.Context, page rx.Getter[reports.Page]) h.Nod
 		View: func(ctx context.Context, all rx.Getter[[]reports.Copy]) h.Node {
 			return h.Fragment(h.P(ds.Muted, kit.Msg("web.reports.copies.says").Node(ctx)),
 				h.ForSlice(all, func(c reports.Copy) string { return c.ID }, func(a, b reports.Copy) bool { return a.ID == b.ID },
-					func(ctx context.Context, item rx.Read[reports.Copy], _ rx.Read[int]) h.Node {
-						return r.copy(ctx, page, item.Peek())
+					func(_ context.Context, item rx.Read[reports.Copy], _ rx.Read[int]) h.Node {
+						return h.Key(func(t *rx.Track) copyShape { p := page(t); return copyShape{p.Today, p.CanEdit} }, func(ctx context.Context, now copyShape) h.Node {
+							return r.copy(ctx, now, item.Peek())
+						})
 					}))
 		},
 	})
 }
 
-// copy is one snapshot. It never changes, so nothing in it is drawn twice.
-func (r *report) copy(ctx context.Context, page rx.Getter[reports.Page], c reports.Copy) h.Node {
-	p := page(rx.Untracked())
+// copyShape is what a snapshot is drawn for. The snapshot itself never changes.
+type copyShape struct {
+	today   time.Time
+	canEdit bool
+}
+
+func (r *report) copy(ctx context.Context, now copyShape, c reports.Copy) h.Node {
 	fact := func(key, value string) widgets.Description {
 		return widgets.Description{Term: kit.Msg(key), Value: kit.Lit(value)}
 	}
 	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Lit(c.Name), HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
 		parts := []h.Item{
 			widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
-				fact("web.reports.copies.kept", design.DayAlone(ctx, c.Kept, p.Today)), fact("web.reports.camein", design.AmountText(c.In)),
+				fact("web.reports.copies.kept", design.DayAlone(ctx, c.Kept, now.today)), fact("web.reports.camein", design.AmountText(c.In)),
 				fact("web.reports.wentout", design.AmountText(c.Out)), fact("web.reports.kept", design.AmountText(c.Left)),
 			}}),
 		}
@@ -55,7 +62,7 @@ func (r *report) copy(ctx context.Context, page rx.Getter[reports.Page], c repor
 		}
 		list(kit.Msg("web.reports.parts.categories"), c.Categories)
 		list(kit.Msg("web.reports.parts.shops"), c.Shops)
-		if p.CanEdit {
+		if now.canEdit {
 			parts = append(parts, h.Div(design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{Size: kit.SizeSm, Disabled: r.change.IsBusy, AriaLabel: kit.Msg("web.reports.copies.deleteOf", i18n.Str("name", c.Name))},
 				Label:  kit.Msg("web.reports.copies.delete"), Variant: kit.Outline,

@@ -120,20 +120,48 @@ func (p *planner) planDrawer(ctx context.Context, year *design.Data[planning.Yea
 		Close: p.closeDrawer,
 		Title: func(k string) kit.Text { return planTitle(ctx, data, k) },
 		Body: func(ctx context.Context, k string, close func()) h.Node {
-			got := data.Peek()
-			switch {
-			case k == openBasis:
+			if k == openBasis {
 				return basisRecord(ctx, paceSections(ctx, "basis.debts.worth", func(t *rx.Track) *planning.Pace { y, _ := year.Get(t); return y.Pace }), close)
-			case got.form != nil && !year.Peek().CanEdit:
-				return design.Notice(ctx, widgets.AlertOpts{Common: kit.Common{ID: "view-only"}, Tone: widgets.ToneInfo, Text: kit.Msg("web.planning.viewOnly")})
-			case got.form != nil:
-				return p.form(ctx, *got.form, year.Peek().Tried, close)
-			case got.plan != nil:
-				return p.record(ctx, data, *got.plan, close)
 			}
-			return design.Gone(ctx, close)
+			got := data.Follow(ctx, func(o opened) bool { return o.key == k })
+			now := func(t *rx.Track) shownPlan {
+				y, _ := year.Get(t)
+				out := shownPlan{opened: got(t), canEdit: y.CanEdit}
+				if out.form != nil && out.form.ID == "" {
+					out.tried = y.Tried
+				}
+				return out
+			}
+			return design.Anew(ctx, now, alike, func(ctx context.Context, s shownPlan) h.Node { return p.opens(ctx, s, now, close) })
 		},
 	})
+}
+
+// shownPlan is what the drawer of a plan is made of. tried is what a new plan begins with.
+type shownPlan struct {
+	opened
+	canEdit bool
+	tried   *planning.Tried
+}
+
+// alike reports two answers for which the drawer is not drawn again: a plan to read keeps up by itself.
+func alike(a, b shownPlan) bool {
+	if a.plan != nil && b.plan != nil {
+		return a.plan.CanEdit == b.plan.CanEdit && a.plan.Household == b.plan.Household
+	}
+	return design.Same(a, b)
+}
+
+func (p *planner) opens(ctx context.Context, s shownPlan, now rx.Getter[shownPlan], close func()) h.Node {
+	switch {
+	case s.form != nil && !s.canEdit:
+		return design.Notice(ctx, widgets.AlertOpts{Common: kit.Common{ID: "view-only"}, Tone: widgets.ToneInfo, Text: kit.Msg("web.planning.viewOnly")})
+	case s.form != nil:
+		return p.form(ctx, *s.form, s.tried, close)
+	case s.plan != nil:
+		return p.record(ctx, now, *s.plan, close)
+	}
+	return design.Gone(ctx, close)
 }
 
 func planTitle(ctx context.Context, data *design.Data[opened], key string) kit.Text {
@@ -163,9 +191,9 @@ func (p *planner) closeDrawer() {
 }
 
 // record is one plan to read.
-func (p *planner) record(ctx context.Context, data *design.Data[opened], first planning.Plan, close func()) h.Node {
+func (p *planner) record(ctx context.Context, data rx.Getter[shownPlan], first planning.Plan, close func()) h.Node {
 	plan := func(t *rx.Track) planning.Plan {
-		if got, _ := data.Get(t); got.plan != nil && got.plan.ID == first.ID {
+		if got := data(t); got.plan != nil {
 			return *got.plan
 		}
 		return first

@@ -67,7 +67,9 @@ func (w *worth) drawer(ctx context.Context) h.Node {
 			case word == openCounts:
 				return w.counts(ctx, page, close)
 			case isReason(word):
-				return w.reason(ctx, page, networth.StepKind(word), close)
+				return h.Key(w.keptIn, func(ctx context.Context, kept string) h.Node {
+					return w.reason(ctx, page, networth.StepKind(word), kept)
+				})
 			case isKind(word):
 				return kind(ctx, page, word, close)
 			}
@@ -102,12 +104,15 @@ func stepOf(c shownChange, kind networth.StepKind) networth.Step {
 	return networth.Step{Kind: kind}
 }
 
+// keptIn is the address of the payments behind the money that was kept.
+func (w *worth) keptIn(t *rx.Track) string { return transactions(w.change(t), w.shownIDs(t)...) }
+
 // reason explains one step of the change and names the accounts behind it.
-func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind networth.StepKind, close func()) h.Node {
+func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind networth.StepKind, kept string) h.Node {
 	step := func(t *rx.Track) networth.Step { return stepOf(w.change(t), kind) }
 	var actions []widgets.Action
 	if kind == networth.Kept {
-		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.networth.transactions"), Href: transactions(w.change(rx.Untracked()), w.shownIDs()...)})
+		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.networth.transactions"), Href: kept})
 	} else if link, ok := elsewhere[kind]; ok {
 		if link.Href == debtPage {
 			link = w.debts()

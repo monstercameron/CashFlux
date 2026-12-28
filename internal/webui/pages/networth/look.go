@@ -88,8 +88,8 @@ func (w *worth) member(t *rx.Track) string { return w.rc.Query(t, design.MemberK
 func (w *worth) theirs(to string) string { return design.ForMember(to, w.member(rx.Untracked())) }
 
 // shownIDs are the accounts the page is about when it is about one member, and none when it is about all.
-func (w *worth) shownIDs() []string {
-	page := w.data.Peek()
+func (w *worth) shownIDs(t *rx.Track) []string {
+	page, _ := w.data.Get(t)
 	if page.Member == "" {
 		return nil
 	}

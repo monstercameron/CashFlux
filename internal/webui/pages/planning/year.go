@@ -160,7 +160,13 @@ func yearMark(ctx context.Context, y planning.Year) *design.LineMark {
 
 // trim tries spending less.
 func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Node {
-	first := year(rx.Untracked())
+	same := func(a, b planning.Year) bool {
+		return a.Now.Amount.Currency == b.Now.Amount.Currency && a.CanEdit == b.CanEdit
+	}
+	return h.Fragment(design.Anew(ctx, year, same, p.trimming), note(func(t *rx.Track) string { return most(ctx, year(t)) }))
+}
+
+func (p *planner) trimming(ctx context.Context, first planning.Year) h.Node {
 	start := trim{}
 	if first.Tried != nil {
 		start.Less = &first.Tried.Less
@@ -199,7 +205,7 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 	if first.CanEdit {
 		o.Link = &widgets.Action{ID: "keep", Label: kit.Msg("web.planning.year.save"), Disabled: invalid.Get, OnClick: func() { p.show(map[string]string{design.OpenKey: design.OpenNew}) }}
 	}
-	return h.Fragment(design.Worksheet(ctx, o), note(func(t *rx.Track) string { return most(ctx, year(t)) }))
+	return design.Worksheet(ctx, o)
 }
 
 // most tells somebody who tries to save more than is spent how much there is to save.
