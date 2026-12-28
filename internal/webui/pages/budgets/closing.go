@@ -135,7 +135,7 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	// Only the month that ended last can still give what it left to a goal.
 	decides := func(t *rx.Track) bool {
 		now := open(t)
-		return now.closing.Ended && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
+		return now.closing.Ended && now.closing.Goes.Amount.IsPositive() && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
 	}
 	text := func(t *rx.Track) string {
 		now := open(t)
@@ -143,12 +143,20 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 		if !now.closing.Left.Complete() {
 			out += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, now.closing.Left.Missing)))
 		}
+		pool, wait := "web.budgets.close.pool", "web.budgets.close.wait"
+		if stays := now.closing.Stays.Amount; stays.IsPositive() {
+			if !now.closing.Goes.Amount.IsPositive() {
+				return out + " " + i18n.T(ctx, "web.budgets.close.stays")
+			}
+			out += " " + i18n.T(ctx, "web.budgets.close.staysPart", i18n.Str("amount", design.AmountText(stays)))
+			pool, wait = pool+"Rest", wait+"Rest"
+		}
 		switch {
 		case now.leftover.CarriedAsPool:
-			return out + " " + i18n.T(ctx, "web.budgets.close.pool")
+			return out + " " + i18n.T(ctx, pool)
 		case !now.closing.Ended:
-			return out + " " + i18n.T(ctx, "web.budgets.close.wait", i18n.Str("month", design.Month(now.closing.Month)))
-		case decides(t) && now.leftover.Amount.Amount < now.closing.Left.Amount.Amount:
+			return out + " " + i18n.T(ctx, wait, i18n.Str("month", design.Month(now.closing.Month)))
+		case decides(t) && now.leftover.Amount.Amount < now.closing.Goes.Amount.Amount:
 			return out + " " + i18n.T(ctx, "web.budgets.close.leftMonthly")
 		}
 		return out

@@ -28,6 +28,9 @@ type Closing struct {
 	Over      []BudgetAmount
 	OverTotal kernel.Total
 	Left      kernel.Total
+	// Stays is the part of Left in budgets that carry over, which keep it for their next period. Goes is the
+	// other part, for the income of the next month or for a goal.
+	Stays, Goes kernel.Total
 	// Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 	// period already is not among them.
 	Raises []BudgetAmount
@@ -59,6 +62,7 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		out := Closing{Month: month, Next: next, Ended: page.Phase == Past, Received: page.Received, Income: page.Income}
 		var over, left []money.Money
 		var unknown []string
+		stays, goes := new(remainder), new(remainder)
 		budgets := make([]domain.Budget, 0, len(p.views))
 		for _, v := range p.views {
 			budgets = append(budgets, v.Budget)
@@ -73,11 +77,22 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: bOver})
 			}
 			over, left, unknown = append(over, pOver...), append(left, pLeft...), append(unknown, pMissing...)
+			part := goes
+			if p.figures.Carries(v.Budget) {
+				part = stays
+			}
+			part.left, part.unknown = append(part.left, pLeft...), append(part.unknown, pMissing...)
 		}
 		if out.OverTotal, err = p.sum(r, over); err != nil {
 			return Closing{}, err
 		}
 		if out.Left, err = p.sum(r, left); err != nil {
+			return Closing{}, err
+		}
+		if out.Stays, err = p.remaining(r, stays); err != nil {
+			return Closing{}, err
+		}
+		if out.Goes, err = p.remaining(r, goes); err != nil {
 			return Closing{}, err
 		}
 		missing := p.missing(unknown)
@@ -93,6 +108,18 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		slices.SortFunc(out.Raises, func(a, b BudgetAmount) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
 		return out, nil
 	})
+}
+
+// remainder is what some of the budgets have left, and the currencies without a rate that keep one of them out.
+type remainder struct {
+	left    []money.Money
+	unknown []string
+}
+
+func (p picture) remaining(r kernel.Reader, part *remainder) (kernel.Total, error) {
+	out, err := p.sum(r, part.left)
+	out.Missing = p.missing(append(out.Missing, part.unknown...))
+	return out, err
 }
 
 // closeBudget splits what each period of v.Budget that ended in the month truly left into overages and leftovers.

@@ -43,6 +43,7 @@ func TestClosing(t *testing.T) {
 		Over:      []budgets.BudgetAmount{{ID: "fun", Name: "fun", Amount: usd(700)}, {ID: "paris", Name: "paris", Amount: money.New(200, "EUR")}, {ID: "food", Name: "food", Amount: usd(200)}},
 		OverTotal: kernel.Total{Amount: usd(1300), Missing: []string{"PLN"}}, // $7 + $2 + EUR 2 (at 2:1 rate = $4)
 		Left:      kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
+		Stays: total(0), Goes: kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}},
 		Received: total(0), Income: total(0), // Nothing came in for Ben, and the plan for the income is everybody's.
 	}
 	if got := closing(date(2, 14), "ben"); !reflect.DeepEqual(got, want) {
@@ -60,6 +61,27 @@ func TestClosing(t *testing.T) {
 	}
 	if got := closing(time.Time{}, "ben"); got.Ended || !got.Month.Equal(date(3, 1)) || len(got.Raises) != 1 {
 		t.Errorf("the month that runs: %+v", got)
+	}
+}
+
+// What a budget that carries over has left stays in it. Only the rest is for the income of the next month or for a
+// goal, and among envelopes there is no rest.
+func TestClosingKnowsWhatStaysInTheBudgets(t *testing.T) {
+	carries := limit("fun", 5000)
+	carries.Rollover = true
+	f, api := small(t, limit("food", 10000), carries)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 2), 4000), spend("2", "fun", date(3, 2), 1000))
+	for method, want := range map[budgets.Method][2]int64{budgets.Simple: {9000, 6000}, budgets.Envelope: {15000, 0}} { // $50 of February is in Fun.
+		if _, err := api.SetMethod(t.Context(), method); err != nil {
+			t.Fatal(err)
+		}
+		got, err := api.Closing(t.Context(), date(3, 14), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Stays.Amount != usd(want[0]) || got.Goes.Amount != usd(want[1]) || got.Left.Amount != usd(15000) {
+			t.Errorf("%s: %v stays and %v goes of %v", method, got.Stays.Amount, got.Goes.Amount, got.Left.Amount)
+		}
 	}
 }
 

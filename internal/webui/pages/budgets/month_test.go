@@ -53,6 +53,29 @@ func TestFinishAMonth(t *testing.T) {
 	s.WaitFor("where it can come from", has(s, "gives $38, $12 left"))
 }
 
+// What envelopes have left stays in them, also when leftovers were once to be added to the income.
+func TestFinishAMonthOfEnvelopes(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?month=2026-03&open=close")
+	s.WaitFor("the income", has(s, "It is added to the income of the next month."))
+	if _, err := api.SetMethod(t.Context(), budgets.Envelope); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the envelopes", has(s, "It stays in them for the next month."))
+	if strings.Contains(s.Text(), "income of the next month") {
+		t.Error("what stays in the envelopes is also added to the income")
+	}
+	s = open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("the rules", has(s, "You budget with Envelope."))
+	if strings.Contains(s.Text(), "Add what last month left") {
+		t.Error("envelopes offer to add to the income what stays in them")
+	}
+}
+
 func TestRepeatAnAddition(t *testing.T) {
 	app, api := household(t)
 	food := line(t, api, february, "food")
