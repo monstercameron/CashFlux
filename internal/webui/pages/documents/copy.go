@@ -3,23 +3,13 @@
 package documents
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = together(listCopy, addCopy, reviewCopy, lineCopy)
-
-// together puts the wording of the parts of the page into one catalogue.
-func together(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(listCopy, addCopy, reviewCopy, lineCopy)
 
 // listCopy is about the imports, one after the other.
 var listCopy = i18n.Catalog{

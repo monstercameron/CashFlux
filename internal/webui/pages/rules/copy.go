@@ -3,22 +3,13 @@
 package rules
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: together(pageCopy, ruleCopy, drawerCopy, formCopy, nameCopy), Plurals: plurals}
-
-// together joins the parts of the catalogue. No two of them have a key in common.
-func together(parts ...map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(pageCopy, ruleCopy, drawerCopy, formCopy, nameCopy), Plurals: plurals}
 
 var pageCopy = map[string]string{
 	"web.rules.title":          "Rules",

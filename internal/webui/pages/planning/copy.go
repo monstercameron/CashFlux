@@ -3,14 +3,14 @@
 package planning
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{
-	Messages: together(nowCopy, laterCopy),
+	Messages: design.JoinTexts(nowCopy, laterCopy),
 	Plurals: map[string]i18n.PluralForms{
 		"web.planning.cash.others.out": {One: "And {count} smaller payment", Other: "And {count} smaller payments"},
 		"web.planning.cash.others.in":  {One: "And {count} smaller amount that comes in", Other: "And {count} smaller amounts that come in"},
@@ -26,15 +26,6 @@ var Copy = i18n.Catalog{
 			Other: "The futures are {count} simulations in which each year's growth is drawn at random around {percent}. Real markets have more extreme years.",
 		},
 	},
-}
-
-// together makes one list of the wording in several files.
-func together(parts ...map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
 }
 
 // nowCopy is the wording of the page, of Cash and of Purchase.

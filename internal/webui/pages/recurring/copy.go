@@ -3,13 +3,13 @@
 package recurring
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page. That of the drawers is in copy_drawers.go.
-var Copy = i18n.Catalog{Messages: messages(pageWords, drawerWords), Plurals: map[string]i18n.PluralForms{
+var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plurals: map[string]i18n.PluralForms{
 	"web.recurring.more.post":         {One: "Book {count} due payment now", Other: "Book {count} due payments now"},
 	"web.recurring.link.check":        {One: "{count} thing to check", Other: "{count} things to check"},
 	"web.recurring.fact.missed":       {One: "{count} more since then", Other: "{count} more since then"},
@@ -66,14 +66,6 @@ var Copy = i18n.Catalog{Messages: messages(pageWords, drawerWords), Plurals: map
 	"web.recurring.seen.changed": {
 		One: "{count} payment, {often}. The price has changed and is {amount} now. Last on {last}.", Other: "{count} payments, {often}. The price has changed and is {amount} now. Last on {last}."},
 }}
-
-func messages(parts ...map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
 
 var pageWords = map[string]string{
 	"web.recurring.title":            "Bills & recurring",

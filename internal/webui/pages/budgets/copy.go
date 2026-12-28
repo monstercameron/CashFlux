@@ -4,27 +4,19 @@ package budgets
 
 import (
 	"context"
-	"maps"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, budgetCopy, formCopy, monthCopy)
+var Copy = design.JoinCopy(pageCopy, answerCopy, budgetCopy, formCopy, monthCopy)
 
 // joinWords joins items using the localized list separator.
 func joinWords(ctx context.Context, items []string) string {
 	return strings.Join(items, i18n.T(ctx, "web.budgets.sep"))
-}
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
 }
 
 var pageCopy = i18n.Catalog{

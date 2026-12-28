@@ -3,25 +3,13 @@
 package dashboard
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page. That of the tiles is in copy_tiles.go.
-var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals()}
-
-func messages() map[string]string {
-	out := maps.Clone(tileMessages)
-	maps.Copy(out, pageMessages)
-	return out
-}
-
-func plurals() map[string]i18n.PluralForms {
-	out := maps.Clone(tilePlurals)
-	maps.Copy(out, pagePlurals)
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(tileMessages, pageMessages), Plurals: design.JoinTexts(tilePlurals, pagePlurals)}
 
 var pageMessages = map[string]string{
 	"web.dashboard.title":      "Home",

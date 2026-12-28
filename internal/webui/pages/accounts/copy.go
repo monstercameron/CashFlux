@@ -3,22 +3,13 @@
 package accounts
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy, settleCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy, settleCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.title":         "Accounts",

@@ -4,8 +4,6 @@ package webui
 
 import (
 	"context"
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -45,11 +43,4 @@ func debtPage(host *apphost.Host) func(debtarea.API) router.PageFunc {
 }
 
 // debtCopy is the wording of the page with that of its views, which have no address of their own.
-func debtCopy() i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range []i18n.Catalog{debt.Copy, loans.Copy, credit.Copy} {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+func debtCopy() i18n.Catalog { return design.JoinCopy(debt.Copy, loans.Copy, credit.Copy) }

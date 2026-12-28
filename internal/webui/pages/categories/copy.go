@@ -3,22 +3,13 @@
 package categories
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, listCopy, recordCopy, formCopy, taxCopy, iconsCopy)
-
-func merged(parts ...i18n.Catalog) i18n.Catalog {
-	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(out.Messages, part.Messages)
-		maps.Copy(out.Plurals, part.Plurals)
-	}
-	return out
-}
+var Copy = design.JoinCopy(pageCopy, answerCopy, listCopy, recordCopy, formCopy, taxCopy, iconsCopy)
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.title":          "Categories",

@@ -3,23 +3,13 @@
 package activity
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the page's English wording.
-var Copy = catalog(copyPage, copyChanges, copyKinds)
-
-// catalog puts the parts of the wording together. No two have a key in common.
-func catalog(parts ...i18n.Catalog) i18n.Catalog {
-	all := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
-	for _, part := range parts {
-		maps.Copy(all.Messages, part.Messages)
-		maps.Copy(all.Plurals, part.Plurals)
-	}
-	return all
-}
+var Copy = design.JoinCopy(copyPage, copyChanges, copyKinds)
 
 // copyPage is the wording of the page and of taking a change back.
 var copyPage = i18n.Catalog{

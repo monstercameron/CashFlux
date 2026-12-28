@@ -3,21 +3,13 @@
 package investments
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page: here the page itself, in copy_records.go and copy_forms.go the drawers.
-var Copy = i18n.Catalog{Messages: joined(pageWords, recordWords, formWords), Plurals: joined(pagePlurals, formPlurals)}
-
-func joined[V any](parts ...map[string]V) map[string]V {
-	out := map[string]V{}
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, recordWords, formWords), Plurals: design.JoinTexts(pagePlurals, formPlurals)}
 
 var pageWords = map[string]string{
 	"web.investments.title":           "Investments",

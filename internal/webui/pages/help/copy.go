@@ -3,24 +3,16 @@
 package help
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: joined(copyPage, copyAnswers), Plurals: map[string]i18n.PluralForms{
+var Copy = i18n.Catalog{Messages: design.JoinTexts(copyPage, copyAnswers), Plurals: map[string]i18n.PluralForms{
 	"web.help.answer.taken": {One: "{count} of {all} steps is done.", Other: "{count} of {all} steps are done."},
 	"web.help.found":        {One: "{count} answer for \"{text}\"", Other: "{count} answers for \"{text}\""},
 }}
-
-func joined(parts ...map[string]string) map[string]string {
-	all := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(all, part)
-	}
-	return all
-}
 
 var copyPage = map[string]string{
 	"web.help.title":  "Help",

@@ -3,24 +3,16 @@
 package assistant
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page. What the kernel says is in factText and factCounts, what is sent
 // in shareText and shareCounts.
 var Copy = i18n.Catalog{
-	Messages: joined(pageText, viewText, shareText, factText),
-	Plurals:  joined(pageCounts, shareCounts, factCounts),
-}
-
-func joined[V any](parts ...map[string]V) map[string]V {
-	out := make(map[string]V)
-	for _, part := range parts {
-		maps.Copy(out, part)
-	}
-	return out
+	Messages: design.JoinTexts(pageText, viewText, shareText, factText),
+	Plurals:  design.JoinTexts(pageCounts, shareCounts, factCounts),
 }
 
 var pageText = map[string]string{

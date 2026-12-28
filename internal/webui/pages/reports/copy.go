@@ -3,21 +3,13 @@
 package reports
 
 import (
-	"maps"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // Copy is the wording of the page.
-var Copy = i18n.Catalog{Messages: merged(copyPage, copyAnswers, copyLists, copyDrawers, copyTaxes, copyFiles, copyPaper), Plurals: copyPlurals}
-
-func merged(parts ...map[string]string) map[string]string {
-	all := map[string]string{}
-	for _, part := range parts {
-		maps.Copy(all, part)
-	}
-	return all
-}
+var Copy = i18n.Catalog{Messages: design.JoinTexts(copyPage, copyAnswers, copyLists, copyDrawers, copyTaxes, copyFiles, copyPaper), Plurals: copyPlurals}
 
 var copyPage = map[string]string{
 	"web.reports.title":       "Reports",
