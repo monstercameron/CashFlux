@@ -107,9 +107,10 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: var(--fw-space-sm) var(--fw-space-2xs)"),
 			css.Container("(max-width: 39.99rem)", css.Decls("grid-template-columns: repeat(14, minmax(0, 1fr))")))
 	}}
+	// The name of a month is wider than a day on a phone. It stands out on both sides and leaves the bar as it is.
 	stripCell = ds.Lazy{Build: func() css.Sheet {
 		rules := []css.Rule{
-			css.Decls("display: grid; min-width: 0; text-align: center; font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1.5; color: var(--fw-muted)"),
+			css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; text-align: center; font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1.5; color: var(--fw-muted)"),
 			css.AttrSel(`[data-on="true"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); background: var(--fw-surface-alt)")),
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")),
 		}
@@ -118,7 +119,8 @@ var (
 		}
 		return css.Style(rules...)
 	}}
-	stripWell = ds.Lazy{Build: func() css.Sheet {
+	stripUnder = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("justify-self: center")) }}
+	stripWell  = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; height: var(--strip-height, clamp(6rem, 16cqi, 9rem)); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
 			css.Container("(max-width: 39.99rem)", css.Decls("height: var(--strip-low, 3.5rem)")),
 			css.AttrSel(`[data-later="true"]`, css.Decls("border-block-end-style: dotted")))
@@ -360,7 +362,7 @@ func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDa
 		h.Data("chosen", boolText(chosen(rx.Untracked()) == id)),
 		place,
 		h.Div(stripWell.Sheet(), h.Ref(ref.well), h.Data("later", boolText(first.Day.After(today(rx.Untracked())))), bar),
-		h.Span(s.under(ctx, first.Day)))
+		h.Span(stripUnder.Sheet(), s.under(ctx, first.Day)))
 }
 
 // under is what stands below a day: its number, or in a stretch the name of a month that begins.

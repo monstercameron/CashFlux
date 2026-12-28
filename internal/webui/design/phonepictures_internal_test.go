@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+)
+
+// styled are the rules of a style as the browser gets them, without spaces.
+func styled(t *testing.T, sheet css.Sheet) string {
+	t.Helper()
+	mux := router.New()
+	mux.Handle("/t", func(context.Context, *router.Context) h.Node { return h.Span(sheet) })
+	return strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+}
+
+// On a phone "Dec" is wider than a day. Its cell grew with it, and the bar of the first day ran into the one
+// of the second.
+func TestTheNameOfAMonthDoesNotWidenItsDay(t *testing.T) {
+	if got := styled(t, stripCell.Sheet()); !strings.Contains(got, "display:grid;grid-template-columns:minmax(0,1fr)") {
+		t.Errorf("a day grows with what stands under it: %s", got)
+	}
+	if got := styled(t, stripUnder.Sheet()); !strings.Contains(got, "justify-self:center") {
+		t.Errorf("the name of a month stands out on one side: %s", got)
+	}
+}
