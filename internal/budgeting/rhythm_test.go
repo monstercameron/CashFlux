@@ -301,3 +301,21 @@ func TestEachPeriodEndsInOneMonth(t *testing.T) {
 		}
 	}
 }
+
+// A week of $70 may have what three whole weeks have carried into it. Another rhythm cuts the running week to two
+// days with $20, and the $210 in it still go on: whole weeks count, not the days that are left of one.
+func TestAPeriodCutShortLosesNothingCarriedIntoIt(t *testing.T) {
+	b := groceries(domain.PeriodWeekly, 70_00, in2026(time.March, 2))
+	b.Rollover, b.RolloverCapPeriods, b.RolloverStart = true, 3, in2026(time.March, 2)
+	b = changed(t, b, domain.PeriodMonthly, 300_00, in2026(time.April, 1))
+	for _, want := range []struct {
+		day          time.Time
+		carried, has int64
+	}{{in2026(time.March, 31), 210_00, 230_00}, {in2026(time.April, 1), 230_00, 530_00}, {in2026(time.May, 1), 530_00, 830_00}, {in2026(time.June, 1), 830_00, 1130_00}, {in2026(time.July, 1), 900_00, 1200_00}} {
+		in := ViewInput{Rates: currency.Rates{Base: "USD"}, Base: "USD", Period: ViewPeriod{Anchor: want.day, Now: in2026(time.July, 31), WeekStart: time.Monday}}
+		got, err := EvaluateRolloverView(b, in, nil)
+		if err != nil || got.Current.CarryIn.Amount != want.carried || got.Current.EffectiveCap.Amount != want.has {
+			t.Errorf("%s has %d with %d carried in, %v; want %d and %d", want.day.Format(time.DateOnly), got.Current.EffectiveCap.Amount, got.Current.CarryIn.Amount, err, want.has, want.carried)
+		}
+	}
+}

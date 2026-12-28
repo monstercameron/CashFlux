@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -12,9 +13,11 @@ import (
 // RolloverPeriod is one chronological input period for a rollover calculation.
 // Base is the ordinary standing limit in force for the period; Boost is any
 // one-period adjustment (raise, cover, release, or bulk this-period change).
+// Whole is what a whole period has, for one that counts only some of its days and
+// has the Base for those. Without it Base is for a whole period.
 type RolloverPeriod struct {
 	Start          time.Time
-	Base           money.Money
+	Base, Whole    money.Money
 	Boost          money.Money
 	Spend          money.Money
 	PaidByTransfer money.Money
@@ -34,8 +37,9 @@ type RolloverPeriodState struct {
 
 // BuildRolloverChain computes carry as prior effective cap minus prior spend.
 // Inputs must be in chronological order and use the same currency. A positive
-// capPeriods limits surplus carry-in to that many ordinary Base limits (one-off
-// Boosts adjust only their own period and never move the carry-in cap); debt is
+// capPeriods limits surplus carry-in to that many ordinary limits of a whole period
+// (one-off Boosts adjust only their own period and never move the carry-in cap, and a
+// period that another rhythm cut short lets in as much as a whole one); debt is
 // retained. CarryOut always reports effective cap minus spend before next-period
 // clamping, so the chain remains auditable.
 func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPeriodState, error) {
@@ -63,7 +67,11 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 			return nil, fmt.Errorf("rollover period %s currency changed from %s to %s", period.Start.Format("2006-01-02"), carry.Currency, period.Base.Currency)
 		}
 		if i > 0 && capPeriods > 0 && carry.Amount > 0 {
-			ceiling, err := period.Base.Mul(int64(capPeriods))
+			whole := cmp.Or(period.Whole, period.Base)
+			ceiling, err := whole.Mul(int64(capPeriods))
+			if err == nil && whole.Currency != carry.Currency {
+				err = money.ErrCurrencyMismatch
+			}
 			if err != nil {
 				return nil, fmt.Errorf("rollover period %s carry-in ceiling: %w", period.Start.Format("2006-01-02"), err)
 			}

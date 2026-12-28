@@ -16,11 +16,12 @@ import (
 // end and Base is zero). When Active is true, ActiveStart is max(start,
 // EffectiveFrom) on the calendar-day grid, and Base is the budget's standing
 // limit at ActiveStart prorated by activeDays / periodDays (rounded half away
-// from zero) when ActiveStart falls after start.
+// from zero) when ActiveStart falls after start. Whole is that limit before it
+// is prorated: what a whole period has.
 type PeriodWindow struct {
 	Active      bool
 	ActiveStart time.Time
-	Base        money.Money
+	Base, Whole money.Money
 }
 
 // ActiveOn reports whether a budget is active on day: true when EffectiveFrom
@@ -87,15 +88,17 @@ func prorate(amount money.Money, days, whole int) (money.Money, error) {
 func ActivePeriod(b domain.Budget, start, end time.Time) (PeriodWindow, error) {
 	activeStart, active := ActiveRange(b, start, end)
 	if !active {
-		return PeriodWindow{Active: false, ActiveStart: end, Base: money.Zero(b.Limit.Currency)}, nil
+		none := money.Zero(b.Limit.Currency)
+		return PeriodWindow{Active: false, ActiveStart: end, Base: none, Whole: none}, nil
 	}
-	base, err := BudgetBaseAt(b, activeStart)
+	amount, err := BudgetBaseAt(b, activeStart)
 	if err != nil {
 		return PeriodWindow{}, err
 	}
 	days, whole := dateutil.DaysBetween(activeStart, end), wholeDays(b, start, end)
-	if base, err = prorate(base, days, whole); err != nil {
+	base, err := prorate(amount, days, whole)
+	if err != nil {
 		return PeriodWindow{}, err
 	}
-	return PeriodWindow{Active: true, ActiveStart: activeStart, Base: base}, nil
+	return PeriodWindow{Active: true, ActiveStart: activeStart, Base: base, Whole: amount}, nil
 }
