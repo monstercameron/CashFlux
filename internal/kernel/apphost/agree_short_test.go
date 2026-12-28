@@ -123,6 +123,25 @@ func pressed(t *testing.T, seed uint64) *kerneltest.Fixture {
 	return f
 }
 
+// claims pairs the states in which Home has nothing to spend with what Budgets says that the money is needed for.
+var claims = map[dashboard.SpendState]budgets.Claim{
+	dashboard.Short: budgets.ClaimBills, dashboard.AsideShort: budgets.ClaimAside, dashboard.GoalsShort: budgets.ClaimGoals,
+	dashboard.KeepShort: budgets.ClaimKeep, dashboard.Spent: budgets.ClaimAll,
+}
+
+// budgetsKnow compares what Budgets says about the accounts with what Home says.
+func budgetsKnow(t *testing.T, about string, home dashboard.Spendable, says *budgets.CashShort) {
+	t.Helper()
+	claim, short := claims[home.State]
+	if short != (says != nil) {
+		t.Errorf("%s: Home is %q by %v, Budgets says %+v", about, home.State, home.Lacking, says)
+		return
+	}
+	if short && (says.For != claim || says.By.Amount != home.Lacking || !says.Until.Equal(home.Until) || says.By.Complete() != home.Left.Complete()) {
+		t.Errorf("%s: Home is %q by %v until %v, Budgets says %+v", about, home.State, home.Lacking, home.Until, says)
+	}
+}
+
 // Budgets said that $483.13 was left to spend and lasts, and Home that the household was $2,265.80 short.
 // Budgets knows of every shortage that Home names, with the same amount and day, and of no other.
 func TestBudgetsAndHomeAgreeOnWhatIsShort(t *testing.T) {
@@ -141,15 +160,7 @@ func TestBudgetsAndHomeAgreeOnWhatIsShort(t *testing.T) {
 			}
 			spend := home.Spendable
 			seen[spend.State]++
-			short := spend.State == dashboard.Short || spend.State == dashboard.AsideShort
-			if short != (page.Short != nil) {
-				t.Errorf("%s: Home is %q by %v, Budgets says %+v", about, spend.State, spend.Lacking, page.Short)
-				continue
-			}
-			if short && (page.Short.By.Amount != spend.Lacking || !page.Short.Until.Equal(spend.Until) || page.Short.FromAside != (spend.State == dashboard.AsideShort) ||
-				page.Short.By.Complete() != spend.Left.Complete()) {
-				t.Errorf("%s: Home is %q by %v until %v, Budgets says %+v", about, spend.State, spend.Lacking, spend.Until, page.Short)
-			}
+			budgetsKnow(t, about, spend, page.Short)
 		}
 	}
 	for _, state := range []dashboard.SpendState{dashboard.Fine, dashboard.Short, dashboard.AsideShort, dashboard.Unknown} {
@@ -183,7 +194,7 @@ func TestThePlanHasMoneyLeftAndTheAccountsDoNot(t *testing.T) {
 		return page
 	}
 	page := at(budgets.View{})
-	if page.Whole == nil || page.Whole.Left.Amount != usd(480_00) || page.Short == nil || page.Short.By.Amount != usd(2_265_80) || !page.Short.Until.Equal(day(3, 31)) || page.Short.FromAside {
+	if page.Whole == nil || page.Whole.Left.Amount != usd(480_00) || page.Short == nil || page.Short.By.Amount != usd(2_265_80) || !page.Short.Until.Equal(day(3, 31)) || page.Short.For != budgets.ClaimBills {
 		t.Errorf("the plan has %+v left, the accounts are short by %+v", page.Whole, page.Short)
 	}
 	for _, month := range []time.Month{time.February, time.April} {

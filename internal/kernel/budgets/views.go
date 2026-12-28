@@ -61,8 +61,8 @@ type Page struct {
 	// pressing first.
 	Opening  Opening
 	Concerns []Concern
-	// Short is set when the accounts do not cover what has to be paid. The budgets may have something left
-	// all the same: they are about the plan.
+	// Short is set when nothing in the accounts is free to spend. The budgets may have something left all the
+	// same: they are about the plan.
 	Short *CashShort
 	// Budgets are sorted by standing: what needs a look first and the worst of it on top, then what
 	// is on track, saving up, and without figures, each by name.

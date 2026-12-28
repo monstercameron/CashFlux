@@ -28,11 +28,7 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(ctx, page))
 	}
 	if page.Short != nil {
-		see := widgets.Action{ID: "short", Label: kit.Msg("web.budgets.answer.short.see"), Href: "/recurring"}
-		if page.MemberID != "" { // Bills shows those of everybody.
-			see.Label = kit.Msg("web.budgets.answer.short.see.household")
-		}
-		out.Links = append(out.Links, see)
+		out.Links = append(out.Links, seeShort(page))
 	}
 	if p.canEdit() {
 		out.Links = append(out.Links, p.nextSteps(page)...)
@@ -43,6 +39,18 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		}
 	}
 	return out
+}
+
+// seeShort leads to what the accounts are needed for: to Bills, or to Home, which adds up all of it.
+func seeShort(page budgets.Page) widgets.Action {
+	see := widgets.Action{ID: "short", Label: kit.Msg("web.budgets.answer.short.see"), Href: "/recurring"}
+	switch {
+	case !page.Short.Unpaid():
+		see.Label, see.Href = kit.Msg("web.budgets.answer.short.see.home"), "/"
+	case page.MemberID != "": // Bills shows those of everybody.
+		see.Label = kit.Msg("web.budgets.answer.short.see.household")
+	}
+	return see
 }
 
 // nextSteps are the ways on from the answer: to give the rest of the income a job, or to say what the method
@@ -59,7 +67,7 @@ func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
 		return []widgets.Action{{ID: "income", Label: kit.Msg("web.budgets.plan.setIncome"), Href: panel{verb: openVerb, id: rulesID}.href()}}
 	case !page.Spare():
 		return nil
-	case page.Short != nil && page.Method != budgets.ZeroBased: // There is nothing to give out until the accounts are out of trouble.
+	case page.Short != nil && page.Method != budgets.ZeroBased: // There is nothing to give out while the accounts need it all.
 		return nil
 	case page.Method == budgets.ZeroBased:
 		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: p.elsewhere("month", page.From.Format("2006-01"), openVerb, planID)}
@@ -135,8 +143,9 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	return out
 }
 
-// standing says how the plan is doing. While the accounts do not cover what has to be paid, it says so in the same
-// breath and leaves out how much that is a day and whether it lasts, because nobody can spend it.
+// standing says how the plan is doing. While nothing in the accounts is free, it says so in the same breath and leaves
+// out how much that is a day and whether it lasts, because nobody can spend it. A plan without anything left promises
+// nothing, so that it only names what cannot be paid.
 func standing(ctx context.Context, page budgets.Page) []design.Sentence {
 	if page.Short == nil {
 		return planned(ctx, page)
@@ -144,19 +153,23 @@ func standing(ctx context.Context, page budgets.Page) []design.Sentence {
 	if left := page.PlanLeft(); left != nil {
 		return []design.Sentence{short(ctx, page, "plan.", design.Word("left", design.AmountText(*left)))}
 	}
+	if !page.Short.Unpaid() {
+		return planned(ctx, page)
+	}
 	return append(planned(ctx, page), short(ctx, page, ""))
 }
 
 // short words what the accounts lack, for everyone or for the member in view.
 func short(ctx context.Context, page budgets.Page, about string, parts ...design.Part) design.Sentence {
-	lack, key := page.Short, about+"short"
-	if lack.FromAside {
-		key = about + "aside"
+	lack, tone := page.Short, design.Bad
+	if !lack.Unpaid() {
+		tone = design.Watch
 	}
+	key := about + string(lack.For)
 	if page.MemberID != "" {
 		key += ".member"
 	}
-	return say(key, append(parts, sum("amount", lack.By, design.Bad), design.Word("day", design.Day(ctx, lack.Until, page.Today)), design.Word("member", page.Member))...)
+	return say(key, append(parts, sum("amount", lack.By, tone), design.Word("day", design.Day(ctx, lack.Until, page.Today)), design.Word("member", page.Member))...)
 }
 
 // planned is what the budgets alone say.

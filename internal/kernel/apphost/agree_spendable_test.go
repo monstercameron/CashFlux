@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -26,7 +27,7 @@ var missingFor = map[dashboard.SpendState]allocation.ShortKind{
 }
 
 // TestAllPagesHaveTheFreeMoneyOfHome makes households with every mixture of a bill, money set aside,
-// a goal that asks for more and an amount to keep, and compares Home, Goals, Allocate and the assistant
+// a goal that asks for more and an amount to keep, and compares Home, Goals, Allocate, Budgets and the assistant
 // (#537, #712, #728).
 func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 	seen, compared := map[dashboard.SpendState]int{}, 0
@@ -87,6 +88,11 @@ func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 				t.Errorf("%s: Home has %v left, Goals %v", about, spend.Left.Amount, o.Spendable)
 			}
 		}
+		plans, err := budgets.New(f.Kernel).Page(t.Context(), budgets.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		budgetsKnow(t, about, spend, plans.Short)
 		seen[spend.State]++
 		if kind, short := missingFor[spend.State]; short {
 			if plan.Short == nil || *plan.Short != (allocation.Short{Kind: kind, Amount: spend.Lacking}) || !plan.Spendable.IsZero() || !plan.Available.IsZero() {
@@ -98,7 +104,7 @@ func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 			t.Errorf("%s: Home has %v left, Allocate %v, offers %v and says %v", about, spend.Left.Amount, plan.Spendable, plan.Available, plan.Short)
 		}
 	}
-	for _, state := range []dashboard.SpendState{dashboard.Fine, dashboard.Short, dashboard.AsideShort, dashboard.GoalsShort, dashboard.KeepShort} {
+	for _, state := range []dashboard.SpendState{dashboard.Fine, dashboard.Short, dashboard.AsideShort, dashboard.GoalsShort, dashboard.KeepShort, dashboard.Spent} {
 		if seen[state] == 0 {
 			t.Errorf("no household is %s: this tests too little", state)
 		}
