@@ -70,8 +70,9 @@ type API interface {
 	// the assistant or a workflow adds without one is kept and waits in the review.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// AddLine creates a transaction from a line, under the given id. With asTyped the words become
-	// the payee and only the amount is read. A line without an amount is refused with
-	// ProblemNoAmount, and one that needs a category like a draft in Add.
+	// the payee as they stand and the day is today. The amount is the one that was typed, in the currency and
+	// the direction that were typed: a line that could mean two things is refused with what Reading.Problem
+	// says, and one that needs a category like a draft in Add.
 	AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
 	// Edit replaces the details of a transaction. For a transfer, amount, day and note change on
 	// both sides in one commit, cleared changes on the other side only when the person changed it,
@@ -353,9 +354,20 @@ const MaxCalendarDays = 62
 
 // The problems commands report.
 const (
-	ProblemAmount    = "transactions.problem.amount"    // missing or not above zero
-	ProblemTooLarge  = "transactions.problem.tooLarge"  // exceeds money.MaxMinor
-	ProblemNoAmount  = "transactions.problem.noAmount"  // the line has no amount in it
+	ProblemAmount   = "transactions.problem.amount"   // missing or not above zero
+	ProblemTooLarge = "transactions.problem.tooLarge" // exceeds money.MaxMinor
+	ProblemNoAmount = "transactions.problem.noAmount" // the line has no amount in it
+	// A line that could mean two things, or is written as no amount is, reports one of these.
+	ProblemAmounts       = "transactions.problem.amounts"       // several numbers can be the amount; args: a currency for the example
+	ProblemDayOrAmount   = "transactions.problem.dayOrAmount"   // args: the number
+	ProblemSign          = "transactions.problem.sign"          // args: a sign, the currencies here that it fits, one of them
+	ProblemNoAccountIn   = "transactions.problem.noAccountIn"   // args: a currency as it was typed, without an account
+	ProblemTwoCurrencies = "transactions.problem.twoCurrencies" // args: both
+	ProblemMoves         = "transactions.problem.moves"         // the line is about a transfer
+	ProblemCommas        = "transactions.problem.commas"        // a comma where no thousands end
+	ProblemDecimals      = "transactions.problem.decimals"      // args: how many the currency has, an int, and the currency
+	ProblemWhole         = "transactions.problem.whole"         // args: a currency without decimals
+
 	ProblemPayee     = "transactions.problem.payee"     // neither a payee nor a category
 	ProblemAccount   = "transactions.problem.account"   // missing, gone or archived
 	ProblemCurrency  = "transactions.problem.currency"  // args: the currency the account needs

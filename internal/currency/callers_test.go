@@ -31,7 +31,6 @@ var onlyShown = []string{
 	"internal/budgetview.PresentAnnualScenario",
 	"internal/budgetview.PresentTrackRow",
 	"internal/budgetview/recurring.formatMoney",
-	"internal/smartcatview.formatMoney",
 }
 
 // TestCalculationsTakeTheUnitsOfTheirHousehold holds all that the kernel, the saving and the exchange

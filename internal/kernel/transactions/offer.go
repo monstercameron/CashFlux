@@ -30,7 +30,7 @@ func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([
 		if err != nil || t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			return nil, err
 		}
-		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), number: writtenNumber(search)}
+		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), amount: unsigned(sought(search))}
 		bills, err := o.bills()
 		if err != nil {
 			return nil, err
@@ -62,9 +62,16 @@ func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([
 
 // offer looks for what a transaction can belong to.
 type offer struct {
-	b            *books
-	t            domain.Transaction
-	text, number string
+	b      *books
+	t      domain.Transaction
+	text   string
+	amount soughtAmount
+}
+
+// unsigned forgets the direction: everything on offer goes the way that fits.
+func unsigned(s soughtAmount) soughtAmount {
+	s.sign = 0
+	return s
 }
 
 // wants reports whether a choice is to be shown: what is likely when nobody searches, and what the
@@ -76,7 +83,7 @@ func (o offer) wants(likely bool, name string, amount *money.Money) bool {
 	if strings.Contains(strings.ToLower(name), o.text) {
 		return true
 	}
-	return amount != nil && o.number != "" && o.number == writtenNumber(o.b.rates.TwoDecimals.Plain(amount.Abs()))
+	return amount != nil && o.amount.is(*amount, o.b.rates.TwoDecimals)
 }
 
 // bills returns the due dates around the payment that are not dealt with. Each bill comes once, with

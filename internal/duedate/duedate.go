@@ -45,6 +45,14 @@ type Draft struct {
 	// Matched is the phrase (in the user's words) that produced Due/Cadence, so
 	// the UI can show what was read. Empty when nothing was recognized.
 	Matched string
+	// Kept says for each word of the sentence whether it is still in Title.
+	Kept []bool
+}
+
+// IsMonth reports whether a word is the name of a month, or its first letters.
+func IsMonth(word string) bool {
+	_, is := months[strings.ToLower(strings.TrimFunc(word, isTrailingPunct))]
+	return is
 }
 
 // Found reports whether anything at all was recognized.
@@ -157,7 +165,7 @@ func parse(s string, now time.Time, past bool) Draft {
 		d.Due = due
 	}
 	d.Matched = p.matchedPhrase()
-	d.Title = p.title()
+	d.Title, d.Kept = p.title()
 	if d.Title == "" {
 		// Everything was a date phrase. Better to hand back the user's words than
 		// an empty task the UI would have to reject.
@@ -313,31 +321,39 @@ func (p *parser) trySlash() (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// tryMonthDay reads "jan 5", "january 5th", and the reversed "5 jan".
+// tryMonthDay reads "jan 5", "january 5th", "jan 5 2025", and the reversed "5 jan".
 func (p *parser) tryMonthDay() (time.Time, bool) {
 	for i := range p.low {
 		if !p.free(i) {
 			continue
 		}
-		if m, ok := months[p.low[i]]; ok {
-			if d, ok := ordinal(p.word(i + 1)); ok {
-				if t, ok := p.monthDay(m, d); ok {
-					p.take(i, i+2)
-					return t, true
-				}
-			}
-			continue
+		name, day := p.low[i], p.word(i+1)
+		if _, ok := months[name]; !ok {
+			name, day = day, name // "5 jan"
 		}
-		if d, ok := ordinal(p.low[i]); ok {
-			if m, ok := months[p.word(i+1)]; ok {
-				if t, ok := p.monthDay(m, d); ok {
-					p.take(i, i+2)
-					return t, true
-				}
+		if m, ok := months[name]; ok {
+			if t, end, ok := p.monthDayYear(i, m, day); ok {
+				p.take(i, end)
+				return t, true
 			}
 		}
 	}
 	return time.Time{}, false
+}
+
+// monthDayYear reads a month and a day at i, and the year after them when it is there: "jan 5 2025"
+// is that day and no other. It returns the end of what it read.
+func (p *parser) monthDayYear(i int, m time.Month, day string) (time.Time, int, bool) {
+	d, ok := ordinal(day)
+	if !ok {
+		return time.Time{}, 0, false
+	}
+	if year, err := strconv.Atoi(p.word(i + 2)); err == nil && year >= 1900 && year < 2200 {
+		t, ok := p.date(year, m, d)
+		return t, i + 3, ok
+	}
+	t, ok := p.monthDay(m, d)
+	return t, i + 2, ok
 }
 
 // date is a day that exists: 30 February does not become 2 March.
@@ -534,8 +550,8 @@ func (p *parser) matchedPhrase() string {
 }
 
 // title rebuilds the sentence from the unconsumed words, dropping any filler left
-// stranded against a consumed span (the "on" in "pay rent on friday").
-func (p *parser) title() string {
+// stranded against a consumed span (the "on" in "pay rent on friday"), and says which words it kept.
+func (p *parser) title() (string, []bool) {
 	keep := make([]bool, len(p.orig))
 	for i := range p.orig {
 		keep[i] = !p.consumed[i]
@@ -554,7 +570,7 @@ func (p *parser) title() string {
 			out = append(out, p.orig[i])
 		}
 	}
-	return strings.TrimSpace(strings.TrimRight(strings.Join(out, " "), " ,;:-"))
+	return strings.TrimSpace(strings.TrimRight(strings.Join(out, " "), " ,;:-")), keep
 }
 
 // ordinal parses "5", "5th", "1st", "22nd" into a day number.

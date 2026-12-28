@@ -5,7 +5,6 @@ package settings
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -95,8 +94,8 @@ func exampleDay(month time.Month, day int) time.Time {
 
 // exampleRate reads "1.08", or returns nil for what is no rate.
 func exampleRate(text string) *money.Rate {
-	rate, err := money.ParseRate(strings.ReplaceAll(strings.TrimSpace(text), ",", "."))
-	if err != nil || rate.Sign() <= 0 {
+	rate, err := currency.ParseQuote(text)
+	if err != nil {
 		return nil
 	}
 	return &rate

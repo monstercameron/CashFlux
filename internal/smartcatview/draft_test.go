@@ -5,11 +5,9 @@ package smartcatview
 import (
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -23,71 +21,6 @@ func TestDraftEmpty(t *testing.T) {
 	} {
 		if got := tc.fill.Empty(); got != tc.empty {
 			t.Fatal(tc.fill, got)
-		}
-	}
-}
-
-func TestParseSentence(t *testing.T) {
-	now := time.Date(2026, 3, 1, 0, 30, 0, 0, time.FixedZone("west", -8*3600))
-	for _, tc := range []struct {
-		raw, amount, payee string
-		income             bool
-		date               string
-	}{
-		{"", "", "", false, ""}, {"   ", "", "", false, ""},
-		{"spent 40 at whole foods", "40", "Whole Foods", false, ""},
-		{"spent 40 at whole foods yesterday", "40", "Whole Foods", false, "2026-02-28"},
-		{"tomorrow", "", "", false, "2026-03-02"},
-		{"received 20 from ACME", "20", "Received From Acme", true, ""},
-		{"40 at Refund Center", "40", "Refund Center", false, ""},
-		{"nonsense", "", "", false, ""},
-	} {
-		t.Run(tc.raw, func(t *testing.T) {
-			got := ParseSentence(tc.raw, now)
-			if got.AmountMajor != tc.amount || got.Payee != tc.payee || got.Income != tc.income {
-				t.Fatalf("%+v want %+v", got, tc)
-			}
-			date := ""
-			if !got.Date.IsZero() {
-				date = got.Date.Format("2006-01-02")
-			}
-			if date != tc.date {
-				t.Fatalf("date %q != %q", date, tc.date)
-			}
-		})
-	}
-	for _, amount := range []string{"0", "-1", "9223372036854775808", "999999999999999999999999999"} {
-		got := ParseSentence(amount+" at Store", now)
-		if got.AmountMajor != amount || got.Payee != "Store" || got.Income {
-			t.Fatalf("amount %q: %+v", amount, got)
-		}
-	}
-}
-
-func TestIncomeBoundariesAndLabels(t *testing.T) {
-	for _, tc := range []struct {
-		raw  string
-		want bool
-	}{
-		{"refund", true}, {"refunded", false}, {"refund_40", false}, {"refund40", false},
-		{" Refund 40 ", true}, {"received: 40", true}, {"received\u00e9", false}, {"40 refund", false},
-	} {
-		if got := txnSentenceIsIncome(tc.raw); got != tc.want {
-			t.Fatal(tc, got)
-		}
-	}
-	for _, tc := range []struct{ in, want string }{
-		{"spent at whole foods for", "whole foods"}, {"the home depot", "home depot"}, {"", ""}, {"at for", ""},
-	} {
-		if got := cleanDraftLabel(tc.in); got != tc.want {
-			t.Fatal(tc, got)
-		}
-	}
-	for _, tc := range []struct{ in, want string }{
-		{"whole FOODS", "Whole Foods"}, {"\u00e9PICERIE DU COIN", "\u00c9picerie Du Coin"}, {"", ""}, {"  two   words ", "Two Words"},
-	} {
-		if got := titleDraftLabel(tc.in); got != tc.want {
-			t.Fatal(tc, got)
 		}
 	}
 }
@@ -172,65 +105,10 @@ func TestPresentDraft(t *testing.T) {
 	}
 }
 
-func FuzzSentenceDeterministic(f *testing.F) {
-	f.Add("spent 40 at Store yesterday")
-	f.Add("refund 0")
-	f.Add("")
-	f.Fuzz(func(t *testing.T, raw string) {
-		if len(raw) > 10000 {
-			t.Skip()
-		}
-		now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-		a, b := ParseSentence(raw, now), ParseSentence(strings.TrimSpace(raw), now)
-		if !reflect.DeepEqual(a, b) {
-			t.Fatal("whitespace or clock changed result")
-		}
-	})
-}
-
-func TestSentenceDatesKeepLocalCalendar(t *testing.T) {
-	for _, tc := range []struct {
-		now        time.Time
-		word, want string
-	}{
-		{time.Date(2026, 1, 31, 23, 30, 0, 0, time.FixedZone("east", 14*3600)), "tomorrow", "2026-02-01"},
-		{time.Date(2024, 3, 1, 0, 30, 0, 0, time.FixedZone("west", -12*3600)), "yesterday", "2024-02-29"},
-	} {
-		got := ParseSentence("spent 1 at Store "+tc.word, tc.now)
-		if got.Date.Format("2006-01-02") != tc.want || got.Date.Location() != tc.now.Location() || got.Date.Hour() != 0 {
-			t.Fatal(got)
-		}
-	}
-}
-
 func TestAIDraftFallbackAndUnknownCategory(t *testing.T) {
 	now := time.Date(2026, 1, 31, 23, 30, 0, 0, time.FixedZone("east", 14*3600))
 	got, ok := ParseAIDraft("  unknown | Store | +40 | imaginary  ", Catalog(fixtureCats()), now)
 	if !ok || got.CategoryID != "" || got.Payee != "Store" || got.AmountMajor != "40" || !got.Income || !got.Date.Equal(now) {
 		t.Fatal(got, ok)
-	}
-}
-
-func TestParseSentenceTransferAndAccountMatch162(t *testing.T) {
-	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	got := ParseSentence("Transfer $100 from Joint Checking to Rewards Credit Card", now)
-	if !got.Transfer || got.AmountMajor != "100" || got.Payee != "" {
-		t.Fatalf("ParseSentence(transfer) = %+v, want Transfer=true AmountMajor=100 Payee=''", got)
-	}
-	if got.FromAccount != "Joint Checking" || got.ToAccount != "Rewards Credit Card" {
-		t.Fatalf("accounts = from:%q to:%q", got.FromAccount, got.ToAccount)
-	}
-	summary := DraftSummary(got, nil, func(k string, _ ...any) string { return k })
-	if summary != "Transfer 100 (Joint Checking → Rewards Credit Card)" {
-		t.Fatalf("DraftSummary = %q", summary)
-	}
-
-	accts := []domain.Account{
-		{ID: "a-chk", Name: "Joint Checking"},
-		{ID: "a-cc", Name: "Rewards Credit Card"},
-	}
-	fromID, toID := MatchTransferAccounts(accts, got.FromAccount, got.ToAccount)
-	if fromID != "a-chk" || toID != "a-cc" {
-		t.Fatalf("MatchTransferAccounts = (%q, %q), want (a-chk, a-cc)", fromID, toID)
 	}
 }

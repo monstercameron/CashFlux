@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -76,8 +77,9 @@ type filter struct {
 	b    *books
 	view View
 	days days
-	// text is what is searched for, and number the same as an amount is written.
-	text, number string
+	// text is what is searched for, and amountSought the same as an amount.
+	text         string
+	amountSought soughtAmount
 	textASCII    bool
 
 	accounts   map[string]bool
@@ -101,7 +103,7 @@ type hit struct {
 func (b *books) filterOf(view View) (*filter, error) {
 	text := strings.ToLower(strings.TrimSpace(view.Search))
 	f := &filter{b: b, view: view, days: daysOf(view.Time, b.today),
-		text: text, number: writtenNumber(view.Search), textASCII: isASCII(text),
+		text: text, amountSought: sought(view.Search), textASCII: isASCII(text),
 		accounts: set(view.AccountIDs), members: set(view.MemberIDs)}
 	if len(view.CategoryIDs) > 0 {
 		f.categories = categorytree.DescendantsOfAll(b.categories, view.CategoryIDs)
@@ -266,7 +268,7 @@ func (b *books) unpaired(t domain.Transaction) (bool, error) {
 
 // says reports whether the search is in what a list shows of a transaction.
 func (f *filter) says(t domain.Transaction) bool {
-	if f.number != "" && f.number == writtenNumber(f.b.rates.TwoDecimals.Plain(t.Amount.Abs())) {
+	if f.amountSought.is(t.Amount, f.b.rates.TwoDecimals) {
 		return true
 	}
 	if f.holds(t.Payee) || f.holds(t.Desc) {
@@ -372,22 +374,38 @@ func containsASCIIFold(haystack, needle string) bool {
 	return false
 }
 
-// writtenNumber returns a number without the signs, spaces and separators that people leave out or
-// put in, or nothing when the text is no number: "$1,204.50" and "1204.5" are the same.
-func writtenNumber(text string) string {
-	text = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(" ,'$€£¥+-−", r) {
-			return -1
-		}
-		return r
-	}, text)
-	if text == "" || strings.Trim(text, "0123456789.") != "" || strings.Count(text, ".") > 1 {
-		return ""
+// soughtAmount is an amount that somebody searches for, read as every amount field reads one: "$1,204.50"
+// and "1204.5" are the same, and "12,50" is none.
+type soughtAmount struct {
+	number string // empty when the text is no amount
+	mark   string // the currency that was written with it
+	sign   byte   // '+' for money in, '-' for money out, or 0
+}
+
+func sought(text string) (out soughtAmount) {
+	number, mark := currency.SplitMark(text)
+	if number != "" && (number[0] == '+' || number[0] == '-') {
+		out.sign, number = number[0], number[1:]
 	}
-	if strings.Contains(text, ".") {
-		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	plain, err := money.Ungroup(number)
+	if err != nil || strings.Trim(plain, "0123456789.") != "" || strings.Trim(plain, ".") == "" || strings.Count(plain, ".") > 1 {
+		return soughtAmount{}
 	}
-	return text
+	out.number, out.mark = withoutZeros(plain), mark
+	return out
+}
+
+func withoutZeros(number string) string {
+	if strings.Contains(number, ".") {
+		number = strings.TrimRight(strings.TrimRight(number, "0"), ".")
+	}
+	return number
+}
+
+// is reports whether an amount is the one that is sought.
+func (s soughtAmount) is(amount money.Money, units currency.Units) bool {
+	return s.number != "" && s.number == withoutZeros(units.Plain(amount.Abs())) && (s.mark == "" || currency.Fits(s.mark, amount.Currency)) &&
+		(s.sign == 0 || (s.sign == '-') == amount.IsNegative())
 }
 
 // amount compares what is listed of a transaction with Min and Max.

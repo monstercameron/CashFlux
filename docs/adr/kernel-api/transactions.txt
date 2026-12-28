@@ -81,10 +81,14 @@ const OnlySpent
 const Out
 const ProblemAccount
 const ProblemAmount
+const ProblemAmounts
 const ProblemCategory
+const ProblemCommas
 const ProblemCurrency
 const ProblemCustom
 const ProblemDay
+const ProblemDayOrAmount
+const ProblemDecimals
 const ProblemDirection
 const ProblemEvent
 const ProblemEventName
@@ -96,6 +100,8 @@ const ProblemLinkTaken
 const ProblemLinkWay
 const ProblemMember
 const ProblemMoneyBackIncome
+const ProblemMoves
+const ProblemNoAccountIn
 const ProblemNoAmount
 const ProblemNothingChosen
 const ProblemPairAmount
@@ -104,6 +110,7 @@ const ProblemPairTaken
 const ProblemPairWay
 const ProblemPayee
 const ProblemReceived
+const ProblemSign
 const ProblemSplitBalance
 const ProblemSplitLines
 const ProblemSplitOver
@@ -113,7 +120,9 @@ const ProblemSplitZero
 const ProblemTemplateTransfer
 const ProblemTooLarge
 const ProblemTransferCategory
+const ProblemTwoCurrencies
 const ProblemViewName
+const ProblemWhole
 const RuleGroup
 const SoFar
 const SortAccount
@@ -193,8 +202,9 @@ Read(ctx context.Context, line string) (Reading, error)
 // the assistant or a workflow adds without one is kept and waits in the review.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // AddLine creates a transaction from a line, under the given id. With asTyped the words become
-// the payee and only the amount is read. A line without an amount is refused with
-// ProblemNoAmount, and one that needs a category like a draft in Add.
+// the payee as they stand and the day is today. The amount is the one that was typed, in the currency and
+// the direction that were typed: a line that could mean two things is refused with what Reading.Problem
+// says, and one that needs a category like a draft in Add.
 AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
 // Edit replaces the details of a transaction. For a transfer, amount, day and note change on
 // both sides in one commit, cleared changes on the other side only when the person changed it,
@@ -695,6 +705,8 @@ Payeestring
 Daytime.Time
 Categorystring
 Accountstring
+// Problem is what has to be asked, and nil exactly when there is an Amount.
+Problem*kernel.Problem
 }
 type Receipt struct {
 FileIDstring

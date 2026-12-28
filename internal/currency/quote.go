@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -19,28 +17,19 @@ const quoteDigits = 12
 // ErrNotAQuote is returned by ParseQuote for a text that is no rate.
 var ErrNotAQuote = errors.New("currency: a rate is a number above zero with at most 12 digits before and 12 after the decimals")
 
-// ParseQuote reads a rate as a person types it, exactly: "1.08" and "1,08" are 108/100. Leading,
-// trailing, and regular thousands-grouping spaces in the whole part (such as "1 234,567") are
-// allowed; spaces inside fractional digits or irregular spaces in the whole part (such as "1,2 34"
-// or "1 2,345") are refused. Zero, a number below zero, one with two separators, an ambiguous comma
-// before three digits such as "1,234" or "1,000", and one that is longer than any real rate are
-// refused.
+// ParseQuote reads a rate as a person types it, exactly, by the rules of every amount field
+// (money.Ungroup): a point before the decimals, and commas between thousands. "1.08" is 108/100, and
+// "1,08" is refused as it is for an amount. A single comma before three digits, as in "1,234", is
+// refused too: a rate has many decimals, so it could just as well be 1.234, a thousand times less.
+// Zero, a number below zero and one that is longer than any real rate are refused.
 func ParseQuote(text string) (money.Rate, error) {
 	wrong := fmt.Errorf("%w: %.40q", ErrNotAQuote, text)
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" || !validQuoteSpaces(trimmed) || ambiguousQuoteComma(trimmed) {
+	typed := strings.TrimSpace(text)
+	plain, err := money.Ungroup(typed)
+	if err != nil || strings.Count(typed, ",") == 1 && !strings.Contains(typed, ".") {
 		return money.Rate{}, wrong
 	}
-	typed := strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return -1
-		case r == ',':
-			return '.'
-		}
-		return r
-	}, trimmed)
-	whole, decimals, _ := strings.Cut(typed, ".")
+	whole, decimals, _ := strings.Cut(plain, ".")
 	if whole+decimals == "" || strings.Trim(whole+decimals, "0123456789") != "" {
 		return money.Rate{}, wrong
 	}
@@ -52,68 +41,6 @@ func ParseQuote(text string) (money.Rate, error) {
 		return money.Rate{}, wrong
 	}
 	return rate, nil
-}
-
-// validQuoteSpaces reports whether any spaces inside trimmed are regular thousands separators in
-// the whole part (1–3 non-zero-led digits followed by 3-digit groups separated by single spaces),
-// with no spaces adjacent to or inside the fractional part.
-func validQuoteSpaces(trimmed string) bool {
-	if !strings.ContainsFunc(trimmed, unicode.IsSpace) {
-		return true
-	}
-	whole, decimals, hasSep := trimmed, "", false
-	if i := strings.IndexAny(trimmed, ".,"); i >= 0 {
-		whole, decimals, hasSep = trimmed[:i], trimmed[i+1:], true
-	}
-	if hasSep && strings.ContainsFunc(decimals, unicode.IsSpace) {
-		return false
-	}
-	if !strings.ContainsFunc(whole, unicode.IsSpace) {
-		return true
-	}
-	var groups []string
-	start := 0
-	for i, r := range whole {
-		if unicode.IsSpace(r) {
-			groups = append(groups, whole[start:i])
-			start = i + utf8.RuneLen(r)
-		}
-	}
-	groups = append(groups, whole[start:])
-	if len(groups) < 2 {
-		return true
-	}
-	first := groups[0]
-	if len(first) < 1 || len(first) > 3 || first[0] == '0' {
-		return false
-	}
-	for _, g := range groups[1:] {
-		if len(g) != 3 {
-			return false
-		}
-	}
-	return true
-}
-
-// ambiguousQuoteComma reports whether trimmed uses a single comma between 1–3 non-zero digits and
-// exactly 3 non-space digits (such as "1,234", "1,000", or "1,2 34"), where the comma could
-// separate thousands instead of decimals. Leading-zero forms like "0,125" and space-grouped forms
-// like "1 234,567" are clear.
-func ambiguousQuoteComma(trimmed string) bool {
-	whole, decimals, comma := strings.Cut(trimmed, ",")
-	if !comma {
-		return false
-	}
-	whole, decimals = strings.TrimSpace(whole), strings.TrimSpace(decimals)
-	noSpaceDec := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, decimals)
-	return len(whole) >= 1 && len(whole) <= 3 &&
-		!strings.ContainsFunc(whole, unicode.IsSpace) &&
-		strings.Trim(whole, "0") != "" && len(noSpaceDec) == 3
 }
 
 // Quotes reads a table of rates written as numbers in the source code, such as that of the example

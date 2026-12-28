@@ -270,7 +270,7 @@ func TxnDraftRequest(sentence, categoryList string, today time.Time) Request {
 // TxnDraft is one parsed transaction draft. AmountMajor is kept as the model
 // wrote it (a major-unit decimal string) rather than converted here: minor-unit
 // conversion depends on the currency's exponent, which this package has no
-// business knowing. The caller converts, as it does for rapidcapture drafts.
+// business knowing. The caller converts.
 type TxnDraft struct {
 	Date        time.Time
 	Payee       string

@@ -3,7 +3,6 @@
 package assistant
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -463,8 +462,6 @@ func payMonth(words []string, today time.Time) (time.Time, int) {
 	return first, taken
 }
 
-var thousands = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$`)
-
 // priceAt reads an amount in the household's currency: "$1,200", "1200" or "1200 dollars". Another
 // currency is not one, and neither is "1.5k".
 func (k known) priceAt(words []string) (money.Money, int, bool) {
@@ -472,28 +469,19 @@ func (k known) priceAt(words []string) (money.Money, int, bool) {
 }
 
 func (k known) parsePriceAt(words []string, requireMark bool) (money.Money, int, bool) {
-	base := k.base
-	word, taken, marked := words[0], 1, false
-	symbol := strings.ToLower(currency.Symbol(base))
-	switch {
-	case strings.HasPrefix(word, symbol):
-		word, marked = strings.TrimPrefix(word, symbol), true
-	case strings.HasSuffix(word, symbol):
-		word, marked = strings.TrimSuffix(word, symbol), true
-	case len(words) > 1 && (words[1] == symbol || words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || foldWord(words[1]) == "dolares") || base == "EUR" && words[1] == "euros"):
-		taken, marked = 2, true
+	_, mark := currency.SplitMark(words[0])
+	taken := 1
+	if mark == "" && len(words) > 1 && currency.Fits(words[1], k.base) {
+		taken, mark = 2, words[1]
 	}
-	if requireMark && !marked {
+	if requireMark && mark == "" {
 		return money.Money{}, 0, false
 	}
-	if thousands.MatchString(word) {
-		word = strings.ReplaceAll(word, ",", "")
-	}
-	minor, err := money.ParseMinor(word, k.units.Decimals(base))
+	minor, err := k.units.ReadTyped(words[0], k.base)
 	if err != nil {
 		return money.Money{}, 0, false
 	}
-	return money.New(minor, base), taken, true
+	return money.New(minor, k.base), taken, true
 }
 
 // means reads a suggestion that nobody changed.

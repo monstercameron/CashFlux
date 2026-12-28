@@ -252,6 +252,8 @@ type Reading struct {
 	Day      time.Time
 	Category string
 	Account  string
+	// Problem is what has to be asked, and nil exactly when there is an Amount.
+	Problem *kernel.Problem
 }
 
 // Filing is what the drawer to choose a category shows.

@@ -167,7 +167,7 @@ type step func(t *testing.T, api settings.API) func(context.Context) (kernel.Rec
 // commands are all commands on the household's settings, each with an input that changes something.
 var commands = map[string]step{
 	"SetRate": func(t *testing.T, api settings.API) func(context.Context) (kernel.Receipt, error) {
-		edit := settings.RateEdit{RateDraft: settings.RateDraft{Code: "jpy", Worth: "0,0066", Day: today}, Stamp: rateOf(t, api, "JPY").Stamp}
+		edit := settings.RateEdit{RateDraft: settings.RateDraft{Code: "jpy", Worth: "0.0066", Day: today}, Stamp: rateOf(t, api, "JPY").Stamp}
 		return func(ctx context.Context) (kernel.Receipt, error) { return api.SetRate(ctx, edit) }
 	},
 	"RemoveRate": func(t *testing.T, api settings.API) func(context.Context) (kernel.Receipt, error) {

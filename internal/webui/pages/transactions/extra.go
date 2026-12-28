@@ -55,8 +55,12 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if read.Amount == nil {
+	switch {
+	case read.Amount != nil:
+	case read.Problem == nil || read.Problem.Code == transactions.ProblemNoAmount:
 		return i18n.T(ctx, "web.transactions.line.amount"), nil
+	default:
+		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*read.Problem}}), nil
 	}
 	key := "web.transactions.line.reads"
 	if read.Category == "" {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -31,6 +32,7 @@ type wish struct {
 	Name     string   `json:"name"`
 	Category string   `json:"category"`
 	Account  string   `json:"account"`
+	Currency string   `json:"currency"`
 	From     string   `json:"from"`
 	To       string   `json:"to"`
 	Goal     string   `json:"goal"`
@@ -48,8 +50,8 @@ var offered = []struct {
 	plan func(*books, draft, wish) (domain.AIChange, bool, error)
 }{
 	{"add_task", "Propose a to-do.", Totals, []string{"title"}, "day", (*books).planTask},
-	{"add_payment", "Propose to record money that was spent. The amount is above zero, in the currency of the account.", Detail, []string{"name", "amount", "day", "account"}, "", (*books).planPayment},
-	{"add_income", "Propose to record money that came in. The amount is above zero, in the currency of the account.", Detail, []string{"name", "amount", "day", "account"}, "", (*books).planIncome},
+	{"add_payment", "Propose to record money that was spent. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planPayment},
+	{"add_income", "Propose to record money that came in. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planIncome},
 	{"set_category", "Propose another category for a payment.", Detail, []string{"payment", "category"}, "", (*books).planCategory},
 	{"merge_payments", "Propose to keep only one of several entries of the same payment.", Detail, []string{"payments"}, "", (*books).planMerge},
 	{"add_rule", "Propose to always put payments whose name contains some words into a category.", Detail, []string{"name", "category"}, "", (*books).planRule},
@@ -59,7 +61,7 @@ var offered = []struct {
 }
 
 var fieldSays = map[string]string{
-	"title": "What to do, in the language of the person", "day": "A day as YYYY-MM-DD", "amount": "A decimal number such as 12.50",
+	"title": "What to do, in the language of the person", "day": "A day as YYYY-MM-DD", "amount": "A decimal number such as 12.50", "currency": "The three-letter code of the currency of the amount",
 	"name": "The name of the shop or person", "category": "The name of a category in the data", "account": "The ref of an account",
 	"from": "The ref of an account", "to": "The ref of an account", "goal": "The ref of a goal", "payment": "The ref of a payment",
 	"payments": "The refs of the payments",
@@ -161,9 +163,10 @@ func (b *books) dayOf(text string) (time.Time, bool) {
 	return day, near
 }
 
-// priceOf reads an amount above zero in a currency.
+// priceOf reads an amount above zero in a currency, as every amount field does. One that is written with the
+// sign of another currency is none.
 func (b *books) priceOf(text, code string) (money.Money, bool) {
-	minor, err := money.ParseMinor(text, b.Rates.TwoDecimals.Decimals(code))
+	minor, err := b.Rates.TwoDecimals.ReadTyped(text, code)
 	return money.New(minor, code), err == nil && minor > 0
 }
 
@@ -224,7 +227,7 @@ func (b *books) planIncome(d draft, w wish) (domain.AIChange, bool, error) {
 
 func (b *books) planEntry(kind FactKind, d draft, w wish) (domain.AIChange, bool, error) {
 	account, ok := b.accountOf(d, w.Account)
-	if !ok {
+	if !ok || w.Currency != "" && !currency.Fits(w.Currency, account.Currency) {
 		return domain.AIChange{}, false, nil
 	}
 	amount, priced := b.priceOf(w.Amount, account.Currency)
@@ -340,7 +343,7 @@ func (b *books) arrives(amount money.Money, to domain.Account) (money.Money, boo
 // planBalance reads a balance as it is written in the data, where what is owed is below zero.
 func (b *books) planBalance(d draft, w wish) (domain.AIChange, bool, error) {
 	account, ok := b.accountOf(d, w.Account)
-	minor, err := money.ParseMinor(w.Amount, b.Rates.TwoDecimals.Decimals(account.Currency))
+	minor, err := b.Rates.TwoDecimals.ReadTyped(w.Amount, account.Currency)
 	if !ok || err != nil {
 		return domain.AIChange{}, false, nil
 	}
