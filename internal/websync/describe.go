@@ -553,6 +553,7 @@ func droppedBySnapshot(beforeDS, afterDS store.Dataset, now time.Time) (dropped 
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
+	out = append(out, talksThatWentToo(beforeDS, afterDS, missing)...)
 	if len(out) > 0 {
 		return out, false
 	}

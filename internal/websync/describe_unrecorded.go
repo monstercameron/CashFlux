@@ -3,9 +3,11 @@
 package websync
 
 import (
+	"log/slog"
 	"reflect"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -24,13 +26,9 @@ func unrecordedDrops(how settings.Resolution, kept, dropped store.Dataset, confl
 	if how == settings.ResolveServer || how == settings.ResolveHere {
 		pending = conflict.PendingChanges
 	}
-	var out []settings.DroppedChange
-	talks, err := syncengine.LostTalks(dropped, kept, pending)
+	out, err := lostTalks(dropped, kept, pending)
 	if err != nil {
 		return nil, err
-	}
-	for _, title := range talks {
-		out = append(out, settings.DroppedChange{Kind: "conversation", Name: title})
 	}
 	waits := map[string]bool{} // the tiles that this device moved
 	for _, c := range pending {
@@ -45,6 +43,32 @@ func unrecordedDrops(how settings.Resolution, kept, dropped store.Dataset, confl
 		out = append(out, settings.DroppedChange{Kind: "layout"})
 	}
 	return out, nil
+}
+
+func lostTalks(dropped, kept store.Dataset, pending []store.RecordChange) ([]settings.DroppedChange, error) {
+	titles, err := syncengine.LostTalks(dropped, kept, pending)
+	if err != nil {
+		return nil, err
+	}
+	var out []settings.DroppedChange
+	for _, title := range titles {
+		out = append(out, settings.DroppedChange{Kind: "conversation", Name: title})
+	}
+	return out, nil
+}
+
+// talksThatWentToo names the conversations of which a whole copy from another device does not have every message, when
+// commands that were here went with it. Then somebody chose there. With no command gone, a conversation that is not in
+// the copy was removed by a person, and nobody has to be told.
+func talksThatWentToo(before, after store.Dataset, commands []auditlog.Entry) []settings.DroppedChange {
+	if len(commands) == 0 {
+		return nil
+	}
+	talks, err := lostTalks(before, after, nil)
+	if err != nil {
+		slog.Warn("the conversations that went with a choice could not be named", "error", err)
+	}
+	return talks
 }
 
 // tilesDiffer reports whether a tile of dropped that moved asks for is in another place in kept, or not there.

@@ -149,3 +149,33 @@ func TestATalkOfOneDeviceIsNotNamed(t *testing.T) {
 		})
 	}
 }
+
+// The devices that did not choose hear of the conversation too: the one whose copy went, and a third one that had it
+// already. What only was removed on another device is not named, for nobody chose anything.
+func TestTheOthersHearWhichTalkWentByAChoice(t *testing.T) {
+	for _, chosen := range []bool{true, false} {
+		homeStory(t, fmt.Sprint("chosen ", chosen), 3, func(r *homeRun) {
+			r.choose = func() settings.Resolution { return settings.ResolveHere }
+			r.must(0, "asks", homeSays("m1"))
+			r.must(0, "buys", homeBuy("both", "chk", "USD", "c7", 12_00, r.first))
+			r.meet()
+			if chosen {
+				r.differs(0, 1)
+				r.must(0, "asks", homeSays("n0"))
+				r.must(1, "asks", homeSays("n1"))
+			} else {
+				r.must(1, "removes the conversation", homeRemovesTalk)
+			}
+			if asked := r.meet(0, 2, 1); asked != chosen {
+				r.t.Errorf("somebody was asked: %v, want %v", asked, chosen)
+			}
+			for _, i := range []int{0, 2} {
+				st, err := r.devs[i].syncer.SyncStatus(r.ctx)
+				r.devs[i].must("status", err)
+				if named := strings.Contains(fmt.Sprintf("%+v", st.ReplacedNames), "{Kind:conversation Name:Food in March"); named != chosen {
+					r.t.Errorf("device %c hears of the conversation: %v, want %v: %+v", 'a'+i, named, chosen, st.ReplacedNames)
+				}
+			}
+		})
+	}
+}
