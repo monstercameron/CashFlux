@@ -330,7 +330,7 @@ func (r *booksRun) sync(i int) (conflict bool) {
 	// The report of an earlier sync stays until there is a new one.
 	if names := st.ReplacedNames; len(must) > 0 || len(names) > 0 && formatDroppedList(names) != formatDroppedList(before.ReplacedNames) {
 		r.books.told("the device that receives", r.when()+" "+d.devID, must, may, names)
-		r.copied(d, must)
+		r.copied(d, must, was)
 	}
 	switch state {
 	case settings.SyncDone:
@@ -371,8 +371,18 @@ func (r *booksRun) gone(i int, what string, sides brokenChoice, now store.Datase
 	return must
 }
 
-// copied reports losses that no copy on the device has.
-func (r *booksRun) copied(d *reviewDevice, lost []auditlog.Entry) {
+// allGone reports that a payment was not there any more when what a command did to it was lost: somebody split it,
+// removed it, and then both are lost. A copy would have nothing that is missing now.
+func allGone(e auditlog.Entry, had []store.Dataset) bool {
+	return !slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool {
+		return c.Table != "transactions" || slices.ContainsFunc(had, func(ds store.Dataset) bool {
+			return slices.ContainsFunc(ds.Transactions, func(t domain.Transaction) bool { return t.ID == c.ID })
+		})
+	})
+}
+
+// copied reports losses that no copy on the device has. had is what was there before.
+func (r *booksRun) copied(d *reviewDevice, lost []auditlog.Entry, had ...store.Dataset) {
 	if len(lost) == 0 {
 		return
 	}
@@ -391,7 +401,7 @@ func (r *booksRun) copied(d *reviewDevice, lost []auditlog.Entry) {
 	for _, e := range lost {
 		// When only a removal is lost, what was removed is back, and there is nothing to keep.
 		removal := !slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return !c.Removed() })
-		if !have[e.ID] && !removal {
+		if !have[e.ID] && !removal && !allGone(e, had) {
 			r.books.fail("loss that is in no copy", "%s %s: %s", r.when(), d.devID, e.Command)
 		}
 	}
@@ -521,7 +531,7 @@ func (r *booksRun) chosen(i int, how settings.Resolution, c settings.Conflict, l
 	if st.Settled == nil {
 		r.books.fail("choice without a report", "%s %s: %s", r.when(), d.devID, how)
 	} else {
-		r.copied(d, r.gone(i, "the report after "+string(how), sides, now, st.Settled.Dropped))
+		r.copied(d, r.gone(i, "the report after "+string(how), sides, now, st.Settled.Dropped), sides.local, sides.server)
 		if how == settings.ResolveCombine && formatDroppedList(c.CombineDrops) != formatDroppedList(st.Settled.Dropped) {
 			r.books.fail("report that is not what was shown before", "%s %s: %s, then %s", r.when(), d.devID, formatDroppedList(c.CombineDrops), formatDroppedList(st.Settled.Dropped))
 		}
