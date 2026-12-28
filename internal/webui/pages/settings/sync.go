@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -133,10 +134,13 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
-		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth} {
+		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun} {
 			if named := paidTwiceText(ctx, now, what); named != "" {
 				out.Answer = append(out.Answer, design.Say("web.settings.sync.twice."+string(what), design.Word("bills", named)))
-				if what == settings.TwiceBoth {
+				switch what {
+				case settings.TwiceSpare, settings.TwiceRun:
+					out.Links = append(out.Links, widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"})
+				case settings.TwiceBoth:
 					out.Links = append(out.Links, widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"})
 				}
 			}
@@ -361,6 +365,10 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 	if genericDiffKinds[dc.Kind] {
 		return i18n.T(ctx, "web.settings.sync.differs.kind."+dc.Kind)
 	}
+	if dc.Kind == "transfer" {
+		return i18n.T(ctx, "web.settings.sync.drop.transfer", i18n.Str("amount", design.AmountText(dc.Amount)), i18n.Str("name", dc.Name),
+			i18n.Str("day", design.DayAlone(ctx, dc.Day, time.Time{})))
+	}
 	if dc.Kind == "bulk" && dc.Count > 0 {
 		return message(ctx, "sync.drop.bulk", dc.Count)
 	}
@@ -404,7 +412,10 @@ func shortList(ctx context.Context, all []string) string {
 func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.Twice) string {
 	var out []string
 	for _, bill := range now.PaidTwice {
-		if bill.What == what {
+		if bill.What == what && (what == settings.TwiceSpare || what == settings.TwiceRun) {
+			out = append(out, i18n.T(ctx, "web.settings.sync.twice.move", i18n.Str("amount", design.AmountText(bill.Amount)),
+				i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
+		} else if bill.What == what {
 			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
 		}
 	}

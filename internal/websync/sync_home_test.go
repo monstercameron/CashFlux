@@ -591,10 +591,13 @@ func (r *homeRun) asOne() []string {
 	}
 	for i, order := range orders {
 		if r.again {
-			order = append(slices.Clone(order), homeStep{at: -1, undoes: -1, what: "opens the app at the end", do: homeRoutine, when: r.first.AddDate(0, 0, r.day).Add(r.hour + slices.Max(r.skew))})
+			order = slices.Clone(order)
+			for _, skew := range r.skew { // as the devices do, one after another and each with its clock
+				order = append(order, homeStep{at: -1, undoes: -1, what: "opens the app at the end", do: homeRoutine, when: r.first.AddDate(0, 0, r.day).Add(r.hour + skew)})
+			}
 		}
 		want, refused := r.alone(order)
-		diff := homeDiff(got, want)
+		diff := r.allowed(homeDiff(got, want), refused)
 		if len(diff) == 0 {
 			return nil
 		}
@@ -610,6 +613,33 @@ func (r *homeRun) asOne() []string {
 		}
 	}
 	return best
+}
+
+var homeDate = regexp.MustCompile(`"date":"[^"]*"`)
+
+// allowed takes out of the differences what is right although one device does it in another way.
+func (r *homeRun) allowed(diff, refused []string) (out []string) {
+	sameButDate := func(x string) bool {
+		sync, one, both := strings.Cut(x, "\n      one  ")
+		_, sync, _ = strings.Cut(sync, "\n      sync ")
+		return both && homeDate.ReplaceAllString(sync, "") == homeDate.ReplaceAllString(one, "")
+	}
+	told := true
+	for i := range r.devs {
+		told = told && strings.Contains(r.paidTwice(i), " "+string(settings.TwiceSpare))
+	}
+	pays := slices.ContainsFunc(refused, func(x string) bool { return strings.Contains(x, " pay bill ") })
+	for _, x := range diff {
+		switch {
+		case told && strings.HasPrefix(x, "only after the sync: ") && strings.HasSuffix(x, " a monthly transfer"):
+			// It moved spare money that one device would have moved for the other month, and everybody was told.
+		case pays && strings.Contains(x, `"source":"recurring"`) && sameButDate(x):
+			// Somebody pressed Pay before the day came: the payment has that day, in whatever order the devices are taken.
+		default:
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // otherStory notes why one device cannot do what the devices did apart. These are questions of meaning and not of money:

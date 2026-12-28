@@ -189,7 +189,7 @@ type Sync struct {
 	lastReplacedNames    []settings.DroppedChange
 	lastSettled          *settings.SyncSettled
 	foundPaidTwice       []settings.PaidTwice // by the sync that runs, see notePaidTwice
-	lastPaidTwice        []settings.PaidTwice
+	lastPaidTwice        []settings.PaidTwice // since the app was opened
 	resolving            bool
 	lastReason           string
 	devices              []settings.SyncDevice
@@ -2223,9 +2223,12 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 		if snap.Arrived > 0 {
 			s.lastArrived = snap.Arrived
 		}
-		if len(s.foundPaidTwice) > 0 {
-			s.lastPaidTwice, s.foundPaidTwice = s.foundPaidTwice, nil
+		for _, found := range s.foundPaidTwice { // what an earlier sync said may not have been read yet
+			if !slices.Contains(s.lastPaidTwice, found) {
+				s.lastPaidTwice = append(s.lastPaidTwice, found)
+			}
 		}
+		s.foundPaidTwice = nil
 		if pendingSettled != nil {
 			s.lastSettled = pendingSettled
 			s.lastReplaced = 0

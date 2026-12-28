@@ -115,7 +115,11 @@ func (r *homeRun) paidTwice(dev int) string {
 	r.devs[dev].must("status", err)
 	var out []string
 	for _, x := range st.PaidTwice {
-		out = append(out, fmt.Sprintf("%s %s %s", x.Name, x.Due.Format(time.DateOnly), x.What))
+		told := fmt.Sprintf("%s %s %s", x.Name, x.Due.Format(time.DateOnly), x.What)
+		if x.Amount.Amount != 0 {
+			told += fmt.Sprintf(" %d", x.Amount.Amount)
+		}
+		out = append(out, told)
 	}
 	return strings.Join(out, ", ")
 }

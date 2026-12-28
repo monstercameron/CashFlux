@@ -13,7 +13,7 @@
 (* A booking has the same id on every device, so that two of them are one. *)
 (* It is one of a person when Pay was pressed on any of them, also when    *)
 (* that of the app came to the server first and the command of the person  *)
-(* is no longer in the history (alsoPressed), and also when that of the    *)
+(* is no longer in the history (noteOf), and also when that of the         *)
 (* app gave way before (pressedSince).                                     *)
 (*                                                                         *)
 (* GivesWay, AlsoTheirs, PeopleStay, Remembers and Tells switch the guards *)

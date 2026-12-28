@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 )
@@ -74,6 +75,10 @@ func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset)
 	auditlog.Sort(sorted)
 	out := make([]settings.DroppedChange, 0, len(sorted))
 	for _, e := range sorted {
+		transfers, all := droppedTransfers(e, datasets...)
+		if out = append(out, transfers...); all {
+			continue
+		}
 		dc := describeDroppedEntry(e, datasets...)
 		if dc.Kind == "" && dc.Name == "" {
 			continue
@@ -81,6 +86,33 @@ func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset)
 		out = append(out, dc)
 	}
 	return out
+}
+
+// droppedTransfers describes the transfers that a command made, each with its amount and its day: somebody may have made
+// it at the bank as well. all says that it added no other payments, apart from the interest of a loan that goes with them.
+func droppedTransfers(e auditlog.Entry, datasets ...store.Dataset) (out []settings.DroppedChange, all bool) {
+	if len(e.Undoes) > 0 || e.Command == "recurring.pay" || e.Command == "recurring.postDue" || e.Command == "documents.add" {
+		return nil, false // these name a bill or a file
+	}
+	all = true
+	for _, c := range e.Changes {
+		if c.Table != "transactions" || !c.Added() {
+			continue
+		}
+		for _, ds := range datasets {
+			at := slices.IndexFunc(ds.Transactions, func(t domain.Transaction) bool { return t.ID == c.ID })
+			if at < 0 {
+				continue
+			}
+			t := ds.Transactions[at]
+			if all = all && (t.IsTransfer() || repay.IsShare(t.AccountID, t.ID)); t.IsTransfer() && t.Amount.IsNegative() {
+				out = append(out, settings.DroppedChange{Kind: "transfer", Name: lookupRecordName("accounts", t.TransferAccountID, datasets...),
+					Amount: t.Amount.Abs(), Day: t.Date})
+			}
+			break
+		}
+	}
+	return out, all && len(out) > 0
 }
 
 func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.DroppedChange {
@@ -464,7 +496,7 @@ func (s *Sync) arrived(beforeRaw, afterRaw []byte) (dropped []settings.DroppedCh
 		known[e.ID] = true
 	}
 	news := slices.DeleteFunc(slices.Clone(after.AuditEntries), func(e auditlog.Entry) bool { return known[e.ID] })
-	s.notePaidTwice(syncengine.PaidTwiceIn(news, &after))
+	s.notePaidTwice(append(syncengine.PaidTwiceIn(news, &after), syncengine.SpareTwiceIn(news, &after)...))
 	return droppedBySnapshot(before, after, s.o.Now())
 }
 
@@ -476,7 +508,7 @@ func (s *Sync) notePaidTwice(found []syncengine.PaidTwice) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, one := range found {
-		told := settings.PaidTwice{Name: one.Name, Due: one.Due, What: settings.Twice(one.What)}
+		told := settings.PaidTwice{Name: one.Name, Due: one.Due, What: settings.Twice(one.What), Amount: one.Amount}
 		if !slices.Contains(s.foundPaidTwice, told) {
 			s.foundPaidTwice = append(s.foundPaidTwice, told)
 		}

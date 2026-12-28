@@ -257,7 +257,7 @@ func settleWorkedOut(local, remote []store.RecordChange, colliding map[RecordKey
 		booked = bookedInChanges(local, remote)
 	}
 	for _, k := range sortedRecordKeys(colliding) {
-		if k.Table != goalTable && !isBillMatch(k) && !booked.mine[k] && !booked.theirs[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
+		if k.Table != goalTable && !isBillMatch(k) && !isRunValue(k) && !booked.mine[k] && !booked.theirs[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
 			continue
 		}
 		if mine == nil {
@@ -267,9 +267,11 @@ func settleWorkedOut(local, remote []store.RecordChange, colliding map[RecordKey
 		switch {
 		case !both: // an account that is gone, see lostAccounts
 			continue
+		case isRunValue(k) && !laterValue(k.ID, own.After, there[k].After):
+			rewrite[k] = nil
 		case mine[k] != 0 && (theirs[k] != dayCame || mine[k] == dayCame):
 			rewrite[k] = nil
-		case theirs[k] != 0:
+		case theirs[k] != 0 || isRunValue(k):
 			rewrite[k] = &store.RecordChange{Table: k.Table, ID: k.ID, Before: there[k].After, After: own.After}
 			skip[k] = true
 		default:

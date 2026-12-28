@@ -236,8 +236,15 @@ func (b *books) read(ds store.Dataset) {
 	for _, x := range ds.Transactions {
 		name("transactions", x.ID, x.Payee, x.Desc)
 	}
+	accounts := map[string]string{}
 	for _, x := range ds.Accounts {
 		name("accounts", x.ID, x.Name)
+		accounts[x.ID] = x.Name
+	}
+	for _, x := range ds.Transactions {
+		if x.IsTransfer() && x.Amount.IsNegative() {
+			name("transfer to", x.ID, accounts[x.TransferAccountID])
+		}
 	}
 	for _, x := range ds.Budgets {
 		name("budgets", x.ID, x.Name, cats[x.CategoryID])
@@ -912,6 +919,11 @@ func recordsOf(ds store.Dataset) map[recordRef]string {
 
 // calls reports whether a line in the list of what is gone can stand for this command.
 func (b *books) calls(line settings.DroppedChange, e auditlog.Entry) bool {
+	if line.Kind == "transfer" { // it names the account that got the money, with the amount
+		return line.Amount.IsPositive() && slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool {
+			return c.Added() && b.names[recordRef{"transfer to", c.ID}][line.Name]
+		})
+	}
 	kinds := []string{e.Action, "updated", "bulk"}
 	switch {
 	case len(e.Undoes) > 0:

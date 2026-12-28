@@ -235,7 +235,7 @@ func bookingsOf(ds *store.Dataset, entries []auditlog.Entry, entered map[string]
 	}
 	pressed, linked := map[string]bool{}, map[string]bool{}
 	for _, e := range ds.AuditEntries {
-		if e.Command == repairCommand && len(e.Changes) == 0 { // see alsoPressed
+		if e.Command == repairCommand && len(e.Changes) == 0 { // see noteOf
 			pressed[e.EntityID] = true
 		} else if e.Command == payCommand {
 			for _, c := range e.Changes {

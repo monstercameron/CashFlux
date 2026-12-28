@@ -4,6 +4,7 @@ package syncengine
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -18,7 +19,7 @@ import (
 // that did nothing else goes. own are the commands that
 // only this side knew, others those that only the other one did, and unsent those of own that are not on the server.
 func forgetGivenWay(ds *store.Dataset, own, others, unsent []auditlog.Entry, theirPaid string) ([]store.RecordChange, error) {
-	matches, err := forgetMatches(ds, own, others)
+	matches, err := forgetMatches(ds, own, others, entryIDs(unsent))
 	if err != nil {
 		return nil, err
 	}
@@ -29,34 +30,20 @@ func forgetGivenWay(ds *store.Dataset, own, others, unsent []auditlog.Entry, the
 	return append(matches, postings...), nil
 }
 
-// forgetMatches does it for the matches and for the payments that two imports booked.
-func forgetMatches(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.RecordChange, error) {
-	type making struct{ entry, after string }
-	made, booked := map[RecordKey][]making{}, map[RecordKey]map[string]bool{}
-	for _, entries := range commands {
-		for _, e := range entries {
-			byApp := workedOutChanges(e)
-			for _, c := range e.Changes {
-				k := RecordKey{Table: c.Table, ID: c.ID}
-				switch {
-				case byApp[k] != 0 && isBillMatch(k):
-				case k.Table == transactionTable && c.Added() && e.Command == importCommand && len(e.Undoes) == 0:
-					if booked[k] == nil {
-						booked[k] = map[string]bool{}
-					}
-					booked[k][c.After] = true
-				default:
-					continue
-				}
-				made[k] = append(made[k], making{e.ID, c.After})
+// forgetMatches does it for the matches, and for what two imports booked or two runs of the app made.
+func forgetMatches(ds *store.Dataset, own, others []auditlog.Entry, unsent map[string]bool) ([]store.RecordChange, error) {
+	made := map[RecordKey][]making{}
+	for _, e := range slices.Concat(own, others) {
+		byApp, ofRun := workedOutChanges(e), madeBy(e)
+		for _, c := range e.Changes {
+			k := RecordKey{Table: c.Table, ID: c.ID}
+			booked := k.Table == transactionTable && c.Added() && e.Command == importCommand && len(e.Undoes) == 0
+			if booked || byApp[k] != 0 && isBillMatch(k) || slices.Contains(ofRun, k) {
+				made[k] = append(made[k], making{e, c.After})
 			}
 		}
 	}
-	for k, contents := range booked {
-		if len(contents) < 2 { // only one import booked it
-			delete(made, k)
-		}
-	}
+	maps.DeleteFunc(made, func(k RecordKey, all []making) bool { return len(all) < 2 && !isBillMatch(k) })
 	if len(made) == 0 {
 		return nil, nil
 	}
@@ -76,17 +63,20 @@ func forgetMatches(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.Rec
 			}
 		}
 	}
+	mine, theirs := entryIDs(own), entryIDs(others)
 	forgotten := map[string]map[RecordKey]bool{} // by entry
 	for k, all := range made {
+		stays := theOneThatStays(all, now[k], unsent)
 		for _, one := range all {
-			if is, there := now[k]; !there || is == one.after {
+			if _, there := now[k]; !there || one.by.ID == stays {
 				continue
 			}
-			with, wentOn := []string{one.entry}, false
+			with, wentOn := []string{one.by.ID}, false
 			for _, later := range after[k] {
-				if later.Before == one.after {
+				apart := mine[one.by.ID] && theirs[later.entry.ID] || theirs[one.by.ID] && mine[later.entry.ID]
+				if later.Before == one.after && !apart { // both can have made the very same
 					with = append(with, later.entry.ID)
-					wentOn = wentOn || !later.Removed() || !slices.Contains(later.entry.Undoes, one.entry)
+					wentOn = wentOn || !later.Removed() || !slices.Contains(later.entry.Undoes, one.by.ID)
 				}
 			}
 			if wentOn {
@@ -107,6 +97,30 @@ func forgetMatches(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.Rec
 		})
 		return gone != nil
 	})
+}
+
+// making is a command that made a record, and what the history says it was then.
+type making struct {
+	by    auditlog.Entry
+	after string
+}
+
+// theOneThatStays returns the id of the command whose record is there now. When all of them made the same, it is one that
+// the others have already.
+func theOneThatStays(all []making, now string, unsent map[string]bool) string {
+	var first *auditlog.Entry
+	for _, one := range all {
+		if one.after != now {
+			continue
+		}
+		if first == nil || unsent[first.ID] && !unsent[one.by.ID] || unsent[first.ID] == unsent[one.by.ID] && first.Later(one.by) {
+			first = &one.by
+		}
+	}
+	if first == nil {
+		return ""
+	}
+	return first.ID
 }
 
 // rewriteEntries corrects entries of the history with to, which says whether it did. An entry that has no changes
@@ -160,6 +174,16 @@ func contentsOf[T any](ds *store.Dataset, of map[RecordKey]T) (map[RecordKey]str
 	}
 	for _, t := range ds.Transactions {
 		if err := add(RecordKey{Table: transactionTable, ID: t.ID}, t); err != nil {
+			return nil, err
+		}
+	}
+	for _, task := range ds.Tasks {
+		if err := add(RecordKey{Table: taskTable, ID: task.ID}, task); err != nil {
+			return nil, err
+		}
+	}
+	for _, run := range ds.WorkflowRuns {
+		if err := add(RecordKey{Table: workflowRunTable, ID: run.ID}, run); err != nil {
 			return nil, err
 		}
 	}

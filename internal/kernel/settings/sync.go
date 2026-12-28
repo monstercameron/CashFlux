@@ -143,7 +143,7 @@ type SyncStatus struct {
 	// Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
 	Settled *SyncSettled
 	// PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
-	// payment on another one, from the last sync that found any.
+	// payment on another one, and transfers that the app made on two. They are those that were found since the app was opened.
 	PaidTwice []PaidTwice
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
@@ -234,6 +234,9 @@ type DroppedChange struct {
 	Name string
 	// Count is how many records a bulk command touched when more than one.
 	Count int
+	// Amount and Day are those of a transfer, Kind "transfer". Then Name is the account that got the money.
+	Amount money.Money
+	Day    time.Time
 }
 
 // SyncSettled summarizes the last conflict choice resolved on this device.
@@ -252,6 +255,9 @@ type PaidTwice struct {
 	// Due is the day on which it is due.
 	Due  time.Time
 	What Twice
+	// Amount is only there for TwiceSpare and TwiceRun. Then Name is the account that the money came from, and Due the day
+	// of the transfer.
+	Amount money.Money
 }
 
 // Twice says what became of the two payments.
@@ -264,6 +270,12 @@ const (
 	TwiceLess Twice = "less"
 	// TwiceBoth means that people made both and both are there. The page Duplicates lists them.
 	TwiceBoth Twice = "both"
+	// TwiceSpare is no bill: two devices moved spare money for different months without knowing of each other, so that
+	// too much can have been moved.
+	TwiceSpare Twice = "spare"
+	// TwiceRun is no bill either: two devices made the same transfer by themselves, on other days or of other amounts. One
+	// of the two is there, and this is the other one.
+	TwiceRun Twice = "run"
 )
 
 // Difference is one record with two versions.

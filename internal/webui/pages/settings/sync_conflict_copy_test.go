@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -332,13 +333,7 @@ func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
 func TestABillThatTwoDevicesPaidIsNamed(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	due := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
-	texts, err := language.Read("es")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundle := i18n.NewBundle("es")
-	bundle.AddCatalog("es", texts.Catalog())
-	spanish := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	spanish := inSpanish(t)
 	for what, want := range map[settings.Twice]struct{ says, spanish string }{
 		settings.TwiceGone: {"The one that was entered stays, and the one from CashFlux is gone.", "Se queda el que se anotó"},
 		settings.TwiceLess: {"CashFlux now only adds what is left to pay.", "solo añade lo que falta por pagar"},
@@ -365,4 +360,67 @@ func TestABillThatTwoDevicesPaidIsNamed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Two devices made the same transfer by themselves, or moved the spare money of two months. The page names each transfer
+// with its amount and its day, says what became of it, and leads to Transactions.
+func TestTransfersOfTwoDevicesAreNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
+	spanish := inSpanish(t)
+	for what, want := range map[settings.Twice]struct{ says, spanish string }{
+		settings.TwiceRun:   {"The one that was synced first stays, or the one that somebody has changed since. This one is gone:", "Se queda la que se sincronizó primero"},
+		settings.TwiceSpare: {"All of these transfers are there, so more can have been moved than you wanted.", "puede haberse movido más de lo que querías"},
+	} {
+		t.Run(string(what), func(t *testing.T) {
+			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+				f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+					{Name: "Checking", Due: day, What: what, Amount: money.New(25_00, "USD")},
+					{Name: "Wages", Due: day.AddDate(0, 0, -5), What: what, Amount: money.New(1_234_56, "USD")},
+				}})
+			})
+			s.WaitFor("what became of the transfers", has(s, want.says))
+			text := s.Text()
+			for _, move := range []string{"$25 from Checking (", "$1,234.56 from Wages ("} {
+				if !strings.Contains(text, move) {
+					t.Errorf("%q is not named: %s", move, text)
+				}
+			}
+			if strings.Contains(text, "View duplicates") || len(s.QueryAll(`a[href="/transactions"]`)) == 0 {
+				t.Errorf("the page does not lead to Transactions: %s", text)
+			}
+			got := i18n.T(spanish, "web.settings.sync.twice."+string(what), i18n.Str("bills", "25 US$ de Nómina (20 dic)"))
+			if !strings.Contains(got, want.spanish) || !strings.Contains(got, "25 US$ de Nómina (20 dic)") {
+				t.Errorf("in Spanish: %q", got)
+			}
+		})
+	}
+}
+
+// A transfer that goes when a person chooses is named with its amount and its day: it may have been made at the bank.
+func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{ID: "c-transfer", CombineDrops: []settings.DroppedChange{
+			{Kind: "transfer", Name: "Savings", Amount: money.New(300_00, "USD"), Day: time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)},
+		}}
+	})
+	s.Find("button", "Choose").Click()
+	s.WaitFor("the transfer", has(s, "Transfer: $300 to Savings ("))
+	got := i18n.T(inSpanish(t), "web.settings.sync.drop.transfer", i18n.Str("amount", "300 US$"), i18n.Str("name", "Ahorros"), i18n.Str("day", "12 dic"))
+	if got != "Transferencia: 300 US$ a Ahorros (12 dic)" {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
+func inSpanish(t *testing.T) context.Context {
+	t.Helper()
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", texts.Catalog())
+	return i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
 }

@@ -313,7 +313,7 @@ func forgetPostings(ds *store.Dataset, own, others []auditlog.Entry, theirPaid s
 				if instead != nil {
 					changes = append(changes, *instead)
 				} else if _, _, booked := bills.BookedOf(k.ID); booked && e.Command == payCommand {
-					pressed = append(pressed, alsoPressed(*e, k.ID))
+					pressed = append(pressed, noteOf(*e, k))
 				}
 			} else if k == paid && known && step.other {
 				changes = append(changes, step.changes...)
@@ -343,12 +343,13 @@ func forgetPostings(ds *store.Dataset, own, others []auditlog.Entry, theirPaid s
 	return out, nil
 }
 
-// alsoPressed notes that somebody pressed Pay for a due date that is booked with the entry of another device, so that
-// giveWay treats it as a payment of a person, whichever of the two came to the server first. The note changes nothing.
-func alsoPressed(e auditlog.Entry, booked string) auditlog.Entry {
+// noteOf is an entry of sync itself about a record that a command made, for the devices that get it. It changes nothing. That
+// somebody pressed Pay for a due date that is booked with the entry of another device is noted, so that giveWay treats it
+// as a payment of a person, whichever of the two came to the server first. See also spareTwice.
+func noteOf(e auditlog.Entry, k RecordKey) auditlog.Entry {
 	return auditlog.Entry{
-		ID: repairID(auditlog.RecordChange{Table: valueTable, ID: booked, After: e.ID}, 0), At: e.At, Actor: "system", Action: "updated",
-		MemberID: e.MemberID, MemberName: e.MemberName, EntityType: valueTable, EntityID: booked, Summary: e.Summary,
+		ID: repairID(auditlog.RecordChange{Table: k.Table, ID: k.ID, After: e.ID}, 0), At: e.At, Actor: "system", Action: "updated",
+		MemberID: e.MemberID, MemberName: e.MemberName, EntityType: k.Table, EntityID: k.ID, Summary: e.Summary,
 		Command: repairCommand, Needs: "app",
 	}
 }

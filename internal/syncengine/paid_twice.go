@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -19,6 +20,8 @@ type PaidTwice struct {
 	Name string
 	Due  time.Time // as the bill names it
 	What Twice
+	// Amount is what was moved, for SpareTwice and RunGone. Then Name is the account that it came from, and Due the day.
+	Amount money.Money
 }
 
 // Twice says what became of the two payments.
@@ -31,6 +34,10 @@ const (
 	OwnLess Twice = "less"
 	// BothStay means that people made both, with Pay and by hand. Duplicates lists them.
 	BothStay Twice = "both"
+	// SpareTwice means that two sides moved spare money for different months without knowing of each other.
+	SpareTwice Twice = "spare"
+	// RunGone means that two sides made the same transfer by themselves, and that this one of the two is gone.
+	RunGone Twice = "run"
 )
 
 // told is a PaidTwice with the name of its bill.

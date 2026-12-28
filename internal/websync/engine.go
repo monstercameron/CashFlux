@@ -541,17 +541,26 @@ func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units cur
 			}
 		}
 	}
+	var replaced []syncengine.PaidTwice
+	if syncengine.HasRuns(changes) {
+		before, err := l.s.o.App.Store().Snapshot()
+		if err != nil {
+			return fmt.Errorf("read the household before a sync: %w", err)
+		}
+		replaced = syncengine.RunsReplacedIn(changes, &before)
+	}
 	if err := l.apply(func(base uint64) (uint64, error) {
 		return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
 	}); err != nil {
 		return err
 	}
+	l.s.notePaidTwice(replaced)
 	if repairs := syncengine.RepairsIn(changes); len(repairs) > 0 {
 		ds, err := l.s.o.App.Store().Snapshot()
 		if err != nil {
 			return fmt.Errorf("read the household after a sync: %w", err)
 		}
-		l.s.notePaidTwice(syncengine.PaidTwiceIn(repairs, &ds))
+		l.s.notePaidTwice(append(syncengine.PaidTwiceIn(repairs, &ds), syncengine.SpareTwiceIn(repairs, &ds)...))
 	}
 	return nil
 }

@@ -673,15 +673,19 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
+	// A command that was sent and that another device dropped since is sent again with the result.
+	unsent := onlyIn(mergedDS.AuditEntries, serverDS.AuditEntries)
+	runRepairs, twice, err := repairRuns(mergedDS, own, others, recordIn(localDS), recordIn(serverDS), there, unsent)
+	if err != nil {
+		return nil, nil, err
+	}
 	weekRepairs, err := repairWeeks(mergedDS, refTime)
 	if err != nil {
 		return nil, nil, err
 	}
-	// A command that was sent and that another device dropped since is sent again with the result.
-	unsent := onlyIn(mergedDS.AuditEntries, serverDS.AuditEntries)
 	forgotten, err := forgetGivenWay(mergedDS, own, others, unsent, serverDS.KV[bills.PaidKey])
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, weekRepairs, forgotten), way.twice, nil
+	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten), append(way.twice, twice...), nil
 }

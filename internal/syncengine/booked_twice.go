@@ -93,13 +93,20 @@ func bookedByBoth(mine, theirs []auditlog.Entry, here, there func(id string) (js
 	return out
 }
 
-// madeByBoth returns the payments that both sides booked, from a file or because a bill was due.
-func madeByBoth(mine, theirs []auditlog.Entry, here, there func(id string) (json.RawMessage, error)) bothSides {
+// madeByBoth returns the payments that both sides booked, from a file or because a bill was due, and what the app did on
+// both by itself, see runs.go.
+func madeByBoth(mine, theirs []auditlog.Entry, here, there sideReader) bothSides {
 	var out bothSides
-	for k := range bookedByBoth(mine, theirs, here, there) {
+	payment := func(of sideReader) func(string) (json.RawMessage, error) {
+		return func(id string) (json.RawMessage, error) { return of(RecordKey{Table: transactionTable, ID: id}) }
+	}
+	for k := range bookedByBoth(mine, theirs, payment(here), payment(there)) {
 		out.add(k, true, true)
 	}
-	out.addPostings(onlyIn(mine, theirs), onlyIn(theirs, mine))
+	did, theyDid := onlyIn(mine, theirs), onlyIn(theirs, mine)
+	out.addPostings(did, theyDid)
+	out.addSameRuns(did, theyDid, here, there)
+	out.addMarks(did, theyDid)
 	return out
 }
 
@@ -108,43 +115,23 @@ func bookedInChanges(local, remote []store.RecordChange) bothSides {
 	here, there := lastChanges(local), lastChanges(remote)
 	mine, _ := parseAddedAudits(here)
 	theirs, _ := parseAddedAudits(there)
-	last := func(of map[RecordKey]store.RecordChange) func(string) (json.RawMessage, error) {
-		return func(id string) (json.RawMessage, error) {
-			return of[RecordKey{Table: transactionTable, ID: id}].After, nil
-		}
-	}
-	return madeByBoth(mine, theirs, last(here), last(there))
+	return madeByBoth(mine, theirs, recordAfter(here), recordAfter(there))
 }
 
 // bookedInDatasets is madeByBoth for two whole households.
 func bookedInDatasets(local, server store.Dataset) bothSides {
-	last := func(ds store.Dataset) func(string) (json.RawMessage, error) {
-		var at map[string]int
-		return func(id string) (json.RawMessage, error) {
-			if at == nil {
-				at = make(map[string]int, len(ds.Transactions))
-				for i, t := range ds.Transactions {
-					at[t.ID] = i
-				}
-			}
-			if i, ok := at[id]; ok {
-				return json.Marshal(ds.Transactions[i])
-			}
-			return nil, nil
-		}
-	}
-	return madeByBoth(local.AuditEntries, server.AuditEntries, last(local), last(server))
+	return madeByBoth(local.AuditEntries, server.AuditEntries, recordIn(local), recordIn(server))
 }
 
 // givesWay is workedOutChanges with what both sides booked and gives way on the side of the entry.
 func givesWay(e auditlog.Entry, booked map[RecordKey]bool) map[RecordKey]workedOut {
 	out := workedOutChanges(e)
 	posts := postsBills(e)
-	if e.Command != importCommand && !posts || len(e.Undoes) > 0 || len(booked) == 0 {
+	if e.Command != importCommand && !posts && !runCommands[e.Command] || len(e.Undoes) > 0 || len(booked) == 0 {
 		return out
 	}
 	for _, c := range e.Changes {
-		if k := (RecordKey{Table: c.Table, ID: c.ID}); booked[k] && (c.Added() || posts && c.Table == recurringTable) {
+		if k := (RecordKey{Table: c.Table, ID: c.ID}); booked[k] && (c.Added() || posts && c.Table == recurringTable || marksOnly(e, c)) {
 			if out == nil {
 				out = map[RecordKey]workedOut{}
 			}

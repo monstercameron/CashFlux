@@ -1188,19 +1188,21 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, err
 	}
 	repaired = append(repaired, gaveWay...)
-	if e.cfg.OnPaidTwice != nil && len(way.twice) > 0 {
-		e.cfg.OnPaidTwice(way.twice)
+	waits, _ := parseAddedAudits(lastChanges(unsent))
+	runs, twice, err := repairRuns(&ds, did, theyDid, recordAfter(lastChanges(own)), recordAfter(lastChanges(others)), stay, waits)
+	if err != nil {
+		return nil, err
 	}
+	e.tellPaidTwice(append(way.twice, twice...))
 	workedOut, sides, err := workOutAgain(&ds, here, there, did, theyDid, stay, way.gone)
 	if err != nil {
 		return nil, err
 	}
-	repaired = append(repaired, workedOut...)
 	loanCh, err := repairLoans(&ds, e.cfg.Now(), sides...)
 	if err != nil {
 		return nil, err
 	}
-	repaired = append(repaired, loanCh...)
+	repaired = slices.Concat(repaired, workedOut, loanCh)
 	if changesTouchBillDebts(applied) {
 		billCh, err := repairBillDebts(&ds)
 		if err != nil {
@@ -1220,12 +1222,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		}
 		repaired = append(repaired, goalCh...)
 	}
-	waits, _ := parseAddedAudits(lastChanges(unsent))
 	forgotten, err := forgetGivenWay(&ds, did, theyDid, waits, theirPaidList(ds, own, others))
 	if err != nil {
 		return nil, err
 	}
-	repaired = append(repaired, forgotten...)
+	repaired = slices.Concat(repaired, runs, forgotten)
 	if len(repaired) == 0 {
 		return nil, nil
 	}
@@ -1233,6 +1234,12 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, fmt.Errorf("apply post-receive repairs: %w", err)
 	}
 	return repaired, nil
+}
+
+func (e *Engine) tellPaidTwice(found []PaidTwice) {
+	if e.cfg.OnPaidTwice != nil && len(found) > 0 {
+		e.cfg.OnPaidTwice(found)
+	}
 }
 
 // theirPaidList returns the list of what is paid as the others have it. ds is after both.
