@@ -66,19 +66,41 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	return kernel.Put(tx, kernel.TxnLinks, next)
 }
 
-// RuleGroup says that a payment would be part of two purchases.
+// RuleGroup says that a payment, whose name and day it has, would be part of two purchases.
 const RuleGroup = "transactions.rule.group"
 
-// oneGroup finds two purchases that share a payment. Money back needs no such rule: the id
-// of its link is made of the payment, so there is never a second one.
-var oneGroup = kernel.Twins(kernel.TxnLinks, func(a, b domain.TxnLink) bool {
-	return a.Kind == domain.TxnLinkOrderGroup && slices.ContainsFunc(a.TxnIDs, func(id string) bool {
+// shared returns a payment that two purchases have in common, or "".
+func shared(a, b domain.TxnLink) string {
+	if a.Kind != domain.TxnLinkOrderGroup {
+		return ""
+	}
+	i := slices.IndexFunc(a.TxnIDs, func(id string) bool {
 		_, grouped := txnlinks.GroupOf(id, []domain.TxnLink{b})
 		return grouped
 	})
-}, func(_, _ domain.TxnLink) kernel.Problem {
-	return kernel.Problem{Field: "transactions", Code: RuleGroup}
+	if i < 0 {
+		return ""
+	}
+	return a.TxnIDs[i]
+}
+
+var twoGroups = kernel.Twins(kernel.TxnLinks, func(a, b domain.TxnLink) bool { return shared(a, b) != "" }, func(a, b domain.TxnLink) kernel.Problem {
+	return kernel.Problem{Field: "transactions", Code: RuleGroup, Args: []any{shared(a, b)}}
 })
+
+// oneGroup finds two purchases that share a payment, and names it. Money back needs no such rule: the id
+// of its link is made of the payment, so there is never a second one.
+func oneGroup(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	found, err := twoGroups(r, touched)
+	for i := range found {
+		payment, _, failed := kernel.Get(r, kernel.Transactions, found[i].Problem.Args[0].(string))
+		if failed != nil {
+			return nil, failed
+		}
+		found[i].Problem.Args = called(payment)
+	}
+	return found, err
+}
 
 func (b *books) linkRefund(tx *kernel.Tx, t domain.Transaction, otherID string) error {
 	other, err := kernel.Require(tx, kernel.Transactions, otherID)

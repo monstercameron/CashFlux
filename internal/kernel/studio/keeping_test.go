@@ -104,3 +104,23 @@ func TestAnUndoLeavesADamagedFigureAsItWas(t *testing.T) {
 		t.Errorf("refused for %q, although it was damaged before", got)
 	}
 }
+
+// A figure of an earlier version names one that there is not. Adding that one and undoing it leaves the old one as it
+// was, whatever else came since, but not a figure that uses it since.
+func TestAnUndoLeavesAnOldUseWithoutAFigureAsItWas(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Molecules, domain.Molecule{Name: "bad", Title: "Bad", Formula: "base * 2"})
+	add := func(name, formula string) kernel.Receipt {
+		return h.done(t)(h.AddFigure(t.Context(), studio.FigureDraft{Name: name, Title: name, Formula: formula}))
+	}
+	base := add("base", "income / 2")
+	add("other", "income")
+	later := add("above", "base * 3")
+	if got := h.breaks(t, base.EntryID); got != studio.RuleUsed {
+		t.Errorf("a figure that came since would lose it: got %q", got)
+	}
+	h.done(t)(h.Undo(t.Context(), later))
+	if got := h.breaks(t, base.EntryID); got != "" {
+		t.Errorf("refused for %q, although the old figure had none before", got)
+	}
+}

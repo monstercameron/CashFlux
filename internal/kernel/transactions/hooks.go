@@ -21,7 +21,7 @@ func LateReactions() []kernel.Hook {
 // Invariants returns the rules every command must leave intact.
 func Invariants() []kernel.Hook {
 	return []kernel.Hook{
-		{Name: "transactions.money-back-income", Tables: moneyBackTables, Run: noIncomeOnMoneyBack},
+		kernel.Keep("transactions.money-back-income", moneyBackTables, noIncomeOnMoneyBack),
 		kernel.KeepOnUndo("transactions.links", []string{kernel.TxnLinks.Table()}, oneGroup),
 	}
 }

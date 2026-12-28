@@ -3,6 +3,10 @@
 package transactions
 
 import (
+	"cmp"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
@@ -160,34 +164,47 @@ func (f *moneyBackFollower) restore(id string, after *domain.Transaction) error 
 	return kernel.Put(f.tx, kernel.Transactions, next)
 }
 
-// noIncomeOnMoneyBack refuses what no reaction can mend: undoing a change after which money back would be
-// under a category that is for income by now.
-func noIncomeOnMoneyBack(tx *kernel.Tx) error {
-	kinds, err := moneyBackKinds(tx)
+// RuleMoneyBack says that money back, whose payment and day it has, would be in a category for income.
+const RuleMoneyBack = "transactions.rule.moneyBack"
+
+// noIncomeOnMoneyBack finds what no reaction can mend: an Undo after which money back would be under a category
+// that is for income by now.
+func noIncomeOnMoneyBack(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	categories, err := kernel.ByID(r, kernel.Categories)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	deltas, err := kernel.Deltas(tx, kernel.Transactions)
-	if err != nil {
-		return err
+	kinds := func(id string) (income, exists bool) {
+		category, exists := categories[id]
+		return category.Kind == domain.KindIncome, exists
 	}
-	for _, d := range deltas {
-		if d.After != nil && moneyback.Wrong(*d.After, kinds) {
-			return problem("category", ProblemMoneyBackIncome)
+	turned, payments := touched.IDs(kernel.Categories.Table()), touched.IDs(kernel.Transactions.Table())
+	var out []kernel.Breach
+	look := func(t domain.Transaction) {
+		for _, id := range moneyback.Unfit(t, kinds) {
+			if slices.Contains(payments, t.ID) || slices.Contains(turned, id) {
+				out = append(out, kernel.Breach{
+					Problem: kernel.Problem{Field: "category", Code: RuleMoneyBack, Args: append(called(t), categories[id].Name)},
+					Records: []kernel.RecordRef{kernel.RefOf(kernel.Transactions, t.ID), kernel.RefOf(kernel.Categories, id)},
+				})
+			}
 		}
 	}
-	turned, err := kindsChanged(tx)
-	if err != nil || !turned {
-		return err
+	if len(turned) > 0 {
+		err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error { look(t); return nil })
+		return out, err
 	}
-	all, err := kernel.List(tx, kernel.Transactions)
-	if err != nil {
-		return err
-	}
-	for _, t := range all {
-		if moneyback.Wrong(t, kinds) {
-			return problem("category", ProblemMoneyBackIncome)
+	for _, id := range payments {
+		if t, there, err := kernel.Get(r, kernel.Transactions, id); err != nil {
+			return nil, err
+		} else if there {
+			look(t)
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// called is how a message names a payment: by who it was to or from, and its day.
+func called(t domain.Transaction) []any {
+	return []any{cmp.Or(t.Payee, t.Desc), dateutil.CalendarDayUTC(t.Date)}
 }

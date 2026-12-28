@@ -126,3 +126,23 @@ func TestAnUndoKeepsTheFieldsThatAreUsed(t *testing.T) {
 		})
 	}
 }
+
+// A formula of an earlier version names a field that there is not. The field was added, and later the formula of
+// something else was changed. Undoing the first is no news to the old formula, but it is to one that came since.
+func TestAnUndoLeavesAnOldNameWithoutAFieldAsItWas(t *testing.T) {
+	f, api, _ := household(t)
+	flow := func(id, condition string) workflow.Workflow {
+		return workflow.Workflow{ID: id, Name: id, Condition: condition, Trigger: workflow.Trigger{Kind: workflow.TriggerManual}}
+	}
+	kerneltest.Seed(t, f, kernel.Workflows, flow("old", "cf_acct_rooms > 3"))
+	added := receipt(t)(api.AddField(t.Context(), settings.FieldDraft{ID: "new", For: "account", Name: "Rooms", Kind: settings.FieldNumber}))
+	put(t, f, kernel.Workflows, flow("other", "income > 3"))
+	later := put(t, f, kernel.Workflows, flow("later", "cf_acct_rooms > 5"))
+	if got := breaks(t, f, added.EntryID); got != settings.RuleFieldUsed {
+		t.Errorf("a formula that came since would lose the field: got %q", got)
+	}
+	receipt(t)(f.Undo(t.Context(), later))
+	if got := breaks(t, f, added.EntryID); got != "" {
+		t.Errorf("refused for %q, although the formula had no field before", got)
+	}
+}

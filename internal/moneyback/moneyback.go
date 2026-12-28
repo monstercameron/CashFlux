@@ -83,11 +83,25 @@ func KindsOf(categories []domain.Category) Kinds {
 
 // Wrong reports whether a payment is money back under an income category.
 func Wrong(t domain.Transaction, kinds Kinds) bool {
+	return len(Unfit(t, kinds)) > 0
+}
+
+// Unfit returns the ids of the income categories that a payment which is money back is under, each once.
+func Unfit(t domain.Transaction, kinds Kinds) []string {
 	if !t.IsMoneyBack() {
-		return false
+		return nil
 	}
-	is := func(id string) bool { income, _ := kinds(id); return income }
-	return is(t.CategoryID) || slices.ContainsFunc(t.Splits, func(line domain.CategorySplit) bool { return is(line.CategoryID) })
+	var out []string
+	add := func(id string) {
+		if income, _ := kinds(id); income && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	add(t.CategoryID)
+	for _, line := range t.Splits {
+		add(line.CategoryID)
+	}
+	return out
 }
 
 // Mend takes the income categories off a payment that is money back and adds them to what was taken off

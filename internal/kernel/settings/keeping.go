@@ -21,88 +21,55 @@ var twoFields = kernel.Twins(kernel.CustomFields, func(a, b customfields.Def) bo
 	return kernel.Problem{Field: "key", Code: RuleField, Args: []any{a.Label, b.Label}}
 })
 
-// keepFields refuses an Undo that takes away a field, its name in formulas or one of its choices while
-// something that came later uses it. When a form does this, it asks the same and takes the values along.
-func keepFields(tx *kernel.Tx) error {
-	if !tx.Undoing() {
-		return nil
-	}
-	deltas, err := kernel.Deltas(tx, kernel.CustomFields)
+// keepFields finds what still needs a field that is gone, its old name in formulas or a choice that it no
+// longer offers. When a form does this, it asks the same and takes the values along.
+func keepFields(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	before, err := kernel.Was(touched, kernel.CustomFields)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, d := range deltas {
-		if d.Before == nil {
-			continue
-		}
-		found, err := unkept(tx, *d.Before, d.After)
-		if err != nil {
-			return err
-		}
-		if err := tx.Refuse(found...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// unkept returns what uses a field that is gone or was changed. after is nil when it is gone.
-func unkept(tx *kernel.Tx, before customfields.Def, after *customfields.Def) ([]kernel.Breach, error) {
-	others, err := othersOf(tx, before.EntityType, before.ID)
+	fields, err := kernel.ByID(r, kernel.CustomFields)
 	if err != nil {
 		return nil, err
 	}
 	var out []kernel.Breach
-	field := kernel.RefOf(kernel.CustomFields, before.ID)
-	gone := (after == nil || after.Key != before.Key) && !sharesKey(others, before.Key)
-	if gone {
-		used, err := usedNames(tx)
+	for _, was := range before {
+		now, there := fields[was.ID]
+		others, err := othersOf(r, was.EntityType, was.ID)
 		if err != nil {
 			return nil, err
 		}
-		if used.has(before) {
-			formulas, err := changedFormulas(tx)
+		gone := (!there || now.Key != was.Key) && !sharesKey(others, was.Key)
+		found := func(record kernel.RecordRef, field, code string, args ...any) {
+			out = append(out, kernel.Breach{
+				Problem: kernel.Problem{Field: field, Code: code, Args: args},
+				Records: []kernel.RecordRef{kernel.RefOf(kernel.CustomFields, was.ID), record},
+			})
+		}
+		if gone {
+			used, err := usedNames(r)
 			if err != nil {
 				return nil, err
 			}
-			if formulas {
-				return nil, kernel.Breaks(kernel.Problem{Field: "key", Code: RuleFieldUsed, Args: []any{before.Label}})
+			for _, place := range used.places(was) {
+				found(place, "key", RuleFieldUsed, was.Label)
 			}
 		}
-	}
-	holder := holders[before.EntityType]
-	if holder == nil {
-		return nil, nil
-	}
-	err = holder.each(tx, func(record kernel.RecordRef, values map[string]any) {
-		if gone && values[before.Key] != nil {
-			out = append(out, kernel.Breach{
-				Problem: kernel.Problem{Field: "key", Code: RuleFieldFilled, Args: []any{before.Label}}, Records: []kernel.RecordRef{field, record}})
-		} else if after != nil {
-			if choice := unlisted(before, *after, values); choice != "" {
-				out = append(out, kernel.Breach{
-					Problem: kernel.Problem{Field: "choices", Code: RuleChoice, Args: []any{choice, before.Label}}, Records: []kernel.RecordRef{field, record}})
+		holder := holders[was.EntityType]
+		if holder == nil {
+			continue
+		}
+		if err := holder.each(r, func(record kernel.RecordRef, values map[string]any) {
+			if gone && values[was.Key] != nil {
+				found(record, "key", RuleFieldFilled, was.Label)
+			} else if there {
+				if choice := unlisted(was, now, values); choice != "" {
+					found(record, "choices", RuleChoice, choice, was.Label)
+				}
 			}
-		}
-	})
-	return out, err
-}
-
-// changedFormulas reports whether something that can hold a formula changed after what an Undo takes back.
-func changedFormulas(tx *kernel.Tx) (bool, error) {
-	since, err := tx.Since()
-	if err != nil {
-		return false, err
-	}
-	for _, table := range formulaTables {
-		if since.ChangedAny(table) {
-			return true, nil
+		}); err != nil {
+			return nil, err
 		}
 	}
-	for _, name := range []string{cardsKey, boardKey} {
-		if since.Changed(kernel.Values.Ref(name)) || since.Changed(kernel.SettingValues.Ref(name)) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return out, nil
 }

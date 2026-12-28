@@ -273,7 +273,7 @@ func TestUndoPutsNoMoneyBackUnderIncome(t *testing.T) {
 	}
 	now := dumpNonHistoryTables(t, t.Context(), app)
 	var invalid *kernel.InvalidError
-	if _, err := h.Kernel.Undo(t.Context(), moved); !errors.As(err, &invalid) || invalid.Problems[0].Code != transactions.ProblemMoneyBackIncome {
+	if _, err := h.Kernel.Undo(t.Context(), moved); !errors.As(err, &invalid) || invalid.Problems[0].Code != transactions.RuleMoneyBack {
 		t.Errorf("undo: %v", err)
 	}
 	assertTablesEqual(t, "after the refusal", now, dumpNonHistoryTables(t, t.Context(), app))

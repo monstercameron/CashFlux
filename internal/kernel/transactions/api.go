@@ -403,9 +403,6 @@ const (
 	ProblemTemplateTransfer = "transactions.problem.templateTransfer"
 	ProblemViewName         = "transactions.problem.viewName"
 	ProblemNothingChosen    = "transactions.problem.nothingChosen"
-
-	// ProblemMoneyBackIncome refuses an undo that would file money back under an income category.
-	ProblemMoneyBackIncome = "transactions.problem.moneyBackIncome"
 )
 
 // The notices commands give.

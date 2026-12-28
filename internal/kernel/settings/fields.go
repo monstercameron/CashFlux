@@ -386,19 +386,25 @@ func takeValues(tx *kernel.Tx, def customfields.Def) error {
 	return holder.change(tx, removed(def.Key))
 }
 
-// names are the names that formulas, conditions and charts of the household use.
-type names map[string]bool
+// names are the names that formulas, conditions and charts of the household use, with the places of each.
+type names map[string][]kernel.RecordRef
 
 // chartField marks the key of a field that a chart is split by, which stands there without the
 // beginning it has in formulas.
 const chartField = "chart field "
 
 // has reports whether one of them is this field.
-func (n names) has(def customfields.Def) bool {
+func (n names) has(def customfields.Def) bool { return len(n.places(def)) > 0 }
+
+// places returns where this field stands.
+func (n names) places(def customfields.Def) []kernel.RecordRef {
 	// Texts and dates have a name in conditions too, made in the same way.
 	def.Type = FieldNumber
-	name := engineenv.CustomFieldVar(def)
-	return name != "" && n[name] || def.EntityType == "transaction" && n[chartField+def.Key]
+	out := slices.Clone(n[engineenv.CustomFieldVar(def)])
+	if def.EntityType == "transaction" {
+		out = append(out, n[chartField+def.Key]...)
+	}
+	return out
 }
 
 var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
@@ -407,12 +413,6 @@ const (
 	cardsKey = "cashflux:wb-cards"
 	boardKey = "cashflux:board"
 )
-
-// formulaTables are the tables that usedNames looks through, without the named values.
-var formulaTables = []string{
-	kernel.Formulas.Table(), kernel.Molecules.Table(), kernel.Placements.Table(), kernel.CustomPages.Table(),
-	kernel.Workflows.Table(), kernel.Tasks.Table(), kernel.Budgets.Table(), kernel.Rules.Table(),
-}
 
 // usedNames looks through everything that can hold a formula, a condition or a chart. A name that is
 // only in a text for people counts too: the person can take it out there, while a formula that lost
@@ -434,7 +434,7 @@ func usedNames(r kernel.Reader) (names, error) {
 			if err != nil {
 				return nil, err
 			}
-			out.addJSON([]byte(text))
+			out.addJSON(space.Ref(name), []byte(text))
 		}
 	}
 	return out, nil
@@ -451,35 +451,41 @@ func collect[T any](r kernel.Reader, c kernel.Collection[T], out names) func() e
 			if err != nil {
 				return fmt.Errorf("read %s for names: %w", c.Table(), err)
 			}
-			out.addJSON(raw)
+			out.addJSON(kernel.RefOf(c, c.ID(record)), raw)
 		}
 		return nil
 	}
 }
 
-func (n names) addJSON(raw []byte) {
+func (n names) addJSON(place kernel.RecordRef, raw []byte) {
 	var value any
 	if json.Unmarshal(raw, &value) == nil {
-		n.add("", value)
+		n.add(place, "", value)
 	}
 }
 
-func (n names) add(part string, value any) {
+func (n names) add(place kernel.RecordRef, part string, value any) {
 	switch value := value.(type) {
 	case map[string]any:
 		for part, inner := range value {
-			n.add(part, inner)
+			n.add(place, part, inner)
 		}
 	case []any:
 		for _, inner := range value {
-			n.add(part, inner)
+			n.add(place, part, inner)
 		}
 	case string:
 		if strings.EqualFold(part, "fieldKey") {
-			n[chartField+value] = true
+			n.put(place, chartField+value)
 		}
 		for _, name := range identifier.FindAllString(value, -1) {
-			n[name] = true
+			n.put(place, name)
 		}
+	}
+}
+
+func (n names) put(place kernel.RecordRef, name string) {
+	if at := n[name]; len(at) == 0 || at[len(at)-1] != place { // each place counts once
+		n[name] = append(at, place)
 	}
 }

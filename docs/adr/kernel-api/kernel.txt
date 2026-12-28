@@ -54,6 +54,7 @@ func (s Keyspace) Ref(name string) RecordRef
 func (t Total) Complete() bool
 func (t Touched) Any(tables ...string) bool
 func (t Touched) IDs(table string) []string
+func (t Touched) Now() time.Time
 func (tx *Tx) Actor() Actor
 func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
@@ -125,6 +126,7 @@ func Turn(r Reader) error
 func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool)
 func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
+func Was[T any](t Touched, c Collection[T]) ([]T, error)
 type Access uint8
 type Actor struct {
 MemberIDstring
@@ -396,7 +398,11 @@ Amountmoney.Money
 // Missing lists the currencies, sorted and without repeats, that have no exchange rate.
 Missing[]string
 }
-type Touched struct{ byTable map[string][]string }
+type Touched struct {
+byTablemap[string][]string
+wasmap[recordKey]json.RawMessage
+nowtime.Time
+}
 type Tx struct {
 view*View
 actorActor

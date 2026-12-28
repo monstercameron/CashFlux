@@ -4,7 +4,6 @@ package studio
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -15,55 +14,47 @@ const (
 	RuleFigure = "studio.rule.figure" // it could not be worked out any more
 )
 
-// keepFigures refuses an Undo that takes away a figure which something that came later uses, or that brings
-// a formula which can't be worked out by now, because it names a figure that is gone or one that names it.
-func keepFigures(tx *kernel.Tx) error {
-	if !tx.Undoing() {
-		return nil
-	}
-	since, err := tx.Since()
-	if err != nil || !slices.ContainsFunc([]string{
-		kernel.Molecules.Table(), kernel.Placements.Table(), kernel.CustomPages.Table(), kernel.Workflows.Table(),
-	}, since.ChangedAny) {
-		return err // It puts back what stood together.
-	}
-	deltas, err := kernel.Deltas(tx, kernel.Molecules)
+// keepFigures finds figures that are gone while something uses them, and formulas which can't be worked out,
+// because they name a figure that is gone or one that names them.
+func keepFigures(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	before, err := kernel.Was(touched, kernel.Molecules)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	now, err := read(tx, tx.Now(), "")
+	now, err := read(r, touched.Now(), "")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, d := range deltas {
-		if d.After == nil {
-			used, err := now.usedBeside(d.ID)
-			if err != nil {
-				return err
-			}
-			if used > 0 && !now.exists(d.ID) {
-				return kernel.Breaks(kernel.Problem{Code: RuleUsed, Args: []any{titleOf(d.Before.Title, d.ID), used}})
-			}
+	var out []kernel.Breach
+	for _, was := range before {
+		if now.exists(was.Name) {
 			continue
 		}
-		wrong, err := now.wrong(d.ID)
+		used, err := now.usedBeside(was.Name)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !wrong {
-			continue
-		}
-		before, err := read(tx.Before(), tx.Now(), "")
-		if err != nil {
-			return err
-		}
-		if already, err := before.wrong(d.ID); err != nil {
-			return err
-		} else if !already {
-			return kernel.Breaks(kernel.Problem{Field: "formula", Code: RuleFigure, Args: []any{titleOf(d.After.Title, d.ID)}})
+		for _, use := range used { // each on its own, because one of them may be older than the others
+			out = append(out, kernel.Breach{
+				Problem: kernel.Problem{Code: RuleUsed, Args: []any{titleOf(was.Title, was.Name), len(used)}},
+				Records: []kernel.RecordRef{kernel.RefOf(kernel.Molecules, was.Name)},
+				Same:    was.Name + "\x00" + string(use.Kind) + "\x00" + use.ID,
+			})
 		}
 	}
-	return nil
+	for _, name := range touched.IDs(kernel.Molecules.Table()) {
+		wrong, err := now.wrong(name)
+		if err != nil {
+			return nil, err
+		}
+		if wrong {
+			out = append(out, kernel.Breach{
+				Problem: kernel.Problem{Field: "formula", Code: RuleFigure, Args: []any{titleOf(now.own[name].Title, name)}},
+				Records: []kernel.RecordRef{kernel.RefOf(kernel.Molecules, name)},
+			})
+		}
+	}
+	return out, nil
 }
 
 func titleOf(title, name string) string {

@@ -3,8 +3,10 @@
 package kernel
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 )
@@ -39,7 +41,32 @@ func (b Breach) key() string {
 }
 
 // Touched are the records that a command changes.
-type Touched struct{ byTable map[string][]string }
+type Touched struct {
+	byTable map[string][]string
+	was     map[recordKey]json.RawMessage
+	now     time.Time
+}
+
+// Now returns the time of the command, for a rule that works something out for a day.
+func (t Touched) Now() time.Time { return t.now }
+
+// Was returns the touched records of a collection that were there before the command, as they were. A rule
+// about what others need, such as the name of a field in a formula, learns from it what may be gone.
+func Was[T any](t Touched, c Collection[T]) ([]T, error) {
+	var out []T
+	for _, id := range t.byTable[c.table] {
+		raw := t.was[recordKey{c.table, id}]
+		if raw == nil {
+			continue
+		}
+		value, err := decode[T](c.table, id, raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}
 
 // IDs returns the ids of the records of a table that were added, changed or removed.
 func (t Touched) IDs(table string) []string { return t.byTable[table] }
@@ -50,9 +77,10 @@ func (t Touched) Any(tables ...string) bool {
 }
 
 func (tx *Tx) touched() Touched {
-	out := Touched{make(map[string][]string)}
+	out := Touched{byTable: make(map[string][]string), was: make(map[recordKey]json.RawMessage), now: tx.now}
 	for _, s := range tx.order {
 		if !sameRecord(s.before, s.after) {
+			out.was[recordKey{s.table, s.id}] = s.before
 			out.byTable[s.table] = append(out.byTable[s.table], s.id)
 		}
 	}
