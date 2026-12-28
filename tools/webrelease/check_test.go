@@ -115,6 +115,25 @@ func TestTheBarOfAPhoneHasTheChosenPaper(t *testing.T) {
 	}
 }
 
+// On a slow network the first words changed their typeface half a second after they appeared.
+func TestTheOpeningWordsWaitForTheirTypeface(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := 0
+	for line := range strings.Lines(string(raw)) {
+		if strings.Contains(line, "@font-face") {
+			if faces++; !strings.Contains(line, "font-display: block;") {
+				t.Errorf("the words do not wait for %s", strings.TrimSpace(line))
+			}
+		}
+	}
+	if faces != 2 {
+		t.Errorf("%d typefaces, want 2", faces)
+	}
+}
+
 func TestIndexHTMLSetsLightAndDarkThemeColors(t *testing.T) {
 	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
 	if err != nil {
