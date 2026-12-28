@@ -183,7 +183,7 @@ func TestRules(t *testing.T) {
 			}
 		}, []string{
 			"lowbal:checking@2026-W12: warning: Checking is running low / Below the $100.00 you set",
-			"lowbal:swiss@2026-W12: critical: Checking is overdrawn / Its balance is below zero",
+			"lowbal:swiss@2026-W12: critical: Checking is overdrawn by CHF230.50 / Its balance is below zero",
 		}},
 		{"the week that ended on Saturday", notify.RuleDigest, func(in *Input) {
 			in.Transactions = []domain.Transaction{

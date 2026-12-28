@@ -450,7 +450,7 @@ func TestFiguresFollow(t *testing.T) {
 	if raised := s.check(t, now, nil, found(usd(7000))...); len(raised) != 0 || *s.items[0].Amount != usd(7000) || !s.items[0].Read {
 		t.Errorf("got %+v, raised %+v", s.items, raised)
 	}
-	if raised := s.check(t, now, nil, found(usd(-23050))...); len(raised) != 1 || *s.items[0].Amount != usd(-23050) || s.items[0].Title != "Checking is overdrawn" || s.items[0].Read {
+	if raised := s.check(t, now, nil, found(usd(-23050))...); len(raised) != 1 || *s.items[0].Amount != usd(-23050) || s.items[0].Title != "Checking is overdrawn by $230.50" || s.items[0].Read {
 		t.Errorf("got %+v, raised %+v", s.items, raised)
 	}
 }

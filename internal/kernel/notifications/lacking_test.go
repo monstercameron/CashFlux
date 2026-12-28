@@ -57,7 +57,7 @@ func says(t *testing.T, when string, got []string, want ...string) {
 }
 
 const (
-	redIs      = "overdrawn: Red is overdrawn / Its balance is below zero"
+	redIs      = "overdrawn: Red is overdrawn by $7.00 / Its balance is below zero"
 	smallIs    = "runsShort: Small may be short by $10.00 / Not enough for what has to be paid tomorrow"
 	checkingIs = "runsShort: Checking may be short by $30.00 / Not enough for what has to be paid in 7 days"
 	visaIs     = "overLimit: Visa is $25.00 over its limit / The limit is $500.00"

@@ -134,14 +134,14 @@ func oldLowBalancesAndPaychecks(in Input) []notify.Candidate {
 				continue
 			}
 			limit := f.amount(money.New(floor, f.Rates.Base))
-			severity, title, body := notify.SeverityWarning, "notify.lowTitle", say("notify.lowBody", limit)
+			severity, title, body := notify.SeverityWarning, say("notify.lowTitle", a.Name), say("notify.lowBody", limit)
 			if balance.IsNegative() {
-				severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
+				severity, title, body = notify.SeverityCritical, say("notify.overdrawnBy", a.Name, f.amount(balance.Abs())), say("notify.overdrawnBody")
 			}
 			f.add(notify.Candidate{
 				RuleID: notify.RuleLowBalance, Severity: severity, MemberID: a.SoloOwner(), Amount: &balance,
 				Occurrence: "lowbal:" + a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID,
-				Title: say(title, a.Name), Body: body,
+				Title: title, Body: body,
 				Reason: notify.Reason{
 					Trigger:     say("why.lowBalance"),
 					Threshold:   say("why.lowFloorAmount", limit),
