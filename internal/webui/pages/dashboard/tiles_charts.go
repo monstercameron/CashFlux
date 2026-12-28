@@ -111,8 +111,7 @@ func (p *home) cashFlowTile(ctx context.Context) design.Tile {
 				for _, month := range flow(t).Months {
 					missing = append(missing, month.Net.Missing...)
 				}
-				slices.Sort(missing)
-				return leftOut(ctx, slices.Compact(missing))
+				return leftOut(ctx, design.Together(missing))
 			}))
 		},
 	}

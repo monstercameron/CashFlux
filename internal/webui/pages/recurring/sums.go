@@ -4,7 +4,6 @@ package recurring
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -26,11 +25,7 @@ func (p *page) sum(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return figures(ctx, func(t *rx.Track) []figure {
 				f := p.now(t).Forecast
-				endMissing := append([]string(nil), f.Start.Missing...)
-				endMissing = append(endMissing, f.Overdrawn.Missing...)
-				endMissing = append(endMissing, f.In.Missing...)
-				endMissing = append(endMissing, f.Out.Missing...)
-				endMissing = uniqueSorted(endMissing)
+				endMissing := design.Together(f.Start.Missing, f.Overdrawn.Missing, f.In.Missing, f.Out.Missing)
 				out := []figure{{"web.recurring.sum.start", f.Start}}
 				if !f.Overdrawn.Amount.IsZero() || len(f.Overdrawn.Missing) > 0 {
 					out = append(out, figure{"web.recurring.sum.overdrawn", f.Overdrawn})
@@ -85,14 +80,6 @@ func (p *page) keep(ctx context.Context) h.Node {
 			return p.area.SetKeep(ctx, amount)
 		},
 	})
-}
-
-func uniqueSorted(codes []string) []string {
-	if len(codes) == 0 {
-		return nil
-	}
-	slices.Sort(codes)
-	return slices.Compact(codes)
 }
 
 // help lists what could make the lowest point higher.
