@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: From which day a change of a budget holds
+The page of a coming month moved the day of a change back to the start of its quarter. One function,
+`budgeting.ViewPeriod.Own`, now says from which day a change holds, and every way to change a budget asks it.
+The proof of "give out at most" had a condition that left out exactly the case that was wrong. A condition in a
+theorem is worth reading as a list of what nobody has checked. The random steps found the first fault only once
+yearly and quarterly budgets took part and a page in the middle of a quarter was among them. Putting a fault back in
+is the only way to know that a random test can see it. Two devices that change how often one budget starts again
+always end with one of the two changes whole.
+
 ## 2026-12-28: The look is one value, and one rule takes payments off bills
 The look was stored in two places and the history knew one of them. It is one value now, and a test walks over every
 setting through Undo, Redo, a second window, a restore and a reload; it fails when a new setting is forgotten.
