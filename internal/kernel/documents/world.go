@@ -54,6 +54,7 @@ type memory struct {
 	added   map[string]time.Time // import -> when it was added
 	// calledOff is, by the key of a line that a bank called off, when the first file with it was added.
 	calledOff map[string]time.Time
+	denied    []denied // the lines behind it, of the imports that were not taken back
 	// What still waits for its payment, and the keys of it.
 	waiting []waiting
 	waits   map[string]bool
@@ -153,6 +154,10 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 			case done.State == StateLeft && done.CalledOff != "":
 				if first, known := m.calledOff[done.Key]; !known || h.Added.Before(first) {
 					m.calledOff[done.Key] = h.Added
+				}
+				if h.live() && done.Amount != nil {
+					said := importtrail.Said{Day: done.Day, Text: done.Text, Amount: *done.Amount}
+					m.denied = append(m.denied, denied{Said: said, account: h.AccountID, key: done.Key, format: in.format(), word: done.CalledOff, file: h.File})
 				}
 			case done.State == StateLeft:
 				if h.live() {

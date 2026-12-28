@@ -24,6 +24,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.line.bad.short":      "The line has too few columns.",
 		"web.documents.line.bad.direction":  "The file does not say whether this money came in or went out.",
 		"web.documents.line.calledOff":      "Your bank says: {word}",
+		"web.documents.line.calledOffIn":    "“{word}” in {file}",
 
 		"web.documents.took.there":     "The bank took this back. It is still in your books: {name}, {amount}, {day}.",
 		"web.documents.took.several":   "The bank took this back. More than one payment in your books can be the one. Take the right one out on Transactions.",
@@ -37,6 +38,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.ask.unreadable":    "{why} Correct it, or leave the line out.",
 		"web.documents.ask.same":          "{name}, {amount}, {day}, is already here. Is it the same payment?",
 		"web.documents.ask.deleted":       "You had this transaction and deleted it {day}. Add it again?",
+		"web.documents.ask.calledOff":     "{file} says “{word}” for this payment, so your bank seems to have taken it back. Add it all the same?",
 		"web.documents.ask.transfer":      "{amount} moved in {account} {day}. Is this one transfer?",
 		"web.documents.ask.receipt":       "A receipt of {shop} waits for this payment. Do they belong together?",
 		"web.documents.ask.payment":       "Which payment is this receipt for?",

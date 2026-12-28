@@ -93,7 +93,9 @@ type Line struct {
 	Fee int64
 	// CalledOff is the word of the bank when it says that the payment did not happen, such as "DECLINED".
 	CalledOff string
-	Flaw      Flaw
+	// WentThrough: the bank says that the payment is done, such as "COMPLETED".
+	WentThrough bool
+	Flaw        Flaw
 }
 
 // Settle finds out how a table is to be read, and what it leaves open.
@@ -240,7 +242,7 @@ func (r reader) line(source SourceLine) Line {
 	l, cells := r.Layout, source.Cells
 	line := Line{
 		Number: source.Number, Raw: source.Raw, Text: strings.Join(strings.Fields(at(cells, l.Text)), " "),
-		Currency: strings.ToUpper(at(cells, l.Currency)), Category: at(cells, l.Category), CalledOff: calledOff(at(cells, l.State)),
+		Currency: strings.ToUpper(at(cells, l.Currency)), Category: at(cells, l.Category), CalledOff: calledOff(at(cells, l.State)), WentThrough: says(at(cells, l.State), wentThroughWords),
 	}
 	var dayErr error
 	line.Day, dayErr = readDay(at(cells, l.Day), r.Order, r.day)

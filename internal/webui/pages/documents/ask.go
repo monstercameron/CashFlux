@@ -64,6 +64,8 @@ func question(ctx context.Context, now documents.Review, line documents.Line) de
 		return design.Say("web.documents.ask.unreadable", design.Word("why", problemText(ctx, line)))
 	case line.Doubt == documents.DoubtDeleted:
 		return design.Say("web.documents.ask.deleted", design.Word("day", design.Day(ctx, line.Deleted, now.Today)))
+	case line.Doubt == documents.DoubtCalledOff:
+		return design.Say("web.documents.ask.calledOff", design.Word("file", line.CalledOffIn), design.Word("word", line.CalledOff))
 	case line.Doubt == documents.DoubtPayment && len(line.Others) == 0:
 		return design.Say("web.documents.ask.noPayment")
 	case line.Doubt == documents.DoubtPayment && now.Kind == documents.Receipt:
@@ -131,6 +133,8 @@ func (r *review) answers(ctx context.Context, o *design.RecordOpts, now document
 		o.Actions = []widgets.Action{leave}
 	case documents.DoubtDeleted:
 		o.Actions = []widgets.Action{leave, action("addAgain", documents.Decision{Kind: documents.Separate})}
+	case documents.DoubtCalledOff:
+		o.Actions = []widgets.Action{leave, action("anyway", documents.Decision{Kind: documents.Separate})}
 	case documents.DoubtTransfer:
 		o.Actions = []widgets.Action{action("separate", documents.Decision{Kind: documents.Separate}), leave}
 	case documents.DoubtPayment:

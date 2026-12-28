@@ -133,20 +133,33 @@ func (b statedOnce) value() string {
 // calledOffWords are what banks write for a payment that did not happen: it was declined, taken back before it
 // was booked, or failed. A payment that is reversed later has a line of its own for that, so "reversed" is
 // not among them.
-var calledOffWords = func() map[string]bool {
+var calledOffWords = stateWords("reverted|declined|failed|cancelled|canceled|rejected|refused|denied|expired|voided|void|unsuccessful|not completed|" +
+	"abgelehnt|storniert|fehlgeschlagen|abgebrochen|geweigerd|geannuleerd|mislukt|refuse|refusee|annule|annulee|echoue|echouee|" +
+	"rechazado|rechazada|cancelado|cancelada|anulado|anulada|fallido|fallida|rifiutato|rifiutata|annullato|annullata|recusado|recusada|falhou|" +
+	"avvist|avbruten|afvist|odrzucona|odrzucone|anulowana|anulowane|zamitnuto|zruseno")
+
+// wentThroughWords are what banks write for a payment that is done, and not only on its way.
+var wentThroughWords = stateWords("completed|complete|booked|posted|settled|cleared|processed|executed|successful|success|paid|done|" +
+	"gebucht|abgeschlossen|ausgefuhrt|erledigt|geboekt|voltooid|uitgevoerd|verwerkt|effectue|effectuee|execute|executee|comptabilise|comptabilisee|termine|terminee|" +
+	"completado|completada|realizado|realizada|ejecutado|ejecutada|contabilizado|contabilizada|completato|completata|eseguito|eseguita|contabilizzato|contabilizzata|" +
+	"concluido|concluida|efetuado|efetuada|bokford|bokfort|genomford|gennemfort|zrealizowana|zrealizowane|wykonana|zaksiegowano|dokonceno|zauctovano")
+
+func stateWords(list string) map[string]bool {
 	out := map[string]bool{}
-	for _, word := range strings.Split("reverted|declined|failed|cancelled|canceled|rejected|refused|denied|expired|voided|void|unsuccessful|not completed|"+
-		"abgelehnt|storniert|fehlgeschlagen|abgebrochen|geweigerd|geannuleerd|mislukt|refuse|refusee|annule|annulee|echoue|echouee|"+
-		"rechazado|rechazada|cancelado|cancelada|anulado|anulada|fallido|fallida|rifiutato|rifiutata|annullato|annullata|recusado|recusada|falhou|"+
-		"avvist|avbruten|afvist|odrzucona|odrzucone|anulowana|anulowane|zamitnuto|zruseno", "|") {
+	for word := range strings.SplitSeq(list, "|") {
 		out[word] = true
 	}
 	return out
-}()
+}
+
+// says reports whether the word of the bank for a line is one of a list, however it is written.
+func says(state string, words map[string]bool) bool {
+	return words[strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(amountmath.Unaccented(state))), " ")]
+}
 
 // calledOff returns the word of the bank when it says that a payment did not happen, and else nothing.
 func calledOff(state string) string {
-	if calledOffWords[strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(amountmath.Unaccented(state))), " ")] {
+	if says(state, calledOffWords) {
 		return state
 	}
 	return ""

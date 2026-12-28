@@ -404,3 +404,73 @@ func TestWhatATakenOutPaymentWasTiedToComesBack(t *testing.T) {
 		return nil
 	}}))
 }
+
+// The newer file came first: it says that the bank took the payment back, and the older file still has it as pending.
+// Booking it needs a yes, whichever way it is answered the file is known, and its Undo is exact.
+func TestAnOlderFileDoesNotBookWhatTheBankTookBack(t *testing.T) {
+	for name, older := range map[string]string{"pending": hotelPending, "no word": "2026-06-14,HOTEL,-90.00,"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHome(t)
+			h.said("newer", hotelReverted, taxi)
+			h.add("newer")
+			before := kerneltest.All(t, h.Fixture, kernel.Transactions)
+
+			r := h.said("older", "2026-06-13,CAFE,-4.00,Completed", older)
+			if r.Counts != (Counts{Lines: 2, New: 1, Need: 1}) {
+				t.Fatalf("the review counts %+v", r.Counts)
+			}
+			line := r.Lines.Need[0]
+			if line.Doubt != DoubtCalledOff || line.CalledOff != "Reverted" || line.CalledOffIn == "" || line.Text != "HOTEL" {
+				t.Errorf("got %+v", line)
+			}
+			if left := h.decide("older", Decision{Kind: Leave}, line.ID); left.Counts.Need != 0 || left.Counts.Left != 1 {
+				t.Errorf("left out, the review counts %+v", left.Counts)
+			}
+			if r = h.decide("older", Decision{Kind: Again}, line.ID); r.Counts.Need != 1 {
+				t.Errorf("asked again, the review counts %+v", r.Counts)
+			}
+			if r = h.decide("older", Decision{Kind: Separate}, line.ID); r.Counts.New != 2 {
+				t.Errorf("with a yes the review counts %+v", r.Counts)
+			}
+			added, err := h.s.Add(t.Context(), "older", r.Stamp)
+			h.ok(added, err)
+			h.want("checking 06-13 CAFE -4.00", "checking 06-14 HOTEL -90.00", "checking 06-15 TAXI -9.00")
+			h.ok(h.Kernel.Undo(t.Context(), added))
+			if got := kerneltest.All(t, h.Fixture, kernel.Transactions); !equalRows(got, before) {
+				t.Errorf("undone: %+v, want %+v", got, before)
+			}
+		})
+	}
+}
+
+// What went through when it was tried again is booked without a question.
+func TestAPaymentThatWasTriedAgainNeedsNoAnswer(t *testing.T) {
+	const declined, through = "2026-06-14,HOTEL,-90.00,Declined", "2026-06-14,HOTEL,-90.00,Completed"
+	for name, lines := range map[string][]string{
+		"the same day, and the file has both":           {declined, through},
+		"the same day":                                  {through},
+		"another day that the first file does not have": {"2026-06-16,HOTEL,-90.00,Pending"},
+		"another amount":                                {"2026-06-14,HOTEL,-91.00,Pending"},
+	} {
+		h := newHome(t)
+		h.said("first", declined)
+		h.add("first")
+		if r := h.said("second", lines...); r.Counts.Need != 0 || r.Counts.New != 1 {
+			t.Errorf("%s: the review counts %+v", name, r.Counts)
+		}
+	}
+}
+
+// One payment that was called off asks about one line only, and not once its import was taken back.
+func TestOnlyWhatWasCalledOffIsAsked(t *testing.T) {
+	h := newHome(t)
+	h.said("newer", hotelReverted)
+	h.add("newer")
+	if r := h.said("older", hotelPending, hotelPending); r.Counts.Need != 1 || r.Counts.New != 1 {
+		t.Errorf("of two that look the same: %+v", r.Counts)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "newer", ChangedAsk))
+	if r := h.review("older"); r.Counts.Need != 0 || r.Counts.New != 2 {
+		t.Errorf("without the newer file: %+v", r.Counts)
+	}
+}

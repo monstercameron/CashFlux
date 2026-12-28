@@ -369,6 +369,7 @@ const (
 	DoubtUnreadable Doubt = "unreadable" // Problem says why
 	DoubtSame       Doubt = "same"       // a transaction with this amount, up to 5 days away or with another name, such as a bill marked as paid
 	DoubtDeleted    Doubt = "deleted"    // it was imported before and deleted, on Line.Deleted
+	DoubtCalledOff  Doubt = "calledOff"  // another file says that the bank called it off: Line.CalledOff and CalledOffIn
 	DoubtTransfer   Doubt = "transfer"   // the opposite amount in another account of the household
 	DoubtReceipt    Doubt = "receipt"    // a receipt that waits for such a payment
 	DoubtPayment    Doubt = "payment"    // which payment a receipt or an order is for
@@ -402,8 +403,8 @@ type Line struct {
 	Amount   *money.Money
 	Currency string // only for UnreadableCurrency
 	// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
-	// out as left out. Separate adds it all the same.
-	CalledOff string
+	// out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
+	CalledOff, CalledOffIn string
 	// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
 	// had it. In Details it is there when the payment was taken out.
 	TookBack *TookBack

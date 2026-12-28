@@ -147,7 +147,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 			}
 		}
 	}
-	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtDeleted, DoubtTransfer, DoubtReceipt, DoubtPayment}
+	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtDeleted, DoubtCalledOff, DoubtTransfer, DoubtReceipt, DoubtPayment}
 	slices.SortStableFunc(out.Lines.Need, func(a, b Line) int { return slices.Index(order, a.Doubt) - slices.Index(order, b.Doubt) })
 	return out
 }
@@ -231,6 +231,9 @@ func (c compared) line(v verdict) Line {
 	}
 	if v.said.Flaw == badCurrency {
 		out.Currency = v.said.Currency
+	}
+	if v.denied != nil {
+		out.CalledOff, out.CalledOffIn = v.denied.word, v.denied.file
 	}
 	switch v.state {
 	case StateNew:

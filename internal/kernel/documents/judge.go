@@ -57,8 +57,10 @@ type verdict struct {
 	payer  *domain.Account
 	waits  bool
 
-	// back is there for a line that the bank called off while its payment is in the books.
-	back *tookBack
+	// back is there for a line that the bank called off while its payment is in the books, and denied for a payment
+	// that another file says was called off.
+	back   *tookBack
+	denied *denied
 }
 
 // court decides about the lines of one import.
@@ -353,6 +355,7 @@ func (c *court) near() {
 
 // rest decides about the lines that are not there.
 func (c *court) rest() {
+	denied := c.deniedElsewhere()
 	for v := range c.open {
 		switch {
 		case v.answer != nil && v.answer.Kind == Separate:
@@ -361,7 +364,11 @@ func (c *court) rest() {
 			v.state = StateNeed
 		case c.memory.left[v.key] || v.was:
 			v.state = StateLeft
-		case v.line.FromID != "" || v.line.Number == 0:
+		case v.line.Number == 0:
+			v.state = StateNew
+		case c.isDenied(v, &denied):
+			v.state, v.doubt = StateNeed, DoubtCalledOff
+		case v.line.FromID != "":
 			v.state = StateNew
 		default:
 			if v.receipts = c.receipts(v); len(v.receipts) > 0 {
@@ -431,6 +438,9 @@ func stamp(in *imported, verdicts []verdict) string {
 		}
 		if v.waits {
 			others = append(others, "waits")
+		}
+		if v.denied != nil {
+			others = append(others, v.denied.key)
 		}
 		parts = append(parts, v.line.ID, string(v.state), string(v.doubt), v.id, print(v.plan), strings.Join(others, ","), v.back.stamp())
 	}

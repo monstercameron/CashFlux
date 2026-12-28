@@ -59,6 +59,8 @@ func doubtText(ctx context.Context, line documents.Line) string {
 		return problemText(ctx, line)
 	case documents.DoubtDeleted:
 		return i18n.T(ctx, "web.documents.line.deleted")
+	case documents.DoubtCalledOff:
+		return i18n.T(ctx, "web.documents.line.calledOffIn", i18n.Str("word", line.CalledOff), i18n.Str("file", line.CalledOffIn))
 	case documents.DoubtTransfer:
 		return i18n.T(ctx, "web.documents.line.transfer", i18n.Str("account", first.Account))
 	case documents.DoubtReceipt:

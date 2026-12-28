@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -58,6 +59,54 @@ func (c *court) takenBack() error {
 		v.answered()
 	}
 	return nil
+}
+
+// Files can also be added in the other order: the one that calls a payment off comes first, and an older one still has
+// it as pending. Then nothing is in the books yet, and the payment is not booked unasked.
+
+// denied is a line of an earlier import that the bank called off.
+type denied struct {
+	importtrail.Said
+	account, key, format string
+	word, file           string
+}
+
+// deniedElsewhere returns the lines of other files of the account that the bank called off. One that this file calls off
+// as well is not among them: then the file knows of it, and what it has beside it was tried again.
+func (c *court) deniedElsewhere() []denied {
+	counted := map[string]bool{}
+	for i := range c.verdicts {
+		counted[c.verdicts[i].key] = c.verdicts[i].said.CalledOff != ""
+	}
+	var out []denied
+	for _, d := range c.memory.denied {
+		if d.account == c.account.ID && !counted[d.key] {
+			counted[d.key] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// isDenied reports whether another file calls a payment off that this file has, and notes which line of it. Each such
+// line is about one payment, so it is taken from the list. A payment that this file says is done went through when it
+// was tried again.
+func (c *court) isDenied(v *verdict, from *[]denied) bool {
+	if v.said.WentThrough {
+		return false
+	}
+	at := slices.IndexFunc(*from, func(d denied) bool {
+		days := daysApart(v.said.Day, d.Day)
+		return d.Amount == v.said.Amount && (days == 0 ||
+			days <= nearDays && words(d.Text) == words(v.said.Text) && (d.format != c.format || c.covers(d.Day)))
+	})
+	if at < 0 {
+		return false
+	}
+	found := (*from)[at]
+	v.denied = &found
+	*from = slices.Delete(*from, at, at+1)
+	return true
 }
 
 // off reports whether a line is left out because the bank called it off.

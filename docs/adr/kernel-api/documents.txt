@@ -25,6 +25,7 @@ const ConcernOver
 const ConcernReceipt
 const ConcernShort
 const Current
+const DoubtCalledOff
 const DoubtDeleted
 const DoubtPayment
 const DoubtReceipt
@@ -289,8 +290,8 @@ Textstring
 Amount*money.Money
 Currencystring// only for UnreadableCurrency
 // CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
-// out as left out. Separate adds it all the same.
-CalledOffstring
+// out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
+CalledOff, CalledOffInstring
 // TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
 // had it. In Details it is there when the payment was taken out.
 TookBack*TookBack

@@ -103,3 +103,26 @@ func TestTheReviewSaysWhatGoesAlongWithAPayment(t *testing.T) {
 		})
 	}
 }
+
+// The file that calls the payment off came first. The older one asks before it books it.
+func TestAnOlderFileAsksAboutAPaymentThatWasCalledOff(t *testing.T) {
+	const row, add = "“Reverted” in June.csv", "Add 1 transaction"
+	for answer, adds := range map[string]bool{"Leave it out": false, "Add it anyway": true} {
+		t.Run(answer, func(t *testing.T) {
+			f, s := tookBack(t, "2026-07-06,HOTEL,-90.00,Reverted\n", pending)
+			shows(s, row)
+			s.Press("button", "Next question")
+			shows(s, "June.csv says “Reverted” for this payment, so your bank seems to have taken it back. Add it all the same?")
+			s.Press("button", answer)
+			hides(s, row)
+			if adds {
+				shows(s, add)
+			} else {
+				hides(s, add)
+			}
+			if got := booked(t, f); got != 1 {
+				t.Errorf("%d transactions before adding, not 1", got)
+			}
+		})
+	}
+}
