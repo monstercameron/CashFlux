@@ -401,7 +401,7 @@
 		"kernel.notFound": "Esto ya no existe. Puede que se eliminara en otro dispositivo.",
 		"kernel.notSaved": "Está hecho, pero todavía no se ha guardado en este dispositivo. Mantén CashFlux abierto hasta que se guarde.",
 		"kernel.openElsewhere": "CashFlux está abierto en otra ventana. Ciérralo ahí e inténtalo de nuevo.",
-		"kernel.problem.day": "Esta fecha no se puede guardar. Escribe un año de cuatro cifras.",
+		"kernel.problem.day": "Revisa el año de esta fecha. Tiene que ser de %d a %d.",
 		"kernel.undo.changedSince": "Esto no se puede deshacer, porque ha cambiado desde entonces.",
 		"kernel.undo.inUse": "Esto no se puede deshacer, porque otra cosa todavía lo usa.",
 		"kernel.undo.noValues": "Esto no se puede deshacer, porque no se guardaron los valores de antes.",

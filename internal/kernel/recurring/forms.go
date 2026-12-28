@@ -144,6 +144,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	// The day of the month is only kept while the date is.
 	if next := dateutil.CalendarDayUTC(d.NextDue); !next.Equal(dateutil.CalendarDayUTC(before.NextDue)) {
 		item.NextDue, item.DueDay = next, 0
+		problems.CheckDay("nextDue", next)
 	}
 	// A payment that was put on another day keeps it only while the rhythm still has that payment.
 	item = item.Fitting()

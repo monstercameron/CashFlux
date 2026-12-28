@@ -11,7 +11,7 @@ var kernelKeys = Catalog{
 	"kernel.busy":      "Your records are being updated. Please try again in a moment.",
 	"kernel.failed":    "That didn't work and nothing was saved. Please try again.",
 
-	"kernel.problem.day": "This date can't be kept. Enter a year with four digits.",
+	"kernel.problem.day": "Check the year of this date. It has to be from %d to %d.",
 
 	// Why something cannot be undone.
 	"kernel.undo.noValues":     "This can't be undone, because the values from before were not kept.",

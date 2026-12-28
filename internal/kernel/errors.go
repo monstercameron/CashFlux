@@ -78,26 +78,36 @@ func (p *Problems) Err() error {
 	return &InvalidError{Problems: p.list}
 }
 
-// ProblemDay means that a day cannot be kept, because its year does not have four digits.
+// ProblemDay means that a day is outside the years that a household has to do with. Its values are the first
+// and the last of them.
 const ProblemDay = "kernel.problem.day"
 
-// CheckDay refuses a day that cannot be kept, at the field it was entered in. Records are checked when they
-// are staged, so this is for a day that a command keeps as text. A zero day is none and passes.
-func CheckDay(field string, day time.Time) error {
-	if year := day.Year(); year >= 1 && year <= 9999 {
-		return nil
+// firstYear and lastYear are far enough for the oldest person's birthday and for the last payment of any loan.
+// Beyond them stands a mistyped year, from which a bill would have thousands of due dates to look through.
+const firstYear, lastYear = 1900, 2200
+
+// CheckDay records a problem with a day whose year must be mistyped. A zero day is none and passes.
+func (p *Problems) CheckDay(field string, day time.Time) {
+	if year := day.Year(); !day.IsZero() && (year < firstYear || year > lastYear) {
+		p.Add(field, ProblemDay, firstYear, lastYear)
 	}
-	return &InvalidError{Problems: []Problem{{Field: field, Code: ProblemDay}}}
 }
 
-// encode returns a record as it is stored. A day that cannot be written is the fault of whoever entered it
-// and not of the app, so it is refused like any other input.
+// CheckDay refuses a day as Problems.CheckDay does, for a command that has nothing else to check.
+func CheckDay(field string, day time.Time) error {
+	var problems Problems
+	problems.CheckDay(field, day)
+	return problems.Err()
+}
+
+// encode returns a record as it is stored. JSON has no day in a year of five digits. That is the fault of
+// whoever entered it and not of the app, so it is refused like any other input.
 func encode(table, id string, value any) (json.RawMessage, error) {
 	raw, err := json.Marshal(value)
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 		failed, ok := cause.(*json.MarshalerError)
 		if ok && (failed.Type == reflect.TypeFor[time.Time]() || failed.Type == reflect.TypeFor[*time.Time]()) {
-			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay}}}
+			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay, Args: []any{firstYear, lastYear}}}}
 		}
 	}
 	if err != nil {

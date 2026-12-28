@@ -4,7 +4,6 @@ package reports
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,7 +48,10 @@ func keep(t Time) keptTime {
 
 // check refuses days that cannot be read again.
 func (t Time) check() error {
-	return errors.Join(kernel.CheckDay("from", t.From), kernel.CheckDay("to", t.To))
+	var problems kernel.Problems
+	problems.CheckDay("from", t.From)
+	problems.CheckDay("to", t.To)
+	return problems.Err()
 }
 
 func keepDay(day time.Time) string {

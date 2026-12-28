@@ -45,6 +45,7 @@ func (ks Keyspace) Table() string
 func (l Later) Changed(ref RecordRef) bool
 func (l Later) ChangedAny(table string) bool
 func (p *Problems) Add(field, code string, args ...any)
+func (p *Problems) CheckDay(field string, day time.Time)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
 func (r Receipt) MayFollowUp() bool

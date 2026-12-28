@@ -46,8 +46,13 @@ func TestADayThatCannotBeKeptIsRefusedInWords(t *testing.T) {
 	if left := kerneltest.All(t, f, kernel.Tasks); len(left) != 0 {
 		t.Errorf("a refused command left %v", left)
 	}
-	for _, day := range []time.Time{{}, time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)} {
-		if err := kernel.CheckDay("day", day); err != nil {
+	on := func(year int, month time.Month, day int) time.Time {
+		return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	}
+	for day, fits := range map[time.Time]bool{
+		{}: true, on(1899, 12, 31): false, on(1900, 1, 1): true, on(2200, 12, 31): true, on(2201, 1, 1): false,
+	} {
+		if err := kernel.CheckDay("day", day); refusedDay(err) == fits {
 			t.Errorf("%v: %v", day, err)
 		}
 	}

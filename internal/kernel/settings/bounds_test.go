@@ -66,7 +66,7 @@ func TestSettingsRefuseAmountsAboveMax(t *testing.T) {
 	}
 }
 
-// A payday that could not be read again would close every page that counts pay periods.
+// A payday in the year 12026, which could not be read again, would close every page that counts pay periods.
 func TestAPaydayThatCannotBeReadAgainIsRefused(t *testing.T) {
 	_, api, _ := household(t)
 	_, err := api.SetPayday(t.Context(), time.Date(12026, time.March, 1, 0, 0, 0, 0, time.UTC))
