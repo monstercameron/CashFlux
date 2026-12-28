@@ -4,7 +4,6 @@ package accounts
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -74,7 +73,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 		return answer, o.Cash.Missing
 	case accounts.CashAndCards:
 		say("cards", figure("cash", o.Cash), figure("cards", o.Cards))
-		return answer, together(o.Cash.Missing, o.Cards.Missing)
+		return answer, design.Together(o.Cash.Missing, o.Cards.Missing)
 	case accounts.CashOnly:
 		say("cash", figure("cash", o.Cash))
 		return answer, o.Cash.Missing
@@ -99,13 +98,7 @@ func (s sheet) member() string {
 }
 
 // rateless are the currencies that have no exchange rate, when no amount has one.
-func rateless(o accounts.Opening) []string { return together(o.Owned.Missing, o.Owed.Missing) }
-
-func together(lists ...[]string) []string {
-	all := slices.Concat(lists...)
-	slices.Sort(all)
-	return slices.Compact(all)
-}
+func rateless(o accounts.Opening) []string { return design.Together(o.Owned.Missing, o.Owed.Missing) }
 
 // freshness is the second sentence. An overdrawn account comes before it: its own sentences say what
 // matters today.

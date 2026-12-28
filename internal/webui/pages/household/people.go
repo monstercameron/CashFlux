@@ -89,7 +89,7 @@ func month(ctx context.Context, flow household.Flow) string {
 	if len(missing) == 0 {
 		return text
 	}
-	currencies := i18n.Str("currencies", strings.Join(slices.Compact(slices.Sorted(slices.Values(missing))), i18n.T(ctx, "web.household.sep")))
+	currencies := i18n.Str("currencies", strings.Join(design.Together(missing), i18n.T(ctx, "web.household.sep")))
 	if text == "" {
 		return i18n.T(ctx, "web.household.month.missing", currencies)
 	}

@@ -4,7 +4,6 @@ package investments
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,18 +104,6 @@ func negOrSame(m money.Money) money.Money {
 		return neg
 	}
 	return m
-}
-
-func mergeMissing(lists ...[]string) []string {
-	var all []string
-	for _, list := range lists {
-		all = append(all, list...)
-	}
-	if len(all) == 0 {
-		return nil
-	}
-	slices.Sort(all)
-	return slices.Compact(all)
 }
 
 func figure(name, text string) design.Part { return design.Figure(name, text, design.Plain) }

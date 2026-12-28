@@ -67,7 +67,7 @@ func leftOut(p reports.Page) []string {
 	if p.Parts != nil {
 		partsMissing = p.Parts.Missing
 	}
-	return mergeMissing(p.Out.Missing, p.In.Missing, p.BeforeMissing, partsMissing)
+	return design.Together(p.Out.Missing, p.In.Missing, p.BeforeMissing, partsMissing)
 }
 
 func links(ctx context.Context, p reports.Page) []widgets.Action {

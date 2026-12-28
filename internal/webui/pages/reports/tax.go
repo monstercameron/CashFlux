@@ -125,7 +125,7 @@ func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Openi
 	if tax.Estimate != nil {
 		estMissing = tax.Estimate.Missing
 	}
-	if codes := mergeMissing(tax.Deductible.Missing, salesMissing, estMissing); len(codes) > 0 {
+	if codes := design.Together(tax.Deductible.Missing, salesMissing, estMissing); len(codes) > 0 {
 		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
 	}
 	if e := tax.Estimate; e != nil {

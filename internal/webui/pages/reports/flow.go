@@ -154,7 +154,7 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 	default:
 		out.title = i18n.T(ctx, "web.reports.flow.kept", i18n.Str("amount", whole(p.Kept)), i18n.Str("in", whole(p.In.Amount)))
 	}
-	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+	if codes := design.Together(p.In.Missing, p.Out.Missing); len(codes) > 0 {
 		out.title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", out.title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
 	}
 	return out

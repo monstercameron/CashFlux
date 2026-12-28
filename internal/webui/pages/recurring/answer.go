@@ -5,7 +5,6 @@ package recurring
 import (
 	"context"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -199,10 +198,5 @@ func after(key, bill string, parts ...design.Part) design.Sentence {
 
 // missingList returns sorted unique currency codes joined with the localized separator.
 func missingList(ctx context.Context, lists ...[]string) string {
-	all := slices.Concat(lists...)
-	if len(all) == 0 {
-		return ""
-	}
-	slices.Sort(all)
-	return strings.Join(slices.Compact(all), i18n.T(ctx, "web.recurring.sep"))
+	return strings.Join(design.Together(lists...), i18n.T(ctx, "web.recurring.sep"))
 }

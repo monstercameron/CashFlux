@@ -78,7 +78,7 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 									lists = append(lists, part.Value.Missing)
 								}
 							}
-							codes := mergeMissing(lists...)
+							codes := design.Together(lists...)
 							if len(codes) == 0 {
 								return ""
 							}

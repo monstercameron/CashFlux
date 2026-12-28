@@ -4,7 +4,6 @@ package reports
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,19 +43,6 @@ func pair(ctx context.Context, first, second string) string {
 
 func currencies(ctx context.Context, codes []string) string {
 	return strings.Join(codes, i18n.T(ctx, "web.reports.sep"))
-}
-
-// mergeMissing returns all unique currency codes from lists, sorted.
-func mergeMissing(lists ...[]string) []string {
-	var all []string
-	for _, list := range lists {
-		all = append(all, list...)
-	}
-	if len(all) == 0 {
-		return nil
-	}
-	slices.Sort(all)
-	return slices.Compact(all)
 }
 
 // negOrSame returns the negated amount using NegChecked.

@@ -86,7 +86,7 @@ func overall(ctx context.Context, p reports.Page) string {
 		key += ".soFar"
 	}
 	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)), i18n.Str("name", monthName(last.From, p.Today)))
-	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+	if codes := design.Together(p.In.Missing, p.Out.Missing); len(codes) > 0 {
 		return text + " " + missing(ctx, kernel.Total{Missing: codes}) // it is a sentence with its full stop already
 	}
 	return text
@@ -97,7 +97,7 @@ func takeaway(ctx context.Context, p reports.Page) string {
 		return design.Plural(ctx, "web.reports.chart.kept", p.Finished, design.Count("kept", p.KeptIn))
 	}
 	text := i18n.T(ctx, "web.reports.chart.one", i18n.Str("in", whole(p.In.Amount)), i18n.Str("out", whole(p.Out.Amount)))
-	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+	if codes := design.Together(p.In.Missing, p.Out.Missing); len(codes) > 0 {
 		return i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", text), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
 	}
 	return text

@@ -129,7 +129,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 }
 
 // lineLeftOut returns the currencies without a rate in a line, or in what it is compared with.
-func lineLeftOut(d reports.Detail) []string { return mergeMissing(d.Missing, d.BeforeMissing) }
+func lineLeftOut(d reports.Detail) []string { return design.Together(d.Missing, d.BeforeMissing) }
 
 // hasHeights reports whether there is something to draw. What has no exchange rate has no height.
 func hasHeights(points []reports.Point) bool {

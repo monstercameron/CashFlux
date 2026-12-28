@@ -199,6 +199,6 @@ func leavesOut(ctx context.Context, missing []string) []design.Sentence {
 	if len(missing) == 0 {
 		return nil
 	}
-	codes := slices.Compact(slices.Sorted(slices.Values(missing)))
+	codes := design.Together(missing)
 	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.setup.sep"))))
 }

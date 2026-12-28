@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -123,7 +122,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}
-	if missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(money.Cash.Missing, money.Overdrawn.Missing)))); money.State == dashboard.Unknown && len(missing) > 0 {
+	if missing := design.Together(money.Cash.Missing, money.Overdrawn.Missing); money.State == dashboard.Unknown && len(missing) > 0 {
 		return []design.Sentence{design.Say("web.dashboard.answer.noRate", design.Word("currencies", joined(ctx, missing)))}
 	}
 	owed := money.BillsTotal
@@ -144,7 +143,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	}
 	missingCodes := money.Left.Missing
 	if money.After != nil && money.After.Count > 1 && len(money.After.Total.Missing) > 0 {
-		missingCodes = slices.Compact(slices.Sorted(slices.Values(slices.Concat(missingCodes, money.After.Total.Missing))))
+		missingCodes = design.Together(missingCodes, money.After.Total.Missing)
 	}
 	if missing := leftOut(ctx, missingCodes); missing != nil {
 		out = append(out, *missing)

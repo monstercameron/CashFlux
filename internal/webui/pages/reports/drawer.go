@@ -204,7 +204,7 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 				key, kept = "web.reports.step.over", negOrSame(p.Kept)
 			}
 			out := []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
-			if codes := mergeMissing(p.In.Missing, p.Out.Missing, at.step.InMissing, at.step.OutMissing); len(codes) > 0 {
+			if codes := design.Together(p.In.Missing, p.Out.Missing, at.step.InMissing, at.step.OutMissing); len(codes) > 0 {
 				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
 			}
 			return out
@@ -253,7 +253,7 @@ func balance(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 			}
 			return i18n.T(ctx, "web.reports.kept")
 		}), Content: total(func(p reports.Page) kernel.Total {
-			return kernel.Total{Amount: p.Kept, Missing: mergeMissing(p.In.Missing, p.Out.Missing)}
+			return kernel.Total{Amount: p.Kept, Missing: design.Together(p.In.Missing, p.Out.Missing)}
 		})},
 	}})
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -197,4 +198,9 @@ func ValueText(ctx context.Context, value any) string {
 		return ValueText(ctx, strings.Join(v, ", "))
 	}
 	return fmt.Sprint(value)
+}
+
+// Together are the currencies of several lists, each once and in order, such as those without an exchange rate.
+func Together(lists ...[]string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists...))))
 }
