@@ -26,6 +26,15 @@ func TestTheMonthSoFar(t *testing.T) {
 	}
 }
 
+// Home says "Without a category changed the most" of the same payments.
+func TestWhatHasNoCategoryCanChangeMost(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("cash", day(3, 14), "Market", "", -20001))
+	if got := must(h.Insights(t.Context()))(t).Month; got.Mover != "" || got.MoverCompared != More || got.Difference != usd(40001) {
+		t.Errorf("Groceries rose by less than what has no category: %+v", got)
+	}
+}
+
 func TestShifts(t *testing.T) {
 	h := household(t)
 	shifts := func() []Shift { return must(h.Insights(t.Context()))(t).Shifts }

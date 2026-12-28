@@ -90,11 +90,12 @@ var copyAnswers = map[string]string{
 	"web.reports.answer.noRates":  "Add an exchange rate for {currencies} to see what you spent.",
 	"web.reports.because.missing": "That leaves out amounts in {currencies}, which have no exchange rate.",
 
-	"web.reports.because.noIncome": "Nothing came in.",
-	"web.reports.because.over":     "That is {amount} more than came in.",
-	"web.reports.because.grew":     "{name} grew the most: {amount} more.",
-	"web.reports.because.fell":     "{name} fell the most: {amount} less.",
-	"web.reports.because.largest":  "Most of it went to {name}: {amount}.",
+	"web.reports.because.noIncome":     "Nothing came in.",
+	"web.reports.because.over":         "That is {amount} more than came in.",
+	"web.reports.because.grew":         "{name} grew the most: {amount} more.",
+	"web.reports.because.fell":         "{name} fell the most: {amount} less.",
+	"web.reports.because.largest":      "Most of it went to {name}: {amount}.",
+	"web.reports.because.largest.none": "Most of it has no category: {amount}.",
 
 	"web.reports.when.in":    "in {name}",
 	"web.reports.when.soFar": "in {name} so far",

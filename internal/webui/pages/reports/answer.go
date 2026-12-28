@@ -53,7 +53,11 @@ func answer(ctx context.Context, p reports.Page) []design.Sentence {
 	case reports.Largest:
 		amount = a.Line.Amount
 	}
-	return append(out, design.Say("web.reports.because."+string(a.Because), design.Word("amount", whole(amount)),
+	because := string(a.Because)
+	if a.Because == reports.Largest && a.Line.Kind == reports.NoValue {
+		because += ".none"
+	}
+	return append(out, design.Say("web.reports.because."+because, design.Word("amount", whole(amount)),
 		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", currencies(ctx, leftOut(p)))))
 }
 

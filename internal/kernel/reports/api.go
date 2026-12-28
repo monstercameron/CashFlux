@@ -293,7 +293,8 @@ const (
 	NothingCameIn Because = "noIncome"
 	// Overspent: Answer.Difference more went out than came in.
 	Overspent Because = "over"
-	// Grew and Fell: Answer.Line is the category that changed most in the direction of the whole.
+	// Grew and Fell: Answer.Line is the category that changed most in the direction of the whole. It has the kind
+	// NoValue for spending without a category.
 	Grew Because = "grew"
 	Fell Because = "fell"
 	// Largest: Answer.Line is the largest category.

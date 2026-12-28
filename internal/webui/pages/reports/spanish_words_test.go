@@ -184,3 +184,23 @@ func TestSpanishTaxesAroundJanuaryDueDate(t *testing.T) {
 		})
 	}
 }
+
+func TestMostOfItCanHaveNoCategory(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lang, c := range map[string]struct {
+		messages map[string]string
+		want     string
+	}{"en": {copyAnswers, "Most of it has no category: "}, "es": {texts.Messages, "La mayor parte no tiene categoría: "}} {
+		bundle := i18n.NewBundle(lang)
+		bundle.AddCatalog(lang, i18n.Catalog{Messages: c.messages})
+		ctx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), lang)
+		p := reports.Page{Answer: reports.Answer{Case: reports.Alone, Amount: money.New(900_00, "USD"), Because: reports.Largest,
+			Line: reports.Line{Kind: reports.NoValue, Amount: money.New(600_00, "USD")}}}
+		if said := answer(ctx, p); len(said) != 2 || !strings.HasPrefix(said[1].String(ctx), c.want) {
+			t.Errorf("%s: %v, want %q", lang, said, c.want)
+		}
+	}
+}

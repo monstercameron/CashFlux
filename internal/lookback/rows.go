@@ -330,6 +330,18 @@ func MostChanged(changes []Change, fell bool) (Change, bool) {
 	return best, found
 }
 
+// Moved returns the row that changed most, up or down, and false when none did. Of two that changed alike it
+// is the first. Rows without an exchange rate are not considered.
+func Moved(changes []Change) (Change, bool) {
+	var best Change
+	for _, change := range changes {
+		if change.NoRate == "" && size(change.Change.Amount) > size(best.Change.Amount) {
+			best = change
+		}
+	}
+	return best, !best.Change.IsZero()
+}
+
 // SortByChange puts the rows that changed most first, up or down, and those without an exchange rate
 // last.
 func SortByChange(changes []Change) {

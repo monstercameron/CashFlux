@@ -64,6 +64,20 @@ func TestMonthAnswerWithMissingRateDoesNotSayNoEarlierMonth(t *testing.T) {
 	}
 }
 
+func TestSpendingWithoutACategoryIsCalledSo(t *testing.T) {
+	today := time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC)
+	now := assistant.Insights{Today: today, Month: assistant.Month{
+		Spent: kernel.Total{Amount: money.New(900_00, "USD")}, Before: today.AddDate(0, -1, 0),
+		Compared: assistant.More, Difference: money.New(400_00, "USD"), MoverCompared: assistant.More,
+	}}
+	for lang, want := range map[string]string{"en": "Without a category rose most.", "es": "Sin categoría es lo que más subió."} {
+		ctx := localeContext(t, lang)
+		if said := monthAnswer(ctx, now); len(said) != 2 || said[1].String(ctx) != want {
+			t.Errorf("%s: %v, want %q", lang, said, want)
+		}
+	}
+}
+
 func TestUnsortedFindingFixHrefCarriesCountedDates(t *testing.T) {
 	f := kerneltest.New(t)
 	today := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)

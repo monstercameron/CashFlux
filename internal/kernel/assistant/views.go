@@ -66,7 +66,7 @@ type Month struct {
 	Compared      Comparison
 	Difference    money.Money
 	// Mover is the main category whose spending changed most, in the direction of MoverCompared.
-	// Empty without one.
+	// It is empty for spending without a category, and MoverCompared is empty when nothing changed.
 	Mover         string
 	MoverCompared Comparison
 }

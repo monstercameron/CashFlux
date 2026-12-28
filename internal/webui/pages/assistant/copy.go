@@ -59,6 +59,7 @@ var pageText = map[string]string{
 	"web.assistant.month.none":              "Nothing is spent yet this month.",
 	"web.assistant.month.rose":              "{category} rose most.",
 	"web.assistant.month.fell":              "{category} fell most.",
+	"web.assistant.month.noCategory":        "Without a category",
 	"web.assistant.month.missing":           "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.assistant.limit.reached":           "You have used what you allow for AI this month. Questions that can be answered here still work.",
 	"web.assistant.limit.reachedOf":         "You have used the {amount} you allow for AI this month. Questions that can be answered here still work.",

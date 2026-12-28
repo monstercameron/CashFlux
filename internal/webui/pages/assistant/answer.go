@@ -3,6 +3,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -123,7 +124,7 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 		design.Figure("amount", design.AmountText(m.Spent.Amount), design.Plain), design.Figure("change", design.AmountText(m.Difference), design.Plain),
 		design.Word("before", design.Day(ctx, m.Before, now.Today)), design.Word("currencies", beforeMissing))}
 	if mover := map[assistant.Comparison]string{assistant.More: "web.assistant.month.rose", assistant.Less: "web.assistant.month.fell"}[m.MoverCompared]; mover != "" {
-		out = append(out, design.Say(mover, design.Word("category", m.Mover)))
+		out = append(out, design.Say(mover, design.Word("category", cmp.Or(m.Mover, i18n.T(ctx, "web.assistant.month.noCategory")))))
 	}
 	if len(m.Spent.Missing) > 0 {
 		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", strings.Join(m.Spent.Missing, i18n.T(ctx, "web.assistant.sep")))))

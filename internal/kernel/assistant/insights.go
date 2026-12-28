@@ -128,17 +128,11 @@ func (b *books) month() (Month, error) {
 	if err != nil {
 		return out, err
 	}
-	var most int64
-	for _, change := range changes {
-		way, by, err := compare(change.Before, change.Amount)
-		if err != nil {
-			return out, err
-		}
-		if name := b.names[change.Key]; name != "" && by.Amount > most {
-			most, out.Mover, out.MoverCompared = by.Amount, name, way
-		}
+	if moved, any := lookback.Moved(changes); any {
+		out.Mover = b.names[moved.Key]
+		out.MoverCompared, _, err = compare(moved.Before, moved.Amount)
 	}
-	return out, nil
+	return out, err
 }
 
 func (b *books) verdicts() (flagverdict.Memory, error) {

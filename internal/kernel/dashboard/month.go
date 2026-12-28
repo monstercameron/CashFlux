@@ -50,16 +50,13 @@ func (f *facts) mover(out *Month, until time.Time) error {
 	if err != nil {
 		return err
 	}
-	for _, change := range changes {
-		way, by, err := compare(change.Before, change.Amount)
-		if err != nil {
-			return err
-		}
-		if by.Amount > out.MoverChange.Amount {
-			out.Mover, out.MoverID, out.MoverUp, out.MoverChange = f.categoryName(change.Key), change.Key, way == More, by
-		}
+	moved, any := lookback.Moved(changes)
+	if !any {
+		return nil
 	}
-	return nil
+	out.Mover, out.MoverID, out.MoverUp = f.categoryName(moved.Key), moved.Key, moved.Change.IsPositive()
+	out.MoverChange, err = moved.Change.AbsChecked()
+	return err
 }
 
 // lastMonths compares what came in with what went out, month by month.

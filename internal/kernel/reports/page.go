@@ -187,9 +187,10 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 	return nil
 }
 
-// reason names the category that explains a change, or else the largest one.
+// reason names the category that explains a change, or else the largest one. What was spent without a
+// category is one of them: another one did not change the most when that changed more.
 func (f *facts) reason(way ChangeWay, categories []Line) (Because, Line) {
-	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named })
+	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named && l.Kind != NoValue })
 	if way == More || way == Less {
 		moved := slices.DeleteFunc(slices.Clone(named), func(l Line) bool {
 			grew := l.Change.Way == More || l.Change.Way == Fresh && l.Change.By.Amount >= f.rates.TwoDecimals.Whole(l.Change.By.Currency)

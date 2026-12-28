@@ -456,6 +456,12 @@ func TestChanges(t *testing.T) {
 	if fell, ok := MostChanged(changes, true); !ok || fell.Key != "gone" || fell.Change != usd(-700) || fell.Amount != usd(0) {
 		t.Errorf("fell %+v", fell)
 	}
+	if moved, ok := Moved(changes); !ok || moved.Key != "gone" {
+		t.Errorf("moved %+v", moved)
+	}
+	if moved, ok := Moved([]Change{{Row: Row{Key: "yen", NoRate: "JPY"}, Change: usd(900)}, {Row: Row{Key: "same"}, Change: usd(0)}}); ok {
+		t.Errorf("a row that cannot be compared, or did not change, moved: %+v", moved)
+	}
 	SortByChange(changes)
 	var keys []string
 	for _, change := range changes {

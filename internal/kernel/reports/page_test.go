@@ -207,6 +207,20 @@ func TestFellAndSame(t *testing.T) {
 	}
 }
 
+// Naming the category that came second would be wrong, and Home names what has no category too.
+func TestWhatHasNoCategoryCanBeTheReason(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, paid("cash", on(3, 9), -150000, ""))
+	a := page(t, api, march).Answer
+	if a.Because != reports.Grew || a.Line.Kind != reports.NoValue || a.Line.Change.By != usd(156000) {
+		t.Errorf("grew: %+v", a)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, paid("feb-cash", on(2, 9), -166500, ""))
+	if a = page(t, api, march).Answer; a.Because != reports.Largest || a.Line.Kind != reports.NoValue {
+		t.Errorf("largest: %+v", a)
+	}
+}
+
 func TestTimes(t *testing.T) {
 	_, api := household(t)
 	for name, c := range map[string]struct {
