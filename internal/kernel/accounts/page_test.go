@@ -121,6 +121,27 @@ func TestPageByKind(t *testing.T) {
 	}
 }
 
+// What is owed most comes first, also among debts in several currencies. Nobody can say how much a debt without an
+// exchange rate is, so it comes last, as in the picture of what is owed. Two that are equal keep the order of their names.
+func TestTheLargestDebtComesFirstAndOneWithoutARateLast(t *testing.T) {
+	f, api := household(t)
+	withRates(t, f, map[string]float64{"EUR": 1.5})
+	owes := func(id, name, code string, minor int64) domain.Account {
+		return in(code, debt(id, name, domain.TypeCreditCard, domain.LiabilityNegativeOwed), -minor)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, owes("krona", "A krona card", "ISK", 900_000), owes("small", "Small", "USD", 20_00),
+		owes("euro", "Euro", "EUR", 80_00), owes("twin", "Another card", "USD", 100_00))
+	got := page(t, api, accounts.View{By: accounts.ByKind})
+	wantOutline(t, got, "own:cash: savings spare checking", "owe:cards: euro twin card small krona")
+	var drawn []string
+	for _, share := range got.Owe {
+		drawn = append(drawn, share.AccountID)
+	}
+	if want := []string{"euro", "twin", "card", "small", "krona"}; !slices.Equal(drawn, want) {
+		t.Errorf("the picture has %q, want %q", drawn, want)
+	}
+}
+
 func TestPageByBankAndByGroup(t *testing.T) {
 	_, api := wealthy(t)
 	got := page(t, api, accounts.View{By: accounts.ByBank})

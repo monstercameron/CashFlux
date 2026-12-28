@@ -157,8 +157,8 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 		}
 		owe = append(owe, debtRow)
 	}
-	// What is owed most comes first, as it does on the other side.
-	slices.Reverse(owe)
+	// What is owed is above zero by now, so what is owed most comes first, as it does on the other side.
+	b.bySize(owe)
 	var out []Side
 	for _, side := range []struct {
 		kind SideKind
