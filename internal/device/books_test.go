@@ -26,6 +26,9 @@ func TestWorkspaces(t *testing.T) {
 	const badName = "name: " + settings.ProblemName
 	refused(t, f.AddBook(ctx, "b2", "boat"), badName)
 	refused(t, f.AddBook(ctx, "b2", " "), badName)
+	long := strings.Repeat("ä", 101)
+	refused(t, f.AddBook(ctx, "b2", long), "name: "+settings.ProblemTooLong)
+	refused(t, f.RenameBook(ctx, "boat", long), "name: "+settings.ProblemTooLong)
 	refused(t, f.AddBook(ctx, "b2", "\u200b"), badName)
 	refused(t, f.RenameBook(ctx, "boat", "\u200b"), badName)
 	refused(t, f.RenameBook(ctx, "boat", "HOUSEHOLD"), badName)

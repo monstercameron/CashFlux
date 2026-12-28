@@ -397,7 +397,8 @@ type Workspaces interface {
 	// OpenBook leaves the open workspace, which is saved first, for another one.
 	OpenBook(ctx context.Context, id string) error
 	// AddBook makes an empty workspace and opens it. AddBook and RenameBook are refused with
-	// ProblemName at "name" for an empty name or one that another workspace has.
+	// ProblemName at "name" for an empty name or one that another workspace has, and with ProblemTooLong for
+	// one of more than 100 characters.
 	AddBook(ctx context.Context, id, name string) error
 	RenameBook(ctx context.Context, id, name string) error
 	// BookFile returns a workspace as a file that Read knows as IncomingWorkspace.

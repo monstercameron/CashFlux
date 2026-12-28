@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -163,6 +164,16 @@ func (d *Device) turnTo(books workspace.Registry, bookID string, next store.Data
 	return nil
 }
 
+// mostOfName is how many characters the name of a workspace has at most.
+const mostOfName = 100
+
+func short(name string) error {
+	if utf8.RuneCountInString(strings.TrimSpace(name)) > mostOfName {
+		return invalid("name", settings.ProblemTooLong, mostOfName)
+	}
+	return nil
+}
+
 // AddBook is that of settings.Workspaces. The new one keeps the device's connections.
 func (d *Device) AddBook(ctx context.Context, bookID, name string) error {
 	return d.do(ctx, "addBook", func() error {
@@ -172,6 +183,9 @@ func (d *Device) AddBook(ctx context.Context, bookID, name string) error {
 		}
 		if books.Has(bookID) {
 			return kernel.ErrExists
+		}
+		if err := short(name); err != nil {
+			return err
 		}
 		if !kernel.Seen(name) || bookID == "" || taken(books, "", name) {
 			return invalid("name", settings.ProblemName)
@@ -196,6 +210,9 @@ func (d *Device) RenameBook(ctx context.Context, bookID, name string) error {
 		}
 		if !books.Has(bookID) {
 			return kernel.ErrNotFound
+		}
+		if err := short(name); err != nil {
+			return err
 		}
 		if !kernel.Seen(name) || taken(books, bookID, name) {
 			return invalid("name", settings.ProblemName)
