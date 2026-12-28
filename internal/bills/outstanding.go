@@ -153,7 +153,7 @@ func attachDebt(accounts []domain.Account, recurring []domain.Recurring, payers 
 				combined = append(combined, Bill{
 					AccountID: a.ID,
 					Name:      a.Name,
-					Amount:    a.MinPayment.Abs(),
+					Amount:    a.PaymentOn(day).Abs(),
 					DueDate:   day,
 				})
 			}
