@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -213,8 +214,16 @@ func TestAChangeHoldsFromItsPageOn(t *testing.T) {
 }
 
 // $70 a week come to $303.33 in April. Somebody tries every other rhythm on April 8 and takes the week back: the page
-// says the same again, and the budget is the same record.
+// says the same again, and the budget is the same record. One that an older version saved says by then by which weeks it
+// counts, which are those that it had.
 func TestAnotherRhythmAndBackChangesNothing(t *testing.T) {
+	for _, older := range []bool{false, true} {
+		t.Run(fmt.Sprint("of an older version ", older), func(t *testing.T) { rhythmAndBack(t, older) })
+	}
+}
+
+func rhythmAndBack(t *testing.T, older bool) {
+	weeks := budgeting.Grid{WeekStart: time.Sunday}
 	ctx, h := t.Context(), firstMonth(t, utcOn(2026, 1, 1), utcOn(2026, 4, 8))
 	change := func(period budgets.Period, minor int64) {
 		form := answered(h.Budgets.Form(ctx, "food", time.Time{}))(t)
@@ -230,9 +239,12 @@ func TestAnotherRhythmAndBackChangesNothing(t *testing.T) {
 			return err
 		}
 		b.Period, b.Limit, b.LimitHistory = domain.PeriodWeekly, money.New(70_00, "USD"), map[string]int64{"2026-01-01": 70_00}
+		if !older {
+			b = budgeting.WithGrid(b, weeks)
+		}
 		return kernel.Put(tx, kernel.Budgets, b)
 	})
-	was, planned := fmt.Sprint(storedFood(t, h)), page().Planned.Amount
+	was, planned := fmt.Sprint(budgeting.WithGrid(storedFood(t, h), weeks)), page().Planned.Amount
 	if planned != money.New(303_33, "USD") {
 		t.Fatalf("April has %v", planned)
 	}

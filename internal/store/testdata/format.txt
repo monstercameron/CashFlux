@@ -154,6 +154,8 @@
 2 budgets[].custom{} interface
 2 budgets[].direction string
 2 budgets[].effectiveFrom time.Time
+3 budgets[].gridHistory{}.payday time.Time
+3 budgets[].gridHistory{}.weekStart int
 2 budgets[].id string
 2 budgets[].limit.Amount int64
 2 budgets[].limit.Currency string

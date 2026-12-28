@@ -64,7 +64,7 @@ func TestWeeklyBudgetsMoveWithTheWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	food := kerneltest.All(t, f, kernel.Budgets)[0]
-	if food.PeriodBoosts["2026-03-16"] != 500 || food.LimitHistory["2026-03-16"] != 30000 || len(food.PeriodBoosts) != 1 {
+	if food.PeriodBoosts["2026-03-16"] != 500 || food.LimitHistory["2026-03-15"] != 30000 || len(food.PeriodBoosts) != 1 {
 		t.Errorf("got %+v", food)
 	}
 	if len(receipt.Changes) != 3 {

@@ -1013,6 +1013,13 @@ func (t Transaction) DaysToClear() (int, bool) {
 // only for the analytical layer, never balance math.
 func (t Transaction) CountsInReports() bool { return !t.ExcludeFromReports }
 
+// BudgetGrid is how days fall into weeks and into two weeks: the first day of the week, and a day on which pay came in,
+// from which two weeks are counted, or zero for none.
+type BudgetGrid struct {
+	WeekStart time.Weekday `json:"weekStart"`
+	Payday    time.Time    `json:"payday,omitzero"`
+}
+
 // Budget is a spending limit for a category, owned by a member (individual) or
 // the group (shared).
 type Budget struct {
@@ -1039,6 +1046,10 @@ type Budget struct {
 	// PeriodHistory says how often the budget started again from each ISO calendar date, the first one also before
 	// it. Missing history means Period for all days. Who looks at a day asks budgeting.RhythmOn or budgeting.RangeOn.
 	PeriodHistory map[string]Period `json:"periodHistory,omitempty"`
+	// GridHistory says by which weeks a budget for one week or two counts from each ISO calendar date, the first one
+	// also before it. So another first day of the week, or another payday, leaves the weeks that are over alone.
+	// Missing history means that of the household for all days. Only budgeting.RangeOn reads it.
+	GridHistory map[string]BudgetGrid `json:"gridHistory,omitempty"`
 	// EffectiveFrom records the first period start date where this budget applies.
 	// Periods strictly before EffectiveFrom exclude this budget from historical
 	// plan totals and counts (#197). Zero for legacy budgets (applies to all periods).

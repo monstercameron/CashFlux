@@ -232,6 +232,20 @@ func TestValidateBudget(t *testing.T) {
 	}
 }
 
+func TestValidateTheWeeksOfABudget(t *testing.T) {
+	budget := func(day string, first time.Weekday) domain.Budget {
+		return domain.Budget{Name: "Food", OwnerID: "g", CategoryID: "c", Scope: domain.ScopeShared, Period: domain.PeriodWeekly, Limit: usd(50000), GridHistory: map[string]domain.BudgetGrid{day: {WeekStart: first}}}
+	}
+	if is := ValidateBudget(budget("2026-04-05", time.Saturday)); !is.OK() {
+		t.Errorf("good weeks are refused: %v", is)
+	}
+	for _, bad := range []domain.Budget{budget("April 5", time.Sunday), budget("2026-04-05", 7), budget("2026-04-05", -1)} {
+		if !hasField(ValidateBudget(bad), "gridHistory") {
+			t.Errorf("%v is accepted", bad.GridHistory)
+		}
+	}
+}
+
 func TestValidateGoal(t *testing.T) {
 	good := domain.Goal{Name: "Trip", OwnerID: "m1", Scope: domain.ScopeIndividual, TargetAmount: usd(100000), CurrentAmount: usd(0)}
 	if is := ValidateGoal(good); !is.OK() {

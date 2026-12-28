@@ -225,7 +225,7 @@ func TestRandomRhythms(t *testing.T) {
 			}
 		}
 		grid := Grid{WeekStart: time.Weekday(r.IntN(7)), Payday: payday}
-		moved, err := ChangeGrid(b, Grid{WeekStart: weekStart, Payday: payday}, grid)
+		moved, err := ChangeGrid(b, Grid{WeekStart: weekStart, Payday: payday}, grid, day)
 		if err != nil {
 			t.Fatalf("%s: %v", story, err)
 		}

@@ -120,7 +120,7 @@ func TestGoingOnWithTheSuggestionIsAChoice(t *testing.T) {
 }
 
 // Another first day of the week cuts weekly budgets into other weeks. What somebody saved for one week
-// goes with it, in the same commit, and comes back with an undo.
+// goes with it, in the same commit, and comes back with an undo. The amount holds from the day on which it did.
 func TestAnotherFirstDayMovesTheWeeksOfBudgets(t *testing.T) {
 	f, area := open(t)
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m-you", Name: "You"})
@@ -132,7 +132,7 @@ func TestAnotherFirstDayMovesTheWeeksOfBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 	food := kerneltest.All(t, f, kernel.Budgets)[0]
-	if !reflect.DeepEqual(food.PeriodBoosts, map[string]int64{"2026-03-16": 500}) || !reflect.DeepEqual(food.LimitHistory, map[string]int64{"2026-03-16": 30000}) {
+	if !reflect.DeepEqual(food.PeriodBoosts, map[string]int64{"2026-03-16": 500}) || !reflect.DeepEqual(food.LimitHistory, map[string]int64{"2026-03-15": 30000}) {
 		t.Errorf("got %v and %v", food.PeriodBoosts, food.LimitHistory)
 	}
 	if _, err := f.Undo(t.Context(), receipt); err != nil {

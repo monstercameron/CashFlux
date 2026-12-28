@@ -24,20 +24,43 @@ func Grid(p prefs.Prefs) budgeting.Grid {
 	return budgeting.Grid{WeekStart: p.WeekStartWeekday(), Payday: Payday(p)}
 }
 
-// MoveBudgets moves what budgets have saved for single periods when days fall into other ones. Every
-// command that saves another first day of the week or another payday calls it in the same commit:
-// otherwise the amount of a week stays with a week that does not exist any more.
+// MoveBudgets lets the budgets count by other weeks from the period that runs on, see budgeting.ChangeGrid. Every command
+// that saves another first day of the week or another payday calls it in the same commit. With the same preferences
+// twice it moves only those that count by weeks which the household does not have any more.
 func MoveBudgets(tx *kernel.Tx, was, next prefs.Prefs) error {
-	from, to := Grid(was), Grid(next)
-	if from == to {
-		return nil
+	return moveBudgets(tx, Grid(was), Grid(next), func(string) bool { return true })
+}
+
+// SettleBudgets lets budgets count by the weeks of the household that still count by others, and that a command writes:
+// one that an Undo brings back from before a change of the weeks, or one that came with another household. When the
+// command changes the weeks itself, such as an Undo of that, it looks at all of them. An Undo that puts back what stood
+// there before changes nothing else.
+func SettleBudgets(tx *kernel.Tx) error {
+	weeks := kernel.RecordRef{Table: kernel.SettingValues.Table(), ID: PreferencesKey}
+	all := tx.Writes(weeks)
+	if tx.Undoing() && !all {
+		since, err := tx.Since()
+		if err != nil || !since.Changed(weeks) {
+			return err
+		}
 	}
+	p, err := Preferences(tx)
+	if err != nil {
+		return err
+	}
+	return moveBudgets(tx, Grid(p), Grid(p), func(id string) bool { return all || tx.Writes(kernel.RefOf(kernel.Budgets, id)) })
+}
+
+func moveBudgets(tx *kernel.Tx, from, to budgeting.Grid, moves func(id string) bool) error {
 	budgets, err := kernel.List(tx, kernel.Budgets)
 	if err != nil {
 		return err
 	}
 	for _, budget := range budgets {
-		moved, err := budgeting.ChangeGrid(budget, from, to)
+		if !moves(budget.ID) {
+			continue
+		}
+		moved, err := budgeting.ChangeGrid(budget, from, to, tx.Today())
 		if err != nil {
 			return err
 		}

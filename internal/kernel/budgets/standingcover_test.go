@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -219,4 +220,54 @@ func TestAStandingCoverKnowsWhatBillsHasOpen(t *testing.T) {
 		t.Error("the cover was not done")
 	}
 	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 29000, "fun-budget": 1000})
+}
+
+// weeksFromMonday saves another first day of the week, and moves the budgets with it as every command that does so.
+func weeksFromMonday(t *testing.T, f *kerneltest.Fixture) {
+	t.Helper()
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.weeks", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		was, err := kernelread.Preferences(tx)
+		if err != nil {
+			return err
+		}
+		next := was
+		next.WeekStart = "monday"
+		if err := kernelread.MoveBudgets(tx, was, next); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.SettingValues, kernelread.PreferencesKey, `{"weekStart":"monday"}`)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Somebody took back the cover of this week, and then the weeks begin on another day. The week that runs now is still the
+// one of that cover, and the next one has its cover. One that was done is not done again either.
+func TestAStandingCoverIsDoneOnceWithOtherWeeks(t *testing.T) {
+	for _, undone := range []bool{true, false} {
+		f, api := household(t)
+		savePrefs(t, f, `{"weekStart":"sunday"}`)
+		f.Clock.Set(time.Date(2026, time.April, 19, 12, 0, 0, 0, time.UTC)) // a Sunday: the week from Monday on does not have it
+		setPeriod(t, api, "dining-budget", budgets.Weekly)
+		setCover(t, f, "dining-budget", domain.RecurringCover{AmountMinor: 1000, Sources: []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}})
+		done := open(t, api)
+		if !done.Changed() {
+			t.Fatal("the cover was not done")
+		}
+		if undone {
+			reverse(t, f, done.EntryID)
+		}
+		f.Clock.Set(time.Date(2026, time.April, 22, 12, 0, 0, 0, time.UTC))
+		weeksFromMonday(t, f)
+		for _, day := range []int{22, 26} {
+			f.Clock.Set(time.Date(2026, time.April, day, 12, 0, 0, 0, time.UTC))
+			if open(t, api).Changed() {
+				t.Errorf("undone %v, April %d: the cover was done again", undone, day)
+			}
+		}
+		f.Clock.Set(time.Date(2026, time.April, 27, 12, 0, 0, 0, time.UTC))
+		if !open(t, api).Changed() {
+			t.Errorf("undone %v: the next week has no cover", undone)
+		}
+	}
 }

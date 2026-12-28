@@ -10,10 +10,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // Reactions returns the consequences this area adds to other areas' commands.
-func Reactions() []kernel.Hook { return nil }
+func Reactions() []kernel.Hook {
+	return []kernel.Hook{{Name: "budgets.weeks", Tables: []string{kernel.Budgets.Table(), kernel.SettingValues.Table()}, Run: kernelread.SettleBudgets, Mends: true}}
+}
 
 // Invariants returns the rules every command must leave intact.
 func Invariants() []kernel.Hook {

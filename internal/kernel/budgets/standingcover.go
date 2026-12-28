@@ -118,7 +118,7 @@ func newestFirst(r kernel.Reader) ([]auditlog.Entry, error) {
 // Entries are the history, newest first.
 func (c calendar) coverTakenBack(entries []auditlog.Entry, b domain.Budget) bool {
 	trail := auditlog.NewTrail(entries)
-	from := c.start(b)
+	from := budgeting.RunsSince(b, c.day, c.weekStart, c.payday)
 	for _, e := range entries {
 		if e.At.After(c.now.AddDate(0, 0, 1)) {
 			continue // the clock was wrong then, and this must not stop the cover until that day

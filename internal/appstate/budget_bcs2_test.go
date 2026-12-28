@@ -16,6 +16,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
+// Today is October 14. What is recorded for the period that runs goes to the one that runs then, which is the same one
+// when the new weeks would begin earlier. Its amount and its carry-over stay on the day from which they hold.
 func TestBCS2RekeyMidpointsAndReplayMarkers(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -24,11 +26,11 @@ func TestBCS2RekeyMidpointsAndReplayMarkers(t *testing.T) {
 		key, want string
 	}{
 		{"Sunday to Monday", domain.PeriodWeekly, prefs.Prefs{WeekStart: prefs.WeekSunday}, prefs.Prefs{WeekStart: prefs.WeekMonday}, "2026-10-11", "2026-10-12"},
-		{"Monday to Sunday", domain.PeriodWeekly, prefs.Prefs{WeekStart: prefs.WeekMonday}, prefs.Prefs{WeekStart: prefs.WeekSunday}, "2026-10-12", "2026-10-11"},
+		{"Monday to Sunday", domain.PeriodWeekly, prefs.Prefs{WeekStart: prefs.WeekMonday}, prefs.Prefs{WeekStart: prefs.WeekSunday}, "2026-10-12", "2026-10-12"},
 		{"anchor plus one", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-10"}, "2026-10-09", "2026-10-10"},
-		{"anchor minus one", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-08"}, "2026-10-09", "2026-10-08"},
-		{"anchor plus seven", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-16"}, "2026-10-09", "2026-10-16"},
-		{"anchor minus seven", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-02"}, "2026-10-09", "2026-10-16"},
+		{"anchor minus one", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-08"}, "2026-10-09", "2026-10-09"},
+		{"anchor plus seven", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-16"}, "2026-10-09", "2026-10-09"},
+		{"anchor minus seven", domain.PeriodBiweekly, prefs.Prefs{PayCycleAnchor: "2026-10-09"}, prefs.Prefs{PayCycleAnchor: "2026-10-02"}, "2026-10-09", "2026-10-09"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := sharedBudget("b", "Food", "food", 30000)
@@ -40,19 +42,19 @@ func TestBCS2RekeyMidpointsAndReplayMarkers(t *testing.T) {
 			b.RolloverStart = moneyDate(tc.key)
 			b.RecurringCover = &domain.RecurringCover{LastAppliedPeriod: tc.key, AmountMinor: 4300}
 			before, _ := json.Marshal(b)
-			got, err := RekeyBudgetPeriodData([]domain.Budget{b}, tc.old, tc.next)
+			got, err := RekeyBudgetPeriodData([]domain.Budget{b}, tc.old, tc.next, moneyDate("2026-10-14"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			next := got[0]
-			if next.PeriodBoosts[tc.want] != 5000 || next.PeriodTopups[tc.want] != 700 || next.LimitHistory[tc.want] != 30000 || next.PeriodNotes[tc.want] != "Guests" || next.RolloverStart.Format(time.DateOnly) != tc.want || next.RecurringCover.LastAppliedPeriod != tc.want {
+			if next.PeriodBoosts[tc.want] != 5000 || next.PeriodTopups[tc.want] != 700 || next.LimitHistory[tc.key] != 30000 || next.PeriodNotes[tc.want] != "Guests" || next.RolloverStart.Format(time.DateOnly) != tc.key || next.RecurringCover.LastAppliedPeriod != tc.want {
 				t.Fatalf("migration=%+v", next)
 			}
 			after, _ := json.Marshal(b)
 			if string(before) != string(after) {
 				t.Fatal("input mutated")
 			}
-			again, err := RekeyBudgetPeriodData(got, tc.next, tc.next)
+			again, err := RekeyBudgetPeriodData(got, tc.next, tc.next, moneyDate("2026-10-14"))
 			if err != nil || !reflect.DeepEqual(got, again) {
 				t.Fatalf("migration is not idempotent: %v", err)
 			}
@@ -153,6 +155,7 @@ func TestBCS2FailedPreferenceMigrationPreservesAllState(t *testing.T) {
 
 func TestBCS2LegacyBoostsPreserveMoneyAndProvenanceAcrossExport(t *testing.T) {
 	a := newApp(t, false)
+	a.now = func() time.Time { return moneyDate("2026-10-14") }
 	b := sharedBudget("b", "Food", "food", 30000)
 	b.Period = domain.PeriodWeekly
 	b.PeriodBoosts = map[string]int64{"2026-10-11": 5000, "2026-10-04": -3000}
@@ -167,7 +170,7 @@ func TestBCS2LegacyBoostsPreserveMoneyAndProvenanceAcrossExport(t *testing.T) {
 		}
 	}
 	got := a.Budgets()[0]
-	if got.PeriodBoosts["2026-10-12"] != 5000 || got.PeriodBoosts["2026-10-05"] != -3000 || len(got.PeriodTopups) != 0 {
+	if got.PeriodBoosts["2026-10-12"] != 5000 || got.PeriodBoosts["2026-10-04"] != -3000 || len(got.PeriodTopups) != 0 {
 		t.Fatalf("legacy migration=%+v", got)
 	}
 	periods := func(domain.Budget) (time.Time, time.Time) { return moneyDate("2026-10-12"), moneyDate("2026-10-19") }

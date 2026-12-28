@@ -51,6 +51,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 		plan := b
 		plan.LimitHistory, plan.PeriodBoosts, plan.PeriodNotes, plan.RolloverStart = old.LimitHistory, old.PeriodBoosts, old.PeriodNotes, old.RolloverStart
 		plan.PeriodTopups, plan.EffectiveFrom, plan.PeriodHistory = old.PeriodTopups, old.EffectiveFrom, old.PeriodHistory
+		plan.GridHistory = old.GridHistory
 		if plan.RecurringCover != nil && old.RecurringCover != nil {
 			rc := *plan.RecurringCover
 			rc.LastAppliedPeriod = old.RecurringCover.LastAppliedPeriod
@@ -167,7 +168,7 @@ func (a *App) SaveBudgetPeriodPreferences(next prefs.Prefs) error {
 		}
 		return a.store.SetSettingKV("cashflux:prefs", string(encoded))
 	}
-	writes, err := RekeyBudgetPeriodData(a.Budgets(), old, next)
+	writes, err := RekeyBudgetPeriodData(a.Budgets(), old, next, a.clock())
 	if err != nil {
 		return err
 	}
@@ -185,10 +186,10 @@ func budgetPreferenceAnchor(p prefs.Prefs) (time.Time, error) {
 	return anchor, nil
 }
 
-// RekeyBudgetPeriodData maps old periods by their midpoint with budgeting.ChangeGrid, preserving
-// amounts, notes, funding history and recurring-cover replay stamps on the new grid. It returns a new
+// RekeyBudgetPeriodData lets budgets count by other weeks from today on with budgeting.ChangeGrid, preserving
+// amounts, notes, funding history and recurring-cover replay stamps. It returns a new
 // slice and maps.
-func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs) ([]domain.Budget, error) {
+func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs, today time.Time) ([]domain.Budget, error) {
 	was, err := budgetGrid(old)
 	if err != nil {
 		return nil, err
@@ -199,7 +200,7 @@ func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs) ([]do
 	}
 	out := make([]domain.Budget, 0, len(budgets))
 	for _, b := range budgets {
-		updated, err := budgeting.ChangeGrid(b, was, then)
+		updated, err := budgeting.ChangeGrid(b, was, then, today)
 		if err != nil {
 			return nil, err
 		}

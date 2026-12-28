@@ -50,19 +50,23 @@ func MonthlyIn(b domain.Budget, day time.Time) bool {
 	return RhythmOn(b, day) == domain.PeriodMonthly && !LatestRhythm(b, month, dateutil.AddMonths(month, 1)).After(month)
 }
 
-// WithRhythmOf returns a budget as if it had always had the rhythm of a day. An amount for one period is compared
+// WithRhythmOf returns a budget as if it had always had the rhythm and the weeks of a day. An amount for one period is compared
 // with periods of the same length, also when the budget had others then.
 func WithRhythmOf(b domain.Budget, day time.Time) domain.Budget {
 	b.Period, b.PeriodHistory = RhythmOn(b, day), nil
+	if len(b.GridHistory) > 1 {
+		b.GridHistory = map[string]Grid{day.Format(time.DateOnly): gridOn(b, day, Grid{})}
+	}
 	return b
 }
 
-// RangeOn returns the period of a budget with a day. The one that ran when the budget got another rhythm ends where
-// the new one begins, see ChangePeriod.
+// RangeOn returns the period of a budget with a day. The one that ran when the budget got another rhythm, or other
+// weeks, ends where the new one begins, see ChangePeriod and ChangeGrid. weekStart and payAnchor are those of the
+// household, for a budget that does not say by which weeks it counts.
 func RangeOn(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (start, end time.Time) {
-	start, end = PeriodRangeAnchored(RhythmOn(b, day), day, weekStart, payAnchor)
+	start, end = wholeRangeOn(b, day, Grid{WeekStart: weekStart, Payday: payAnchor})
 	key := day.Format(time.DateOnly)
-	for _, change := range rhythmChanges(b) {
+	for _, change := range cuts(b) {
 		switch at := change.Format(time.DateOnly); {
 		case at > key && change.Before(end):
 			return start, change
@@ -80,14 +84,14 @@ func RangeBefore(b domain.Budget, day time.Time, weekStart time.Weekday, payAnch
 }
 
 // EndedIn returns the periods of a budget that ended after one day and by another, such as those of a month. One that
-// another rhythm cut short counts on the day on which it would have ended: until then nobody was told what it left, and
+// another rhythm or other weeks cut short counts on the day on which it would have ended: until then nobody was told what it left, and
 // a month that was finished before the change stays as it was.
 func EndedIn(b domain.Budget, after, until time.Time, weekStart time.Weekday, payAnchor time.Time) (out []PeriodSpan) {
 	whole := func(start time.Time) time.Time {
-		_, end := PeriodRangeAnchored(RhythmOn(b, start), start, weekStart, payAnchor)
+		_, end := wholeRangeOn(b, start, Grid{WeekStart: weekStart, Payday: payAnchor})
 		return end
 	}
-	for _, change := range rhythmChanges(b) {
+	for _, change := range cuts(b) {
 		if start, end := RangeBefore(b, change, weekStart, payAnchor); !change.After(after) && whole(start).After(after) && !whole(start).After(until) {
 			out = append(out, PeriodSpan{Start: start, End: end})
 		}
@@ -137,10 +141,10 @@ func latest(a, b time.Time) time.Time {
 }
 
 // wholeDays returns how many days the period of a budget from start to before end would have if no change of the
-// rhythm had cut it short at either side.
+// rhythm or of the weeks had cut it short at either side.
 func wholeDays(b domain.Budget, start, end time.Time) int {
 	days := dateutil.DaysBetween(start, end)
-	if !slices.ContainsFunc(rhythmChanges(b), func(change time.Time) bool {
+	if !slices.ContainsFunc(cuts(b), func(change time.Time) bool {
 		return dateutil.DaysBetween(change, start) == 0 || dateutil.DaysBetween(change, end) == 0
 	}) {
 		return days
@@ -156,7 +160,7 @@ func wholeDays(b domain.Budget, start, end time.Time) int {
 }
 
 // WholePeriod reports whether the period of a budget from start to before end is one of the rhythm that it has on a day,
-// and no change of the rhythm cut it short. Only such periods can be compared with the amount of that day.
+// and no change of the rhythm or of the weeks cut it short. Only such periods can be compared with the amount of that day.
 func WholePeriod(b domain.Budget, start, end, day time.Time) bool {
 	return RhythmOn(b, start) == RhythmOn(b, day) && wholeDays(b, start, end) == dateutil.DaysBetween(start, end)
 }
@@ -189,6 +193,7 @@ func rhythmFrom(b domain.Budget, period domain.Period, start, before time.Time, 
 	b = rhythmUntil(b, before)
 	was := b.Period
 	b.Period = period
+	b = settleGrid(b, start, before, Grid{WeekStart: weekStart, Payday: payAnchor})
 	if whole, _ := PeriodRangeAnchored(period, start, weekStart, payAnchor); was == period && whole.Equal(start) {
 		return b
 	}
@@ -199,10 +204,13 @@ func rhythmFrom(b domain.Budget, period domain.Period, start, before time.Time, 
 	return b
 }
 
-// tidyRhythm leaves out a history without a change.
+// tidyRhythm leaves out a history without a change, and that of the weeks when no rhythm depends on them.
 func tidyRhythm(b domain.Budget) domain.Budget {
 	if len(b.PeriodHistory) < 2 {
 		b.PeriodHistory = nil
+	}
+	if !needsGrid(b) {
+		b.GridHistory = nil
 	}
 	return b
 }
