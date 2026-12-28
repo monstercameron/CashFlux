@@ -86,11 +86,18 @@ func (s HeldSide) length() float64 {
 	return sum
 }
 
+// heldLeast is how much of the longer bar a side takes at least. In true proportion a card of $200 beside a
+// house would be thinner than a pixel, and nobody would see that something is owed.
+const heldLeast = 0.01
+
 // places lays the parts of a side one after another.
 func (o HeldOpts) places(t *rx.Track, side rx.Getter[HeldSide]) []heldPlace {
 	whole := max(o.Owned(t).length(), o.Owed(t).length())
 	if whole <= 0 {
 		return nil
+	}
+	if own := side(t).length(); own > 0 && own < heldLeast*whole {
+		whole = own / heldLeast
 	}
 	parts := side(t).Parts
 	out := make([]heldPlace, len(parts))

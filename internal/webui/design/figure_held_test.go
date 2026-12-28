@@ -43,6 +43,19 @@ func TestHeldBarsHaveOneScale(t *testing.T) {
 	check("mortgage", "0.000%", "100.000%")
 }
 
+// Beside a house a small debt had a bar thinner than a pixel, so "You owe $200" stood over nothing.
+func TestASmallSideCanBeSeen(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.HeldPicture(design.HeldOpts{
+		Owned: rx.Const(design.HeldSide{Says: "You own much", Parts: []design.HeldPart{heldPart("house", 50_000_000)}}),
+		Owed:  rx.Const(design.HeldSide{Says: "You owe little", Parts: []design.HeldPart{heldPart("card", 15_000), heldPart("friend", 5_000)}}),
+	})})
+	for id, want := range map[string]string{"house": "100.000%", "card": "0.750%", "friend": "0.250%"} {
+		if got, _ := s.QueryAll(`[data-part="` + id + `"]`)[0].CSSVar("--size"); got != want {
+			t.Errorf("%s takes %s of the longer bar, want %s", id, got, want)
+		}
+	}
+}
+
 func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 	var chosen []string
 	doubtful := heldPart("card", 200_000)
