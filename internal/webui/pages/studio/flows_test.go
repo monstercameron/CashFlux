@@ -330,6 +330,42 @@ func TestWhatCanBeMadeIsSaidAtOnce(t *testing.T) {
 }
 
 // What the workflows did stood on the page before the workflows, and moved down by 350 pixels when they came.
+// slowReady works out one ready workflow only when the test lets it.
+type slowReady struct {
+	*someFlows
+	gate chan struct{}
+}
+
+func (f slowReady) Form(ctx context.Context, seed workflows.Seed) (workflows.Form, error) {
+	if seed.ReadyID == "budget-over-task" {
+		<-f.gate
+	}
+	return f.someFlows.Form(ctx, seed)
+}
+
+// The workflow that is shown stays until the next one is worked out. Six lines of waiting in between took everything
+// below up and down again, and the page with it.
+func TestTheReadyWorkflowStaysUntilTheNextIsThere(t *testing.T) {
+	flows := slowReady{&someFlows{}, make(chan struct{})}
+	s := openFlows(t, flows, "/studio?view=workflows")
+	s.WaitFor("the first one", has(s, "What it would do now"))
+	s.WaitFor("the choice", has(s, "Act on a budget that is over"))
+	s.Press("button", "Act on a budget that is over")
+	time.Sleep(50 * time.Millisecond) // for what does not wait
+	if !has(s, "What it would do now")() {
+		t.Error("the workflow that was shown is gone before the next is there")
+	}
+	close(flows.gate)
+	s.WaitFor("the next one", func() bool {
+		keep := s.QueryAll("#keep")
+		href := ""
+		if len(keep) == 1 {
+			href, _ = keep[0].Attr("href")
+		}
+		return strings.Contains(href, "budget-over-task")
+	})
+}
+
 func TestWhatWorkflowsDidComesAfterThem(t *testing.T) {
 	flows := &gatedFlows{someFlows: &someFlows{}, gate: make(chan struct{})}
 	s := openFlows(t, flows, "/studio?view=workflows")

@@ -39,6 +39,8 @@ func (p *page) flowView(ctx context.Context) h.Node {
 type tried struct {
 	workflows.Form
 	run workflows.Run
+	// readyID is the ready workflow it is.
+	readyID string
 }
 
 // tryReady works out a ready workflow, or an empty one, on the household's own records. It comes without
@@ -51,7 +53,7 @@ func (p *page) tryReady(ctx context.Context, id, name string) (tried, error) {
 	form.Draft.Name = name
 	form.Draft.Actions = localizePresetActions(ctx, id, form.Draft.Actions)
 	run, err := p.Workflows.Try(ctx, form.Draft)
-	return tried{form, run}, err
+	return tried{form, run, id}, err
 }
 
 // mostReady is how many ready workflows stand on the page. The others are behind "Add workflow".
@@ -96,16 +98,17 @@ func (p *page) flowSampler(ctx context.Context, ids []string) h.Node {
 				})
 		}},
 		{Body: func(ctx context.Context) h.Node {
-			return h.Div(h.Aria("live", "polite"), h.Key(chosen.Get, func(ctx context.Context, id string) h.Node {
-				name := i18n.T(ctx, "web.studio.flow.ready."+id)
-				data := design.Read(ctx, func(ctx context.Context) (tried, error) { return p.tryReady(ctx, id, name) })
-				return design.Load(ctx, design.LoadOpts[tried]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
-					alike := func(a, b tried) bool {
-						return sameFlow(flowOpened{Form: a.Form}, flowOpened{Form: b.Form}) && design.Same(a.run, b.run)
-					}
-					return design.Anew(ctx, now, alike, func(ctx context.Context, now tried) h.Node { return p.readyFlow(ctx, id, now) })
-				}})
-			}))
+			// The one before stays until the next is worked out: with lines of waiting in between everything below went up
+			// and down again.
+			data := design.ReadBy(ctx, chosen.Get, func(ctx context.Context, id string) (tried, error) {
+				return p.tryReady(ctx, id, i18n.T(ctx, "web.studio.flow.ready."+id))
+			})
+			return h.Div(h.Aria("live", "polite"), design.Load(ctx, design.LoadOpts[tried]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
+				alike := func(a, b tried) bool {
+					return a.readyID == b.readyID && sameFlow(flowOpened{Form: a.Form}, flowOpened{Form: b.Form}) && design.Same(a.run, b.run)
+				}
+				return design.Anew(ctx, now, alike, func(ctx context.Context, now tried) h.Node { return p.readyFlow(ctx, now.readyID, now) })
+			}}))
 		}},
 	}})
 }
