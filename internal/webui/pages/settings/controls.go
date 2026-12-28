@@ -59,6 +59,7 @@ func (p *page) do(done kit.Text, command func(context.Context) (kernel.Receipt, 
 
 // act runs a command on this device. There is no Undo for those, so then may offer a way back.
 func (p *page) act(done kit.Text, command func(context.Context) error, then func()) {
+	p.undeleted.Set("")
 	p.run.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) { return kernel.Receipt{}, command(ctx) },
 		Then: func(kernel.Receipt) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -222,26 +223,44 @@ func howItWorks(ctx context.Context, more ...string) h.Node {
 	return panel(ctx, kit.Msg("web.settings.sync.how"), parts...)
 }
 
-// syncEnd has the two ways to stop: one keeps both copies, the other deletes the server's.
+// syncEnd has the two ways to stop: one keeps both copies, the other deletes the server's. Why the
+// deletion failed stands by its button, which the text names: a message at the edge would cover it.
 func (p *page) syncEnd(ctx context.Context, now rx.Getter[settings.SyncStatus]) h.Node {
 	asked, tongue := rx.New(false), design.Tongue(ctx)
 	household := func(t *rx.Track) string { return now(t).Household }
 	return h.Fragment(design.ConfirmName(ctx, design.ConfirmNameOpts{
 		Open: asked, Title: kit.Msg("web.settings.sync.delete.title"), Text: kit.Msg("web.settings.sync.delete.text"), Button: kit.Msg("web.settings.sync.delete.do"), Name: household,
-		Do: func() {
-			p.act(kit.Msg("web.settings.sync.delete.done"), func(ctx context.Context) error { return p.area.DeleteServerCopy(ctx, household(rx.Untracked())) }, nil)
-		},
+		Do: func() { p.deleteCopy(ctx, household(rx.Untracked())) },
 	}), design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.end"), Title: kit.Msg("web.settings.sync.end"), Rows: func(t *rx.Track) []design.Row {
 		tongue(t)
 		return []design.Row{
 			{ID: "stop", Title: i18n.T(ctx, "web.settings.sync.stop"), Detail: i18n.T(ctx, "web.settings.sync.stop.text"), Actions: []widgets.Action{
 				button("stop-sync", "web.settings.sync.stop.do", func() { p.act(kit.Msg("web.settings.sync.stopped"), p.area.StopSync, nil) }),
 			}},
-			{ID: "delete", Title: i18n.T(ctx, "web.settings.sync.delete.title"), Detail: i18n.T(ctx, "web.settings.sync.delete.text"), Actions: []widgets.Action{
+			{ID: "delete", Title: i18n.T(ctx, "web.settings.sync.delete.title"), Detail: i18n.T(ctx, "web.settings.sync.delete.text"), Note: p.undeleted.Get(t), NoteTone: design.Bad, Actions: []widgets.Action{
 				button("delete-copy", "web.settings.sync.delete.do", func() { asked.Set(true) }),
 			}},
 		}
 	}}))
+}
+
+// deleteCopy deletes the server's copy of the household, or says at its button why it is still there.
+func (p *page) deleteCopy(ctx context.Context, household string) {
+	p.undeleted.Set("")
+	p.run.Run(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return kernel.Receipt{}, p.area.DeleteServerCopy(ctx, household)
+		},
+		Then: func(kernel.Receipt) {
+			p.refresh()
+			p.say(kit.Msg("web.settings.sync.delete.done"), kit.Text{}, nil)
+		},
+		Invalid: func(problems []kernel.Problem) {
+			why := p.app.Problem(&kernel.InvalidError{Problems: problems})
+			p.undeleted.Set(why)
+			a11y.Announce(ctx, why, a11y.Assertive)
+		},
+	})
 }
 
 func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now settings.SyncStatus) design.Row {

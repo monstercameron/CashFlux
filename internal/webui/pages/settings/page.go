@@ -63,6 +63,9 @@ type page struct {
 	run    *design.Command
 	app    *design.Runtime
 	phone  rx.Getter[bool]
+	// undeleted says why the copy on the server is still there, until the next command. It belongs to the
+	// page, because sync is off while the server is asked, and its section is drawn anew after that.
+	undeleted *rx.Signal[string]
 }
 
 // Page returns the page on the settings area.
@@ -71,7 +74,7 @@ func Page(area settings.API) router.PageFunc { return PageWith(area, Device{}) }
 // PageWith returns the page on the settings area with live browser status.
 func PageWith(area settings.API, dev Device) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), undeleted: rx.New("")}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)
