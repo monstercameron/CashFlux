@@ -410,8 +410,8 @@ func TestMilestonesAreAboutTheWholeHistory(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("milestones\n%q, want\n%q", got, want)
 	}
-	// 6500 dollars, with 4800 more in the last twelve months.
-	if p.Next == nil || *p.Next != (networth.Next{Amount: usd(700000), PerMonth: usd(40000), Months: 2, Average: 12}) || p.Stalled {
+	// 6500 dollars, with 4800 more in the 382 days since the first of March 2025, and twelve months are 365 days.
+	if p.Next == nil || *p.Next != (networth.Next{Amount: usd(700000), PerMonth: usd(38120), Months: 2, Average: 12}) || p.Stalled {
 		t.Errorf("next %+v", p.Next)
 	}
 	if all := show(t, api, networth.AllTime); !reflect.DeepEqual(all.Milestones, p.Milestones) || !reflect.DeepEqual(all.Next, p.Next) {

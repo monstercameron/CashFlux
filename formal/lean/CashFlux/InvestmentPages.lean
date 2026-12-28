@@ -989,9 +989,11 @@ theorem ceilDivNat_first (a b : Nat) (ha : 0 < a) (hb : 0 < b) :
       have := Nat.mul_le_mul_right b hk
       omega
 
-/-- One dated net-worth point `(monthIndex, netMinor)` where `monthIndex = year * 12 + (month - 1)`. -/
+/-- One dated net-worth point `(monthIndex, day, netMinor)` where `monthIndex = year * 12 + (month - 1)` and
+`day` counts the days since a fixed one. -/
 structure NetPt where
   monthIdx : Nat
+  day : Nat
   net : Int
   deriving DecidableEq, Repr
 
@@ -1014,6 +1016,43 @@ private def findFromRev (lastMonth : Nat) (best : NetPt) : List NetPt → NetPt
     if lastMonth - p.monthIdx ≤ paceRecentMonths then findFromRev lastMonth p rest
     else best
 
+/-- What a change over some days comes to in a month, of which twelve are 365 days. The first and the last
+month of a history are seldom whole, so days are counted and not the names of months. -/
+def paceOf (gained : Int) (days : Nat) : Int := round (gained * 365) (12 * days)
+
+/-- How many months those days are, to the nearest one, and twelve at most. -/
+def paceSpan (days : Nat) : Nat := min paceRecentMonths (roundNat (12 * days) 365)
+
+/-- The days of the shortest month. A shorter history has no whole month, and says nothing about one. -/
+def shortestMonth : Nat := 28
+
+/-- **Whatever says a pace names between one and twelve months.** -/
+theorem paceSpan_bounds (days : Nat) (h : ¬(days < shortestMonth)) :
+    1 ≤ paceSpan days ∧ paceSpan days ≤ paceRecentMonths := by
+  unfold shortestMonth at h
+  unfold paceSpan paceRecentMonths roundNat
+  omega
+
+/-- A fraction whose two parts are multiplied by the same number is rounded to the same. -/
+theorem round_scale (n : Int) (d k : Nat) (hk : 0 < k) : round (n * k) (d * k) = round n d := by
+  have h : ∀ m : Nat, roundNat (m * k) (d * k) = roundNat m d := by
+    intro m
+    unfold roundNat
+    rw [show 2 * (m * k) + d * k = (2 * m + d) * k by rw [Nat.add_mul, Nat.mul_assoc],
+      show 2 * (d * k) = 2 * d * k by rw [Nat.mul_assoc]]
+    exact Nat.mul_div_mul_right _ _ hk
+  have hk' : (0 : Int) < k := by omega
+  unfold round
+  rw [Int.natAbs_mul, Int.natAbs_natCast, h]
+  by_cases hn : n < 0
+  · rw [ite_eq_left hn, ite_eq_left (Int.mul_neg_of_neg_of_pos hn hk')]
+  · rw [ite_eq_right hn, ite_eq_right (by have := Int.mul_nonneg (show (0 : Int) ≤ n by omega) (Int.le_of_lt hk'); omega)]
+
+/-- **Over a year the pace is a twelfth of the change**, rounded once. -/
+theorem paceOf_year (gained : Int) : paceOf gained 365 = round gained 12 := by
+  unfold paceOf
+  exact round_scale gained 12 365 (by decide)
+
 /-- Exact model of `balancesheet.projectNext` (`internal/balancesheet/balancesheet.go:978`). -/
 def projectNext (pts : List NetPt) : PaceNext :=
   match pts.reverse with
@@ -1022,19 +1061,19 @@ def projectNext (pts : List NetPt) : PaceNext :=
     if last.net ≤ 0 then ⟨0, 0, false, false, 0, 0⟩
     else
       let fromPt := findFromRev last.monthIdx last earlierRev
-      let months := last.monthIdx - fromPt.monthIdx
-      if months = 0 then ⟨0, 0, false, false, 0, 0⟩
+      let days := last.day - fromPt.day
+      if days < shortestMonth then ⟨0, 0, false, false, 0, 0⟩
       else
         let gained := last.net - fromPt.net
-        let perMonth := round gained months
-        if perMonth ≤ 0 then ⟨0, 0, false, true, perMonth, months⟩
+        let perMonth := paceOf gained (last.day - fromPt.day)
+        if perMonth ≤ 0 then ⟨0, 0, false, true, perMonth, paceSpan (last.day - fromPt.day)⟩
         else
           let target := nextRoundAbove last.net
-          if target ≤ 0 then ⟨0, 0, false, false, perMonth, months⟩
+          if target ≤ 0 then ⟨0, 0, false, false, perMonth, paceSpan (last.day - fromPt.day)⟩
           else
             let away := ceilDivNat (target - last.net).toNat perMonth.toNat
-            if paceMaxProjection < away then ⟨0, 0, false, false, perMonth, months⟩
-            else ⟨target, away, true, false, perMonth, months⟩
+            if paceMaxProjection < away then ⟨0, 0, false, false, perMonth, paceSpan (last.day - fromPt.day)⟩
+            else ⟨target, away, true, false, perMonth, paceSpan (last.day - fromPt.day)⟩
 
 private theorem nextRoundAbove_gt_of_pos (now : Int) (hgt0 : 0 < nextRoundAbove now) :
     now < nextRoundAbove now := by
@@ -1076,16 +1115,16 @@ theorem projectNext_first_month_reaching (pts : List NetPt) (last : NetPt) (earl
   · simp [hnow] at hok
   simp only [hnow, ↓reduceIte] at hok ⊢
   let fromPt := findFromRev last.monthIdx last earlierRev
-  let months := last.monthIdx - fromPt.monthIdx
-  by_cases hm0 : months = 0
-  · simp [fromPt, months, hm0] at hok
-  simp only [show ¬(last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx = 0) from hm0,
+  let days := last.day - fromPt.day
+  by_cases hm0 : days < shortestMonth
+  · simp [fromPt, days, hm0] at hok
+  simp only [show ¬(last.day - (findFromRev last.monthIdx last earlierRev).day < shortestMonth) from hm0,
     ↓reduceIte] at hok ⊢
-  let perMonth := round (last.net - fromPt.net) months
+  let perMonth := paceOf (last.net - fromPt.net) (last.day - fromPt.day)
   by_cases hpm : perMonth ≤ 0
-  · simp [fromPt, months, perMonth, hpm] at hok
-  simp only [show ¬(round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-    (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx) ≤ 0) from hpm,
+  · simp [fromPt, perMonth, hpm] at hok
+  simp only [show ¬(paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+    (last.day - (findFromRev last.monthIdx last earlierRev).day) ≤ 0) from hpm,
     ↓reduceIte] at hok ⊢
   let target := nextRoundAbove last.net
   by_cases ht0 : target ≤ 0
@@ -1093,10 +1132,10 @@ theorem projectNext_first_month_reaching (pts : List NetPt) (last : NetPt) (earl
   simp only [show ¬(nextRoundAbove last.net ≤ 0) from ht0, ↓reduceIte] at hok ⊢
   let away := ceilDivNat (target - last.net).toNat perMonth.toNat
   by_cases hcap : paceMaxProjection < away
-  · simp [fromPt, months, perMonth, target, away, hcap] at hok
+  · simp [fromPt, perMonth, target, away, hcap] at hok
   have hcap' : ¬(paceMaxProjection < ceilDivNat (nextRoundAbove last.net - last.net).toNat
-      (round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-        (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx)).toNat) := hcap
+      (paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+        (last.day - (findFromRev last.monthIdx last earlierRev).day)).toNat) := hcap
   simp only [hcap', ↓reduceIte] at hok ⊢
   have htargetGt : last.net < target := nextRoundAbove_gt_of_pos last.net (by omega)
   have hgapPos : 0 < (target - last.net).toNat := by omega
@@ -1145,21 +1184,21 @@ theorem projectNext_none_when_never_reached (pts : List NetPt) (last : NetPt) (e
     · simp [hnow]
     simp only [hnow, ↓reduceIte]
     let fromPt := findFromRev last.monthIdx last earlierRev
-    let months := last.monthIdx - fromPt.monthIdx
-    by_cases hm0 : months = 0
-    · simp [fromPt, months, hm0]
-    simp only [show ¬(last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx = 0) from hm0,
+    let days := last.day - fromPt.day
+    by_cases hm0 : days < shortestMonth
+    · simp [fromPt, days, hm0]
+    simp only [show ¬(last.day - (findFromRev last.monthIdx last earlierRev).day < shortestMonth) from hm0,
       ↓reduceIte]
-    let perMonth := round (last.net - fromPt.net) months
+    let perMonth := paceOf (last.net - fromPt.net) (last.day - fromPt.day)
     by_cases hpm : perMonth ≤ 0
-    · simp only [show round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-        (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx) ≤ 0 from hpm, ↓reduceIte]
+    · simp only [show paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+        (last.day - (findFromRev last.monthIdx last earlierRev).day) ≤ 0 from hpm, ↓reduceIte]
       intro _
       refine ⟨trivial, trivial, fun m => ?_⟩
       have hmle : (m : Int) * perMonth ≤ 0 := Int.mul_nonpos_of_nonneg_of_nonpos (by omega) hpm
       exact (by omega : last.net + (m : Int) * perMonth ≤ last.net)
-    · simp only [show ¬(round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-        (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx) ≤ 0) from hpm, ↓reduceIte]
+    · simp only [show ¬(paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+        (last.day - (findFromRev last.monthIdx last earlierRev).day) ≤ 0) from hpm, ↓reduceIte]
       split
       · simp
       · split <;> simp
@@ -1167,24 +1206,24 @@ theorem projectNext_none_when_never_reached (pts : List NetPt) (last : NetPt) (e
     have hnow : ¬(last.net ≤ 0) := by omega
     simp only [hnow, ↓reduceIte] at hpmPos htooFar ⊢
     let fromPt := findFromRev last.monthIdx last earlierRev
-    let months := last.monthIdx - fromPt.monthIdx
-    by_cases hm0 : months = 0
-    · simp [fromPt, months, hm0]
-    simp only [show ¬(last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx = 0) from hm0,
+    let days := last.day - fromPt.day
+    by_cases hm0 : days < shortestMonth
+    · simp [fromPt, days, hm0]
+    simp only [show ¬(last.day - (findFromRev last.monthIdx last earlierRev).day < shortestMonth) from hm0,
       ↓reduceIte] at hpmPos htooFar ⊢
-    let perMonth := round (last.net - fromPt.net) months
+    let perMonth := paceOf (last.net - fromPt.net) (last.day - fromPt.day)
     by_cases hpm : perMonth ≤ 0
-    · simp only [show round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-        (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx) ≤ 0 from hpm, ↓reduceIte] at hpmPos
+    · simp only [show paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+        (last.day - (findFromRev last.monthIdx last earlierRev).day) ≤ 0 from hpm, ↓reduceIte] at hpmPos
       exact absurd hpmPos (by exact (by omega : ¬(0 < perMonth)))
-    simp only [show ¬(round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-      (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx) ≤ 0) from hpm, ↓reduceIte] at hpmPos htooFar ⊢
+    simp only [show ¬(paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+      (last.day - (findFromRev last.monthIdx last earlierRev).day) ≤ 0) from hpm, ↓reduceIte] at hpmPos htooFar ⊢
     have htNot : ¬(nextRoundAbove last.net ≤ 0) := by omega
     simp only [htNot, ↓reduceIte] at hpmPos htooFar ⊢
     have hpmEq : (if paceMaxProjection < ceilDivNat (nextRoundAbove last.net - last.net).toNat perMonth.toNat
-        then PaceNext.mk 0 0 false false perMonth months
+        then PaceNext.mk 0 0 false false perMonth (paceSpan (last.day - fromPt.day))
         else ⟨nextRoundAbove last.net, ceilDivNat (nextRoundAbove last.net - last.net).toNat perMonth.toNat,
-          true, false, perMonth, months⟩).perMonth = perMonth := by
+          true, false, perMonth, paceSpan (last.day - fromPt.day)⟩).perMonth = perMonth := by
       split <;> rfl
     change last.net + (paceMaxProjection : Int) * _ < nextRoundAbove last.net at htooFar
     rw [hpmEq] at htooFar
@@ -1204,8 +1243,8 @@ theorem projectNext_none_when_never_reached (pts : List NetPt) (last : NetPt) (e
         omega
       · omega
     have hgt60' : paceMaxProjection < ceilDivNat (nextRoundAbove last.net - last.net).toNat
-        (round (last.net - (findFromRev last.monthIdx last earlierRev).net)
-          (last.monthIdx - (findFromRev last.monthIdx last earlierRev).monthIdx)).toNat := hgt60
+        (paceOf (last.net - (findFromRev last.monthIdx last earlierRev).net)
+          (last.day - (findFromRev last.monthIdx last earlierRev).day)).toNat := hgt60
     simp [hgt60']
 
 /-- Exact model of `balancesheet.Shares(parts, total)` (`internal/balancesheet/balancesheet.go:510`). -/

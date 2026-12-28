@@ -34,16 +34,9 @@ func paceCSV(t *testing.T, text string) []int64 {
 	return out
 }
 
-func monthPoint(monthIdx int64, dayOfMonth int, net int64) Point {
-	y := int(monthIdx / 12)
-	m := time.Month(monthIdx%12 + 1)
-	d := dayOfMonth
-	// Clamp day 31 to the month's last day so the date stays in month m.
-	last := time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	if d > last {
-		d = last
-	}
-	return Point{At: time.Date(y, m, d, 0, 0, 0, 0, time.UTC), NetMinor: net}
+// dayPoint is what was owned some days after the first of January 2023, at an hour of that day.
+func dayPoint(days int64, hour int, net int64) Point {
+	return Point{At: time.Date(2023, time.January, 1+int(days), hour, 0, 0, 0, time.UTC), NetMinor: net}
 }
 
 func checkPaceRow(t *testing.T, row int, f []string) {
@@ -60,23 +53,23 @@ func checkPaceRow(t *testing.T, row int, f []string) {
 		PerMonthMinor:  paceInt64(t, f[6]),
 		LookbackMonths: int(paceInt64(t, f[7])),
 	}
-	// Check both 1st-of-month and month-end (day 31) cutoffs.
-	for _, dom := range []int{1, 31} {
+	// The hour of a cutoff does not matter.
+	for _, hour := range []int{0, 23} {
 		pts := make([]Point, 0, len(rawPts))
 		for _, item := range rawPts {
 			kv := strings.Split(item, ":")
 			if len(kv) != 2 {
 				t.Fatalf("row %d: bad point %q", row, item)
 			}
-			pts = append(pts, monthPoint(paceInt64(t, kv[0]), dom, paceInt64(t, kv[1])))
+			pts = append(pts, dayPoint(paceInt64(t, kv[0]), hour, paceInt64(t, kv[1])))
 		}
 		got := projectNext(pts)
 		if got != want {
-			t.Errorf("row %d (dom=%d): projectNext = %+v, want %+v", row, dom, got, want)
+			t.Errorf("row %d (hour %d): projectNext = %+v, want %+v", row, hour, got, want)
 		}
 		if len(pts) >= 2 {
 			if pace := BuildPace(pts).Next; pace != want {
-				t.Errorf("row %d (dom=%d): BuildPace.Next = %+v, want %+v", row, dom, pace, want)
+				t.Errorf("row %d (hour %d): BuildPace.Next = %+v, want %+v", row, hour, pace, want)
 			}
 		}
 		if got.OK {

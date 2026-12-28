@@ -284,9 +284,21 @@ def mixVectors : List String :=
 
 /-! ### 3. `investment-pages-pace.tsv` -/
 
+/-- The day on which a month begins, counted from the first of January 2023, for the months until 2028. -/
+def monthStart (monthIdx : Nat) : Nat :=
+  let leap := if monthIdx < 2024 * 12 + 2 then 0 else if monthIdx < 2028 * 12 + 2 then 1 else 2
+  let before := [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+  (monthIdx / 12 - 2023) * 365 + before.getD (monthIdx % 12) 0 + leap
+
+/-- What was owned at the end of a day of a month. -/
+def onDay (monthIdx dayOfMonth : Nat) (net : Int) : NetPt := ⟨monthIdx, monthStart monthIdx + dayOfMonth - 1, net⟩
+
+/-- What was owned on the first of a month. -/
+def onFirst (monthIdx : Nat) (net : Int) : NetPt := onDay monthIdx 1 net
+
 def paceRow (pts : List NetPt) : String :=
   let r := projectNext pts
-  let ps := joinCSV (pts.map fun p => s!"{p.monthIdx}:{p.net}")
+  let ps := joinCSV (pts.map fun p => s!"{p.day}:{p.net}")
   s!"0\t{ps}\t{bool01 r.ok}\t{bool01 r.stalled}\t{r.valueMinor}\t{r.months}\t{r.perMonth}\t{r.lookbackMonths}"
 
 def bsSharesRow (parts : List Int) (total : Int) : String :=
@@ -297,34 +309,44 @@ def paceVectors : List String :=
   let m0 : Nat := 2025 * 12 -- Jan 2025
   let paceEdge : List String := [
     -- Steady climb: $151,170.47 -> target $200,000
-    paceRow [⟨m0, 9117047⟩, ⟨m0 + 6, 12117047⟩, ⟨m0 + 12, 15117047⟩],
-    -- Exact division boundary vs +1 cent remainder:
-    paceRow [⟨m0, 4000000⟩, ⟨m0 + 10, 4900000⟩], -- 90k/mo -> 100k gap -> ceil(100k/90k) = 2 mo
-    paceRow [⟨m0, 4000000⟩, ⟨m0 + 10, 4900000⟩, ⟨m0 + 11, 4910000⟩],
-    paceRow [⟨m0, 4000000⟩, ⟨m0 + 10, 4500000⟩], -- 50k/mo, target 5000000, gap 500k -> exact 10 mo
-    paceRow [⟨m0, 4000000⟩, ⟨m0 + 10, 4499999⟩], -- 49999.9 -> rounds to 50000/mo, gap 500001 -> 11 mo
-    -- 60-month horizon boundary: away = 60 (OK) vs away = 61 (not OK)
-    paceRow [⟨m0, 4940000⟩, ⟨m0 + 1, 4940000 + 1000⟩], -- now=4941000, target=5000000, gap=59000, pm=1000 -> 59 mo (OK)
-    paceRow [⟨m0, 4939000⟩, ⟨m0 + 1, 4940000⟩],        -- now=4940000, target=5000000, gap=60000, pm=1000 -> 60 mo (OK)
-    paceRow [⟨m0, 4938000⟩, ⟨m0 + 1, 4939000⟩],        -- now=4939000, target=5000000, gap=61000, pm=1000 -> 61 mo (refused!)
+    paceRow [onFirst m0 9117047, onFirst (m0 + 6) 12117047, onFirst (m0 + 12) 15117047],
+    -- Ten months and the days between them:
+    paceRow [onFirst m0 4000000, onFirst (m0 + 10) 4900000],
+    paceRow [onFirst m0 4000000, onFirst (m0 + 10) 4900000, onFirst (m0 + 11) 4910000],
+    paceRow [onFirst m0 4000000, onFirst (m0 + 10) 4500000],
+    paceRow [onFirst m0 4000000, onFirst (m0 + 10) 4499999],
+    -- Around the horizon of 60 months, with 981 in a month (1000 in 31 days) and 1000 (12000 in a year):
+    paceRow [onFirst m0 4940000, onFirst (m0 + 1) (4940000 + 1000)],
+    paceRow [onFirst m0 4939000, onFirst (m0 + 1) 4940000],
+    paceRow [onFirst m0 4938000, onFirst (m0 + 1) 4939000],
+    paceRow [onFirst m0 4928000, onFirst (m0 + 12) 4940000],
+    paceRow [onFirst m0 4927999, onFirst (m0 + 12) 4939999],
+    -- Months that are not whole: 32 days over two names of months, 27 and 28 days, and 1 to 31 of one month:
+    paceRow [onDay (m0 + 9) 31 4000000, onDay (m0 + 10) 30 4030000, onDay (m0 + 11) 2 4040000],
+    paceRow [onDay (m0 + 1) 1 4000000, onDay (m0 + 1) 28 4030000],
+    paceRow [onDay (m0 + 1) 1 4000000, onDay (m0 + 2) 1 4030000],
+    paceRow [onDay m0 1 4000000, onDay m0 31 4030000],
+    paceRow [onDay (m0 + 11) 31 4000000, onDay (m0 + 12) 5 4030000],
+    -- Twelve names of months and 28 days more are still the last twelve months:
+    paceRow [onDay (m0 + 1) 1 4000000, onDay (m0 + 13) 28 4480000],
     -- Stalled: flat, falling, tiny gain rounding to 0 vs rounding to 1
-    paceRow [⟨m0, 5000000⟩, ⟨m0 + 12, 5000000⟩],
-    paceRow [⟨m0, 9000000⟩, ⟨m0 + 12, 8400000⟩],
-    paceRow [⟨m0, 5000000⟩, ⟨m0 + 12, 5000005⟩], -- 5/12 rounds to 0 -> stalled!
-    paceRow [⟨m0, 500⟩, ⟨m0 + 12, 506⟩],         -- 6/12 rounds to 1 -> target 550, gap 44 -> 44 mo!
+    paceRow [onFirst m0 5000000, onFirst (m0 + 12) 5000000],
+    paceRow [onFirst m0 9000000, onFirst (m0 + 12) 8400000],
+    paceRow [onFirst m0 5000000, onFirst (m0 + 12) 5000005],
+    paceRow [onFirst m0 500, onFirst (m0 + 12) 506],
     -- Non-positive now, tiny now < 10 (decadeOf/2 = 0), now = 10, same-month span
-    paceRow [⟨m0, -500000⟩, ⟨m0 + 6, 0⟩],
-    paceRow [⟨m0, -500000⟩, ⟨m0 + 6, -100000⟩],
-    paceRow [⟨m0, 1⟩, ⟨m0 + 1, 9⟩],              -- now = 9 -> nextRoundAbove = 0 -> ok = false
-    paceRow [⟨m0, 5⟩, ⟨m0 + 1, 10⟩],             -- now = 10 -> nextRoundAbove = 15, pm = 5 -> 1 mo!
-    paceRow [⟨m0, 100000⟩, ⟨m0, 200000⟩],        -- same month -> months = 0 -> ok = false
+    paceRow [onFirst m0 (-500000), onFirst (m0 + 6) 0],
+    paceRow [onFirst m0 (-500000), onFirst (m0 + 6) (-100000)],
+    paceRow [onFirst m0 1, onFirst (m0 + 1) 9],
+    paceRow [onFirst m0 5, onFirst (m0 + 1) 10],
+    paceRow [onFirst m0 100000, onFirst m0 200000],
     -- Lookback trims points older than 12 months:
-    paceRow [⟨m0 - 24, 0⟩, ⟨m0 - 12, 1000000⟩, ⟨m0, 1000000⟩, ⟨m0 + 6, 1600000⟩],
-    paceRow [⟨m0 - 24, 5000000⟩, ⟨m0 - 13, 1000000⟩, ⟨m0 - 12, 4000000⟩, ⟨m0, 4600000⟩],
+    paceRow [onFirst (m0 - 24) 0, onFirst (m0 - 12) 1000000, onFirst m0 1000000, onFirst (m0 + 6) 1600000],
+    paceRow [onFirst (m0 - 24) 5000000, onFirst (m0 - 13) 1000000, onFirst (m0 - 12) 4000000, onFirst m0 4600000],
     -- JPY / KWD / large amounts and int64 overflow boundary of nextRoundAbove:
-    paceRow [⟨m0, 800000⟩, ⟨m0 + 6, 950000⟩],                          -- JPY
-    paceRow [⟨m0, 120000000⟩, ⟨m0 + 12, 150000000⟩],                   -- KWD
-    paceRow [⟨m0, 8900000000000000000⟩, ⟨m0 + 1, 9000000000000000000⟩] -- 9e18 -> next = 9.5e18 > maxInt64 -> ok = false
+    paceRow [onFirst m0 800000, onFirst (m0 + 6) 950000],                          -- JPY
+    paceRow [onFirst m0 120000000, onFirst (m0 + 12) 150000000],                   -- KWD
+    paceRow [onFirst m0 8900000000000000000, onFirst (m0 + 1) 9000000000000000000] -- 9e18 -> next = 9.5e18 > maxInt64 -> ok = false
   ]
   let paceRand : List String := (randoms 631 100).map fun seed =>
     let span1 := seed % 12 + 1
@@ -332,7 +354,9 @@ def paceVectors : List String :=
     let base : Int := (draw (next seed) 34 : Nat)
     let d1 : Int := let v : Int := (draw (next (seed + 1)) 28 : Nat); if seed % 5 = 0 then -v else v
     let d2 : Int := let v : Int := (draw (next (seed + 2)) 28 : Nat); if seed % 7 = 0 then -v else v
-    paceRow [⟨m0, base⟩, ⟨m0 + span1, base + d1⟩, ⟨m0 + span1 + span2, base + d1 + d2⟩]
+    let day (n : Nat) : Nat := draw (next (seed + n)) 28 % 28 + 1
+    paceRow [onDay m0 (day 3) base, onDay (m0 + span1) (day 4) (base + d1),
+      onDay (m0 + span1 + span2) (day 5) (base + d1 + d2)]
   let sharesEdge : List String := [
     bsSharesRow [4929165, 3149000, 30400000] (4929165 + 3149000 + 30400000),
     bsSharesRow [1105118, 6684000, 15372000] (1105118 + 6684000 + 15372000),

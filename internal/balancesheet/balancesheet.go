@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -941,6 +942,19 @@ const paceRecentMonths = 12
 // household, so it declines to answer instead.
 const paceMaxProjection = 60
 
+// Twelve months are 365 days. A history shorter than the shortest month has no
+// whole month on record, and says nothing about what a month brings.
+const (
+	daysInYear    = 365
+	shortestMonth = 28
+)
+
+// spanMonths is how many months some days are, to the nearest one, and no more
+// than the pace looks back.
+func spanMonths(days int) int {
+	return min(paceRecentMonths, (2*12*days+daysInYear)/(2*daysInYear))
+}
+
 // BuildPace reads the series as progress. pts must be in cutoff order.
 func BuildPace(pts []Point) Pace {
 	var p Pace
@@ -990,21 +1004,23 @@ func projectNext(pts []Point) PaceNext {
 		}
 		break
 	}
-	months := monthsBetween(pts[from].At, pts[last].At)
-	if months <= 0 {
+	// The first and the last month are seldom whole, so the days are counted and
+	// not the names of months: from October 31 to December 2 is one month, not two.
+	days := dateutil.DaysBetween(pts[from].At, pts[last].At)
+	if days < shortestMonth {
 		return PaceNext{}
 	}
 	gained, err := money.Sub(now, pts[from].NetMinor)
 	if err != nil {
 		return PaceNext{}
 	}
-	perMonth, err := money.MulDiv(gained, 1, int64(months), money.RoundHalfAwayFromZero)
+	perMonth, err := money.MulDiv(gained, daysInYear, int64(12*days), money.RoundHalfAwayFromZero)
 	if err != nil {
 		return PaceNext{}
 	}
 	// The method travels with every outcome, including the ones that decline to
 	// project — a reader is owed the working whether or not there is an answer.
-	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: months}
+	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: spanMonths(days)}
 	if perMonth <= 0 {
 		method.Stalled = true
 		return method
