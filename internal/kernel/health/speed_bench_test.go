@@ -107,6 +107,7 @@ func seedHealthBenchHousehold(tb testing.TB, txnCount int) (*kerneltest.Fixture,
 		}
 		if rng.IntN(20) == 0 {
 			half := amt / 2
+			t.CategoryID = "" // the parts have theirs
 			t.Splits = []domain.CategorySplit{
 				{CategoryID: cat, Amount: u(half)},
 				{CategoryID: expenseCats[rng.IntN(len(expenseCats))], Amount: u(amt - half)},
