@@ -5,6 +5,7 @@
 package websync_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,17 +98,40 @@ func fundsEdit(id string, change func(*transactions.Draft)) fundsDo {
 	}
 }
 
+// fundsLink links a refund to a purchase, or takes the link away. The app says how much of the purchase can still
+// come back, and that is what the person saves. On one device the same is saved again.
 func fundsLink(purchase, refund string, link bool) fundsDo {
+	var saved *domain.TxnLink
 	return func(ctx context.Context, p *fundsParty) (kernel.Receipt, error) {
+		if saved != nil {
+			return p.host.Kernel.Do(ctx, kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				for _, id := range saved.TxnIDs {
+					if _, err := kernel.Require(tx, kernel.Transactions, id); err != nil {
+						return err
+					}
+				}
+				if _, there, err := kernel.Get(tx, kernel.TxnLinks, saved.ID); err != nil || there {
+					return cmp.Or(err, kernel.ErrConflict)
+				}
+				return kernel.Put(tx, kernel.TxnLinks, *saved)
+			}})
+		}
 		ref, err := fundsRef(ctx, p, purchase)
 		if err != nil {
 			return kernel.Receipt{}, err
 		}
 		what := transactions.Link{Transaction: ref, Kind: transactions.LinkRefund, RecordID: refund}
-		if link {
-			return p.host.Transactions.Link(ctx, what)
+		if !link {
+			return p.host.Transactions.Unlink(ctx, what)
 		}
-		return p.host.Transactions.Unlink(ctx, what)
+		receipt, err := p.host.Transactions.Link(ctx, what)
+		for _, c := range receipt.Changes {
+			if err == nil && c.Table == kernel.TxnLinks.Table() && c.After != nil {
+				saved = new(domain.TxnLink)
+				err = json.Unmarshal(c.After, saved)
+			}
+		}
+		return receipt, err
 	}
 }
 
