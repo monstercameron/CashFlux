@@ -155,10 +155,7 @@ func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) 
 func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) design.Attention {
 	account := design.Word("account", c.Account)
 	amount := design.Figure("amount", design.AmountText(c.Amount), design.Plain)
-	cover := panel{verb: openVerb, id: transferID, to: c.AccountID}
-	if abs := c.Amount.Abs(); abs.IsPositive() {
-		cover.amount = money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))
-	}
+	cover := cover(c.AccountID, c.Amount)
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(key string) widgets.Action {
 		id := "act-" + string(c.Kind)
@@ -205,6 +202,15 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 		say("spare")
 	}
 	return out
+}
+
+// cover is the form that moves an amount into an account.
+func cover(accountID string, amount money.Money) panel {
+	at := panel{verb: openVerb, id: transferID, to: accountID}
+	if size := amount.Abs(); size.IsPositive() {
+		at.amount = money.FormatMinor(size.Amount, currency.Decimals(size.Currency))
+	}
+	return at
 }
 
 // listed writes names one after another: "Rent, Food and Power".

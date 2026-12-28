@@ -689,6 +689,10 @@ Unknown[]string
 // counted in the opening figure.
 IncludesSharedbool
 }
+type Overdraft struct {
+AccountID, Accountstring
+Amountmoney.Money
+}
 type Owner struct {
 IDstring
 Namestring
@@ -712,7 +716,7 @@ OpeningOpening
 // Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 // follow neither the grouping nor the search.
 Own, Owe[]Share
-// Concerns are what needs attention, worst first, three at most.
+// Concerns are what needs attention, worst first, three at most. Spare money is none while an account is overdrawn.
 Concerns[]Concern
 // Sides are what is owned and what is owed, or a single list by bank and by group. A side
 // without accounts is left out.
@@ -889,6 +893,9 @@ Reservedmoney.Money
 }
 type Sweeps struct {
 Suggestions[]SweepSuggestion
+// Overdrawn are the accounts to cover before anything of that is moved, the lowest first by currency. It is
+// filled in only while something is suggested.
+Overdrawn[]Overdraft
 Rules[]SweepRule
 CanEditbool
 }

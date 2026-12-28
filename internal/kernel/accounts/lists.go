@@ -39,6 +39,9 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	if len(b.sweeps.Overdrawn) > 0 { // the money is needed there, and nobody is asked to put it elsewhere
+		concerns = slices.DeleteFunc(concerns, func(c Concern) bool { return c.Kind == Spare })
+	}
 	page.Concerns = concerns[:min(len(concerns), mostConcerns)]
 	if page.Opening, err = b.opening(inUse, concerns, view.MemberID != ""); err != nil {
 		return Page{}, err

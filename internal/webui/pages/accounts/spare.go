@@ -34,11 +34,18 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return quiet(kit.Msg("web.accounts.rule.text").Getter(ctx)) },
+		list("web.accounts.spare.first", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+			out := make([]design.Row, len(s.Overdrawn))
+			for i, account := range s.Overdrawn {
+				out[i] = p.overdraft(ctx, account, s.CanEdit)
+			}
+			return out
+		}),
 		list("web.accounts.spare.now", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
 			out := make([]design.Row, len(s.Suggestions))
 			for i, suggestion := range s.Suggestions {
 				out[i] = p.suggestion(ctx, suggestion, s.CanEdit)
-				if len(out) > 1 && s.CanEdit { // no one of them is the main one
+				if len(out)+len(s.Overdrawn) > 1 && s.CanEdit { // no one of them is the main one
 					out[i].Actions[0].Variant = kit.Outline
 				}
 			}
@@ -60,6 +67,19 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 			})
 		},
 	}})
+}
+
+// overdraft is an account to cover before spare money goes elsewhere.
+func (p *page) overdraft(ctx context.Context, o accounts.Overdraft, canEdit bool) design.Row {
+	row := design.Row{ID: o.AccountID, Title: o.Account, Total: &kernel.Total{Amount: o.Amount},
+		Detail: i18n.T(ctx, "web.accounts.spare.overdrawn", design.Named("account", o.Account), i18n.Str("amount", design.AmountText(o.Amount)))}
+	if !canEdit {
+		return row
+	}
+	at := cover(o.AccountID, o.Amount)
+	row.Actions = []widgets.Action{{ID: "cover", Label: kit.Msg("web.accounts.transfer"), Href: at.href(), OnClick: func() { p.open(at) }}}
+	row.ActionLabels = []kit.Text{kit.Msg("web.accounts.spare.cover", design.Named("account", o.Account))}
+	return row
 }
 
 func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit bool) design.Row {

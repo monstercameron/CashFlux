@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -24,8 +25,17 @@ import (
 // suggest today.
 type Sweeps struct {
 	Suggestions []SweepSuggestion
-	Rules       []SweepRule
-	CanEdit     bool
+	// Overdrawn are the accounts to cover before anything of that is moved, the lowest first by currency. It is
+	// filled in only while something is suggested.
+	Overdrawn []Overdraft
+	Rules     []SweepRule
+	CanEdit   bool
+}
+
+// Overdraft is an account that is below zero, and by how much.
+type Overdraft struct {
+	AccountID, Account string
+	Amount             money.Money
 }
 
 // SweepRule is one rule as a list shows it.
@@ -249,6 +259,33 @@ func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
 		}
 		out.Rules = append(out.Rules, row)
 	}
+	if len(out.Suggestions) > 0 {
+		out.Overdrawn = h.overdrawn()
+	}
+	return out
+}
+
+// overdrawn are the accounts in use that are below zero. One whose balance is not known is left out.
+func (h holdings) overdrawn() []Overdraft {
+	var out []Overdraft
+	for _, account := range h.accountList {
+		if account.Archived || account.IsLiability() {
+			continue
+		}
+		balance, ok := h.stored[account.ID]
+		if !ok {
+			var err error
+			if balance, err = ledger.BalanceThrough(account, h.transactions, h.through); err != nil {
+				continue
+			}
+		}
+		if by, below := accountkind.Overdrawn(account, balance); below {
+			out = append(out, Overdraft{AccountID: account.ID, Account: account.Name, Amount: by})
+		}
+	}
+	slices.SortFunc(out, func(x, y Overdraft) int {
+		return cmp.Or(cmp.Compare(x.Amount.Currency, y.Amount.Currency), cmp.Compare(y.Amount.Amount, x.Amount.Amount), cmp.Compare(x.AccountID, y.AccountID))
+	})
 	return out
 }
 

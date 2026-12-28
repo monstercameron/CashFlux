@@ -92,7 +92,13 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.bank.remove":  "Remove bank",
 		"web.accounts.bank.removed": "Bank removed. Its accounts keep the name.",
 
-		"web.accounts.spare.now":       "To move now",
+		"web.accounts.spare.now": "To move now",
+
+		"web.accounts.spare.first": "Cover this first",
+
+		"web.accounts.spare.overdrawn": "{account} is overdrawn by {amount}.",
+
+		"web.accounts.spare.cover":     "Move money into {account}",
 		"web.accounts.spare.title":     "From {from} to {to}",
 		"web.accounts.spare.text":      "{from} holds {balance}. You keep {keep}, and {reserved} is set aside or waits to be transferred.",
 		"web.accounts.spare.textFree":  "{from} holds {balance}. You keep {keep}.",

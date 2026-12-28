@@ -99,6 +99,7 @@ func clonePageBase(in books) books {
 	out.cachedShort = maps.Clone(in.cachedShort)
 	out.cachedRooms = maps.Clone(in.cachedRooms)
 	out.sweeps.Suggestions = slices.Clone(in.sweeps.Suggestions)
+	out.sweeps.Overdrawn = slices.Clone(in.sweeps.Overdrawn)
 	out.sweeps.Rules = slices.Clone(in.sweeps.Rules)
 	for i := range out.sweeps.Rules {
 		if p := out.sweeps.Rules[i].Problem; p != nil {

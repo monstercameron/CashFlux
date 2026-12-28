@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -250,5 +251,28 @@ func TestTheSweepFormOffersWhatARuleAccepts(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	if form, err := api.SweepForm(t.Context()); err != nil || form.CanEdit {
 		t.Errorf("a viewer: %+v, %v", form, err)
+	}
+}
+
+// Two accounts asked for the same money: one that is overdrawn, and a rule that wanted to move it to savings.
+func TestSpareMoneyWaitsForAnOverdrawnAccount(t *testing.T) {
+	f, api := sweeping(t)
+	spare := func() bool {
+		return slices.ContainsFunc(page(t, api, accounts.View{}).Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.Spare })
+	}
+	if !spare() || len(sweeps(t, api).Overdrawn) != 0 {
+		t.Fatal("nothing is overdrawn, and the page does not speak of spare money")
+	}
+	gone := in("USD", asset("gone", "Gone", domain.TypeChecking), -9_00)
+	gone.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts, gone,
+		in("USD", asset("less", "Less", domain.TypeChecking), -1_00), in("USD", asset("most", "Most", domain.TypeCash), -30_00))
+	got := sweeps(t, api)
+	want := []accounts.Overdraft{{AccountID: "most", Account: "Most", Amount: usd(30_00)}, {AccountID: "less", Account: "Less", Amount: usd(1_00)}}
+	if !reflect.DeepEqual(got.Overdrawn, want) || len(got.Suggestions) != 1 {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+	if spare() {
+		t.Error("the page asks to put money elsewhere while an account is overdrawn")
 	}
 }
