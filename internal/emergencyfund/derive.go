@@ -60,94 +60,20 @@ type spent struct {
 // The error is an exchange rate that is missing or an amount too large: there is no essential month
 // then, rather than one that is too small.
 func Derive(r Records) (Basis, error) {
-	basis := Basis{Currency: r.Rates.Base}
+	first, _ := cashflow.FirstDay(r.Ledger)
+	from, to, count := cashflow.WholeMonths(first, r.Now, TrailingMonths)
+	basis := Basis{Currency: r.Rates.Base, Months: count}
+	months := int64(count)
 	essential := make(map[string]bool, len(r.Categories))
 	for _, c := range r.Categories {
 		class := c.ClassOf()
 		essential[c.ID] = class == domain.ClassFixed || class == domain.ClassNonMonthly
 	}
-	first, _ := cashflow.FirstDay(r.Ledger)
-	from, to, count := cashflow.WholeMonths(first, r.Now, TrailingMonths)
-	months := int64(count)
-	basis.Months = count
-	covered := make(map[string]int64) // by category, what its monthly bills come to in a month
-	coveredYearly := make(map[string]int64)
-	catAllYearly := make(map[string]bool)
-	var fixedYearly int64
-	fixedAllYearly := true
-	var bills []bill
-	for _, item := range r.Recurring {
-		if !item.Amount.IsNegative() || !item.Active() || txnclassify.PaysArchived(item, r.Accounts) {
-			continue
-		}
-		var monthly, yearly int64
-		hasYear := false
-		var err error
-		if y, yErr := money.Mul(item.Amount.Amount, item.Cadence.TimesAYear()); yErr == nil {
-			yearly, err = inBase(y, item.Amount.Currency, r.Rates)
-			if err == nil {
-				hasYear = true
-				monthly, err = money.MulDiv(yearly, 1, 12, money.RoundHalfAwayFromZero)
-			}
-		} else {
-			monthly, err = recurring.MonthlyEquivalent(item)
-			if err == nil {
-				monthly, err = inBase(monthly, item.Amount.Currency, r.Rates)
-			}
-		}
-		if err != nil {
-			return Basis{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
-		}
-		if basis.FixedMonthlyMinor, err = money.Add(basis.FixedMonthlyMinor, monthly); err != nil {
-			return Basis{}, fmt.Errorf("emergencyfund: commitments: %w", err)
-		}
-		if hasYear && fixedAllYearly {
-			if ySum, yErr := money.Add(fixedYearly, yearly); yErr == nil {
-				fixedYearly = ySum
-			} else {
-				fixedAllYearly = false
-			}
-		} else {
-			fixedAllYearly = false
-		}
-		times := item.Cadence.TimesAYear()
-		switch {
-		case essential[item.CategoryID] && times >= 12:
-			if covered[item.CategoryID], err = money.Add(covered[item.CategoryID], monthly); err != nil {
-				return Basis{}, fmt.Errorf("emergencyfund: commitments: %w", err)
-			}
-			if _, seen := catAllYearly[item.CategoryID]; !seen {
-				catAllYearly[item.CategoryID] = true
-			}
-			if hasYear && catAllYearly[item.CategoryID] {
-				if ySum, yErr := money.Add(coveredYearly[item.CategoryID], yearly); yErr == nil {
-					coveredYearly[item.CategoryID] = ySum
-				} else {
-					catAllYearly[item.CategoryID] = false
-				}
-			} else {
-				catAllYearly[item.CategoryID] = false
-			}
-		case essential[item.CategoryID] || item.CategoryID == "":
-			amount, err := inBase(item.Amount.Amount, item.Amount.Currency, r.Rates)
-			if err != nil {
-				return Basis{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
-			}
-			bills = append(bills, bill{category: item.CategoryID, amount: amount, bookings: (times*months + 11) / 12})
-		}
+	owed, err := commitmentsOf(r, essential, months)
+	if err != nil {
+		return Basis{}, err
 	}
-	if fixedAllYearly {
-		if m, err := money.MulDiv(fixedYearly, 1, 12, money.RoundHalfAwayFromZero); err == nil {
-			basis.FixedMonthlyMinor = m
-		}
-	}
-	for category, allY := range catAllYearly {
-		if allY {
-			if m, err := money.MulDiv(coveredYearly[category], 1, 12, money.RoundHalfAwayFromZero); err == nil {
-				covered[category] = m
-			}
-		}
-	}
+	basis.FixedMonthlyMinor = owed.all.perMonth()
 	if months == 0 {
 		return basis, nil
 	}
@@ -155,33 +81,120 @@ func Derive(r Records) (Basis, error) {
 	if err != nil {
 		return Basis{}, err
 	}
-	totals := make(map[string]int64)
-	for _, row := range withoutBookings(rows, bills) {
-		if totals[row.category], err = money.Add(totals[row.category], row.amount); err != nil {
-			return Basis{}, fmt.Errorf("emergencyfund: essential spending: %w", err)
-		}
-	}
-	var beyond int64
-	for category, total := range totals {
-		billed, err := money.Mul(covered[category], months)
-		if err != nil {
-			return Basis{}, fmt.Errorf("emergencyfund: commitments: %w", err)
-		}
-		if total <= billed {
-			continue
-		}
-		if beyond, err = money.Add(beyond, total-billed); err != nil {
-			return Basis{}, fmt.Errorf("emergencyfund: essential spending: %w", err)
-		}
-	}
-	basis.EssentialSpendMonthlyMinor, err = money.MulDiv(beyond, 1, months, money.RoundHalfAwayFromZero)
+	beyond, err := beyondBills(withoutBookings(rows, owed.bills), owed.covered, months)
 	if err != nil {
+		return Basis{}, err
+	}
+	if basis.EssentialSpendMonthlyMinor, err = money.MulDiv(beyond, 1, months, money.RoundHalfAwayFromZero); err != nil {
 		return Basis{}, err
 	}
 	if _, err = basis.EssentialMonthlyMinorChecked(); err != nil {
 		return Basis{}, fmt.Errorf("emergencyfund: essential month: %w", err)
 	}
 	return basis, nil
+}
+
+// cost is what bills come to. Whole years are added up, so that the total is rounded to a month once.
+// Where a year is too large a number, the months rounded one by one have to do.
+type cost struct {
+	month, year int64
+	noYear      bool
+}
+
+func costOf(item domain.Recurring, rates currency.Rates) (cost, error) {
+	year, err := money.Mul(item.Amount.Amount, item.Cadence.TimesAYear())
+	if err != nil {
+		month, err := recurring.MonthlyEquivalent(item)
+		if err == nil {
+			month, err = inBase(month, item.Amount.Currency, rates)
+		}
+		return cost{month: month, noYear: true}, err
+	}
+	if year, err = inBase(year, item.Amount.Currency, rates); err != nil {
+		return cost{}, err
+	}
+	month, err := money.MulDiv(year, 1, 12, money.RoundHalfAwayFromZero)
+	return cost{month: month, year: year}, err
+}
+
+func (c cost) add(other cost) (cost, error) {
+	month, err := money.Add(c.month, other.month)
+	if err != nil {
+		return cost{}, fmt.Errorf("emergencyfund: commitments: %w", err)
+	}
+	year, tooLarge := money.Add(c.year, other.year)
+	return cost{month: month, year: year, noYear: c.noYear || other.noYear || tooLarge != nil}, nil
+}
+
+func (c cost) perMonth() int64 {
+	if !c.noYear {
+		if month, err := money.MulDiv(c.year, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			return month
+		}
+	}
+	return c.month
+}
+
+// commitments are the bills of a household.
+type commitments struct {
+	all     cost
+	covered map[string]cost // the monthly bills of each essential category
+	bills   []bill          // the others that a transaction in an essential category can be a booking of
+}
+
+func commitmentsOf(r Records, essential map[string]bool, months int64) (commitments, error) {
+	out := commitments{covered: map[string]cost{}}
+	for _, item := range r.Recurring {
+		if !item.Amount.IsNegative() || !item.Active() || txnclassify.PaysArchived(item, r.Accounts) {
+			continue
+		}
+		one, err := costOf(item, r.Rates)
+		if err != nil {
+			return commitments{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
+		}
+		if out.all, err = out.all.add(one); err != nil {
+			return commitments{}, err
+		}
+		times := item.Cadence.TimesAYear()
+		switch {
+		case essential[item.CategoryID] && times >= 12:
+			if out.covered[item.CategoryID], err = out.covered[item.CategoryID].add(one); err != nil {
+				return commitments{}, err
+			}
+		case essential[item.CategoryID] || item.CategoryID == "":
+			amount, err := inBase(item.Amount.Amount, item.Amount.Currency, r.Rates)
+			if err != nil {
+				return commitments{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
+			}
+			out.bills = append(out.bills, bill{category: item.CategoryID, amount: amount, bookings: (times*months + 11) / 12})
+		}
+	}
+	return out, nil
+}
+
+// beyondBills adds up what each category shows in all the months beyond the monthly bills in it.
+func beyondBills(rows []spent, covered map[string]cost, months int64) (int64, error) {
+	totals := make(map[string]int64)
+	for _, row := range rows {
+		var err error
+		if totals[row.category], err = money.Add(totals[row.category], row.amount); err != nil {
+			return 0, fmt.Errorf("emergencyfund: essential spending: %w", err)
+		}
+	}
+	var beyond int64
+	for category, total := range totals {
+		billed, err := money.Mul(covered[category].perMonth(), months)
+		if err != nil {
+			return 0, fmt.Errorf("emergencyfund: commitments: %w", err)
+		}
+		if total <= billed {
+			continue
+		}
+		if beyond, err = money.Add(beyond, total-billed); err != nil {
+			return 0, fmt.Errorf("emergencyfund: essential spending: %w", err)
+		}
+	}
+	return beyond, nil
 }
 
 func essentialRows(r Records, essential map[string]bool, from, to time.Time) ([]spent, error) {
