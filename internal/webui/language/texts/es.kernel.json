@@ -127,6 +127,7 @@
 		"assistant.problem.limit": "Has gastado los %s que permites para la IA este mes. No se envió nada.",
 		"assistant.problem.offline": "No tienes conexión. Tu pregunta se conserva.",
 		"assistant.problem.price": "No se sabe cuánto cuesta este modelo, así que tu límite mensual no se puede respetar. Elige otro modelo o quita el límite.",
+		"assistant.problem.long": "Esto es demasiado largo para leerlo de una vez. Usa %d caracteres como máximo.",
 		"assistant.problem.question": "Escribe primero una pregunta.",
 		"assistant.problem.setup": "La IA está desactivada o no hay ningún servicio de IA configurado. No se envió nada.",
 		"assistant.problem.share": "Elige primero qué puede ver el servicio de IA.",

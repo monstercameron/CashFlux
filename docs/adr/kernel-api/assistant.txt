@@ -126,6 +126,7 @@ const ProblemDone
 const ProblemGone
 const ProblemKey
 const ProblemLimit
+const ProblemLong
 const ProblemOffline
 const ProblemPrice
 const ProblemQuestion

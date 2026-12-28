@@ -44,6 +44,8 @@ import (
 const (
 	// ProblemQuestion: the question has no words.
 	ProblemQuestion = "assistant.problem.question"
+	// ProblemLong means that a question has more letters than its value.
+	ProblemLong = "assistant.problem.long"
 	// ProblemTitle: the title has no words.
 	ProblemTitle = "assistant.problem.title"
 	// ProblemTitleLong: the title is longer than 120 characters.

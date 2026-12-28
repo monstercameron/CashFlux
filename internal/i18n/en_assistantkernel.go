@@ -6,6 +6,7 @@ package i18n
 // screen of today says with them. internal/assistantwords fills in the names in braces.
 var assistantKernelKeys = Catalog{
 	"assistant.problem.question":     "Type a question first.",
+	"assistant.problem.long":         "This is too long to read at once. Use at most %d characters.",
 	"assistant.problem.title":        "Enter a name for the conversation.",
 	"assistant.problem.titleTooLong": "Use at most 120 characters.",
 	"assistant.problem.setup":        "AI is switched off, or no AI service is set up. Nothing was sent.",

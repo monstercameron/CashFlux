@@ -87,6 +87,23 @@ func TestAskingAgainChangesNothing(t *testing.T) {
 	}
 }
 
+// A question of a million letters stopped the browser for a minute before anything was sent.
+func TestAQuestionThatIsFarTooLongIsRefused(t *testing.T) {
+	h := household(t)
+	before := h.Store.Dump()
+	long := strings.Repeat("what ", longestQuestion/5) + "?"
+	_, err := h.Answer(t.Context(), long)
+	refused(t, err, ProblemLong)
+	_, err = h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: long})
+	if p := refused(t, err, ProblemLong); p.Field != "text" || !reflect.DeepEqual(p.Args, []any{longestQuestion}) {
+		t.Errorf("%+v", p)
+	}
+	if !reflect.DeepEqual(before, h.Store.Dump()) || len(h.service.asked) > 0 {
+		t.Error("a refused question was kept or sent")
+	}
+	must(h.Answer(t.Context(), long[:longestQuestion]))(t)
+}
+
 func TestQuestionsThatAreRefused(t *testing.T) {
 	h := household(t)
 	_, err := h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "  "})

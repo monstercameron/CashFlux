@@ -26,6 +26,9 @@ import (
 const (
 	// longestTitle is how many letters of a question become the title of its conversation.
 	longestTitle = 80
+	// longestQuestion has room for a long e-mail. The app reads a question itself first, and for one of a
+	// million letters it stood still for a minute.
+	longestQuestion = 20_000
 	// besideFound is how many letters are shown on either side of what a search found.
 	besideFound = 40
 )
@@ -351,10 +354,21 @@ func (s service) listen(ctx context.Context, q Question) (heard, error) {
 	return heard{}, nil
 }
 
+// checkText refuses a question without words, and one that would stop the app for as long as it is read.
+func checkText(text string) error {
+	switch {
+	case text == "":
+		return problem("text", ProblemQuestion)
+	case utf8.RuneCountInString(text) > longestQuestion:
+		return problem("text", ProblemLong, longestQuestion)
+	}
+	return nil
+}
+
 func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
 	q := Question{Text: strings.TrimSpace(text)}
-	if q.Text == "" {
-		return nil, problem("text", ProblemQuestion)
+	if err := checkText(q.Text); err != nil {
+		return nil, err
 	}
 	from, err := s.listen(ctx, q)
 	if err != nil {
@@ -368,11 +382,11 @@ func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
 
 func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	q.Text = strings.TrimSpace(q.Text)
+	if err := checkText(q.Text); err != nil {
+		return Asked{}, err
+	}
 	needs, ok := leastFor[q.About]
-	switch {
-	case q.Text == "":
-		return Asked{}, problem("text", ProblemQuestion)
-	case !ok, q.ID == "", q.AnswerID == "", q.ConversationID == "", q.ID == q.AnswerID:
+	if !ok || q.ID == "" || q.AnswerID == "" || q.ConversationID == "" || q.ID == q.AnswerID {
 		return Asked{}, kernel.ErrInvalid
 	}
 	if err := s.refuseKept(ctx, q.ConversationID, q.ID, q.AnswerID, q.Replaces); err != nil {
