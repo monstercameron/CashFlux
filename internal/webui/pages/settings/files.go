@@ -17,8 +17,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/wrong"
 )
 
 // The drawers of the section.
@@ -356,7 +358,7 @@ func sameAs(other string) func(string, func(string) string) kit.Text {
 
 // checks lists what is odd in the records, each with the way to put it right.
 func (p *page) checks(ctx context.Context, close func()) h.Node {
-	data := design.Read(ctx, p.area.Checks)
+	data, renewing := design.Read(ctx, p.area.Checks), design.NewCommand(ctx)
 	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Msg("web.settings.check.found"), Body: func(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[[]settings.Finding]{
 			Data: data, Lines: 3, Empty: func(found []settings.Finding) bool { return len(found) == 0 },
@@ -366,6 +368,10 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 					var rows []design.Row
 					for _, found := range now(t) {
 						row := design.Row{ID: found.ID, Title: found.Name, Href: found.Href, Detail: message(ctx, "check."+string(found.Kind), found.Count)}
+						if found.Wrong != nil {
+							row.Title, row.Detail = wrong.Sentence(ctx, *found.Wrong), ""
+							row.Actions = p.renew(*found.Wrong, renewing)
+						}
 						if found.Kind.Calm() {
 							row.Title, row.Detail = row.Detail, ""
 						}
@@ -379,4 +385,14 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 			},
 		})
 	}}}})
+}
+
+// renew offers to put the usual choice in place of a saved one that nobody can read.
+func (p *page) renew(thing settings.Wrong, do *design.Command) []widgets.Action {
+	if thing.Kind != settings.WrongSaved {
+		return nil
+	}
+	return []widgets.Action{{ID: "renew-" + thing.ID, Label: kit.Msg("web.settings.check.renew"), Variant: kit.Outline, Busy: do.IsBusy, OnClick: func() {
+		do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.then(p.area.Renew(ctx, thing.ID)) }, Done: kit.Msg("web.settings.check.renewed")})
+	}}}
 }

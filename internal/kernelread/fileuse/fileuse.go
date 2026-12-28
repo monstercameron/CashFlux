@@ -74,12 +74,20 @@ func NameOf(t domain.Transaction) string {
 
 // Of returns the uses of every file that is used, by the id of the file. A record that names a file twice
 // is one use. Those of a file are in the order of their kinds, then the latest day first, then by name.
-func Of(r kernel.Reader, now time.Time) (map[string][]Use, error) {
+func Of(r kernel.Reader, now time.Time) (map[string][]Use, error) { return of(r, now, false) }
+
+// Shown is Of for a page. An import that nobody can read uses no file there. Whoever deletes a file asks
+// Of, which stops at such an import.
+func Shown(r kernel.Reader, now time.Time) (map[string][]Use, error) {
+	return of(r, now, true)
+}
+
+func of(r kernel.Reader, now time.Time, lenient bool) (map[string][]Use, error) {
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
 	}
-	c := collector{now: now, accounts: make(map[string]*domain.Account, len(accounts)), uses: map[string][]Use{}}
+	c := collector{now: now, accounts: make(map[string]*domain.Account, len(accounts)), uses: map[string][]Use{}, lenient: lenient}
 	for i := range accounts {
 		c.accounts[accounts[i].ID] = &accounts[i]
 	}
@@ -102,6 +110,8 @@ type collector struct {
 	now      time.Time
 	accounts map[string]*domain.Account
 	uses     map[string][]Use
+	// lenient passes over an import that nobody can read.
+	lenient bool
 }
 
 // of returns a use that belongs to an account, which can be gone.
@@ -220,6 +230,9 @@ func (c *collector) imports(r kernel.Reader) error {
 			return err
 		}
 		if err := json.Unmarshal([]byte(text), &found); err != nil {
+			if c.lenient {
+				continue
+			}
 			return fmt.Errorf("fileuse: decode %q: %w", name, err)
 		}
 		one := found.imported

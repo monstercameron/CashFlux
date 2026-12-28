@@ -78,6 +78,8 @@ var fileCopy = i18n.Catalog{
 		"web.settings.check.fine":      "Everything fits together",
 		"web.settings.check.fine.text": "There is nothing to put right.",
 		"web.settings.check.noName":    "No name",
+		"web.settings.check.renew":     "Start afresh",
+		"web.settings.check.renewed":   "The usual choice counts again",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.settings.backup.what": {One: "{count} workspace with its files: {inside}.", Other: "All {count} workspaces with their files: {inside}."},
@@ -104,6 +106,7 @@ var fileCopy = i18n.Catalog{
 		"web.settings.copy.replaced": {One: "Before an older copy replaced {count} entry", Other: "Before an older copy replaced {count} entries"},
 
 		"web.settings.check.count":             {One: "{count} thing to look at", Other: "{count} things to look at"},
+		"web.settings.check.wrong":             {One: "Can't be right", Other: "Can't be right"},
 		"web.settings.check.noAccount":         {One: "{count} transaction of an account that is gone", Other: "{count} transactions of an account that is gone"},
 		"web.settings.check.noCategory":        {One: "{count} transaction in a category that is gone", Other: "{count} transactions in a category that is gone"},
 		"web.settings.check.half":              {One: "A transfer with only one side", Other: "{count} transfers with only one side"},

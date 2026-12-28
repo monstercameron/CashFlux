@@ -714,8 +714,8 @@ func TestQueriesReportBrokenRecords(t *testing.T) {
 		f, api := lived(t)
 		f.Unreadable("a page names what it cannot read")
 		mustDo(t, f, func(tx *kernel.Tx) error { return kernel.SetValue(tx, space, key, "[") })
-		if _, err := api.Page(t.Context(), View{}); err == nil {
-			t.Errorf("%s: nothing was reported", key)
+		if _, err := api.Page(t.Context(), View{}); err != nil {
+			t.Errorf("%s: one saved value closes the page: %v", key, err)
 		}
 	}
 }

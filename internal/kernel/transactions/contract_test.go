@@ -334,29 +334,43 @@ func TestEveryOtherCommand(t *testing.T) {
 	}
 }
 
-// Lists that cannot be read are never written over.
-func TestDamagedListsAreNotReplaced(t *testing.T) {
+// A saved list that nobody can read stays as it is until somebody changes that very list.
+func TestDamagedListsStayUntilTheyAreChanged(t *testing.T) {
 	f, api := household(t)
 	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", "{")
 	f.Store.Write(t, "settingskv", "cashflux:review-resolutions", "{")
 	f.Store.Write(t, "appkv", "cashflux:txntemplates", "{")
 	before, ctx := f.Store.Dump(), t.Context()
 	waits := refs(t, api, "mystery")
+	if saved, err := api.Templates(ctx); err != nil || len(saved) != 0 {
+		t.Errorf("templates: %+v, %v", saved, err)
+	}
 	for name, err := range map[string]error{
-		"SaveView":       second(api.SaveView(ctx, "v", "View", transactions.View{})),
-		"ForgetView":     second(api.ForgetView(ctx, "v")),
-		"RemoveLimit":    second(api.RemoveLimit(ctx, "v")),
-		"SaveTemplate":   second(api.SaveTemplate(ctx, "t", "pay")),
-		"RemoveTemplate": second(api.RemoveTemplate(ctx, "t")),
-		"Templates":      second(api.Templates(ctx)),
-		"Snooze":         second(api.Snooze(ctx, waits)),
-		"Categorize":     second(api.Categorize(ctx, transactions.Categorized{Transactions: waits, CategoryID: "fun"})),
-		"MakeTransfer":   second(api.MakeTransfer(ctx, transactions.Pairing{Transaction: waits[0], NewID: "new", AccountID: "savings"})),
-		"Review":         second(api.Review(ctx, everything)),
+		"ForgetView": second(api.ForgetView(ctx, "v")), "RemoveLimit": second(api.RemoveLimit(ctx, "v")), "RemoveTemplate": second(api.RemoveTemplate(ctx, "t")),
 	} {
-		if err == nil || errors.Is(err, kernel.ErrNotFound) {
-			t.Errorf("%s does not say that a list cannot be read: %v", name, err)
+		if !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 	same(t, "nothing saved", f.Store.Dump(), before)
+	lists := func() (out []any) {
+		now := f.Store.Dump()
+		return append(out, now["settingskv"]["cashflux:saved-txn-views"], now["settingskv"]["cashflux:review-resolutions"], now["appkv"]["cashflux:txntemplates"])
+	}
+	was := lists()
+	done(t)(api.Categorize(ctx, transactions.Categorized{Transactions: waits, CategoryID: "fun"}))
+	same(t, "the lists after filing a payment", lists(), was)
+	for name, change := range map[string]func() (kernel.Receipt, error){
+		"SaveView":     func() (kernel.Receipt, error) { return api.SaveView(ctx, "v", "View", transactions.View{}) },
+		"SaveTemplate": func() (kernel.Receipt, error) { return api.SaveTemplate(ctx, "t", "pay") },
+	} {
+		receipt := done(t)(change())
+		if !receipt.Changed() {
+			t.Errorf("%s saved nothing", name)
+		}
+		if _, err := f.Undo(ctx, receipt); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		same(t, name+" undone", lists(), was)
+	}
 }

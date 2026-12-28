@@ -30,12 +30,17 @@ func TestYearNamesWhatItLeavesOut(t *testing.T) {
 	}
 }
 
-// Without the amount to keep nobody can say what is free. Zero would be a guess.
-func TestAnAmountToKeepThatCannotBeReadIsNoAnswer(t *testing.T) {
+// An amount to keep that nobody can read counts as not set, and the app names it on every page.
+func TestAnAmountToKeepThatCannotBeReadClosesNoPage(t *testing.T) {
 	f, api := usual(t)
 	f.Unreadable("the amount to keep is not an amount")
 	value(t, f, kernel.Values, bills.KeepKey, "nonsense")
-	fail(t, api, []string{"cash", "purchase"})
+	if _, err := api.Cash(t.Context(), 30); err != nil {
+		t.Errorf("cash: %v", err)
+	}
+	if _, err := api.Purchase(t.Context(), PurchaseTry{Price: "5"}); err != nil {
+		t.Errorf("purchase: %v", err)
+	}
 }
 
 // The balance fits, and the income of the month does not.

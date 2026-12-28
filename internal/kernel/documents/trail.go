@@ -15,11 +15,7 @@ import (
 // that like with any other import; see remembered.
 
 func readTrail(r kernel.Reader, importID string) (staging.Trail, error) {
-	text, _, err := kernel.Value(r, kernel.Values, staging.TrailPrefix+importID)
-	if err != nil || text == "" {
-		return nil, err
-	}
-	return staging.ReadTrail(text)
+	return kernel.SavedBy(r, kernel.Values, staging.TrailPrefix+importID, staging.ReadTrail)
 }
 
 // follow adds the trails of the imports from before.

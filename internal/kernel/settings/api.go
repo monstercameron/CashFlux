@@ -25,6 +25,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/unusable"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -35,6 +36,13 @@ import (
 type API interface {
 	// Page returns what to say first and one line about each section.
 	Page(ctx context.Context) (Page, error)
+
+	// Unusable returns what is saved and cannot be right. Pages open without it, so the app names it above every
+	// page. Checks has all of it too.
+	Unusable(ctx context.Context) ([]Wrong, error)
+	// Renew removes a saved choice or list that nobody can read, so that the usual one counts until somebody
+	// chooses again. An Undo brings the text back. It fails with kernel.ErrNotFound for one that can be read.
+	Renew(ctx context.Context, name string) (kernel.Receipt, error)
 
 	// Currencies returns the main currency and the exchange rates.
 	Currencies(ctx context.Context) (Currencies, error)
@@ -414,3 +422,9 @@ type FieldEdit struct {
 	FieldDraft
 	Stamp kernel.Stamp
 }
+
+// Wrong is something that is saved and cannot be right.
+type Wrong = unusable.Thing
+
+// WrongSaved is a saved choice or list that nobody can read. Renew puts the usual one in its place.
+const WrongSaved = unusable.Saved

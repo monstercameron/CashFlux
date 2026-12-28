@@ -43,12 +43,13 @@ func questions(t *testing.T, api budgets.API) map[string]func() (any, error) {
 }
 
 // When a record of any table cannot be read, an answer either does not need it and says the same as before, or
-// fails. It never leaves the record out and shows other figures as if nothing were missing.
+// fails. It never leaves the record out and shows other figures as if nothing were missing. Preferences are no
+// record: with some that nobody can read the page has the usual ones, and the app says so on every page.
 func TestADamagedRecordNeverChangesAnAnswer(t *testing.T) {
 	fails := map[string][]string{} // the answers that failed, by table
 	for table, id := range map[string]string{
 		"transactions": "x", "txnlinks": "x", "accounts": "x", "categories": "x", "recurring": "x", "budgets": "x", "goals": "x", "earmarks": "x",
-		"members": "x", "tasks": "x", "customfielddefs": "x", "payeealiases": "x", "settings": "app", "settingskv": "cashflux:prefs",
+		"members": "x", "tasks": "x", "customfielddefs": "x", "payeealiases": "x", "settings": "app",
 	} {
 		f, api := lived(t)
 		kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", OwnerID: budgets.Shared, AccountID: "savings", TargetAmount: usd(100000), CurrentAmount: usd(0)})
@@ -84,7 +85,6 @@ func TestADamagedRecordNeverChangesAnAnswer(t *testing.T) {
 		"categories":   {"page", "past page", "why", "year", "choices", "proposal", "closing", "leftover", "offer", "classes"},
 		"goals":        {"page", "past page", "year", "choices", "proposal", "leftover"},
 		"earmarks":     {"page", "leftover"},
-		"settingskv":   {"page", "past page", "why", "year", "form", "proposal", "closing", "leftover", "offer", "adjust", "rules"},
 	} {
 		for _, name := range needed {
 			if !slices.Contains(fails[table], name) {

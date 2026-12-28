@@ -355,11 +355,7 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 }
 
 func decisions(r kernel.Reader) (recurringreview.Decisions, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, recurringreview.DecisionsKey)
-	if err != nil {
-		return recurringreview.Decisions{}, err
-	}
-	return recurringreview.ParseDecisions(raw)
+	return kernel.SavedBy(r, kernel.SettingValues, recurringreview.DecisionsKey, recurringreview.ParseDecisions)
 }
 
 func (s service) decide(ctx context.Context, name string, change func(recurringreview.Decisions) recurringreview.Decisions) (kernel.Receipt, error) {

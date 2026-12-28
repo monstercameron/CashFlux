@@ -404,6 +404,7 @@
 		"kernel.notSaved": "Está hecho, pero todavía no se ha guardado en este dispositivo. Mantén CashFlux abierto hasta que se guarde.",
 		"kernel.openElsewhere": "CashFlux está abierto en otra ventana. Ciérralo ahí e inténtalo de nuevo.",
 		"kernel.problem.long": "Este texto es demasiado largo. Usa %d caracteres como máximo.",
+		"kernel.problem.unreadable": "Algo guardado que esto necesita ya no se puede leer, así que no se cambió nada. Ajustes lo indica en «Comprobar los registros».",
 		"kernel.problem.unseen": "Este nombre no tiene nada que se vea. Escríbelo con letras.",
 		"kernel.problem.day": "Revisa el año de esta fecha. Tiene que ser de %d a %d.",
 		"kernel.undo.changedSince": "Esto no se puede deshacer, porque ha cambiado desde entonces.",

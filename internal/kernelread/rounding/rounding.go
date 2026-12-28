@@ -71,7 +71,8 @@ func Once() kernel.Hook {
 func damaged(err error) bool {
 	var syntax *json.SyntaxError
 	var kind *json.UnmarshalTypeError
-	return errors.As(err, &syntax) || errors.As(err, &kind)
+	var refused *kernel.InvalidError
+	return errors.As(err, &syntax) || errors.As(err, &kind) || errors.As(err, &refused) && refused.Problems[0].Code == kernel.ProblemUnreadable
 }
 
 // readable is Rule for the other pages. A rule that nobody can read collects nothing, so it counts as off

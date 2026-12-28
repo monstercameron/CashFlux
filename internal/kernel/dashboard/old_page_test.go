@@ -322,8 +322,9 @@ func TestBudgetsFollowTheSavedPreferences(t *testing.T) {
 		t.Errorf("from Sunday and the 13th: %v", got)
 	}
 	f.Store.Write(t, "settingskv", prefs.StorageKey, "{")
-	if _, err := api.OldPage(t.Context(), march()); err == nil {
-		t.Error("unreadable preferences are taken for the standard ones")
+	// Nobody can read the calendar any more, so the page has the usual one and the app names the preferences.
+	if _, err := api.OldPage(t.Context(), march()); err != nil {
+		t.Errorf("unreadable preferences close the page: %v", err)
 	}
 }
 

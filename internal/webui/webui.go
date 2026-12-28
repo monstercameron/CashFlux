@@ -28,6 +28,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
+	"github.com/monstercameron/CashFlux/internal/webui/wrong"
 )
 
 // Options are the parts of the interface that depend on how it is started.
@@ -79,6 +80,29 @@ func (o Options) words(copy []i18n.Catalog) *i18n.Bundle {
 	return build()
 }
 
+// frames returns what stands around every page, and the page for an address that does not exist.
+func frames(host *apphost.Host, o Options, areas shell.Areas) (router.LayoutFunc, router.PageFunc) {
+	frame := shell.Frame(areas)
+	missing := shell.Missing(areas)
+	around := func(inside router.LayoutFunc) {
+		frame = inside
+		missing = func(ctx context.Context, rc *router.Context) h.Node { return inside(ctx, rc, shell.Lost(ctx, rc)) }
+	}
+	if host.Settings != nil {
+		around(wrong.Frame(host.Settings.Unusable, frame))
+	}
+	if o.Update != nil {
+		around(update.Frame(o.Update, frame))
+	}
+	if o.Saving != nil {
+		around(saving.Frame(*o.Saving, frame))
+	}
+	if o.Gate != nil {
+		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
+	}
+	return frame, missing
+}
+
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	var dev settings.Device
@@ -99,27 +123,13 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		pages = addSpecimen(pages)
 	}
 	mux := router.New(router.WithA11yFocus())
-	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
+	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy, wrong.Copy}
 	var bundle *i18n.Bundle
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search, LoadLanguage: languageLoader(&bundle)}
 	if o.Gate != nil {
 		areas.Gate = o.Gate.Gate
 	}
-	frame := shell.Frame(areas)
-	missing := shell.Missing(areas)
-	if o.Update != nil {
-		inside := update.Frame(o.Update, frame)
-		frame = inside
-		missing = func(ctx context.Context, rc *router.Context) h.Node { return inside(ctx, rc, shell.Lost(ctx, rc)) }
-	}
-	if o.Saving != nil {
-		inside := saving.Frame(*o.Saving, frame)
-		frame = inside
-		missing = func(ctx context.Context, rc *router.Context) h.Node { return inside(ctx, rc, shell.Lost(ctx, rc)) }
-	}
-	if o.Gate != nil {
-		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
-	}
+	frame, missing := frames(host, o, areas)
 	for i := range pages {
 		if pages[i].page == nil {
 			pages[i].page = shell.Soon(kit.Msg("web.nav." + pages[i].id))

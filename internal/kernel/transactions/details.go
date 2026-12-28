@@ -362,11 +362,7 @@ func (b *books) groupTotal(link domain.TxnLink) (*money.Money, error) {
 
 // bookedBill returns the existing bill that booked t via recurring.Pay / Autopost, if any.
 func (b *books) bookedBill(t domain.Transaction) (Belongs, bool, error) {
-	raw, _, err := kernel.Value(b.r, kernel.Values, bills.PaidKey)
-	if err != nil || raw == "" {
-		return Belongs{}, false, err
-	}
-	marked, err := bills.Paid(raw)
+	marked, err := kernel.SavedBy(b.r, kernel.Values, bills.PaidKey, bills.Paid)
 	if err != nil {
 		return Belongs{}, false, err
 	}

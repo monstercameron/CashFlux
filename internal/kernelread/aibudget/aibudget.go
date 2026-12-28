@@ -9,7 +9,6 @@ package aibudget
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -194,15 +193,7 @@ func others(r kernel.Reader) (map[string]open, error) {
 }
 
 func read(r kernel.Reader, key string) (open, bool, error) {
-	var out open
-	raw, found, err := kernel.Value(r, kernel.Values, key)
-	if err != nil || !found {
-		return out, false, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, false, fmt.Errorf("aibudget: read %q: %w", key, err)
-	}
-	return out, true, nil
+	return kernel.Saved[open](r, kernel.Values, key)
 }
 
 // Allows says whether a request that costs at most so much can be made. Without a limit every one can, and

@@ -42,6 +42,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
+	"github.com/monstercameron/CashFlux/internal/webui/wrong"
 )
 
 type pageSnapshot struct {
@@ -125,7 +126,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		t.Fatalf("sample household has no custom page: %v", err)
 	}
 	allPages := pages(host, accounts.Device{}, settings.Device{}, false, false)
-	catalogs := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
+	catalogs := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy, wrong.Copy}
 	for _, p := range allPages {
 		catalogs = append(catalogs, p.copy)
 	}
@@ -348,7 +349,7 @@ func TestLiveLanguageSwitchShellAndOpenDrawers(t *testing.T) {
 		t.Fatal(err)
 	}
 	allPages := pages(host, accounts.Device{}, settings.Device{}, false, false)
-	catalogs := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
+	catalogs := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy, wrong.Copy}
 	for _, p := range allPages {
 		catalogs = append(catalogs, p.copy)
 	}

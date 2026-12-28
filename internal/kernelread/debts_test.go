@@ -182,8 +182,8 @@ func TestDebtPlan(t *testing.T) {
 	}
 	f := debtHousehold(t)
 	f.Store.Write(t, "appkv", kernelread.DebtPlanKey, `{"defaultExtraMinor":[]}`)
-	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.ReadDebtPlan); err == nil {
-		t.Error("a damaged plan was read")
+	if got := read(t, f, kernelread.ReadDebtPlan); got.Extra != 0 {
+		t.Errorf("a damaged plan has %+v", got)
 	}
 	f.Store.Write(t, "appkv", kernelread.DebtPlanKey, "[]")
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.save", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {

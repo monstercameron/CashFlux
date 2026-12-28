@@ -85,8 +85,11 @@ func cloneFileUses(in map[string][]fileuse.Use) map[string][]fileuse.Use {
 }
 
 func cachedFileUses(r kernel.Reader, now time.Time) (map[string][]fileuse.Use, error) {
-	return kernel.Cached(r, "artifacts.fileUses", dateutil.DayZoneKey(now), fileUsesDeps, cloneFileUses, func() (map[string][]fileuse.Use, error) {
+	if _, command := r.(*kernel.Tx); command {
 		return fileuse.Of(r, now)
+	}
+	return kernel.Cached(r, "artifacts.fileUses", dateutil.DayZoneKey(now), fileUsesDeps, cloneFileUses, func() (map[string][]fileuse.Use, error) {
+		return fileuse.Shown(r, now)
 	})
 }
 

@@ -66,8 +66,11 @@ func (t Trail) Text() (string, error) {
 	return string(raw), nil
 }
 
-// ReadTrail reads a value that was kept.
+// ReadTrail reads a value that was kept. Without one the trail is empty.
 func ReadTrail(text string) (Trail, error) {
+	if text == "" {
+		return nil, nil
+	}
 	var t Trail
 	if err := json.Unmarshal([]byte(text), &t); err != nil {
 		return nil, fmt.Errorf("staging: decode import trail: %w", err)

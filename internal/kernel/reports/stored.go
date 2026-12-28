@@ -97,7 +97,7 @@ func keepView(viewID, name string, view View) keptView {
 	}
 }
 
-// stored reads a value that is saved as JSON, and the zero value when there is none.
+// stored reads a value that is saved as JSON, and the zero value when there is none or nobody can read it.
 func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error) {
 	return storedAs[T](r, space, key, kernel.Value)
 }
@@ -105,13 +105,10 @@ func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error
 func storedAs[T any](r kernel.Reader, space kernel.Keyspace, key string, read func(kernel.Reader, kernel.Keyspace, string) (string, bool, error)) (T, error) {
 	var out T
 	raw, ok, err := read(r, space, key)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return out, err
+	if err == nil && ok {
+		_, err = kernel.ReadText(r, key, raw, &out)
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("reports: read %s: %w", key, err)
-	}
-	return out, nil
+	return out, err
 }
 
 func store(tx *kernel.Tx, space kernel.Keyspace, key string, value any) error {
@@ -184,17 +181,15 @@ func (k kept) without(viewID string) (kept, error) {
 	return k, nil
 }
 
-// views returns the saved views by name.
-func (k kept) views() ([]SavedView, error) {
+// views returns the saved views by name. One whose days nobody can read is left out, and stays as it is stored.
+func (k kept) views() []SavedView {
 	var out []SavedView
 	for _, view := range k.Views {
-		saved, err := view.saved()
-		if err != nil {
-			return nil, err
+		if saved, err := view.saved(); err == nil {
+			out = append(out, saved)
 		}
-		out = append(out, saved)
 	}
-	return byName(out, func(v SavedView) (string, string) { return v.Name, v.ID }), nil
+	return byName(out, func(v SavedView) (string, string) { return v.Name, v.ID })
 }
 
 // about is the days, the comparison and the filters of a report, but not how it is listed.

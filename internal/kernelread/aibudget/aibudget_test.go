@@ -342,7 +342,7 @@ func TestMonthRolloverAndPriceUnknown(t *testing.T) {
 	}
 }
 
-func TestReadCorruptOpenValueFails(t *testing.T) {
+func TestAnOpenRequestThatCannotBeReadClosesNoPage(t *testing.T) {
 	f := kerneltest.New(t)
 	if err := doTx(t, f, func(tx *kernel.Tx) error {
 		return kernel.SetValue(tx, kernel.Values, keyOpen+"bad", "{not-json")
@@ -351,8 +351,8 @@ func TestReadCorruptOpenValueFails(t *testing.T) {
 	}
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (Spending, error) {
 		return Read(r, f.Now())
-	}); err == nil {
-		t.Fatal("Read succeeded with corrupt open value")
+	}); err != nil {
+		t.Fatalf("one request that nobody can read: %v", err)
 	}
 }
 

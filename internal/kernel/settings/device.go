@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/unusable"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -222,6 +223,8 @@ type Finding struct {
 	Count int
 	// Href is where it can be put right.
 	Href string
+	// Wrong is what Unusable says about it. It is nil for other findings.
+	Wrong *unusable.Thing
 }
 
 // FindingKind says what is odd about a record.
@@ -229,6 +232,7 @@ type FindingKind string
 
 // The kinds of findings.
 const (
+	FindingWrong             FindingKind = "wrong"             // what is saved and cannot be right: see Wrong
 	FindingNoAccount         FindingKind = "noAccount"         // transactions of an account that is gone
 	FindingNoCategory        FindingKind = "noCategory"        // a category that is gone
 	FindingHalf              FindingKind = "half"              // a transfer with one side

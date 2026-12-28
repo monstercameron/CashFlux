@@ -516,3 +516,37 @@ func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]b
 		t.Fatal(err)
 	}
 }
+
+// A command that has just paid a bill and then books what is due does not book that bill a second time.
+func TestBookDuePassesOverWhatTheSameCommandPaid(t *testing.T) {
+	gym, rent := bill("gym", day(3, 15)), bill("rent", day(3, 16))
+	rent.Label, rent.Amount = "Rent", usd(-90000)
+	gym.Autopost, rent.Autopost = true, true
+	f, _ := setup(t, gym, rent)
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		if err := kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: "own", AccountID: "chk", Date: day(3, 15), Desc: "Gym", Payee: "Gym", Amount: usd(-3000)}); err != nil {
+			return err
+		}
+		booked, err := BookDue(tx)
+		if err == nil && booked != 1 {
+			t.Errorf("booked %d due dates, want only the rent", booked)
+		}
+		return err
+	})
+	if got := kerneltest.All(t, f, kernel.Transactions); len(got) != 2 {
+		t.Errorf("got %d payments, want the one of the gym and the rent: %+v", len(got), got)
+	}
+}
+
+// The form asks here whether two days can be those of an item that comes twice a month.
+func TestTheFormAsksForTwoDaysOfTheMonth(t *testing.T) {
+	if got, ok := MonthDaysOf(20, 5); !ok || !got.Have(day(3, 5)) || !got.Have(day(3, 20)) {
+		t.Errorf("the 20th and the 5th are %v, %v", got, ok)
+	}
+	if got, ok := MonthDaysOf(7, 7); ok {
+		t.Errorf("one day twice counts as two: %v", got)
+	}
+	if got := MonthDaysAround(10); !got.Have(day(3, 10)) {
+		t.Errorf("around the 10th: %v", got)
+	}
+}

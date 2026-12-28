@@ -781,7 +781,6 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 		accounts []domain.Account
 		saved    string
 	}{
-		"plan":             {[]domain.Account{visa(), store()}, `{"defaultExtraMinor":"a lot"}`},
 		"minimums":         {[]domain.Account{owes("a", 100, 1, most, 1), owes("b", 100, 1, most, 1)}, `{}`},
 		"balances":         {[]domain.Account{owes("a", most, 1, 5, 1), owes("b", most, 1, 5, 1)}, `{}`},
 		"interest":         {[]domain.Account{owes("a", most, 900, 5, 1), owes("b", 5, 1, 5, 1)}, `{}`},
@@ -806,16 +805,22 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 			if got, err := api.Combine(t.Context(), offer); err == nil && name != "another currency" {
 				t.Errorf("combined %+v", got)
 			}
-			if name != "plan" {
-				return
-			}
-			if got, err := api.Frame(t.Context()); err == nil {
-				t.Errorf("frame %+v", got)
-			}
-			if _, err := api.SetPlan(t.Context(), debt.PlanEdit{Extra: usd(1)}); err == nil {
-				t.Error("a plan that cannot be read was written over")
-			}
 		})
+	}
+}
+
+// With a plan that nobody can read the pages have none, and the app names it. A command writes nothing over it.
+func TestAPlanThatCannotBeReadClosesNoPage(t *testing.T) {
+	f, api := household(t, visa(), store())
+	save(t, f, `{"defaultExtraMinor":"a lot"}`)
+	if _, err := api.Page(t.Context(), debt.View{}); err != nil {
+		t.Errorf("page: %v", err)
+	}
+	if _, err := api.Frame(t.Context()); err != nil {
+		t.Errorf("frame: %v", err)
+	}
+	if _, err := api.SetPlan(t.Context(), debt.PlanEdit{Extra: usd(1)}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Errorf("a plan that cannot be read was written over: %v", err)
 	}
 }
 

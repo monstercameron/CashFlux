@@ -3,8 +3,6 @@
 package kernelread
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -281,11 +279,7 @@ func orStandard(set, standard int) int {
 
 // billPlan adds the paydays and what comes in on each.
 func billPlan(r kernel.Reader, data *engineenv.Data, payCycle string) error {
-	raw, _, err := kernel.Value(r, kernel.Values, bills.PlanKey)
-	if err != nil {
-		return err
-	}
-	plan, err := bills.ParsePlan(raw)
+	plan, err := kernel.SavedBy(r, kernel.Values, bills.PlanKey, bills.ParsePlan)
 	if err != nil {
 		return err
 	}
@@ -300,14 +294,8 @@ func billPlan(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 	return nil
 }
 
-// decodeValue reads a stored setting. One that was never set leaves to as it is.
+// decodeValue reads a stored setting. One that was never set, or that nobody can read, leaves to as it is.
 func decodeValue(r kernel.Reader, space kernel.Keyspace, key string, to any) error {
-	raw, _, err := kernel.Value(r, space, key)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return err
-	}
-	if err := json.Unmarshal([]byte(raw), to); err != nil {
-		return fmt.Errorf("read %s: %w", key, err)
-	}
-	return nil
+	_, err := kernel.ReadSaved(r, space, key, to)
+	return err
 }

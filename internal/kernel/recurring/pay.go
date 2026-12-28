@@ -196,7 +196,7 @@ func mark(tx *kernel.Tx, billID string, due, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	raw, err := kernelread.MarkedPaid(tx)
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (s service) Skip(ctx context.Context, itemID string, due time.Time) (kernel
 		if err := known.open(item, due); err != nil {
 			return err
 		}
-		raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+		raw, err := kernelread.MarkedPaid(tx)
 		if err != nil {
 			return err
 		}

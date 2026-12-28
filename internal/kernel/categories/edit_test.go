@@ -352,7 +352,9 @@ func TestDamagedRecordsAreReported(t *testing.T) {
 		onPage      bool
 	}{
 		{"categories", "", true}, {"transactions", "", true}, {"budgets", "", true}, {"goals", "", true}, {"custompages", "", true}, {"documents", "", false},
-		{"settingskv", "cashflux:prefs", true}, {"appkv", "cashflux:txntemplates", true}, {"settingskv", "cashflux:saved-txn-views", true},
+		// Saved values that nobody can read name no category. They keep the page from nothing.
+		{"settingskv", "cashflux:prefs", false},
+		{"appkv", "cashflux:txntemplates", false}, {"settingskv", "cashflux:saved-txn-views", false},
 		{"settingskv", "cashflux:learn-tally", false},
 	} {
 		t.Run(place.table+place.name, func(t *testing.T) {

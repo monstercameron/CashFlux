@@ -58,7 +58,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		{"goals", "roof", []func(*testing.T, workflows.OldAPI) error{forGoal}},
 		{"recurring", "broken", []func(*testing.T, workflows.OldAPI) error{runDue}},
 		{"settings", "app", []func(*testing.T, workflows.OldAPI) error{page, check, add, save, sweep, runDue, run}},
-		{"settingskv", "cashflux:prefs", []func(*testing.T, workflows.OldAPI) error{page, add, sweep, run}},
+		{"settingskv", "cashflux:prefs", []func(*testing.T, workflows.OldAPI) error{add, sweep, run}},
 	} {
 		t.Run(test.table, func(t *testing.T) {
 			f, api := household(t,
@@ -126,7 +126,7 @@ func TestUnreadableRecordsStopThePages(t *testing.T) {
 		{"accounts", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"categories", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"settings", "app", append([]string{"runs", "round-up", "run"}, everything...)},
-		{"settingskv", "cashflux:prefs", append([]string{"runs", "round-up", "forget", "run"}, everything...)},
+		{"settingskv", "cashflux:prefs", []string{"try", "add", "edit", "turn on", "round-up", "forget", "run"}}, // only looking goes on, with the usual preferences
 		{"customfielddefs", "broken", everything},
 		{"transactions", "broken", everything},
 		{"goals", "broken", everything},

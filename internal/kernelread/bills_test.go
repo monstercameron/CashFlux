@@ -3,6 +3,7 @@
 package kernelread_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -40,9 +41,16 @@ func TestSettled(t *testing.T) {
 			t.Errorf("%s: settled is %t", id, settled)
 		}
 	}
+	// Pages open as if nothing was marked, and the app names the list. A command must not pay by that guess.
 	f.Unreadable("a damaged list is not the same as nothing paid")
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Settled); err == nil {
-		t.Error("a damaged list was read as if nothing was paid")
+	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Settled); err != nil {
+		t.Errorf("a damaged list closes a page: %v", err)
+	}
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.pay", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		_, err := kernelread.Settled(tx)
+		return err
+	}}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Errorf("a command took a damaged list for nothing paid: %v", err)
 	}
 }

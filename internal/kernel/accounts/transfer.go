@@ -180,7 +180,7 @@ func payBill(tx *kernel.Tx, bill *BillDue, toID string, day time.Time) error {
 	if err := linkBill(tx, bill.ID, toID); err != nil {
 		return err
 	}
-	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	raw, err := kernelread.MarkedPaid(tx)
 	if err != nil {
 		return err
 	}

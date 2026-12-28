@@ -364,8 +364,9 @@ func TestFormsUseTheHouseholdsCalendarAndCurrency(t *testing.T) {
 		t.Fatalf("got %d forms, %v", len(forms), err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:prefs", "{")
-	if _, err := api.Forms(t.Context(), time.Time{}); err == nil {
-		t.Error("unreadable preferences were ignored")
+	// The forms open with the usual calendar. The app names the preferences, and saving stops.
+	if forms, err := api.Forms(t.Context(), time.Time{}); err != nil || len(forms) != 4 {
+		t.Errorf("unreadable preferences close the forms: %d, %v", len(forms), err)
 	}
 }
 

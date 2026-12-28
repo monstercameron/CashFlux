@@ -18,11 +18,7 @@ func Books(r kernel.Reader, today time.Time) (integrity.Input, error) {
 		return integrity.Input{}, err
 	}
 	in := integrity.Input{Rates: Rates(household), Today: today}
-	raw, _, err := kernel.Value(r, kernel.Values, bills.PaidKey)
-	if err != nil {
-		return in, err
-	}
-	if in.Paid, err = bills.Paid(raw); err != nil {
+	if in.Paid, err = kernel.SavedBy(r, kernel.Values, bills.PaidKey, bills.Paid); err != nil {
 		return in, err
 	}
 	for _, load := range []func() error{

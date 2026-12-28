@@ -108,8 +108,8 @@ func lookIn(value func(name string) (string, error)) (savedLook, error) {
 	if raw, err = value(kernelread.PreferencesKey); err != nil {
 		return savedLook{}, err
 	}
-	p, err := prefs.Parse(raw)
-	return saved.with(p), err
+	p, _ := prefs.Parse(raw) // the usual look when nobody can read them; a backup must not fail for that
+	return saved.with(p), nil
 }
 
 // LookForFile returns the whole look as it goes into a file. value returns a stored setting, or nothing.

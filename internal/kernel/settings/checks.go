@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/unusable"
 )
 
 // Prober says cheaply whether the host has the parts that some sections are about: nil, or the reason
@@ -60,6 +61,17 @@ func (s service) Checks(ctx context.Context) ([]Finding, error) {
 	today := dateutil.DayStart(s.k.Now())
 	records, err := kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Finding, error) { return check(r, today) })
 	return append(records, files...), err
+}
+
+// Unusable returns what is saved and cannot be right, for the message above every page.
+func (s service) Unusable(ctx context.Context) ([]Wrong, error) {
+	today := dateutil.DayStart(s.k.Now())
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Wrong, error) { return unusable.Of(r, today) })
+}
+
+// Renew removes a saved value that nobody can read.
+func (s service) Renew(ctx context.Context, name string) (kernel.Receipt, error) {
+	return s.change(ctx, "renew", func(tx *kernel.Tx) error { return unusable.Renew(tx, name) })
 }
 
 // Accept, GoBack and StartSample replace the household, which takes the right to change it.
@@ -156,7 +168,14 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 	for _, c := range categories {
 		unnamed(&found, c.ID, c.Name, recordHref("/categories", c.ID))
 	}
+	wrong, err := unusable.Of(r, today)
+	if err != nil {
+		return nil, err
+	}
 	var out []Finding
+	for _, thing := range wrong {
+		out = append(out, Finding{ID: string(FindingWrong) + ":" + string(thing.Kind) + ":" + thing.ID, Kind: FindingWrong, Name: thing.Name, Count: 1, Wrong: &thing})
+	}
 	for _, id := range found.order {
 		out = append(out, *found.all[id])
 	}

@@ -61,6 +61,9 @@ type example struct {
 	rules  settings.Alerts
 }
 
+// Unusable finds nothing: the example has no household.
+func (e *example) Unusable(context.Context) ([]settings.Wrong, error) { return nil, nil }
+
 // Appearance is not here, because the made-up look would change nothing on the screen.
 func (e *example) Appearance(context.Context) (settings.Appearance, error) {
 	return settings.Appearance{}, refused("", notHere)

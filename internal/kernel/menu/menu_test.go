@@ -345,8 +345,9 @@ func TestTheMenuFollowsThePages(t *testing.T) {
 		t.Errorf("%s: %s, %s, %s", groups(m), entries(m.Groups[1].Entries), entries(m.Groups[2].Entries), entries(m.Favourites))
 	}
 	h.Store.Write(t, "appkv", "cashflux:nav-menu:"+member, `{"groups":7}`)
-	if _, err := h.Menu(t.Context()); err == nil {
-		t.Error("a menu that cannot be read is taken for none")
+	// Without any page in the menu nobody could go anywhere. It is as CashFlux arranged it.
+	if m, err := h.Menu(t.Context()); err != nil || len(m.Groups) == 0 {
+		t.Errorf("a menu that nobody can read leaves none: %+v, %v", m, err)
 	}
 }
 

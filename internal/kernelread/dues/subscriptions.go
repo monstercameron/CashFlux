@@ -3,8 +3,6 @@
 package dues
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -20,14 +18,10 @@ const ConfirmedKey = "cashflux:subs:confirmed"
 
 // ConfirmedNames reads the names of the charges that somebody confirmed as subscriptions.
 func ConfirmedNames(r kernel.Reader) (map[string]bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, ConfirmedKey)
+	names, _, err := kernel.Saved[[]string](r, kernel.Values, ConfirmedKey)
 	out := map[string]bool{}
-	if err != nil || !ok || raw == "" {
+	if err != nil {
 		return out, err
-	}
-	var names []string
-	if err := json.Unmarshal([]byte(raw), &names); err != nil {
-		return nil, fmt.Errorf("dues: read the confirmed subscriptions: %w", err)
 	}
 	for _, name := range names {
 		out[name] = true

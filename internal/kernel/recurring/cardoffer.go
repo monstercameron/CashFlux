@@ -23,13 +23,9 @@ import (
 // dismissedCardOffers returns the bills whose offered card a person declined, so that each is
 // offered at most once.
 func dismissedCardOffers(r kernel.Reader) (map[string]bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, bills.CardDeclinedKey)
-	if err != nil || !ok || raw == "" {
-		return map[string]bool{}, err
-	}
-	var ids []string
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return nil, fmt.Errorf("recurring: read the declined card offers: %w", err)
+	ids, _, err := kernel.Saved[[]string](r, kernel.Values, bills.CardDeclinedKey)
+	if err != nil {
+		return nil, err
 	}
 	out := make(map[string]bool, len(ids))
 	for _, id := range ids {

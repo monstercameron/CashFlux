@@ -55,13 +55,9 @@ type storedView struct {
 }
 
 func readViews(r kernel.Reader) ([]savedtxnview.SavedTxnView, map[string]string, error) {
-	kept := map[string]string{}
-	raw, ok, err := kernel.Value(r, kernel.SettingValues, viewsKey)
-	if err != nil || !ok || raw == "" {
-		return nil, kept, err
-	}
-	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
-		return nil, nil, fmt.Errorf("transactions: read the saved views: %w", err)
+	kept, ok, err := kernel.Saved[map[string]string](r, kernel.SettingValues, viewsKey)
+	if err != nil || !ok || kept == nil {
+		return nil, map[string]string{}, err
 	}
 	return savedtxnview.List(kept), kept, nil
 }

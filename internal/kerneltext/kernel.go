@@ -4,15 +4,16 @@ package kerneltext
 
 // kernel is what any page can meet when it saves something.
 var kernel = texts{
-	"kernel.noFiles":       "This browser does not let CashFlux keep files.",
-	"kernel.openElsewhere": "CashFlux is open in another window. Close it there and try again.",
-	"kernel.notSaved":      "This is done, but not saved on this device yet. Keep CashFlux open until it is.",
-	"kernel.conflict":      "Someone changed this while you were editing. Nothing was saved. Open it again to see the latest.",
-	"kernel.notFound":      "This no longer exists. It may have been deleted on another device.",
-	"kernel.forbidden":     "You can look at this household's records, but not change them.",
-	"kernel.unread":        "CashFlux could not read who may change this household, so nothing can be changed right now. Try again, or reload the page.",
-	"kernel.busy":          "Your records are being updated. Please try again in a moment.",
-	"kernel.failed":        "That didn't work and nothing was saved. Please try again.",
+	"kernel.noFiles":            "This browser does not let CashFlux keep files.",
+	"kernel.openElsewhere":      "CashFlux is open in another window. Close it there and try again.",
+	"kernel.notSaved":           "This is done, but not saved on this device yet. Keep CashFlux open until it is.",
+	"kernel.conflict":           "Someone changed this while you were editing. Nothing was saved. Open it again to see the latest.",
+	"kernel.notFound":           "This no longer exists. It may have been deleted on another device.",
+	"kernel.forbidden":          "You can look at this household's records, but not change them.",
+	"kernel.unread":             "CashFlux could not read who may change this household, so nothing can be changed right now. Try again, or reload the page.",
+	"kernel.busy":               "Your records are being updated. Please try again in a moment.",
+	"kernel.problem.unreadable": "Something saved that this needs can't be read any more, so nothing was changed. Settings names it under “Check the records”.",
+	"kernel.failed":             "That didn't work and nothing was saved. Please try again.",
 
 	"kernel.problem.long":   "This text is too long. Use at most %d characters.",
 	"kernel.problem.unseen": "This name has nothing that can be seen. Write it with letters.",

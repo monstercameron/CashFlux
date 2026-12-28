@@ -127,12 +127,12 @@ func TestAnEarlierImportThatWasTakenBackCanBeRepeated(t *testing.T) { // #617
 	}
 }
 
-func TestATrailThatCannotBeReadIsAnError(t *testing.T) {
+func TestATrailThatCannotBeReadStopsOnlyTakingBack(t *testing.T) {
 	h := newHome(t)
 	h.left("old", "checking", -5_50, "a")
 	h.Store.Write(t, "appkv", staging.TrailPrefix+"old", "{")
-	if _, err := h.s.Page(t.Context(), View{}); err == nil {
-		t.Error("a damaged trail was passed over")
+	if _, err := h.s.Page(t.Context(), View{}); err != nil {
+		t.Errorf("the trail of one import closes the page of all: %v", err)
 	}
 	if _, err := h.s.TakeBack(t.Context(), "old", ChangedRemove); err == nil {
 		t.Error("an import with a damaged trail was taken back")

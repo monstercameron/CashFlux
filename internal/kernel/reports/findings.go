@@ -260,9 +260,7 @@ func (r *report) saved(p *Page) error {
 	if err != nil {
 		return err
 	}
-	if p.Views, err = kept.views(); err != nil {
-		return err
-	}
+	p.Views = kept.views()
 	if p.ActiveViewID, err = r.active(p.Views); err != nil {
 		return err
 	}

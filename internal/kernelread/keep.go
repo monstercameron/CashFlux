@@ -15,7 +15,12 @@ func AmountToKeep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
 	var raw [3]string
 	for i, key := range []string{bills.KeepKey, bills.PlanKey, bills.PlanningKey} {
 		var err error
-		if raw[i], _, err = kernel.Value(r, kernel.Values, key); err != nil {
+		if raw[i], err = kernel.SavedBy(r, kernel.Values, key, func(text string) (string, error) {
+			var alone [3]string
+			alone[i] = text
+			_, err := bills.Keep(alone[0], alone[1], alone[2], rates.Base)
+			return text, err
+		}); err != nil {
 			return money.Money{}, err
 		}
 	}

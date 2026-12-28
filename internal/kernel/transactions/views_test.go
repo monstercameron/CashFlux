@@ -87,8 +87,8 @@ func TestSavedAnswers(t *testing.T) {
 		t.Errorf("for a member who is gone: %v", err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", "{")
-	if _, err := api.SavedAnswers(t.Context(), ids, ""); err == nil {
-		t.Error("views that cannot be read are no error")
+	if got, err := api.SavedAnswers(t.Context(), ids, ""); err != nil || len(got) != 0 {
+		t.Errorf("views that nobody can read: %+v, %v", got, err)
 	}
 }
 
@@ -350,7 +350,7 @@ func TestEveryCommand(t *testing.T) {
 	}
 }
 
-func TestDamagedListsAreErrors(t *testing.T) {
+func TestDamagedListsCloseNoPage(t *testing.T) {
 	for key, table := range map[string]string{"cashflux:review-resolutions": "settingskv", "cashflux:saved-txn-views": "settingskv", "cashflux:txntemplates": "appkv", "regularSpendOverrides.v1": "appkv"} {
 		f, api := household(t)
 		f.Store.Write(t, table, key, "{")
@@ -358,8 +358,11 @@ func TestDamagedListsAreErrors(t *testing.T) {
 		_, removed := api.Remove(t.Context(), refs(t, api, "mystery"))
 		_, shown := api.Page(t.Context(), transactions.View{})
 		_, form := api.Form(t.Context(), "", transactions.Seed{})
-		if !slices.ContainsFunc([]error{removed, shown, form}, func(err error) bool { return err != nil }) {
-			t.Errorf("%s: nobody noticed", key)
+		if shown != nil || form != nil {
+			t.Errorf("%s: the page got %v and the form %v", key, shown, form)
+		}
+		if (removed != nil) != (key == "regularSpendOverrides.v1") { // it holds the payments that count as no regular spending
+			t.Errorf("%s: removing got %v", key, removed)
 		}
 		if removed != nil {
 			same(t, key, f.Store.Dump(), before)

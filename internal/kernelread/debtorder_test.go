@@ -40,7 +40,7 @@ func TestDebtOrder(t *testing.T) {
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (bool, error) {
 		_, picked, err := kernelread.DebtOrder(r)
 		return picked, err
-	}); err == nil {
-		t.Error("a damaged choice was read as if nobody had picked one")
+	}); err != nil {
+		t.Errorf("a damaged choice closes a page: %v", err)
 	}
 }

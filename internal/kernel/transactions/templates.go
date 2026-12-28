@@ -5,8 +5,6 @@ package transactions
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -17,19 +15,8 @@ import (
 )
 
 func readTemplates(r kernel.Reader) (txntemplate.Store, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, txntemplate.Key)
-	if err != nil {
-		return txntemplate.Store{}, err
-	}
-	var out txntemplate.Store
-	if raw == "" {
-		return out, nil
-	}
-	// txntemplate.Unmarshal takes a list that cannot be read for an empty one. Saving would replace it.
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("transactions: read the templates: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[txntemplate.Store](r, kernel.Values, txntemplate.Key)
+	return out, err
 }
 
 func writeTemplates(tx *kernel.Tx, templates txntemplate.Store) error {

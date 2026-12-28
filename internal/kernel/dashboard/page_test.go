@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -722,7 +723,7 @@ func TestAnOverpaidCardIsNotADebt(t *testing.T) {
 // One tile that cannot be worked out leaves the page and the other tiles alone.
 func TestATileFailsAlone(t *testing.T) {
 	f, api := sample(t)
-	damaged(f, "debts too large to add up, and a list that cannot be read")
+	damaged(f, "debts too large to add up", integrity.CheckNetWorth)
 	huge := func(id string) domain.Account {
 		loan := account(id, "USD", math.MinInt64/2-1)
 		loan.Class, loan.Type = domain.ClassLiability, domain.TypeLoan
@@ -739,10 +740,11 @@ func TestATileFailsAlone(t *testing.T) {
 	if page.Spendable.State != dashboard.Fine {
 		t.Errorf("the answer is gone: %+v", page.Spendable)
 	}
-	// Without knowing what is paid, nobody can say what is left to spend.
+	// Without knowing what is paid, nothing counts as paid: what is left to spend is the least it can be. The
+	// app names the list on every page.
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	if _, err := api.Page(t.Context(), dashboard.View{}); err == nil {
-		t.Error("an answer although the list of paid bills cannot be read")
+	if _, err := api.Page(t.Context(), dashboard.View{}); err != nil {
+		t.Errorf("the list of paid bills closes the page: %v", err)
 	}
 }
 

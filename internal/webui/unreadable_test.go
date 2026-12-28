@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package webui
+
+import (
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// notLoaded are the words of a page, or of a part of one, that did not open.
+var notLoaded = []string{"This could not be loaded", "could not be opened", "Something went wrong"}
+
+// savedNames returns the name of every value that is recorded, read from the list in the kernel. One that ends in
+// an id has those of some records of the household.
+func savedNames(t *testing.T) []string {
+	t.Helper()
+	source, err := os.ReadFile("../kernel/recorded.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(source), "var recordedValues")
+	var out []string
+	for _, found := range regexp.MustCompile(`(?m)^\t"([^"]+)":`).FindAllStringSubmatch(list, -1) {
+		name := found[1]
+		if !strings.HasSuffix(name, ":") && !strings.HasSuffix(name, ".") {
+			out = append(out, name)
+			continue
+		}
+		for _, id := range []string{"ana", "ben", "chk", "gym", "g-trip", "gym-2603", "account:chk", "goal:g-trip", "income", "rule", "extra"} {
+			out = append(out, name+id)
+		}
+	}
+	if len(out) < 100 {
+		t.Fatalf("the list was not found: %q", out)
+	}
+	return out
+}
+
+// After a damaged backup no saved value may be the reason that a page is gone: not one, and not all of them. The
+// app says above every page that there is something, because a figure can be another one without it.
+func TestEveryPageOpensWithoutTheSavedValues(t *testing.T) {
+	addresses := append(slices.Concat(slices.Collect(maps.Values(alwaysOpen))...), "/settings?view=appearance", "/settings?view=data",
+		"/settings?view=data&open=check", "/settings?view=notifications", "/help", "/plans", "/about")
+	names := savedNames(t)
+	for _, text := range []string{"{", "[1]", "-5", `{"a":1}`} {
+		ds := livedBooks()
+		ds.KV, ds.SettingsKV = map[string]string{}, map[string]string{}
+		for _, name := range names {
+			ds.KV[name], ds.SettingsKV[name] = text, text
+		}
+		c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
+		for _, address := range addresses {
+			said := c.open(t, address, "en").HTML()
+			for _, bad := range notLoaded {
+				if strings.Contains(said, bad) {
+					t.Errorf("%s with %s for every saved value: %s", address, text, bad)
+				}
+			}
+			if text != `{"a":1}` && !strings.Contains(said, "saved things can") {
+				t.Errorf("%s with %s for every saved value does not say so", address, text)
+			}
+		}
+	}
+}
+
+// The message names a value that nobody can read and leads to where the person starts afresh.
+func TestABrokenSavedValueIsNamedUntilSomebodyStartsAfresh(t *testing.T) {
+	ds := livedBooks()
+	ds.KV = map[string]string{"cashflux:occurrences:paid": "{"}
+	c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
+	mustSay(t, "Home in Spanish", newLived(t, ds, c.now).open(t, "/", "es").said(), "No se puede leer la lista de facturas que marcaste como pagadas")
+	const named = "The list of bills you marked as paid can't be read, so some bills can show as not paid."
+	home := c.open(t, "/", "en")
+	mustSay(t, "Home", home.said(), named)
+	check := c.open(t, "/settings?view=data&open=check", "en")
+	check.press("button", "Start afresh")
+	if said := check.said(); strings.Contains(said, named) {
+		t.Errorf("still named after starting afresh:\n%.600s", said)
+	}
+	home.settle()
+	if strings.Contains(home.said(), named) {
+		t.Error("the page that was open still says so")
+	}
+}

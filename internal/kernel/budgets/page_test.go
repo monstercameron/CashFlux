@@ -423,8 +423,8 @@ func TestPageCannotBeReadFromBrokenRecords(t *testing.T) {
 	}
 	f, api := lived(t)
 	savePrefs(t, f, "{")
-	if _, err := api.Page(t.Context(), budgets.View{}); err == nil {
-		t.Error("broken preferences were ignored")
+	if _, err := api.Page(t.Context(), budgets.View{}); err != nil {
+		t.Errorf("broken preferences close the page: %v", err)
 	}
 }
 

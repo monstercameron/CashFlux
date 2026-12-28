@@ -51,8 +51,16 @@ func ReadDueDates(r kernel.Reader) (DueDates, error) {
 	return readDueDatesWithLinks(r, links)
 }
 
+// MarkedPaid returns the text under bills.PaidKey for the functions of bills, empty when nobody can read it.
+func MarkedPaid(r kernel.Reader) (string, error) {
+	return kernel.SavedBy(r, kernel.Values, bills.PaidKey, func(raw string) (string, error) {
+		_, err := bills.Paid(raw)
+		return raw, err
+	})
+}
+
 func readDueDatesWithLinks(r kernel.Reader, links []domain.TxnLink) (DueDates, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, bills.PaidKey)
+	raw, err := MarkedPaid(r)
 	if err != nil {
 		return DueDates{}, err
 	}

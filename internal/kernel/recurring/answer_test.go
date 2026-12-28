@@ -366,8 +366,8 @@ func TestItem(t *testing.T) {
 	mustDo(t, f, func(tx *kernel.Tx) error {
 		return kernel.SetValue(tx, kernel.SettingValues, recurringreview.DecisionsKey, "[")
 	})
-	if _, err := api.Item(t.Context(), "gym"); err == nil {
-		t.Error("an item was shown without what was decided about it")
+	if _, err := api.Item(t.Context(), "gym"); err != nil {
+		t.Errorf("decisions that nobody can read close the item: %v", err)
 	}
 	_, api = setup(t, bill("rent", day(1, 10)))
 	rent, err := api.Item(t.Context(), "rent")

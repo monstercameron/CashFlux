@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/apppages"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -91,15 +90,8 @@ func readKnown(r kernel.Reader) (known, error) {
 }
 
 func read(r kernel.Reader, memberID string) (stored, error) {
-	var out stored
-	raw, there, err := kernel.Value(r, kernel.Values, menuKey+memberID)
-	if err != nil || !there || strings.TrimSpace(raw) == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("menu: read the menu: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[stored](r, kernel.Values, menuKey+memberID)
+	return out, err
 }
 
 // write keeps a menu, or nothing when it is as CashFlux has it.

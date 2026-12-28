@@ -72,8 +72,8 @@ func TestDefaultsAndDamagedPreferences(t *testing.T) {
 	for _, raw := range []string{"{", `{"payCycleAnchor":"soon"}`} {
 		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, raw)
 		_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (budgeting.ViewInput, error) { return kernelread.Budgets(r, kerneltest.Now) })
-		if raw == "{" && err == nil {
-			t.Errorf("damaged preferences were read as if nothing was wrong")
+		if err != nil {
+			t.Errorf("damaged preferences close a page: %v", err)
 		}
 	}
 }
@@ -133,8 +133,8 @@ func TestDateStyleOfAPerson(t *testing.T) {
 		}
 	}
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, "{")
-	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (prefs.DateStyle, error) { return kernelread.DateStyle(r, "ann") }); err == nil {
-		t.Error("damaged preferences were read as if nothing was wrong")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (prefs.DateStyle, error) { return kernelread.DateStyle(r, "ann") }); err != nil {
+		t.Errorf("damaged preferences close a page: %v", err)
 	}
 }
 
@@ -166,7 +166,7 @@ func TestTypedDays(t *testing.T) {
 		}
 	}
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, "{")
-	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, "ann") }); err == nil {
-		t.Error("damaged preferences were read as if nothing was wrong")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, "ann") }); err != nil {
+		t.Errorf("damaged preferences close a page: %v", err)
 	}
 }

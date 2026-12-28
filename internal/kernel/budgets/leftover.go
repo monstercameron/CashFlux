@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -49,15 +48,8 @@ func budgetMonthKey(month time.Time, budgetID string) string {
 // leftoverRule says what happens with what is left of a month. Without its goal, or the last of its budgets,
 // the rule is off: nobody has said where the money goes, or which.
 func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
-	var rule budgeting.SweepConfig
-	raw, _, err := kernel.Value(r, kernel.Values, leftoverRuleKey)
-	if err != nil || raw == "" {
-		return rule, err
-	}
-	if err := json.Unmarshal([]byte(raw), &rule); err != nil {
-		return rule, fmt.Errorf("read the rule for leftover money: %w", err)
-	}
-	return rule, nil
+	rule, _, err := kernel.Saved[budgeting.SweepConfig](r, kernel.Values, leftoverRuleKey)
+	return rule, err
 }
 
 func saveLeftoverRule(tx *kernel.Tx, rule budgeting.SweepConfig) error {
@@ -73,15 +65,8 @@ func handledMonth(r kernel.Reader, memberID string) (string, error) {
 		month, _, err := kernel.Value(r, kernel.Values, leftoverMemberKey+memberID)
 		return month, err
 	}
-	raw, _, err := kernel.Value(r, kernel.Values, leftoverMonthKey)
-	if err != nil || raw == "" {
-		return "", err
-	}
-	var stored leftoverMonth
-	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-		return "", fmt.Errorf("read which month's leftover was dealt with: %w", err)
-	}
-	return stored.HandledMonth, nil
+	stored, _, err := kernel.Saved[leftoverMonth](r, kernel.Values, leftoverMonthKey)
+	return stored.HandledMonth, err
 }
 
 func setHandledMonth(tx *kernel.Tx, memberID string, month time.Time) error {

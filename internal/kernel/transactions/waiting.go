@@ -17,13 +17,9 @@ import (
 const asidesKey = "cashflux:review-resolutions"
 
 func readAsides(r kernel.Reader) (reviewqueue.Resolutions, error) {
-	out := reviewqueue.Resolutions{}
-	raw, ok, err := kernel.Value(r, kernel.SettingValues, asidesKey)
-	if err != nil || !ok || raw == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("transactions: read what was put off: %w", err)
+	out, ok, err := kernel.Saved[reviewqueue.Resolutions](r, kernel.SettingValues, asidesKey)
+	if err != nil || !ok || out == nil {
+		return reviewqueue.Resolutions{}, err
 	}
 	return out, nil
 }
@@ -32,6 +28,9 @@ func readAsides(r kernel.Reader) (reviewqueue.Resolutions, error) {
 func saveAsides(tx *kernel.Tx, asides reviewqueue.Resolutions) error {
 	asides.Prune(tx.Now())
 	if len(asides) == 0 {
+		if raw, _, err := kernel.Stored(tx, kernel.SettingValues, asidesKey); err != nil || raw != "" && !json.Valid([]byte(raw)) {
+			return err // nobody can read what was put off, and nothing is put off now
+		}
 		return kernel.ClearValue(tx, kernel.SettingValues, asidesKey)
 	}
 	raw, err := json.Marshal(asides)

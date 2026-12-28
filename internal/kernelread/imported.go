@@ -3,8 +3,6 @@
 package kernelread
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"time"
 
@@ -89,23 +87,13 @@ func importedFiles(r kernel.Reader, least int) ([]importtrail.File, error) {
 }
 
 func earlierFiles(r kernel.Reader, importID string) ([]importtrail.File, error) {
-	text, ok, err := kernel.Value(r, kernel.Values, staging.TrailPrefix+importID)
-	if err != nil || !ok || text == "" {
-		return nil, err
-	}
-	trail, err := staging.ReadTrail(text)
+	trail, err := kernel.SavedBy(r, kernel.Values, staging.TrailPrefix+importID, staging.ReadTrail)
 	return trail.Files(importID), err
 }
 
 func importValue(r kernel.Reader, name string, to any) error {
-	text, ok, err := kernel.Value(r, kernel.Values, name)
-	if err != nil || !ok || text == "" {
-		return err
-	}
-	if err := json.Unmarshal([]byte(text), to); err != nil {
-		return fmt.Errorf("kernelread: decode %q: %w", name, err)
-	}
-	return nil
+	_, err := kernel.ReadSaved(r, kernel.Values, name, to)
+	return err
 }
 
 // Gone reads what is left of a transaction that no longer exists, for importtrail.Follow.
@@ -116,7 +104,7 @@ func Gone(r kernel.Reader) func(id string) (importtrail.Gone, bool, error) {
 			return importtrail.Gone{}, false, err
 		}
 		g, err := importtrail.Read(text)
-		return g, err == nil, err
+		return g, err == nil, nil // one that nobody can read leaves nothing to follow
 	}
 }
 

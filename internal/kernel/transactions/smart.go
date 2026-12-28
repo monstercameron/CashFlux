@@ -45,15 +45,8 @@ type asker struct {
 }
 
 func readSmart(r kernel.Reader) (smartAnswers, error) {
-	var out smartAnswers
-	raw, ok, err := kernel.Value(r, kernel.Values, smartKey)
-	if err != nil || !ok || raw == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, fmt.Errorf("transactions: read the suggested categories: %w", err)
-	}
-	return out, nil
+	out, _, err := kernel.Saved[smartAnswers](r, kernel.Values, smartKey)
+	return out, err
 }
 
 // smartText is what is sent of a transaction: what the bank wrote, or what somebody typed.

@@ -158,8 +158,13 @@ func TestOldAssumptions(t *testing.T) {
 	}
 	f.Unreadable("the assumptions are not an object")
 	value(t, f, kernel.SettingValues, retirement.PlanKey, `7`)
-	if _, err := api.Retirement(t.Context(), nil); err == nil {
-		t.Error("read what is not there")
+	// The page has the usual assumptions then, and whoever saves the form has their own again.
+	got = must(api.Retirement(t.Context(), nil))(t)
+	if got.Saved.Year != nil {
+		t.Errorf("assumptions from what nobody can read: %+v", got.Saved)
+	}
+	if _, err := api.SetRetirement(t.Context(), got.Saved); err != nil {
+		t.Errorf("the form cannot be saved over them: %v", err)
 	}
 }
 

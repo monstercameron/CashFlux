@@ -74,6 +74,7 @@ const FindingPaidTwice
 const FindingSplitCategory
 const FindingTransferExtras
 const FindingUnnamed
+const FindingWrong
 const HouseholdsFailed
 const HouseholdsReady
 const HouseholdsUnknown
@@ -221,6 +222,7 @@ const WeekMonday
 const WeekSaturday
 const WeekSunday
 const Weekly
+const WrongSaved
 func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool
 func AgeChoices() []int
@@ -295,6 +297,13 @@ Facts[]string
 type API interface {
 // Page returns what to say first and one line about each section.
 Page(ctx context.Context) (Page, error)
+
+// Unusable returns what is saved and cannot be right. Pages open without it, so the app names it above every
+// page. Checks has all of it too.
+Unusable(ctx context.Context) ([]Wrong, error)
+// Renew removes a saved choice or list that nobody can read, so that the usual one counts until somebody
+// chooses again. An Undo brings the text back. It fails with kernel.ErrNotFound for one that can be read.
+Renew(ctx context.Context, name string) (kernel.Receipt, error)
 
 // Currencies returns the main currency and the exchange rates.
 Currencies(ctx context.Context) (Currencies, error)
@@ -740,6 +749,8 @@ Namestring
 Countint
 // Href is where it can be put right.
 Hrefstring
+// Wrong is what Unusable says about it. It is nil for other findings.
+Wrong*unusable.Thing
 }
 type FindingKind string
 type Gate interface {
@@ -1247,3 +1258,4 @@ RemoveBook(ctx context.Context, id string) (Copy, error)
 // StartWith says which workspace opens at the start. An empty id is the last one used.
 StartWith(ctx context.Context, id string) error
 }
+type Wrong = unusable.Thing

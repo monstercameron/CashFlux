@@ -178,6 +178,10 @@ func failures(t *testing.T, api settings.API, calls ...string) (wentOn []string)
 	}
 	for _, name := range calls {
 		err := all[name]()
+		var refused *kernel.InvalidError
+		if errors.As(err, &refused) && refused.Problems[0].Code == kernel.ProblemUnreadable {
+			continue
+		}
 		if err == nil || errors.Is(err, kernel.ErrInvalid) || errors.Is(err, kernel.ErrConflict) {
 			wentOn = append(wentOn, name)
 		}
@@ -194,8 +198,8 @@ func TestUnreadableRecords(t *testing.T) {
 	}{
 		"settings": {"settings", "app", 1, []string{"Page", "Currencies", "Alerts", "Service", "PreviewRate", "PreviewBase", "SetRate",
 			"RemoveRate", "SaveProposals", "SwitchAlert", "SetAlert", "SetAge", "SetAILimit"}},
-		"preferences": {"settingskv", "cashflux:prefs", "{", []string{"Page", "Calendar", "Appearance", "CheckLook", "PreviewBase",
-			"SetWeekStart", "SetDateStyle", "SetLook"}},
+		// Pages have the usual preferences then, and the app names them.
+		"preferences":  {"settingskv", "cashflux:prefs", "{", []string{"SetWeekStart", "SetDateStyle"}},
 		"accounts":     {"accounts", "euros", 1, []string{"Page", "Currencies", "Fields", "Alerts", "PreviewRate", "PreviewBase", "SetRate", "RemoveField"}},
 		"fields":       {"customfielddefs", "f1", 1, []string{"Page", "Fields", "AddField", "EditField", "RemoveField"}},
 		"members":      {"members", "sam", 1, []string{"Page", "Alerts", "SwitchAlert", "SetAlert"}},

@@ -167,7 +167,7 @@ func readAssumptions(r kernel.Reader) (storedAssumptions, error) {
 		return storedAssumptions{}, err
 	}
 	var out storedAssumptions
-	if out.plan, err = retirement.ParsePlan(raw); err != nil {
+	if out.plan, err = kernel.SavedBy(r, kernel.SettingValues, retirement.PlanKey, retirement.ParsePlan); err != nil {
 		return out, err
 	}
 	if out.prices, err = readInflation(r); err != nil {

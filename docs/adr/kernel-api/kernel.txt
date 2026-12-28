@@ -17,6 +17,7 @@ const NoValues
 const ProblemDay
 const ProblemLong
 const ProblemUndo
+const ProblemUnreadable
 const ProblemUnseen
 const SettingsTable
 const TooOld
@@ -105,6 +106,7 @@ func KeepsNames(table, name string) bool
 func KindTable(word string) string
 func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
+func MayGuess(r Reader, name string) error
 func Names(r Reader, space Keyspace) ([]string, error)
 func NamesRecords(table, name string) bool
 func Naming(table string) []string
@@ -119,6 +121,8 @@ func PointersIn(line string) []Pointer
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
+func ReadSaved(r Reader, space Keyspace, name string, to any) (bool, error)
+func ReadText(r Reader, name, raw string, to any) (bool, error)
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
 func RefOf[T any](c Collection[T], id string) RecordRef
 func Rehearse(r Reader, now time.Time, do func(*Tx) error) error
@@ -127,6 +131,8 @@ func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
 func Ring(id string, above func(id string) string) []string
 func Rivals[T any](c Collection[T], claims func(T) []string, same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
+func SavedBy[T any](r Reader, space Keyspace, name string, parse func(raw string) (T, error)) (T, error)
+func Saved[T any](r Reader, space Keyspace, name string) (value T, ok bool, err error)
 func Seen(name string) bool
 func SetRead(tx *Tx, space Keyspace, name, next string) error
 func SetValue(tx *Tx, space Keyspace, name, value string) error
@@ -141,6 +147,7 @@ func Through(ctx context.Context, cause Cause) context.Context
 func Turn(r Reader) error
 func Twin[T any](c Collection[T], was, next T, all []T, same func(a, b T) bool) (T, bool)
 func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
+func Unreadable(r Reader) ([]string, error)
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 func Was[T any](t Touched, c Collection[T]) ([]T, error)
 type Access uint8

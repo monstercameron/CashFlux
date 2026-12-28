@@ -382,7 +382,7 @@ func (p value) uses(b *books, add func([]string, Use)) error {
 	}
 	ids, err := categoryids.In([]byte(raw), b.resolve)
 	if err != nil {
-		return fmt.Errorf("categories: %s: %w", p.name, err)
+		return cmp.Or(kernel.MayGuess(b.r, p.name), failed)
 	}
 	now(ids, Use{Kind: p.kind, Count: 1})
 	return failed
@@ -402,9 +402,7 @@ func (p value) moves(b *books, from, to string) ([]write, error) {
 
 func favorites(b *books, raw string, add func([]string, Use)) error {
 	var saved txntemplate.Store
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
-		return fmt.Errorf("categories: read the favorites: %w", err)
-	}
+	_ = json.Unmarshal([]byte(raw), &saved) // favorites that nobody can read have no categories
 	for _, t := range saved.Items {
 		if t.CategoryID != "" {
 			add([]string{t.CategoryID}, Use{Kind: UsedByFavorite, ID: t.ID, Name: t.Name, Count: 1})
@@ -415,9 +413,7 @@ func favorites(b *books, raw string, add func([]string, Use)) error {
 
 func savedFilters(b *books, raw string, add func([]string, Use)) error {
 	var kept map[string]string
-	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
-		return fmt.Errorf("categories: read the saved filters: %w", err)
-	}
+	_ = json.Unmarshal([]byte(raw), &kept) // and neither have such filters
 	for _, v := range savedtxnview.List(kept) {
 		ids, err := idsOf(b, v)
 		if err != nil {
@@ -432,13 +428,9 @@ func savedFilters(b *books, raw string, add func([]string, Use)) error {
 type learned struct{ unlisted }
 
 func (learned) moves(b *books, from, to string) ([]write, error) {
-	raw, _, err := kernel.Value(b.r, kernel.SettingValues, tallyKey)
-	if err != nil || raw == "" {
+	tally, _, err := kernel.Saved[learntally.Tally](b.r, kernel.SettingValues, tallyKey)
+	if err != nil {
 		return nil, err
-	}
-	var tally learntally.Tally
-	if err := json.Unmarshal([]byte(raw), &tally); err != nil {
-		return nil, fmt.Errorf("categories: read what was learned: %w", err)
 	}
 	changed := false
 	for _, times := range tally {

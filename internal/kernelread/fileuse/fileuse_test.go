@@ -108,6 +108,12 @@ func TestAnUnreadableUseIsAnError(t *testing.T) {
 	}); err == nil {
 		t.Error("no error")
 	}
+	// A page shows the other files all the same.
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (map[string][]fileuse.Use, error) {
+		return fileuse.Shown(r, kerneltest.Now)
+	}); err != nil {
+		t.Errorf("the page does not open: %v", err)
+	}
 }
 
 func TestSeenBy(t *testing.T) {

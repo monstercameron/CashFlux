@@ -49,8 +49,8 @@ func TestCopiesThatTwoFilesBooked(t *testing.T) {
 	}
 	for _, name := range []string{"cashflux:gone:old-one", "cashflux:import-trail:old", "cashflux:import-lines:ofx", "cashflux:import:ofx"} {
 		f.Store.Write(t, "appkv", name, "{")
-		if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies); err == nil {
-			t.Errorf("a damaged %s was passed over", name)
+		if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies); err != nil {
+			t.Errorf("a damaged %s closes the page of copies: %v", name, err)
 		}
 	}
 }

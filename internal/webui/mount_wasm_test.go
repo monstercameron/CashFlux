@@ -36,6 +36,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
+	"github.com/monstercameron/CashFlux/internal/webui/wrong"
 )
 
 type countingDocs struct {
@@ -170,7 +171,7 @@ func TestEveryPageMountsOnceInBrowser(t *testing.T) {
 		liveRC   *router.Context
 	)
 	all := pages(host, accounts.Device{}, settings.Device{}, true, false)
-	copies := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
+	copies := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy, wrong.Copy}
 	var routes []string
 	for i := range all {
 		if all[i].page == nil {

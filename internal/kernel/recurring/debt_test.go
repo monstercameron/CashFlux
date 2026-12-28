@@ -324,8 +324,10 @@ func TestCommandsStopAtWhatTheyCannotRead(t *testing.T) {
 			"Page":    func() error { _, err := api.Page(t.Context(), View{}); return err },
 			"Export":  func() error { _, err := api.Export(t.Context(), View{}); return err },
 		} {
-			if do() == nil {
-				t.Errorf("%s: %s says nothing about it", what, name)
+			// What was marked as paid is a saved value: the pages open without it and the app names it.
+			looks := what == "what is paid" && name != "Pay" && name != "PostDue"
+			if err := do(); (err == nil) != looks {
+				t.Errorf("%s: %s got %v", what, name, err)
 			}
 		}
 		if what == "what is paid" {

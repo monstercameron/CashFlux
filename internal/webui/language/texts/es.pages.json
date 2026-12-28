@@ -7026,6 +7026,8 @@
 		"web.settings.check.fine.text": "No hay nada que corregir.",
 		"web.settings.check.found": "Lo que hemos encontrado",
 		"web.settings.check.noName": "Sin nombre",
+		"web.settings.check.renew": "Empezar de nuevo",
+		"web.settings.check.renewed": "Vuelve a contar la opción habitual",
 		"web.settings.check.text": "Busca registros que no encajan entre sí",
 		"web.settings.check.title": "Comprobar los registros",
 		"web.settings.cloud.notYet": "Cloud todavía no está disponible. Tus registros no se sincronizan con otros dispositivos.",
@@ -9047,7 +9049,22 @@
 		"web.update.now": "Abrirla",
 		"web.update.text": "Se abrirá con todo lo que has registrado.",
 		"web.value.none": "vacío",
-		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla."
+		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla.",
+		"web.wrong.look": "Verlo en Ajustes",
+		"web.wrong.saved.debts": "No se puede leer tu plan para pagar las deudas, así que cuenta el orden habitual, sin nada extra.",
+		"web.wrong.saved.everyday": "No se pueden leer las cantidades por mes para el gasto diario, así que cuenta la habitual.",
+		"web.wrong.saved.keep": "No se puede leer la cantidad que quieres conservar, así que no se reserva nada para ella.",
+		"web.wrong.saved.leftover": "No se puede leer la regla para el dinero que sobra de los presupuestos, así que está desactivada.",
+		"web.wrong.saved.menu": "No se puede leer el menú que ordenaste, así que ves el habitual.",
+		"web.wrong.saved.other": "Algo que se guardó no se puede leer, así que CashFlux sigue sin ello.",
+		"web.wrong.saved.paid": "No se puede leer la lista de facturas que marcaste como pagadas, así que algunas pueden aparecer como no pagadas.",
+		"web.wrong.saved.preferences": "No se pueden leer tus preferencias guardadas. CashFlux usa las habituales, así que algunas cifras pueden ser distintas.",
+		"web.wrong.saved.reports": "No se pueden leer tus informes guardados, así que ves el habitual.",
+		"web.wrong.saved.retirement": "No se puede leer lo que supusiste para la jubilación, así que cuentan las suposiciones habituales.",
+		"web.wrong.saved.roundUps": "No se puede leer la regla para redondear las compras, así que está desactivada.",
+		"web.wrong.saved.taxes": "No se puede leer lo que introdujiste para tus impuestos, así que no se cuenta.",
+		"web.wrong.saved.templates": "No se pueden leer tus plantillas guardadas, así que no se muestra ninguna.",
+		"web.wrong.saved.views": "No se pueden leer tus vistas guardadas, así que no se muestra ninguna."
 	},
 	"plurals": {
 		"web.accounts.answer.check": {
@@ -11284,6 +11301,10 @@
 			"one": "Un registro sin nombre",
 			"other": "{count} registros sin nombre"
 		},
+		"web.settings.check.wrong": {
+			"one": "No puede ser correcto",
+			"other": "No puede ser correcto"
+		},
 		"web.settings.colours.faint": {
 			"one": "{count} color es demasiado tenue para guardarlo.",
 			"other": "{count} colores son demasiado tenues para guardarlos."
@@ -11863,6 +11884,10 @@
 		"web.transactions.why.before": {
 			"one": "Lo clasificaste ahí {count} vez.",
 			"other": "Lo clasificaste ahí {count} veces."
+		},
+		"web.wrong.several": {
+			"one": "{count} cosa guardada no puede ser correcta, así que CashFlux sigue sin ella.",
+			"other": "{count} cosas guardadas no pueden ser correctas, así que CashFlux sigue sin ellas."
 		}
 	}
 }

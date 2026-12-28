@@ -515,11 +515,7 @@ func (b *books) billPayments(billID string) (map[string]bool, error) {
 			}
 		}
 	}
-	raw, _, err := kernel.Value(b.r, kernel.Values, bills.PaidKey)
-	if err != nil {
-		return nil, err
-	}
-	marked, err := bills.Paid(raw)
+	marked, err := kernel.SavedBy(b.r, kernel.Values, bills.PaidKey, bills.Paid)
 	if err != nil {
 		return nil, err
 	}

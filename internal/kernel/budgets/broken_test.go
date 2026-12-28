@@ -49,10 +49,6 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		return drop(api.Raise(ctx, budgets.Raise{ID: seen.ID, Stamp: seen.Stamp, Amount: usd(5)}))
 	}
 	forms := func(api budgets.API, _ budgets.Form) error { _, err := api.Forms(ctx, time.Time{}); return err }
-	one := func(api budgets.API, seen budgets.Form) error {
-		_, err := api.Form(ctx, seen.ID, time.Time{})
-		return err
-	}
 	spread := func(api budgets.API, _ budgets.Form) error {
 		return drop(api.SpreadSavings(ctx, budgets.Spread{Amount: usd(5)}))
 	}
@@ -68,7 +64,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		{"budgets", []action{add, plan, adjust, cover, copies, forms, remove}},
 		{"goals", []action{remove}},
 		{"tasks", []action{remove}},
-		{"settingskv", []action{add, plan, edit, adjust, cover, release, copies, carry, raise, forms, one, spread}},
+		{"settingskv", []action{add, plan, edit, adjust, cover, release, copies, carry, raise, spread}},
 	} {
 		t.Run(test.table, func(t *testing.T) {
 			f, api := household(t)

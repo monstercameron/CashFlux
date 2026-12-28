@@ -5,7 +5,6 @@
 package kernelread
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -32,14 +31,14 @@ const PreferencesKey = "cashflux:prefs"
 // Preferences returns the household's preferences with defaults applied.
 func Preferences(r kernel.Reader) (prefs.Prefs, error) {
 	p := prefs.Default()
-	raw, ok, err := kernel.Value(r, kernel.SettingValues, PreferencesKey)
-	if err != nil {
+	if _, err := kernel.ReadSaved(r, kernel.SettingValues, PreferencesKey, &p); err != nil {
 		return p, err
 	}
-	if ok && strings.TrimSpace(raw) != "" {
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
-			return p, fmt.Errorf("read preferences: %w", err)
+	if p.PayCycleAnchor != "" && Payday(p).IsZero() {
+		if err := kernel.MayGuess(r, PreferencesKey); err != nil {
+			return p, err
 		}
+		p.PayCycleAnchor = ""
 	}
 	return p.Normalize(), nil
 }
@@ -185,11 +184,9 @@ func BudgetsInForce(r kernel.Reader, budgets int, today time.Time) (int, error) 
 
 // FlexPlan reads what the household allows for everyday spending in the flex method, month by month.
 func FlexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
-	if err != nil {
-		return budgeting.FlexPlan{}, err
-	}
-	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
+	return kernel.SavedBy(r, kernel.Values, budgeting.FlexPlanKey, func(raw string) (budgeting.FlexPlan, error) {
+		return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
+	})
 }
 
 // Conditions returns everything a condition may refer to at now, apart from a transaction's own

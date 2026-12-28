@@ -145,17 +145,13 @@ func ReadDebtPlan(r kernel.Reader) (DebtPlan, error) {
 	if plan.Strategy, _, err = DebtOrder(r); err != nil {
 		return DebtPlan{}, err
 	}
-	raw, _, err := kernel.Value(r, kernel.Values, DebtPlanKey)
-	if err != nil || raw == "" {
-		return plan, err
-	}
-	var saved struct {
+	saved, ok, err := kernel.Saved[struct {
 		Extra int64 `json:"defaultExtraMinor"`
 		// Currency is empty on a plan that the old page saved; its extra was in the base currency.
 		Currency string `json:"extraCurrency"`
-	}
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
-		return DebtPlan{}, fmt.Errorf("read the plan for debts: %w", err)
+	}](r, kernel.Values, DebtPlanKey)
+	if err != nil || !ok {
+		return plan, err
 	}
 	plan.Extra = max(0, saved.Extra)
 	if rates := Rates(household); plan.Extra > 0 && saved.Currency != "" && saved.Currency != rates.Base {
@@ -178,15 +174,12 @@ func SaveDebtPlan(tx *kernel.Tx, plan DebtPlan) error {
 	if err != nil {
 		return err
 	}
-	raw, _, err := kernel.Value(tx, kernel.Values, DebtPlanKey)
+	all, ok, err := kernel.Saved[map[string]any](tx, kernel.Values, DebtPlanKey)
 	if err != nil {
 		return err
 	}
-	all := map[string]any{}
-	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &all); err != nil {
-			return fmt.Errorf("read the plan for debts: %w", err)
-		}
+	if !ok || all == nil {
+		all = map[string]any{}
 	}
 	all["defaultStrategy"], all["defaultExtraMinor"], all["extraCurrency"] = "avalanche", plan.Extra, household.BaseCurrency
 	if plan.Strategy == payoff.Snowball {

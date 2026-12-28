@@ -99,8 +99,8 @@ func TestFiguresOfAMember(t *testing.T) {
 	}
 }
 
-// TestDamagedSettingsAreNoZero checks that a setting which cannot be read stops the calculation.
-func TestDamagedSettingsAreNoZero(t *testing.T) {
+// TestDamagedSettingsStopNoCalculation checks that a setting which nobody can read counts as not set.
+func TestDamagedSettingsStopNoCalculation(t *testing.T) {
 	for _, c := range []struct{ table, key string }{
 		{"appkv", "cashflux:invest:pools"}, {"appkv", "cashflux:planning:config"}, {"appkv", bills.PlanKey}, {"settingskv", "cashflux:smart-settings"}, {"settingskv", kernelread.PreferencesKey},
 	} {
@@ -108,8 +108,8 @@ func TestDamagedSettingsAreNoZero(t *testing.T) {
 		f.Store.Write(t, c.table, c.key, "[{")
 		if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (*figures.Household, error) {
 			return kernelread.Figures(r, figures.MonthOf(kerneltest.Now), "")
-		}); err == nil {
-			t.Errorf("%s was read as if nothing was wrong", c.key)
+		}); err != nil {
+			t.Errorf("%s: %v", c.key, err)
 		}
 	}
 }
@@ -139,8 +139,8 @@ func TestFiguresLeaveOutPaidBills(t *testing.T) {
 	}
 	f.Unreadable("a damaged list is not the same as nothing paid")
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
-	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (figures.Records, error) { return kernelread.Records(r, kerneltest.Now) }); err == nil {
-		t.Error("a damaged list was read as if nothing was paid")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (figures.Records, error) { return kernelread.Records(r, kerneltest.Now) }); err != nil {
+		t.Errorf("a damaged list closes a page: %v", err)
 	}
 }
 

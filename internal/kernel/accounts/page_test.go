@@ -416,8 +416,9 @@ func TestChecksGoBankByBank(t *testing.T) {
 	}
 	f.Unreadable("the list of paid bills is damaged at the end")
 	f.Store.Write(t, "appkv", "cashflux:occurrences:paid", "{")
-	if _, err := api.TransferForm(t.Context(), "", "card"); err == nil {
-		t.Error("an unreadable list of paid bills was hidden")
+	// The form opens as if nothing was marked, and the app names the list on every page. Only saving stops.
+	if _, err := api.TransferForm(t.Context(), "", "card"); err != nil {
+		t.Errorf("an unreadable list of paid bills closes the form: %v", err)
 	}
 }
 

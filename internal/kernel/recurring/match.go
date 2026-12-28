@@ -5,8 +5,6 @@ package recurring
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -262,15 +260,8 @@ func latest(a, b time.Time) time.Time {
 }
 
 func refusedPairs(r kernel.Reader) ([]string, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, billmatch.RefusedKey)
-	if err != nil || !ok {
-		return nil, err
-	}
-	var pairs []string
-	if err := json.Unmarshal([]byte(raw), &pairs); err != nil {
-		return nil, fmt.Errorf("recurring: read the matches that were taken apart: %w", err)
-	}
-	return pairs, nil
+	pairs, _, err := kernel.Saved[[]string](r, kernel.Values, billmatch.RefusedKey)
+	return pairs, err
 }
 
 func (s service) Unmatch(ctx context.Context, match Match) (kernel.Receipt, error) {

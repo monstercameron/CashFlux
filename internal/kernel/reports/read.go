@@ -242,7 +242,7 @@ func (f *facts) settle(view View) (View, error) {
 			return View{}, err
 		}
 		if view.Time, err = kept.Time.time(); err != nil {
-			return View{}, err
+			view.Time = Time{} // days that nobody can read are not those that were chosen
 		}
 		if view.Time.Kind == LastUsed {
 			view.Time = Time{Kind: Months, Months: usualMonths}

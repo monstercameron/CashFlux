@@ -261,14 +261,7 @@ func openReview(r kernel.Reader, id string) (*imported, error) {
 }
 
 func readJSON(r kernel.Reader, name string, to any) (bool, error) {
-	text, ok, err := kernel.Value(r, kernel.Values, name)
-	if err != nil || !ok || text == "" {
-		return false, err
-	}
-	if err := json.Unmarshal([]byte(text), to); err != nil {
-		return false, fmt.Errorf("documents: decode %q: %w", name, err)
-	}
-	return true, nil
+	return kernel.ReadSaved(r, kernel.Values, name, to)
 }
 
 func writeJSON(tx *kernel.Tx, name string, value any) error {
