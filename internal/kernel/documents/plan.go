@@ -38,14 +38,20 @@ func (w *world) plan(in *imported, verdicts []verdict) {
 			v.plan.Reviewed = true
 			continue
 		}
-		w.categorize(v, account)
 		if v.waiting != nil {
+			w.categorize(v, account)
 			v.bare, v.plan = v.plan, w.divide(v.plan, v.waiting.bought)
 			continue
 		}
-		if v.plan.CategoryID == "" && v.line.CategoryID == nil && ruleapply.Concerns(v.plan) && !v.plan.ExcludeFromReports {
-			w.suggest(v)
-		}
+		w.file(v, account)
+	}
+}
+
+// file categorizes a payment, or files it where a person always did.
+func (w *world) file(v *verdict, account domain.Account) {
+	w.categorize(v, account)
+	if v.plan.CategoryID == "" && v.line.CategoryID == nil && ruleapply.Concerns(v.plan) && !v.plan.ExcludeFromReports {
+		w.suggest(v)
 	}
 }
 

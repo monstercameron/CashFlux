@@ -233,7 +233,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err != nil {
 		return err
 	}
-	gone, stay := map[string]bool{}, 0
+	gone, stay := map[string]domain.Transaction{}, 0
 	for i := range in.lines {
 		done := in.lines[i].Done
 		if done == nil {
@@ -242,11 +242,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		if err := done.unbook(tx); err != nil {
 			return err
 		}
-		if done.State != StateNew {
-			continue
-		}
-		keep := keepChanged && slices.ContainsFunc(done.Booked, func(id string) bool { return since.changed[id] })
-		if heirs[done.TransactionID] != nil {
+		if done.State != StateNew || heirs[done.TransactionID] != nil {
 			continue
 		}
 		if t, ok, err := kernel.Get(tx, kernel.Transactions, done.TransactionID); err != nil {
@@ -255,37 +251,15 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 			stay++
 			continue
 		}
-		done.Kept = keep
-		for _, id := range done.Booked {
-			t, ok, err := kernel.Get(tx, kernel.Transactions, id)
-			if err != nil {
-				return err
-			}
-			switch {
-			case ok && keep:
-				t.SourceDocID = ""
-				err = kernel.Put(tx, kernel.Transactions, t)
-			case ok:
-				gone[id] = true
-				_, err = kernel.Delete(tx, kernel.Transactions, id)
-			}
-			if err != nil {
-				return err
-			}
+		done.Kept = keepChanged && slices.ContainsFunc(done.Booked, func(id string) bool { return since.changed[id] })
+		if err := done.remove(tx, heirs, gone); err != nil {
+			return err
 		}
-		if !keep {
-			if err := unjoin(tx, done.Joined); err != nil {
-				return err
-			}
-		}
-	}
-	if err := waitAgain(tx, in.ID, gone); err != nil {
-		return err
-	}
-	if err := forgetGone(tx, in.ID, gone); err != nil {
-		return err
 	}
 	if err := in.inherit(tx, heirs, stay); err != nil {
+		return err
+	}
+	if err := in.settle(tx, gone); err != nil {
 		return err
 	}
 	if err := forget(tx, in.ID); err != nil {
@@ -296,6 +270,50 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		tx.Notify(NoticeTakenBack, len(gone))
 	}
 	return in.save(tx)
+}
+
+// remove deletes what a line had booked, unless another import has it too, and notes it in gone. What a
+// person wanted to keep belongs to no import any more.
+func (done *outcome) remove(tx *kernel.Tx, heirs map[string]*imported, gone map[string]domain.Transaction) error {
+	for _, id := range done.Booked {
+		t, ok, err := kernel.Get(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case ok && done.Kept:
+			t.SourceDocID = ""
+			err = kernel.Put(tx, kernel.Transactions, t)
+		case ok && heirs[id] == nil:
+			gone[id] = t
+			_, err = kernel.Delete(tx, kernel.Transactions, id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if done.Kept {
+		return nil
+	}
+	return unjoin(tx, done.Joined)
+}
+
+// settle does what follows for others when transactions are gone with this import.
+func (in *imported) settle(tx *kernel.Tx, gone map[string]domain.Transaction) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	is := map[string]bool{}
+	for id := range gone {
+		is[id] = true
+	}
+	if err := disband(tx, gone); err != nil {
+		return err
+	}
+	if err := waitAgain(tx, in.ID, is); err != nil {
+		return err
+	}
+	return forgetGone(tx, in.ID, is)
 }
 
 // forgetGone lets imports that were taken back before forget the transactions that go with this one.
@@ -368,88 +386,3 @@ func unjoin(tx *kernel.Tx, was *joined) error {
 
 // documents reports whether a receipt or an order only says what a payment was for.
 func (done *outcome) documents() bool { return len(done.Divided) > 0 || done.LinkID != "" }
-
-// heirs returns, by the id of a transaction this import added, the other import that has it too.
-func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
-	own := map[string]bool{}
-	for _, l := range in.lines {
-		if l.Done == nil || l.Done.State != StateNew {
-			continue
-		}
-		t, ok, err := kernel.Get(tx, kernel.Transactions, l.Done.TransactionID)
-		if err != nil {
-			return nil, err
-		}
-		if ok && !in.passedOn(t) {
-			own[t.ID] = true
-		}
-	}
-	all, _, err := heads(tx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]*imported{}
-	for _, h := range all {
-		if h.ID == in.ID || !h.live() {
-			continue
-		}
-		other, err := open(tx, h.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range other.lines {
-			if l.Done != nil && l.Done.State == StateHere && !l.Done.documents() && own[l.Done.TransactionID] && out[l.Done.TransactionID] == nil {
-				out[l.Done.TransactionID] = other
-			}
-		}
-	}
-	return out, nil
-}
-
-// inherit gives transactions, with the other side of a transfer, to the import that has them too. stay
-// is how many another import has already.
-func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported, stay int) error {
-	sum := stay
-	for i := range in.lines {
-		was := in.lines[i].Done
-		if was == nil || heirs[was.TransactionID] == nil || was.State != StateNew {
-			continue
-		}
-		heir := heirs[was.TransactionID]
-		at := slices.IndexFunc(heir.lines, func(l line) bool {
-			return l.Done != nil && l.Done.State == StateHere && l.Done.TransactionID == was.TransactionID
-		})
-		done := heir.lines[at].Done
-		done.State, done.Booked, done.Print, done.Joined = StateNew, was.Booked, was.Print, was.Joined
-		heir.Counts.New++
-		heir.Counts.Here--
-		sum++
-		for _, id := range was.Booked {
-			t, ok, err := kernel.Get(tx, kernel.Transactions, id)
-			if err != nil {
-				return err
-			}
-			if ok {
-				t.SourceDocID = heir.ID
-				if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if sum > 0 {
-		tx.Notify(NoticePassed, sum)
-	}
-	saved := map[string]bool{}
-	for _, id := range sortedKeys(heirs) {
-		heir := heirs[id]
-		if saved[heir.ID] {
-			continue
-		}
-		saved[heir.ID] = true
-		if err := heir.save(tx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
