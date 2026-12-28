@@ -4,9 +4,13 @@ package design
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func unescapeReadVector(s string) string {
@@ -115,6 +119,14 @@ func checkPageAmountRow(t *testing.T, line int, f []string) {
 	if wantOK {
 		if !wrong.Zero() || got != wantVal {
 			t.Fatalf("line %d: readAmount(%q, %q) = %d, %+v; want %d", line, txt, code, got, wrong, wantVal)
+		}
+		return
+	}
+	// The model knows only points before the decimals. Where a comma stands for one, the text means what it means
+	// with a point: that step has its own model, which internal/money/comma_model_test.go compares.
+	if pointed, err := money.PointDecimals(txt, currency.Decimals(code)); err == nil && pointed != txt {
+		if want, why := readAmount(pointed, code); got != want || !reflect.DeepEqual(wrong, why) {
+			t.Fatalf("line %d: readAmount(%q, %q) = %d, %+v; %q is %d, %+v", line, txt, code, got, wrong, pointed, want, why)
 		}
 	} else if wrong.Zero() {
 		t.Fatalf("line %d: readAmount(%q, %q) = %d; want refusal", line, txt, code, got)

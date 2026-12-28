@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // things are kinds of records that have a name.
@@ -218,9 +217,6 @@ func (b *books) asked(q Question) (asks, error) {
 	}
 	members, err := kernel.List(b.r, kernel.Members)
 	if err != nil {
-		return asks{}, err
-	}
-	if k.comma, err = kernelread.DecimalComma(b.r); err != nil {
 		return asks{}, err
 	}
 	k.called = b.called(members)

@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -103,12 +102,8 @@ type hit struct {
 
 func (b *books) filterOf(view View) (*filter, error) {
 	text := strings.ToLower(strings.TrimSpace(view.Search))
-	amount, err := b.sought(view.Search)
-	if err != nil {
-		return nil, err
-	}
 	f := &filter{b: b, view: view, days: daysOf(view.Time, b.today),
-		text: text, amountSought: amount, textASCII: isASCII(text),
+		text: text, amountSought: sought(view.Search), textASCII: isASCII(text),
 		accounts: set(view.AccountIDs), members: set(view.MemberIDs)}
 	if len(view.CategoryIDs) > 0 {
 		f.categories = categorytree.DescendantsOfAll(b.categories, view.CategoryIDs)
@@ -382,26 +377,18 @@ func containsASCIIFold(haystack, needle string) bool {
 }
 
 // soughtAmount is an amount that somebody searches for, read as every amount field reads one: "$1,204.50"
-// and "1204.5" are the same, and "12,50" is none.
+// and "1204.5" are the same, and "12,50" is "12.50".
 type soughtAmount struct {
 	number string // empty when the text is no amount
 	mark   string // the currency that was written with it
 	sign   byte   // '+' for money in, '-' for money out, or 0
 }
 
-func (b *books) sought(text string) (soughtAmount, error) {
-	comma, err := kernelread.DecimalComma(b.r)
-	if err != nil || !comma {
-		return sought(text), err
-	}
-	pointed, err := money.PointDecimals(text, 2)
-	if err != nil { // no amount, but words can still match
-		return soughtAmount{}, nil
-	}
-	return sought(pointed), nil
-}
-
 func sought(text string) (out soughtAmount) {
+	text, err := money.PointDecimals(text, 2)
+	if err != nil { // no amount, but words can still match
+		return soughtAmount{}
+	}
 	number, mark := currency.SplitMark(text)
 	if number != "" && (number[0] == '+' || number[0] == '-') {
 		out.sign, number = number[0], number[1:]

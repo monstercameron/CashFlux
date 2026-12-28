@@ -72,13 +72,6 @@ func language(r kernel.Reader) (string, error) {
 	return tag, nil
 }
 
-// DecimalComma reports whether people type a comma before the decimals of a number, as they do in Spanish.
-// Such a number goes through money.PointDecimals before it is read.
-func DecimalComma(r kernel.Reader) (bool, error) {
-	tag, err := language(r)
-	return strings.HasPrefix(tag, "es"), err
-}
-
 // TypedDays returns how member writes a day in one line of text: with Spanish words when the app is in Spanish, and so that 3/4 is the day that the app itself
 // would write that way. A style with the name of the month does not say it. English then puts the month
 // first, as it always has here. In another language nobody knows, and 3/4 is left for the person to say.

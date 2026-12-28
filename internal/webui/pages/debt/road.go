@@ -206,38 +206,26 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 }
 
 func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code string, decimals int, minor *rx.Signal[int64], draft *rx.Signal[string], show, ask func(money.Money)) h.Node {
+	take := func(text string) {
+		extra, ok := design.PlainAmount(text, code)
+		if strings.TrimSpace(text) == "" {
+			extra, ok = money.Zero(code), true
+		}
+		wrong := !ok || extra.IsNegative()
+		if p.invalid.Set(wrong); wrong {
+			p.clearExtra(0)
+			return
+		}
+		ask(extra)
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 				Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
 				Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(min(max(decimals, 0), 255)),
+				Evaluate: design.EvaluatePlain(code), InputMode: "decimal",
 				Invalid: p.invalid.Get, Error: kit.Msg("web.debt.more.wrong"),
-				OnInput: func(text string) {
-					trimmed := strings.TrimSpace(text)
-					if trimmed == "" {
-						p.invalid.Set(false)
-						ask(money.Zero(code))
-						return
-					}
-					if extra, ok := design.PlainAmount(trimmed, code); ok && !extra.IsNegative() {
-						p.invalid.Set(false)
-						ask(extra)
-						return
-					}
-					p.invalid.Set(true)
-					p.clearExtra(0)
-				},
-				OnChange: func(typed int64) {
-					if typed < 0 {
-						p.invalid.Set(true)
-						p.clearExtra(0)
-						return
-					}
-					if p.invalid.Peek() {
-						return
-					}
-					ask(money.New(typed, code))
-				},
+				OnInput: take, OnChange: func(int64) { take(draft.Peek()) }, // the field alone would take "0,125" for 125
 			})
 		},
 		func(ctx context.Context) h.Node {

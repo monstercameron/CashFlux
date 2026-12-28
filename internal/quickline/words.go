@@ -109,7 +109,7 @@ func (l *line) numberAt(i int, word string) (number, bool) {
 		if rest, negative := strings.CutPrefix(plain, "-"); negative && !n.sum && n.way == Unsaid { // "$-5"
 			n.way, plain = Out, rest
 		}
-		plain = l.pointed(plain)
+		plain = pointed(plain)
 		if !digits.MatchString(plain) || mark != "" && !l.isMoney(mark) {
 			return number{}, false
 		}
@@ -119,16 +119,13 @@ func (l *line) numberAt(i int, word string) (number, bool) {
 		n.text = plain
 	}
 	if n.sum {
-		n.text = l.pointed(text)
+		n.text = pointed(text)
 	}
 	return n, true
 }
 
-// pointed writes a number with a point before its decimals when the person types a comma there.
-func (l *line) pointed(number string) string {
-	if !l.home.DecimalComma {
-		return number
-	}
+// pointed writes a number with a point before its decimals, for those who type a comma there.
+func pointed(number string) string {
 	if pointed, err := money.PointDecimals(number, 2); err == nil {
 		return pointed
 	}

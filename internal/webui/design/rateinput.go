@@ -66,7 +66,7 @@ func decimals(places int, suffix kit.Text) notation[int64] {
 			return &value, wrong
 		},
 		write:  func(value int64) string { return writeDecimal(value, places) },
-		keypad: "decimal", suffix: suffix,
+		places: func() int { return places }, keypad: "decimal", suffix: suffix,
 	}
 }
 
@@ -80,10 +80,18 @@ func EvaluateAmount(currency string) func(string) (int64, bool) {
 }
 
 // PlainAmount reads an amount that is no sum, as AmountInput reads it, for a kit.CurrencyField outside
-// a form. The field itself takes "0,125" for 125; this refuses it.
+// a form. The field itself takes "0,125" for 125; this does not.
 func PlainAmount(text, code string) (money.Money, bool) {
 	amount, wrong := readDecimal(strings.TrimSpace(text), currency.Decimals(code))
 	return money.New(amount, code), wrong.Zero()
+}
+
+// EvaluatePlain is EvaluateAmount for an amount that is no sum and not below zero.
+func EvaluatePlain(currency string) func(string) (int64, bool) {
+	return func(text string) (int64, bool) {
+		amount, ok := PlainAmount(text, currency)
+		return amount.Amount, ok && !amount.IsNegative()
+	}
 }
 
 // KindOptions names kinds of account for a picker or a filter. They keep their order, which the

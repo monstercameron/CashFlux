@@ -31,7 +31,7 @@ func TestInvalidAmountDisablesShareOut(t *testing.T) {
 		return !disabled
 	})
 
-	s.Field("How much?").Input("51,67")
+	s.Field("How much?").Input("51,6,7")
 	s.WaitFor("share button disabled on invalid amount", func() bool {
 		btn := s.Find("button", "Share out $500")
 		if btn == nil {

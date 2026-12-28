@@ -50,7 +50,8 @@ func TestALineIsBookedAsTyped(t *testing.T) {
 		"£20 Fresh Market":                   "problem.noAccountIn £", // a house is no place to pay from
 		"kr 20 Fresh Market":                 "problem.noAccountIn kr",
 		"€20 USD Fresh Market":               "problem.twoCurrencies € USD",
-		"12,50 Fresh Market":                 "problem.commas",
+		"12,50 Fresh Market":                 "checking -1250 USD",
+		"12,5,0 Fresh Market":                "problem.commas",
 		"12.345 Fresh Market":                "problem.decimals 2 USD",
 		"¥12.50 Fresh Market":                "problem.whole JPY",
 		"5 - 8 Fresh Market":                 "problem.amount",
@@ -281,7 +282,7 @@ func checkBooked(t *testing.T, got domain.Transaction, one typed, here []string,
 func TestSearchForAnAmount(t *testing.T) {
 	_, api := travellers(t)
 	for search, want := range map[string][]string{
-		"$20": {"concert", "m1"}, "20": {"concert", "m1"}, "20.00 usd": {"concert", "m1"}, "-20": {"concert", "m1"}, "+20": nil, "€20": nil, "€9": {"m2"}, "9,00": nil, "¥400": {"t1"}, "€400": nil, "4 00": nil,
+		"$20": {"concert", "m1"}, "20": {"concert", "m1"}, "20.00 usd": {"concert", "m1"}, "-20": {"concert", "m1"}, "+20": nil, "€20": nil, "€9": {"m2"}, "9,00": {"m2"}, "9,0,0": nil, "¥400": {"t1"}, "€400": nil, "4 00": nil,
 	} {
 		got := rowIDs(page(t, api, transactions.View{Search: search}))
 		if !slices.Equal(got, want) {
@@ -321,14 +322,16 @@ func TestALineReadsTheDayAsTheAppWritesIt(t *testing.T) {
 	}
 }
 
-// In Spanish "12,50" is the amount that is booked and found. In English it stays refused, and finds nothing.
-func TestAnAmountWithACommaInSpanish(t *testing.T) {
+// "12,50" is the amount that is booked and found, in both languages.
+func TestAnAmountWithAComma(t *testing.T) {
 	for _, c := range []struct{ language, line, booked, search string }{
 		{"es", "12,50 Fresh Market", "checking -1250 USD", "12,50"},
 		{"es", "1.234,56 Fresh Market", "checking -123456 USD", "1234,56"},
 		{"es", "1,234 Fresh Market", "checking -123400 USD", "1,234"},
 		{"es", "1.234 Fresh Market", "problem.decimals 2 USD", ""},
-		{"en", "12,50 Fresh Market", "problem.commas", ""},
+		{"en", "12,50 Fresh Market", "checking -1250 USD", "12,50"},
+		{"en", "1,234 Fresh Market", "checking -123400 USD", "1,234"},
+		{"en", "12,5,0 Fresh Market", "problem.commas", ""},
 	} {
 		f, api := travellers(t)
 		f.Store.Write(t, "settingskv", kernelread.LanguageKey, c.language)

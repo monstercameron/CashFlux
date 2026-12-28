@@ -1140,7 +1140,7 @@
 		"transactions.problem.noAccountIn": "Ninguna de tus cuentas para pagos está en «%s». Elige una cuenta en Más detalles.",
 		"transactions.problem.twoCurrencies": "Esta línea nombra dos monedas, «%s». Quita una de ellas.",
 		"transactions.problem.moves": "Esto parece dinero movido entre tus propias cuentas. Añádelo como transferencia, o pulsa Conservar mis palabras si es un pago.",
-		"transactions.problem.commas": "Usa comas entre los miles y un punto antes de los decimales, como en 1,234.50.",
+		"transactions.problem.commas": "Esto podría ser más de un importe. No escribas nada entre los miles, como en 1234.50.",
 		"transactions.problem.decimals": "Usa como mucho %d cifras después del punto para %s.",
 		"transactions.problem.whole": "%s no tiene decimales. Usa un número entero.",
 		"transactions.problem.account": "Elige una cuenta.",

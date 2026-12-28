@@ -64,6 +64,17 @@ func MoneyField(ctx context.Context, o MoneyFieldOpts) h.Node {
 			ID:        o.ID,
 			AriaLabel: o.Label,
 			Disabled:  o.ReadOnly,
+			Description: kit.Fn(func(t *rx.Track) string {
+				raw := text.Get(t)
+				if !editing.Get(t) || !strings.Contains(raw, ",") {
+					return ""
+				}
+				minor, bad := readAmount(raw, o.Currency)
+				if !bad.Zero() {
+					return ""
+				}
+				return commaNote(raw, writeAmount(minor, o.Currency), currency.Decimals(o.Currency)).Resolve(ctx)
+			}),
 		},
 		Value:        text,
 		Prefix:       kit.Lit(currency.Symbol(o.Currency)),

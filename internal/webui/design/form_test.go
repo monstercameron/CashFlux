@@ -278,7 +278,7 @@ func TestFoldOpensForWhatMatters(t *testing.T) {
 	s.WaitFor("the fold to open", func() bool { return !folded() })
 	s.WaitFor("the refused field", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.WaitFor("the caret", func() bool { id, _ := s.Field("Limit").Attr("id"); return s.FocusedID() == id })
-	s.Fill("Limit", "1,5")
+	s.Fill("Limit", "1,5,0")
 	s.Press("button", "More choices")
 	if folded() {
 		t.Error("an amount that cannot be read was hidden")
@@ -303,12 +303,30 @@ func TestRefusalEndsWithAnyChange(t *testing.T) {
 
 func TestRefusedNumbersAreExplainedOnLeaving(t *testing.T) {
 	s := edit(t, &saver{}, record{Currency: "USD"})
-	s.Fill("Amount", "1.234,50")
+	s.Fill("Amount", "12.34,50")
 	s.Field("Amount").Change(s.Field("Amount").Value())
-	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "Use commas between thousands") })
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "This could be more than one number") })
 	s.Fill("Amount", "1234.5")
 	s.Field("Amount").Change(s.Field("Amount").Value())
 	s.WaitFor("the amount in full", func() bool { return s.Field("Amount").Value() == "1,234.50" })
+}
+
+// Nothing with a comma is saved before the field has said how it reads it.
+func TestAFieldSaysHowItReadsAComma(t *testing.T) {
+	store := &saver{}
+	s := edit(t, store, record{Currency: "USD"})
+	s.Fill("Amount", "1,250")
+	s.WaitFor("the amount", func() bool { return s.Field("Amount").Value() == "1,250" })
+	if strings.Contains(s.Text(), "Read as") {
+		t.Error("an amount as the app writes it needs no word")
+	}
+	s.Fill("Amount", "12,50")
+	s.WaitFor("how it is read", func() bool { return strings.Contains(s.Text(), "Read as 12.50") })
+	s.Field("Amount").Change("12,50")
+	s.WaitFor("the amount as the app writes it", func() bool { return s.Field("Amount").Value() == "12.50" })
+	s.WaitFor("the word to go", func() bool { return !strings.Contains(s.Text(), "Read as") })
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
 }
 
 func TestPickInputDependsOnTheForm(t *testing.T) {

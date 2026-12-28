@@ -15,7 +15,7 @@ import (
 )
 
 // readAmount reads an amount a person typed or pasted into minor units of a currency, as the kernel reads
-// one: "1,234.5", "$1234.50", "−12" or a sum such as "12+8.50". What could mean two amounts is refused
+// one: "1,234.5", "$1234.50", "12,50", "−12" or a sum such as "12+8.50". What could mean two amounts is refused
 // with a reason, never guessed at.
 func readAmount(text, code string) (int64, kit.Text) {
 	text, err := typed(text, currency.Decimals(code))
@@ -26,14 +26,31 @@ func readAmount(text, code string) (int64, kit.Text) {
 	return amount, refused(err, currency.Decimals(code))
 }
 
-// typed writes what a person typed the way it is read. In Spanish people type a comma before the decimals,
-// and the keypad of a phone may have nothing else: "12,50" and "1.234,56" can mean only one amount there.
-// The field then shows it as the app writes it.
+// typed writes what a person typed the way it is read. The keypad of a phone can have a comma and no point, also
+// with the app in English, so "12,50" and "1.234,56" are read as the one amount that they can mean. The field then
+// shows it as the app writes it. Where a number can have more than two decimals, "1,234" can mean two. In English
+// that is a thousand, as the app writes one, and commaNote says so. In Spanish it is refused.
 func typed(text string, decimals int) (string, error) {
-	if Language() != "es" {
+	pointed, err := money.PointDecimals(text, decimals)
+	if err != nil && Language() != "es" {
 		return text, nil
 	}
-	return money.PointDecimals(text, decimals)
+	return pointed, err
+}
+
+// commaNote says how a text is read whose comma somebody could have meant otherwise, before it is saved, or
+// nothing. as is that number as the app writes it.
+func commaNote(text, as string, decimals int) kit.Text {
+	pointed, err := money.PointDecimals(text, decimals)
+	if err == nil && pointed == text {
+		return kit.Text{}
+	}
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
+	if whole, fraction, _ := strings.Cut(text, ","); err == nil || strings.Trim(whole+fraction, "0123456789") != "" {
+		return kit.Msg("web.form.reads", i18n.Str("number", as))
+	}
+	// With a zero before it 1,234 can only be decimals.
+	return kit.Msg("web.form.readsThousand", i18n.Str("number", as), i18n.Str("other", strings.Replace(text, ",", ".", 1)), i18n.Str("way", "0"+text))
 }
 
 // writeDecimal writes a number that can have places decimals as readDecimal reads it: without the zeros at
@@ -53,8 +70,7 @@ func writeAmount(amount int64, code string) string {
 	return money.Group(money.FormatMinor(amount, currency.Decimals(code)))
 }
 
-// readDecimal reads a number with a point before its decimals and commas, if any, between
-// thousands. "1,5", "0,125" and "1.234,50" are refused, except in Spanish: elsewhere the two signs trade places.
+// readDecimal reads a number as typed describes.
 func readDecimal(text string, decimals int) (int64, kit.Text) {
 	text, err := typed(text, decimals)
 	if err != nil {
@@ -83,7 +99,7 @@ func refused(err error, decimals int) kit.Text {
 
 // example is a number written the way readDecimal reads it, for its messages.
 func example(decimals int) i18n.Arg {
-	text := "1,234"
+	text := "1234"
 	if decimals > 0 {
 		text += "." + ("5" + strings.Repeat("0", decimals))[:decimals]
 	}

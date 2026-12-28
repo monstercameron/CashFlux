@@ -64,7 +64,7 @@ func TestRead(t *testing.T) {
 		"+20 Fresh Market": "+20 | Fresh Market", "-20 Fresh Market": "-20 | Fresh Market", "+€20 Bank": "+20EUR | Bank", "\u2212$20 Shop": "-20USD | Shop", "$-20 Shop": "-20USD | Shop",
 		"-5 refund fee": "-5 | Refund Fee", "refund -5": "-5 | Refund", "+ 20 Fresh Market": "+20 | Fresh Market", "-€ 20 Shop": "-20EUR | Shop", "Shop -kr 20": "? noSuch kr", "- €20 Shop": "-20EUR | Shop", "+ Fresh Market 20": "20 | Fresh Market",
 		// Numbers as in every amount field, which refuses some of them later.
-		"12,50 Cafe": "12,50 | Cafe", "12+8.50 Cafe": "12+8.50 | Cafe", "12 + 8.50 Cafe": "12+8.50 | Cafe", "20 - 3.50 Cafe": "20 - 3.50 | Cafe", "20 - Cafe": "20 | Cafe",
+		"12,50 Cafe": "12.50 | Cafe", "12+8.50 Cafe": "12+8.50 | Cafe", "12 + 8.50 Cafe": "12+8.50 | Cafe", "20 - 3.50 Cafe": "20 - 3.50 | Cafe", "20 - Cafe": "20 | Cafe",
 		"1.5k Cafe": "? noAmount", "20kg flour 7": "7 | 20kg Flour",
 		// Two numbers.
 		"12.50 7 Eleven": "12.50 | 7 Eleven", "7 Eleven 12.50": "12.50 | 7 Eleven", "$12 Forever 21": "12USD | Forever 21", "12.50 Studio 54 yesterday": "12.50 | Studio 54 | 2026-03-17",
@@ -124,7 +124,7 @@ func TestAmount(t *testing.T) {
 			t.Errorf("%q: %d, %v", text, got, err)
 		}
 	}
-	for _, text := range []string{"12,50", "1.234", "5 - 8", ""} {
+	for _, text := range []string{"1,2,3", "1.234", "5 - 8", ""} {
 		if got, err := (Reading{Number: text}).Amount(currency.Units(nil), "USD"); err == nil || got != 0 {
 			t.Errorf("%q: %d", text, got)
 		}
@@ -181,15 +181,14 @@ func TestReadSpanish(t *testing.T) {
 	}
 }
 
-// With a comma before the decimals "12,50" is an amount, and what is read as one without it stays the same.
+// The keypad of a phone can have a comma and no point. "12,50" is an amount, and what the app writes with commas
+// stays the same.
 func TestReadDecimalComma(t *testing.T) {
-	home := known
-	home.DecimalComma = true
 	for line, want := range map[string]string{
 		"12,50 Cafe": "12.50 | Cafe", "€12,50 Cafe": "12.50EUR | Cafe", "1.234,56 Cafe": "1234.56 | Cafe", "Cafe 12,50.": "12.50. | Cafe", "12,50 + 3,20 Cafe": "12.50+3.20 | Cafe",
 		"12.50 Cafe": "12.50 | Cafe", "1,200 rent": "1,200 | Rent", "7 Eleven 12,50": "12.50 | 7 Eleven", "coffee 4,50, gas 3,80": "? amounts", "12,50 Cafe on 4.3.": "? dayOrAmount 4.3.",
 	} {
-		if got := said(Read(line, now, false, home)); got != want {
+		if got := said(Read(line, now, false, known)); got != want {
 			t.Errorf("%q\n got  %s\n want %s", line, got, want)
 		}
 	}

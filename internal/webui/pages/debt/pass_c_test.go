@@ -33,7 +33,7 @@ func TestInvalidExtraMarksFieldAndDisablesKeep(t *testing.T) {
 	says(t, s, triedResult)
 
 	field := s.Field("Another amount a month ($)")
-	field.Input("51,67")
+	field.Input("51,6,7")
 	s.WaitFor("invalid state and disabled keep button", func() bool {
 		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		keep := s.Find("button", "Keep this plan")

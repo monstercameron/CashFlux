@@ -14,7 +14,7 @@ var transactionsProblemKeys = Catalog{
 	"transactions.problem.noAccountIn":      "None of your accounts for payments is in “%s”. Choose an account under More details.",
 	"transactions.problem.twoCurrencies":    "This line names two currencies, “%s”. Leave out one of them.",
 	"transactions.problem.moves":            "This sounds like money moved between your own accounts. Add it as a transfer, or press Keep my words if it is a payment.",
-	"transactions.problem.commas":           "Use commas between thousands and a point before the decimals, as in 1,234.50.",
+	"transactions.problem.commas":           "This could be more than one amount. Leave out what is between the thousands, as in 1234.50.",
 	"transactions.problem.decimals":         "Use at most %d digits after the point for %s.",
 	"transactions.problem.whole":            "%s has no decimals. Use a whole number.",
 	"transactions.problem.payee":            "Say who was paid, or choose a category.",

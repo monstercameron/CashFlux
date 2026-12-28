@@ -11,11 +11,12 @@ import (
 // typedNumber is a number within a text, with its points and commas.
 var typedNumber = regexp.MustCompile(`[0-9](?:[0-9.,]*[0-9])?`)
 
-// PointDecimals writes the numbers of a text with a point before their decimals, for a language in which
-// people type a comma there, such as Spanish: "12,50" becomes "12.50" and "1.234,56" becomes "1234.56".
-// ReadTyped reads the result. Every number that can mean anything else stays as it is: "1,234" is the
-// thousand that the app itself writes that way, and "1.234" is left for ReadTyped to refuse. Where a number
-// can have more than two decimals, such as a rate or a share, "1,234" could be either, and is ErrSeparators.
+// PointDecimals writes the numbers of a text with a point before their decimals, for people who type a comma
+// there: in Spanish that is the usual way, and the keypad of a phone may have nothing else. "12,50" becomes
+// "12.50" and "1.234,56" becomes "1234.56". ReadTyped reads the result. Every number that can mean anything else
+// stays as it is: "1,234" is the thousand that the app itself writes that way, and "1.234" is left for ReadTyped
+// to refuse. Where a number can have more than two decimals, such as a rate or a share, "1,234" could be either,
+// and is ErrSeparators.
 func PointDecimals(text string, decimals int) (string, error) {
 	var unclear error
 	out := typedNumber.ReplaceAllStringFunc(text, func(number string) string {

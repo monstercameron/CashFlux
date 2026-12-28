@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -70,32 +69,15 @@ func TestCurrencies(t *testing.T) {
 	}
 }
 
+// A comma can stand before the decimals. "1,234" can be two rates, a thousandfold apart, and is refused.
 func TestARateIsReadAsTyped(t *testing.T) {
 	_, api, _ := household(t)
 	for text, want := range map[string]string{
-		"1.08": "1.08", "1,08": "", "1,1234": "", "1,234": "", " 1,234.5 ": "1234.5", " 1 234.5 ": "", " 1 234 .5": "", "1,2 34": "", "1\u00a0000": "", ".5": "0.5", "2.": "2", "0.000000000001": "0.000000000001",
+		"1.08": "1.08", "1,08": "1.08", "1,1234": "1.1234", "0,125": "0.125", "1.234,5": "1234.5", "1,234": "", "1.2,3": "", " 1,234.5 ": "1234.5", " 1 234.5 ": "", " 1 234 .5": "", "1,2 34": "", "1\u00a0000": "", ".5": "0.5", "2.": "2", "0.000000000001": "0.000000000001",
 		"123456789012": "123456789012",
 		"":             "", ".": "", "0": "", "0,00": "", "-1": "", "+1": "", "1.2.3": "", "1e5": "", "127/108": "", "1.08 USD": "", "١": "",
 		"1234567890123": "", "0.0000000000001": "", "NaN": "",
 	} {
-		effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "GBP", Worth: text, Day: today})
-		if want == "" {
-			expect(t, text, err, "worth: "+settings.ProblemRate)
-			continue
-		}
-		one := parse(t, "1")
-		inverse, _ := one.Div(parse(t, want))
-		if err != nil || effect.Inverse.Cmp(inverse) != 0 {
-			t.Errorf("%q: 1 of the main currency is %v, want 1/%s (%v)", text, effect.Inverse, want, err)
-		}
-	}
-}
-
-// With the app in Spanish a comma can stand before the decimals of a rate. "1,234" can be two rates there as well.
-func TestARateIsReadWithACommaInSpanish(t *testing.T) {
-	f, api, _ := household(t)
-	f.Store.Write(t, "settingskv", kernelread.LanguageKey, "es")
-	for text, want := range map[string]string{"1,08": "1.08", "1,0845": "1.0845", "0,125": "0.125", "1.234,5": "1234.5", "1.08": "1.08", "1,234": "", "1.2,3": ""} {
 		effect, err := api.PreviewRate(t.Context(), settings.RateDraft{Code: "GBP", Worth: text, Day: today})
 		if want == "" {
 			expect(t, text, err, "worth: "+settings.ProblemRate)

@@ -25,6 +25,8 @@ func TestReadAmount(t *testing.T) {
 		{"5000", "JPY", 5000}, {"¥5,000", "JPY", 5000}, {"$5", "CAD", 500}, {"CA$5", "CAD", 500}, {"CHF 5", "CHF", 500},
 		{"12+8.50", "USD", 2050}, {"$20 - $3.50", "USD", 1650}, {"5 - 8", "USD", -300}, {"+5", "USD", 500}, {"1,000 + 1 + 2", "JPY", 1003},
 		{"92233720368547758.07 - 92233720368547758.08", "USD", -1},
+		{"1,5", "USD", 150}, {"1,50", "USD", 150}, {"1.234,50", "USD", 123450}, {"-0,5", "USD", -50}, {"1+1,5", "USD", 250}, {"$12,50", "USD", 1250},
+		{"0,500", "KWD", 500}, {"1,234", "KWD", 1234000}, {"01,234", "KWD", 1234}, {"1,234", "JPY", 1234}, {"1,234", "USD", 123400},
 	} {
 		if got, wrong := readAmount(c.text, c.code); !wrong.Zero() || got != c.want {
 			t.Errorf("%q in %s: got %d %+v, want %d", c.text, c.code, got, wrong, c.want)
@@ -32,16 +34,16 @@ func TestReadAmount(t *testing.T) {
 	}
 }
 
-// What could mean two amounts must not be guessed at.
+// What could mean two amounts must not be guessed at without a word.
 func TestReadAmountRefuses(t *testing.T) {
 	const number, commas, decimals, whole, large = "web.form.number", "web.form.commas", "web.form.decimals", "web.form.whole", "web.form.tooLarge"
 	for _, c := range []struct{ text, code, want string }{
-		{"1,5", "USD", commas}, {"1,50", "USD", commas}, {"1.234,50", "USD", commas}, {"12,34,567", "USD", commas},
-		{",500", "USD", commas}, {"1234,567", "USD", commas}, {"1,234,", "USD", commas}, {"1.234", "USD", decimals},
+		{"12.34,50", "USD", commas}, {"1,2,3", "USD", commas}, {"12,34,567", "USD", commas},
+		{",500", "USD", commas}, {"1234,567", "USD", decimals}, {"1,234,", "USD", commas}, {"1.234", "USD", decimals},
 		{"1.2.3", "USD", number}, {"12.5", "JPY", whole}, {"abc", "USD", number}, {"1.abc", "USD", number}, {"€5", "USD", number},
 		{"--5", "USD", number}, {"-", "USD", number}, {"1e5", "USD", number}, {"$", "USD", number}, {"99999999999999999999", "USD", large},
-		{"92233720368547758.07+0.01", "USD", large}, {"12+", "USD", number}, {"++5", "USD", number}, {"2026-03-01", "USD", number}, {"1+1,5", "USD", commas},
-		{"0,125", "USD", commas}, {"0,500", "KWD", commas}, {"-0,125", "USD", commas}, {"01,234", "USD", commas}, {"10 + 0,125", "USD", commas}, {"10 - 0,125", "USD", commas},
+		{"92233720368547758.07+0.01", "USD", large}, {"12+", "USD", number}, {"++5", "USD", number}, {"2026-03-01", "USD", number}, {"1,5", "JPY", whole},
+		{"0,125", "USD", decimals}, {"-0,125", "USD", decimals}, {"01,234", "USD", decimals}, {"10 + 0,125", "USD", decimals}, {"10 - 0,125", "USD", decimals},
 	} {
 		if _, wrong := readAmount(c.text, c.code); !reflect.DeepEqual(wrong, kit.Msg(c.want, argsOf(c.want, currency.Decimals(c.code))...)) {
 			t.Errorf("%q in %s: got %+v, want %s", c.text, c.code, wrong, c.want)
@@ -70,14 +72,14 @@ func TestPercentAndWhole(t *testing.T) {
 			t.Errorf("%d: got %q, want %q", number, got, want)
 		}
 	}
-	if _, wrong := readPercent("0,125%"); !reflect.DeepEqual(wrong, kit.Msg("web.form.commas", example(2))) {
-		t.Errorf("readPercent(0,125%%): got %+v, want web.form.commas", wrong)
+	if _, wrong := readPercent("0,125%"); !reflect.DeepEqual(wrong, kit.Msg("web.form.decimals", i18n.Int("count", 2))) {
+		t.Errorf("readPercent(0,125%%): got %+v, want web.form.decimals", wrong)
 	}
 	if _, wrong := readWhole("1.5"); wrong.Zero() {
 		t.Error("1.5 is not a whole number")
 	}
-	if _, wrong := readWhole("0,125"); !reflect.DeepEqual(wrong, kit.Msg("web.form.commas", example(0))) {
-		t.Errorf("readWhole(0,125): got %+v, want web.form.commas", wrong)
+	if _, wrong := readWhole("0,125"); !reflect.DeepEqual(wrong, kit.Msg("web.form.whole")) {
+		t.Errorf("readWhole(0,125): got %+v, want web.form.whole", wrong)
 	}
 }
 

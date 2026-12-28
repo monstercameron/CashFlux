@@ -370,13 +370,16 @@ func TestTypingAnAmount(t *testing.T) {
 	if got := s.Field("How much?").Value(); got != "1,000" {
 		t.Errorf("what was typed became %q", got)
 	}
-	for _, wrong := range []string{"1,50", "0,125", "-3", "0", "ten"} {
+	for _, wrong := range []string{"1,5,0", "0,125", "-3", "0", "ten"} {
 		s.Fill("How much?", wrong)
 		s.WaitFor("the message about "+wrong, has(s, "Enter an amount above zero, such as 500."))
 		if !has(s, "of $1,000.")() {
 			t.Errorf("%q took the last split away", wrong)
 		}
 	}
+	// The comma of a phone keypad stands before the decimals.
+	s.Fill("How much?", "750,50")
+	s.WaitFor("the split of an amount with a comma", has(s, "of $750.50."))
 	s.Fill("How much?", "800")
 	s.WaitFor("the split of another amount", has(s, "of $800."))
 	s.Press("button", "Use $1,412 from Everyday Checking")

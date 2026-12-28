@@ -123,16 +123,11 @@ func TestAffordLeavesOtherCurrenciesAlone(t *testing.T) {
 	}
 }
 
-// In Spanish a price can have a comma before its decimals. In English "12,50" is still no price.
+// A price can have a comma before its decimals, in every language.
 func TestAffordWithADecimalComma(t *testing.T) {
-	spanish := wednesday
-	spanish.comma = true
-	for text, want := range map[string]int64{"¿Puedo permitirme algo de 12,50?": 1250, "¿Puedo permitirme $1.234,56?": 123456, "¿Puedo permitirme $1,200?": 120000} {
-		if got := understand(text, spanish).price; got.Amount != want {
+	for text, want := range map[string]int64{"¿Puedo permitirme algo de 12,50?": 1250, "¿Puedo permitirme $1.234,56?": 123456, "¿Puedo permitirme $1,200?": 120000, "Can I afford something for 12,50?": 1250} {
+		if got := understand(text, wednesday).price; got.Amount != want {
 			t.Errorf("%q: %v, want %d", text, got, want)
 		}
-	}
-	if got := understand("Can I afford something for 12,50?", wednesday).price; got.Amount != 0 {
-		t.Errorf("12,50 is read as %v", got)
 	}
 }

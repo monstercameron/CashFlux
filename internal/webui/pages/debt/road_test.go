@@ -76,17 +76,17 @@ func TestAnotherAmountDebouncesAndSavesLatest(t *testing.T) {
 	}
 }
 
-func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
+func TestAnotherAmountReadsACommaAndRefusesWhatIsUnclear(t *testing.T) {
 	b := household(t)
 	s := b.open(t, "/debt?extra=300")
 	says(t, s, triedResult)
 
 	asked := b.queries.Load()
 	field := s.Field("Another amount a month ($)")
-	field.Input("51,67")
+	field.Input("51,6,7")
 	time.Sleep(450 * time.Millisecond)
 	if got := b.queries.Load() - asked; got != 0 {
-		t.Fatalf("decimal comma input triggered %d queries, want 0", got)
+		t.Fatalf("an unclear amount triggered %d queries, want 0", got)
 	}
 	s.WaitFor("stale savings result cleared on invalid amount", func() bool {
 		return !strings.Contains(s.Text(), triedResult)
@@ -95,6 +95,14 @@ func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
 	field = s.Field("Another amount a month ($)")
 	field.Input("1,234.50")
 	says(t, s, "With $1,234.50 extra a month")
+
+	// The comma of a phone keypad stands before the decimals, also when the field is left.
+	for text, want := range map[string]string{"51,67": "With $51.67 extra a month", "0,5": "With $0.50 extra a month"} {
+		field = s.Field("Another amount a month ($)")
+		field.Input(text)
+		field.Change(text)
+		says(t, s, want)
+	}
 }
 
 func TestAnotherAmountSaysMonthlyAndLinksAllocate(t *testing.T) {

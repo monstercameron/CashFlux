@@ -18,10 +18,11 @@ func TestQuickAddBooksWhatIsTyped(t *testing.T) {
 		{"$20 Tokyo Metro", "Adds $20 at Tokyo Metro", "-2000 USD", "en"},
 		{"+20 Fresh Market", "$20 from Fresh Market", "2000 USD", "en"},
 		{"£20 Fresh Market", "None of your accounts for payments is in “£”", "", "en"},
-		{"12,50 Fresh Market", "Use commas between thousands and a point before the decimals", "", "en"},
+		{"12,50 Fresh Market", "Adds $12.50 at Fresh Market", "-1250 USD", "en"},
+		{"12,5,0 Fresh Market", "This could be more than one amount", "", "en"},
 		{"12.50 Fresh Market on 4.3.", "“4.3.” could be a day or an amount", "", "en"},
 		{"12,50 Fresh Market ayer", "Añade $12.50 en Fresh Market, ayer", "-1250 USD", "es"},
-		{"12,5,0 Fresh Market", "Usa comas entre los miles y un punto antes de los decimales", "", "es"},
+		{"12,5,0 Fresh Market", "Esto podría ser más de un importe", "", "es"},
 	} {
 		t.Run(one.line, func(t *testing.T) {
 			c := atNoon(t)

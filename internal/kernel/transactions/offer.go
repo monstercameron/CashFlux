@@ -30,11 +30,7 @@ func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([
 		if err != nil || t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			return nil, err
 		}
-		amount, err := b.sought(search)
-		if err != nil {
-			return nil, err
-		}
-		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), amount: unsigned(amount)}
+		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), amount: unsigned(sought(search))}
 		bills, err := o.bills()
 		if err != nil {
 			return nil, err

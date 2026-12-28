@@ -43,26 +43,27 @@ func amounts[T any](model *validate.TypedForm[T], currencyOf func(T) string) not
 			amount, wrong := readAmount(text, code)
 			return new(money.New(amount, code)), wrong
 		},
-		write: func(m money.Money) string { return writeAmount(m.Amount, m.Currency) }, keypad: "decimal",
+		write: func(m money.Money) string { return writeAmount(m.Amount, m.Currency) }, places: func() int { return currency.Decimals(currencyOf(model.Peek())) }, keypad: "decimal",
 		unit: func(t *rx.Track) string { return currency.Symbol(currencyOf(model.Value(t))) },
 	}
 }
 
 // NumberInput returns a form field for a whole number. An empty field is nil.
 func NumberInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int, set func(*T, *int)) widgets.FormField[T] {
-	return numberInput(model, field, get, set, wholeNumbers(readWhole, writeWhole, "numeric", kit.Text{}))
+	return numberInput(model, field, get, set, wholeNumbers(readWhole, writeWhole, 0, "numeric", kit.Text{}))
 }
 
 // PercentInput returns a form field for a percentage, kept in hundredths of a percent: "4.25" is
 // 425. An empty field is nil.
 func PercentInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int, set func(*T, *int)) widgets.FormField[T] {
-	return numberInput(model, field, get, set, wholeNumbers(readPercent, writePercent, "decimal", kit.Lit("%")))
+	return numberInput(model, field, get, set, wholeNumbers(readPercent, writePercent, 2, "decimal", kit.Lit("%")))
 }
 
 // notation is how a kind of number is written in a field.
 type notation[V any] struct {
 	read   func(text string) (*V, kit.Text)
 	write  func(V) string
+	places func() int        // how many decimals a number can have
 	keypad string            // of a phone: "numeric" or "decimal"
 	unit   rx.Getter[string] // shown before the number; it may change with the record
 	suffix kit.Text
@@ -71,13 +72,13 @@ type notation[V any] struct {
 	ofAccount bool
 }
 
-func wholeNumbers(read func(string) (int64, kit.Text), write func(int64) string, keypad string, suffix kit.Text) notation[int] {
+func wholeNumbers(read func(string) (int64, kit.Text), write func(int64) string, places int, keypad string, suffix kit.Text) notation[int] {
 	return notation[int]{
 		read: func(text string) (*int, kit.Text) {
 			number, wrong := read(text)
 			return new(int(number)), wrong
 		},
-		write: func(number int) string { return write(int64(number)) }, keypad: keypad, suffix: suffix,
+		write: func(number int) string { return write(int64(number)) }, places: func() int { return places }, keypad: keypad, suffix: suffix,
 	}
 }
 
@@ -108,7 +109,7 @@ func numberInput[T any, V comparable](model *validate.TypedForm[T], field widget
 		}
 		return value, nil
 	}, write))
-	drawn := numberField{Field: field, keypad: n.keypad, unit: n.unit, suffix: n.suffix, unseen: n.unseen, ofAccount: n.ofAccount, tidy: func(text string) (string, kit.Text) {
+	drawn := numberField{Field: field, places: n.places, keypad: n.keypad, unit: n.unit, suffix: n.suffix, unseen: n.unseen, ofAccount: n.ofAccount, tidy: func(text string) (string, kit.Text) {
 		value, wrong := read(text)
 		if !wrong.Zero() {
 			return "", wrong
@@ -123,6 +124,7 @@ type numberField struct {
 	widgets.Field
 	// tidy writes a number that was typed the way the app does, or says what is wrong with it.
 	tidy   func(text string) (string, kit.Text)
+	places func() int
 	keypad string
 	unit   rx.Getter[string]
 	suffix kit.Text
@@ -132,11 +134,13 @@ type numberField struct {
 	// wrong is what the field says about its text by itself, until something is typed or the unit changes: why
 	// the number cannot be read, or why the field is empty again.
 	wrong *rx.Signal[kit.Text]
+	// typed says that somebody typed in the field, so that nothing is said about what the app wrote there.
+	typed *rx.Signal[bool]
 }
 
 func (n numberField) complete() widgets.Field {
 	field, reread := n.Field, func(context.Context, widgets.FieldBinding) {}
-	n.wrong = rx.NewEqual(kit.Text{}, nil)
+	n.wrong, n.typed = rx.NewEqual(kit.Text{}, nil), rx.New(false)
 	switch {
 	case n.unit != nil && n.ofAccount:
 		reread = n.emptyWith(n.unit)
@@ -167,6 +171,7 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 		return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
 	}
 	common, label := controlOf(b), b.Label
+	common.Description = kit.Fn(func(t *rx.Track) string { return firstOf(n.note(t, b), b.Help).Getter(ctx)(t) })
 	if n.unseen {
 		common.AriaLabel, label = label, kit.Text{}
 	}
@@ -175,7 +180,7 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 		Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
 		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !n.wrong.Get(t).Zero() },
 		Error:   kit.Fn(func(t *rx.Track) string { return n.shownError(ctx, t, b).Getter(ctx)(t) }),
-		OnInput: func(text string) { n.wrong.Set(kit.Text{}); b.Set(text) },
+		OnInput: func(text string) { n.wrong.Set(kit.Text{}); n.typed.Set(true); b.Set(text) },
 		OnChange: func(text string) {
 			tidied, why := n.tidy(text)
 			if n.wrong.Set(why); why.Zero() {
@@ -183,6 +188,19 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 			}
 		},
 	})
+}
+
+// note says how the comma in what somebody typed is read.
+func (n numberField) note(t *rx.Track, b widgets.FieldBinding) kit.Text {
+	text := b.Value.Get(t)
+	if !n.typed.Get(t) || !strings.Contains(text, ",") {
+		return kit.Text{}
+	}
+	as, wrong := n.tidy(text)
+	if !wrong.Zero() {
+		return kit.Text{}
+	}
+	return commaNote(text, as, n.places())
 }
 
 // shownError hides the internal errUnread sentinel behind the field's localized message.

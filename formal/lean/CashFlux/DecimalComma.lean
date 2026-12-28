@@ -3,7 +3,7 @@ SPDX-License-Identifier: MIT
 
 A comma before the decimals: `money.PointDecimals` (`internal/money/comma.go`).
 
-With the app in Spanish people type "12,50" and "1.234,56". `PointDecimals` writes such a number with a
+People type "12,50" and "1.234,56", in Spanish and on phones without a point. `PointDecimals` writes such a number with a
 point, and `money.ReadTyped` (`ungroupTypedChars` in `ReadNumbers.lean`) reads it. Proved here:
 
 * `pointDecimals_keeps_readable`: a number that was read before is not touched, so no amount changes;

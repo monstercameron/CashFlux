@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
@@ -43,7 +42,6 @@ type book struct {
 	base     string
 	rates    map[string]money.Rate // only those that say something
 	now      time.Time
-	comma    bool // see kernelread.DecimalComma
 }
 
 func openBook(r kernel.Reader, now time.Time) (book, error) {
@@ -51,11 +49,7 @@ func openBook(r kernel.Reader, now time.Time) (book, error) {
 	if err != nil {
 		return book{}, err
 	}
-	comma, err := kernelread.DecimalComma(r)
-	if err != nil {
-		return book{}, err
-	}
-	b := book{settings: stored, base: normalCode(stored.BaseCurrency), rates: make(map[string]money.Rate), now: now, comma: comma}
+	b := book{settings: stored, base: normalCode(stored.BaseCurrency), rates: make(map[string]money.Rate), now: now}
 	for code, rate := range stored.FXRates {
 		if rate.Sign() > 0 && normalCode(code) != b.base {
 			b.rates[normalCode(code)] = rate
@@ -218,16 +212,14 @@ func rank(r Rate) int {
 	return 1
 }
 
-// quote reads a rate as it was typed. "1,234" stays refused in every language.
-func (b book) quote(text string) (money.Rate, error) {
-	if b.comma {
-		pointed, err := money.PointDecimals(text, storedDigits)
-		if err != nil {
-			return money.Rate{}, err
-		}
-		text = pointed
+// quote reads a rate as it was typed, also with a comma before its decimals. "1,234" is refused: it could be
+// either.
+func quote(text string) (money.Rate, error) {
+	pointed, err := money.PointDecimals(text, storedDigits)
+	if err != nil {
+		return money.Rate{}, err
 	}
-	return currency.ParseQuote(text)
+	return currency.ParseQuote(pointed)
 }
 
 // check reads a typed rate.
@@ -237,7 +229,7 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 	if !b.known(code, inUse) || code == b.base {
 		problems.Add("code", ProblemCurrency)
 	}
-	worth, err := b.quote(draft.Worth)
+	worth, err := quote(draft.Worth)
 	if err != nil {
 		problems.Add("worth", ProblemRate)
 	}
