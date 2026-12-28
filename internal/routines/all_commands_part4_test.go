@@ -195,6 +195,14 @@ func commandCasesPart4() map[string]cmdCase {
 				return env.host.Settings.SetBase(t.Context(), settings.BaseDraft{Code: "EUR"}, prev.Stamp)
 			},
 		},
+		"Settings.Renew": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				ok(t, env.app.Store().SetKV("cashflux:occurrences:paid", "{"))
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Settings.Renew(t.Context(), "cashflux:occurrences:paid")
+			},
+		},
 		"Settings.NameAssumed": {
 			prepare: func(t *testing.T, env *cmdEnv) {
 				assumed := usd(80_00)
