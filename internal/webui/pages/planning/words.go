@@ -155,19 +155,11 @@ func note(text rx.Getter[string]) h.Node {
 
 func paragraph(ctx context.Context, text string) h.Node { return h.P(ds.Prose, h.T(text)) }
 
-func days(points []planning.DayAmount) []design.DayAmount {
-	out := make([]design.DayAmount, len(points))
-	for i, point := range points {
-		out[i] = design.DayAmount{Day: point.Day, Amount: point.Amount}
-	}
-	return out
-}
-
 // firstDay is what is known about a line ahead, and laterDays what is expected.
 func firstDay(points []planning.DayAmount) []design.DayAmount {
-	return days(points[:min(1, len(points))])
+	return design.DayAmounts(points[:min(1, len(points))])
 }
 
 func laterDays(points []planning.DayAmount) []design.DayAmount {
-	return days(points[min(1, len(points)):])
+	return design.DayAmounts(points[min(1, len(points)):])
 }

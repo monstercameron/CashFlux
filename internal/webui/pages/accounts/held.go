@@ -126,12 +126,3 @@ func legend(ctx context.Context, s sheet) []design.Sentence {
 	}
 	return out
 }
-
-// course is how a balance moved, for the small line of its row.
-func course(past []accounts.DayBalance) []design.DayAmount {
-	out := make([]design.DayAmount, len(past))
-	for i, day := range past {
-		out[i] = design.DayAmount(day)
-	}
-	return out
-}

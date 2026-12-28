@@ -262,12 +262,12 @@ func planAnswer(ctx context.Context, plan planning.Plan) []design.Sentence {
 func planCourse(ctx context.Context, plan rx.Getter[planning.Plan]) h.Node {
 	o := design.TrendOpts{
 		Title:    kit.Msg("web.planning.plan.chart"),
-		Past:     func(t *rx.Track) []design.DayAmount { return days([]planning.DayAmount{plan(t).Start}) },
-		Expected: func(t *rx.Track) []design.DayAmount { return days(plan(t).Days) },
+		Past:     func(t *rx.Track) []design.DayAmount { return design.DayAmounts([]planning.DayAmount{plan(t).Start}) },
+		Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(plan(t).Days) },
 	}
 	if plan(rx.Untracked()).Household { // only such a plan has a usual pace to compare with
 		o.Name, o.OtherName = kit.Msg("web.planning.plan.line"), kit.Msg("web.planning.year.usual")
-		o.Other = func(t *rx.Track) []design.DayAmount { return days(plan(t).Usual) }
+		o.Other = func(t *rx.Track) []design.DayAmount { return design.DayAmounts(plan(t).Usual) }
 	}
 	return design.Trend(ctx, o)
 }

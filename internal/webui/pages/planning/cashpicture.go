@@ -29,11 +29,11 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 		},
 		Picture: design.LinePicture(design.LineOpts{
 			Start: func(t *rx.Track) money.Money { return cash(t).Start.Amount },
-			Line:  func(t *rx.Track) []design.DayAmount { return days(cash(t).Days) },
+			Line:  func(t *rx.Track) []design.DayAmount { return design.DayAmounts(cash(t).Days) },
 			Keep:  func(t *rx.Track) money.Money { return kept(cash(t)) },
 			Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, cash(t)) },
 			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t).Today, cash(t).Moves) },
-			Other: func(t *rx.Track) []design.DayAmount { return days(cash(t).DaysWithEveryday) },
+			Other: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(cash(t).DaysWithEveryday) },
 			OtherName: kit.Fn(func(t *rx.Track) string {
 				if cash(t).DaysWithEveryday == nil {
 					return ""

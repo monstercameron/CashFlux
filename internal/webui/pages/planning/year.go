@@ -96,16 +96,16 @@ func yearAhead(year rx.Getter[planning.Year], control func(context.Context) h.No
 			Title:   kit.Fn(func(t *rx.Track) string { return yearTitle(ctx, year(t)) }),
 			Control: control,
 			Picture: design.LinePicture(design.LineOpts{
-				Line: func(t *rx.Track) []design.DayAmount { return days(year(t).Past) },
+				Line: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(year(t).Past) },
 				Expected: func(t *rx.Track) []design.DayAmount {
 					if y := year(t); y.Tried != nil {
-						return days(y.Tried.Days)
+						return design.DayAmounts(y.Tried.Days)
 					}
-					return days(year(t).Usual)
+					return design.DayAmounts(year(t).Usual)
 				},
 				Other: func(t *rx.Track) []design.DayAmount {
 					if y := year(t); y.Tried != nil {
-						return days(y.Usual)
+						return design.DayAmounts(y.Usual)
 					}
 					return nil
 				},

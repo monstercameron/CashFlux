@@ -32,8 +32,8 @@ func purchaseAhead(buy rx.Getter[planning.Purchase], control func(context.Contex
 			ID: "ahead", Title: kit.Fn(func(t *rx.Track) string { return aheadTitle(ctx, buy(t)) }), Control: control,
 			Picture: design.LinePicture(design.LineOpts{
 				Start: func(t *rx.Track) money.Money { return ahead(t).Start },
-				Line:  func(t *rx.Track) []design.DayAmount { return days(ahead(t).After) },
-				Other: func(t *rx.Track) []design.DayAmount { return days(ahead(t).Days) },
+				Line:  func(t *rx.Track) []design.DayAmount { return design.DayAmounts(ahead(t).After) },
+				Other: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(ahead(t).Days) },
 				Name:  kit.Msg("web.planning.ahead.with"), OtherName: kit.Msg("web.planning.ahead.without"),
 				Mark:  func(t *rx.Track) *design.LineMark { return aheadMark(ctx, buy(t)) },
 				Drops: func(t *rx.Track) []design.LineDrop { return aheadDrops(ctx, buy(t)) },

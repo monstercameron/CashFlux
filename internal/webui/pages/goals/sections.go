@@ -161,14 +161,7 @@ func (p *page) sections(ctx context.Context, now rx.Getter[goals.Goal]) []design
 // trend draws how the goal grew and how it goes on, titled with where that leads.
 func trend(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 	points := func(pick func(goals.Goal) []goals.DayAmount) rx.Getter[[]design.DayAmount] {
-		return func(t *rx.Track) []design.DayAmount {
-			from := pick(now(t))
-			out := make([]design.DayAmount, len(from))
-			for i, point := range from {
-				out[i] = design.DayAmount(point)
-			}
-			return out
-		}
+		return func(t *rx.Track) []design.DayAmount { return design.DayAmounts(pick(now(t))) }
 	}
 	return design.Trend(ctx, design.TrendOpts{
 		Title: kit.Fn(func(t *rx.Track) string {

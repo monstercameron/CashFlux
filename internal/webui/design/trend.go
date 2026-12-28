@@ -21,6 +21,18 @@ type DayAmount struct {
 	Amount money.Money
 }
 
+// DayAmounts are the days of a kernel area for a picture. Each area has a type of its own for them.
+func DayAmounts[D ~struct {
+	Day    time.Time
+	Amount money.Money
+}](days []D) []DayAmount {
+	out := make([]DayAmount, len(days))
+	for i, day := range days {
+		out[i] = DayAmount(day)
+	}
+	return out
+}
+
 // TrendOpts parameterises Trend. All amounts are in one currency, and each list is in the order
 // of its days.
 type TrendOpts struct {

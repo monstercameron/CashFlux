@@ -61,8 +61,8 @@ func cashLine(ctx context.Context, get rx.Getter[sheet]) design.LineOpts {
 		}
 		return dashboard.CashLine{}
 	}
-	past := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Past) }).Get
-	days := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Days) }).Get
+	past := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return design.DayAmounts(line(t).Past) }).Get
+	days := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return design.DayAmounts(line(t).Days) }).Get
 	mark := rx.NewMemo(ctx, func(t *rx.Track) *design.LineMark { return cashMark(ctx, get(t)) }).Get
 	drops := rx.NewMemoEqual(ctx, slices.Equal[[]design.LineDrop], func(t *rx.Track) []design.LineDrop { return cashDrops(ctx, line(t).Moves) }).Get
 	return design.LineOpts{
@@ -74,14 +74,6 @@ func cashLine(ctx context.Context, get rx.Getter[sheet]) design.LineOpts {
 		Drops: drops,
 		Today: func(t *rx.Track) time.Time { return get(t).Today },
 	}
-}
-
-func dayAmounts(days []dashboard.CashDay) []design.DayAmount {
-	out := make([]design.DayAmount, len(days))
-	for i, day := range days {
-		out[i] = design.DayAmount(day)
-	}
-	return out
 }
 
 // paidOn returns the day a part of the picture stands for when a bill is due on it, else zero. What

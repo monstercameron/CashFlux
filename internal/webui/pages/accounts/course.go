@@ -38,8 +38,8 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 		func(ctx context.Context) h.Node {
 			return design.Trend(ctx, design.TrendOpts{
 				Title:    kit.Fn(func(t *rx.Track) string { return p.message(ctx, now(t)) }),
-				Past:     func(t *rx.Track) []design.DayAmount { return amounts(now(t).Past) },
-				Expected: func(t *rx.Track) []design.DayAmount { return amounts(ahead(now(t))) },
+				Past:     func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Past) },
+				Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(ahead(now(t))) },
 			})
 		},
 		func(ctx context.Context) h.Node {
@@ -54,14 +54,6 @@ func ahead(d accounts.Details) []accounts.DayBalance {
 		return d.Ahead
 	}
 	return d.Ahead[1:]
-}
-
-func amounts(days []accounts.DayBalance) []design.DayAmount {
-	out := make([]design.DayAmount, len(days))
-	for i, day := range days {
-		out[i] = design.DayAmount(day)
-	}
-	return out
 }
 
 // message is what the line shows: the day to look out for, or else how far back it goes.

@@ -32,12 +32,12 @@ func (v *view) course(ctx context.Context, page rx.Getter[loans.Page], loan rx.G
 		Control: func(ctx context.Context) h.Node { return v.more(ctx, page, loan, place, shown) },
 		Picture: design.BandsPicture(design.BandsOpts{
 			Today: func(t *rx.Track) time.Time { return page(t).Today }, LineName: kit.Msg("web.loans.course.left"), OtherName: kit.Msg("web.loans.course.now"),
-			Line: func(t *rx.Track) []design.DayAmount { return drawn(line(t)) },
+			Line: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(line(t)) },
 			Other: func(t *rx.Track) []design.DayAmount {
 				if shown(t).Extra.IsZero() {
 					return nil
 				}
-				return drawn(loan(t).Balances)
+				return design.DayAmounts(loan(t).Balances)
 			},
 			Bands: func(t *rx.Track) []design.TimeBand {
 				band := design.TimeBand{ID: "left", Name: loan(t).Name, Ink: design.OwedInk}
@@ -59,14 +59,6 @@ func (v *view) course(ctx context.Context, page rx.Getter[loans.Page], loan rx.G
 		Empty:   &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.loans.course.none"), Text: kit.Msg("web.loans.course.none.text")},
 		IsEmpty: func(t *rx.Track) bool { return len(line(t)) == 0 },
 	})
-}
-
-func drawn(days []loans.DayAmount) []design.DayAmount {
-	out := make([]design.DayAmount, len(days))
-	for i, day := range days {
-		out[i] = design.DayAmount(day)
-	}
-	return out
 }
 
 // message is what the picture is about: the part of the next payment that is interest, which is why

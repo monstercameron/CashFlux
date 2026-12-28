@@ -18,7 +18,7 @@ import (
 func (p *page) row(ctx context.Context, s sheet, row accounts.Row) design.Row {
 	out := design.Row{
 		ID: row.AccountID, Title: row.Name, Href: panel{verb: openVerb, id: row.AccountID}.href(), Facts: facts(ctx, s, row),
-		Reading: i18n.T(ctx, "web.accounts.unknown"), Part: row.AccountID, Course: course(row.Past),
+		Reading: i18n.T(ctx, "web.accounts.unknown"), Part: row.AccountID, Course: design.DayAmounts(row.Past),
 	}
 	if row.Old && row.Worst == "" {
 		out.Note, out.NoteTone = checked(ctx, row.Checked, true, s.Today), design.Watch
