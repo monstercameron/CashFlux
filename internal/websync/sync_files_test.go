@@ -254,6 +254,7 @@ func TestTwoDevicesWithTwoFiles(t *testing.T) {
 		{name: "transfer in both files of one account", a: []step{csv(toSavings)}, b: []step{ofx}, joins: 7, links: 1, chk: chk, sav: sav},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			devs := reviewCluster(t, ctx, "files", raw)
 			a, b := devs[0], devs[1]
@@ -331,6 +332,7 @@ func TestTakingAFileBackAfterTwoDevices(t *testing.T) {
 	} {
 		for _, join := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, joined %v", c.name, join), func(t *testing.T) {
+				t.Parallel()
 				ctx := context.Background()
 				devs := reviewCluster(t, ctx, "files", raw)
 				a, b := devs[0], devs[1]
@@ -405,6 +407,7 @@ func TestTwoPaymentsForOneDueDate(t *testing.T) {
 		{"with a question about something else", [2]func(context.Context, *reviewDevice){both, both}, true, "Rent files-a"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			ds, err := store.Import(raw)
 			if err != nil {
@@ -498,6 +501,7 @@ func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
 		}
 		for _, back := range backs {
 			t.Run(c.name+", "+back, func(t *testing.T) {
+				t.Parallel()
 				ctx := context.Background()
 				var others []string
 				if strings.HasPrefix(back, "undo") {

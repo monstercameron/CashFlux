@@ -134,6 +134,7 @@ func TestTwoDevicesBookBillsOnTwoDays(t *testing.T) {
 		{"both twice, up to the same day", days(-1, 2), days(1, 2)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			for undoOn := range 2 {
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					devs := reviewCluster(t, ctx, "midnight", homeWithBills(t))
@@ -217,6 +218,7 @@ func TestBillsOfTwoDaysNextToOtherWork(t *testing.T) {
 	} {
 		for past := range 2 {
 			t.Run(fmt.Sprintf("%s, past midnight on %d", c.name, past), func(t *testing.T) {
+				t.Parallel()
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					ds, err := store.Import(homeWithBills(t))
 					if err != nil {
@@ -271,6 +273,7 @@ func TestLoanBillsOfTwoDays(t *testing.T) {
 	for _, owed := range []int64{20_000_00, 900_00} { // the second one is paid off on the way
 		for past := range 2 {
 			t.Run(fmt.Sprintf("%d owed, past midnight on %d", owed, past), func(t *testing.T) {
+				t.Parallel()
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					ds, err := store.Import(homeWithBills(t))
 					if err != nil {
@@ -321,6 +324,7 @@ func TestThreeDevicesBookBillsOnThreeDays(t *testing.T) {
 	late := time.Date(2026, 3, 10, 23, 50, 0, 0, time.UTC)
 	for order := range 6 {
 		t.Run(fmt.Sprint("order ", order), func(t *testing.T) {
+			t.Parallel()
 			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 				devs := reviewCluster(t, ctx, "three", homeWithBills(t), "c")
 				before := devs[0].record()
@@ -363,6 +367,7 @@ func TestBillPaidByHandAndBookedByTheApp(t *testing.T) {
 	for hand := range 2 {
 		for _, days := range [][2]int{{0, 0}, {0, 1}, {1, 0}} {
 			t.Run(fmt.Sprintf("by hand on %d, days %v", hand, days), func(t *testing.T) {
+				t.Parallel()
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					devs := reviewCluster(t, ctx, "hand", homeWithBills(t))
 					before, d := devs[0].record(), devs[hand]
@@ -410,6 +415,7 @@ func TestBillPaidByHandWithAnotherAmount(t *testing.T) {
 	for hand := range 2 {
 		for day := range 2 {
 			t.Run(fmt.Sprintf("by hand on %d, day %d", hand, day), func(t *testing.T) {
+				t.Parallel()
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					devs := reviewCluster(t, ctx, "amount", homeWithBills(t))
 					d := devs[hand]
@@ -447,6 +453,7 @@ func TestWorkflowsBookBillsOnTwoDays(t *testing.T) {
 	late := time.Date(2026, 3, 10, 23, 50, 0, 0, time.UTC)
 	for past := range 2 {
 		t.Run(fmt.Sprint("past midnight on ", past), func(t *testing.T) {
+			t.Parallel()
 			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 				ds, err := store.Import(homeWithBills(t))
 				if err != nil {
@@ -510,6 +517,7 @@ func TestBillsBookedBetweenMeetings(t *testing.T) {
 		"a0 syncA b1 a2 syncB syncA b2 a3 syncB syncA c1 syncC a5 c4",
 	} {
 		t.Run(steps, func(t *testing.T) {
+			t.Parallel()
 			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 				devs := reviewCluster(t, ctx, "between", homeWithBills(t), "c")
 				before, last := devs[0].record(), 0
