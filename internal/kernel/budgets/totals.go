@@ -261,6 +261,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
+	if page.Short, err = p.cashShort(book); err != nil {
+		return err
+	}
 	var accountSaved []money.Money
 	var savingPlans []budgeting.Status
 	var savedMissing []string

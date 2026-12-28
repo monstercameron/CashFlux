@@ -27,8 +27,15 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 	if page.Method == budgets.ZeroBased {
 		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(ctx, page))
 	}
+	if page.Short != nil {
+		see := widgets.Action{ID: "short", Label: kit.Msg("web.budgets.answer.short.see"), Href: "/recurring"}
+		if page.MemberID != "" { // Bills shows those of everybody.
+			see.Label = kit.Msg("web.budgets.answer.short.see.household")
+		}
+		out.Links = append(out.Links, see)
+	}
 	if p.canEdit() {
-		out.Links = p.nextSteps(page)
+		out.Links = append(out.Links, p.nextSteps(page)...)
 	}
 	for _, concern := range page.Concerns {
 		if need, known := p.need(ctx, concern, page); known {
@@ -52,9 +59,11 @@ func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
 		return []widgets.Action{{ID: "income", Label: kit.Msg("web.budgets.plan.setIncome"), Href: panel{verb: openVerb, id: rulesID}.href()}}
 	case !spare(page):
 		return nil
+	case page.Short != nil && page.Method != budgets.ZeroBased: // There is nothing to give out until the accounts are out of trouble.
+		return nil
 	case page.Method == budgets.ZeroBased:
 		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: p.elsewhere("month", page.From.Format("2006-01"), openVerb, planID)}
-		if page.Phase == budgets.Future {
+		if page.Phase == budgets.Future || page.Short != nil {
 			return []widgets.Action{plan}
 		}
 		return []widgets.Action{plan, allocate}
@@ -130,7 +139,47 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	return out
 }
 
+// standing says how the plan is doing. While the accounts do not cover what has to be paid, it says so in the same
+// breath and leaves out how much that is a day and whether it lasts, because nobody can spend it.
 func standing(ctx context.Context, page budgets.Page) []design.Sentence {
+	if page.Short == nil {
+		return planned(ctx, page)
+	}
+	if left, some := planLeft(page); some {
+		return []design.Sentence{short(ctx, page, "plan.", design.Word("left", design.AmountText(left)))}
+	}
+	return append(planned(ctx, page), short(ctx, page, ""))
+}
+
+// planLeft is what the plan still allows, if that is what the answer is about.
+func planLeft(page budgets.Page) (money.Money, bool) {
+	if page.Whole != nil {
+		left := page.Whole.LeftAfterTransfer()
+		return left, left.IsPositive() && page.Whole.Standing != budgets.OverLimit
+	}
+	switch page.Opening.Case {
+	case budgets.AllFine:
+		return page.Opening.Left.Amount, true
+	case budgets.FlexLeft:
+		return page.Opening.Amount.Amount, true
+	}
+	return money.Money{}, false
+}
+
+// short words what the accounts lack, for everyone or for the member in view.
+func short(ctx context.Context, page budgets.Page, about string, parts ...design.Part) design.Sentence {
+	lack, key := page.Short, about+"short"
+	if lack.FromAside {
+		key = about + "aside"
+	}
+	if page.MemberID != "" {
+		key += ".member"
+	}
+	return say(key, append(parts, sum("amount", lack.By, design.Bad), design.Word("day", design.Day(ctx, lack.Until, page.Today)), design.Word("member", page.Member))...)
+}
+
+// planned is what the budgets alone say.
+func planned(ctx context.Context, page budgets.Page) []design.Sentence {
 	if page.Whole != nil {
 		return lasting(ctx, page)
 	}
@@ -186,6 +235,9 @@ func partial(ctx context.Context, page budgets.Page) []design.Sentence {
 	missing := slices.Concat(o.Amount.Missing, o.Left.Missing, o.Of.Missing)
 	if whole := page.Whole; whole != nil {
 		missing = append(missing, slices.Concat(whole.Left.Missing, whole.Bills.Missing)...)
+	}
+	if page.Short != nil {
+		missing = append(missing, page.Short.By.Missing...)
 	}
 	if len(missing) == 0 || o.Case == budgets.NoRates {
 		return nil

@@ -22,9 +22,11 @@ From `Page.Opening` (section 9). Keys start with `web.budgets.answer.`; these me
 | Envelope | `whole.envelopes` instead of `whole.left` | Your envelopes hold **$512** until Mar 31. |
 | Flex | `flex.left`, `flex.over`, `flex.none` | You have **$312** left for everyday spending until Mar 31. / Everyday spending is **$58 over**. / Set an amount for everyday spending to see what is left. |
 | A rate is missing | `partial`, `unknown` | That leaves out amounts in CHF, which have no exchange rate. / Add an exchange rate for CHF to see what is left. |
+| The accounts do not cover what has to be paid (`Page.Short`), and the plan has something left | `plan.short`, `plan.aside`, each with `.member` | The plan has $483.13 left, but your accounts are **$2,265.80** short until Thursday. / The plan has $483.13 left, but what you have to pay until Thursday needs **$300** of the money you set aside for goals. |
+| The same, and the plan has nothing left or is over | the case above, then `short`, `aside`, each with `.member` | Your accounts are **$2,265.80** short until Thursday. |
 | No budgets | none | The empty view speaks (section 5). |
 
-Figures in bold are `design.Figure`, Bad when over, otherwise Plain. "Left" is what the budgets still allow after bills still to be paid. Home says what the accounts allow, so this page never says "You can spend". Attention is `Page.Concerns`: at most three, ranked by the kernel, worded in section 8.
+Figures in bold are `design.Figure`, Bad when over, otherwise Plain. "Left" is what the budgets still allow after bills still to be paid. Home says what the accounts allow, so this page never says "You can spend". When Home says that the accounts are short, this page says so in its first sentence, with Home's amount and day (`saving.Book.ToSpend`). It then leaves out what is left a day and whether it lasts, does not offer to give out more income, and its first link leads to Bills, which begins with what is overdrawn and late. A period that is over or still to come says nothing about today's accounts. Attention is `Page.Concerns`: at most three, ranked by the kernel, worded in section 8.
 
 ## 3. Wireframes
 

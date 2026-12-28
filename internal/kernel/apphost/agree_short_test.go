@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+
+package apphost
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+// pressed is a household of two people on March 18, 2026, in which cash is short, bills are late and payments on
+// debts are missed about as often as not. GBP has no exchange rate.
+func pressed(t *testing.T, seed uint64) *kerneltest.Fixture {
+	t.Helper()
+	f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = reactions(), invariants() })
+	roll := rand.New(rand.NewPCG(seed, 814))
+	today := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
+	day := func(from, to int) time.Time { return today.AddDate(0, 0, from+roll.IntN(to-from+1)) }
+	owner := func() string { return []string{"ann", "ben", domain.GroupOwnerID}[roll.IntN(3)] }
+	in := func(minor int64, code string) money.Money { return money.New(minor, code) }
+
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "ben", Name: "Ben"})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1})})
+	var cash []domain.Account
+	for i := range roll.IntN(4) {
+		code := []string{"USD", "USD", "USD", "EUR", "GBP"}[roll.IntN(5)]
+		cash = append(cash, domain.Account{ID: fmt.Sprint("cash", i), Name: fmt.Sprint("Cash ", i), OwnerID: owner(), Class: domain.ClassAsset, Archived: roll.IntN(8) == 0,
+			Type: []domain.AccountType{domain.TypeChecking, domain.TypeSavings}[roll.IntN(2)], Currency: code, OpeningBalance: in(roll.Int64N(3000_00)-900_00, code)})
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, cash...)
+	from := func() string {
+		if len(cash) == 0 || roll.IntN(3) == 0 {
+			return ""
+		}
+		return cash[roll.IntN(len(cash))].ID
+	}
+	for i := range roll.IntN(4) {
+		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: fmt.Sprint("bill", i), Label: fmt.Sprint("Bill ", i), Amount: in(-1-roll.Int64N(700_00), "USD"),
+			Cadence: domain.CadenceMonthly, NextDue: day(-40, 20), AccountID: from(), Autopay: roll.IntN(4) == 0})
+	}
+	for i := range roll.IntN(4) {
+		id, apr, opened := fmt.Sprint("debt", i), 6.5, today.AddDate(0, -5, 0)
+		debt := domain.Account{ID: id, Name: fmt.Sprint("Debt ", i), OwnerID: owner(), Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+			Type:           []domain.AccountType{domain.TypeCreditCard, domain.TypeLoan, domain.TypeMortgage, domain.TypePersonalLoan}[roll.IntN(4)],
+			OpeningBalance: in(-9000_00-roll.Int64N(9000_00), "USD"), InterestRateAPR: &apr, MinPayment: in(100_00+roll.Int64N(200_00), "USD"), DueDayOfMonth: 1 + roll.IntN(28),
+			BalanceAsOf: opened, Archived: roll.IntN(9) == 0}
+		if roll.IntN(3) == 0 {
+			debt.BalanceAsOf = day(-30, 0) // confirmed not long ago
+		}
+		kerneltest.Seed(t, f, kernel.Accounts, debt)
+		if roll.IntN(3) == 0 {
+			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "pays-" + id, Label: "Payment " + id, Amount: in(-debt.MinPayment.Amount, "USD"), Cadence: domain.CadenceMonthly,
+				NextDue: day(-40, 20), AccountID: from(), PaysAccountID: id})
+		}
+		for n := range roll.IntN(4) { // none, whole or part payments, some of them entered for a later day
+			paid := debt.MinPayment.Amount
+			if roll.IntN(4) == 0 {
+				paid = 1 + roll.Int64N(paid)
+			}
+			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: fmt.Sprint(id, "-paid", n), AccountID: id, Date: day(-100, 6), Desc: "Payment", Amount: in(paid, "USD")})
+		}
+	}
+	for _, category := range []string{"food", "fun"} {
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: category, Name: category, Kind: domain.KindExpense})
+		if roll.IntN(5) > 0 {
+			kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: category, Name: category, CategoryID: category, OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: in(50_00+roll.Int64N(500_00), "USD")})
+		}
+	}
+	if len(cash) > 0 {
+		at := cash[0]
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "meal", AccountID: at.ID, Date: day(-17, 0), CategoryID: "food", Desc: "Meal", Amount: in(-1-roll.Int64N(300_00), at.Currency)})
+		if roll.IntN(4) > 0 {
+			kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", OwnerID: owner(), TargetAmount: in(9_000_00, at.Currency), CurrentAmount: in(0, at.Currency),
+				Allocations: []domain.GoalAllocation{{AccountID: at.ID, Amount: in(1+roll.Int64N(2500_00), at.Currency)}}})
+		}
+	}
+	return f
+}
+
+// Budgets said that $483.13 was left to spend and lasts, and Home that the household was $2,265.80 short.
+// Budgets knows of every shortage that Home names, with the same amount and day, and of no other.
+func TestBudgetsAndHomeAgreeOnWhatIsShort(t *testing.T) {
+	seen := map[dashboard.SpendState]int{}
+	for seed := range uint64(250) {
+		f := pressed(t, seed)
+		for _, member := range []string{"", "ann", "ben"} {
+			about := fmt.Sprintf("household %d for %q", seed, member)
+			home, err := dashboard.New(f.Kernel).Page(t.Context(), dashboard.View{MemberID: member})
+			if err != nil {
+				t.Fatal(about, err)
+			}
+			page, err := budgets.New(f.Kernel).Page(t.Context(), budgets.View{MemberID: member})
+			if err != nil {
+				t.Fatal(about, err)
+			}
+			spend := home.Spendable
+			seen[spend.State]++
+			short := spend.State == dashboard.Short || spend.State == dashboard.AsideShort
+			if short != (page.Short != nil) {
+				t.Errorf("%s: Home is %q by %v, Budgets says %+v", about, spend.State, spend.Lacking, page.Short)
+				continue
+			}
+			if short && (page.Short.By.Amount != spend.Lacking || !page.Short.Until.Equal(spend.Until) || page.Short.FromAside != (spend.State == dashboard.AsideShort) ||
+				page.Short.By.Complete() != spend.Left.Complete()) {
+				t.Errorf("%s: Home is %q by %v until %v, Budgets says %+v", about, spend.State, spend.Lacking, spend.Until, page.Short)
+			}
+		}
+	}
+	for _, state := range []dashboard.SpendState{dashboard.Fine, dashboard.Short, dashboard.AsideShort, dashboard.Unknown} {
+		if seen[state] < 20 {
+			t.Errorf("only %d households are %s: this tests too little", seen[state], state)
+		}
+	}
+}
+
+// Worked out by hand: $97.20 less $1,820 overdrawn and $543 of late bills is $2,265.80 below zero, while the
+// plan of $600 has $480 left. A month that is over or still to come says nothing about today's cash.
+func TestThePlanHasMoneyLeftAndTheAccountsDoNot(t *testing.T) {
+	f := kerneltest.New(t)
+	day := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC) }
+	usd := func(amount int64) money.Money { return money.New(amount, "USD") }
+	account := func(id string, balance int64) domain.Account {
+		return domain.Account{ID: id, Name: id, Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: domain.GroupOwnerID, OpeningBalance: usd(balance)}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, account("joint", -1_700_00), account("cash", 97_20))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(600_00)})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "meal", AccountID: "joint", Date: day(3, 2), CategoryID: "food", Desc: "Meal", Amount: usd(-120_00)})
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "gym", Label: "Gym", Amount: usd(-83_00), Cadence: domain.CadenceMonthly, NextDue: day(3, 3), AccountID: "joint"},
+		domain.Recurring{ID: "car", Label: "Car insurance", Amount: usd(-460_00), Cadence: domain.CadenceMonthly, NextDue: day(3, 10), AccountID: "joint"})
+	at := func(view budgets.View) budgets.Page {
+		page, err := budgets.New(f.Kernel).Page(t.Context(), view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	page := at(budgets.View{})
+	if page.Whole == nil || page.Whole.Left.Amount != usd(480_00) || page.Short == nil || page.Short.By.Amount != usd(2_265_80) || !page.Short.Until.Equal(day(3, 31)) || page.Short.FromAside {
+		t.Errorf("the plan has %+v left, the accounts are short by %+v", page.Whole, page.Short)
+	}
+	for _, month := range []time.Month{time.February, time.April} {
+		if other := at(budgets.View{From: day(month, 1), To: day(month, 28)}); other.Short != nil {
+			t.Errorf("%v says %+v about the cash of today", month, other.Short)
+		}
+	}
+}
