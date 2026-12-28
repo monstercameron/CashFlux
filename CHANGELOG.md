@@ -151,6 +151,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Sync: every device hears which conversation lost messages by a choice on another one.
+- Budgets: "Move money" and "Change all amounts" keep what they say when two changes arrive right after each other.
+- Imports: a statement in another currency is not compared with the balance of the account.
+- Imports: an amount with three decimals, such as dinars, no longer changes how the rest of the file is read.
+- Imports: money in another currency keeps its own currency and decimals in the review, and no sum mixes two currencies.
 - Repairing categories counts each repair once.
 - The alert about a missing exchange rate has a button to add it.
 - A file shared with the app is kept when you leave the page while it is being read.

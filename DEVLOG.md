@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, tests that fail sometimes
+
+Two failures looked alike and were not. One was the order of two portals in the document, which only the test could see.
+The other was a real fault: a question that was given up still changed the form. Both were made to fail on purpose
+first. The first delay for the second one proved nothing, because it slowed the wrong question; the one that shows it
+holds back the question that is no longer wanted. Rule for forms: a function for `Says` returns words, and anything else
+that it changes goes through `design.WhenHeard`.
+
 ## 2026-12-28: round 8, code of magazine quality
 
 The first round of this dimension: 73 commits, 40 packages read and repaired, 40 read with nothing to change. Long
