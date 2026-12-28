@@ -122,7 +122,7 @@ the month-1 money available for all other debts — even when debt 0 is smaller 
 clears in month 1. -/
 theorem one_more_cent_never_lowers_others
     (extra payment includes found balance rate q otherMins otherAhead : Nat)
-    (hfound : found < payment + includes) (hbal : 1 ≤ balance) (hother : otherAhead ≤ otherMins) :
+    (_hfound : found < payment + includes) (hbal : 1 ≤ balance) (hother : otherAhead ≤ otherMins) :
     availForOthers extra payment (aheadAt payment includes found) balance rate q otherMins otherAhead ≤
       availForOthers extra payment (aheadAt payment includes (found + 1)) (balance - 1) rate q otherMins otherAhead := by
   obtain ⟨hstep, ha0, ha1⟩ := aheadAt_step_bounds payment includes found
@@ -138,7 +138,7 @@ the month-1 money available for all other debts equals `extra + (otherMins - oth
 before and after paying one more cent — unchanged across the escrow and full-payment boundaries. -/
 theorem one_more_cent_never_lowers_others_fx
     (r : Worth) (ownScale baseScale extra payment includes found bal0 bal1 rate q otherMins otherAhead : Nat)
-    (hfound : found < payment + includes) (hother : otherAhead ≤ otherMins)
+    (_hfound : found < payment + includes) (hother : otherAhead ≤ otherMins)
     (hcov0 : toBaseFloor r ownScale baseScale payment - toBaseNat r ownScale baseScale (aheadAt payment includes found) ≤
       bal0 + Amortize.interest rate q bal0)
     (hcov1 : toBaseFloor r ownScale baseScale payment - toBaseNat r ownScale baseScale (aheadAt payment includes (found + 1)) ≤
