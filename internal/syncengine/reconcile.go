@@ -383,10 +383,15 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
+		talks, err := keepTalks(&mergedDS, localPending, localDS, serverDS, prefer)
+		if err != nil {
+			return nil, summary, nil, err
+		}
 		extraRepairs, twice, err := repairPostMerge(&mergedDS, localDS, serverDS, localPending, refTime)
 		if err != nil {
 			return nil, summary, nil, err
 		}
+		extraRepairs = append(extraRepairs, talks...)
 		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units, extraRepairs...)
 		if err != nil {
 			return nil, summary, nil, err
@@ -426,6 +431,9 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		return nil, summary, nil, err
 	}
 	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
+		return nil, summary, nil, err
+	}
+	if _, err := keepTalks(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
 		return nil, summary, nil, err
 	}
 	raw, err := store.Export(mergedDS)

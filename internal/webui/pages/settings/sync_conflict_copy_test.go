@@ -432,6 +432,21 @@ func TestADroppedFileNamesItsPayments(t *testing.T) {
 	}
 }
 
+// A conversation is named by its title, and a tile by what it belongs to.
+func TestAConversationThatGoesIsNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{ID: "c-talk", CombineDrops: []settings.DroppedChange{{Kind: "conversation", Name: "Food in March"}, {Kind: "layout"}}}
+	})
+	s.Find("button", "Choose").Click()
+	s.WaitFor("the conversation", has(s, "Conversation: Food in March"))
+	s.WaitFor("the tile", has(s, "Page layout and display"))
+	if got := i18n.T(inSpanish(t), "web.settings.sync.drop.conversation", i18n.Str("name", "Comida")); got != "Conversación: Comida" {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
 func inSpanish(t *testing.T) context.Context {
 	t.Helper()
 	texts, err := language.Read("es")

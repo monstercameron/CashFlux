@@ -78,7 +78,7 @@ func isSavedListKey(table, id string) bool {
 }
 
 func isAutoMergeableKey(table, id string) bool {
-	return isAlertKey(table, id) || isSavedListKey(table, id) || isUpkeepKey(table, id)
+	return isAlertKey(table, id) || isSavedListKey(table, id) || isUpkeepKey(table, id) || table == conversationTable
 }
 
 // IsAlertKey reports whether (table, id) is an alert value that sync always joins without loss.
@@ -743,7 +743,7 @@ func setDatasetValue(ds *store.Dataset, table, key, value string) {
 func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordChange, colliding map[RecordKey]struct{}) (apply []store.RecordChange, rewrite map[RecordKey]*store.RecordChange, remaining []RecordKey, err error) {
 	var hasAlerts bool
 	listSpecs := make([]savedListSpec, 0, len(savedListSpecs))
-	var joinKeys []RecordKey
+	var joinKeys, talkKeys []RecordKey
 	for k := range colliding {
 		if isAlertKey(k.Table, k.ID) {
 			hasAlerts = true
@@ -755,6 +755,10 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		}
 		if isUpkeepKey(k.Table, k.ID) {
 			joinKeys = append(joinKeys, k)
+			continue
+		}
+		if k.Table == conversationTable {
+			talkKeys = append(talkKeys, k)
 			continue
 		}
 		remaining = append(remaining, k)
@@ -883,6 +887,16 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		}
 		if !reconcileUpkeepKey(rk, lc, rc, handled, &apply, rewrite) {
 			remaining = append(remaining, rk)
+		}
+	}
+	for _, key := range sortedKeySlice(talkKeys) {
+		lc, hasL := local[key]
+		rc, hasR := remote[key]
+		if !hasL || !hasR {
+			continue
+		}
+		if err := reconcileTalk(key, lc, rc, handled, &apply, rewrite); err != nil {
+			return nil, nil, nil, err
 		}
 	}
 

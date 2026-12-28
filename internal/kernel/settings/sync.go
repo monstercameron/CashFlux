@@ -228,7 +228,7 @@ type Conflict struct {
 // when settling a sync conflict.
 type DroppedChange struct {
 	// Kind is the command kind ("paid", "moved", "bulk", "added", "updated", "deleted", "undone",
-	// "redone") or a saved-value category key (such as "planning", "prefs", "saved-views").
+	// "redone"), a "conversation" with the assistant, or a saved-value category key (such as "planning", "prefs", "saved-views").
 	Kind string
 	// Name is the human name of the primary affected record or setting, when known.
 	Name string

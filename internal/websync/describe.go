@@ -5,6 +5,7 @@ package websync
 import (
 	"cmp"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -478,7 +479,35 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 			}
 		}
 	}
+	return insightText(table, id, ds)
+}
+
+// insightText names a saved insight, which has no name of its own, by how it begins.
+func insightText(table, id string, ds store.Dataset) string {
+	if table != "savedinsights" {
+		return ""
+	}
+	for _, x := range ds.SavedInsights {
+		if x.ID == id {
+			return firstWords(x.Text)
+		}
+	}
 	return ""
+}
+
+// firstWords shortens a text that stands for its record in a list.
+func firstWords(text string) string {
+	const most = 60
+	text = strings.Join(strings.Fields(text), " ")
+	letters := []rune(text)
+	if len(letters) <= most {
+		return text
+	}
+	short := string(letters[:most])
+	if at := strings.LastIndex(short, " "); at > most/2 {
+		short = short[:at]
+	}
+	return short + "…"
 }
 
 // arrived notes what a whole household from another device did here, and returns what droppedBySnapshot finds.
@@ -651,6 +680,9 @@ func unauditedValueDrops(
 			out = append(out, settings.DroppedChange{Kind: vk.record})
 		}
 	}
+	if !seen["layout"] {
+		out = append(out, movedTileDrops(colliding, pending, localDS, serverDS)...)
+	}
 	slices.SortFunc(out, func(a, b settings.DroppedChange) int { return cmp.Compare(a.Kind, b.Kind) })
 	return out
 }
@@ -724,20 +756,29 @@ func hasCollidingKV(colliding []syncengine.RecordKey, pending []store.RecordChan
 		return true
 	}
 	for _, k := range colliding {
-		if k.Table == "appkv" || k.Table == "settingskv" {
+		if k.Table == "appkv" || k.Table == "settingskv" || k.Table == placementTable {
 			return true
 		}
 	}
 	return false
 }
 
-func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []byte, now time.Time) *settings.SyncSettled {
+func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []byte, conflict syncengine.StoredConflict, now time.Time) *settings.SyncSettled {
 	keptDS, _ := store.Import(keptJSON)
 	droppedDS, _ := store.Import(droppedJSON)
 	lost, identicalKeptIDs := syncengine.DroppedAuditEntries(droppedDS, keptDS, now)
 	keptOnly, _ := syncengine.DroppedAuditEntries(keptDS, droppedDS, now)
 	dropped := describeDroppedEntries(lost, droppedDS, keptDS)
 	dropped = append(dropped, replacedValueKindDrops(droppedDS, keptDS, lost, identicalKeptIDs)...)
+	unrecorded, err := unrecordedDrops(how, keptDS, droppedDS, conflict)
+	if err != nil {
+		slog.Warn("what goes with a choice could not all be named", "error", err)
+	}
+	for _, x := range unrecorded {
+		if !slices.Contains(dropped, x) {
+			dropped = append(dropped, x)
+		}
+	}
 	return &settings.SyncSettled{
 		How:     how,
 		Kept:    len(keptOnly) + len(identicalKeptIDs),

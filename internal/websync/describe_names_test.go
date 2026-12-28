@@ -4,6 +4,7 @@ package websync
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +83,18 @@ func TestALostChangeToANamelessRecordIsToldByWhatItBelongsTo(t *testing.T) {
 		e := auditlog.Entry{ID: what, Action: test.action, EntityType: test.change.Table, EntityID: test.change.ID, Changes: auditlog.Changes{test.change}}
 		if got := describeDroppedEntry(e, ds); got != test.want {
 			t.Errorf("%s is told as %+v, want %+v", what, got, test.want)
+		}
+	}
+}
+
+// A saved insight has no name. It is told by how it begins, up to a whole word.
+func TestALostInsightIsToldByHowItBegins(t *testing.T) {
+	ds := store.EmptyDataset()
+	ds.SavedInsights = []domain.SavedInsight{{ID: "short", Text: "Groceries\n cost less"}, {ID: "long", Text: strings.Repeat("Groceries cost less in March. ", 5)}}
+	for id, want := range map[string]string{"short": "Groceries cost less", "long": "Groceries cost less in March. Groceries cost less in March.…"} {
+		e := auditlog.Entry{ID: "e", Action: "added", EntityType: "savedinsights", EntityID: id, Changes: auditlog.Changes{{Table: "savedinsights", ID: id, After: "now"}}}
+		if got := describeDroppedEntry(e, ds); got.Name != want {
+			t.Errorf("%s is told as %q, want %q", id, got.Name, want)
 		}
 	}
 }

@@ -154,11 +154,11 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
 		if err == nil {
-			settled = settledSummaryWholeSide(how, serverJSONForSummary, localJSONForSummary, s.o.Now())
+			settled = settledSummaryWholeSide(how, serverJSONForSummary, localJSONForSummary, *stored, s.o.Now())
 		}
 	case settings.ResolveHere:
 		err = eng.ResolveKeepLocal(ctx)
-		settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary, s.o.Now())
+		settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary, *stored, s.o.Now())
 	}
 	if err != nil {
 		if remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); loadErr == nil && remaining == nil && settled != nil {
