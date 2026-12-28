@@ -36,7 +36,8 @@ type API interface {
 	// Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
 	// same calculation as a real run, and changes nothing. One that starts with a new transaction is
 	// tried on the latest transaction it would start for, among the latest 500; without any the
-	// condition does not count as met, and the reason is ProblemNoTransactions. A draft that Add
+	// condition does not count as met, and the reason is ProblemNoTransactions, or ProblemNotCompared
+	// when one of them could not be judged without an exchange rate. A draft that Add
 	// would refuse is a run that failed, with the first problem as its reason.
 	Try(ctx context.Context, draft Draft) (Run, error)
 

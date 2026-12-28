@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // filing are books with $10.00 spent of a budget of $500.00 for food, and one of $500.00 for what has the tag "trip".
@@ -100,5 +102,28 @@ func TestAWorkflowJudgesAPurchaseAsTheOneBeforeFiledIt(t *testing.T) {
 	e.ok(err)
 	if got := e.todos(); !slices.Equal(got, []string{"Food", "Over 45"}) {
 		t.Errorf("the to-dos are %q", got)
+	}
+}
+
+// A run says that a purchase in yen could not be compared with a limit in dollars. Trying the same workflow says so too,
+// and not that nothing would have started it.
+func TestTryingAWorkflowNamesTheMissingRate(t *testing.T) {
+	e := newBooks(t)
+	e.account("y", "Yen", domain.TypeChecking, "JPY", 50_000)
+	draft := whenAdded("w", "txn_abs > 100", write("Large"))
+	_, err := e.add("shop", "y", "c-food", money.New(9_000, "JPY"), false, e.day(14))
+	e.ok(err)
+	tried, err := e.h.Workflows.Try(e.ctx, draft)
+	e.ok(err)
+	if tried.Reason != workflows.ProblemNotCompared || fmt.Sprint(tried.Args) != "[JPY]" {
+		t.Errorf("trying it says %q %v, want %q for JPY", tried.Reason, tried.Args, workflows.ProblemNotCompared)
+	}
+	e.flow(draft)
+	_, err = e.add("again", "y", "c-food", money.New(9_000, "JPY"), false, e.day(14))
+	e.ok(err)
+	runs, err := e.h.Workflows.Runs(e.ctx, 5)
+	e.ok(err)
+	if len(runs.Runs) != 1 || runs.Runs[0].Reason != tried.Reason || runs.Runs[0].Failed != tried.Failed {
+		t.Errorf("the run says %+v, and trying it %+v", runs.Runs, tried)
 	}
 }

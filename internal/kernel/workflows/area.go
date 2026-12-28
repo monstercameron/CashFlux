@@ -361,6 +361,10 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 		run.Problem, run.ProblemArgs = known.reason(v.home, w)
 		err = nil
 	}
+	if unrated, ok := err.(unratedError); ok {
+		run = begin(w, at, v.now)
+		run.Problem, run.ProblemArgs, err = ProblemNotCompared, []string{unrated.currency}, nil
+	}
 	if kernel.IsUnreadable(err) {
 		run = begin(w, at, v.now)
 		run.Problem, err = kernel.ProblemUnreadable, nil
@@ -380,7 +384,8 @@ func rehearse(r kernel.Reader, now time.Time, book BookDue, w workflow.Workflow,
 	return run, err
 }
 
-// example returns the latest transaction that a workflow would start for, or nil.
+// example returns the latest transaction that a workflow would start for. When there is none, it is the latest one that a
+// run could not judge either, because its currency has no exchange rate, or nil.
 func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	all, err := kernel.List(v.r, kernel.Transactions)
 	if err != nil {
@@ -401,12 +406,14 @@ func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
+	var unjudged *domain.Transaction
 	for _, t := range newest[:min(len(newest), mostTried)] {
 		about := txncontext.New(*t, *data)
 		matched, err := workflow.Eval(w.Condition, about)
 		if err != nil {
 			err = whyBroken(w, t, about, err)
 			if _, unrated := err.(unratedError); unrated {
+				unjudged = cmp.Or(unjudged, t)
 				continue
 			}
 			return nil, err
@@ -415,7 +422,7 @@ func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 			return t, nil
 		}
 	}
-	return nil, nil
+	return unjudged, nil
 }
 
 func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
