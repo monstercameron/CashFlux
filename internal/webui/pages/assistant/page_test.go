@@ -1052,3 +1052,26 @@ func TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit(t *testing.T) {
 		t.Fatalf("Insights was re-queried %d times on tab revisit, want 1", calls)
 	}
 }
+
+// slowStart never says how the page begins.
+type slowStart struct{ assistant.API }
+
+func (slowStart) Page(ctx context.Context, _ assistant.View) (assistant.Page, error) {
+	<-ctx.Done()
+	return assistant.Page{}, ctx.Err()
+}
+
+// The answer of Insights waited for the start of the page, which it does not need, came after the list
+// and pushed it down by 150 pixels.
+func TestInsightsDoNotWaitForTheStart(t *testing.T) {
+	s := open(t, slowStart{page.Example()}, "/assistant?view=insights")
+	s.WaitFor("the answer above the list", has(s, "You have spent $2,310.47", "Worth a look"))
+}
+
+// Before the start of the page is read, there is room for what it says first.
+func TestThePageKeepsRoomForItsStart(t *testing.T) {
+	s := open(t, slowStart{page.Example()}, "/assistant")
+	s.WaitFor("the room", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+}

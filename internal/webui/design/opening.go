@@ -52,9 +52,9 @@ const (
 	leadFontSize          = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
 	leadLineHeight        = "1.25"
 	leadHeadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + ")"
-	leadPendingHeight     = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
+	leadPendingHeight     = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--notes, var(--fw-space-md) + var(--fw-space-lg)))"
 	// On a phone the first sentence takes three lines and usually stands alone.
-	leadPhonePendingHeight = "calc(3 * " + leadLineHeight + " * " + leadFontSize + ")"
+	leadPhonePendingHeight = "calc(3 * " + leadLineHeight + " * " + leadFontSize + " + var(--notes, 0px))"
 	phoneLead              = "(max-width: 30rem)"
 	// leadControlOffset centres one control-high tool against the first line of the opening answer.
 	leadControlOffset = "max(0px, (" + leadLineHeight + " * " + leadFontSize + " - var(--fw-control-icon)) / 2)"
@@ -122,13 +122,14 @@ func pendingAttr(now rx.Getter[Opening]) h.Item {
 	return h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) })
 }
 
-// notesRoom is the height of the smaller text below the first sentence, with the gap above it.
+// notesRoom is the height of the smaller text below the first sentence, with the gap above it. Without
+// Notes it has no value, and each style has a room of its own for that.
 func notesRoom(now rx.Getter[Opening]) h.Item {
 	return css.BindProp("--notes", func(t *rx.Track) string {
 		if lines := now(t).Notes; lines > 0 {
 			return fmt.Sprintf("calc(var(--fw-space-sm) + %d * var(--fw-text-lg) * var(--fw-leading-normal))", lines)
 		}
-		return "0px"
+		return "initial"
 	})
 }
 
@@ -188,7 +189,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 		o := now(t)
 		return hasLead(o) || len(o.Attention) > 0
 	}, func(ctx context.Context) h.Node {
-		return h.Div(openingStyle.Sheet(), pendingAttr(now),
+		return h.Div(openingStyle.Sheet(), pendingAttr(now), notesRoom(now),
 			openingAnswer(ctx, now),
 			openingLinks(ctx, now),
 			openingAttention(ctx, now))

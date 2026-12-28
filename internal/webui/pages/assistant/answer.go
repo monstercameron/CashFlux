@@ -25,13 +25,15 @@ const (
 // opening is what each view says first. An open conversation is its own answer.
 func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	start, ok := p.start.Get(t)
-	if !ok || start.Empty || p.isOpen(t) {
+	if start.Empty || p.isOpen(t) {
 		return nil
 	}
-	out := &design.Opening{Attention: attention(start.Service)}
-	switch p.view(t) {
+	out := &design.Opening{Attention: attention(start.Service), Notes: 1}
+	switch p.view(t) { // the first two do not wait for the start, or their answer would push down what they show
 	case insightsView:
-		if now, ok := p.insights.Get(t); ok && !now.Today.IsZero() {
+		if now, ok := p.insights.Get(t); ok && now.Empty {
+			return nil
+		} else if ok && !now.Today.IsZero() {
 			out.Answer = monthAnswer(ctx, now)
 		} else if p.insights.Err(t) == nil {
 			out.Pending = true
@@ -43,6 +45,10 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 			out.Pending = true
 		}
 	default:
+		if !ok {
+			out.Pending = p.start.Err(t) == nil
+			return out
+		}
 		if p.deferFindings && p.found != nil {
 			if summary, ready := p.found.Get(t); ready && !summary.Today.IsZero() {
 				merged := start

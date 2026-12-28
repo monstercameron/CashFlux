@@ -108,6 +108,18 @@ func TestPendingOpeningKeepsRoomForItsNotes(t *testing.T) {
 	}
 }
 
+// A page with tabs draws its answer below them, and keeps room for the smaller text there as well.
+func TestPendingOpeningBelowTabsKeepsRoomForItsNotes(t *testing.T) {
+	for notes, want := range map[int]string{0: "initial", 1: "1 * var(--fw-text-lg)"} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.OpeningPart(ctx, rx.Const(&design.Opening{Pending: true, Notes: notes}))
+		})
+		if room, _ := s.QueryAll(`[data-pending="true"]`)[0].CSSVar("--notes"); !strings.Contains(room, want) {
+			t.Errorf("with %d lines, --notes = %q", notes, room)
+		}
+	}
+}
+
 // The first sentence takes three lines on a phone and has no text below it on most pages. More room than
 // that would pull everything below it up when the answer comes.
 func TestPendingOpeningOnAPhoneIsThreeLinesHigh(t *testing.T) {
