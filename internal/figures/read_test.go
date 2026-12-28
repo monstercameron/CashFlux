@@ -164,6 +164,29 @@ func TestRead_NoRate(t *testing.T) {
 	}
 }
 
+// TestRead_NoRateForNumbers checks amounts that a record keeps as a number of minor units, in the currency of the record: the
+// earlier limits of a budget, what was added to one period, and what somebody said that an account held. They used to be
+// read as cents of the main currency.
+func TestRead_NoRateForNumbers(t *testing.T) {
+	december := on(time.December, 1).Format(time.DateOnly)
+	r := records()
+	r.Data.Rates.Rates = nil
+	r.Data.Accounts[1].SaidBalances = []domain.SaidBalance{{Day: on(time.December, 10), Minor: 45_000}}
+	r.Data.Budgets = append(r.Data.Budgets,
+		domain.Budget{ID: "x", Name: "Abroad", CategoryID: "none", Period: domain.PeriodMonthly, Limit: money.New(9_000, "JPY"), LimitHistory: map[string]int64{december: 9_000}},
+		domain.Budget{ID: "y", Name: "Added", CategoryID: "other", Period: domain.PeriodMonthly, Limit: money.New(0, "KWD"), PeriodBoosts: map[string]int64{december: 7_000}, PeriodTopups: map[string]int64{december: 7_000}})
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	is(t, h, map[string]string{"budget_abroad_limit": "0", "budget_added_limit": "0", "remaining_discretionary": "23999/100", "account_euro_balance": "0", "assets": "388999/100"})
+	for name, want := range map[string][]string{"budget_abroad_limit": {"JPY"}, "budget_added_limit": {"KWD"}, "remaining_discretionary": {"EUR", "JPY", "KWD"}, "account_euro_balance": {"EUR"}} {
+		if v, err := h.Value(name); err != nil || !slices.Equal(v.Missing, want) {
+			t.Errorf("%s misses %v, %v, want %v", name, v.Missing, err, want)
+		}
+	}
+	if r.Data.Budgets[1].LimitHistory[december] != 9_000 {
+		t.Error("the records were changed")
+	}
+}
+
 // TestRead_BudgetAbroad checks a budget in another currency. Its limit used to be taken for an amount
 // in the main one: 9000 yen were 90 dollars.
 func TestRead_BudgetAbroad(t *testing.T) {

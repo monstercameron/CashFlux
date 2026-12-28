@@ -106,6 +106,9 @@ func unrated(d engineenv.Data) []string {
 	}
 	for _, b := range d.Budgets {
 		use(b.Limit)
+		for added := range maps.Values(b.PeriodBoosts) {
+			use(money.New(added, b.Limit.Currency)) // to one period, also of a budget without a limit
+		}
 	}
 	use(d.Everyday.In(d.Now))
 	for _, g := range d.Goals {
@@ -161,13 +164,14 @@ type eraser struct {
 }
 
 func erase[T any](e eraser, records []T) []T {
-	return e.copy(reflect.ValueOf(records)).Interface().([]T)
+	return e.copy(reflect.ValueOf(records), false).Interface().([]T)
 }
 
 var moneyType = reflect.TypeFor[money.Money]()
 
-// copy returns a copy of v in which no amount is in one of the currencies.
-func (e eraser) copy(v reflect.Value) reflect.Value {
+// copy returns a copy of v in which no amount is in one of the currencies. A record in one of them also has amounts that
+// are only a number of minor units, such as the earlier limits of a budget. lost says that v is in such a record.
+func (e eraser) copy(v reflect.Value, lost bool) reflect.Value {
 	if v.Type() == moneyType {
 		if m := v.Interface().(money.Money); slices.Contains(e.codes, m.Currency) {
 			return reflect.ValueOf(money.Zero(e.base))
@@ -178,6 +182,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 	switch v.Kind() {
 	case reflect.Struct:
 		out.Set(v)
+		lost = lost || e.lost(v)
 		for i := range v.NumField() {
 			field := v.Type().Field(i)
 			switch {
@@ -185,7 +190,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 			case field.Name == "Currency" && field.Type.Kind() == reflect.String && slices.Contains(e.codes, v.Field(i).String()):
 				out.Field(i).SetString(e.base)
 			default:
-				out.Field(i).Set(e.copy(v.Field(i)))
+				out.Field(i).Set(e.copy(v.Field(i), lost))
 			}
 		}
 	case reflect.Slice:
@@ -194,7 +199,7 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 		}
 		out = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 		for i := range v.Len() {
-			out.Index(i).Set(e.copy(v.Index(i)))
+			out.Index(i).Set(e.copy(v.Index(i), lost))
 		}
 	case reflect.Map:
 		if v.IsNil() {
@@ -202,16 +207,36 @@ func (e eraser) copy(v reflect.Value) reflect.Value {
 		}
 		out = reflect.MakeMapWithSize(v.Type(), v.Len())
 		for _, key := range v.MapKeys() {
-			out.SetMapIndex(key, e.copy(v.MapIndex(key)))
+			out.SetMapIndex(key, e.copy(v.MapIndex(key), lost))
 		}
 	case reflect.Pointer:
 		if v.IsNil() {
 			return v
 		}
 		out = reflect.New(v.Type().Elem())
-		out.Elem().Set(e.copy(v.Elem()))
+		out.Elem().Set(e.copy(v.Elem(), lost))
+	case reflect.Int64:
+		if lost {
+			return out
+		}
+		return v
 	default:
 		return v
 	}
 	return out
+}
+
+// lost reports whether a record is in one of the currencies: it says so itself, or its own amount is.
+func (e eraser) lost(record reflect.Value) bool {
+	for i := range record.NumField() {
+		field, value := record.Type().Field(i), record.Field(i)
+		switch {
+		case !field.IsExported():
+		case field.Name == "Currency" && value.Kind() == reflect.String && slices.Contains(e.codes, value.String()):
+			return true
+		case value.Type() == moneyType && slices.Contains(e.codes, value.Interface().(money.Money).Currency):
+			return true
+		}
+	}
+	return false
 }
