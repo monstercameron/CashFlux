@@ -94,8 +94,8 @@ release commit stays a release condition. Never weaken, skip or work around a ga
 
 A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 18 agents below**:
 four squads, each with a group of pages, and fourteen specialists, each with one dimension across every page. "Start a round" means
-start all 18, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
-say which ones are waiting. Never replace the team with a few general agents.
+all 18 do their part, but **never more than five agents run at a time, fixers included** (the owner's laptop crashed when 18 started at
+once): start five, and the next one when a place becomes free, and say which ones are waiting. Never replace the team with a few general agents.
 
 | Agent | Dimension | What it covers |
 |---|---|---|
@@ -175,7 +175,7 @@ codes. Both directions are faults of the first rank, and a mixture found in pass
   (since 27 December 2026 `speed-pages`, pull request #924). No other branches. This wins over older rules in this file about branches
   and `scripts/port-commit.sh`. `main` only with the owner's yes, because a green `main` releases.
 - **Models.** Gemini 4 Neon at high thinking; Claude Opus 5.6 at high effort when Gemini answers 429.
-- **Sharing the computer.** About 15 agents at once: one headless browser with one page each, `go` with `-p 2` on named packages, never
+- **Sharing the computer.** Five agents at a time: one headless browser with one page each, `go` with `-p 1` on named packages, never
   `./...`. Close what you started and never kill by name.
 - **Finish.** Run tests in the foreground. A turn ends only when the whole list is done, the worktree is clean and nothing is unpushed.
   The coordinator sends an agent that stopped early back to work, and removes a worktree only when everything in it has landed.
