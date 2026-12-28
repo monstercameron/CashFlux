@@ -535,6 +535,13 @@ func (b *books) check(ctx context.Context, d *reviewDevice, when string, ds stor
 	for k := range open {
 		records[k.record] = true
 	}
+	for id, e := range b.seen { // one that is too old to be in Activity can be the only one that changed a record
+		if effect, ok := b.effect(id); ok && !counts[id] && clearedByAge(e, clock) {
+			for _, x := range effect.steps {
+				records[x.record] = true
+			}
+		}
+	}
 	for k := range records {
 		open.add(fieldSteps(b.t, k[0], k[1], bookRecord(ctx, d.app, k), bookRecord(ctx, b.base, k)), 1)
 	}
