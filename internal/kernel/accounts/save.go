@@ -300,7 +300,11 @@ func (d Draft) checkHandle(r kernel.Reader, base domain.Account, problems *kerne
 		return err
 	}
 	if other, taken := kernel.Twin(kernel.Accounts, base, next, accounts, sameHandle); taken {
-		problems.Add(string(accountedit.FieldVarName), ProblemHandleTaken, other.Name)
+		if next.VarName == "" { // only a name was typed, so nothing is said about formulas
+			problems.Add(string(accountedit.FieldName), ProblemNameTaken, other.Name)
+		} else {
+			problems.Add(string(accountedit.FieldVarName), ProblemHandleTaken, other.Name)
+		}
 	}
 	return nil
 }

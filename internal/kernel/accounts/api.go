@@ -245,6 +245,7 @@ const (
 	ProblemNegative    = "accounts.problem.negative"
 	ProblemShares      = "accounts.problem.shares"
 	ProblemHandleTaken = "accounts.problem.handleTaken"
+	ProblemNameTaken   = "accounts.problem.nameTaken" // the same without a formula name; its argument is the other account
 	ProblemCustom      = "accounts.problem.custom"
 	// ProblemRateKind means booked interest exists and the rate changed without saying whether the
 	// old rate was wrong or the rate changed on a day.

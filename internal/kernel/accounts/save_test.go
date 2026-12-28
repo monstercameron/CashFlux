@@ -4,6 +4,7 @@ package accounts_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -144,9 +145,13 @@ func TestAccountFormRefusesWhatCannotBeRight(t *testing.T) {
 	}{
 		"nothing filled in": {func(d *accounts.Draft) { d.Details = accountedit.Details{}; d.OwnerID = "ana" },
 			[]string{"name=accounts.problem.missing", "currency=accounts.problem.missing", "type=accounts.problem.unusable"}},
-		"unknown owner": {func(d *accounts.Draft) { d.OwnerID = "bob" }, []string{"owner=accounts.problem.unusable"}},
-		"no owner":      {func(d *accounts.Draft) { d.OwnerID = "" }, []string{"ownerId=accounts.problem.unusable"}},
-		"name in use":   {func(d *accounts.Draft) { d.Name = "Savings" }, []string{"var-name=accounts.problem.handleTaken"}},
+		"unknown owner":       {func(d *accounts.Draft) { d.OwnerID = "bob" }, []string{"owner=accounts.problem.unusable"}},
+		"no owner":            {func(d *accounts.Draft) { d.OwnerID = "" }, []string{"ownerId=accounts.problem.unusable"}},
+		"name in use":         {func(d *accounts.Draft) { d.Name = "Savings" }, []string{"name=accounts.problem.nameTaken"}},
+		"formula name in use": {func(d *accounts.Draft) { d.VarName = "savings" }, []string{"var-name=accounts.problem.handleTaken"}},
+		"owes too much to count": {func(d *accounts.Draft) {
+			d.Type, d.Opening, d.Start = domain.TypeLoan, money.Money{}, &accounts.Start{Amount: usd(math.MinInt64), Owed: true}
+		}, []string{"opening=accounts.problem.tooLarge"}},
 		"other currency": {func(d *accounts.Draft) { d.Opening = money.New(1, "EUR") },
 			[]string{"opening=accounts.problem.unusable"}},
 		"score":        {func(d *accounts.Draft) { d.Liquidity = 101 }, []string{"liquidity=accounts.problem.range"}},

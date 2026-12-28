@@ -32,6 +32,7 @@
 		"accounts.problem.fileUnnamed": "Ese archivo no tiene nombre, así que no se puede adjuntar.",
 		"accounts.problem.futureBalance": "Elige hoy o un día anterior.",
 		"accounts.problem.groupName": "Pon un nombre al grupo.",
+		"accounts.problem.nameTaken": "El nombre es igual o casi igual al de la cuenta %s. Elige otro.",
 		"accounts.problem.handleTaken": "La cuenta %s ya usa este nombre para fórmulas. Elige otro.",
 		"accounts.problem.hasSales": "En esta cuenta se vendieron inversiones, y tus impuestos necesitan esas ventas. Archívala para conservarlas, o deshaz antes las ventas.",
 		"accounts.problem.hasTransactions": "Esta cuenta todavía tiene movimientos. Archívala para conservar el historial, o mueve o elimina antes esos movimientos.",

@@ -20,6 +20,7 @@ var accounts = texts{
 	"accounts.problem.negative":         "This cannot be less than zero.",
 	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",
 	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",
+	"accounts.problem.nameTaken":        "The name is the same as that of the account %s, or almost. Pick another one.",
 	"accounts.problem.custom":           "Check the value of %s.",
 	"accounts.problem.rateKind":         "Choose whether the old rate was wrong or the rate changed.",
 	"accounts.problem.currencyFixed":    "The currency cannot change, because something counts in it, such as an entry, a bill, a rule or a workflow. Remove that first.",
