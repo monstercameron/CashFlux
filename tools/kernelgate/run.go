@@ -59,12 +59,18 @@ func isFailLine(line string) bool {
 }
 
 // failure returns the part of a test run that says what went wrong: a data race from its start,
-// because its cause stands first, and otherwise all failing test/package lines first followed by
+// because its cause stands first, with all other failing lines after it, and otherwise all failing test/package lines first followed by
 // the remaining non-passing lines (cut to start and end when long).
 func failure(out string) []string {
 	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
 		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
-		return append(race[:min(len(race), 80)], tail(out, 15)...)
+		race = race[:min(len(race), 80):min(len(race), 80)]
+		for _, line := range tail(out, math.MaxInt) {
+			if isFailLine(line) && !slices.Contains(race, line) {
+				race = append(race, line)
+			}
+		}
+		return append(race, tail(out, 15)...)
 	}
 	var lines, fails, rest []string
 	for _, line := range tail(out, math.MaxInt) {

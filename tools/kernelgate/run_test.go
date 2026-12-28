@@ -29,6 +29,16 @@ func TestAFailureIsNotHiddenByThePackagesAfterIt(t *testing.T) {
 	if len(got) < 3 || got[0] != "--- FAIL: TestHidden (0.01s)" || got[1] != "FAIL\tcashflux/websync\t1.0s" || got[2] != "FAIL" {
 		t.Errorf("hidden fail lines lost: %v", got[:min(len(got), 6)])
 	}
+	race := "FAIL\tcashflux/before\t1.0s\nWARNING: DATA RACE\n" + strings.Repeat("  frame\n", 200) + "--- FAIL: TestRace (0.01s)\nFAIL\tcashflux/webui\t9.0s\n" + fine + "FAIL\n"
+	raced := failure(race)
+	if raced[0] != "WARNING: DATA RACE" {
+		t.Errorf("the race does not stand first: %v", raced[0])
+	}
+	for _, line := range []string{"FAIL\tcashflux/before\t1.0s", "--- FAIL: TestRace (0.01s)", "FAIL\tcashflux/webui\t9.0s"} {
+		if !slices.Contains(raced, line) {
+			t.Errorf("a race hides %q", line)
+		}
+	}
 }
 
 func TestWhoUsesAChangedPackage(t *testing.T) {
