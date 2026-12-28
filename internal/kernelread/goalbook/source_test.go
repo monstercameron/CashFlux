@@ -31,7 +31,7 @@ var allowed = map[string]string{
 	"internal/kernel/budgets/choices.go": theName, "internal/kernel/budgets/forms.go": theName, "internal/kernel/budgets/why.go": theName,
 	"internal/kernel/duplicates/books.go": theName, "internal/kernel/categories/kinds.go": theName, "internal/kernel/goals/debts.go": theName, "internal/kernel/help/service.go": theName,
 	"internal/kernel/recurring/detail.go": theName, "internal/kernel/search/service.go": theName, "internal/kernel/tasks/hooks.go": theName,
-	"internal/kernel/tasks/rows.go": theName, "internal/kernel/tasks/sections.go": theName, "internal/kernel/tasks/view.go": theName,
+	"internal/kernel/tasks/sections.go": theName, "internal/kernel/tasks/view.go": theName,
 	"internal/kernel/transactions/details.go": theName, "internal/kernelread/fileuse/fileuse.go": theName,
 	"internal/kernelread/neededrates/neededrates.go": theName,
 	"internal/kernel/goals/proposal.go":              theStamp, "internal/kernel/goals/detail.go": theStamp, "internal/kernel/assistant/proposal.go": theStamp,
