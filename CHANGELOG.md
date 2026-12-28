@@ -69,6 +69,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A new password has 12 to 72 characters. Letters with accents, other alphabets and emoji take the room of two or more.
 - One agent for taste stays through all page rounds and keeps the pages consistent with each other.
 - "Move money" fills in the amount for an overdrawn account on Debt and Fix my finances too.
 - Activity names the bill that was marked as paid or left out, and the search and the filter for bills find it.
@@ -167,6 +168,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- "Last seen" of a device is in local time.
+- Why the server's copy could not be deleted stands beside "Delete copy" and no longer covers it.
+- Settings no longer says "Only on this device" above "All records are synced."
+- A password change whose answer was lost is finished when the person saves again.
+- A new password, the end of the other sign-ins and the new recovery code are saved together or not at all.
+- A password that is too long is refused in words.
+- A sign-in that is ended counts no longer from the next request on.
 - Health, Credit and Studio show the same share of the card limits, also for cards in weak currencies and above 100 %.
 - "Card limits in use" on Health counts credit cards only.
 - A small monthly bill in another currency no longer counts as the payment of a card.

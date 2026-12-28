@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Ended sign-ins and new passwords
+The server looks up the stored sign-in on each request, in one place, with one small query; open streams ask before each message. That made
+a lost answer to a password change visible at once, so the app now finishes such a change itself. A changed password, the ended sign-ins and
+the remembered answer are one transaction. The reason for a failed deletion belongs to the page and not to its row, because sync is off while
+the server is asked and the row is drawn anew.
+
 ## 2026-12-28: The first known day, tax losses and one share of the limits
 `BalanceAsOf` had two meanings: the last confirmation and the first known day. `KnownSince` has the second one now. Older households are not
 rewritten on reading, because Undo compares whole records; the day is worked out each time. The loss limit depends on the return, and losses
