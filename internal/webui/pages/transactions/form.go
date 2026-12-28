@@ -106,6 +106,7 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 	}
 	o := design.EditorOpts[entry]{
 		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: closeForm,
+		Brought:   !existing && p.rc.PeekQuery(lineKey) != "",
 		SaveLabel: kit.Msg("web.transactions.add"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			if savedRefund.Get(t) {

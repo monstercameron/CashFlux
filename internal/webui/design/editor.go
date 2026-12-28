@@ -50,6 +50,9 @@ type EditorOpts[T any] struct {
 	// Suggested says that Initial is only a proposal and nobody's record. When another one is due while
 	// somebody fills in the form, it says so and asks nothing.
 	Suggested bool
+	// Brought says that Initial holds what somebody typed elsewhere, such as in a QuickAdd, and that is
+	// saved nowhere yet. The form then warns before it is lost, although nothing was changed in it.
+	Brought   bool
 	SaveLabel kit.Text
 	Saved     kit.Text
 	// Remove deletes the open record. Leave it out for a new one.
@@ -106,7 +109,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		},
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, headingLevel: o.HeadingLevel,
-		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
+		brought: o.Brought, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
@@ -132,6 +135,7 @@ type editor struct {
 	saved, removed                      kit.Text
 	links, actions                      []widgets.Action
 	saysFirst, history, final, closes   bool
+	brought                             bool
 	headingLevel                        int
 	close, giveUp                       func()
 }
@@ -145,7 +149,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	blocking := func(t *rx.Track) bool { return submitting.Get(t) && !slowSave.Get(t) }
 	holdDrawerClose(ctx, blocking)
-	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
+	GuardDirty(ctx, func(t *rx.Track) bool { return (e.brought || e.dirty(t)) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
 	drawn := false
 	rx.WatchSync(ctx, func(t *rx.Track) {

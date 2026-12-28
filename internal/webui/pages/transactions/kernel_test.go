@@ -106,6 +106,23 @@ func TestWithoutAnAccount(t *testing.T) {
 	}
 }
 
+// The line is saved nowhere when the form takes it over, so Escape must not lose it without a question.
+// Nobody answers the question here, and the form stays.
+func TestTheFormKeepsTheLineItWasOpenedWith(t *testing.T) {
+	s := real(t, household(t), "/transactions?open=line")
+	s.User.Type(s.Find("textbox", "What did you pay?"), "42 Corner Market yesterday")
+	press(t, s, "More details")
+	s.WaitFor("the form", has(s, "Which way?"))
+	if got := s.Field("Amount").Value(); got != "42.00" {
+		t.Errorf("the form starts with %q", got)
+	}
+	s.User.Press(s.Field("Amount"), "Escape")
+	s.Flush()
+	if !has(s, "Which way?")() {
+		t.Fatal("Escape closed the form and lost the line")
+	}
+}
+
 // Money can move between two accounts, not within one.
 func TestWithOneAccount(t *testing.T) {
 	app := webuitest.New(t)

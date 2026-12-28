@@ -75,7 +75,7 @@ func (p *todo) adding(ctx context.Context, open record) h.Node {
 		draft.Title, draft.Notes = p.rc.PeekQuery(titleKey), p.rc.PeekQuery(noteKey)
 	}
 	if open.reading.Fields.Title != "" {
-		draft.Fields = understood(draft.Fields, open.reading)
+		draft.Fields, o.Brought = understood(draft.Fields, open.reading), true
 	}
 	o.Initial, o.Fields = draft.Fields, p.fields(ctx, draft.Fields, open.members)
 	return design.Editor(ctx, o)

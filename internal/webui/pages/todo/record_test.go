@@ -42,6 +42,12 @@ func TestQuickAdd(t *testing.T) {
 	if got := s.Field("Day").Value(); got != "2026-03-20" {
 		t.Errorf("the form starts on %q", got)
 	}
+	// The line is saved nowhere yet. Nobody answers the question here, so the form stays.
+	s.User.Press(s.Field("What needs doing"), "Escape")
+	s.Flush()
+	if closed(s)() {
+		t.Error("Escape closed the form and lost the line")
+	}
 }
 
 func TestQuickAddEmptyShowsMessage(t *testing.T) {
