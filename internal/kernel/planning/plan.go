@@ -103,7 +103,7 @@ func (o outlook) project(p domain.Plan) (Plan, error) {
 // they were.
 func (o outlook) household(out *Plan, p domain.Plan, first time.Time) error {
 	out.Missing = o.now.Missing
-	usual, over := []int64(nil), monthsBetween(first, o.Today)
+	usual, over := []int64(nil), dateutil.MonthsBetween(first, o.Today)
 	if o.pace != nil {
 		usual, out.Missing = []int64{o.pace.Kept.Amount}, together(out.Missing, o.pace.Missing)
 	}

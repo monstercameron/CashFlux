@@ -53,11 +53,6 @@ func together(lists ...[]string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists...))))
 }
 
-// monthsBetween counts the months from one to another, and is negative when that one is earlier.
-func monthsBetween(from, to time.Time) int {
-	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
-}
-
 // monthEnd returns the last day of the month that lies some months after another.
 func monthEnd(month time.Time, after int) time.Time {
 	return dateutil.AddMonths(dateutil.MonthStart(month), after+1).AddDate(0, 0, -1)

@@ -242,7 +242,7 @@ func (d PlanDraft) months(out *domain.Plan, today time.Time, problems *kernel.Pr
 		field string
 		day   time.Time
 	}{{"from", d.From}, {"to", d.To}} {
-		away := monthsBetween(today, day.day)
+		away := dateutil.MonthsBetween(today, day.day)
 		if day.day.IsZero() || day.field == "from" && (away < -mostMonths || away > mostMonths) {
 			problems.Add(day.field, ProblemMonth)
 			reachable = false
@@ -252,7 +252,7 @@ func (d PlanDraft) months(out *domain.Plan, today time.Time, problems *kernel.Pr
 		return
 	}
 	out.From = dateutil.MonthStart(d.From)
-	switch out.HorizonMonths = monthsBetween(d.From, d.To) + 1; {
+	switch out.HorizonMonths = dateutil.MonthsBetween(d.From, d.To) + 1; {
 	case out.HorizonMonths < 1:
 		problems.Add("to", ProblemOrder)
 	case out.HorizonMonths > mostMonths:
@@ -329,7 +329,7 @@ func (d PlanDraft) once(out *domain.Plan, base string, problems *kernel.Problems
 		if once.GoesOut {
 			item.Amount = -item.Amount
 		}
-		item.Month = monthsBetween(out.From, once.Day) + 1
+		item.Month = dateutil.MonthsBetween(out.From, once.Day) + 1
 		if !out.From.IsZero() && (once.Day.IsZero() || item.Month < 1 || item.Month > out.HorizonMonths) {
 			problems.Add(field+"day", ProblemOutside)
 		}

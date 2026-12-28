@@ -14,8 +14,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/inflation"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -97,7 +99,7 @@ func (s service) retirement(r kernel.Reader, try *Assumptions) (Retirement, erro
 	if err != nil {
 		return out, err
 	}
-	if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
+	if out.KeptYear, err = keptYear(r, transactions, accounts, kernelread.Rates(household), out.Today); err != nil {
 		return out, err
 	}
 	if err := out.work(with, base); err != nil {
@@ -125,16 +127,12 @@ func (o *Retirement) lower(with assumed, base string) error {
 }
 
 // keptYear adds up what was kept in the last twelve whole months.
-func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, today time.Time) (*money.Money, error) {
-	household, err := kernel.Settings(r)
-	if err != nil {
-		return nil, err
-	}
+func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, today time.Time) (*money.Money, error) {
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
 	}
-	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, kernelread.Rates(household), today, yearMonths)
+	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, rates, today, yearMonths)
 	if err != nil || year.Months < yearMonths || len(year.Missing) > 0 {
 		return nil, err
 	}
@@ -217,7 +215,7 @@ func (o *Retirement) assume(stored storedAssumptions, try *Assumptions, base str
 		}
 		o.Used = *try
 		o.Used.Stamp = saved.Stamp
-		none, usual, prices := money.Zero(base), int(retirement.DefaultReturnPct*100), 300
+		none, usual, prices := money.Zero(base), int(retirement.DefaultReturnPct*100), int(inflation.DefaultRatePct*100)
 		if o.Used.Added == nil {
 			o.Used.Added = &none
 		}
