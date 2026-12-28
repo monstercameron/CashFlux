@@ -218,6 +218,9 @@ type Does struct {
 	Tags                   []string
 	Rename                 string
 	Reviewed, LeaveOut     bool
+	// MoneyBack is only there for a transaction: it came in and goes into a category for spending, so it counts
+	// as money back and as income no longer.
+	MoneyBack bool
 }
 
 // TroubleKind says what is wrong with a rule.

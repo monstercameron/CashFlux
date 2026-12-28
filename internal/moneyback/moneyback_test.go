@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -107,5 +108,36 @@ func TestMove(t *testing.T) {
 	}
 	if _, err := moneyback.Read("{"); err == nil {
 		t.Error("a broken value was read")
+	}
+}
+
+// Every way to file a payment asks File, so this table is what a person can rely on.
+func TestFile(t *testing.T) {
+	in, out := money.New(12_00, "USD"), money.New(-12_00, "USD")
+	card := domain.Account{ID: "card", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed}
+	oldCard := domain.Account{ID: "old", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}
+	for name, c := range map[string]struct {
+		before  domain.Transaction
+		account domain.Account
+		to      string
+		want    bool
+	}{
+		"in, for spending":                       {domain.Transaction{Amount: in}, domain.Account{}, "shop", true},
+		"in, for income":                         {domain.Transaction{Amount: in}, domain.Account{}, "salary", false},
+		"out, for spending":                      {domain.Transaction{Amount: out}, domain.Account{}, "shop", false},
+		"back on a card":                         {domain.Transaction{Amount: in}, card, "shop", true},
+		"a purchase on a debt kept above zero":   {domain.Transaction{Amount: in}, oldCard, "shop", false},
+		"from income to spending":                {domain.Transaction{Amount: in, CategoryID: "salary"}, domain.Account{}, "shop", true},
+		"a person said that it is income":        {domain.Transaction{Amount: in, CategoryID: "shop"}, domain.Account{}, "shop", false},
+		"marked, and no category any more":       {domain.Transaction{Amount: in, CategoryID: "shop", MoneyBack: true}, domain.Account{}, "", true},
+		"a category that is gone says nothing":   {domain.Transaction{Amount: in}, domain.Account{}, "gone", false},
+		"a transfer":                             {domain.Transaction{Amount: in, TransferAccountID: "savings"}, domain.Account{}, "shop", false},
+		"the correction of a balance is no back": {domain.Transaction{Amount: in, BalanceCheckpointAt: time.Unix(1, 0)}, domain.Account{}, "shop", false},
+	} {
+		got := c.before
+		moneyback.File(&got, c.to, c.account, kinds)
+		if got.CategoryID != c.to || got.MoneyBack != c.want {
+			t.Errorf("%s: got category %q, money back %v, want %q, %v", name, got.CategoryID, got.MoneyBack, c.to, c.want)
+		}
 	}
 }

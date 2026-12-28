@@ -238,6 +238,7 @@ func (e *example) EditLine(_ context.Context, id string, edit documents.LineEdit
 		line.ID, line.Day, line.Text, line.Amount, line.FromAccountID = edit.ID, edit.Day, edit.Text, edit.Amount, edit.FromAccountID
 		line.CategoryID, line.Category = edit.CategoryID, nameOf(exampleCategories, edit.CategoryID)
 		line.ProposedCategoryID, line.ProposedCategory = "", ""
+		line.MoneyBack = s.MoneyBack(edit) && !edit.AsIncome
 		line.State, line.Doubt, line.Problem = documents.StateNew, "", ""
 		s.put(line)
 		return nil

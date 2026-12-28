@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/quickline"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
@@ -98,7 +99,7 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, *
 		probe := domain.Transaction{Payee: draft.Payee, Desc: draft.Payee, Amount: draft.signed()}
 		if filer.Decide(probe).By(rules.SetsCategory) == nil {
 			draft.CategoryID = b.unambiguousCategory(draft.Payee, draft.ComesIn)
-			draft.MoneyBack = draft.ComesIn && b.category[draft.CategoryID].Kind == domain.KindExpense
+			draft.MoneyBack = moneyback.Marked(false, draft.ComesIn, draft.CategoryID, b.kinds)
 		}
 	}
 	return draft, asks, nil

@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var lineCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.documents.line.noCategory":     "No category",
+		"web.documents.line.moneyBack":      "Money back",
 		"web.documents.line.proposed":       "Suggested: {category}",
 		"web.documents.line.same":           "Same as {name}?",
 		"web.documents.line.transfer":       "Transfer with {account}?",
@@ -91,13 +92,15 @@ var lineCopy = i18n.Catalog{
 		"web.documents.from.recurring": "From Bills",
 		"web.documents.from.assistant": "By the assistant",
 
-		"web.documents.form":            "Change this line",
-		"web.documents.form.day":        "Day",
-		"web.documents.form.text":       "Text",
-		"web.documents.form.amount":     "Amount",
-		"web.documents.form.amountHelp": "With a minus when the money left the account.",
-		"web.documents.form.category":   "Category",
-		"web.documents.form.from":       "Paid from",
-		"web.documents.form.save":       "Save line",
+		"web.documents.form":               "Change this line",
+		"web.documents.form.day":           "Day",
+		"web.documents.form.text":          "Text",
+		"web.documents.form.amount":        "Amount",
+		"web.documents.form.amountHelp":    "With a minus when the money left the account.",
+		"web.documents.form.category":      "Category",
+		"web.documents.form.moneyBack":     "Money back",
+		"web.documents.form.moneyBackHelp": "It lowers what you spent in this category. Switch it off if it is income.",
+		"web.documents.form.from":          "Paid from",
+		"web.documents.form.save":          "Save line",
 	},
 }

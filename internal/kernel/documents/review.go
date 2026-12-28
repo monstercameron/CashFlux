@@ -117,7 +117,7 @@ func (s service) Review(ctx context.Context, importID string) (Review, error) {
 func (c compared) review(in *imported, canEdit bool) Review {
 	out := Review{
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
-		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
+		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(), MoneyBackIn: c.world.moneyBackIn(c.account),
 		Check: c.balances(in).check(c.account), Columns: c.columns(),
 		NotCompared: in.unchecked(c.account), LeftOut: in.leftOut(), ReadsAgain: in.readsAgain(),
 	}
@@ -192,6 +192,18 @@ func (w *world) categories() []Choice {
 	return out
 }
 
+// moneyBackIn returns the categories in which money that comes into an account is money back.
+func (w *world) moneyBackIn(account domain.Account) []string {
+	var out []string
+	for _, c := range w.categories() {
+		t := domain.Transaction{AccountID: account.ID, Amount: money.New(1, account.Currency)}
+		if w.under(&t, c.ID); t.IsMoneyBack() {
+			out = append(out, c.ID)
+		}
+	}
+	return out
+}
+
 // columns lists the columns of a table with what they are read as.
 func (c compared) columns() []FileColumn {
 	if c.said.source.Separator == 0 || len(c.said.source.Lines) == 0 {
@@ -237,7 +249,7 @@ func (c compared) line(v verdict) Line {
 	}
 	switch v.state {
 	case StateNew:
-		out.CategoryID = v.plan.CategoryID
+		out.CategoryID, out.MoneyBack = v.plan.CategoryID, v.plan.IsMoneyBack()
 		if out.CategoryID == "" && v.line.ProposedID != "" {
 			if cat, ok := c.world.category[v.line.ProposedID]; ok {
 				out.ProposedCategoryID, out.ProposedCategory = cat.ID, cat.Name
@@ -344,7 +356,7 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 				return Details{}, err
 			}
 			if there {
-				shown.TransactionID, shown.CategoryID = t.ID, t.CategoryID
+				shown.TransactionID, shown.CategoryID, shown.MoneyBack = t.ID, t.CategoryID, t.IsMoneyBack()
 				shown.Category = categories[t.CategoryID].Name
 			}
 		}

@@ -282,6 +282,7 @@ func (s service) EditLine(ctx context.Context, importID string, e LineEdit) (ker
 		l.Edit = &edit{Day: dateutil.CalendarDayUTC(e.Day), Text: strings.Join(strings.Fields(e.Text), " "), Amount: e.Amount.Amount}
 		category := e.CategoryID
 		l.CategoryID, l.ProposedID, l.FromID, l.Decided = &category, "", e.FromAccountID, nil
+		l.AsIncome = e.AsIncome && Review{MoneyBackIn: w.moneyBackIn(account)}.MoneyBack(e)
 		return nil
 	})
 }
@@ -348,6 +349,9 @@ func (s service) Categorize(ctx context.Context, importID, categoryID string, li
 				if v, ok := verdicts[id]; ok && !domain.CategoryFits(cat.Kind, v.booked > 0, false) {
 					return refuse("category", ProblemCategory)
 				}
+			}
+			if l.CategoryID == nil || *l.CategoryID != categoryID {
+				l.AsIncome = false // what somebody said about the category before
 			}
 			l.CategoryID, l.ProposedID = &categoryID, ""
 		}

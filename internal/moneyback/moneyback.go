@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-// Package moneyback holds the rule that money back has no income category, whole or in a part of a split.
-// Money back lowers the spending of its category, so $100 of salary would show as -$100 spent under Salary.
+// Package moneyback holds the two rules about money back and categories.
 //
-// The rule is kept wherever a payment can change: by a reaction of internal/kernel/transactions after every
+// Money that comes in under a category for spending is money back, whoever or whatever files it there, until a
+// person says that it is income. Marked and File keep this rule. A payment that is filed already keeps its mark.
+//
+// Money back has no income category, whole or in a part of a split. It lowers the spending of its category, so
+// $100 of salary would show as -$100 spent under Salary. This rule is kept wherever a payment can change: by a reaction of internal/kernel/transactions after every
 // command, by internal/store when a household is opened or restored, and by internal/syncengine for what
 // another device sends. What was taken off is remembered, and comes back when the mark goes or when the
 // category is one for spending again.
@@ -79,6 +82,30 @@ func KindsOf(categories []domain.Category) Kinds {
 		income[c.ID] = c.Kind == domain.KindIncome
 	}
 	return func(id string) (bool, bool) { is, there := income[id]; return is, there }
+}
+
+// Marked reports whether money under a category is marked as money back: what comes in under one for spending is,
+// and what comes in under one for income is not. Without a category that exists, the mark stays as it was.
+func Marked(was, comesIn bool, categoryID string, kinds Kinds) bool {
+	income, exists := kinds(categoryID)
+	if !comesIn {
+		return false
+	}
+	return was && !exists || exists && !income
+}
+
+// File puts a whole payment of an account under a category and marks it as Marked says. One that is there
+// already stays as it is, because a person may have said that it is income. A transfer and the correction of a
+// balance get no mark, and neither does a payment of a debt that still keeps what is owed above zero: there a
+// purchase is above zero (package debtsign).
+func File(t *domain.Transaction, categoryID string, account domain.Account, kinds Kinds) {
+	if t.CategoryID == categoryID {
+		return
+	}
+	t.CategoryID = categoryID
+	if t.TakesCategory() && account.InflowSign() > 0 {
+		t.MoneyBack = Marked(t.MoneyBack, t.Amount.IsPositive(), categoryID, kinds)
+	}
 }
 
 // Wrong reports whether a payment is money back under an income category.

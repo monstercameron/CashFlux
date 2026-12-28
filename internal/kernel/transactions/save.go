@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 	"github.com/monstercameron/CashFlux/internal/txnprov"
@@ -83,7 +84,7 @@ func (b *books) filled(d Draft) (domain.Transaction, error) {
 			return t, err
 		}
 		if suggested != nil && suggested.Sure {
-			t.CategoryID = suggested.CategoryID
+			b.file(&t, suggested.CategoryID)
 		}
 	}
 	return t, nil
@@ -216,6 +217,23 @@ func (b *books) notOffered(id string, t domain.Transaction) string {
 		return ProblemDirection
 	}
 	return code
+}
+
+// kinds says of a category what it is for.
+func (b *books) kinds(id string) (income, exists bool) {
+	category, exists := b.category[id]
+	return category.Kind == domain.KindIncome, exists
+}
+
+// file puts a payment under a category, whole, and marks what comes in under one for spending as money back.
+// A refund that is linked with its purchase needs no mark.
+func (b *books) file(t *domain.Transaction, categoryID string) {
+	t.Splits = nil
+	if domain.IsRefund(b.links, t.ID) {
+		t.CategoryID = categoryID
+		return
+	}
+	moneyback.File(t, categoryID, b.account[t.AccountID], b.kinds)
 }
 
 func (b *books) kindsFor(t domain.Transaction) []domain.CategoryKind {

@@ -808,3 +808,33 @@ func mend(t *testing.T, f *kerneltest.Fixture, table string) {
 		t.Fatal(err)
 	}
 }
+
+// A rule for past payments that files a refund under spending also takes it out of the income. The trial says
+// so before, and Undo gives it back.
+func TestFilePastMarksMoneyBack(t *testing.T) {
+	f, api := household(t)
+	back := spent("back", today, "Uber", "", 1)
+	back.Amount = money.New(12_00, back.Amount.Currency)
+	kerneltest.Seed(t, f, kernel.Transactions, back)
+	past := rules.Past{How: rules.Fill, RuleID: "uber"}
+	trial := must[rules.PastTrial](t)(api.TryPast(t.Context(), past))
+	said := false
+	for _, change := range trial.List {
+		if change.Does.MoneyBack != (change.Transaction.ID == "back") {
+			t.Errorf("the trial says %+v", change)
+		}
+		said = said || change.Does.MoneyBack
+	}
+	if !said {
+		t.Error("the trial does not say that a payment is money back from now on")
+	}
+	before := f.Store.Dump()
+	receipt := must[kernel.Receipt](t)(api.FilePast(t.Context(), past))
+	if got := stored(t, f, "back"); got.CategoryID != "ride" || !got.MoneyBack {
+		t.Errorf("filed: %+v", got)
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), receipt))
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("Undo left something behind")
+	}
+}

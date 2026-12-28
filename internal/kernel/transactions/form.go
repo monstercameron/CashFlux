@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 )
 
 // payeeLimit is how many payees a form offers.
@@ -312,11 +313,11 @@ func (f Form) SetDirection(d *Draft, comesIn bool) {
 
 // SetCategory files a draft. Money that comes in under a category for spending is money back until
 // somebody says otherwise, so that no refund counts as income by accident, and under one for income it is
-// none. A refund that is linked with its purchase needs no mark.
+// none (moneyback.Marked). A refund that is linked with its purchase needs no mark.
 func (f Form) SetCategory(d *Draft, categoryID string) {
 	d.CategoryID = categoryID
-	if d.ComesIn && categoryID != "" && !f.IsRefund {
-		d.MoneyBack = f.spends(categoryID)
+	if !f.IsRefund {
+		d.MoneyBack = moneyback.Marked(d.MoneyBack, d.ComesIn, categoryID, func(id string) (bool, bool) { return !f.spends(id), id != "" })
 	}
 }
 

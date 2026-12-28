@@ -494,3 +494,15 @@ func TestALimitIsInTheMainCurrency(t *testing.T) {
 		t.Errorf("undo: %v", err)
 	}
 }
+
+// A workflow that filed a refund under a category for spending left it as income.
+func TestAWorkflowMarksMoneyBack(t *testing.T) {
+	f, _ := household(t, flow("sort", workflow.TriggerTxnAdded, does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "fun"})))
+	put(t, f, kernel.Transactions, purchase("back", "Shop", 1500))
+	put(t, f, kernel.Transactions, purchase("bought", "Shop", -1500))
+	for id, want := range map[string]bool{"back": true, "bought": false} {
+		if got := find(t, f, kernel.Transactions, id); got.CategoryID != "fun" || got.MoneyBack != want {
+			t.Errorf("%s: %+v, want money back %v", id, got, want)
+		}
+	}
+}

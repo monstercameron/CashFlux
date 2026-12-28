@@ -69,7 +69,8 @@ func (b *books) fileOld(tx *kernel.Tx) (filed, left int, err error) {
 			continue
 		}
 		// The old quick entry called everything looked at, but nobody has seen this category.
-		t.CategoryID, t.Filing, t.Reviewed = sure.CategoryID, domain.FiledByApp, false
+		b.file(&t, sure.CategoryID)
+		t.Filing, t.Reviewed = domain.FiledByApp, false
 		if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
 			return 0, 0, err
 		}

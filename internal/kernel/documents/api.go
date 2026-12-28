@@ -30,6 +30,7 @@ package documents
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -283,6 +284,11 @@ const (
 	ColumnIn     Column = "in"
 )
 
+// MoneyBack reports whether a line as it is filled in is booked as money back, unless AsIncome says otherwise.
+func (r Review) MoneyBack(e LineEdit) bool {
+	return e.Amount != nil && e.Amount.IsPositive() && e.FromAccountID == "" && slices.Contains(r.MoneyBackIn, e.CategoryID)
+}
+
 // FileColumn is a column of the file: its heading, or its first value when it has none.
 type FileColumn struct {
 	Name string
@@ -303,6 +309,9 @@ type Review struct {
 	Columns              []FileColumn
 	ColumnsOpen          bool
 	Accounts, Categories []Choice
+	// MoneyBackIn has the ids of the Categories in which money that comes in is money back: those for spending. It
+	// is empty for a debt that still keeps what is owed above zero.
+	MoneyBackIn []string
 	// NoCategory is how many new lines have no category.
 	NoCategory int
 	// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
@@ -410,6 +419,9 @@ type Line struct {
 	TookBack *TookBack
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
+	// MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what
+	// was spent there and is no income. LineEdit.AsIncome says otherwise.
+	MoneyBack bool
 	// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
 	// accepted yet. A proposal is never booked until a person accepts or chooses it.
 	ProposedCategoryID, ProposedCategory string
@@ -491,6 +503,9 @@ type LineEdit struct {
 	Text                      string
 	Amount                    *money.Money
 	CategoryID, FromAccountID string
+	// AsIncome books what comes in under a category for spending as income, and not as money back. It says
+	// nothing about any other line.
+	AsIncome bool
 }
 
 // ReceiptSheet is what a receipt says.

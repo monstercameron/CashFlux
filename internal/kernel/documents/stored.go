@@ -137,6 +137,8 @@ type line struct {
 	Edit *edit `json:"edit,omitempty"`
 	// CategoryID is what a person chose, also when that is no category at all.
 	CategoryID *string `json:"category,omitempty"`
+	// AsIncome is set when a person said that a line is income although its category is for spending.
+	AsIncome bool `json:"asIncome,omitempty"`
 	// ProposedID is a category an AI service proposed, not accepted yet.
 	ProposedID string   `json:"proposed,omitempty"`
 	FromID     string   `json:"from,omitempty"`

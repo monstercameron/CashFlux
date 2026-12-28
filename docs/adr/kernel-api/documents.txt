@@ -116,6 +116,7 @@ const UnreadableText
 const Wait
 const Waiting
 const Yes
+func (r Review) MoneyBack(e LineEdit) bool
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
@@ -297,6 +298,9 @@ CalledOff, CalledOffInstring
 TookBack*TookBack
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
+// MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what
+// was spent there and is no income. LineEdit.AsIncome says otherwise.
+MoneyBackbool
 // ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
 // accepted yet. A proposal is never booked until a person accepts or chooses it.
 ProposedCategoryID, ProposedCategorystring
@@ -318,6 +322,9 @@ Daytime.Time
 Textstring
 Amount*money.Money
 CategoryID, FromAccountIDstring
+// AsIncome books what comes in under a category for spending as income, and not as money back. It says
+// nothing about any other line.
+AsIncomebool
 }
 type Lines struct{ Need, New, Here, Left []Line }
 type Offer struct {
@@ -439,6 +446,9 @@ Questions[]Question
 Columns[]FileColumn
 ColumnsOpenbool
 Accounts, Categories[]Choice
+// MoneyBackIn has the ids of the Categories in which money that comes in is money back: those for spending. It
+// is empty for a debt that still keeps what is owed above zero.
+MoneyBackIn[]string
 // NoCategory is how many new lines have no category.
 NoCategoryint
 // TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.

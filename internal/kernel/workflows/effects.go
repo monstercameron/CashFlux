@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -121,6 +122,7 @@ func (e *engine) changeTransaction(effect *workflow.Effect) error {
 		skip(effect, ProblemTransactionGone)
 		return nil
 	}
+	back := txn.MoneyBack
 	if effect.Kind == workflow.ActionSetCategory {
 		h, err := e.household()
 		if err != nil {
@@ -143,12 +145,19 @@ func (e *engine) changeTransaction(effect *workflow.Effect) error {
 			skip(effect, ProblemSplit)
 			return nil
 		}
+		filed := txn
+		moneyback.File(&filed, effect.CategoryID, h.accounts[txn.AccountID], func(id string) (income, exists bool) {
+			category, exists := h.categories[id]
+			return category.Kind == domain.KindIncome, exists
+		})
+		back = filed.MoneyBack
 	}
 	changed, ok := workflow.ChangeTransaction(txn, *effect)
 	if !ok {
 		skip(effect, ProblemAlreadySo)
 		return nil
 	}
+	changed.MoneyBack = back
 	return kernel.Put(e.tx, kernel.Transactions, changed)
 }
 

@@ -34,6 +34,9 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 		out.Note = i18n.T(ctx, "web.documents.line.calledOff", i18n.Str("word", line.CalledOff))
 	case line.Category != "":
 		out.Facts = append(out.Facts, design.Fact{Text: line.Category})
+		if line.MoneyBack {
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.moneyBack")})
+		}
 	case line.ProposedCategory != "":
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))})
 	case line.State == documents.StateNew:

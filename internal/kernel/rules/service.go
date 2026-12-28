@@ -249,7 +249,8 @@ func (h *household) difference(t, filed domain.Transaction) Does {
 			addedTags = append(addedTags, tag)
 		}
 	}
-	out := Does{Tags: addedTags, Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports}
+	out := Does{Tags: addedTags, Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports,
+		MoneyBack: filed.IsMoneyBack() && !t.IsMoneyBack()}
 	if filed.CategoryID != t.CategoryID {
 		out.Category = h.category(filed.CategoryID)
 	}

@@ -60,6 +60,7 @@ func alsoDoes(ctx context.Context, does rules.Does) []string {
 	add(does.Pays.Name != "", say(ctx, "does.pays", i18n.Str("account", does.Pays.Name)))
 	add(does.Reviewed, say(ctx, "does.reviewed"))
 	add(does.LeaveOut, say(ctx, "does.leave"))
+	add(does.MoneyBack, say(ctx, "does.moneyBack"))
 	return out
 }
 
