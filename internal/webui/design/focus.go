@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 )
 
 // Marks on a list's elements. A row has data-row and a group data-group, both with their id. A
@@ -38,6 +39,7 @@ type focusKeeper struct {
 	keys      map[string]func(id string)
 	// onMore expands progressively mounted rows; it returns true if any were still pending.
 	onMore func() bool
+	window rx.Getter[observers.SizeEntry]
 }
 
 // holding is the control that has the focus.
@@ -49,7 +51,7 @@ type holding struct {
 // newFocusKeeper returns what keeps the focus in one list. It comes before the rows, which tell it of their
 // menus; keep then ties it to the element of the list.
 func newFocusKeeper(ctx context.Context, selection *Selection, keys map[string]func(id string)) *focusKeeper {
-	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys}
+	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys, window: observers.ViewportSize(ctx)}
 	if selection != nil {
 		selection.list.set(k.list)
 	}
@@ -124,11 +126,26 @@ func (k *focusKeeper) restore(from *h.ElRef, candidates []place, moved bool) {
 	if from.IsConnected() && !moved {
 		return
 	}
+	if moved && len(candidates) > 1 && k.outOfSight(candidates[0]) {
+		candidates = append(slices.Clone(candidates[1:]), candidates[0])
+	}
 	for _, p := range candidates {
 		if k.focus(p) {
 			return
 		}
 	}
+}
+
+// outOfSight reports that a row went to a place outside of the window. The focus would scroll the page there: a
+// payment that gets its category leaves the ones that need one, and whoever goes on with the next is a thousand
+// pixels further down.
+func (k *focusKeeper) outOfSight(p place) bool {
+	el, window := k.find(p), k.window(rx.Untracked()).Height
+	if el == nil || window <= 0 {
+		return false
+	}
+	at := el.BoundingRect()
+	return at.Top+at.Height <= 0 || at.Top >= window
 }
 
 // focus moves the focus to a place, and reports whether that is there.
@@ -192,8 +209,12 @@ func (k *focusKeeper) watchRowShape(ctx context.Context, id string, shape rx.Get
 
 func (k *focusKeeper) restoreAfterKey(from *h.ElRef, at place, before []place) {
 	body := k.list.Closest("body")
-	if from.IsConnected() && (body == nil || !body.IsConnected() || !focusLost(body)) {
+	known := body != nil && body.IsConnected()
+	if from.IsConnected() && !known || known && !focusLost(body) {
 		return
+	}
+	if k.outOfSight(at) {
+		return // it moved, and keep passes the focus on
 	}
 	candidates := successors(before, k.lastRows.get(), at)
 	k.restore(from, candidates, false)
