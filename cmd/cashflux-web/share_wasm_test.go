@@ -117,3 +117,40 @@ func TestADamagedListOfSharedFilesSaysSoOnce(t *testing.T) {
 		t.Errorf("the next visit: got %+v, %v", got, err)
 	}
 }
+
+// Reading takes a moment for a large file, and the person may leave Documents in it.
+func TestLeavingWhileSharedFilesAreReadKeepsThem(t *testing.T) {
+	raw, err := json.Marshal(pendingShare{
+		Files:   []pendingShareFile{{ID: "a", Name: "a.csv", MIME: "text/csv", AddedAt: time.Now().UnixMilli()}},
+		Refused: []pendingShareRefusal{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := browserSharedStore{}
+	for _, during := range []string{sharePendingPath, "/file-a"} {
+		for name, use := range map[string]func(context.Context) error{
+			"reading":  func(ctx context.Context) error { _, err := store.Read(ctx); return err },
+			"removing": func(ctx context.Context) error { return store.Remove(ctx, nil, []string{"r"}) },
+		} {
+			if name == "removing" && during != sharePendingPath {
+				continue // it reads no file
+			}
+			shareCache(t, map[string]any{sharePendingPath: string(raw), "/file-a": "x"})
+			ctx, leave := context.WithCancel(t.Context())
+			left := js.FuncOf(func(js.Value, []js.Value) any { leave(); return nil })
+			defer left.Release()
+			js.Global().Call("eval", `(path, left) => {
+				const answer = caches.kept.get(path), slow = (how) => async () => { left(); await new Promise((on) => setTimeout(on, 20)); return how() };
+				caches.kept.set(path, { text: slow(answer.text), arrayBuffer: slow(answer.arrayBuffer) });
+			}`).Invoke(during, left)
+			if err := use(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("%s %s: err = %v", name, during, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if got, err := store.Read(t.Context()); err != nil || len(got.Files) != 1 || len(got.Refused) != 0 {
+				t.Errorf("%s %s: the next visit finds %+v, %v", name, during, got, err)
+			}
+		}
+	}
+}

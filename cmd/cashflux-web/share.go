@@ -156,6 +156,9 @@ func (s browserSharedStore) Read(ctx context.Context) (documents.SharedBatch, er
 		return documents.SharedBatch{}, nil
 	}
 	rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
+	if ctx.Err() != nil {
+		return documents.SharedBatch{}, ctx.Err() // the person left the page, which says nothing about the files
+	}
 	pending, ok := pendingShare{}, false
 	if err == nil {
 		pending, ok = parsePendingShare(rawMeta.String())
@@ -224,7 +227,7 @@ func sharedContents(ctx context.Context, cache js.Value, id string) (data []byte
 	}
 	buf, err := awaitValue(ctx, resp.Call("arrayBuffer"))
 	if err != nil {
-		return nil, false, nil
+		return nil, false, ctx.Err() // whoever left the page has not waited for the answer
 	}
 	bytes := js.Global().Get("Uint8Array").New(buf)
 	data = make([]byte, bytes.Get("length").Int())
@@ -254,19 +257,20 @@ func (s browserSharedStore) Remove(ctx context.Context, fileIDs, refusalIDs []st
 		_, _ = awaitValue(ctx, cache.Call("delete", "/file-"+id))
 	}
 	metaResp, err := awaitValue(ctx, cache.Call("match", sharePendingPath))
-	if err != nil || !metaResp.Truthy() {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return err
-	}
-	rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
 	if err != nil {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
 		return err
 	}
-	pending, ok := parsePendingShare(rawMeta.String())
+	pending, ok := pendingShare{}, false
+	if metaResp.Truthy() {
+		rawMeta, err := awaitValue(ctx, metaResp.Call("text"))
+		if err != nil {
+			return err // the next visit finds out whether the list is damaged
+		}
+		pending, ok = parsePendingShare(rawMeta.String())
+	}
 	if !ok {
-		_, _ = awaitValue(ctx, caches.Call("delete", shareCacheName))
-		return nil
+		_, err := awaitValue(ctx, caches.Call("delete", shareCacheName))
+		return err
 	}
 	pending.Files = slices.DeleteFunc(pending.Files, func(f pendingShareFile) bool {
 		return slices.Contains(fileIDs, f.ID)
