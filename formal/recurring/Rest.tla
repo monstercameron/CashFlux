@@ -28,6 +28,8 @@
 (* Somebody can also skip a due date. A payment close to it, a day before  *)
 (* or after here, pays it after all. CheckSkipped gives any other money to *)
 (* the next one: without it that is lost for a due date that asks nothing. *)
+(* internal/repay/rest_model_test.go takes random ways through this        *)
+(* specification and compares Given and Rest with the code.                *)
 (* internal/kernel/apphost/randomtest holds random households in two       *)
 (* currencies against the same rules, also when the amount changes.        *)
 (***************************************************************************)
