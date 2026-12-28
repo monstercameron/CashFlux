@@ -120,8 +120,8 @@ func (a Account) SameDebt(b Account) bool {
 }
 
 // KeepPayment returns the account with the monthly payment that it had before added to the past ones. until is
-// the last day on which that one held. It adds nothing when none was saved, or when no payment day was in the
-// time since the one before it.
+// the last day on which that one held. One of zero says that nobody had saved any, and that any payment was
+// that of its month. It adds nothing when no payment day was in the time since the one before it.
 func (a Account) KeepPayment(before Account, until time.Time) Account {
 	if !a.SameDebt(before) {
 		a.PastPayments = nil
@@ -129,7 +129,7 @@ func (a Account) KeepPayment(before Account, until time.Time) Account {
 	}
 	a.PastPayments = before.PastPayments
 	n := len(before.PastPayments)
-	if a.SamePayment(before) || before.MinPayment.IsZero() {
+	if a.SamePayment(before) {
 		return a
 	}
 	until = dateutil.CalendarDayUTC(until)

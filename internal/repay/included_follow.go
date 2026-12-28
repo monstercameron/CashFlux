@@ -45,55 +45,76 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 		return nil, err
 	}
 	b.lowerParts(were)
-	are, err := b.paidDues()
+	past, deleted := map[dueKey]paidDue{}, map[string]bool{"": true}
+	for _, paid := range were {
+		past[paid.dueKey] = paid
+		if b.Find(paid.entry) < 0 {
+			deleted[paid.entry] = true
+		}
+	}
+	are, taken, err := b.withEntries(past)
 	if err != nil {
 		return nil, err
 	}
-	past := map[dueKey]paidDue{}
-	for _, paid := range were {
-		past[paid.dueKey] = paid
-	}
-	taken := map[string]bool{}
-	for _, paid := range are {
-		taken[paid.entry] = true
-	}
-	for i := range are { // an entry whose payment moved to another month
-		if entry := past[are[i].dueKey].entry; are[i].entry == "" && entry != "" && !taken[entry] && b.Find(entry) >= 0 {
-			are[i].entry, taken[entry] = entry, true
+	drop := func(paid []paidDue) {
+		for _, p := range paid {
+			if p.entry != "" && !taken[p.entry] {
+				done = append(done, b.dropIncluded(p.entry)...)
+			}
 		}
 	}
-	for _, paid := range were {
-		if paid.entry != "" && !taken[paid.entry] {
-			done = append(done, b.dropIncluded(paid.entry)...)
-		}
-	}
+	drop(were)
 	done = append(done, b.dropLeft(left, taken)...)
-	for _, paid := range are {
-		if _, whole := past[paid.dueKey]; paid.entry == "" && whole {
+	// What was booked before a payment says whether it pays the loan off, so the due dates are read again after each.
+	for i := 0; i < len(are); i++ {
+		paid := are[i]
+		var booked []Booked
+		if was, whole := past[paid.dueKey]; paid.entry == "" && whole && deleted[was.entry] {
 			continue // it never had one, or somebody deleted it
 		} else if paid.entry == "" {
-			booked, err := b.bookIncluded(paid, b.includedOn(paid.due), nil)
-			if err != nil {
-				return nil, err
-			}
-			done = append(done, booked...)
-			continue
-		} else if edited[paid.entry] || !asked[paid.entry] && (earliest == "" || max(MonthOf(paid.by.Date), MonthOf(paid.due)) < earliest) {
-			continue
+			booked, err = b.bookIncluded(paid, b.includedOn(paid.due), nil)
+		} else if !edited[paid.entry] && (asked[paid.entry] || earliest != "" && max(MonthOf(paid.by.Date), MonthOf(paid.due)) >= earliest) {
+			booked, err = b.restateIncluded(paid, past, asked[paid.entry])
 		}
-		booked, err := b.restateIncluded(paid, past, asked[paid.entry])
 		if err != nil {
 			return nil, err
 		}
+		if len(booked) == 0 {
+			continue
+		}
 		done = append(done, booked...)
+		before := are
+		if are, taken, err = b.withEntries(past); err != nil {
+			return nil, err
+		}
+		drop(before)
 	}
 	return done, nil
 }
 
-// lowerParts notes the payments that were parts of one: none of them was ever a regular one.
+// withEntries is paidDues, where a due date whose payment moved to another month still has the entry that it had. It
+// also returns the entries that belong to a due date.
+func (b *Book) withEntries(past map[dueKey]paidDue) (paid []paidDue, taken map[string]bool, err error) {
+	if paid, err = b.paidDues(); err != nil {
+		return nil, nil, err
+	}
+	taken = map[string]bool{}
+	for _, p := range paid {
+		taken[p.entry] = true
+	}
+	for i := range paid {
+		if entry := past[paid[i].dueKey].entry; paid[i].entry == "" && entry != "" && !taken[entry] && b.Find(entry) >= 0 {
+			paid[i].entry, taken[entry] = entry, true
+		}
+	}
+	return paid, taken, nil
+}
+
+// lowerParts notes the payments that were parts of one, or only enough to pay the loan off: none of them was ever a
+// regular one.
 func (b *Book) lowerParts(were []paidDue) {
 	for _, paid := range were {
-		if len(paid.from) > 1 {
+		if len(paid.from) > 1 || paid.last {
 			for _, part := range paid.from {
 				b.lower(part.ID)
 			}
@@ -232,7 +253,8 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 			done = append(done, b.dropIncluded(row.ID)...)
 		}
 	}
-	for _, p := range paid {
+	for i := 0; i < len(paid); i++ {
+		p := paid[i]
 		if p.entry != "" || !slices.ContainsFunc(p.from, func(row domain.Transaction) bool { return months[MonthOf(row.Date)] }) {
 			continue
 		}
@@ -240,7 +262,12 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 		if err != nil {
 			return nil, err
 		}
-		done = append(done, booked...)
+		if done = append(done, booked...); len(booked) == 0 {
+			continue
+		}
+		if paid, err = b.paidDues(); err != nil {
+			return nil, err
+		}
 	}
 	return done, nil
 }

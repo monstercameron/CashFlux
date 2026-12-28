@@ -148,13 +148,17 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes
   it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). A part on top counts for
   the next due date, which has its entry with the payment that completes it in its own days. A whole payment on top brings none. A month with a whole
-  payment always has one, for people who pay once a month on any day. The entry follows its payments: an edited, moved or removed part takes it along or
+  payment always has one, for people who pay once a month on any day, unless its due date was paid with the second payment of the month before: then the
+  later one is something extra, and the entry stays where it was booked. The entry follows its payments: an edited, moved or removed part takes it along or
   back, on two devices as well, and one that a person deleted does not come back.
 - **The next payment of a debt that a page shows is the one that will be booked** (`repay.Household.Opening`, the one function, for Loans, Debt and the plan;
   `LoanPages.lean` and `Debt.lean`): what is left of the first due date that is still to be paid, with the interest since the last payment, rounded once,
   and with the taxes and insurance that such a payment books. Interest, taxes and what comes off the debt add up to it. When it does not cover the first
   two, the debt grows by the difference. A month that has its interest already adds none. Debt plans with the amount without taxes and says what is
   paid on top; Pay fills in both. When nobody saved a payment and it follows from the term, a payment of any size is that of its month.
+- **A payment that is named for the first time says nothing about the months before** (`Account.KeepPayment`): any payment was that of its month then, with no
+  taxes in it. The interest of a month that came to nothing because nothing was owed is booked when something is owed there after all, as when a wrong
+  payment is removed (`repay.Book.owedNow`). An entry that a person deleted does not come back.
 - **What is booked for taxes and insurance stays.** A new amount counts from the next payment on and changes no entry (`Account.IncludesOn`). Only a rate that
   the person says held earlier restates the past, and then only the interest. Somebody who typed a wrong amount corrects the entries or the balance.
 - **A split stays when an entry gets another amount** (`txnlinks.WithAmount`, for interest, taxes and insurance of loans, edits, merged duplicates and imports that

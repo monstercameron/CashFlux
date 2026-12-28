@@ -252,13 +252,13 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 		} else if day.Before(today) && !itself {
 			day = today
 		}
-		after, left, err := h.paying(account, rows, day, pays.Amount, i)
+		after, amount, left, err := h.noMore(account, rows, day, pays.Amount, i)
 		if err != nil {
 			return asked{}, err
 		}
 		if left <= 0 {
 			out.ends = dateutil.CalendarDayUTC(bill.Named())
-			all, known, err := h.settling(money.New(pays.Amount+left, account.Currency), bill.Amount.Currency)
+			all, known, err := h.settling(money.New(amount, account.Currency), bill.Amount.Currency)
 			if err != nil {
 				return asked{}, err
 			}
@@ -293,6 +293,24 @@ func (h Household) couldPayOff(account domain.Account, list []bills.Bill) (bool,
 		}
 	}
 	return sum >= payments.owed, nil
+}
+
+// noMore is paying for an amount that is lowered to what pays the debt off. How many taxes and insurance are booked
+// depends on what is paid, so what is left over or missing is taken off or added until nothing is.
+func (h Household) noMore(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, paid, left int64, err error) {
+	after, left, err = h.paying(account, rows, day, amount, n)
+	paid = amount
+	try, off := amount, left
+	for range 6 {
+		if try += off; err != nil || left >= 0 || off == 0 || try <= 0 || try >= amount {
+			break
+		}
+		var with []domain.Transaction
+		if with, off, err = h.paying(account, rows, day, try, n); err == nil && off <= 0 && try < paid {
+			after, paid, left = with, try, off
+		}
+	}
+	return after, paid, left, err
 }
 
 // paying returns the entries of a debt as they are once an amount is paid on a day, and what is owed then. That is

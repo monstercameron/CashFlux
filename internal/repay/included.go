@@ -57,6 +57,8 @@ type paidDue struct {
 	// by is the payment that completed it, and nth how many due dates were completed in the same month before.
 	by  domain.Transaction
 	nth int
+	// last says that it did so because it paid the loan off, and not because it was enough.
+	last bool
 	// from are the payments that were given to it.
 	from []domain.Transaction
 	// entry is the id of the entry for its taxes and insurance, or empty.
@@ -77,7 +79,7 @@ func (b *Book) includedEntry(row domain.Transaction) (key string, ok bool) {
 //
 // Somebody who pays once a month on any day can have two payments in the days of one due date, though. So a month
 // with a whole payment always has one that contains them: when the due date was paid with the second one of the
-// month before, that one was something extra, and else both contain them.
+// month before, this one is something extra, and else both contain them.
 //
 // The regular payment is the one that was saved on that day, or at least what it contains. One that has its entry
 // already counts as regular when it was so once: households raised their payment before the old ones were kept. The
@@ -103,19 +105,22 @@ func (b *Book) paidDues() ([]paidDue, error) {
 	}
 	var out []paidDue
 	extra := map[string][]extraPayment{} // by month
-	for _, share := range shares {
+	for i, share := range shares {
+		others := alsoOn(b, shares[:i])
+		completes := func(row domain.Transaction) bool { // it has its taxes with another due date
+			return slices.ContainsFunc(out, func(p paidDue) bool { return p.by.ID == row.ID })
+		}
 		paid := paidDue{dueKey: dueKey{due: share.due}}
 		for _, id := range share.ids {
 			paid.from = append(paid.from, b.Rows[b.Find(id)])
 		}
-		if share.by != "" {
-			paid.by = b.Rows[b.Find(share.by)]
-		} else if at := slices.IndexFunc(paid.from, func(row domain.Transaction) bool { return b.isLast(row, b.includedOn(share.due)) }); at >= 0 {
-			paid.by = paid.from[at]
-		} else {
+		at := slices.IndexFunc(paid.from, func(row domain.Transaction) bool {
+			return row.ID == share.by || !completes(row) && b.isLast(row, b.includedOn(share.due), others(row))
+		})
+		if at < 0 {
 			continue
 		}
-		at := slices.IndexFunc(paid.from, func(row domain.Transaction) bool { return row.ID == paid.by.ID })
+		paid.by, paid.last = paid.from[at], paid.from[at].ID != share.by
 		for _, row := range paid.from[at+1:] {
 			extra[MonthOf(row.Date)] = append(extra[MonthOf(row.Date)], extraPayment{row, share.due, share.least})
 		}
@@ -128,6 +133,19 @@ func (b *Book) paidDues() ([]paidDue, error) {
 	}
 	b.claim(out, entries)
 	return out, nil
+}
+
+// alsoOn returns how many due dates other payments of the day of one completed.
+func alsoOn(b *Book, shares []dueShare) func(row domain.Transaction) int {
+	return func(row domain.Transaction) int {
+		n := 0
+		for _, share := range shares {
+			if share.by != "" && share.by != row.ID && sameDay(b.Rows[b.Find(share.by)], row) {
+				n++
+			}
+		}
+		return n
+	}
 }
 
 // extraPayment is one in the days of a due date that was paid already, which asks for least.
@@ -148,7 +166,8 @@ func count(paid []paidDue) {
 	}
 }
 
-// monthly gives a month in which a whole payment was made, but no due date completed, that one.
+// monthly gives a month in which a whole payment was made, but no due date completed, one of its own, unless the due
+// date had the second payment of a month.
 func (b *Book) monthly(paid []paidDue, extra map[string][]extraPayment) ([]paidDue, error) {
 	for _, month := range slices.Sorted(maps.Keys(extra)) {
 		if slices.ContainsFunc(paid, func(p paidDue) bool { return MonthOf(p.by.Date) == month }) {
@@ -168,12 +187,10 @@ func (b *Book) monthly(paid []paidDue, extra map[string][]extraPayment) ([]paidD
 			for _, part := range rows[:i+1] {
 				whole.from = append(whole.from, part.Transaction)
 			}
-			if at := slices.IndexFunc(paid, func(p paidDue) bool { return p.due.Equal(row.due) && p.nth > 0 }); at >= 0 {
-				whole.again, paid[at] = false, whole
-			} else {
+			if !slices.ContainsFunc(paid, func(p paidDue) bool { return p.due.Equal(row.due) && p.nth > 0 }) {
 				paid = append(paid, whole)
+				count(paid)
 			}
-			count(paid)
 			break
 		}
 	}
@@ -243,16 +260,26 @@ func (b *Book) shares(pays []domain.Transaction, entries []string) ([]dueShare, 
 		account.PastPayments[i].Amount = atLeast(past.Amount, past.Includes)
 	}
 	account.MinPayment = atLeast(account.MinPayment, account.PaymentIncludes)
-	p := Payments{account: account, onlyOwn: true, regular: map[time.Time]int64{}}
 	dueOf := func(row domain.Transaction) time.Time {
 		return dateutil.MonthStart(dateutil.CalendarDayUTC(row.Date))
 	}
 	if account.DueDayOfMonth > 0 {
-		dueOf = p.dueOf
+		dueOf = (&Payments{account: account}).dueOf
 	}
-	if err := b.once(&p, pays, entries, dueOf); err != nil {
+	out, err := b.give(account, pays, dueOf, nil)
+	if err != nil {
 		return nil, err
 	}
+	regular, err := b.once(account, pays, entries, out, dueOf)
+	if err != nil || len(regular) == 0 {
+		return out, err
+	}
+	return b.give(account, pays, dueOf, regular)
+}
+
+// give is shares with due dates whose regular payment was another one.
+func (b *Book) give(account domain.Account, pays []domain.Transaction, dueOf func(domain.Transaction) time.Time, regular map[time.Time]int64) ([]dueShare, error) {
+	p := Payments{account: account, onlyOwn: true, regular: regular}
 	if account.DueDayOfMonth <= 0 {
 		return b.byMonth(&p, pays, dueOf)
 	}
@@ -278,24 +305,26 @@ func (b *Book) shares(pays []domain.Transaction, entries []string) ([]dueShare, 
 }
 
 // once finds the due dates whose payment was regular once: it has its entry, and is less than what is saved now,
-// but not less than half. A part that others complete is none.
-func (b *Book) once(p *Payments, pays []domain.Transaction, entries []string, dueOf func(domain.Transaction) time.Time) error {
-	sums := map[time.Time]int64{}
+// but not less than half. A part that others complete is none, nor is one on the day on which a due date was
+// completed or the loan paid off: the entry is of that.
+func (b *Book) once(account domain.Account, pays []domain.Transaction, entries []string, given []dueShare, dueOf func(domain.Transaction) time.Time) (map[time.Time]int64, error) {
+	sums, regular := map[time.Time]int64{}, map[time.Time]int64{}
 	for _, row := range pays {
 		due, paid := dueOf(row), b.Stated(row)
-		least := leastOn(p.account, due)
+		least := leastOn(account, due)
 		var err error
 		if sums[due], err = money.Add(sums[due], paid); err != nil {
-			return err
+			return nil, err
 		}
-		if sums[due] < least && paid >= least-paid && !b.lowered[row.ID] && slices.ContainsFunc(entries, func(id string) bool {
+		completes := slices.ContainsFunc(given, func(share dueShare) bool { return share.by != "" && sameDay(b.Rows[b.Find(share.by)], row) }) || b.isLast(row, b.includedOn(due), alsoOn(b, given)(row))
+		if sums[due] < least && paid >= least-paid && !completes && !b.lowered[row.ID] && slices.ContainsFunc(entries, func(id string) bool {
 			entry := b.Rows[b.Find(id)]
 			return sameDay(entry, row) && b.Stated(entry) < 0
 		}) {
-			p.regular[due] = paid
+			regular[due] = paid
 		}
 	}
-	return nil
+	return regular, nil
 }
 
 // dueOf is the due date in whose days a payment falls.

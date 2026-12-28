@@ -162,8 +162,9 @@ func monthBefore(day time.Time) time.Time {
 	return time.Date(day.Year(), day.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 }
 
-// isLast reports whether a payment pays off the loan and what is included on top.
-func (b *Book) isLast(payment domain.Transaction, included int64) bool {
+// isLast reports whether a payment pays off the loan and what is included on top. others is how many due dates other
+// payments of its day completed: the entries of those are owed as well.
+func (b *Book) isLast(payment domain.Transaction, included int64, others int) bool {
 	paid := b.Stated(payment)
 	if included <= 0 || paid <= included {
 		return false
@@ -171,7 +172,11 @@ func (b *Book) isLast(payment domain.Transaction, included int64) bool {
 	day := dateutil.CalendarDayUTC(payment.Date)
 	rest := slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool {
 		_, its := b.includedEntry(row)
-		return row.ID == payment.ID || its && sameDay(row, payment)
+		if its && sameDay(row, payment) {
+			others--
+			return others < 0
+		}
+		return row.ID == payment.ID || its && !b.paysOn(row.Date) // that of a payment that moved
 	})
 	left, err := ledger.BalanceThrough(b.Account, rest, day)
 	if err != nil {
@@ -192,6 +197,13 @@ func (b *Book) isLast(payment domain.Transaction, included int64) bool {
 		}
 	}
 	return interest <= paid-included-owed
+}
+
+// paysOn reports whether there is a payment on a day.
+func (b *Book) paysOn(day time.Time) bool {
+	return slices.ContainsFunc(b.Rows, func(row domain.Transaction) bool {
+		return b.IsPayment(&row) && sameDay(row, domain.Transaction{Date: day})
+	})
 }
 
 // Missing is the interest of the payments since the debt was confirmed that was never booked, up to

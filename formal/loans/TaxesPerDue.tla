@@ -94,12 +94,12 @@ Whole(p) ==
         last(m) == CHOOSE i \in top(m) : LET upto == {j \in top(m) : First(p, {i, j}) = j}
                                         IN Units(p, upto) >= 2 /\ Units(p, upto \ {i}) < 2
         second(w) == \E v \in done : v # w /\ MonthOf(p[v.by].at) = MonthOf(p[w.by].at) /\ (First(p, {v.by, w.by}) = v.by /\ (v.by # w.by \/ v.due < w.due))
-        moved(m) == {w \in done : w.due = extra(m) /\ second(w)}
+        \* the due date had the second payment of a month: then this one is something extra
+        ahead(m) == {w \in done : w.due = extra(m) /\ second(w)}
         onTop == UNION {{[due |-> d, by |-> i, again |-> TRUE] : i \in {x \in g.top[d] : p[x].size = 2}} : d \in Dues}
     IN IF ~CheckExtra THEN done \cup onTop
        ELSE IF ~CheckMonth \/ lone = {} THEN done
-       ELSE (done \ UNION {moved(m) : m \in lone})
-            \cup {[due |-> extra(m), by |-> last(m), again |-> moved(m) = {}] : m \in lone}
+       ELSE done \cup {[due |-> extra(m), by |-> last(m), again |-> TRUE] : m \in {x \in lone : ahead(x) = {}}}
 
 \* The key of each: the month of the payment, and how many come before it there.
 Before(p, v, w) == v # w /\ MonthOf(p[v.by].at) = MonthOf(p[w.by].at) /\

@@ -30,12 +30,13 @@ type Open struct {
 func (h Household) Opening(account domain.Account, each money.Money, due time.Time, day, skipped int) (Open, error) {
 	out := Open{Due: due, Day: day, MoreMonths: skipped, Includes: Includes(account)}
 	var book *Book
+	var rows []domain.Transaction
 	today, on := dateutil.CalendarDayUTC(h.Today), dateutil.CalendarDayUTC(due)
 	if on.Before(today) {
 		on = today
 	}
 	if account.IsInstallment() {
-		rows := slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
+		rows = slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
 			return dateutil.CalendarDayUTC(row.Date).After(today)
 		})
 		book = NewBook(account, rows, h.now())
@@ -53,11 +54,22 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 	as := account
 	as.MinPayment = each
 	rest, err := h.restApart(bills.Bill{AccountID: account.ID, Amount: as.PaymentOn(due), DueDate: due})
-	if err != nil || !rest.IsPositive() {
+	if err != nil {
 		return out, err
 	}
+	if !rest.IsPositive() { // a bill asks for more than the debt itself
+		rest = each
+	}
 	if book != nil {
-		if out.Includes, err = book.includedWith(on, rest.Amount); err != nil {
+		pays := rest.Amount
+		if payments, err := h.Payments(account); err != nil {
+			return Open{}, err
+		} else if payments.known && payments.owed > 0 && pays >= payments.owed { // the last one
+			if _, pays, _, err = h.noMore(account, rows, on, pays, 0); err != nil {
+				return Open{}, err
+			}
+		}
+		if out.Includes, err = book.includedWith(on, pays); err != nil {
 			return Open{}, err
 		}
 	}

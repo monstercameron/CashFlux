@@ -83,6 +83,11 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			first[MonthOf(payment.Date)] = payment
 		}
 	}
+	owed, err := b.owedNow(changes, earliest)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(first, owed)
 	months := slices.AppendSeq(b.PartMonths(part, earliest, scope.All), maps.Keys(first))
 	slices.Sort(months)
 	for _, month := range slices.Compact(months) {
@@ -103,7 +108,11 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		if !ok {
 			continue
 		}
-		entry, err := b.bookFor(part, payment, fresh, moved[payment.ID].Splits)
+		others := fresh
+		if _, now := owed[month]; now {
+			others = b.Rows
+		}
+		entry, err := b.bookFor(part, payment, others, moved[payment.ID].Splits)
 		if err != nil {
 			return nil, err
 		}
@@ -112,6 +121,35 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		}
 	}
 	return done, nil
+}
+
+// owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
+// something with the changes: somebody removed or moved a payment before them. Another month without an entry is from before interest was booked, or somebody deleted it.
+func (b *Book) owedNow(changes []Change, earliest string) (map[string]domain.Transaction, error) {
+	first := map[string]domain.Transaction{}
+	if earliest == "" {
+		return first, nil
+	}
+	var before *Book
+	for _, row := range b.Rows {
+		month := MonthOf(row.Date)
+		if _, seen := first[month]; seen || month < earliest || !b.IsPayment(&row) || b.Find(ShareID(InterestPrefix, b.Account.ID, row.Date)) >= 0 {
+			continue
+		}
+		if before == nil {
+			before = b.before(changes)
+		}
+		if was, paid := before.Anchor(month); !paid {
+			continue
+		} else if owed, apr, months, err := before.charge(dateutil.CalendarDayUTC(was.Date)); err != nil {
+			return nil, err
+		} else if amount, err := Interest(owed, apr, months); err != nil {
+			return nil, err
+		} else if payment, ok := b.Anchor(month); ok && apr > 0 && amount <= 0 {
+			first[month] = payment
+		}
+	}
+	return first, nil
 }
 
 func idOf(row *domain.Transaction) string {
