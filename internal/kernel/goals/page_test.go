@@ -262,6 +262,31 @@ func TestPlacesAndViews(t *testing.T) {
 	same(t, "named", page.Opening.Member, "Ann")
 }
 
+// Of two accounts that hold less than what is set aside there, the one that lacks the most is said first, whatever the
+// accounts are called.
+func TestTheAccountThatLacksTheMostIsFirst(t *testing.T) {
+	f, area := household(t, wish("trip", on(2026, 12, 1), at("checking", 50000), at("savings", 50000)))
+	f.Broken("more is set aside than there is", integrity.CheckReserved)
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	for _, place := range page.Places {
+		left := int64(45000)
+		if place.AccountID == "savings" {
+			left = 30000
+		}
+		put(t, f, domain.Transaction{ID: "out-" + place.AccountID, AccountID: place.AccountID, CategoryID: "home", Date: f.Today(), Amount: usd(left - 50000 - place.Free.Amount)})
+	}
+	page, err = area.Page(t.Context(), View{})
+	ok(t, err)
+	var over []string
+	for _, c := range page.Concerns {
+		if c.Kind == ConcernOverbooked {
+			over = append(over, c.AccountID+" "+c.Free.String())
+		}
+	}
+	same(t, "the accounts", over, []string{"savings " + usd(30000).String(), "checking " + usd(45000).String()})
+}
+
 func TestOneGoal(t *testing.T) {
 	june := on(2026, 6, 30)
 	goal := wish("trip", june, at("savings", 65000))

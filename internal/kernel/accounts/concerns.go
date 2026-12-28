@@ -83,7 +83,13 @@ func (b *books) concerns(list []domain.Account) ([]Concern, error) {
 		out = append(out, c)
 	}
 	size := func(c Concern) int64 {
-		converted, _ := b.inBase(c.Amount)
+		amount := c.Amount
+		if c.Kind == Overbooked { // what is missing there, as on Goals
+			if missing, err := c.Amount.Sub(c.Balance); err == nil {
+				amount = missing
+			}
+		}
+		converted, _ := b.inBase(amount)
 		return converted.Amount
 	}
 	slices.SortStableFunc(out, func(x, y Concern) int {

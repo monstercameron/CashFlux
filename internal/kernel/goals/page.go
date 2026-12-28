@@ -369,7 +369,7 @@ func (in look) inAccount(id string, out *Opening) (*Opening, error) {
 func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 	var late, over, behind, short []Concern
 	unrated := Concern{Kind: ConcernUnrated}
-	asked := map[string]bool{}
+	asked, missing := map[string]bool{}, map[string]money.Money{}
 	for _, goal := range shown {
 		concern, err := in.concern(goal)
 		if err != nil {
@@ -398,13 +398,16 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 				return nil, err
 			}
 			if place.known && place.room.Aside.Amount > place.room.Balance.Amount {
+				if missing[a.AccountID], err = place.room.Unclaimed(); err != nil {
+					return nil, err
+				}
 				over = append(over, Concern{Kind: ConcernOverbooked, AccountID: a.AccountID, Account: place.name, Amount: place.room.Aside, Free: place.room.Balance})
 			}
 		}
 	}
 	slices.SortStableFunc(late, func(a, b Concern) int { return a.Day.Compare(b.Day) })
 	slices.SortFunc(over, func(a, b Concern) int {
-		return cmp.Or(cmp.Compare(a.Account, b.Account), cmp.Compare(a.AccountID, b.AccountID))
+		return cmp.Or(in.Rates.LargerFirst(missing[a.AccountID], missing[b.AccountID]), cmp.Compare(a.Account, b.Account), cmp.Compare(a.AccountID, b.AccountID))
 	})
 	if len(short) > 1 {
 		together, err := in.wanting(len(short))

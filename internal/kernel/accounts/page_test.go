@@ -320,6 +320,25 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 	}
 }
 
+// Of two accounts that hold less than goals have set aside there, the one that lacks the most is first, and not the one
+// with the most set aside.
+func TestTheAccountThatLacksTheMostForGoalsIsFirst(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("big", "Big", domain.TypeSavings), 890_00), in("USD", asset("small", "Small", domain.TypeSavings), 100_00))
+	f.Broken("more is set aside than there is", integrity.CheckReserved)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(2000_00), CurrentAmount: usd(1400_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "big", Amount: usd(900_00)}, {AccountID: "small", Amount: usd(500_00)}}})
+	var over []string
+	for _, c := range page(t, accounts.New(f.Kernel), accounts.View{}).Concerns {
+		if c.Kind == accounts.Overbooked {
+			over = append(over, c.AccountID)
+		}
+	}
+	if want := []string{"small", "big"}; !slices.Equal(over, want) {
+		t.Errorf("got %q, want %q", over, want)
+	}
+}
+
 func TestHowThePageIsShownBelongsToEverybody(t *testing.T) {
 	f, api := organised(t)
 	f.Identity.Become(domain.RoleViewer)
