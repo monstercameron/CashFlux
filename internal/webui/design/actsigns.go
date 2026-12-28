@@ -47,16 +47,16 @@ var actSigns = []labelSign{
 		"es": {"añadir", "nuevo", "nueva", "crear", "escribir", "anotar otro", "otra", "otro", "a partir de un recibo", "empezar una nueva", "empezar otra", "empezar de cero", "de un recibo", "convertir"},
 	}},
 	{sign{glyph: glyph.Edit}, map[string][]string{
-		"en": {"your own fields", "edit", "rename", "change", "correct", "name", "write", "say", "set", "answer", "put it right", "enter the", "other amount", "another amount", "more details"},
-		"es": {"tus propios campos", "tus campos", "editar", "cambiar", "renombrar", "cambiar el nombre", "corregir", "poner nombre", "poner un nombre", "escribir el", "escribir la", "decir", "responder", "poner", "poner bien", "más detalles", "otro importe", "fijar", "escribir los", "escribir las", "escribir una frase", "indicar", "configurar"},
+		"en": {"your own fields", "edit", "rename", "change", "correct", "name", "write", "say", "set", "answer", "put it right", "enter the", "other amount", "another amount", "more details", "studio"},
+		"es": {"tus propios campos", "tus campos", "editar", "cambiar", "renombrar", "cambiar el nombre", "corregir", "poner nombre", "poner un nombre", "escribir el", "escribir la", "decir", "responder", "poner", "poner bien", "más detalles", "otro importe", "fijar", "escribir los", "escribir las", "escribir una frase", "indicar", "configurar", "estudio"},
 	}},
 	{sign{glyph: glyph.Trash}, map[string][]string{
 		"en": {"delete", "erase", "throw", "remove", "clear history"},
 		"es": {"eliminar", "borrar", "quitar", "tirar", "descartar importación"},
 	}},
 	{sign{glyph: glyph.Check}, map[string][]string{
-		"en": {"looks right", "it has arrived", "save", "keep", "done", "finish", "yes", "got it", "mark", "tick", "use", "this", "that", "confirm", "already", "all are", "accept", "choose", "count", "it is", "settle", "everything", "apply", "check in", "stay open", "leave as", "expect", "i cancelled this"},
-		"es": {"parece correcto", "ha llegado", "está bien", "guardar", "conservar", "dejar", "hecho", "listo", "terminar", "sí", "entendido", "marcar", "usar", "este", "esta", "ese", "esa", "confirmar", "ya", "aceptar", "elegir", "contar", "es", "son", "saldar", "aplicar", "registrar", "soy", "ahorrar", "volver a usar", "seguir mirando", "seguir abierto", "todos siguen bien", "corregir esta deuda", "está hecha"},
+		"en": {"looks right", "it has arrived", "save", "keep", "done", "finish", "yes", "got it", "mark", "tick", "use", "this", "that", "confirm", "already", "all are", "accept", "choose", "count", "it is", "settle", "everything", "apply", "check in", "stay open", "leave as", "expect", "i cancelled this", "still right", "i still have it", "it was"},
+		"es": {"parece correcto", "ha llegado", "está bien", "guardar", "conservar", "dejar", "hecho", "listo", "terminar", "sí", "entendido", "marcar", "usar", "este", "esta", "ese", "esa", "confirmar", "ya", "aceptar", "elegir", "contar", "es", "son", "saldar", "aplicar", "registrar", "soy", "ahorrar", "volver a usar", "seguir mirando", "seguir abierto", "todos siguen bien", "sigue bien", "todavía la tengo", "corregir esta deuda", "está hecha", "fue", "cerrar meta"},
 	}},
 	{sign{glyph: glyph.CheckCircle}, map[string][]string{
 		"en": {"select", "payments"},
@@ -64,15 +64,15 @@ var actSigns = []labelSign{
 	}},
 	{sign{glyph: glyph.Close}, map[string][]string{
 		"en": {"clear", "cancel", "close", "stop", "dismiss", "no", "not", "leave", "skip", "forget", "unlink", "untick", "give them up", "ignore", "give up", "it does not", "does not", "disconnect", "turn off", "sign out", "take the category off", "take off", "take it off", "take out of", "this was not a transfer"},
-		"es": {"vaciar", "cancelar", "cerrar", "detener", "parar", "descartar", "no", "omitir", "olvidar", "desenlazar", "quitar el enlace", "desmarcar", "renunciar", "ignorar", "desconectar", "desactivar", "cerrar sesión", "limpiar", "borrar la búsqueda", "este pago no", "excluir", "quitar filtros", "quitar los filtros", "desvincular", "quitar la categoría", "quitar de aquí", "quitar de inicio", "quitar de la lista", "sacar del", "separar", "salir", "esta vez no"},
+		"es": {"vaciar", "cancelar", "cerrar", "detener", "parar", "descartar", "no", "omitir", "olvidar", "desenlazar", "quitar el enlace", "desmarcar", "renunciar", "ignorar", "desconectar", "desactivar", "cerrar sesión", "limpiar", "borrar la búsqueda", "este pago no", "excluir", "quitar filtros", "quitar los filtros", "desvincular", "quitar la categoría", "quitar de aquí", "quitar de inicio", "quitar de la lista", "sacar del", "separar", "salir", "sin día", "esta vez no"},
 	}},
 	{sign{glyph: glyph.Clock}, map[string][]string{
 		"en": {"today", "in a month", "not now", "later", "remind", "decide later", "snooze", "history", "tomorrow", "in a week", "next month"},
 		"es": {"hoy", "en un mes", "dentro de un mes", "ahora no", "más tarde", "recordar", "recordármelo", "decidir más tarde", "decidir después", "posponer", "historial", "mañana", "en una semana", "dentro de una semana", "el mes que viene", "el próximo mes"},
 	}},
 	{sign{glyph: glyph.Refresh}, map[string][]string{
-		"en": {"try", "retry", "again", "reload", "refresh", "update", "ask again", "check again", "check for", "look again", "sync"},
-		"es": {"intentar", "intentarlo", "reintentar", "probar", "volver a intentar", "volver a cargar", "actualizar", "preguntar otra vez", "volver a preguntar", "comprobar otra vez", "comprobar de nuevo", "volver a comprobar", "buscar cambios", "mirar otra vez", "sincronizar", "recargar", "cargar de nuevo", "cargar otra vez"},
+		"en": {"try", "retry", "again", "reload", "refresh", "update", "ask again", "check again", "check for", "look again", "sync", "workflows"},
+		"es": {"intentar", "intentarlo", "reintentar", "probar", "volver a intentar", "volver a cargar", "actualizar", "preguntar otra vez", "volver a preguntar", "comprobar otra vez", "comprobar de nuevo", "volver a comprobar", "buscar cambios", "mirar otra vez", "sincronizar", "recargar", "cargar de nuevo", "cargar otra vez", "automatizaciones"},
 	}},
 	{sign{picture: picUndo}, map[string][]string{
 		"en": {"undo", "restore", "bring", "put back", "reopen", "reset", "take back", "take it back", "take an import", "take this import", "start over", "start again", "back to the standard", "restore points"},
@@ -83,8 +83,8 @@ var actSigns = []labelSign{
 		"es": {"volver", "atrás"},
 	}},
 	{sign{glyph: glyph.Eye}, map[string][]string{
-		"en": {"things to check", "show", "see", "view", "look", "preview", "details", "worth", "read", "what", "review", "why", "whose", "check", "sort them"},
-		"es": {"cosas que comprobar", "cosas por revisar", "cosas por comprobar", "mostrar", "ver", "mirar", "vista previa", "detalles", "leer", "qué", "revisar", "por qué", "de quién", "comprobar", "ordenarlos", "ordenarlas", "consultar", "lo que puede ver", "para echar un vistazo"},
+		"en": {"things to check", "show", "see", "view", "look", "preview", "details", "worth", "read", "what", "review", "why", "whose", "check", "sort them", "go over"},
+		"es": {"cosas que comprobar", "cosas por revisar", "cosas por comprobar", "mostrar", "ver", "mirar", "vista previa", "detalles", "leer", "qué", "revisar", "por qué", "de quién", "comprobar", "ordenarlos", "ordenarlas", "consultar", "lo que puede ver", "repasar", "para echar un vistazo"},
 	}},
 	{sign{picture: picHelp}, map[string][]string{
 		"en": {"how", "help", "not sure"},
@@ -103,8 +103,8 @@ var actSigns = []labelSign{
 		"es": {"importar", "adjuntar", "elegir un archivo", "elegir archivo", "elegir otro archivo", "subir un archivo", "subir archivo"},
 	}},
 	{sign{glyph: glyph.File}, map[string][]string{
-		"en": {"print", "create a report", "full report", "report"},
-		"es": {"imprimir", "crear un informe", "informe", "informe completo"},
+		"en": {"print", "create a report", "full report", "report", "taxes"},
+		"es": {"imprimir", "crear un informe", "informe", "informe completo", "impuestos"},
 	}},
 	{sign{glyph: glyph.Folder}, map[string][]string{
 		"en": {"groups", "files", "file", "keep a copy in files"},
@@ -180,12 +180,12 @@ var actSigns = []labelSign{
 		"es": {"organizar", "ordenar recuadros", "colocar", "recuadros"},
 	}},
 	{sign{picture: picTransactions}, map[string][]string{
-		"en": {"move", "transfer", "exchange", "enter transfer", "make it a transfer", "transactions", "these transactions"},
-		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia", "convertirlo en transferencia", "movimientos", "estos movimientos"},
+		"en": {"move", "transfer", "exchange", "enter transfer", "make it a transfer", "transactions", "these transactions", "sell"},
+		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia", "convertirlo en transferencia", "movimientos", "estos movimientos", "vender"},
 	}},
 	{sign{picture: picDebt}, map[string][]string{
-		"en": {"pay", "record", "buy"},
-		"es": {"pagar", "anotar", "comprar"},
+		"en": {"pay", "record", "buy", "cards", "work out another debt"},
+		"es": {"pagar", "anotar", "comprar", "tarjetas", "calcular otra deuda"},
 	}},
 	{sign{picture: picAllocate}, map[string][]string{
 		"en": {"spare money", "round-ups", "share out", "give", "set aside", "put"},
@@ -196,10 +196,11 @@ var actSigns = []labelSign{
 		"es": {"categoría", "categorías", "cambiar categoría", "cambiar la categoría", "elegir categoría", "elegir una categoría", "otra categoría"},
 	}},
 	{sign{picture: picBank}, map[string][]string{"en": {"banks", "saving accounts"}, "es": {"bancos", "cuentas de ahorro"}}},
-	{sign{picture: picGoals}, map[string][]string{"en": {"targets"}, "es": {"objetivos"}}},
+	{sign{picture: picAccounts}, map[string][]string{"en": {"money by account"}, "es": {"dinero por cuenta"}}},
+	{sign{picture: picGoals}, map[string][]string{"en": {"targets", "goals"}, "es": {"objetivos", "metas"}}},
 	{sign{picture: picInvestments}, map[string][]string{"en": {"holdings"}, "es": {"inversiones que contiene"}}},
 	{sign{glyph: glyph.Chart}, map[string][]string{"en": {"compare", "reports"}, "es": {"comparar", "informes"}}},
-	{moreSign, map[string][]string{"en": {"more"}, "es": {"más"}}},
+	{moreSign, map[string][]string{"en": {"more"}, "es": {"más", "cosas más"}}},
 }
 
 var moreSign = sign{picture: picMore}

@@ -1739,7 +1739,7 @@
 		"web.budgets.method.zero-based.help": "Todos los ingresos van a algún sitio (presupuesto de base cero)",
 		"web.budgets.method.zero-based.name": "Planificar todo",
 		"web.budgets.more.all": "Cambiar todos los importes",
-		"web.budgets.more.close": "Cerrar {month}",
+		"web.budgets.more.close": "Terminar {month}",
 		"web.budgets.more.rules": "Cómo presupuestas",
 		"web.budgets.move.all": "Mover dinero a presupuestos pasados",
 		"web.budgets.move.always": "Este periodo y todos los siguientes",
