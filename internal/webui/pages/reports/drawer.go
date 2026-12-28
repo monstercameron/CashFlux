@@ -197,13 +197,13 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence {
-			p, key := page(t), "web.reports.step.kept"
+			p, step, key := page(t), now(t).step, "web.reports.step.kept"
 			kept := p.Kept
 			if kept.IsNegative() {
 				key, kept = "web.reports.step.over", negOrSame(p.Kept)
 			}
 			out := []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
-			if codes := design.Together(p.In.Missing, p.Out.Missing, at.step.InMissing, at.step.OutMissing); len(codes) > 0 {
+			if codes := design.Together(p.In.Missing, p.Out.Missing, step.InMissing, step.OutMissing); len(codes) > 0 {
 				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
 			}
 			return out

@@ -98,7 +98,7 @@ var layers = map[string][]layer{
 	},
 	"figures": {
 		{address: "/networth?open=counts"}, {address: "/networth?open=chk"}, {address: "/networth?open=kept"}, {address: "/planning?view=year&open=new"}, {address: "/planning?open=basis"}, {address: "/planning?view=year&open=p1"}, {address: "/planning?view=year&edit=p1"},
-		{address: "/reports?open=sum"}, {address: "/reports?open=days"}, {address: "/reports?open=files"}, {address: "/reports?open=copies"}, {address: "/reports?open=food"}, {address: "/reports?view=tax&open=taxes"},
+		{address: "/reports?open=sum"}, {address: "/reports?open=days"}, {address: "/reports?open=files"}, {address: "/reports?open=copies"}, {address: "/reports?open=food"}, {address: "/reports?months=all&open=2025-09"}, {address: "/reports?view=tax&open=taxes"},
 		{address: "/health?open=score"}, {address: "/plan?open=plan"}, {address: "/activity", page: true}, {address: "/duplicates", page: true},
 		{address: "/?open=look"}, {address: "/?open=tiles"},
 	},
