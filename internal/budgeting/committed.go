@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -307,7 +308,7 @@ type postedMatch struct {
 // of these days: all of that money left, and none of it is in the spending.
 // Each matched transaction index is marked claimed so one posting never clears
 // two bills.
-func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, accounts map[string]domain.Account, debt debtBill, r domain.Recurring, limit int, start, end time.Time, targetCurrency string, rates currency.Rates) (int, int64, error) {
+func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, accounts map[string]domain.Account, categories []domain.Category, debt debtBill, r domain.Recurring, limit int, start, end time.Time, targetCurrency string, rates currency.Rates) (int, int64, error) {
 	var expenseLabelMatches []postedMatch
 	var transferLabelMatches []postedMatch
 	var expenseAmountMatches []postedMatch
@@ -345,8 +346,8 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			}
 			continue
 		}
-		if t.IsMoneyBack() || debt.id != "" && t.AccountID == debt.id {
-			continue // what is charged on a debt never pays its bill
+		if t.IsMoneyBack() || debt.id != "" && (t.AccountID == debt.id || lookback.PaidWithDebt(accounts[t.AccountID], t, nameOf(categories, t.CategoryID))) {
+			continue // what is charged on a debt never pays its bill, and the interest of another one does not either
 		}
 		_, ok, err := ContributionChecked(budget, t, nil)
 		if err != nil {

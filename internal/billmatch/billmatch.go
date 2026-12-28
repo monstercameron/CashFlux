@@ -65,6 +65,9 @@ type Occurrence struct {
 	// Apart is true for the bill of a debt: which due date its payments are for is up to the debt, so only a
 	// payment close to its day is matched here.
 	Apart bool
+	// DebtID is the loan or card that the bill pays, if any. What is charged on it never pays the bill, and
+	// neither do the interest and fees of another debt.
+	DebtID string
 }
 
 // day is when the payment is expected.
@@ -80,6 +83,7 @@ func (o Occurrence) day() time.Time {
 // Payee is the resolved display name.
 type Txn struct {
 	ID          string
+	AccountID   string // where it is entered
 	Date        time.Time
 	Payee       string
 	CategoryID  string
@@ -89,6 +93,8 @@ type Txn struct {
 	// can pay. Its name and category alone say nothing.
 	Transfer bool
 	Pays     []string
+	// Charge is true for interest and fees that are booked on a debt.
+	Charge bool
 }
 
 // Match is a decided pairing of one occurrence and the transaction that settled
@@ -184,8 +190,12 @@ func payeeMatch(a, b string) bool {
 }
 
 // fits reports whether a payment is what an occurrence asks for, whatever its day and name: outflow transaction
-// (negative amount), same normalized currency, amount within tolerance, and not refused by somebody.
+// (negative amount), no charge on a debt when the bill pays one, same normalized currency, amount
+// within tolerance, and not refused by somebody.
 func fits(occ Occurrence, t Txn) bool {
+	if occ.DebtID != "" && (occ.DebtID == t.AccountID || t.Charge) {
+		return false
+	}
 	if t.AmountMinor >= 0 || occ.AmountMinor == 0 || slices.Contains(occ.NotTxnIDs, t.ID) {
 		return false
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/billmatches"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -107,6 +108,14 @@ func paymentsFor(tx *kernel.Tx, open []billmatch.Occurrence, names *payeealias.R
 	for _, account := range accounts {
 		byID[account.ID] = account
 	}
+	categories, err := kernel.List(tx, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	nameOf := make(map[string]string, len(categories))
+	for _, category := range categories {
+		nameOf[category.ID] = category.Name
+	}
 	items = slices.DeleteFunc(slices.Clone(items), func(item domain.Recurring) bool {
 		return !item.Amount.IsNegative() || paysFollowedDebt(item, accounts)
 	})
@@ -119,10 +128,11 @@ func paymentsFor(tx *kernel.Tx, open []billmatch.Occurrence, names *payeealias.R
 		if t.Date.Before(from) || t.Date.After(to) {
 			continue
 		}
-		payment := billmatch.Txn{ID: t.ID, Date: t.Date, CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency}
+		payment := billmatch.Txn{ID: t.ID, AccountID: t.AccountID, Date: t.Date, CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency}
 		switch {
 		case canPay(t):
 			payment.Payee = names.Resolve(cmp.Or(t.Payee, t.Desc))
+			payment.Charge = lookback.PaidWithDebt(byID[t.AccountID], t, nameOf[t.CategoryID])
 		case canPayFromTransfer(t):
 			payment.Transfer = true
 			code := ""
@@ -212,6 +222,7 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 		if !item.Amount.IsNegative() {
 			continue
 		}
+		debt, _ := txnclassify.DebtPaidBy(item, accounts)
 		item = kernelread.ByDay(item)
 		from := today.AddDate(0, 0, -matchBefore)
 		if item.NextDue.Before(from) {
@@ -228,7 +239,7 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 				return nil, err
 			}
 			occurrence := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Day: p.Day, Payee: names.Resolve(item.Label),
-				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, State: state, Apart: paysFollowedDebt(item, accounts)}
+				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, State: state, Apart: paysFollowedDebt(item, accounts), DebtID: debt.ID}
 			for _, pair := range refused {
 				if transactionID, ok := strings.CutPrefix(pair, billmatch.Key(item.ID, due)+"|"); ok {
 					occurrence.NotTxnIDs = append(occurrence.NotTxnIDs, transactionID)

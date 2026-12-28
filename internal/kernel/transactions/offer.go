@@ -15,7 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -96,17 +98,23 @@ func (o offer) bills() ([]LinkChoice, error) {
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := kernel.List(o.b.r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
 	settled, err := kernelread.Settled(o.b.r)
 	if err != nil {
 		return nil, err
 	}
 	paid := dateutil.CalendarDayUTC(o.t.Date)
-	payment := []billmatch.Txn{{ID: o.t.ID, Date: paid, Payee: o.b.payee(o.t), CategoryID: o.t.CategoryID, AmountMinor: o.t.Amount.Amount, Currency: o.t.Amount.Currency}}
+	on, _ := domain.AccountByID(accounts, o.t.AccountID)
+	payment := []billmatch.Txn{{ID: o.t.ID, AccountID: o.t.AccountID, Charge: lookback.PaidWithDebt(on, o.t, o.b.category[o.t.CategoryID].Name), Date: paid, Payee: o.b.payee(o.t), CategoryID: o.t.CategoryID, AmountMinor: o.t.Amount.Amount, Currency: o.t.Amount.Currency}}
 	var out []LinkChoice
 	for _, item := range items {
 		if !item.Amount.IsNegative() {
 			continue
 		}
+		debt, _ := txnclassify.DebtPaidBy(item, accounts)
 		var best LinkChoice
 		item.NextDue = day(item.NextDue, item.NextDue)
 		for _, p := range item.Payments(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
@@ -121,7 +129,7 @@ func (o offer) bills() ([]LinkChoice, error) {
 				return nil, err
 			}
 			expected := billmatch.Occurrence{RecurringID: item.ID, DueDate: p.Scheduled, Day: due, Payee: o.b.names.Resolve(item.Label),
-				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}
+				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, DebtID: debt.ID}
 			best = LinkChoice{RecordID: item.ID, Name: item.Label, Day: due, Amount: &size, Likely: len(billmatch.Candidates(expected, payment, nil)) > 0}
 		}
 		if best.RecordID != "" && o.wants(best.Likely, best.Name, best.Amount) {

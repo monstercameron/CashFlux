@@ -269,7 +269,7 @@ func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Tra
 		out.payments = r.Payments(start, end.Add(-1))
 	}
 	for i, at := range withOtherMonths(r, out.times, start, end) {
-		paid, sent, err := claimPostedMatchesWithRates(budget, posted, claimed, byID, out.debt, at.bill, len(at.payments), start, end, code, rates)
+		paid, sent, err := claimPostedMatchesWithRates(budget, posted, claimed, byID, known.Categories, out.debt, at.bill, len(at.payments), start, end, code, rates)
 		if err == nil {
 			out.byTransfer, err = money.Add(out.byTransfer, sent)
 		}

@@ -166,6 +166,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   budget has $120.00 spent and $280.00 still to pay, and its page says why. The taxes and insurance of a loan are the same. A budget that counts only the bill has all of it.
   A late fee and every other charge that `lookback.ChargeOf` knows by its words is like the interest, also in what a goal for the card gets a month. What
   is charged beyond the bill stays in the everyday spending. What was bought with a card is no charge: it counts beside the bill.
+  Nothing that is charged on a debt pays the bill for that debt, and the interest and fees of another debt pay none either (`billmatch.Occurrence.DebtID`).
   What the bank gives back of a charge comes off it. Cash back and other income that the bank books on a card paid a part of it, so what is left for goals
   does not have it (`saving.Book.creditedTo`).
   The interest can be charged in one period and its bill paid in a later one: in a budget by the week, or when the bill is late. It is spent when it is charged, and
