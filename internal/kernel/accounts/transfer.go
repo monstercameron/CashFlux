@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -302,7 +303,11 @@ func transferSide(r kernel.Reader, account domain.Account, transactions, added [
 	if err != nil {
 		return TransferSide{}, amountProblem(err)
 	}
-	after, err := ledger.BalanceThrough(account, afterRows, through)
+	followed, err := provisional.Follow(account, kept, afterRows)
+	if err != nil {
+		return TransferSide{}, amountProblem(err)
+	}
+	after, err := ledger.BalanceThrough(account, provisional.Kept(afterRows, followed), through)
 	if err != nil {
 		return TransferSide{}, amountProblem(err)
 	}

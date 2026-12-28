@@ -214,6 +214,16 @@ func sameDay(a, b time.Time) bool {
 	return dateutil.CalendarDayUTC(a).Equal(dateutil.CalendarDayUTC(b))
 }
 
+// Follow returns what becomes of the corrections of an account when its entries change from before to after. Whoever shows
+// a change beforehand needs it: an entry for a day before one that somebody named does not move the balance of today.
+func Follow(account domain.Account, before, after []domain.Transaction) ([]Correction, error) {
+	said, err := Days(account, before)
+	if err != nil || len(said) == 0 {
+		return nil, err
+	}
+	return Hold(account, said, after)
+}
+
 // Kept returns rows with corrections put in place.
 func Kept(rows []domain.Transaction, changes []Correction) []domain.Transaction {
 	if len(changes) == 0 {

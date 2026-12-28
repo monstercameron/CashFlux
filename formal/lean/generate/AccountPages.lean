@@ -34,13 +34,15 @@ private def statementRow (cur kind : Nat) (opening day first stated : Int) (rows
   let all := differenceIfAll o opening day stated rows
   let ticked := rows.map fun r => if isOpen day r then { r with ticked := true } else r
   let booked := if all = 0 then ticked else ticked ++ [adjustment o opening day stated ticked]
+  -- The statement says the days up to its own. A later day keeps the balance that was said for it.
+  let later := (heard o opening rows).filter fun s => decide (day < s.day)
   s!"0\t{cur}\t{kind}\t{opening}\t{day}\t{first}\t{stated}\t{show' rows}\t" ++ line [
     cleared o opening day rows, difference o opening day stated rows,
     ((rows.filter (isOpen day)).length : Int), outstanding o day rows,
     ((rows.filter (isLater day)).length : Int), all,
     p.opening, p.inflow, p.outflow, p.transfers, p.corrections, p.closing,
     ((rows.filter (isCheck day)).length : Int),
-    balance o opening (isBooked 0) (finish day booked)]
+    balance o opening (isBooked 0) (books o opening (finish day booked) later)]
 
 private def setRow (cur kind : Nat) (opening day target : Int) (rows : List Row) : String :=
   let o := owedOf kind
@@ -57,10 +59,10 @@ private def transferRow (curF curT kindF kindT : Nat) (openF openT day amount fe
     (rowsF rowsT : List Row) : String :=
   let ok := curF == curT || received ≠ 0
   let arrives := if curF == curT then amount else received
-  let f := from' (owedOf kindF) openF 0 day amount fee rowsF
-  let t := to' (owedOf kindT) openT 0 day arrives rowsT
+  let f := from' (owedOf kindF) openF 0 day amount fee (heard (owedOf kindF) openF rowsF) rowsF
+  let t := to' (owedOf kindT) openT 0 day arrives (heard (owedOf kindT) openT rowsT) rowsT
   let booked (o : Bool) (opening moves : Int) (rows : List Row) : Int :=
-    balance o opening (isBooked 0) (rows ++ [moved day moves])
+    (side o opening 0 (heard o opening rows) rows [moved day moves]).after
   let head := s!"2\t{curF}\t{curT}\t{kindF}\t{kindT}\t{openF}\t{openT}\t{day}\t{amount}\t{fee}\t{received}\t{show' rowsF}\t{show' rowsT}\t"
   if !ok then head ++ line (List.replicate 9 0) else
   head ++ line [1, f.before, f.change, f.after, t.before, t.change, t.after,

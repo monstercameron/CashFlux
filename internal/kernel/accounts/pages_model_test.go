@@ -95,7 +95,7 @@ func modelAccount(id string, currency, kind, opening int64) domain.Account {
 
 func modelHousehold(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 	t.Helper()
-	f := kerneltest.New(t)
+	f := kerneltest.New(t, func(config *kernel.Config) { config.Reactions = accounts.LateReactions() })
 	f.Clock.Set(time.Date(2026, time.June, 15, 22, 30, 0, 0, time.FixedZone("UTC-5", -5*60*60)))
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"})

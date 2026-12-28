@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ofx"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
@@ -263,6 +264,11 @@ func (c compared) sums() Sums {
 	if !c.known {
 		return out
 	}
+	followed, err := provisional.Follow(c.account, c.world.all, rows)
+	if err != nil {
+		return out
+	}
+	rows = provisional.Kept(rows, followed)
 	before, errBefore := ledger.BalanceThrough(c.account, c.world.all, c.world.today)
 	after, errAfter := ledger.BalanceThrough(c.account, rows, c.world.today)
 	if errBefore != nil || errAfter != nil {

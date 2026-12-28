@@ -461,46 +461,138 @@ structure Side where
   after : Int
   deriving Repr, DecidableEq
 
-def side (owed : Bool) (opening on : Int) (rows added : List Row) : Side :=
-  let before := balance owed opening (isBooked on) rows
-  let after := balance owed opening (isBooked on) (rows ++ added)
+/-- What is recorded for the very day of which somebody said the balance comes on top of that: it happened after they
+had looked. -/
+def onTop (owed : Bool) (added : List Row) (s : Said) : Said :=
+  ⟨s.day, s.stated + flip owed (total (fun r => decide (r.day = s.day)) added)⟩
+
+/-- An account before and after rows are added (`transferSide`). `said` is what somebody said about its balance, and the
+corrections follow the rows (`provisional.Follow`). -/
+def side (owed : Bool) (opening on : Int) (said : List Said) (rows added : List Row) : Side :=
+  let before := balance owed opening (isBooked on) (books owed opening rows said)
+  let after := balance owed opening (isBooked on) (books owed opening (rows ++ added) (said.map (onTop owed added)))
   ⟨before, after - before, after⟩
 
 def moved (day amount : Int) : Row := ⟨day, amount, false, false, true⟩
 def feeRow (day amount : Int) : Row := ⟨day, amount, false, false, false⟩
 
-def from' (owed : Bool) (opening today day amount fee : Int) (rows : List Row) : Side :=
-  side owed opening (shownOn today day) rows
+def from' (owed : Bool) (opening today day amount fee : Int) (said : List Said) (rows : List Row) : Side :=
+  side owed opening (shownOn today day) said rows
     (moved day (leaving owed amount) :: if fee = 0 then [] else [feeRow day (leaving owed fee)])
 
-def to' (owed : Bool) (opening today day received : Int) (rows : List Row) : Side :=
-  side owed opening (shownOn today day) rows [moved day (arriving owed received)]
+def to' (owed : Bool) (opening today day received : Int) (said : List Said) (rows : List Row) : Side :=
+  side owed opening (shownOn today day) said rows [moved day (arriving owed received)]
+
+/-- The rows are for one day, and none of them is a correction. -/
+def Recorded (day : Int) (added : List Row) : Prop := ∀ r ∈ added, r.day = day ∧ r.check = false
+
+theorem recorded_through (day on : Int) (added : List Row) (h : Recorded day added) :
+    total (isPlain on) added = if day ≤ on then total (fun _ => true) added else 0 := by
+  induction added with
+  | nil => simp [total]
+  | cons r rest ih =>
+    obtain ⟨hd, hc⟩ := h r (List.mem_cons_self ..)
+    rw [total_cons, ih fun x hx => h x (List.mem_cons_of_mem _ hx), total_cons]
+    simp only [isPlain, hd, hc]
+    by_cases hon : day ≤ on <;> simp [hon]
+
+theorem recorded_on (day on : Int) (added : List Row) (h : Recorded day added) :
+    total (fun r => decide (r.day = on)) added = if day = on then total (fun _ => true) added else 0 := by
+  induction added with
+  | nil => simp [total]
+  | cons r rest ih =>
+    obtain ⟨hd, _⟩ := h r (List.mem_cons_self ..)
+    rw [total_cons, ih fun x hx => h x (List.mem_cons_of_mem _ hx), total_cons]
+    simp only [hd]
+    by_cases hon : day = on <;> simp [hon]
+
+theorem onTop_sorted (owed : Bool) (added : List Row) (said : List Said) (ho : Sorted said) :
+    Sorted (said.map (onTop owed added)) := by
+  unfold Sorted at *
+  rw [List.pairwise_map]
+  exact ho
+
+/-- **What is recorded for a day before one of which somebody said the balance does not move the account from there on.**
+`s` is the last such day up to the one on which the account is shown. What is recorded for that day or later moves it. -/
+theorem side_after_a_said_day (owed : Bool) (opening on day : Int) (said : List Said) (rows added : List Row) (s : Said)
+    (ho : Sorted said) (hs : s ∈ said) (hd : s.day ≤ on) (hl : ∀ x ∈ said, x.day ≤ on → x.day ≤ s.day)
+    (ha : Recorded day added) (hday : day ≤ on) :
+    (side owed opening on said rows added).change
+      = if day < s.day then 0 else flip owed (total (fun _ => true) added) := by
+  have hafter := goes_on owed opening on (rows ++ added) (said.map (onTop owed added)) (onTop owed added s)
+    (onTop_sorted owed added said ho) (List.mem_map_of_mem hs) hd (by
+      intro x hx hon
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+      exact hl y hy hon)
+  have hbefore := goes_on owed opening on rows said s ho hs hd hl
+  simp only [side, hafter, hbefore, onTop, total_append]
+  rw [recorded_through day on added ha, recorded_through day s.day added ha, recorded_on day s.day added ha]
+  by_cases h1 : day < s.day
+  · have h2 : day ≤ s.day := by omega
+    have h3 : day ≠ s.day := by omega
+    cases owed <;> simp [Accounts.flip, h1, h2, h3, hday] <;> omega
+  · by_cases h2 : day = s.day
+    · subst h2
+      cases owed <;> simp [Accounts.flip, hday] <;> omega
+    · have h3 : ¬ day ≤ s.day := by omega
+      cases owed <;> simp [Accounts.flip, h1, h2, h3, hday] <;> omega
+
+/-- While nobody said a balance up to the day on which the account is shown, what is recorded moves it. -/
+theorem side_without_a_said_day (owed : Bool) (opening on day : Int) (said : List Said) (rows added : List Row)
+    (hn : ∀ s ∈ said, on < s.day) (ha : Recorded day added) (hday : day ≤ on) :
+    (side owed opening on said rows added).change = flip owed (total (fun _ => true) added) := by
+  have hm : ∀ s ∈ said.map (onTop owed added), on < s.day := by
+    intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    exact hn y hy
+  simp only [side, balance, total_books, hold_later _ _ _ _ _ _ hn, hold_later _ _ _ _ _ _ hm, total_append]
+  rw [recorded_through day on added ha]
+  cases owed <;> simp [Accounts.flip, hday] <;> omega
+
+theorem leaving_recorded (owed : Bool) (day amount fee : Int) :
+    Recorded day (moved day (leaving owed amount) :: if fee = 0 then [] else [feeRow day (leaving owed fee)]) := by
+  intro r hr
+  by_cases hf : fee = 0 <;> simp [hf, moved, feeRow] at hr ⊢ <;> rcases hr with h | h <;> simp_all
+
+theorem leaving_total (owed : Bool) (day amount fee : Int) :
+    flip owed (total (fun _ => true) (moved day (leaving owed amount) :: if fee = 0 then [] else [feeRow day (leaving owed fee)]))
+      = -(amount + fee) := by
+  by_cases hf : fee = 0
+  · cases owed <;> simp [hf, total, moved, Accounts.flip, leaving]
+  · cases owed <;> simp [hf, total, moved, feeRow, Accounts.flip, leaving] <;> omega
 
 /-- **The side that gives shows less by the amount and the fee**, also for a transfer on a day to come
-and for a debt, whichever way it is stored. -/
-theorem from_shows_amount_and_fee (owed : Bool) (opening today day amount fee : Int) (rows : List Row) :
-    (from' owed opening today day amount fee rows).change = -(amount + fee) := by
+and for a debt, whichever way it is stored, while nobody said the balance of a later day. -/
+theorem from_shows_amount_and_fee (owed : Bool) (opening today day amount fee : Int) (said : List Said) (rows : List Row)
+    (hn : ∀ s ∈ said, shownOn today day < s.day) :
+    (from' owed opening today day amount fee said rows).change = -(amount + fee) := by
   have hd : day ≤ shownOn today day := by unfold shownOn; omega
-  unfold from' side balance
-  by_cases hf : fee = 0
-  · simp only [hf, ite_true, total_append, total_cons, moved, isBooked, hd, decide_true]
-    cases owed <;> simp [Accounts.flip, leaving, total] <;> omega
-  · simp only [hf, ite_false, total_append, total_cons, moved, feeRow, isBooked, hd, decide_true]
-    cases owed <;> simp [Accounts.flip, leaving, total] <;> omega
+  unfold from'
+  rw [side_without_a_said_day owed opening _ day said rows _ hn (leaving_recorded owed day amount fee) hd, leaving_total]
+
+/-- **And it stays as it is when the balance of a later day was said**: the money had left by then. -/
+theorem from_stays_after_a_said_day (owed : Bool) (opening today day amount fee : Int) (said : List Said) (rows : List Row)
+    (s : Said) (ho : Sorted said) (hs : s ∈ said) (hd : s.day ≤ shownOn today day)
+    (hl : ∀ x ∈ said, x.day ≤ shownOn today day → x.day ≤ s.day) (hday : day < s.day) :
+    (from' owed opening today day amount fee said rows).change = 0 := by
+  unfold from'
+  rw [side_after_a_said_day owed opening _ day said rows _ s ho hs hd hl (leaving_recorded owed day amount fee) (by omega)]
+  simp [hday]
 
 /-- **The side that receives shows more by what arrives.** -/
-theorem to_shows_what_arrives (owed : Bool) (opening today day received : Int) (rows : List Row) :
-    (to' owed opening today day received rows).change = received := by
+theorem to_shows_what_arrives (owed : Bool) (opening today day received : Int) (said : List Said) (rows : List Row)
+    (hn : ∀ s ∈ said, shownOn today day < s.day) :
+    (to' owed opening today day received said rows).change = received := by
   have hd : day ≤ shownOn today day := by unfold shownOn; omega
-  unfold to' side balance
-  simp only [total_append, total_cons, moved, isBooked, hd, decide_true]
-  cases owed <;> simp [Accounts.flip, arriving, total] <;> omega
+  unfold to'
+  rw [side_without_a_said_day owed opening _ day said rows _ hn (by intro r hr; simp_all [moved]) hd]
+  cases owed <;> simp [Accounts.flip, arriving, total, moved]
 
 /-- Within one currency only the fee is gone. -/
 theorem transfer_loses_only_the_fee (fromOwed toOwed : Bool) (fromOpening toOpening today day amount fee : Int)
     (fromRows toRows : List Row) :
-    (from' fromOwed fromOpening today day amount fee fromRows).change
-      + (to' toOwed toOpening today day amount toRows).change = -fee := by
-  rw [from_shows_amount_and_fee, to_shows_what_arrives]; omega
+    (from' fromOwed fromOpening today day amount fee [] fromRows).change
+      + (to' toOwed toOpening today day amount [] toRows).change = -fee := by
+  rw [from_shows_amount_and_fee _ _ _ _ _ _ _ _ (by simp), to_shows_what_arrives _ _ _ _ _ _ _ (by simp)]; omega
 
 end CashFlux.AccountPages

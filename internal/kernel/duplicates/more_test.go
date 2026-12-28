@@ -42,9 +42,13 @@ func TestACorrectionOfTheBalance(t *testing.T) { // #583
 		f, _ := household(t, typed("typed", 10), filed("filed", 10), set)
 		return f
 	}
-	for d, want := range map[int]time.Time{9: {}, 10: day(10), 15: day(15)} {
-		if got := compare(t, duplicates.New(at(d).Kernel), "typed").Effects[0].SetByHand; !got.Equal(want) {
-			t.Errorf("a balance typed in on %d: got %v, want %v", d, got, want)
+	if got := compare(t, duplicates.New(at(9).Kernel), "typed").Effects; len(got) != 1 || !got[0].SetByHand.IsZero() {
+		t.Errorf("a balance typed in before both: %+v", got)
+	}
+	// One of that day or later had the payment in it once. It stays what somebody said, so nothing changes.
+	for _, d := range []int{10, 15} {
+		if got := compare(t, duplicates.New(at(d).Kernel), "typed").Effects; len(got) != 0 {
+			t.Errorf("a balance typed in on %d: %+v", d, got)
 		}
 	}
 	// A balance that a match confirmed was not typed in.
@@ -84,7 +88,8 @@ func TestTheDayABalanceWasTypedIn(t *testing.T) { // #583
 		set := with(typed("set", 12), func(t *domain.Transaction) {
 			t.Payee, t.Amount, t.BalanceCheckpointAt = "Correction", usd(5_00), tt.at.UTC()
 		})
-		f, api = household(t, typed("typed", 12), filed("filed", 12), set)
+		// Both were typed in, so they came on top of what was said on that day, and one of them can go.
+		f, api = household(t, typed("typed", 12), typed("again", 12), set)
 		f.Clock.Set(f.Clock.Now().In(tt.zone))
 		if got := compare(t, api, "typed").Effects[0].SetByHand; !got.Equal(tt.want) {
 			t.Errorf("%s: the correction is of %v, want %v", tt.name, got, tt.want)

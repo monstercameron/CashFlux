@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -153,6 +154,15 @@ func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect
 	}
 	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows)}
 	out.Reopens, _ = p.matches(account, rows, afterRows)
+	followed, _ := provisional.Follow(account, rows, afterRows) // Whether the balance can be worked out is asked below.
+	for _, c := range followed {
+		if c.Before != nil {
+			beforeDiff = append(beforeDiff, *c.Before)
+		}
+		if c.After != nil {
+			afterDiff = append(afterDiff, *c.After)
+		}
+	}
 	change, err := changedBalance(account, beforeDiff, afterDiff, func(t domain.Transaction) bool { return !p.later(t) })
 	if err != nil {
 		return out, false, err

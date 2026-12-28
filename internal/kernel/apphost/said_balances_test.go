@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -238,4 +239,42 @@ func TestTheFormNamesTheDayFromWhichNothingChanges(t *testing.T) {
 			t.Errorf("Sep %d: until %v, %v; want %v", day, got.Until, err, until)
 		}
 	}
+}
+
+// What was entered for a day before one of which somebody said the balance was in that balance. So it changes nothing about
+// today, and whoever shows a change beforehand says so: a transfer, a file and joining two copies of a payment.
+func TestWhatIsShownBeforehandKnowsWhatWasSaid(t *testing.T) {
+	e := joinHome(t)
+	e.pay("twice", 9, -30_00, "food")
+	e.pay("copy", 9, -30_00, "food")
+	e.saysOf(20, 800_00)
+	e.now = e.now.Add(time.Minute)
+
+	move := accounts.Transfer{ID: "move", FromAccountID: "a", ToAccountID: "sav", Amount: money.New(50_00, "USD"), Day: sept(12), Description: "Move"}
+	shown, err := e.host.Accounts.PreviewTransfer(e.ctx, move)
+	if err != nil || shown.From.Before.Amount != 800_00 || shown.From.After.Amount != 800_00 || !shown.From.Change.IsZero() || shown.To.Change.Amount != 50_00 {
+		t.Errorf("the transfer shows %+v and %+v, %v", shown.From, shown.To, err)
+	}
+	move.Shown = &shown
+	if _, err := e.host.Accounts.Transfer(e.ctx, move); err != nil {
+		t.Error(err)
+	}
+	e.heldAll("after the transfer", map[int]int64{20: 800_00, 30: 800_00})
+
+	file := e.readFile("file", "Date,Description,Amount\n2026-09-11,BAKERY,-7.00\n2026-09-25,CINEMA,-9.00\n")
+	if file.Sums.Before.Amount != 800_00 || file.Sums.After.Amount != 791_00 {
+		t.Errorf("the review shows %v and %v", file.Sums.Before, file.Sums.After)
+	}
+	e.addFile("file")
+	e.heldAll("after the file", map[int]int64{20: 800_00, 30: 791_00})
+
+	group, err := e.host.Duplicates.Compare(e.ctx, "twice", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, effect := range group.Effects {
+		t.Errorf("joining the copies shows %+v", effect)
+	}
+	e.done(e.host.Duplicates.Merge(e.ctx, duplicates.Merge{Group: group.Entries, TickedIDs: group.Ticked}))
+	e.heldAll("after joining", map[int]int64{20: 800_00, 30: 791_00})
 }
