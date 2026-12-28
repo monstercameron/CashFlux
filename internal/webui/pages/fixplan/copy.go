@@ -20,7 +20,7 @@ var Copy = i18n.Catalog{
 
 		"web.fixplan.answer.debt":         "Pay off {account} first. You owe {amount} on it, at {rate} a year.",
 		"web.fixplan.answer.debt.noRate":  "Pay off {account} first. You owe {amount} on it.",
-		"web.fixplan.answer.overdrawn":    "Bring {account} back above zero first. It is {amount} overdrawn.",
+		"web.fixplan.answer.overdrawn":    "Bring {account} back above zero first. It is overdrawn by {amount}.",
 		"web.fixplan.answer.reserve":      "Save {amount} more first. Your cash and savings would then last 3 months.",
 		"web.fixplan.answer.starter":      "Save {amount} more first. That gives you {target} for surprises.",
 		"web.fixplan.answer.cheap":        "Next, pay more than you have to on {account}. You owe {amount} on it, at {rate} a year.",

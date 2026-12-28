@@ -32,7 +32,7 @@ func TestWhatCannotWaitComesFirst(t *testing.T) {
 
 	s := open(t, page(true, some, []fixplan.Overdrawn{joint}, gym, loan), "/plan")
 	s.WaitFor("each by itself", has(s, "First settle what cannot wait. After that, step 3 is next: Pay off expensive debt."))
-	s.WaitFor("the amounts", has(s, "Joint Checking is $1,820 overdrawn."))
+	s.WaitFor("the amounts", has(s, "Joint Checking is overdrawn by $1,820."))
 	s.WaitFor("a bill", has(s, "Gym of $45 was due Dec 3."))
 	s.WaitFor("a debt", has(s, "$320.50 on Car loan was due Dec 5."))
 	link(t, s, "Move money: Joint Checking", "/accounts?open=transfer&to=joint&amount=1820.00")
@@ -55,7 +55,7 @@ func TestWhatCannotWaitComesFirst(t *testing.T) {
 	link(t, s, "2 more accounts are overdrawn", "/accounts")
 
 	s = open(t, page(false, some, []fixplan.Overdrawn{joint}, gym), "/plan")
-	s.WaitFor("somebody who only looks", has(s, "Joint Checking is $1,820 overdrawn."))
+	s.WaitFor("somebody who only looks", has(s, "Joint Checking is overdrawn by $1,820."))
 	link(t, s, "Open: Joint Checking", "/accounts?open=joint")
 	link(t, s, "Open: Gym", "/recurring?open=recurring%3Agym")
 

@@ -17,7 +17,7 @@ From `Page.Steps[Page.Now]`. Bold amounts are `design.Figure`, in ink; the amoun
 | The step | Sentences |
 |---|---|
 | Expensive debt; every debt but the house | Pay off Visa first. You owe **$2,140** on it, at 26.9% a year. (no rate entered: You owe **$2,140** on it.) |
-| One of them is overdrawn | Bring Everyday Checking back above zero first. It is **$86** overdrawn. |
+| One of them is overdrawn | Bring Everyday Checking back above zero first. It is overdrawn by **$86**. |
 | Three months | Save **$5,100** more first. Your cash and savings would then last 3 months. |
 | The first $1,000 | Save **$580** more first. That gives you $1,000 for surprises. |
 | Cheap debt; the house | Next, pay more than you have to on Mortgage. You owe **$212,400** on it, at 3.1% a year. |
@@ -32,7 +32,7 @@ From `Page.Steps[Page.Now]`. Bold amounts are `design.Figure`, in ink; the amoun
 
 **Links** under it (`Opening.Links`): **Visa was last checked Nov 17** → `/accounts?confirm=<id>`, when a balance the step rests on is old (`Page.Old`); not for view-only members. 
 
-**What cannot wait comes first** (decided in round 8): `Opening.Attention` names the overdrawn accounts, the one that lacks the most first, and the late bills (`Page.Overdrawn`, `Page.Late`), before the first step. They are the ones that Home and Bills name (`dues.Book.Troubles`, `dues.Book.Late`), with their amounts: "Joint Checking is $1,820 overdrawn." with "Move money", "Gym membership of $45 was due Dec 3." with "Record payment" or, for a debt, "Pay"; view-only members get "Open". When these are more than three lines, the late bills share one: "3 bills are late, $543 together: Gym membership, Streaming & apps, Car insurance." with "See bills". Accounts that still do not fit are behind "2 more accounts are overdrawn". Nothing else is an attention entry, and the order of the steps does not change.
+**What cannot wait comes first** (decided in round 8): `Opening.Attention` names the overdrawn accounts, the one that lacks the most first, and the late bills (`Page.Overdrawn`, `Page.Late`), before the first step. They are the ones that Home and Bills name (`dues.Book.Troubles`, `dues.Book.Late`), with their amounts: "Joint Checking is overdrawn by $1,820." with "Move money", "Gym membership of $45 was due Dec 3." with "Record payment" or, for a debt, "Pay"; view-only members get "Open". When these are more than three lines, the late bills share one: "3 bills are late, $543 together: Gym membership, Streaming & apps, Car insurance." with "See bills". Accounts that still do not fit are behind "2 more accounts are overdrawn". Nothing else is an attention entry, and the order of the steps does not change.
 
 ## 3. Wireframes
 360 px. A question; a step from the records; the drawers of a later step and of the plan. They were drawn before the path, which now stands above the step in place of the list.
@@ -47,7 +47,7 @@ From `Page.Steps[Page.Now]`. Bold amounts are `design.Figure`, in ink; the amoun
 │ How you are doing              │ │ How you are doing              │ │ [Save with a goal] [Move money]│
 │ ┌────────────────────────────┐ │ │ ┌ Pay off expensive debt ────┐ │ │ Why this step                  │
 │ │ Could you pay your insur-  │ │ │ │ Every dollar you pay off   │ │ │ With three months in reserve … │
-│ │ ance deductibles from      │ │ │ │ saves its interest, …      │ │ │ How it is worked out           │
+│ │ ance deductibles from      │ │ │ │ saves its interest, …      │ │ │ How this is worked out         │
 │ │ savings today?             │ │ │ │ Visa             $2,140.00 │ │ │ Cash and savings     $4,200.00 │
 │ │ A deductible is what you   │ │ │ │ 26.9% a year        Pay  ⋯ │ │ │ A month costs        $3,100.00 │
 │ │ pay of a bill before your  │ │ │ │ Store card         $640.00 │ │ │ Three months         $9,300.00 │

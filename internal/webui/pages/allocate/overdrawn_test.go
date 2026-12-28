@@ -19,7 +19,7 @@ func TestAnOverdrawnAccountSaysWhyItIsFirst(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "low", Name: "Bills account", Type: domain.TypeChecking, Class: domain.ClassAsset,
 		Currency: "USD", OpeningBalance: usd(-700_00), APY: 0.1, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: kerneltest.Now})
 	s := open(t, app, api, "/allocate")
-	for _, says := range []string{"Bills account comes first", "It is $700 overdrawn.", "$876.47 covers it.", "Covers the overdraft"} {
+	for _, says := range []string{"Bills account comes first", "It is overdrawn by $700.", "$876.47 covers it.", "Covers the overdraft"} {
 		s.WaitFor(says, has(s, says))
 	}
 	s.WaitFor("no interest", hasNot(s, "Money here earns 0.1% a year."))

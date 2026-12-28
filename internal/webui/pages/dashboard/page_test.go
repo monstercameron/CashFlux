@@ -239,7 +239,7 @@ func TestAttentionActionsHaveDistinctAccessibleNames(t *testing.T) {
 		Currency: "USD", OpeningBalance: money.New(-5000, "USD"), BalanceAsOf: on(3, 17),
 	})
 	s := h.open(t, "/")
-	s.WaitFor("both move money notices", has(s, "Joint checking is $50 overdrawn.", "Groceries is $38 over, with 13 days left."))
+	s.WaitFor("both move money notices", has(s, "Joint checking is overdrawn by $50.", "Groceries is $38 over, with 13 days left."))
 	var labels []string
 	for _, el := range s.QueryAll("a, button") {
 		if strings.TrimSpace(el.Text()) == "Move money" {

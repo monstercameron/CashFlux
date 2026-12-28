@@ -17,7 +17,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.empty.account": "Add account",
 		"web.allocate.empty.goal":    "Add goal",
 
-		"web.allocate.answer.next.overdrawn":   "Your next money does most in {place}, which is {amount} overdrawn.",
+		"web.allocate.answer.next.overdrawn":   "Your next money does most in {place}, which is overdrawn by {amount}.",
 		"web.allocate.answer.next.debt":        "Your next money does most on {place}, which costs you {rate} a year.",
 		"web.allocate.answer.next.save":        "Your next money does most in {place}, where it earns {rate} a year.",
 		"web.allocate.answer.next.plain":       "Your next money does most in {place}.",
@@ -113,7 +113,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.share.stay":                     "Nothing to move. Leave it where it is.",
 		"web.allocate.share.stay.deductibles":         "Nothing to move. Keep it for your insurance deductible.",
 		"web.allocate.share.stay.goal":                "Add a savings goal",
-		"web.allocate.place.overdrawn":                "It is {amount} overdrawn.",
+		"web.allocate.place.overdrawn":                "It is overdrawn by {amount}.",
 		"web.allocate.place.debt":                     "It costs you {rate} a year.",
 		"web.allocate.place.debtMost":                 "It costs you {rate} a year, more than any other place earns.",
 		"web.allocate.place.save":                     "Money here earns {rate} a year.",

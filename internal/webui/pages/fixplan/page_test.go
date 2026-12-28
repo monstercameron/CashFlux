@@ -88,7 +88,7 @@ func TestSentences(t *testing.T) {
 		return fixplan.Step{Kind: fixplan.Reserve, Number: 1, State: fixplan.Unknown, Lack: &l}
 	}
 	for want, api := range map[string]fixplan.API{
-		"Bring Everyday Checking back above zero first. It is $86 overdrawn.": only(fixplan.Step{Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo, Debts: debt}),
+		"Bring Everyday Checking back above zero first. It is overdrawn by $86.": only(fixplan.Step{Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo, Debts: debt}),
 		"Pay off Loan first. You owe $5 on it.": only(fixplan.Step{Kind: fixplan.AllDebts, State: fixplan.ToDo,
 			Debts: []fixplan.Debt{{AccountID: "a", Name: "Loan", Owed: usd(5_00)}}}),
 		"Save $580 more first. That gives you $1,000 for surprises.": only(fixplan.Step{Kind: fixplan.Starter, State: fixplan.ToDo,
@@ -220,7 +220,7 @@ func TestHaveShowsMissingAndWhereShowsOverdrawn(t *testing.T) {
 		Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo,
 		Debts: []fixplan.Debt{{AccountID: "chk", Name: "Checking", Owed: usd(86_00), Overdrawn: true}},
 	}), "/plan?open=debt")
-	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is $86 overdrawn."))
+	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is overdrawn by $86."))
 }
 
 func TestUnknownOpenDrawerTitle(t *testing.T) {

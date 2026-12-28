@@ -127,12 +127,12 @@ func TestWideWindowShowsUrgentBeforeChartAndDoesNotSayCoveredWhenLate(t *testing
 
 	// Wide window: BelowMD is false (default mock).
 	s := hld.open(t, "/")
-	s.WaitFor("urgent items and chart", has(s, "Joint Checking is $1,820 overdrawn.", "3 payments are late, $2,010.", "Subscriptions is $49.97 over", "How this adds up"))
+	s.WaitFor("urgent items and chart", has(s, "Joint Checking is overdrawn by $1,820.", "3 payments are late, $2,010.", "Subscriptions is $49.97 over", "How this adds up"))
 	text := s.Text()
 	if strings.Contains(text, "Your bills are covered") {
 		t.Fatalf("headline claims bills are covered while three bills are late:\n%s", text)
 	}
-	overPos := strings.Index(text, "Joint Checking is $1,820 overdrawn.")
+	overPos := strings.Index(text, "Joint Checking is overdrawn by $1,820.")
 	latePos := strings.Index(text, "3 payments are late, $2,010.")
 	budgetPos := strings.Index(text, "Subscriptions is $49.97 over")
 	chartPos := strings.Index(text, "With every bill until Mar 31 paid")

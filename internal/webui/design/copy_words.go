@@ -11,7 +11,7 @@ var copyWords = i18n.Catalog{
 		"web.due.debt":            "{amount} on {name} is due {day}.",
 		"web.late.payment":        "{name} of {amount} was due {day}.",
 		"web.late.debt":           "{amount} on {name} was due {day}.",
-		"web.late.overdrawn":      "{name} is {amount} overdrawn.",
+		"web.late.overdrawn":      "{name} is overdrawn by {amount}.",
 		"web.late.fact":           "Late: {amount} was due {day}",
 		"web.late.pay":            "Pay",
 		"web.late.record":         "Record payment",

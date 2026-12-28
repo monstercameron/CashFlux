@@ -58,7 +58,7 @@ In Cash also **See what is due** (`/recurring`) for `RunsOut` and `BelowKeep`, a
 │ How this is estimated          │ │ │ Price            [ $6,000 ]│ │ │ ┌ Try something ─────────────┐ │
 │ ┌ Cash, estimated ───────────┐ │ │ │ When       [ March 2027 ▾ ]│ │ │ │ Stop working in     [ 2056 ]│ │
 │ │ (30 days | 60 days | 90)   │ │ │ └────────────────────────────┘ │ │ │ Added each year  [ $10,000 ]│ │
-│ │ ‾‾\____      ___/‾‾‾\___   │ │ │ ┌ How it adds up ────────────┐ │ │ │ Spent each year  [ $60,000 ]│ │
+│ │ ‾‾\____      ___/‾‾‾\___   │ │ │ ┌ How this adds up ──────────┐ │ │ │ Spent each year  [ $60,000 ]│ │
 │ │        \____/              │ │ │ │ To spend now     $1,412.00 │ │ │ │ ▸ Growth and prices         │ │
 │ │ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌    │ │ │ │ 3 usual months  +$2,700.00 │ │ │ │ [Save]  Back to saved       │ │
 │ │ Keep at least $500  Change │ │ │ │ In March         $4,112.00 │ │ │ └────────────────────────────┘ │

@@ -109,7 +109,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.look.14":         "2 weeks",
 	"web.dashboard.look.saved":      "List changed",
 
-	"web.dashboard.need.overdrawn": "{name} is {amount} overdrawn.",
+	"web.dashboard.need.overdrawn": "{name} is overdrawn by {amount}.",
 	"web.dashboard.need.short":     "{name} may be short by {amount} from {day}.",
 	"web.dashboard.need.overLimit": "{name} is {amount} over its limit.",
 	"web.dashboard.need.over.last": "{name} is {amount} over. Its last day is today.",
