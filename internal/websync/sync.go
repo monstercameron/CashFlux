@@ -188,6 +188,8 @@ type Sync struct {
 	lastReplaced         int
 	lastReplacedNames    []settings.DroppedChange
 	lastSettled          *settings.SyncSettled
+	foundPaidTwice       []settings.PaidTwice // by the sync that runs, see notePaidTwice
+	lastPaidTwice        []settings.PaidTwice
 	resolving            bool
 	lastReason           string
 	devices              []settings.SyncDevice
@@ -545,6 +547,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	lastArrived := s.lastArrived
 	lastReplaced := s.lastReplaced
 	lastReplacedNames := slices.Clone(s.lastReplacedNames)
+	lastPaidTwice := slices.Clone(s.lastPaidTwice)
 	var lastSettled *settings.SyncSettled
 	if s.lastSettled != nil {
 		cp := *s.lastSettled
@@ -680,6 +683,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 				out.Replaced = lastReplaced
 				out.ReplacedNames = lastReplacedNames
 				out.Settled = lastSettled
+				out.PaidTwice = lastPaidTwice
 			}
 			if out.State == settings.SyncFailed {
 				out.Reason = lastReason
@@ -786,6 +790,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastReplaced = 0
 		s.lastReplacedNames = nil
 		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -872,6 +877,7 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		s.lastReplaced = 0
 		s.lastReplacedNames = nil
 		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -2069,6 +2075,7 @@ func (s *Sync) syncBook() error {
 		s.lastReplaced = 0
 		s.lastReplacedNames = nil
 		s.lastSettled = nil
+		s.foundPaidTwice, s.lastPaidTwice = nil, nil
 	}
 	s.mu.Unlock()
 
@@ -2215,6 +2222,9 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 		}
 		if snap.Arrived > 0 {
 			s.lastArrived = snap.Arrived
+		}
+		if len(s.foundPaidTwice) > 0 {
+			s.lastPaidTwice, s.foundPaidTwice = s.foundPaidTwice, nil
 		}
 		if pendingSettled != nil {
 			s.lastSettled = pendingSettled

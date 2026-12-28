@@ -149,6 +149,7 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
 		if err == nil || (!errors.Is(err, syncengine.ErrCombineUnavailable) && !errors.Is(err, syncengine.ErrConflictCopyOutdated)) {
 			settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
+			s.notePaidTwice(summary.PaidTwice)
 		}
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
@@ -234,6 +235,7 @@ func (s *Sync) ensureEngine() (*syncengine.Engine, conflictcheckpoint.Scope, err
 		Logger:             s.o.Log,
 		ForOthers:          appstate.ChangesForOthers,
 		HouseholdForOthers: appstate.DatasetForFile,
+		OnPaidTwice:        s.notePaidTwice,
 		OnStatus: func(snap syncengine.StatusSnapshot) {
 			s.mu.Lock()
 			if !s.isWorkspaceDeletedLocked() || snap.Phase == syncstate.PhaseWorkspaceDeleted || s.engineScope != scope {
@@ -539,9 +541,19 @@ func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units cur
 			}
 		}
 	}
-	return l.apply(func(base uint64) (uint64, error) {
+	if err := l.apply(func(base uint64) (uint64, error) {
 		return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
-	})
+	}); err != nil {
+		return err
+	}
+	if repairs := syncengine.RepairsIn(changes); len(repairs) > 0 {
+		ds, err := l.s.o.App.Store().Snapshot()
+		if err != nil {
+			return fmt.Errorf("read the household after a sync: %w", err)
+		}
+		l.s.notePaidTwice(syncengine.PaidTwiceIn(repairs, &ds))
+	}
+	return nil
 }
 
 // Units returns what the household of this adapter counts its amounts in. The answer goes with changes
@@ -625,7 +637,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 			return err
 		}
 		if !resolving && len(beforeRaw) > 0 {
-			names, explained := droppedBySnapshot(beforeRaw, snapshotJSON, l.s.o.Now())
+			names, explained := l.s.arrived(beforeRaw, snapshotJSON)
 			if len(names) > 0 || (replaced > 0 && !explained) {
 				l.s.mu.Lock()
 				l.s.lastReplaced = max(replaced, len(names))
@@ -658,7 +670,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		return err
 	}
 	if len(localJSON) > 0 {
-		names, explained := droppedBySnapshot(localJSON, snapshotJSON, l.s.o.Now())
+		names, explained := l.s.arrived(localJSON, snapshotJSON)
 		if len(names) > 0 || (replaced > 0 && !explained) {
 			l.s.mu.Lock()
 			l.s.lastReplaced = max(replaced, len(names))

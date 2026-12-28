@@ -142,6 +142,9 @@ type SyncStatus struct {
 	ReplacedNames []DroppedChange
 	// Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
 	Settled *SyncSettled
+	// PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
+	// payment on another one, from the last sync that found any.
+	PaidTwice []PaidTwice
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
 	// Steps are all that this device has to do before the first sync, in order. One that is settled
@@ -242,6 +245,26 @@ type SyncSettled struct {
 	// Dropped lists the commands dropped by the choice.
 	Dropped []DroppedChange
 }
+
+// PaidTwice is a due date of a bill that two devices paid.
+type PaidTwice struct {
+	Name string
+	// Due is the day on which it is due.
+	Due  time.Time
+	What Twice
+}
+
+// Twice says what became of the two payments.
+type Twice string
+
+const (
+	// TwiceGone means that the payment that the app had booked by itself is gone.
+	TwiceGone Twice = "gone"
+	// TwiceLess means that this payment is only what was left to pay.
+	TwiceLess Twice = "less"
+	// TwiceBoth means that people made both and both are there. The page Duplicates lists them.
+	TwiceBoth Twice = "both"
+)
 
 // Difference is one record with two versions.
 type Difference struct {

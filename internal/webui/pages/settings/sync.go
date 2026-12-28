@@ -133,6 +133,14 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
+		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth} {
+			if named := paidTwiceText(ctx, now, what); named != "" {
+				out.Answer = append(out.Answer, design.Say("web.settings.sync.twice."+string(what), design.Word("bills", named)))
+				if what == settings.TwiceBoth {
+					out.Links = append(out.Links, widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"})
+				}
+			}
+		}
 	case settings.SyncOff:
 		out.Answer = append(out.Answer, design.Say("web.settings.sync.off.text"))
 	}
@@ -375,16 +383,32 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 }
 
 func droppedListText(ctx context.Context, drops []settings.DroppedChange) string {
-	limit := min(len(drops), maxPreviewDrops)
-	parts := make([]string, limit)
-	for i := range limit {
+	parts := make([]string, len(drops))
+	for i := range drops {
 		parts[i] = droppedChangeText(ctx, drops[i])
 	}
-	shown := strings.Join(parts, ", ")
-	if len(drops) > limit {
-		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), design.Count("count", len(drops)-limit))
+	return shortList(ctx, parts)
+}
+
+// shortList names the first few of a list and counts the others.
+func shortList(ctx context.Context, all []string) string {
+	limit := min(len(all), maxPreviewDrops)
+	shown := strings.Join(all[:limit], ", ")
+	if len(all) > limit {
+		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), design.Count("count", len(all)-limit))
 	}
 	return shown
+}
+
+// paidTwiceText names the bills that were paid on two devices and of which this became. It is empty without any.
+func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.Twice) string {
+	var out []string
+	for _, bill := range now.PaidTwice {
+		if bill.What == what {
+			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
+		}
+	}
+	return shortList(ctx, out)
 }
 
 func settledSentence(ctx context.Context, s settings.SyncSettled) design.Sentence {

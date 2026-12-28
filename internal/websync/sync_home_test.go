@@ -26,9 +26,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
@@ -75,9 +77,10 @@ type homeRun struct {
 	breaks  *rand.Rand // when set, the line breaks at random and the app is closed there
 	broken  int
 	tried   int
-	does    []int // what random may do, or everything
-	each    bool  // compare each goal and not the sums of a category
-	again   bool  // every device opens the app once more before the comparison, and so does the one device
+	does    []int  // what random may do, or everything
+	each    bool   // compare each goal and not the sums of a category
+	unlike  string // why one device cannot tell the same story, see otherStory
+	again   bool   // every device opens the app once more before the comparison, and so does the one device
 }
 
 func homeAmount(v int64, cur string) *money.Money { m := money.New(v, cur); return &m }
@@ -304,6 +307,9 @@ func (r *homeRun) meet(order ...int) (asked bool) {
 				}
 				if r.breaks != nil && r.breaks.IntN(2) == 0 {
 					d = r.cut(i, func(d *reviewDevice) { _ = d.syncer.Resolve(r.ctx, c.ID, how) })
+					if how != settings.ResolveCombine { // whoever chose this knows it, and the app was closed before it could say more
+						r.drops = append(r.drops, fmt.Sprintf("%c chose %s", 'a'+i, how))
+					}
 					if c, err = d.syncer.Conflict(r.ctx); err != nil || c.ID == "" {
 						r.heard(i, d, how)
 						continue
@@ -358,7 +364,7 @@ func (r *homeRun) cut(i int, do func(d *reviewDevice)) *reviewDevice {
 
 var homePaidAt = regexp.MustCompile(`:\d{6,}`)
 
-var homeTimes = regexp.MustCompile(`"([a-zA-Z]*At|updated|modified|at|added|time)":"[^"]*"`)
+var homeTimes = regexp.MustCompile(`"([a-zA-Z]*At|updated|modified|at|added|begun|time)":"[^"]*"`)
 
 // homeBooks is every record of a household that matters, without the moments at which it was written.
 func homeBooks(ds store.Dataset) map[string]string {
@@ -395,7 +401,7 @@ func homeBooks(ds store.Dataset) map[string]string {
 // held puts what goals hold on a day in the place of their records: a purchase whose day has come is paid when
 // a goal is read, whether or not that was written down.
 func (r *homeRun) held(books map[string]string, h *apphost.Host) map[string]string {
-	day := r.first.AddDate(0, 0, r.day)
+	day := dateutil.CalendarDayUTC(r.first.AddDate(0, 0, r.day).Add(r.hour + slices.Max(r.skew)))
 	all, err := kernel.Query(r.ctx, h.Kernel, func(q kernel.Reader) ([]domain.Goal, error) { return goalbook.All(q, day) })
 	if err != nil {
 		r.t.Fatal(err)
@@ -457,8 +463,6 @@ func homeQuiet(books map[string]string) map[string]string {
 	for k, v := range books {
 		switch {
 		case v == "{}" || v == "[]" || v == "null":
-			delete(books, k)
-		case strings.HasPrefix(k, "txnLinks/billmatch-"): // which bill a payment is for is compared by TestABillThatOneBookedAndTheOtherTyped
 			delete(books, k)
 		case homeSweepRow.MatchString(v):
 			books[k] = "a monthly transfer"
@@ -547,10 +551,22 @@ func (r *homeRun) asOne() []string {
 		same[s.what] = true
 	}
 	for _, s := range r.steps {
-		if !here[s.entry] && !same[s.what] && !strings.HasPrefix(s.what, "pay bill r") { // the app may have booked it as well
+		if id, removed := strings.CutPrefix(s.what, "remove "); removed { // what its own device removes later is no loss
+			for _, before := range r.steps[:s.at] {
+				if before.dev == s.dev && strings.HasPrefix(before.what, "edit "+id+" ") {
+					same[before.what] = true
+				}
+			}
+		}
+	}
+	for _, s := range r.steps {
+		if !here[s.entry] && !same[s.what] {
 			r.missing = append(r.missing, s.what)
 		}
 	}
+	defer func() { // the app may have booked it as well
+		r.missing = slices.DeleteFunc(r.missing, func(what string) bool { return strings.HasPrefix(what, "pay bill r") })
+	}()
 	if r.again {
 		for i := range r.devs {
 			_, err := homeRoutine(r.ctx, r.devs[i].host)
@@ -569,7 +585,10 @@ func (r *homeRun) asOne() []string {
 		r.t.Logf("given up: %v", r.missing)
 	}
 	var best []string
-	orders := [][]homeStep{kept, by(func(a, b homeStep) int { return a.when.Compare(b.when) }), by(func(a, b homeStep) int { return a.dev - b.dev }), by(func(a, b homeStep) int { return b.dev - a.dev })}
+	orders := [][]homeStep{kept, by(func(a, b homeStep) int { return a.when.Compare(b.when) })}
+	for _, devs := range homeDevOrders(len(r.devs)) {
+		orders = append(orders, by(func(a, b homeStep) int { return slices.Index(devs, a.dev) - slices.Index(devs, b.dev) }))
+	}
 	for i, order := range orders {
 		if r.again {
 			order = append(slices.Clone(order), homeStep{at: -1, undoes: -1, what: "opens the app at the end", do: homeRoutine, when: r.first.AddDate(0, 0, r.day).Add(r.hour + slices.Max(r.skew))})
@@ -579,14 +598,82 @@ func (r *homeRun) asOne() []string {
 		if len(diff) == 0 {
 			return nil
 		}
+		r.otherStory(refused)
 		for _, x := range refused {
 			diff = append(diff, "refused on one device: "+x)
+		}
+		if os.Getenv("SYNC_HOME_TRACE") != "" {
+			r.t.Logf("order %d of %d:\n    %s", i, len(orders), strings.Join(diff, "\n    "))
 		}
 		if i == 0 || len(diff) < len(best) {
 			best = diff
 		}
 	}
 	return best
+}
+
+// otherStory notes why one device cannot do what the devices did apart. These are questions of meaning and not of money:
+// what comes out has a test of its own, or is the same with one word more.
+func (r *homeRun) otherStory(refused []string) {
+	merged := map[string]string{}
+	for _, s := range r.steps {
+		if strings.HasPrefix(s.what, "remove transfer-") && slices.ContainsFunc(r.steps[:s.at], func(x homeStep) bool {
+			return x.dev == s.dev && strings.HasPrefix(x.what, "pay bill ")
+		}) && slices.ContainsFunc(r.steps, func(x homeStep) bool {
+			return x.dev != s.dev && (strings.HasPrefix(x.what, "pay bill ") || strings.Contains(x.what, " to the loan "))
+		}) {
+			r.unlike = "one paid a bill and deleted that, and the other one paid it: TestAPaymentThatOneDeletedAndTheOtherMade"
+		}
+	}
+	for _, s := range r.steps {
+		var from, into string
+		if n, _ := fmt.Sscanf(s.what, "merge %s into %s", &from, &into); n == 2 {
+			if was, twice := merged[from]; twice && was != into {
+				r.unlike = "a category was merged into two others"
+			}
+			merged[from] = into
+		}
+	}
+	if slices.ContainsFunc(r.missing, func(x string) bool { return strings.HasPrefix(x, "pay bill ") }) {
+		r.unlike = "a payment made with Pay stays, and the history says that the app booked it"
+	}
+	for _, x := range refused {
+		if strings.Contains(x, " comes back for ") {
+			r.unlike = "money back was entered for a purchase that the other device removed or changed"
+		}
+		if strings.Contains(x, "transactions.problem.linkTaken") {
+			r.unlike = "two devices linked money back to one purchase"
+		} else if strings.Contains(x, "transactions.problem.category") && len(merged) > 0 {
+			r.unlike = "a payment in a category that the other device had merged"
+		}
+	}
+	for _, s := range r.steps {
+		if _, of, links := strings.Cut(s.what, "link money back "); links && slices.ContainsFunc(r.steps, func(x homeStep) bool {
+			return x.dev != s.dev && strings.HasPrefix(x.what, "edit "+of[strings.LastIndex(of, " ")+1:]+" to cost ")
+		}) {
+			r.unlike = "the price of a purchase changed while the other device linked money back to it"
+		}
+		_, of, back := strings.Cut(s.what, " comes back for ")
+		if back && slices.ContainsFunc(r.steps, func(x homeStep) bool {
+			return strings.HasPrefix(x.what, "edit "+of+" to be for ") || strings.HasPrefix(x.what, "merge ") && (x.dev != s.dev || slices.Contains(r.missing, x.what))
+		}) {
+			r.unlike = "money back was entered with the category that its purchase had on that device"
+		}
+	}
+}
+
+// homeDevOrders are all orders of n devices.
+func homeDevOrders(n int) [][]int {
+	if n == 0 {
+		return [][]int{{}}
+	}
+	var out [][]int
+	for _, less := range homeDevOrders(n - 1) {
+		for at := range n {
+			out = append(out, slices.Insert(slices.Clone(less), at, n-1))
+		}
+	}
+	return out
 }
 
 // homeBalance is what an account holds, from its rows alone.
@@ -729,6 +816,24 @@ func homeBudget(id string, day func(*apphost.Host) time.Time, change func(*budge
 }
 
 func homeToday(h *apphost.Host) time.Time { return h.Kernel.Now() }
+
+// activity is homeActivity, and notes when one device takes back more with it, or cannot: it knows of later changes that
+// the other device did not have.
+func (r *homeRun) activity(entry string) homeDo {
+	also := -1
+	return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+		plan, err := h.Activity.Plan(ctx, entry)
+		if err != nil {
+			return kernel.Receipt{}, err
+		}
+		if also < 0 {
+			also = len(plan.Also)
+		} else if also != len(plan.Also) || plan.Blocked != activity.NotBlocked {
+			r.unlike = "an undo on Activity takes back more on one device"
+		}
+		return h.Activity.Undo(ctx, entry, plan.Stamp)
+	}
+}
 
 // homeActivity undoes an older change on the page Activity.
 func homeActivity(entry string) homeDo {

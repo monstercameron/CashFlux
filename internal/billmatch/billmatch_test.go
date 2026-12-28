@@ -114,3 +114,17 @@ func TestKeyMatchesDomainFormat(t *testing.T) {
 		t.Fatalf("Key = %q", got)
 	}
 }
+
+func TestCloseAmount(t *testing.T) {
+	for _, c := range []struct {
+		expected, paid int64
+		want           bool
+	}{
+		{-400_00, -400_00, true}, {-400_00, 400_00, true}, {-400_00, -380_00, true}, {-400_00, -379_99, false},
+		{-400_00, -420_00, true}, {-400_00, -420_01, false}, {2_00, 3_00, true}, {2_00, 3_01, false}, {-400_00, 0, false},
+	} {
+		if got := CloseAmount(c.expected, c.paid); got != c.want {
+			t.Errorf("CloseAmount(%d, %d) = %v, want %v", c.expected, c.paid, got, c.want)
+		}
+	}
+}

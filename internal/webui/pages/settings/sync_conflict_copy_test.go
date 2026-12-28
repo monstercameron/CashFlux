@@ -326,3 +326,43 @@ func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
 		}
 	})
 }
+
+// A bill was booked on one device and entered by hand on another one. The page names it with its day, says what became of
+// the two payments, and leads to Duplicates only when both are there.
+func TestABillThatTwoDevicesPaidIsNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	due := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", texts.Catalog())
+	spanish := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	for what, want := range map[settings.Twice]struct{ says, spanish string }{
+		settings.TwiceGone: {"The one that was entered stays, and the one from CashFlux is gone.", "Se queda el que se anotó"},
+		settings.TwiceLess: {"CashFlux now only adds what is left to pay.", "solo añade lo que falta por pagar"},
+		settings.TwiceBoth: {"Both payments are still there. If it was paid only once, merge them under Duplicates.", "únelos en Duplicados"},
+	} {
+		t.Run(string(what), func(t *testing.T) {
+			s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+				f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today,
+					PaidTwice: []settings.PaidTwice{{Name: "Rent", Due: due, What: what}, {Name: "Power", Due: due.AddDate(0, 0, -5), What: what}}})
+			})
+			s.WaitFor("what became of the payments", has(s, want.says))
+			text := s.Text()
+			for _, name := range []string{"Rent (", "Power ("} {
+				if !strings.Contains(text, name) {
+					t.Errorf("%q is not named: %s", name, text)
+				}
+			}
+			if linked := strings.Contains(text, "View duplicates"); linked != (what == settings.TwiceBoth) {
+				t.Errorf("the link to Duplicates is there: %v", linked)
+			}
+			got := i18n.T(spanish, "web.settings.sync.twice."+string(what), i18n.Str("bills", "Alquiler (20 dic)"))
+			if !strings.Contains(got, want.spanish) || !strings.Contains(got, "Alquiler (20 dic)") {
+				t.Errorf("in Spanish: %q", got)
+			}
+		})
+	}
+}

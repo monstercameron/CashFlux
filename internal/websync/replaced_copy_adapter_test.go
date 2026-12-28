@@ -143,10 +143,10 @@ func TestLocalAdapterApplyRemoteSnapshotTracksReplaced(t *testing.T) {
 
 func TestDroppedBySnapshotIgnoresTimestampOnlyPaidListDiff(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	mkDS := func(entryID, paidJSON string, at time.Time) []byte {
+	mkDS := func(entryID, paidJSON string, at time.Time) store.Dataset {
 		t.Helper()
 		rawVal, _ := json.Marshal(paidJSON)
-		ds := store.Dataset{
+		return store.Dataset{
 			KV: map[string]string{
 				bills.PaidKey: paidJSON,
 			},
@@ -169,16 +169,11 @@ func TestDroppedBySnapshotIgnoresTimestampOnlyPaidListDiff(t *testing.T) {
 				},
 			},
 		}
-		raw, err := store.Export(ds)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return raw
 	}
-	beforeRaw := mkDS("pay-local", `{"recurring:r0|2026-12-28":1798374237}`, now)
-	afterRaw := mkDS("pay-server", `{"recurring:r0|2026-12-28":1798374238}`, now.Add(time.Second))
+	before := mkDS("pay-local", `{"recurring:r0|2026-12-28":1798374237}`, now)
+	after := mkDS("pay-server", `{"recurring:r0|2026-12-28":1798374238}`, now.Add(time.Second))
 
-	dropped, _ := droppedBySnapshot(beforeRaw, afterRaw, now.Add(2*time.Second))
+	dropped, _ := droppedBySnapshot(before, after, now.Add(2*time.Second))
 	if len(dropped) != 0 {
 		t.Fatalf("timestamp-only paid-list difference falsely reported as dropped: %+v", dropped)
 	}

@@ -235,7 +235,7 @@ func TestMeetingModel(t *testing.T) {
 			}
 		}
 		ds := putTogether(t, mine, theirs)
-		_, sides, err := workOutAgain(&ds, mine.has, theirs.has, mine.did, theirs.did, func(string) bool { return true })
+		_, sides, err := workOutAgain(&ds, mine.has, theirs.has, mine.did, theirs.did, func(string) bool { return true }, nil)
 		if err == nil {
 			_, err = repairGoals(&ds, goalSides(sides, mine.did, theirs.did)...)
 		}
@@ -316,7 +316,7 @@ func TestSyncWorkedOutModel(t *testing.T) {
 		for _, again := range []bool{true, false} {
 			ds, sides, err := putTogether(t, mine, theirs), []store.Dataset{mine.has, theirs.has}, error(nil)
 			if again {
-				_, sides, err = workOutAgain(&ds, mine.has, theirs.has, mine.did, theirs.did, func(string) bool { return true })
+				_, sides, err = workOutAgain(&ds, mine.has, theirs.has, mine.did, theirs.did, func(string) bool { return true }, nil)
 			}
 			_, errLoans := repairLoans(&ds, inMay(9), sides...)
 			if err := errors.Join(err, errLoans); err != nil {

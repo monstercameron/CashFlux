@@ -635,10 +635,12 @@ func inferMergeTarget(changes auditlog.Changes, from string) string {
 	return ""
 }
 
-func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, localPending []store.RecordChange, refTime time.Time) ([]store.RecordChange, error) {
+// repairPostMerge makes the records fit together again after two whole households were merged. It returns its changes and the
+// bills that were paid twice.
+func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, localPending []store.RecordChange, refTime time.Time) ([]store.RecordChange, []PaidTwice, error) {
 	goneRepairs, err := repairGone(mergedDS, goneFrom(mergedDS, removedBetween([]store.Dataset{localDS, serverDS}, mergedDS)))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stays := make(map[string]bool, len(mergedDS.AuditEntries))
 	for _, e := range mergedDS.AuditEntries {
@@ -646,35 +648,40 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	}
 	own, others := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
 	own, others = onlyIn(own, serverDS.AuditEntries), onlyIn(others, localDS.AuditEntries)
-	workedOut, sides, err := workOutAgain(mergedDS, localDS, serverDS, own, others, func(id string) bool { return stays[id] })
+	there := func(id string) bool { return stays[id] }
+	gaveWay, way, err := giveWay(mergedDS, own, others, there)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	workedOut, sides, err := workOutAgain(mergedDS, localDS, serverDS, own, others, there, way.gone)
+	if err != nil {
+		return nil, nil, err
 	}
 	loanRepairs, err := repairLoans(mergedDS, refTime, sides...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	billRepairs, err := repairBillDebts(mergedDS)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	moneyBackRepairs, err := repairMoneyBack(mergedDS)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	goalRepairs, err := repairGoals(mergedDS, goalSides(sides, own, others)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	weekRepairs, err := repairWeeks(mergedDS, refTime)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A command that was sent and that another device dropped since is sent again with the result.
 	unsent := onlyIn(mergedDS.AuditEntries, serverDS.AuditEntries)
 	forgotten, err := forgetGivenWay(mergedDS, own, others, unsent, serverDS.KV[bills.PaidKey])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return slices.Concat(goneRepairs, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, weekRepairs, forgotten), nil
+	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, weekRepairs, forgotten), way.twice, nil
 }

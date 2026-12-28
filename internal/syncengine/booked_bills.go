@@ -300,6 +300,7 @@ func forgetPostings(ds *store.Dataset, own, others []auditlog.Entry, theirPaid s
 		}
 		ds.KV[bills.PaidKey], out = now, append(out, change)
 	}
+	var pressed []auditlog.Entry
 	entries, err := rewriteEntries(ds, func(e *auditlog.Entry) bool {
 		says, step, at := c.says[e.ID], list[e.ID], times[e.ID]
 		if says == nil && !(known && step.other) && at.IsZero() {
@@ -311,6 +312,8 @@ func forgetPostings(ds *store.Dataset, own, others []auditlog.Entry, theirPaid s
 			if instead, other := says[k]; other {
 				if instead != nil {
 					changes = append(changes, *instead)
+				} else if _, _, booked := bills.BookedOf(k.ID); booked && e.Command == payCommand {
+					pressed = append(pressed, alsoPressed(*e, k.ID))
 				}
 			} else if k == paid && known && step.other {
 				changes = append(changes, step.changes...)
@@ -326,7 +329,28 @@ func forgetPostings(ds *store.Dataset, own, others []auditlog.Entry, theirPaid s
 		}
 		return true
 	})
-	return append(out, entries...), err
+	out = append(out, entries...)
+	if err != nil {
+		return out, err
+	}
+	for _, note := range pressed {
+		change, err := changeOf(auditLogTable, note.ID, nil, note)
+		if err != nil {
+			return out, err
+		}
+		ds.AuditEntries, out = append(ds.AuditEntries, note), append(out, change)
+	}
+	return out, nil
+}
+
+// alsoPressed notes that somebody pressed Pay for a due date that is booked with the entry of another device, so that
+// giveWay treats it as a payment of a person, whichever of the two came to the server first. The note changes nothing.
+func alsoPressed(e auditlog.Entry, booked string) auditlog.Entry {
+	return auditlog.Entry{
+		ID: repairID(auditlog.RecordChange{Table: valueTable, ID: booked, After: e.ID}, 0), At: e.At, Actor: "system", Action: "updated",
+		MemberID: e.MemberID, MemberName: e.MemberName, EntityType: valueTable, EntityID: booked, Summary: e.Summary,
+		Command: repairCommand, Needs: "app",
+	}
 }
 
 // timesAfter returns new times for entries of own that go on from one of the others and are not later than it: the

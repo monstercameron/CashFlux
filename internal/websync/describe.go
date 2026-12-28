@@ -449,20 +449,46 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 	return ""
 }
 
-// droppedBySnapshot identifies which commands and un-audited household values from beforeRaw were
-// dropped when afterRaw took effect on a device, excluding age-trimmed history and commands that
+// arrived notes what a whole household from another device did here, and returns what droppedBySnapshot finds.
+func (s *Sync) arrived(beforeRaw, afterRaw []byte) (dropped []settings.DroppedChange, explainedByNewer bool) {
+	before, err := store.Import(beforeRaw)
+	if err != nil {
+		return nil, false
+	}
+	after, err := store.Import(afterRaw)
+	if err != nil {
+		return nil, false
+	}
+	known := make(map[string]bool, len(before.AuditEntries))
+	for _, e := range before.AuditEntries {
+		known[e.ID] = true
+	}
+	news := slices.DeleteFunc(slices.Clone(after.AuditEntries), func(e auditlog.Entry) bool { return known[e.ID] })
+	s.notePaidTwice(syncengine.PaidTwiceIn(news, &after))
+	return droppedBySnapshot(before, after, s.o.Now())
+}
+
+// notePaidTwice keeps which bills were paid twice until the sync that found them is done.
+func (s *Sync) notePaidTwice(found []syncengine.PaidTwice) {
+	if len(found) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, one := range found {
+		told := settings.PaidTwice{Name: one.Name, Due: one.Due, What: settings.Twice(one.What)}
+		if !slices.Contains(s.foundPaidTwice, told) {
+			s.foundPaidTwice = append(s.foundPaidTwice, told)
+		}
+	}
+}
+
+// droppedBySnapshot identifies which commands and un-audited household values from beforeDS were
+// dropped when afterDS took effect on a device, excluding age-trimmed history and commands that
 // survived under another device's identical entry ID. explainedByNewer is true when nothing was
-// dropped and afterRaw contains newer audit entries that explain why records changed (so normal
+// dropped and afterDS contains newer audit entries that explain why records changed (so normal
 // later edits arriving via a snapshot never trigger a false "another choice replaced" warning).
-func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) (dropped []settings.DroppedChange, explainedByNewer bool) {
-	beforeDS, err := store.Import(beforeRaw)
-	if err != nil {
-		return nil, false
-	}
-	afterDS, err := store.Import(afterRaw)
-	if err != nil {
-		return nil, false
-	}
+func droppedBySnapshot(beforeDS, afterDS store.Dataset, now time.Time) (dropped []settings.DroppedChange, explainedByNewer bool) {
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)

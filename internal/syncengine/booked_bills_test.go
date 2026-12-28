@@ -220,7 +220,7 @@ func TestDroppedBookingDoesNotComeBackNextToAnother(t *testing.T) {
 	edit := entryOf("edit", "accounts.edit", kernel.Change{Table: accountTable, ID: "checking", Before: workedJSON(t, "a"), After: workedJSON(t, "b")})
 	raw := workedJSON(t, edit)
 	merged := home(sent.did[0], theirs.did[0], edit)
-	_, err := repairPostMerge(&merged, home(sent.did[0], edit), home(theirs.did[0]), []store.RecordChange{{Table: auditLogTable, ID: "edit", After: raw}}, marchDay(21))
+	_, _, err := repairPostMerge(&merged, home(sent.did[0], edit), home(theirs.did[0]), []store.RecordChange{{Table: auditLogTable, ID: "edit", After: raw}}, marchDay(21))
 	if err != nil {
 		t.Fatal(err)
 	}

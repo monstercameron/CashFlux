@@ -198,6 +198,9 @@ const TroubleRefused
 const TroubleServer
 const TroubleUnread
 const TroubleUnusable
+const TwiceBoth
+const TwiceGone
+const TwiceLess
 const TypefaceCashFlux
 const TypefaceDevice
 const TypefaceSerif
@@ -870,6 +873,12 @@ OpeningOpening
 Alerts[]Alert
 SummarySummary
 }
+type PaidTwice struct {
+Namestring
+// Due is the day on which it is due.
+Duetime.Time
+WhatTwice
+}
 type Palette struct{ Page, Panel, Text, Quiet, MoneyIn, Wrong string }
 type PasscodeDraft struct {
 Old, Newstring
@@ -1148,6 +1157,9 @@ Replacedint
 ReplacedNames[]DroppedChange
 // Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
 Settled*SyncSettled
+// PaidTwice are bills that the app booked, or that somebody paid with Pay, on one device while somebody entered the
+// payment on another one, from the last sync that found any.
+PaidTwice[]PaidTwice
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring
 // Steps are all that this device has to do before the first sync, in order. One that is settled
@@ -1181,6 +1193,7 @@ ColoursOwnColours
 AccentAccentColours
 }
 type Trouble string
+type Twice string
 type Typeface string
 type Update struct {
 // Version is the one in use, and Newer the one that is ready, or empty.

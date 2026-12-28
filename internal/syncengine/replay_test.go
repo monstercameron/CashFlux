@@ -237,7 +237,7 @@ func TestTheWorkOfOneSideIsDoneAgain(t *testing.T) {
 				}
 			}
 			ds.AuditEntries = slices.Concat(here.did, there.did)
-			_, sides, err := workOutAgain(&ds, here.has(), there.has(), here.did, there.did, stays)
+			_, sides, err := workOutAgain(&ds, here.has(), there.has(), here.did, there.did, stays, nil)
 			if err != nil || len(sides) != 1 {
 				t.Fatalf("it was not done again: %d sides, %v", len(sides), err)
 			}

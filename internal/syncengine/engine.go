@@ -113,6 +113,9 @@ type Config struct {
 	NewID            func() string
 	Logger           *slog.Logger
 	OnStatus         func(StatusSnapshot)
+	// OnPaidTwice hears of bills that one device booked and that somebody paid by hand on another one, when their
+	// changes came together without a question. ResolveMerge returns those that it finds.
+	OnPaidTwice func([]PaidTwice)
 	// PreserveConflict enables client-authoritative resolution only when the
 	// caller has durably preserved both copies and validated the current client
 	// snapshot. An error leaves the conflict and outbox untouched.
@@ -1179,7 +1182,16 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	repaired = append(repaired, goneCh...)
 	did, _ := parseAddedAudits(lastChanges(own))
 	theyDid, _ := parseAddedAudits(lastChanges(others))
-	workedOut, sides, err := workOutAgain(&ds, here, there, did, theyDid, func(string) bool { return true })
+	stay := func(string) bool { return true }
+	gaveWay, way, err := giveWay(&ds, did, theyDid, stay)
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, gaveWay...)
+	if e.cfg.OnPaidTwice != nil && len(way.twice) > 0 {
+		e.cfg.OnPaidTwice(way.twice)
+	}
+	workedOut, sides, err := workOutAgain(&ds, here, there, did, theyDid, stay, way.gone)
 	if err != nil {
 		return nil, err
 	}

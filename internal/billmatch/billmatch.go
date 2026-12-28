@@ -134,6 +134,11 @@ func tolerance(expectedMinor int64) int64 {
 	return tol
 }
 
+// CloseAmount reports whether an amount can be a payment of what was expected. The signs do not matter.
+func CloseAmount(expectedMinor, paidMinor int64) bool {
+	return absDiff(magnitude(paidMinor), magnitude(expectedMinor)) <= tolerance(expectedMinor)
+}
+
 // day canonicalizes a time to its UTC calendar day so mixed-zone due dates and
 // transaction dates compare as "same day".
 func day(t time.Time) time.Time {
@@ -188,7 +193,7 @@ func fits(occ Occurrence, t Txn) bool {
 	if oc != "" && tc != "" && !strings.EqualFold(oc, tc) {
 		return false
 	}
-	return absDiff(magnitude(t.AmountMinor), magnitude(occ.AmountMinor)) <= tolerance(occ.AmountMinor)
+	return CloseAmount(occ.AmountMinor, t.AmountMinor)
 }
 
 // isCandidate reports whether txn could settle occ: it fits, its date is within the

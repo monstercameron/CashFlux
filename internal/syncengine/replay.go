@@ -614,13 +614,14 @@ func sharesOf(rows []domain.Transaction) map[string]domain.Transaction {
 // workOutAgain gives ds what one device would have worked out that did the commands of both sides: first those of the
 // others, and then those of this device, or the other way round when that is refused or a choice took one of the first away. It returns what each side is to be compared with after it: one that has
 // everything, or both when the history does not say enough. here and there are what the sides had, own and others
-// what only they did, and stays says which of these are still there.
-func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []auditlog.Entry, stays func(id string) bool) (changes []store.RecordChange, sides []store.Dataset, err error) {
+// what only they did, and stays says which of these are still there. gone are payments that gave way to another one, so
+// that nobody made them, see giveWay.
+func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []auditlog.Entry, stays func(id string) bool, gone map[RecordKey]bool) (changes []store.RecordChange, sides []store.Dataset, err error) {
 	both := []store.Dataset{here, there}
 	if !matters(own) || !matters(others) || !slices.ContainsFunc(ds.Goals, goalmath.Follows) && len(installmentAccountSet(ds.Accounts)) == 0 {
 		return nil, both, nil
 	}
-	orders := []doneFirst{{base: there, last: here, first: others, then: own}, {base: here, last: there, first: own, then: others}}
+	orders := []doneFirst{{base: there, last: here, first: others, then: own, gone: gone}, {base: here, last: there, first: own, then: others, gone: gone}}
 	for i := range orders {
 		if err := orders[i].findLost(ds, stays); err != nil {
 			return nil, both, err
@@ -655,6 +656,7 @@ type doneFirst struct {
 	base, last  store.Dataset
 	first, then []auditlog.Entry
 	again       []auditlog.Entry // those of first from the oldest one on that a choice took away
+	gone        map[RecordKey]bool
 }
 
 // findLost looks for commands of first that are gone from ds. One is not lost when everything is there as it left
@@ -666,6 +668,9 @@ func (o *doneFirst) findLost(ds *store.Dataset, stays func(id string) bool) erro
 	defer reader.close()
 	for i, e := range o.first {
 		if stays(e.ID) {
+			if slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return o.gone[RecordKey{Table: c.Table, ID: c.ID}] }) {
+				o.again = o.first[:i+1]
+			}
 			continue
 		}
 		byApp := workedOutChanges(e)
@@ -689,11 +694,11 @@ func (o *doneFirst) findLost(ds *store.Dataset, stays func(id string) bool) erro
 // run returns what the records are when all commands that stay are done in this order. What a choice took away from
 // first never happened then, so base goes back to before it, and what came after it is done again as well.
 func (o doneFirst) run(ds *store.Dataset, stays func(id string) bool) (store.Dataset, error) {
-	kept, err := redoing(o.again, o.base, stays)
+	kept, err := redoing(o.without(o.again), o.base, stays)
 	if err != nil {
 		return o.base, err
 	}
-	commands, err := redoing(o.then, o.last, stays)
+	commands, err := redoing(o.without(o.then), o.last, stays)
 	if err != nil {
 		return o.base, err
 	}
@@ -706,6 +711,20 @@ func (o doneFirst) run(ds *store.Dataset, stays func(id string) bool) (store.Dat
 		return done, fmt.Errorf("%w: %w", errRefused, err)
 	}
 	return done, nil
+}
+
+// without returns entries without the payments that are gone.
+func (o doneFirst) without(entries []auditlog.Entry) []auditlog.Entry {
+	if len(o.gone) == 0 {
+		return entries
+	}
+	entries = slices.Clone(entries)
+	for i := range entries {
+		entries[i].Changes = slices.DeleteFunc(slices.Clone(entries[i].Changes), func(c auditlog.RecordChange) bool {
+			return o.gone[RecordKey{Table: c.Table, ID: c.ID}]
+		})
+	}
+	return entries
 }
 
 // takeBack gives a side the accounts, payments, links and goals that it had before entries, its last ones, which are

@@ -275,6 +275,7 @@ type MergeSummary struct {
 	MergedRecords int
 	KeptCommands  int
 	Dropped       []auditlog.Entry
+	PaidTwice     []PaidTwice
 }
 
 func loadJSONIntoStore(db *store.SQLiteStore, raw []byte) error {
@@ -382,7 +383,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		extraRepairs, err := repairPostMerge(&mergedDS, localDS, serverDS, localPending, refTime)
+		extraRepairs, twice, err := repairPostMerge(&mergedDS, localDS, serverDS, localPending, refTime)
 		if err != nil {
 			return nil, summary, nil, err
 		}
@@ -396,7 +397,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		}
 		summary.MergedRecords = len(toReplay)
 		summary.KeptCommands = plan.kept
-		summary.Dropped = plan.dropped
+		summary.Dropped, summary.PaidTwice = plan.dropped, twice
 		return merged, summary, resolvedChanges, nil
 	}
 
@@ -465,7 +466,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		if _, err := repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
+		if _, summary.PaidTwice, err = repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
 			return nil, summary, nil, err
 		}
 		out, err := store.Export(mergedDS)
@@ -478,7 +479,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 	if err != nil {
 		return nil, summary, nil, fmt.Errorf("syncengine: read validated snapshot: %w", err)
 	}
-	if _, err := repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
+	if _, summary.PaidTwice, err = repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
 		return nil, summary, nil, err
 	}
 	out, err := store.Export(mergedDS)
