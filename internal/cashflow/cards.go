@@ -25,7 +25,7 @@ type PaidOff struct {
 	Missing []string
 }
 
-// Bills says how much of the payments on cards paid bills, by the id of the entry on the card and in its currency. A payment for
+// Bills says how much of the payments on cards paid bills, or what a card asks for itself every month, by the id of the entry on the card and in its currency. A payment for
 // several bills at once looks like a single payoff, and only the bills tell them apart. It is asked for nothing else, and nil
 // when nobody knows the bills.
 type Bills func() (map[string]int64, error)

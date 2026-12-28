@@ -18,16 +18,18 @@ import (
 type Given struct {
 	// Entry is the id of its other entry, with which it came on the debt.
 	Entry string
-	// Bills is how much of what Came in paid each bill, by the id of its item. The rest is for purchases.
-	Bills map[string]int64
-	Came  int64
+	// Bills is how much of what Came in paid each bill, by the id of its item, and Itself how much paid what the card asks for
+	// itself, beside bills that are extra or without any. The rest is for purchases.
+	Bills  map[string]int64
+	Itself int64
+	Came   int64
 	// Later says that the money came from another debt that has a bill itself. No cash has left yet: what it paid counts
 	// when that debt is paid.
 	Later bool
 }
 
-// CardBills returns how much of each payment that cash made on a card paid bills, by the id of the entry on the card and in
-// its currency, as cashflow.Bills. It asks for what the transfers did when somebody asks for it.
+// CardBills returns how much of each payment that cash made on a card paid what is asked for every month, bills and the payment of
+// the card itself, by the id of the entry on the card and in its currency, as cashflow.Bills. It asks for what the transfers did when somebody asks for it.
 func CardBills(given func() (map[string]Given, error)) func() (map[string]int64, error) {
 	if given == nil {
 		return nil
@@ -42,6 +44,7 @@ func CardBills(given func() (map[string]Given, error)) func() (map[string]int64,
 			if one.Later {
 				continue
 			}
+			out[one.Entry] = one.Itself
 			for _, amount := range one.Bills {
 				out[one.Entry] += amount // together no more than what came
 			}
@@ -57,7 +60,8 @@ type inflow struct {
 	day   time.Time
 	came  int64
 	bills []billPart
-	rest  int64
+	// itself is what it paid of the payment of a card itself, and rest what is left beside all that.
+	itself, rest int64
 	// left is the entry with which it left another account, when that is known.
 	left  domain.Transaction
 	known bool
@@ -108,7 +112,7 @@ func (h Household) Given() (map[string]Given, error) {
 		if !later && (!x.debt.Type.IsRevolving() || !hasBill(x.debt)) {
 			continue // all of it counts for the bills of a loan, and nobody knows the due dates of the other
 		}
-		given := Given{Entry: x.entry, Bills: map[string]int64{}, Came: x.came, Later: later}
+		given := Given{Entry: x.entry, Bills: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
 		for _, part := range x.bills {
 			if !later {
 				given.Bills[part.item] += part.amount // together no more than what came
@@ -389,6 +393,8 @@ func pay(bill *cardBill, x *piece, value worth, list map[string]*inflow) error {
 	x.own, x.code = x.own-paid, ""
 	if bill.item != "" {
 		list[x.id].bills = append(list[x.id].bills, billPart{bill.item, paid})
+	} else {
+		list[x.id].itself += paid
 	}
 	list[x.id].rest -= paid
 	return nil

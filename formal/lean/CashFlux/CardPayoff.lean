@@ -94,8 +94,8 @@ theorem less_when_more_bought (owed paid bought more : Int) (ps : List Nat) (h :
 /-- All of the payments, less what was bought, and no more than what was owed before. -/
 def whole (owed paid bought : Int) : Int := beyond owed paid bought []
 
-/-- What goes on when so much of the payments paid bills. A bill comes every month, so what paid one goes on, however
-large the payment was: three bills at once are no single payoff. Go: `withBills`. -/
+/-- What goes on when so much of the payments paid bills, or what the card asks for itself. Both come every month, so what paid them
+goes on, however large the payment was: three bills at once are no single payoff. Go: `withBills`. -/
 def withBills (owed paid bought : Int) (payments : List Nat) (bills : Int) : Int :=
   max (beyond owed paid bought payments) (min (whole owed paid bought) bills)
 
