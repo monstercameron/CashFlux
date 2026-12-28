@@ -7,6 +7,7 @@ package language
 import (
 	"os"
 	"regexp"
+	"strings"
 	"slices"
 	"testing"
 )
@@ -57,7 +58,8 @@ func TestParseTextsMergesAndRejectsBadJSON(t *testing.T) {
 // TestSpanishTextsAvoidForbiddenWords pins R7-5-2 and Spanish terminology consistency:
 // "movimientos" instead of "transacciones", "recuadros" instead of "cuadros",
 // "Copias y archivos" instead of "Copia de seguridad y archivos", and
-// "Combinar los dos" instead of "Combinar ambos".
+// "Combinar los dos" instead of "Combinar ambos". A tile is a "recuadro", an alert an "aviso" and what
+// something costs its "coste"; the name of the layout "Mosaico" and what the search also finds are free.
 func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
 	texts, err := Read("es")
 	if err != nil {
@@ -68,9 +70,15 @@ func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
 		regexp.MustCompile(`(?i)\bcuadros?\b`),
 		regexp.MustCompile(`(?i)\bcopia de seguridad y archivos\b`),
 		regexp.MustCompile(`(?i)\bcombinar ambos\b`),
+		regexp.MustCompile(`(?i)\bmosaicos?\b`),
+		regexp.MustCompile(`(?i)\balertas?\b`),
+		regexp.MustCompile(`(?i)\bcostos?\b`),
 	}
 	check := func(kind string, entries map[string]string) {
 		for key, val := range entries {
+			if strings.HasPrefix(key, "web.find.words.") || key == "web.menu.layout.tiles" {
+				continue
+			}
 			for _, re := range forbidden {
 				if hit := re.FindString(val); hit != "" {
 					t.Errorf("es %s %q uses forbidden word %q: %q", kind, key, hit, val)
@@ -105,5 +113,19 @@ func TestSpanishFiguresLookLikeTheApp(t *testing.T) {
 	check("kernel", texts.Kernel)
 	for key, forms := range texts.Plurals {
 		check("plurals."+key, forms)
+	}
+}
+
+// TestAGoalIsAMeta: a goal is a "meta" on every page. Two refusals of an Undo called it "objetivo", which is
+// what the target of a goal, a budget or an investment is called.
+func TestAGoalIsAMeta(t *testing.T) {
+	texts, err := Read("es")
+	if err != nil {
+		t.Fatalf("Read(es): %v", err)
+	}
+	for _, key := range []string{"activity.rule.goal-arithmetic", "activity.rule.reserved"} {
+		if text := texts.Kernel[key]; !regexp.MustCompile(`(?i)\b(la|una) meta\b`).MatchString(text) {
+			t.Errorf("%s does not call the goal a meta: %q", key, text)
+		}
 	}
 }
