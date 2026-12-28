@@ -46,8 +46,19 @@ type deck struct {
 	back *rx.Signal[bool]
 	// finished counts how often the last group was decided.
 	finished *rx.Signal[int]
-	// drawn is set with the first card. That one stands still, the ones after it slide in.
-	drawn bool
+	// first is the card the page began with, and moved is set with the next one.
+	first string
+	moved bool
+}
+
+// another reports whether a card follows a different one. Only then it slides in and takes the focus: the first
+// one stands still, however often the page draws it.
+func (d *deck) another(id string) bool {
+	if d.first == "" {
+		d.first = id
+	}
+	d.moved = d.moved || id != "" && id != d.first
+	return d.moved
 }
 
 // ticks are the entries of one group that are the same payment, their ids joined by line breaks.
@@ -253,7 +264,7 @@ func (d *deck) card(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[found]{Data: d.data, Lines: 8, View: func(context.Context, rx.Getter[found]) h.Node {
 		return h.Key(d.onCard, func(ctx context.Context, id string) h.Node {
 			common := kit.Common{ID: "pair", Attrs: []h.Item{h.TabIndex(-1)}}
-			if d.drawn {
+			if d.another(id) {
 				common.Motion.Preset = kit.MotionLeft
 				if d.back.Peek() {
 					common.Motion.Preset = kit.MotionRight
@@ -266,7 +277,6 @@ func (d *deck) card(ctx context.Context) h.Node {
 					})
 				}))
 			}
-			d.drawn = d.drawn || id != ""
 			switch now := d.shown.Peek(); {
 			case id == "":
 				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
