@@ -143,6 +143,7 @@
 3 balanceSnapshots[].debtMark.read string
 3 balanceSnapshots[].debtMark.stated string
 3 balanceSnapshots[].debtMark.was int64
+3 balanceSnapshots[].debtMark.wasBack bool
 2 balanceSnapshots[].id string
 2 budgets[].categoryId string
 2 budgets[].categoryIds[] string
@@ -823,6 +824,7 @@
 3 transactions[].debtMark.read string
 3 transactions[].debtMark.stated string
 3 transactions[].debtMark.was int64
+3 transactions[].debtMark.wasBack bool
 2 transactions[].desc string
 2 transactions[].excludeFromReports bool
 3 transactions[].filing string
@@ -870,6 +872,7 @@
 3 transferOperations[].transactions[].debtMark.read string
 3 transferOperations[].transactions[].debtMark.stated string
 3 transferOperations[].transactions[].debtMark.was int64
+3 transferOperations[].transactions[].debtMark.wasBack bool
 2 transferOperations[].transactions[].desc string
 2 transferOperations[].transactions[].excludeFromReports bool
 3 transferOperations[].transactions[].filing string

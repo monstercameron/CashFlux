@@ -101,7 +101,6 @@ var four = auditlog.Entry{Final: "c.final"}`, 0)
 // withoutUndo are the only reasons a change to the data may have for not being undoable. Every other command
 // can be taken back. Adding one is a decision about what a person can lose, not a detail of the code.
 var withoutUndo = []string{
-	"accounts.problem.debtFinal", // corrects the sign of a debt; the uncorrected copy is kept on the device
 	"artifacts.final.restore",    // brings back the contents of a file that were missing or damaged
 	"assistant.final.removed",    // deletes a conversation for good, because a person asked for that
 }

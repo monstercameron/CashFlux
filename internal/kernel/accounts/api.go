@@ -121,7 +121,8 @@ type API interface {
 	// RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
 	// app calls it when it starts and after records came in from elsewhere, and a page when a person
 	// has chosen how to read the entries in question. A balance that was checked and an agreement with
-	// a statement stay as they are, or nothing is changed. It cannot be undone, only restored.
+	// a statement stay as they are, or nothing is changed. Once it is undone, only a person can ask for it
+	// again (DebtLeft).
 	RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
@@ -285,10 +286,9 @@ const (
 	ProblemDebtStatement = "accounts.problem.debtStatement"
 	ProblemNoCopy        = "accounts.problem.noCopy"
 	// ProblemDebtMove refuses to take an entry off a debt that still waits for its conversion. Its
-	// argument is the name of the debt. ProblemDebtFinal is why a conversion cannot be undone.
+	// argument is the name of the debt.
 	// ProblemDebtRestore refuses to undo what was done before the conversion of the debt it names.
 	ProblemDebtMove    = "accounts.problem.debtMove"
-	ProblemDebtFinal   = "accounts.problem.debtFinal"
 	ProblemDebtRestore = "accounts.problem.debtRestore"
 
 	// ProblemFileTooLarge has the largest size in megabytes as its argument.

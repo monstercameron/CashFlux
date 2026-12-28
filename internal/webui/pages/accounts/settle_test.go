@@ -130,8 +130,8 @@ func TestSettleADebt(t *testing.T) {
 			}
 			s.Press("button", tt.press)
 			s.WaitFor("the last question", has(s, tt.sure))
-			s.WaitFor("that it is final", has(s, "This cannot be undone."))
-			s.WaitFor("that in the title", has(s, "Settle this debt for good?"))
+			s.WaitFor("how long it can be undone", has(s, "You can undo this until there is a new entry on the debt."))
+			s.WaitFor("the title", has(s, "Settle this debt?"))
 			if len(copies.whys) != 0 || amountOf(t, app, "fee") != usd(-5_00) {
 				t.Fatalf("something happened before the last question was answered: %v", copies.whys)
 			}
@@ -140,7 +140,6 @@ func TestSettleADebt(t *testing.T) {
 			s.WaitFor("the drawer to close", closed(s))
 			s.WaitFor("the question to go", lacks(s, needsAnswer))
 			s.WaitFor("the message", has(s, "Old Card is settled and shows "))
-			s.WaitFor("the copy by the name it has in Settings", has(s, "Settings has the copy “Before debts were corrected”"))
 			s.WaitFor("the focus on what the page says", func() bool {
 				id, _ := s.QueryAll("[data-page] [data-answer]")[0].Attr("id")
 				return id != "" && s.FocusedID() == id
@@ -154,10 +153,10 @@ func TestSettleADebt(t *testing.T) {
 			if done := stored(t, app, "card").DebtRepair; done == nil || done.Copy != "before" {
 				t.Errorf("the debt does not know its copy: %+v", done)
 			}
-			for _, button := range s.QueryAll("button") {
-				if strings.TrimSpace(button.Text()) == "Undo" {
-					t.Error("it offers an Undo that is always refused")
-				}
+			s.Press("button", "Undo")
+			s.WaitFor("the question again", has(s, needsAnswer))
+			if got := amountOf(t, app, "fee"); got != usd(-5_00) || stored(t, app, "card").DebtRepair != nil {
+				t.Errorf("after the Undo the entry is %v", got)
 			}
 		})
 	}
@@ -167,14 +166,40 @@ func TestSecondThoughtsAboutADebt(t *testing.T) {
 	copies := &shelf{}
 	app, api, s := debts(t, "/accounts?settle=card", page.Device{Copies: copies}, nil, fee())
 	s.Press("button", "Count them as written: $505 owed")
-	s.WaitFor("the last question", has(s, "Settle this debt for good?"))
+	s.WaitFor("the last question", has(s, "Settle this debt?"))
 	s.Press("button", "Cancel")
-	s.WaitFor("the last question to go", lacks(s, "Settle this debt for good?"))
+	s.WaitFor("the last question to go", lacks(s, "Settle this debt?"))
 	if len(copies.whys) != 0 || today(t, api, "card") != usd(-495_00) || stored(t, app, "card").DebtRepair != nil {
 		t.Error("cancelling changed something")
 	}
 	if got := offers(s); len(got) != 2 {
 		t.Errorf("the answers are gone: %q", got)
+	}
+}
+
+// The app corrects a debt without a question by itself. When somebody took that back it stays so, and the page
+// says it and offers to correct it again.
+func TestACorrectionThatWasTakenBack(t *testing.T) {
+	app, api, s := debts(t, "/accounts", page.Device{Copies: &shelf{}}, nil, entry("shoes", 2, -50_00, domain.TxnSourceManual))
+	s.WaitFor("the page", has(s, "Old Card"))
+	if strings.Contains(s.Text(), "You took back") {
+		t.Error("it asks about a debt that the app corrects by itself")
+	}
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("what somebody did", has(s, "You took back the correction of Old Card, so it can show a wrong balance."))
+	s.Press("button", "Decide")
+	s.WaitFor("what it does", has(s, "Purchases add to the debt, and payments lower it. The balance changes from $450 owed to $550 owed."))
+	s.Press("button", "Correct it again: $550 owed")
+	s.Press("button", "Settle this debt")
+	s.WaitFor("the question to go", lacks(s, "You took back"))
+	if got := today(t, api, "card"); got != usd(-550_00) {
+		t.Errorf("the balance is %v", got)
 	}
 }
 

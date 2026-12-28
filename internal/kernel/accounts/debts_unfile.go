@@ -30,7 +30,10 @@ func unfile(tx *kernel.Tx, was, now []domain.Transaction) error {
 		if row.Amount.IsPositive() || !was[i].Amount.IsPositive() {
 			continue
 		}
-		row.MoneyBack = false // it never was
+		if row.MoneyBack && row.DebtMark != nil {
+			mark := *row.DebtMark
+			mark.WasBack, row.DebtMark, row.MoneyBack = true, &mark, false
+		}
 		if dropped := row.DropUnfit(kindOf); len(dropped) > 0 {
 			if count++; count == 1 {
 				first, category = row.Desc, all[dropped[0]].Name

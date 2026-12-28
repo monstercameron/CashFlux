@@ -155,8 +155,8 @@ func TestEveryDeadEndHasAWayOut(t *testing.T) {
 }
 
 // What was changed before the conversion is not taken back through the history afterwards: the old
-// values have the old sign. Where the conversion changed the entry as well it would have to go with it,
-// and a conversion cannot be undone. Where it did not, the entry would come back as it was.
+// values have the old sign. Where the conversion changed the entry as well it goes back with it. Where it did
+// not, the entry would come back as it was, and that is refused.
 func TestHistoryFromBeforeTheConversion(t *testing.T) {
 	to := func(account string) func(*domain.Transaction) {
 		return func(t *domain.Transaction) { t.AccountID = account }
@@ -166,8 +166,8 @@ func TestHistoryFromBeforeTheConversion(t *testing.T) {
 		on   string // the account it is on before the edit
 		want string
 	}{
-		"the amount":         {edit: func(t *domain.Transaction) { t.Amount = usd(-90_00) }, on: "card", want: accounts.ProblemDebtFinal},
-		"moved to the debt":  {edit: to("card"), on: "bank", want: accounts.ProblemDebtFinal},
+		"the amount":         {edit: func(t *domain.Transaction) { t.Amount = usd(-90_00) }, on: "card"},
+		"moved to the debt":  {edit: to("card"), on: "bank"},
 		"moved off the debt": {edit: to("bank"), on: "card", want: accounts.ProblemDebtRestore},
 		"deleted":            {edit: nil, on: "card", want: accounts.ProblemDebtRestore},
 	} {
@@ -188,6 +188,16 @@ func TestHistoryFromBeforeTheConversion(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := f.Store.Dump()
+			if tt.want == "" {
+				if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil {
+					t.Fatal(err)
+				}
+				if shop, card := record(t, f, kernel.Transactions, "shop"), record(t, f, kernel.Accounts, "card"); shop.AccountID != tt.on || shop.Amount != usd(-50_00) ||
+					shop.DebtMark != nil || card.DebtRepair != nil || card.LiabilitySign != domain.LiabilityPositiveOwed {
+					t.Errorf("it is not as it was: %+v on %+v", shop, card)
+				}
+				return
+			}
 			if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); !slices.Equal(problemCodes(t, err), []string{"=" + tt.want}) {
 				t.Errorf("undone from the history: %v", err)
 			}

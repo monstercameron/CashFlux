@@ -369,6 +369,8 @@
 		"web.accounts.settle.done": "Se corrigió {account} y ahora muestra {after}",
 		"web.accounts.settle.entries": "De qué se trata",
 		"web.accounts.settle.in": "Anotado como dinero que entra",
+		"web.accounts.settle.left": "Las compras suman a la deuda, y los pagos la reducen.",
+		"web.accounts.settle.left.use": "Corregirla otra vez: {balance}",
 		"web.accounts.settle.none": "Aquí no hay nada que decidir",
 		"web.accounts.settle.none.text": "Puede que esta deuda ya se haya corregido, o que sus movimientos muestren ya cómo debían contarse.",
 		"web.accounts.settle.nothing": "sin deuda",
@@ -380,14 +382,15 @@
 		"web.accounts.settle.shown.use": "Contarlos como ahora: {balance}",
 		"web.accounts.settle.statements": "Ver sus extractos",
 		"web.accounts.settle.stays": "El saldo sigue igual: {after}.",
-		"web.accounts.settle.sure": "¿Corregir esta deuda para siempre?",
+		"web.accounts.settle.sure": "¿Corregir esta deuda?",
 		"web.accounts.settle.sure.becomes": "{account} mostrará {after} en vez de {before}.",
-		"web.accounts.settle.sure.final": "Los gastos y los ingresos de meses anteriores también pueden cambiar. Esto no se puede deshacer. CashFlux guarda primero una copia de tus datos. Puedes volver a ella en Ajustes, lo que también deshace todo lo que anotes desde ahora.",
+		"web.accounts.settle.sure.more": "Los gastos y los ingresos de meses anteriores también pueden cambiar. Puedes deshacerlo hasta que haya un movimiento nuevo en la deuda. CashFlux también guarda primero una copia de tus datos. Puedes volver a ella en Ajustes, lo que deshace todo lo que anotes desde ahora.",
 		"web.accounts.settle.sure.stays": "{account} seguirá mostrando {after}.",
 		"web.accounts.settle.typed": "Tomarlos tal como están escritos: el dinero que sale suma a la deuda, y el dinero que entra la reduce.",
 		"web.accounts.settle.typed.use": "Contarlos como están escritos: {balance}",
 		"web.accounts.settle.viewer": "Tiene que decidirlo alguien que pueda cambiar registros.",
 		"web.accounts.settle.why": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Algunos movimientos de {account} no muestran cuál se usó, así que solo tú puedes decir qué saldo es el correcto. Una factura o un extracto de esa época puede ayudar.",
+		"web.accounts.settle.why.left": "Deshiciste la corrección de {account}. Hasta que se corrija otra vez, las compras pueden reducir lo que debes en ella.",
 		"web.accounts.settle.why.checked": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Los movimientos de {account} no encajan con un saldo que ya confirmaste, así que solo tú puedes decir cómo contarlos.",
 		"web.accounts.signIn": "Datos de acceso",
 		"web.accounts.soon": "Próximamente",
@@ -8820,6 +8823,14 @@
 		"web.accounts.need.settleLater": {
 			"one": "El saldo de {accounts} espera noticias de tus otros dispositivos.",
 			"other": "Los saldos de {accounts} esperan noticias de tus otros dispositivos."
+		},
+		"web.accounts.need.settleLeft": {
+			"one": "Deshiciste la corrección de {accounts}, así que puede mostrar un saldo equivocado.",
+			"other": "Deshiciste la corrección de {accounts}, así que pueden mostrar saldos equivocados."
+		},
+		"web.accounts.need.settleLeft.count": {
+			"one": "Deshiciste la corrección de {count} deuda, así que puede mostrar un saldo equivocado.",
+			"other": "Deshiciste la corrección de {count} deudas, así que pueden mostrar saldos equivocados."
 		},
 		"web.accounts.need.settleLater.count": {
 			"one": "El saldo de {count} deuda espera noticias de tus otros dispositivos.",

@@ -266,8 +266,8 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 		t.Errorf("web.assistant.send.serviceFallback = %q would produce %q after 'a'", got, "a "+got)
 	}
 	wantDebtCopy := texts.Plurals["web.settings.copy.debts"]["one"]
-	if got := texts.Kernel["accounts.problem.debtFinal"]; !strings.Contains(got, "«"+wantDebtCopy+"»") || strings.Contains(got, "Your data before debts were corrected") {
-		t.Errorf("es accounts.problem.debtFinal = %q, want localized backup name «%s»", got, wantDebtCopy)
+	if got := texts.Kernel["accounts.problem.debtBooked"]; !strings.Contains(got, "«"+wantDebtCopy+"»") || strings.Contains(got, "Your data before debts were corrected") {
+		t.Errorf("es accounts.problem.debtBooked = %q, want localized backup name «%s»", got, wantDebtCopy)
 	}
 }
 

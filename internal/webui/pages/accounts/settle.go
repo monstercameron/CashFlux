@@ -22,7 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Copies keeps the household as it is before a debt is settled, because settling has no undo.
+// Copies keeps the household as it is before a debt is settled, for when an Undo is no longer possible.
 type Copies interface {
 	// KeepCopy returns kernel.ErrConflict when the household changed while it was copied.
 	KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Copy, error)
@@ -42,7 +42,7 @@ func waiting(all accounts.DebtRepairs) []accounts.DebtRepairRow {
 	pick := func(state accounts.DebtState) []accounts.DebtRepairRow {
 		return slices.DeleteFunc(slices.Clone(all.Rows), func(row accounts.DebtRepairRow) bool { return row.State != state })
 	}
-	return append(pick(accounts.DebtAsks), pick(accounts.DebtWaits)...)
+	return slices.Concat(pick(accounts.DebtAsks), pick(accounts.DebtWaits), pick(accounts.DebtLeft))
 }
 
 // debtNeed asks about the debts that wait for a person, or returns nil when there are none. It leads to
@@ -54,8 +54,11 @@ func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool)
 	first := debts[0]
 	same := slices.DeleteFunc(slices.Clone(debts), func(row accounts.DebtRepairRow) bool { return row.State != first.State })
 	key := "web.accounts.need.settle"
-	if first.State == accounts.DebtWaits {
+	switch first.State {
+	case accounts.DebtWaits:
 		key = "web.accounts.need.settleLater"
+	case accounts.DebtLeft:
+		key = "web.accounts.need.settleLeft"
 	}
 	out := &design.Attention{ID: "need-settle", Tone: design.Watch}
 	if len(same) > maxNamed {
@@ -107,6 +110,9 @@ type way struct {
 }
 
 func (q debtQuestion) ways() []way {
+	if q.State == accounts.DebtLeft {
+		return []way{{"left", accounts.DebtUndecided, q.After, q.Full.After}}
+	}
 	var out []way
 	if q.Shown != nil {
 		word := "shown"
@@ -165,6 +171,8 @@ func (q debtQuestion) why(ctx context.Context) string {
 			problem.Args = []any{q.Account, q.Statement}
 		}
 		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{problem}})
+	case q.State == accounts.DebtLeft:
+		return i18n.T(ctx, "web.accounts.settle.why.left", account)
 	case len(q.Open) == 0:
 		return i18n.T(ctx, "web.accounts.settle.why.checked", account)
 	}
@@ -229,11 +237,15 @@ func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) desig
 type debtShape struct {
 	shown, typed, before money.Money
 	hasShown, hasTyped   bool
-	edit, late, wait     bool
+	edit, late           bool
+	state                accounts.DebtState
 }
 
 func (q debtQuestion) shape() debtShape {
-	out := debtShape{before: q.Before, edit: q.edit, late: !q.On.IsZero(), wait: q.State == accounts.DebtWaits}
+	out := debtShape{before: q.Before, edit: q.edit, late: !q.On.IsZero(), state: q.State}
+	if q.State == accounts.DebtLeft {
+		out.typed = q.After
+	}
 	if q.Shown != nil {
 		out.shown, out.hasShown = *q.Shown, true
 	}
@@ -334,11 +346,10 @@ func (s *settling) elsewhere(ctx context.Context) h.Node {
 	})
 }
 
-// confirm asks once more, because nothing takes the answer back but the copy.
+// confirm asks once more, because after the next entry on the debt nothing takes the answer back but the copy.
 func (s *settling) confirm(ctx context.Context) h.Node {
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 		Common: kit.Common{ID: "settle"}, Open: s.asking, Dismissible: true,
-		// The title says that it is final, because with large letters the text can be out of sight at first.
 		Title: kit.Msg("web.accounts.settle.sure"),
 		Text: kit.Fn(func(t *rx.Track) string {
 			c, key := s.chosen.Get(t), "web.accounts.settle.sure.becomes"
@@ -346,7 +357,7 @@ func (s *settling) confirm(ctx context.Context) h.Node {
 				key = "web.accounts.settle.sure.stays"
 			}
 			return i18n.T(ctx, key, i18n.Str("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.balance))) +
-				" " + i18n.T(ctx, "web.accounts.settle.sure.final")
+				" " + i18n.T(ctx, "web.accounts.settle.sure.more")
 		}),
 		Actions: []widgets.Action{
 			{ID: "cancel", Label: kit.Msg("web.cancel"), Variant: kit.Ghost},
@@ -387,7 +398,7 @@ func (p *page) leadToAnswer(ctx context.Context) {
 
 // settle keeps a copy and then gives the debt the sign every other account has. Without a copy nothing
 // changes. It is settings.CopyDebts also for an entry that came late: the app drops settings.CopyLateDebts
-// for the next one it makes by itself, and this copy is the only way to change one's mind. The copy stays
+// for the next one it makes by itself, and with later entries this copy is the only way to change one's mind. The copy stays
 // when the change is refused, because it can have taken the place of an earlier one that is the same.
 func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 	noCopy := &kernel.InvalidError{Problems: []kernel.Problem{{Field: "copy", Code: accounts.ProblemNoCopy}}}

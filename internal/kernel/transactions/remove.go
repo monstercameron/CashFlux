@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // oneOffKey is where it is stored which transactions are left out of regular spending.
@@ -92,25 +93,59 @@ func (s service) Remove(ctx context.Context, transactions []Ref) (kernel.Receipt
 }
 
 // unlink follows transactions that are gone, became a transfer or turned their direction around: what
-// they were linked as is not true any more. Whoever deletes a transaction, nothing that points at it
+// they were linked as is not true any more. The correction of an old debt turns how an entry was written down,
+// not what it was, so that its links stay, except those of a refund that turned out to be a purchase. Whoever deletes a transaction, nothing that points at it
 // stays. The matches of bills are dropped by the area of bills when a transaction is deleted.
 func unlink(tx *kernel.Tx) error {
 	deltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
 		return err
 	}
-	gone, turned := map[string]bool{}, map[string]bool{}
+	gone, turned, corrected := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, d := range deltas {
 		switch {
 		case d.After == nil:
 			gone[d.ID] = true
 		case d.Before == nil:
+		case domain.CorrectsSign(*d.Before, *d.After):
+			corrected[d.ID] = true
 		case d.After.IsTransfer() && !d.Before.IsTransfer(),
 			!d.After.IsTransfer() && d.After.Amount.IsNegative() != d.Before.Amount.IsNegative():
 			turned[d.ID] = true
 		}
 	}
-	return release(tx, gone, turned)
+	if err := release(tx, gone, turned); err != nil || len(corrected) == 0 {
+		return err
+	}
+	return dropWrongRefunds(tx, corrected)
+}
+
+// dropWrongRefunds deletes the links of refunds among these transactions that no longer hold.
+func dropWrongRefunds(tx *kernel.Tx, corrected map[string]bool) error {
+	links, err := kernel.List(tx, kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.Kind != domain.TxnLinkRefundPair || len(link.TxnIDs) != 2 || !corrected[link.TxnIDs[0]] && !corrected[link.TxnIDs[1]] {
+			continue
+		}
+		purchase, _, err := kernel.Get(tx, kernel.Transactions, link.TxnIDs[0])
+		if err != nil {
+			return err
+		}
+		refund, _, err := kernel.Get(tx, kernel.Transactions, link.TxnIDs[1])
+		if err != nil {
+			return err
+		}
+		if txnlinks.RefundHolds(purchase, refund) {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Forget takes transactions that are gone out of what they were linked with.

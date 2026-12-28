@@ -4,10 +4,12 @@ package accounts_test
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -231,10 +233,65 @@ func TestRepairDebtKeepsThePromises(t *testing.T) {
 	}
 	// The app would convert again at the next change, so the way back is the copy.
 	after := f.Store.Dump()
-	if _, err := f.Kernel.Undo(t.Context(), receipt); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
-		t.Errorf("undo: %v, or it changed something", err)
+	undone, err := f.Kernel.Undo(t.Context(), receipt)
+	if got := withoutHistory(f.Store.Dump()); err != nil || !reflect.DeepEqual(got, withoutHistory(before)) {
+		t.Fatalf("undo: %v, or it is not exact", err)
 	}
-	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
-		t.Errorf("undo from the history: %v, or it changed something", err)
+	// What somebody took back stays so until a person asks for it again.
+	if row := repairs(t, api)["card"]; row.State != accounts.DebtLeft || row.After != usd(-1062_00) {
+		t.Errorf("after the undo: %+v", row)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), undone); err != nil || !reflect.DeepEqual(withoutHistory(f.Store.Dump()), withoutHistory(after)) {
+		t.Errorf("redo: %v, or it is not exact", err)
+	}
+	if row := repairs(t, api)["card"]; row.State != accounts.DebtDone {
+		t.Errorf("after the redo: %+v", row)
+	}
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil || record(t, f, kernel.Accounts, "card").DebtRepair != nil {
+		t.Errorf("undo from the history: %v", err)
+	}
+	if _, err := repair(); err != nil || repairs(t, api)["card"].State != accounts.DebtDone {
+		t.Errorf("asked for again: %v", err)
+	}
+}
+
+// withoutHistory leaves out what every command adds to.
+func withoutHistory(dump map[string]map[string]string) map[string]map[string]string {
+	out := maps.Clone(dump)
+	delete(out, kernel.History.Table())
+	return out
+}
+
+// An entry from after the conversion has the one sign. While it is there the debt does not go back to the old
+// one, and without it the conversion can still be undone.
+func TestAnUndoOfTheConversionWithLaterEntries(t *testing.T) {
+	f, api := oldCard(t, expense("shop", 3, 50_00))
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, add := range map[string]func(tx *kernel.Tx) error{
+		"an entry": func(tx *kernel.Tx) error {
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: "new", AccountID: "card", Date: day(9), Desc: "Shop", Amount: usd(-9_00)})
+		},
+		"a balance": func(tx *kernel.Tx) error {
+			return kernel.Create(tx, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "later", AccountID: "card", BalanceMinor: -1, AsOf: day(9)})
+		},
+	} {
+		f.Clock.Set(f.Clock.Now().Add(time.Hour))
+		added, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.add", Needs: kernel.EditRecords, Plan: add})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := f.Store.Dump()
+		if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtBooked}) || !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Errorf("with %s: %v", name, err)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), added); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil {
+		t.Errorf("without them: %v", err)
 	}
 }

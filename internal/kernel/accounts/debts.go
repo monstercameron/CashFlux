@@ -75,6 +75,9 @@ const (
 	// it leads to when all of DebtRepairRow.Alone are purchases.
 	DebtWaits DebtState = "waits"
 	DebtDone  DebtState = "done"
+	// DebtLeft could be converted like DebtReady, but somebody has undone that. It stays as it is until a
+	// person converts it: the app does not do again by itself what was taken back.
+	DebtLeft DebtState = "left"
 )
 
 // DebtRepairs are the debts that stored, or still store, what is owed as a positive number.
@@ -151,12 +154,24 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 		if err != nil {
 			return out, err
 		}
+		var left map[string]bool // read when a debt is ready, which is rare
 		for _, records := range debts {
 			next := debtsign.Convert(records, debtsign.Undecided)
 			if query.Scope == OpenDebts && next.Outcome == debtsign.Unchanged {
 				continue
 			}
-			out.Rows = append(out.Rows, repairRow(records, next, back, s.k.Today()))
+			row := repairRow(records, next, back, s.k.Today())
+			if row.State == DebtReady {
+				if left == nil {
+					if left, err = takenBack(r); err != nil {
+						return out, err
+					}
+				}
+				if left[row.AccountID] {
+					row.State = DebtLeft
+				}
+			}
+			out.Rows = append(out.Rows, row)
 		}
 		slices.SortFunc(out.Rows, func(a, b DebtRepairRow) int {
 			asks := func(row DebtRepairRow) int {
@@ -355,11 +370,14 @@ func beforeConversion(rows []domain.Transaction) []domain.Transaction {
 	was := slices.Clone(rows)
 	for i, row := range was {
 		if row.DebtMark.Of(row.ID) && row.DebtMark.Read == domain.DebtTurned {
-			was[i].Amount.Amount = row.DebtMark.Was
+			was[i].Amount.Amount, was[i].MoneyBack = row.DebtMark.Was, row.MoneyBack || row.DebtMark.WasBack
 		}
 	}
 	return was
 }
+
+// repairDebt is the name of the command in the history.
+const repairDebt = "accounts.repair-debt"
 
 func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error) {
 	plan := func(tx *kernel.Tx) error {
@@ -403,7 +421,7 @@ func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRe
 		}
 		return putConverted(tx, in, next.Records)
 	}
-	return s.k.Do(ctx, kernel.Command{Name: "accounts.repair-debt", Needs: kernel.EditRecords, Plan: plan, Final: ProblemDebtFinal})
+	return s.k.Do(ctx, kernel.Command{Name: repairDebt, Needs: kernel.EditRecords, Plan: plan})
 }
 
 // correctedReport is the report of the first conversion with the entries that it had read as purchases

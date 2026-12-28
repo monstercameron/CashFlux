@@ -283,7 +283,6 @@ func commandCasesPart1() map[string]cmdCase {
 				t.Fatalf("expected a-old-debt in DebtRepairs, got %+v", repairs.Rows)
 				return kernel.Receipt{}, nil
 			},
-			expectFinal: true,
 		},
 		"Accounts.AddGroup": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {

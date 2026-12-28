@@ -235,6 +235,11 @@ func refundPairCounts(original, refund domain.Transaction, todayDay time.Time) b
 	return todayDay.IsZero() || !dateutil.CalendarDayUTC(refund.Date).After(todayDay)
 }
 
+// RefundHolds reports whether two linked entries go opposite ways, as a purchase and the money back for it do.
+func RefundHolds(purchase, refund domain.Transaction) bool {
+	return purchase.Amount.IsNegative() && refund.Amount.IsPositive()
+}
+
 // NetTransactionsAsOf returns a copy of txns with refund-pair netting folded into
 // each affected transaction's amount (and proportionally into its Splits when
 // present so Σ(Splits) == Amount holds), for read-model consumers (budgets and

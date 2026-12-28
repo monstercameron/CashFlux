@@ -55,7 +55,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.debtRestore":      "This was done before %s was corrected, when amounts on it had another sign. It cannot be undone any more, so make the change by hand.",
 	"accounts.problem.debtCurrency":     "An entry on this account is in another currency. Delete it and enter it where it belongs, then the balance can be corrected.",
 	"accounts.problem.debtMove":         "%s is waiting to be corrected, because some of its entries are unclear. Settle that first, then move this one.",
-	"accounts.problem.debtFinal":        "Correcting a debt cannot be undone. Settings has the copy “Before debts were corrected”, with everything as it was.",
+	"accounts.problem.debtBooked":       "There are entries on %s from after it was corrected, so the correction cannot be undone any more. Settings has the copy “Before debts were corrected”, with everything as it was.",
 	"accounts.problem.noCopy":           "Nothing was changed, because a copy of your data could not be saved first.",
 	"accounts.problem.notPositive":      "Enter an amount of more than zero.",
 	"workflows.sweepTransfer":           "Surplus sweep",

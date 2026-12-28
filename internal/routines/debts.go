@@ -26,7 +26,7 @@ type Copies interface {
 
 // debts gives the debts that stored what is owed as a positive number the sign that every other account has
 // (#530). It keeps a copy first, and without one it corrects nothing. Debts that need an answer wait for a
-// person. What is booked on a debt that waits can be corrected as well, so the rest of the work goes on.
+// person, and so do those whose correction somebody has undone. What is booked on a debt that waits can be corrected as well, so the rest of the work goes on.
 func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 	unsynced, wait := r.unsynced, r.wait
 	found, err := r.host.Accounts.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts, Unsynced: unsynced})

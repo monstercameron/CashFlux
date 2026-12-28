@@ -25,9 +25,11 @@ var handles = kernel.Twins(kernel.Accounts, sameHandle, func(a, b domain.Account
 })
 
 // turns reports what changes about an account that its records rely on: the currency of amounts, the sign
-// of transactions, and how sales are taxed.
+// of transactions, and how sales are taxed. The correction of an old debt, and its Undo, turn the entries along
+// with the account. keepSign and keepConverted look at those that stay.
 func turns(prior, next domain.Account) (currency, sign, tax bool) {
-	return prior.Currency != next.Currency, accountedit.SignChanged(prior, next),
+	corrected := prior.Class == next.Class && (prior.DebtRepair == nil) != (next.DebtRepair == nil)
+	return prior.Currency != next.Currency, !corrected && accountedit.SignChanged(prior, next),
 		(prior.Type == domain.TypeRetirement) != (next.Type == domain.TypeRetirement)
 }
 
