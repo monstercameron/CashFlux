@@ -20,6 +20,8 @@ func oneLook() []css.GlobalRule {
 		strip  = `[role="group"][data-orientation="horizontal"]:not([data-gallery])`
 		legend = `button[id*="-legend-"]`
 		panel  = `button[aria-expanded] > [data-up]`
+
+		emptyFiles = `div:has(> input[type="file"]) + button`
 	)
 	down := css.Decls("transform: rotate(45deg)")
 	turns := css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)"))
@@ -54,6 +56,11 @@ func oneLook() []css.GlobalRule {
 		// An amount whose account nobody has chosen yet has no sign before it, and no room for one: its
 		// field begins where the others do.
 		css.Global(css.LayerWhen, "span:empty:has(+ input)", css.Decls("display: none")),
+
+		// The button that empties a field for files is a quiet one. The widget draws it as the main button,
+		// beside that of the form, and has no option for it.
+		css.Global(css.LayerWhen, emptyFiles, css.Decls("align-self: flex-start; border-color: transparent; background: none; box-shadow: none; color: var(--fw-fg)")),
+		css.GlobalMedia(css.LayerWhen, "(hover: hover)", emptyFiles+":hover", css.Decls("background: var(--fw-subtle-hover)")),
 
 		// Something that opens. The browser draws a triangle for one widget, and another one has a
 		// triangle that points down while it is closed (monstercameron/GoWebFrameWidgets#281).

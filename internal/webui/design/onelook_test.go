@@ -50,6 +50,14 @@ func TestAFieldWithoutASignHasNoRoomForOne(t *testing.T) {
 	}
 }
 
+// "Clear" under a chosen file was filled like "Attach document", so that a drawer had two main buttons.
+func TestTheButtonThatEmptiesAFieldForFilesIsQuiet(t *testing.T) {
+	const rule = `div:has(>input[type="file"])+button{align-self:flex-start;border-color:transparent;background:none`
+	if rendered := strings.ReplaceAll(css.RenderGlobalCSS(oneLook()), " ", ""); !strings.Contains(rendered, rule) {
+		t.Errorf("no rule %s", rule)
+	}
+}
+
 func relativeLuminance(hex string) float64 {
 	hex = strings.TrimPrefix(hex, "#")
 	channel := func(i int) float64 {
