@@ -84,7 +84,7 @@ func shared(a, b domain.TxnLink) string {
 	return a.TxnIDs[i]
 }
 
-var twoGroups = kernel.Twins(kernel.TxnLinks, func(a, b domain.TxnLink) bool { return shared(a, b) != "" }, func(a, b domain.TxnLink) kernel.Problem {
+var twoGroups = kernel.Rivals(kernel.TxnLinks, domain.TxnLink.Claims, func(a, b domain.TxnLink) bool { return shared(a, b) != "" }, func(a, b domain.TxnLink) kernel.Problem {
 	return kernel.Problem{Field: "transactions", Code: RuleGroup, Args: []any{shared(a, b)}}
 })
 

@@ -384,7 +384,7 @@ const (
 )
 
 // rivals finds due dates with two payments, and payments for two due dates.
-var rivals = kernel.Twins(kernel.TxnLinks, domain.TxnLink.Rivals, func(a, b domain.TxnLink) kernel.Problem {
+var rivals = kernel.Rivals(kernel.TxnLinks, domain.TxnLink.Claims, domain.TxnLink.Rivals, func(a, b domain.TxnLink) kernel.Problem {
 	if domain.OccurrenceKey(a.RecurringID, a.OccurrenceDate) != domain.OccurrenceKey(b.RecurringID, b.OccurrenceDate) {
 		return kernel.Problem{Field: "transaction", Code: RulePaysTwo}
 	}

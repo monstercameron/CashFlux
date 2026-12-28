@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -218,8 +219,16 @@ func (tx *Tx) stood() (*Tx, error) {
 }
 
 // Twins is a rule for Keep: no two records of a collection are the same in what somebody or a formula tells
-// them apart by. problem gets the two in the order of their ids.
+// them apart by. problem gets the two in the order of their ids. It compares every changed record with all
+// others; for a collection with a record for each payment use Rivals.
 func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error) {
+	return Rivals(c, func(T) []string { return []string{""} }, same, problem)
+}
+
+// Rivals is Twins for records that can only be the same when they claim something in common, such as a payment.
+// claims names what a record claims; one without a claim is the same as no other. Only records that share a
+// claim are compared, so that a command may change thousands of them at once.
+func Rivals[T any](c Collection[T], claims func(T) []string, same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error) {
 	return func(r Reader, touched Touched) ([]Breach, error) {
 		ids := touched.IDs(c.table)
 		if len(ids) == 0 {
@@ -229,13 +238,36 @@ func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) 
 		if err != nil {
 			return nil, err
 		}
-		var out []Breach
-		for i, a := range all {
-			for _, b := range all[i+1:] {
-				if (slices.Contains(ids, c.id(a)) || slices.Contains(ids, c.id(b))) && same(a, b) {
-					out = append(out, Breach{Problem: problem(a, b), Records: []RecordRef{RefOf(c, c.id(a)), RefOf(c, c.id(b))}})
+		changed := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			changed[id] = true
+		}
+		by := map[string][]int{}
+		for i, one := range all {
+			for _, claim := range claims(one) {
+				by[claim] = append(by[claim], i)
+			}
+		}
+		pairs := map[[2]int]bool{} // by their places in all; one pair can share several claims
+		for i, one := range all {
+			if !changed[c.id(one)] {
+				continue
+			}
+			for _, claim := range claims(one) {
+				for _, j := range by[claim] {
+					if i == j || j < i && changed[c.id(all[j])] {
+						continue // itself, or a pair that was compared from its other side
+					}
+					if first, second := min(i, j), max(i, j); same(all[first], all[second]) {
+						pairs[[2]int{first, second}] = true
+					}
 				}
 			}
+		}
+		var out []Breach
+		for _, pair := range slices.SortedFunc(maps.Keys(pairs), func(a, b [2]int) int { return slices.Compare(a[:], b[:]) }) {
+			a, b := all[pair[0]], all[pair[1]]
+			out = append(out, Breach{Problem: problem(a, b), Records: []RecordRef{RefOf(c, c.id(a)), RefOf(c, c.id(b))}})
 		}
 		return out, nil
 	}

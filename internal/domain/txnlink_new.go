@@ -24,6 +24,21 @@ func (l TxnLink) Rivals(other TxnLink) bool {
 	return ok && also && (l.Primary() == other.Primary() || OccurrenceKey(bill, due) == OccurrenceKey(theirs, on))
 }
 
+// Claims names what only one link of its kind may have: the due date and the payment of a match, and each
+// payment of a purchase. Links that share none can stand together.
+func (l TxnLink) Claims() []string {
+	var out []string
+	if bill, due, ok := l.OccurrenceRef(); ok {
+		return append(out, "due "+OccurrenceKey(bill, due), "match "+l.Primary())
+	}
+	if l.Kind == TxnLinkOrderGroup {
+		for _, id := range l.TxnIDs {
+			out = append(out, "group "+id)
+		}
+	}
+	return out
+}
+
 // EventLink says that a transaction belongs to an event.
 func EventLink(eventID, transactionID string, now time.Time) TxnLink {
 	return TxnLink{ID: "event-" + eventID + "-" + transactionID, Kind: TxnLinkEventTxn,
