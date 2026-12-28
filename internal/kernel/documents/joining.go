@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -195,8 +196,8 @@ func putLink(tx *kernel.Tx, transactionID string, link domain.TxnLink) (bool, er
 			link.Amount = money.New(left, rows[0].Amount.Currency)
 		}
 	case domain.TxnLinkBillMatch:
-		_, there, err := kernel.Get(tx, kernel.Recurring, link.RecurringID)
-		if err != nil || !there || slices.ContainsFunc(all, link.Rivals) {
+		items, err := kernelread.Recurring(tx)
+		if err != nil || !slices.ContainsFunc(items, func(item domain.Recurring) bool { return item.ID == link.RecurringID }) || slices.ContainsFunc(all, link.Rivals) {
 			return false, err
 		}
 		if _, booked, err := kernel.Value(tx, kernel.Values, bills.BookedKey(link.RecurringID, link.OccurrenceDate)); err != nil || booked {
