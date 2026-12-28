@@ -329,8 +329,9 @@ func (b *books) unpaid() ([]Finding, error) {
 // lackKinds are the findings about an account that lacks money.
 var lackKinds = map[dues.TroubleKind]FactKind{dues.Overdrawn: FoundOverdrawn, dues.RunningShort: FoundShort, dues.OverLimit: FoundOverLimit}
 
-// lacking finds the accounts that lack money in one way. A shortage that was dismissed comes back when its day changes, and
-// an account that is overdrawn or over its limit comes back in the next month.
+// lacking finds the accounts that lack money in one way. A shortage that was dismissed comes back when its day changes.
+// One of today does not, because a late bill has to be paid today on every day: like an account that is overdrawn or over its
+// limit it comes back in the next month.
 func (b *books) lacking(kind dues.TroubleKind) ([]Finding, error) {
 	troubles, err := b.troubled()
 	if err != nil {
@@ -342,7 +343,7 @@ func (b *books) lacking(kind dues.TroubleKind) ([]Finding, error) {
 			continue
 		}
 		until := t.Day.Format("2006-01")
-		if kind == dues.RunningShort {
+		if t.Day.After(b.Today) {
 			until = t.Day.Format(time.DateOnly)
 		}
 		fact := lackKinds[kind]

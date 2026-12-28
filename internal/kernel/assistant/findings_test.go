@@ -167,6 +167,31 @@ func TestAccountsThatLackMoneyAreTheFirstFindings(t *testing.T) {
 	}
 }
 
+// A late bill has to be paid today, whatever day it is, so the day of the shortage moves on with the calendar. That is no
+// reason to say it again to somebody who dismissed it.
+func TestADismissedShortageStaysAwayTomorrow(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("small", "Small", domain.TypeChecking, usd(1000)))
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: "gas", Label: "Gas", Amount: usd(-2500), Cadence: domain.CadenceMonthly, NextDue: day(3, 16), AccountID: "small"})
+	short := func() (ids []string) {
+		for _, f := range h.found(t) {
+			if f.Says.Kind == FoundShort {
+				ids = append(ids, f.ID)
+			}
+		}
+		return ids
+	}
+	first := short()
+	if len(first) != 1 {
+		t.Fatalf("found %v", first)
+	}
+	must(h.Dismiss(t.Context(), first[0]))(t)
+	h.Clock.Set(h.Clock.Now().AddDate(0, 0, 1))
+	if again := short(); len(again) != 0 {
+		t.Errorf("it is back a day later: %v", again)
+	}
+}
+
 // Two findings with the same title have distinct IDs and can each be attached to a question (#580).
 func TestFindingsWithTheSameNameHaveDistinctIDs(t *testing.T) {
 	h := household(t)
