@@ -6,7 +6,6 @@ package wrong
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -59,7 +58,7 @@ func says(ctx context.Context, things []settings.Wrong) string {
 	case 1:
 		return Sentence(ctx, things[0])
 	}
-	return i18n.Plural(ctx, "web.wrong.several", float64(len(things)), i18n.Str("count", strconv.Itoa(len(things))))
+	return design.Plural(ctx, "web.wrong.several", len(things))
 }
 
 // Sentence says what cannot be right about a thing and what the pages do without it.

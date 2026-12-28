@@ -9063,7 +9063,7 @@
 		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla.",
 		"web.wrong.look": "Verlo en Ajustes",
 		"web.wrong.saved.debts": "No se puede leer tu plan para pagar las deudas, así que cuenta el orden habitual, sin nada extra.",
-		"web.wrong.saved.everyday": "No se pueden leer las cantidades por mes para el gasto diario, así que cuenta la habitual.",
+		"web.wrong.saved.everyday": "No se pueden leer los importes por mes para el gasto cotidiano, así que cuenta el habitual.",
 		"web.wrong.saved.keep": "No se puede leer la cantidad que quieres conservar, así que no se reserva nada para ella.",
 		"web.wrong.saved.leftover": "No se puede leer la regla para el dinero que sobra de los presupuestos, así que está desactivada.",
 		"web.wrong.saved.menu": "No se puede leer el menú que ordenaste, así que ves el habitual.",
