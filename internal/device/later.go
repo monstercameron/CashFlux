@@ -49,6 +49,6 @@ func (l Later) ApplySyncAt(ctx context.Context, expectedBookID string, checkWait
 	return (*l.Of).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
-func (l Later) ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (int, error) {
-	return (*l.Of).ApplySyncSnapshotAt(ctx, expectedBookID, checkWaiting, snapshotJSON, apply)
+func (l Later) ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, with map[string]string, apply func(base uint64) (uint64, error)) (int, error) {
+	return (*l.Of).ApplySyncSnapshotAt(ctx, expectedBookID, checkWaiting, snapshotJSON, with, apply)
 }

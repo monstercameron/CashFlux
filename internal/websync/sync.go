@@ -1663,14 +1663,9 @@ func (s *Sync) moveUnsentToOutbox(scope conflictcheckpoint.Scope, entries []sync
 	}
 	values := map[string]string{unsentKey: nextUnsent}
 	if added > 0 {
-		if len(nextOutbox) == 0 {
-			values[outboxKey] = ""
-		} else {
-			encoded, err := json.Marshal(nextOutbox)
-			if err != nil {
-				return 0, "", false, err
-			}
-			values[outboxKey] = string(encoded)
+		values[outboxKey], err = outboxText(nextOutbox)
+		if err != nil {
+			return 0, "", false, err
 		}
 	}
 	if err := s.o.Drawer.Set(values); err != nil {
@@ -1713,14 +1708,9 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 		keep = append(keep, e)
 	}
 	if removed {
-		if len(keep) == 0 {
-			values[outboxKey] = ""
-		} else {
-			encoded, err := json.Marshal(keep)
-			if err != nil {
-				return err
-			}
-			values[outboxKey] = string(encoded)
+		values[outboxKey], err = outboxText(keep)
+		if err != nil {
+			return err
 		}
 	}
 	if len(values) == 0 {

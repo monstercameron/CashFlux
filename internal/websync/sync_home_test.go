@@ -357,6 +357,13 @@ func (r *homeRun) cut(i int, do func(d *reviewDevice)) *reviewDevice {
 	} else if n == 1 {
 		d.must("save", d.keeper.Save(r.ctx))
 	}
+	return r.reopen(i)
+}
+
+// reopen closes the app of a device as it is, and opens it again.
+func (r *homeRun) reopen(i int) *reviewDevice {
+	r.t.Helper()
+	d := r.devs[i]
 	d.syncer.Close()
 	next := wrapReviewDevice(r.t, bootR2Device(r.t, r.ctx, r.srv, d.devID, r2BootOpts{disk: d.disk, ck: d.ck, jar: d.jar, now: r.clock(i)}))
 	next.must("unlock", next.syncer.Unlock(r.ctx, r2Passcode))

@@ -133,7 +133,7 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		if err != nil {
 			return err
 		}
-		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, func(base uint64) (uint64, error) { return base, nil })
+		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, nil, func(base uint64) (uint64, error) { return base, nil })
 		return err
 	},
 	"KeepReplacedSyncCopy": func(ctx context.Context, d *device.Device, _ things) error {

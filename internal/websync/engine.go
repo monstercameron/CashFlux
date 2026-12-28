@@ -612,7 +612,7 @@ func (l localAdapter) stillOpen() error {
 // ReplacedSyncCopyApplier applies an incoming whole copy in one transaction together with a
 // safety copy when the copy would remove or turn back records this device has (*device.Device).
 type ReplacedSyncCopyApplier interface {
-	ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (replaced int, err error)
+	ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, with map[string]string, apply func(base uint64) (uint64, error)) (replaced int, err error)
 }
 
 // ReplacedSyncCopies saves a safety copy before an incoming whole copy removes or turns back
@@ -622,15 +622,34 @@ type ReplacedSyncCopies interface {
 }
 
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
-	return l.applySnapshot(snapshotJSON, nil)
+	return l.applySnapshot(snapshotJSON, nil, nil)
 }
 
 // ApplyChosenSnapshot implements syncengine.ChosenDataset.
 func (l localAdapter) ApplyChosenSnapshot(snapshotJSON []byte, choice syncengine.Choice) error {
-	return l.applySnapshot(snapshotJSON, &choice)
+	return l.applySnapshot(snapshotJSON, &choice, nil)
 }
 
-func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choice) error {
+// SaveAnswer implements syncengine.AnsweringDataset.
+func (l localAdapter) SaveAnswer(answer syncengine.Answer) error {
+	outbox, err := outboxText(answer.Outbox)
+	if err != nil {
+		return err
+	}
+	cursor, err := json.Marshal(answer.Cursor)
+	if err != nil {
+		return err
+	}
+	scope := scopeHash(l.scope)
+	values := map[string]string{outboxKey: outbox, cursorPrefix + scope: string(cursor), conflictPrefix + scope: ""}
+	if answer.Household == nil {
+		return l.s.o.Drawer.Set(values)
+	}
+	return l.applySnapshot(answer.Household, nil, values)
+}
+
+// applySnapshot makes the household what snapshotJSON is, and saves with in the same step.
+func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choice, with map[string]string) error {
 	applyFn := func(base uint64) (uint64, error) {
 		return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
 	}
@@ -650,7 +669,7 @@ func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choi
 		var replaced int
 		run := func() error {
 			var err error
-			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, snapshotJSON, applyFn)
+			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, snapshotJSON, with, applyFn)
 			if errors.Is(err, device.ErrUnsaved) {
 				return syncengine.ErrLocalWaiting
 			}
@@ -700,6 +719,11 @@ func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choi
 	}
 	if err := l.apply(applyFn); err != nil {
 		return err
+	}
+	if len(with) > 0 {
+		if err := l.s.o.Drawer.Set(with); err != nil {
+			return err
+		}
 	}
 	if len(localJSON) > 0 {
 		names, explained := l.s.arrived(localJSON, snapshotJSON, choice)
@@ -763,14 +787,19 @@ func (d drawerStore) LoadOutbox() ([]syncengine.OutboxEntry, error) {
 }
 
 func (d drawerStore) SaveOutbox(entries []syncengine.OutboxEntry) error {
-	if len(entries) == 0 {
-		return d.drawer.Set(map[string]string{outboxKey: ""})
-	}
-	raw, err := json.Marshal(entries)
+	raw, err := outboxText(entries)
 	if err != nil {
 		return err
 	}
-	return d.drawer.Set(map[string]string{outboxKey: string(raw)})
+	return d.drawer.Set(map[string]string{outboxKey: raw})
+}
+
+func outboxText(entries []syncengine.OutboxEntry) (string, error) {
+	if len(entries) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(entries)
+	return string(raw), err
 }
 
 // storedConflictDisk wraps syncengine.StoredConflict so LocalJSON and ServerJSON preserve their

@@ -97,7 +97,7 @@ func TestOlderWholeCopySavesReplacedCopyAtomicallyAndRespectsCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replaced, err := dev.ApplySyncSnapshotAt(ctx, "default", nil, additiveJSON, func(base uint64) (uint64, error) {
+	replaced, err := dev.ApplySyncSnapshotAt(ctx, "default", nil, additiveJSON, nil, func(base uint64) (uint64, error) {
 		return app.ImportJSONWithBlobsAt(additiveJSON, base)
 	})
 	if err != nil || replaced != 0 {
@@ -110,7 +110,7 @@ func TestOlderWholeCopySavesReplacedCopyAtomicallyAndRespectsCap(t *testing.T) {
 
 	// 2. If the copy cannot be kept atomically, nothing is accepted.
 	drawer.fail = true
-	_, err = dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, func(base uint64) (uint64, error) {
+	_, err = dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, nil, func(base uint64) (uint64, error) {
 		return app.ImportJSONWithBlobsAt(olderDS, base)
 	})
 	if err == nil {
@@ -135,7 +135,7 @@ func TestOlderWholeCopySavesReplacedCopyAtomicallyAndRespectsCap(t *testing.T) {
 
 	// 3. Exact rollout case: older whole copy removes acc-sent, its balance snapshot, and acc-extra,
 	//    keeping a CopyReplaced copy even though today's CopySync copy already exists.
-	replaced, err = dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, func(base uint64) (uint64, error) {
+	replaced, err = dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, nil, func(base uint64) (uint64, error) {
 		return app.ImportJSONWithBlobsAt(olderDS, base)
 	})
 	if err != nil || replaced != 3 {
@@ -161,7 +161,7 @@ func TestOlderWholeCopySavesReplacedCopyAtomicallyAndRespectsCap(t *testing.T) {
 		if _, err := dev.Save(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, func(base uint64) (uint64, error) {
+		if _, err := dev.ApplySyncSnapshotAt(ctx, "default", nil, olderDS, nil, func(base uint64) (uint64, error) {
 			return app.ImportJSONWithBlobsAt(olderDS, base)
 		}); err != nil {
 			t.Fatalf("cap round %d: %v", i, err)

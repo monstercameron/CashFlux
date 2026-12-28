@@ -94,6 +94,20 @@ type ChosenDataset interface {
 	ApplyChosenSnapshot(snapshotJSON []byte, choice Choice) error
 }
 
+// AnsweringDataset is a LocalDataset that saves an answer to a question in one step.
+type AnsweringDataset interface {
+	SaveAnswer(answer Answer) error
+}
+
+// Answer is all that changes on this device when a person answers a question of sync. The question is gone with
+// it. If only a part of it were saved when the app closes, the household would have the answer while the
+// changes from before still wait, and the next answer would send something that nobody chose.
+type Answer struct {
+	Household []byte // nil when it stays as it is
+	Outbox    []OutboxEntry
+	Cursor    WorkspaceCursor
+}
+
 // StateStore persists per-workspace v2 cursors, the durable outbox, and
 // scope-isolated conflict checkpoints.
 type StateStore interface {
@@ -708,7 +722,7 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 	defer func() { e.resolvingClient = false }()
 	// Keep conflict.PendingChanges on the outbox snapshot so if another device overtakes this
 	// push and forces review, the next conflict still knows what this device had waiting.
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges,
+	return e.commitResolvedDatasetLocked(ctx, localJSON, false, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges,
 		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges))
 }
 
@@ -2052,7 +2066,7 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if !hasUnexplained && !conflict.RequiresReview && cursor.AppliedSeq > 0 {
 		keepPending = mergePendingChanges(conflict.PendingChanges, resolvedPending)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending,
+	return e.commitResolvedDatasetLocked(ctx, localJSON, false, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending,
 		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, keepPending))
 }
 
@@ -2073,14 +2087,8 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
 		return e.recordNewerAppLocked(cursor)
 	}
-	if err := e.local.ApplyRemoteSnapshot(conflict.ServerJSON); err != nil {
-		return fmt.Errorf("apply server conflict copy: %w", err)
-	}
 	outbox, err := e.state.LoadOutbox()
 	if err != nil {
-		return err
-	}
-	if err := e.state.SaveOutbox(ClearOutboxForScope(outbox, e.cfg.Scope)); err != nil {
 		return err
 	}
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
@@ -2096,11 +2104,8 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 		cursor.reachedWithHash(conflict.ServerHeadSeq, conflict.ServerHeadHash)
 	}
 	cursor.LastSyncedHash = HashBytes(conflict.ServerJSON)
-	if err := e.state.SaveCursor(cursor); err != nil {
-		return err
-	}
-	if err := e.state.ClearConflict(e.cfg.Scope); err != nil {
-		return err
+	if err := e.saveAnswerLocked(Answer{Household: conflict.ServerJSON, Outbox: ClearOutboxForScope(outbox, e.cfg.Scope), Cursor: cursor}); err != nil {
+		return fmt.Errorf("apply server conflict copy: %w", err)
 	}
 	e.setStatus(StatusSnapshot{
 		Phase:        syncstate.PhaseSynced,
@@ -2411,11 +2416,8 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if e.cfg.LocalRevision != nil && e.cfg.LocalRevision() != revision {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
-	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
-		return summary, fmt.Errorf("apply merged dataset: %w", err)
-	}
 	choice := combined(mergedJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges)
-	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges, choice); err != nil {
+	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, true, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges, choice); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -2429,7 +2431,28 @@ func sameJSONCopy(a, b []byte) bool {
 	return errA == nil && errB == nil && HashBytes(ca) == HashBytes(cb)
 }
 
-func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange, choice *Choice) error {
+// saveAnswerLocked saves an answer, all of it or nothing where the household is on a disk.
+func (e *Engine) saveAnswerLocked(answer Answer) error {
+	if local, ok := e.local.(AnsweringDataset); ok {
+		return local.SaveAnswer(answer)
+	}
+	if answer.Household != nil {
+		if err := e.local.ApplyRemoteSnapshot(answer.Household); err != nil {
+			return err
+		}
+	}
+	if err := e.state.SaveOutbox(answer.Outbox); err != nil {
+		return err
+	}
+	if err := e.state.SaveCursor(answer.Cursor); err != nil {
+		return err
+	}
+	return e.state.ClearConflict(e.cfg.Scope)
+}
+
+// commitResolvedDatasetLocked saves resolvedJSON as the answer to a question and sends it. replaces says
+// that it is something else than the household that this device has.
+func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, replaces bool, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange, choice *Choice) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return err
@@ -2466,14 +2489,12 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 		Version:         BatchFormatVersion,
 		QueuedAt:        e.cfg.Now(),
 	})
-	if err := e.state.SaveOutbox(outbox); err != nil {
-		return err
+	answer := Answer{Outbox: outbox, Cursor: cursor}
+	if replaces {
+		answer.Household = resolvedJSON
 	}
-	if err := e.state.SaveCursor(cursor); err != nil {
-		return err
-	}
-	if err := e.state.ClearConflict(e.cfg.Scope); err != nil {
-		return err
+	if err := e.saveAnswerLocked(answer); err != nil {
+		return fmt.Errorf("save the answer: %w", err)
 	}
 	return e.syncOnceLocked(ctx)
 }
