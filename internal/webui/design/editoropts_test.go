@@ -177,7 +177,7 @@ func TestEditorMakesRoomSlowly(t *testing.T) {
 func TestAFormWithoutALabelSavesChanges(t *testing.T) {
 	var store saver
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
-		return design.Editor(ctx, design.EditorOpts[record]{Initial: savings(), Fields: recordFields, Save: store.save, Close: func() {}})
+		return design.Editor(ctx, design.EditorOpts[record]{Initial: savings(), Fields: recordFields, Save: store.save, Final: true})
 	})
 	s.Fill("Name", "Rainy days")
 	s.Press("button", "Save changes")
