@@ -34,6 +34,10 @@ const (
 	wholePath   = "/whole"
 )
 
+// servedFor is how long the server may take to say which build it has. This window does not look again
+// before that has ended.
+const servedFor = 30 * time.Second
+
 // Options are what Updates needs from the app.
 type Options struct {
 	// Running is the id of this release. A build that is none has "", and then nothing is ever asked or
@@ -171,7 +175,9 @@ func (u *Updates) Look(ctx context.Context) {
 	u.mu.Lock()
 	u.looked = u.Now()
 	u.mu.Unlock()
-	if build, err := u.Served(ctx); err == nil {
+	waits, stop := context.WithTimeout(ctx, servedFor)
+	defer stop()
+	if build, err := u.Served(waits); err == nil {
 		u.store(ctx, build)
 	}
 	u.refresh(ctx)
