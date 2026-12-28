@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
@@ -131,6 +132,13 @@ func onInsights(t *testing.T, host *Host) (out []warned) {
 	return out
 }
 
+func onCredit(t *testing.T, host *Host) (out []warned) {
+	for _, c := range answered(host.Credit.Page(t.Context(), credit.View{}))(t).Concerns {
+		out = append(out, warned{kind: overLimit, id: c.AccountID, amount: c.Amount})
+	}
+	return out
+}
+
 // lacking works out by hand which accounts are below zero and which cards are over their limit: what an account began
 // with and everything that moved it by today.
 func lacking(h parityHousehold) (out []warned) {
@@ -214,6 +222,11 @@ func TestEveryPageNamesTheSameAccounts(t *testing.T) {
 			return w.kind == short || w.kind == overdrawn && paysSoon(h, w.id)
 		}))
 		same("Insights", onInsights(t, host), all)
+		// Credit is about credit cards only. A line of credit is on Accounts, Debt and Home.
+		same("Credit", onCredit(t, host), only(all, func(w warned) bool {
+			i := slices.IndexFunc(h.data.Accounts, func(a domain.Account) bool { return a.ID == w.id })
+			return w.kind == overLimit && h.data.Accounts[i].Type == domain.TypeCreditCard
+		}))
 
 		// Alerts come as many days ahead as those about bills, which is two weeks here.
 		answered(host.Notifications.Check(t.Context()))(t)

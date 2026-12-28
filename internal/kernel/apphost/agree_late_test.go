@@ -10,11 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
 
 // someLate runs a check on many households in which bills are late and payments missed about as often as not, with what
@@ -100,6 +103,60 @@ func TestPlanningKnowsWhichPaymentsAreLate(t *testing.T) {
 		}
 		return sameLate(t, about, "Planning", got, want)
 	})
+}
+
+// A tile of Studio with bills lists the late ones too. Besides them it has only one kind of payment with a day that has
+// passed: one that Bills still waits for.
+func TestStudioListsTheLateBills(t *testing.T) {
+	someLate(t, 100, func(t *testing.T, about string, f *kerneltest.Fixture, bills map[late]recurring.Due) int {
+		draft := studio.Draft{Title: "Bills", Kind: studio.Records, List: studio.List{Of: studio.Bills, Rows: 50}}
+		tile := answered(studio.New(f.Kernel, studio.Deeds{}).Preview(t.Context(), draft, studio.View{}))(t)
+		waits := inState(t, f, recurring.Waiting)
+		got := map[late]bool{}
+		for _, row := range tile.Rows {
+			l := lateOn(row.ID, row.Day, *row.Amount)
+			if _, waiting := waits[l]; row.Day.Before(f.Kernel.Today()) && !waiting {
+				got[l] = true
+			}
+		}
+		return sameLate(t, about, "Studio", got, lateWhere(bills, func(recurring.Due) bool { return true }))
+	})
+}
+
+// What can be spent is the same amount on Home, for "Can we afford it?" and on Allocate, also when it is below zero.
+//
+// These say nothing about an account that lacks money or a payment that is late, so there is nothing to compare:
+//   - the suggested to-dos, which are about old balances, transactions to look at and budgets;
+//   - the search, which finds records by their names;
+//   - Reports, which is about what came in and went out;
+//   - Events, which is about its own costs.
+//
+// What the browser announces are the alerts of Notifications, word for word (routines.NotifyOutside). Planning is about all
+// cash together and for 30, 60 or 90 days, and says so: a single account can run short while the cash lasts.
+func TestWhatCanBeSpentWhileMoneyIsShort(t *testing.T) {
+	below := 0
+	for seed := range uint64(250) {
+		f, about := pressed(t, seed), fmt.Sprintf("household %d", seed)
+		home := answered(dashboard.New(f.Kernel).Page(t.Context(), dashboard.View{}))(t)
+		if home.Spendable.State == dashboard.Unknown {
+			continue
+		}
+		left := home.Spendable.Left
+		if left.Amount.IsNegative() {
+			below++
+		}
+		if got := answered(planning.New(f.Kernel).Purchase(t.Context(), planning.PurchaseTry{Price: "100"}))(t); got.State != planning.PurchaseNoAccount &&
+			(got.Free.Amount != left.Amount || !slices.Equal(got.Free.Missing, left.Missing)) {
+			t.Errorf("%s: Home has %+v to spend, Planning %+v", about, left, got.Free)
+		}
+		got := answered(allocation.New(f.Kernel).Plan(t.Context(), allocation.Ask{}))(t)
+		if got.Spendable.Amount != max(left.Amount.Amount, 0) || (got.Short != nil) != home.Spendable.Lacking.IsPositive() || got.Short != nil && got.Short.Amount != home.Spendable.Lacking {
+			t.Errorf("%s: Home has %+v to spend and lacks %v, Allocate has %v and lacks %+v", about, left, home.Spendable.Lacking, got.Spendable, got.Short)
+		}
+	}
+	if below < 50 {
+		t.Errorf("%d households have less than nothing to spend: this tests too little", below)
+	}
 }
 
 // The assistant counts the late bills, names the oldest, and never calls a passed day the next one.

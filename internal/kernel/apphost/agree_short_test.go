@@ -217,6 +217,12 @@ func lateOn(bill string, day time.Time, amount money.Money) late {
 // lateOnBills are the late payments that Bills lists.
 func lateOnBills(t *testing.T, f *kerneltest.Fixture) map[late]recurring.Due {
 	t.Helper()
+	return inState(t, f, recurring.Overdue)
+}
+
+// inState are the payments in a state that Bills lists.
+func inState(t *testing.T, f *kerneltest.Fixture, state recurring.DueState) map[late]recurring.Due {
+	t.Helper()
 	page, err := recurring.New(f.Kernel).Page(t.Context(), recurring.View{})
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +230,7 @@ func lateOnBills(t *testing.T, f *kerneltest.Fixture) map[late]recurring.Due {
 	out := map[late]recurring.Due{}
 	for _, stretch := range page.Ahead {
 		for _, due := range stretch.Dues {
-			if due.State == recurring.Overdue {
+			if due.State == state {
 				out[lateOn(due.BillID, due.Day, due.Amount)] = due
 			}
 		}
