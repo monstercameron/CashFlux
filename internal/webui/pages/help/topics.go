@@ -78,14 +78,6 @@ var topics = []topic{
 // keysFound is what a search for the keys finds. The topic itself has a list instead.
 var keysFound = question{topicKeys, []link{{"keys", "/help?view=keys"}}}
 
-// topicByID returns nil for an id there is no topic of.
-func topicByID(id string) *topic {
-	if i := slices.IndexFunc(topics, func(t topic) bool { return t.id == id }); i >= 0 {
-		return &topics[i]
-	}
-	return nil
-}
-
 // topicOf returns the topic a question belongs to, or nil.
 func topicOf(questionID string) *topic {
 	for i := range topics {
