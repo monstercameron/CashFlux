@@ -4,33 +4,28 @@ package rules
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dismissed"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/rulesuggest"
 )
 
-// dismissedKey names the value that holds when each suggestion was dismissed, as a JSON object of
-// Unix seconds.
-const dismissedKey = "cashflux:rulesuggest:dismissed"
-
-// quiet is how long a dismissed suggestion stays away.
-const quiet = 30 * 24 * time.Hour
+// sentAway are the suggestions that somebody dismissed.
+const sentAway = dismissed.List("cashflux:rulesuggest:dismissed")
 
 // suggestions returns the rules worth adding from the last 12 months, without the dismissed ones.
 func suggestions(r kernel.Reader, h *household, now time.Time) ([]Suggestion, error) {
-	dismissed, err := dismissals(r)
+	times, err := sentAway.Read(r)
 	if err != nil {
 		return nil, err
 	}
 	var out []Suggestion
 	for _, s := range h.ideas() {
-		if at, ok := dismissed[s.Key]; !ok || now.Sub(time.Unix(at, 0)) >= quiet {
+		if !times.Away(s.Key, now) {
 			out = append(out, s)
 		}
 	}
@@ -46,20 +41,6 @@ func (h *household) ideas() []Suggestion {
 		})
 	}
 	return out
-}
-
-// dismissals reads the stored times. A damaged value counts as none: the worst it can do is offer
-// a suggestion again.
-func dismissals(r kernel.Reader) (map[string]int64, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, dismissedKey)
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]int64
-	if json.Unmarshal([]byte(raw), &out) != nil || out == nil {
-		out = make(map[string]int64)
-	}
-	return out, nil
 }
 
 func (s service) Accept(ctx context.Context, key, id string) (kernel.Receipt, error) {
@@ -81,20 +62,5 @@ func (s service) Accept(ctx context.Context, key, id string) (kernel.Receipt, er
 }
 
 func (s service) Dismiss(ctx context.Context, key string) (kernel.Receipt, error) {
-	return s.do(ctx, "rules.dismiss", func(tx *kernel.Tx) error {
-		dismissed, err := dismissals(tx)
-		if err != nil {
-			return err
-		}
-		maps.DeleteFunc(dismissed, func(_ string, at int64) bool { return tx.Now().Sub(time.Unix(at, 0)) >= quiet })
-		if _, already := dismissed[key]; already {
-			return nil
-		}
-		dismissed[key] = tx.Now().Unix()
-		raw, err := json.Marshal(dismissed)
-		if err != nil {
-			return err
-		}
-		return kernel.SetValue(tx, kernel.Values, dismissedKey, string(raw))
-	})
+	return s.do(ctx, "rules.dismiss", func(tx *kernel.Tx) error { return sentAway.Add(tx, key) })
 }

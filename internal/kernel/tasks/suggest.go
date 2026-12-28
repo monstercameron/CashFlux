@@ -4,9 +4,7 @@ package tasks
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -16,16 +14,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dismissed"
 	"github.com/monstercameron/CashFlux/internal/periodage"
 	"github.com/monstercameron/CashFlux/internal/tasksuggest"
 )
 
-// dismissedKey names the value that holds when each suggestion was dismissed or accepted, as a
-// JSON object of Unix seconds.
-const dismissedKey = "cashflux:tasksuggest:dismissed"
-
-// quiet is how long a dismissed suggestion stays away. Its cause may still be there after that.
-const quiet = 30 * 24 * time.Hour
+// sentAway are the suggestions that somebody dismissed or accepted.
+const sentAway = dismissed.List("cashflux:tasksuggest:dismissed")
 
 var suggestScanDeps = []string{
 	kernel.SettingsTable,
@@ -47,7 +42,7 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 		if err != nil {
 			return nil, err
 		}
-		dismissed, err := dismissals(r)
+		times, err := sentAway.Read(r)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +58,7 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 		}
 		var out []Suggestion
 		for _, f := range found {
-			if at, ok := dismissed[f.Key]; ok && now.Sub(time.Unix(at, 0)) < quiet {
+			if times.Away(f.Key, now) {
 				continue
 			}
 			if listed[linkKey{f.RelatedType, f.RelatedID}] {
@@ -138,37 +133,6 @@ func scan(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
 	return tasksuggest.Scan(accounts, budgets, kernelread.FreshnessWindows(settings), in), nil
 }
 
-// dismissals reads the stored times. A damaged value counts as none: the worst it can do is
-// offer a suggestion again.
-func dismissals(r kernel.Reader) (map[string]int64, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, dismissedKey)
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]int64
-	if json.Unmarshal([]byte(raw), &out) != nil || out == nil {
-		out = make(map[string]int64)
-	}
-	return out, nil
-}
-
-func dismiss(tx *kernel.Tx, key string) error {
-	dismissed, err := dismissals(tx)
-	if err != nil {
-		return err
-	}
-	maps.DeleteFunc(dismissed, func(_ string, at int64) bool { return tx.Now().Sub(time.Unix(at, 0)) >= quiet })
-	if _, already := dismissed[key]; already {
-		return nil
-	}
-	dismissed[key] = tx.Now().Unix()
-	raw, err := json.Marshal(dismissed)
-	if err != nil {
-		return err
-	}
-	return kernel.SetValue(tx, kernel.Values, dismissedKey, string(raw))
-}
-
 func (s service) AcceptSuggestion(ctx context.Context, key, id, title string) (kernel.Receipt, error) {
 	return s.do(ctx, "tasks.acceptSuggestion", func(tx *kernel.Tx) error {
 		if task, ok, err := kernel.Get(tx, kernel.Tasks, id); err != nil {
@@ -195,12 +159,12 @@ func (s service) AcceptSuggestion(ctx context.Context, key, id, title string) (k
 			if err := create(tx, task); err != nil {
 				return err
 			}
-			return dismiss(tx, key)
+			return sentAway.Add(tx, key)
 		}
 		return fmt.Errorf("%w: suggestion %q", kernel.ErrNotFound, key)
 	})
 }
 
 func (s service) DismissSuggestion(ctx context.Context, key string) (kernel.Receipt, error) {
-	return s.do(ctx, "tasks.dismissSuggestion", func(tx *kernel.Tx) error { return dismiss(tx, key) })
+	return s.do(ctx, "tasks.dismissSuggestion", func(tx *kernel.Tx) error { return sentAway.Add(tx, key) })
 }
