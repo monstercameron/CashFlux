@@ -228,7 +228,7 @@ func (b *books) shifts() ([]Shift, error) {
 // shift says how far a category is from its usual amount, which is sum over n months. It is false when
 // that is less than half of it.
 func (b *books) shift(category domain.Category, now, sum, n int64, days lookback.Period) (Shift, bool, error) {
-	usual, err := money.MulDiv(sum, 1, n, money.RoundHalfEven)
+	usual, err := money.MulDiv(sum, 1, n, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return Shift{}, false, err
 	}

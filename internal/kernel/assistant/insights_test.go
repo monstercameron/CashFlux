@@ -73,6 +73,18 @@ func TestShifts(t *testing.T) {
 	isError(t, err, kernel.ErrForbidden)
 }
 
+// Half a cent of the usual amount counts as a whole one, as in every other amount.
+func TestTheUsualAmountRoundsAsMoneyDoes(t *testing.T) {
+	h := household(t)
+	must(h.Judge(t.Context(), "food|2026-03", OneTime))(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("cent", day(2, 7), "Corner shop", "food", -1),
+		pay("rent-4", day(4, 2), "Landlord", "rent", -100000), pay("food-4", day(4, 5), "Corner shop", "food", -40000))
+	h.Clock.Set(day(4, 18).Add(9 * time.Hour))
+	if got := must(h.Insights(t.Context()))(t).Shifts; len(got) != 1 || got[0].Usual != usd(20001) || got[0].Difference != usd(19999) {
+		t.Errorf("$200.00 and $200.01 are $200.01 a month: %+v", got)
+	}
+}
+
 // Less than usual is said too, without payments that explain it.
 func TestSpendingLess(t *testing.T) {
 	h := household(t)
