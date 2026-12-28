@@ -111,6 +111,18 @@ func TestFullReport(t *testing.T) {
 	sees(t, open(t, fixed{page: reports.Page{Today: on(12, 22), Empty: true}}, "/reports?view=full"), "See where your money goes")
 }
 
+// The lines of the full report open what is behind them, as on the page, and closing leads back to it.
+func TestALineOfTheFullReportOpens(t *testing.T) {
+	s := real(t, "/reports?view=full")
+	sees(t, s, "By shop")
+	s.User.Click(s.Find("link", "Travel"))
+	s.WaitFor("the line", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	sees(t, s, "Northern Lights Airways", "Dune House")
+	s.Press("button", "Close")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	sees(t, s, "Full report")
+}
+
 // TestFullReportMovesFocusOnOpenAndClose pins R7-specialist-6-6: opening Full report from Reports
 // moves focus to the Full report heading (not body), and returning moves focus back to Reports h1.
 func TestFullReportMovesFocusOnOpenAndClose(t *testing.T) {

@@ -29,8 +29,8 @@ type opus struct {
 }
 
 // paperPage has the same answer and the same figures as the page, with every list open.
-func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
-	r := &report{area: area, rc: rc}
+func paperPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+	r := newReport(ctx, rc, area, phone)
 	data := design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (opus, error) {
 		page, err := area.Page(ctx, a.view())
 		if err != nil || page.Empty {
@@ -39,7 +39,7 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node
 		full, err := area.Full(ctx, a.view())
 		return opus{page, full}, err
 	})
-	return design.Page(ctx, design.PageOpts{
+	return h.Fragment(design.Page(ctx, design.PageOpts{
 		Title: kit.Msg("web.reports.full"),
 		Main:  &widgets.Action{ID: "print", Label: kit.Msg("web.reports.print"), OnClick: func() { app.Go(ctx, func(ctx context.Context) { _ = design.Print(ctx) }) }},
 		Opening: func(t *rx.Track) *design.Opening {
@@ -52,7 +52,7 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API) h.Node
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[opus]{Data: data, Lines: 20, View: r.paper})
 		},
-	})
+	}), r.drawer(ctx))
 }
 
 // paperColumns are as many months or years as fit beside the names on a sheet of paper.

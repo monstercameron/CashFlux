@@ -113,7 +113,7 @@ func Page(area reports.API) router.PageFunc {
 			case taxView:
 				return taxPage(ctx, rc, area)
 			case paperView:
-				return paperPage(ctx, rc, area)
+				return paperPage(ctx, rc, area, phone)
 			}
 			return reportPage(ctx, rc, area, phone)
 		}
@@ -121,7 +121,8 @@ func Page(area reports.API) router.PageFunc {
 	}
 }
 
-func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+// newReport reads what the address asks for, and the line that is open over it.
+func newReport(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) *report {
 	r := &report{
 		area: area, rc: rc, phone: phone, shown: rx.New(somePayments),
 		answered: rx.New(false), reasonsNear: rx.New(false), chartNear: rx.New(false),
@@ -131,6 +132,11 @@ func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone
 	r.reasonsData = r.readSection(ctx, reports.SectionReasons, r.reasonsNear)
 	r.chartData = r.readSection(ctx, reports.SectionChart, r.chartNear)
 	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
+	return r
+}
+
+func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
+	r := newReport(ctx, rc, area, phone)
 	// The answer, its links and what needs attention each ask for the opening, also when only the address
 	// changes. It is put into words once for every report.
 	first := rx.NewMemo(ctx, func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) })
