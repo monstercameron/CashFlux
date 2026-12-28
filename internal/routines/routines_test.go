@@ -537,3 +537,64 @@ func TestS2BillPostingWaitsForOpeningSyncWithTimeLimit(t *testing.T) {
 		}
 	})
 }
+
+// spoil gives a household records from before rules that hold today: spending under a category for income, which a
+// bill, a budget, a fund and a rule use too, categories that are part of each other, two names alike, two goals for
+// one debt, two budgets of one category, two costs of one payment and an old card with the sign of then.
+func (w *window) spoil(t *testing.T) {
+	t.Helper()
+	s := w.app.Store()
+	for _, c := range []domain.Category{{ID: "pay", Name: "Pay", Kind: domain.KindIncome}, {ID: "ring", Name: "Ring", Kind: domain.KindExpense, ParentID: "chain"},
+		{ID: "chain", Name: "Chain", Kind: domain.KindExpense, ParentID: "ring"}, {ID: "twin", Name: "fun", Kind: domain.KindExpense}} {
+		ok(t, s.PutCategory(c))
+	}
+	for _, id := range []string{"dining", "fun"} { // the category of the budgets, which have what is spent there
+		ok(t, s.PutCategory(domain.Category{ID: id, Name: id, Kind: domain.KindIncome}))
+	}
+	w.card(t)
+	ok(t, s.PutTransaction(domain.Transaction{ID: "cinema", AccountID: "card", Date: date(5), Desc: "Cinema", CategoryID: "pay", Amount: usd(1200), Source: domain.TxnSourceScanned}))
+	for _, id := range []string{"spent one", "spent two"} {
+		ok(t, s.PutTransaction(domain.Transaction{ID: id, AccountID: "checking", Date: date(4), Payee: "Kiosk", Desc: "Kiosk", CategoryID: "pay", Amount: usd(-100)}))
+		ok(t, s.PutGoal(domain.Goal{ID: "clear " + id, Name: "Clear " + id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, AccountID: "card", TargetAmount: usd(100), CurrentAmount: usd(0)}))
+	}
+	ok(t, s.PutTransaction(domain.Transaction{ID: "unfiled", AccountID: "checking", Date: date(5), Payee: "Kiosk", Desc: "Kiosk", Amount: usd(-100)}))
+	ok(t, s.PutGoal(domain.Goal{ID: "fund", Name: "Fund", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, IsSinkingFund: true, CategoryID: "pay", TargetAmount: usd(9000), CurrentAmount: usd(100)}))
+	ok(t, s.PutRule(rules.Rule{ID: "kiosk", Match: "Kiosk", SetCategoryID: "pay"}))
+	ok(t, s.PutRecurring(domain.Recurring{ID: "old bill", Label: "Old bill", Amount: usd(-700), CategoryID: "pay", Cadence: domain.CadenceMonthly, NextDue: date(10), AccountID: "checking", Autopost: true}))
+}
+
+// None of what the app does by itself is stopped for good by a rule that came later than the records. Each work is done
+// once, also when the records that it changes break such a rule already, and nobody hears that something failed.
+func TestOldRecordsStopNoWork(t *testing.T) {
+	for name, duty := range duties {
+		t.Run(name, func(t *testing.T) {
+			c := newComputer()
+			w := c.window(t)
+			w.household(t)
+			duty.prepare(t, w)
+			w.spoil(t)
+			if name == "a workflow leaves work to others" { // it files spending there, which income does not take
+				ok(t, w.app.Store().PutCategory(domain.Category{ID: "dining", Name: "dining", Kind: domain.KindExpense}))
+			}
+			ok(t, w.keeper.Save(t.Context()))
+			c.close()
+			c.now = c.now.Add(duty.later)
+			w = c.window(t)
+			c.pass(5 * time.Minute)
+			if got := duty.done(t, w); got != 1 {
+				t.Errorf("it was done %d times", got)
+			}
+			for _, note := range w.notes(t) {
+				if strings.Contains(note, "was not") || strings.Contains(note, "did not") {
+					t.Errorf("it says %q", note)
+				}
+			}
+			if w.count("Old bill") == 0 {
+				t.Error("the bill under a category for income was not booked")
+			}
+			if got := w.filed(t, "cinema"); got != "" {
+				t.Errorf("the card was not corrected: the cinema is under %q", got)
+			}
+		})
+	}
+}
