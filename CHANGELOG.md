@@ -141,6 +141,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Search finds workflows, taxes, retirement, envelopes, savings and currency.
+- The Assistant says which helpers send data by themselves, and to whom.
+- Activity says which setting was changed.
+- "New things look unusual" opens what was found.
+- With One amount, nothing speaks of budgets that do not count.
+- Finishing a month says that envelopes keep what is left.
+- Net worth no longer calls what your accounts took in "what you kept".
+- Budgets says that income is late also when no cut is enough.
+- A plan says what a month cost only when the records have that month.
+- Move money offers the next period only where that works.
 - A split of shares can be undone in Activity.
 - Paying a loan in two parts on top of its regular payment no longer books taxes and insurance twice.
 - A day typed with its month, such as "the 15th of april", is in that month. A day that the month does not have, such as "june 31st", is no longer taken for one of another month.

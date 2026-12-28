@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, ease of use
+
+Whole journeys in a headless browser in dollars, yen and dinars, every figure compared with a sum by hand. The figures
+held; what failed were sentences that had stayed behind when the app learned something new, such as helpers that "do
+not run yet". Decided: what Finish a month hands on is exactly what Budgets says is left. When a budget is over, or
+two budgets share a category, they still differ; that is being repaired.
+
 ## 2026-12-28: round 8, existing proofs
 
 Models of loan taxes, of what is left of a bill, of workflows that wait for bills and of what an Undo may leave were
