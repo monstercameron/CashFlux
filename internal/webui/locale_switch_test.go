@@ -29,6 +29,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -105,6 +106,14 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	entered := state.Transactions()
+	like := entered[slices.IndexFunc(entered, func(one domain.Transaction) bool { return one.TransferAccountID == "" && one.Payee != "" })]
+	for _, id := range []string{"twice-1", "twice-2"} { // two that say the same, with nothing in them that is another word in Spanish
+		one := domain.Transaction{ID: id, AccountID: like.AccountID, Date: like.Date, Payee: "Corner Bakery", Desc: "Corner Bakery", Amount: like.Amount, Source: domain.TxnSourceManual}
+		if err := state.PutTransaction(one); err != nil {
+			t.Fatal(err)
+		}
+	}
 	commits := design.NewCommits()
 	observers := []kernel.Observer{commits}
 	host, err := apphost.New(state, apphost.Options{Observers: observers, Settings: device.New(state, device.Options{Observers: observers})})
@@ -161,6 +170,18 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		return dom, capturedCtx, rt
 	}
 
+	// The language changes in two steps, first for days and then for all other words. A part of a page can be
+	// drawn between them, and must not keep the words of then.
+	change := func(t *testing.T, dom *testkit.TestDOM, ctx context.Context, rt *design.Runtime, tag string) {
+		t.Helper()
+		design.SetLanguage(tag)
+		commits.Version().Update(func(n uint64) uint64 { return n + 1 })
+		settle(t, dom, rt)
+		i18n.SetLocale(ctx, tag)
+		commits.Version().Update(func(n uint64) uint64 { return n + 1 })
+		settle(t, dom, rt)
+	}
+
 	for _, p := range allPages {
 		if p.page == nil {
 			continue
@@ -168,6 +189,9 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		address := p.path
 		if strings.Contains(address, "{slug}") {
 			address = strings.Replace(address, "{slug}", own.Pages[0].Slug, 1)
+		}
+		if p.id == "duplicates" {
+			address += "?open=twice-1"
 		}
 		t.Run(p.id, func(t *testing.T) {
 			// Fresh ES and fresh EN references.
@@ -178,20 +202,14 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 
 			// Switch live EN -> ES on the open EN page.
 			domSwitchES, ctxES, rtES := openAt(t, p, address, "en")
-			design.SetLanguage("es")
-			i18n.SetLocale(ctxES, "es")
-			commits.Version().Update(func(n uint64) uint64 { return n + 1 })
-			settle(t, domSwitchES, rtES)
+			change(t, domSwitchES, ctxES, rtES, "es")
 			if diff := diffSnapshots(wantES, snapshotPage(domSwitchES)); diff != "" {
 				t.Errorf("EN -> ES mismatch on %s:\n%s", address, diff)
 			}
 
 			// Switch live ES -> EN on the open ES page.
 			domSwitchEN, ctxEN, rtEN := openAt(t, p, address, "es")
-			design.SetLanguage("en")
-			i18n.SetLocale(ctxEN, "en")
-			commits.Version().Update(func(n uint64) uint64 { return n + 1 })
-			settle(t, domSwitchEN, rtEN)
+			change(t, domSwitchEN, ctxEN, rtEN, "en")
 			if diff := diffSnapshots(wantEN, snapshotPage(domSwitchEN)); diff != "" {
 				t.Errorf("ES -> EN mismatch on %s:\n%s", address, diff)
 			}

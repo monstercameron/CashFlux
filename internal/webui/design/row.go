@@ -151,7 +151,11 @@ func rowDetails(ctx context.Context, item rx.Read[Row], abreast bool) []h.Item {
 		lines = append(lines, facts(ctx, item))
 	}
 	if row.Reading == "" && row.Total != nil && len(row.Total.Missing) > 0 {
-		lines = append(lines, h.Span(factStyle.Sheet(), rowText(item, func(r Row) string { return missingText(ctx, r.Total) })))
+		tongue := Tongue(ctx)
+		lines = append(lines, h.Span(factStyle.Sheet(), h.Text(func(t *rx.Track) string {
+			tongue(t)
+			return missingText(ctx, item.Get(t).Total)
+		})))
 	}
 	if row.Note != "" {
 		lines = append(lines, h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return item.Get(t).NoteTone }),

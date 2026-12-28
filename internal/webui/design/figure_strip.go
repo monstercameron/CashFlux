@@ -360,19 +360,19 @@ func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDa
 		h.Data("chosen", boolText(chosen(rx.Untracked()) == id)),
 		place,
 		h.Div(stripWell.Sheet(), h.Ref(ref.well), h.Data("later", boolText(first.Day.After(today(rx.Untracked())))), bar),
-		h.Span(h.T(s.under(first.Day))))
+		h.Span(s.under(ctx, first.Day)))
 }
 
 // under is what stands below a day: its number, or in a stretch the name of a month that begins.
-func (s *stripPicture) under(day time.Time) string {
+func (s *stripPicture) under(ctx context.Context, day time.Time) h.Node {
 	d := day.Day()
 	if s.From != nil && d == 1 {
-		return DateText(day, MonthShort)
+		return LiveText(ctx, func() string { return DateText(day, MonthShort) }).Node(ctx)
 	}
 	if d >= 1 && d < len(stripDayNum) {
-		return stripDayNum[d]
+		return h.T(stripDayNum[d])
 	}
-	return strconv.Itoa(d)
+	return h.T(strconv.Itoa(d))
 }
 
 // find is the day under the pointer, or the nearest one.

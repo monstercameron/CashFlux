@@ -208,7 +208,7 @@ var chosen = []struct {
 	// fresh compares each page with one that is opened now.
 	fresh bool
 }{
-	{"en", prefs.DateEU, false}, {"en", prefs.DateISO, true}, {"es", prefs.DateUS, false}, {"es", prefs.DateLong, false}, {"en", prefs.DateLong, false},
+	{"en", prefs.DateEU, false}, {"en", prefs.DateISO, true}, {"es", prefs.DateUS, false}, {"es", prefs.DateLong, true}, {"en", prefs.DateLong, false},
 }
 
 // Somebody chooses a style while every page is open. Each page then writes every day of the month in it at

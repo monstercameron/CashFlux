@@ -75,8 +75,12 @@ func (p *page) files(ctx context.Context) h.Node {
 }
 
 func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.Node {
+	tongue := design.Tongue(ctx)
 	list := func(name string, rows rx.Getter[[]design.Row]) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.data." + name), Title: kit.Msg("web.settings.data." + name), Rows: rows})
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.data." + name), Title: kit.Msg("web.settings.data." + name), Rows: func(t *rx.Track) []design.Row {
+			tongue(t)
+			return rows(t)
+		}})
 	}
 	return h.Fragment(
 		list("backup", func(t *rx.Track) []design.Row { return p.backupRows(ctx, now(t), t) }),

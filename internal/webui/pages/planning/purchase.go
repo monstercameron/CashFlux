@@ -75,7 +75,7 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 				design.AmountInput(model, widgets.Field{Name: "price", Label: kit.Msg("web.planning.buy.price")},
 					func(w wish) *money.Money { return w.Price }, func(w *wish, v *money.Money) { w.Price = v }, func(wish) string { return currency }),
 				design.ChoiceInput(model, widgets.Field{Name: "month", Label: kit.Msg("web.planning.buy.when")},
-					func(w wish) string { return w.Month }, func(w *wish, v string) { w.Month = v }, monthOptions(buy.Months)),
+					func(w wish) string { return w.Month }, func(w *wish, v string) { w.Month = v }, monthOptions(ctx, buy.Months)),
 			}
 		},
 		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
@@ -98,10 +98,10 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 	})
 }
 
-func monthOptions(months []time.Time) []kit.Option {
+func monthOptions(ctx context.Context, months []time.Time) []kit.Option {
 	options := []kit.Option{{Label: kit.Msg("web.planning.buy.whenNow")}}
 	for _, m := range months {
-		options = append(options, kit.Option{Value: writeMonth(m), Label: kit.Lit(design.Month(m))})
+		options = append(options, kit.Option{Value: writeMonth(m), Label: design.LiveText(ctx, func() string { return design.Month(m) })})
 	}
 	return options
 }

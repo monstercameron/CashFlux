@@ -276,7 +276,7 @@ func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
 			return h.Div(lines...)
 		}
 		if len(now.Missing) > 0 {
-			lines = append(lines, h.Span(factStyle.Sheet(), h.T(missingText(ctx, now))))
+			lines = append(lines, h.Span(factStyle.Sheet(), LiveText(ctx, func() string { return missingText(ctx, now) }).Node(ctx)))
 		}
 		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
 	})

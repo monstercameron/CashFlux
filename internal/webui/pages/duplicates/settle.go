@@ -114,7 +114,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
+					return sentences(ctx, func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(context.Context) h.Node { return d.buttons(now, c) },
@@ -127,12 +127,12 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 }
 
 // sentences renders prose paragraphs; live marks the single dynamic region read out on change.
-func sentences(get rx.Getter[[]design.Sentence], live bool) h.Node {
+func sentences(ctx context.Context, get rx.Getter[[]design.Sentence], live bool) h.Node {
 	attrs := []h.Item{ds.Prose}
 	if live {
 		attrs = append(attrs, h.Aria("live", "polite"), h.Aria("atomic", "true"))
 	}
-	attrs = append(attrs, h.Key(func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context, _ string) h.Node {
+	attrs = append(attrs, design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context) h.Node {
 		var parts []h.Item
 		for i, sentence := range get(rx.Untracked()) {
 			if i > 0 {
@@ -216,7 +216,7 @@ func (d *deck) outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) 
 				return design.SectionTitle(ctx, kit.Msg("web.duplicates.outcome"))
 			},
 			func(ctx context.Context) h.Node {
-				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) }, true)
+				return sentences(ctx, func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) }, true)
 			},
 			func(ctx context.Context) h.Node { return d.warnings(ctx, now) },
 		}})

@@ -89,7 +89,7 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 	}}
 	for i, step := range table(rx.Untracked()).Columns {
 		columns = append(columns, widgets.Column[widgets.MatrixRow]{
-			ID: step.ID, Title: kit.Lit(r.columnName(step, i == 0)), Numeric: true, NoWrap: true,
+			ID: step.ID, Title: r.heading(ctx, step, i == 0), Numeric: true, NoWrap: true,
 			Value: func(row widgets.MatrixRow) string {
 				if i < len(row.Values) {
 					return row.Values[i]
@@ -101,11 +101,13 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 	cols := table(rx.Untracked()).Columns
 	label := kit.Msg("web.reports.paper.table")
 	if len(cols) > 1 {
-		label = kit.Msg("web.reports.paper.tablePart",
-			i18n.Str("from", r.columnName(cols[0], true)),
-			i18n.Str("to", r.columnName(cols[len(cols)-1], false)))
+		label = design.LiveText(ctx, func() string {
+			return i18n.T(ctx, "web.reports.paper.tablePart", i18n.Str("from", r.columnName(cols[0], true)), i18n.Str("to", r.columnName(cols[len(cols)-1], false)))
+		})
 	} else if len(cols) == 1 {
-		label = kit.Msg("web.reports.paper.tableOne", i18n.Str("name", r.columnName(cols[0], true)))
+		label = design.LiveText(ctx, func() string {
+			return i18n.T(ctx, "web.reports.paper.tableOne", i18n.Str("name", r.columnName(cols[0], true)))
+		})
 	}
 	return widgets.Table(ctx, widgets.TableOpts[widgets.MatrixRow]{
 		Common: kit.Common{AriaLabel: label}, Columns: columns, Rows: rows, Dense: true, Ruled: true,

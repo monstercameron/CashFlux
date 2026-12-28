@@ -46,7 +46,7 @@ func (r *report) matrix(ctx context.Context, table rx.Getter[reports.Table]) h.N
 		now := table(rx.Untracked())
 		periods := make([]widgets.MatrixPeriod, len(now.Columns))
 		for i, step := range now.Columns {
-			periods[i] = widgets.MatrixPeriod{ID: step.ID, Label: kit.Lit(r.columnName(step, i == 0)), Current: step.Running}
+			periods[i] = widgets.MatrixPeriod{ID: step.ID, Label: r.heading(ctx, step, i == 0), Current: step.Running}
 		}
 		newest := rx.New("")
 		if len(periods) > 0 {
@@ -62,6 +62,11 @@ func (r *report) matrix(ctx context.Context, table rx.Getter[reports.Table]) h.N
 			},
 		})
 	})
+}
+
+// heading is the name of a step over its column.
+func (r *report) heading(ctx context.Context, step reports.Step, first bool) kit.Text {
+	return design.LiveText(ctx, func() string { return r.columnName(step, first) })
 }
 
 // columnName is short, because there are up to twelve columns. The ids say which steps are months.

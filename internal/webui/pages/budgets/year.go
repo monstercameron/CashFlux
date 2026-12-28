@@ -120,7 +120,7 @@ func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node 
 			if current {
 				shown = month
 			}
-			months[i] = widgets.MatrixPeriod{ID: month.Format(monthLayout), Label: kit.Lit(design.ShortMonth(month)), Current: current}
+			months[i] = widgets.MatrixPeriod{ID: month.Format(monthLayout), Label: design.LiveText(ctx, func() string { return design.ShortMonth(month) }), Current: current}
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {

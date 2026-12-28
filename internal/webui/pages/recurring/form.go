@@ -206,7 +206,9 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 		if now := string(m.Peek().Cadence); !slices.Contains(rhythms, now) {
 			rhythms = append(slices.Clone(rhythms), now)
 		}
+		tongue := design.Tongue(ctx)
 		account := kit.Fn(func(t *rx.Track) string {
+			tongue(t)
 			if m.Value(t).Way == comesIn {
 				return i18n.T(ctx, "web.recurring.item.into")
 			}
@@ -214,6 +216,7 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 		})
 		before := m.Peek().Size
 		changed := kit.Fn(func(t *rx.Track) string {
+			tongue(t)
 			if now := m.Value(t).Size; before == nil || now == nil || *now == *before {
 				return ""
 			}
@@ -264,6 +267,7 @@ func pays(ctx context.Context, m *validate.TypedForm[draft], known recurring.Cho
 			return len(known.Debts) == 0 || only(m, goesOut)(t, values)
 		},
 		Help: kit.Fn(func(t *rx.Track) string {
+			design.Tongue(ctx)(t)
 			now := m.Value(t)
 			if i := slices.IndexFunc(known.Debts, func(c recurring.Choice) bool { return c.ID == now.PaysAccountID }); i >= 0 {
 				return i18n.T(ctx, "web.recurring.form.pays.help", i18n.Str("debt", known.Debts[i].Name))

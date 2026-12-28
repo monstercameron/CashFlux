@@ -13,6 +13,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
 
@@ -77,10 +79,11 @@ func Dates() settings.DateStyle {
 }
 
 // Tongue is what the texts of the app are written in: the language and the style of days. A part that keeps a
-// text it has written follows it, and writes the text again when either changes.
+// text it has written follows it, and writes the text again when either changes. The names of days and months
+// change a moment before the other words, and what is written between the two is written again as well.
 func Tongue(ctx context.Context) rx.Getter[string] {
 	language := i18n.Locale(ctx)
-	return func(t *rx.Track) string { return language(t) + " " + string(Dates()) }
+	return func(t *rx.Track) string { return language(t) + " " + Language() + " " + string(Dates()) }
 }
 
 // Rewritten draws a part that keeps what it has written, such as an open record. It is drawn anew when what
@@ -88,6 +91,16 @@ func Tongue(ctx context.Context) rx.Getter[string] {
 func Rewritten(ctx context.Context, what rx.Getter[string], draw func(ctx context.Context) h.Node) h.Node {
 	tongue := Tongue(ctx)
 	return h.Key(func(t *rx.Track) string { return tongue(t) + "\x00" + what(t) }, func(ctx context.Context, _ string) h.Node { return draw(ctx) })
+}
+
+// LiveText is a text that write makes, such as the name of a month in a heading. It is written again when the app
+// writes in another language or another style of days.
+func LiveText(ctx context.Context, write func() string) kit.Text {
+	tongue := Tongue(ctx)
+	return kit.Fn(func(t *rx.Track) string {
+		tongue(t)
+		return write()
+	})
 }
 
 // ChangeTongue changes what the texts of the app are written in, and tells every part that follows it.
