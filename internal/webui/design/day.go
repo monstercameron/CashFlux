@@ -38,6 +38,10 @@ func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, 
 	return wholeDate(write(day, DayFull))
 }
 
+// DayStored writes a day for a text that is kept, such as the note of a payment or the title of a to-do: "Apr 3,
+// 2026", whatever day it is. Words like "Monday" mean another day a week later.
+func DayStored(day time.Time) string { return DaySaid(day, DayFull) }
+
 // ByDay draws a part anew when a new day begins, for one that is told the day only once, such as the calendar
 // of Widgets. today is followed; what draw keeps between two days has to be made outside of it.
 func ByDay(today rx.Getter[time.Time], draw func(ctx context.Context, today time.Time) h.Node) h.Node {

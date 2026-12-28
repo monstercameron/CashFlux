@@ -163,7 +163,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 					if due.PaidByBiller {
 						key = "web.recurring.todo.day"
 					}
-					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, moved.Day, design.Today(ctx))))))
+					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.DayStored(moved.Day)))))
 				}})
 			})
 		},

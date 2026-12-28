@@ -103,7 +103,7 @@ func (p *page) askPayment(due recurring.Due) {
 // book books one payment. Somebody else may have done it meanwhile: then nothing is booked, and a
 // message says so.
 func (p *page) book(ctx context.Context, name string, payment recurring.Payment) (kernel.Receipt, error) {
-	payment.Note = i18n.T(ctx, "web.recurring.note", i18n.Str("day", design.Day(ctx, payment.Due, design.Today(ctx))))
+	payment.Note = i18n.T(ctx, "web.recurring.note", i18n.Str("day", design.DayStored(payment.Due)))
 	paid, err := p.area.Pay(ctx, payment)
 	if err == nil && paid.Already {
 		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "already", Tone: widgets.ToneInfo, Text: kit.Lit(i18n.T(ctx, "web.recurring.did.already", i18n.Str("name", name)))})

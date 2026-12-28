@@ -107,7 +107,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 		}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "todo-" + l.ItemID, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline,
-				Href: todoFor(i18n.T(ctx, "web.recurring.todo.day", i18n.Str("name", l.Name), i18n.Str("day", design.Day(ctx, l.New, s.Today))))}}
+				Href: todoFor(i18n.T(ctx, "web.recurring.todo.day", i18n.Str("name", l.Name), i18n.Str("day", design.DayStored(l.New))))}}
 			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.todo.for", i18n.Str("name", l.Name))}
 		}
 		rows = append(rows, row)

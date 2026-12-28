@@ -109,3 +109,46 @@ func TestNoPageAsksForTodayWithoutFollowingIt(t *testing.T) {
 		}
 	}
 }
+
+// What goes into the note of a record or the title of a new one is written with design.DayStored.
+func TestNoStoredTextNamesADayByToday(t *testing.T) {
+	files := token.NewFileSet()
+	relative := func(in ast.Node) bool { return names(in, "Day", "DayAlone", "Moment") && !names(in, "DayStored") }
+	check := func(file *ast.File) (out []string) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				if name := lastName(n.Fun); name == "todoFor" && names(n, "Str") && relative(n) {
+					out = append(out, files.Position(n.Pos()).String())
+				}
+			case *ast.AssignStmt:
+				if to, ok := n.Lhs[0].(*ast.SelectorExpr); ok && lastName(to.X) == "payment" && to.Sel.Name == "Note" && relative(n.Rhs[0]) {
+					out = append(out, files.Position(n.Pos()).String())
+				}
+			}
+			return true
+		})
+		return out
+	}
+	err := filepath.WalkDir("pages", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(files, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, place := range check(file) {
+			t.Errorf("%s stores a day as it is called today. Take design.DayStored.", place)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parser.ParseFile(files, "wrong.go", `package p
+func f() { payment.Note = i18n.T(ctx, "x", i18n.Str("day", design.Day(ctx, payment.Due, today))) }`, 0)
+	if err != nil || len(check(file)) != 1 {
+		t.Errorf("not found: %v", err)
+	}
+}
