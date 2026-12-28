@@ -102,7 +102,8 @@ type ProposalRow struct {
 	Running bool
 	// CanTakeRest reports that PlanAsk.RestID can name the row, and TakesRest that it got what is left.
 	CanTakeRest, TakesRest bool
-	// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate. Current is the
+	// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate, or when the records do not
+	// have that month from its first day on. Current is the
 	// amount as it is, zero for a new budget, and Amount the proposed one, both for one period.
 	Spent           *money.Money
 	Current, Amount money.Money
@@ -282,7 +283,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 	from := p.spentIn() // a complete month, so nothing in it is dated after today
 	to := dateutil.AddMonths(from, 1)
 	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, to, p.rates, covers)
-	if err == nil {
+	if err == nil && p.recorded(from) {
 		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
 			cb := row.budget
 			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
@@ -294,7 +295,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 			}
 		}
 		row.Spent = &spent
-	} else if !isRateErr(err) {
+	} else if err != nil && !isRateErr(err) {
 		return err
 	}
 	row.Amount = row.Current

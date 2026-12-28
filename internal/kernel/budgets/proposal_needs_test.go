@@ -163,3 +163,24 @@ func TestStartSplitUsesStarterNeedsAndInPlanToggle(t *testing.T) {
 		t.Errorf("SavePlan accepted stale category stamp on NeedChange, want error")
 	}
 }
+
+// Who began in the middle of last month, or this month, has not spent "$0 in February": nobody knows.
+func TestAPlanSaysWhatWasSpentOnlyInARecordedMonth(t *testing.T) {
+	for first, want := range map[time.Time]bool{date(time.February, 1): true, date(time.February, 9): false, date(time.March, 2): false} {
+		f := kerneltest.New(t)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Name: "Checking", Currency: "USD"})
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+		food := limit("food", 10000)
+		food.Name, food.CategoryID, food.OwnerID, food.Period = "Food", "food", budgets.Shared, domain.PeriodMonthly
+		kerneltest.Seed(t, f, kernel.Budgets, food)
+		kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", first, 4000))
+		api := budgets.New(f.Kernel)
+		plan, err := api.Proposal(t.Context(), budgets.PlanAsk{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := plan.Rows[0].Spent; (got != nil) != want {
+			t.Errorf("records from %s on: spent in February %v", first.Format(time.DateOnly), got)
+		}
+	}
+}
