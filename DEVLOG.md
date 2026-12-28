@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, a lighter program
+
+The linker keeps a whole table when anything reads one entry. That is how 11,000 texts and 76 detectors of an app that no
+longer exists stayed in the program. The words of the kernel are in `internal/kerneltext` now, and the release build
+stops when the detectors come back. Activity has no entry for conversations and tiles, so other devices had to guess
+what a choice took. The copy says it now, inside the encryption. Asking whether a question was cancelled is not enough
+before an answer changes a form: a question can be out of date before it is cancelled.
+
 ## 2026-12-28: round 8, the clean-ups landed
 
 Old and new code ran side by side on the same random input before the old went: 426,065 budgets, 96,843 households for
