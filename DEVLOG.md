@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, things that move
+
+Every control and heading was measured frame by frame. Most jumps had one of three causes: something late stood above
+something early, the waiting room was too low, or the focus followed a row that had moved. Measuring 1.5 seconds after
+opening hides what the app does by itself after about 3 seconds, so the next round watches for 6.
+
 ## 2026-12-28: round 8, waiting, commas and the first words
 
 A comma is read by one rule in every language now (rule in ADR 0002). The proof that a number which was readable before

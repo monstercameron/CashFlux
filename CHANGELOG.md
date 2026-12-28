@@ -155,6 +155,17 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The person's name in the top bar moves no other button.
+- Studio: tiles, workflows and the form for a new chart hold still.
+- In an empty household, the first steps stay on the screen while the example is worked out.
+- What CashFlux sorts by itself no longer pushes the open list down.
+- Giving a payment a category no longer scrolls the page away.
+- Answering an import question leaves it in place, so a double tap no longer answers the next one.
+- Reports keeps its lists and chart in place while you change the order.
+- On a phone, Save stays where it is when a message disappears.
+- The month switch and Budgets' Month/Year stay under the pointer.
+- Settings, Insights, Studio, Workflows and Figures open without pushing down what you are reading.
+- Back returns to the place you were at within about a tenth of a second.
 - The opening words no longer change their typeface on a slow network.
 - Allocate leaves an amount alone while it is being typed.
 - A message has a strip of its own, and no button sticks out from under it.
