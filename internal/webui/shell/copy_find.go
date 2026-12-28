@@ -52,6 +52,7 @@ var findCopy = map[string]string{
 	"web.find.setting.cloud":      "Sync",
 	"web.find.setting.vault":      "Lock and sign-ins",
 	"web.find.setting.workspaces": "Workspaces",
+	"web.find.setting.erase":      "Start over or erase",
 
 	"web.find.words.currencies": "exchange rates money",
 	"web.find.words.calendar":   "week month start format language",
@@ -59,10 +60,11 @@ var findCopy = map[string]string{
 	"web.find.words.appearance": "theme colors colours dark light mode language size font",
 	"web.find.words.alerts":     "warnings reminders notifications",
 	"web.find.words.ai":         "openai key model assistant",
-	"web.find.words.data":       "export import restore save download erase delete reset sample backup",
+	"web.find.words.data":       "export import restore save download backup",
 	"web.find.words.cloud":      "devices server account",
 	"web.find.words.vault":      "passcode password security encryption",
-	"web.find.words.workspaces": "households books switch sample demo reset",
+	"web.find.words.workspaces": "households books switch",
+	"web.find.words.erase":      "delete reset sample demo clear",
 
 	"web.find.words.accounts":      "bank balance cards cash wallet",
 	"web.find.words.transactions":  "payments spending purchases ledger income refund reimbursement transfer",

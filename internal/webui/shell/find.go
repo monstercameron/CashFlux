@@ -224,7 +224,7 @@ var additions = []struct{ id, to string }{
 }
 
 // settingsViews are the sections of the settings.
-var settingsViews = []string{"currencies", "calendar", "fields", "appearance", "alerts", "ai", "data", "cloud", "vault", "workspaces"}
+var settingsViews = []string{"currencies", "calendar", "fields", "appearance", "alerts", "ai", "data", "cloud", "vault", "workspaces", "erase"}
 
 // alsoCalled are the pages people look for with other words. The message "web.find.words.<id>" has them.
 var alsoCalled = []string{
