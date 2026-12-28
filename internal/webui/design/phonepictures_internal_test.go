@@ -41,3 +41,11 @@ func TestTheValueOfAShareStaysAtTheEnd(t *testing.T) {
 		t.Errorf("a value on a line of its own stands at the start: %s", got)
 	}
 }
+
+// A button centres what is in it, so the picture of a theme with a long name stood higher than the others.
+func TestThePicturesOfThemesStandInALine(t *testing.T) {
+	got := strings.ReplaceAll(css.RenderGlobalCSS(galleryRules()), " ", "")
+	if !strings.Contains(got, `[data-gallery="pictures"]>button{display:flex;align-items:start;`) {
+		t.Errorf("the pictures are centred: %s", got)
+	}
+}

@@ -52,7 +52,7 @@ func galleryRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, pictures, css.Decls("display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))"),
 			css.Container("(min-width: 36rem)", css.Decls("grid-template-columns: repeat(6, minmax(0, 1fr))"))),
 		css.Global(css.LayerWhen, all+` > button[aria-pressed="true"]`, css.Decls("background: var(--fw-surface-elev); color: var(--fw-fg); border-color: var(--fw-blue); box-shadow: inset 0 0 0 var(--fw-border-width) var(--fw-blue)")),
-		css.Global(css.LayerWhen, pictures+" > button", css.Decls("padding: var(--fw-space-xs)")),
+		css.Global(css.LayerWhen, pictures+" > button", css.Decls("display: flex; align-items: start; justify-content: center; padding: var(--fw-space-xs)")),
 		css.Global(css.LayerWhen, dots, css.Decls("gap: var(--fw-space-2xs)")),
 		css.Global(css.LayerWhen, dots+" > button", css.Decls("padding: var(--fw-space-2xs) var(--fw-space-sm)")),
 		css.Global(css.LayerWhen, pictures+" > button > span", css.Decls("display: grid; justify-items: center")),
