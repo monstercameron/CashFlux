@@ -21,7 +21,7 @@ var why = texts{
 	"why.budget":         "Spending crossed a budget's line.",
 	"why.budgetLimit":    "Limit %s.",
 	"why.budgetSpent":    "Spent %s, which is %d%% of the limit.",
-	"why.stale":          "An account's balance is out of date.",
+	"why.stale":          "An account's balance needs confirming.",
 	"why.staleDays":      "Last updated %d days ago.",
 	"why.lowBalance":     "An account dropped below your floor.",
 	"why.lowFloor":       "Floor %d.",

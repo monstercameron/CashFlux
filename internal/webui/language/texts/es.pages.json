@@ -3608,8 +3608,8 @@
 		"web.fixplan.limits.year": "Límites de {year} en Estados Unidos. Desde los {age} años puedes aportar más; para el ahorro de salud, desde los {healthAge}.",
 		"web.fixplan.month": "Un mes cuesta",
 		"web.fixplan.more": "Más en Salud financiera",
-		"web.fixplan.old": "{account} se comprobó por última vez {day}",
-		"web.fixplan.old.never": "El saldo de {account} nunca se comprobó",
+		"web.fixplan.old": "{account} se confirmó por última vez {day}",
+		"web.fixplan.old.never": "El saldo de {account} nunca se confirmó",
 		"web.fixplan.path.all": "{steps} pasos, uno a uno",
 		"web.fixplan.path.open": "Abrir este paso",
 		"web.fixplan.plan": "Qué plan",
@@ -10874,8 +10874,8 @@
 			"other": "A {count} cuentas les queda poco"
 		},
 		"web.notifications.many.old": {
-			"one": "{count} saldo es antiguo",
-			"other": "{count} saldos son antiguos"
+			"one": "Falta confirmar {count} saldo",
+			"other": "Falta confirmar {count} saldos"
 		},
 		"web.notifications.many.other": {
 			"one": "{count} mensaje",

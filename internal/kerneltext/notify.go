@@ -5,7 +5,7 @@ package kerneltext
 // notify are the titles and the words of alerts. Those that no alert has any more are still in households that
 // earlier versions saved.
 var notify = texts{
-	"notify.staleTitle":        "%s needs an update",
+	"notify.staleTitle":        "%s needs confirming",
 	"notify.staleBody":         "It's been %d days since the balance was confirmed.",
 	"notify.billTitle":         "%s is due soon",
 	"notify.billBody":          "Due in %d days.",

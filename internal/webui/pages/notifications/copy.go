@@ -71,7 +71,7 @@ var Copy = i18n.Catalog{
 		"web.notifications.answer.also":      {One: "{count} more is worth a look.", Other: "{count} more are worth a look."},
 		"web.notifications.answer.look":      {One: "{count} thing is worth a look.", Other: "{count} things are worth a look."},
 		"web.notifications.many.bill":        {One: "{count} bill is coming up", Other: "{count} bills are coming up"},
-		"web.notifications.many.old":         {One: "{count} balance is out of date", Other: "{count} balances are out of date"},
+		"web.notifications.many.old":         {One: "{count} balance needs confirming", Other: "{count} balances need confirming"},
 		"web.notifications.many.task":        {One: "{count} to-do is waiting", Other: "{count} to-dos are waiting"},
 		"web.notifications.many.budget":      {One: "{count} budget needs a look", Other: "{count} budgets need a look"},
 		"web.notifications.many.low":         {One: "{count} account is running low", Other: "{count} accounts are running low"},

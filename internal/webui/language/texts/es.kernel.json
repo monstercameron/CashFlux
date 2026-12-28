@@ -1204,7 +1204,7 @@
 		"why.payAbsent": "Venció un ingreso que esperas y no ha entrado nada parecido en esos días.",
 		"why.short": "Lo que se sabe que saldrá de una cuenta es más de lo que tendrá.",
 		"why.shortCause": "El pago más grande de ese día es %s.",
-		"why.stale": "El saldo de una cuenta no está al día.",
+		"why.stale": "Falta confirmar el saldo de una cuenta.",
 		"why.staleDays": "Actualizado por última vez hace %d días.",
 		"why.staleNever": "Su saldo nunca se confirmó.",
 		"why.task": "Un pendiente llegó a su momento de aviso.",

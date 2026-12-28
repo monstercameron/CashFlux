@@ -30,7 +30,7 @@ From `Page.Steps[Page.Now]`. Bold amounts are `design.Figure`, in ink; the amoun
 | An account is overdrawn or a bill is late, whatever the step is | First settle what cannot wait. After that, step 1 is next: Cover your insurance deductibles. (everything done: the first sentence only) |
 | No account | No answer. The empty view (section 5). |
 
-**Links** under it (`Opening.Links`): **Visa was last checked Nov 17** → `/accounts?confirm=<id>`, when a balance the step rests on is old (`Page.Old`); not for view-only members. 
+**Links** under it (`Opening.Links`): **Visa was last confirmed Nov 17** → `/accounts?confirm=<id>`, when a balance the step rests on is old (`Page.Old`); not for view-only members. 
 
 **What cannot wait comes first** (decided in round 8): `Opening.Attention` names the overdrawn accounts, the one that lacks the most first, and the late bills (`Page.Overdrawn`, `Page.Late`), before the first step. They are the ones that Home and Bills name (`dues.Book.Troubles`, `dues.Book.Late`), with their amounts: "Joint Checking is overdrawn by $1,820." with "Move money", "Gym membership of $45 was due Dec 3." with "Record payment" or, for a debt, "Pay"; view-only members get "Open". When these are more than three lines, the late bills share one: "3 bills are late, $543 together: Gym membership, Streaming & apps, Car insurance." with "See bills". Accounts that still do not fit are behind "2 more accounts are overdrawn". Nothing else is an attention entry, and the order of the steps does not change.
 

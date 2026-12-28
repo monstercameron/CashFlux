@@ -66,7 +66,7 @@ func TestNameTheFirstDebt(t *testing.T) {
 			t.Errorf("%q is not on the path:\n%s", want, said)
 		}
 	}
-	link(t, s, "Northwind Home and Garden store card was last checked Nov 17", "/accounts?confirm=store")
+	link(t, s, "Northwind Home and Garden store card was last confirmed Nov 17", "/accounts?confirm=store")
 	link(t, s, "Plan the payoff", "/debt")
 	if has(s, "Line of credit")() && has(s, "Money from an aunt")() {
 		t.Error("all debts are shown at once")
