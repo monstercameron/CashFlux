@@ -95,3 +95,25 @@ func TestOpenStoreForgetsReadableSignIns(t *testing.T) {
 		t.Errorf("a sealed answer is gone: %v", err)
 	}
 }
+
+// An answer is only there for a retry of the same request. The next sign-in forgets those of long ago.
+func TestAnswersForARetryAreForgottenAfterAWeek(t *testing.T) {
+	store := openTestStore(t)
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	if err := store.UpsertUser(User{ID: "u1", Provider: "github", Subject: "alice", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	for key, age := range map[string]time.Duration{"long ago": rememberAnswers + time.Second, "a week ago": rememberAnswers, "a moment ago": time.Second} {
+		if err := store.PutIdempotencyResult(IdempotencyResult{UserID: "u1", Route: "r", Key: key, RequestHash: "h", ResponseBody: []byte{1}, CreatedAt: now.Add(-age)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.PutIdempotencyResult(IdempotencyResult{UserID: "u1", Route: "r", Key: "now", RequestHash: "h", ResponseBody: []byte{1}, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]bool{"long ago": false, "a week ago": true, "a moment ago": true, "now": true} {
+		if _, found, err := store.GetIdempotencyResult("u1", "r", key); err != nil || found != want {
+			t.Errorf("%s: kept %v, want %v (%v)", key, found, want, err)
+		}
+	}
+}

@@ -492,6 +492,11 @@ WHERE user_id = ? AND route = ? AND key = ?`, userID, route, key).
 	return out, true, nil
 }
 
+// rememberAnswers is how long the answer to a request is kept for a retry of the same request. An app that has
+// heard nothing tries again within moments, and nobody waits a week for a sign-in.
+const rememberAnswers = 7 * 24 * time.Hour
+
+// PutIdempotencyResult keeps the answer to a request for a retry, and forgets those that are too old for one.
 func (s *Store) PutIdempotencyResult(result IdempotencyResult) error {
 	if strings.TrimSpace(result.UserID) == "" || strings.TrimSpace(result.Route) == "" ||
 		strings.TrimSpace(result.Key) == "" || strings.TrimSpace(result.RequestHash) == "" || len(result.ResponseBody) == 0 {
@@ -507,6 +512,9 @@ VALUES(?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, route, key) DO NOTHING`,
 		result.UserID, result.Route, result.Key, result.RequestHash, result.ResponseBody, formatTime(result.CreatedAt.UTC())); err != nil {
 		return fmt.Errorf("server store: put idempotency result: %w", err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM idempotency_keys WHERE created_at < ?`, formatTime(result.CreatedAt.Add(-rememberAnswers))); err != nil {
+		return fmt.Errorf("server store: forget old idempotency results: %w", err)
 	}
 	return nil
 }
