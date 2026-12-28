@@ -340,7 +340,16 @@ func (s *Store) PutRefreshSession(session RefreshSession) error {
 		return fmt.Errorf("server store: refresh session jti, family, user, hash, and expiry are required")
 	}
 	defer s.observeDB("PutRefreshSession", time.Now())
-	_, err := s.db.Exec(`
+	return insertRefreshSession(s.db, session)
+}
+
+// execer is the database, or a transaction in it.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func insertRefreshSession(db execer, session RefreshSession) error {
+	_, err := db.Exec(`
 INSERT INTO refresh_tokens(jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at)
 VALUES(?, ?, ?, ?, ?, ?, '', '')`,
 		session.JTI, session.FamilyID, session.UserID, session.TokenHash, session.DeviceLabel, formatTime(session.ExpiresAt.UTC()))
@@ -514,14 +523,18 @@ func (s *Store) PutIdempotencyResult(result IdempotencyResult) error {
 		result.CreatedAt = time.Now().UTC()
 	}
 	defer s.observeDB("PutIdempotencyResult", time.Now())
-	if _, err := s.db.Exec(`
+	return insertIdempotencyResult(s.db, result)
+}
+
+func insertIdempotencyResult(db execer, result IdempotencyResult) error {
+	if _, err := db.Exec(`
 INSERT INTO idempotency_keys(user_id, route, key, request_hash, response_body, created_at)
 VALUES(?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, route, key) DO NOTHING`,
 		result.UserID, result.Route, result.Key, result.RequestHash, result.ResponseBody, formatTime(result.CreatedAt.UTC())); err != nil {
 		return fmt.Errorf("server store: put idempotency result: %w", err)
 	}
-	if _, err := s.db.Exec(`DELETE FROM idempotency_keys WHERE created_at < ?`, formatTime(result.CreatedAt.Add(-rememberAnswers))); err != nil {
+	if _, err := db.Exec(`DELETE FROM idempotency_keys WHERE created_at < ?`, formatTime(result.CreatedAt.Add(-rememberAnswers))); err != nil {
 		return fmt.Errorf("server store: forget old idempotency results: %w", err)
 	}
 	return nil

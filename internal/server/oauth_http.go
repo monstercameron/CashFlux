@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 )
 
 const oauthStateCookie = "cashflux_oauth_state"
@@ -920,27 +922,39 @@ func validateOAuthEmailVerification(providerName, email string, emailVerified, v
 	return nil
 }
 
-func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Time, familyID, deviceLabel string) (string, string, error) {
-	if store == nil {
-		return "", "", fmt.Errorf("store is not configured")
+// newSignIn makes a sign-in and its tokens, which count from when it is stored. An empty familyID makes a new one.
+func newSignIn(cfg Config, userID string, now time.Time, familyID, deviceLabel string) (RefreshSession, backendrpc.TokenPairResponse, error) {
+	fail := func(err error) (RefreshSession, backendrpc.TokenPairResponse, error) {
+		return RefreshSession{}, backendrpc.TokenPairResponse{}, err
 	}
 	familyID = strings.TrimSpace(familyID)
 	if familyID == "" {
 		var err error
 		familyID, err = randomURLToken(24)
 		if err != nil {
-			return "", "", fmt.Errorf("server session: generate refresh family: %w", err)
+			return fail(fmt.Errorf("server session: generate refresh family: %w", err))
 		}
 	}
 	jti, err := randomURLToken(24)
 	if err != nil {
-		return "", "", fmt.Errorf("server session: generate refresh jti: %w", err)
+		return fail(fmt.Errorf("server session: generate refresh jti: %w", err))
 	}
 	session, err := makeRefreshSuccessor(cfg, userID, familyID, jti, now, strings.TrimSpace(deviceLabel))
 	if err != nil {
-		return "", "", err
+		return fail(err)
 	}
 	pair, err := tokenPairFromSuccessor(cfg, session, now)
+	if err != nil {
+		return fail(err)
+	}
+	return session, pair, nil
+}
+
+func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Time, familyID, deviceLabel string) (string, string, error) {
+	if store == nil {
+		return "", "", fmt.Errorf("store is not configured")
+	}
+	session, pair, err := newSignIn(cfg, userID, now, familyID, deviceLabel)
 	if err != nil {
 		return "", "", err
 	}

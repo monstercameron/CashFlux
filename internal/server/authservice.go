@@ -672,47 +672,28 @@ func (s *authServer) ResetPassword(ctx context.Context, req backendrpc.ResetPass
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "recovery code hashing failed")
 	}
-	rotated, err := s.store.RotateLocalRecovery(user.ID, recoveryHash, string(passwordHash), string(replacementHash), now)
-	if err != nil {
-		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "account recovery failed")
-	}
-	if !rotated {
-		return backendrpc.TokenPairResponse{}, status.Error(codes.Unauthenticated, "username or recovery code is incorrect")
-	}
-	// Every session open before this point is already revoked: RotateLocalRecovery
-	// does it in the same transaction as the credential swap, so recovery cannot
-	// half-succeed and leave the old sessions alive. The new pair is minted after
-	// that, so the person recovering keeps the session they just earned.
-	access, refresh, familyID, err := s.issueSession(user.ID, now, req.DeviceLabel)
+	session, out, err := newSignIn(s.cfg, user.ID, now, "", req.DeviceLabel)
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "session issue failed")
 	}
-	s.auditActor(ctx, user.ID, "auth.password.reset", "user", user.ID)
-	out := backendrpc.TokenPairResponse{
-		AccessToken:      access,
-		RefreshToken:     refresh,
-		ExpiresInSeconds: int64(sessionAccessTTL.Seconds()),
-		DeviceID:         familyID,
-		RecoveryCode:     replacementCode,
+	change := credentialChange{
+		UserID: user.ID, RecoveryHash: recoveryHash,
+		NewPasswordHash: string(passwordHash), NewRecoveryHash: string(replacementHash), SignIn: session,
 	}
 	if idempotencyKey != "" {
-		cached := out
-		cached.RecoveryCode = ""
-		body, err := s.sealReplay(user.ID, route, idempotencyKey, cached)
+		body, err := s.sealReplay(user.ID, route, idempotencyKey, out) // without the new recovery code
 		if err != nil {
 			return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "encode recovery response failed")
 		}
-		if err := s.store.PutIdempotencyResult(IdempotencyResult{
-			UserID:       user.ID,
-			Route:        route,
-			Key:          idempotencyKey,
-			RequestHash:  requestHash,
-			ResponseBody: body,
-			CreatedAt:    now,
-		}); err != nil {
-			return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "idempotency store failed")
-		}
+		change.Answer = &IdempotencyResult{UserID: user.ID, Route: route, Key: idempotencyKey, RequestHash: requestHash, ResponseBody: body, CreatedAt: now}
 	}
+	if err := s.store.changeCredentials(change, now); errors.Is(err, ErrUserNotFound) {
+		return backendrpc.TokenPairResponse{}, status.Error(codes.Unauthenticated, "username or recovery code is incorrect")
+	} else if err != nil {
+		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "account recovery failed")
+	}
+	s.auditActor(ctx, user.ID, "auth.password.reset", "user", user.ID)
+	out.RecoveryCode = replacementCode
 	return out, nil
 }
 
@@ -972,48 +953,33 @@ func (s *authServer) SetPassword(ctx context.Context, req backendrpc.SetPassword
 	if err != nil {
 		return backendrpc.SetPasswordResponse{}, status.Error(codes.Internal, "recovery code hashing failed")
 	}
-	if err := s.store.SetLocalCredentials(user.ID, username, string(passwordHash), string(recoveryHash)); err != nil {
-		if errors.Is(err, ErrUsernameTaken) {
-			return backendrpc.SetPasswordResponse{}, status.Error(codes.AlreadyExists, "username is already registered")
-		}
-		if errors.Is(err, ErrUserNotFound) {
-			return backendrpc.SetPasswordResponse{}, status.Error(codes.Internal, "account lookup failed")
-		}
-		return backendrpc.SetPasswordResponse{}, status.Error(codes.Internal, "set password failed")
-	}
 	// A credential change is the remediation for a compromise, so it has to
-	// actually remediate: every other session for this account is revoked, and
-	// only then is the caller's own new pair issued. Before this, changing a
-	// password left every existing refresh family alive for the rest of its
-	// 30-day life — so the attacker whose access prompted the change kept it,
-	// and the change accomplished nothing but a new password.
-	//
-	// Best-effort by design: the password IS already changed at this point, and
-	// failing the call now would tell the user their change did not happen when
-	// it did. The failure is logged and audited instead.
+	// actually remediate: every sign-in of this account ends with it, and the
+	// caller gets a new one in the same step. No device label on this request;
+	// the session keeps the account's own name rather than inventing one, and
+	// ListDevices shows it unlabelled.
 	now := time.Now().UTC()
-	if err := s.store.RevokeRefreshSessionsForUser(user.ID, now); err != nil {
-		s.auditActor(ctx, user.ID, "auth.password.set.revoke_failed", "user", user.ID)
-	}
-	// Issued AFTER the revocation, so the caller's replacement survives it while
-	// every other device on the account is turned out.
-	// No device label on this request; the session keeps the account's own name
-	// rather than inventing one, and ListDevices shows it unlabelled.
-	access, refresh, familyID, err := s.issueSession(user.ID, now, "")
+	session, pair, err := newSignIn(s.cfg, user.ID, now, "", "")
 	if err != nil {
-		// The password change stands; only the re-issue failed. Say so by
-		// returning the recovery code with no session — the caller signs in again
-		// with the password it just set.
-		s.auditActor(ctx, user.ID, "auth.password.set", "user", user.ID)
-		return backendrpc.SetPasswordResponse{RecoveryCode: recoveryCode}, nil
+		return backendrpc.SetPasswordResponse{}, status.Error(codes.Internal, "session issue failed")
+	}
+	err = s.store.changeCredentials(credentialChange{
+		UserID: user.ID, Username: username,
+		NewPasswordHash: string(passwordHash), NewRecoveryHash: string(recoveryHash), SignIn: session,
+	}, now)
+	if errors.Is(err, ErrUsernameTaken) {
+		return backendrpc.SetPasswordResponse{}, status.Error(codes.AlreadyExists, "username is already registered")
+	}
+	if err != nil {
+		return backendrpc.SetPasswordResponse{}, status.Error(codes.Internal, "set password failed")
 	}
 	s.auditActor(ctx, user.ID, "auth.password.set", "user", user.ID)
 	return backendrpc.SetPasswordResponse{
 		RecoveryCode:     recoveryCode,
-		AccessToken:      access,
-		RefreshToken:     refresh,
-		ExpiresInSeconds: int64(sessionAccessTTL.Seconds()),
-		DeviceID:         familyID,
+		AccessToken:      pair.AccessToken,
+		RefreshToken:     pair.RefreshToken,
+		ExpiresInSeconds: pair.ExpiresInSeconds,
+		DeviceID:         pair.DeviceID,
 	}, nil
 }
 
