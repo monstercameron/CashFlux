@@ -97,7 +97,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			d.stored[account.ID] = balance
 		}
 	}
-	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today, Now: now, Rates: d.Rates}
+	d.bills = repay.Household{Rows: d.Rows, Stated: d.Stated, Today: d.Today, Now: now, Rates: d.Rates}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	} else {
 		items = slices.Clone(items)
 	}
-	d.bills.Items = items
+	d.bills.Accounts, d.bills.Items = repay.WithBills(d.InUse, items, d.Rates), items
 	d.items = items
 	d.bills.TakenBack = takenBack(r)
 	if d.dueDates, err = readDueDatesWithLinks(r, links); err != nil {

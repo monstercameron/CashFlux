@@ -140,6 +140,9 @@ func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Co
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
 // of the debt itself and for the item that stands for it.
 func (h Household) Payments(account domain.Account) (*Payments, error) {
+	if billed, ok := domain.AccountByID(h.Accounts, account.ID); ok && hasBill(billed) && !hasBill(account) {
+		account.DueDayOfMonth, account.MinPayment = billed.DueDayOfMonth, billed.MinPayment // see WithBills
+	}
 	stated, known := h.Stated(account)
 	convention := reconcile.ConventionFor(account)
 	key := paymentsKey{accountID: account.ID, convention: convention, stated: stated, known: known, hasDealt: h.Dealt != nil}
