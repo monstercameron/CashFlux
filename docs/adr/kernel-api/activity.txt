@@ -371,6 +371,4 @@ Daytime.Time
 Limitint
 // Before is an optional cursor for stable time-ordered paging across concurrent writes.
 Before*Cursor
-// ExactCounts forces the full-scan count path while the derived index is still being built.
-ExactCountsbool
 }

@@ -63,8 +63,6 @@ type View struct {
 	Limit int
 	// Before is an optional cursor for stable time-ordered paging across concurrent writes.
 	Before *Cursor
-	// ExactCounts forces the full-scan count path while the derived index is still being built.
-	ExactCounts bool
 }
 
 // Page is a part of the history.

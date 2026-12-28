@@ -69,33 +69,13 @@ func (h *household) title(e entry) string {
 		return h.nameOf(main.table, main.id)
 	}
 	change := main.change
-	if change.Table == kernel.Tasks.Table() {
-		if before, after, err := h.sides(e, change); err == nil {
-			for _, side := range []contents{after, before} {
-				if title := taskTitle(side, change.Name); title != "" {
-					return title
-				}
-			}
-		}
-	}
-	if change.Table == kernel.Molecules.Table() {
+	if own := titles[change.Table]; own != nil {
 		if before, after, err := h.sides(e, change); err == nil {
 			for _, side := range []contents{after, before} {
 				if side == nil {
 					continue
 				}
-				if raw, _ := side("title"); raw != nil {
-					if title, _ := read[string](raw); strings.TrimSpace(title) != "" {
-						return strings.TrimSpace(title)
-					}
-				}
-			}
-		}
-	}
-	if change.Table == kernel.Placements.Table() {
-		if before, after, err := h.sides(e, change); err == nil {
-			for _, side := range []contents{after, before} {
-				if title := tileTitle(side); title != "" {
+				if title := own(side, change.Name); title != "" {
 					return title
 				}
 			}
@@ -117,11 +97,20 @@ func (h *household) title(e entry) string {
 	return change.Name
 }
 
+// titles read what a person calls a record from the record itself, where the name in the history says
+// something else or nothing. name is the one in the history. An empty title says that it will do.
+var titles = map[string]func(side contents, name string) string{
+	kernel.Tasks.Table(): taskTitle, kernel.Molecules.Table(): figureTitle, kernel.Placements.Table(): tileTitle,
+}
+
+func figureTitle(side contents, _ string) string {
+	raw, _ := side("title")
+	title, _ := read[string](raw)
+	return strings.TrimSpace(title)
+}
+
 // taskTitle resolves custom.titleKey and custom.titleArgs when a stored task title is a raw copy key.
 func taskTitle(side contents, name string) string {
-	if side == nil {
-		return ""
-	}
 	raw, _ := side("custom")
 	if raw == nil {
 		return ""
@@ -143,10 +132,7 @@ func taskTitle(side contents, name string) string {
 }
 
 // tileTitle reads spec.title from a stored placement record.
-func tileTitle(side contents) string {
-	if side == nil {
-		return ""
-	}
+func tileTitle(side contents, _ string) string {
 	raw, _ := side("spec")
 	var spec struct {
 		Title string `json:"title"`

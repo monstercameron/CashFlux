@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
+// smallExactHistoryLimit is up to how many changes all of them are read while the index is not ready.
 const smallExactHistoryLimit = 2_000
 
 // Cursor identifies a position in time-ordered history paging so newly added entries never repeat
@@ -81,14 +82,10 @@ type HistoryIndex interface {
 // NewWithIndex returns the activity area backed by an optional derived HistoryIndex.
 func NewWithIndex(k *kernel.Kernel, idx HistoryIndex) API { return service{k: k, index: idx} }
 
+// isUnfiltered reports whether a view chooses all changes, whatever part of them it asks for.
 func isUnfiltered(view View) bool {
-	return view.MemberID == "" &&
-		view.Record.ID == "" &&
-		view.Search == "" &&
-		view.Group == Everything &&
-		view.Source == AnySource &&
-		view.Days == 0 &&
-		view.Day.IsZero()
+	view.Limit, view.Before = 0, nil
+	return view == View{}
 }
 
 func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, error) {
@@ -103,8 +100,7 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 		// Trigger non-blocking chunked backfill in the background.
 		_, _ = s.index.Step(ctx, 0)
 	}
-	if !st.Ready && (st.Total <= smallExactHistoryLimit || view.ExactCounts) {
-		// Small histories or explicit ExactCounts requests fall back to the exact full scan.
+	if !st.Ready && st.Total <= smallExactHistoryLimit {
 		return Page{}, false, nil
 	}
 	now := s.k.Now()
@@ -128,20 +124,23 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	if err != nil {
 		return Page{}, true, err
 	}
-	if err := s.fillIndexCounts(ctx, h, now, view, entries, &out); err != nil {
+	if err := s.fillIndexCounts(ctx, h, view, entries, &out); err != nil {
 		return Page{}, true, err
 	}
 	return out, true, nil
 }
 
+// renderIndexPage draws the changes on one page of the index. It never reads the whole history: that is
+// what the index is for.
 func (s service) renderIndexPage(ctx context.Context, now time.Time, entries, trailEntries []entry, next *Cursor, hasMore bool, st IndexStatus) (Page, *household, error) {
 	type result struct {
 		page Page
 		h    *household
 	}
 	got, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (result, error) {
-		h, err := s.loadIndexHousehold(r, now, entries, trailEntries)
-		if err != nil {
+		h := s.household(r, now)
+		h.entries, h.trail = trailEntries, auditlog.NewTrail(trailEntries)
+		if err := h.lookUp(); err != nil {
 			return result{}, err
 		}
 		out := Page{
@@ -167,41 +166,6 @@ func (s service) renderIndexPage(ctx context.Context, now time.Time, entries, tr
 		return result{page: out, h: h}, nil
 	})
 	return got.page, got.h, err
-}
-
-func (s service) loadIndexHousehold(r kernel.Reader, now time.Time, entries, trailEntries []entry) (*household, error) {
-	// Load only small lookup tables (never kernel.History).
-	hh := &household{
-		r: r, allows: s.k.Allows, who: s.k.Actor(), now: now, today: dateutil.CalendarDayUTC(now),
-		entries: trailEntries,
-		trail:   auditlog.NewTrail(trailEntries),
-		names:   make(map[string]map[string]string),
-	}
-	members, err := kernel.List(r, kernel.Members)
-	if err != nil {
-		return nil, err
-	}
-	hh.names[kernel.Members.Table()] = make(map[string]string, len(members))
-	for _, member := range members {
-		hh.names[kernel.Members.Table()][member.ID] = member.Name
-		hh.members = append(hh.members, hh.person(member.ID, ""))
-	}
-	if hh.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
-		return nil, err
-	}
-	hh.names[kernel.Accounts.Table()] = make(map[string]string, len(hh.accounts))
-	for id, account := range hh.accounts {
-		hh.names[kernel.Accounts.Table()][id] = account.Name
-	}
-	categories, err := kernel.List(r, kernel.Categories)
-	if err != nil {
-		return nil, err
-	}
-	hh.names[kernel.Categories.Table()] = make(map[string]string, len(categories))
-	for _, category := range categories {
-		hh.names[kernel.Categories.Table()][category.ID] = category.Name
-	}
-	return hh, hh.readLinksFor(trailEntries)
 }
 
 // completeLastDay never cuts the last displayed day in half when more rows exist.
@@ -249,13 +213,13 @@ func entryCursor(e entry, h *household) *Cursor {
 	return &Cursor{AtSec: utc.Unix(), AtNsec: int64(utc.Nanosecond()), ID: e.ID}
 }
 
-func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Time, view View, entries []entry, out *Page) error {
+func (s service) fillIndexCounts(ctx context.Context, h *household, view View, entries []entry, out *Page) error {
 	ranges := make([]DayRange, latelyDays)
 	for i := range latelyDays {
 		offset := i + 1 - latelyDays
 		d := h.today.AddDate(0, 0, offset)
-		start := dateutil.DayBegins(now, offset)
-		end := dateutil.DayBegins(now, offset+1)
+		start := dateutil.DayBegins(h.now, offset)
+		end := dateutil.DayBegins(h.now, offset+1)
 		ranges[i] = DayRange{
 			StartSec: start.UTC().Unix(),
 			EndSec:   end.UTC().Unix(),
@@ -274,7 +238,7 @@ func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Tim
 		opening.all = counts.Total
 		if len(entries) > 0 && view.Before == nil {
 			opening.lastDay = h.day(entries[0])
-		} else if top, _, _, err := s.index.Page(ctx, now.Location(), nil, 1); err == nil && len(top) > 0 {
+		} else if top, _, _, err := s.index.Page(ctx, h.now.Location(), nil, 1); err == nil && len(top) > 0 {
 			opening.lastDay = h.day(top[0])
 		}
 	}
@@ -298,9 +262,9 @@ func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Tim
 			if r.HasUndoes {
 				e.Undoes = []string{"_"}
 			}
-			addTallyN(&t, h, e, n)
+			t.add(h, e, n)
 			if i == latelyDays-1 {
-				addTallyN(&opening.today, h, e, n)
+				opening.today.add(h, e, n)
 			}
 		}
 		out.Lately[i] = DayCount{
@@ -309,45 +273,6 @@ func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Tim
 			Mine:  t.sureMine(),
 		}
 	}
-	out.Opening = opening.openingFromIndex(counts.Total)
+	out.Opening = opening.opening(view, "", counts.Total)
 	return nil
-}
-
-func addTallyN(t *tally, h *household, e entry, n int) {
-	t.count += n
-	by := h.by(e)
-	if by.You {
-		t.mine += n
-	}
-	if byPerson(source(e)) && (by == Person{} || h.who.MemberID == "") {
-		t.unsigned += n
-	}
-	if t.makers == nil {
-		t.makers = make(map[Person]bool)
-	}
-	t.makers[by] = true
-}
-
-func (c *counter) openingFromIndex(total int) Opening {
-	today := c.today
-	out := Opening{Count: today.count, Mine: today.mine, LastDay: c.lastDay}
-	switch {
-	case total == 0:
-		return Opening{}
-	case today.count == 0:
-		out.Case = Quiet
-	case today.mine == today.count:
-		out.Case = OnlyYou
-	case len(today.makers) == 1 && !today.makers[Person{}]:
-		out.Case = OnlyOne
-		for out.Person = range today.makers {
-		}
-	case today.unsigned > 0:
-		out.Case, out.Mine = Unsigned, 0
-	case today.mine > 0:
-		out.Case = Mixed
-	default:
-		out.Case = Others
-	}
-	return out
 }

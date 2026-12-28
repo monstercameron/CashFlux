@@ -34,11 +34,16 @@ type household struct {
 
 type record struct{ table, id string }
 
-func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
-	h := &household{
+// household returns a household without its history. lookUp has to follow once the entries are there.
+func (s service) household(r kernel.Reader, now time.Time) *household {
+	return &household{
 		r: r, allows: s.k.Allows, who: s.k.Actor(), now: now, today: dateutil.CalendarDayUTC(now),
 		names: make(map[string]map[string]string),
 	}
+}
+
+func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
+	h := s.household(r, now)
 	var err error
 	if h.entries, err = kernel.List(r, kernel.History); err != nil {
 		return nil, err
@@ -67,31 +72,36 @@ func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
 		sorted[i] = h.entries[k.idx]
 	}
 	h.entries = sorted
-	members, err := kernel.List(r, kernel.Members)
+	return h, h.lookUp()
+}
+
+// lookUp reads the members, and what the records that entries name are called.
+func (h *household) lookUp() error {
+	members, err := kernel.List(h.r, kernel.Members)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	h.names[kernel.Members.Table()] = make(map[string]string)
 	for _, member := range members {
 		h.names[kernel.Members.Table()][member.ID] = member.Name
 		h.members = append(h.members, h.person(member.ID, ""))
 	}
-	if h.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
-		return nil, err
+	if h.accounts, err = kernel.ByID(h.r, kernel.Accounts); err != nil {
+		return err
 	}
 	h.names[kernel.Accounts.Table()] = make(map[string]string)
 	for id, account := range h.accounts {
 		h.names[kernel.Accounts.Table()][id] = account.Name
 	}
-	categories, err := kernel.List(r, kernel.Categories)
+	categories, err := kernel.List(h.r, kernel.Categories)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	h.names[kernel.Categories.Table()] = make(map[string]string)
 	for _, category := range categories {
 		h.names[kernel.Categories.Table()][category.ID] = category.Name
 	}
-	return h, h.readLinks()
+	return h.readLinks()
 }
 
 func (h *household) require(id string) (entry, error) {
