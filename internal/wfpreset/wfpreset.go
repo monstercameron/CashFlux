@@ -17,7 +17,7 @@ package wfpreset
 
 import (
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -70,8 +70,8 @@ func All() []Preset {
 			Condition: "txn_vs_typical > " + PriceHikeRatio,
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: i18n.Source("wfpreset.priceChange.task.title"),
-				Notes: i18n.Source("wfpreset.priceChange.task.notes"),
+				Title: kerneltext.Say("wfpreset.priceChange.task.title"),
+				Notes: kerneltext.Say("wfpreset.priceChange.task.notes"),
 			}},
 			ActionKeys: []ActionTextKeys{{
 				TitleKey: "wfpreset.priceChange.task.title",
@@ -85,8 +85,8 @@ func All() []Preset {
 			Trigger: workflow.Trigger{Kind: workflow.TriggerBillDue},
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: i18n.Source("wfpreset.overdueBill.task.title"),
-				Notes: i18n.Source("wfpreset.overdueBill.task.notes"),
+				Title: kerneltext.Say("wfpreset.overdueBill.task.title"),
+				Notes: kerneltext.Say("wfpreset.overdueBill.task.notes"),
 			}},
 			ActionKeys: []ActionTextKeys{{
 				TitleKey: "wfpreset.overdueBill.task.title",
@@ -101,7 +101,7 @@ func All() []Preset {
 			Condition: "txn_amount < -500",
 			Actions: []workflow.Action{
 				{Kind: workflow.ActionFlagReview},
-				{Kind: workflow.ActionNotify, Message: i18n.Source("wfpreset.bigCharge.notify.msg")},
+				{Kind: workflow.ActionNotify, Message: kerneltext.Say("wfpreset.bigCharge.notify.msg")},
 			},
 			ActionKeys: []ActionTextKeys{
 				{},
@@ -117,8 +117,8 @@ func All() []Preset {
 				{Kind: workflow.ActionApplyRules},
 				{
 					Kind:  workflow.ActionCreateTask,
-					Title: i18n.Source("wfpreset.monthlyRecon.task.title"),
-					Notes: i18n.Source("wfpreset.monthlyRecon.task.notes"),
+					Title: kerneltext.Say("wfpreset.monthlyRecon.task.title"),
+					Notes: kerneltext.Say("wfpreset.monthlyRecon.task.notes"),
 				},
 			},
 			ActionKeys: []ActionTextKeys{
@@ -136,8 +136,8 @@ func All() []Preset {
 			Trigger: workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceQuarterly},
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: i18n.Source("wfpreset.quarterlyAccounts.task.title"),
-				Notes: i18n.Source("wfpreset.quarterlyAccounts.task.notes"),
+				Title: kerneltext.Say("wfpreset.quarterlyAccounts.task.title"),
+				Notes: kerneltext.Say("wfpreset.quarterlyAccounts.task.notes"),
 			}},
 			ActionKeys: []ActionTextKeys{{
 				TitleKey: "wfpreset.quarterlyAccounts.task.title",

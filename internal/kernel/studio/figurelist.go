@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/figures"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -31,7 +31,7 @@ func (l Label) text() string {
 	if l.Code == "" {
 		return l.Text
 	}
-	return i18n.Source(l.Code, l.Args...)
+	return kerneltext.Say(l.Code, l.Args...)
 }
 
 // about returns the sentence that explains a figure, which may be empty.

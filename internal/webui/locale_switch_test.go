@@ -30,10 +30,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
@@ -131,8 +131,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	}
 	bundle := design.Bundle(catalogs...)
 	initLanguages(bundle)
-	enWords := words.DefaultBundle()
-	translate := Translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
+	translate := Translated(kerneltext.Say)
 
 	openAt := func(t *testing.T, p page, address, locale string) (*testkit.TestDOM, context.Context, *design.Runtime) {
 		t.Helper()
@@ -355,8 +354,7 @@ func TestLiveLanguageSwitchShellAndOpenDrawers(t *testing.T) {
 	}
 	bundle := design.Bundle(catalogs...)
 	initLanguages(bundle)
-	enWords := words.DefaultBundle()
-	translate := Translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
+	translate := Translated(kerneltext.Say)
 
 	openShell := func(t *testing.T, address, locale string) (*testkit.TestDOM, context.Context, *design.Runtime) {
 		t.Helper()

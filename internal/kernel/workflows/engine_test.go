@@ -12,10 +12,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -433,7 +433,7 @@ func TestTheEverydayAmountGoingOverCountsOnce(t *testing.T) {
 	if n := len(page(t, api).Runs); n != 1 || len(tasks) != 1 {
 		t.Fatalf("%d runs and %+v", n, tasks)
 	}
-	if got := i18n.Source(tasks[0].Custom["titleKey"].(string)); got != tasks[0].Title || tasks[0].RelatedID != "" {
+	if got := kerneltext.Say(tasks[0].Custom["titleKey"].(string)); got != tasks[0].Title || tasks[0].RelatedID != "" {
 		t.Errorf("the to-do %+v", tasks[0])
 	}
 	if _, err := api.Run(t.Context(), "press", "over"); err != nil {

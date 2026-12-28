@@ -73,8 +73,6 @@ type Options struct {
 	// Update looks for a newer version, and Version is the one in use.
 	Update  func(ctx context.Context) (string, error)
 	Version string
-	// Texts are the app's texts for somebody who translates them.
-	Texts func() ([]byte, error)
 	// Leave deletes what the app keeps outside the Drawer, such as files, and returns the address where
 	// it goes on. Nil leads to the start.
 	Leave func(ctx context.Context) (string, error)

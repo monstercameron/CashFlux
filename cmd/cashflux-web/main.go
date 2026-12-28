@@ -28,7 +28,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/heaproom"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -37,6 +36,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
@@ -80,13 +80,13 @@ func run() error {
 			return err
 		}
 	}
-	commits, words := design.NewCommits(), i18n.DefaultBundle()
+	commits := design.NewCommits()
 	observers := []kernel.Observer{commits}
 	// The AI service sends nothing until the person switched AI on in Settings, and then only to the
 	// address there.
 	service := aiservice.New()
-	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service, Outside: browserdisk.Outside}
-	web := webui.Options{Specimen: isPreview, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
+	devices := device.Options{Version: version.Version, AI: service, Outside: browserdisk.Outside}
+	web := webui.Options{Specimen: isPreview, Translate: kerneltext.Say}
 	var keeper *keep.Keeper
 	start := newStart(nil, nil)
 	bg := newStartupWork(nil, nil)

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -45,6 +44,9 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	return out, nil
 }
 
+// english is the language the texts are written in.
+const english = "en"
+
 // brought are the languages besides English that the app has texts in. internal/webui/language holds them, and
 // a test there compares the two.
 var brought = []string{"es"}
@@ -52,7 +54,7 @@ var brought = []string{"es"}
 // languages returns English and the others the app has texts in. Texts that somebody added to an earlier version
 // stay in the household, but no page can show them, so they make no language to choose.
 func languages() []Language {
-	out := []Language{{Tag: string(i18n.English)}}
+	out := []Language{{Tag: english}}
 	for _, tag := range brought {
 		out = append(out, Language{Tag: tag})
 	}
@@ -65,7 +67,7 @@ func languages() []Language {
 func language(r kernel.Reader, there []Language) (string, error) {
 	tag, _, err := kernel.Value(r, kernel.SettingValues, languageKey)
 	if err != nil || !slices.ContainsFunc(there, func(l Language) bool { return l.Tag == tag }) {
-		return string(i18n.English), err
+		return english, err
 	}
 	return tag, nil
 }

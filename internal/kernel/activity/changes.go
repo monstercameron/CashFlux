@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 )
 
 // change returns an entry as lists show it.
@@ -124,7 +124,7 @@ func taskTitle(side contents, name string) string {
 		return ""
 	}
 	args, _ := custom["titleArgs"].([]any)
-	resolved := i18n.Source(key, args...)
+	resolved := kerneltext.Say(key, args...)
 	if resolved == key {
 		return ""
 	}

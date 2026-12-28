@@ -19,9 +19,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -33,9 +33,6 @@ type app struct {
 	commits *design.Commits
 	ui      *framework.App
 }
-
-// english is one for all households, because its texts take megabytes.
-var english = i18n.DefaultBundle()
 
 func newApp(tb testing.TB, records store.Dataset, now time.Time) *app {
 	tb.Helper()
@@ -53,7 +50,7 @@ func newApp(tb testing.TB, records store.Dataset, now time.Time) *app {
 	if a.host, err = apphost.New(state, apphost.Options{Observers: observers, Settings: device.New(state, device.Options{Observers: observers})}); err != nil {
 		tb.Fatal(err)
 	}
-	a.ui = webui.New(a.host, a.commits, webui.Options{Translate: func(key string, args ...any) string { return english.T(i18n.English, key, args...) }})
+	a.ui = webui.New(a.host, a.commits, webui.Options{Translate: kerneltext.Say})
 	return a
 }
 

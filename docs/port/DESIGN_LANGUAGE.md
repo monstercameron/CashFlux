@@ -246,7 +246,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 - Short, plain, second person. No jargon: "money left", not "remaining allocation". No exclamation marks, no praise, no blame.
 - Money: `$1,204.50`; whole units in sentences and charts when cents do not matter. A minus sign for money out in registers; none where the column already says so. In code: `AmountText` in sentences, `FullAmount` with its cents in lists, columns and cards. A currency code stands with a no-break space, so that no line ends between the two.
 - Dates: "today", "Friday" within a week, "3 Apr" this year, "3 Apr 2027" otherwise, in the person's own format.
-- Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/i18n`. Never join sentences from parts; use one message with arguments, and plural forms.
+- Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/kerneltext`. Never join sentences from parts; use one message with arguments, and plural forms.
 - No middle dots or dashes between facts on a line. Put them in columns or on separate lines.
 
 ## Charts

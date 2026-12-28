@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 )
 
 // Problems were shown as raw messages of the program (#635).
@@ -22,7 +22,7 @@ func TestEveryProblemHasWording(t *testing.T) {
 			t.Errorf("%s: only %d problems found", file, len(codes))
 		}
 		for _, code := range codes {
-			if key := string(code[1]); i18n.Source(key) == key {
+			if key := string(code[1]); kerneltext.Say(key) == key {
 				t.Errorf("%s has no wording", key)
 			}
 		}

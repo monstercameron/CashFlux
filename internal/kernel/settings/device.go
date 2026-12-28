@@ -166,8 +166,7 @@ const (
 	ExportJSON         ExportKind = "json"
 	ExportEmergency    ExportKind = "emergency" // for somebody who has to step in
 	ExportLook         ExportKind = "look"
-	ExportTexts        ExportKind = "texts" // for translating
-	ExportLog          ExportKind = "log"   // without names, amounts and texts of records
+	ExportLog          ExportKind = "log" // without names, amounts and texts of records
 )
 
 // Incoming is a file that was read and waits for a decision.

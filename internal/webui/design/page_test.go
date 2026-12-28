@@ -21,7 +21,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	copytext "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -122,7 +122,7 @@ func TestViewOnlySaysWhy(t *testing.T) {
 		app.Identity.Become(domain.RoleViewer)
 		if unread {
 			app.Identity.BecomeUnread()
-			want = copytext.DefaultBundle().T(copytext.English, "kernel.unread")
+			want = kerneltext.Say("kernel.unread")
 		}
 		s := draw(t, app, func(ctx context.Context) h.Node {
 			return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), ViewOnly: rx.Const(true)})

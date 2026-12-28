@@ -16,13 +16,13 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	homes "github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	boards "github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
@@ -69,8 +69,7 @@ func withDays(t *testing.T) (c *lived, edit string) {
 	})
 	// An alert is kept with its words, and its day is written for whoever reads it.
 	note := kernel.Notice{Code: "routines.bill.text", Args: []any{"Piano", dayOf(2026, 3, 9)}}
-	english := words.DefaultBundle()
-	text := kernelcopy.Text(note, func(key string, args ...any) string { return english.T(words.English, key, args...) })
+	text := kernelcopy.Text(note, kerneltext.Say)
 	done(t, func(ctx context.Context) (kernel.Receipt, error) {
 		return c.host.Notifications.Post(ctx, notifications.Note{ID: "routine:piano", Severity: notifications.Warning, Title: text, Body: text})
 	})

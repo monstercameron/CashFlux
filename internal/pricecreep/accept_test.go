@@ -7,7 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -51,13 +51,12 @@ func TestTask(t *testing.T) {
 	if task.Notes == "" || task.Notes == "pricecreep.taskNotes" {
 		t.Errorf("notes = %q", task.Notes)
 	}
-	copy := i18n.DefaultBundle()
 	titleKey, _ := task.Custom["titleKey"].(string)
-	if got := copy.T(i18n.English, titleKey, "Internet"); got != "Review the price of Internet" {
+	if got := kerneltext.Say(titleKey, "Internet"); got != "Review the price of Internet" {
 		t.Errorf("titleKey = %q", got)
 	}
 	notesKey, _ := task.Custom["notesKey"].(string)
-	if got := copy.T(i18n.English, notesKey, "Internet"); got == notesKey {
+	if got := kerneltext.Say(notesKey, "Internet"); got == notesKey {
 		t.Error("the note key has no wording")
 	}
 	if cheap := Task("t", domain.Recurring{}, money.New(10, "USD")); cheap.Resolve.MatchToleranceMinor != 1 {

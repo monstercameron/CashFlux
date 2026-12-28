@@ -8,7 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -41,8 +41,8 @@ func Watches(task domain.Task) string {
 func Task(id string, item domain.Recurring, old money.Money) domain.Task {
 	return domain.Task{
 		ID:     id,
-		Title:  i18n.Source("pricecreep.taskTitle", item.Label),
-		Notes:  i18n.Source("pricecreep.taskNotes", item.Label),
+		Title:  kerneltext.Say("pricecreep.taskTitle", item.Label),
+		Notes:  kerneltext.Say("pricecreep.taskNotes", item.Label),
 		Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceNudge,
 		Custom: map[string]any{
 			watchedKey: item.ID,

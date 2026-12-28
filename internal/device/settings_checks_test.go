@@ -477,7 +477,6 @@ func TestNoSecretsInAnyExport(t *testing.T) {
 		Drawer:    dr,
 		Observers: []kernel.Observer{&counter{}},
 		AI:        aiSvc,
-		Texts:     func() ([]byte, error) { return []byte(`{"es":{"nav.home":"Inicio"}}`), nil },
 		Version:   "1.2.0",
 	})
 	ok(t, dev.SetKey(ctx, settings.KeyDraft{Key: aiKeyMarker, Remember: true}))
@@ -506,7 +505,6 @@ func TestNoSecretsInAnyExport(t *testing.T) {
 		"ExportTransactions": must(t, with(dev.Export, settings.ExportTransactions)).Data,
 		"ExportEmergency":    must(t, with(dev.Export, settings.ExportEmergency)).Data,
 		"ExportLook":         must(t, with(dev.Export, settings.ExportLook)).Data,
-		"ExportTexts":        must(t, with(dev.Export, settings.ExportTexts)).Data,
 		"ExportLog":          must(t, with(dev.Export, settings.ExportLog)).Data,
 		"ExportForSync":      syncBytes,
 	}

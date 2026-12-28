@@ -214,12 +214,6 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 		case settings.ExportLook:
 			data, err := d.lookFile()
 			return file("look.json", jsonType, data, err)
-		case settings.ExportTexts:
-			if d.options.Texts == nil {
-				return settings.File{}, invalid("", settings.ProblemNotHere)
-			}
-			data, err := d.options.Texts()
-			return file("texts.json", jsonType, data, err)
 		case settings.ExportLog:
 			return file("log.md", "text/markdown", []byte(d.log()), nil)
 		case settings.ExportJSON, settings.ExportSQLite:

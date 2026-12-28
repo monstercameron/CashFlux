@@ -53,7 +53,7 @@ Follow [`internal/kernel/events`](../internal/kernel/events):
    works automatically via the returned `kernel.Receipt`.
 4. **Reactions & invariants** are registered as `kernel.Hook`s — kernel areas never import each
    other. Share pure calculations in a package under `internal/`.
-5. **Copy keys** for kernel problem codes live in `internal/i18n/en_*.go` (English) and
+5. **Copy keys** for kernel problem codes live in `internal/kerneltext` (English) and
    `internal/webui/language/texts/es.kernel.json` (Spanish).
 
 Whenever you add or change an exported symbol in `internal/kernel/<area>`, update the API listing:

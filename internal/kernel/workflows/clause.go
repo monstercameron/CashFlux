@@ -13,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 )
@@ -109,7 +109,7 @@ func (v vocabulary) list(named string) []Compared {
 			continue
 		}
 		out = append(out, one)
-		titles[name] = strings.ToLower(cmp.Or(one.Title, i18n.Source(one.Code, one.Args...)))
+		titles[name] = strings.ToLower(cmp.Or(one.Title, kerneltext.Say(one.Code, one.Args...)))
 	}
 	slices.SortFunc(out, func(a, b Compared) int {
 		return cmp.Or(strings.Compare(titles[a.Name], titles[b.Name]), strings.Compare(a.Name, b.Name))

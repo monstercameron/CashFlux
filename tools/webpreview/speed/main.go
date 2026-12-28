@@ -26,9 +26,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/heaproom"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
@@ -88,7 +88,7 @@ func run() error {
 	if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
 		return err
 	}
-	commits, words := design.NewCommits(), i18n.DefaultBundle()
+	commits := design.NewCommits()
 	observers := []kernel.Observer{commits}
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
@@ -96,15 +96,13 @@ func run() error {
 		// has missed before it could draw, and the pauses measured here are not those of the app.
 		GiveTurn: scheduler.Yield,
 		Files:    artifactstore.NewMemoryFiles(state.ClockNow),
-		Settings: device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
+		Settings: device.New(state, device.Options{Observers: observers, Version: version.Version}),
 	})
 	if err != nil {
 		return err
 	}
 	timeQuestions(host)
-	return webui.New(host, commits, webui.Options{Translate: func(key string, args ...any) string {
-		return words.T(i18n.English, key, args...)
-	}}).Mount("#app")
+	return webui.New(host, commits, webui.Options{Translate: kerneltext.Say}).Mount("#app")
 }
 
 // memory is what the app holds after everything it can do without is given back.

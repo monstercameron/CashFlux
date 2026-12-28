@@ -19,7 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -43,6 +42,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/routines"
@@ -570,7 +570,6 @@ func newCmdEnv(t *testing.T, tmpl baselineTemplate) *cmdEnv {
 	dev := new(household.Memory)
 	_ = dev.Choose("m1")
 
-	words := i18n.DefaultBundle()
 	place := keep.NewPlace(c.disk, nil)
 	env := &cmdEnv{computer: c, ai: aiSvc, app: app, dev: dev, files: sf, extra: map[string]any{}}
 	env.keeper = keep.New(place, keep.Options{
@@ -581,7 +580,7 @@ func newCmdEnv(t *testing.T, tmpl baselineTemplate) *cmdEnv {
 		TendFiles: func(ctx context.Context) (bool, error) { return env.home.TendFiles(ctx) },
 		Saving:    env.keeper,
 		Locked:    func() bool { return false },
-		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
+		Translate: kerneltext.Say,
 		Errands:   func(ctx context.Context) error { return apphost.Automations(env.app, env.host).DoErrands(ctx) },
 		Alone:     func(_ context.Context, _ string, do func()) error { do(); return nil },
 		Raised:    func(context.Context, notifications.Raised) {},

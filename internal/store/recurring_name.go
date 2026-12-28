@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 )
 
 // nameRecurring gives every recurring item a name and an ID on ingress. The app never saves one
@@ -38,9 +38,9 @@ func nameRecurring(ds Dataset) Dataset {
 			taken[r.ID] = true
 		}
 		if strings.TrimSpace(r.Label) == "" {
-			r.Label = i18n.Source("recurring.unnamed.payment")
+			r.Label = kerneltext.Say("recurring.unnamed.payment")
 			if r.Amount.IsPositive() {
-				r.Label = i18n.Source("recurring.unnamed.income")
+				r.Label = kerneltext.Say("recurring.unnamed.income")
 			}
 		}
 	}

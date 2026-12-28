@@ -188,7 +188,7 @@ func TestWithoutAnything(t *testing.T) {
 func TestWhatThePlatformBrings(t *testing.T) {
 	newer, broken := "1.3.0", error(nil)
 	d := device.New(home(t).app, device.Options{
-		Version: "1.2.0", Texts: func() ([]byte, error) { return []byte(`{"en":{}}`), broken },
+		Version: "1.2.0",
 		Update:  func(context.Context) (string, error) { return newer, broken },
 		Outside: func(context.Context, bool) (settings.Permission, error) { return settings.PermissionOn, broken },
 		Leave:   func(context.Context) (string, error) { return "/bye", nil },
@@ -204,15 +204,10 @@ func TestWhatThePlatformBrings(t *testing.T) {
 	if got := must(t, with(d.SetOutside, true)); got != settings.PermissionOn || must(t, d.Outside) != got {
 		t.Errorf("messages %s", got)
 	}
-	if file := must(t, with(d.Export, settings.ExportTexts)); string(file.Data) != `{"en":{}}` {
-		t.Errorf("texts %s", file.Data)
-	}
 	broken = errors.New("broken")
 	refused(t, failed(d.LookForUpdate(ctx)), ": "+settings.ProblemUnreachable)
-	for _, err := range []error{failed(d.SetOutside(ctx, false)), failed(d.Export(ctx, settings.ExportTexts))} {
-		if !errors.Is(err, broken) {
-			t.Error(err)
-		}
+	if err := failed(d.SetOutside(ctx, false)); !errors.Is(err, broken) {
+		t.Error(err)
 	}
 	if gone := must(t, with(d.Erase, "household")); gone.Leave != "/bye" {
 		t.Errorf("goes to %s", gone.Leave)

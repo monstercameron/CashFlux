@@ -6,8 +6,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
@@ -18,7 +18,7 @@ const oneCategory = "category"
 // become the household's own, which can change them.
 func readyTiles() []Draft {
 	figure := func(id, formula string, shown ValueKind) Draft {
-		return Draft{ID: id, Kind: Figure, Time: OnPage, Width: Small, Lines: []Line{{Formula: formula, Shown: shown, Below: i18n.Source("studio.below." + id)}}}
+		return Draft{ID: id, Kind: Figure, Time: OnPage, Width: Small, Lines: []Line{{Formula: formula, Shown: shown, Below: kerneltext.Say("studio.below." + id)}}}
 	}
 	chart := func(id string, over ChartKind) Draft {
 		return Draft{ID: id, Kind: Chart, Time: OnPage, Width: Half, Chart: ChartOf{Over: over, Months: 6}}

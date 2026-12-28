@@ -59,11 +59,6 @@ var adminKeys = Catalog{
 	"admin.unsupported":  "This server has no admin page. It may be an older version, or part of another app.",
 	"admin.loading":      "Loading how the server is doing…",
 	"admin.retry":        "Try again",
-
-	// Why the kernel has no answer
-	"admin.problem.unreachable": "The server does not answer. Check that it is running and that you are online.",
-	"admin.problem.failed":      "The server answered with an error (%v).",
-	"admin.problem.unreadable":  "The server's answer could not be read.",
 }
 
 func init() {

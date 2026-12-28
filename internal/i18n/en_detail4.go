@@ -40,13 +40,8 @@ var detail4Keys = Catalog{
 	// --- To-do: Templates & tools + Quarterly review template ---------------------
 	// The overflow control renamed from "More tools" to say what it holds. Plus a third
 	// checklist template alongside the month-end close and tax prep.
-	"todo.templatesTools":       "Templates & tools",
-	"todo.checklistQuarterly":   "Quarterly account review",
-	"todo.tmplQuarterly":        "Quarterly review — %s",
-	"todo.tmplQtrBalances":      "Update every account balance to today",
-	"todo.tmplQtrSubscriptions": "Review recurring subscriptions and cancel unused ones",
-	"todo.tmplQtrBudgets":       "Check each budget against the last three months",
-	"todo.tmplQtrGoals":         "Rebalance goal contributions for the quarter",
+	"todo.templatesTools":     "Templates & tools",
+	"todo.checklistQuarterly": "Quarterly account review",
 }
 
 func init() {

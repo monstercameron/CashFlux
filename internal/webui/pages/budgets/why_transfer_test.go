@@ -12,11 +12,11 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	appcopy "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
@@ -109,7 +109,7 @@ func TestProblemStartsLaterEnglishAndSpanish(t *testing.T) {
 
 	// English
 	design.SetLanguage("en")
-	en := kernelcopy.Problem(err, appcopy.Source, saidDays)
+	en := kernelcopy.Problem(err, kerneltext.Say, saidDays)
 	if strings.Contains(en, "2027-01-01") {
 		t.Fatalf("English sentence leaked raw ISO date: %q", en)
 	}

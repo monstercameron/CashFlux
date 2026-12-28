@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
@@ -72,11 +71,12 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 	}
 }
 
-// The chat of the current app suggests these questions when there is no AI service.
+// The app has suggested these questions where there is no AI service.
 func TestSuggestionsWithoutAServiceAreAnswered(t *testing.T) {
 	_, h := assistedHost(t, true, &aiService{state: assistant.NoService})
-	for _, key := range []string{"insights.keylessQ1", "insights.keylessQ2", "insights.keylessQ3", "insights.keylessQ4"} {
-		question := i18n.Source(key)
+	for _, question := range []string{
+		"What's my net worth?", "What bills are due soon?", "How are my savings goals doing?", "What's my financial health score?",
+	} {
 		if says, err := h.Assistant.Answer(t.Context(), question); err != nil || says[0].Kind == assistant.CannotSay {
 			t.Errorf("%q: %+v, %v", question, says, err)
 		}

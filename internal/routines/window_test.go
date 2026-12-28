@@ -16,13 +16,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/routines"
 )
 
@@ -197,7 +197,6 @@ func (c *computer) closed(t *testing.T) *window {
 	now := func() time.Time { return c.now }
 	app.SetClock(now)
 	w := &window{computer: c, app: app, copies: &copies{}}
-	words := i18n.DefaultBundle()
 	place := keep.NewPlace(c.disk, nil)
 	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
 	w.own = routines.New(routines.Options{
@@ -209,7 +208,7 @@ func (c *computer) closed(t *testing.T) *window {
 			return c.older()
 		},
 		Saving: w.keeper, Locked: func() bool { return w.locked },
-		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
+		Translate: kerneltext.Say,
 		Errands: func(ctx context.Context) error {
 			if errand := w.errand; errand != nil {
 				w.errand = nil

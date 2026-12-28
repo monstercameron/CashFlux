@@ -5,7 +5,6 @@ package i18n
 // vaultSurfaceKeys holds the wording of the Files screen.
 var vaultSurfaceKeys = Catalog{
 	"artifacts.title":            "Files",
-	"artifacts.add":              "Add a file",
 	"artifacts.addHint":          "Keep receipts, contracts, photos and tables here, up to %d MB each.",
 	"artifacts.added":            "File added",
 	"artifacts.deleted":          "File deleted",

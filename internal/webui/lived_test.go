@@ -10,10 +10,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/routines"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -59,7 +59,7 @@ func mustNotSay(t *testing.T, where, text, wrong string) {
 func (c *lived) start() *handTimer {
 	timer := &handTimer{}
 	c.own = routines.New(routines.Options{Saving: neverSaves{}, After: timer.after, NewDay: c.commits.NewDay,
-		Translate: func(key string, args ...any) string { return words.DefaultBundle().T(words.English, key, args...) }})
+		Translate: kerneltext.Say})
 	c.own.Start(c.host)
 	for range 5 {
 		timer.turn()
@@ -346,15 +346,12 @@ func (tb quietTB) Errorf(format string, args ...any) {
 	tb.TB.Errorf(format, args...)
 }
 
-// kernelWords are the words of the kernel, and appTexts those of the app in all languages. They never change and are
-// some megabytes, so that all windows of all tests share them: one copy for each window took 18 GB in the end.
-var (
-	kernelWords = sync.OnceValue(words.DefaultBundle)
-	appTexts    struct {
-		sync.Once
-		*i18n.Bundle
-	}
-)
+// appTexts are the texts of the app in all languages. They never change and are some megabytes, so that all windows of
+// all tests share them: one copy for each window took 18 GB in the end.
+var appTexts struct {
+	sync.Once
+	*i18n.Bundle
+}
 
 func sameTexts(build func() *i18n.Bundle) *i18n.Bundle {
 	appTexts.Do(func() { appTexts.Bundle = build() })
@@ -378,7 +375,7 @@ func (c *lived) openOn(tb testing.TB, address, tongue string, set func(*testkit.
 	design.SetLanguage(tongue)
 	var waits *rest
 	ui := New(c.host, c.commits, Options{
-		Translate: func(key string, args ...any) string { return kernelWords().T(words.English, key, args...) },
+		Translate: kerneltext.Say,
 		texts:     sameTexts,
 		made:      func(ctx context.Context) { waits = newRest(ctx) },
 	})

@@ -13,7 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -506,7 +506,7 @@ func leadText(key string, days int) copytext.Text {
 
 // say returns a text with its key, its arguments and the English source text.
 func say(key string, args ...any) copytext.Text {
-	return copytext.OfKey(key, i18n.Source(key, args...), args...)
+	return copytext.OfKey(key, kerneltext.Say(key, args...), args...)
 }
 
 // amount writes an amount for a sentence, with a minus when it is below zero.

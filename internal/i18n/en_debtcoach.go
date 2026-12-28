@@ -134,14 +134,6 @@ var debtCoachKeys = Catalog{
 
 	// What the kernel area debt reports, for the screens that call it.
 	"debt.unavailable":      "Your debts could not be worked out. Check the balances and currencies of your accounts.",
-	"debt.problem.extra":    "Enter an extra payment of zero or more.",
-	"debt.problem.notDebt":  "Only a card or a loan can be in the plan.",
-	"debt.problem.leftOut":  "This account is left out of your totals, so it cannot be in the plan.",
-	"debt.problem.rate":     "Enter a rate between 0% and 1,000%.",
-	"debt.problem.count":    "Enter between 1 and 600 payments.",
-	"debt.problem.fee":      "Enter a fee of zero or more.",
-	"debt.problem.owed":     "Enter a balance above zero.",
-	"debt.problem.payment":  "Enter a payment above zero.",
 	"debt.neverPaidOff":     "Never paid off",
 	"debt.nothingPlanned":   "None of your debts is in the plan, so there is no date to show.",
 	"debt.notCounted":       "Not counted: %s. An exchange rate is missing, or a balance cannot be worked out.",

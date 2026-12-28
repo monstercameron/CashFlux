@@ -13,10 +13,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -323,7 +323,7 @@ func TestEverythingHasWording(t *testing.T) {
 		t.Fatalf("only %d figures", len(form.Figures))
 	}
 	for _, choice := range form.Figures {
-		if choice.Label.Code != "" && i18n.Source(choice.Label.Code) == choice.Label.Code {
+		if choice.Label.Code != "" && kerneltext.Say(choice.Label.Code) == choice.Label.Code {
 			t.Errorf("%s has no title", choice.ID)
 		}
 	}
@@ -344,7 +344,7 @@ func TestEverythingHasWording(t *testing.T) {
 			t.Fatalf("%s has no steps: %s", of, text(shown))
 		}
 		for _, column := range slices.Concat(shown.Steps[0].Columns, shown.Steps[2].Columns) {
-			if i18n.Source(column.Label.Code) == column.Label.Code {
+			if kerneltext.Say(column.Label.Code) == column.Label.Code {
 				t.Errorf("the column %s has no name", column.Name)
 			}
 		}

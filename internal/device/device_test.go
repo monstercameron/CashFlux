@@ -237,7 +237,6 @@ func TestNoFileHoldsASecret(t *testing.T) {
 			}
 		}
 	}
-	refused(t, failed(f.Export(ctx, settings.ExportTexts)), ": "+settings.ProblemNotHere)
 	refused(t, failed(f.Export(ctx, "other")), "kind: "+settings.ProblemUnknown)
 }
 

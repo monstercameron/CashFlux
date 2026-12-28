@@ -2,29 +2,11 @@
 
 package i18n
 
-// kernelKeys holds the wording for failures any page can meet when it saves something.
-var kernelKeys = Catalog{
-	"kernel.conflict":  "Someone changed this while you were editing. Nothing was saved. Open it again to see the latest.",
-	"kernel.notFound":  "This no longer exists. It may have been deleted on another device.",
-	"kernel.forbidden": "You can look at this household's records, but not change them.",
-	"kernel.unread":    "CashFlux could not read who may change this household, so nothing can be changed right now. Try again, or reload the page.",
-	"kernel.busy":      "Your records are being updated. Please try again in a moment.",
-	"kernel.failed":    "That didn't work and nothing was saved. Please try again.",
+import (
+	"maps"
 
-	"kernel.problem.long":   "This text is too long. Use at most %d characters.",
-	"kernel.problem.unseen": "This name has nothing that can be seen. Write it with letters.",
-	"kernel.problem.day":    "Check the year of this date. It has to be from %d to %d.",
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
+)
 
-	// Why something cannot be undone.
-	"kernel.undo.noValues":     "This can't be undone, because the values from before were not kept.",
-	"kernel.undo.tooOld":       "This can't be undone any more. The values from before are kept for 90 days.",
-	"kernel.undo.inUse":        "This can't be undone, because something else still uses it.",
-	"kernel.undo.changedSince": "This can't be undone, because it has changed since.",
-	"kernel.undo.onlyNow":      "You can only undo this here.",
-}
-
-func init() {
-	for k, v := range kernelKeys {
-		english[k] = v
-	}
-}
+// What the kernel says stands in internal/kerneltext, so that the new app has it without the texts of the old one.
+func init() { maps.Insert(english, kerneltext.All()) }

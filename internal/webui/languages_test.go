@@ -21,8 +21,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/duedate"
-	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
@@ -138,10 +138,10 @@ func TestSeveralCurrenciesAreNoSingular(t *testing.T) {
 	}
 }
 
-// said are the codes of the kernel that have words, from its source. They are the keys of internal/i18n.
+// said are the codes of the kernel that have words, from its source. They are the keys of internal/kerneltext.
 func said(t *testing.T) []string {
 	t.Helper()
-	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9_]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
+	code, lead := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9_]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`)
 	var out []string
 	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelread/billmatches/*.go", "../kernelread/goalbook/*.go", "../kernelread/rounding/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go", "../routines/*.go"} {
 		files, err := filepath.Glob(pattern)
@@ -157,14 +157,14 @@ func said(t *testing.T) []string {
 				t.Fatal(err)
 			}
 			for _, match := range code.FindAllSubmatch(source, -1) {
-				if key := string(match[1]); english.T(words.English, key) != key {
+				if key := string(match[1]); kerneltext.Say(key) != key {
 					out = append(out, key)
 				}
 			}
 			for _, match := range lead.FindAllSubmatch(source, -1) {
 				base := string(match[1])
 				for _, suffix := range []string{"", "None", "One"} {
-					if key := base + suffix; english.T(words.English, key) != key {
+					if key := base + suffix; kerneltext.Say(key) != key {
 						out = append(out, key)
 					}
 				}
@@ -174,7 +174,7 @@ func said(t *testing.T) []string {
 	// Those of the kernel, the checks of the books in Activity, routines, studio figures/labels, workflows figures, pricecreep, wfpreset
 	// and ready-made to-do lists are put together from parts in some places.
 	prefixes := []string{"kernel.", "activity.rule.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset.", "todo.tmpl"}
-	for _, key := range english.MissingKeys("") {
+	for key := range kerneltext.All() {
 		for _, p := range prefixes {
 			if strings.HasPrefix(key, p) {
 				out = append(out, key)
@@ -188,14 +188,14 @@ func said(t *testing.T) []string {
 
 // The values in what the kernel says are those of fmt, so their order counts.
 func TestLanguagesSayWhatTheKernelSays(t *testing.T) {
-	codes, english := said(t), words.DefaultBundle()
+	codes := said(t)
 	for _, tag := range language.Tags() {
 		texts, err := language.Read(tag)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, key := range codes {
-			text, own := english.T(words.English, key), texts.Kernel[key]
+			text, own := kerneltext.Say(key), texts.Kernel[key]
 			if own == "" {
 				t.Errorf("%s has no words for %s: %q", tag, key, text)
 				continue
@@ -378,9 +378,8 @@ func inBoth(t *testing.T, look func(key, english, spanish string)) {
 		look(key, forms.One, texts.Plurals[key]["one"])
 		look(key, forms.Other, texts.Plurals[key]["other"])
 	}
-	bundle := words.DefaultBundle()
 	for key, text := range texts.Kernel {
-		look(key, bundle.T(words.English, key), text)
+		look(key, kerneltext.Say(key), text)
 	}
 }
 

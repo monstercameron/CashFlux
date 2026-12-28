@@ -54,7 +54,6 @@ const ExportJSON
 const ExportLog
 const ExportLook
 const ExportSQLite
-const ExportTexts
 const ExportTransactions
 const FieldChoice
 const FieldDate
