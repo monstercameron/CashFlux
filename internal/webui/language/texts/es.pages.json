@@ -1,5 +1,7 @@
 {
 	"messages": {
+		"ch.auto": "{kind}. Valores: {n}, de {min} a {max}.",
+		"ch.auto.series": "{kind}. Series: {series}. Valores en cada una: hasta {n}, de {min} a {max}.",
 		"debt.problem.count": "Escribe entre 1 y 600 pagos.",
 		"debt.problem.extra": "Escribe un pago extra de cero o más.",
 		"debt.problem.fee": "Escribe una comisión de cero o más.",
