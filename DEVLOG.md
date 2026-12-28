@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, signs and icons
+
+Signs are found by the first words of a label, so each new label needs its words in both languages; a table in the test
+now holds both. The colour of the phone bar is named by the shell (`data-paper`), because a theme arrives as the text of
+a style element and changes no attribute that a script could watch.
+
 ## 2026-12-28: round 8, clear pages, and gates that end
 
 42 addresses looked at in light and dark. The worst find was no picture: a form that starts with typed words did not
