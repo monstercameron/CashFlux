@@ -193,73 +193,13 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 		r.UtilErr, r.PayTo30Err, r.PayTo10Err = err, err, err
 	}
 	for _, a := range accounts {
-		card := checkedCard(a, in.Balances, rates)
-		if card.Err != nil {
-			card.Err = fmt.Errorf("credit health: card %q: %w", a.ID, card.Err)
-		}
-		r.Cards = append(r.Cards, card)
-		if a.CreditLimit.Amount == 0 {
-			r.CardsMissingLimit++
-			// A missing limit has always supplied no utilization or paydown target.
-			// An absent balance is still explicit on the card snapshot.
-			continue
-		}
-		if card.Err != nil {
-			r.UtilErr = errors.Join(r.UtilErr, card.Err)
-			r.PayTo30Err = errors.Join(r.PayTo30Err, card.Err)
-			r.PayTo10Err = errors.Join(r.PayTo10Err, card.Err)
-			continue
-		}
-		owed, _ := owedOn(a, card.Balance.Amount) // checkedCard already checked it.
-		balance, err := rates.Convert(money.New(owed, a.Currency), rates.Base)
-		var limit money.Money
-		if err == nil {
-			limit, err = rates.Convert(card.Limit, rates.Base)
-		}
-		if err == nil {
-			r.Balance, err = r.Balance.Add(balance)
-		}
-		if err == nil {
-			r.Limit, err = r.Limit.Add(limit)
-		}
-		if err != nil {
-			r.UtilErr = errors.Join(r.UtilErr, fmt.Errorf("credit health: card %q aggregate: %w", a.ID, err))
-		}
-		addTarget := func(total money.Money, target money.Money) (money.Money, error) {
-			// A known native zero needs no exchange-rate quote to remain zero.
-			if target.Amount == 0 {
-				return total, nil
-			}
-			converted, err := rates.Convert(target, rates.Base)
-			if err != nil {
-				return money.Money{}, err
-			}
-			return total.Add(converted)
-		}
-		if r.PayTo30Err == nil {
-			var err error
-			r.PayTo30, err = addTarget(r.PayTo30, card.Target30)
-			if err != nil {
-				r.PayTo30Err = fmt.Errorf("credit health: pay to 30: %w", err)
-			}
-		}
-		if r.PayTo10Err == nil {
-			var err error
-			r.PayTo10, err = addTarget(r.PayTo10, card.Target10)
-			if err != nil {
-				r.PayTo10Err = fmt.Errorf("credit health: pay to 10: %w", err)
-			}
-		}
+		r.add(a, checkedCard(a, in.Balances, rates), rates)
 	}
 	if r.UtilErr == nil && len(accounts) > r.CardsMissingLimit && r.Limit.Amount <= 0 {
 		r.UtilErr = fmt.Errorf("credit health: aggregate limit rounds to zero in base currency")
 	}
 	if r.UtilErr == nil {
-		var err error
-		r.UtilPct, err = checkedUtilization(r.Balance.Amount, r.Limit.Amount)
-		if err != nil {
-			r.UtilErr = err
-		}
+		r.UtilPct, r.UtilErr = checkedUtilization(r.Balance.Amount, r.Limit.Amount)
 	}
 	if r.UtilErr == nil {
 		if r.UtilPct >= 80 {
@@ -281,4 +221,61 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 		r.PayTo10 = money.Zero(rates.Base)
 	}
 	return r
+}
+
+// add counts one card. What cannot be added up is an error of that figure alone.
+func (r *CheckedResult) add(a domain.Account, card CardSnapshot, rates currency.Rates) {
+	if card.Err != nil {
+		card.Err = fmt.Errorf("credit health: card %q: %w", a.ID, card.Err)
+	}
+	r.Cards = append(r.Cards, card)
+	if a.CreditLimit.Amount == 0 {
+		r.CardsMissingLimit++
+		// A missing limit has always supplied no utilization or paydown target.
+		// An absent balance is still explicit on the card snapshot.
+		return
+	}
+	if card.Err != nil {
+		r.UtilErr = errors.Join(r.UtilErr, card.Err)
+		r.PayTo30Err = errors.Join(r.PayTo30Err, card.Err)
+		r.PayTo10Err = errors.Join(r.PayTo10Err, card.Err)
+		return
+	}
+	owed, _ := owedOn(a, card.Balance.Amount) // checkedCard already checked it.
+	balance, err := rates.Convert(money.New(owed, a.Currency), rates.Base)
+	var limit money.Money
+	if err == nil {
+		limit, err = rates.Convert(card.Limit, rates.Base)
+	}
+	if err == nil {
+		r.Balance, err = r.Balance.Add(balance)
+	}
+	if err == nil {
+		r.Limit, err = r.Limit.Add(limit)
+	}
+	if err != nil {
+		r.UtilErr = errors.Join(r.UtilErr, fmt.Errorf("credit health: card %q aggregate: %w", a.ID, err))
+	}
+	if r.PayTo30Err == nil {
+		if r.PayTo30, err = addTarget(r.PayTo30, card.Target30, rates); err != nil {
+			r.PayTo30Err = fmt.Errorf("credit health: pay to 30: %w", err)
+		}
+	}
+	if r.PayTo10Err == nil {
+		if r.PayTo10, err = addTarget(r.PayTo10, card.Target10, rates); err != nil {
+			r.PayTo10Err = fmt.Errorf("credit health: pay to 10: %w", err)
+		}
+	}
+}
+
+// addTarget adds what has to be paid on one card. A known native zero needs no exchange-rate quote to remain zero.
+func addTarget(total, target money.Money, rates currency.Rates) (money.Money, error) {
+	if target.Amount == 0 {
+		return total, nil
+	}
+	converted, err := rates.Convert(target, rates.Base)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return total.Add(converted)
 }
