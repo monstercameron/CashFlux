@@ -136,7 +136,7 @@ var Copy = i18n.Catalog{
 		"web.fixplan.debts.unsure":    "Without its interest rate, nobody can say whether a debt is expensive. Add the rate to find out.",
 
 		"web.fixplan.figures":        "Your figures",
-		"web.fixplan.how":            "How it is worked out",
+		"web.fixplan.how":            "How this is worked out",
 		"web.fixplan.cash":           "Cash and savings",
 		"web.fixplan.month":          "A month costs",
 		"web.fixplan.target.reserve": "Three months",

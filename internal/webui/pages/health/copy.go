@@ -169,7 +169,7 @@ var Copy = i18n.Catalog{
 
 		"web.health.part.points":  "Points",
 		"web.health.part.have":    "You have",
-		"web.health.part.how":     "How it is worked out",
+		"web.health.part.how":     "How this is worked out",
 		"web.health.part.rule":    "How points are given",
 		"web.health.part.one":     "From {month}, the only whole month there is.",
 		"web.health.part.missing": "Amounts in {currencies} are left out: they have no exchange rate.",

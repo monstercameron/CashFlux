@@ -218,7 +218,7 @@ func TestCash(t *testing.T) {
 	if strings.Contains(s.Text(), "smaller") {
 		t.Error("the list names all payments and counts others")
 	}
-	s.Press("link", "How this is estimated")
+	s.Press("link", "How this is worked out")
 	says(t, s, "what is overdue counts today")
 }
 
@@ -262,7 +262,7 @@ func TestPeriods(t *testing.T) {
 // Every view has headings without a gap, and at most one picture.
 func TestHeadings(t *testing.T) {
 	for address, want := range map[string]string{
-		"/planning": "All bills", "/planning?view=purchase&amount=2400": "How it adds up", "/planning?view=year": "Open a café", "/planning?view=retirement": "What it takes",
+		"/planning": "All bills", "/planning?view=purchase&amount=2400": "How this adds up", "/planning?view=year": "Open a café", "/planning?view=retirement": "What it takes",
 	} {
 		t.Run(address, func(t *testing.T) {
 			s := household(t).open(t, address)
@@ -319,7 +319,7 @@ func TestPurchase(t *testing.T) {
 	goesTo(t, s, map[string]string{"Save up for it": "/goals?amount=2400.00&by=2027-04&open=new"})
 	s.Fill("Price", "250")
 	says(t, s, "Yes. You would still have $1,034 to spend until Dec 31.")
-	s.Press("link", "How this is estimated")
+	s.Press("link", "How this is worked out")
 	says(t, s, "the average of the last 3 whole months", "Your goals ask for $300 a month")
 }
 

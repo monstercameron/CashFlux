@@ -140,7 +140,7 @@ var laterCopy = map[string]string{
 	"web.planning.then.total":          "In {year}",
 	"web.planning.then.rounded":        "All of it is an estimate, rounded to {step}.",
 	"web.planning.then.why":            "This is more than in today's money, because prices rise too.",
-	"web.planning.basis":               "How this is estimated",
+	"web.planning.basis":               "How this is worked out",
 	"web.planning.basis.cash.title":    "What counts",
 	"web.planning.basis.cash":          "It starts with the cash and savings you have today. Every bill and income you entered counts on its day, and what is overdue counts today. Everyday spending does not.",
 	"web.planning.basis.pace.title":    "Your usual month",

@@ -24,7 +24,7 @@ var figureCopy = map[string]string{
 	"web.studio.figure.edit":         "Edit figure",
 	"web.studio.figure.is":           "{figure} is {value}.",
 	"web.studio.figure.without":      "{text}",
-	"web.studio.figure.how":          "How it is worked out",
+	"web.studio.figure.how":          "How this is worked out",
 	"web.studio.figure.used":         "Used in",
 	"web.studio.figure.unused":       "Nothing uses it yet.",
 	"web.studio.figure.name":         "Name in formulas",

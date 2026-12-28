@@ -100,7 +100,7 @@ var pageWords = map[string]string{
 	"web.investments.did.index.none":       "{index} has no values for the time shown",
 	"web.investments.did.index.add":        "Add days and values that cover it.",
 
-	"web.investments.sum":                    "How it adds up",
+	"web.investments.sum":                    "How this adds up",
 	"web.investments.sum.start":              "On {day}",
 	"web.investments.sum.in":                 "Paid in",
 	"web.investments.sum.out":                "Taken out",

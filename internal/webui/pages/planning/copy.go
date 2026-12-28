@@ -138,7 +138,7 @@ var nowCopy = map[string]string{
 	"web.planning.buy.when":              "When",
 	"web.planning.buy.whenNow":           "Now",
 	"web.planning.buy.goal":              "Save up for it",
-	"web.planning.sum":                   "How it adds up",
+	"web.planning.sum":                   "How this adds up",
 	"web.planning.sum.free":              "To spend now",
 	"web.planning.sum.goals":             "Set aside for goals until then",
 	"web.planning.sum.keep":              "For the amount you keep",

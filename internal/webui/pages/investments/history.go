@@ -170,7 +170,7 @@ func compared(ctx context.Context, p investments.Page) design.Sentence {
 	return design.Say(key, index, design.Word("until", design.Day(ctx, p.Index.Until, p.Today)), design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
 }
 
-// legend says how to read the picture. The rest is in "How it adds up". A loss here beside a gain at
+// legend says how to read the picture. The rest is in "How this adds up". A loss here beside a gain at
 // the top looks wrong until somebody says that the two count from different days.
 func legend(ctx context.Context, s story) []design.Sentence {
 	switch {

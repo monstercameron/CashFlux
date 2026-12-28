@@ -62,6 +62,7 @@ var oneWay = []struct {
 	differ []string
 }{
 	{regexp.MustCompile(`^\{count\} more$`), "Show {count} more", nil},
+	{regexp.MustCompile(`^How (it adds up|it is worked out|this is estimated)$`), "How this adds up, for a sum, and How this is worked out, for a rule", nil},
 }
 
 func TestTheSameThingHasTheSameWords(t *testing.T) {

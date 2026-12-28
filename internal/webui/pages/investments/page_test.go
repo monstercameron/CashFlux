@@ -327,14 +327,14 @@ func TestADayOfThePicture(t *testing.T) {
 	}
 	reads("/investments?view=compare", "On Jun 30, the same money in S&P 500 would have been worth", "Jun 30, 2026: ", " more than in S&P 500")
 	s := app.Open(t, "/investments", "/investments?view=compare", build, page.Copy)
-	press(s, "#sum button", "How it adds up")
+	press(s, "#sum button", "How this adds up")
 	sees(t, s, "S&P 500 has no values after Jun 30.")
 }
 
 func TestHowItAddsUp(t *testing.T) {
 	s := at(t, "/investments?view=compare")
 	sees(t, s, "The same money in S&P 500 would be worth $33,238, which is $1,287 more", "The dotted line is the same money in S&P 500")
-	press(s, "#sum button", "How it adds up")
+	press(s, "#sum button", "How this adds up")
 	sees(t, s, "On Dec 22, 2025", "Paid in", "Dividends", "Price changes", "Fees taken", "−$2.40", "+$5,800.00", "−$1,000.00", "+$74.10", "+$4,428.30", "a year since Dec 22, 2025.")
 }
 
