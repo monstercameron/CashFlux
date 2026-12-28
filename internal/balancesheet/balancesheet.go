@@ -979,7 +979,7 @@ func BuildPace(pts []Point) Pace {
 		}
 		r := PaceRung{ValueMinor: m.ValueMinor, AtIndex: m.AtIndex}
 		if prev != nil {
-			r.Months = monthsBetween(pts[prev.AtIndex].At, pts[m.AtIndex].At)
+			r.Months = dateutil.MonthsBetween(pts[prev.AtIndex].At, pts[m.AtIndex].At)
 		}
 		p.Rungs = append(p.Rungs, r)
 		prev = &p.Rungs[len(p.Rungs)-1]
@@ -998,7 +998,7 @@ func projectNext(pts []Point) PaceNext {
 	// Recent pace: the change over the last year of the series, per month.
 	from := 0
 	for i := last; i >= 0; i-- {
-		if monthsBetween(pts[i].At, pts[last].At) <= paceRecentMonths {
+		if dateutil.MonthsBetween(pts[i].At, pts[last].At) <= paceRecentMonths {
 			from = i
 			continue
 		}
@@ -1064,13 +1064,4 @@ func nextRoundAbove(now int64) int64 {
 		return 0
 	}
 	return next
-}
-
-// monthsBetween counts whole calendar months from a to b, never negative.
-func monthsBetween(a, b time.Time) int {
-	m := (b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
-	if m < 0 {
-		return 0
-	}
-	return m
 }
