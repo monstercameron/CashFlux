@@ -85,17 +85,6 @@ func ParseNotifyTabPath(logicalPath string) (tab string, hasExplicitTab bool) {
 	}
 }
 
-// IsNotificationsPath reports whether logicalPath points at the Notifications
-// hub or one of its tab sub-routes.
-func IsNotificationsPath(logicalPath string) bool {
-	p := strings.TrimSpace(logicalPath)
-	if idx := strings.IndexAny(p, "?#"); idx >= 0 {
-		p = p[:idx]
-	}
-	lower := strings.ToLower(strings.TrimRight(p, "/"))
-	return lower == "/notifications" || strings.HasPrefix(lower, "/notifications/")
-}
-
 // DefaultNotifyTabRedirect builds a mount effect that canonicalizes bare
 // "/notifications", legacy "/notifications/live", or unknown sub-routes to
 // their bookmarkable "/notifications/<slug>" URL without overriding a newer
