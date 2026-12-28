@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // refuses checks that a command says what is wrong, as field=code, and that everything is as it was before.
@@ -190,5 +192,38 @@ func TestAKeptStatementOfTomorrowCanBeOpenedAndPutRight(t *testing.T) {
 	s.Day = s.Day.AddDate(0, 0, -1)
 	if _, err := api.KeepStatement(t.Context(), "checking", s); err != nil {
 		t.Error("its day cannot be put right: ", err)
+	}
+}
+
+// One unreadable match closed the whole page of accounts.
+func TestAMatchThatCannotBeReadKeepsThePageOpen(t *testing.T) {
+	for _, saved := range []string{
+		"", "|", "||", "|||", "100.00|2026-03-05|", "100.00|2026-03-05|{", "100.00|2026-03-05|[]", `100.00|2026-03-05|{"ticked":"coffee"}`,
+		`100.00|2026-03-05|{"ticked":[1]}`, `100.00|2026-03-05|{"ticked":["coffee","gone",""],"booked":null,"later":{}}`,
+		"1e9|05.03.2026|null", "-99999999999999999999|20266-03-05", "[", "[]", "[1]", `[{"draft":7}]`, "\x00|\xff", strings.Repeat("|", 5000),
+	} {
+		f, api := household(t)
+		f.Store.Write(t, "appkv", reconcile.DraftKey("checking"), saved)
+		if got := page(t, api, accounts.View{}); len(got.Sides) == 0 {
+			t.Errorf("%.40q: the page is empty", saved)
+		}
+		if _, err := api.Details(t.Context(), "checking", 90); err != nil {
+			t.Errorf("%.40q: the account does not open: %v", saved, err)
+		}
+		if _, err := api.Reconciliation(t.Context(), "checking", nil); err != nil {
+			t.Errorf("%.40q: the match does not open: %v", saved, err)
+		}
+		before := f.Store.Dump()
+		done, err := api.KeepStatement(t.Context(), "checking", statement(100_00, 5))
+		if err != nil {
+			t.Errorf("%.40q: no other statement can be kept: %v", saved, err)
+			continue
+		}
+		if now, err := api.Reconciliation(t.Context(), "checking", nil); err != nil || now.Statement.Balance == nil || *now.Statement.Balance != usd(100_00) {
+			t.Errorf("%.40q: afterwards the statement is %+v, %v", saved, now.Statement, err)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), done); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+			t.Errorf("%.40q: Undo does not bring it back: %v", saved, err)
+		}
 	}
 }

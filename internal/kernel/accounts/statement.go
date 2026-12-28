@@ -262,7 +262,8 @@ type match struct {
 
 // unfinished reads the match somebody left half done. It is saved as the balance, the day and the
 // rest, in that order. Older ones have no rest, and hold what was typed, which may not be an amount;
-// then the balance is missing.
+// then the balance is missing. A rest that nobody can read is left out. It only says what giving up
+// the match would take back; the ticks themselves are on the transactions.
 func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 	raw, err := kernelread.StatementForm(r, account)
 	if err != nil || raw == "" {
@@ -283,8 +284,9 @@ func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 		out.Statement.Day = day
 	}
 	if parts[2] != "" {
-		if err := json.Unmarshal([]byte(parts[2]), &out); err != nil {
-			return match{}, false, fmt.Errorf("accounts: read the unfinished match of %q: %w", account.ID, err)
+		var rest match
+		if json.Unmarshal([]byte(parts[2]), &rest) == nil {
+			out.TickedIDs, out.BookedIDs = rest.TickedIDs, rest.BookedIDs
 		}
 	}
 	return out, true, nil

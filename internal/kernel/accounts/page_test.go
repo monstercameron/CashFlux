@@ -624,10 +624,6 @@ func TestAnUnfinishedMatchRemembersWhatItDid(t *testing.T) {
 	if now := f.Store.Dump(); !reflect.DeepEqual(now, kept) {
 		t.Errorf("starting over left something behind: %v\nwant %v\nbefore %v", now, kept, clean)
 	}
-	f.Store.Write(t, "appkv", "cashflux:reconcile:draft:checking", "1|2026-03-04|{")
-	if _, err := api.Reconciliation(ctx, "checking", nil); err == nil {
-		t.Error("an unreadable match was hidden")
-	}
 }
 
 func TestAmountsOwedNeedNoSign(t *testing.T) {
