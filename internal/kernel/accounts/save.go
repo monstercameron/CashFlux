@@ -102,7 +102,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if err := changeCurrency(tx, prior, account); err != nil {
+		if err := changeCurrency(tx, prior, &account); err != nil {
 			return err
 		}
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
@@ -327,8 +327,8 @@ func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
 
 // changeCurrency refuses a new currency or a new meaning for amounts that are already recorded, and
 // otherwise carries the balance history over to the new currency.
-func changeCurrency(tx *kernel.Tx, prior, next domain.Account) error {
-	switched, turned, taxTurned := turns(prior, next)
+func changeCurrency(tx *kernel.Tx, prior domain.Account, next *domain.Account) error {
+	switched, turned, taxTurned := turns(prior, *next)
 	if !switched && !turned && !taxTurned {
 		return nil
 	}
@@ -336,13 +336,13 @@ func changeCurrency(tx *kernel.Tx, prior, next domain.Account) error {
 	if err != nil {
 		return err
 	}
-	if found := fixed(prior, next, recorded); len(found) > 0 {
+	if found := fixed(prior, *next, recorded); len(found) > 0 {
 		return &kernel.InvalidError{Problems: found}
 	}
 	if !switched {
 		return nil
 	}
-	if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(next.ID)); err != nil {
+	if err := nextForm(tx, next); err != nil {
 		return err
 	}
 	history, err := kernel.List(tx, kernel.BalanceSnapshots)

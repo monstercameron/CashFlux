@@ -73,6 +73,7 @@
 2 accounts[].scope string
 2 accounts[].stabilityScore int
 2 accounts[].statementDay int
+3 accounts[].statementSince time.Time
 2 accounts[].termMonths int
 2 accounts[].type string
 2 accounts[].varName string

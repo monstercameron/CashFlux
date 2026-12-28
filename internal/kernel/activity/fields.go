@@ -91,7 +91,7 @@ var details = map[string][]detail{
 
 // silent are parts that only follow another one, so that they are no detail of their own.
 var silent = map[string][]string{
-	kernel.Transactions.Table(): {"clearedAt"}, kernel.Accounts.Table(): {"balanceAsOf", "pastPayments"},
+	kernel.Transactions.Table(): {"clearedAt"}, kernel.Accounts.Table(): {"balanceAsOf", "pastPayments", "statementSince"},
 	kernel.Budgets.Table(): {"limitHistory"}, kernel.Tasks.Table(): {"doneAt"}, kernel.Recurring.Table(): {"pastAmounts"},
 	settingsTable: {"fxUpdatedAt", "pastRates"},
 }

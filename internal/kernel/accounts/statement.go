@@ -257,8 +257,8 @@ type match struct {
 // rest, in that order. Older ones have no rest, and hold what was typed, which may not be an amount;
 // then the balance is missing.
 func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, reconcile.DraftKey(account.ID))
-	if err != nil || !ok || raw == "" {
+	raw, err := kernelread.StatementForm(r, account)
+	if err != nil || raw == "" {
 		return match{}, false, err
 	}
 	units, err := kernelread.Units(r)
@@ -303,7 +303,27 @@ func keepUnfinished(tx *kernel.Tx, account domain.Account, m match) error {
 		}
 		saved += "|" + string(rest)
 	}
-	return kernel.SetValue(tx, kernel.Values, reconcile.DraftKey(account.ID), saved)
+	key := reconcile.DraftKey(account.ID)
+	others, _, err := kernel.Value(tx, kernel.Values, key)
+	if err != nil {
+		return err
+	}
+	all, err := reconcile.WithDraft(others, account.StatementSince, saved)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, key, all)
+}
+
+// nextForm leaves the present form of an account behind, for an Undo to come back to, and begins an empty
+// one. The caller saves the account.
+func nextForm(tx *kernel.Tx, account *domain.Account) error {
+	raw, _, err := kernel.Value(tx, kernel.Values, reconcile.DraftKey(account.ID))
+	if err != nil {
+		return err
+	}
+	account.StatementSince = reconcile.NextForm(raw, account.StatementSince, tx.Now())
+	return nil
 }
 
 // noteMatch changes what is remembered about the unfinished match of an account, if there is one.

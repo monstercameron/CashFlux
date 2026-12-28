@@ -239,6 +239,11 @@ type Account struct {
 	// existing rows round-trip with no migration needed.
 	Reconciliations []Reconciliation `json:"reconciliations,omitempty"`
 
+	// StatementSince is when the present form for a statement began: when the last one was finished or
+	// a finished one was reopened. The forms are kept apart from the account and out of the history, so
+	// this is what an Undo brings back to show the form of that time again. Zero is the first form.
+	StatementSince time.Time `json:"statementSince,omitzero"`
+
 	// FreshnessExempt, when true, excludes this account from stale-balance
 	// tracking entirely — no nudges, no stale badge, regardless of how old the
 	// balance is. For accounts the user deliberately doesn't maintain (a memo

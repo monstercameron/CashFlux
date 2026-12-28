@@ -197,8 +197,14 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 		if finish.Accepted != nil && *finish.Accepted != now.Difference {
 			return kernel.ErrConflict
 		}
-		if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(account.ID)); err != nil {
+		_, started, err := unfinished(tx, account)
+		if err != nil {
 			return err
+		}
+		if started {
+			if err := nextForm(tx, &account); err != nil {
+				return err
+			}
 		}
 		transactions, err := kernel.List(tx, kernel.Transactions)
 		if err != nil {
@@ -212,7 +218,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 		}
 		if !recorded(account.Reconciliations, event) {
 			account.Reconciliations = reconcile.Record(account.Reconciliations, event)
-		} else if out.Replaced == 0 {
+		} else if out.Replaced == 0 && !started {
 			return nil
 		}
 		account.BalanceAsOf = tx.Now()
@@ -250,6 +256,9 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 		account.Reconciliations = history
 		if len(history) == 0 {
 			account.Reconciliations = nil
+		}
+		if err := nextForm(tx, &account); err != nil {
+			return err
 		}
 		if err := keepUnfinished(tx, account, match{Statement: Statement{Balance: &last.StatementBalance, Day: last.Through()}}); err != nil {
 			return err

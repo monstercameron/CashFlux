@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
@@ -206,7 +205,7 @@ func (f *facts) balanceNeeds() ([]Need, error) {
 func (f *facts) unfinished() ([]Need, error) {
 	var out []Need
 	for _, account := range f.accounts {
-		draft, _, err := kernel.Value(f.r, kernel.Values, reconcile.DraftKey(account.ID))
+		draft, err := kernelread.StatementForm(f.r, account)
 		if err != nil {
 			return nil, err
 		}

@@ -222,6 +222,7 @@ func TestAStatementCanBeKeptAndReopened(t *testing.T) {
 		t.Fatalf("reopening twice: %v", err)
 	}
 	// Older versions kept whatever was typed.
+	f, api = household(t)
 	f.Store.Write(t, "appkv", reconcile.DraftKey("checking"), "12,,x|soon")
 	if got := resume(); !got.Resumed || got.Statement.Balance != nil {
 		t.Fatalf("an unreadable statement = %+v", got)

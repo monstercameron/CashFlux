@@ -99,6 +99,9 @@ func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Rec
 		if last.StatementBalance.Currency == "" || last.StatementBalance.Currency == account.Currency {
 			stmt.Balance = &last.StatementBalance
 		}
+		if err := nextForm(tx, &account); err != nil {
+			return err
+		}
 		if err := keepUnfinished(tx, account, match{Statement: stmt}); err != nil {
 			return err
 		}
