@@ -317,6 +317,9 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 
 func (s service) Year(ctx context.Context, year int, memberID string) (Year, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Year, error) {
+		if err := kernel.CheckDay("year", time.Date(min(max(year, 1), 9999), time.July, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			return Year{}, err
+		}
 		in, err := s.view(r, time.Time{})
 		if err != nil {
 			return Year{}, err

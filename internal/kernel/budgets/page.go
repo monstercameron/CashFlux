@@ -108,6 +108,12 @@ func (p *picture) people(r kernel.Reader) ([]Choice, error) {
 
 // picture loads the records and works out the budgets that were part of the plan during a view.
 func (s service) picture(r kernel.Reader, view View) (picture, error) {
+	var problems kernel.Problems
+	problems.CheckDay("from", view.From) // between years too far apart there are periods without end
+	problems.CheckDay("to", view.To)
+	if err := problems.Err(); err != nil {
+		return picture{}, err
+	}
 	in, err := s.view(r, time.Time{})
 	if err != nil {
 		return picture{}, err

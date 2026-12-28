@@ -30,10 +30,10 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	now := s.k.Now()
 	if tx, ok := r.(*kernel.Tx); ok {
 		now = tx.Now()
-		// The history of an amount keeps this day, and one that cannot be read again stops every page about budgets.
-		if err := kernel.CheckDay("day", day); err != nil {
-			return calendar{}, err
-		}
+	}
+	// The history of an amount keeps this day, and one that cannot be read again stops every page about budgets.
+	if err := kernel.CheckDay("day", day); err != nil {
+		return calendar{}, err
 	}
 	if day.IsZero() {
 		day = now

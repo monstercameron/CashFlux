@@ -299,6 +299,7 @@ func TestSpreadSavingsRefusesAmountsAboveMax(t *testing.T) {
 }
 
 // The history of an amount kept a day in the year 12026, and no page about budgets could be opened after that.
+// The page and the year went through periods without end, until there was no memory left.
 func TestADayBeyondTheYearsOfAHouseholdIsRefused(t *testing.T) {
 	f, api := planned(t)
 	before := f.Store.Dump()
@@ -310,6 +311,18 @@ func TestADayBeyondTheYearsOfAHouseholdIsRefused(t *testing.T) {
 			"carry over": func() (kernel.Receipt, error) { return api.StartCarryOver(t.Context(), "food", far) },
 			"flexible": func() (kernel.Receipt, error) {
 				return api.SetFlexAmount(t.Context(), budgets.FlexAmount{Day: far, Amount: usd(100)})
+			},
+			"page": func() (kernel.Receipt, error) {
+				_, err := api.Page(t.Context(), budgets.View{From: far, To: date(4, 30)})
+				return kernel.Receipt{}, err
+			},
+			"year": func() (kernel.Receipt, error) {
+				_, err := api.Year(t.Context(), year, "")
+				return kernel.Receipt{}, err
+			},
+			"proposal": func() (kernel.Receipt, error) {
+				_, err := api.Proposal(t.Context(), budgets.PlanAsk{Day: far})
+				return kernel.Receipt{}, err
 			},
 			"leftover": func() (kernel.Receipt, error) { return api.SkipLeftover(t.Context(), "", far) },
 		} {
