@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -165,6 +166,9 @@ func (f *filler) household(t *testing.T) Dataset {
 		if m.Currency == "" && m.Amount != 0 {
 			m.Currency = "EUR"
 		}
+	}
+	for i := range ds.Accounts {
+		ds.Accounts[i].Currency = cmp.Or(ds.Accounts[i].Currency, "EUR")
 	}
 	for i := range ds.Earmarks {
 		named(&ds.Earmarks[i].Amount)

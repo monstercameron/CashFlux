@@ -19,6 +19,8 @@ func nameCurrencies(ds Dataset) Dataset {
 	ds.Recurring = eachNamed(ds.Recurring, old.Bill)
 	ds.Earmarks = eachNamed(ds.Earmarks, old.Earmark)
 	ds.Transactions = eachNamed(ds.Transactions, old.Entry)
+	// Together with its payments: a balance cannot add money of a currency to money of none.
+	ds.Accounts = eachNamed(ds.Accounts, old.Account)
 	if raw := ds.KV[mainmoney.TemplatesKey]; raw != "" {
 		if named, err := old.Templates(raw); err == nil && named != raw {
 			ds.KV = maps.Clone(ds.KV)

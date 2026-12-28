@@ -127,6 +127,9 @@ func (o Old) Templates(raw string) (string, error) {
 	})
 }
 
+// Account names that of an account that has none, as Entry does for its payments.
+func (o Old) Account(a domain.Account) (domain.Account, bool) { return Account(a, o.First) }
+
 // Entry names that of a payment: it always was that of its account.
 func (o Old) Entry(t domain.Transaction) (domain.Transaction, bool) {
 	return Entry(t, cmp.Or(o.accounts[t.AccountID], o.First))
