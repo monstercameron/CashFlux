@@ -78,6 +78,29 @@ func TestAddFormNoHiddenAsLastTimeAndEditCategoryRequired(t *testing.T) {
 	}
 }
 
+// What the app sorts while the list is open adds no line above it, which would push the list down. The line is there
+// when the list opens the next time.
+func TestWhatIsSortedMeanwhilePushesNothingDown(t *testing.T) {
+	app := household(t)
+	old := func(id, category string, day int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", CategoryID: category, Payee: "Old Bakery", Desc: "Old Bakery", Date: march(day), Amount: usd(-500), Reviewed: category != ""}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, old("o1", "food", 1), old("o2", "food", 2), old("o3", "food", 3), old("o4", "", 4), old("o5", "", 5))
+	s := real(t, app, "/transactions?months=all")
+	s.WaitFor("the list", has(s, "Old Bakery"))
+	waiting := strings.Count(s.Text(), "Needs a category")
+	if filed, err := transactions.New(app.Kernel).FileOld(t.Context()); err != nil || filed.Filed != 2 {
+		t.Fatalf("filed %+v, %v", filed, err)
+	}
+	s.WaitFor("the sorted payments", func() bool { return strings.Count(s.Text(), "Needs a category") < waiting })
+	const line = "See the categories that CashFlux chose for 2 older transactions"
+	if has(s, line)() {
+		t.Error("the line came above a list that somebody was looking at")
+	}
+	next := real(t, app, "/transactions?months=all")
+	next.WaitFor("the line", has(next, line))
+}
+
 // One quiet line says that the app chose categories by itself, and leads to those transactions.
 func TestWhatCashFluxSortedIsSaid(t *testing.T) {
 	app := household(t)

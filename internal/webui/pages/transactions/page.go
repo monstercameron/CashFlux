@@ -59,6 +59,7 @@ type ledger struct {
 	unfolded *rx.Signal[[]string]
 	// pointed is the day somebody points at in the strip or in the list.
 	pointed *rx.Signal[string]
+	quiet   quietLine
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
 	// reviewChosen are the shops selected in Review, kept separate from transaction ids.
@@ -144,6 +145,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					if !ok && p.data.Err(t) == nil {
 						return &design.Opening{Pending: true}
 					}
+					s.Sorted = p.quiet.says(s.look, s.Sorted)
 					return p.opening(ctx, s)
 				},
 				Body: func(ctx context.Context) h.Node {
