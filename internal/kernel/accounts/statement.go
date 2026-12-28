@@ -124,8 +124,12 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 		out.Statement.Day = today
 	}
 	out.Statement.Day = dateutil.CalendarDayUTC(out.Statement.Day)
-	if err := out.Statement.check(account, today); err != nil {
-		return Reconciliation{}, err
+	// What is kept opens even when it cannot be finished as it is, as with a day that is tomorrow on this device:
+	// only in the form can it be put right.
+	if !out.Resumed {
+		if err := out.Statement.check(account, today); err != nil {
+			return Reconciliation{}, err
+		}
 	}
 
 	all, err := kernel.List(r, kernel.Transactions)

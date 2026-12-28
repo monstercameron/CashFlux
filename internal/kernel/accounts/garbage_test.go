@@ -169,3 +169,26 @@ func TestAnUnknownReasonForAnotherRateChangesNothing(t *testing.T) {
 	refuses(t, f, "edit", want, func() error { return dropRec(api.Edit(t.Context(), change)) })
 	refuses(t, f, "preview", want, func() error { _, err := api.PreviewEdit(t.Context(), change); return err })
 }
+
+// A statement of today is one of tomorrow on a device further west, and after the clock was put back. The match
+// could then not be opened any more, and the form is the only place where its day can be changed.
+func TestAKeptStatementOfTomorrowCanBeOpenedAndPutRight(t *testing.T) {
+	f, api := household(t)
+	s := statement(100_00, kerneltest.Now.Day())
+	if _, err := api.KeepStatement(t.Context(), "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(f.Clock.Now().AddDate(0, 0, -1))
+	open, err := api.Reconciliation(t.Context(), "checking", nil)
+	if err != nil || !open.Resumed || !open.Statement.Day.Equal(s.Day) || *open.Statement.Balance != *s.Balance {
+		t.Fatalf("the kept statement = %+v, %v", open.Statement, err)
+	}
+	refuses(t, f, "finish", []string{"day=" + string(accounts.ProblemFutureBalance)}, func() error {
+		_, err := api.FinishReconciliation(t.Context(), "checking", accounts.Finish{Statement: open.Statement, Accepted: &open.Difference})
+		return err
+	})
+	s.Day = s.Day.AddDate(0, 0, -1)
+	if _, err := api.KeepStatement(t.Context(), "checking", s); err != nil {
+		t.Error("its day cannot be put right: ", err)
+	}
+}
