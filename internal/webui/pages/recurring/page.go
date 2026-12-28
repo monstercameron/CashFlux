@@ -141,18 +141,22 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return p.nothingYet(ctx, s, c.canEdit)
 		}
 		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
-		return design.Stacked(ctx,
+		// The browser gets a turn before the list, so that a tap does not wait for it and the picture.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
 			func(ctx context.Context) h.Node {
 				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 					p.tools,
 					func(ctx context.Context) h.Node {
-						return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
-							return views[view](ctx, s)
+						return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
+							return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
+								return views[view](ctx, s)
+							})
 						})
 					},
 				}})
-			})
+			}))
 	})
 }
 
