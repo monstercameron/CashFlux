@@ -32,7 +32,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		today := s.k.Today()
-		rows, members, err := newRows(r, all, today)
+		rows, err := newRows(r, all, all, today)
+		if err != nil {
+			return Page{}, err
+		}
+		members, err := kernel.List(r, kernel.Members)
 		if err != nil {
 			return Page{}, err
 		}
@@ -40,7 +44,10 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: today, CanEdit: s.k.Allows(kernel.EditRecords), Members: members, WeekStart: household.WeekStartWeekday()}
+		page := Page{Today: today, CanEdit: s.k.Allows(kernel.EditRecords), Members: make([]Target, len(members)), WeekStart: household.WeekStartWeekday()}
+		for i, member := range members {
+			page.Members[i] = Target{ID: member.ID, Name: member.Name}
+		}
 		if page.About, err = about(r, view); err != nil {
 			return Page{}, err
 		}
@@ -77,10 +84,6 @@ func (p *Page) list(rows rows, shown []domain.Task, view View) {
 		}
 	}
 	mode := tasksort.ParseMode(string(view.Sort))
-	if !hasAnyParent(shown) {
-		p.listFlat(rows, shown, mode, view.Page, view.PageSize, collapsed)
-		return
-	}
 	nodes, top := tasktree.Page(shown, mode, view.Page, view.PageSize, collapsed)
 	p.TopLevel, p.Page, p.Pages = top, 1, 1
 	if view.PageSize > 0 {
@@ -98,35 +101,8 @@ func (p *Page) list(rows rows, shown []domain.Task, view View) {
 	}
 }
 
-func (p *Page) listFlat(rows rows, shown []domain.Task, mode tasksort.Mode, page, pageSize int, collapsed map[string]bool) {
-	ordered := tasksort.OrderBy(shown, mode)
-	top := len(ordered)
-	p.TopLevel, p.Page, p.Pages = top, 1, 1
-	if pageSize > 0 {
-		p.Pages = max(1, (top+pageSize-1)/pageSize)
-		p.Page = min(max(1, page), p.Pages)
-		start := min((p.Page-1)*pageSize, top)
-		end := min(start+pageSize, top)
-		ordered = ordered[start:end]
-	}
-	if len(ordered) == 0 {
-		return
-	}
-	p.Rows = make([]Row, len(ordered))
-	for i, task := range ordered {
-		row := rows.row(task)
-		row.Collapsed = collapsed[task.ID]
-		p.Rows[i] = row
-	}
-}
-
 func hasAnyParent(tasks []domain.Task) bool {
-	for i := range tasks {
-		if tasks[i].ParentID != "" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(tasks, func(t domain.Task) bool { return t.ParentID != "" })
 }
 
 func countTasks(tasks []domain.Task, today time.Time) Counts {
@@ -196,7 +172,13 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 			return Details{}, err
 		}
 		today := s.k.Today()
-		rowLookup, steps, descendants, err := openRows(r, all, task, today)
+		var steps []domain.Task
+		for i := range all {
+			if all[i].ParentID == id && all[i].ID != id {
+				steps = append(steps, all[i])
+			}
+		}
+		rows, err := newRows(r, all, append(steps, task), today)
 		if err != nil {
 			return Details{}, err
 		}
@@ -209,8 +191,8 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 			}},
 			TitleKey: words.TitleKey, TitleArgs: words.TitleArgs,
 			Done: task.Status == domain.StatusDone, DueStatus: dueStatus(task, today),
-			Steps: descendants,
-			Row:   rowLookup.row(task), StepRows: rowLookup.all(tasksort.OrderBy(steps, tasksort.ModeManual)),
+			Steps: len(tasktree.Descendants(all, id)),
+			Row:   rows.row(task), StepRows: rows.all(tasksort.OrderBy(steps, tasksort.ModeManual)),
 		}, nil
 	})
 }

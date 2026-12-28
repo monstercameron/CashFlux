@@ -55,14 +55,10 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 		if err != nil {
 			return nil, err
 		}
-		type link struct {
-			kind LinkKind
-			id   string
-		}
-		listed := make(map[link]bool)
+		listed := make(map[linkKey]bool)
 		for _, task := range tasks {
 			if task.Status == domain.StatusOpen && task.RelatedID != "" {
-				listed[link{task.RelatedType, task.RelatedID}] = true
+				listed[linkKey{task.RelatedType, task.RelatedID}] = true
 			}
 		}
 		var out []Suggestion
@@ -70,7 +66,7 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 			if at, ok := dismissed[f.Key]; ok && now.Sub(time.Unix(at, 0)) < quiet {
 				continue
 			}
-			if listed[link{f.RelatedType, f.RelatedID}] {
+			if listed[linkKey{f.RelatedType, f.RelatedID}] {
 				continue
 			}
 			out = append(out, Suggestion{Key: f.Key, Kind: f.Kind, Name: f.Name, Count: f.Count,

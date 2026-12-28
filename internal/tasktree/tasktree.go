@@ -25,7 +25,7 @@ type Node struct {
 // at most once).
 func Flatten(tasks []domain.Task) []Node {
 	present := make(map[string]bool, len(tasks))
-	children := make(map[string][]domain.Task, len(tasks))
+	children := make(map[string][]domain.Task)
 	for _, t := range tasks {
 		present[t.ID] = true
 	}
@@ -79,7 +79,7 @@ func Flatten(tasks []domain.Task) []Node {
 // its children. A nil map collapses nothing.
 func Page(tasks []domain.Task, mode tasksort.Mode, page, pageSize int, collapsed map[string]bool) (nodes []Node, totalRoots int) {
 	present := make(map[string]bool, len(tasks))
-	children := make(map[string][]domain.Task, len(tasks))
+	children := make(map[string][]domain.Task)
 	for _, t := range tasks {
 		present[t.ID] = true
 	}
