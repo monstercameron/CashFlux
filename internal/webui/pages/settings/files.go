@@ -280,7 +280,7 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 				if trimmed == "" {
 					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
 				}
-				if len([]rune(trimmed)) < minBackupPassphrase {
+				if len([]rune(trimmed)) < settings.LeastPassphrase {
 					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.short"))
 				}
 			}
@@ -308,8 +308,6 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 	})
 }
 
-const minBackupPassphrase = 12
-
 func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[backupDraft] {
 	open := func(_ *rx.Track, values func(string) string) bool { return values("protect") != "true" }
 	first := widgets.Field{
@@ -323,7 +321,7 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 			if trimmed == "" {
 				return kit.Msg("web.settings.backup.passphrase.empty")
 			}
-			if len([]rune(trimmed)) < minBackupPassphrase {
+			if len([]rune(trimmed)) < settings.LeastPassphrase {
 				return kit.Msg("web.settings.backup.passphrase.short")
 			}
 			return kit.Text{}
@@ -332,7 +330,7 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 	again := widgets.Field{
 		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,
 		Validate: func(value string, values func(string) string) kit.Text {
-			if values("protect") == "true" && value == "" && len([]rune(strings.TrimSpace(values("passphrase")))) > 0 && len([]rune(strings.TrimSpace(values("passphrase")))) < minBackupPassphrase {
+			if values("protect") == "true" && value == "" && len([]rune(strings.TrimSpace(values("passphrase")))) > 0 && len([]rune(strings.TrimSpace(values("passphrase")))) < settings.LeastPassphrase {
 				return kit.Text{}
 			}
 			return sameAs("passphrase")(value, values)

@@ -25,11 +25,10 @@ import (
 )
 
 const (
-	leastPassphrase = 12
-	lastBackupKey   = "cashflux:lastBackupAt" // in the dataset, where the kernel reads it
-	themeKey        = "cashflux:theme"
-	lookKey         = "cashflux:look"
-	jsonType        = "application/json"
+	lastBackupKey = "cashflux:lastBackupAt" // in the dataset, where the kernel reads it
+	themeKey      = "cashflux:theme"
+	lookKey       = "cashflux:look"
+	jsonType      = "application/json"
 )
 
 // lookFile is the look as a file.
@@ -134,8 +133,8 @@ func (d *Device) openSize() contents {
 // Backup is that of settings.Files.
 func (d *Device) Backup(ctx context.Context, passphrase string) (settings.File, error) {
 	passphrase = strings.TrimSpace(passphrase)
-	if passphrase != "" && utf8.RuneCountInString(passphrase) < leastPassphrase {
-		return settings.File{}, invalid("passphrase", settings.ProblemPassphrase, leastPassphrase)
+	if passphrase != "" && utf8.RuneCountInString(passphrase) < settings.LeastPassphrase {
+		return settings.File{}, invalid("passphrase", settings.ProblemPassphrase, settings.LeastPassphrase)
 	}
 	return ask(d, func() (settings.File, error) {
 		books, err := d.books()

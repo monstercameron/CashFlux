@@ -83,6 +83,7 @@ const IncomingHousehold
 const IncomingLook
 const IncomingTransactions
 const IncomingWorkspace
+const LeastPassphrase
 const Monthly
 const PermissionNone
 const PermissionOff
@@ -686,7 +687,7 @@ Left[]string
 type Files interface {
 Safety(ctx context.Context) (Safety, error)
 // Backup returns one file with every workspace, its files, the look and the settings. With a
-// passphrase it is encrypted; one shorter than 12 characters is refused with ProblemPassphrase at
+// passphrase it is encrypted; one shorter than LeastPassphrase is refused with ProblemPassphrase at
 // "passphrase", and an empty one gives an open file. No file of CashFlux ever holds a key, a
 // password, a passcode or the sign-in to a server.
 Backup(ctx context.Context, passphrase string) (File, error)
