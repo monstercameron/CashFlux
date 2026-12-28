@@ -158,7 +158,7 @@ func (s service) MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt
 				return err
 			}
 		}
-		return nil
+		return match(tx) // an older due date that was open can have held up a payment for a later one
 	})
 }
 
@@ -184,7 +184,7 @@ func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receip
 }
 
 func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) {
-	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error { return mark(tx, billID, due, tx.Now()) })
+	return s.MarkAllPaid(ctx, Bill{ID: billID, Due: due})
 }
 
 // mark remembers that a due date is paid. at is now, or bills.PaidAt for a payment that is entered with it.
@@ -224,7 +224,10 @@ func (s service) Skip(ctx context.Context, itemID string, due time.Time) (kernel
 		if raw, err = bills.MarkSkipped(raw, bills.RecurringBill(item.ID), due, tx.Now()); err != nil {
 			return err
 		}
-		return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+		if err := kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw); err != nil {
+			return err
+		}
+		return match(tx) // as in MarkAllPaid
 	})
 }
 

@@ -98,3 +98,46 @@ func TestMatchSkipsTenYearHistoryOutsideWindow(t *testing.T) {
 		t.Fatalf("Match added %.0f allocations beyond listing 3,000 transactions (match=%.0f, list=%.0f); expected window filtering to skip old history", extra, matchAllocs, listAllocs)
 	}
 }
+
+// A payment of the new amount does not fit an older due date that is open and asked for the old one, and is not taken
+// for a later one before that is settled. As soon as the older one is skipped or marked as paid, it pays the later one,
+// and Undo puts both back.
+func TestAPaymentIsFoundOnceTheOlderDueDateIsSettled(t *testing.T) {
+	for name, settle := range map[string]func(api API, due time.Time) (kernel.Receipt, error){
+		"skipped": func(api API, due time.Time) (kernel.Receipt, error) { return api.Skip(t.Context(), "gym", due) },
+		"marked": func(api API, due time.Time) (kernel.Receipt, error) {
+			return api.MarkPaid(t.Context(), "recurring:gym", due)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := setup(t, bill("gym", day(1, 28)))
+			f.Clock.Set(day(2, 20).Add(12 * time.Hour))
+			form, err := api.Form(t.Context(), "gym")
+			if err != nil {
+				t.Fatal(err)
+			}
+			form.Amount.Amount = -2500
+			if _, err := api.Edit(t.Context(), form); err != nil {
+				t.Fatal(err)
+			}
+			f.Clock.Set(day(3, 18).Add(12 * time.Hour))
+			arrive(t, f, "p1", day(3, 10), "GYM", -2500)
+			if got := links(t, f); len(got) != 0 {
+				t.Fatalf("the payment is taken before the older due date is settled: %v", got)
+			}
+			receipt, err := settle(api, day(1, 28))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := links(t, f); got["gym|2026-02-28"] != "p1" || len(got) != 1 {
+				t.Errorf("the payment lies unused: %v", got)
+			}
+			if _, err := f.Undo(t.Context(), receipt); err != nil {
+				t.Fatal(err)
+			}
+			if got := links(t, f); len(got) != 0 {
+				t.Errorf("after Undo: %v", got)
+			}
+		})
+	}
+}

@@ -45,7 +45,7 @@ func TestRandomBillsAreOpenOnEveryPageAlike(t *testing.T) {
 	for seed := first; seed < first+count && !t.Failed(); seed++ {
 		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) { newBillHome(t, seed, seen).run(14) })
 	}
-	for _, what := range []string{"on its day", "early", "late", "two at once", "a part", "a day to come", "Pay", "MarkPaid", "Skip", "deleted", "corrected", "moved", "another amount", "collected", "books itself", "on a card", "in euros", "overdue", "entered"} {
+	for _, what := range []string{"on its day", "early", "late", "two at once", "a part", "a day to come", "Pay", "MarkPaid", "Skip", "deleted", "corrected", "moved", "another amount", "collected", "books itself", "on a card", "in euros", "overdue", "entered", "in USD", "in JPY", "in KWD"} {
 		if !t.Failed() && count >= 12 && seen[what] == 0 {
 			t.Errorf("no household had: %s", what)
 		}
@@ -66,28 +66,42 @@ type billHome struct {
 	made   int
 	story  string
 	seen   map[string]int
+	main   string // the main currency: with cents, without any (yen), or with three places (dinar)
 }
+
+// own is an amount in the main currency of the household.
+func (h *billHome) own(minor int64) money.Money { return money.New(minor, h.main) }
+
+// mains are the main currencies, and what one euro is worth in each.
+var mains = []struct {
+	code         string
+	euro, across int64
+}{{"USD", 125, 100}, {"JPY", 16237, 100}, {"KWD", 335, 1000}}
 
 func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 	h := &billHome{t: t, random: rand.New(rand.NewPCG(uint64(seed), 16)), seed: seed, now: in2026(time.September, 1).Add(12 * time.Hour), seen: seen}
+	main := mains[(seed/2)%len(mains)]
+	h.main = main.code
+	h.seen["in "+h.main]++
 	app, err := appstate.New(io.Discard, false)
 	h.must(err)
 	app.SetClock(func() time.Time { return h.now })
 	h.app = app
 	h.h, err = apphost.New(app, apphost.Options{Settings: noDevice{}})
 	h.must(err)
-	cadences := []domain.RecurringCadence{domain.CadenceMonthly, domain.CadenceMonthly, domain.CadenceWeekly, domain.CadenceBiweekly}
+	cadences := []domain.RecurringCadence{domain.CadenceMonthly, domain.CadenceMonthly, domain.CadenceWeekly, domain.CadenceBiweekly,
+		domain.CadenceFourWeeks, domain.CadenceTwiceAYear, domain.CadenceSemimonthly, domain.CadenceQuarterly}
 	h.do(func(tx *kernel.Tx) error {
-		euro, err := money.NewRate(125, 100)
+		euro, err := money.NewRate(main.euro, main.across)
 		if err == nil {
-			err = kernel.PutSettings(tx, store.Settings{BaseCurrency: "USD", FXRates: map[string]money.Rate{"EUR": euro}})
+			err = kernel.PutSettings(tx, store.Settings{BaseCurrency: h.main, FXRates: map[string]money.Rate{"EUR": euro}})
 		}
 		if err != nil {
 			return err
 		}
-		for _, a := range []domain.Account{{ID: "checking", Type: domain.TypeChecking, Class: domain.ClassAsset, OpeningBalance: usd(40_000_00)},
+		for _, a := range []domain.Account{{ID: "checking", Type: domain.TypeChecking, Class: domain.ClassAsset, OpeningBalance: h.own(40_000_00)},
 			{ID: "euros", Type: domain.TypeChecking, Class: domain.ClassAsset, OpeningBalance: money.New(40_000_00, "EUR")},
-			{ID: "card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, OpeningBalance: usd(0)}} {
+			{ID: "card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, OpeningBalance: h.own(0)}} {
 			a.Name, a.OwnerID, a.Scope, a.Currency = a.ID, domain.GroupOwnerID, domain.ScopeShared, a.OpeningBalance.Currency
 			if err := kernel.Put(tx, kernel.Accounts, a); err != nil {
 				return err
@@ -99,11 +113,11 @@ func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: category, Name: category, Kind: domain.KindExpense, CategoryClass: class}); err != nil {
 				return err
 			}
-			if err := kernel.Put(tx, kernel.Budgets, domain.Budget{ID: "b-" + category, Name: category, CategoryID: category, Period: domain.PeriodMonthly, Limit: usd(9_000_00), Scope: domain.ScopeShared,
+			if err := kernel.Put(tx, kernel.Budgets, domain.Budget{ID: "b-" + category, Name: category, CategoryID: category, Period: domain.PeriodMonthly, Limit: h.own(9_000_00), Scope: domain.ScopeShared,
 				OwnerID: domain.GroupOwnerID, EffectiveFrom: in2026(time.August, 1)}); err != nil {
 				return err
 			}
-			bill := domain.Recurring{ID: name, Label: name, Amount: usd(-[]int64{1200_00, 45_00, 80_00, 150_00}[i]), Cadence: cadences[h.random.IntN(4)], NextDue: in2026(time.September, 1+h.random.IntN(30)),
+			bill := domain.Recurring{ID: name, Label: name, Amount: h.own(-[]int64{1200_00, 45_00, 80_00, 150_00}[i]), Cadence: cadences[h.random.IntN(len(cadences))], NextDue: in2026(time.September, 1+h.random.IntN(30)),
 				AccountID: "checking", CategoryID: category, CreatedAt: h.now}
 			switch kind := h.random.IntN(8); {
 			case i == 0:
@@ -128,7 +142,7 @@ func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 		}
 		return nil
 	})
-	_, err = h.h.Budgets.SetFlexAmount(t.Context(), budgets.FlexAmount{Day: in2026(time.September, 1), Amount: usd(900_00), ForGood: true})
+	_, err = h.h.Budgets.SetFlexAmount(t.Context(), budgets.FlexAmount{Day: in2026(time.September, 1), Amount: h.own(900_00), ForGood: true})
 	h.must(err)
 	for _, b := range h.bills {
 		h.story += fmt.Sprintf("\n%s of %v is due on %s, %s, from %s, collected %v, books itself %v", b.Label, b.Amount, day(b.NextDue), b.Cadence, b.AccountID, b.Autopay, b.Autopost)
@@ -423,7 +437,7 @@ func (h *billHome) home(today time.Time) {
 	home, err := h.h.Dashboard.Page(ctx, dashboard.View{})
 	h.must(err)
 	if got := home.Spendable.Late.Amount.Amount + home.Spendable.Bills.Amount.Amount; got != open {
-		h.fail("Home takes %v off, and Bills asks for %v: %v", usd(got), usd(open), line)
+		h.fail("Home takes %v off, and Bills asks for %v: %v", h.own(got), h.own(open), line)
 	}
 	cash, err := h.h.Planning.Cash(ctx, 30)
 	h.must(err)
@@ -471,7 +485,7 @@ func (h *billHome) budgets(today time.Time, method budgets.Method) {
 		h.must(err)
 		for _, l := range page.Budgets {
 			c := l.ID[len("b-"):]
-			if l.BillsDue.Amount.Amount != want[c] || l.Free != money.New(l.Left.Amount-l.PaidByTransfer.Amount-want[c], "USD") {
+			if l.BillsDue.Amount.Amount != want[c] || l.Free != money.New(l.Left.Amount-l.PaidByTransfer.Amount-want[c], h.main) {
 				h.fail("%s, %s: Budgets holds %v back for %+v and has %v free of %v, and Bills asks for %v", method, from.Month(), l.BillsDue.Amount, l.Bills, l.Free, l.Left, days[c])
 			}
 		}
