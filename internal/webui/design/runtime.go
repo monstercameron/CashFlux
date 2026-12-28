@@ -61,6 +61,9 @@ type Runtime struct {
 	// Helper runs a background suggestion job that may ask an external service, one window at a time.
 	// When nil, pages do not start it on mount.
 	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// InSteps lets a Stage draw one part after another outside of a browser too, for tests. The next part
+	// comes with Stage.ExpandAll, such as when somebody prints.
+	InSteps bool
 }
 
 var runtimeKey = rx.NewKey[*Runtime]()

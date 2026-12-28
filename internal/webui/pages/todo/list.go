@@ -74,10 +74,13 @@ func (p *todo) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		})
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, below, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		// The browser gets a turn between the tools and the list, so that a tap does not wait for both.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
-			func(ctx context.Context) h.Node { return p.subject(ctx, s) }, below,
-		}})
+			func(ctx context.Context) h.Node { return p.subject(ctx, s) },
+			func(ctx context.Context) h.Node { return stage.Wrap(ctx, 1, 0, below) },
+		}}))
 	})
 }
 

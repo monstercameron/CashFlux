@@ -36,6 +36,8 @@ type App struct {
 	CannotSave rx.Getter[bool]
 	// Visit is wired into design.Runtime.Visit for tests that verify visit-on-mount flows.
 	Visit func(context.Context, func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// InSteps is design.Runtime.InSteps: the page draws only its first part until Rest is called.
+	InSteps bool
 }
 
 // oneThread runs page tests on one processor, because a browser has one thread. On several, an answer
@@ -133,7 +135,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(), Days: a.commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
-				Visit:   a.Visit, CannotSave: a.CannotSave,
+				Visit:   a.Visit, CannotSave: a.CannotSave, InSteps: a.InSteps,
 			})
 		}),
 	)
@@ -145,6 +147,12 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 	started.Set(true)
 	env.Flush()
 	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb}
+}
+
+// Rest lets a page that is drawn in steps draw all the rest, as it does when somebody prints it.
+func (s *Screen) Rest() {
+	s.DispatchWindowEventData("beforeprint", testkit.EventData{})
+	s.Flush()
 }
 
 // Find waits for a control or text by its role and name.

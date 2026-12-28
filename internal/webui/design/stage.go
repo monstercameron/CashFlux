@@ -33,7 +33,7 @@ type StageOptions struct {
 // opening a long page or board does not form one uninterrupted main-thread block. Callers pass a
 // positive heightPx to Wrap to keep a fixed-height placeholder while waiting (preventing layout
 // jumps and preserving scrollHeight), or 0 where no height can be reserved (Stacked/Beside).
-// Disabled on native builds (!js || !wasm) unless explicitly enabled in StageOptions.
+// Disabled on native builds (!js || !wasm) unless explicitly enabled in StageOptions or by Runtime.InSteps.
 type Stage struct {
 	ctx     context.Context
 	enabled bool
@@ -52,7 +52,7 @@ type Stage struct {
 // When the URL has a #hash fragment and Enabled is unset, staging is skipped and the target is
 // scrolled into view after commit.
 func NewStage(ctx context.Context, opts StageOptions) *Stage {
-	enabled := defaultStageEnabled
+	enabled := defaultStageEnabled || drawsInSteps(ctx)
 	if opts.Enabled != nil {
 		enabled = *opts.Enabled
 	} else if hasURLHash() {
@@ -79,6 +79,15 @@ func NewStage(ctx context.Context, opts StageOptions) *Stage {
 		context.AfterFunc(ctx, s.stop)
 	}
 	return s
+}
+
+// drawsInSteps reports Runtime.InSteps.
+func drawsInSteps(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	rt, ok := rx.Use(ctx, runtimeKey)
+	return ok && rt.InSteps
 }
 
 // Enabled reports whether this stage defers items past Initial.
