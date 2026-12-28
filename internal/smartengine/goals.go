@@ -14,25 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-G1", g1SuggestedContribution)
-	register("SMART-G5", g5GoalConflict)
-	register("SMART-G6", g6MilestoneNudge)
-	register("SMART-G11", g11EmergencyFund)
-	register("SMART-G12", g12SuggestGoals)
-	register("SMART-G8", g8GoalImpact)
-	register("SMART-G3", g3AllocateSurplus)
-	register("SMART-G13", g13Windfall)
-	register("SMART-G14", g14LinkAccount)
-	register("SMART-G15", g15DebtStrategy)
-	register("SMART-G2", g2Forecast)
-	register("SMART-G10", g10WhatIf)
-	register("SMART-G17", g17AutoContribute)
-	register("SMART-G18", g18Feasibility)
-	register("SMART-G19", g19BorrowWarning)
-	register("SMART-G20", g20Shared)
-}
-
 // SMART-G2 — Goal completion forecast. Projects a deadline goal's finish date if
 // the user put their whole spare surplus toward it, and warns when even that
 // lands after the planned date.

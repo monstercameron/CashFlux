@@ -9,10 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-T23", t23StaleUncleared)
-}
-
 // clearingLookbackDays bounds the history a window is learned from.
 //
 // A year. An account's clearing behaviour changes when the bank changes its

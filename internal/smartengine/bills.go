@@ -17,22 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
-func init() {
-	register("SMART-BL2", bl2CanCover)
-	register("SMART-BL3", bl3MissedBill)
-	register("SMART-BL6", bl6LateFeeRisk)
-	register("SMART-BL1", bl1PredictVariable)
-	register("SMART-BL4", bl4Autopay)
-	register("SMART-BL5", bl5OptimalPayDate)
-	register("SMART-BL8", bl8PaycheckGrouping)
-	register("SMART-BL10", bl10PayAllDue)
-	register("SMART-BL14", bl14SeasonalBill)
-	register("SMART-BL15", bl15GracePeriod)
-	register("SMART-BL7", bl7BillIncrease)
-	register("SMART-BL9", bl9SinkingFund)
-	register("SMART-BL13", bl13StatementClarity)
-}
-
 // linkedItem returns the id of the recurring item that a payment was linked to.
 func linkedItem(t domain.Transaction) (string, bool) {
 	return bills.RecurringIDFromAccount(t.BillAccountID)

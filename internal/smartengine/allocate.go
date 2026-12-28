@@ -8,12 +8,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-AL1", al1SuggestedProfile)
-	register("SMART-AL3", al3SmartReserve)
-	register("SMART-AL5", al5OutcomePreview)
-}
-
 // SMART-AL5 — Allocation outcome preview. Previews the impact of allocating the
 // monthly surplus to the highest-interest debt — how soon it clears — so the
 // payoff of allocating is visible before doing it.

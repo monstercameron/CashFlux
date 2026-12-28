@@ -17,14 +17,6 @@ import (
 // currency, used where an engine quotes a transaction in its native currency.
 func mny(minor int64, cur string) money.Money { return money.New(minor, cur) }
 
-func init() {
-	register("SMART-T2", t2Duplicates)
-	register("SMART-T4", t4BulkEdit)
-	register("SMART-T7", t7MissingTxn)
-	register("SMART-T11", t11Timeline)
-	register("SMART-T13", t13RefundMatch)
-}
-
 const t4MinTxns = 3 // need this many same-merchant entries to suggest unifying
 
 // SMART-T4 — Bulk-edit suggestions. Finds a merchant whose transactions are split

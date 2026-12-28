@@ -15,8 +15,6 @@ import (
 
 const unusualCode = "SMART-U1"
 
-func init() { register(unusualCode, u1Unusual) }
-
 // u1Unusual adapts deterministic Unusual findings into the Smart insight
 // contract. The key includes the typed signal so distinct findings on one
 // transaction remain independently identifiable.

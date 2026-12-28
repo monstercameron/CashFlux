@@ -6,10 +6,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-D1", d1AutoTodos)
-}
-
 const (
 	d1MinUncategorized = 5  // surface a categorize chore at this many
 	d1RecentDays       = 60 // only count recent uncategorized entries

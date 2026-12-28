@@ -10,10 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-A14", a14UtilCrossing)
-}
-
 // utilLookbackDays is how far back "before" is.
 //
 // Thirty days, which is roughly a statement cycle: the comparison a household

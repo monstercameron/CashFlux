@@ -12,11 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-T19", t19NewMerchant)
-	register("SMART-T20", t20NewSubscription)
-}
-
 const (
 	// newMerchantRecentDays bounds how recently a merchant's first-ever charge
 	// must have posted to be worth surfacing — an old merchant that happens to

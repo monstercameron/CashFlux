@@ -12,10 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-A13", a13EffectiveRate)
-}
-
 // interestWords are the category names that count as interest received.
 //
 // Matching on the household's own CATEGORY rather than on payee text is the

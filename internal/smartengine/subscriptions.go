@@ -47,24 +47,6 @@ func detectRealSubs(in Input) ([]subscriptions.Subscription, error) {
 	return out, nil
 }
 
-func init() {
-	// registerSubsBacked marks the engines whose bodies call realSubs, so a run
-	// containing any of them detects the subscription set once instead of per
-	// engine. SU3/SU6/SU14/SU15 read the raw ledger directly and stay plain
-	// registers.
-	registerSubsBacked("SMART-SU1", su1CancelCandidates)
-	register("SMART-SU3", su3TrialConversion)
-	registerSubsBacked("SMART-SU4", su4AnnualSavings)
-	register("SMART-SU6", su6CostCreep)
-	registerSubsBacked("SMART-SU8", su8Forgotten)
-	registerSubsBacked("SMART-SU7", su7UsageVsCost)
-	registerSubsBacked("SMART-SU9", su9RenewalReminders)
-	registerSubsBacked("SMART-SU11", su11Zombie)
-	registerSubsBacked("SMART-SU12", su12Attribution)
-	register("SMART-SU14", su14CancellationTally)
-	register("SMART-SU15", su15Pause)
-}
-
 const su15MinCharges = 3 // need this many charges to judge a seasonal pattern
 
 // SMART-SU15 — Pause-instead-of-cancel. Detects a merchant charged only part of

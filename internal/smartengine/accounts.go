@@ -13,14 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
-func init() {
-	register("SMART-A1", a1BalanceAnomaly)
-	register("SMART-A2", a2DormantAccount)
-	register("SMART-A4", a4CashPositioning)
-	register("SMART-A7", a7RecurringCharges)
-	register("SMART-A8", a8OverdraftForecast)
-}
-
 // Tunables for the account engines. Kept as named constants so the thresholds
 // are visible and a test can reason about them. Money figures are base-currency
 // minor units.

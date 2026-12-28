@@ -15,10 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/textutil"
 )
 
-func init() {
-	register("SMART-BL16", bl16PriceCreep)
-}
-
 const (
 	// priceCreepCycles is N — the number of consecutive cycles a recurring must
 	// post above its expected amount before the creep is trusted (not one-off).

@@ -12,13 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
-func init() {
-	register("SMART-B7", b7Seasonal)
-	register("SMART-B8", b8SafeToSpend)
-	register("SMART-B9", b9PacingNudge)
-	register("SMART-B10", b10UncoveredSpending)
-}
-
 const (
 	seasonalMonths    = 6     // look back this many months for seasonality
 	seasonalMinMonths = 3     // need this many active months to judge

@@ -174,39 +174,6 @@ func (in Input) OccurrencePaid(recurringID string, due time.Time) bool {
 	return in.PaidOccurrences[key]
 }
 
-// engineFn is one Free feature's rule engine.
-type engineFn func(Input) []smart.Insight
-
-// engines maps a feature code to its rule engine. Per-page files register their
-// engines in init(), keeping each page's logic self-contained.
-var engines = map[string]engineFn{}
-
-// register wires a Free feature's engine. It panics on a duplicate or unknown
-// code so a wiring mistake fails loudly at startup (in tests), never silently.
-func register(code string, fn engineFn) {
-	if _, ok := smart.ByCode(code); !ok {
-		panic("smartengine: register unknown feature code " + code)
-	}
-	if f, _ := smart.ByCode(code); f.Tier != smart.TierFree {
-		panic("smartengine: register non-Free feature " + code)
-	}
-	if _, dup := engines[code]; dup {
-		panic("smartengine: duplicate engine for " + code)
-	}
-	engines[code] = fn
-}
-
-// subsBacked records the engines whose bodies read the detected subscription set
-// (realSubs). A run that includes any of them detects that set ONCE up front
-// instead of once per engine — see Input.withDetectedSubs.
-var subsBacked = map[string]bool{}
-
-// registerSubsBacked wires an engine that reads the detected subscription set.
-func registerSubsBacked(code string, fn engineFn) {
-	register(code, fn)
-	subsBacked[code] = true
-}
-
 // withDetectedSubs primes Input.Subs when any of the codes about to run reads it.
 // Detection is a full sweep of the transaction history plus a liability-payment
 // check per detected merchant, and eight of the subscription engines each asked
