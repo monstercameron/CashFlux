@@ -30,7 +30,7 @@ var counted = []assistant.FactKind{
 }
 
 // dated are the facts about a month that can also be about now, which is without a day.
-var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford}
+var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford, assistant.SayAffordSooner}
 
 // single are the facts about one payment. It can be without a name.
 var single = []assistant.FactKind{assistant.SayLargest, assistant.SayPaid, assistant.SayReceived, assistant.FigurePayment}

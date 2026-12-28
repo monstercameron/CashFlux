@@ -314,6 +314,7 @@ func TestAfford(t *testing.T) {
 	}{
 		"later":   {Afforded{State: AffordLater, Short: usd(100), Until: day(3, 31), By: day(5, 1)}, []FactKind{SayNotAfford, SayAffordBy}},
 		"not":     {Afforded{State: AffordNot, Short: usd(100), Until: day(3, 31), Ready: day(6, 1), Missing: []string{"CHF"}}, []FactKind{SayNotAfford, SayNoPace, SayMissing}},
+		"sooner":  {Afforded{State: AffordNot, Short: usd(100), Until: day(3, 31), Sooner: &Sooner{Left: usd(5000)}}, []FactKind{SayNotAfford, SayAffordSooner}},
 		"unclear": {Afforded{State: AffordUnclear, Ready: day(6, 1)}, []FactKind{SayNoPace}},
 		"no cash": {Afforded{State: AffordNoCash}, []FactKind{CannotSay}},
 		"too far": {Afforded{State: AffordTooFar}, []FactKind{CannotSay}},

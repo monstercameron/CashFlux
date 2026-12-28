@@ -344,8 +344,10 @@ Freekernel.Total
 Overspent*money.Money
 // Left is what there is to spend after the purchase, and Short what is missing. Neither is below zero.
 Left, Shortmoney.Money
-// By is the first month in which it fits.
+// By is the first month in which it fits, from the one asked for on.
 Bytime.Time
+// Sooner is there when it does not fit in the month asked for, but does before.
+Sooner*Sooner
 // Stuck says why it never does.
 StuckStuck
 // Ready is the first day on which there is a usual month.
@@ -425,6 +427,10 @@ KeptYear*money.Money
 Lower*LowerReturn
 }
 type RetirementState string
+type Sooner struct {
+Monthtime.Time
+Leftmoney.Money
+}
 type Start struct {
 AccountID, Namestring
 // Balance is in the account's own currency.

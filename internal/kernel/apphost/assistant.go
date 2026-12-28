@@ -84,6 +84,9 @@ func afford(k *kernel.Kernel, plans planning.API) func(context.Context, money.Mo
 			return assistant.Afforded{}, err
 		}
 		out := assistant.Afforded{Left: says.Left, Short: says.Short, Until: says.Until, By: says.By, Ready: says.Ready, Missing: says.Missing}
+		if says.Sooner != nil {
+			out.Sooner = &assistant.Sooner{Month: says.Sooner.Month, Left: says.Sooner.Left}
+		}
 		switch {
 		case says.State == planning.PurchaseNoAccount:
 			out.State = assistant.AffordNoCash

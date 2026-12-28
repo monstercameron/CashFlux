@@ -104,6 +104,11 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 	if p.Short, err = base(answer.Left).NegChecked(); err != nil {
 		return err
 	}
+	if answer.First != afford.Never && answer.First < months {
+		if err := p.sooner(question, answer.First); err != nil {
+			return err
+		}
+	}
 	switch {
 	case p.Pace == nil:
 		p.State = PurchaseNotNow
@@ -114,6 +119,20 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 		p.Stuck, err = stuck(question)
 	}
 	return err
+}
+
+// sooner says that the price fits after fewer months than somebody asked for.
+func (p *Purchase) sooner(question afford.Question, months int) error {
+	question.Months = months
+	answer, err := afford.Ask(question)
+	if err != nil {
+		return err
+	}
+	p.Sooner = &Sooner{Left: money.New(answer.Left, p.Price.Currency)}
+	if months > 0 {
+		p.Sooner.Month = dateutil.AddMonths(dateutil.MonthStart(p.Today), months)
+	}
+	return nil
 }
 
 // stuck says why the usual pace leads nowhere.

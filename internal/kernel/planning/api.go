@@ -263,8 +263,10 @@ type Purchase struct {
 	Overspent *money.Money
 	// Left is what there is to spend after the purchase, and Short what is missing. Neither is below zero.
 	Left, Short money.Money
-	// By is the first month in which it fits.
+	// By is the first month in which it fits, from the one asked for on.
 	By time.Time
+	// Sooner is there when it does not fit in the month asked for, but does before.
+	Sooner *Sooner
 	// Stuck says why it never does.
 	Stuck Stuck
 	// Ready is the first day on which there is a usual month.
@@ -280,6 +282,12 @@ type Purchase struct {
 	Ahead *Ahead
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
+}
+
+// Sooner is the first month in which a price fits, zero for now, and what there is to spend after it then.
+type Sooner struct {
+	Month time.Time
+	Left  money.Money
 }
 
 // Line is one step on the way from what there is to spend to what is left. Amount is added when it is

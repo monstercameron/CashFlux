@@ -75,6 +75,13 @@ func purchaseWords(p planning.Purchase, units currency.Units) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Planning, about paying %s %s, for the whole household: %s", amountWords(*p.Price, units), when, says)
+	if p.Sooner != nil {
+		first := "now"
+		if !p.Sooner.Month.IsZero() {
+			first = "in " + monthWords(p.Sooner.Month)
+		}
+		fmt.Fprintf(&b, " It fits %s, with %s left to spend, and later it would not.", first, amountWords(p.Sooner.Left, units))
+	}
 	for _, line := range p.Lines {
 		name, ok := lineWords[line.Kind]
 		if !ok {

@@ -537,6 +537,8 @@ func TestSentencesOfTheKernel(t *testing.T) {
 		"Yes. After paying $900 now there would still be $20 to spend until Mar 31": {Kind: assistant.SayAfford, Amount: usd(90000), Than: usd(2000), Until: march},
 		"No. To pay $900 in May 2026, $20 is missing.":                              {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Day: may},
 		"Not now. To pay $900, $20 is missing until Mar 31":                         {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Until: march},
+		"It fits in May 2026, with $20 left to spend, and later it would not.":      {Kind: assistant.SayAffordSooner, Amount: usd(90000), Than: usd(2000), Day: may},
+		"It fits now, with $20 left to spend until Mar 31, and later it would not.": {Kind: assistant.SayAffordSooner, Amount: usd(90000), Than: usd(2000), Until: march},
 		"It fits in May 2026.":                                          {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
 		"Until then there is no usual month to go by.":                  {Kind: assistant.SayNoPace, Day: may},
 		"With its part every month it is reached in May 2026.":          {Kind: assistant.SayGoalBy, Day: may},

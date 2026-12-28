@@ -457,6 +457,9 @@ func sayAfford(q asks, a Afforded) (answer, error) {
 		out.says = []Fact{{Kind: SayAfford, Amount: q.price, Than: a.Left, Day: day, Until: a.Until}}
 	case AffordLater, AffordNot:
 		out.says = []Fact{{Kind: SayNotAfford, Amount: q.price, Than: a.Short, Day: day, Until: a.Until}}
+		if a.Sooner != nil {
+			out.says = append(out.says, Fact{Kind: SayAffordSooner, Amount: q.price, Than: a.Sooner.Left, Day: a.Sooner.Month, Until: a.Until})
+		}
 		if !a.By.IsZero() {
 			out.says = append(out.says, Fact{Kind: SayAffordBy, Amount: q.price, Day: a.By})
 		}

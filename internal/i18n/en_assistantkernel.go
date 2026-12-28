@@ -136,6 +136,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.notAfford":           "No. To pay {amount} in {month}, {than} is missing.",
 	"assistant.fact.say.notAfford.now":       "Not now. To pay {amount}, {than} is missing until {until}.",
 	"assistant.fact.say.affordBy":            "It fits in {month}.",
+	"assistant.fact.say.affordSooner":        "It fits in {month}, with {than} left to spend, and later it would not.",
+	"assistant.fact.say.affordSooner.now":    "It fits now, with {than} left to spend until {until}, and later it would not.",
 	"assistant.fact.say.noPace":              "I can say something about later months from {day} on. Until then there is no usual month to go by.",
 	"assistant.fact.say.findings.one":        "{count} thing looks unusual.",
 	"assistant.fact.say.findings.other":      "{count} things look unusual.",

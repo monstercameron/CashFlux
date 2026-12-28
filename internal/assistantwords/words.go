@@ -35,7 +35,7 @@ func Key(f assistant.Fact) string {
 		if f.Name == "" {
 			key += ".all"
 		}
-	case assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford:
+	case assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford, assistant.SayAffordSooner:
 		if f.Day.IsZero() {
 			key += ".now"
 		}

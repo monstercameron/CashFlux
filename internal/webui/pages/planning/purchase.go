@@ -147,6 +147,9 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	case planning.PurchaseNoPace:
 		return []design.Sentence{say("noPace", ready), say("noPace.now")}
 	}
+	if b.Sooner != nil {
+		return sooner(b, until)
+	}
 	short := []design.Sentence{say("buy.short", figure("amount", b.Short, design.Watch))}
 	if !now {
 		short = []design.Sentence{say("buy.shortThen", figure("amount", b.Short, design.Watch), asked)}
@@ -163,6 +166,22 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 		short = append(short, usualMonth(*b.Pace))
 	}
 	return short
+}
+
+// sooner says that the price fits now, or in an earlier month, and why it does not in the month asked for.
+func sooner(b planning.Purchase, until design.Part) []design.Sentence {
+	left, short, asked := figure("left", b.Sooner.Left, design.Plain), amount("amount", b.Short), month("month", b.Month)
+	out := []design.Sentence{say("buy.sooner.now", left, until, short, asked)}
+	if !b.Sooner.Month.IsZero() {
+		out = []design.Sentence{say("buy.sooner", left, month("first", b.Sooner.Month), short, asked)}
+	}
+	switch {
+	case b.State == planning.PurchaseLater:
+		return append(out, say("buy.again", month("month", b.By)))
+	case paysDebts(*b.Pace) && b.Pace.Before.IsPositive():
+		return append(out, usualMonth(*b.Pace))
+	}
+	return append(out, say("buy.less."+string(b.Stuck), amount("amount", absMoney(b.Pace.Kept))))
 }
 
 // paysDebts is false as well when Debts puts back interest that was spent and not paid.

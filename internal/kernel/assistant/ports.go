@@ -43,7 +43,15 @@ type Afforded struct {
 	// By is the first month in which it fits, for AffordLater, and Ready the first day on which
 	// something can be said about later months, for AffordUnclear.
 	By, Ready time.Time
-	Missing   []string
+	// Sooner is nil unless it fits before the month asked for and not in that one.
+	Sooner  *Sooner
+	Missing []string
+}
+
+// Sooner is the month in which a price fits, zero for now, and what there is to spend after it then.
+type Sooner struct {
+	Month time.Time
+	Left  money.Money
 }
 
 // AffordState is the outcome of Outside.Afford.

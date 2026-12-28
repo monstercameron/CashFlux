@@ -122,6 +122,10 @@ func TestTheWordsAboutAPrice(t *testing.T) {
 			t.Errorf("%s: %q, %v", state, got, err)
 		}
 	}
+	early, err := purchaseWords(planning.Purchase{State: planning.PurchaseNever, Price: &price, Month: month, Short: money.New(400, "USD"), Sooner: &planning.Sooner{Left: money.New(300, "USD")}}, currency.Units{})
+	if err != nil || !strings.HasSuffix(early, "It fits now, with $3.00 left to spend, and later it would not.") {
+		t.Errorf("%q, %v", early, err)
+	}
 	for _, p := range []planning.Purchase{{State: "new", Price: &price}, {State: planning.PurchaseFits, Price: &price, Lines: []planning.Line{{Kind: "new"}}}} {
 		if got, err := purchaseWords(p, currency.Units{}); got != "" || !errors.Is(err, kernel.ErrInternal) {
 			t.Errorf("%q, %v", got, err)

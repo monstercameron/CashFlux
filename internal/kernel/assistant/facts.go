@@ -149,13 +149,15 @@ const (
 	// SayAfford: Amount can be paid in the month of Day, now when that is zero, and Than is still there
 	// to spend after it, as on Planning. SayNotAfford: Than is missing. Until is the last day of this
 	// month, for which the figures on what there is now hold. SayAffordBy: Amount fits in the month of
-	// Day for the first time. SayNoPace: nothing can be said about later months before Day, because there
+	// Day for the first time. SayAffordSooner: Amount fits in the month of Day, now when that is zero, with
+	// Than left, and not in the later month asked for. SayNoPace: nothing can be said about later months before Day, because there
 	// is no usual month yet.
-	SayAfford    FactKind = "say.afford"
-	SayNotAfford FactKind = "say.notAfford"
-	SayAffordBy  FactKind = "say.affordBy"
-	SayAffordAsk FactKind = "say.affordAsk"
-	SayNoPace    FactKind = "say.noPace"
+	SayAfford       FactKind = "say.afford"
+	SayNotAfford    FactKind = "say.notAfford"
+	SayAffordBy     FactKind = "say.affordBy"
+	SayAffordAsk    FactKind = "say.affordAsk"
+	SayAffordSooner FactKind = "say.affordSooner"
+	SayNoPace       FactKind = "say.noPace"
 	// SayFindings: Count things look unusual. SayTasks: Count to-dos are open.
 	SayFindings FactKind = "say.findings"
 	SayTasks    FactKind = "say.tasks"

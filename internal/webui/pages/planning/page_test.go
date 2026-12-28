@@ -313,6 +313,12 @@ func TestPurchaseAnswers(t *testing.T) {
 	never := func(why planning.Stuck, kept int64) func(*planning.Purchase) {
 		return func(p *planning.Purchase) { p.State, p.Stuck, p.Pace.Kept = planning.PurchaseNever, why, usd(kept) }
 	}
+	early := func(change func(*planning.Purchase)) func(*planning.Purchase) {
+		return func(p *planning.Purchase) {
+			change(p)
+			p.Month, p.Sooner = day(2027, time.June, 1), &planning.Sooner{Left: usd(100_00)}
+		}
+	}
 	touches := func(state planning.PurchaseState, kind planning.TouchedKind, name string) func(*planning.Purchase) {
 		return func(p *planning.Purchase) {
 			p.State, p.By = state, day(2027, time.April, 1)
@@ -339,6 +345,21 @@ func TestPurchaseAnswers(t *testing.T) {
 		"Yes, but on Apr 3, 2027 you would have $120 less than the amount you keep":       touches(planning.PurchaseFits, planning.TouchedKeep, ""),
 		"If you buy it now, on Apr 3, 2027 the money for Car repair would be $120 short.": touches(planning.PurchaseLater, planning.TouchedGoal, "Car repair"),
 		"If you buy it now, on Apr 3, 2027 the money for your goals would be $120 short.": touches(planning.PurchaseLater, planning.TouchedGoal, ""),
+		"It fits now, with $100 left to spend until":                                      early(never(planning.StuckOverspent, -210_00)),
+		"In June 2027 you would be about $":                                               early(never(planning.StuckEven, 0)),
+		"short. About $210 more goes out than":                                            early(never(planning.StuckOverspent, -210_00)),
+		"short. About as much goes out as":                                                early(never(planning.StuckEven, 0)),
+		"short. Your goals ask for a part of the":                                         early(never(planning.StuckGoals, 300_00)),
+		"short. Only about $5 is left each month":                                         early(never(planning.StuckLong, 5_00)),
+		"short. You usually keep about $2,400 a month, and about $2,900 of debt payments go out of that.": early(func(p *planning.Purchase) {
+			never(planning.StuckOverspent, -500_00)(p)
+			p.Pace.Before, p.Pace.Debts = usd(2_400_00), new(usd(2_900_00))
+		}),
+		"It fits in January 2027, with about $100 left to spend. In June 2027 you would be about $": func(p *planning.Purchase) {
+			early(never(planning.StuckEven, 0))(p)
+			p.Sooner.Month = day(2027, time.January, 1)
+		},
+		"short. At your usual pace it fits again in April 2028.": early(func(p *planning.Purchase) { p.State, p.By = planning.PurchaseLater, day(2028, time.April, 1) }),
 		"It never fits at your usual pace: you usually keep about $2,400 a month, and about $2,900 of debt payments go out of that.": func(p *planning.Purchase) {
 			never(planning.StuckOverspent, -500_00)(p)
 			p.Pace.Before, p.Pace.Debts = usd(2_400_00), new(usd(2_900_00))
