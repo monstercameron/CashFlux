@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"sync/atomic"
@@ -70,22 +71,31 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 	commits := rt.Commits
 	savedLang := storage.LocalSignal(ctx, "cashflux.lang", "", storage.WithCodec(storage.StringCodec))
 	var reqSeq atomic.Uint64
+	// The page that opens the app speaks the language of this copy. It follows also when the language came
+	// before the app did, from a file, from another window or with another household.
+	remember := func(tag string) {
+		if stored := cmp.Or(tag, "en"); savedLang.Peek() != stored {
+			savedLang.Set(stored)
+		}
+	}
 	apply := func(tag string) {
 		design.SetLanguage(tag)
 		i18n.SetLocale(ctx, tag)
-		stored := tag
-		if stored == "" {
-			stored = "en"
-		}
-		savedLang.Set(stored)
+		remember(tag)
 		commits.Update(func(n uint64) uint64 { return n + 1 })
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		tag, ok := chosen.Get(t)
-		if !ok || tag == design.Language() {
+		if !ok {
 			return
 		}
+		// Whatever is still being fetched is not wanted any more, also when somebody took the choice back and
+		// the app speaks the right language already.
 		seq := reqSeq.Add(1)
+		if tag == design.Language() {
+			remember(tag)
+			return
+		}
 		if tag == "" || tag == "en" || load == nil {
 			apply(tag)
 			return
