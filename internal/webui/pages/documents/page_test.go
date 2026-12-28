@@ -331,6 +331,18 @@ func TestWithoutAKeyNothingCanBeSent(t *testing.T) {
 	hides(s, "Read with Smart+")
 }
 
+// Without a service there is nobody it goes to, and the drawer does not begin to name one.
+func TestWithoutAServiceNobodyIsNamed(t *testing.T) {
+	none := func(o documents.Offer) documents.Offer {
+		o.Service, o.Through, o.Blocked = "", documents.OwnKey, documents.BlockedOff
+		return o
+	}
+	s := open(t, &fake{offer: none}, "/documents?send=photo")
+	shows(s, "AI is switched off in Settings.")
+	hides(s, "with your key")
+	shows(open(t, &fake{}, "/documents?send=photo"), "Goes to")
+}
+
 // Each reason says what is in the way. Only a lost connection has no way to the settings.
 func TestWhatIsInTheWay(t *testing.T) {
 	for blocked, says := range map[documents.Blocked]string{
