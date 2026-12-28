@@ -304,6 +304,13 @@ type Due struct {
 	Matched bool
 }
 
+// NewPrice reports whether a payment can become the expected amount from now on: it is for an item, in the currency
+// of the item, and not what was expected anyway.
+func (d Due) NewPrice(paid money.Money) bool {
+	expected, err := d.Amount.AbsChecked()
+	return err == nil && d.ItemID != "" && paid.IsPositive() && paid.Currency == expected.Currency && paid != expected
+}
+
 // PayWay is how somebody says that a due date is paid.
 type PayWay string
 
@@ -393,6 +400,9 @@ type Detail struct {
 	Stopped   *Stopped
 	Charging  *StillCharging
 	CardOffer *CardOffer
+	// PaidMore is what was paid the last time when that was more than expected, above zero and in the currency of the
+	// item, so that it can become the expected amount. It is nil when Price already says that the item costs more.
+	PaidMore *money.Money
 	// Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 	Since  time.Time
 	Lowest *money.Money

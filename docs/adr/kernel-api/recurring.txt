@@ -73,6 +73,7 @@ const WaitsArchived
 const WaitsEnds
 const WaitsPaidOff
 func (d Detail) Coming() []Due
+func (d Due) NewPrice(paid money.Money) bool
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
 func BookDue(tx *kernel.Tx) (int, error)
@@ -245,6 +246,9 @@ Price*PriceRise
 Stopped*Stopped
 Charging*StillCharging
 CardOffer*CardOffer
+// PaidMore is what was paid the last time when that was more than expected, above zero and in the currency of the
+// item, so that it can become the expected amount. It is nil when Price already says that the item costs more.
+PaidMore*money.Money
 // Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 Sincetime.Time
 Lowest*money.Money

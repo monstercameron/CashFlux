@@ -73,27 +73,9 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 	}
 	if d.Price != nil {
 		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), panel{priceVerb, d.ID}.href())
-	} else if d.InUse() && s.CanEdit && len(d.Past) > 0 && d.Past[0].Over != nil && d.Past[0].Paid != nil {
-		if paid, err := d.Past[0].Paid.AbsChecked(); err == nil && paid.IsPositive() && paid.Currency == d.Amount.Currency {
-			price := paid
-			out = append(out, design.Attention{
-				ID:   "last-paid-higher",
-				Tone: design.Watch,
-				Text: design.Say("web.recurring.item.lastPaid", design.Word("new", design.AmountText(price)), design.Word("old", size(d.Amount))),
-				Action: widgets.Action{
-					ID:    "use-last-paid",
-					Label: kit.Msg("web.recurring.pay.useFromNow", i18n.Str("amount", design.AmountText(price))),
-					OnClick: func() {
-						p.do.Run(design.RunOpts{
-							Do: func(ctx context.Context) (kernel.Receipt, error) {
-								return p.area.AcceptPrice(ctx, recurring.PriceChange{ID: d.ID, Price: price})
-							},
-							Done: kit.Msg("web.recurring.price.used"),
-						})
-					},
-				},
-			})
-		}
+	}
+	if d.PaidMore != nil && s.CanEdit {
+		out = append(out, p.paidMore(d, *d.PaidMore))
 	}
 	if d.Stopped != nil {
 		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), panel{openVerb, checkID}.href())
@@ -102,6 +84,24 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 		add("card-offer", design.Say("web.recurring.item.cardOffer", design.Word("card", d.CardOffer.Card)), panel{openVerb, checkID}.href())
 	}
 	return out
+}
+
+// paidMore says that the last payment was more than expected, and makes it the expected amount.
+func (p *page) paidMore(d recurring.Detail, price money.Money) design.Attention {
+	use := func() {
+		p.do.Run(design.RunOpts{
+			Do: func(ctx context.Context) (kernel.Receipt, error) {
+				return p.area.AcceptPrice(ctx, recurring.PriceChange{ID: d.ID, Price: price})
+			},
+			Done: kit.Msg("web.recurring.price.used"),
+		})
+	}
+	return design.Attention{
+		ID: "last-paid-higher", Tone: design.Watch,
+		Text: design.Say("web.recurring.item.lastPaid", design.Word("new", design.AmountText(price)), design.Word("old", size(d.Amount))),
+		Action: widgets.Action{ID: "use-last-paid", Label: kit.Msg("web.recurring.pay.useFromNow", i18n.Str("amount", design.AmountText(price))),
+			OnClick: use},
+	}
 }
 
 func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentence {

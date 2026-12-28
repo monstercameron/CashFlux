@@ -76,8 +76,21 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 				out.CardOffer = &review.CardOffers[i]
 			}
 		}
+		out.PaidMore = out.paidMore()
 		return out, nil
 	})
+}
+
+// paidMore is the last payment of an item in use when it was more than expected and nothing else says so.
+func (d Detail) paidMore() *money.Money {
+	if d.Price != nil || !d.InUse() || len(d.Past) == 0 || d.Past[0].Over == nil || d.Past[0].Paid == nil {
+		return nil
+	}
+	paid, err := d.Past[0].Paid.AbsChecked()
+	if err != nil || !paid.IsPositive() || paid.Currency != d.Amount.Currency {
+		return nil
+	}
+	return &paid
 }
 
 // behindWith makes the first pay that did not come the due date to act on, with how many more did not since then.

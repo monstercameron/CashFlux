@@ -90,25 +90,18 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 			return says(ctx, rx.Const([]design.Sentence{design.Say(saysKey, design.Word("amount", size(due.Amount)), design.Word("day", when))}))
 		},
 		func(ctx context.Context) h.Node {
-			expected, _ := due.Amount.AbsChecked()
 			return design.Editor(ctx, design.EditorOpts[payment]{
 				Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.do.record"), Saved: saved,
 				Fields: func(m *validate.TypedForm[payment]) []widgets.FormField[payment] {
-					return payFields(ctx, m, due, expected, accounts)
+					return payFields(ctx, m, due, accounts)
 				},
 				Save: func(ctx context.Context, pay payment) (kernel.Receipt, error) {
 					if !pay.books {
 						return p.area.MarkPaid(ctx, due.BillID, due.Day)
 					}
-					if pay.amount != nil && !pay.amount.IsPositive() {
-						return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: recurring.ProblemAmount}}}
-					}
 					out := recurring.Payment{ID: due.ItemID, Due: due.Day, On: pay.on, AccountID: pay.account}
 					if pay.amount != nil {
-						out.Amount = *pay.amount
-						if pay.useAmount && due.ItemID != "" && pay.amount.Currency == due.Amount.Currency && pay.amount.Amount != expected.Amount {
-							out.UseAmount = true
-						}
+						out.Amount, out.UseAmount = *pay.amount, pay.useAmount && due.NewPrice(*pay.amount)
 					}
 					return p.book(ctx, due.Name, out)
 				},
@@ -126,16 +119,13 @@ func currencyOf(accounts []recurring.Choice, id string) string {
 	return ""
 }
 
-func payFields(ctx context.Context, m *validate.TypedForm[payment], due recurring.Due, expected money.Money, accounts []recurring.Choice) []widgets.FormField[payment] {
+func payFields(ctx context.Context, m *validate.TypedForm[payment], due recurring.Due, accounts []recurring.Choice) []widgets.FormField[payment] {
 	on, from := "web.recurring.pay.on", "web.recurring.item.account"
 	if isIncome(due) {
 		on, from = "web.recurring.pay.came", "web.recurring.item.into"
 	}
 	notBooked := func(t *rx.Track, _ func(string) string) bool { return !m.Value(t).books }
-	differs := func(p payment) bool {
-		return p.books && due.ItemID != "" && p.amount != nil && p.amount.IsPositive() &&
-			p.amount.Currency == due.Amount.Currency && p.amount.Amount != expected.Amount
-	}
+	newPrice := func(p payment) bool { return p.books && p.amount != nil && due.NewPrice(*p.amount) }
 	out := []widgets.FormField[payment]{
 		design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true, Hidden: notBooked},
 			func(p payment) *money.Money { return p.amount }, func(p *payment, v *money.Money) { p.amount = v },
@@ -153,7 +143,7 @@ func payFields(ctx context.Context, m *validate.TypedForm[payment], due recurrin
 				}
 				return ""
 			}),
-			Hidden: func(t *rx.Track, _ func(string) string) bool { return !differs(m.Value(t)) },
+			Hidden: func(t *rx.Track, _ func(string) string) bool { return !newPrice(m.Value(t)) },
 		}, func(p payment) bool { return p.useAmount }, func(p *payment, v bool) { p.useAmount = v }),
 		design.DayInput(m, widgets.Field{Name: "on", Label: kit.Msg(on), Required: true, Hidden: notBooked},
 			func(p payment) time.Time { return p.on }, func(p *payment, v time.Time) { p.on = v }),

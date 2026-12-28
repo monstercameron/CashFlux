@@ -75,3 +75,21 @@ func TestBillDrawerOffersNewPriceAfterSingleHigherPayment(t *testing.T) {
 		t.Fatalf("amount after taking drawer offer = %v, want -$62.00", got)
 	}
 }
+
+// Nothing is not a payment. The kernel says so, and the form stays as it is.
+func TestNothingIsNotAPayment(t *testing.T) {
+	app := household(t, 2_380_00, domain.Recurring{
+		ID: "gym", Label: "Gym", Amount: usd(-50_00), Cadence: domain.CadenceMonthly,
+		NextDue: time.Date(2026, time.December, 3, 0, 0, 0, 0, time.UTC), AccountID: "checking",
+	})
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	s := open(t, app, "/recurring?pay=gym&due=2026-12-03")
+	s.WaitFor("pay form", has(s, "$50 was expected, due Dec 3."))
+	s.Fill("Amount", "0")
+	s.WaitFor("no offer", lacks(s, "from now on"))
+	s.Press("button", "Record payment")
+	s.WaitFor("why not", has(s, "Enter an amount above zero."))
+	if txns := kerneltest.All(t, app.Fixture, kernel.Transactions); len(txns) != 0 {
+		t.Fatalf("booked = %+v", txns)
+	}
+}
