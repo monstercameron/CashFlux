@@ -234,8 +234,8 @@ func TestEveryPageWritesDaysInTheChosenStyle(t *testing.T) {
 				}
 				style = now.style
 				written := 0
+				settleAll(open)
 				for i, s := range open {
-					s.settle()
 					written += s.daysAre(t, addresses[i]+" in "+now.tongue, now.style)
 				}
 				if written == 0 {

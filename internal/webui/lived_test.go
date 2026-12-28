@@ -394,6 +394,18 @@ func (s *livedScreen) settle() {
 	s.rest.wait(s.tb, s.TestDOM)
 }
 
+// settleAll waits until windows of one household are at rest at the same time. One that takes on a language tells the
+// others to read again, also those that were at rest before.
+func settleAll(open []*livedScreen) {
+	for busy := true; busy; {
+		for _, s := range open {
+			s.tb.Helper()
+			s.settle()
+		}
+		busy = slices.ContainsFunc(open, func(s *livedScreen) bool { return s.rest.running.ReadsPending() })
+	}
+}
+
 var (
 	noPicture  = regexp.MustCompile(`(?s)<(style|script|svg)[^>]*>.*?</(style|script|svg)>`)
 	spokenOnly = regexp.MustCompile(`(?s)<[a-z0-9]+[^>]*\saria-label="([^"]*)"[^>]*>`)

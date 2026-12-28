@@ -20,6 +20,23 @@ func (c *lived) speak(tb testing.TB, tongue string) {
 	}
 }
 
+// writesIn changes the language and the style of days of a household, right after each other, and returns when its
+// windows are at rest. The app has one language and one style for everything it writes, because it has one window. When
+// several households are open in a test, the next one must not change them while a window of this one still writes: it
+// would write in the style that the next household had before, and nothing would tell it to write again.
+func (c *lived) writesIn(t *testing.T, tongue string, style prefs.DateStyle, open []*window) {
+	t.Helper()
+	c.speak(t, tongue)
+	c.setDates(t, style)
+	var own []*livedScreen
+	for _, one := range open {
+		if one.books == c {
+			own = append(own, one.screen)
+		}
+	}
+	settleAll(own)
+}
+
 // settingsViews are the parts of Settings, one of which is where the language is chosen.
 var settingsViews = map[string][]string{"rest": {
 	"/settings?view=alerts", "/settings?view=appearance", "/settings?view=ai", "/settings?view=data", "/settings?view=erase", "/settings?view=fields", "/settings?view=cloud", "/settings?view=vault", "/settings?view=workspaces",
@@ -48,11 +65,9 @@ func TestEveryDrawerSpeaksTheNewLanguage(t *testing.T) {
 			}{{"es", prefs.DateEU}, {"en", prefs.DateISO}} {
 				tongue := now.tongue
 				for _, c := range households {
-					c.speak(t, tongue)
-					c.setDates(t, now.style)
+					c.writesIn(t, tongue, now.style, open)
 				}
 				for _, one := range open {
-					one.screen.settle()
 					if !writesTheFormat[one.address] {
 						one.screen.daysAre(t, one.String()+" in "+tongue, now.style)
 					}
