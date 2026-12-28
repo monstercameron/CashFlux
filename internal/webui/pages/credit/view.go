@@ -80,7 +80,7 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], 
 		}
 		items = append(items,
 			func(ctx context.Context) h.Node {
-				return beside(ctx,
+				return design.Pair(ctx,
 					func(ctx context.Context) h.Node { return cards(ctx, page) },
 					func(ctx context.Context) h.Node { return payments(ctx, page) },
 				)
@@ -88,17 +88,8 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], 
 			func(ctx context.Context) h.Node { return course(ctx, page) },
 			about,
 		)
-		return stack(ctx, items...)
+		return design.Stacked(ctx, items...)
 	})
-}
-
-func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return design.Stacked(ctx, items...)
-}
-
-// beside puts two parts next to each other where there is room.
-func beside(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return design.Pair(ctx, items...)
 }
 
 func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {

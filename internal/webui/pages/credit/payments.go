@@ -87,7 +87,7 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 	if len(card.Missed) > 0 {
 		notFound(ctx, p, card, &row)
 	}
-	var found []credit.Credit
+	var found credit.Credits
 	for _, due := range card.Unsure {
 		found = append(found, due.Credits...)
 	}

@@ -178,63 +178,76 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 // movedOn is from how many months before this one a due date can have been moved to a day that is to come.
 const movedOn = 3
 
+// payment is one that a card asks for.
+type payment struct {
+	// due is the due date of the card, and day the one it has now: a bill can have been moved.
+	due, day time.Time
+	left     money.Money
+	done     bool
+}
+
+// next returns the first payment that is still to come, or that a bill of this month has open. One of an
+// earlier month can be to come as well, when somebody moved it.
+func (c *card) next(debts *kernelread.Debts) (payment, error) {
+	month := dateutil.MonthStart(debts.Today)
+	due := bills.NextDue(c.account.DueDayOfMonth, dateutil.AddMonths(month, -movedOn))
+	for {
+		day, left, kept, err := debts.PaymentIn(c.account, due)
+		if err != nil {
+			return payment{}, err
+		}
+		done, err := debts.Done(c.account, due)
+		if err != nil {
+			return payment{}, err
+		}
+		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
+		toCome := !day.Before(debts.Today)
+		stands := toCome || kept && !done
+		if due.Before(month) {
+			stands = toCome && !done
+		}
+		if stands {
+			return payment{due: due, day: day, left: left, done: done}, nil
+		}
+		due = bills.NextDue(c.account.DueDayOfMonth, due.AddDate(0, 0, 1))
+	}
+}
+
 // due fills in what is to be paid next. A balance that is not known may still be owed.
 func (c *card) due(debts *kernelread.Debts) error {
 	if c.account.DueDayOfMonth <= 0 {
 		return nil
 	}
-	month := dateutil.MonthStart(debts.Today)
-	next := bills.NextDue(c.account.DueDayOfMonth, dateutil.AddMonths(month, -movedOn))
-	var day time.Time
-	var left money.Money
-	done := true
-	// The next one that is still to come, or that a bill of this month has open. One of an earlier month can be to come as
-	// well, when somebody moved it.
-	for ; ; next = bills.NextDue(c.account.DueDayOfMonth, next.AddDate(0, 0, 1)) {
-		var kept bool
-		var err error
-		if day, left, kept, err = debts.PaymentIn(c.account, next); err != nil {
-			return err
-		}
-		if done, err = debts.Done(c.account, next); err != nil {
-			return err
-		}
-		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
-		if toCome := !day.Before(debts.Today); next.Before(month) && toCome && !done || !next.Before(month) && (toCome || kept && !done) {
-			break
-		}
+	next, err := c.next(debts)
+	if err != nil {
+		return err
 	}
-	if done && c.State != Unbalanced && !c.Owed.IsPositive() {
+	if next.done && c.State != Unbalanced && !c.Owed.IsPositive() {
 		return nil
 	}
-	c.Due, c.DuePaid = day, done
+	c.Due, c.DuePaid = next.day, next.done
 	payments, err := debts.Payments(c.account)
 	if err != nil {
 		return err
 	}
-	if done {
-		if c.PaidOn, err = payments.PaidOn(next); err != nil {
-			return err
-		}
+	if next.done {
+		c.PaidOn, err = payments.PaidOn(next.due)
 	} else {
-		found, err := payments.On(next)
-		if err != nil {
-			return err
-		}
+		var found repay.Due
+		found, err = payments.On(next.due)
 		c.DueUnsure = credits(c.account, found.Unsure)
 	}
-	if !c.account.MinPayment.IsPositive() {
-		return nil
+	if err != nil || !c.account.MinPayment.IsPositive() {
+		return err
 	}
-	if done { // It says what was asked for.
-		least := c.account.PaymentOn(next)
+	least := next.left
+	if next.done { // It says what was asked for.
+		least = c.account.PaymentOn(next.due)
 		if c.Owed.IsPositive() && c.Owed.Amount < least.Amount {
 			least = c.Owed
 		}
-		c.DueLeast = &least
-		return nil
 	}
-	c.DueLeast = &left
+	c.DueLeast = &least
 	return nil
 }
 
@@ -414,15 +427,12 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 		if err != nil {
 			return err
 		}
+		latest := slices.IndexFunc(past, func(due repay.Due) bool { return due.Verdict != repay.Unjudged })
+		if latest >= 0 && (past[latest].Verdict == repay.Missed || past[latest].Verdict == repay.Waiting) && c.Owed.IsPositive() {
+			page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: past[latest].Day})
+		}
 		line := CardPayments{AccountID: c.AccountID, Name: c.Name, HasDay: c.account.DueDayOfMonth > 0}
-		latest := repay.Unjudged
 		for i, due := range past {
-			if latest == repay.Unjudged {
-				latest = due.Verdict
-				if (latest == repay.Missed || latest == repay.Waiting) && c.Owed.IsPositive() {
-					page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: due.Day})
-				}
-			}
 			if line.add(c.account, due) {
 				out.Months = max(out.Months, i+1)
 			}

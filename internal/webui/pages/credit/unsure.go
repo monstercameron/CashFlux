@@ -17,13 +17,8 @@ import (
 )
 
 // unsure says that money came in which may be a payment or a refund, and names the latest of it.
-func unsure(ctx context.Context, p credit.Page, found []credit.Credit) string {
-	last := found[0]
-	for _, c := range found {
-		if c.Day.After(last.Day) {
-			last = c
-		}
-	}
+func unsure(ctx context.Context, p credit.Page, found credit.Credits) string {
+	last := found.Last()
 	key := "web.credit.unsure.entry"
 	if last.Name == "" {
 		key += ".noName"
@@ -35,18 +30,10 @@ func unsure(ctx context.Context, p credit.Page, found []credit.Credit) string {
 
 // came leads to the money itself, where somebody can say what it was: to the entry, or to the days
 // in which it came in when there is more than one.
-func came(accountID string, found []credit.Credit) widgets.Action {
+func came(accountID string, found credit.Credits) widgets.Action {
 	href := "/transactions?" + design.OpenKey + "=" + url.QueryEscape(found[0].TransactionID)
 	if len(found) > 1 {
-		from, to := found[0].Day, found[0].Day
-		for _, c := range found {
-			if c.Day.Before(from) {
-				from = c.Day
-			}
-			if c.Day.After(to) {
-				to = c.Day
-			}
-		}
+		from, to := found.Days()
 		href = entries(accountID, from, to)
 	}
 	return widgets.Action{ID: "came", Label: kit.Msg("web.credit.unsure.look"), Variant: kit.Ghost, Href: href}
