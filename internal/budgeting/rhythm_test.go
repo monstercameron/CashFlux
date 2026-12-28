@@ -161,6 +161,16 @@ func TestAnAmountReplacesALaterRhythm(t *testing.T) {
 	}
 }
 
+// What was added to a week of that later rhythm goes to the month with it, as with every other change of a rhythm.
+func TestAnAmountKeepsWhatWasAddedToALaterWeek(t *testing.T) {
+	b := changed(t, groceries(domain.PeriodMonthly, 310_00, in2026(1, 1)), domain.PeriodWeekly, 70_00, in2026(4, 1))
+	b = b.WithPeriodBoost(in2026(3, 1), 5_00).WithPeriodBoost(in2026(4, 13), 20_00)
+	b, err := LimitFrom(b, 400_00, in2026(3, 18), time.Monday, time.Time{})
+	if want := map[string]int64{"2026-03-01": 5_00, "2026-04-01": 20_00}; err != nil || !maps.Equal(b.PeriodBoosts, want) {
+		t.Errorf("added %v, want %v, %v", b.PeriodBoosts, want, err)
+	}
+}
+
 // Whatever the rhythms, the week, the payday and the days on which they change: nothing before the month of a
 // change is different afterwards, the periods follow each other without a gap, each day has the rhythm that was
 // chosen last, and what was added is never lost. The same holds when the household gets another week or payday.

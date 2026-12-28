@@ -75,14 +75,33 @@ func LimitFrom(b domain.Budget, amount int64, day time.Time, weekStart time.Week
 	if amount < 0 {
 		return domain.Budget{}, fmt.Errorf("budget %q: a limit cannot be negative", b.ID)
 	}
-	start := AmountStart(b, day, weekStart, payAnchor)
+	was, start := b, AmountStart(b, day, weekStart, payAnchor)
 	b = rhythmUntil(b, start)
 	before, _ := RangeBefore(b, start, weekStart, payAnchor)
 	b, err := amountFrom(b, amount, start, before)
+	if err == nil && len(rhythmChanges(b)) != len(rhythmChanges(was)) {
+		b, err = toOwnPeriods(b, was, start, weekStart, payAnchor)
+	}
 	if err == nil && amount > 0 {
 		b.Limit = money.New(amount, b.Limit.Currency)
 	}
 	return b, err
+}
+
+// toOwnPeriods moves what is recorded for single periods after a day to those that a budget has now, by their middle.
+// was is the budget with the periods it had: a rhythm that was planned for later may have gone with them.
+func toOwnPeriods(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	return moveRecords(b, func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget %q period: %w", b.ID, err)
+		}
+		from, end := RangeOn(was, date, weekStart, payAnchor)
+		if !from.After(day) {
+			return key, nil
+		}
+		return KeyOn(b, from.Add(end.Sub(from)/2), weekStart, payAnchor), nil
+	})
 }
 
 // amountFrom records an amount from the first day of a period on, and what the budget had in the one before.
