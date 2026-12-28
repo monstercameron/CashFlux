@@ -313,6 +313,8 @@
 		"web.accounts.move.after": "{account}: {before} pasa a {after}",
 		"web.accounts.move.alone": "Añade primero otra cuenta",
 		"web.accounts.move.alone.text": "Para mover dinero, añade la otra cuenta a la que va o de la que viene.",
+		"web.accounts.move.none": "Añade primero dos cuentas",
+		"web.accounts.move.none.text": "Para mover dinero, añade la cuenta de la que sale y la cuenta a la que va.",
 		"web.accounts.move.amount": "Importe",
 		"web.accounts.move.bill": "Con esto se paga la factura con vencimiento {day}",
 		"web.accounts.move.bill.left": "Eso es una parte de la factura con vencimiento {day}. Quedan {amount} por pagar.",

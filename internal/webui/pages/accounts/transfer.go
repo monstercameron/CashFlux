@@ -103,9 +103,13 @@ func startOf(open record, today time.Time) move {
 }
 
 func (p *page) transferring(ctx context.Context, open record) h.Node {
-	if len(open.transfer.Accounts) < 2 {
+	if have := len(open.transfer.Accounts); have < 2 {
+		title, text := kit.Msg("web.accounts.move.alone"), kit.Msg("web.accounts.move.alone.text")
+		if have == 0 {
+			title, text = kit.Msg("web.accounts.move.none"), kit.Msg("web.accounts.move.none.text")
+		}
 		return design.EmptyState(ctx, widgets.EmptyOpts{
-			Compact: true, HeadingLevel: 3, Title: kit.Msg("web.accounts.move.alone"), Text: kit.Msg("web.accounts.move.alone.text"),
+			Compact: true, HeadingLevel: 3, Title: title, Text: text,
 			Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}},
 		})
 	}

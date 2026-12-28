@@ -36,3 +36,10 @@ func TestMoveMoneyWithOneAccountSaysWhatIsMissing(t *testing.T) {
 	inDrawer(s, "Add account")
 	s.WaitFor("the form for an account", has(s, "Save account"))
 }
+
+// Without any account there is no "other" one to add.
+func TestMoveMoneyWithoutAccountsAsksForTwo(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/accounts?open=transfer")
+	s.WaitFor("what is missing", has(s, "Add two accounts first", "the account it comes from and the one it goes to"))
+}

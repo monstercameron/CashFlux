@@ -94,6 +94,8 @@ var transferCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.move.bill.left":  "That is a part of the bill due {day}. {amount} of it is still to be paid.",
 	"web.accounts.move.alone":      "Add another account first",
 	"web.accounts.move.alone.text": "To move money, add the other account it goes to or comes from.",
+	"web.accounts.move.none":       "Add two accounts first",
+	"web.accounts.move.none.text":  "To move money, add the account it comes from and the one it goes to.",
 	"web.accounts.move.fee":        "Bank fee",
 	"web.accounts.move.note":       "Note",
 	"web.accounts.move.after":      "{account}: {before} becomes {after}",
