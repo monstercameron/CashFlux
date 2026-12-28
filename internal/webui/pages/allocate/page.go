@@ -268,9 +268,15 @@ func (p *page) view(ctx context.Context, now rx.Getter[sheet], dock design.DockO
 	part := func(draw drawing) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
-	return design.Beside(ctx,
-		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.debtQuestion), part(p.places), part(whenAllOut(true, p.leftOut))),
-		stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules)))
+	// The question, the picture and the button come first. The browser gets a turn before each of the
+	// others, so that a tap does not wait until all of them are drawn.
+	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+	later := func(at int, draw drawing) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node { return stage.Wrap(ctx, at, 0, part(draw)) }
+	}
+	return h.Fragment(stage.Listeners(), design.Beside(ctx,
+		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.debtQuestion), later(1, p.places), later(1, whenAllOut(true, p.leftOut))),
+		stack(later(2, p.waiting), later(2, whenAllOut(false, p.leftOut)), later(3, p.rules))))
 }
 
 // drawer shows what the address opens: the rules or a place. A member who may only look sees the page
