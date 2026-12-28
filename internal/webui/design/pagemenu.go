@@ -133,29 +133,47 @@ func newPageMenu(ctx context.Context, o PageMenuOpts) *pageMenu {
 }
 
 // keepInSight scrolls the column to the current page when that is out of sight: at the start, on another page
-// and after the menu became narrow or wide. Deferred past paint so route mounts do not force synchronous layout.
+// and after the menu became narrow or wide.
 func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 	if !m.o.Column {
 		return h.Group()
 	}
-	var cancel func()
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		_, _ = m.here(t), m.slim(t)
-		if cancel != nil {
-			cancel()
+	onceShown(ctx, func(t *rx.Track) { _, _ = m.here(t), m.slim(t) }, func() {
+		here := m.frame.Find(`[data-here="true"]`)
+		if !here.IsConnected() || !m.topRef.IsConnected() {
+			return
 		}
-		cancel = rx.After(ctx, 0, func() {
-			here := m.frame.Find(`[data-here="true"]`)
-			if !here.IsConnected() || !m.topRef.IsConnected() {
-				return
-			}
-			column, entry, covered := m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height
-			if from := entry.Top - column.Top; from < covered || from+entry.Height > column.Height {
-				m.frame.SetScrollTop(m.frame.ScrollTop() + from - column.Height/2)
-			}
-		})
+		if by := outOfSight(m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height, m.footH.Peek()); by != 0 {
+			m.frame.SetScrollTop(m.frame.ScrollTop() + by)
+		}
 	})
 	return h.Group()
+}
+
+// outOfSight is how far a column scrolls to bring an entry to its middle, or nothing when the entry is in
+// sight. The search above and the commands below stay in place and cover the entries under them.
+func outOfSight(column, entry h.Rect, top, foot float64) float64 {
+	from := entry.Top - column.Top
+	if from >= top && from+entry.Height <= column.Height-foot {
+		return 0
+	}
+	return from - column.Height/2
+}
+
+// onceShown runs do after a change of what read reads, when the page shows that change. A large change is shown
+// in several steps, so a timer alone may run between them and find the page as it was. The timer after the
+// last step lets the browser paint first, so that measuring does not hold up the new page.
+func onceShown(ctx context.Context, read func(*rx.Track), do func()) {
+	var cancel func()
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		read(t)
+		rx.AfterCommit(ctx, func() {
+			if cancel != nil {
+				cancel()
+			}
+			cancel = rx.After(ctx, 0, do)
+		})
+	})
 }
 
 func (m *pageMenu) slim(t *rx.Track) bool {
