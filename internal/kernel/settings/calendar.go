@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	languageKey  = "cashflux:active-lang"
+	languageKey  = kernelread.LanguageKey
 	languagesKey = "cashflux:languages"
 )
 

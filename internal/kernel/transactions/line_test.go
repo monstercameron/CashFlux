@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -285,6 +286,35 @@ func TestSearchForAnAmount(t *testing.T) {
 		got := rowIDs(page(t, api, transactions.View{Search: search}))
 		if !slices.Equal(got, want) {
 			t.Errorf("%q found %v, want %v", search, got, want)
+		}
+	}
+}
+
+// The day of a line is read in the order in which the app writes days: with 03/04/2026 for April 3, "3/4" was
+// booked on March 4. It is March 18, so that both have been.
+func TestALineReadsTheDayAsTheAppWritesIt(t *testing.T) {
+	for _, c := range []struct{ style, language, line, want string }{
+		{"long", "", "12.50 Fresh Market 3/1", "2026-03-01"},
+		{"us", "es", "12.50 Fresh Market 3/1", "2026-03-01"},
+		{"eu", "", "12.50 Fresh Market 3/1", "2026-01-03"},
+		{"eu", "es", "12.50 Fresh Market 15/3", "2026-03-15"},
+		{"eu", "", "12.50 Fresh Market 3/15", "problem.dayOrAmount 3/15"},
+		{"long", "es", "12.50 Fresh Market 3/1", "problem.dayOrAmount 3/1"},
+		{"long", "es", "12.50 Fresh Market 15/3", "2026-03-15"},
+	} {
+		f, api := travellers(t)
+		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"dateStyle":"`+c.style+`"}`)
+		f.Store.Write(t, "settingskv", kernelread.LanguageKey, c.language)
+		read, err := api.Read(t.Context(), c.line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := read.Day.Format("2006-01-02")
+		if read.Problem != nil {
+			got = said(*read.Problem)
+		}
+		if got != c.want {
+			t.Errorf("%+v: got %s", c, got)
 		}
 	}
 }

@@ -55,6 +55,8 @@ type Household struct {
 	// Shop reports whether a payee of this name is known. A word for money at the start of such a name, as in
 	// "20 Euro Car Parts", is no currency. It may be nil.
 	Shop func(name string) bool
+	// Days is how the person who types writes a day.
+	Days duedate.How
 }
 
 // Reading is what a line says. With a Doubt there is no Number, and what else is there is what was clear all
@@ -151,7 +153,7 @@ func (l *line) day(now time.Time, clear []number) (time.Time, *Reading) {
 	if i := betweenDays(words); i >= 0 {
 		return time.Time{}, &Reading{Doubt: DayOrAmount, About: l.words[i]}
 	}
-	read := duedate.ParsePast(strings.Join(words, " "), now)
+	read := l.home.Days.ParsePast(strings.Join(words, " "), now)
 	if read.Matched != "" {
 		copy(l.kept, read.Kept)
 	}

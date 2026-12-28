@@ -197,6 +197,15 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// With days written as 03/04/2026 for April 3, "3/4" became March 4 of the next year.
+func TestReadTheDayAsTheAppWritesIt(t *testing.T) {
+	f, api := household(t)
+	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"dateStyle":"eu"}`)
+	if got, err := api.Read(t.Context(), "Pay rent 3/4"); err != nil || !got.Fields.Due.Equal(day(time.April, 3)) || got.Fields.Title != "Pay rent" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
 func TestRescheduleTo(t *testing.T) {
 	f, api := household(t)
 	at := time.Date(2026, time.April, 2, 20, 0, 0, 0, time.FixedZone("", -5*3600))

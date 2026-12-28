@@ -120,20 +120,42 @@ type parser struct {
 	now      time.Time
 	// past takes a day without a year or week as one that has been.
 	past bool
+	how  How
+}
+
+// Order is which number of a day such as 3/4 comes first.
+type Order int
+
+// The orders.
+const (
+	MonthFirst Order = iota // 3/4 is March 4
+	DayFirst                // 3/4 is April 3
+	EitherWay               // nobody can say, so only 15/3 and 3/15 are days
+)
+
+// How is the way somebody writes days. The zero value is the usual one in English.
+type How struct {
+	Order Order
 }
 
 // Parse reads s against now (its date and location are the reference point) and
 // returns the draft. A sentence with no recognizable date and no repeat comes
 // back with the title equal to the trimmed input, which is exactly what a caller
 // should put in the title field.
-func Parse(s string, now time.Time) Draft { return parse(s, now, false) }
+func Parse(s string, now time.Time) Draft { return How{}.Parse(s, now) }
+
+// Parse is the function Parse for somebody who writes days in this way.
+func (h How) Parse(s string, now time.Time) Draft { return h.parse(s, now, false) }
 
 // ParsePast reads s as Parse does, but as something that has happened: "friday" is the last one,
 // today included, "dec 5" and "the 3rd" are the last days of that name, and nothing repeats. Only
 // "tomorrow", "next friday", "in 3 days" and a date with its year can lie ahead.
-func ParsePast(s string, now time.Time) Draft { return parse(s, now, true) }
+func ParsePast(s string, now time.Time) Draft { return How{}.ParsePast(s, now) }
 
-func parse(s string, now time.Time, past bool) Draft {
+// ParsePast is the function ParsePast for somebody who writes days in this way.
+func (h How) ParsePast(s string, now time.Time) Draft { return h.parse(s, now, true) }
+
+func (h How) parse(s string, now time.Time, past bool) Draft {
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return Draft{}
@@ -144,6 +166,7 @@ func parse(s string, now time.Time, past bool) Draft {
 		consumed: make([]bool, len(fields)),
 		now:      dayOf(now),
 		past:     past,
+		how:      h,
 	}
 	for i, f := range fields {
 		p.low[i] = strings.ToLower(strings.TrimFunc(f, isTrailingPunct))
@@ -282,7 +305,18 @@ func (p *parser) tryISO() (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// trySlash reads 8/20 and 8/20/2026 (and the two-digit year form).
+// monthAndDay says which of the two numbers of 8/20 is the month. It gives none when that is not clear.
+func (h How) monthAndDay(a, b int) (month, day int, ok bool) {
+	switch {
+	case h.Order == DayFirst, h.Order == EitherWay && a > 12:
+		a, b = b, a
+	case h.Order == EitherWay && a != b && b <= 12:
+		return 0, 0, false
+	}
+	return a, b, a >= 1 && a <= 12 && b >= 1 && b <= 31
+}
+
+// trySlash reads 8/20 and 8/20/2026 (and the two-digit year form), in the order that the person writes.
 func (p *parser) trySlash() (time.Time, bool) {
 	for i := range p.low {
 		if !p.free(i) || !strings.Contains(p.low[i], "/") {
@@ -292,9 +326,10 @@ func (p *parser) trySlash() (time.Time, bool) {
 		if len(parts) < 2 || len(parts) > 3 {
 			continue
 		}
-		m, err1 := strconv.Atoi(parts[0])
-		d, err2 := strconv.Atoi(parts[1])
-		if err1 != nil || err2 != nil || m < 1 || m > 12 || d < 1 || d > 31 {
+		a, err1 := strconv.Atoi(parts[0])
+		b, err2 := strconv.Atoi(parts[1])
+		m, d, ok := p.how.monthAndDay(a, b)
+		if err1 != nil || err2 != nil || !ok {
 			continue
 		}
 		year := p.now.Year()

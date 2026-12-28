@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -58,6 +59,31 @@ func DateStyle(r kernel.Reader, member string) (prefs.DateStyle, error) {
 		return own, nil
 	}
 	return p.DateStyle, nil
+}
+
+// LanguageKey is the name the language of the app is stored under in SettingValues. Nothing is there for English.
+const LanguageKey = "cashflux:active-lang"
+
+// TypedDays returns how member writes a day in one line of text, so that 3/4 is the day that the app itself
+// would write that way. A style with the name of the month does not say it. English then puts the month
+// first, as it always has here. In another language nobody knows, and 3/4 is left for the person to say.
+func TypedDays(r kernel.Reader, member string) (duedate.How, error) {
+	style, err := DateStyle(r, member)
+	if err != nil {
+		return duedate.How{}, err
+	}
+	language, _, err := kernel.Value(r, kernel.SettingValues, LanguageKey)
+	if err != nil {
+		return duedate.How{}, fmt.Errorf("read the language: %w", err)
+	}
+	how := duedate.How{}
+	switch {
+	case style == prefs.DateEU:
+		how.Order = duedate.DayFirst
+	case style != prefs.DateUS && language != "" && !strings.HasPrefix(language, "en"):
+		how.Order = duedate.EitherWay
+	}
+	return how, nil
 }
 
 // Rates returns the household's exchange rates and base currency.

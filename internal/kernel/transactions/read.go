@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/quickline"
@@ -59,10 +60,14 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, *
 	if err != nil {
 		return Draft{}, nil, err
 	}
+	days, err := kernelread.TypedDays(b.r, memberID)
+	if err != nil {
+		return Draft{}, nil, err
+	}
 	home := quickline.Household{Usual: b.account[places[""]].Currency, Codes: slices.DeleteFunc(slices.Collect(maps.Keys(places)), func(code string) bool { return code == "" }), Shop: func(name string) bool {
 		_, known := b.known(name, "")
 		return known
-	}}
+	}, Days: days}
 	said := quickline.Read(line, b.now, asTyped, home)
 	draft := Draft{Day: b.today, ComesIn: said.Way == quickline.In, Payee: said.Payee}
 	if asTyped {

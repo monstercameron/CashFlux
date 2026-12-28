@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/taskchecklist"
@@ -198,8 +197,12 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 }
 
 func (s service) Read(ctx context.Context, line string) (Reading, error) {
-	return kernel.Query(ctx, s.k, func(kernel.Reader) (Reading, error) {
-		read := duedate.Parse(line, s.k.Today())
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Reading, error) {
+		how, err := kernelread.TypedDays(r, s.k.Actor().MemberID)
+		if err != nil {
+			return Reading{}, err
+		}
+		read := how.Parse(line, s.k.Today())
 		return Reading{Fields: Fields{Title: read.Title, Due: read.Due, Repeat: read.Cadence}, Matched: read.Matched}, nil
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -133,6 +134,33 @@ func TestDateStyleOfAPerson(t *testing.T) {
 	}
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, "{")
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (prefs.DateStyle, error) { return kernelread.DateStyle(r, "ann") }); err == nil {
+		t.Error("damaged preferences were read as if nothing was wrong")
+	}
+}
+
+// A day that somebody types is read in the order in which the app writes it for them.
+func TestTypedDays(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Prefs: domain.MemberPrefs{DateStyle: "eu"}}, domain.Member{ID: "ben"})
+	for _, c := range []struct {
+		household prefs.DateStyle
+		language  string
+		member    string
+		want      duedate.Order
+	}{
+		{prefs.DateLong, "", "ben", duedate.MonthFirst}, {prefs.DateLong, "en", "ben", duedate.MonthFirst}, {prefs.DateLong, "es", "ben", duedate.EitherWay},
+		{prefs.DateISO, "es", "ben", duedate.EitherWay}, {prefs.DateUS, "es", "ben", duedate.MonthFirst}, {prefs.DateEU, "es", "ben", duedate.DayFirst},
+		{prefs.DateEU, "en", "ben", duedate.DayFirst}, {prefs.DateUS, "en", "ann", duedate.DayFirst},
+	} {
+		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"dateStyle":"`+string(c.household)+`"}`)
+		f.Store.Write(t, "settingskv", kernelread.LanguageKey, c.language)
+		got := read(t, f, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, c.member) })
+		if got.Order != c.want {
+			t.Errorf("%+v: got %d", c, got.Order)
+		}
+	}
+	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, "{")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, "ann") }); err == nil {
 		t.Error("damaged preferences were read as if nothing was wrong")
 	}
 }
