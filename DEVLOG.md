@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Joining two households, and what the assistant proposes
+
+Joining was rebuilt. Two records with one id and other contents are two records: the one that comes in gets a new id, and everything that names it follows. Ids that the app works out, such as those of monthly transfers, follow what they were made from. Tests join changed copies of the example household, and join twice, which must add nothing. Anything stored that is worked out from ids has to be worked out anew in `datasetmerge`; no test finds a new one of these by itself.
+
+For rules, categories and duplicates the assistant and the forms ask the same functions now, so a proposal cannot offer what its form would refuse.
+
+What remains: numbers in formulas and conditions stay as they are when the main currencies of the two households differ, and the preview says so. Bills, plans, events and account groups with equal names can be mixed up in formulas after joining. Joining is only in the server owner's console.
+
 ## 2026-12-28: Old records that break a rule of today
 
 One function, `kernel.keep`, now decides for forms, the Undo right after a change, Activity and the checks of the books whether something that is not right stands in the way. What was wrong before stays as it is and may come back while nothing touched it; only something new is refused, and the message names it. Rules about several records that were written by hand had each forgotten old books in their own way, so such a rule is a `kernel.Keep` from now on. Three in accounts stay by hand: they compare an account with what it was before.

@@ -127,6 +127,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Filing a payment with "always" no longer adds the same rule twice.
+- The assistant no longer suggests a rule that is there already, and merges only the entries that Duplicates suggests.
+- A goal does not pay for a purchase again after two households were joined.
+- Joining two households keeps every record of both, also when two of them had the same id, takes over no preferences, and leaves every amount in its currency.
+- The currency of an account can no longer be changed while a workflow, a rule or anything else counts in it.
+- A decided transfer into an account with another currency counts as done when the decided amount has left.
 - An account or field that shares its name in formulas with another one can be edited again.
 - To-dos that are steps of each other can be taken apart, and removing one can be undone.
 - Activity can bring back an old payment that today's forms would refuse. When it can't undo something, it says what would be wrong.
