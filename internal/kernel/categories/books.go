@@ -86,52 +86,16 @@ func (b *books) stampOf(id string) (kernel.Stamp, error) {
 func (b *books) nest(all []domain.Category) {
 	b.all = slices.Clone(all)
 	slices.SortFunc(b.all, func(x, y domain.Category) int { return inOrder(x.Name, y.Name, x.ID, y.ID) })
-	b.byID, b.parent, b.in, b.hasChild = make(map[string]domain.Category, len(b.all)), make(map[string]string, len(b.all)), make(map[string][]string), make(map[string]bool)
+	b.byID, b.parent, b.in, b.hasChild = map[string]domain.Category{}, map[string]string{}, map[string][]string{}, map[string]bool{}
 	for _, c := range b.all {
 		b.byID[c.ID] = c
 	}
-	// Detect nodes that reach a cycle in O(N) using 3-color DFS state: 1=visiting, 2=safe, 3=in/reaches cycle.
-	state := make(map[string]uint8, len(b.all))
-	var visit func(id string) uint8
-	visit = func(id string) uint8 {
-		if st := state[id]; st != 0 {
-			return st
-		}
-		c, ok := b.byID[id]
-		if !ok || c.ParentID == "" {
-			state[id] = 2
-			return 2
-		}
-		state[id] = 1
-		if c.ParentID == id {
-			state[id] = 3
-			return 3
-		}
-		if state[c.ParentID] == 1 {
-			state[id] = 3
-			return 3
-		}
-		if _, ok := b.byID[c.ParentID]; ok && visit(c.ParentID) == 3 {
-			// Only cycles involving the node itself break nesting in the original circles() check.
-			seen := map[string]bool{id: true}
-			cur := c.ParentID
-			for cur != "" && !seen[cur] {
-				seen[cur] = true
-				cur = b.byID[cur].ParentID
-			}
-			if cur == id {
-				state[id] = 3
-				return 3
-			}
-		}
-		state[id] = 2
-		return 2
-	}
+	partOf := func(id string) string { return b.byID[id].ParentID }
 	for _, c := range b.all {
 		if c.ParentID != "" && c.ParentID != c.ID {
 			b.hasChild[c.ParentID] = true
 		}
-		if above, ok := b.byID[c.ParentID]; ok && kindOf(above) == kindOf(c) && visit(c.ID) != 3 {
+		if above, ok := b.byID[c.ParentID]; ok && kindOf(above) == kindOf(c) && kernel.Ring(c.ID, partOf) == nil {
 			b.parent[c.ID] = above.ID
 		}
 		b.in[b.parent[c.ID]] = append(b.in[b.parent[c.ID]], c.ID)
@@ -159,14 +123,10 @@ func kindOf(c domain.Category) Kind {
 // named returns the categories a transaction names, each once.
 func named(t domain.Transaction) []string {
 	var out []string
-	add := func(id string) {
-		if id != "" && !slices.Contains(out, id) {
-			out = append(out, id)
+	for _, line := range append([]domain.CategorySplit{{CategoryID: t.CategoryID}}, t.Splits...) {
+		if line.CategoryID != "" {
+			out = withOne(out, line.CategoryID)
 		}
-	}
-	add(t.CategoryID)
-	for _, line := range t.Splits {
-		add(line.CategoryID)
 	}
 	return out
 }

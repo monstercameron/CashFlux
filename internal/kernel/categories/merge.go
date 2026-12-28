@@ -179,10 +179,8 @@ func (b *books) drop(tx *kernel.Tx, from, to string) error {
 	if err != nil {
 		return err
 	}
-	for _, write := range writes {
-		if err := write(tx); err != nil {
-			return err
-		}
+	if err := save(tx, writes); err != nil {
+		return err
 	}
 	_, err = kernel.Delete(tx, kernel.Categories, from)
 	return err

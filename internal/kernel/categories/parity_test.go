@@ -147,7 +147,7 @@ func oldTotal(f *figures, id string) (*sum, error) {
 }
 
 func oldPage(b *books, ask View) (Page, error) {
-	book, base, err := b.lookback()
+	book, base, err := b.lookback(lookback.Asked{})
 	if err != nil {
 		return Page{}, err
 	}

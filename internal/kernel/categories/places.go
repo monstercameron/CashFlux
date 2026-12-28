@@ -38,6 +38,15 @@ const (
 // write saves one thing that names another category now.
 type write func(*kernel.Tx) error
 
+func save(tx *kernel.Tx, writes []write) error {
+	for _, write := range writes {
+		if err := write(tx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // place is where ids of categories are stored. Uses, Merge, Remove and what a merge says beforehand
 // all go through the same list, so that they cannot disagree about what names a category (#646).
 type place interface {
@@ -69,6 +78,11 @@ var places = []place{
 // be told: what the app has learned about payees, the filter that was last open, imports with what they need
 // to be taken back, and the categories that money back gets again without its mark.
 var followers = []place{learned{}, value{"", kernel.Values, filterKey, nil}, imports{}, takenOff{}}
+
+// unlisted is a place that is not among the uses of a category.
+type unlisted struct{}
+
+func (unlisted) uses(*books, func([]string, Use)) error { return nil }
 
 func (b *books) resolve(idOrName string) string {
 	if b.exists(idOrName) {
@@ -415,9 +429,7 @@ func savedFilters(b *books, raw string, add func([]string, Use)) error {
 }
 
 // learned is how often a payee was filed where, from which the app suggests a category.
-type learned struct{}
-
-func (learned) uses(*books, func([]string, Use)) error { return nil }
+type learned struct{ unlisted }
 
 func (learned) moves(b *books, from, to string) ([]write, error) {
 	raw, _, err := kernel.Value(b.r, kernel.SettingValues, tallyKey)
@@ -452,9 +464,7 @@ func (learned) moves(b *books, from, to string) ([]write, error) {
 
 // imports are the lines of files, with the category a person chose, and what a payment was filed in
 // before an import changed it.
-type imports struct{}
-
-func (imports) uses(*books, func([]string, Use)) error { return nil }
+type imports struct{ unlisted }
 
 func (imports) moves(b *books, from, to string) ([]write, error) {
 	documents, err := kernel.List(b.r, kernel.Documents)
@@ -475,9 +485,7 @@ func (imports) moves(b *books, from, to string) ([]write, error) {
 }
 
 // takenOff are the income categories that payments had before they were marked as money back.
-type takenOff struct{}
-
-func (takenOff) uses(*books, func([]string, Use)) error { return nil }
+type takenOff struct{ unlisted }
 
 func (takenOff) moves(b *books, from, to string) ([]write, error) {
 	var out []write

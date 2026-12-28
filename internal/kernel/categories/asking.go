@@ -43,14 +43,9 @@ func (a asked) what(terms aidesk.Terms) string {
 
 // asking collects only categories whose icon no person chose. Empty ids covers all such categories.
 func (b *books) asking(ids []string) (asked, error) {
-	filter := len(ids) > 0
-	wanted := map[string]bool{}
-	for _, id := range ids {
-		wanted[id] = true
-	}
 	var out asked
 	for _, id := range b.listed() {
-		if filter && !wanted[id] {
+		if len(ids) > 0 && !slices.Contains(ids, id) {
 			continue
 		}
 		if len(out.targets) >= aidesk.MostLines {
@@ -89,9 +84,6 @@ func (b *books) asking(ids []string) (asked, error) {
 
 // canAsk reports whether an AI service is set up for proposing category glyphs.
 func (s service) canAsk(ctx context.Context) bool {
-	if s.desk == nil {
-		return false
-	}
 	job, err := aidesk.PickCategories([]string{"Sample"}, caticon.Words())
 	if err != nil {
 		return false
@@ -178,14 +170,11 @@ func notProposed(ctx context.Context, err error) error {
 	for kind, code := range map[error]string{
 		aidesk.ErrOffline: ProblemOffline, aidesk.ErrKey: ProblemKey, aidesk.ErrCredit: ProblemCredit,
 		aidesk.ErrBusy: ProblemBusy, aidesk.ErrNotSent: ProblemSettings, aidesk.ErrStopped: ProblemSettings,
-		aidesk.ErrModel: ProblemSettings, aidesk.ErrAnswer: ProblemAnswer,
+		aidesk.ErrModel: ProblemSettings, aidesk.ErrAnswer: ProblemAnswer, aidesk.ErrService: ProblemService,
 	} {
 		if errors.Is(err, kind) {
 			return refuse("", code)
 		}
-	}
-	if errors.Is(err, aidesk.ErrService) {
-		return refuse("", ProblemService)
 	}
 	return err
 }

@@ -107,10 +107,5 @@ func Forget(tx *kernel.Tx, id, to, parent string) error {
 	if err != nil {
 		return err
 	}
-	for _, write := range writes {
-		if err := write(tx); err != nil {
-			return err
-		}
-	}
-	return nil
+	return save(tx, writes)
 }

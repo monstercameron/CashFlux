@@ -91,7 +91,7 @@ func TestKeptUsesAreTheFoundOnes(t *testing.T) {
 	if len(before) != 10 {
 		t.Fatalf("%d categories are used: %v", len(before), before)
 	}
-	api := service{k: f.Kernel}
+	api := New(f.Kernel)
 
 	chart := domain.CustomPage{ID: "p", Name: "Mine", Widgets: []domain.PageWidget{{ID: "w", Title: "Chart", Binding: domain.WidgetBinding{Filter: "cat:Category 01"}}}}
 	kerneltest.Seed(t, f, kernel.CustomPages, chart)
@@ -155,7 +155,7 @@ func TestKeptUsesAreTheFoundOnes(t *testing.T) {
 
 func BenchmarkOpen(b *testing.B) {
 	f := filedYears(b, 3000)
-	api := service{k: f.Kernel}
+	api := New(f.Kernel)
 	b.Run("page", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
