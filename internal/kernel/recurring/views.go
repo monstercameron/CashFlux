@@ -433,6 +433,8 @@ type Choices struct {
 	// Companies are those of the items.
 	Companies []string
 	Base      string
+
+	beside beside
 }
 
 // Choice is something to pick. Currency is empty for a category.

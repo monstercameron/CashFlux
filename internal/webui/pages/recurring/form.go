@@ -267,7 +267,13 @@ func pays(ctx context.Context, m *validate.TypedForm[draft], known recurring.Cho
 			design.Tongue(ctx)(t)
 			now := m.Value(t)
 			if i := slices.IndexFunc(known.Debts, func(c recurring.Choice) bool { return c.ID == now.PaysAccountID }); i >= 0 {
-				return i18n.T(ctx, "web.recurring.form.pays.help", i18n.Str("debt", known.Debts[i].Name))
+				debt := i18n.Str("debt", known.Debts[i].Name)
+				if filled, err := now.filledIn(); err == nil {
+					if asks, both := known.Beside(filled); both {
+						return i18n.T(ctx, "web.recurring.form.pays.beside", debt, i18n.Str("amount", design.AmountText(asks)))
+					}
+				}
+				return i18n.T(ctx, "web.recurring.form.pays.help", debt)
 			}
 			if now.PaysNoDebt {
 				return ""

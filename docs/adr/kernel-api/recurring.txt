@@ -72,6 +72,7 @@ const Waiting
 const WaitsArchived
 const WaitsEnds
 const WaitsPaidOff
+func (c Choices) Beside(d Draft) (money.Money, bool)
 func (d Detail) Coming() []Due
 func (d Due) NewPrice(paid money.Money) bool
 func (f Forecast) Income() *Due
@@ -236,6 +237,8 @@ Debts[]Choice
 // Companies are those of the items.
 Companies[]string
 Basestring
+
+besidebeside
 }
 type Detail struct {
 Item

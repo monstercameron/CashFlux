@@ -38,7 +38,8 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		if err != nil {
 			return Choices{}, err
 		}
-		out := Choices{Base: kernelread.Rates(household).Base}
+		rates := kernelread.Rates(household)
+		out := Choices{Base: rates.Base}
 		for _, a := range accounts {
 			if canPayFrom(a) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
@@ -70,6 +71,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 				out.Companies = append(out.Companies, name)
 			}
 		}
+		out.beside = beside{accounts: accounts, items: items, rates: rates, today: s.k.Today()}
 		slices.Sort(out.Companies)
 		out.Companies = slices.Compact(out.Companies)
 		for _, list := range [][]Choice{out.Accounts, out.Debts, out.Categories, out.Budgets} {

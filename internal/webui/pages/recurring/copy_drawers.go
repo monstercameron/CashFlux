@@ -114,6 +114,7 @@ var drawerWords = map[string]string{
 	"web.recurring.form.pays.unsaid": "Not chosen",
 	"web.recurring.form.pays.none":   "No loan or card",
 	"web.recurring.form.pays.help":   "Each payment lowers what you owe on {debt}, whatever the amount.",
+	"web.recurring.form.pays.beside": "This comes on top of the {amount} that {debt} asks for each month. If it is a part of that, you do not need this bill.",
 	"web.recurring.form.pays.ask":    "Choose the loan or card if this bill pays one.",
 	"web.recurring.form.how":         "How is it paid?",
 	"web.recurring.form.self":        "I pay it myself",

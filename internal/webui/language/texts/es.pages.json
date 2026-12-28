@@ -6084,6 +6084,7 @@
 		"web.recurring.form.day.second": "Segundo día del mes",
 		"web.recurring.form.edit": "Editar",
 		"web.recurring.form.pays.ask": "Elige el préstamo o la tarjeta si esta factura paga alguno.",
+		"web.recurring.form.pays.beside": "Se suma a los {amount} que {debt} pide cada mes. Si ya forma parte de ese pago, no necesitas esta factura.",
 		"web.recurring.form.pays.help": "Cada pago reduce lo que debes en {debt}, sea cual sea el importe.",
 		"web.recurring.form.pays.none": "Ningún préstamo ni tarjeta",
 		"web.recurring.form.pays.unsaid": "Sin elegir",
