@@ -617,6 +617,34 @@ func (r *homeRun) asOne() []string {
 	return best
 }
 
+// withoutAWord tells of the commands that were given up although nobody was told. One that makes no difference on its own
+// device is no loss, such as money set aside for a goal that the same person deletes afterwards.
+func (r *homeRun) withoutAWord() []string {
+	if len(r.missing) == 0 || len(r.drops) > 0 {
+		return nil
+	}
+	var lost []string
+	for dev := range r.devs {
+		does := slices.DeleteFunc(slices.Clone(r.steps), func(s homeStep) bool { return s.dev != dev })
+		books, _ := r.alone(does)
+		for _, s := range slices.Clone(does) {
+			if !slices.Contains(r.missing, s.what) {
+				continue
+			}
+			rest := slices.DeleteFunc(slices.Clone(does), func(x homeStep) bool { return x.at == s.at })
+			if without, _ := r.alone(rest); len(homeDiff(books, without)) > 0 {
+				lost = append(lost, s.what)
+			} else {
+				does = rest
+			}
+		}
+	}
+	if len(lost) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("gone without a word: %v", lost)}
+}
+
 var (
 	homeDate    = regexp.MustCompile(`"date":"[^"]*"`)
 	homePressed = regexp.MustCompile(` pay bill (\w+) due (\d\d-\d\d)`)
@@ -801,9 +829,7 @@ func (r *homeRun) likeOne(asked bool) {
 	r.t.Helper()
 	r.missing = nil
 	diff := r.asOne()
-	if len(r.missing) > 0 && len(r.drops) == 0 {
-		diff = append(diff, fmt.Sprintf("gone without a word: %v", r.missing))
-	}
+	diff = append(diff, r.withoutAWord()...)
 	if len(diff) > 0 {
 		r.t.Errorf("asked %v %v\n%s    %s", asked, r.drops, r.story(), strings.Join(diff[:min(len(diff), 12)], "\n    "))
 	}

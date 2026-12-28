@@ -298,3 +298,25 @@ func TestAnUndoOfAMergeDoneAgainPaysNothingNew(t *testing.T) {
 		})
 	}
 }
+
+// The random households tell of a command that is gone when it mattered on its own device: not when the same person
+// deleted the goal that it was for, and again when that is undone.
+func TestALostCommandIsToldWhenItMattered(t *testing.T) {
+	homeStory(t, "lost", 2, func(r *homeRun) {
+		told := func(want bool, when string) {
+			r.t.Helper()
+			r.missing = []string{"sets money aside"}
+			if got := r.withoutAWord(); (len(got) > 0) != want {
+				r.t.Errorf("%s: told %v, want told %v", when, got, want)
+			}
+		}
+		r.must(0, "sets money aside", homeAside("n1", "f0", "chk", "USD", 307_02))
+		told(true, "the goal is there")
+		gone := r.must(0, "deletes the goal", homeDeletesGoal("f0"))
+		told(false, "the goal is deleted")
+		if !r.undo(0, gone) {
+			r.t.Fatal("the undo was refused")
+		}
+		told(true, "the goal is back")
+	})
+}

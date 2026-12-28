@@ -274,9 +274,7 @@ func homeSeed(t *testing.T, ctx context.Context, way homeWay, seed int) {
 			t.Logf("not compared, %s", r.unlike)
 			return
 		}
-		if len(r.missing) > 0 && len(r.drops) == 0 {
-			diff = append(diff, fmt.Sprintf("gone without a word: %v", r.missing))
-		}
+		diff = append(diff, r.withoutAWord()...)
 		if len(diff) > 0 {
 			t.Fatalf("asked %v %v\n%s    %s", asked, r.drops, r.story(), strings.Join(diff[:min(len(diff), 12)], "\n    "))
 		}
