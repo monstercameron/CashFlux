@@ -35,7 +35,9 @@ func (j *join) render(n *node) (tree, error) {
 	}
 	out := clone(n.record)
 	j.followNames(n.table, out, func(key) {})
-	j.followKeys(n, out)
+	if err := j.followKeys(n, out); err != nil {
+		return nil, err
+	}
 	followIDs(n.table, out, j.now)
 	j.finish(n, out, id)
 	return out, nil
@@ -154,11 +156,13 @@ func (j *join) finish(n *node, out tree, id string) {
 	}
 }
 
-// followKeys replaces what tells the transfers of a workflow, and the reminder of a paper, apart.
-func (j *join) followKeys(n *node, out tree) {
+// followKeys replaces what tells the transfers of a workflow, and the reminder of a paper, apart, and what a goal remembers of
+// its transfers and purchases.
+func (j *join) followKeys(n *node, out tree) error {
 	switch n.table {
 	case kernel.Goals.Table():
 		j.entries(out)
+		return j.paid(out)
 	case kernel.Workflows.Table():
 		j.eachEffect(out["actions"], n.id)
 	case kernel.WorkflowRuns.Table():
@@ -168,6 +172,7 @@ func (j *join) followKeys(n *node, out tree) {
 			custom[docexpiry.TaskField] = j.reminder(text(custom, docexpiry.TaskField), text(n.record, "relatedId"))
 		}
 	}
+	return nil
 }
 
 func (j *join) eachEffect(list any, workflowID string) {

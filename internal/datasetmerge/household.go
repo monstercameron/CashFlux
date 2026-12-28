@@ -226,8 +226,16 @@ var progress = map[string][]string{
 	kernel.Budgets.Table():    {"recurringCover", "lastAppliedPeriod"},
 }
 
-// essence is the contents of a record without its progress.
+// essence is the contents of a record without its progress, and without the mark by which a goal knows its purchases again: that
+// follows from the purchases, and a copy from before it was kept has none.
 func essence(table string, record tree) string {
+	if spent, ok := record["spent"].([]any); ok && table == kernel.Goals.Table() && len(spent) > 0 {
+		record = clone(record)
+		for _, entry := range record["spent"].([]any) {
+			delete(asTree(entry), "basis")
+		}
+		return contents(record)
+	}
 	path := progress[table]
 	if path == nil {
 		return contents(record)

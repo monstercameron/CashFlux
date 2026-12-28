@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/repay"
@@ -171,6 +172,35 @@ func (j *join) entries(goal tree) {
 			entry["id"] = b.again(step)
 		}
 	}
+}
+
+// paid gives what a goal remembers of its purchases the ids that those have now, see goals.BasisWith. Without that every
+// purchase on an account with a new id would look like one that somebody corrected, and the goal would pay for it anew.
+func (j *join) paid(goal tree) error {
+	list, _ := goal["spent"].([]any)
+	if !slices.ContainsFunc(list, func(e any) bool { return text(asTree(e), "basis") != "" }) {
+		return nil
+	}
+	was, err := typed[domain.Goal](goal)
+	if err != nil {
+		return err
+	}
+	for i, e := range was.Spent {
+		purchase := j.nodes[key{kernel.Transactions.Table(), e.TransactionID}]
+		if e.Basis == "" || purchase == nil {
+			continue
+		}
+		t, err := typed[domain.Transaction](purchase.record)
+		if err != nil {
+			return err
+		}
+		basis, err := goals.BasisWith(was, e, &t, j.now(kernel.Accounts.Table(), t.AccountID), j.now(kernel.Goals.Table(), t.GoalID))
+		if err != nil {
+			return err
+		}
+		asTree(list[i])["basis"] = basis
+	}
+	return nil
 }
 
 // setMadeTile follows the page that a tile is on. Tiles of earlier versions have its id or its address in theirs.

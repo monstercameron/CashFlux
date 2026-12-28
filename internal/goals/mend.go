@@ -31,6 +31,20 @@ func basisOf(t *domain.Transaction, category string) (string, error) {
 	return hex.EncodeToString(sum[:6]), nil
 }
 
+// BasisWith returns the Basis that an entry of a goal needs once the account of its purchase, and the goal that the
+// purchase names, have other ids. t is the purchase with the ids from before. An entry that does not fit its
+// purchase stays so, and Mend finds it as before.
+func BasisWith(g domain.Goal, e domain.GoalSpending, t *domain.Transaction, accountID, goalID string) (string, error) {
+	category := (&spender{}).paidFor(g, e, t)
+	basis, err := basisOf(t, category)
+	if err != nil || basis != e.Basis {
+		return e.Basis, err
+	}
+	moved := *t
+	moved.AccountID, moved.GoalID = accountID, goalID
+	return basisOf(&moved, category)
+}
+
 // LastDay is the latest day on which something moved the money of the goals, or zero.
 func LastDay(all []domain.Goal) time.Time {
 	var last time.Time
