@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
@@ -33,15 +34,8 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	if err != nil {
 		return nil, err
 	}
-	payable := book.Payable()
-	unpaid, err := bills.Outstanding(f.household, f.recurring, payable.Settled, f.today, until, f.rates)
+	unpaid, err := kernelread.Unpaid(book.Payable(), f.household, f.recurring, f.today, until, f.rates)
 	if err != nil {
-		return nil, err
-	}
-	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
-		return nil, err
-	}
-	if unpaid, err = bills.WithBehind(unpaid, f.household, payable.Behind); err != nil {
 		return nil, err
 	}
 	unpaid = bills.ViewOf(f.household, f.recurring, f.inView()).Of(unpaid)

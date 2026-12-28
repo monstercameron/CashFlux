@@ -3483,6 +3483,8 @@
 		"web.fixplan.answer.reserve": "Ahorra primero {amount} más. Tu efectivo y tus ahorros durarían entonces 3 meses.",
 		"web.fixplan.answer.roth": "Lo siguiente: aporta a una Roth IRA o a una cuenta de ahorro para la salud.",
 		"web.fixplan.answer.starter": "Ahorra primero {amount} más. Con eso tienes {target} para imprevistos.",
+		"web.fixplan.answer.urgent": "Primero resuelve lo que no puede esperar.",
+		"web.fixplan.answer.urgent.then": "Después sigue el paso {number}: {step}.",
 		"web.fixplan.answered": "Respondido: {answer}.",
 		"web.fixplan.ask.ahead": "¿Ahorras para los gastos grandes que ya ves venir?",
 		"web.fixplan.ask.cash": "Tienes {amount} en efectivo y ahorros.",
@@ -3612,6 +3614,7 @@
 		"web.fixplan.todo.limits": "Aportar más a mis cuentas de jubilación",
 		"web.fixplan.todo.match": "Preguntar cuánto añade mi empresa para la jubilación",
 		"web.fixplan.todo.quarter": "Subir lo que va a la jubilación",
+		"web.fixplan.urgent.bills": "Ver facturas",
 		"web.fixplan.where.debt": "Debes {amount} en {account}, y eso va primero aquí.",
 		"web.fixplan.where.enough": "Es suficiente para este paso.",
 		"web.fixplan.where.have": "Tienes {amount} en efectivo y ahorros.",
@@ -4981,6 +4984,13 @@
 		"web.kind.utilities": "Factura",
 		"web.kind.vehicle": "Vehículo",
 		"web.language.failed": "No se pudieron cargar los textos para {language}. Se muestra inglés por ahora.",
+		"web.late.for": "{action}: {name}",
+		"web.late.move": "Mover dinero",
+		"web.late.overdrawn": "{name} está en descubierto por {amount}.",
+		"web.late.pay": "Pagar",
+		"web.late.payment": "{name} de {amount} venció {day}.",
+		"web.late.record": "Anotar pago",
+		"web.late.see": "Abrir",
 		"web.load.failed": "No se pudo cargar",
 		"web.load.retry": "Intentar de nuevo",
 		"web.loans.act.balance": "Actualizar saldo",
@@ -10295,6 +10305,18 @@
 		"web.fixplan.rateless": {
 			"one": "{account} no tiene tipo de interés",
 			"other": "{count} deudas no tienen tipo de interés"
+		},
+		"web.fixplan.urgent.late": {
+			"one": "{count} factura está atrasada, {amount}: {names}.",
+			"other": "{count} facturas están atrasadas, {amount} en total: {names}."
+		},
+		"web.fixplan.urgent.lateCount": {
+			"one": "{count} factura está atrasada: {names}.",
+			"other": "{count} facturas están atrasadas: {names}."
+		},
+		"web.fixplan.urgent.overdrawn": {
+			"one": "{count} cuenta más está en descubierto",
+			"other": "{count} cuentas más están en descubierto"
 		},
 		"web.goals.answer.doneBehind": {
 			"one": "Los {amount} de este mes están apartados, pero {count} meta sigue atrasada.",

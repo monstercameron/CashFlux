@@ -157,6 +157,11 @@ func (b Book) Settled(billID string, due time.Time) (bool, error) {
 	return b.payable.Settled(billID, due)
 }
 
+// Late returns the payments that are late, as kernelread.LateOf.
+func (b Book) Late() ([]kernelread.Late, error) {
+	return kernelread.LateOf(b.payable, b.Accounts, b.Items, b.Today, b.Rates)
+}
+
 // Rest returns what is still to be paid of a bill that is open.
 func (b Book) Rest(bill bills.Bill) (money.Money, error) { return b.payable.Rest(bill) }
 

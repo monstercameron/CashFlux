@@ -4,7 +4,9 @@ package apphost
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,7 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/fixplan"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -154,5 +158,91 @@ func TestThePlanHasMoneyLeftAndTheAccountsDoNot(t *testing.T) {
 		if other := at(budgets.View{From: day(month, 1), To: day(month, 28)}); other.Short != nil {
 			t.Errorf("%v says %+v about the cash of today", month, other.Short)
 		}
+	}
+}
+
+// late is one late payment as a page names it.
+type late struct {
+	bill, day string
+	amount    money.Money
+}
+
+func lateOn(bill string, day time.Time, amount money.Money) late {
+	return late{bill: bill, day: day.Format(time.DateOnly), amount: amount.Abs()}
+}
+
+// lateOnBills are the late payments that Bills lists.
+func lateOnBills(t *testing.T, f *kerneltest.Fixture) map[late]recurring.Due {
+	t.Helper()
+	page, err := recurring.New(f.Kernel).Page(t.Context(), recurring.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[late]recurring.Due{}
+	for _, stretch := range page.Ahead {
+		for _, due := range stretch.Dues {
+			if due.State == recurring.Overdue {
+				out[lateOn(due.BillID, due.Day, due.Amount)] = due
+			}
+		}
+	}
+	return out
+}
+
+// Fix my finances began with insurance deductibles while an account was $1,820 overdrawn and three bills were late.
+// It names every overdrawn account and every late bill that Home and Bills name, and the steps stay in their order.
+func TestFixMyFinancesKnowsWhatIsUrgent(t *testing.T) {
+	overdrafts, lates := 0, 0
+	for seed := range uint64(250) {
+		f := pressed(t, seed)
+		about := fmt.Sprintf("household %d", seed)
+		plan, err := fixplan.New(f.Kernel).Page(t.Context())
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		if plan.Empty {
+			continue // Without an account the page only asks for one.
+		}
+		home, err := dashboard.New(f.Kernel).Page(t.Context(), dashboard.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		var below []string
+		homeLate, planLate, total := map[late]bool{}, map[late]bool{}, int64(0)
+		for _, need := range home.Needs {
+			switch need.Kind {
+			case dashboard.NeedOverdrawn:
+				below = append(below, fmt.Sprint(need.RecordID, need.Amount))
+			case dashboard.NeedBillLate:
+				homeLate[lateOn(need.RecordID, need.Day, need.Amount)] = true
+			}
+		}
+		var said []string
+		for _, o := range plan.Overdrawn {
+			said = append(said, fmt.Sprint(o.AccountID, o.By))
+		}
+		if !slices.Equal(said, below) {
+			t.Errorf("%s: Home has %v overdrawn, the plan %v", about, below, said)
+		}
+		for _, l := range plan.Late {
+			planLate[lateOn(l.BillID, l.Day, l.Amount)] = true
+			total += l.Amount.Amount
+		}
+		bills := lateOnBills(t, f)
+		if !maps.Equal(planLate, homeLate) || len(planLate) != len(bills) || len(planLate) != len(plan.Late) {
+			t.Errorf("%s: Home has %v late, Bills %v and the plan %v", about, homeLate, bills, planLate)
+		}
+		for l := range planLate {
+			if _, there := bills[l]; !there {
+				t.Errorf("%s: %v is not late on Bills", about, l)
+			}
+		}
+		if len(plan.Late) > 0 && plan.LateTotal.Amount.Amount != total { // all of them are in dollars
+			t.Errorf("%s: %v come to %v", about, plan.Late, plan.LateTotal)
+		}
+		overdrafts, lates = overdrafts+len(below), lates+len(planLate)
+	}
+	if overdrafts < 50 || lates < 100 {
+		t.Errorf("%d overdrawn accounts and %d late bills: this tests too little", overdrafts, lates)
 	}
 }

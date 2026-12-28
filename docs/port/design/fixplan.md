@@ -3,7 +3,7 @@
 Baseline: [pages/fixplan.md](../pages/fixplan.md). Issues: #401 (page), #402 (phone). Shared parts: [KIT.md](../KIT.md).
 
 ## 1. Question and kind
-**What should we do first, and how?** A **story**: the first step in a sentence, what it rests on with the button that does it, then the whole plan in order. On an ordinary day a person looks whether the step has changed. On a bad day, with a full card and nothing saved, they want one thing to do and no list of worries.
+**What should we do first, and how?** A **story**: the first step in a sentence, what it rests on with the button that does it, then the whole plan in order. On an ordinary day a person looks whether the step has changed. On a bad day, with a full card and nothing saved, they want one thing to do and no list of worries. Only what cannot wait stands before it: an account below zero and a bill that is late.
 
 **The border with Health: Health judges, this page acts.** There is no score, no grade and no "good" here. Where a figure is Health's, this page links to `/health?open=<word>`. The steps themselves happen on Debt, Accounts and Goals; this page opens them at the right place, filled in. It saves only what nobody can read from the records: the answers, and which plan.
 
@@ -27,9 +27,12 @@ From `Page.Steps[Page.Now]`. Bold amounts are `design.Figure`, in ink; the amoun
 | A question later on | Answer 1 question to see what comes next. |
 | Something is missing | Add the interest rate of Visa to see what comes next. / Add an exchange rate for **CHF** to see what comes next. / The next step needs one whole month of your spending. You can see it from **Jan 1**. |
 | The last Baby Step; everything done | What is left has no end: keep investing, and give. / All 9 steps are done. Look again when your pay, your debts or your family change. |
+| An account is overdrawn or a bill is late, whatever the step is | First settle what cannot wait. After that, step 1 is next: Cover your insurance deductibles. (everything done: the first sentence only) |
 | No account | No answer. The empty view (section 5). |
 
-**Links** under it (`Opening.Links`): **Visa was last checked Nov 17** → `/accounts?confirm=<id>`, when a balance the step rests on is old (`Page.Old`); not for view-only members. **No attention entries**: the page has one thing to say, and it is the answer.
+**Links** under it (`Opening.Links`): **Visa was last checked Nov 17** → `/accounts?confirm=<id>`, when a balance the step rests on is old (`Page.Old`); not for view-only members. 
+
+**What cannot wait comes first** (decided in round 8): `Opening.Attention` names the overdrawn accounts, the one that lacks the most first, and the late bills (`Page.Overdrawn`, `Page.Late`), before the first step. They are the ones that Home and Bills name (`dues.Book.Troubles`, `dues.Book.Late`), with their amounts: "Joint Checking is $1,820 overdrawn." with "Move money", "Gym membership of $45 was due Dec 3." with "Record payment" or, for a debt, "Pay"; view-only members get "Open". When these are more than three lines, the late bills share one: "3 bills are late, $543 together: Gym membership, Streaming & apps, Car insurance." with "See bills". Accounts that still do not fit are behind "2 more accounts are overdrawn". Nothing else is an attention entry, and the order of the steps does not change.
 
 ## 3. Wireframes
 360 px. A question; a step from the records; the drawers of a later step and of the plan. They were drawn before the path, which now stands above the step in place of the list.

@@ -43,6 +43,9 @@ var Copy = i18n.Catalog{
 		"web.fixplan.answer.lack.month":    "The next step needs one whole month of your spending. You can see it from {day}.",
 		"web.fixplan.answer.lack.spending": "Add what you spend to see what comes next.",
 		"web.fixplan.answer.noEnd":         "What is left has no end: keep investing, and give.",
+		"web.fixplan.answer.urgent":        "First settle what cannot wait.",
+		"web.fixplan.answer.urgent.then":   "After that, step {number} is next: {step}.",
+		"web.fixplan.urgent.bills":         "See bills",
 		"web.fixplan.answer.all":           "All {steps} steps are done. Look again when your pay, your debts or your family change.",
 
 		"web.fixplan.lack.balance":  "The balance of {account} cannot be worked out.",
@@ -207,6 +210,9 @@ var Copy = i18n.Catalog{
 		"web.fixplan.credit.note": "CashFlux has nothing to do with this site and earns nothing from it.",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.fixplan.urgent.late":      {One: "{count} bill is late, {amount}: {names}.", Other: "{count} bills are late, {amount} together: {names}."},
+		"web.fixplan.urgent.lateCount": {One: "{count} bill is late: {names}.", Other: "{count} bills are late: {names}."},
+		"web.fixplan.urgent.overdrawn": {One: "{count} more account is overdrawn", Other: "{count} more accounts are overdrawn"},
 		"web.fixplan.answer.ask":       {One: "Answer {count} question to see what comes first.", Other: "Answer {count} questions to see what comes first."},
 		"web.fixplan.answer.askNext":   {One: "Answer {count} question to see what comes next.", Other: "Answer {count} questions to see what comes next."},
 		"web.fixplan.answer.askOthers": {One: "The next step depends on a question nobody has answered yet.", Other: "The next step depends on {count} questions nobody has answered yet."},

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 )
 
@@ -26,9 +27,44 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		return Page{Today: book.Today, Empty: book.Empty, CanEdit: s.k.Allows(kernel.EditRecords), Plan: book.Plan, Plans: book.Plans,
-			Steps: book.Steps, Now: book.Now, Done: book.Done, Questions: book.Questions, Old: book.Old}, nil
+		page := Page{Today: book.Today, Empty: book.Empty, CanEdit: s.k.Allows(kernel.EditRecords), Plan: book.Plan, Plans: book.Plans,
+			Steps: book.Steps, Now: book.Now, Done: book.Done, Questions: book.Questions, Old: book.Old}
+		if page.Empty {
+			return page, nil
+		}
+		return page, page.urgent(r, now)
 	})
+}
+
+// urgent fills in what cannot wait for a step.
+func (p *Page) urgent(r kernel.Reader, now time.Time) error {
+	book, err := dues.Read(r, now)
+	if err != nil {
+		return err
+	}
+	troubles, err := book.Troubles(book.Today)
+	if err != nil {
+		return err
+	}
+	for _, t := range troubles {
+		if t.Kind == dues.Overdrawn {
+			p.Overdrawn = append(p.Overdrawn, Overdrawn{AccountID: t.Account.ID, Name: t.Account.Name, By: t.Amount})
+		}
+	}
+	if p.Late, err = book.Late(); err != nil {
+		return err
+	}
+	sum, err := kernel.NewSummer(r)
+	if err != nil {
+		return err
+	}
+	for _, late := range p.Late {
+		if err := sum.Add(late.Amount); err != nil {
+			return err
+		}
+	}
+	p.LateTotal = sum.Total()
+	return nil
 }
 
 func (s service) Answer(ctx context.Context, step StepKind, answer Answer) (kernel.Receipt, error) {
