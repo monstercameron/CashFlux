@@ -118,6 +118,9 @@ func monthKey(p goals.Proposal) string {
 	if p.Case == goals.ProposalNothing && !p.Debts.Amount.IsZero() {
 		key += ".debts"
 	}
+	if p.Case == goals.ProposalLacking && p.Lacking.Amount.IsZero() { // there is enough, but not where it is needed
+		return "web.goals.month.elsewhere"
+	}
 	return key
 }
 

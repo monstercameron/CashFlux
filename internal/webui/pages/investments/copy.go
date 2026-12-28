@@ -47,6 +47,7 @@ var pageWords = map[string]string{
 	"web.investments.answer.partial":   "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.investments.answer.noRate":    "Add an exchange rate for {currencies} to see what your investments are worth.",
 	"web.investments.answer.noneCount": "None of these accounts count in your totals.",
+	"web.investments.answer.noneOwned": "{name} has no investments of their own.",
 
 	"web.investments.rate":             "Add rate for {currencies}",
 	"web.investments.sep":              ", ",

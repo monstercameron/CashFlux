@@ -263,7 +263,7 @@ type Page struct {
 // Scopes are the filters that make sense for this household. A list with nothing to choose from is
 // empty.
 type Scopes struct {
-	// Members are those who own an investment account, with the Household as an entry without a name.
+	// Members are all members once one of them owns an investment account, also those without one, with the Household as an entry without a name.
 	// It is empty when there are fewer than two entries.
 	Members []Choice
 	// Groups are the household's groups with an investment account in them, in their own order.
@@ -291,6 +291,8 @@ const (
 	NoHoldings Way = "noHoldings"
 	// NoRates means that no account that counts has an exchange rate.
 	NoRates Way = "noRates"
+	// NoneOwned means that the member of the view owns no investment account and no part of one.
+	NoneOwned Way = "noneOwned"
 	// NoneCounted means that every account shown is left out of the household's totals by choice.
 	NoneCounted Way = "noneCounted"
 )

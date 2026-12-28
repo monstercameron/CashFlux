@@ -19,12 +19,19 @@ import (
 // firstWins is how many wins show until the person asks for all of them.
 const firstWins = 3
 
-// goingWell lists the wins. It is not there without any.
+// goingWell lists the wins. It is not there without any. They are those of the whole household, and in the view of
+// one member the heading says so.
 func (p *page) goingWell(context.Context) h.Node {
 	won := func(t *rx.Track) []notifications.Win { state, _ := p.wins.Get(t); return state.wins }
 	return h.If(func(t *rx.Track) bool { return len(won(t)) > 0 }, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.wins"), Limit: firstWins, Groups: func(t *rx.Track) []design.Group {
-			group := design.Group{ID: "wins", Title: i18n.T(ctx, "web.notifications.wins")}
+		title := func(t *rx.Track) string {
+			if p.rc.Query(t, design.MemberKey) != "" {
+				return i18n.T(ctx, "web.notifications.wins.household")
+			}
+			return i18n.T(ctx, "web.notifications.wins")
+		}
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Fn(title), Limit: firstWins, Groups: func(t *rx.Track) []design.Group {
+			group := design.Group{ID: "wins", Title: title(t)}
 			for _, win := range won(t) {
 				group.Rows = append(group.Rows, winRow(ctx, win))
 			}

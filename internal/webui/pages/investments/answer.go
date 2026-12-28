@@ -30,6 +30,8 @@ func answer(ctx context.Context, p investments.Page) []design.Sentence {
 	switch o.Way {
 	case investments.NoRates:
 		return []design.Sentence{design.Say("web.investments.answer.noRate", currencies(ctx, o.Worth.Missing))}
+	case investments.NoneOwned:
+		return []design.Sentence{design.Say("web.investments.answer.noneOwned", design.Word("name", p.Name))}
 	case investments.NoneCounted:
 		return []design.Sentence{design.Say("web.investments.answer.noneCount")}
 	}

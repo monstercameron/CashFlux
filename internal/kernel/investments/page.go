@@ -214,6 +214,8 @@ func (s scene) opening(out *Page) error {
 	}
 	o.Gain = gain.Total()
 	switch {
+	case len(s.shown) == 0 && s.view.MemberID != "" && s.view.MemberID != Household:
+		o.Way = NoneOwned
 	case len(s.counted) == 0:
 		o.Way = NoneCounted
 	case !out.Total.Complete() && len(ledger.Convertible(s.counted, s.rates)) == 0:

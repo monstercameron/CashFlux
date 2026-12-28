@@ -257,7 +257,7 @@ func TestScopes(t *testing.T) {
 		domain.AccountGroup{ID: "g1", Name: "Spending", Order: 1, AccountIDs: []string{"checking"}})
 	got := page(t, api, investments.View{GroupID: "g2"})
 	want := investments.Scopes{
-		Members:  []investments.Choice{{ID: "m1", Name: "ada"}, {ID: investments.Household}},
+		Members:  []investments.Choice{{ID: "m1", Name: "ada"}, {ID: "m3", Name: "Bo"}, {ID: "m2", Name: "Zed"}, {ID: investments.Household}},
 		Groups:   []investments.Choice{{ID: "g2", Name: "Later"}},
 		Accounts: []investments.Choice{{ID: "broker", Name: "The broker"}, {ID: "mine", Name: "The mine"}, {ID: "pension", Name: "The pension"}},
 	}
@@ -283,8 +283,11 @@ func TestAnAccountInPartsIsInTheViewOfEverybodyWithAPart(t *testing.T) {
 		if len(got.Accounts) != want {
 			t.Errorf("in the view of %s there are %d accounts, want %d", member, len(got.Accounts), want)
 		}
-		if n := len(got.Scopes.Members); n != 3 {
-			t.Errorf("%d members to choose from, want Ada, Bo and the household: %+v", n, got.Scopes.Members)
+		if none := got.Opening.Way == investments.NoneOwned; none != (want == 0) {
+			t.Errorf("in the view of %s the page says %s", member, got.Opening.Way)
+		}
+		if n := len(got.Scopes.Members); n != 4 {
+			t.Errorf("%d members to choose from, want all three and the household: %+v", n, got.Scopes.Members)
 		}
 	}
 }

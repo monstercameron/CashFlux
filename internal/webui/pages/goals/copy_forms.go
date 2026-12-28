@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var asideCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.month.free":       "{amount} is free after bills.",
 	"web.goals.month.lacking":    "{amount} is free after bills, {lacking} less than your goals need. The last ones get less.",
+	"web.goals.month.elsewhere":  "{amount} is free after bills, but too little of it is in the accounts where your goals save. Some get less.",
 	"web.goals.month.nothing":    "Your goals have what they need this month. You can still add more.",
 	"web.goals.month.noneFree":   "Nothing is free after bills.",
 	"web.goals.month.noGoals":    "No goal needs money now",

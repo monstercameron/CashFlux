@@ -92,8 +92,8 @@ func (b *books) scopes() (Scopes, error) {
 		return slices.ContainsFunc(relevant, func(a domain.Account) bool { return belongs(a, id) })
 	}
 	slices.SortStableFunc(members, func(x, y domain.Member) int { return compareNames(x.Name, y.Name) })
-	for _, member := range members {
-		if owns(member.ID) {
+	if slices.ContainsFunc(members, func(m domain.Member) bool { return owns(m.ID) }) {
+		for _, member := range members {
 			out.Members = append(out.Members, Choice{member.ID, member.Name})
 		}
 	}

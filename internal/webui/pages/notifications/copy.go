@@ -52,6 +52,7 @@ var Copy = i18n.Catalog{
 		"web.notifications.gone.text":         "Past alerts are in the history.",
 		"web.notifications.gone.open":         "Open history",
 		"web.notifications.wins":              "Going well",
+		"web.notifications.wins.household":    "Going well in the household",
 		"web.notifications.wins.goal":         "{goal} is fully saved",
 		"web.notifications.wins.worth":        "Your net worth passed {amount}",
 		"web.notifications.search":            "Search past alerts",

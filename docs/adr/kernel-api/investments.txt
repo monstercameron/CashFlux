@@ -28,6 +28,7 @@ const NoRates
 const NoShares
 const NoUnit
 const NoneCounted
+const NoneOwned
 const NotANumber
 const NotUsed
 const NoticeSplit
@@ -703,7 +704,7 @@ Unknownint
 Rows[]Sold
 }
 type Scopes struct {
-// Members are those who own an investment account, with the Household as an entry without a name.
+// Members are all members once one of them owns an investment account, also those without one, with the Household as an entry without a name.
 // It is empty when there are fewer than two entries.
 Members[]Choice
 // Groups are the household's groups with an investment account in them, in their own order.

@@ -119,7 +119,7 @@ type contents struct{ gone, empty, canEdit, counted, held, sold bool }
 func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		s := data(t)
-		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
+		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneOwned && s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
 			held: len(s.Mix.By) > 0, sold: len(s.Sales) > 0}
 	}, func(ctx context.Context, c contents) h.Node {
 		switch {

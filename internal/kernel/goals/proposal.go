@@ -36,12 +36,13 @@ type sharing struct {
 
 func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 	p := &sharing{in: in, left: map[string]int64{}, out: Proposal{Plan: Plan{ID: asked.ID, Stamps: map[string]kernel.Stamp{}}}}
-	accounts := in.Holders()
+	whose := in.money(asked.MemberID)
+	accounts := within(in.Holders(), whose)
 	for _, a := range accounts {
 		p.left[a.ID] = a.Free.Amount
 	}
 	var err error
-	if p.out.Free, _, err = in.FreeForGoals(in.money(asked.MemberID)); err != nil {
+	if p.out.Free, _, err = in.FreeForGoals(whose); err != nil {
 		return p.out, err
 	}
 	p.free = p.out.Free.Amount.Amount
@@ -57,7 +58,7 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 		if _, pays := in.Debt(g.Goal); pays {
 			continue
 		}
-		if places[i], err = in.placeFor(g); err != nil {
+		if places[i], err = in.placeFor(g, whose); err != nil {
 			return p.out, err
 		}
 		// What a person typed stays as it is, so the others get what is left after it.
@@ -92,7 +93,7 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 		short = short || row.Less
 		p.out.Rows = append(p.out.Rows, row)
 	}
-	if err := p.roundUp(rows, places, asked, k); err != nil {
+	if err := p.roundUp(rows, asked, k); err != nil {
 		return p.out, err
 	}
 	if p.out.Debts, err = in.sum(debts...); err != nil {
@@ -115,10 +116,16 @@ func (p *sharing) debt(g goalplan.Goal, asked ProposalAsk) (Proposed, bool, erro
 	return Proposed{GoalID: g.ID, Goal: g.Name, Currency: g.TargetAmount.Currency, ToGo: ptr(g.ToGo), Pays: pays, Asks: asks}, true, nil
 }
 
-// placeFor picks the account for a goal, or nil when there is none.
-func (in look) placeFor(g goalplan.Goal) (*saving.Account, error) {
+// within keeps the accounts of a view.
+func within(accounts []saving.Account, view saving.View) []saving.Account {
+	return slices.DeleteFunc(accounts, func(a saving.Account) bool { return view.Account != nil && !view.Account(a.ID) })
+}
+
+// placeFor picks the account of a view for a goal, or nil when there is none: nobody sets the money of another
+// person aside from the view of one.
+func (in look) placeFor(g goalplan.Goal, view saving.View) (*saving.Account, error) {
 	accounts, err := in.likeliest(g)
-	if err != nil || len(accounts) == 0 {
+	if accounts = within(accounts, view); err != nil || len(accounts) == 0 {
 		return nil, err
 	}
 	return &accounts[0], nil
@@ -240,18 +247,23 @@ func (p *sharing) stamp(goalID, accountID string) error {
 	return err
 }
 
-// roundUp adds what came together by rounding up, when it is still free after everything else.
-func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked ProposalAsk, k today) error {
+// roundUp adds what came together by rounding up, when it is still free after everything else. It is the household's,
+// so it goes to the account that SetAsideAll picks, whoever looks.
+func (p *sharing) roundUp(rows []goalplan.Goal, asked ProposalAsk, k today) error {
 	rule, amount, _, missing, err := p.in.roundUpFor(k)
 	if err != nil || amount == nil {
 		return err
 	}
 	i := slices.IndexFunc(rows, func(g goalplan.Goal) bool { return g.ID == rule.TargetGoalID })
-	if i < 0 || places[i] == nil {
+	if i < 0 {
 		return nil
 	}
-	there, err := p.in.Rates.Convert(*amount, places[i].Currency)
-	if err != nil || !there.IsPositive() || there.Amount > p.left[places[i].ID] {
+	place, err := p.in.placeFor(rows[i], saving.View{})
+	if err != nil || place == nil {
+		return err
+	}
+	there, err := p.in.Rates.Convert(*amount, place.Currency)
+	if err != nil || !there.IsPositive() || there.Amount > p.left[place.ID] {
 		return nil
 	}
 	if value, err := p.in.Value(there); err != nil || value != nil && value.Amount > p.free {
@@ -263,7 +275,7 @@ func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked 
 	}
 	p.out.Plan.RoundUp = amount
 	p.given = append(p.given, *amount)
-	return p.stamp(rows[i].ID, places[i].ID)
+	return p.stamp(rows[i].ID, place.ID)
 }
 
 func (p *sharing) finish(needs []money.Money, short, wanting bool, accounts int) (Proposal, error) {
@@ -403,7 +415,7 @@ func (s service) roundUpOf(tx *kernel.Tx, plan Plan) (*SetAside, storedRule, []s
 		return nil, rule, nil, fmt.Errorf("%w (the round-ups)", kernel.ErrConflict)
 	}
 	g, _ := in.Goal(rule.TargetGoalID)
-	place, err := in.placeFor(g)
+	place, err := in.placeFor(g, saving.View{})
 	if err != nil {
 		return nil, rule, nil, err
 	}

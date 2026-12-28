@@ -16,7 +16,9 @@ func TestTheViewOfAMemberHoldsTheirsAndTheHouseholds(t *testing.T) {
 	june := on(2026, 6, 30)
 	anns := wish("ann's", june)
 	anns.OwnerID, anns.Scope = "ann", domain.ScopeIndividual
-	f, area := household(t, anns, wish("ours", june))
+	ours := wish("ours", june)
+	ours.AccountID = "ann-cash" // Ann keeps the shared money, and Ben sets theirs aside elsewhere.
+	f, area := household(t, anns, ours)
 	kerneltest.Seed(t, f, kernel.Accounts,
 		domain.Account{ID: "ann-cash", Name: "Ann", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: "ann", Scope: domain.ScopeIndividual, OpeningBalance: usd(110000)},
 		domain.Account{ID: "ben-cash", Name: "Ben", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: "ben", Scope: domain.ScopeIndividual, OpeningBalance: usd(7000)})
@@ -37,5 +39,10 @@ func TestTheViewOfAMemberHoldsTheirsAndTheHouseholds(t *testing.T) {
 		proposal := propose(t, area, ProposalAsk{MemberID: member})
 		same(t, "what is free for "+member, proposal.Free.Amount, usd(want.has))
 		same(t, "goals proposed for "+member, len(proposal.Rows), want.goals)
+		for _, row := range proposal.Rows {
+			if other := map[string]string{"ann": "ben-cash", "ben": "ann-cash"}[member]; row.AccountID == other {
+				t.Errorf("%s would set aside the money in %s", member, other)
+			}
+		}
 	}
 }

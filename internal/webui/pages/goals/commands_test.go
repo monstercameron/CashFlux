@@ -55,8 +55,13 @@ func TestSetAsideNothing(t *testing.T) {
 		"The last ones get less.":                 goals.ProposalLacking,
 		"You can still add more.":                 goals.ProposalNothing,
 	} {
-		open(t, "/goals?open=aside", func(f *fake) { f.propose = func(p *goals.Proposal) { p.Case = kind } }).drawerSays(want)
+		open(t, "/goals?open=aside", func(f *fake) {
+			f.propose = func(p *goals.Proposal) { p.Case, p.Lacking = kind, kernel.Total{Amount: usd(80_00)} }
+		}).drawerSays(want)
 	}
+	open(t, "/goals?open=aside", func(f *fake) {
+		f.propose = func(p *goals.Proposal) { p.Case, p.Lacking = goals.ProposalLacking, kernel.Total{Amount: usd(0)} }
+	}).drawerSays("too little of it is in the accounts where your goals save. Some get less.")
 	open(t, "/goals?open=aside", func(f *fake) { f.propose = func(p *goals.Proposal) { p.Rows = nil } }).drawerSays("No goal needs money now")
 }
 
