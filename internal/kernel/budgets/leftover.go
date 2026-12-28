@@ -115,6 +115,9 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if err != nil {
 		return fail(err)
 	}
+	if memberID, err = in.member(r, memberID); err != nil {
+		return fail(err)
+	}
 	in.day = in.lastMonth()
 	rule, err := leftoverRule(r)
 	if err != nil {
@@ -325,6 +328,10 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 
 func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.moveLeftover", func(tx *kernel.Tx) error {
+		var err error
+		if move.MemberID, err = s.whose(tx, move.MemberID); err != nil {
+			return err
+		}
 		now, to, err := s.leftover(tx, move.MemberID)
 		if err != nil {
 			return err
@@ -395,6 +402,10 @@ func (s service) SkipLeftover(ctx context.Context, memberID string, month time.T
 			problems.Add("month", ProblemMonths)
 			return problems.Err()
 		}
-		return setHandledMonth(tx, memberID, month)
+		of, err := s.whose(tx, memberID)
+		if err != nil {
+			return err
+		}
+		return setHandledMonth(tx, of, month)
 	})
 }

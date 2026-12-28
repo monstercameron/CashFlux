@@ -422,3 +422,25 @@ func TestUnfundedRaiseDoesNotCreateNextMonthIncome(t *testing.T) {
 		t.Errorf("after funded $100 move, January CarriedIn = %v, want conserved %v", afterMove.CarriedIn.Amount, before.CarriedIn.Amount)
 	}
 }
+
+// The flex method shows everybody the page of the household, also under an address that names a member. What is moved
+// or skipped there is the household's.
+func TestLeftoverUnderFlexIsTheHouseholds(t *testing.T) {
+	for _, member := range []string{"ana", "gone"} {
+		_, api := withLeftover(t, 100000)
+		if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+			t.Fatal(err)
+		}
+		if was := leftover(t, api, member); !was.Due || !reflect.DeepEqual(was, leftover(t, api, "")) {
+			t.Errorf("%s is told %+v", member, was)
+		}
+		if _, err := api.SkipLeftover(t.Context(), member, date(time.February, 1)); err != nil {
+			t.Fatal(err)
+		}
+		for _, who := range []string{member, ""} {
+			if leftover(t, api, who).Due {
+				t.Errorf("skipped by %s, and %q is asked again", member, who)
+			}
+		}
+	}
+}

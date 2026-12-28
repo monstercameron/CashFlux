@@ -39,7 +39,11 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		all, _ = split(budgeting.ViewBudgets(all, ask.MemberID), func(b domain.Budget) bool { return p.figures.Period.Own(b).Begun(b) })
+		member, err := in.member(r, ask.MemberID)
+		if err != nil {
+			return CoverOffer{}, err
+		}
+		all, _ = split(budgeting.ViewBudgets(all, member), func(b domain.Budget) bool { return p.figures.Period.Own(b).Begun(b) })
 		needs, err := p.needs(r, all, ask)
 		if err != nil {
 			return CoverOffer{}, err

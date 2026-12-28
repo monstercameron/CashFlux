@@ -174,6 +174,15 @@ func (c calendar) member(r kernel.Reader, id string) (string, error) {
 	return id, nil
 }
 
+// whose is member for a command that has read nothing yet. What a person does holds for the view that they saw.
+func (s service) whose(r kernel.Reader, id string) (string, error) {
+	in, err := s.view(r, time.Time{})
+	if err != nil {
+		return "", err
+	}
+	return in.member(r, id)
+}
+
 // measured evaluates a budget for a page or a drawer. The period before counts only when the records have all
 // of it.
 func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.ViewBudget {

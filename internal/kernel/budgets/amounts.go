@@ -156,7 +156,11 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	if err != nil {
 		return fail(err)
 	}
-	budgets, overlays, err := in.adjustable(budgeting.ViewBudgets(all, adjustment.MemberID), figures, adjustment.ForGood)
+	member, err := in.member(r, adjustment.MemberID)
+	if err != nil {
+		return fail(err)
+	}
+	budgets, overlays, err := in.adjustable(budgeting.ViewBudgets(all, member), figures, adjustment.ForGood)
 	if err != nil {
 		return fail(err)
 	}
