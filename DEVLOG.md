@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, waiting, commas and the first words
+
+A comma is read by one rule in every language now (rule in ADR 0002). The proof that a number which was readable before
+stays the same is what made it safe to use the Spanish rule in English; only "1,234" with more than two decimals needs
+words. The new test asks one thing: is any way of writing a number read as another one without a note? A race in Allocate
+showed only when a browser typed key by key; tests that fill a field at once cannot see it. A message still hides what
+lies behind it until one scrolls. The page does not move for it: somebody who ticks down a list would hit the wrong row.
+
 ## 2026-12-28: round 8, decisions belong in the kernel
 
 A failed conversion is not zero: `TrailingMonthly` names what is missing, and whoever uses it says nothing rather than
