@@ -38,21 +38,6 @@ func WithBehind(list []Bill, accounts []domain.Account, behind Behind) ([]Bill, 
 	return Sorted(list, more), nil
 }
 
-// Sorted returns several lists of bills as one, soonest first.
-func Sorted(lists ...[]Bill) []Bill {
-	out := slices.Concat(lists...)
-	slices.SortStableFunc(out, func(a, b Bill) int {
-		switch {
-		case billLess(a, b):
-			return -1
-		case billLess(b, a):
-			return 1
-		}
-		return 0
-	})
-	return out
-}
-
 // Left returns bills with what is still to be paid of each. Without rest they stay as they are.
 func Left(list []Bill, rest Rest) ([]Bill, error) {
 	if rest == nil {
@@ -81,7 +66,7 @@ const maxOverdue = 600
 func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time, rates currency.Rates) ([]Bill, error) {
 	payers := PayersOf(accounts, recurring, rates)
 	var late []Bill
-	yesterday := dateOnly(today).AddDate(0, 0, -1)
+	yesterday := dateutil.CalendarDayUTC(today).AddDate(0, 0, -1)
 	for _, item := range recurring {
 		if txnclassify.PaysArchived(item, accounts) {
 			continue
@@ -138,7 +123,7 @@ func attachDebt(accounts []domain.Account, recurring []domain.Recurring, payers 
 	}
 	combined := make([]Bill, 0, len(late))
 	for _, a := range accounts {
-		if a.Archived || a.Class != domain.ClassLiability || !asks(a) {
+		if !billed(a) {
 			continue
 		}
 		var orig time.Time
@@ -150,18 +135,11 @@ func attachDebt(accounts []domain.Account, recurring []domain.Recurring, payers 
 				continue
 			}
 			if NextDue(a.DueDayOfMonth, dateutil.MonthStart(day)).Equal(day) {
-				combined = append(combined, Bill{
-					AccountID: a.ID,
-					Name:      a.Name,
-					Amount:    a.PaymentOn(day).Abs(),
-					DueDate:   day,
-				})
+				combined = append(combined, ofDebt(a, day, day)) // it goes again below
 			}
 		}
 	}
-	combined = append(combined, late...)
-	combined = Sorted(combined)
-	combined = DedupeObligations(payers.Merge(combined), recurring)
+	combined = DedupeObligations(payers.Merge(Sorted(combined, late)), recurring)
 	return slices.DeleteFunc(combined, func(bill Bill) bool {
 		_, isRecurring := RecurringIDFromAccount(bill.AccountID)
 		return !isRecurring

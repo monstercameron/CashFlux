@@ -42,7 +42,7 @@ func MarkSkipped(raw, billID string, due, at time.Time) (string, error) {
 func Skipped(at int64) bool { return at < 0 }
 
 func deal(raw, billID string, due time.Time, at int64) (string, error) {
-	paid, err := readPaid(raw)
+	paid, err := Paid(raw)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +56,7 @@ func deal(raw, billID string, due time.Time, at int64) (string, error) {
 
 // IsPaid returns a function that looks up due dates in the stored list.
 func IsPaid(raw string) (func(billID string, due time.Time) bool, error) {
-	paid, err := readPaid(raw)
+	paid, err := Paid(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,8 @@ func IsPaid(raw string) (func(billID string, due time.Time) bool, error) {
 	}, nil
 }
 
-func readPaid(raw string) (map[string]int64, error) {
+// Paid reads the list stored at PaidKey. raw is empty when nothing is stored yet.
+func Paid(raw string) (map[string]int64, error) {
 	paid := map[string]int64{}
 	if raw == "" {
 		return paid, nil

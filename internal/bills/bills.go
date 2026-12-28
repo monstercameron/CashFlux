@@ -11,8 +11,8 @@
 package bills
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -69,10 +69,10 @@ func (b Bill) Named() time.Time {
 
 // ofItem is one payment of a recurring item as a bill.
 func ofItem(r domain.Recurring, p domain.Payment, now time.Time) Bill {
-	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.AmountOn(p.Scheduled).Abs(), DueDate: dateOnly(p.Day),
-		DaysUntil: daysBetween(now, p.Day), Autopay: r.Autopay}
+	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.AmountOn(p.Scheduled).Abs(), DueDate: dateutil.CalendarDayUTC(p.Day),
+		DaysUntil: dateutil.DaysBetween(now, p.Day), Autopay: r.Autopay}
 	if !p.Day.Equal(p.Scheduled) {
-		b.Scheduled = dateOnly(p.Scheduled)
+		b.Scheduled = dateutil.CalendarDayUTC(p.Scheduled)
 	}
 	return b
 }
@@ -82,6 +82,19 @@ func ofItem(r domain.Recurring, p domain.Payment, now time.Time) Bill {
 // liability-statement bill (which carries a real account id).
 func RecurringIDFromAccount(accountID string) (string, bool) {
 	return strings.CutPrefix(accountID, recurringAccountPrefix)
+}
+
+// RecurringBill is what a recurring item is called among bills.
+func RecurringBill(recurringID string) string { return recurringAccountPrefix + recurringID }
+
+// ofDebt is the payment that a debt asks for on a day as a bill.
+func ofDebt(debt domain.Account, due, now time.Time) Bill {
+	return Bill{AccountID: debt.ID, Name: debt.Name, Amount: debt.PaymentOn(due).Abs(), DueDate: due, DaysUntil: dateutil.DaysBetween(now, due)}
+}
+
+// billed reports whether an account is a debt in use that has a payment of its own to list.
+func billed(account domain.Account) bool {
+	return !account.Archived && account.Class == domain.ClassLiability && asks(account)
 }
 
 // obligationKey is what an account bill and a recurring item share when they are the same bill.
@@ -186,25 +199,11 @@ func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 func Upcoming(accounts []domain.Account, now time.Time) []Bill {
 	var out []Bill
 	for _, a := range accounts {
-		if a.Archived || a.Class != domain.ClassLiability {
-			continue
+		if billed(a) {
+			out = append(out, ofDebt(a, NextDue(a.DueDayOfMonth, now), now))
 		}
-		if a.DueDayOfMonth <= 0 || a.MinPayment.Amount == 0 {
-			continue
-		}
-		due := NextDue(a.DueDayOfMonth, now)
-		out = append(out, Bill{
-			AccountID: a.ID,
-			Name:      a.Name,
-			Amount:    a.PaymentOn(due).Abs(),
-			DueDate:   due,
-			DaysUntil: daysBetween(now, due),
-		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return billLess(out[i], out[j])
-	})
-	return out
+	return Sorted(out)
 }
 
 // UpcomingAll returns account-derived bills plus negative recurring cash flows
@@ -220,26 +219,14 @@ func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now ti
 		if r.ID == "" || r.Label == "" {
 			continue
 		}
-		next, ok := byDay(r).NextPayment(dateOnly(now))
+		next, ok := byDay(r).NextPayment(dateutil.CalendarDayUTC(now))
 		if !ok {
 			continue
 		}
 		out = append(out, ofItem(r, next, now))
 	}
 	out = PayersOf(accounts, recurring, rates).Merge(out)
-	// One merge rule for the whole app (C340). This function used to run its own
-	// dedupe with the OPPOSITE survivor — it dropped the recurring flow and kept
-	// the liability's statement row — so /bills and the recurring agenda disagreed
-	// about which of the two identities a merged obligation wears, and only one of
-	// them recorded what it had absorbed. DedupeObligations keeps the household's
-	// own flow (its label, its posting mode, the schedule "mark paid" advances)
-	// and records the liability in AnchorAccountID, so the merged row keeps both
-	// identities' capabilities and can say what it covers.
-	out = DedupeObligations(out, recurring)
-	sort.Slice(out, func(i, j int) bool {
-		return billLess(out[i], out[j])
-	})
-	return out
+	return Sorted(DedupeObligations(out, recurring))
 }
 
 // Identities returns every id this bill's occurrence may have been recorded
@@ -256,17 +243,19 @@ func (b Bill) Identities() []string {
 	return []string{b.AccountID, b.AnchorAccountID}
 }
 
-func billLess(a, b Bill) bool {
-	if !a.DueDate.Equal(b.DueDate) {
-		return a.DueDate.Before(b.DueDate)
-	}
-	return a.AccountID < b.AccountID
+// Sorted returns several lists of bills as one, soonest first.
+func Sorted(lists ...[]Bill) []Bill {
+	out := slices.Concat(lists...)
+	slices.SortStableFunc(out, func(a, b Bill) int {
+		return cmp.Or(a.DueDate.Compare(b.DueDate), cmp.Compare(a.AccountID, b.AccountID))
+	})
+	return out
 }
 
 // byDay returns an item with its next due date as a plain day.
 func byDay(r domain.Recurring) domain.Recurring {
 	if !r.NextDue.IsZero() {
-		r.NextDue = dateOnly(r.NextDue)
+		r.NextDue = dateutil.CalendarDayUTC(r.NextDue)
 	}
 	return r
 }
@@ -287,10 +276,6 @@ func NextDue(dueDay int, from time.Time) time.Time {
 		cand = time.Date(ny, nm, clampDay(ny, nm, dueDay), 0, 0, 0, 0, time.UTC)
 	}
 	return cand
-}
-
-func dateOnly(t time.Time) time.Time {
-	return dateutil.CalendarDayUTC(t)
 }
 
 // clampDay limits day to the number of days in the given month.
@@ -319,10 +304,4 @@ func daysInMonth(year int, month time.Month) int {
 	default:
 		return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 	}
-}
-
-// daysBetween returns the whole-day difference between the calendar dates of from
-// and to (positive when to is later).
-func daysBetween(from, to time.Time) int {
-	return dateutil.DaysBetween(from, to)
 }

@@ -3,8 +3,6 @@
 package bills
 
 import (
-	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +15,7 @@ import (
 // BookingID identifies the booking of one due date of a recurring item. The ids of its
 // transactions follow from it, so two devices that book the same due date make the same records.
 func BookingID(recurringID string, due time.Time) string {
-	var buf [64]byte
-	b := append(buf[:0], "recurring:"...)
-	b = strconv.AppendQuote(b, recurringID)
-	b = append(b, ':')
-	b = due.AppendFormat(b, dateutil.Layout)
-	return string(b)
+	return occurrence("recurring:", recurringID, due)
 }
 
 // BookedPrefix is what every BookedKey begins with.
@@ -31,8 +24,12 @@ const BookedPrefix = "recurring-occurrence:recurring:"
 // BookedKey is where the app remembers that it has booked a due date. It stays when the
 // transactions are edited or deleted, so the due date is never booked again.
 func BookedKey(recurringID string, due time.Time) string {
+	return occurrence(BookedPrefix, recurringID, due)
+}
+
+func occurrence(prefix, recurringID string, due time.Time) string {
 	var buf [96]byte
-	b := append(buf[:0], BookedPrefix...)
+	b := append(buf[:0], prefix...)
 	b = strconv.AppendQuote(b, recurringID)
 	b = append(b, ':')
 	b = due.AppendFormat(b, dateutil.Layout)
@@ -58,9 +55,6 @@ func BookedOf(key string) (recurringID string, due time.Time, ok bool) {
 	return recurringID, due, err == nil && BookedKey(recurringID, due) == key
 }
 
-// RecurringBill is what a recurring item is called among bills.
-func RecurringBill(recurringID string) string { return "recurring:" + recurringID }
-
 // SettledBy returns the question whether nothing is left to do about a due date of a bill: somebody
 // marked it as paid, a transaction was matched to it, or the app has booked it. marked is read with
 // Paid, links are all links of the household, and booked says whether something is stored at a
@@ -80,16 +74,4 @@ func SettledBy(marked map[string]int64, links []domain.TxnLink, booked func(key 
 		}
 		return booked(BookedKey(item, due))
 	}
-}
-
-// Paid reads the list stored at PaidKey. raw is empty when nothing is stored yet.
-func Paid(raw string) (map[string]int64, error) {
-	paid := map[string]int64{}
-	if raw == "" {
-		return paid, nil
-	}
-	if err := json.Unmarshal([]byte(raw), &paid); err != nil {
-		return nil, fmt.Errorf("bills: read what is paid: %w", err)
-	}
-	return paid, nil
 }

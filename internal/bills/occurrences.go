@@ -4,7 +4,6 @@ package bills
 
 import (
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -25,14 +24,8 @@ import (
 // occurrences of one bill are distinct items. Iteration is bounded so a
 // degenerate imported schedule cannot loop forever.
 //
-// The result is ALWAYS deduped (DedupeObligations): a liability's own statement
-// bill and the monthly recurring flow the household created to pay it are one
-// real payment, and every surface that projects a window — the bills calendar,
-// the pay-ahead planner, the payday preflight — was listing both. That inflated
-// "Total due soon" to $8,814.00, the upcoming counts, and the calendar badges
-// (V-sweep C340). Deduping here rather than at the call sites is the point:
-// three of the four callers had simply forgotten to, and a correctness rule a
-// caller can forget is not a rule.
+// Duplicates are removed (DedupeObligations): the statement of a debt and the monthly item that pays it are
+// one payment, and no caller has to think of it.
 func OccurrencesWithin(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time, rates currency.Rates) []Bill {
 	return Within(DedupeObligations(occurrencesRaw(accounts, recurring, now, until, rates), recurring), now, until)
 }
@@ -51,10 +44,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 	end := dateutil.CalendarDayUTC(until)
 	var out []Bill
 	for _, a := range accounts {
-		if a.Archived || a.Class != domain.ClassLiability {
-			continue
-		}
-		if a.DueDayOfMonth <= 0 || a.MinPayment.Amount == 0 {
+		if !billed(a) {
 			continue
 		}
 		first := NextDue(a.DueDayOfMonth, now)
@@ -64,17 +54,11 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 			}
 		}
 		for due, i := first, 0; !due.After(end) && i < 120; i++ {
-			out = append(out, Bill{
-				AccountID: a.ID,
-				Name:      a.Name,
-				Amount:    a.PaymentOn(due).Abs(),
-				DueDate:   due,
-				DaysUntil: daysBetween(now, due),
-			})
+			out = append(out, ofDebt(a, due, now))
 			due = NextDue(a.DueDayOfMonth, due.AddDate(0, 0, 1))
 		}
 	}
-	start := dateOnly(now)
+	start := dateutil.CalendarDayUTC(now)
 	for _, r := range recurring {
 		if r.Paused || !r.Amount.IsNegative() || r.ID == "" || r.Label == "" || txnclassify.PaysArchived(r, accounts) {
 			continue
@@ -87,8 +71,5 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 			out = append(out, ofItem(r, p, now))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return billLess(out[i], out[j])
-	})
-	return PayersOf(accounts, recurring, rates).Merge(out)
+	return PayersOf(accounts, recurring, rates).Merge(Sorted(out))
 }

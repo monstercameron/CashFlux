@@ -77,7 +77,7 @@ func payersOf(accounts []domain.Account, items []domain.Recurring, stand func(de
 			continue
 		}
 		slices.SortFunc(items, func(a, b domain.Recurring) int { return a.NextDue.Compare(b.NextDue) })
-		p.covers[id] = cover{from: dateutil.MonthStart(dateOnly(items[0].NextDue)), items: items}
+		p.covers[id] = cover{from: dateutil.MonthStart(dateutil.CalendarDayUTC(items[0].NextDue)), items: items}
 	}
 	return p
 }
@@ -106,9 +106,9 @@ func Covers(paid, payment int64, left int) bool {
 func meant(items []domain.Recurring, debt domain.Account, rates currency.Rates) bool {
 	saved, known := time.Time{}, true
 	for _, item := range items {
-		since := dateOnly(item.CreatedAt)
+		since := dateutil.CalendarDayUTC(item.CreatedAt)
 		if n := len(item.PastAmounts); n > 0 {
-			since = dateOnly(item.PastAmounts[n-1].Until).AddDate(0, 0, 1)
+			since = dateutil.CalendarDayUTC(item.PastAmounts[n-1].Until).AddDate(0, 0, 1)
 		} else if item.CreatedAt.IsZero() {
 			known = false
 		}
@@ -130,7 +130,7 @@ func meant(items []domain.Recurring, debt domain.Account, rates currency.Rates) 
 		if n == 0 {
 			return false
 		}
-		raised := dateOnly(debt.PastPayments[n-1].Until).AddDate(0, 0, 1)
+		raised := dateutil.CalendarDayUTC(debt.PastPayments[n-1].Until).AddDate(0, 0, 1)
 		return raised.After(saved) && did(debt.MinPayment, rates.On(raised))
 	}
 	var tables []currency.Rates
