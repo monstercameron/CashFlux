@@ -6364,7 +6364,7 @@
 		"web.reports.tax.yearAtScaled": "Impuestos del año al {rate} (proyectados desde {passed} de {days} días)",
 		"web.reports.tax.yearScaled": "Impuestos del año (proyectados desde {passed} de {days} días)",
 		"web.reports.than.byDay": "a estas alturas de {name}",
-		"web.reports.than.dates": "en los días del {from} al {to}",
+		"web.reports.than.dates": "en los días desde {from} hasta {to}",
 		"web.reports.than.in": "en {name}",
 		"web.reports.than.year": "un año antes",
 		"web.reports.time.days": "{from} a {to}",
