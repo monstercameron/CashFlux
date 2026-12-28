@@ -52,6 +52,15 @@ type Options struct {
 	Switched *Switched
 }
 
+// CannotSave reports whether the window cannot save at the moment, for the messages after a change. It is
+// nil for an app that saves nothing by itself.
+func (o *Options) CannotSave() rx.Getter[bool] {
+	if o == nil || o.Status == nil {
+		return nil
+	}
+	return func(t *rx.Track) bool { return o.Status(t).State != settings.SavingQuiet }
+}
+
 // Switched is the one-time notice shown on the first start after switching from the earlier CashFlux.
 type Switched struct {
 	Offer rx.Getter[bool]

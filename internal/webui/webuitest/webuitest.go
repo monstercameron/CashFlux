@@ -32,6 +32,8 @@ const patience = 10 * time.Second
 type App struct {
 	*kerneltest.Fixture
 	commits *design.Commits
+	// CannotSave is design.Runtime.CannotSave.
+	CannotSave rx.Getter[bool]
 	// Visit is wired into design.Runtime.Visit for tests that verify visit-on-mount flows.
 	Visit func(context.Context, func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
 }
@@ -131,7 +133,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(), Days: a.commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
-				Visit:   a.Visit,
+				Visit:   a.Visit, CannotSave: a.CannotSave,
 			})
 		}),
 	)

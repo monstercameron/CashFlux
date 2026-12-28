@@ -52,6 +52,9 @@ type Runtime struct {
 	singleKey *storage.StoredSignal[bool]
 	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
 	keys *keyHold
+	// CannotSave reports that this window cannot save at the moment, so that no message says that a change is
+	// saved. Nil means that it always can.
+	CannotSave rx.Getter[bool]
 	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
 	// visits on mount.
 	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
@@ -71,6 +74,7 @@ func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.keys = &keyHold{}
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	r.app = ctx
+	r.followSaving(ctx)
 	return ctx
 }
 

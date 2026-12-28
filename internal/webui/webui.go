@@ -126,14 +126,15 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 		app.WithSetup(func(ctx context.Context) context.Context {
 			ctx = design.Provide(shell.WithMotion(ctx), &design.Runtime{
-				Kernel:  host.Kernel,
-				Commits: commits.Version(),
-				Alerts:  commits.Alerts(),
-				Days:    commits.Days(),
-				Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
-				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
-				Visit:   o.Visit,
-				Helper:  o.Helper,
+				Kernel:     host.Kernel,
+				Commits:    commits.Version(),
+				Alerts:     commits.Alerts(),
+				Days:       commits.Days(),
+				Problem:    func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
+				Notices:    func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
+				CannotSave: o.Saving.CannotSave(),
+				Visit:      o.Visit,
+				Helper:     o.Helper,
 			})
 			if o.made != nil {
 				o.made(ctx)

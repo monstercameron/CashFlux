@@ -229,7 +229,12 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 		toast.OnAction = func() { c.undo(receipt) }
 	}
 	c.runtime.Toasts.Dismiss("failed")
-	c.runtime.Toasts.Show(toast)
+	c.runtime.Toasts.showWhile(func() widgets.Toast {
+		if receipt.Changed() && c.runtime.cannotSave() {
+			return notKept(c.runtime.app, toast, notes)
+		}
+		return toast
+	})
 }
 
 // collapseTileNotices extracts multiple studio.notice.tile notices into a count so deleting a

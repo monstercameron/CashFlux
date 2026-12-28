@@ -123,3 +123,38 @@ func TestSuccessDismissesLingeringFailedToast(t *testing.T) {
 	s.WaitFor("success toast", func() bool { return strings.Contains(s.Text(), "Your data comes from the backup now") })
 	s.WaitFor("error toast dismissed", func() bool { return !strings.Contains(s.Text(), "The file is damaged") })
 }
+
+// A window that cannot save must not say "Changes saved" beside the warning about it. Often it finds out
+// only by trying to save that very change, and it can work again later.
+func TestNothingIsCalledSavedWhileTheWindowCannotSave(t *testing.T) {
+	stuck := rx.New(false)
+	app := webuitest.New(t)
+	app.CannotSave = stuck.Get
+	changed := kernel.Receipt{Changes: []kernel.Change{{Table: "accounts", ID: "visa"}}, OnlyNow: true}
+	s := draw(t, app, func(ctx context.Context) h.Node {
+		command := design.NewCommand(ctx)
+		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Save"), OnClick: func() {
+			command.Run(design.RunOpts{Do: func(context.Context) (kernel.Receipt, error) { return changed, nil }, Done: kit.Lit("Changes saved")})
+		}})
+	})
+	says := func(want, not string) {
+		t.Helper()
+		s.WaitFor(want, func() bool { return strings.Contains(s.Text(), want) })
+		if strings.Contains(s.Text(), not) {
+			t.Errorf("it also says %q: %q", not, s.Text())
+		}
+		for _, stays := range []string{"You can only undo it from this message.", "Undo"} {
+			if !strings.Contains(s.Text(), stays) {
+				t.Errorf("%q is missing in %q", stays, s.Text())
+			}
+		}
+	}
+	s.Press("button", "Save")
+	says("Changes saved", "not saved")
+	stuck.Set(true)
+	says("Changed, but not saved", "Changes saved")
+	s.Press("button", "Save")
+	says("Changed, but not saved", "Changes saved")
+	stuck.Set(false)
+	says("Changes saved", "not saved")
+}

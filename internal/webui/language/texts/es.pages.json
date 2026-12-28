@@ -8884,6 +8884,8 @@
 		"web.trend.tooFew": "Todavía no hay nada que comparar. La línea empieza el segundo día.",
 		"web.undo": "Deshacer",
 		"web.undone": "Deshecho",
+		"web.unsaved.here": "Cambiado, pero sin guardar",
+		"web.unsaved.here.text": "Por ahora, este cambio solo está en esta ventana.",
 		"web.unsaved.leave": "Tienes cambios sin guardar. ¿Salir de todos modos?",
 		"web.update": "Hay una nueva versión de CashFlux lista",
 		"web.update.held.elsewhere": "Otra ventana de CashFlux tiene cambios sin guardar. Termínalos allí o cierra esa ventana y vuelve a intentarlo.",

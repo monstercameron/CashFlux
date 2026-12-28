@@ -489,3 +489,20 @@ func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
 	s.WaitFor("switch notice dismissed", func() bool { return !strings.Contains(s.Text(), "Welcome to the new CashFlux") && dismissed == 1 })
 	s.says(t, "Ask your browser to keep your household?")
 }
+
+// Whatever keeps a window from saving, no message after a change may call the change saved.
+func TestOnlyAWindowThatSavesCallsAChangeSaved(t *testing.T) {
+	status := rx.New(settings.SavingStatus{})
+	stuck := (&saving.Options{Status: status.Get}).CannotSave()
+	for state, want := range map[settings.SavingState]bool{
+		settings.SavingQuiet: false, settings.SavingFails: true, settings.SavingStopped: true, settings.SavingUnopened: true,
+	} {
+		status.Set(settings.SavingStatus{State: state})
+		if got := stuck(rx.Untracked()); got != want {
+			t.Errorf("state %v: cannot save is %v", state, got)
+		}
+	}
+	if (*saving.Options)(nil).CannotSave() != nil {
+		t.Error("an app that keeps nothing has nothing to say about saving")
+	}
+}
