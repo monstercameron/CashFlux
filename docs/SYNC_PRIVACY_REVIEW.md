@@ -40,7 +40,7 @@ No test used the production server, an account of a customer or a customer's dat
 ## Limits
 
 1. **Contents only on one device.** There is no way to send a file to another device except a backup. Syncing contents would need a design of its own: what the server may learn from sizes and equal files, a quota, and what happens when a file is deleted.
-2. **The server's export is no backup.** `/v1/account/export` returns the snapshots of the app before this one and a list of its uploaded files without their contents. It has nothing of what the present app synced (`ExportAccount` in `internal/server/repository.go`).
+2. **The server's export is no backup.** `/v1/account/export` returns the snapshots of the app before this one and a list of its uploaded files without their contents. Of what the present app synced it says only how much there is and when it came, because the server cannot read it, and that a backup on a device takes the records along (`exportSealed` in `internal/server/export_sealed.go`).
 3. **A backup without a password** can be read by whoever has it, files included.
 4. **Size.** The app takes files of up to 20 MB.
 

@@ -295,6 +295,7 @@ func exportToRPCResponse(export AccountExport) backendrpc.ExportAccountResponse 
 			Role:      export.User.Role,
 			CreatedAt: export.User.CreatedAt,
 		},
+		Sealed:          export.Sealed,
 		AIKeyProviders:  export.AIKeyProviders,
 		RefreshSessions: export.RefreshSessions,
 	}

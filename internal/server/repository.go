@@ -111,16 +111,18 @@ type Subscription struct {
 
 // AccountExport is the self-serve server-side data bundle for a user.
 type AccountExport struct {
-	ExportedAt      time.Time     `json:"exportedAt"`
-	User            User          `json:"user"`
-	Workspaces      []Workspace   `json:"workspaces"`
-	Snapshots       []Snapshot    `json:"snapshots"`
-	Blobs           []Blob        `json:"blobs"`
-	Usage           []Usage       `json:"usage"`
-	Subscription    *Subscription `json:"subscription,omitempty"`
-	AIKeyProviders  []string      `json:"aiKeyProviders"`
-	AuditEvents     []AuditEvent  `json:"auditEvents"`
-	RefreshSessions int           `json:"refreshSessions"`
+	ExportedAt time.Time   `json:"exportedAt"`
+	User       User        `json:"user"`
+	Workspaces []Workspace `json:"workspaces"`
+	Snapshots  []Snapshot  `json:"snapshots"`
+	// Sealed are the households that the present app syncs. Snapshots are those of the app before it.
+	Sealed          []SealedWorkspace `json:"sealed"`
+	Blobs           []Blob            `json:"blobs"`
+	Usage           []Usage           `json:"usage"`
+	Subscription    *Subscription     `json:"subscription,omitempty"`
+	AIKeyProviders  []string          `json:"aiKeyProviders"`
+	AuditEvents     []AuditEvent      `json:"auditEvents"`
+	RefreshSessions int               `json:"refreshSessions"`
 }
 
 // AuditEvent is a security-relevant, append-only backend event.
@@ -195,6 +197,9 @@ func (s *Store) ExportAccount(userID string, exportedAt time.Time) (AccountExpor
 		return AccountExport{}, false, err
 	}
 	if out.Snapshots, err = s.exportSnapshots(userID); err != nil {
+		return AccountExport{}, false, err
+	}
+	if out.Sealed, err = s.exportSealed(userID); err != nil {
 		return AccountExport{}, false, err
 	}
 	if out.Blobs, err = s.exportBlobs(userID); err != nil {
