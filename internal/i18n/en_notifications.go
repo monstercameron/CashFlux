@@ -25,7 +25,6 @@ var notificationsKeys = Catalog{
 	"notify.lowTitle":            "%s is running low",
 	"notify.lowBody":             "Below the %s you set",
 	"notify.overdrawnBy":         "%s is overdrawn by %s",
-	"notify.overdrawnTitle":      "%s is overdrawn",
 	"notify.overdrawnBody":       "Its balance is below zero",
 	"notify.oldBalanceTitle":     "%s has an old balance",
 	"notify.arrivedTitle":        "Your paycheck arrived",

@@ -463,7 +463,6 @@
 		"notify.oldBalanceTitle": "%s tiene un saldo antiguo",
 		"notify.overdrawnBody": "Su saldo está por debajo de cero",
 		"notify.overdrawnBy": "%s está en descubierto por %s",
-		"notify.overdrawnTitle": "%s está en descubierto",
 		"notify.overLimitBody": "El límite es %s",
 		"notify.overLimitTitle": "%s supera su límite en %s",
 		"notify.payAbsentAsk": "Di en Facturas si han entrado.",
