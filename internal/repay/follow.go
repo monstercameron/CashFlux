@@ -86,7 +86,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			first[MonthOf(payment.Date)] = payment
 		}
 	}
-	owed, err := b.owedNow(changes, earliest, scope.Was)
+	owed, err := b.owedNow(changes, earliest, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +127,20 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 }
 
 // owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
-// something with the changes: somebody removed or moved a payment before them. Another month without an entry is from before interest was booked, or somebody deleted it.
-// before is Scope.Was.
-func (b *Book) owedNow(changes []Change, earliest string, before *Book) (map[string]domain.Transaction, error) {
+// something with the changes: somebody removed or moved a payment before them, or the loan had a rate of zero then, or
+// none, and has another one since a day before them. Another month without an entry is from before interest was booked,
+// or somebody deleted it. So is every month of a loan that never had one, when its terms change for all of its time.
+func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[string]domain.Transaction, error) {
 	first := map[string]domain.Transaction{}
-	if earliest == "" {
+	if scope.All {
+		earliest = ""
+		if len(b.PartMonths(InterestPart, "", true)) == 0 {
+			return first, nil
+		}
+	} else if earliest == "" {
 		return first, nil
 	}
+	before := scope.Was
 	for _, row := range b.Rows {
 		month := MonthOf(row.Date)
 		if _, seen := first[month]; seen || month < earliest || !b.IsPayment(&row) || b.Find(ShareID(InterestPrefix, b.Account.ID, row.Date)) >= 0 {
@@ -142,13 +149,22 @@ func (b *Book) owedNow(changes []Change, earliest string, before *Book) (map[str
 		if before == nil {
 			before = b.Before(changes)
 		}
-		if was, paid := before.Anchor(month); !paid {
+		if !before.Account.IsInstallment() {
+			return first, nil
+		}
+		was, paid := before.Anchor(month)
+		if !paid {
 			continue
-		} else if owed, apr, months, err := before.charge(dateutil.CalendarDayUTC(was.Date)); err != nil {
+		}
+		owed, apr, months, err := before.charge(dateutil.CalendarDayUTC(was.Date))
+		if err != nil {
 			return nil, err
-		} else if amount, err := Interest(owed, apr, months); err != nil {
+		}
+		amount, err := Interest(owed, apr, months) // zero when the rate is
+		if err != nil {
 			return nil, err
-		} else if payment, ok := b.Anchor(month); ok && apr > 0 && amount <= 0 {
+		}
+		if payment, ok := b.Anchor(month); ok && amount <= 0 {
 			first[month] = payment
 		}
 	}

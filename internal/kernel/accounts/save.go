@@ -61,10 +61,10 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 		}
 		now, today := s.k.Now(), s.k.Today()
 		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
-		if !hasBooked {
+		if !hasBooked && !repay.PaidAtZero(prior, all) {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, nil
 		}
-		if edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
+		if hasBooked && edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
 			return EditPreview{NeedsRateChoice: true, OwedChange: money.Zero(prior.Currency)}, nil
 		}
 		updated, err := edit.prepare(r, prior, all, today, hasBooked)

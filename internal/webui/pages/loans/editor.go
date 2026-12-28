@@ -97,7 +97,7 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 }
 
 func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]design.Sentence, error) {
-	if !form.HasBookedInterest {
+	if !form.HasBookedInterest && !form.PaidAtZero {
 		return nil
 	}
 	return func(ctx context.Context, terms loans.Terms) ([]design.Sentence, error) {
@@ -146,7 +146,7 @@ func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form lo
 		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: help},
 			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
 	}
-	if form.HasBookedInterest {
+	if form.HasBookedInterest || form.PaidAtZero {
 		changedRate := func(t *rx.Track, _ func(string) string) bool {
 			return !rateDiffers(model.Value(t).Rate, form.Rate)
 		}

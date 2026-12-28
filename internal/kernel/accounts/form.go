@@ -88,6 +88,9 @@ type Form struct {
 	// HasBookedInterest is true when the account is a loan that already has booked interest
 	// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
 	HasBookedInterest bool
+	// PaidAtZero is true when the account is a loan that got payments while its rate was zero. The form then offers
+	// to say since when another rate counts, because those payments get interest from that day on.
+	PaidAtZero bool
 	// NextRate is a rate for a year that is saved and begins after today, on RateBegins. It is nil when
 	// there is none; APR is the rate until then.
 	NextRate   *money.Rate
@@ -159,6 +162,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 		}
 		out.CurrencyFixed, out.KindFixed = recorded.Hold(accountID), recorded.Booked(accountID)
 		out.HasBookedInterest = account.IsInstallment() && repay.HasBookedInterest(accountID, recorded.Transactions)
+		out.PaidAtZero = repay.PaidAtZero(account, recorded.Transactions)
 	}
 	out.Currencies = currencyChoices(base, settings.FXRates, out.Currency)
 

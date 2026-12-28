@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // RateKind says why a debt's interest rate is being changed when interest has already been booked.
@@ -34,6 +36,16 @@ func HasBookedInterest(accountID string, all []domain.Transaction) bool {
 	prefix := InterestPrefix + accountID + "-"
 	return slices.ContainsFunc(all, func(row domain.Transaction) bool {
 		return row.AccountID == accountID && strings.HasPrefix(row.ID, prefix)
+	})
+}
+
+// PaidAtZero reports whether a loan got payments while its rate was zero. They have no interest, and another rate
+// charges them when somebody says that it counts since a day before them.
+func PaidAtZero(account domain.Account, all []domain.Transaction) bool {
+	b := Book{Account: account, convention: reconcile.ConventionFor(account)}
+	return account.IsInstallment() && slices.ContainsFunc(all, func(row domain.Transaction) bool {
+		apr, known := account.RateAPROn(row.Date)
+		return b.IsPayment(&row) && known && apr <= 0
 	})
 }
 
@@ -114,38 +126,39 @@ func TermsScope(before *domain.Account, after domain.Account) (all bool, earlies
 	return false, MonthOf(diffDay), true
 }
 
-// PreviewTermsChange simulates the recalculation that changing before to after would perform on a
-// loan's booked interest, returning how many booked months change (or are
-// removed) and how much what is owed changes (positive = more owed, negative = less owed).
+// PreviewTermsChange works out what changing before to after does to the interest of a loan, as saving it does
+// (Book.Follow). It returns for how many months the interest changes, is booked or is taken back, and how much what is
+// owed changes (positive = more owed, negative = less owed).
 func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
 	recalcAll, recalcFrom, ok := TermsScope(&before, after)
 	if !ok {
 		return 0, 0, nil
 	}
 	b := NewBook(after, all, now)
-	orig := map[string]int64{}
+	was, scope := map[string]int64{}, Scope{All: recalcAll, From: recalcFrom, Was: NewBook(before, all, now)}
 	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, InterestPrefix+after.ID+"-") {
-			orig[row.ID] = b.Stated(row)
-		}
+		was[row.ID] = b.Stated(row)
 	}
-	for _, month := range b.PartMonths(InterestPart, recalcFrom, recalcAll) {
-		if _, _, err := b.Restate(InterestPart, month); err != nil {
+	for _, part := range []Part{IncludedPart, InterestPart} {
+		if _, err := b.Follow(part, nil, scope); err != nil {
 			return 0, 0, err
 		}
 	}
-	changedMonths := map[string]bool{}
-	owedDelta := int64(0)
-	for id, oldStated := range orig {
-		var newStated int64
-		if i := b.Find(id); i >= 0 {
-			newStated = b.Stated(b.Rows[i])
-		}
-		if newStated == oldStated {
+	is := map[string]int64{}
+	for _, row := range b.Rows {
+		is[row.ID] = b.Stated(row)
+	}
+	ids := maps.Clone(was)
+	maps.Copy(ids, is)
+	changedMonths, owedDelta := map[string]bool{}, int64(0)
+	for id := range ids {
+		if was[id] == is[id] {
 			continue
 		}
-		changedMonths[strings.TrimPrefix(id, InterestPrefix+after.ID+"-")] = true
-		diff, err := money.Sub(oldStated, newStated)
+		if month, ok := strings.CutPrefix(id, InterestPrefix+after.ID+"-"); ok {
+			changedMonths[month] = true
+		}
+		diff, err := money.Sub(was[id], is[id])
 		if err != nil {
 			return 0, 0, err
 		}

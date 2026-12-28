@@ -202,7 +202,7 @@ func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft
 		limit(m, field("credit-limit", "limit", ofKind("cards")), func(d *draft) *money.Money { return &d.CreditLimit }),
 		rate(m, yearly, func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
 	}
-	if !f.adds && f.HasBookedInterest {
+	if !f.adds && (f.HasBookedInterest || f.PaidAtZero) {
 		changedRate := func(t *rx.Track, _ func(string) string) bool {
 			d := m.Value(t)
 			return !d.owed() || !aprDiffers(d.APR, f.APR)

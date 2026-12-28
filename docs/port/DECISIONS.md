@@ -168,6 +168,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   payment is removed (`repay.Book.owedNow`). An entry that a person deleted does not come back.
 - **What is booked for taxes and insurance stays.** A new amount counts from the next payment on and changes no entry (`Account.IncludesOn`). Only a rate that
   the person says held earlier restates the past, and then only the interest. Somebody who typed a wrong amount corrects the entries or the balance.
+- **A changed rate counts for every month since the day it is said to count from**, also for payments that were made while nothing was charged
+  (`repay.Book.Follow` with the loan as it was, for the form, its preview and an Undo; `formal/loans/LoanInterest.tla`, `RateCounts`): they get the
+  interest that they would have had, and the form says how many months change. A loan that was at 0 % from its start asks since when the new rate counts;
+  without a day in the past nothing that is booked changes. An Undo from Activity leaves no entries of 0.00 for a rate that is taken back, and books what
+  a taken back zero rate left out.
 - **A split stays when an entry gets another amount** (`txnlinks.WithAmount`, for interest, taxes and insurance of loans, edits, merged duplicates and imports that
   are taken back): its lines share the new amount in the proportions that they had, to the cent. After an amount of zero they get equal parts.
 - **Menu:** each member arranges their own: hide a group or an entry, bring back a group or everything, mark favorites, change the order, and make groups with pages and links and one of three layouts. It is only about looking. A page that the household left out in the settings stays out for everybody, and the search finds what somebody hid. The rules are in `internal/kernel/menu`, and the pages the app has are in `internal/apppages`, which the menu, the settings and the kernel read. A typed link is a path of the app or begins with https://.

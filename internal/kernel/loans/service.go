@@ -55,6 +55,7 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 		out := Form{
 			Name: account.Name, Currency: account.Currency, Today: today,
 			HasBookedInterest: repay.HasBookedInterest(account.ID, all),
+			PaidAtZero:        repay.PaidAtZero(account, all),
 			Mortgage:          account.Type == domain.TypeMortgage,
 			CanEdit:           s.k.Allows(kernel.EditRecords),
 		}

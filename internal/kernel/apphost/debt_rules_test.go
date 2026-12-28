@@ -208,20 +208,6 @@ func (c *debtHome) setRate(code, worth string) kernel.Receipt {
 	return r
 }
 
-func (c *debtHome) rate(id, rate string, kind loans.RateKind, from time.Time) loans.TermsPreview {
-	c.t.Helper()
-	form, err := c.h.Loans.Form(c.t.Context(), id)
-	c.must(err)
-	e := form.Edit
-	r := rateOfText(c.t, rate)
-	e.Rate, e.RateKind, e.RateFrom = &r, kind, from
-	pre, err := c.h.Loans.PreviewTerms(c.t.Context(), e.Terms)
-	c.must(err)
-	_, err = c.h.Loans.SetTerms(c.t.Context(), e)
-	c.must(err)
-	return pre
-}
-
 func isAsked(s dues.State) bool { return s == dues.Open || s == dues.Waiting || s == dues.Overdue }
 
 // asked is what Bills asks for a debt until a day, by due date.
@@ -278,5 +264,104 @@ func TestUndoFromActivityKeepsTheInterestOfLaterMonths(t *testing.T) {
 	c.must(err)
 	if owed := c.loan("car").Owed.Amount; owed != 710_00 {
 		t.Errorf("owed %d, by hand 1000.00 + 10.00 - 300.00 = 71000:\n%s", owed, c.book("car"))
+	}
+}
+
+// A loan at 6 % was free of interest in March. On April 20 somebody enters that it costs 6 % again since April 1. The
+// payment of April 15 has interest then, as it gets when the rate of March was 0.01 % instead of 0 %.
+func TestARateCountsForPaymentsMadeAtZero(t *testing.T) {
+	for _, march := range []string{"0.0001", "0"} {
+		c := newDebtHome(t, onDay(2026, 2, 15), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 1_000_00, 6, 15)}})
+		c.send("chk", "car", dollars(1_000_00), onDay(2026, 2, 15))
+		c.on(onDay(2026, 3, 1))
+		_, _ = c.setTerms("car", march, loans.RateChanged, onDay(2026, 3, 1))
+		for _, m := range []time.Month{3, 4} {
+			c.on(onDay(2026, m, 15)).send("chk", "car", dollars(1_000_00), onDay(2026, m, 15))
+		}
+		c.on(onDay(2026, 4, 20))
+		said, _ := c.setTerms("car", "0.06", loans.RateChanged, onDay(2026, 4, 1))
+		// 10000.00 + 50.00 - 1000.00 - 1000.00 = 8050.00, and + 40.25 - 1000.00 = 7090.25. With 0.01 % March costs 8 cents.
+		want := map[string]int64{"0": 7_090_25, "0.0001": 7_090_33}[march]
+		if owed := c.loan("car").Owed.Amount; owed != want {
+			t.Errorf("%s in March: owed %d, by hand %d; the form said %d months and %v:\n%s", march, owed, want, said.Months, said.OwedChange, c.book("car"))
+		}
+	}
+}
+
+// undoLater takes a change back from Activity after something else happened, so that it is no exact Undo.
+func (c *debtHome) undoLater(receipt kernel.Receipt) {
+	c.t.Helper()
+	p, err := c.h.Activity.Plan(c.t.Context(), receipt.EntryID)
+	c.must(err)
+	_, err = c.h.Activity.Undo(c.t.Context(), receipt.EntryID, p.Stamp)
+	c.must(err)
+}
+
+// setTerms gives a loan a rate through its form and returns what the form said and the change.
+func (c *debtHome) setTerms(id, rate string, kind loans.RateKind, from time.Time) (loans.TermsPreview, kernel.Receipt) {
+	c.t.Helper()
+	form, err := c.h.Loans.Form(c.t.Context(), id)
+	c.must(err)
+	if !form.HasBookedInterest && !form.PaidAtZero {
+		c.t.Errorf("the form of %s does not ask since when the rate counts", id)
+	}
+	e := form.Edit
+	r := rateOfText(c.t, rate)
+	e.Rate, e.RateKind, e.RateFrom = &r, kind, from
+	said, err := c.h.Loans.PreviewTerms(c.t.Context(), e.Terms)
+	c.must(err)
+	receipt, err := c.h.Loans.SetTerms(c.t.Context(), e)
+	c.must(err)
+	return said, receipt
+}
+
+// A loan was free of interest from its start. Somebody enters in May that it costs 6 % since April 1, or only that it
+// costs 6 %, and takes that back later.
+func TestALoanThatWasFreeOfInterestGetsARate(t *testing.T) {
+	free := func() *debtHome {
+		c := newDebtHome(t, onDay(2026, 2, 15), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 1_000_00, 0, 15)}})
+		for _, m := range []time.Month{2, 3, 4} {
+			c.on(onDay(2026, m, 15)).send("chk", "car", dollars(1_000_00), onDay(2026, m, 15))
+		}
+		return c.on(onDay(2026, 5, 2))
+	}
+	c := free()
+	said, change := c.setTerms("car", "0.06", loans.RateChanged, onDay(2026, 4, 1))
+	// 8000.00 is owed before the payment of April, so it costs 40.00.
+	if owed := c.loan("car").Owed.Amount; owed != 7_040_00 || said.Months != 1 || said.OwedChange != dollars(40_00) {
+		t.Errorf("6%% since April 1: owed %d, by hand 704000; the form said %d months and %v", owed, said.Months, said.OwedChange)
+	}
+	c.send("chk", "car", dollars(1_000_00), onDay(2026, 5, 2))
+	c.undoLater(change)
+	if got, want := c.book("car"), "car 2026-02-15 100000\ncar 2026-03-15 100000\ncar 2026-04-15 100000\ncar 2026-05-02 100000"; got != want {
+		t.Errorf("after the Undo of the rate:\n%s\nwant only the payments", got)
+	}
+	c = free()
+	said, _ = c.setTerms("car", "0.06", loans.RateUnchosen, time.Time{})
+	if owed := c.loan("car").Owed.Amount; owed != 7_000_00 || said.Months != 0 {
+		t.Errorf("6%% without a day: owed %d and %d months changed, want nothing booked to change", owed, said.Months)
+	}
+}
+
+// A rate of zero since March was a mistake and is taken back from Activity: March and April cost what they cost
+// without it, 47.75 on 9550.00 and so on.
+func TestUndoOfAZeroRateBooksTheInterestOfThePaymentsSince(t *testing.T) {
+	run := func(mistake bool) string {
+		c := newDebtHome(t, onDay(2026, 2, 15), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 1_000_00, 6, 15)}})
+		c.send("chk", "car", dollars(1_000_00), onDay(2026, 2, 15))
+		var change kernel.Receipt
+		if c.on(onDay(2026, 3, 1)); mistake {
+			_, change = c.setTerms("car", "0", loans.RateChanged, onDay(2026, 3, 1))
+		}
+		for _, m := range []time.Month{3, 4} {
+			c.on(onDay(2026, m, 15)).send("chk", "car", dollars(1_000_00), onDay(2026, m, 15))
+		}
+		if mistake {
+			c.undoLater(change)
+		}
+		return c.book("car")
+	}
+	if got, want := run(true), run(false); got != want {
+		t.Errorf("after the Undo:\n%s\nwithout the mistake:\n%s", got, want)
 	}
 }

@@ -59,8 +59,11 @@ func bookShares(tx *kernel.Tx) error {
 			}
 		}
 	}
-	scopes := map[string]repay.Scope{}
+	scopes, priors := map[string]repay.Scope{}, map[string]domain.Account{}
 	for _, d := range acctDeltas {
+		if d.Before != nil {
+			priors[d.Before.ID] = *d.Before
+		}
 		if d.After != nil && d.After.IsInstallment() {
 			if all, from, ok := repay.TermsScope(d.Before, *d.After); ok {
 				scopes[d.After.ID] = repay.Scope{All: all, From: from}
@@ -86,7 +89,11 @@ func bookShares(tx *kernel.Tx) error {
 			return err
 		}
 		b, scope := book{repay.NewBook(account, all, tx.Now())}, scopes[id]
-		scope.Was = b.Before(touched[id])
+		prior, changed := priors[id]
+		if !changed {
+			prior = account
+		}
+		scope.Was = repay.NewBook(prior, b.Before(touched[id]).Rows, tx.Now())
 		if tx.Undoing() {
 			err = b.mend(tx, touched[id], scope)
 		} else {
@@ -125,8 +132,24 @@ func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) err
 	if scope.From == "" || m.from != "" && m.from < scope.From {
 		scope.From = m.from
 	}
-	_, err = b.follow(tx, interestShare, nil, scope)
+	done, err := b.Follow(repay.InterestPart, nil, scope)
+	if err != nil {
+		return err
+	}
+	_, err = b.write(tx, interestShare, b.withoutNothing(done))
 	return err
+}
+
+// withoutNothing takes an entry back that an Undo would leave with an amount of zero: without the undone change it
+// would never have been booked. A form leaves such an entry, because somebody can give the loan its rate again there.
+func (b book) withoutNothing(done []repay.Booked) []repay.Booked {
+	for i, d := range done {
+		if d.Before != nil && d.After != nil && !d.Before.Amount.IsZero() && d.After.Amount.IsZero() && !repay.Protected(*d.Before) {
+			done[i].After = nil
+			b.Rows = slices.DeleteFunc(b.Rows, func(row domain.Transaction) bool { return row.ID == d.Before.ID })
+		}
+	}
+	return done
 }
 
 // mendIncluded gives the taxes and insurance that somebody would have who made the change of an Undo with the

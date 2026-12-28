@@ -22,6 +22,7 @@ type loanModel struct {
 	api       loans.API
 	opening   int64
 	rateOf    map[int]float64 // month -> APR percent
+	start     float64         // the rate before the first month
 	at        map[string]int
 	paidAmt   map[string]int64
 	booked    map[int]bool
@@ -45,6 +46,7 @@ func newLoanModel(t *testing.T) *loanModel {
 		api:       loans.New(f.Kernel),
 		opening:   16200_00,
 		rateOf:    map[int]float64{4: 7.4, 5: 7.4, 6: 7.4},
+		start:     7.4,
 		at:        map[string]int{"s1": 4, "n1": 0, "n2": 0, "n3": 0},
 		paidAmt:   map[string]int64{"s1": 620_00, "n1": 620_00, "n2": 620_00, "n3": 620_00},
 		booked:    map[int]bool{},
@@ -124,6 +126,16 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 		owed = owed - paid + cost
 	}
 	return out
+}
+
+// free books what Free in the specification does: the payments from a month on that were made at a rate of zero, now
+// that another one counts.
+func (m *loanModel) free(next float64, from int) {
+	for _, month := range m.months {
+		if count, _ := m.inMonth(month); count > 0 && month >= from && m.rateOf[month] == 0 && next > 0 && m.charged[month] == 0 {
+			m.booked[month] = true
+		}
+	}
 }
 
 func (m *loanModel) shareID(month int) string {
@@ -394,6 +406,10 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if _, err := m.api.SetTerms(t.Context(), form.Edit); err != nil {
 					t.Fatal(err)
 				}
+				if len(m.booked) > 0 || next == m.start {
+					m.free(next, 0)
+				}
+				m.start = next
 				for _, month := range m.months {
 					m.rateOf[month] = next
 				}
@@ -410,6 +426,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				fromMonth := m.months[r.IntN(len(m.months))]
 				before := extras(t, m.f, "car")
+				m.free(next, fromMonth)
 				form, err := m.api.Form(t.Context(), "car")
 				if err != nil {
 					t.Fatal(err)

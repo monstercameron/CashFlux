@@ -89,7 +89,7 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 }
 
 func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design.Sentence, error) {
-	if !f.HasBookedInterest {
+	if !f.HasBookedInterest && !f.PaidAtZero {
 		return nil
 	}
 	return func(ctx context.Context, d draft) ([]design.Sentence, error) {

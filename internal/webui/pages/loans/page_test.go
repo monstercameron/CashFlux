@@ -506,6 +506,25 @@ func TestRateChangeQuestionAndPreview(t *testing.T) {
 	}
 }
 
+// A loan that was paid while it was free of interest offers to say since when its new rate counts, and what that changes.
+func TestALoanPaidAtZeroOffersTheDayOfItsRate(t *testing.T) {
+	area := &fake{
+		API:  page.Example(),
+		form: func(f *loans.Form) { f.HasBookedInterest, f.PaidAtZero = false, true },
+		preview: func(terms loans.Terms) (loans.TermsPreview, error) {
+			if terms.RateKind != loans.RateChanged {
+				return loans.TermsPreview{OwedChange: money.Zero("USD")}, nil
+			}
+			return loans.TermsPreview{Months: 1, OwedChange: money.New(40_00, "USD")}, nil
+		},
+	}
+	s := open(t, area, "&account=car&edit=car")
+	s.Fill("Interest per year", "6")
+	says(t, s, "Was the old rate wrong, or did the rate change?", "No booked months change. What you owe stays the same.")
+	s.Press("radio", "The rate changed")
+	says(t, s, "First day of the new rate", "1 booked month changes. What you owe rises by $40.00.")
+}
+
 func TestEditDrawerOpensImmediatelyAsForm(t *testing.T) {
 	s := open(t, page.Example(), "&account=car&edit=car")
 	s.WaitFor("form drawer", has(s, "Save details"))

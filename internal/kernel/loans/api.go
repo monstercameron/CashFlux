@@ -432,6 +432,9 @@ type Form struct {
 	// HasBookedInterest is true when the loan already has booked interest entries, so changing the
 	// rate asks whether the old rate was wrong or the rate changed.
 	HasBookedInterest bool
+	// PaidAtZero is true when the loan got payments while its rate was zero. The form then offers to say since when
+	// another rate counts, because those payments get interest from that day on. Nobody has to say it.
+	PaidAtZero bool
 	// Next is a rate that is saved and begins after today, or nil. Rate is the one that holds until then.
 	Next *NextRate
 	// Mortgage says that taxes and insurance are often part of the payment.
