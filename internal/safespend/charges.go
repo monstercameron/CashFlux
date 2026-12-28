@@ -19,17 +19,11 @@ const guesses = 4
 // askFor works out what a goal asks for each month and still this month. What is booked with a payment depends on how large
 // it is: one that pays two due dates brings the taxes of both. So it is asked for the bills that are due first, and then for
 // what the goal asks for with them, until nothing changes.
-func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money, owed Owed) error {
-	months := map[time.Time]bool{} // that have a due date which is open
-	for _, bill := range owed.All() {
-		if pays(bill) == debt.ID {
-			months[dateutil.MonthStart(bill.Named())] = true
-		}
-	}
+func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money) error {
 	pay := due
 	for n := range guesses {
 		was := g.Charge
-		if err := h.charge(g, debt, pay, len(months)); err != nil {
+		if err := h.charge(g, debt, pay, n > 0); err != nil {
 			return err
 		}
 		if err := applyDebtMonthly(g, debt, h.Today); err != nil {
@@ -49,8 +43,10 @@ func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money
 // charge adds to a goal what the payments on its debt do not take off it: the interest, taxes and insurance that the app
 // books with them (repay). A payment of $1,017.58 on $6,000.00 at 6 % leaves $5,012.42. So a goal that is to pay that off in
 // six months asks for the $30.00 as well, and does not take them for a part of the payment that is missing afterwards.
-// A card is charged by its bank, and what that comes to is known when it is entered.
-func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money, open int) error {
+// A card is charged by its bank, and what that comes to is known when it is entered. sure says that pay is what is still to come,
+// also when that is nothing. It is so from the start in a month that has its taxes, or a cent that is left would ask for
+// another payment with taxes.
+func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money, sure bool) error {
 	zero := money.Zero(g.TargetAmount.Currency)
 	g.Charged, g.Charge, g.Taxes, g.Ahead = zero, zero, zero, zero
 	if !debt.IsInstallment() {
@@ -58,20 +54,20 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 	}
 	today := dateutil.CalendarDayUTC(h.Today)
 	book := repay.NewBook(debt, h.Transactions, h.Today)
-	charged, had := int64(0), false // whether this month has taxes already
+	charged := int64(0)
 	for _, row := range book.Rows {
 		if day := dateutil.CalendarDayUTC(row.Date); day.After(today) || day.Before(dateutil.MonthStart(today)) || !goalplan.CountsFor(g.Goal, row) {
 			continue
 		}
 		if repay.IsShare(debt.ID, row.ID) || book.IsCharge(row) {
-			had = had || strings.HasPrefix(row.ID, repay.IncludedPrefix)
+			sure = sure || strings.HasPrefix(row.ID, repay.IncludedPrefix)
 			var err error
 			if charged, err = money.Sub(charged, book.Stated(row)); err != nil {
 				return err
 			}
 		}
 	}
-	coming, ahead, err := h.coming(g, debt, pay, open, had)
+	coming, ahead, err := h.coming(g, debt, pay, sure)
 	if err != nil {
 		return err
 	}
@@ -87,12 +83,15 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 }
 
 // coming is what is booked with the payments that are still to come this month: with an amount, or else with the usual
-// payment or any other one. A payment that is late and larger than one due date pays the next one too, and brings the taxes of
-// a later month. Those are counted in that month, unless the goal ends in this one: ahead are the ones that are booked already.
-func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money, open int, had bool) (coming, ahead money.Money, err error) {
+// payment or any other one. When it is sure that none comes, it brings no taxes, and the interest is charged all the same. A
+// payment that is late and larger than one due date pays the next one too, and brings the taxes of a later month. Those are
+// counted in that month, unless the goal ends in this one: ahead are the ones that are booked already.
+func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money, sure bool) (coming, ahead money.Money, err error) {
+	coming, ahead = money.Zero(debt.Currency), money.Zero(debt.Currency)
 	if h.Charges == nil {
-		return money.Zero(debt.Currency), money.Zero(debt.Currency), nil
+		return coming, ahead, nil
 	}
+	none := sure && !pay.IsPositive()
 	for _, other := range []money.Money{debt.MinPayment, money.New(1, debt.Currency)} {
 		if !pay.IsPositive() {
 			pay = other
@@ -102,23 +101,19 @@ func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money
 	if err != nil {
 		return coming, ahead, err
 	}
-	ahead, taxes := money.Zero(debt.Currency), books.Taxes
+	if none {
+		books.Taxes.Amount, books.Ahead.Amount = 0, 0
+	}
+	if coming, err = books.Interest.Add(books.Taxes); err != nil {
+		return coming, ahead, err
+	}
 	if g.TargetDate.IsZero() || goalplan.MonthsLeft(dateutil.CalendarDayUTC(h.Today), g.TargetDate) > 1 {
-		if !had {
-			open = max(open, 1)
-		}
-		now, err := money.Mul(repay.Includes(debt), int64(open))
-		if err != nil {
-			return coming, ahead, err
-		}
-		taxes.Amount = min(taxes.Amount, now)
 		if !g.Paused {
 			ahead = books.Before
 		}
-	} else if taxes, err = taxes.Add(books.Ahead); err != nil {
-		return coming, ahead, err
+		return coming, ahead, nil
 	}
-	coming, err = books.Interest.Add(taxes)
+	coming, err = coming.Add(books.Ahead)
 	return coming, ahead, err
 }
 

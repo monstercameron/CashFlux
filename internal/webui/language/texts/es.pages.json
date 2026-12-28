@@ -3763,6 +3763,7 @@
 		"web.goals.open.over": "Son {over} más de lo que necesita.",
 		"web.goals.open.paid": "{amount} de {target} están pagados.",
 		"web.goals.open.paused": "Está en pausa hasta {until}. Después necesita {monthly} al mes.",
+		"web.goals.open.pausedDebt": "Está en pausa hasta {until}. Con lo que se debe hoy, después necesita {monthly} al mes.",
 		"web.goals.open.pausedOnly": "Está en pausa hasta {until}.",
 		"web.goals.open.reached": "Tiene lo que necesita.",
 		"web.goals.open.spent": "Después de este mes hacen falta {later} al mes, porque se gastaron {used}.",

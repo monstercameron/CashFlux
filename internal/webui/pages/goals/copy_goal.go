@@ -16,6 +16,7 @@ var goalCopy = i18n.Catalog{
 		"web.goals.open.finish":       "With {monthly} a month it is reached in {month}.",
 		"web.goals.open.noPlan":       "{left} to go. Say what it gets each month to see when it is reached.",
 		"web.goals.open.paused":       "It is paused until {until}. After that it needs {monthly} a month.",
+		"web.goals.open.pausedDebt":   "It is paused until {until}. With what is owed today, it needs {monthly} a month after that.",
 		"web.goals.open.pausedOnly":   "It is paused until {until}.",
 		"web.goals.open.reached":      "It has what it needs.",
 		"web.goals.open.over":         "That is {over} more than it needs.",

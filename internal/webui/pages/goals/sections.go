@@ -99,8 +99,11 @@ func next(g goals.Goal) string {
 		}
 		return "reached"
 	case goals.Paused:
-		if g.Monthly == nil {
+		switch {
+		case g.Monthly == nil:
 			return "pausedOnly"
+		case g.Pays != nil:
+			return "pausedDebt" // interest and payments of the pause can change it
 		}
 		return "paused"
 	case goals.Late, goals.Behind:

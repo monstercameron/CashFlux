@@ -228,6 +228,24 @@ func TestAGoalThatOnlyBillsPay(t *testing.T) {
 	}
 }
 
+// Interest and payments of the pause change what a debt needs afterwards, so the amount is said to be for what is owed today.
+func TestAPausedGoalForADebtSaysWhatItsAmountIsFor(t *testing.T) {
+	for pays, says := range map[bool]string{
+		true:  "With what is owed today, it needs $500 a month after that.",
+		false: "After that it needs $500 a month.",
+	} {
+		s := open(t, "/goals?open=japan", func(f *fake) {
+			f.editGoal = func(g *goals.Goal) {
+				if g.Pays = nil; pays {
+					g.Pays = &carLoan
+				}
+				g.Standing, g.PausedUntil, g.Monthly, g.Later, g.Used, g.Concern = goals.Paused, day(2027, 5, 1), pointer(usd(500_00)), nil, nil, nil
+			}
+		})
+		s.drawerSays("It is paused until", says)
+	}
+}
+
 func TestDebtsInTheMonth(t *testing.T) {
 	of := func(pays, asks string) func(*fake) {
 		return func(f *fake) {

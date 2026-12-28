@@ -70,7 +70,7 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if now, later, known := goalplan.DebtRates(debt, h.Today); known && (now.APR > 0 || len(later) > 0) {
 			g.DebtAPR, g.DebtLater = now.APR, later
 		}
-		if err := h.askFor(g, debt, due, owed); err != nil {
+		if err := h.askFor(g, debt, due); err != nil {
 			return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
 		}
 		if g.Paused {
