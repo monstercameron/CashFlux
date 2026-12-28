@@ -3,8 +3,8 @@
 package afford
 
 import (
-	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,7 +28,8 @@ func TestAskMatchesTheProvedModel(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		q := Question{Now: n[0], Usual: n[1], Keep: n[2], Goals: []Goal{{Each: n[3], Left: n[3] * n[4], Wait: int(n[9])}}, Price: n[5], Months: int(n[6])}
+		goals := slices.Concat(make([]int64, n[9]), slices.Repeat([]int64{n[3]}, int(n[4])))
+		q := Question{Now: n[0], Usual: n[1], Keep: n[2], Goals: goals, Price: n[5], Months: int(n[6])}
 		a, err := Ask(q)
 		if err != nil || a.Have != n[7] || int64(a.First) != n[8] || int64(a.Next) != n[10] {
 			t.Fatalf("%+v = %+v, %v, want %d, month %d and month %d", q, a, err, n[7], n[8], n[10])
@@ -41,7 +42,7 @@ func TestAskMatchesTheProvedModel(t *testing.T) {
 
 // Money that goals ask for before the purchase is not there to spend on it.
 func TestGoalsAskUntilTheyAreReached(t *testing.T) {
-	q := Question{Price: 100000, Now: 40000, Usual: 30000, Goals: []Goal{{Each: 20000, Left: 50000}, {Each: 0, Left: 900}}, Months: 2}
+	q := Question{Price: 100000, Now: 40000, Usual: 30000, Goals: []int64{20000, 20000, 10000}, Months: 2}
 	a, err := Ask(q)
 	if err != nil {
 		t.Fatal(err)
@@ -55,11 +56,8 @@ func TestGoalsAskUntilTheyAreReached(t *testing.T) {
 			t.Errorf("after %d months goals asked for %d, %v, want %d", months, a.Goals, err, asked)
 		}
 	}
-	if a, err := Ask(Question{Goals: []Goal{{Each: math.MaxInt64, Left: 5}}, Months: 12}); err != nil || a.Goals != 5 {
-		t.Errorf("a goal asks for more than it needs: %+v, %v", a, err)
-	}
 	// It fits now, and not any more once the goal has asked for its part, until that is reached.
-	q = Question{Price: 40000, Now: 45000, Usual: 10000, Goals: []Goal{{Each: 20000, Left: 40000, Wait: 1}}, Months: 3}
+	q = Question{Price: 40000, Now: 45000, Usual: 10000, Goals: []int64{0, 20000, 20000}, Months: 3}
 	if a, err := Ask(q); err != nil || a.Fits || a.Goals != 40000 || a.First != 0 || a.Next != 4 {
 		t.Errorf("a goal that starts later: %+v, %v", a, err)
 	}

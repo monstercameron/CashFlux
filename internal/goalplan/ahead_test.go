@@ -33,8 +33,13 @@ func TestAheadIsWhatGoalsStillHaveToFind(t *testing.T) {
 	for i := range all {
 		if g := &all[i]; g.ID == "first" || g.ID == "second" || g.ID == "waits" {
 			g.DebtID, g.Bills, g.Due, g.DebtBalance = "loan", usd(200), usd(200), usd(1000)
-			if g.ID == "waits" {
-				g.Paused, g.Wait = true, 2
+			switch g.ID { // Needs is what the bill and the goals before it leave of the part, as safespend works it out.
+			case "first":
+				g.Needs = usd(100)
+			case "second":
+				g.Needs, g.OthersDue = usd(150), usd(100)
+			case "waits":
+				g.Paused, g.Wait, g.Needs = true, 2, usd(0)
 			}
 		}
 	}

@@ -52,7 +52,7 @@ func (p picture) goalNeeds(book saving.Book, plans []SavingsAccount) (out goalNe
 			continue
 		}
 		asks, whole, comes := g.Needs, money.Zero(g.Needs.Currency), saves.comes[g.ID]
-		if g.Active() && g.Asks() != nil {
+		if g.AsksNow() && g.Asks() != nil {
 			whole = *g.Asks()
 		}
 		if month > 0 {

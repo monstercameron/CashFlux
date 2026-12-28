@@ -20,8 +20,8 @@ func TestADearerPurchaseIsNeverEasier(t *testing.T) {
 	}
 	for range 20_000 {
 		q := Question{Price: r.Int64N(20_000), Now: r.Int64N(20_000) - 5_000, Usual: r.Int64N(1_200) - 200, Keep: r.Int64N(4_000), Months: r.IntN(24)}
-		for range r.IntN(4) {
-			q.Goals = append(q.Goals, Goal{Each: r.Int64N(900), Left: r.Int64N(9_000), Wait: r.IntN(12)})
+		for range r.IntN(40) {
+			q.Goals = append(q.Goals, r.Int64N(900))
 		}
 		cheap, err := Ask(q)
 		if err != nil {

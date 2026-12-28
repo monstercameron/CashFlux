@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // TestWhatGoalsForADebtFindMatchesTheProvedModel compares what the goals for one debt need this month, ask for
-// later and still have to find with formal/lean/CashFlux/DebtRest.lean, from the debt, its bill, the
+// later and find in all months after this one with formal/lean/CashFlux/DebtRest.lean, from the debt, its bill, the
 // transfers that were decided on and the goals.
 func TestWhatGoalsForADebtFindMatchesTheProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "debt-rest.tsv")
@@ -69,13 +70,17 @@ func TestWhatGoalsForADebtFindMatchesTheProvedModel(t *testing.T) {
 		if due := number(cells[4]); all[0].Due != usd(due) {
 			t.Errorf("line %d: %v go to the debt anyway, want %d", i+1, all[0].Due, due)
 		}
+		ahead, err := goalplan.Ahead(all, h.Rates, h.Today, 1201)
+		if err != nil {
+			t.Fatalf("line %d: %v", i+1, err)
+		}
 		var got []string
 		for _, g := range all {
-			rest, err := g.Rest()
-			if err != nil {
-				t.Fatalf("line %d: %v", i+1, err)
+			rest := int64(0)
+			for _, asks := range ahead[g.ID][1:] {
+				rest += asks
 			}
-			got = append(got, fmt.Sprintf("%d:%d:%d", g.Needs.Amount, g.Next().Amount, rest.Amount))
+			got = append(got, fmt.Sprintf("%d:%d:%d", g.Needs.Amount, g.Next().Amount, rest))
 		}
 		if strings.Join(got, ",") != cells[5] {
 			t.Errorf("line %d: owed %s, bill %s, transfers %s, parts %s: got %v, want %s", i+1, cells[0], cells[1], cells[2], cells[3], got, cells[5])

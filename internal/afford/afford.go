@@ -13,6 +13,7 @@ package afford
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -26,19 +27,14 @@ const Never = -1
 // ErrInvalid means that a question has a negative price, reserve, goal or month, or looks too far ahead.
 var ErrInvalid = errors.New("afford: invalid question")
 
-// Goal is money set aside each month until there is nothing left to save. Wait is how many months pass
-// before that starts: 0 is the coming month.
-type Goal struct {
-	Each, Left int64
-	Wait       int
-}
-
 // Question is a purchase somebody thinks about.
 type Question struct {
 	Price int64
 	// Now is what there is to spend today, and Usual what a usual month adds. Usual can be negative.
 	Now, Usual int64
-	Goals      []Goal
+	// Goals is what goals ask for together in each month after this one, the coming one first. After the last
+	// of them they ask for nothing.
+	Goals []int64
 	// Keep is the amount that stays untouched.
 	Keep int64
 	// Months is when the purchase would be: 0 is now.
@@ -63,10 +59,8 @@ func Ask(q Question) (Answer, error) {
 	if q.Price < 0 || q.Keep < 0 || q.Months < 0 || q.Months > MaxMonths {
 		return Answer{}, ErrInvalid
 	}
-	for _, g := range q.Goals {
-		if g.Each < 0 || g.Left < 0 || g.Wait < 0 {
-			return Answer{}, fmt.Errorf("%w: a goal cannot ask for less than nothing", ErrInvalid)
-		}
+	if slices.ContainsFunc(q.Goals, func(asked int64) bool { return asked < 0 }) {
+		return Answer{}, fmt.Errorf("%w: goals cannot ask for less than nothing", ErrInvalid)
 	}
 	a, err := q.after(q.Months)
 	if err != nil {
@@ -85,12 +79,7 @@ func (q Question) after(months int) (Answer, error) {
 	if a.Usual, err = money.Mul(q.Usual, int64(months)); err != nil {
 		return Answer{}, fmt.Errorf("afford: usual months: %w", err)
 	}
-	for _, g := range q.Goals {
-		asked, times := g.Left, int64(max(months-g.Wait, 0))
-		// Compared by division, because the product may not fit.
-		if times == 0 || g.Each <= g.Left/times {
-			asked = g.Each * times
-		}
+	for _, asked := range q.Goals[:min(months, len(q.Goals))] {
 		if a.Goals, err = money.Add(a.Goals, asked); err != nil {
 			return Answer{}, fmt.Errorf("afford: goals: %w", err)
 		}

@@ -108,7 +108,7 @@ func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money
 		return coming, ahead, err
 	}
 	if g.TargetDate.IsZero() || goalplan.MonthsLeft(dateutil.CalendarDayUTC(h.Today), g.TargetDate) > 1 {
-		if !g.Paused {
+		if g.Wait == 0 {
 			ahead = books.Before
 		}
 		return coming, ahead, nil
@@ -135,11 +135,11 @@ func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) er
 	}
 	if set := g.Goal.MonthlyContribution; !set.IsPositive() {
 		g.Part = g.ByDay
-	} else if !g.Paused {
+	} else if g.Wait == 0 {
 		part := money.New(min(set.Amount, missing), g.TargetAmount.Currency)
 		g.Part = &part
 	}
-	if g.Part == nil || !g.Active() {
+	if g.Part == nil || !g.AsksNow() {
 		return nil
 	}
 	paid, err := g.Aside.Add(g.Charged)
@@ -161,7 +161,7 @@ func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) er
 // startOf returns the day from which a goal for a debt is paid, and what was owed and what the goal lacked when that month
 // began, both with what this month's payments are charged on top, and without the taxes that are booked for later months.
 func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing int64, err error) {
-	if g.Paused {
+	if g.Wait > 0 {
 		return dateutil.CalendarDayUTC(g.PausedUntil), g.DebtBalance.Amount, g.ToGo.Amount, nil
 	}
 	from = dateutil.CalendarDayUTC(today)
@@ -195,7 +195,7 @@ func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing i
 // them comes off there.
 func levelFor(g *goalplan.Goal, debt domain.Account, from time.Time, owed, missing int64) (int64, error) {
 	apr, later, taxes := g.DebtAPR, g.DebtLater, g.Taxes.Amount
-	if g.Paused {
+	if g.Wait > 0 {
 		// The months are counted from the one in which the pause ends.
 		now, after, _ := goalplan.DebtRates(debt, from)
 		apr, later = now.APR, after

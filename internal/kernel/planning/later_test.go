@@ -3,6 +3,7 @@
 package planning
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/afford"
@@ -20,18 +21,19 @@ func TestLaterMonthsAskForWhatWasSpentFromAGoal(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "repairs", Name: "Repairs", TargetAmount: usd(120000), CurrentAmount: usd(20000),
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetDate: day(12, 31),
 		Moves: []domain.GoalMove{{Kind: domain.GoalMoveSpent, Day: day(3, 18), Amount: usd(40000)}}})
-	asks, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]afford.Goal, error) {
+	asks, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]int64, error) {
 		b, err := saving.Read(r, f.Kernel.Now())
 		if err != nil {
 			return nil, err
 		}
-		out, _, err := goalsAsk(b)
+		out, _, err := goalsAsk(b, afford.MaxMonths)
 		return out, err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (afford.Goal{Each: 10445, Left: 94000}); len(asks) != 1 || asks[0] != want {
-		t.Errorf("the later months ask for %+v, want %+v", asks, want)
+	// Nine months from April on, and the last one only for what is missing then: $940.00 in all.
+	if want := append(slices.Repeat([]int64{10445}, 8), 10440); !slices.Equal(asks, want) {
+		t.Errorf("the later months ask for %v, want %v", asks, want)
 	}
 }

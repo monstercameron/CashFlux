@@ -247,11 +247,11 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member, 
 		g, _ := in.Goal(goal.ID)
 		about = append(about, g)
 		switch {
-		case g.Paused && !g.Reached():
+		case g.Wait > 0 && !g.Reached():
 			paused = true
 		case !g.Known():
 			unknown = append(unknown, g)
-		case g.Active():
+		case g.AsksNow():
 			active = append(active, g)
 		}
 	}

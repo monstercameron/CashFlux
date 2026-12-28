@@ -156,6 +156,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   went to them. A card is charged by its bank, so interest counts from the next month on until it is entered.
   What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
   spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
+- **What goals ask for in the months ahead comes from one place** (`goalplan.Ahead`): Budgets, its year and Planning read it, month by month and with the
+  interest of a debt. This month asks for `Needs`. In every month the bills for a debt pay their part first, also in the last one: of the last $400.00 a
+  bill of $250.00 pays $250.00 and the goal $150.00.
+- **A pause that ends in this month leaves this month's part to come** (`goalplan.Goal.Wait`, `AsksNow`): the goal reads as paused until its day, and Home, Goals,
+  Budgets and Planning take its part off already, so that nothing changes on the day on which it starts again. A longer pause begins with the month in which it ends.
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
   held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are

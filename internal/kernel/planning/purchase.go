@@ -84,7 +84,7 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 		question.Usual = p.Pace.Kept.Amount
 		var missing []string
 		var err error
-		if question.Goals, missing, err = goalsAsk(b); err != nil {
+		if question.Goals, missing, err = goalsAsk(b, afford.MaxMonths); err != nil {
 			return err
 		}
 		p.Missing = together(p.Missing, missing)

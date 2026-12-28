@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -73,9 +72,6 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if err := h.askFor(g, debt, due); err != nil {
 			return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
 		}
-		if g.Paused {
-			g.Wait = dateutil.MonthsBetween(h.Today, dateutil.CalendarDayUTC(g.PausedUntil))
-		}
 		for _, part := range []struct {
 			to   *money.Money
 			from money.Money
@@ -88,7 +84,7 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if err := h.also(paid, debt, g.Needs); err != nil {
 			return nil, err
 		}
-		if next := g.Next(); next != nil && g.Active() {
+		if next := g.Next(); next != nil && g.AsksNow() {
 			if err := h.also(monthly, debt, *next); err != nil {
 				return nil, err
 			}

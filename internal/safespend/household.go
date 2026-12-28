@@ -210,7 +210,7 @@ func (h Household) Ask(plans []goalplan.Goal) Part {
 		switch {
 		case plan.Needs.IsPositive():
 			out.Amounts = append(out.Amounts, plan.Needs)
-		case plan.Active():
+		case plan.AsksNow():
 			out.Unrated = append(out.Unrated, plan.Missing...)
 		}
 	}
