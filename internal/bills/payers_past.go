@@ -78,7 +78,7 @@ func (past *pastPayers) stood(month time.Time, debt domain.Account, items []doma
 	for _, item := range items {
 		days = append(days, paymentIn(item, month))
 	}
-	return slices.ContainsFunc(days, func(day time.Time) bool {
+	return meant(items, debt, past.rates) || slices.ContainsFunc(days, func(day time.Time) bool {
 		return slices.ContainsFunc(past.rates.On(day), func(rates currency.Rates) bool {
 			return reaches(items, debt.PaymentOn(day), rates)
 		})

@@ -5,22 +5,26 @@ package repay
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// EachMonth returns what is paid on a debt each month: what the bills of the household for it come to when that
-// reaches the payment of the debt, and else that payment. The payment is the one that is saved, or without one
+// EachMonth returns what is paid on a debt each month: what the bills of the household for it come to when they
+// stand for the payment of the debt, and else that payment. The payment is the one that is saved, or without one
 // the one that follows from the payments that are left of the term, with the taxes and insurance it contains. It
 // is zero when nobody knows one. byBills says which of them it is, so that a small bill for something extra never
 // takes the place of the payment.
 //
-// stated is the balance at the end of today as a person reads it, and month what the bills come to, in the
-// currency of the debt.
-func EachMonth(account domain.Account, stated int64, today time.Time, month money.Money) (each money.Money, byBills bool, err error) {
+// stated is the balance at the end of today as a person reads it, month what the bills come to, in the
+// currency of the debt, and stand whether they stand for the payment that is saved (bills.Payers.Covered). Whether they
+// do for one that follows from the term is said by the same rule, bills.Covers.
+func EachMonth(account domain.Account, stated int64, today time.Time, month money.Money, stand bool) (each money.Money, byBills bool, err error) {
 	each = account.MinPayment
 	least := each.Amount
+	stand = stand && month.IsPositive() && month != each
 	if least <= 0 {
+		stand = month.IsPositive()
 		first, day := Next(account, today)
 		terms, _, err := OfSummary(account, stated, Includes(account), Open{Due: first, Day: day})
 		if err != nil {
@@ -31,14 +35,10 @@ func EachMonth(account domain.Account, stated int64, today time.Time, month mone
 				return each, false, err
 			}
 			each = money.New(least, account.Currency)
-			// A bill that is a few cents short, because a payment was rounded or came late, is still the
-			// payment: with it the term ends at most one payment later.
-			if short, err := money.Mul(least-min(month.Amount, least), int64(terms.Left)); err == nil && short < least {
-				least = month.Amount - 1
-			}
+			stand = stand && bills.Covers(month.Amount, least, terms.Left)
 		}
 	}
-	if month.Amount > least {
+	if stand {
 		return month, true, nil
 	}
 	return each, false, nil

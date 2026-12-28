@@ -128,7 +128,7 @@ func (g *gauge) unsaved(h holding, payers bills.Payers) (money.Money, error) {
 	if err != nil {
 		return month, err
 	}
-	each, bill, err := repay.EachMonth(h.account, h.stated.Amount, g.Day, month)
+	each, bill, err := repay.EachMonth(h.account, h.stated.Amount, g.Day, month, payers.Covered(h.account.ID))
 	if err != nil || bill || !each.IsPositive() {
 		return byBills, err
 	}

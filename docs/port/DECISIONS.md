@@ -151,9 +151,13 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   missed. The bill stays in the lists, counts for nothing in the totals and says that the debt is paid off, or that it is archived, or that the bill has ended.
 - **A due date that was paid in whatever way is dealt with:** "Mark as paid" and Pay say so and book nothing (`Household.Settled`).
 - **The regular bills of the debts come from the debts themselves**, not from the dates of the next weeks, so that a bill that was paid early stays in the lists.
-- **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): the bills of the household when they reach the payment, and else the
-  payment, also when it follows from the term because nobody saved one. A bill that is a few cents short of that one reaches it when the loan then
-  ends at most one payment later. Without either a bill of any size is what is paid.
+- **Which bills stand for the payment of a debt** (`bills.Covers`, the one rule, for `bills.PayersOf` and `repay.EachMonth`; `BillDebt.lean`): those that are
+  meant to be it. They cover the payment, or are so little short of it that the debt then ends at most one payment later (one percent when nobody
+  knows how many payments are left), or they did with the exchange rate and the payment of the day on which they were saved. So neither a rate that
+  moves nor a lender who asks for more makes something extra of them, and the debt is never asked for beside its own bill. A payment that more than
+  doubled since is another one. A clearly smaller bill, such as $50 beside $500, is something extra.
+- **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): what the bills that stand for its payment come to, and else the
+  payment, also when it follows from the term because nobody saved one. Without either a bill of any size is what is paid.
 - **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes
   it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). A part on top counts for
   the next due date, which has its entry with the payment that completes it in its own days. A whole payment on top brings none. A month with a whole

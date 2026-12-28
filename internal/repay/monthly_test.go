@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -22,6 +23,7 @@ func TestWhatIsPaidOnADebtEachMonth(t *testing.T) {
 	}{
 		"the saved payment":                              {saved: 480_00, bills: 50_00, stated: -25_000_00, want: 480_00},
 		"bills of more than that":                        {saved: 480_00, bills: 500_00, stated: -25_000_00, want: 500_00, byBills: true},
+		"a bill of a cent less":                          {saved: 500_32, bills: 500_31, stated: -25_000_00, want: 500_31, byBills: true},
 		"the payment that follows from the term":         {term: 60, stated: -25_000_00, want: 483_32},
 		"with a small bill beside it":                    {term: 60, bills: 50_00, stated: -25_000_00, want: 483_32},
 		"with its taxes":                                 {term: 60, taxes: 100_00, bills: 483_32, stated: -25_000_00, want: 583_32},
@@ -42,13 +44,13 @@ func TestWhatIsPaidOnADebtEachMonth(t *testing.T) {
 			part := money.New(c.taxes, "USD")
 			account.PaymentIncludes = &part
 		}
-		got, byBills, err := EachMonth(account, c.stated, today, money.New(c.bills, "USD"))
+		got, byBills, err := EachMonth(account, c.stated, today, money.New(c.bills, "USD"), bills.Covers(c.bills, c.saved, 0))
 		if err != nil || got != money.New(c.want, "USD") || byBills != c.byBills {
 			t.Errorf("%s: %v, by bills %t, %v; want %d, %t", name, got, byBills, err, c.want, c.byBills)
 		}
 	}
 	account := domain.Account{ID: "car", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: &apr, TermMonths: 60, OriginationDate: today}
-	if _, _, err := EachMonth(account, math.MinInt64, today, money.Zero("USD")); err == nil {
+	if _, _, err := EachMonth(account, math.MinInt64, today, money.Zero("USD"), false); err == nil {
 		t.Error("a balance that is no amount got a payment")
 	}
 }

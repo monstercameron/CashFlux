@@ -16,9 +16,10 @@ import (
 // Payers says which bills pay which debts, and which debts need no line of their own because of it.
 //
 // A loan or card asks for its minimum payment every month, and a bill of the household may be what pays
-// it. When the bills of a debt that come at least once a month add up to the minimum, they stand for that
-// payment: the debt is not listed on top of them, on whatever day and with whatever amount they pay it. Bills
-// that come to less, or that come less often, are extra, and the debt still asks for its own.
+// it. When the bills of a debt that come at least once a month are meant to be that payment, they stand for
+// it: the debt is not listed on top of them, on whatever day and with whatever amount they pay it. They are when they
+// cover it (Covers), or did when they were saved: neither an exchange rate nor a payment that goes up makes something
+// extra of them. Bills that come to clearly less, or that come less often, are extra, and the debt still asks for its own.
 //
 // A bill that is only guessed to pay a debt says which one, and replaces nothing here: DedupeObligations
 // takes it for the payment of the debt when day and amount are the same. Its link is saved with its first
@@ -51,7 +52,7 @@ type cover struct {
 // It is about the amounts and exchange rates of now. In has those of another month.
 func PayersOf(accounts []domain.Account, items []domain.Recurring, rates currency.Rates) Payers {
 	p := payersOf(accounts, items, func(debt domain.Account, items []domain.Recurring) bool {
-		return reaches(items, debt.MinPayment, rates)
+		return reaches(items, debt.MinPayment, rates) || meant(items, debt, rates)
 	})
 	p.past = pastOf(p, accounts, items, rates)
 	return p
@@ -81,7 +82,77 @@ func payersOf(accounts []domain.Account, items []domain.Recurring, stand func(de
 	return p
 }
 
-// reaches reports whether bills come to a payment by month, or one of them has no exchange rate.
+// usualPayments is how many payments a debt is taken to have left when nobody knows it: Covers then lets a bill be one
+// percent short.
+const usualPayments = 100
+
+// Covers reports whether an amount that is paid regularly is meant to be a payment: it is as much, or so little less
+// that paying it takes at most one payment more in the end, as when somebody rounded it. left is how many payments
+// are left, or zero when nobody knows. formal/lean/CashFlux/BillDebt.lean has the rule.
+func Covers(paid, payment int64, left int) bool {
+	if paid >= payment {
+		return true
+	}
+	if left <= 0 {
+		left = usualPayments
+	}
+	short, err := money.Mul(payment-max(0, paid), int64(left))
+	return err == nil && short < payment
+}
+
+// meant reports whether bills covered the payment of a debt on the day on which the last of them, or the payment, was
+// saved. A payment that more than doubled since says that they are something else by now. When nobody knows the day of
+// a bill, any of the exchange rates and payments that there were will do.
+func meant(items []domain.Recurring, debt domain.Account, rates currency.Rates) bool {
+	saved, known := time.Time{}, true
+	for _, item := range items {
+		since := dateOnly(item.CreatedAt)
+		if n := len(item.PastAmounts); n > 0 {
+			since = dateOnly(item.PastAmounts[n-1].Until).AddDate(0, 0, 1)
+		} else if item.CreatedAt.IsZero() {
+			known = false
+		}
+		if since.After(saved) {
+			saved = since
+		}
+	}
+	did := func(payment money.Money, tables []currency.Rates) bool {
+		doubled, err := money.Mul(payment.Abs().Amount, 2)
+		return err == nil && debt.MinPayment.Abs().Amount <= doubled && slices.ContainsFunc(tables, func(rates currency.Rates) bool {
+			return !unrated(items, payment.Currency, rates) && reaches(items, payment, rates)
+		})
+	}
+	if known {
+		if did(debt.PaymentOn(saved), rates.On(saved)) {
+			return true
+		}
+		n := len(debt.PastPayments)
+		if n == 0 {
+			return false
+		}
+		raised := dateOnly(debt.PastPayments[n-1].Until).AddDate(0, 0, 1)
+		return raised.After(saved) && did(debt.MinPayment, rates.On(raised))
+	}
+	var tables []currency.Rates
+	for _, past := range rates.Past {
+		tables = append(tables, rates.On(past.Until)...)
+	}
+	payments := []money.Money{debt.MinPayment}
+	for _, past := range debt.PastPayments {
+		payments, tables = append(payments, past.Amount), append(tables, rates)
+	}
+	return slices.ContainsFunc(payments, func(payment money.Money) bool { return did(payment, tables) })
+}
+
+// unrated reports whether a bill has no exchange rate to a currency.
+func unrated(items []domain.Recurring, code string, rates currency.Rates) bool {
+	return slices.ContainsFunc(items, func(item domain.Recurring) bool {
+		_, err := rates.Convert(item.Amount, code)
+		return err != nil
+	})
+}
+
+// reaches reports whether bills cover a payment by the year, or one of them has no exchange rate.
 func reaches(items []domain.Recurring, least money.Money, rates currency.Rates) bool {
 	year := int64(0)
 	for _, item := range items {
@@ -104,7 +175,7 @@ func reaches(items []domain.Recurring, least money.Money, rates currency.Rates) 
 	if err == nil {
 		size, err = money.Mul(size, 12)
 	}
-	return err == nil && year >= size
+	return err == nil && Covers(year, size, 0)
 }
 
 // Debt returns the debt that a bill pays.

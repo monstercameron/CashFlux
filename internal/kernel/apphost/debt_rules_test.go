@@ -377,3 +377,59 @@ func TestDebtNamesTheAmountOfTheAccount(t *testing.T) {
 		t.Errorf("next payment: Loans %v, Debt %v; all interest: Loans %v, Debt %v", l.Next.Payment, d.Next.Amount, l.Interest, d.Interest)
 	}
 }
+
+// One loan with one bill is asked for once.
+func TestABillThatIsATinyBitShortStandsForTheLoan(t *testing.T) {
+	yen := carLoan("yen", 0, 0, 3, 20)
+	yen.Currency, yen.OpeningBalance, yen.MinPayment = "JPY", money.New(-1_000_000, "JPY"), money.New(50_000, "JPY")
+	c := newDebtHome(t, onDay(2026, 3, 12), store.Dataset{Settings: store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"JPY": 0.0067})},
+		Accounts: []domain.Account{checkingOf(), yen}, Recurring: []domain.Recurring{debtBill("y", "Yen", 335_00, domain.CadenceMonthly, onDay(2026, 3, 20), "yen")}})
+	before := c.home().Spendable
+	c.setRate("JPY", "0.00671")
+	if after := c.home().Spendable; after.BillsTotal.Amount > 336_00 {
+		list, _ := c.asked("yen", onDay(2026, 3, 31))
+		t.Errorf("a yen is 0.15%% dearer: bills on Home %v became %v, you can spend %v became %v; Bills %v", before.BillsTotal, after.BillsTotal, before.Left.Amount, after.Left.Amount, list)
+	}
+	c = newDebtHome(t, onDay(2026, 3, 10), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 500_32, 6, 15)},
+		Recurring: []domain.Recurring{debtBill("x", "Car", 500_31, domain.CadenceMonthly, onDay(2026, 3, 15), "car")}})
+	if list, sum := c.asked("car", onDay(2026, 3, 31)); sum > 500_32 {
+		t.Errorf("a bill of $500.31 for a payment of $500.32: Bills asks for %d: %v", sum, list)
+	}
+}
+
+// A bill that was the payment of its loan stays that when a yen gets a fifth dearer or the lender asks for 5 % more, and
+// one of $50.00 beside a payment of $500.00 is something extra.
+func TestABillStaysThePaymentThatItWasMeantToBe(t *testing.T) {
+	yen := carLoan("yen", 0, 0, 3, 20)
+	yen.Currency, yen.OpeningBalance, yen.MinPayment = "JPY", money.New(-1_000_000, "JPY"), money.New(50_000, "JPY")
+	bill := debtBill("y", "Yen", 335_00, domain.CadenceMonthly, onDay(2026, 3, 20), "yen")
+	bill.CreatedAt = onDay(2026, 3, 1)
+	c := newDebtHome(t, onDay(2026, 3, 12), store.Dataset{Settings: store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"JPY": 0.0067})},
+		Accounts: []domain.Account{checkingOf(), yen}, Recurring: []domain.Recurring{bill}})
+	c.setRate("JPY", "0.0080")
+	if list, _ := c.asked("yen", onDay(2026, 3, 31)); len(list) != 1 {
+		t.Errorf("a yen is a fifth dearer, and Bills asks for %v", list)
+	}
+	if pays := c.loan("yen").Payment; pays != money.New(41_875, "JPY") {
+		t.Errorf("Loans says %v each month, and $335.00 are 41,875 yen", pays)
+	}
+
+	car := func(amount int64) *debtHome {
+		bill := debtBill("b", "Car", amount, domain.CadenceMonthly, onDay(2026, 3, 15), "car")
+		bill.CreatedAt = onDay(2026, 3, 1)
+		return newDebtHome(t, onDay(2026, 3, 2), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 500_00, 6, 15)}, Recurring: []domain.Recurring{bill}})
+	}
+	c = car(500_00)
+	form, err := c.h.Loans.Form(t.Context(), "car")
+	c.must(err)
+	more := dollars(525_00)
+	form.Edit.Payment = &more
+	_, err = c.h.Loans.SetTerms(t.Context(), form.Edit)
+	c.must(err)
+	if list, _ := c.asked("car", onDay(2026, 3, 31)); len(list) != 1 {
+		t.Errorf("the lender asks for $525.00 now, and Bills asks for %v", list)
+	}
+	if list, sum := car(50_00).asked("car", onDay(2026, 3, 31)); sum != 550_00 {
+		t.Errorf("$50.00 beside $500.00: Bills asks for %v", list)
+	}
+}

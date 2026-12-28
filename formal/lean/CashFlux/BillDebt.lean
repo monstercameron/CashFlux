@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Which loan or card a bill pays, and which debts then need no line of their own.
-Go: DebtPaidBy in internal/txnclassify/recurring_payment.go, PayersOf, EachMonth and Merge in internal/bills/payers.go.
+Go: DebtPaidBy in internal/txnclassify/recurring_payment.go, PayersOf, Covers, EachMonth and Merge in internal/bills/payers.go.
 Amounts are in the smallest unit of their currency. A bill may be in another currency than its debt; the two are
 only compared by the exchange rate.
 -/
@@ -80,11 +80,50 @@ def yearly (rate : Option Rate) (debts : List Debt) (bills : List Bill) (id : Na
 def unknown (rate : Option Rate) (debts : List Debt) (bills : List Bill) (id : Nat) : Bool :=
   (bills.filter (towards debts id)).any fun b => (worth rate b).isNone
 
-/-- The bills of a debt stand for its payment when there are some and they come to its minimum. One without an
-exchange rate is taken to: nobody would link it otherwise. -/
+/-- Whether an amount is meant to be a payment: it is as much, or less by under one percent, as when somebody rounded
+it (`bills.Covers`, for a debt of which nobody knows how many payments are left). -/
+def covers (paid payment : Nat) : Bool := decide (payment ≤ paid ∨ (payment - paid) * 100 < payment)
+
+/-- **Paying more covers what less did.** -/
+theorem covers_mono {a b : Nat} (payment : Nat) (h : a ≤ b) (hc : covers a payment = true) :
+    covers b payment = true := by
+  unfold covers at *
+  simp only [decide_eq_true_eq] at *
+  rcases hc with hc | hc
+  · exact Or.inl (Nat.le_trans hc h)
+  · exact Or.inr (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.sub_le_sub_left h _)) hc)
+
+/-- The bills of a debt cover its payment when there are some and they come to its minimum, or to a little less. One
+without an exchange rate is taken to: nobody would link it otherwise. -/
 def covered (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) : Bool :=
   !(bills.filter (towards debts d.id)).isEmpty &&
-    (unknown rate debts bills d.id || decide (d.least * 12 ≤ yearly rate debts bills d.id))
+    (unknown rate debts bills d.id || covers (yearly rate debts bills d.id) (d.least * 12))
+
+/-- Bills stand for the payment of a debt when they cover it now, or did at the exchange rate and with the payment of
+the day on which they were saved. A payment that more than doubled since says that they are something else by now. -/
+def stands (now saved : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) (leastThen : Nat) : Bool :=
+  covered now debts bills d ||
+    (!unknown saved debts bills d.id && covered saved debts bills { d with least := leastThen } &&
+      decide (d.least ≤ 2 * leastThen))
+
+/-- **No exchange rate makes something extra of a bill that was the payment when it was saved**, however far it moves,
+and neither does losing the rate. -/
+theorem no_rate_makes_it_extra (now saved : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
+    (hk : unknown saved debts bills d.id = false) (h : covered saved debts bills d = true) :
+    stands now saved debts bills d d.least = true := by
+  have h' : covered saved debts bills { d with least := d.least } = true := h
+  unfold stands
+  simp only [hk, h', Bool.not_false, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq]
+  exact Or.inr (by omega)
+
+/-- **Nor does a payment that goes up**, as long as it does not more than double. -/
+theorem no_raise_makes_it_extra (now saved : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) (more : Nat)
+    (hk : unknown saved debts bills d.id = false) (h : covered saved debts bills d = true) (hm : more ≤ d.least) :
+    stands now saved debts bills { d with least := d.least + more } d.least = true := by
+  have h' : covered saved debts bills { ({ d with least := d.least + more } : Debt) with least := d.least } = true := h
+  unfold stands
+  simp only [hk, h', Bool.not_false, Bool.true_and, Bool.or_eq_true, decide_eq_true_eq]
+  exact Or.inr (by omega)
 
 /-- What a debt asks for in a month by itself. -/
 def own (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) : Nat :=
@@ -109,17 +148,16 @@ theorem others_change_nothing (rate : Option Rate) (debts : List Debt) (bills : 
   unfold own covered
   simp [this]
 
-/-- **A debt that its bills stand for is counted once**: with one loan and one bill for it that is worth at least
-the minimum, the month asks for the bill, and not for the minimum on top, whatever the bill is in. -/
+/-- **A debt that its bills stand for is counted once**: with one loan and one bill for it that covers the minimum, also
+when it is a little short of it, the month asks for the bill, and not for the minimum on top, whatever the bill is in. -/
 theorem counted_once (rate : Option Rate) (d : Debt) (b : Bill) (w : Nat) (hu : d.usable = true)
     (hn : b.paysNone = false) (hl : b.link = some d.id) (ht : b.times = 12) (hw : worth rate b = some w)
-    (ha : d.least ≤ w) : month rate [d] [b] = w := by
+    (ha : covers (w * 12) (d.least * 12) = true) : month rate [d] [b] = w := by
   have hp : paidBy [d] b = some d.id := by unfold paidBy usable; simp [hn, hl, hu]
   have ht' : towards [d] d.id b = true := by unfold towards; simp [hl, hp, ht]
   have hc : covered rate [d] [b] d = true := by
     unfold covered yearly
-    simp [ht', ht, hw]
-    omega
+    simp [ht', ht, hw, ha]
   unfold month own
   simp [hc, hw]
 
@@ -172,25 +210,27 @@ theorem more_still_covers (rate : Option Rate) (debts : List Debt) (before after
     cases towards debts d.id b <;> simp [(worth_raise rate b more).2]
   unfold covered at h ⊢
   rw [rated]
-  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h ⊢
-  refine ⟨?_, h.2.imp id fun hr => Nat.le_trans hr raise⟩
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h ⊢
+  refine ⟨?_, h.2.imp id fun hr => covers_mono _ raise hr⟩
   have h1 := h.1
   simp only [List.filter_append, List.filter_cons, same] at h1 ⊢
   cases ht : towards debts d.id b <;> simp_all
 
-/-- **Nothing is left out**: the bills that stand for a debt come to its minimum by the exchange rate, unless one
-of them has none. -/
+/-- **Nothing is left out**: the bills that cover a debt come to 99 % of its minimum at least, by the exchange rate,
+unless one of them has none. -/
 theorem covered_reaches (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
     (h : covered rate debts bills d = true) (hr : unknown rate debts bills d.id = false) :
-    d.least * 12 ≤ yearly rate debts bills d.id := by
-  unfold covered at h
+    d.least * 12 * 99 ≤ yearly rate debts bills d.id * 100 := by
+  unfold covered covers at h
   simp only [hr, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.2
+  have := h.2
+  omega
 
-/-- **What Health counts is never less than the minimum**: the bills that stand for a debt come to it each month. -/
+/-- **What Health counts is never clearly less than the minimum**: the bills that cover a debt come to 99 % of it each
+month, to the unit. -/
 theorem eachMonth_reaches (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
     (h : covered rate debts bills d = true) (hr : unknown rate debts bills d.id = false) :
-    d.least ≤ eachMonth rate debts bills d.id := by
+    d.least * 99 ≤ eachMonth rate debts bills d.id * 100 + 91 := by
   have := covered_reaches rate debts bills d h hr
   unfold eachMonth
   omega
@@ -235,6 +275,12 @@ fewer units. -/
 example :
     covered (some ⟨5, 4⟩) [⟨1, 62000, true⟩] [⟨10000, true, 12, some 1, false, []⟩] ⟨1, 62000, true⟩ = false ∧
     covered (some ⟨5, 4⟩) [⟨1, 62000, true⟩] [⟨50000, true, 12, some 1, false, []⟩] ⟨1, 62000, true⟩ = true := by
+  decide
+
+/-- A bill of $500.31 is the payment of $500.32, and one of $50.00 beside $500.00 is something extra. -/
+example :
+    covered none [⟨1, 50032, true⟩] [⟨50031, false, 12, some 1, false, []⟩] ⟨1, 50032, true⟩ = true ∧
+    covered none [⟨1, 50000, true⟩] [⟨5000, false, 12, some 1, false, []⟩] ⟨1, 50000, true⟩ = false := by
   decide
 
 end CashFlux.BillDebt

@@ -215,7 +215,8 @@ func TestABillInAnotherCurrencyThatIsTooSmallIsExtra(t *testing.T) {
 		want  map[string]money.Money
 	}{
 		{620_00, map[string]money.Money{"03-12": money.New(-500_00, "EUR")}},
-		{625_01, map[string]money.Money{"03-12": money.New(-500_00, "EUR"), "03-15": money.New(-625_01, "USD")}},
+		{625_01, map[string]money.Money{"03-12": money.New(-500_00, "EUR")}}, // a cent short is no extra bill
+		{640_00, map[string]money.Money{"03-12": money.New(-500_00, "EUR"), "03-15": money.New(-640_00, "USD")}},
 	} {
 		h := euroHousehold(t, &now, 16_200_00, c.least, map[string]float64{"EUR": 1.25})
 		got := openBills(t, h)

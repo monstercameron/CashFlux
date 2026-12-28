@@ -210,7 +210,7 @@ func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill st
 		return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
 	}
 	stated, _ := d.Stated(account)
-	if month, byBills, err := repay.EachMonth(account, stated, d.Today, month); err == nil && byBills {
+	if month, byBills, err := repay.EachMonth(account, stated, d.Today, month, payers.Covered(account.ID)); err == nil && byBills {
 		return month, payers.Covering(account.ID)[0].Label
 	}
 	return account.MinPayment, ""

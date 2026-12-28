@@ -77,7 +77,8 @@ func TestABillWithALinkReplacesTheLineOfItsDebt(t *testing.T) {
 
 // bill-debt.tsv is what formal/lean/generate/BillDebt.lean wrote from paidBy and covered, of which
 // BillDebt.lean proves that a link decides whatever the amount, that nobody guesses between two debts, that
-// no bill takes the place of a debt it does not pay, that paying more never brings the minimum back, and that a
+// no bill takes the place of a debt it does not pay, that paying more never brings the minimum back, that neither an
+// exchange rate nor a higher payment makes something extra of a bill that was the payment when it was saved, and that a
 // bill in another currency does what one that is worth as much does.
 func TestWhichBillPaysWhichDebtMatchesTheProvedModel(t *testing.T) {
 	cadences := map[int64]domain.RecurringCadence{52: domain.CadenceWeekly, 26: domain.CadenceBiweekly, 12: domain.CadenceMonthly, 4: domain.CadenceQuarterly, 1: domain.CadenceYearly}
@@ -91,19 +92,23 @@ func TestWhichBillPaysWhichDebtMatchesTheProvedModel(t *testing.T) {
 			}
 			v = append(v, n)
 		}
-		if len(v) != 33 {
+		if len(v) != 36 {
 			t.Fatalf("line %d has %d fields", i+1, len(v))
 		}
 		var debts []domain.Account
 		for d := range 2 {
 			account := loanOf(strconv.Itoa(d+1), words[d]+" loan", v[2*d], 28)
 			account.Archived = v[2*d+1] == 0
+			if then := v[27+d]; then != v[2*d] { // it changed on March 1, after the bills were saved
+				account.PastPayments = []domain.PastPayment{{Until: on(2, 28), Amount: money.New(then, "USD")}}
+			}
 			debts = append(debts, account)
 		}
 		var bills []domain.Recurring
 		for b := range 3 {
 			in := v[4+7*b:]
 			item := billOf(fmt.Sprint("b", b), in[0], on(3, 3+b), "")
+			item.CreatedAt = on(2, 1)
 			item.Cadence, item.PaysNoDebt, item.Label = cadences[in[1]], in[3] == 1, "monthly"
 			if in[2] > 0 {
 				item.PaysAccountID = strconv.FormatInt(in[2], 10)
@@ -126,19 +131,28 @@ func TestWhichBillPaysWhichDebtMatchesTheProvedModel(t *testing.T) {
 			}
 			rates.Rates = map[string]money.Rate{"EUR": euro}
 		}
+		then := currency.Past{Until: on(2, 28), Base: "USD"}
+		if v[26] > 0 {
+			euro, err := money.NewRate(v[26], 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			then.Rates = map[string]money.Rate{"EUR": euro}
+		}
+		rates.Past = []currency.Past{then}
 		payers := PayersOf(debts, bills, rates)
 		for b, item := range bills {
 			debt, _ := payers.Debt(item.ID)
-			if want := v[26+b]; debt.ID != strings.TrimPrefix(strconv.FormatInt(want, 10), "0") {
+			if want := v[29+b]; debt.ID != strings.TrimPrefix(strconv.FormatInt(want, 10), "0") {
 				t.Fatalf("line %d: bill %d pays %q, the model says %d: %v", i+1, b, debt.ID, want, v)
 			}
 		}
 		list := OccurrencesWithin(debts, bills, on(3, 1), on(3, 31), rates)
 		for d, debt := range debts {
-			if got := payers.Covered(debt.ID); got != (v[29+d] == 1) {
-				t.Fatalf("line %d: debt %s covered %v, the model says %d: %v", i+1, debt.ID, got, v[29+d], v)
+			if got := payers.Covered(debt.ID); got != (v[32+d] == 1) {
+				t.Fatalf("line %d: debt %s covered %v, the model says %d: %v", i+1, debt.ID, got, v[32+d], v)
 			}
-			if want := v[31+d]; want > 0 {
+			if want := v[34+d]; want > 0 {
 				if got, err := payers.EachMonth(debt.ID, "USD", rates); err != nil || got != money.New(want, "USD") {
 					t.Fatalf("line %d: the bills of debt %s come to %v (%v) each month, the model says %d: %v", i+1, debt.ID, got, err, want, v)
 				}

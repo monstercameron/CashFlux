@@ -13,7 +13,8 @@ def cadences : List Nat := [52, 26, 12, 4, 1]
 
 /-- Two debts (minimum, and 1 when it is in use) and three bills (amount, times a year, link or 0, 1 when it
 pays none, whether its name fits the first and the second debt, and 1 when it is in euros while the debts are in
-dollars); the dollars for 100 euros, or 0 without a rate; then the debt that each bill pays, or 0, 1 for each debt
+dollars); the dollars for 100 euros, or 0 without a rate, now and on the day on which the bills were saved, and what the
+minimum of each debt was then; then the debt that each bill pays, or 0, 1 for each debt
 that has no line of its own, and what its bills come to in a month, or 0 when one has no rate. The debts are 1 and 2. -/
 def rows : List String :=
   (randoms 97 1500).map fun seed =>
@@ -43,11 +44,15 @@ def rows : List String :=
       s!"{b.amount}\t{b.times}\t{b.link.getD 0}\t{if b.paysNone then 1 else 0}\t{one}\t{two}\t{if b.foreign then 1 else 0}"
     let hundred := if at' 7 % 5 = 0 then 0 else 50 + at' 8 % 150
     let rate : Option Rate := if hundred = 0 then none else some ⟨hundred, 100⟩
+    let hundredThen := if at' 10 % 3 = 0 then 0 else 50 + at' 11 % 150
+    let saved : Option Rate := if hundredThen = 0 then none else some ⟨hundredThen, 100⟩
+    -- The payment of then: the same, or another one that goes up to more than double.
+    let leastThen (d : Debt) : Nat := if at' (11 + d.id) % 3 = 0 then d.least else (at' (13 + d.id) % 900 + 1) * 100
     let paid := list.map fun b => toString ((paidBy debts b).getD 0)
-    let gone := debts.map fun d => if covered rate debts list d then "1" else "0"
+    let gone := debts.map fun d => if stands rate saved debts list d (leastThen d) then "1" else "0"
     let each := debts.map fun d =>
-      toString (if covered rate debts list d && !unknown rate debts list d.id then eachMonth rate debts list d.id else 0)
-    "\t".intercalate (debtText ++ billText ++ [toString hundred] ++ paid ++ gone ++ each)
+      toString (if stands rate saved debts list d (leastThen d) && !unknown rate debts list d.id then eachMonth rate debts list d.id else 0)
+    "\t".intercalate (debtText ++ billText ++ [toString hundred, toString hundredThen] ++ debts.map (fun d => toString (leastThen d)) ++ paid ++ gone ++ each)
 
 def main (args : List String) : IO Unit := do
   write args "bill-debt.tsv" rows
