@@ -152,7 +152,7 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	}
 	b.Period = before.Period
 	if period != rhythm {
-		if b, err = budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.weekStart, in.payday); err != nil {
+		if b, err = budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.now, in.weekStart, in.payday); err != nil {
 			return b, err
 		}
 	} else if changed {

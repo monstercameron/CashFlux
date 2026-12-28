@@ -89,7 +89,7 @@ func TestChangePeriodMovesTheFirstDay(t *testing.T) {
 		{domain.PeriodMonthly, domain.PeriodYearly, time.Time{}, day(5, 20), time.Time{}},
 	} {
 		budget := domain.Budget{ID: "b", Period: c.from, Limit: usd(100), EffectiveFrom: c.began}
-		got, err := ChangePeriod(budget, c.to, 200, c.now, time.Sunday, time.Time{})
+		got, err := ChangePeriod(budget, c.to, 200, c.now, c.now, time.Sunday, time.Time{})
 		if err != nil || !got.EffectiveFrom.Equal(c.wants) {
 			t.Errorf("%s from %s to %s on %s: begins on %s, want %s, %v", c.from, c.began.Format(time.DateOnly), c.to, c.now.Format(time.DateOnly), got.EffectiveFrom.Format(time.DateOnly), c.wants.Format(time.DateOnly), err)
 		}

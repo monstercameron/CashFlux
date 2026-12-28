@@ -27,7 +27,7 @@ func groceries(period domain.Period, amount int64, began time.Time) domain.Budge
 
 func changed(t *testing.T, b domain.Budget, period domain.Period, amount int64, day time.Time) domain.Budget {
 	t.Helper()
-	b, err := ChangePeriod(b, period, amount, day, time.Monday, time.Time{})
+	b, err := ChangePeriod(b, period, amount, day, day, time.Monday, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +130,23 @@ func TestThereAndBackCutsNothing(t *testing.T) {
 	if back := changed(t, changed(t, week, domain.PeriodMonthly, 300_00, in2026(4, 8)), domain.PeriodWeekly, 80_00, in2026(4, 8)); err != nil || !reflect.DeepEqual(back, want) {
 		t.Errorf("with another amount:\n%+v\n%+v, %v", back, want, err)
 	}
+	// The week with the first of April began in March and keeps its amount. On the page of a coming April the next
+	// one gets the new amount, and in a running April this one gets the difference for itself.
+	first := in2026(4, 1)
+	for name, now := range map[string]time.Time{"coming": in2026(3, 10), "running": first} {
+		want, err := NewAmount(week, 80_00, first, now, time.Monday, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		from := map[string]domain.Budget{"coming": week, "running": want}[name]
+		there, err := ChangePeriod(from, domain.PeriodMonthly, 300_00, first, now, time.Monday, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := ChangePeriod(there, domain.PeriodWeekly, 80_00, first, now, time.Monday, time.Time{}); err != nil || !reflect.DeepEqual(back, want) {
+			t.Errorf("%s April:\n%+v\n%+v, %v", name, back, want, err)
+		}
+	}
 }
 
 // Another amount for a day before a rhythm that was planned for later replaces that too, like a later amount.
@@ -182,7 +199,7 @@ func TestRandomRhythms(t *testing.T) {
 				if next == RhythmOn(b, day) {
 					continue
 				}
-				b, err = ChangePeriod(b, next, int64(1+r.IntN(900_00)), day, weekStart, payday)
+				b, err = ChangePeriod(b, next, int64(1+r.IntN(900_00)), day, day, weekStart, payday)
 				story += fmt.Sprintf("\n%s: %s, %v", day.Format(time.DateOnly), next, b.Limit)
 				if RhythmOn(b, day) != next || b.Period != next {
 					t.Fatalf("%s\nit has %s", story, RhythmOn(b, day))

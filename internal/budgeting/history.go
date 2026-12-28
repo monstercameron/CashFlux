@@ -122,12 +122,12 @@ func hasKeyBefore(history map[string]int64, limit string) bool {
 //
 // One-off changes are never lost: those of the period that runs now go to the new one, and those of periods that no
 // longer are go to the new period that contains their middle, added up where several meet.
-func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day, now time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
 	was, start := b, RhythmStart(period, day, weekStart, payAnchor)
 	running, _ := RangeOn(was, day, weekStart, payAnchor)
 	began := firstBegan(b, weekStart, payAnchor)
 	past := b.EffectiveFrom.IsZero() || began.Before(start) && (began.Before(running) || began.Before(dateutil.MonthStart(day)))
-	again, changed, err := rhythmAgain(b, period, amount, day, weekStart, payAnchor)
+	again, changed, err := rhythmAgain(b, period, amount, day, now, weekStart, payAnchor)
 	switch {
 	case err != nil:
 		return domain.Budget{}, err
@@ -165,8 +165,8 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.
 
 // rhythmAgain gives a budget back the rhythm that it had before a change in the month of a day, as if there had been
 // none, with an amount from the day on. changed is the day of that change, or zero when there is no such one, or when
-// the amount would also hold for a finished month or not yet for the day.
-func rhythmAgain(b domain.Budget, period domain.Period, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (again domain.Budget, changed time.Time, err error) {
+// the amount would also hold for a finished month, or not yet for the week that runs now and has another one.
+func rhythmAgain(b domain.Budget, period domain.Period, amount int64, day, now time.Time, weekStart time.Weekday, payAnchor time.Time) (again domain.Budget, changed time.Time, err error) {
 	month, changes := dateutil.MonthStart(day), rhythmChanges(b)
 	i := slices.IndexFunc(changes, func(at time.Time) bool {
 		return !at.Before(month) && !at.After(day) && ActiveOn(b, at.AddDate(0, 0, -1)) && RhythmOn(b, at.AddDate(0, 0, -1)) == period
@@ -175,6 +175,8 @@ func rhythmAgain(b domain.Budget, period domain.Period, amount int64, day time.T
 		return b, time.Time{}, nil
 	}
 	changed = changes[i]
+	running, _ := RangeOn(b, day, weekStart, payAnchor)
+	added := b.PeriodBoost(running) // It goes back to the period with the day.
 	b = rhythmUntil(b, changed.AddDate(0, 0, -1))
 	b.LimitHistory = copyAmounts(b.LimitHistory)
 	maps.DeleteFunc(b.LimitHistory, func(from string, _ int64) bool { return from >= changed.Format(time.DateOnly) })
@@ -187,7 +189,9 @@ func rhythmAgain(b domain.Budget, period domain.Period, amount int64, day time.T
 	if err != nil || had.Amount == amount {
 		return b, changed, err
 	}
-	if from := AmountStart(b, day, weekStart, payAnchor); from.Before(month) || from.After(day) {
+	from := AmountStart(b, day, weekStart, payAnchor)
+	runs := from.After(day) && AmountCounts(b, day, now, weekStart, payAnchor).Equal(day)
+	if from.Before(month) || runs && had.Amount+added != amount {
 		return b, time.Time{}, nil
 	}
 	b, err = LimitFrom(b, amount, day, weekStart, payAnchor)
@@ -366,7 +370,7 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 		latest = max(latest, key)
 	}
 	if previous.Period != b.Period {
-		next, err := ChangePeriod(*previous, b.Period, b.Limit.Amount, day, weekStart, payAnchor)
+		next, err := ChangePeriod(*previous, b.Period, b.Limit.Amount, day, day, weekStart, payAnchor)
 		if err != nil {
 			return domain.Budget{}, err
 		}
