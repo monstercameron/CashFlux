@@ -233,13 +233,13 @@ func (l *line) afterOn(n number) bool { return n.at > 0 && on[strings.ToLower(l.
 
 // betweenDays returns the place of a number before a month that has a number behind it as well, as in
 // "20 March 4", or -1. Either can be the day of that month.
-func betweenDays(words []string) int {
+func betweenDays(words []string, how duedate.How) int {
 	day := func(i int) bool {
 		n, err := strconv.Atoi(strings.TrimRight(words[i], "."+after))
 		return err == nil && n >= 1 && n <= 31
 	}
 	for i := 1; i+1 < len(words); i++ {
-		if duedate.IsMonth(words[i]) && day(i-1) && day(i+1) {
+		if how.IsMonth(words[i]) && day(i-1) && day(i+1) {
 			return i - 1
 		}
 	}
@@ -262,15 +262,30 @@ func (l *line) apart(a, b number) bool {
 
 // moves recognises "Transfer 100 from Checking to Savings", which is no payment.
 func (l *line) moves() bool {
-	return len(l.words) > 0 && slices.Contains([]string{"transfer", "transferred", "move", "moved"}, strings.ToLower(l.words[0]))
+	if len(l.words) == 0 {
+		return false
+	}
+	first := strings.ToLower(l.words[0])
+	return moveWords[first] || l.home.Days.Spanish && spanishMoveWords[first]
 }
 
-// incomePhrases are the only words at the start of a line that say that money came in.
-var incomePhrases = []string{"got paid", "got a refund", "received a refund", "received", "refund", "paid me", "earned", "income", "deposit"}
+var (
+	moveWords        = set("transfer transferred move moved")
+	spanishMoveWords = set("transferir transferí transferencia traspasar traspasé traspaso mover moví")
+)
 
-func income(line string) bool {
-	low := strings.ToLower(strings.TrimSpace(line))
-	return slices.ContainsFunc(incomePhrases, func(phrase string) bool {
+// incomePhrases are the only words at the start of a line that say that money came in.
+var (
+	incomePhrases        = []string{"got paid", "got a refund", "received a refund", "received", "refund", "paid me", "earned", "income", "deposit"}
+	spanishIncomePhrases = []string{"recibí", "recibi", "cobré", "me pagaron", "reembolso", "devolución", "devolucion", "ingreso", "depósito", "deposito"}
+)
+
+func income(line string, spanish bool) bool {
+	low, phrases := strings.ToLower(strings.TrimSpace(line)), incomePhrases
+	if spanish {
+		phrases = slices.Concat(phrases, spanishIncomePhrases)
+	}
+	return slices.ContainsFunc(phrases, func(phrase string) bool {
 		rest, found := strings.CutPrefix(low, phrase)
 		next, _ := utf8.DecodeRuneInString(rest)
 		return found && (rest == "" || !unicode.IsLetter(next) && !unicode.IsDigit(next) && next != '_')
@@ -278,15 +293,22 @@ func income(line string) bool {
 }
 
 // leadWords are the verbs and prepositions around a payee that are never part of its name.
-var leadWords = set("spent paid bought at on for from to in a an the got")
+var (
+	leadWords        = set("spent paid bought at on for from to in a an the got")
+	spanishLeadWords = set("gasté gaste pagué pague compré compre en por para de")
+)
 
 // clean takes such words off the ends: "spent at whole foods" becomes "whole foods".
-func clean(s string) string {
+func clean(s string, spanish bool) string {
 	words := strings.Fields(s)
-	for len(words) > 0 && leadWords[strings.ToLower(words[0])] {
+	leads := func(word string) bool {
+		word = strings.ToLower(word)
+		return leadWords[word] || spanish && spanishLeadWords[word]
+	}
+	for len(words) > 0 && leads(words[0]) {
 		words = words[1:]
 	}
-	for len(words) > 0 && leadWords[strings.ToLower(words[len(words)-1])] {
+	for len(words) > 0 && leads(words[len(words)-1]) {
 		words = words[:len(words)-1]
 	}
 	return strings.Join(words, " ")

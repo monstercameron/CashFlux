@@ -50,8 +50,8 @@ type Draft struct {
 }
 
 // IsMonth reports whether a word is the name of a month, or its first letters.
-func IsMonth(word string) bool {
-	_, is := months[strings.ToLower(strings.TrimFunc(word, isTrailingPunct))]
+func (h How) IsMonth(word string) bool {
+	_, is := h.monthNames()[strings.ToLower(strings.TrimFunc(word, isTrailingPunct))]
 	return is
 }
 
@@ -136,6 +136,8 @@ const (
 // How is the way somebody writes days. The zero value is the usual one in English.
 type How struct {
 	Order Order
+	// Spanish adds the Spanish words to the English ones.
+	Spanish bool
 }
 
 // Parse reads s against now (its date and location are the reference point) and
@@ -175,6 +177,9 @@ func (h How) parse(s string, now time.Time, past bool) Draft {
 	var cadence domain.RecurringCadence
 	if !past {
 		cadence = p.takeCadence()
+		if cadence == "" && h.Spanish {
+			cadence = p.takeSpanishCadence()
+		}
 	}
 	due, ok := p.takeDate()
 	// A repeat with no start date starts at its first occurrence from today, so
@@ -279,7 +284,7 @@ func everyFew(n int, unit domain.RecurringCadence) (domain.RecurringCadence, boo
 // "jan 5" is never read as the bare ordinal "5".
 func (p *parser) takeDate() (time.Time, bool) {
 	for _, try := range []func() (time.Time, bool){
-		p.tryISO, p.trySlash, p.tryMonthDay, p.tryRelativeWord,
+		p.tryISO, p.trySlash, p.trySpanishMonthDay, p.tryMonthDay, p.trySpanish, p.tryRelativeWord,
 		p.tryInN, p.tryNextUnit, p.tryWeekday, p.tryOrdinal,
 	} {
 		if d, ok := try(); ok {
@@ -358,6 +363,7 @@ func (p *parser) trySlash() (time.Time, bool) {
 
 // tryMonthDay reads "jan 5", "january 5th", "jan 5 2025", and the reversed "5 jan".
 func (p *parser) tryMonthDay() (time.Time, bool) {
+	months := p.how.monthNames()
 	for i := range p.low {
 		if !p.free(i) {
 			continue
@@ -598,6 +604,9 @@ func (p *parser) title() (string, []bool) {
 		if (i > 0 && p.consumed[i-1]) || (i+1 < len(p.consumed) && p.consumed[i+1]) {
 			keep[i] = false
 		}
+	}
+	if p.how.Spanish {
+		p.dropSpanishLeads(keep)
 	}
 	var out []string
 	for i, k := range keep {

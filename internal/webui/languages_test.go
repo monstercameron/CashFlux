@@ -13,12 +13,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/duedate"
 	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -351,5 +353,32 @@ func TestSpanishLeavesOutNoSentence(t *testing.T) {
 	bundle := words.DefaultBundle()
 	for key, text := range texts.Kernel {
 		compare(key, bundle.T(words.English, key), text)
+	}
+}
+
+// TestExamplesCanBeTyped: what the quick add fields show as an example, and what a refusal tells a person to
+// type, is read as that. In Spanish it was "Mar 4" and "yesterday", because nothing else was understood.
+func TestExamplesCanBeTyped(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, how := time.Date(2026, 3, 18, 9, 0, 0, 0, time.UTC), duedate.How{Order: duedate.EitherWay, Spanish: true}
+	for example, want := range map[string]string{
+		texts.Messages["web.transactions.line.example"]: "42 Mercado Central",
+		texts.Messages["web.todo.add.example"]:          "Llamar al seguro",
+	} {
+		if got := how.Parse(example, now); got.Title != want || got.Due.IsZero() {
+			t.Errorf("%q is read as %+v", example, got)
+		}
+	}
+	quoted := regexp.MustCompile(`«([^»%]+)»`).FindAllStringSubmatch(texts.Kernel["transactions.problem.dayOrAmount"], -1)
+	if len(quoted) != 2 {
+		t.Fatalf("the refusal gives the examples %v", quoted)
+	}
+	for _, example := range quoted {
+		if got := how.ParsePast("Café "+example[1], now); got.Title != "Café" || got.Due.IsZero() {
+			t.Errorf("%q is read as %+v", example[1], got)
+		}
 	}
 }

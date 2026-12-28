@@ -232,3 +232,12 @@ func TestOpenShowsSteps(t *testing.T) {
 		t.Errorf("got %+v", step.Row)
 	}
 }
+
+// The app in Spanish understands Spanish days, as the example in the field says.
+func TestReadSpanish(t *testing.T) {
+	f, api := household(t)
+	f.Store.Write(t, "settingskv", kernelread.LanguageKey, "es")
+	if got, err := api.Read(t.Context(), "Llamar al seguro mañana"); err != nil || !got.Fields.Due.Equal(day(time.March, 19)) || got.Fields.Title != "Llamar al seguro" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/duedate"
 )
 
 // It is Wednesday, March 18, 2026.
@@ -144,4 +145,38 @@ func FuzzRead(f *testing.F) {
 		}
 		Read(text, now, true, known)
 	})
+}
+
+// The same lines as people write them in Spanish, when the app is in Spanish. "12.50 Café ayer" was booked today, at a
+// shop called Café Ayer.
+func TestReadSpanish(t *testing.T) {
+	home := known
+	home.Days = duedate.How{Order: duedate.EitherWay, Spanish: true}
+	for line, want := range map[string]string{
+		"12.50 Café ayer":                      "12.50 | Café | 2026-03-17",
+		"12.50 Café el viernes":                "12.50 | Café | 2026-03-13",
+		"12.50 Café el 4 de marzo":             "12.50 | Café | 2026-03-04",
+		"12.50 Café 4 mar":                     "12.50 | Café | 2026-03-04",
+		"4 de marzo 9 Café":                    "9 | Café | 2026-03-04",
+		"gasté 40 en Mercado Central ayer":     "40 | Mercado Central | 2026-03-17",
+		"40 de gasolina hoy":                   "40 | Gasolina | 2026-03-18",
+		"recibí 20 de ACME":                    "+20 | Recibí De Acme",
+		"20 euros en Mercado anteayer":         "20EUR | Mercado | 2026-03-16",
+		"20 marzo 4 Café":                      "? dayOrAmount 20",
+		"12.50 Café 3/4":                       "? dayOrAmount 3/4",
+		"12.50 Café 15/3":                      "12.50 | Café | 2026-03-15",
+		"12.50 Café el 7":                      "? dayOrAmount 7",
+		"Transferir 100 de Corriente a Ahorro": "? moves",
+		"12.50 La Mañana":                      "12.50 | La Mañana",
+		"42 whole foods yesterday":             "42 | Whole Foods | 2026-03-17",
+	} {
+		if got := said(Read(line, now, false, home)); got != want {
+			t.Errorf("%q\n got  %s\n want %s", line, got, want)
+		}
+	}
+	for line, want := range map[string]string{"12.50 Café ayer": "12.50 | Café Ayer", "recibí 20 de ACME": "20 | Recibí De Acme"} {
+		if got := said(Read(line, now, false, known)); got != want {
+			t.Errorf("in English %q: got %s, want %s", line, got, want)
+		}
+	}
 }

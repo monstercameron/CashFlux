@@ -301,6 +301,8 @@ func TestALineReadsTheDayAsTheAppWritesIt(t *testing.T) {
 		{"eu", "", "12.50 Fresh Market 3/15", "problem.dayOrAmount 3/15"},
 		{"long", "es", "12.50 Fresh Market 3/1", "problem.dayOrAmount 3/1"},
 		{"long", "es", "12.50 Fresh Market 15/3", "2026-03-15"},
+		{"long", "es", "12.50 Fresh Market ayer", "2026-03-17"}, // was today, at a shop called Fresh Market Ayer
+		{"long", "es", "12.50 Fresh Market el 4 de marzo", "2026-03-04"},
 	} {
 		f, api := travellers(t)
 		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"dateStyle":"`+c.style+`"}`)

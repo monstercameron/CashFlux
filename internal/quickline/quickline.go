@@ -133,8 +133,8 @@ func Read(text string, now time.Time, asTyped bool, home Household) Reading {
 	} else {
 		out.Number = amount.text
 	}
-	out.Payee = title(clean(out.Words))
-	if out.Way == Unsaid && !asTyped && income(out.Words) {
+	out.Payee = title(clean(out.Words, home.Days.Spanish))
+	if out.Way == Unsaid && !asTyped && income(out.Words, home.Days.Spanish) {
 		out.Way = In
 	}
 	return out
@@ -150,7 +150,7 @@ func (l *line) day(now time.Time, clear []number) (time.Time, *Reading) {
 	for _, n := range clear {
 		words[n.at] = hidden
 	}
-	if i := betweenDays(words); i >= 0 {
+	if i := betweenDays(words, l.home.Days); i >= 0 {
 		return time.Time{}, &Reading{Doubt: DayOrAmount, About: l.words[i]}
 	}
 	read := l.home.Days.ParsePast(strings.Join(words, " "), now)
