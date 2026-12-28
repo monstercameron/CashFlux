@@ -3536,6 +3536,7 @@
 		"web.form.pick": "Escribe para buscar",
 		"web.form.pickMany": "Elige uno o más",
 		"web.form.redo": "Rehacer",
+		"web.form.otherMoney": "Esta cuenta guarda su dinero en {currency}. Escribe el importe otra vez.",
 		"web.form.tooLarge": "Este número es demasiado grande",
 		"web.form.undo": "Deshacer",
 		"web.form.whole": "Usa un número entero, sin decimales",

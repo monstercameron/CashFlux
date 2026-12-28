@@ -93,10 +93,14 @@ func (q regularQuestions) fields(ctx context.Context, m *validate.TypedForm[regu
 			return kit.Text{}
 		}
 	}
+	amountInput := design.AmountInput[regularDraft]
+	if q.page.CurrencyFixed {
+		amountInput = design.AccountAmountInput[regularDraft]
+	}
 	out := []widgets.FormField[regularDraft]{
 		design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.setup.what"), Placeholder: kit.Msg(q.copy + ".namePh"), Required: true},
 			func(d regularDraft) string { return d.Name }, func(d *regularDraft, v string) { d.Name = v }),
-		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg(q.copy + ".amount"), Help: kit.Msg(q.copy + ".amountHelp"), Required: true},
+		amountInput(m, widgets.Field{Name: "amount", Label: kit.Msg(q.copy + ".amount"), Help: kit.Msg(q.copy + ".amountHelp"), Required: true},
 			func(d regularDraft) *money.Money { return d.Amount }, func(d *regularDraft, v *money.Money) { d.Amount = v }, q.currency),
 		design.DayInput(m, dayField,
 			func(d regularDraft) time.Time { return d.Next }, func(d *regularDraft, v time.Time) { d.Next = v }),

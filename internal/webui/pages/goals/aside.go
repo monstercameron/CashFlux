@@ -160,7 +160,7 @@ func (p *page) takingOut(ctx context.Context, open record) h.Node {
 }
 
 func partAmount(m *validate.TypedForm[part], currencyOf func(part) string) widgets.FormField[part] {
-	return design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Required: true},
+	return design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Required: true},
 		func(d part) *money.Money { return d.Amount }, func(d *part, v *money.Money) { d.Amount = v }, currencyOf)
 }
 

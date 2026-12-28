@@ -94,7 +94,7 @@ func landingFields(m *validate.TypedForm[landing], open transactions.Counterpart
 	return []widgets.FormField[landing]{
 		design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.transactions.form.account")},
 			func(to landing) string { return to.accountID }, func(to *landing, v string) { to.accountID = v }, accountOptions(open.Accounts)),
-		design.AmountInput(m, widgets.Field{Name: "received", Label: kit.Msg("web.transactions.form.received"), Hidden: oneCurrency},
+		design.AccountAmountInput(m, widgets.Field{Name: "received", Label: kit.Msg("web.transactions.form.received"), Hidden: oneCurrency},
 			func(to landing) *money.Money { return to.received }, func(to *landing, v *money.Money) { to.received = v }, there),
 	}
 }

@@ -84,15 +84,10 @@ func oneAction(model *validate.TypedForm[workflows.Action], form workflows.Form,
 			func(a action) string { return a.CategoryID }, func(a *action, v string) { a.CategoryID = v }, records(form.Categories, first.CategoryID)),
 		design.ChoiceInput(model, widgets.Field{Name: "fromAccountId", Label: kit.Msg("web.studio.flow.field.from"), Required: true, Hidden: moves},
 			func(a action) string { return a.FromAccountID },
-			func(a *action, v string) {
-				a.FromAccountID = v
-				if a.Amount != nil && a.Amount.Currency != currency(*a) {
-					a.Amount = nil // it was typed in the currency of the other account
-				}
-			}, records(form.Accounts, first.FromAccountID)),
+			func(a *action, v string) { a.FromAccountID = v }, records(form.Accounts, first.FromAccountID)),
 		design.ChoiceInput(model, widgets.Field{Name: "toAccountId", Label: kit.Msg("web.studio.flow.field.to"), Required: true, Hidden: moves},
 			func(a action) string { return a.ToAccountID }, func(a *action, v string) { a.ToAccountID = v }, records(form.Accounts, first.ToAccountID)),
-		design.AmountInput(model, widgets.Field{Name: "amount", Label: kit.Msg("web.studio.flow.field.amount"), Required: true, Hidden: only(workflows.ActionTransfer)},
+		design.AccountAmountInput(model, widgets.Field{Name: "amount", Label: kit.Msg("web.studio.flow.field.amount"), Required: true, Hidden: only(workflows.ActionTransfer)},
 			func(a action) *money.Money { return a.Amount }, func(a *action, v *money.Money) { a.Amount = v }, currency),
 		design.ChoiceInput(model, widgets.Field{Name: "step", Label: kit.Msg("web.studio.flow.field.step"), Hidden: only(workflows.ActionRoundUp)},
 			func(a action) string { return strconv.Itoa(a.Step) }, func(a *action, v string) { a.Step, _ = strconv.Atoi(v) }, numbers("web.studio.flow.step", first.Step, 1, 5, 10)),

@@ -86,7 +86,10 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 		start.amount = &expected
 	}
 	if currencyOf(accounts, due.AccountID) != "" {
-		start.paidFrom(accounts, due.AccountID)
+		start.account = due.AccountID
+		if code := currencyOf(accounts, due.AccountID); start.amount != nil && code != "" && start.amount.Currency != code {
+			start.amount = nil // what is expected means nothing in another currency
+		}
 	}
 	saved := kit.Lit(i18n.T(ctx, "web.recurring.did.marked", i18n.Str("name", due.Name)))
 	if isIncome(due) {
@@ -130,14 +133,6 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 	}})
 }
 
-// paidFrom chooses the account. The expected amount means nothing in another currency.
-func (p *payment) paidFrom(accounts []recurring.Choice, id string) {
-	p.account = id
-	if code := currencyOf(accounts, id); p.amount != nil && code != "" && p.amount.Currency != code {
-		p.amount = nil
-	}
-}
-
 func currencyOf(accounts []recurring.Choice, id string) string {
 	for _, account := range accounts {
 		if account.ID == id {
@@ -158,7 +153,7 @@ func payFields(ctx context.Context, m *validate.TypedForm[payment], due recurrin
 			p.amount.Currency == due.Amount.Currency && p.amount.Amount != expected.Amount
 	}
 	out := []widgets.FormField[payment]{
-		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true, Hidden: notBooked},
+		design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true, Hidden: notBooked},
 			func(p payment) *money.Money { return p.amount }, func(p *payment, v *money.Money) { p.amount = v },
 			func(p payment) string {
 				if code := currencyOf(accounts, p.account); code != "" {
@@ -179,7 +174,7 @@ func payFields(ctx context.Context, m *validate.TypedForm[payment], due recurrin
 		design.DayInput(m, widgets.Field{Name: "on", Label: kit.Msg(on), Required: true, Hidden: notBooked},
 			func(p payment) time.Time { return p.on }, func(p *payment, v time.Time) { p.on = v }),
 		design.PickInput(m, widgets.Field{Name: "account", Label: kit.Msg(from), Required: true, Hidden: notBooked},
-			func(p payment) string { return p.account }, func(p *payment, v string) { p.paidFrom(accounts, v) },
+			func(p payment) string { return p.account }, func(p *payment, v string) { p.account = v },
 			func(context.Context, payment) ([]kit.Option, error) { return optionsOf(accounts), nil }),
 	}
 	if due.BillID != "" {

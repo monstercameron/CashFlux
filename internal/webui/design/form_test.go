@@ -199,6 +199,53 @@ func TestAmountFollowsItsCurrency(t *testing.T) {
 	s.WaitFor("the form to close", store.done)
 }
 
+// An amount that was typed for one account is not one of the same number in the money of another account.
+func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
+	type entry struct {
+		Account string
+		Amount  *money.Money
+	}
+	var saved []entry
+	codes := map[string]string{"checking": "USD", "savings": "USD", "berlin": "EUR"}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[entry]{
+			Close: func() {}, Save: func(_ context.Context, e entry) (kernel.Receipt, error) {
+				saved = append(saved, e)
+				return kernel.Receipt{}, nil
+			},
+			Fields: func(m *validate.TypedForm[entry]) []widgets.FormField[entry] {
+				return []widgets.FormField[entry]{
+					design.TextInput(m, widgets.Field{Name: "account", Label: kit.Lit("Account")}, func(e entry) string { return e.Account }, func(e *entry, v string) { e.Account = v }),
+					design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Lit("Amount"), Required: true},
+						func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, func(e entry) string { return codes[e.Account] }),
+				}
+			},
+		})
+	})
+	const why = "This account keeps its money in €."
+	s.Fill("Account", "checking")
+	s.Fill("Amount", "57.01")
+	s.Fill("Account", "savings")
+	if got := s.Field("Amount").Value(); got != "57.01" || strings.Contains(s.Text(), why) {
+		t.Errorf("another account in dollars made it %q", got)
+	}
+	s.Fill("Account", "berlin")
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), why) })
+	if got := s.Field("Amount").Value(); got != "" {
+		t.Errorf("$57.01 became €%s", got)
+	}
+	s.Press("button", "Submit")
+	s.Fill("Amount", "52.60")
+	if strings.Contains(s.Text(), why) {
+		t.Error("the reason stays after an amount is typed")
+	}
+	s.Press("button", "Submit")
+	s.WaitFor("it to be saved", func() bool { return len(saved) > 0 })
+	if len(saved) != 1 || *saved[0].Amount != money.New(5260, "EUR") {
+		t.Errorf("saved %+v", saved)
+	}
+}
+
 // A refused field that is folded away has to come into view, and get the caret.
 func TestFoldOpensForWhatMatters(t *testing.T) {
 	store := &saver{errs: []error{refusal("limit")}}

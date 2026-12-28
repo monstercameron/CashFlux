@@ -138,7 +138,7 @@ func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft],
 	return []widgets.FormField[accounts.SweepDraft]{
 		design.ChoiceInput(m, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.rule.from"), Required: true},
 			func(d accounts.SweepDraft) string { return d.FromAccountID }, func(d *accounts.SweepDraft, v string) { d.FromAccountID = v }, names),
-		design.AmountInput(m, widgets.Field{Name: "keep", Label: kit.Msg("web.accounts.rule.keep"), Required: true},
+		design.AccountAmountInput(m, widgets.Field{Name: "keep", Label: kit.Msg("web.accounts.rule.keep"), Required: true},
 			func(d accounts.SweepDraft) *money.Money {
 				if d.Keep == (money.Money{}) {
 					return nil

@@ -158,7 +158,7 @@ func (p *ledger) fields(ctx context.Context, open transactions.Form, existing bo
 			amount.Help = kit.Msg("web.transactions.form.matched", i18n.Str("day", design.Day(ctx, open.MatchedOn, p.today(rx.Untracked()))))
 		}
 		out := []widgets.FormField[entry]{
-			design.AmountInput(m, amount, func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, here),
+			design.AccountAmountInput(m, amount, func(e entry) *money.Money { return e.Amount }, func(e *entry, v *money.Money) { e.Amount = v }, here),
 		}
 		day := design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.transactions.form.day"), Required: true},
 			func(e entry) time.Time { return e.Day }, func(e *entry, v time.Time) { e.Day = v })
