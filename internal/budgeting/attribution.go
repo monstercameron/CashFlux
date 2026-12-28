@@ -92,8 +92,10 @@ func AttributeByMember(budget domain.Budget, all NettedLedger, start, end time.T
 		}
 		t = WholeIn(t, rates, limit.Currency)
 		// Mirror spentCovered's cross-category tag tracking: a tag-matched charge attributes
-		// in full to its payer, once, ahead of category/split matching (no double count).
-		if budget.TracksAnyTag(t.Tags) {
+		// in full, once, ahead of category/split matching (no double count): to its payer, or line by line
+		// to the people whose they are.
+		byTag := budget.TracksAnyTag(t.Tags)
+		if byTag && (!t.HasSplits() || !t.SplitsReconcile()) {
 			if err := addToOwners(t.Owners(), t.Amount); err != nil {
 				return nil, err
 			}
@@ -103,7 +105,7 @@ func AttributeByMember(budget domain.Budget, all NettedLedger, start, end time.T
 			byOwner := make(map[string][]money.Money)
 			var fallback []money.Money
 			for _, s := range t.Splits {
-				if !tracks(s.CategoryID) {
+				if !byTag && !tracks(s.CategoryID) {
 					continue
 				}
 				if s.MemberID != "" {

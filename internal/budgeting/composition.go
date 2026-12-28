@@ -73,12 +73,13 @@ func CompositionSlices(b domain.Budget, all NettedLedger, start, end time.Time, 
 			return nil, err
 		}
 		parts := map[string]money.Money{}
-		if b.TracksAnyTag(t.Tags) || !t.HasSplits() {
+		byTag := b.TracksAnyTag(t.Tags)
+		if !t.HasSplits() || wholeByTag(b, t) && !t.SplitsReconcile() {
 			parts[t.CategoryID] = amount
 		} else {
 			ids := map[string]bool{}
 			for _, s := range t.Splits {
-				if b.TracksCategory(s.CategoryID) || covers[s.CategoryID] {
+				if byTag || b.TracksCategory(s.CategoryID) || covers[s.CategoryID] {
 					ids[s.CategoryID] = true
 				}
 			}

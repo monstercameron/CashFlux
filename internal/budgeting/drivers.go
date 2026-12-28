@@ -107,7 +107,8 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 			continue
 		}
 		t = WholeIn(t, rates, limit.Currency)
-		if budget.TracksAnyTag(t.Tags) {
+		byTag := budget.TracksAnyTag(t.Tags)
+		if wholeByTag(budget, t) {
 			if !ownsTransactionScope(budget, t) {
 				continue
 			}
@@ -119,7 +120,7 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 		if t.HasSplits() {
 			var lines []money.Money
 			for _, s := range t.Splits {
-				if !covers(s.CategoryID) || !ownsSplitScope(budget, t, s) {
+				if !byTag && !covers(s.CategoryID) || !ownsSplitScope(budget, t, s) {
 					continue
 				}
 				lines = append(lines, s.Amount)

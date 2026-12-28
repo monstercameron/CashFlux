@@ -47,7 +47,8 @@ func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		if !t.CountsInReports() || !matchesScope(budget, t, start, end) {
 			continue
 		}
-		if budget.TracksAnyTag(t.Tags) {
+		byTag := budget.TracksAnyTag(t.Tags)
+		if wholeByTag(budget, t) {
 			if ownsTransactionScope(budget, t) {
 				out = append(out, t)
 			}
@@ -55,7 +56,7 @@ func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		}
 		if t.HasSplits() {
 			for _, s := range t.Splits {
-				if covers(s.CategoryID) && ownsSplitScope(budget, t, s) {
+				if (byTag || covers(s.CategoryID)) && ownsSplitScope(budget, t, s) {
 					out = append(out, t)
 					break // one trip, however many lines it was broken into
 				}

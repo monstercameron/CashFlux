@@ -64,12 +64,10 @@ func (c Coverage) Counts(t domain.Transaction, part *domain.CategorySplit) bool 
 }
 
 // CountsLine reports whether a spending budget counts a line of a transaction, whatever its day: the one line of a
-// transaction that is not split has its category and no member. A tag takes the whole transaction or none of it, as
-// in ContributionChecked. account is that of the transaction; a ledger that went through WithAccountOwners needs none.
+// transaction that is not split has its category and no member. A tag takes the place of the category and not of the
+// person, as in ContributionChecked. account is that of the transaction; a ledger that went through WithAccountOwners needs none.
 func CountsLine(b domain.Budget, t domain.Transaction, line domain.CategorySplit, account domain.Account, covers map[string]bool) bool {
-	if b.TracksAnyTag(t.Tags) {
-		line = domain.CategorySplit{}
-	} else if !b.TracksCategory(line.CategoryID) && !covers[line.CategoryID] {
+	if !b.TracksAnyTag(t.Tags) && !b.TracksCategory(line.CategoryID) && !covers[line.CategoryID] {
 		return false
 	}
 	return b.Scope != domain.ScopeIndividual || t.LineBelongsTo(line, account, b.OwnerID)
