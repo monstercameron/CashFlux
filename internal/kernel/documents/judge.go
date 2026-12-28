@@ -3,7 +3,7 @@
 package documents
 
 import (
-	"math"
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/statement"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // nearDays is how many days may lie between a payment as somebody wrote it down and as the bank
@@ -128,9 +129,7 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	c.near()
 	c.settling()
 	c.rest()
-	if err := c.takenBack(); err != nil {
-		return nil, err
-	}
+	c.takenBack()
 	c.world.unsettled = c.unsettled()
 	return c.verdicts, nil
 }
@@ -263,11 +262,16 @@ func (v *verdict) seen() []string {
 }
 
 // opposite reports whether a transaction can be the other side of a transfer with a line: the same
-// money in another account, the other way, and not part of a transfer yet.
+// money in another account, the other way, and not part of a transfer yet. Between two currencies it is about
+// the same, as in the record of a payment.
 func (c *court) opposite(v *verdict, t domain.Transaction) bool {
 	other, ok := c.world.account[t.AccountID]
-	return ok && other.ID != c.account.ID && t.Amount.Currency == c.account.Currency && !t.IsTransfer() && !t.IsBalanceCheckpoint() &&
-		!t.HasSplits() && v.said.Amount != math.MinInt64 && t.Amount.Amount*other.InflowSign() == -v.said.Amount
+	if !ok || other.ID == c.account.ID || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() ||
+		(t.Amount.Amount*other.InflowSign() > 0) == (v.said.Amount > 0) {
+		return false
+	}
+	_, near, err := transferpair.Near(t.Amount, money.New(v.said.Amount, c.account.Currency), c.rates)
+	return err == nil && near
 }
 
 func (c *court) otherAccount(a domain.Account) bool {
@@ -383,16 +387,17 @@ func (c *court) rest() {
 	}
 }
 
-// transfers returns what may be the other side of a transfer.
+// transfers returns what may be the other side of a transfer. What has exactly the amount comes first.
 func (c *court) transfers(v *verdict) []domain.Transaction {
 	var out []domain.Transaction
 	for _, t := range c.all {
-		if !c.claimed[t.ID] && c.opposite(v, t) && daysApart(v.said.Day, t.Date) <= nearDays {
+		if !c.claimed[t.ID] && daysApart(v.said.Day, t.Date) <= nearDays && c.opposite(v, t) {
 			out = append(out, t)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b domain.Transaction) int {
-		return daysApart(v.said.Day, a.Date) - daysApart(v.said.Day, b.Date)
+		return cmp.Or(compareBool(a.Amount.Currency != c.account.Currency, b.Amount.Currency != c.account.Currency),
+			daysApart(v.said.Day, a.Date)-daysApart(v.said.Day, b.Date))
 	})
 	out = out[:min(len(out), 3)]
 	if len(out) > 0 {

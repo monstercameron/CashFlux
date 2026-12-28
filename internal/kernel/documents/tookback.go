@@ -7,8 +7,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importtrail"
-	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
@@ -32,7 +30,7 @@ type tookBack struct {
 
 // takenBack finds the payments behind the lines that were called off. What is another line of the file, or is asked
 // about for one, is not among them. A payment is offered to one line only.
-func (c *court) takenBack() error {
+func (c *court) takenBack() {
 	for i := range c.verdicts {
 		if v := &c.verdicts[i]; v.state == StateNeed {
 			for _, t := range v.others {
@@ -48,17 +46,13 @@ func (c *court) takenBack() error {
 		switch behind := c.behind(v); len(behind) {
 		case 0:
 		case 1:
-			var err error
-			if v.back, err = c.takeOut(behind[0]); err != nil {
-				return err
-			}
+			v.back = c.takeOut(behind[0])
 			c.claimed[behind[0].ID] = true
 		default:
 			v.back = &tookBack{}
 		}
 		v.answered()
 	}
-	return nil
 }
 
 // Files can also be added in the other order: the one that calls a payment off comes first, and an older one still has
@@ -145,20 +139,16 @@ func (c *court) triedAgain(v *verdict, t domain.Transaction) bool {
 }
 
 // takeOut says what taking a payment out means.
-func (c *court) takeOut(t domain.Transaction) (*tookBack, error) {
+func (c *court) takeOut(t domain.Transaction) *tookBack {
 	out := &tookBack{payment: &t, matched: inMatch(c.world.account[t.AccountID], t)}
 	if !t.IsTransfer() {
-		return out, nil
+		return out
 	}
-	settings, err := kernel.Settings(c.r)
-	if err != nil {
-		return nil, err
-	}
-	if side, ok := transferpair.OtherSide(t, c.all, kernelread.Rates(settings), c.accounts...); ok {
+	if side, ok := transferpair.OtherSide(t, c.all, c.rates, c.accounts...); ok {
 		out.side, out.stays = &side, c.fromFile(side)
 		out.matched = out.matched || !out.stays && inMatch(c.world.account[side.AccountID], side)
 	}
-	return out, nil
+	return out
 }
 
 // answered takes over what the person said about the payment. A yes holds for the payment that was named, and only as

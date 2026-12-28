@@ -32,6 +32,7 @@ type world struct {
 	filer     *ruleapply.Filer
 	habits    *kernelread.Habits
 	base      string // the currency of the household
+	rates     currency.Rates
 	units     currency.Units
 
 	heads   []head
@@ -77,6 +78,11 @@ func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, erro
 		return nil, err
 	}
 	w.base = household.Currency
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	w.rates = kernelread.Rates(settings)
 	if withHabits {
 		w.filer = ruleapply.New(household)
 	}
