@@ -194,7 +194,6 @@ const (
 	// IncomingWorkspace is added beside the others and opened.
 	IncomingWorkspace IncomingKind = "workspace"
 	IncomingLook      IncomingKind = "look"
-	IncomingTexts     IncomingKind = "texts"
 	// IncomingTransactions is a list of payments, which belongs to Imports. Accept refuses it with
 	// ProblemUnknown.
 	IncomingTransactions IncomingKind = "transactions"

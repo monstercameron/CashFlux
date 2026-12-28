@@ -29,8 +29,7 @@ import (
 const (
 	// largest is the largest file that is read. The browser needs several times its size. Earlier
 	// versions read 100 times 1024 times 1024 bytes, and what they read stays readable.
-	largest      = 105 * docfile.MB
-	languagesKey = "cashflux:languages"
+	largest = 105 * docfile.MB
 )
 
 // incoming is a file that was read. Its datasets hold nothing that belongs to a device.
@@ -39,7 +38,6 @@ type incoming struct {
 	books  []incomingBook
 	openID string // the workspace that was open when the backup was made
 	look   lookFile
-	texts  map[string]map[string]string
 }
 
 type incomingBook struct {
@@ -245,22 +243,7 @@ func readJSON(text []byte) (incoming, error) {
 		}
 		return household(ds)
 	}
-	texts := make(map[string]map[string]string)
-	if len(parts) > 0 && json.Unmarshal(text, &texts) == nil && languages(texts) {
-		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingTexts}, texts: texts}, nil
-	}
 	return incoming{}, invalid("", settings.ProblemUnknown)
-}
-
-// languages reports whether every name can be the short one of a language, such as "de" or "pt-BR".
-func languages(texts map[string]map[string]string) bool {
-	for name, all := range texts {
-		short, _, _ := strings.Cut(name, "-")
-		if len(short) < 2 || len(short) > 3 || len(name) > 11 || len(all) == 0 || strings.ToLower(short) != short {
-			return false
-		}
-	}
-	return true
 }
 
 func readBackup(text []byte) (incoming, error) {
@@ -364,8 +347,6 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 			return invalid("", settings.ProblemUnknown)
 		case settings.IncomingLook:
 			err = d.takeLook(in.look)
-		case settings.IncomingTexts:
-			err = d.takeTexts(in.texts)
 		default:
 			kept, err = d.take(in)
 		}
@@ -396,22 +377,6 @@ func (d *Device) takeLook(file lookFile) error {
 		return err
 	}
 	return d.app.SetSettingKV(lookKey, string(look))
-}
-
-func (d *Device) takeTexts(texts map[string]map[string]string) error {
-	all := make(map[string]map[string]string)
-	if raw, ok := d.app.GetSettingKV(languagesKey); ok && json.Unmarshal([]byte(raw), &all) != nil {
-		all = make(map[string]map[string]string)
-	}
-	for language, words := range texts {
-		if all[language] == nil {
-			all[language] = make(map[string]string)
-		}
-		for name, text := range words {
-			all[language][name] = text
-		}
-	}
-	return d.app.SetSettingKV(languagesKey, encode(all))
 }
 
 // take puts the households of a file in place. A copy of each one that is replaced is kept, and the

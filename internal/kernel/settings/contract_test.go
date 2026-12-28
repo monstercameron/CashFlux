@@ -24,7 +24,6 @@ func TestContractSetLanguageAndEmptyHousehold(t *testing.T) {
 
 	t.Run("SetLanguage error, viewer and Undo", func(t *testing.T) {
 		f := kerneltest.New(t)
-		f.Store.Write(t, "settingskv", "cashflux:languages", `{"en":{"a":"b"},"es":{"a":"c"}}`)
 		api := settings.NewWithHost(f.Kernel, &host{mode: settings.AIKey})
 		before := records(f)
 

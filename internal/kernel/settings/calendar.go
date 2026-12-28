@@ -15,19 +15,10 @@ import (
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
 
-const (
-	languageKey  = kernelread.LanguageKey
-	languagesKey = "cashflux:languages"
-)
+const languageKey = kernelread.LanguageKey
 
-// languageNames are languages in their own words. One that is not here is shown by its tag.
-var languageNames = map[string]string{
-	"ar": "العربية", "cs": "Čeština", "da": "Dansk", "de": "Deutsch", "el": "Ελληνικά", "en": "English", "es": "Español",
-	"fi": "Suomi", "fr": "Français", "he": "עברית", "hi": "हिन्दी", "hu": "Magyar", "id": "Bahasa Indonesia", "it": "Italiano",
-	"ja": "日本語", "ko": "한국어", "nb": "Norsk bokmål", "nl": "Nederlands", "pl": "Polski", "pt": "Português", "pt-BR": "Português (Brasil)",
-	"ro": "Română", "ru": "Русский", "sv": "Svenska", "th": "ไทย", "tr": "Türkçe", "uk": "Українська", "vi": "Tiếng Việt",
-	"zh": "中文", "zh-CN": "简体中文", "zh-TW": "繁體中文",
-}
+// languageNames are the languages in their own words.
+var languageNames = map[string]string{"en": "English", "es": "Español"}
 
 func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	today := s.k.Today()
@@ -43,9 +34,7 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 		if out.Dates, err = kernelread.DateStyle(r, s.k.Actor().MemberID); err != nil {
 			return Calendar{}, err
 		}
-		if out.Languages, err = languages(r); err != nil {
-			return Calendar{}, err
-		}
+		out.Languages = languages()
 		out.Language, err = language(r, out.Languages)
 		return out, err
 	})
@@ -60,27 +49,17 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 // a test there compares the two.
 var brought = []string{"es"}
 
-// languages returns English and the others the app brings, and those somebody added texts for, by tag.
-func languages(r kernel.Reader) ([]Language, error) {
-	texts := make(map[string]map[string]string)
-	if _, err := loadJSON(r, kernel.SettingValues, languagesKey, &texts); err != nil {
-		return nil, err
+// languages returns English and the others the app has texts in. Texts that somebody added to an earlier version
+// stay in the household, but no page can show them, so they make no language to choose.
+func languages() []Language {
+	out := []Language{{Tag: string(i18n.English)}}
+	for _, tag := range brought {
+		out = append(out, Language{Tag: tag})
 	}
-	tags := append([]string{string(i18n.English)}, brought...)
-	for tag, catalog := range texts {
-		if !slices.Contains(tags, tag) && len(catalog) > 0 {
-			tags = append(tags, tag)
-		}
+	for i := range out {
+		out[i].Name = languageNames[out[i].Tag]
 	}
-	slices.Sort(tags[1:])
-	out := make([]Language, len(tags))
-	for i, tag := range tags {
-		out[i] = Language{Tag: tag, Name: languageNames[tag]}
-		if out[i].Name == "" {
-			out[i].Name = tag
-		}
-	}
-	return out, nil
+	return out
 }
 
 func language(r kernel.Reader, there []Language) (string, error) {
@@ -149,10 +128,7 @@ func (s service) SetDateStyle(ctx context.Context, style DateStyle) (kernel.Rece
 
 func (s service) SetLanguage(ctx context.Context, tag string) (kernel.Receipt, error) {
 	return s.change(ctx, "setLanguage", func(tx *kernel.Tx) error {
-		there, err := languages(tx)
-		if err != nil {
-			return err
-		}
+		there := languages()
 		if !slices.ContainsFunc(there, func(l Language) bool { return l.Tag == tag }) {
 			return invalid("tag", ProblemLanguage)
 		}

@@ -23,8 +23,9 @@ func TestCalendar(t *testing.T) {
 	if want := []settings.DateExample{{Style: "long", Example: "Mar 18, 2026"}, {Style: "us", Example: "03/18/2026"}, {Style: "eu", Example: "18/03/2026"}, {Style: "iso", Example: "2026-03-18"}}; !reflect.DeepEqual(page.DateStyles, want) {
 		t.Errorf("got %+v", page.DateStyles)
 	}
-	if want := []settings.Language{{Tag: "en", Name: "English"}, {Tag: "es", Name: "Español"}, {Tag: "xx", Name: "xx"}}; page.Language != "en" || !reflect.DeepEqual(page.Languages, want) {
-		t.Errorf("got %q of %+v; French has no texts", page.Language, page.Languages)
+	// Added texts are shown by no page, so they are not offered.
+	if want := []settings.Language{{Tag: "en", Name: "English"}, {Tag: "es", Name: "Español"}}; page.Language != "en" || !reflect.DeepEqual(page.Languages, want) {
+		t.Errorf("got %q of %+v", page.Language, page.Languages)
 	}
 	if _, err := api.SetLanguage(t.Context(), "es"); err != nil || must(t, api.Calendar).Language != "es" {
 		t.Errorf("got %v", err)
@@ -32,8 +33,8 @@ func TestCalendar(t *testing.T) {
 	if again, err := api.SetLanguage(t.Context(), "es"); err != nil || again.Changed() {
 		t.Errorf("the second submit: %v", err)
 	}
-	_, err := api.SetLanguage(t.Context(), "fr")
-	expect(t, "no texts", err, "tag: "+settings.ProblemLanguage)
+	_, err := api.SetLanguage(t.Context(), "xx")
+	expect(t, "added texts", err, "tag: "+settings.ProblemLanguage)
 	_, err = api.SetWeekStart(t.Context(), "friday")
 	expect(t, "Friday", err, "weekStart: "+settings.ProblemChoice)
 	_, err = api.SetDateStyle(t.Context(), "roman")

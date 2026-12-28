@@ -669,7 +669,7 @@
 		"settings.problem.tooLong": "Es demasiado largo. El máximo es %d caracteres.",
 		"settings.problem.tooMany": "Este ya es uno de más. El máximo es %d.",
 		"settings.problem.unfinished": "El código todavía no se pudo cambiar en todas partes. CashFlux lo sigue intentando. Si se cierra antes, lo abre el código antiguo o el nuevo.",
-		"settings.problem.unknown": "CashFlux no puede usar este archivo. Elige una copia de seguridad, un hogar, un espacio, un aspecto o textos.",
+		"settings.problem.unknown": "CashFlux no puede usar este archivo. Elige una copia de seguridad, un hogar, un espacio o un aspecto.",
 		"settings.problem.unreachable": "No hubo respuesta. Comprueba la conexión y la dirección, e inténtalo de nuevo.",
 		"settings.problem.unread": "El tipo guardado para %s no se puede leer. Escríbelo otra vez o quítalo primero.",
 		"settings.problem.unsaved": "En esta ventana hay algo sin guardar, así que el código no se cambió. Guarda primero e inténtalo otra vez.",

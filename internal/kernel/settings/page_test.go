@@ -205,7 +205,6 @@ func TestUnreadableRecords(t *testing.T) {
 		"theme":        {"settingskv", "cashflux:theme", 1, []string{"Appearance", "SetLook"}},
 		"look":         {"settingskv", "cashflux:look", 1, []string{"Appearance", "CheckLook"}},
 		"menu":         {"appkv", "cashflux:hidden-modules", 1, []string{"Appearance"}},
-		"languages":    {"settingskv", "cashflux:languages", 1, []string{"Calendar"}},
 		"language":     {"settingskv", "cashflux:active-lang", 1, []string{"Calendar"}},
 		"rhythm":       {"settingskv", "cashflux:backupCadence", 1, []string{"Page", "Alerts"}},
 		"backup":       {"settingskv", "cashflux:lastBackupAt", 1, []string{"Page"}},

@@ -396,8 +396,7 @@ func TestWhatAFileIs(t *testing.T) {
 		"a look":                       {`{"cashfluxLook":1,"look":{"corners":"round"}}`, settings.IncomingLook, ""},
 		"a newer look":                 {`{"cashfluxLook":2}`, "", tooNew},
 		"a broken look":                {`{"cashfluxLook":"x"}`, "", damaged},
-		"texts":                        {`{"de":{"web.save":"Sichern"},"pt-BR":{"web.save":"Salvar"}}`, settings.IncomingTexts, ""},
-		"no texts":                     {`{"German":{"web.save":"Sichern"}}`, "", unknown},
+		"texts":                        {`{"de":{"web.save":"Sichern"},"pt-BR":{"web.save":"Salvar"}}`, "", unknown}, // no page shows them
 		"half an envelope":             {"\x00cf1\x00{", "", damaged},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -413,7 +412,7 @@ func TestWhatAFileIs(t *testing.T) {
 	refused(t, failed(f.Read(t.Context(), "", make([]byte, 105_000_001), "")), ": "+settings.ProblemTooLarge)
 }
 
-func TestLookAndTexts(t *testing.T) {
+func TestALookComesBack(t *testing.T) {
 	f := home(t)
 	file := must(t, with(f.Export, settings.ExportLook))
 	ok(t, f.app.DeleteSettingKV("cashflux:theme"))
@@ -422,15 +421,6 @@ func TestLookAndTexts(t *testing.T) {
 	theme, _ := f.app.GetSettingKV("cashflux:theme")
 	if look, _ := f.app.GetSettingKV("cashflux:look"); strings.Contains(look, "round") || !strings.Contains(look, "#101010") || !strings.Contains(theme, "#101010") {
 		t.Errorf("look %q, theme %q", look, theme)
-	}
-	for _, texts := range []string{`{"de":{"a":"1","b":"2"}}`, `{"de":{"b":"3"},"fr":{"a":"4"}}`} {
-		must(t, with(f.Accept, f.read(t, []byte(texts), "").ID))
-	}
-	all, _ := f.app.GetSettingKV("cashflux:languages")
-	var got map[string]map[string]string
-	ok(t, json.Unmarshal([]byte(all), &got))
-	if got["de"]["a"] != "1" || got["de"]["b"] != "3" || got["fr"]["a"] != "4" {
-		t.Errorf("texts %v", got)
 	}
 	refused(t, failed(f.Accept(t.Context(), f.read(t, []byte("a,b\n1,2"), "").ID)), ": "+settings.ProblemUnknown)
 }

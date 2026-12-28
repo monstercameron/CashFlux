@@ -212,17 +212,40 @@ func TestLanguagesSayWhatTheKernelSays(t *testing.T) {
 	}
 }
 
-// A person can choose the languages there are texts for, and no other.
+// A person can choose the languages there are texts for, and no other. Texts that somebody added are kept, but no
+// page can show them.
 func TestLanguagesCanBeChosen(t *testing.T) {
-	calendar, err := empty(t).Settings.Calendar(t.Context())
+	state, err := appstate.New(io.Discard, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key, added = "cashflux:languages", `{"de":{"web.save":"Sichern"}}`
+	if err := state.SetSettingKV(key, added); err != nil {
+		t.Fatal(err)
+	}
+	host, err := apphost.New(state, apphost.Options{Settings: device.New(state, device.Options{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calendar, err := host.Settings.Calendar(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var offered []string
 	for _, choice := range calendar.Languages {
-		if choice.Tag != language.English {
-			offered = append(offered, choice.Tag)
+		if choice.Tag == language.English {
+			continue
 		}
+		offered = append(offered, choice.Tag)
+		if _, err := host.Settings.SetLanguage(t.Context(), choice.Tag); err != nil {
+			t.Errorf("choosing %s: %v", choice.Tag, err)
+		}
+		if _, err := language.Read(choice.Tag); err != nil {
+			t.Errorf("the texts of %s: %v", choice.Tag, err)
+		}
+	}
+	if kept, _ := state.GetSettingKV(key); kept != added {
+		t.Errorf("the added texts are now %q", kept)
 	}
 	if have := language.Tags(); !slices.Equal(offered, have) {
 		t.Errorf("Settings offers %v, and there are texts for %v", offered, have)

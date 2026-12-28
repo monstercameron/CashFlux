@@ -34,7 +34,7 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.passphrase":      "Use at least %d characters. A short sentence is easy to remember.",
 	"settings.problem.needsPassphrase": "This backup is encrypted. Enter its passphrase.",
 	"settings.problem.wrongPassphrase": "The passphrase does not fit, or the file is damaged.",
-	"settings.problem.unknown":         "CashFlux cannot use this file. Choose a backup, a household, a workspace, a look or texts.",
+	"settings.problem.unknown":         "CashFlux cannot use this file. Choose a backup, a household, a workspace or a look.",
 	"settings.problem.damaged":         "The file is damaged. Nothing was changed.",
 	"settings.problem.newer":           "The file is from a newer version of CashFlux. Update CashFlux first.",
 	"settings.problem.tooLarge":        "The file is too large. %d MB is the most.",
