@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- A loss that is larger than the limit goes over to the next tax year, short-term and long-term apart.
 - "I forgot my password": choose another one with the recovery code. The form says first what changes and what does not.
 - The recovery code of a new account or password is shown until it is saved, with buttons to copy it and to save it as a file.
 - Insights names overdrawn accounts first, and cards over their limit.
@@ -166,6 +167,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Health, Credit and Studio show the same share of the card limits, also for cards in weak currencies and above 100 %.
+- "Card limits in use" on Health counts credit cards only.
+- A small monthly bill in another currency no longer counts as the payment of a card.
+- Shares bought on the last day of February are long-term from March 1 of the next year.
+- A fund with a yearly fee and no price is named instead of left out.
+- Studio shows the same health score as Health when an exchange rate is missing, and names the currency.
+- A separate tax return counts at most $1,500 of a loss, not $3,000.
+- Taking back a sale leaves an unknown cost unknown instead of turning it into $0.
+- The Assistant no longer takes a confirmed balance for activity on a quiet account.
+- Confirming a balance no longer changes the past of an account: gains, Net worth and the first day stay as they were.
 - Goals, Planning, Health and Net worth: several card bills in one payment, and bills paid by way of a card, count in what a month costs, so no more is shown as left than the cash has.
 - Debt: paying what is open no longer moves the end of the plan. The plan goes by calendar months.
 - Bills: a card without a saved due day goes by the day of its bill.

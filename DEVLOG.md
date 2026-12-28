@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The first known day, tax losses and one share of the limits
+`BalanceAsOf` had two meanings: the last confirmation and the first known day. `KnownSince` has the second one now. Older households are not
+rewritten on reading, because Undo compares whole records; the day is worked out each time. The loss limit depends on the return, and losses
+go over by section 1212(b), both proved in Lean. Losses from before the first sale in CashFlux are not known, and the page says so.
+`carduse.Total` keeps each currency apart and rounds once. Random households with weak currencies and a missing rate found differences that
+single examples did not; such comparisons belong in `apphost`, because areas do not import each other, not even in tests.
+
 ## 2026-12-28: Bills that count once
 One source now says what a transfer paid (`repay.Household.Given`), and budgets, the usual month and goals ask it. The plan of Debt went by
 each debt's own payments; one open payment put that debt a month ahead of the others. It goes by calendar months now. A random year with a
