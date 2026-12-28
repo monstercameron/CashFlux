@@ -56,6 +56,16 @@ type ToSpend struct {
 	Loose kernel.Total
 }
 
+// ForGoals is what is left alone for goals: what is set aside for them, what they still ask for this month, and
+// what was shared out and still has to be transferred.
+func (s ToSpend) ForGoals() (money.Money, error) {
+	out, err := s.Aside.Amount.Add(s.Goals.Amount)
+	if err != nil {
+		return out, err
+	}
+	return out.Add(s.Planned.Amount)
+}
+
 // View narrows ToSpend to some accounts and goals. A nil function takes all of them.
 type View struct {
 	Account func(id string) bool

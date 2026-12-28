@@ -7,7 +7,6 @@ package saving
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -48,9 +47,8 @@ type Book struct {
 	Left  *money.Money
 
 	netted budgeting.NettedLedger
-	// usual holds the negative transactions within the whole months of Month when Month.Known().
-	usual     []domain.Transaction
-	usualRead bool
+	// usual holds the transactions within the whole months of Month when Month.Known().
+	usual []domain.Transaction
 	// balances are those of today, and leaving is what goes out of each account by the end of the month.
 	balances, leaving map[string]money.Money
 	free              map[string]Account
@@ -170,8 +168,7 @@ func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.D
 		return err
 	}
 	if b.Month.Known() {
-		b.usual = b.computeUsuallyRows()
-		b.usualRead = true
+		b.usual = b.usuallyRows()
 	}
 	if err := kernel.Turn(r); err != nil {
 		return err
@@ -264,7 +261,7 @@ func (b *Book) going() (map[string]money.Money, error) {
 			return nil, err
 		}
 		amount, err = b.Rates.Convert(amount, account.Currency)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			amount = money.New(unknown, account.Currency)
 		} else if err != nil {
 			return nil, err
@@ -301,10 +298,6 @@ func (b *Book) going() (map[string]money.Money, error) {
 
 // unknown is more than any account holds, and small enough that a year of dues adds up.
 const unknown = int64(1) << 52
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
 
 // Goal returns a goal about money by its id.
 func (b Book) Goal(id string) (goalplan.Goal, bool) {

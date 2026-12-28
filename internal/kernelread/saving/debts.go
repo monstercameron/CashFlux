@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -91,7 +92,6 @@ func (b Book) debtBills() (money.Money, error) {
 	if err != nil {
 		return total, err
 	}
-	var rows []domain.Transaction
 	for _, debt := range b.Accounts {
 		loan := accountkind.OfType(debt.Type) == accountkind.Loans
 		most, known, err := b.billsOf(debt)
@@ -124,10 +124,7 @@ func (b Book) debtBills() (money.Money, error) {
 			}
 			continue
 		}
-		if rows == nil {
-			rows = b.usuallyRows()
-		}
-		paid, err := b.usuallyFrom(rows, func(t domain.Transaction) bool {
+		paid, err := b.usually(func(t domain.Transaction) bool {
 			from, _ := b.Account(t.AccountID)
 			return t.TransferAccountID == debt.ID && t.Amount.IsNegative() && !from.IsLiability()
 		})
@@ -157,24 +154,17 @@ func (b Book) billsOf(debt domain.Account) (each money.Money, known bool, err er
 		return money.Zero(b.Rates.Base), true, nil
 	}
 	each, err = b.Rates.Convert(each, b.Rates.Base)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		return money.Zero(b.Rates.Base), false, nil
 	}
 	return each, err == nil, err
 }
 
-// usuallyRows returns the transactions within the whole months of the usual month,
-// scanned once in work() so repeated debt checks avoid repeated calendar-day conversions.
+// usuallyRows finds the transactions within the whole months of the usual month. work does it once for all
+// debts, because taking the calendar day of every transaction is slow.
 func (b Book) usuallyRows() []domain.Transaction {
-	if b.usualRead {
-		return b.usual
-	}
-	return b.computeUsuallyRows()
-}
-
-func (b Book) computeUsuallyRows() []domain.Transaction {
 	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
-	out := make([]domain.Transaction, 0)
+	var out []domain.Transaction
 	for i := range b.netted {
 		t := &b.netted[i]
 		if day := dateutil.CalendarDayUTC(t.Date); !day.Before(from) && !day.After(to) {
@@ -184,23 +174,25 @@ func (b Book) computeUsuallyRows() []domain.Transaction {
 	return out
 }
 
-func (b Book) usuallyFrom(rows []domain.Transaction, counts func(domain.Transaction) bool) (money.Money, error) {
-	total, err := b.sumUsuallyFrom(rows, counts)
+// usually is sumUsually for one month.
+func (b Book) usually(counts func(domain.Transaction) bool) (money.Money, error) {
+	total, err := b.sumUsually(counts)
 	if err != nil {
 		return total, err
 	}
 	return money.New(total.Amount/int64(b.Month.Months), total.Currency), nil
 }
 
-func (b Book) sumUsuallyFrom(rows []domain.Transaction, counts func(domain.Transaction) bool) (money.Money, error) {
+// sumUsually is what the months of the usual month spent together on what counts.
+func (b Book) sumUsually(counts func(domain.Transaction) bool) (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
-	for i := range rows {
-		t := &rows[i]
+	for i := range b.usual {
+		t := &b.usual[i]
 		if !counts(*t) {
 			continue
 		}
 		amount, err := b.Rates.Convert(t.Amount, total.Currency)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err == nil {
@@ -263,7 +255,7 @@ func (b Book) paidTo(debt domain.Account) (int64, error) {
 		}
 		return money.Add(b.Month.PaidOff.Cards[debt.ID].Amount, interest)
 	}
-	paid, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
+	paid, err := b.sumUsually(func(t domain.Transaction) bool {
 		from, _ := b.Account(t.AccountID)
 		return t.TransferAccountID == debt.ID && t.Amount.IsNegative() && accountkind.OfType(from.Type) != accountkind.Loans
 	})
@@ -274,7 +266,7 @@ func (b Book) paidTo(debt domain.Account) (int64, error) {
 // back of them, in the household's currency. The bank charges it, and somebody enters it as spending. A payment on the debt
 // covers it, so whatever counts such a payment, a bill or the part of a goal, gives this back.
 func (b Book) chargedOn(debt domain.Account) (int64, error) {
-	spent, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
+	spent, err := b.sumUsually(func(t domain.Transaction) bool {
 		return t.AccountID == debt.ID && t.CountsInReports() && lookback.PaidWithDebt(debt, t, b.categories[t.CategoryID])
 	})
 	return max(spent.Amount, 0), err
@@ -283,7 +275,7 @@ func (b Book) chargedOn(debt domain.Account) (int64, error) {
 // creditedTo is what the months of the usual month had together as income on a card, as cash back that the bank takes off what
 // is owed, in the household's currency. It is in the income, and it paid a part of the card, so no goal can have it.
 func (b Book) creditedTo(card domain.Account) (int64, error) {
-	credits, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
+	credits, err := b.sumUsually(func(t domain.Transaction) bool {
 		return t.AccountID == card.ID && t.Amount.IsPositive() && !t.IsTransfer() && !t.IsBalanceCheckpoint() && !t.IsMoneyBack() && t.CountsInReports()
 	})
 	return -credits.Amount, err

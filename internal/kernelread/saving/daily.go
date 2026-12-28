@@ -74,12 +74,10 @@ func (b Book) Daily(f dues.Forecast) (*Daily, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Daily{State: DailyFree, Amount: money.Zero(b.Rates.Base), Goals: free.Aside.Amount,
+	out := &Daily{State: DailyFree, Amount: money.Zero(b.Rates.Base),
 		Missing: together(free.Aside.Missing, free.Goals.Missing, free.Planned.Missing)}
-	for _, more := range []money.Money{free.Goals.Amount, free.Planned.Amount} {
-		if out.Goals, err = out.Goals.Add(more); err != nil {
-			return nil, err
-		}
+	if out.Goals, err = free.ForGoals(); err != nil {
+		return nil, err
 	}
 	if at := b.Trouble(f); at >= 0 {
 		missing, err := b.Keep.Sub(f.Days[at].Amount)
