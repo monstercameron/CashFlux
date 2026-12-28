@@ -150,6 +150,9 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	returning := returningWithAccounts(forced, stale, lostForGood)
 	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	returned := returnBookings(choice, lostForGood, localDS.AuditEntries, localEntries, serverDS.AuditEntries, localWorkedOut, serverWorkedOut)
+	if len(localPending) == 0 {
+		keepOldTransfers(choice, uf, localSide, serverSide, prefer)
+	}
 	chooseWorkedOut(choice, localInfo.workedOut, serverInfo.workedOut, workedOutIn(localWorkedOut, stale, returned))
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
