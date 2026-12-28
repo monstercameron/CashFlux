@@ -28,6 +28,9 @@ type entry struct {
 	tags string
 	// eventName is that of the event to create, while EventID is newEvent.
 	eventName string
+	// switched says that a person used the switch for money back. Whoever only chose a category for it is
+	// asked for the purchase afterwards.
+	switched bool
 }
 
 // newEvent stands for an event that does not exist yet.
@@ -112,7 +115,7 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		}),
 		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) {
 			rec, err := p.area.Add(ctx, e.draft(eventID))
-			if err == nil && e.ComesIn && !e.MoneyBack && isSpendingCategory(open, e.CategoryID) {
+			if err == nil && e.MoneyBack && !e.switched {
 				savedRefund.Set(true)
 			}
 			return rec, err
@@ -215,7 +218,10 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			Hidden: func(t *rx.Track, _ func(string) string) bool {
 				return !m.Value(t).ComesIn || open.IsRefund
 			},
-		}, func(e entry) bool { return e.MoneyBack }, func(e *entry, v bool) { open.SetMoneyBack(&e.Draft, v) }),
+		}, func(e entry) bool { return e.MoneyBack }, func(e *entry, v bool) {
+			e.switched = true
+			open.SetMoneyBack(&e.Draft, v)
+		}),
 		design.PickInput(m, widgets.Field{Name: "payee", Label: whoLabel(ctx, m)}, func(e entry) string { return e.Payee }, choose,
 			func(context.Context, entry) ([]kit.Option, error) {
 				names := make([]kit.Option, len(open.Payees))
@@ -227,7 +233,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 	}
 	if !open.Split {
 		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: categoryHelp(ctx, m, open, existing)},
-			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
+			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { open.SetCategory(&e.Draft, v) },
 			func(ctx context.Context, e entry) ([]kit.Option, error) {
 				if !e.ComesIn || e.MoneyBack {
 					return optionsOf(open.Spending), nil
@@ -249,7 +255,7 @@ func isSpendingCategory(open transactions.Form, id string) bool {
 	return id != "" && slices.ContainsFunc(open.Spending, func(c transactions.Choice) bool { return c.ID == id })
 }
 
-// categoryHelp explains refund linking when incoming money uses a spending category, or notes
+// categoryHelp says how money that comes in under a category for spending counts, or notes
 // that the category was filled in from the last time this payee was paid.
 func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
 	language := design.Tongue(ctx)
@@ -259,7 +265,7 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 		if now.ComesIn && now.MoneyBack {
 			return i18n.T(ctx, "web.transactions.form.moneyBackHelp")
 		}
-		if now.ComesIn && isSpendingCategory(open, now.CategoryID) {
+		if now.ComesIn && !open.IsRefund && isSpendingCategory(open, now.CategoryID) {
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
 		}
 		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {

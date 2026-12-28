@@ -387,6 +387,45 @@ func TestFormDirectionAndPayeeHelpers(t *testing.T) {
 	same(t, "payee applied", []any{blank.Payee, blank.CategoryID, blank.AccountID, blank.ComesIn}, []any{"Market", "groceries", "savings", false})
 }
 
+// Money that comes in under a category for spending counted as income unless somebody also used the switch
+// or linked the purchase.
+func TestACategoryForSpendingMeansMoneyBack(t *testing.T) {
+	_, api := household(t)
+	f := form(t, api, "")
+	marked := func(what string, want bool) {
+		t.Helper()
+		same(t, what, []any{f.CategoryID, f.MoneyBack}, []any{f.CategoryID, want})
+	}
+	f.SetCategory(&f.Draft, "groceries")
+	marked("a purchase", false)
+	f.SetDirection(&f.Draft, true)
+	marked("turned round", true)
+	f.SetMoneyBack(&f.Draft, false)
+	marked("switched off by a person", false)
+	f.SetCategory(&f.Draft, "fun")
+	marked("another category for spending", true)
+	f.SetCategory(&f.Draft, "pay")
+	marked("pay", false)
+	f.Payees = []transactions.Payee{{Name: "Market", CategoryID: "groceries", ComesIn: true}}
+	f.ApplyPayee(&f.Draft, transactions.Payee{CategoryID: f.CategoryID, AccountID: f.AccountID, ComesIn: f.ComesIn}, "Market")
+	marked("as the last time from this shop", true)
+
+	linked := form(t, api, "shoes-back")
+	linked.SetCategory(&linked.Draft, "fun")
+	same(t, "a linked refund needs no mark", linked.MoneyBack, false)
+}
+
+// A line that is typed is filed as the last time from the same shop, and counts as the form would count it.
+func TestALineAboutARefundIsMoneyBack(t *testing.T) {
+	f, api := household(t)
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "first", AccountID: "checking", Day: day(10), Payee: "Boot Barn", CategoryID: "fun", Amount: size(30_00), ComesIn: true, MoneyBack: true,
+	}))
+	done(t)(api.AddLine(t.Context(), "second", "+12 Boot Barn", false))
+	got := record(t, f, kernel.Transactions, "second")
+	same(t, "the line", []any{got.Amount, got.CategoryID, got.MoneyBack}, []any{usd(12_00), "fun", true})
+}
+
 func TestAddIncomingRefundWithSpendingCategory(t *testing.T) {
 	f, api := household(t)
 	draft := transactions.Draft{

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
@@ -38,6 +39,40 @@ func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
 		got := txns[i]
 		if !got.MoneyBack || got.Amount.Amount != 35_00 || got.CategoryID != "food" {
 			t.Fatalf("saved txn = MoneyBack:%v Amount:%d Cat:%q, want true / 3500 / food", got.MoneyBack, got.Amount.Amount, got.CategoryID)
+		}
+	})
+
+	t.Run("a category for money back marks it and asks for the purchase", func(t *testing.T) {
+		app := household(t)
+		s := real(t, app, "/transactions?open=new")
+		s.WaitFor("the form", func() bool { return len(s.QueryAll("[role=dialog] input")) > 1 })
+		s.Fill("Amount", "12.00")
+		s.Press("radio", "Came in")
+		s.Fill("From whom", "Corner Shop")
+		choose(s, "Category", "Groceries (refund)")
+		s.WaitFor("what it counts as", has(s, "Counts as money back on this day"))
+		press(t, s, "Add transaction")
+		s.WaitFor("the question for the purchase", has(s, "What does it belong to?"))
+		if got := byPayee(t, app, "Corner Shop"); !got.MoneyBack || got.CategoryID != "food" {
+			t.Fatalf("saved is %+v, want money back for food", got)
+		}
+	})
+
+	t.Run("switched off it is income, and the form says so", func(t *testing.T) {
+		app := household(t)
+		s := real(t, app, "/transactions?open=new")
+		s.WaitFor("the form", func() bool { return len(s.QueryAll("[role=dialog] input")) > 1 })
+		s.Fill("Amount", "12.00")
+		s.Press("radio", "Came in")
+		s.Fill("From whom", "Corner Shop")
+		choose(s, "Category", "Groceries (refund)")
+		s.WaitFor("what it counts as", has(s, "Counts as money back on this day"))
+		s.Press("switch", "Money back")
+		s.WaitFor("that it is income", has(s, "This counts as income."))
+		press(t, s, "Add transaction")
+		s.WaitFor("the message", has(s, "Transaction added"))
+		if got := byPayee(t, app, "Corner Shop"); got.MoneyBack || got.CategoryID != "food" {
+			t.Fatalf("saved is %+v, want income under food", got)
 		}
 	})
 
@@ -68,4 +103,14 @@ func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
 			return j >= 0 && !all[j].MoneyBack && !strings.Contains(s.Text(), "It counts as money back and lowers spending in its category.")
 		})
 	})
+}
+
+func byPayee(t *testing.T, app *webuitest.App, payee string) domain.Transaction {
+	t.Helper()
+	all := kerneltest.All(t, app.Fixture, kernel.Transactions)
+	i := slices.IndexFunc(all, func(tx domain.Transaction) bool { return tx.Payee == payee })
+	if i < 0 {
+		t.Fatalf("nothing from %s in %+v", payee, all)
+	}
+	return all[i]
 }

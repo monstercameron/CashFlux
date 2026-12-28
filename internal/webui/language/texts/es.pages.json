@@ -8644,7 +8644,7 @@
 		"web.transactions.form.moneyBack": "Dinero devuelto",
 		"web.transactions.form.moneyBack.help": "Baja el gasto en una categoría de gasto en lugar de contarlo como ingreso.",
 		"web.transactions.form.moneyBackHelp": "Cuenta como dinero devuelto en este día y baja el gasto en esa categoría. Si lo vinculas con una compra más tarde, pasa al día de esa compra.",
-		"web.transactions.form.refundHelp": "Vincular un reembolso con la compra original baja el gasto en esa categoría en lugar de contarlo como ingreso. Si la compra no está aquí, activa Dinero devuelto.",
+		"web.transactions.form.refundHelp": "Esto cuenta como ingreso. Si es dinero devuelto de algo que compraste, activa Dinero devuelto.",
 		"web.transactions.form.refundOption": "{name} (reembolso)",
 		"web.transactions.form.cleared": "Comprobado",
 		"web.transactions.form.cleared.help": "Ya está en la lista de tu banco.",

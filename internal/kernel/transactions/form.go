@@ -105,6 +105,7 @@ func (b *books) newForm(seed Seed, memberID string) (Form, error) {
 	if account := b.account[draft.AccountID]; draft.Amount != nil && draft.Amount.Currency != account.Currency {
 		draft.Amount = nil
 	}
+	out.SetCategory(draft, draft.CategoryID)
 	return out, nil
 }
 
@@ -302,20 +303,32 @@ func (f Form) Categories(comesIn bool) []Choice {
 // SetDirection changes the direction of a draft and clears its category when it no longer fits
 // that direction, keeping a spending category when toggling to incoming money for a refund.
 func (f Form) SetDirection(d *Draft, comesIn bool) {
-	d.ComesIn = comesIn
-	if !comesIn {
-		d.MoneyBack = false
-	}
-	if d.CategoryID != "" && !slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == d.CategoryID }) {
+	d.ComesIn, d.MoneyBack = comesIn, comesIn && d.MoneyBack
+	if d.CategoryID != "" && !f.fitsDirection(d.CategoryID, comesIn) {
 		d.CategoryID = ""
 	}
+	f.SetCategory(d, d.CategoryID)
+}
+
+// SetCategory files a draft. Money that comes in under a category for spending is money back until
+// somebody says otherwise, so that no refund counts as income by accident, and under one for income it is
+// none. A refund that is linked with its purchase needs no mark.
+func (f Form) SetCategory(d *Draft, categoryID string) {
+	d.CategoryID = categoryID
+	if d.ComesIn && categoryID != "" && !f.IsRefund {
+		d.MoneyBack = f.spends(categoryID)
+	}
+}
+
+func (f Form) spends(categoryID string) bool {
+	return slices.ContainsFunc(f.Spending, func(c Choice) bool { return c.ID == categoryID })
 }
 
 // SetMoneyBack marks or unmarks an incoming draft as money back and clears an income category
 // when turning it on so a spending category can be chosen.
 func (f Form) SetMoneyBack(d *Draft, on bool) {
 	d.MoneyBack = d.ComesIn && on
-	if d.MoneyBack && d.CategoryID != "" && !slices.ContainsFunc(f.Spending, func(c Choice) bool { return c.ID == d.CategoryID }) {
+	if d.MoneyBack && d.CategoryID != "" && !f.spends(d.CategoryID) {
 		d.CategoryID = ""
 	}
 }
@@ -343,7 +356,7 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 	}
 	if d.CategoryID == filled.CategoryID || d.CategoryID == "" {
 		if known.CategoryID != "" && f.fitsDirection(known.CategoryID, d.ComesIn) {
-			d.CategoryID = known.CategoryID
+			f.SetCategory(d, known.CategoryID)
 		} else if d.CategoryID == filled.CategoryID {
 			d.CategoryID = ""
 		}

@@ -53,7 +53,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.form.moneyBack.help":  "Lowers spending in a spending category instead of counting as income.",
 	"web.transactions.form.moneyBackHelp":   "Counts as money back on this day and lowers spending in that category. If you link it to a purchase later, it moves to that purchase’s day.",
 	"web.transactions.form.refundOption":    "{name} (refund)",
-	"web.transactions.form.refundHelp":      "Linking a refund to the original purchase lowers spending in that category instead of counting as income. If the purchase is not here, turn on Money back.",
+	"web.transactions.form.refundHelp":      "This counts as income. If it is money back for something you bought, turn on Money back.",
 	"web.transactions.form.newCategory":     "New category",
 	"web.transactions.form.account":         "Account",
 	"web.transactions.form.day":             "Day",

@@ -98,6 +98,7 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, *
 		probe := domain.Transaction{Payee: draft.Payee, Desc: draft.Payee, Amount: draft.signed()}
 		if filer.Decide(probe).By(rules.SetsCategory) == nil {
 			draft.CategoryID = b.unambiguousCategory(draft.Payee, draft.ComesIn)
+			draft.MoneyBack = draft.ComesIn && b.category[draft.CategoryID].Kind == domain.KindExpense
 		}
 	}
 	return draft, asks, nil
