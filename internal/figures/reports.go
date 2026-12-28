@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
@@ -35,9 +34,12 @@ var assistantFlowNames = map[string]bool{
 func (s *Source) assistantFlowStats(w Window) map[string]Value {
 	today := dateutil.CalendarDayUTC(w.Today)
 	mtdP := lookback.Month(today).Until(today)
-	prevP := lookback.Month(mtdP.From.AddDate(0, 0, -1))
-	paceP := mtdP.Before(s.today())
-	topP := lookback.Period{From: today.AddDate(0, 0, -engineenv.AssistantMerchantWindowDays), To: today}
+	prevP, topP := w.lastMonth(), w.shopDays()
+	seen := s.today()
+	if mtdP != lookback.Month(today) {
+		seen = today // The month was still running on the last day of the window.
+	}
+	paceP := mtdP.Before(seen)
 
 	book := s.book.Through(today)
 	out := make(map[string]Value, 5)
@@ -88,7 +90,7 @@ func (s *Source) reportStats(w Window) map[string]Value {
 		}
 	}
 	book := s.book.Through(w.Today)
-	period := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
+	period := w.period()
 	first := lookback.FirstDay(all, w.Today)
 	out := make(map[string]Value, 4)
 	if habits, err := book.Habits(period, first); err == nil {

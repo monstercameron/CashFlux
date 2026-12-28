@@ -202,16 +202,22 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 	return out, err
 }
 
-// figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
-// the end is still to come.
-func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
-	if m.linesBounded && p.Before(m.today).From.Before(m.linesFrom) {
-		m.allLines, m.linesBounded, m.source = nil, false, nil
-		clear(m.worked)
-	}
+// window is the time that figures over p are about.
+func (m *moment) window(p lookback.Period) figures.Window {
 	w := figures.Window{Today: m.today, From: p.From, To: p.To}
 	if p.To.Before(m.today) {
 		w.Today = p.To
+	}
+	return w
+}
+
+// figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
+// the end is still to come.
+func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
+	w := m.window(p)
+	if m.linesBounded && w.Since(m.today).Before(m.linesFrom) {
+		m.allLines, m.linesBounded, m.source = nil, false, nil
+		clear(m.worked)
 	}
 	if h, ok := m.worked[w]; ok {
 		return h, nil

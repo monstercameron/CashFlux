@@ -226,6 +226,43 @@ func TestBoundedLookbackCompareAndPrevParity(t *testing.T) {
 	}
 }
 
+// The wall counts only the payments its tiles need. What was spent at one shop in 90 days and what was spent
+// last month need more than the month of the tile and the days it is compared with.
+func TestTheWallCountsAsFarBackAsItsFiguresDo(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	f.Clock.Set(time.Date(2026, time.December, 28, 12, 0, 0, 0, time.UTC))
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+	for _, paid := range []struct {
+		id    string
+		month time.Month
+		day   int
+		cents int64
+	}{{"start", time.August, 3, 100}, {"oct2", time.October, 2, 70_000}, {"oct20", time.October, 20, 4_000}, {"nov", time.November, 10, 5_000}, {"dec", time.December, 9, 6_000}} {
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: paid.id, AccountID: "chk", Payee: "Market",
+			Date: time.Date(2026, paid.month, paid.day, 0, 0, 0, 0, time.UTC), Amount: money.New(-paid.cents, "USD")})
+	}
+	svc := New(f.Kernel, Deeds{}).(service)
+	want := map[string][2]int64{ // now, and what it is compared with
+		"assistant_top_merchant": {85_000, 79_000}, "assistant_spend_prev": {5_000, 74_000}, "assistant_spend_pace": {5_000, 74_000},
+	}
+	for name := range want {
+		if _, err := svc.AddTile(t.Context(), Draft{ID: "us:" + name, Title: name, Kind: Figure, Width: Half, Time: OnPage, Lines: []Line{{Formula: name, Compare: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wall, err := svc.OpenWall(t.Context(), TilesQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cents := range want {
+		line := wall.Shown["us:"+name].Lines[0]
+		if line.Value.Money.Amount != cents[0] || line.Before == nil || line.Before.Money.Amount != cents[1] {
+			t.Errorf("%s = %+v and before that %+v, want %v", name, line.Value, line.Before, cents)
+		}
+	}
+}
+
 func seedStudio3000(tb testing.TB) *kerneltest.Fixture {
 	tb.Helper()
 	f := kerneltest.New(tb, func(c *kernel.Config) { c.VerifyReads = false })

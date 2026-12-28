@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -83,7 +84,8 @@ func (m *moment) earliestLookback() (time.Time, bool) {
 
 func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
 	// Keep at least the current page period and the time before it (used by ownTroubles / present()).
-	earliest := m.period(OnPage, View{}).Before(m.today).From
+	since := func(p lookback.Period) time.Time { return m.window(p).Since(m.today) }
+	earliest := since(m.period(OnPage, View{}))
 	extend := func(day time.Time) {
 		if !day.IsZero() && day.Before(earliest) {
 			earliest = day
@@ -95,16 +97,15 @@ func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
 			return time.Time{}, false
 		}
 		p := m.period(d.Time, View{})
-		then := p.Before(m.today)
-		extend(then.From)
+		extend(since(p))
 		if slices.ContainsFunc(d.Lines, func(l Line) bool { return l.Compare }) {
-			extend(then.Before(m.today).From)
+			extend(since(p.Before(m.today)))
 		}
 		if d.Kind == Chart && d.Chart.Over != Shares {
 			months := m.months(d.Chart.fitting().Months)
 			if len(months) > 0 {
 				if d.Chart.Over == OfFigure {
-					extend(months[0].Before(m.today).From)
+					extend(since(months[0]))
 				} else {
 					extend(months[0].From)
 				}

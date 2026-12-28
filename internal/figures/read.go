@@ -50,6 +50,34 @@ func MonthOf(day time.Time) Window {
 	return Window{Today: dateutil.CalendarDayUTC(day), From: p.From, To: p.To}
 }
 
+// period is the days whose payments are counted.
+func (w Window) period() lookback.Period {
+	return lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
+}
+
+// lastMonth is the month before the one that Today is in.
+func (w Window) lastMonth() lookback.Period {
+	return lookback.Month(lookback.Month(dateutil.CalendarDayUTC(w.Today)).From.AddDate(0, 0, -1))
+}
+
+// shopDays are the days up to Today in which the largest shop is looked for.
+func (w Window) shopDays() lookback.Period {
+	today := dateutil.CalendarDayUTC(w.Today)
+	return lookback.Period{From: today.AddDate(0, 0, -engineenv.AssistantMerchantWindowDays), To: today}
+}
+
+// Since returns the first day that Records.Lines must have for the figures of a window, seen from today. With
+// fewer days, a figure would silently count only a part of its payments.
+func (w Window) Since(today time.Time) time.Time {
+	since := w.period().Before(today).From
+	for _, days := range []lookback.Period{w.lastMonth(), w.shopDays()} {
+		if days.From.Before(since) {
+			since = days.From
+		}
+	}
+	return since
+}
+
 // Household is every figure of a household at one moment.
 type Household struct {
 	*Set
@@ -160,7 +188,7 @@ var mostExact = new(big.Int).Lsh(big.NewInt(1), 51)
 // which takes refunds off and leaves out what somebody marked to leave out.
 func (s *Source) flows(w Window) (map[string]Value, error) {
 	book := s.book.Through(w.Today)
-	period := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
+	period := w.period()
 	flow, err := book.Flow(period)
 	if err != nil {
 		return nil, fmt.Errorf("figures: %w", err)

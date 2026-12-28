@@ -235,7 +235,7 @@ func (s *Source) withoutHabit(today time.Time, out reading) {
 // withoutBefore takes out what compares a window with the time before it when the records began in those, as
 // Reports does.
 func (s *Source) withoutBefore(w Window, out *Household) {
-	before := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}.Before(s.today())
+	before := w.period().Before(s.today())
 	if first, _ := cashflow.FirstDay(s.records.everything()); cashflow.HasWhole(before.From, first) {
 		return
 	}

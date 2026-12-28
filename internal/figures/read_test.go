@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -354,4 +355,48 @@ func TestNothingIsSaidAboutAMonthTheRecordsBeganIn(t *testing.T) {
 			t.Errorf("%s after two whole months: %v", name, err)
 		}
 	}
+}
+
+// Studio keeps only the payments from Window.Since on. Every figure has to be the same as with all of them.
+func TestSinceIsFarEnoughForEveryFigure(t *testing.T) {
+	r := records()
+	for day := on(time.January, 1); day.Before(on(time.December, 20)); day = day.AddDate(0, 0, 1) {
+		paid := entry("d"+day.Format("0102"), "cash", "food", day, usd(-int64(day.YearDay())))
+		paid.Payee = "Shop " + day.Format("1")
+		r.Data.Transactions = append(r.Data.Transactions, paid)
+	}
+	for _, now := range []time.Time{on(time.December, 22), on(time.May, 31), on(time.March, 1), on(time.February, 28)} {
+		r.Data.Now = now
+		month := lookback.Month(now)
+		for _, w := range []Window{
+			{Today: now, From: month.From, To: month.To}, {Today: now, From: now, To: now},
+			{Today: now.AddDate(0, 0, -20), From: now.AddDate(0, 0, -30), To: now.AddDate(0, 0, -20)},
+		} {
+			lines, err := lookback.New(r.Data.Transactions, r.Links, r.Data.Rates, now, lookback.Asked{From: w.Since(now), To: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			some := r
+			some.Lines = lines
+			all, few := read(t, r, w), read(t, some, w)
+			for name := range all.BuiltIn {
+				want, wantErr := all.Value(name)
+				got, gotErr := few.Value(name)
+				if (wantErr == nil) != (gotErr == nil) || got.String() != want.String() {
+					t.Errorf("%s of %v seen on %v: %v (%v), want %v (%v)", name, w, now, got, gotErr, want, wantErr)
+				}
+			}
+		}
+	}
+}
+
+// A window that ended on 28 November is compared with 1 to 28 October, also when somebody looks in December.
+func TestThePaceOfAnEarlierMonthIsThatOfTheSameDays(t *testing.T) {
+	r := records()
+	r.Data.Now = on(time.December, 28)
+	r.Data.Transactions = append(r.Data.Transactions, entry("oct2", "cash", "food", on(time.October, 2), usd(-70_000)),
+		entry("oct31", "cash", "food", on(time.October, 31), usd(-900)))
+	is(t, read(t, r, Window{Today: on(time.November, 28), From: on(time.November, 1), To: on(time.November, 28)}),
+		map[string]string{"assistant_spend_pace": "700", "assistant_spend_prev": "709"})
+	is(t, read(t, r, MonthOf(on(time.November, 30))), map[string]string{"assistant_spend_pace": "709"})
 }
