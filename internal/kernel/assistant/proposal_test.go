@@ -102,6 +102,37 @@ func TestEveryChange(t *testing.T) {
 	}
 }
 
+// The service repeats an amount as the person wrote it, in Spanish with a comma before the cents. It counts as in an
+// amount field, and what could mean two amounts is not proposed.
+func TestAmountsWithAComma(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("kwd", "Zz dinars", domain.TypeSavings, money.New(100000, "KWD")))
+	// The accounts are in the order of their ids: chk, kwd, then the savings and the card.
+	for text, want := range map[string]money.Money{
+		"12,50": usd(1250), "1.234,56": usd(123456), "1,234.56": usd(123456), "1,234": usd(123400), "$12,5": usd(1250), "1.234": {}, "1,2,3": {},
+	} {
+		h.proposesAmount(t, "a1", text, want)
+	}
+	for text, want := range map[string]money.Money{"12,5": money.New(12500, "KWD"), "1.234": money.New(1234, "KWD"), "1,234": {}} {
+		h.proposesAmount(t, "a2", text, want)
+	}
+}
+
+// proposesAmount has the service propose a payment and a balance of an amount. Nothing is proposed when it is zero.
+func (h *home) proposesAmount(t *testing.T, ref, text string, want money.Money) {
+	t.Helper()
+	got := h.propose(t, ref+text, Detail, call("add_task", `{"title":"Always there"}`),
+		call("add_payment", `{"name":"Baker","amount":"`+text+`","day":"2026-03-17","account":"`+ref+`"}`),
+		call("set_balance", `{"account":"`+ref+`","amount":"`+text+`"}`))
+	var amounts []money.Money
+	for _, change := range got.Changes[1:] {
+		amounts = append(amounts, change.Says.Amount)
+	}
+	if !want.IsZero() && !slices.Equal(amounts, []money.Money{want, want}) || want.IsZero() && len(amounts) != 0 {
+		t.Errorf("%q: %+v, not %+v", text, amounts, want)
+	}
+}
+
 func TestChangesThatMakeNoSense(t *testing.T) {
 	h := household(t)
 	h.value(t, kernel.SettingValues, keyStanding, standing.Book{Instructions: []standing.Instruction{{ID: "i", Kind: standing.NeverDrawFrom, Subject: "sav"}}}.Marshal())
@@ -112,7 +143,7 @@ func TestChangesThatMakeNoSense(t *testing.T) {
 		// Money in another currency than the account is never recorded as that of the account.
 		call("add_payment", `{"name":"Baker","amount":"5000","currency":"JPY","day":"2026-03-17","account":"a1"}`),
 		call("add_income", `{"name":"Baker","amount":"€12","day":"2026-03-17","account":"a1"}`),
-		call("add_payment", `{"name":"Baker","amount":"12,50","day":"2026-03-17","account":"a1"}`),
+		call("add_payment", `{"name":"Baker","amount":"12.34,56","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"1.999","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"a9"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"g1"}`),

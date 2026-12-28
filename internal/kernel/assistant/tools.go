@@ -180,10 +180,20 @@ func (b *books) dayOf(text string) (time.Time, bool) {
 	return day, near
 }
 
-// priceOf reads an amount above zero in a currency, as every amount field does. One that is written with the
-// sign of another currency is none.
+// minorOf reads an amount as every amount field does. The service writes it as the person did, so "12,50" is an amount
+// too. One that could mean two amounts or has the sign of another currency is none.
+func (b *books) minorOf(text, code string) (int64, error) {
+	units := b.Rates.TwoDecimals
+	pointed, err := money.PointDecimals(text, units.Decimals(code))
+	if err != nil {
+		return 0, err
+	}
+	return units.ReadTyped(pointed, code)
+}
+
+// priceOf reads an amount above zero in a currency.
 func (b *books) priceOf(text, code string) (money.Money, bool) {
-	minor, err := b.Rates.TwoDecimals.ReadTyped(text, code)
+	minor, err := b.minorOf(text, code)
 	amount := money.New(minor, code)
 	return amount, err == nil && amount.IsPositive() && !amount.ExceedsMax()
 }
@@ -364,7 +374,7 @@ func (b *books) arrives(amount money.Money, to domain.Account) (money.Money, boo
 // planBalance reads a balance as it is written in the data, where what is owed is below zero.
 func (b *books) planBalance(d draft, w wish) (domain.AIChange, bool, error) {
 	account, ok := b.accountOf(d, w.Account)
-	minor, err := b.Rates.TwoDecimals.ReadTyped(w.Amount, account.Currency)
+	minor, err := b.minorOf(w.Amount, account.Currency)
 	if !ok || err != nil {
 		return domain.AIChange{}, false, nil
 	}
