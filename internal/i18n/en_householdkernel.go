@@ -29,6 +29,12 @@ var householdKernelKeys = Catalog{
 	"household.problem.name":    "Enter a name.",
 	// %s = the name.
 	"household.problem.nameTaken": "Somebody in the household is already called %s.",
+	// %s = the names of two shared costs.
+	"household.rule.oneSplit": "“%s” and “%s” would both be the shared cost of one payment.",
+	// %s = the name.
+	"household.rule.name":  "Two people in the household would be called %s.",
+	// %s = the name of the one who would be an owner again.
+	"household.rule.owner": "Nobody would be an owner any more, so %s would be one without being asked. Make somebody an owner first.",
 	"household.problem.role":      "Choose what this person can do.",
 	// %s = the name of the only owner.
 	"household.problem.lastOwner": "%s is the only owner. Make somebody else an owner first.",

@@ -76,10 +76,9 @@ func (f *facts) savePerson(tx *kernel.Tx, draft PersonDraft, before *domain.Memb
 	if next.Name == "" {
 		problems.Add("name", ProblemName)
 	}
-	for _, other := range f.people {
-		if other.ID != draft.ID && next.Name != "" && strings.EqualFold(strings.TrimSpace(other.Name), next.Name) {
+	if before == nil || !sameName(*before, next) { // Two devices may have added the same name. Everything else of them can change.
+		if other, taken := kernel.Twin(kernel.Members, next, f.people, sameName); taken {
 			problems.Add("name", ProblemNameTaken, other.Name)
-			break
 		}
 	}
 	switch {

@@ -4,12 +4,12 @@ package household
 
 import (
 	"slices"
-
-	"fmt"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/memberrole"
 )
 
 // Reactions returns the consequences this area adds to other areas' commands.
@@ -22,7 +22,8 @@ func Reactions() []kernel.Hook {
 // Invariants returns the rules every command must leave intact.
 func Invariants() []kernel.Hook {
 	return []kernel.Hook{
-		{Name: "household.oneSplitPerTransaction", Tables: []string{kernel.SharedExpenses.Table()}, Run: oneSplitPerTransaction},
+		kernel.Keep("household.oneSplit", []string{kernel.SharedExpenses.Table()}, oneSplit),
+		kernel.KeepOnUndo("household.people", []string{kernel.Members.Table()}, names, owned),
 	}
 }
 
@@ -72,33 +73,44 @@ func paymentAffectsSplit(before, after domain.Transaction) bool {
 		before.IsTransfer() != after.IsTransfer()
 }
 
-// oneSplitPerTransaction refuses any command that links a second shared cost to a payment. Two devices
-// can each have split the same one before they synced. Those costs can still be edited, so that
-// somebody can put it right.
-func oneSplitPerTransaction(tx *kernel.Tx) error {
-	deltas, err := kernel.Deltas(tx, kernel.SharedExpenses)
-	if err != nil {
-		return err
+// The sentences of what would be wrong after a change that no form made, such as an Undo.
+const (
+	RuleOneSplit = "household.rule.oneSplit" // the names of two shared costs for one payment
+	RuleName     = "household.rule.name"     // the name that two people have
+	RuleOwner    = "household.rule.owner"    // the name of the one who would be an owner again
+)
+
+// oneSplit refuses any command that links a second shared cost to a payment. Two devices can each have
+// split the same one before they synced. Those costs can still be edited, so that somebody can put it right.
+var oneSplit = kernel.Twins(kernel.SharedExpenses, func(a, b domain.SharedExpense) bool {
+	return a.TransactionID != "" && a.TransactionID == b.TransactionID
+}, func(a, b domain.SharedExpense) kernel.Problem {
+	return kernel.Problem{Field: "transactionId", Code: RuleOneSplit, Args: []any{a.Desc, b.Desc}}
+})
+
+// sameName reports whether two people cannot be told apart.
+func sameName(a, b domain.Member) bool {
+	name := strings.TrimSpace(a.Name)
+	return name != "" && strings.EqualFold(name, strings.TrimSpace(b.Name))
+}
+
+var names = kernel.Twins(kernel.Members, sameName, func(a, _ domain.Member) kernel.Problem {
+	return kernel.Problem{Field: "name", Code: RuleName, Args: []any{a.Name}}
+})
+
+// owned finds a household in which somebody whose role is another one would be the owner, because nobody
+// else is.
+func owned(r kernel.Reader, _ kernel.Touched) ([]kernel.Breach, error) {
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil || len(members) == 0 || memberrole.Owned(members) {
+		return nil, err
 	}
-	var touched []domain.SharedExpense
-	for _, d := range deltas {
-		if d.After != nil && d.After.TransactionID != "" && (d.Before == nil || d.Before.TransactionID != d.After.TransactionID) {
-			touched = append(touched, *d.After)
+	breach := kernel.Breach{Problem: kernel.Problem{Field: "role", Code: RuleOwner}, Same: "nobody"}
+	for _, m := range members {
+		breach.Records = append(breach.Records, kernel.RefOf(kernel.Members, m.ID))
+		if m.ID == memberrole.Default(members) {
+			breach.Problem.Args = []any{m.Name}
 		}
 	}
-	if len(touched) == 0 {
-		return nil
-	}
-	costs, err := kernel.List(tx, kernel.SharedExpenses)
-	if err != nil {
-		return err
-	}
-	for _, next := range touched {
-		for _, other := range costs {
-			if other.ID != next.ID && other.TransactionID == next.TransactionID {
-				return fmt.Errorf("%w: transaction %q is already split by %q", kernel.ErrConflict, next.TransactionID, other.ID)
-			}
-		}
-	}
-	return nil
+	return []kernel.Breach{breach}, nil
 }

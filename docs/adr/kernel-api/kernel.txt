@@ -48,6 +48,7 @@ func (r Receipt) MayFollowUp() bool
 func (r Reversal) After() Reader
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
+func (s Keyspace) Ref(name string) RecordRef
 func (t Total) Complete() bool
 func (t Touched) Any(tables ...string) bool
 func (t Touched) IDs(table string) []string
@@ -110,6 +111,8 @@ func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp,
 func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
 func Through(ctx context.Context, cause Cause) context.Context
 func Turn(r Reader) error
+func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool)
+func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 type Access uint8
 type Actor struct {

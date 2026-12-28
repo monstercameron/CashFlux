@@ -108,6 +108,40 @@ func keep(tx *Tx, touched Touched, rule func(Reader, Touched) ([]Breach, error))
 	return tx.Refuse(slices.DeleteFunc(found, func(b Breach) bool { return known[b.key()] })...)
 }
 
+// Twins is a rule for Keep: no two records of a collection are the same in what somebody or a formula tells
+// them apart by. problem gets the two in the order of their ids.
+func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error) {
+	return func(r Reader, touched Touched) ([]Breach, error) {
+		ids := touched.IDs(c.table)
+		if len(ids) == 0 {
+			return nil, nil
+		}
+		all, err := List(r, c)
+		if err != nil {
+			return nil, err
+		}
+		var out []Breach
+		for i, a := range all {
+			for _, b := range all[i+1:] {
+				if (slices.Contains(ids, c.id(a)) || slices.Contains(ids, c.id(b))) && same(a, b) {
+					out = append(out, Breach{Problem: problem(a, b), Records: []RecordRef{RefOf(c, c.id(a)), RefOf(c, c.id(b))}})
+				}
+			}
+		}
+		return out, nil
+	}
+}
+
+// Twin returns the first other record that is the same as one, for a form that keeps the rule of Twins.
+func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool) {
+	i := slices.IndexFunc(all, func(other T) bool { return c.id(other) != c.id(one) && same(one, other) })
+	if i < 0 {
+		var none T
+		return none, false
+	}
+	return all[i], true
+}
+
 // Refuse returns the error for the first breach that an Undo does not just put back, or nil.
 func (tx *Tx) Refuse(found ...Breach) error {
 	for _, breach := range found {

@@ -65,24 +65,11 @@ func tree(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
 }
 
 // names finds two categories in one place that nobody can tell apart.
-func names(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
-	all, err := kernel.List(r, kernel.Categories)
-	if err != nil {
-		return nil, err
-	}
-	var out []kernel.Breach
-	for _, c := range all {
-		if !slices.Contains(touched.IDs(kernel.Categories.Table()), c.ID) {
-			continue
-		}
-		for _, other := range all {
-			if other.ParentID == c.ParentID && sameName(c, other) {
-				out = append(out, between(RuleName, c, other, c.Name))
-			}
-		}
-	}
-	return inOneOrder(out), nil
-}
+var names = kernel.Twins(kernel.Categories, func(a, b domain.Category) bool {
+	return a.ParentID == b.ParentID && sameName(a, b)
+}, func(a, _ domain.Category) kernel.Problem {
+	return kernel.Problem{Field: "partOf", Code: RuleName, Args: []any{a.Name}}
+})
 
 func between(code string, a, b domain.Category, args ...any) kernel.Breach {
 	return kernel.Breach{

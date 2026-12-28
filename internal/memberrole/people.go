@@ -34,6 +34,11 @@ func Default(members []domain.Member) string {
 	return ordered[0].ID
 }
 
+// Owned reports whether somebody is an owner by their own role, and not only because nobody else is.
+func Owned(members []domain.Member) bool {
+	return slices.ContainsFunc(members, func(m domain.Member) bool { return Resolve(m) == domain.RoleOwner })
+}
+
 // Roles returns what everyone may do, by id. A role nobody knows, for example from another version,
 // allows only looking. When nobody would be an owner, the person used for new entries is: otherwise
 // nobody could ever change who is in the household.
@@ -89,6 +94,5 @@ func MayReplace(role domain.MemberRole, before, after []domain.Member) bool {
 	if CanManageMembers(role) || len(before) == 0 {
 		return true
 	}
-	owned := slices.ContainsFunc(before, func(m domain.Member) bool { return Resolve(m) == domain.RoleOwner })
-	return CanEditEntities(role) && (!owned || maps.Equal(Roles(before), Roles(after)))
+	return CanEditEntities(role) && (!Owned(before) || maps.Equal(Roles(before), Roles(after)))
 }

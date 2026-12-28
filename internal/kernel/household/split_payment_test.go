@@ -3,7 +3,6 @@
 package household_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -119,9 +118,7 @@ func TestSplitPaymentOnceAndFollowsChanges(t *testing.T) {
 			})
 		},
 	})
-	if !errors.Is(err, kernel.ErrConflict) {
-		t.Fatalf("direct second split err = %v, want ErrConflict", err)
-	}
+	refused(t, err, "transactionId "+household.RuleOneSplit)
 	same(t, "store after refused invariant", h.Store.Dump(), beforeCopy)
 
 	// Splitting a transaction that does not exist is refused.

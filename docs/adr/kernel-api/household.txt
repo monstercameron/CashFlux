@@ -51,6 +51,9 @@ const ProblemTooLarge
 const ProblemTooMuch
 const ProblemTransactionGone
 const ProblemUnclear
+const RuleName
+const RuleOneSplit
+const RuleOwner
 const Several
 const Unclear
 func (m *Memory) Choose(personID string) error

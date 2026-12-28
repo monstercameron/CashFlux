@@ -12,29 +12,23 @@ import (
 )
 
 // oneName says that no two categories have the same name.
-func oneName(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
-	all, err := kernel.List(r, kernel.Categories)
-	var out []kernel.Breach
-	for _, id := range touched.IDs(kernel.Categories.Table()) {
-		for _, c := range all {
-			if at := indexOf(all, id); at >= 0 && c.ID != id && all[at].Name == c.Name {
-				out = append(out, kernel.Breach{
-					Problem: kernel.Problem{Code: "test.same", Args: []any{c.Name}},
-					Records: []kernel.RecordRef{kernel.RefOf(kernel.Categories, id), kernel.RefOf(kernel.Categories, c.ID)},
-				})
-			}
-		}
-	}
-	return out, err
-}
+var oneName = kernel.Twins(kernel.Categories, sameName, func(a, _ domain.Category) kernel.Problem {
+	return kernel.Problem{Code: "test.same", Args: []any{a.Name}}
+})
 
-func indexOf(all []domain.Category, id string) int {
-	for i, c := range all {
-		if c.ID == id {
-			return i
+func sameName(a, b domain.Category) bool { return a.Name == b.Name }
+
+func TestAFormFindsTheTwinOfARecord(t *testing.T) {
+	all := []domain.Category{category("a", "Food"), category("b", "Fun"), category("c", "Food")}
+	for id, want := range map[string]string{"a": "c", "c": "a", "b": "", "new": ""} {
+		one := category(id, "Food")
+		if id == "b" || id == "new" {
+			one.Name = "Fun " + id
+		}
+		if twin, ok := kernel.Twin(kernel.Categories, one, all, sameName); twin.ID != want || ok != (want != "") {
+			t.Errorf("the twin of %s is %q, not %q", id, twin.ID, want)
 		}
 	}
-	return -1
 }
 
 func keeper(t *testing.T, make func(string, []string, ...func(kernel.Reader, kernel.Touched) ([]kernel.Breach, error)) kernel.Hook) *kerneltest.Fixture {
@@ -135,4 +129,64 @@ func TestARuleForUndoOnly(t *testing.T) {
 		t.Errorf("an undo broke the rule: %v", err)
 	}
 	do(t, f, rename("a", to("Food"))) // a command may
+}
+
+// What a rule can ask about an Undo: which records it writes and brings back, and how they were.
+func TestARuleSeesWhatAnUndoDoes(t *testing.T) {
+	type seen struct {
+		undoing, writes, restores, touched bool
+		before, earlier                    string
+		known                              bool
+	}
+	var saw map[string]seen
+	f := kerneltest.New(t, func(c *kernel.Config) {
+		look := func(tx *kernel.Tx) error {
+			saw = make(map[string]seen)
+			for _, id := range []string{"a", "b", "c"} {
+				ref := kernel.RefOf(kernel.Categories, id)
+				earlier, known, err := kernel.Earlier(tx, kernel.Categories, id)
+				if err != nil {
+					return err
+				}
+				before, _, err := kernel.Get(tx.Before(), kernel.Categories, id)
+				if err != nil {
+					return err
+				}
+				saw[id] = seen{tx.Undoing(), tx.Writes(ref), tx.Restores(ref), false, before.Name, earlier.Name, known}
+			}
+			return nil
+		}
+		c.Invariants = []kernel.Hook{
+			{Name: "test.look", Tables: []string{kernel.Categories.Table()}, Run: look},
+			kernel.Keep("test.touched", []string{kernel.Categories.Table()}, func(_ kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+				for _, id := range touched.IDs(kernel.Categories.Table()) {
+					s := saw[id]
+					s.touched = touched.Any(kernel.Accounts.Table(), kernel.Categories.Table()) && !touched.Any(kernel.Accounts.Table())
+					saw[id] = s
+				}
+				return nil, nil
+			}),
+		}
+	})
+	kerneltest.Seed(t, f, kernel.Categories, category("a", "Food"), category("b", "Fun"), category("c", "Gifts"))
+	gone := do(t, f, kernel.Command{Name: "test.both", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		_, err := kernel.Delete(tx, kernel.Categories, "a")
+		return errors.Join(err, kernel.Put(tx, kernel.Categories, category("b", "Games")))
+	}})
+	if want := (seen{writes: true, touched: true, before: "Food"}); saw["a"] != want {
+		t.Errorf("a command is seen as %+v, want %+v", saw["a"], want)
+	}
+	do(t, f, rename("c", to("Presents")))
+	if _, err := f.Reverse(t.Context(), gone.EntryID, yes); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]seen{
+		"a": {undoing: true, writes: true, restores: true, touched: true, earlier: "Food", known: true},
+		"b": {undoing: true, writes: true, touched: true, before: "Games", earlier: "Fun", known: true},
+		"c": {undoing: true, before: "Presents", earlier: "Gifts", known: true},
+	} {
+		if saw[id] != want {
+			t.Errorf("%s: %+v, want %+v", id, saw[id], want)
+		}
+	}
 }

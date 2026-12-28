@@ -159,6 +159,9 @@ const defaultCurrency = "USD"
 // Keyspace is a table of named text values.
 type Keyspace struct{ table string }
 
+// Ref names the record of a named value.
+func (s Keyspace) Ref(name string) RecordRef { return RecordRef{s.table, name} }
+
 // The two tables of named values.
 var (
 	// Values travel with the dataset.
