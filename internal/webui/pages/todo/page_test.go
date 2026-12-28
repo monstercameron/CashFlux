@@ -140,7 +140,7 @@ func TestALongPileIsShortened(t *testing.T) {
 	if strings.Contains(s.Text(), "Chore10") {
 		t.Error("the list shows all late ones at once")
 	}
-	s.Press("button", "50 more")
+	s.Press("button", "Show 50 more")
 	s.WaitFor("the others", has(s, "Chore59"))
 	s.Press("button", "Move all to today")
 	s.WaitFor("all of them to move", has(s, "61 to-dos are due today. Nothing is late."))
