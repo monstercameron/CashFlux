@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -173,7 +174,7 @@ func checkOtherAmount(t *testing.T, cells []string) {
 		if at.IsZero() {
 			return -1
 		}
-		return int64(monthsBetween(f.Today(), at))
+		return int64(dateutil.MonthsBetween(f.Today(), at))
 	}
 	same(t, "the end with it", month(got.Finish), numbers(t, cells[6])[0])
 	same(t, "the end without it", month(got.Before), numbers(t, cells[7])[0])

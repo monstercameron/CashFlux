@@ -158,7 +158,7 @@ func (in look) compare(after look, goal domain.Goal) (Outcome, error) {
 	if out.Finish, err = month(after, g); err != nil {
 		return out, err
 	}
-	switch months := monthsBetween(out.Before, out.Finish); {
+	switch months := dateutil.MonthsBetween(out.Before, out.Finish); {
 	case out.Finish.IsZero():
 		out.Kind = Never
 	case out.Before.IsZero():
@@ -186,10 +186,6 @@ func (in look) planned(g goalplan.Goal) (time.Time, error) {
 	}
 	p, err := in.pathOf(g, g.Takes())
 	return p.month(), err
-}
-
-func monthsBetween(from, to time.Time) int {
-	return (to.Year()-from.Year())*12 + int(to.Month()-from.Month())
 }
 
 // basics is what the household spends on its essentials in a month: the one figure emergency funds

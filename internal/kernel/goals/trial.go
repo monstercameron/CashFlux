@@ -228,7 +228,7 @@ func (in look) compareFast(after look, g goalplan.Goal, saver goalplan.Saver, tp
 		}
 		out.Finish = path{from: g.StartsOn(after.Today), balances: balances, reached: reached}.month()
 	}
-	switch months := monthsBetween(out.Before, out.Finish); {
+	switch months := dateutil.MonthsBetween(out.Before, out.Finish); {
 	case out.Finish.IsZero():
 		out.Kind = Never
 	case out.Before.IsZero():

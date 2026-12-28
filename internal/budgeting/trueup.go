@@ -157,7 +157,7 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 	if earliest.IsZero() {
 		return 0, 0, false, nil
 	}
-	historyMonths := monthsBetween(earliest, curStart)
+	historyMonths := dateutil.MonthsBetween(earliest, curStart)
 
 	if historyMonths >= seasonalMinMonths {
 		// Seasonal: average prior same-calendar-month spends (exclude the in-progress month).
@@ -212,11 +212,6 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 func sumCoveredInRange(b domain.Budget, txns NettedLedger, start, end time.Time, rates currency.Rates, tracks func(string) bool) (int64, error) {
 	amount, err := spentCovered(b, txns, start, end, rates, tracks)
 	return amount.Amount, err
-}
-
-// monthsBetween returns the whole-month count from a to b (both reduced to first-of-month).
-func monthsBetween(a, b time.Time) int {
-	return int(b.Year()-a.Year())*12 + int(b.Month()) - int(a.Month())
 }
 
 // roundToChecked rounds v to the nearest step without an overflowing addition.
