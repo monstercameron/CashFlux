@@ -45,6 +45,9 @@ var delFacts = []assistant.FactKind{
 	assistant.SayBudgetWas, assistant.SayBudgetWasMet, assistant.SayBudgetWasOver, assistant.SayBudgetWasShort, assistant.SayNoHealth,
 }
 
+// onFacts are the facts whose {day} is "today" or "on Friday".
+var onFacts = []assistant.FactKind{assistant.FoundLarge, assistant.FoundNew, assistant.FoundShort}
+
 // bands are how Health calls a score.
 var bands = []string{"excellent", "good", "fair", "weak", "critical"}
 
@@ -58,7 +61,11 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		if alone {
 			return design.DayAlone(ctx, d, today)
 		}
-		return design.Day(ctx, d, today)
+		text := design.Day(ctx, d, today)
+		if slices.Contains(onFacts, f.Kind) && d.Sub(today).Abs() > 24*time.Hour {
+			return i18n.T(ctx, "web.assistant.on", i18n.Str("day", text))
+		}
+		return text
 	}
 	f.Name = design.BudgetName(ctx, f.Other, f.Name)
 	key, plural := factCopy+string(f.Kind), slices.Contains(counted, f.Kind)

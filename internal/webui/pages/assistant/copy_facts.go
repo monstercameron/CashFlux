@@ -81,12 +81,13 @@ var factText = map[string]string{
 
 	factCopy + "found.unpaid":  "{name}, {amount}, was due {day} and has not come out of any account.",
 	factCopy + "found.dearer":  "{name} went up from {than} to {amount}.",
-	factCopy + "found.large":   "{amount} at {name} on {day} is far more than usual.",
-	factCopy + "found.new":     "{name} looks like a new subscription, {amount} on {day}.",
+	"web.assistant.on":         "on {day}",
+	factCopy + "found.large":   "{amount} at {name} {day} is far more than usual.",
+	factCopy + "found.new":     "{name} looks like a new subscription, {amount} {day}.",
 	factCopy + "found.fee":     "{name} was charged {amount} in fees and interest this month.",
 	factCopy + "found.moved":   "The balance of {name} moved by {amount} since {day}, which is unusual.",
 	factCopy + "found.balance": "The balance of {name} was last confirmed {day}.",
-	factCopy + "found.short":   "{name} is expected to be {amount} short on {day}.",
+	factCopy + "found.short":   "{name} is expected to be {amount} short {day}.",
 
 	factCopy + "say.spendable":            "You can spend {amount} until {until}.",
 	factCopy + "say.keepShort":            "{amount} is missing from what you want to keep.",
