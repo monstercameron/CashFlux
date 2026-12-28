@@ -61,9 +61,6 @@ func EventVarBases(events []EventDef) []EventVarBase {
 	return out
 }
 
-// EventVarSlug exposes the slugging used for per-event variable names (UI preview).
-func EventVarSlug(s string) string { return budgetVarSlug(s) }
-
 // addEventVars exposes each event as event_<slug>_{total,spend,count} variables so
 // a formula or widget can reference an event's aggregate by name, like pools and
 // goals. total is the net (income − spending) over the event's mapped

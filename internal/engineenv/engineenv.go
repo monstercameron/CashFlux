@@ -702,9 +702,6 @@ func RecurringVarBases(recs []domain.Recurring) []RecurringVarBase {
 	return out
 }
 
-// RecurringVarSlug exposes the slugging used for per-flow variable names (for UI previews).
-func RecurringVarSlug(s string) string { return budgetVarSlug(s) }
-
 // addRecurringVars exposes the recurring schedule as engine variables: the fixed
 // monthly aggregates (in/out/net/count) plus, per flow, recurring_<slug>_monthly
 // (its signed monthly equivalent) and recurring_<slug>_amount (its signed
@@ -917,9 +914,6 @@ func PlanVarBases(plans []domain.Plan) []PlanVarBase {
 	}
 	return out
 }
-
-// PlanVarSlug exposes the slugging used for per-plan variable names (for UI previews).
-func PlanVarSlug(s string) string { return budgetVarSlug(s) }
 
 // addPlanningVars exposes the planning policy + each saved what-if plan as engine variables:
 // runway_buffer from the amount to keep, runway_days / forecast_horizon from the config, and per plan
@@ -1144,9 +1138,6 @@ func GoalVarBases(goals []domain.Goal) []GoalVarBase {
 	return out
 }
 
-// GoalVarSlug exposes the slugging used for per-goal variable names (for UI previews).
-func GoalVarSlug(s string) string { return budgetVarSlug(s) }
-
 // addPoolVars exposes each account pool as a pool_<slug>_value variable: the combined
 // current balance of its member accounts (FX-converted to base), so a custom group like
 // "Retirement" (401k + Roth IRA) can be referenced by name in any formula or widget.
@@ -1225,9 +1216,6 @@ func PoolVarBases(pools []PoolDef) []PoolVarBase {
 	}
 	return out
 }
-
-// PoolVarSlug exposes the slugging used for per-pool variable names (for UI previews).
-func PoolVarSlug(s string) string { return budgetVarSlug(s) }
 
 // addGroupVars exposes each /accounts group as a group_<slug>_total variable: the
 // group's NET subtotal in the base currency — member assets add, member
@@ -1321,9 +1309,6 @@ func GroupVarBases(groups []AccountGroupDef) []GroupVarBase {
 	}
 	return out
 }
-
-// GroupVarSlug exposes the slugging used for per-group variable names (for UI previews).
-func GroupVarSlug(s string) string { return budgetVarSlug(s) }
 
 // addAccountFlowVars exposes each account's this-period cash flow as
 // account_<slug>_in / _out variables (AC9): non-transfer money in and out over the
@@ -1996,9 +1981,6 @@ func CustomFieldNames(defs []customfields.Def) []string {
 	}
 	return out
 }
-
-// AtomNames returns the indivisible variable names (the leaves of the surface).
-func AtomNames() []string { return append([]string(nil), atomNames...) }
 
 // SortedNames returns the built-in variable names in alphabetical order.
 func SortedNames() []string {
