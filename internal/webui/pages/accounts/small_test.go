@@ -107,3 +107,17 @@ func TestDetailsShowWhatIsFilledIn(t *testing.T) {
 		t.Error("the details list something that is not filled in")
 	}
 }
+
+// "I owe this money" was folded away under the question that it changes.
+func TestOtherAsksWhetherItIsOwed(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new")
+	s.WaitFor("the form", has(s, "How much is in it now?"))
+	s.Field("Kind").Change("other")
+	s.WaitFor("the choice", has(s, "I owe this money"))
+	if text := s.Text(); strings.Index(text, "I owe this money") > strings.Index(text, "How much is in it now?") {
+		t.Errorf("the choice comes after the question it changes: %s", text)
+	}
+	s.Press("switch", "I owe this money")
+	s.WaitFor("the question about a debt", has(s, "How much do you owe now?"))
+}

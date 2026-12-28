@@ -263,10 +263,6 @@ func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []w
 		out = append(out, amountIn(m, start), design.ChoiceInput(m, field("way", "startWay", func(d draft) bool { return d.owed() && d.Amount != nil }),
 			func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, ways()))
 	}
-	if !f.KindFixed {
-		out = append(out, design.SwitchInput(m, field("counts-as-debt", "debt", func(d draft) bool { return string(d.Type) == otherType }),
-			func(d draft) bool { return d.CountsAsDebt }, func(d *draft, v bool) { d.CountsAsDebt = v }))
-	}
 	out = append(out, f.shares(ctx, m)...)
 	out = append(out,
 		design.SwitchInput(m, field("exclude-net-worth", "uncounted", nil), func(d draft) bool { return d.ExcludeNetWorth }, func(d *draft, v bool) { d.ExcludeNetWorth = v }),

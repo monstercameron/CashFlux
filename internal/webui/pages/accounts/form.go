@@ -182,6 +182,11 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 			func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 		f.kind(m),
 	}
+	if !f.KindFixed { // right below the kind, because it decides what the amount means
+		out = append(out, design.SwitchInput(m, widgets.Field{Name: "counts-as-debt", Label: kit.Msg("web.accounts.form.debt"),
+			Hidden: only(m, func(d draft) bool { return string(d.Type) == otherType })},
+			func(d draft) bool { return d.CountsAsDebt }, func(d *draft, v bool) { d.CountsAsDebt = v }))
+	}
 	if f.adds {
 		out = append(out, amountIn(m, widgets.Field{Name: "opening", Required: true, Label: kit.Fn(func(t *rx.Track) string {
 			if m.Value(t).owed() {
