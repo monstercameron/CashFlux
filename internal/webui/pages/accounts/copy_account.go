@@ -82,6 +82,7 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 
 var transferCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.move.from":       "From",
+	"web.accounts.move.nowhere":    "None of your cash accounts has {amount}. Choose where it comes from, or move less.",
 	"web.accounts.move.to":         "To",
 	"web.accounts.move.option":     "{account} ({amount})",
 	"web.accounts.move.amount":     "Amount",

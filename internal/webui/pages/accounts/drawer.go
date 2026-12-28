@@ -55,10 +55,8 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
 		if out.err == nil && at.from == "" && at.to != "" {
-			if code := currencyIn(out.transfer.Accounts, at.to); code != "" {
-				if from := out.transfer.DefaultFromID(at.to, code); from != "" {
-					out.transfer, out.err = p.area.TransferForm(ctx, from, at.to)
-				}
+			if from := startOf(out, p.today()).From; from != "" {
+				out.transfer, out.err = p.area.TransferForm(ctx, from, at.to)
 			}
 		}
 		if out.err == nil {

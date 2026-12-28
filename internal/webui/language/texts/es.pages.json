@@ -321,6 +321,7 @@
 		"web.accounts.move.entry": "Transferencia",
 		"web.accounts.move.fee": "Comisión del banco",
 		"web.accounts.move.from": "Desde",
+		"web.accounts.move.nowhere": "Ninguna de tus cuentas de efectivo tiene {amount}. Elige de dónde sale, o mueve menos.",
 		"web.accounts.move.note": "Nota",
 		"web.accounts.move.option": "{account} ({amount})",
 		"web.accounts.move.rate": "Con tu tipo de cambio guardado llegan {amount}.",

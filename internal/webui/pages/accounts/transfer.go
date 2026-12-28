@@ -89,11 +89,15 @@ func startOf(open record, today time.Time) move {
 		out.Day = day
 	}
 	code := cmp.Or(currencyIn(open.transfer.Accounts, at.from), currencyIn(open.transfer.Accounts, at.to))
-	if out.From == "" && out.To != "" && code != "" {
-		out.From = open.transfer.DefaultFromID(out.To, code)
-	}
 	if minor, err := money.ParseMinor(at.amount, currency.Decimals(code)); err == nil && code != "" && minor > 0 {
 		out.Amount = &money.Money{Amount: minor, Currency: code}
+	}
+	if out.From == "" && out.To != "" && code != "" {
+		needs := money.Zero(code)
+		if out.Amount != nil {
+			needs = *out.Amount
+		}
+		out.From = open.transfer.DefaultFromID(out.To, needs)
 	}
 	return out
 }
@@ -219,7 +223,7 @@ func (f *transfer) fields(ctx context.Context, model *validate.TypedForm[move]) 
 	}
 	names := accountOptions(ctx, f.choices)
 	out := []widgets.FormField[move]{
-		design.ChoiceInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.move.from"), Required: true},
+		design.ChoiceInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.move.from"), Help: f.nowhere(ctx), Required: true},
 			func(m move) string { return m.From }, func(m *move, v string) { m.From = v }, names),
 		design.ChoiceInput(model, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.move.to"), Required: true},
 			func(m move) string { return m.To }, func(m *move, v string) { m.To = v }, names),
@@ -268,6 +272,17 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 		after("after-from", func(change *accounts.TransferPreview) accounts.TransferSide { return change.From }),
 		after("after-to", func(change *accounts.TransferPreview) accounts.TransferSide { return change.To }),
 	}
+}
+
+// nowhere says why no account is chosen to take the money from: none of those for cash has as much.
+func (f *transfer) nowhere(ctx context.Context) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		now := f.now.Get(t)
+		if now.From != "" || now.To == "" || now.Amount == nil || !now.Amount.IsPositive() || f.initialForm.DefaultFromID(now.To, *now.Amount) != "" {
+			return ""
+		}
+		return i18n.T(ctx, "web.accounts.move.nowhere", i18n.Str("amount", design.AmountText(*now.Amount)))
+	})
 }
 
 // rate says what arrives when nobody fills it in.

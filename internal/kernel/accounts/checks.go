@@ -96,13 +96,15 @@ type TransferForm struct {
 	CanEdit bool
 }
 
-// DefaultFromID returns the first cash account in code other than toID, or "" when none exists.
-func (f TransferForm) DefaultFromID(toID, code string) string {
+// DefaultFromID returns the first cash account other than toID that is in the currency of an amount and has that much, or
+// "" when none has: money that covers one account must not come from one that is overdrawn by it. With a zero amount it is
+// the first account in the currency.
+func (f TransferForm) DefaultFromID(toID string, amount money.Money) string {
 	for _, c := range f.Accounts {
 		if c.AccountID == toID || c.Kind != accountkind.Cash {
 			continue
 		}
-		if c.Balance != nil && c.Balance.Currency == code {
+		if c.Balance != nil && c.Balance.Currency == amount.Currency && (amount.IsZero() || c.Balance.Amount >= amount.Amount) {
 			return c.AccountID
 		}
 	}

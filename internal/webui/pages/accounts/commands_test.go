@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -143,6 +144,20 @@ func TestMoveToDebtDeepLinkPreservesAmountAndDefaultsCashSource(t *testing.T) {
 	}
 	if got := s.Field("Amount").Value(); got != "9,101.35" {
 		t.Errorf("Amount = %q, want 9,101.35", got)
+	}
+}
+
+// The way out of an overdraft proposed the largest cash account as it was: the next one that is overdrawn.
+func TestMoveMoneyDoesNotOverdrawAnotherAccount(t *testing.T) {
+	app, api := household(t, checking(), savings(), sapphire())
+	for amount, want := range map[string]string{"2431.18": "savings", "9000000.00": ""} {
+		s := open(t, app, api, "/accounts?open=transfer&to=checking&amount="+amount)
+		if got := s.Field("From").Value(); got != want {
+			t.Errorf("$%s comes from %q, want %q", amount, got, want)
+		}
+		if says := "None of your cash accounts has $"; strings.Contains(s.Text(), says) != (want == "") {
+			t.Errorf("$%s from %q: %s", amount, want, s.Text())
+		}
 	}
 }
 
