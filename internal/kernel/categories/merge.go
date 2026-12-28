@@ -157,7 +157,7 @@ func (m *merging) apply(tx *kernel.Tx) error {
 }
 
 func recordCategoryMerge(tx *kernel.Tx, from, into string) error {
-	raw, _, err := kernel.Value(tx, kernel.Values, mergesKey)
+	raw, _, err := kernel.Value(tx, kernel.Values, kernel.MergesKey)
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func recordCategoryMerge(tx *kernel.Tx, from, into string) error {
 	if err != nil {
 		return err
 	}
-	return kernel.SetValue(tx, kernel.Values, mergesKey, string(next))
+	return kernel.SetValue(tx, kernel.Values, kernel.MergesKey, string(next))
 }
 
 // drop puts to in the place of from everywhere, nothing when it is empty, and deletes from.

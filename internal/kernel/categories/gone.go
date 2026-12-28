@@ -5,7 +5,6 @@ package categories
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 
@@ -35,10 +34,12 @@ func (s service) RepairMissing(ctx context.Context) (Repaired, error) {
 		if err != nil {
 			return err
 		}
-		merges := b.mergeTargets()
 		for _, ref := range found {
 			if ref.Kind == UsedByTransactions && ref.Repairable {
-				target := b.resolveMergedTarget(ref.CategoryID, merges)
+				target, err := kernel.Successor(tx, kernel.Categories.Table(), ref.CategoryID)
+				if err != nil {
+					return err
+				}
 				writes := b.moveRows(ref.CategoryID, target)
 				for _, w := range writes {
 					if err := w(tx); err != nil {
@@ -116,32 +117,6 @@ func (b *books) missing() ([]MissingRef, error) {
 		)
 	})
 	return out, nil
-}
-
-func (b *books) mergeTargets() map[string]string {
-	raw, _, err := kernel.Value(b.r, kernel.Values, mergesKey)
-	if err != nil || raw == "" {
-		return nil
-	}
-	out := map[string]string{}
-	_ = json.Unmarshal([]byte(raw), &out)
-	return out
-}
-
-func (b *books) resolveMergedTarget(from string, merges map[string]string) string {
-	cur := from
-	seen := map[string]bool{cur: true}
-	for {
-		next := merges[cur]
-		if next == "" || seen[next] {
-			return ""
-		}
-		if b.exists(next) {
-			return next
-		}
-		seen[next] = true
-		cur = next
-	}
 }
 
 // safePlace returns the storage location when removing a missing category id is certain to leave

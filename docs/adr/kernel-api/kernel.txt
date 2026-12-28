@@ -11,6 +11,7 @@ const EditRecords
 const Final
 const InUse
 const ManageMembers
+const MergesKey
 const NoObstacle
 const NoValues
 const ProblemUndo
@@ -84,8 +85,11 @@ func Each[T any](r Reader, c Collection[T], fn func(T) error) error
 func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err error)
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
+func HeirKey(personID string) string
+func InHistory(table, id string) bool
 func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
+func KeepsNames(table, name string) bool
 func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func Names(r Reader, space Keyspace) ([]string, error)
@@ -96,7 +100,6 @@ func NewSummer(r Reader) (*Summer, error)
 func NewSummerIn(rates currency.Rates) *Summer
 func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
 func Passed(space Keyspace, name, raw, table, from, to string) (string, error)
-func Present(r Reader, space Keyspace, name string) (string, bool, error)
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
@@ -105,12 +108,15 @@ func RefOf[T any](c Collection[T], id string) RecordRef
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
+func SetRead(tx *Tx, space Keyspace, name, next string) error
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)
 func SnapshotVersion(r Reader) Version
 func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
 func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error)
 func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
+func Stored(r Reader, space Keyspace, name string) (string, bool, error)
+func Successor(r Reader, table, id string) (string, error)
 func Through(ctx context.Context, cause Cause) context.Context
 func Turn(r Reader) error
 func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool)

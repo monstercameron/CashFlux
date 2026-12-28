@@ -62,7 +62,6 @@ func (m *Memory) KeepPINs(pins map[string]PIN) error
 func (m *Memory) PINs() (map[string]PIN, error)
 func Forget(tx *kernel.Tx, personID, heirID, name string) error
 func ForgetPayments(tx *kernel.Tx, gone map[string]bool) (unlinked bool, err error)
-func HeirOf(r kernel.Reader, personID string) (string, error)
 func Invariants() []kernel.Hook
 func NameKey(personID string) string
 func New(k *kernel.Kernel, device Device, changed func(ctx context.Context, command string)) API

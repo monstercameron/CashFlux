@@ -86,7 +86,7 @@ func readable(r kernel.Reader) (roundups.Rule, error) {
 // Rule returns the rule on Goals as it counts. Without its goal, or the last of its accounts, it is off, also
 // when another device or an earlier version removed them.
 func Rule(r kernel.Reader) (roundups.Rule, error) {
-	raw, _, err := kernel.Present(r, kernel.Values, roundups.RuleKey)
+	raw, _, err := kernel.Value(r, kernel.Values, roundups.RuleKey)
 	if err != nil {
 		return roundups.Rule{}, err
 	}

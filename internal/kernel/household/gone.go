@@ -9,28 +9,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-// heirKey is where it is kept who got the things of somebody who left. A device that added something for
-// that person before it heard of the removal gives it to the same heir.
-const heirKey = "cashflux:household:left:heir:"
-
 // NameKey is the value that says what somebody who left was called, for the costs that still name them.
 func NameKey(personID string) string { return leftKey + personID }
-
-// HeirOf returns who has the things of somebody who left now, or "" for the household. An heir who left
-// as well passed them on.
-func HeirOf(r kernel.Reader, personID string) (string, error) {
-	seen := map[string]bool{"": true, personID: true}
-	for {
-		heir, _, err := kernel.Value(r, kernel.Values, heirKey+personID)
-		if err != nil || seen[heir] {
-			return "", err
-		}
-		if _, here, err := kernel.Get(r, kernel.Members, heir); err != nil || here {
-			return heir, err
-		}
-		seen[heir], personID = true, heir
-	}
-}
 
 // Forget gives everything that names somebody who is gone to the heir, or to the household when heirID is
 // empty. Costs and payments between people stay as they are and get the name to go with them. Removing a

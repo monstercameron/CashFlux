@@ -32,7 +32,6 @@ const (
 	filterKey     = "cashflux:tx-filter"
 	linesKey      = "cashflux:import-lines:"
 	reviewKey     = "cashflux:import-draft:"
-	mergesKey     = "cashflux:category-merges"
 )
 
 // write saves one thing that names another category now.
@@ -57,7 +56,7 @@ var places = []place{
 	value{UsedByFavorite, kernel.Values, txntemplate.Key, favorites},
 	records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }},
 	value{UsedByFilter, kernel.SettingValues, viewsKey, savedFilters},
-	records[domain.Placement]{UsedByTile, kernel.Placements, func(v domain.Placement) (string, string) { return v.ID, v.Spec.Title }},
+	tiles{records[domain.Placement]{UsedByTile, kernel.Placements, func(v domain.Placement) (string, string) { return v.ID, v.Spec.Title }}},
 	widgets{},
 	value{UsedByIncome, kernel.SettingValues, kernelread.PreferencesKey, nil},
 	value{UsedByTaxes, kernel.SettingValues, taxKey, nil},
@@ -243,6 +242,48 @@ func (p goalRecords) moves(b *books, from, to string) ([]write, error) {
 	return movesOf(b, all, from, to, goalbook.Put)
 }
 
+// tiles are the tiles of the boards. The history records what somebody made and leaves out the others, so an Undo
+// from Activity could not bring their category back. Those keep the id, and count for the category that it
+// stands for now.
+type tiles struct{ records[domain.Placement] }
+
+func recordedTile(v domain.Placement) bool {
+	return kernel.InHistory(kernel.Placements.Table(), v.Surface+"/"+v.ID)
+}
+
+func (p tiles) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		if !recordedTile(v) {
+			for i, id := range ids {
+				if ids[i], err = kernel.Successor(b.r, kernel.Categories.Table(), id); err != nil {
+					return err
+				}
+			}
+			ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p tiles) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(v domain.Placement) bool { return !recordedTile(v) })
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Placement) error { return kernel.Put(tx, p.from, next) })
+}
+
 func idsOf(b *books, value any) ([]string, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -304,7 +345,7 @@ type value struct {
 }
 
 func (p value) uses(b *books, add func([]string, Use)) error {
-	raw, _, err := kernel.Value(b.r, p.space, p.name)
+	raw, _, err := kernel.Stored(b.r, p.space, p.name)
 	if err != nil || raw == "" {
 		return err
 	}
@@ -320,7 +361,7 @@ func (p value) uses(b *books, add func([]string, Use)) error {
 }
 
 func (p value) moves(b *books, from, to string) ([]write, error) {
-	raw, _, err := kernel.Value(b.r, p.space, p.name)
+	raw, _, err := kernel.Stored(b.r, p.space, p.name)
 	if err != nil || raw == "" {
 		return nil, err
 	}

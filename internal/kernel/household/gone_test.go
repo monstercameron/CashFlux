@@ -43,7 +43,7 @@ func (h *home) value(t *testing.T, space kernel.Keyspace, name string) string {
 
 func (h *home) heirOf(t *testing.T, id string) string {
 	t.Helper()
-	heir, err := kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (string, error) { return household.HeirOf(r, id) })
+	heir, err := kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (string, error) { return kernel.Successor(r, kernel.Members.Table(), id) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +67,8 @@ func TestHeirOf(t *testing.T) {
 		if receipt, err = h.Undo(t.Context(), receipt); err != nil {
 			t.Fatal(err)
 		}
-		if got := h.heirOf(t, "cleo"); got != "" {
-			t.Errorf("after undo the heir of cleo is %q", got)
+		if got := h.heirOf(t, "cleo"); got != "cleo" {
+			t.Errorf("after undo %q has the things of cleo", got)
 		}
 		if _, err = h.Undo(t.Context(), receipt); err != nil {
 			t.Fatal(err)
@@ -86,7 +86,7 @@ func TestHeirOf(t *testing.T) {
 	}
 }
 
-// Saved filters name the heir afterwards, or nobody, and how somebody used the app goes with them.
+// Saved filters name the heir afterwards, or nobody, for whoever reads them.
 func TestSavedValuesOfSomebodyWhoLeaves(t *testing.T) {
 	stored := func(members string) string {
 		return `{"v":"{\"id\":\"v\",\"name\":\"<A & B>\",\"view\":{\"members\":` + members + `,\"min\":{\"Amount\":12345678901234567}}}"}`
@@ -103,10 +103,8 @@ func TestSavedValuesOfSomebodyWhoLeaves(t *testing.T) {
 		{"a search for the same word", "ana", kernel.SettingValues, savedViews, `{"v":"{\"search\":\"ben\"}"}`, `{"v":"{\"search\":\"ben\"}"}`},
 		{"the filter that is on", "ana", kernel.Values, "cashflux:tx-filter", `{"member":"ben,cleo","text":"ben"}`, `{"member":"ana,cleo","text":"ben"}`},
 		{"what cannot be read", "ana", kernel.Values, "cashflux:tx-filter", `{"member":"ben`, `{"member":"ben`},
-		{"reports", "ana", kernel.Values, "cashflux:reports", `{"ben":{"a":1},"cleo":{"views":[{"members":["ben",7]},3]}}`, `{"cleo":{"views":[{"members":["ben",7]},3]}}`},
-		{"net worth", "", kernel.Values, "cashflux:networth:choices", `{"ben":{"a":1},"cleo":{"b":2}}`, `{"cleo":{"b":2}}`},
+		{"reports", "ana", kernel.Values, "cashflux:reports", `{"cleo":{"views":[{"memberIds":["ben"]}]}}`, `{"cleo":{"views":[{"memberIds":["ana"]}]}}`},
 		{"their menu", "ana", kernel.Values, "cashflux:nav-menu:ben", `{}`, ``},
-		{"their answer about a month", "ana", kernel.Values, "cashflux:budgets:sweepprompt:member:ben", `2026-03`, ``},
 		{"the menu of somebody else", "ana", kernel.Values, "cashflux:nav-menu:cleo", `{}`, `{}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -138,7 +136,7 @@ func TestForgetSomebodyWhoIsGone(t *testing.T) {
 		if err := kernel.Put(tx, kernel.Settlements, domain.Settlement{ID: "paid", FromID: "ana", ToID: "ben", Amount: usd(5), Date: day(time.March, 2)}); err != nil {
 			return err
 		}
-		heir, err := household.HeirOf(tx, "ben")
+		heir, err := kernel.Successor(tx, kernel.Members.Table(), "ben")
 		if err != nil {
 			return err
 		}

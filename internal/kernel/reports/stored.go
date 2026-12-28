@@ -91,8 +91,12 @@ func keepView(viewID, name string, view View) keptView {
 
 // stored reads a value that is saved as JSON, and the zero value when there is none.
 func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error) {
+	return storedAs[T](r, space, key, kernel.Value)
+}
+
+func storedAs[T any](r kernel.Reader, space kernel.Keyspace, key string, read func(kernel.Reader, kernel.Keyspace, string) (string, bool, error)) (T, error) {
 	var out T
-	raw, ok, err := kernel.Present(r, space, key)
+	raw, ok, err := read(r, space, key)
 	if err != nil || !ok || strings.TrimSpace(raw) == "" {
 		return out, err
 	}
@@ -123,10 +127,20 @@ func (f *facts) kept() (kept, error) {
 	return f.old()
 }
 
-// save saves what the member chose.
-func (f *facts) save(tx *kernel.Tx, own kept) error {
-	all, err := stored[map[string]kept](tx, kernel.Values, keyReports)
+// change saves another choice of the member. What it leaves alone stays as it is stored, with the ids of
+// records that are gone, because an Undo can bring those back.
+func (f *facts) change(tx *kernel.Tx, change func(kept) (kept, error)) error {
+	all, err := storedAs[map[string]kept](tx, kernel.Values, keyReports, kernel.Stored)
 	if err != nil {
+		return err
+	}
+	own, ok := all[f.memberID]
+	if !ok {
+		if own, err = f.old(); err != nil {
+			return err
+		}
+	}
+	if own, err = change(own); err != nil {
 		return err
 	}
 	if all == nil {

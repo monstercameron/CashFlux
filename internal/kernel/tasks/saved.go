@@ -25,7 +25,7 @@ func (s service) SaveView(ctx context.Context, name string, view View) (kernel.R
 			problems.Add("name", ProblemViewName, todoview.MaxNameLen)
 			return problems.Err()
 		}
-		saved, err := savedViews(tx)
+		saved, err := storedViews(tx)
 		if err != nil {
 			return err
 		}
@@ -41,7 +41,7 @@ func (s service) SaveView(ctx context.Context, name string, view View) (kernel.R
 
 func (s service) RemoveView(ctx context.Context, name string) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "tasks.removeView", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
-		saved, err := savedViews(tx)
+		saved, err := storedViews(tx)
 		if err != nil {
 			return err
 		}
@@ -55,8 +55,15 @@ func (s service) RemoveView(ctx context.Context, name string) (kernel.Receipt, e
 	}})
 }
 
+// storedViews are the saved views as they are stored, to change one of them. The others keep the id of
+// somebody who is gone, because an Undo can bring that person back.
+func storedViews(r kernel.Reader) (todoview.Store, error) {
+	raw, _, err := kernel.Stored(r, kernel.SettingValues, savedViewsKey)
+	return todoview.Unmarshal(raw), err
+}
+
 func savedViews(r kernel.Reader) (todoview.Store, error) {
-	raw, _, err := kernel.Present(r, kernel.SettingValues, savedViewsKey)
+	raw, _, err := kernel.Value(r, kernel.SettingValues, savedViewsKey)
 	return todoview.Unmarshal(raw), err
 }
 

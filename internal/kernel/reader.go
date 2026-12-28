@@ -249,8 +249,19 @@ func ByID[T any](r Reader, c Collection[T]) (map[string]T, error) {
 	return out, nil
 }
 
-// Value returns a named text value and whether it is set.
+// Value returns a named text value and whether it is set. What it names is there: a record that is gone is
+// left out, or whoever took its place is in it, see named.go. A command that changes a part of a value and
+// writes the rest back as it was starts from Stored.
 func Value(r Reader, space Keyspace, name string) (string, bool, error) {
+	raw, ok, err := Stored(r, space, name)
+	if err != nil || !ok {
+		return raw, ok, err
+	}
+	return present(r, space, name, raw)
+}
+
+// Stored returns the text of a named value as it is stored. It can name records that are gone.
+func Stored(r Reader, space Keyspace, name string) (string, bool, error) {
 	raw, err := r.record(space.table, name)
 	if err != nil || raw == nil {
 		return "", false, err

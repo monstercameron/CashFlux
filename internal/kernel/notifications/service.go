@@ -38,7 +38,7 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 // edit changes the stored alerts in one command.
 func (s service) edit(ctx context.Context, name string, change func(*kernel.Tx, []notifyfeed.Item) ([]notifyfeed.Item, error)) (kernel.Receipt, error) {
 	return s.do(ctx, name, func(tx *kernel.Tx) error {
-		items, err := loadItems(tx)
+		items, err := storedItems(tx)
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {
 		if slices.ContainsFunc(past.Items, func(r notifyhistory.Record) bool { return r.ID == note.ID }) {
 			return nil
 		}
-		items, err := loadItems(tx)
+		items, err := storedItems(tx)
 		if err != nil {
 			return err
 		}

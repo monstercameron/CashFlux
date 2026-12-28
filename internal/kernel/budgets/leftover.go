@@ -49,7 +49,7 @@ func budgetMonthKey(month time.Time, budgetID string) string {
 // the rule is off: nobody has said where the money goes, or which.
 func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
 	var rule budgeting.SweepConfig
-	raw, _, err := kernel.Present(r, kernel.Values, leftoverRuleKey)
+	raw, _, err := kernel.Value(r, kernel.Values, leftoverRuleKey)
 	if err != nil || raw == "" {
 		return rule, err
 	}

@@ -40,7 +40,7 @@ import (
 const (
 	categoryTable     = "categories"
 	recurringTable    = "recurring"
-	categoryMergesKey = "cashflux:category-merges"
+	categoryMergesKey = kernel.MergesKey
 	learnedKey        = "cashflux:learn-tally"
 )
 
@@ -71,7 +71,7 @@ var forgetting = []struct {
 	forget func(tx *kernel.Tx, gone []goneRecord, merges map[string]string) error
 }{
 	{kernel.Members.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
-		heir, err := people.HeirOf(tx, g.key.ID)
+		heir, err := kernel.Successor(tx, kernel.Members.Table(), g.key.ID)
 		if err != nil {
 			return err
 		}
@@ -353,8 +353,12 @@ func stillNamed(ds *store.Dataset, gone map[RecordKey]goneRecord) (map[RecordKey
 	rest := *ds
 	rest.Transactions, rest.AuditEntries, rest.TransferOperations = nil, nil, nil
 	rest.WorkflowRuns, rest.Conversations, rest.SavedInsights = nil, nil, nil
-	rest.KV = maps.Clone(ds.KV)
-	maps.DeleteFunc(rest.KV, func(key, _ string) bool { return tellsOfThePast(key) })
+	rest.KV, rest.SettingsKV = maps.Clone(ds.KV), maps.Clone(ds.SettingsKV)
+	maps.DeleteFunc(rest.KV, func(key, _ string) bool { return tellsOfThePast(key) || kernel.KeepsNames(valueTable, key) })
+	maps.DeleteFunc(rest.SettingsKV, func(key, _ string) bool { return kernel.KeepsNames(settingValueTable, key) })
+	rest.Placements = slices.DeleteFunc(slices.Clone(ds.Placements), func(p domain.Placement) bool {
+		return !kernel.InHistory(kernel.Placements.Table(), p.Surface+"/"+p.ID)
+	})
 	raw, err := json.Marshal(rest)
 	if err != nil {
 		return nil, fmt.Errorf("syncengine: look for records that are gone: %w", err)

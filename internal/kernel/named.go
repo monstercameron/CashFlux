@@ -14,11 +14,12 @@ import (
 )
 
 // This file keeps settings, saved views and the other named values from naming records that are gone.
-// links.go does the same for records. A record that goes is taken out of every value in the step that
-// removes it, or the heir comes in its place (LetGo). Books of an earlier version, and an undo that takes
-// back what added a record, can still leave such a name. Present reads a value without them, so that every
-// page understands it alike: what was for a person who is gone is for everybody, a rule about an account that
-// is gone is off, and a filter for one finds nothing.
+// links.go does the same for records. A record that goes is taken out of every value that the history records
+// in the step that removes it, or the heir comes in its place (LetGo), and an undo brings that back. A value
+// that the history leaves out keeps the id. Books of an earlier version, and an undo that takes back what
+// added a record, can leave such an id too. Value reads around them, so that every page understands a value
+// alike: what was for a person who is gone is for the heir or for everybody, a rule about an account that is
+// gone is off, and a filter for one finds nothing.
 
 // names says which records a named value names. Every value of recordedValues is in namedValues, or on the
 // list of the test that says why it names none.
@@ -31,8 +32,12 @@ type names struct {
 	in map[string]naming
 	// categories says that a field with "categor" in its name holds ids of categories.
 	categories bool
+	// tells says that the pages tell when a category is gone and show no total, so its id stays in what
+	// they read. One that went into another is still that other one.
+	tells bool
 	// parts, rest and text are tables: the fields of the value are named after records, the name of the
-	// value ends with the id of one, or the value is an id.
+	// value ends with the id of one, or the value is an id. A part of somebody who is gone is never read, and
+	// is there again when they are.
 	parts, rest, text string
 }
 
@@ -79,12 +84,11 @@ var namedValues = []names{
 	{space: SettingValues, name: "cashflux:todo-views", in: map[string]naming{"member": {table: Members.table}}},
 	{space: SettingValues, name: "cashflux:notify:ruleconfig", in: map[string]naming{"members": {table: Members.table}}},
 	{space: Values, name: "cashflux:notify:feed", in: map[string]naming{"memberId": {table: Members.table}}},
-	{space: Values, name: "cashflux:notifhistory", in: map[string]naming{"memberId": {table: Members.table}}},
 	{space: Values, name: "cashflux:goals:roundupconfig", in: map[string]naming{
 		"targetGoalId": {table: Goals.table, off: "enabled"}, "accountIds": {table: Accounts.table, off: "enabled"}}},
 	{space: Values, name: "cashflux:budgets:sweepconfig", in: map[string]naming{
 		"targetGoalId": {table: Goals.table, off: "enabled"}, "budgetIds": {table: Budgets.table, off: "enabled"}}},
-	{space: SettingValues, name: "cashflux:prefs", categories: true, in: map[string]naming{
+	{space: SettingValues, name: "cashflux:prefs", categories: true, tells: true, in: map[string]naming{
 		"sweepFromAccountId": {table: Accounts.table, off: "sweepEnabled"}, "sweepToAccountId": {table: Accounts.table, off: "sweepEnabled"},
 		"roundUpFromAccountId": {table: Accounts.table, off: "roundUpEnabled"}, "roundUpToAccountId": {table: Accounts.table, off: "roundUpEnabled"}}},
 	{space: Values, name: "cashflux:txntemplates", categories: true, in: map[string]naming{"accountId": {table: Accounts.table, whole: true}}},
@@ -116,10 +120,16 @@ func namesOf(space Keyspace, name string) (names, bool) {
 	return namedValues[at], true
 }
 
-// NamesRecords reports whether a named value can name a record.
+// NamesRecords reports whether a named value names records and lets go of them when they go.
 func NamesRecords(table, name string) bool {
 	_, ok := namesOf(Keyspace{table}, name)
-	return ok
+	return ok && !staysNamed(Keyspace{table}, name)
+}
+
+// KeepsNames reports whether a named value names records and keeps those that are gone.
+func KeepsNames(table, name string) bool {
+	_, ok := namesOf(Keyspace{table}, name)
+	return ok && staysNamed(Keyspace{table}, name)
 }
 
 // words stand in the place of an id and name no record: nobody in particular, and the household.
@@ -128,14 +138,14 @@ var words = []string{"", nobody, domain.GroupOwnerID}
 // errDamaged says that a named value cannot be read.
 var errDamaged = errors.New("kernel: a stored value is damaged")
 
-// Passed returns a named value with the record to in the place of from, or without from when to is empty.
-// One that names from nowhere comes back as it is.
+// Passed returns a stored value with the record to in the place of from, or without from when to is empty.
+// One that names from nowhere comes back as it is, and so does one that keeps its ids.
 func Passed(space Keyspace, name, raw, table, from, to string) (string, error) {
 	n, ok := namesOf(space, name)
-	if !ok {
+	if !ok || staysNamed(space, name) {
 		return raw, nil
 	}
-	return n.with(raw, table, func(t, id string) (string, error) {
+	return n.with(raw, func(t, id string) (string, error) {
 		if t == table && id == from {
 			return to, nil
 		}
@@ -143,33 +153,83 @@ func Passed(space Keyspace, name, raw, table, from, to string) (string, error) {
 	})
 }
 
-// Present is Value for a value that names records. Those that are gone are left out.
-func Present(r Reader, space Keyspace, name string) (string, bool, error) {
-	raw, ok, err := Value(r, space, name)
+// present returns a stored value as it is to be read.
+func present(r Reader, space Keyspace, name, raw string) (string, bool, error) {
 	n, listed := namesOf(space, name)
-	if err != nil || !ok || !listed {
-		return raw, ok, err
+	if !listed || n.tells { // the preferences are still read as they are
+		return raw, true, nil
 	}
-	raw, err = n.with(raw, "", func(table, id string) (string, error) {
-		record, err := r.record(table, id)
-		if err != nil || record != nil {
-			return id, err
+	next, err := n.with(raw, func(table, id string) (string, error) {
+		now, err := Successor(r, table, id)
+		if now == "" && n.tells && table == Categories.table {
+			now = id
 		}
-		return "", nil
+		return now, err
 	})
 	if errors.Is(err, errDamaged) {
 		return raw, true, nil // the page that needs it says so
 	}
-	return raw, err == nil && raw != "", err
+	return next, err == nil && (next != "" || raw == ""), err
 }
 
-// LetGo takes a record that is gone out of every named value, or puts another one in its place when to is
-// not empty. What only says something about that record goes with it.
+// HeirKey is the value that says who got the things of somebody who left.
+func HeirKey(personID string) string { return "cashflux:household:left:heir:" + personID }
+
+// MergesKey is the value that says which category went into which.
+const MergesKey = "cashflux:category-merges"
+
+// Successor returns the record that an id stands for now: the record itself, the one that took its place, or
+// "" when it is gone. Somebody who left can have passed their things on, and a category can have gone into
+// another one. That can happen several times. An Undo takes both back, and then the id is itself again.
+func Successor(r Reader, table, id string) (string, error) {
+	for seen := map[string]bool{"": true}; !seen[id]; {
+		record, err := r.record(table, id)
+		if err != nil || record != nil {
+			return id, err
+		}
+		seen[id] = true
+		if id, err = passedTo(r, table, id); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+func passedTo(r Reader, table, id string) (string, error) {
+	switch table {
+	case Members.table:
+		heir, _, err := Stored(r, Values, HeirKey(id))
+		return heir, err
+	case Categories.table:
+		raw, _, err := Stored(r, Values, MergesKey)
+		var into map[string]string
+		if err != nil || raw == "" || json.Unmarshal([]byte(raw), &into) != nil {
+			return "", err
+		}
+		return into[id], nil
+	}
+	return "", nil
+}
+
+// staysNamed reports whether a value keeps the id of a record that goes. An Undo from Activity can't bring
+// back a value that the history does not record, so nothing takes the id out: Value reads around it, and it
+// counts again when the record is back.
+func staysNamed(space Keyspace, name string) bool { return !InHistory(space.table, name) }
+
+// InHistory reports whether the history records a record or a named value, or some of it. What it leaves out must
+// keep the ids that it names, and be read with Successor.
+func InHistory(table, id string) bool { return !recordedOf(table, id).skip }
+
+// LetGo takes a record that is gone out of every named value that the history records, or puts another one in
+// its place when to is not empty. What only says something about that record goes with it.
 func LetGo(tx *Tx, table, id, to string) error {
 	if id == "" {
 		return nil
 	}
 	for _, n := range namedValues {
+		if staysNamed(n.space, n.name) {
+			continue
+		}
 		if n.rest == table {
 			if err := ClearValue(tx, n.space, n.name+id); err != nil {
 				return err
@@ -196,7 +256,7 @@ func LetGo(tx *Tx, table, id, to string) error {
 }
 
 func letGo(tx *Tx, space Keyspace, name, table, id, to string) error {
-	raw, ok, err := Value(tx, space, name)
+	raw, ok, err := Stored(tx, space, name)
 	if err != nil || !ok || !strings.Contains(raw, id) {
 		return err
 	}
@@ -252,9 +312,8 @@ var lettingGo = func() Hook {
 // become says which id comes in the place of one, "" for none.
 type become func(table, id string) (string, error)
 
-// with returns a value with its ids replaced. Its parts for a person go when table is theirs and the
-// person is.
-func (n names) with(raw, table string, next become) (string, error) {
+// with returns a value with its ids replaced.
+func (n names) with(raw string, next become) (string, error) {
 	if n.text != "" {
 		return next(n.text, raw)
 	}
@@ -265,18 +324,6 @@ func (n names) with(raw, table string, next become) (string, error) {
 		return raw, fmt.Errorf("%w: %s: %w", errDamaged, n.name, err)
 	}
 	w := walker{names: n, become: next}
-	if fields, ok := value.(map[string]any); ok && n.parts != "" && n.parts == table {
-		for id := range fields {
-			now, err := next(table, id)
-			if err != nil {
-				return raw, err
-			}
-			if now != id {
-				delete(fields, id)
-				w.changed = true
-			}
-		}
-	}
 	value, _, err := w.walk(value)
 	if err != nil || !w.changed {
 		return raw, err
@@ -324,7 +371,7 @@ func (w *walker) walk(value any) (any, left, error) {
 		if !strings.HasPrefix(v, "{") { // saved views are kept as text
 			return v, out, nil
 		}
-		next, err := w.with(v, "", w.become)
+		next, err := w.with(v, w.become)
 		if errors.Is(err, errDamaged) {
 			return v, out, nil // a text that only begins like that
 		}
@@ -339,10 +386,7 @@ func (w *walker) object(v map[string]any) (any, left, error) {
 	for key, value := range v {
 		var inner left
 		var err error
-		field, listed := w.in[key]
-		if !listed && w.categories && strings.Contains(strings.ToLower(key), "categor") {
-			field, listed = naming{table: Categories.table}, true
-		}
+		field, listed := w.field(key)
 		if ids, ok := idsIn(value); listed && ok {
 			var empty bool
 			if v[key], empty, err = w.choice(field, value, ids); empty {
@@ -373,6 +417,15 @@ func (w *walker) object(v map[string]any) (any, left, error) {
 		return here
 	})
 	return v, out, nil
+}
+
+// field returns what a field of the value names.
+func (n names) field(key string) (naming, bool) {
+	field, listed := n.in[key]
+	if !listed && n.categories && strings.Contains(strings.ToLower(key), "categor") {
+		return naming{table: Categories.table}, true
+	}
+	return field, listed
 }
 
 // idsIn returns the ids of a field, or false when it holds something else.

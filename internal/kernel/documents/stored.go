@@ -271,7 +271,11 @@ func (in *imported) write(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	return writeJSON(tx, draftName(in.ID), draft{Head: in.head, Lines: in.lines})
+	raw, err := json.Marshal(draft{Head: in.head, Lines: in.lines})
+	if err != nil {
+		return fmt.Errorf("documents: encode %q: %w", draftName(in.ID), err)
+	}
+	return kernel.SetRead(tx, kernel.Values, draftName(in.ID), string(raw))
 }
 
 // forget removes the draft of an import and the file that waits.

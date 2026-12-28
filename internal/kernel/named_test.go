@@ -13,7 +13,8 @@ import (
 // nameless are the values that need nothing when a record goes, with the reason. Values that start like
 // one of namedValues are here as well, for the rest of them.
 var nameless = map[string]string{
-	"cashflux:prefs": "", "cashflux:allocate:": "the rules name a mix and keep its weights; the rest are marks of what is done",
+	"cashflux:notifhistory": "what an alert said and when, not whose it was",
+	"cashflux:prefs":        "", "cashflux:allocate:": "the rules name a mix and keep its weights; the rest are marks of what is done",
 	"cashflux:budgets:": "marks of the months that are dealt with", "cashflux:budgets:sweepprompt": "the last month that was dealt with",
 	"cashflux:notify:routes": "pages by the kind of alert", "cashflux:notify:delivered": "marks of what was said already",
 	"cashflux:notify:lastSeen": "a time", "cashflux:wins-seen": "marks of what was said already",
@@ -113,12 +114,10 @@ func TestPassed(t *testing.T) {
 		"the only person":               {space: SettingValues, value: views, table: Members.table, raw: view(`{"members":["x"]}`), heir: "b", passed: view(`{"members":["b"]}`), gone: noLimit(`{"members":[]}`)},
 		"the only category":             {space: SettingValues, value: views, table: Categories.table, raw: view(`{"categories":["x"]}`), heir: "b", passed: view(`{"categories":["b"]}`), gone: noLimit(`{"categories":[]}`)},
 		"another kind with the same id": {space: SettingValues, value: views, table: Goals.table, raw: view(`{"accounts":["x"]}`), heir: "b", passed: view(`{"accounts":["x"]}`), gone: view(`{"accounts":["x"]}`)},
-		"an earlier filter":             {space: Values, value: "cashflux:tx-filter", table: Accounts.table, raw: `{"accounts":"a,x,x","text":"x"}`, heir: "a", passed: `{"accounts":"a","text":"x"}`, gone: `{"accounts":"a","text":"x"}`},
 		"an alert":                      {space: SettingValues, value: "cashflux:notify:ruleconfig", table: Members.table, raw: `{"members":{"low":"x","big":"b"}}`, heir: "h", passed: `{"members":{"big":"b","low":"h"}}`, gone: `{"members":{"big":"b"}}`},
 		"a rule for one account":        {space: Values, value: "cashflux:goals:roundupconfig", table: Accounts.table, raw: `{"accountIds":["x"],"enabled":true}`, heir: "b", passed: `{"accountIds":["b"],"enabled":true}`, gone: `{"accountIds":[],"enabled":false}`},
 		"a rule for all accounts":       {space: Values, value: "cashflux:goals:roundupconfig", table: Accounts.table, raw: `{"accountIds":null,"enabled":true,"since":"x"}`, heir: "b", passed: `{"accountIds":null,"enabled":true,"since":"x"}`, gone: `{"accountIds":null,"enabled":true,"since":"x"}`},
 		"a favourite":                   {space: Values, value: "cashflux:txntemplates", table: Accounts.table, raw: `{"items":[{"accountId":"x","id":"1"},{"accountId":"b","id":"2"}]}`, heir: "b", passed: `{"items":[{"accountId":"b","id":"1"},{"accountId":"b","id":"2"}]}`, gone: `{"items":[{"accountId":"b","id":"2"}]}`},
-		"a part of a person":            {space: Values, value: "cashflux:reports", table: Members.table, raw: `{"b":{"views":[{"memberIds":["x"]}]},"x":{}}`, heir: "h", passed: `{"b":{"views":[{"memberIds":["h"]}]}}`, gone: `{"b":{"views":[{"memberIds":[]}]}}`},
 		"a file's account":              {space: Values, value: "cashflux:import-account:visa", table: Accounts.table, raw: "x", heir: "b", passed: "b", gone: ""},
 		"a list that is not of ids":     {space: Values, value: "cashflux:invest:pools", table: Accounts.table, raw: `[{"accountIds":["x",7]}]`, heir: "b", passed: `[{"accountIds":["x",7]}]`, gone: `[{"accountIds":["x",7]}]`},
 		"a value that names nothing":    {space: Values, value: "cashflux:keep", table: Accounts.table, raw: `{"account":"x"}`, heir: "b", passed: `{"account":"x"}`, gone: `{"account":"x"}`},

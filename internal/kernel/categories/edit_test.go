@@ -353,7 +353,7 @@ func TestDamagedRecordsAreReported(t *testing.T) {
 	}{
 		{"categories", "", true}, {"transactions", "", true}, {"budgets", "", true}, {"goals", "", true}, {"custompages", "", true}, {"documents", "", false},
 		{"settingskv", "cashflux:prefs", true}, {"appkv", "cashflux:txntemplates", true}, {"settingskv", "cashflux:saved-txn-views", true},
-		{"settingskv", "cashflux:learn-tally", false}, {"appkv", "cashflux:tx-filter", false},
+		{"settingskv", "cashflux:learn-tally", false},
 	} {
 		t.Run(place.table+place.name, func(t *testing.T) {
 			f, api := household(t)

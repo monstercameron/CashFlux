@@ -38,7 +38,11 @@ const (
 // loadJSON reads a stored value into to. What cannot be read counts as nothing, because losing a
 // list of reminders is better than a page that no longer opens.
 func loadJSON(r kernel.Reader, name string, to any) error {
-	raw, ok, err := kernel.Present(r, kernel.Values, name)
+	raw, ok, err := kernel.Value(r, kernel.Values, name)
+	return decodeInto(raw, ok, err, to)
+}
+
+func decodeInto(raw string, ok bool, err error, to any) error {
 	if err != nil || !ok || strings.TrimSpace(raw) == "" {
 		return err
 	}
@@ -141,11 +145,12 @@ func (c *parseCache) recordCheck(version kernel.Version, now time.Time, in notif
 	}
 }
 
+// loadItemsCached is storedItems with what it decoded the last time.
 func (s service) loadItemsCached(r kernel.Reader) ([]notifyfeed.Item, error) {
 	if s.cache == nil {
-		return loadItems(r)
+		return storedItems(r)
 	}
-	raw, ok, err := kernel.Value(r, kernel.Values, itemsKey)
+	raw, ok, err := kernel.Stored(r, kernel.Values, itemsKey)
 	if err != nil || !ok || strings.TrimSpace(raw) == "" {
 		return nil, err
 	}
@@ -195,6 +200,14 @@ func loadItems(r kernel.Reader) ([]notifyfeed.Item, error) {
 	var items []notifyfeed.Item
 	err := loadJSON(r, itemsKey, &items)
 	return items, err
+}
+
+// storedItems are the alerts as they are stored, to change some of them. One for somebody who is gone keeps
+// that id, because an Undo can bring the person back.
+func storedItems(r kernel.Reader) ([]notifyfeed.Item, error) {
+	var items []notifyfeed.Item
+	raw, ok, err := kernel.Stored(r, kernel.Values, itemsKey)
+	return items, decodeInto(raw, ok, err, &items)
 }
 
 func saveItems(tx *kernel.Tx, items []notifyfeed.Item) error {
@@ -292,7 +305,7 @@ func loadSeenWins(r kernel.Reader) ([]string, error) {
 }
 
 func ruleConfig(r kernel.Reader) (notify.RuleConfig, error) {
-	raw, _, err := kernel.Present(r, kernel.SettingValues, notify.RuleConfigKey())
+	raw, _, err := kernel.Value(r, kernel.SettingValues, notify.RuleConfigKey())
 	return notify.UnmarshalRuleConfig(raw), err
 }
 

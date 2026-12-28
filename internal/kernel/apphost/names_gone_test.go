@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,7 +27,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func (b *leftBooks) values() map[string]string {
+// values are the named values as the pages read them, stored as they are kept.
+func (b *leftBooks) values() map[string]string { return b.named(kernel.Value) }
+func (b *leftBooks) stored() map[string]string { return b.named(kernel.Stored) }
+
+func (b *leftBooks) named(read func(kernel.Reader, kernel.Keyspace, string) (string, bool, error)) map[string]string {
 	b.t.Helper()
 	out, err := kernel.Query(b.t.Context(), b.host.Kernel, func(r kernel.Reader) (map[string]string, error) {
 		out := map[string]string{}
@@ -36,7 +41,7 @@ func (b *leftBooks) values() map[string]string {
 				return nil, err
 			}
 			for _, name := range names {
-				if out[name], _, err = kernel.Value(r, space, name); err != nil {
+				if out[name], _, err = read(r, space, name); err != nil {
 					return nil, err
 				}
 			}
@@ -221,61 +226,82 @@ func everythingNamed(b *leftBooks) {
 	}
 }
 
-// Whatever a page or a setting names lets go of it in the step in which it is removed, and undoing brings it
-// all back. What is new and stored and names something fails here, or in TestEveryNamedValueSaysWhatItNames.
-func TestNothingStoredNamesWhatIsGone(t *testing.T) {
-	remove := map[string]func(b *leftBooks) (kernel.Receipt, error){
-		"bob-1": func(b *leftBooks) (kernel.Receipt, error) {
-			return b.host.Household.RemovePerson(b.t.Context(), "bob-1", "")
-		},
-		"visa-1": func(b *leftBooks) (kernel.Receipt, error) { return b.host.Accounts.Remove(b.t.Context(), "visa-1") },
-		"bank-1": func(b *leftBooks) (kernel.Receipt, error) {
-			return b.host.Accounts.RemoveInstitution(b.t.Context(), "bank-1")
-		},
-		"boat-1": func(b *leftBooks) (kernel.Receipt, error) {
-			freed, err := b.host.Goals.Remove(b.t.Context(), "boat-1")
-			return freed.Receipt, err
-		},
-		"groceries-1": func(b *leftBooks) (kernel.Receipt, error) {
-			form, err := b.host.Budgets.Form(b.t.Context(), "groceries-1", b.now)
-			if err != nil {
-				return kernel.Receipt{}, err
-			}
-			return b.host.Budgets.Remove(b.t.Context(), "groceries-1", form.Stamp)
-		},
-		"party-1": func(b *leftBooks) (kernel.Receipt, error) { return b.host.Events.Remove(b.t.Context(), "party-1") },
-		"gym-1":   func(b *leftBooks) (kernel.Receipt, error) { return b.host.Recurring.Remove(b.t.Context(), "gym-1") },
-	}
+// takeAway are the ways in which what everythingNamed made goes.
+var takeAway = map[string]func(b *leftBooks) (kernel.Receipt, error){
+	"bob-1": func(b *leftBooks) (kernel.Receipt, error) {
+		return b.host.Household.RemovePerson(b.t.Context(), "bob-1", "")
+	},
+	"visa-1": func(b *leftBooks) (kernel.Receipt, error) { return b.host.Accounts.Remove(b.t.Context(), "visa-1") },
+	"bank-1": func(b *leftBooks) (kernel.Receipt, error) {
+		return b.host.Accounts.RemoveInstitution(b.t.Context(), "bank-1")
+	},
+	"boat-1": func(b *leftBooks) (kernel.Receipt, error) {
+		freed, err := b.host.Goals.Remove(b.t.Context(), "boat-1")
+		return freed.Receipt, err
+	},
+	"groceries-1": func(b *leftBooks) (kernel.Receipt, error) {
+		form, err := b.host.Budgets.Form(b.t.Context(), "groceries-1", b.now)
+		if err != nil {
+			return kernel.Receipt{}, err
+		}
+		return b.host.Budgets.Remove(b.t.Context(), "groceries-1", form.Stamp)
+	},
+	"party-1": func(b *leftBooks) (kernel.Receipt, error) { return b.host.Events.Remove(b.t.Context(), "party-1") },
+	"gym-1":   func(b *leftBooks) (kernel.Receipt, error) { return b.host.Recurring.Remove(b.t.Context(), "gym-1") },
+}
+
+// undoFromActivity takes a change back from the page Activity, which knows only what the history records.
+func (b *leftBooks) undoFromActivity(change kernel.Receipt) {
+	b.t.Helper()
+	plan, err := b.host.Activity.Plan(b.t.Context(), change.EntryID)
+	b.ok(kernel.Receipt{}, err)
+	b.ok(b.host.Activity.Undo(b.t.Context(), change.EntryID, plan.Stamp))
+}
+
+// No page reads the name of something that is gone. A value that the history records lets go of it in the step
+// in which it is removed, and one that it leaves out keeps it. Either Undo brings it all back. What is new and
+// stored and names something fails here, or in TestEveryNamedValueSaysWhatItNames.
+func TestNothingReadNamesWhatIsGone(t *testing.T) {
 	past := regexp.MustCompile(`^cashflux:household:left:`) // says who left
-	for id, take := range remove {
-		t.Run(id, func(t *testing.T) {
-			b := newLeftBooks(t)
-			everythingNamed(b)
-			before, named := b.values(), 0
-			for name, raw := range before {
-				if strings.Contains(name+raw, id) {
-					named++
+	for id, take := range takeAway {
+		for _, activity := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s activity %v", id, activity), func(t *testing.T) {
+				b := newLeftBooks(t)
+				everythingNamed(b)
+				before, named := b.stored(), 0
+				for name, raw := range before {
+					if strings.Contains(name+raw, id) {
+						named++
+					}
 				}
-			}
-			if named == 0 {
-				t.Fatal("nothing names it, so this shows nothing")
-			}
-			receipt := b.ok(take(b))
-			for name, raw := range b.values() {
-				if strings.Contains(name+raw, id) && !past.MatchString(name) {
-					t.Errorf("%s still names it: %s", name, raw)
+				if named == 0 {
+					t.Fatal("nothing names it, so this shows nothing")
 				}
-			}
-			if _, err := b.host.Kernel.Undo(t.Context(), receipt); err != nil {
-				t.Fatal(err)
-			}
-			after := b.values()
-			for name, raw := range before {
-				if after[name] != raw {
-					t.Errorf("after undo %s is %s\nand was %s", name, after[name], raw)
+				receipt := b.ok(take(b))
+				read := b.values()
+				for name, raw := range b.stored() {
+					keeps := kernel.KeepsNames(kernel.Values.Table(), name) || kernel.KeepsNames(kernel.SettingValues.Table(), name)
+					if !keeps && strings.Contains(name+raw, id) && !past.MatchString(name) {
+						t.Errorf("%s still names it: %s", name, raw)
+					}
+					// Each choice for net worth is read only for the person it is of.
+					if keeps && name != "cashflux:networth:choices" && strings.Contains(read[name], id) {
+						t.Errorf("%s is read with it: %s", name, read[name])
+					}
 				}
-			}
-		})
+				if activity {
+					b.undoFromActivity(receipt)
+				} else if _, err := b.host.Kernel.Undo(t.Context(), receipt); err != nil {
+					t.Fatal(err)
+				}
+				after := b.stored()
+				for name, raw := range before {
+					if after[name] != raw {
+						t.Errorf("after undo %s is %s\nand was %s", name, after[name], raw)
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -216,7 +216,7 @@ func (f *facts) remove(tx *kernel.Tx, personID, heirID string) error {
 		return err
 	}
 	if heirID != "" {
-		if err := kernel.SetValue(tx, kernel.Values, heirKey+personID, heirID); err != nil {
+		if err := kernel.SetValue(tx, kernel.Values, kernel.HeirKey(personID), heirID); err != nil {
 			return err
 		}
 	}

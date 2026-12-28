@@ -12,10 +12,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
 // One device removes an account while the other one, which has not heard of it, rounds up for it and saves views
-// of it. No setting names it afterwards when it is gone, and a rule about it is off.
+// of it. No setting that the history records names it afterwards when it is gone, and a rule about it is off. The
+// saved reports, which the history leaves out, keep the name for an Undo of the removal.
 func TestASettingNeverNamesWhatTheOtherDeviceRemoved(t *testing.T) {
 	const rounding, views, alerts, reports = "cashflux:goals:roundupconfig", "cashflux:saved-txn-views", "cashflux:notify:ruleconfig", "cashflux:reports"
 	before := func() store.Dataset {
@@ -60,6 +62,12 @@ func TestASettingNeverNamesWhatTheOtherDeviceRemoved(t *testing.T) {
 					if raw == "" {
 						t.Errorf("%s is lost", name)
 					}
+					if name == reports {
+						if !strings.Contains(raw, "visa-1") {
+							t.Errorf("an Undo could not bring the account of the report back: %s", raw)
+						}
+						continue
+					}
 					if !visa && strings.Contains(raw, "visa-1") || !bob && strings.Contains(raw, "bob-1") {
 						t.Errorf("%s names what is gone: %s", name, raw)
 					}
@@ -93,8 +101,30 @@ func TestAnAlertNeverNamesSomebodyTheOtherDeviceRemoved(t *testing.T) {
 		if got := ds.SettingsKV["cashflux:notify:ruleconfig"]; !strings.Contains(got, want) {
 			t.Errorf("heir %q: the alert is %s", heir, got)
 		}
-		if got := ds.SettingsKV["cashflux:todo-views"]; strings.Contains(got, "bob-1") {
-			t.Errorf("heir %q: the view of to-dos is %s", heir, got)
+		if got := ds.SettingsKV["cashflux:todo-views"]; !strings.Contains(got, "bob-1") {
+			t.Errorf("heir %q: an Undo could not bring the person of the view back: %s", heir, got)
 		}
+	}
+}
+
+// What the history leaves out may name something that is gone, so there is nothing to repair and nothing is said.
+func TestAKeptNameNeedsNoRepair(t *testing.T) {
+	ds := household()
+	ds.SettingsKV = map[string]string{"cashflux:todo-views": `{"views":[{"name":"Bob","member":"bob-1"}]}`}
+	ds.KV = map[string]string{"cashflux:tx-filter": `{"accounts":"visa-1","category":"old-1"}`, "cashflux:reconcile:draft:visa-1": "10.00|2026-04-01"}
+	ds.Placements = []domain.Placement{{ID: "p", Surface: "dashboard", Spec: domain.WidgetSpec{ID: "p", Settings: widgetcfg.Config{"categoryId": "old-1"}}}}
+	before := raw2JSON(t, ds)
+	gone := []store.RecordChange{
+		{Table: kernel.Members.Table(), ID: "bob-1", Before: json.RawMessage(`{"id":"bob-1","name":"Bob"}`)},
+		{Table: kernel.Accounts.Table(), ID: "visa-1", Before: json.RawMessage(`{"id":"visa-1","name":"Visa"}`)},
+		{Table: kernel.Categories.Table(), ID: "old-1", Before: json.RawMessage(`{"id":"old-1","name":"Old"}`)},
+	}
+	named, err := stillNamed(&ds, goneFrom(&ds, gone))
+	if err != nil || len(named) > 0 {
+		t.Errorf("these count as named: %v, %v", named, err)
+	}
+	changes, err := repairGone(&ds, goneFrom(&ds, gone))
+	if err != nil || len(changes) > 0 || string(raw2JSON(t, ds)) != string(before) {
+		t.Errorf("the repair changed %v, %v", changes, err)
 	}
 }

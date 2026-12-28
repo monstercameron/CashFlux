@@ -56,7 +56,7 @@ type storedView struct {
 
 func readViews(r kernel.Reader) ([]savedtxnview.SavedTxnView, map[string]string, error) {
 	kept := map[string]string{}
-	raw, ok, err := kernel.Present(r, kernel.SettingValues, viewsKey)
+	raw, ok, err := kernel.Value(r, kernel.SettingValues, viewsKey)
 	if err != nil || !ok || raw == "" {
 		return nil, kept, err
 	}

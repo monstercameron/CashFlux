@@ -58,12 +58,13 @@ func everywhere(t *testing.T) (*kerneltest.Fixture, categories.API) {
 	return f, api
 }
 
-// naming returns the records that have a word in them as a text, or in a text that is JSON itself.
+// naming returns the records that have a word in them as a text, or in a text that is JSON itself. What the
+// history leaves out keeps the id on purpose, and whoever reads it gets the other category.
 func naming(f *kerneltest.Fixture, word string) []string {
 	var out []string
 	for table, records := range f.Store.Dump() {
 		for id, raw := range records {
-			if table == "appkv" && id == "cashflux:category-merges" {
+			if table == "appkv" && id == "cashflux:category-merges" || !kernel.InHistory(table, id) {
 				continue
 			}
 			if strings.Contains(strings.ReplaceAll(raw, `\`, ""), `"`+word+`"`) || strings.Contains(raw, "cat:"+word) {
