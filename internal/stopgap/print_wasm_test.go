@@ -2,7 +2,7 @@
 
 //go:build js && wasm
 
-package design_test
+package stopgap_test
 
 import (
 	"context"
