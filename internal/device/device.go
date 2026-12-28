@@ -112,6 +112,8 @@ type Device struct {
 	guard settings.Guard
 	// turned says that the running command has put another household in place of the open one.
 	turned bool
+	// began is the place among the changes at which the running command began to read.
+	began uint64
 }
 
 var _ settings.Host = (*Device)(nil)
@@ -267,11 +269,15 @@ func (d *Device) books() (workspace.Registry, error) {
 	return out, nil
 }
 
+// doTries is how often a command begins again because somebody changed the household that it was about to
+// put another one in place of.
+const doTries = 5
+
 // do runs a command alone and then tells the observers.
 func (d *Device) do(ctx context.Context, name string, command func() error) error {
 	d.mu.Lock()
 	d.turned = false
-	err := command()
+	err := d.attempt(command)
 	whole := d.turned
 	d.mu.Unlock()
 	if err != nil {
@@ -279,6 +285,21 @@ func (d *Device) do(ctx context.Context, name string, command func() error) erro
 	}
 	d.tell(ctx, kernel.Receipt{Command: "device." + name, At: d.app.ClockNow(), Whole: whole})
 	return nil
+}
+
+// attempt runs a command. It begins again when enter finds that the household has changed since, so that
+// what was entered meanwhile is in the copy or the workspace that the command keeps.
+func (d *Device) attempt(command func() error) error {
+	for range doTries {
+		var err error
+		if d.began, err = d.app.Store().ChangeCursor(); err != nil {
+			return fmt.Errorf("read the household: %w", err)
+		}
+		if err = command(); !errors.Is(err, store.ErrStaleCommit) {
+			return err
+		}
+	}
+	return kernel.ErrConflict
 }
 
 // ask runs a query alone.

@@ -294,13 +294,7 @@ func (a *App) ImportJSONWithBlobsAt(data []byte, base uint64) (uint64, error) {
 		}
 		ds.KV[artifacts.PlacesKey] = places.Text()
 	}
-	a.stashArtifactBytes(ds.Artifacts)
-	after, err := a.store.LoadAt(ds, base)
-	if err != nil {
-		return 0, err
-	}
-	a.log.Info("imported dataset with blob migration", "accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
-	return after, nil
+	return a.takePlaceAt(ds, base)
 }
 
 func (a *App) replaceWith(ds store.Dataset) error {
@@ -334,6 +328,29 @@ func (a *App) OpenJSON(data []byte) error {
 	}
 	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
 	return a.takePlace(ds)
+}
+
+// OpenJSONAt is OpenJSON for a caller that has read the household at the change cursor base. It returns
+// store.ErrStaleCommit, and opens nothing, when anything was written since, and otherwise the cursor
+// right after the load.
+func (a *App) OpenJSONAt(data []byte, base uint64) (uint64, error) {
+	ds, err := store.Import(data)
+	if err != nil {
+		return 0, err
+	}
+	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	return a.takePlaceAt(ds, base)
+}
+
+// takePlaceAt is takePlace gated on the store's change cursor still equalling base.
+func (a *App) takePlaceAt(ds store.Dataset, base uint64) (uint64, error) {
+	a.stashArtifactBytes(ds.Artifacts)
+	after, err := a.store.LoadAt(ds, base)
+	if err != nil {
+		return 0, err
+	}
+	a.log.Info("imported dataset with blob migration", "accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
+	return after, nil
 }
 
 func (a *App) takePlace(ds store.Dataset) error {

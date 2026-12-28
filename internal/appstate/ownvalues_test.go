@@ -5,6 +5,7 @@ package appstate
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -235,7 +236,7 @@ func TestAStartKeepsTheValuesOfTheDevice(t *testing.T) {
 	}
 }
 
-// ImportJSON, ImportParsedDataset and OpenJSON take the values of the device from the household. So only
+// ImportJSON, ImportParsedDataset, OpenJSON and OpenJSONAt take the values of the device from the household. So only
 // places that read what this device has saved for itself may call them. Whoever adds one here has looked
 // where its household comes from.
 func TestOnlyWhatTheDeviceSavedIsOpenedAsItsOwn(t *testing.T) {
@@ -246,7 +247,7 @@ func TestOnlyWhatTheDeviceSavedIsOpenedAsItsOwn(t *testing.T) {
 		"internal/device/follow.go",        // a start, and what another window saved
 		"internal/device/save.go",          // the open household again, when what sync brought could not be saved
 	}
-	call := regexp.MustCompile(`\.(ImportParsedDataset|OpenJSON)\(|(?i:app)\.ImportJSON\(`)
+	call := regexp.MustCompile(`\.(ImportParsedDataset|OpenJSON|OpenJSONAt)\(|(?i:app)\.ImportJSON\(`)
 	var found []string
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"internal", "cmd"} {
@@ -300,5 +301,41 @@ func TestOpenJSONBringsTheConnectionBack(t *testing.T) {
 	}
 	if err := a.OpenJSON([]byte("{")); err == nil {
 		t.Error("a damaged household was opened")
+	}
+}
+
+// OpenJSONAt opens a household only over the one that its caller has read.
+func TestOpenJSONAtOpensOverWhatWasRead(t *testing.T) {
+	a, _ := connected(t, "mine", "my-code")
+	_, other := connected(t, "other", "other-code")
+	data, err := store.Export(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := a.Store().ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetSettingKV("cashflux:later", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenJSONAt(data, read); !errors.Is(err, store.ErrStaleCommit) || preferencesOf(t, a).ServerToken != "my-code" {
+		t.Errorf("opened over a change: %v", err)
+	}
+	if _, err := a.OpenJSONAt([]byte("{"), read); err == nil {
+		t.Error("a damaged household was opened")
+	}
+	if read, err = a.Store().ChangeCursor(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := a.OpenJSONAt(data, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := a.Store().ChangeCursor(); err != nil || now != after {
+		t.Errorf("the place after it is %d, want %d (%v)", after, now, err)
+	}
+	if got := preferencesOf(t, a); got.ServerToken != "other-code" || a.Settings().OpenAIKey != "key-my-code" {
+		t.Errorf("got %q and the key %q", got.ServerToken, a.Settings().OpenAIKey)
 	}
 }

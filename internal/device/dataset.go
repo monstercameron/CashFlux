@@ -195,20 +195,12 @@ func (d *Device) sizeOf(bookID string) (contents, error) {
 }
 
 // enter saves the values and puts ds in place of the open workspace. When that fails, everything is as
-// before.
+// before. It fails with store.ErrStaleCommit when the open workspace has changed since the command began:
+// saving takes a while, and what was entered meanwhile is not in what the command keeps.
 func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 	raw, err := store.Export(ds)
 	if err != nil {
 		return err
-	}
-	before := map[string]string{datasetKey: ""}
-	for name := range values {
-		before[name] = ""
-	}
-	for name := range before {
-		if before[name], err = d.options.Drawer.Get(name); err != nil {
-			return fmt.Errorf("read %s: %w", name, err)
-		}
 	}
 	values[datasetKey] = string(raw)
 	if d.options.KeepUnsent != nil {
@@ -224,16 +216,42 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 			defer release()
 		}
 	}
+	before := make(map[string]string, len(values))
+	for name := range values {
+		if before[name], err = d.options.Drawer.Get(name); err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+	}
 	if err := d.save(values); err != nil {
 		return err
 	}
-	if err := d.app.OpenJSON(raw); err != nil {
-		if back := d.options.Drawer.Set(before); back != nil {
+	through, err := d.app.OpenJSONAt(raw, d.began)
+	if err != nil {
+		if back := d.putBack(before); back != nil {
 			return fmt.Errorf("open the household: %w (and what was saved is not back: %w)", err, back)
 		}
 		return fmt.Errorf("open the household: %w", err)
 	}
-	return d.turn()
+	d.turned = true
+	d.took(context.Background(), through)
+	return nil
+}
+
+// putBack writes the values that enter has written over. No household there before means that the open one
+// was never saved. It is saved now, because writing none deletes the household.
+func (d *Device) putBack(before map[string]string) error {
+	if before[datasetKey] == "" {
+		here, err := d.open()
+		if err != nil {
+			return err
+		}
+		raw, err := store.Export(here)
+		if err != nil {
+			return err
+		}
+		before[datasetKey] = string(raw)
+	}
+	return d.options.Drawer.Set(before)
 }
 
 // sameName compares names as a person reads them.
