@@ -8,7 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -409,5 +411,45 @@ func TestListNotLoadedUntilSettingsOpen(t *testing.T) {
 	s.WaitFor("the settings form", func() bool { return s.Field("Name") != nil })
 	if got := counted.calls.Load(); got == 0 {
 		t.Fatalf("List was not called when opening settings drawer")
+	}
+}
+
+// asked remembers which addresses were read.
+type asked struct {
+	pages.API
+	mu    sync.Mutex
+	slugs []string
+}
+
+func (a *asked) Page(ctx context.Context, slug string) (pages.Page, error) {
+	a.mu.Lock()
+	a.slugs = append(a.slugs, slug)
+	a.mu.Unlock()
+	return a.API.Page(ctx, slug)
+}
+
+func (a *asked) all() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.slugs)
+}
+
+// The page went empty on the way to another one, so that the browser forgot how far down it was, and the way
+// back led to its top.
+func TestThePageStaysWhileSomebodyLeavesIt(t *testing.T) {
+	var at atomic.Pointer[router.Context]
+	area := &asked{API: page.Example()}
+	draw := page.New(area, page.Commands{CustomTile: func(_ context.Context, id string) design.Tile { return design.Tile{Title: kit.Lit("Tile " + id)} }})
+	s := webuitest.New(t).Open(t, "/p/{slug}", "/p/side-hustle", func(ctx context.Context, rc *router.Context) h.Node {
+		at.Store(rc)
+		return draw(ctx, rc)
+	}, page.Copy)
+	s.WaitFor("the page", has(s, "The shop kept $718 in December so far"))
+	at.Load().Navigate("/p/trip")
+	s.WaitFor("the next page", has(s, "which have no exchange rate."))
+	at.Load().Navigate("/transactions")
+	s.WaitFor("the address to change", func() bool { return at.Load().Location(rx.Untracked()).Path == "/transactions" })
+	if got := area.all(); !slices.Equal(got, []string{"side-hustle", "trip"}) {
+		t.Errorf("read %q", got)
 	}
 }

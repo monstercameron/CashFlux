@@ -88,7 +88,9 @@ func New(area pages.API, others Commands) router.PageFunc {
 				hasInit, curSlug = true, next
 				return parity
 			}
-			if next != curSlug {
+			// Without one the browser is on its way to another page. This one stays as it is until then, because
+			// the way back leads to the place where it was left.
+			if next != "" && next != curSlug {
 				curSlug = next
 				parity = !parity
 			}
