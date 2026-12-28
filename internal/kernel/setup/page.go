@@ -148,13 +148,7 @@ func (f facts) choices() (into, from []Choice) {
 		return a.Archived || !spendable(a.Type) && !a.Type.IsRevolving()
 	})
 	slices.SortFunc(accounts, func(a, b domain.Account) int {
-		if first := f.settings.DefaultAccountID; a.ID != b.ID && (a.ID == first || b.ID == first) {
-			if a.ID == first {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(f.turn(a), f.turn(b)), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 	})
 	for _, a := range accounts {
 		choice := Choice{AccountID: a.ID, Name: a.Name, Currency: cmp.Or(a.Currency, f.settings.BaseCurrency)}
@@ -164,6 +158,22 @@ func (f facts) choices() (into, from []Choice) {
 		from = append(from, choice)
 	}
 	return into, from
+}
+
+// turn says how early an account is offered: the household's default account, then those for every day,
+// then other cash. Cards are last, also when one is the default account: a bill that is charged to a card
+// does not lower what can be spent, so a card has to be somebody's choice.
+func (f facts) turn(a domain.Account) int {
+	switch {
+	case !spendable(a.Type):
+		return 3
+	case a.ID == f.settings.DefaultAccountID:
+		return 0
+	case a.Type == domain.TypeChecking || a.Type == domain.TypeDebit:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // regulars returns what comes in and what goes out again and again, the soonest due first.

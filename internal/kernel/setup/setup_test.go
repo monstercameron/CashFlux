@@ -365,7 +365,7 @@ func TestWhatAFormOffers(t *testing.T) {
 	if got := ids(page.PaidInto); !slices.Equal(got, []string{"wallet", "a1", "a2", "euro"}) {
 		t.Errorf("paid into %q", got)
 	}
-	if got := ids(page.PaidFrom); !slices.Equal(got, []string{"wallet", "card", "a1", "a2", "euro"}) {
+	if got := ids(page.PaidFrom); !slices.Equal(got, []string{"wallet", "a1", "a2", "euro", "card"}) {
 		t.Errorf("paid from %q", got)
 	}
 	if got := page.PaidInto[3]; got.Currency != "EUR" || got.Name != "Zürich" {

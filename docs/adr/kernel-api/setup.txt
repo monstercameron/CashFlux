@@ -131,8 +131,9 @@ Kinds[]Kind
 PayRhythms[]Rhythm
 BillRhythms[]Rhythm
 // PaidInto are the accounts pay can go to, which are those of cash and savings, and PaidFrom the ones
-// a bill can be paid from, which adds the cards. Both are in use, by name, and the first one is the
-// household's default account when that is among them.
+// a bill can be paid from, which adds the cards. Both are in use: the household's default account
+// first, then checking and debit accounts, then other cash, each by name. Cards come last, also when
+// one is the default account.
 PaidInto[]Choice
 PaidFrom[]Choice
 
