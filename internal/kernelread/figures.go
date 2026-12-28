@@ -107,7 +107,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {
 		return out, nil, nil, err
 	}
-	data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
+	data.Settled, data.Rest, data.Behind, data.Entered = payable.Settled, payable.Rest, payable.Behind, debts.Entered()
 	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
 		return out, nil, nil, err

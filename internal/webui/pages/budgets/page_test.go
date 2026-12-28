@@ -65,6 +65,8 @@ func household(t *testing.T) (*webuitest.App, budgets.API) {
 		}
 		kerneltest.Seed(t, f, kernel.Transactions, pay("pay", "salary", 2, 420000), pay("rent", "home", 1, -120000), pay("food", "food", 5, -food),
 			pay("hair", "hair", 9, -4500), pay("odd", "", 10, -1234), pay("fuel", "car", 11, -5000))
+		// Bills links the rent as soon as it is paid, and Budgets asks it what is open. Bills is not here.
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("rent", date(month, 1), fmt.Sprint("rent", i), kerneltest.Now))
 	}
 	return app, budgets.New(app.Kernel)
 }

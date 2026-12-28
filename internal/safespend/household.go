@@ -41,6 +41,9 @@ type Household struct {
 	Rest bills.Rest
 	// Behind knows the payments of debts that were due and are open. Without it there are none.
 	Behind bills.Behind
+	// Entered are the bills whose payment is entered for a day after today: they are settled, and the money is
+	// still in the cash.
+	Entered []bills.Bill
 	// Keep is the cash that the household wants to have at all times. The zero value is none. One without a
 	// currency was saved before the household chose its own, and is in that of Rates.
 	Keep  money.Money
@@ -139,8 +142,14 @@ func (h Household) Owed() (Owed, error) {
 			late = append(late, bill)
 		}
 	}
+	open := slices.Concat(waiting, owed.Open)
+	for _, bill := range h.Entered {
+		if first := Until(h.Today); !bill.Named().After(first) || !bill.DueDate.After(first) {
+			open = append(open, bill)
+		}
+	}
 	owed.Late = view.Of(bills.Sorted(owed.Late, late))
-	owed.Open = view.Of(slices.Concat(waiting, owed.Open))
+	owed.Open = view.Of(bills.Sorted(open))
 	return owed, nil
 }
 

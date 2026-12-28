@@ -74,6 +74,7 @@ func lived(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 			spend("eat"+n, "dining", date(month, 12), 14000), spend("fuel"+n, "car", date(month, 14), 5000), spend("odd"+n, "", date(month, 17), 1234))
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, transactions...)
+	billsPaid(t, f)
 	return f, budgets.New(f.Kernel)
 }
 

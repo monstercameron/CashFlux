@@ -343,6 +343,7 @@ func checkPagePaidByTransferVector(t *testing.T, row int, v []int64) {
 			domain.Transaction{ID: "t-lo", AccountID: "checking", TransferAccountID: "loan", Date: date(time.March, 15), Desc: "Loan", Amount: usd(-pbt), Source: domain.TxnSourceRecurring},
 			domain.Transaction{ID: "t-li", AccountID: "loan", TransferAccountID: "checking", Date: date(time.March, 15), Desc: "Loan", Amount: usd(pbt), Source: domain.TxnSourceRecurring},
 		)
+		billsPaid(t, f)
 	}
 	if spent > 0 {
 		kerneltest.Seed(t, f, kernel.Transactions, spend("tx-s", "food", date(time.March, 16), spent))

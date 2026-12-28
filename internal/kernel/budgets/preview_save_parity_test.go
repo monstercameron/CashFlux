@@ -120,6 +120,7 @@ func seedParityTransactions(t *testing.T, f *kerneltest.Fixture, env parityEnv) 
 		domain.Transaction{ID: "tr-out", AccountID: "chk", TransferAccountID: "loan", Date: date(time.March, 5), Desc: "Car payment", Amount: money.New(-400*env.unit, env.cur), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tr-in", AccountID: "loan", TransferAccountID: "chk", Date: date(time.March, 5), Desc: "Car payment", Amount: env.amt(400), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 }
 
 func assertUndoExact(t *testing.T, f *kerneltest.Fixture, api budgets.API, rec kernel.Receipt, beforeDump map[string]map[string]string, beforePage budgets.Page, view budgets.View) {
@@ -571,6 +572,7 @@ func checkTransferOverCoverAndUndo(t *testing.T) {
 		domain.Transaction{ID: "tr-out", AccountID: "chk", TransferAccountID: "loan", Date: date(time.March, 5), Desc: "Car payment", Amount: usd(-60000), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tr-in", AccountID: "loan", TransferAccountID: "chk", Date: date(time.March, 5), Desc: "Car payment", Amount: usd(60000), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 	view := budgets.View{}
 	beforeDump, beforePage := f.Store.Dump(), page(t, api, view)
 	whyBefore, err := api.Why(t.Context(), "transport", time.Time{})

@@ -43,6 +43,7 @@ type Debts struct {
 	balancesErr  error
 	bills        repay.Household
 	dueDates     DueDates
+	links        []domain.TxnLink
 	transactions []domain.Transaction
 	accounts     []domain.Account
 	items        []domain.Recurring
@@ -102,7 +103,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	if err != nil {
 		return nil, err
 	}
-	d.bills.Refunds = repay.Refunds(links)
+	d.links, d.bills.Refunds = links, repay.Refunds(links)
 	if !shared {
 		if items, err = Recurring(r); err != nil {
 			return nil, err

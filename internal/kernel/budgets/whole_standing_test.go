@@ -243,6 +243,7 @@ func TestWholeStandingAndBy(t *testing.T) {
 			if len(tc.recurring) > 0 {
 				kerneltest.Seed(t, f, kernel.Recurring, tc.recurring...)
 			}
+			billsPaid(t, f)
 			p := page(t, api, monthView(time.March, ""))
 			if p.Whole == nil {
 				t.Fatal("expected Whole summary")

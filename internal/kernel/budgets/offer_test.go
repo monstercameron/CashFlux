@@ -86,6 +86,7 @@ func TestCoverOffer(t *testing.T) {
 		saving("pot", 9000), domain.Budget{ID: "paris", Limit: money.New(5000, "EUR")}, domain.Budget{ID: "zloty", Limit: money.New(1, "PLN")})
 	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 2), 13800), spend("2", "fun", date(3, 2), 5200), spend("3", "rent", date(3, 2), 12000), spend("4", "tight", date(3, 17), 2500))
 	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 2), 12000), due("kids", date(3, 28), 1000))
+	billsPaid(t, f)
 	for _, tt := range []struct {
 		name           string
 		ask            budgets.CoverAsk

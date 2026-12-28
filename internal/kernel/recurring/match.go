@@ -12,18 +12,22 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
-// A payment arrives near its due date, so only due dates from matchBefore days ago until
-// matchAhead days from now are looked at.
+// Due dates from matchBefore days ago until matchAhead days from now are looked at, and older ones that are open,
+// up to longestOpen days ago.
 const (
 	matchBefore = 45
-	matchAhead  = 10
+	matchAhead  = 31
+	longestOpen = 366
 )
 
 // refusedKey is where the pairs that somebody took apart are stored: a JSON list of occurrence and
@@ -41,7 +45,7 @@ func matchChanged(tx *kernel.Tx) error {
 		return err
 	}
 	if !slices.ContainsFunc(deltas, func(d kernel.Delta[domain.Transaction]) bool {
-		return d.After != nil && canPay(*d.After)
+		return d.After != nil && (canPay(*d.After) || canPayFromTransfer(*d.After))
 	}) {
 		return nil
 	}
@@ -54,7 +58,12 @@ func canPay(t domain.Transaction) bool {
 	return t.Amount.IsNegative() && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Source != domain.TxnSourceRecurring
 }
 
-// match links every payment that can only belong to one due date to it.
+// canPayFromTransfer is canPay for money that went to another account of the household.
+func canPayFromTransfer(t domain.Transaction) bool {
+	return t.IsTransfer() && t.Amount.IsNegative() && t.Source != domain.TxnSourceRecurring
+}
+
+// match links every payment that can only belong to one due date to it, by billmatch.Assign.
 func match(tx *kernel.Tx) error {
 	items, err := kernelread.Recurring(tx)
 	if err != nil || len(items) == 0 {
@@ -73,23 +82,72 @@ func match(tx *kernel.Tx) error {
 	if err != nil || len(open) == 0 {
 		return err
 	}
-	from, to := reach(open)
-	var payments []billmatch.Txn
-	if err := kernel.Each(tx, kernel.Transactions, func(t domain.Transaction) error {
-		if canPay(t) && !t.Date.Before(from) && !t.Date.After(to) {
-			payments = append(payments, billmatch.Txn{ID: t.ID, Date: t.Date, Payee: names.Resolve(cmp.Or(t.Payee, t.Desc)),
-				CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency})
-		}
-		return nil
-	}); err != nil {
+	payments, err := paymentsFor(tx, open, names, items)
+	if err != nil {
 		return err
 	}
-	for _, m := range billmatch.AutoMatches(open, payments, known.Matched) {
+	for _, m := range billmatch.Assign(open, payments, known.Matched, tx.Today()) {
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// paymentsFor returns the transactions of the days around the due dates that can be a payment of one.
+func paymentsFor(tx *kernel.Tx, open []billmatch.Occurrence, names *payeealias.Resolver, items []domain.Recurring) ([]billmatch.Txn, error) {
+	from, to := reach(open)
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]domain.Account, len(accounts))
+	for _, account := range accounts {
+		byID[account.ID] = account
+	}
+	items = slices.DeleteFunc(slices.Clone(items), func(item domain.Recurring) bool {
+		return !item.Amount.IsNegative() || paysFollowedDebt(item, accounts)
+	})
+	all, err := kernel.List(tx, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	var out []billmatch.Txn
+	for _, t := range all {
+		if t.Date.Before(from) || t.Date.After(to) {
+			continue
+		}
+		payment := billmatch.Txn{ID: t.ID, Date: t.Date, CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency}
+		switch {
+		case canPay(t):
+			payment.Payee = names.Resolve(cmp.Or(t.Payee, t.Desc))
+		case canPayFromTransfer(t):
+			payment.Transfer = true
+			code := ""
+			for _, item := range items {
+				if pays, _ := txnclassify.TransferPays(item, t, byID); pays {
+					payment.Pays, code = append(payment.Pays, item.ID), item.Amount.Currency
+				}
+			}
+			if len(payment.Pays) == 0 {
+				continue
+			}
+			if leg, ok := budgeting.ArrivingLeg(t, all); ok && code != t.Amount.Currency && code == leg.Amount.Currency {
+				payment.AmountMinor, payment.Currency = -leg.Amount.Amount, code
+			}
+		default:
+			continue
+		}
+		out = append(out, payment)
+	}
+	return out, nil
+}
+
+// paysFollowedDebt reports whether a bill pays a debt that asks for a payment itself. Which due date money that
+// goes there is for is up to the debt: see repay.Household.
+func paysFollowedDebt(item domain.Recurring, accounts []domain.Account) bool {
+	debt, ok := txnclassify.DebtPaidBy(item, accounts)
+	return ok && debt.DueDayOfMonth > 0 && !debt.MinPayment.IsZero()
 }
 
 // reach returns the earliest and latest instants on which a payment can fall within
@@ -137,9 +195,14 @@ func madeFrom(tx *kernel.Tx, item domain.Recurring, transactionID string) error 
 	return kernel.Put(tx, kernel.TxnLinks, matched(item.ID, nearestDue(item, dateutil.CalendarDayUTC(payment.Date)), transactionID, tx.Now()))
 }
 
-// openDates returns the due dates of bills around today that the app has not booked.
+// openDates returns the due dates of bills around today and those that are open since longer, each with what is
+// known about it.
 func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []domain.Recurring) ([]billmatch.Occurrence, error) {
 	refused, err := refusedPairs(tx)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
 	if err != nil {
 		return nil, err
 	}
@@ -149,21 +212,23 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 		if !item.Amount.IsNegative() {
 			continue
 		}
-		for _, p := range kernelread.ByDay(item).Payments(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
+		item = kernelread.ByDay(item)
+		from := today.AddDate(0, 0, -matchBefore)
+		if item.NextDue.Before(from) {
+			from = latest(item.NextDue, today.AddDate(0, 0, -longestOpen))
+		}
+		for _, p := range item.Payments(from, today.AddDate(0, 0, matchAhead)) {
 			due := p.Scheduled
 			size, err := item.AmountOn(due).AbsChecked()
 			if err != nil {
 				continue
 			}
-			booked, err := known.Booked(item.ID, due)
+			state, err := known.stateOf(item, due)
 			if err != nil {
 				return nil, err
 			}
-			if booked {
-				continue
-			}
 			occurrence := billmatch.Occurrence{RecurringID: item.ID, DueDate: due, Day: p.Day, Payee: names.Resolve(item.Label),
-				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}
+				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency, State: state, Apart: paysFollowedDebt(item, accounts)}
 			for _, pair := range refused {
 				if transactionID, ok := strings.CutPrefix(pair, billmatch.Key(item.ID, due)+"|"); ok {
 					occurrence.NotTxnIDs = append(occurrence.NotTxnIDs, transactionID)
@@ -173,6 +238,25 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 		}
 	}
 	return out, nil
+}
+
+// stateOf returns what is known about a due date besides its match.
+func (d dates) stateOf(item domain.Recurring, due time.Time) (billmatch.State, error) {
+	if at, marked := d.Marked[domain.OccurrenceKey(bills.RecurringBill(item.ID), due)]; marked && bills.Skipped(at) {
+		return billmatch.Skipped, nil
+	} else if booked, err := d.Booked(item.ID, due); err != nil || booked {
+		return billmatch.Booked, err
+	} else if marked || due.Before(item.NextDue) {
+		return billmatch.Dealt, nil
+	}
+	return billmatch.Open, nil
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func refusedPairs(r kernel.Reader) ([]string, error) {

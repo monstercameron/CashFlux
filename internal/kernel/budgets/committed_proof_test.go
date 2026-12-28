@@ -39,6 +39,7 @@ func seedCarPaymentHousehold(t *testing.T, txns []domain.Transaction) (*kernelte
 	)
 	if len(txns) > 0 {
 		kerneltest.Seed(t, f, kernel.Transactions, txns...)
+		billsPaid(t, f)
 	}
 	return f, api
 }

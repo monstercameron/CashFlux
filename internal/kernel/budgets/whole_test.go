@@ -33,6 +33,7 @@ func TestAllBudgetsAsOne(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 1), 100000), due("food", date(3, 25), 5000))
 	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "rent", date(3, 1), 100000), spend("2", "food", date(3, 5), 10000), spend("3", "fun", date(3, 6), 12000),
 		spend("4", "food", date(3, 28), 7777)) // entered for a later day
+	billsPaid(t, f)
 	w := wholeOf(t, api)
 	if w.Limit.Amount != usd(160000) || w.Spent.Amount != usd(122000) || w.Bills.Amount != usd(5000) || w.PerDay != usd(33000/14) {
 		t.Errorf("%+v", w)
@@ -75,6 +76,7 @@ func TestABillThatUsesItUp(t *testing.T) {
 	weekly.Cadence = domain.CadenceWeekly
 	kerneltest.Seed(t, f, kernel.Recurring, weekly)
 	kerneltest.Seed(t, f, kernel.Transactions, spend("2", "home", date(3, 6), 3000), spend("3", "home", date(3, 13), 3000))
+	billsPaid(t, f)
 	if w := wholeOf(t, api); w.Bills.Amount != usd(6000) || !w.RunsOut.Equal(date(3, 27)) {
 		t.Errorf("%+v", w)
 	}

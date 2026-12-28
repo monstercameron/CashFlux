@@ -199,6 +199,21 @@ type billPaid struct {
 	start               time.Time
 }
 
+// mostLate is how many days after its day the transfer that pays a bill is still looked for in a budget.
+const mostLate = 45
+
+// withOtherMonths returns the payments of a bill from start to before end, and after them, without payments, what
+// it asked for shortly before and after: a payment for another month can go out in these days.
+func withOtherMonths(r domain.Recurring, times []billTime, start, end time.Time) []billTime {
+	out := slices.Clone(times)
+	for _, near := range append(byAmount(r, start.AddDate(0, 0, -mostLate), end.AddDate(0, 1, 0)), billTime{bill: r}) {
+		if !slices.ContainsFunc(out, func(t billTime) bool { return t.bill.Amount == near.bill.Amount }) {
+			out = append(out, billTime{bill: near.bill})
+		}
+	}
+	return out
+}
+
 // payBill finds what was paid for a bill from start to before end, in the currency code.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
@@ -206,14 +221,16 @@ func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Tra
 	if end.After(start) {
 		out.payments = r.Payments(start, end.Add(-1))
 	}
-	for i := range out.times {
-		at, sent := &out.times[i], int64(0)
-		var err error
-		if at.paid, sent, err = claimPostedMatchesWithRates(budget, posted, claimed, byID, out.debt, at.bill, len(at.payments), start, end, code, rates); err == nil {
+	for i, at := range withOtherMonths(r, out.times, start, end) {
+		paid, sent, err := claimPostedMatchesWithRates(budget, posted, claimed, byID, out.debt, at.bill, len(at.payments), start, end, code, rates)
+		if err == nil {
 			out.byTransfer, err = money.Add(out.byTransfer, sent)
 		}
 		if err != nil {
 			return out, err
+		}
+		if i < len(out.times) {
+			out.times[i].paid = paid
 		}
 	}
 	if out.debt.id == "" {
@@ -261,10 +278,34 @@ func (p billPaid) item(r domain.Recurring, code string) CommittedItem {
 	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(p.byTransfer, code), Due: due}
 }
 
-// open returns what is still to be paid of the bill in these days, and the first day on which something is.
-// The answer of ask counts for the payment of a debt, because it knows also what was paid early or late. For
-// other bills it knows what somebody has marked, and the payments that were found here say the rest.
-func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, code string, rates currency.Rates, ask StillDue) (int64, time.Time, error) {
+// open returns what is still to be paid of the bill in these days, and the first day on which something is. ask
+// has the answer, because it knows which due date every payment was for, also one that came late or early. Without
+// it only the payments of these days are known.
+func (p billPaid) open(r domain.Recurring, code string, rates currency.Rates, ask StillDue) (int64, time.Time, error) {
+	if ask == nil {
+		return p.openWithin(r, code, rates)
+	}
+	total, first := int64(0), time.Time{}
+	for _, payment := range p.payments {
+		rest, err := ask(r, payment)
+		if err == nil {
+			rest, err = rates.Convert(rest, code)
+		}
+		if err == nil {
+			total, err = money.Add(total, rest.Amount)
+		}
+		if err != nil {
+			return 0, time.Time{}, fmt.Errorf("still to pay of recurring %q: %w", r.ID, err)
+		}
+		if first.IsZero() && rest.IsPositive() {
+			first = payment.Day
+		}
+	}
+	return total, first, nil
+}
+
+// openWithin is open by the payments of these days alone.
+func (p billPaid) openWithin(r domain.Recurring, code string, rates currency.Rates) (int64, time.Time, error) {
 	whole, one, err := p.unpaid(code, rates)
 	if err != nil {
 		return 0, time.Time{}, err
@@ -285,39 +326,5 @@ func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []
 	if p.towards > 0 && own <= amountTolerance(one) {
 		own = 0
 	}
-	own = max(own, 0)
-	if ask == nil {
-		return own, day, nil
-	}
-	total, first := int64(0), time.Time{}
-	for _, payment := range p.payments {
-		rest, err := ask(r, payment)
-		if err == nil {
-			rest, err = rates.Convert(rest, code)
-		}
-		if err == nil {
-			total, err = money.Add(total, rest.Amount)
-		}
-		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("still to pay of recurring %q: %w", r.ID, err)
-		}
-		if first.IsZero() && rest.IsPositive() {
-			first = payment.Day
-		}
-	}
-	if own < total && !p.debt.standsFor(r, bills, accounts, rates, p.payments[0].Scheduled) {
-		return own, day, nil
-	}
-	return total, first, nil
-}
-
-// standsFor reports whether Bills shows the bill as the payment of the debt in the month of a due date, so
-// that StillDue knows all that was paid for it.
-func (d debtBill) standsFor(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, rates currency.Rates, due time.Time) bool {
-	debt, ok := domain.AccountByID(accounts, d.id)
-	if d.id == "" || !ok {
-		return false
-	}
-	item, ok := (repay.Household{Accounts: accounts, Items: bills, Rates: rates}).ItemIn(debt, due)
-	return ok && item.ID == r.ID
+	return max(own, 0), day, nil
 }

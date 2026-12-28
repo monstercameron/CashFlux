@@ -183,13 +183,14 @@ func TestStandingCoverPassesAccountsToIgnoreSavingsTransfers(t *testing.T) {
 		domain.Account{ID: "sav-sc", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OwnerID: budgets.Shared},
 	)
 	kerneltest.Seed(t, f, kernel.Recurring,
-		domain.Recurring{ID: "rec-club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 28), AccountID: "chk-sc", CategoryID: "fun"},
+		domain.Recurring{ID: "rec-club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 10), AccountID: "chk-sc", CategoryID: "fun"},
 	)
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "tx-club-exp", AccountID: "chk-sc", CategoryID: "fun", Date: date(time.March, 10), Desc: "Card charge", Amount: usd(-6000)},
 		domain.Transaction{ID: "tx-club-sav-out", AccountID: "chk-sc", TransferAccountID: "sav-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(-6000)},
 		domain.Transaction{ID: "tx-club-sav-in", AccountID: "sav-sc", TransferAccountID: "chk-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(6000)},
 	)
+	billsPaid(t, f)
 	// On the Budgets page, fun-budget has $100 limit - $60 expense = $40 free (the savings transfer is not a loan payment).
 	p := page(t, api, budgets.View{})
 	if fun := line(t, p, "fun-budget"); fun.Free.Amount != 4000 {

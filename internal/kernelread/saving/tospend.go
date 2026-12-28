@@ -72,7 +72,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 		AllAccounts:  b.Accounts,
 		Transactions: b.Transactions,
 		Recurring:    b.Items,
-		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today,
+		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Entered: b.entered, Rates: b.Rates, Today: b.Today,
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
 	var err error

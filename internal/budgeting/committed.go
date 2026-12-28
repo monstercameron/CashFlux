@@ -4,10 +4,7 @@ package budgeting
 
 import (
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -115,7 +112,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		if len(paid.payments) == 0 {
 			continue
 		}
-		amount, due, err := paid.open(r, recurrings, accounts, cur, rates, ask)
+		amount, due, err := paid.open(r, cur, rates, ask)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -334,20 +331,18 @@ type postedMatch struct {
 }
 
 // claimPostedMatchesWithRates matches at most limit unclaimed posted
-// transactions to recurring schedule r, preferring description/label matches
+// expenses to recurring schedule r, preferring description/label matches
 // before falling back to same-category-and-amount matches (#138). Outgoing
 // transfer legs (e.g. checking → auto loan payments) also settle matching bills
 // when their amount is within tolerance, they satisfy account/destination rules,
 // and they explicitly or strictly identify the bill; their converted total is
 // returned in transferPaid so the budget keeps that money deducted from Free.
 // Transfers to the debt that the bill pays are not looked at here: debtBill.paidTo adds those up.
+// All transfers that pay the bill are matched, also one that is late or early and comes on top of the payment
+// of these days: all of that money left, and none of it is in the spending.
 // Each matched transaction index is marked claimed so one posting never clears
 // two bills.
 func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, accounts map[string]domain.Account, debt debtBill, r domain.Recurring, limit int, start, end time.Time, targetCurrency string, rates currency.Rates) (int, int64, error) {
-	if limit <= 0 {
-		return 0, 0, nil
-	}
-	labelNorm := normalizeBillText(r.Label)
 	var expenseLabelMatches []postedMatch
 	var transferLabelMatches []postedMatch
 	var expenseAmountMatches []postedMatch
@@ -360,10 +355,10 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			continue
 		}
 		if t.IsTransfer() {
-			if r.PaysAccountID != "" || debt.id != "" && t.TransferAccountID == debt.id {
-				continue // it went to something else, whatever it is called, or debt.paidTo has it
+			if debt.id != "" && t.TransferAccountID == debt.id || !ownsTransactionScope(budget, t) {
+				continue // debt.paidTo has it, or it is somebody else's
 			}
-			matched, byLabel := transferMatchesRecurring(budget, r, t, accounts, labelNorm)
+			matched, byLabel := txnclassify.TransferPays(r, t, accounts)
 			if !matched {
 				continue
 			}
@@ -407,7 +402,7 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			continue
 		}
 		m := postedMatch{index: i}
-		if matchesBillLabel(labelNorm, t) {
+		if txnclassify.HasNameOf(t, r) {
 			expenseLabelMatches = append(expenseLabelMatches, m)
 		} else {
 			expenseAmountMatches = append(expenseAmountMatches, m)
@@ -421,8 +416,8 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 	count := 0
 	var transferPaid int64
 	for _, m := range candidates {
-		if count >= limit {
-			break
+		if count >= limit && !m.isTransfer {
+			continue
 		}
 		if m.isTransfer {
 			converted, err := rates.Convert(m.amount, targetCurrency)
@@ -439,87 +434,5 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 		}
 		count++
 	}
-	return count, transferPaid, nil
-}
-
-func normalizeBillText(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
-}
-
-// containsWholePhrase reports whether haystack contains needle as a complete
-// phrase on word boundaries, never matching a short transaction text against a
-// longer bill label in reverse.
-func containsWholePhrase(haystack, needle string) bool {
-	if needle == "" || len(haystack) < len(needle) {
-		return false
-	}
-	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
-	startRune, _ := utf8.DecodeRuneInString(needle)
-	endRune, _ := utf8.DecodeLastRuneInString(needle)
-	needLeft := isWord(startRune)
-	needRight := isWord(endRune)
-	for off := 0; off <= len(haystack)-len(needle); {
-		idx := strings.Index(haystack[off:], needle)
-		if idx < 0 {
-			return false
-		}
-		pos := off + idx
-		leftOK := !needLeft || pos == 0
-		if !leftOK {
-			prev, _ := utf8.DecodeLastRuneInString(haystack[:pos])
-			leftOK = !isWord(prev)
-		}
-		end := pos + len(needle)
-		rightOK := !needRight || end == len(haystack)
-		if !rightOK {
-			next, _ := utf8.DecodeRuneInString(haystack[end:])
-			rightOK = !isWord(next)
-		}
-		if leftOK && rightOK {
-			return true
-		}
-		_, size := utf8.DecodeRuneInString(haystack[pos:])
-		off = pos + size
-	}
-	return false
-}
-
-func matchesBillLabel(labelNorm string, t domain.Transaction) bool {
-	if labelNorm == "" {
-		return false
-	}
-	for _, field := range []string{t.Note, t.Desc, t.Payee} {
-		if containsWholePhrase(normalizeBillText(field), labelNorm) {
-			return true
-		}
-	}
-	return false
-}
-
-func transferMatchesRecurring(budget domain.Budget, r domain.Recurring, t domain.Transaction, accounts map[string]domain.Account, labelNorm string) (matched, byLabel bool) {
-	if !t.IsTransfer() || !t.Amount.IsNegative() || !t.CountsInReports() {
-		return false, false
-	}
-	if !ownsTransactionScope(budget, t) {
-		return false, false
-	}
-	if r.AccountID != "" && t.AccountID != r.AccountID && t.TransferAccountID != r.AccountID && t.BillAccountID != r.AccountID {
-		return false, false
-	}
-	if t.BillAccountID != "" && t.BillAccountID != t.TransferAccountID && t.BillAccountID != r.AccountID {
-		return false, false
-	}
-	labelMatch := matchesBillLabel(labelNorm, t)
-	explicitCategory := r.CategoryID != "" && t.CategoryID == r.CategoryID
-	explicitBillLink := t.BillAccountID != "" && ((r.AccountID != "" && t.BillAccountID == r.AccountID) || (t.BillAccountID == t.TransferAccountID && labelMatch))
-	if dest, ok := accounts[t.TransferAccountID]; ok && !dest.IsLiability() && !explicitCategory && !explicitBillLink {
-		return false, false
-	}
-	if labelMatch {
-		return true, true
-	}
-	if explicitCategory || explicitBillLink {
-		return true, false
-	}
-	return false, false
+	return min(count, limit), transferPaid, nil
 }

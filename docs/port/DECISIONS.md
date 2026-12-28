@@ -116,6 +116,14 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Imports, the old screens:** an exception to rule 1. `internal/screens/documents*.go`, `import_*.go` and `receipt_split_flow.go`, with `appstate.StageCSV`, `Stage` and their commits, still import on their own. The kernel works on a review that is saved, which these screens do not have, so switching them would mean rebuilding pages that go away. They are deleted in the same commit that puts the new page in their place. Until then `internal/kernel/apphost/oldimport_test.go` checks that a file that went through one of them is not booked again by the other.
 - **Investments:** custom charts belong to Studio, index and targets to the household's data.
 - **Loans:** an account can say which part of a payment is taxes and insurance; that part never lowers the debt.
+- **Which due date a payment of any other bill is for** (`billmatch.Assign`, the one function; Bills links the payment, and `kernelread.StillDue`
+  tells it to Budgets and Flex): a payment pays one due date. Within four days of one it is for that one. Any other pays the oldest one that is open,
+  however late, and when all before it are known to be paid, the next one, never one further ahead and at most a month early. For that it needs the name
+  of the bill and about its amount: a shop of the same category is not enough. When the due date before it was marked by hand, was booked by the app or
+  is from before the bill was kept, an early payment can be the one for that, and is left to a person, and so is one that fits two bills. A part of a
+  bill pays nothing. Money that goes to another account of the household pays a bill by `txnclassify.TransferPays`, for Bills and Budgets alike.
+- **A bill whose payment is entered for a later day** is settled, because nobody has to act, but its money is still there: until that day it comes off
+  "You can spend" with the open bills, on the day of the payment (`Debts.Entered`), and its budget holds it back.
 - **Which due date a payment of a debt is for** (`internal/repay`, `assigning`, the one function; `formal/recurring/Rest.tla` and `LoanPages.lean`): the
   oldest first. Once a due date is paid, what comes next belongs to the next one, never further ahead; what the payment that completed it is too much
   is something extra on the debt. Of the payments of one day the largest counts first. A card waits until the next statement is closed.

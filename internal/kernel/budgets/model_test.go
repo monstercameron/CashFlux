@@ -76,6 +76,7 @@ func TestWholePerDayAndPaceRespectPaidByTransfer(t *testing.T) {
 		domain.Transaction{ID: "tx-cp-out", AccountID: "chk", TransferAccountID: "car-p", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(-48000), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-cp-in", AccountID: "car-p", TransferAccountID: "chk", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(48000), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 
 	page, err := api.Page(t.Context(), dec)
 	if err != nil {
@@ -499,6 +500,7 @@ func openBudgetModelDevice(t *testing.T) *budgetDevice {
 		domain.Transaction{ID: "tx-a-out", AccountID: "chk", TransferAccountID: "loan-a", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-modelPaidByTransfer[modelBudgetA]), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-a-in", AccountID: "loan-a", TransferAccountID: "chk", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(modelPaidByTransfer[modelBudgetA]), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 	return &budgetDevice{Fixture: f, api: api}
 }
 

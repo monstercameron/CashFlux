@@ -13,7 +13,8 @@ import (
 )
 
 // StillDue answers what is still to be paid of a bill as Bills and Home do. It reads the debts when it is
-// asked first. now is the kernel's clock, and r has to be the one of the question that is being answered.
+// asked first. now is the kernel's clock, and r has to be the one of the question that is being answered. A payment
+// that is entered for a later day has not been made yet.
 func StillDue(r kernel.Reader, now time.Time) budgeting.StillDue {
 	var debts *Debts
 	return func(bill domain.Recurring, payment domain.Payment) (money.Money, error) {
@@ -23,21 +24,21 @@ func StillDue(r kernel.Reader, now time.Time) budgeting.StillDue {
 				return money.Money{}, err
 			}
 		}
-		return StillDueIn(debts.Payable().Settled, debts.Payable().Rest)(bill, payment)
-	}
-}
-
-// StillDueIn is StillDue for somebody who has the bills already.
-func StillDueIn(settled bills.Settled, rest bills.Rest) budgeting.StillDue {
-	return func(bill domain.Recurring, payment domain.Payment) (money.Money, error) {
 		whole, err := bill.AmountOn(payment.Scheduled).AbsChecked()
 		if err != nil {
 			return money.Money{}, err
 		}
 		due := bills.Bill{AccountID: bills.RecurringBill(bill.ID), Name: bill.Label, Amount: whole, DueDate: payment.Day, Scheduled: payment.Scheduled}
-		if done, err := settled(due.AccountID, due.Named()); err != nil || done {
-			return money.Zero(whole.Currency), err
+		done, err := debts.bills.Settled(due.AccountID, due.Named())
+		if err != nil {
+			return money.Money{}, err
 		}
-		return rest(due)
+		if !done {
+			return debts.bills.Rest(due)
+		}
+		if later, err := debts.dueDates.paidLater(due.AccountID, due.Named(), now); err != nil || later {
+			return whole, err
+		}
+		return money.Zero(whole.Currency), nil
 	}
 }

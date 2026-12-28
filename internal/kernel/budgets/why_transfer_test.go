@@ -46,6 +46,7 @@ func seedTransferOverHousehold(t *testing.T, day time.Time, limitAmt, spendAmt i
 			},
 		)
 	}
+	billsPaid(t, f)
 	return f, api
 }
 

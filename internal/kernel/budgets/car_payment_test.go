@@ -38,6 +38,7 @@ func TestCarLoanTransferPaymentsClearBudgetCommittedHoldback(t *testing.T) {
 		domain.Transaction{ID: "tx-cp-out", AccountID: "chk", TransferAccountID: "car-p", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(-48000), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-cp-in", AccountID: "car-p", TransferAccountID: "chk", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(48000), Source: domain.TxnSourceRecurring},
 	)
+	billsPaid(t, f)
 	page, err := api.Page(t.Context(), budgets.View{
 		From: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
 		To:   time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
@@ -354,6 +355,7 @@ func TestTransferPaidBillStandingNeverBlamesBills(t *testing.T) {
 			domain.Transaction{ID: "tx-out", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-30000), Source: domain.TxnSourceRecurring},
 			domain.Transaction{ID: "tx-in", AccountID: "loan", TransferAccountID: "chk", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(30000), Source: domain.TxnSourceRecurring},
 		)
+		billsPaid(t, f)
 		p := page(t, api, dec)
 		line := p.Budgets[0]
 		if line.Standing != budgets.UsedUp {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -55,7 +56,9 @@ type Book struct {
 	free              map[string]Account
 	// owed are the bills until the end of the month, and asks are the debts that goals look like.
 	owed safespend.Owed
-	asks map[string]domain.Account
+	// entered are the bills whose payment is entered for a later day.
+	entered []bills.Bill
+	asks    map[string]domain.Account
 }
 
 // Account is an account that can hold money for goals.
@@ -168,11 +171,12 @@ func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.D
 		return err
 	}
 	b.SetBalances(b.balances)
-	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today}
-	if b.owed, err = bills.Owed(); err != nil {
+	b.entered = debts.Entered()
+	owing := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Entered: b.entered, Rates: b.Rates, Today: b.Today}
+	if b.owed, err = owing.Owed(); err != nil {
 		return err
 	}
-	if b.owed.Each, err = bills.EachMonth(); err != nil {
+	if b.owed.Each, err = owing.EachMonth(); err != nil {
 		return err
 	}
 	return b.goals()

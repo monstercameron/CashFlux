@@ -27,6 +27,7 @@ func TestABillThatIsPaidLaterIsStillToBePaid(t *testing.T) {
 	insurance.ID, insurance.Label, insurance.Cadence, insurance.SmoothIntoBudgets = "insurance", "insurance", domain.CadenceYearly, true
 	kerneltest.Seed(t, f, kernel.Recurring, rent, insurance)
 	kerneltest.Seed(t, f, kernel.Transactions, paid("shop", 5, 20000), paid("rent", 28, 150000), paid("insurance", 30, 120000))
+	billsPaid(t, f)
 	for _, tt := range []struct {
 		today              int
 		spent, bills, free int64

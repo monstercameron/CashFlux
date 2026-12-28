@@ -81,6 +81,8 @@ type Data struct {
 	Rest bills.Rest
 	// Behind knows the payments of debts that were due and are open. Without it there are none.
 	Behind bills.Behind
+	// Entered are the bills whose payment is entered for a later day; see safespend.Household.
+	Entered []bills.Bill
 	// Categories are the household's category tree — needed by variables that
 	// evaluate budgets with sub-category rollup (the health_* factor atoms).
 	Categories   []domain.Category

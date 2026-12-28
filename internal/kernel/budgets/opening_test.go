@@ -79,6 +79,7 @@ func TestStandings(t *testing.T) {
 	putAside(t, f, "reached", date(3, 2), 12000)
 	putAside(t, f, "saving", date(2, 3), 4000)
 	kerneltest.Seed(t, f, kernel.Recurring, due("bills", date(3, 25), 4500), due("reserved", date(3, 28), 6000), due("untouched", date(3, 28), 10000), due("near", date(3, 2), 8000), due("empty", date(3, 2), 10000))
+	billsPaid(t, f)
 	type row struct {
 		id       string
 		standing budgets.Standing

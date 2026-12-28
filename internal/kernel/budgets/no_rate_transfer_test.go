@@ -40,6 +40,7 @@ func TestATransferWithoutARateThatPaysABill(t *testing.T) {
 			kerneltest.Seed(t, f, kernel.Transactions,
 				domain.Transaction{ID: "out", AccountID: "francs", TransferAccountID: "car", Date: date(time.March, 10), Amount: money.New(-50000, "CHF")},
 				domain.Transaction{ID: "in", AccountID: "car", TransferAccountID: "francs", Date: date(time.March, 10), Amount: test.arrives})
+			billsPaid(t, f)
 
 			got := page(t, api, monthView(time.March, ""))
 			for _, line := range got.Budgets {
