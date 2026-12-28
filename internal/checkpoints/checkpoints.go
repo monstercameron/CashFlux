@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // dayStart truncates a time to the start of its calendar day in its own location,
@@ -115,11 +114,6 @@ func BalanceMinorAt(acc domain.Account, txns []domain.Transaction, anchors []dom
 		return anchor.BalanceMinor + txnDeltaMinor(txns, acc.ID, anchor.AsOf, day)
 	}
 	return ledgerFoldMinor(acc, txns, day)
-}
-
-// BalanceAt returns BalanceMinorAt as a money.Money in the account's currency.
-func BalanceAt(acc domain.Account, txns []domain.Transaction, anchors []domain.BalanceSnapshot, day time.Time) money.Money {
-	return money.Money{Amount: BalanceMinorAt(acc, txns, anchors, day), Currency: acc.Currency}
 }
 
 // Point is one dated sample of an account's anchored balance series.
