@@ -130,6 +130,14 @@ func (b *Book) interestOn(day time.Time) (int64, error) {
 	return InterestAt(owed, rates)
 }
 
+// FreeWith reports whether a payment on a day costs no interest with the terms of another state of the loan.
+func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
+	then := *b
+	then.Account = terms
+	amount, err := then.interestOn(day)
+	return amount <= 0, err
+}
+
 // charge returns what the interest of a payment on a day is worked out from: what was owed, and the yearly rate of each
 // month that it is charged for, with its own as the last. A month in which nothing was paid has the rate of the loan's due
 // date, whatever bill pays it, so that a changed bill changes no interest.

@@ -287,7 +287,7 @@ type takenBack struct {
 }
 
 // back sorts what an Undo does to a loan. A payment that comes back to a month which never had a share is one
-// from before shares were booked, and gets none. A share that goes on its own is one that a person deletes again, and
+// from before shares were booked, and gets none, unless its interest came to nothing by the terms of then. A share that goes on its own is one that a person deletes again, and
 // one that comes back on its own goes when its payment is gone by then.
 func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 	out := takenBack{months: map[string]bool{}}
@@ -325,6 +325,11 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 			return slices.Contains(ids, id) || since.Changed(kernel.RefOf(kernel.Transactions, id))
 		})
 	}
+	free, err := b.freeThen(tx, changes)
+	if err != nil {
+		return out, err
+	}
+	maps.Copy(shared, free)
 	for _, c := range changes {
 		row := cmp.Or(c.After, c.Before)
 		if share(row.ID) || !repay.AffectsShares(c) {
@@ -341,6 +346,29 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 			if _, paid := b.Anchor(month); !paid || had(month) {
 				out.months[month] = true
 			}
+		}
+	}
+	return out, nil
+}
+
+// freeThen returns the months of the payments that an Undo brings back which cost no interest by the terms that the loan
+// had before the change, as at a rate of zero.
+func (b book) freeThen(tx *kernel.Tx, changes []repay.Change) (map[string]bool, error) {
+	then, known, err := kernel.Earlier(tx, kernel.Accounts, b.Account.ID)
+	if err != nil || !known {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, c := range changes {
+		if c.Before != nil || !b.IsPayment(c.After) {
+			continue
+		}
+		free, err := b.FreeWith(then, c.After.Date)
+		if err != nil {
+			return nil, err
+		}
+		if free {
+			out[repay.MonthOf(c.After.Date)] = true
 		}
 	}
 	return out, nil

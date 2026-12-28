@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // noDeviceSettings is all that the settings need for an exchange rate.
@@ -365,6 +366,32 @@ func TestUndoOfAZeroRateBooksTheInterestOfThePaymentsSince(t *testing.T) {
 	}
 	if got, want := run(true), run(false); got != want {
 		t.Errorf("after the Undo:\n%s\nwithout the mistake:\n%s", got, want)
+	}
+}
+
+// A payment on a loan at 0 % is removed. Then somebody enters that it costs 6 % since April 1, and takes the removal back
+// from Activity: the payment of April 15 costs 40.00 on 8000.00, as when it was never removed, and that of March nothing.
+func TestAPaymentThatComesBackCostsTheRateOfNow(t *testing.T) {
+	run := func(removed bool) string {
+		c := newDebtHome(t, onDay(2026, 3, 15), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 9_000_00, 1_000_00, 0, 15)}})
+		c.send("chk", "car", dollars(1_000_00), onDay(2026, 3, 15))
+		c.on(onDay(2026, 4, 15)).send("chk", "car", dollars(1_000_00), onDay(2026, 4, 15))
+		var removal kernel.Receipt
+		if removed {
+			refs, err := c.h.Transactions.Refs(t.Context(), []string{transfer.RowID("hand2", "out")})
+			c.must(err)
+			removal, err = c.h.Transactions.Remove(t.Context(), refs)
+			c.must(err)
+		}
+		c.on(onDay(2026, 5, 2)).setTerms("car", "0.06", loans.RateChanged, onDay(2026, 4, 1))
+		if removed {
+			c.undoLater(removal)
+		}
+		return c.book("car")
+	}
+	got, want := run(true), run(false)
+	if got != want || !strings.Contains(want, "-4000") {
+		t.Errorf("after the Undo:\n%s\nwhen it was never removed:\n%s", got, want)
 	}
 }
 
