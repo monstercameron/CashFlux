@@ -17,6 +17,16 @@ import (
 // "recurring:" and the id of an item, or the id of an account with a minimum payment.
 type Settled func(billID string, due time.Time) (bool, error)
 
+// Bill reports whether a bill is settled under one of its Identities.
+func (s Settled) Bill(bill Bill) (bool, error) {
+	for _, id := range bill.Identities() {
+		if done, err := s(id, bill.Named()); done || err != nil {
+			return done, err
+		}
+	}
+	return false, nil
+}
+
 // Rest returns what is still to be paid of a bill that is open, when a part of it was paid already.
 type Rest func(bill Bill) (money.Money, error)
 
@@ -87,16 +97,9 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 	}
 	out := attachDebt(accounts, recurring, payers, late)
 	for _, bill := range OccurrencesWithin(accounts, recurring, today, until, rates) {
-		named := bill.Named()
-		done, err := settled(bill.AccountID, named)
+		done, err := settled.Bill(bill)
 		if err != nil {
 			return nil, err
-		}
-		if !done && bill.AnchorAccountID != "" && bill.AnchorAccountID != bill.AccountID {
-			done, err = settled(bill.AnchorAccountID, named)
-			if err != nil {
-				return nil, err
-			}
 		}
 		if !done {
 			out = append(out, bill)
@@ -151,21 +154,14 @@ func overdue(item domain.Recurring, anchor string, settled Settled, today, yeste
 	if item.Paused || item.Autopay || !item.Amount.IsNegative() || item.ID == "" || item.Label == "" || item.NextDue.IsZero() {
 		return Bill{}, false, nil
 	}
-	billID := RecurringBill(item.ID)
 	first, open := Bill{}, 0
 	for i, p := range byDay(item).OpenPayments(time.Time{}, yesterday) {
 		if i == maxOverdue {
 			break
 		}
-		done, err := settled(billID, p.Scheduled)
+		done, err := settled.Bill(Bill{AccountID: RecurringBill(item.ID), AnchorAccountID: anchor, DueDate: p.Scheduled})
 		if err != nil {
 			return Bill{}, false, err
-		}
-		if !done && anchor != "" && anchor != billID {
-			done, err = settled(anchor, p.Scheduled)
-			if err != nil {
-				return Bill{}, false, err
-			}
 		}
 		if !done {
 			if open++; open == 1 {
