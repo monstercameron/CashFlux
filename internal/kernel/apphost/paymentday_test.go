@@ -174,8 +174,11 @@ func agreeOnMissed(t *testing.T, app *appstate.App, host *Host, why string) (lat
 			}
 		}
 		for _, move := range cash.Moves {
-			if move.ItemID == account.ID && move.Overdue {
+			if move.ItemID == account.ID && move.Day.Before(now) {
 				says["Planning"] = append(says["Planning"], move.Amount.Amount)
+				if move.Overdue != (state == recurring.Overdue) {
+					t.Errorf("%s: %s is %s for Bills, and late for Planning: %v", why, account.Name, state, move.Overdue)
+				}
 			}
 		}
 		dueToday := bills.NextDue(account.DueDayOfMonth, now).Equal(now)
