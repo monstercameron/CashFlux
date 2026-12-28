@@ -23,11 +23,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// TestRandomBillsAreOpenOnEveryPageAlike makes households with bills for weeks, two weeks and months, and pays them
-// on their day, early, late, twice, two at once, in parts and for a day to come, marks them, skips them, books them
-// on Bills, and corrects or deletes payments. After every step no money for a bill lies unused while the bill is
+// TestRandomBillsAreOpenOnEveryPageAlike makes households with bills for weeks, two weeks and months, some in euros,
+// charged to a card, collected by the biller or booked by the app, and pays them on their day, early, late, twice, two at once, in parts and for a day to come, marks them, skips them, moves them,
+// changes what they ask for, books them on Bills, and corrects or deletes payments. After every step no money for a bill lies unused while the bill is
 // open, and Bills, Budgets, Home and Planning say the same of what is open, with each of the four methods. Undo and
 // Redo of each step bring back every record.
 //
@@ -44,7 +45,7 @@ func TestRandomBillsAreOpenOnEveryPageAlike(t *testing.T) {
 	for seed := first; seed < first+count && !t.Failed(); seed++ {
 		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) { newBillHome(t, seed, seen).run(14) })
 	}
-	for _, what := range []string{"on its day", "early", "late", "two at once", "a part", "a day to come", "Pay", "MarkPaid", "Skip", "deleted", "corrected", "overdue", "entered"} {
+	for _, what := range []string{"on its day", "early", "late", "two at once", "a part", "a day to come", "Pay", "MarkPaid", "Skip", "deleted", "corrected", "moved", "another amount", "collected", "books itself", "on a card", "in euros", "overdue", "entered"} {
 		if !t.Failed() && count >= 12 && seen[what] == 0 {
 			t.Errorf("no household had: %s", what)
 		}
@@ -77,9 +78,18 @@ func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 	h.must(err)
 	cadences := []domain.RecurringCadence{domain.CadenceMonthly, domain.CadenceMonthly, domain.CadenceWeekly, domain.CadenceBiweekly}
 	h.do(func(tx *kernel.Tx) error {
-		for _, id := range []string{"checking", "wallet"} {
-			if err := kernel.Put(tx, kernel.Accounts, domain.Account{ID: id, Name: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
-				OpeningBalance: usd(40_000_00)}); err != nil {
+		euro, err := money.NewRate(125, 100)
+		if err == nil {
+			err = kernel.PutSettings(tx, store.Settings{BaseCurrency: "USD", FXRates: map[string]money.Rate{"EUR": euro}})
+		}
+		if err != nil {
+			return err
+		}
+		for _, a := range []domain.Account{{ID: "checking", Type: domain.TypeChecking, Class: domain.ClassAsset, OpeningBalance: usd(40_000_00)},
+			{ID: "euros", Type: domain.TypeChecking, Class: domain.ClassAsset, OpeningBalance: money.New(40_000_00, "EUR")},
+			{ID: "card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, OpeningBalance: usd(0)}} {
+			a.Name, a.OwnerID, a.Scope, a.Currency = a.ID, domain.GroupOwnerID, domain.ScopeShared, a.OpeningBalance.Currency
+			if err := kernel.Put(tx, kernel.Accounts, a); err != nil {
 				return err
 			}
 		}
@@ -95,8 +105,21 @@ func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 			}
 			bill := domain.Recurring{ID: name, Label: name, Amount: usd(-[]int64{1200_00, 45_00, 80_00, 150_00}[i]), Cadence: cadences[h.random.IntN(4)], NextDue: in2026(time.September, 1+h.random.IntN(30)),
 				AccountID: "checking", CategoryID: category, CreatedAt: h.now}
-			if i == 0 {
+			switch kind := h.random.IntN(8); {
+			case i == 0:
 				bill.Cadence = domain.CadenceMonthly
+			case kind == 0:
+				bill.Autopay = true
+				h.seen["collected"]++
+			case kind == 1:
+				bill.Autopost = true
+				h.seen["books itself"]++
+			case kind == 2:
+				bill.AccountID = "card"
+				h.seen["on a card"]++
+			case kind == 3:
+				bill.AccountID, bill.Amount.Currency = "euros", "EUR"
+				h.seen["in euros"]++
 			}
 			h.bills = append(h.bills, bill)
 			if err := kernel.Put(tx, kernel.Recurring, bill); err != nil {
@@ -108,7 +131,7 @@ func newBillHome(t *testing.T, seed int, seen map[string]int) *billHome {
 	_, err = h.h.Budgets.SetFlexAmount(t.Context(), budgets.FlexAmount{Day: in2026(time.September, 1), Amount: usd(900_00), ForGood: true})
 	h.must(err)
 	for _, b := range h.bills {
-		h.story += fmt.Sprintf("\n%s of %v is due on %s, %s", b.Label, b.Amount, day(b.NextDue), b.Cadence)
+		h.story += fmt.Sprintf("\n%s of %v is due on %s, %s, from %s, collected %v, books itself %v", b.Label, b.Amount, day(b.NextDue), b.Cadence, b.AccountID, b.Autopay, b.Autopost)
 	}
 	return h
 }
@@ -172,16 +195,19 @@ func (h *billHome) run(steps int) {
 	}
 }
 
-// step does something with one bill.
+// step does something with one bill, by what it asks for at the moment.
 func (h *billHome) step() kernel.Receipt {
 	h.t.Helper()
 	ctx, today, bill := h.t.Context(), h.now.Truncate(24*time.Hour), h.bills[h.random.IntN(len(h.bills))]
+	now, err := kernel.Query(ctx, h.h.Kernel, func(r kernel.Reader) (domain.Recurring, error) { return kernel.Require(r, kernel.Recurring, bill.ID) })
+	h.must(err)
+	bill.Amount = now.Amount
 	did := func(what, format string, args ...any) {
 		h.seen[what]++
 		h.story += fmt.Sprintf("\n%s: ", day(h.now)) + fmt.Sprintf(format, args...)
 	}
 	asked := slices.DeleteFunc(h.asked(today.AddDate(0, 0, -60), today.AddDate(0, 0, 30)), func(d recurring.Due) bool { return d.ItemID != bill.ID || d.State == dues.Entered })
-	switch kind := h.random.IntN(16); {
+	switch kind := h.random.IntN(19); {
 	case kind < 7 && len(asked) > 0:
 		due := asked[h.random.IntN(min(2, len(asked)))]
 		schedule := due.Day
@@ -235,6 +261,24 @@ func (h *billHome) step() kernel.Receipt {
 	case kind == 10:
 		did("a part", "a part of %s paid today", bill.ID)
 		return h.pay(bill, bill.Amount.Amount/3/100*100, today)
+	case kind == 16:
+		detail, err := h.h.Recurring.Item(ctx, bill.ID)
+		h.must(err)
+		if m := detail.Movable; m != nil && m.To.After(m.From) {
+			to := m.From.AddDate(0, 0, h.random.IntN(1+int(m.To.Sub(m.From).Hours()/24)))
+			did("moved", "%s of %s moved to %s", bill.ID, day(m.Due), day(to))
+			receipt, err := h.h.Recurring.Move(ctx, bill.ID, m.Due, to)
+			h.must(err)
+			return receipt
+		}
+	case kind == 17:
+		form, err := h.h.Recurring.Form(ctx, bill.ID)
+		h.must(err)
+		form.Amount.Amount = form.Amount.Amount * int64(80+h.random.IntN(60)) / 100
+		did("another amount", "%s asks for %v from now on", bill.ID, form.Amount)
+		receipt, err := h.h.Recurring.Edit(ctx, form)
+		h.must(err)
+		return receipt
 	case kind == 11:
 		on := today.AddDate(0, 0, 1+h.random.IntN(20))
 		did("a day to come", "%s entered for %s", bill.ID, day(on))
@@ -259,7 +303,7 @@ func (h *billHome) pay(bill domain.Recurring, amount int64, days ...time.Time) k
 		for i, on := range days {
 			id := fmt.Sprintf("p%02d-%d", h.made, i)
 			h.paid = append(h.paid, id)
-			if err := kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: id, AccountID: "checking", CategoryID: bill.CategoryID, Desc: bill.Label, Payee: bill.Label, Date: on, Amount: usd(amount)}); err != nil {
+			if err := kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: id, AccountID: bill.AccountID, CategoryID: bill.CategoryID, Desc: bill.Label, Payee: bill.Label, Date: on, Amount: money.New(amount, bill.Amount.Currency)}); err != nil {
 				return err
 			}
 		}
@@ -368,9 +412,9 @@ func (h *billHome) home(today time.Time) {
 	open := int64(0)
 	for _, d := range bills.Forecast.Events {
 		h.seen[string(d.State)]++
-		line = append(line, fmt.Sprint(d.ItemID, " ", day(d.Day), " ", d.State == dues.Overdue, " ", d.Amount))
+		line = append(line, fmt.Sprint(d.ItemID, " ", day(d.Day), " ", d.State == dues.Overdue, " ", *d.Value))
 		if !d.Day.After(last) && (d.State != dues.Entered || forBill[d.TransactionID] != "") { // what is entered for no bill can still be moved
-			open -= d.Amount.Amount
+			open -= d.Value.Amount
 		}
 	}
 	if len(line) == 0 {
@@ -420,7 +464,7 @@ func (h *billHome) budgets(today time.Time, method budgets.Method) {
 			if c == "" {
 				continue
 			}
-			want[c] -= d.Amount.Amount
+			want[c] -= d.Value.Amount
 			days[c] = append(days[c], fmt.Sprint(d.ItemID, " ", day(d.Day), " ", d.State, " ", d.Amount))
 		}
 		page, err := h.h.Budgets.Page(h.t.Context(), budgets.View{From: from, To: to})
@@ -443,7 +487,7 @@ func (h *billHome) budgets(today time.Time, method budgets.Method) {
 			for _, d := range h.listed(from, to) {
 				entered = entered || d.State == dues.Entered || d.PaidOn.After(today) // it stands on the day of the payment
 				if category[d.ItemID] == f.CategoryID && d.State != dues.Skipped {
-					expected -= d.Amount.Amount
+					expected -= d.Value.Amount
 					all = append(all, fmt.Sprint(d.ItemID, " ", day(d.Day), " ", d.State, " ", d.Amount))
 				}
 			}
