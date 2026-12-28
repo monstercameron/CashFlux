@@ -61,6 +61,11 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 					out := make([]design.Placed, len(tiles))
 					for i, tile := range tiles {
 						out[i] = design.Placed{ID: tile.ID, Size: sizeOnWall(tile), Lines: roomFor(tile.Kind)}
+						if all, ok := batch.get(t); ok {
+							if shown, ok := all[tile.ID]; ok {
+								out[i].Room = shownRoom(brief(shown), alsoText(ctx, tile.Places) != "")
+							}
+						}
 					}
 					return out
 				},

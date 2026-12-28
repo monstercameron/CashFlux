@@ -40,6 +40,18 @@ type Placed struct {
 	// Lines is about how many lines of text its body is high. On a board with Near that much room is
 	// kept until the body is built, and on every board while the tile is Waiting.
 	Lines int
+	// Room says it more exactly for a body whose size is known before it is drawn. The zero Room is Lines.
+	Room TileRoom
+}
+
+// TileRoom is how many lines of text the body of a tile is high in a wide window, and on a phone.
+type TileRoom struct{ Wide, Narrow float64 }
+
+func (p Placed) room() TileRoom {
+	if p.Room == (TileRoom{}) {
+		return TileRoom{Wide: float64(p.Lines), Narrow: float64(p.Lines)}
+	}
+	return p.Room
 }
 
 // Tile is one view on a board: a title, one sentence that says what it means, and the evidence.
@@ -435,7 +447,7 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], f
 				return emptyTile(ctx, newest(o.Empty(rx.Untracked())))
 			})
 		}
-		return tileContent(ctx, board, o, place.Peek().Lines, forceShow)
+		return tileContent(ctx, board, o, place, forceShow)
 	}))...)
 }
 
@@ -463,7 +475,7 @@ func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.No
 	}})
 }
 
-func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceShow *rx.Signal[bool]) h.Node {
+func tileContent(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], forceShow *rx.Signal[bool]) h.Node {
 	var parts []h.Item
 	if o.Says != nil {
 		language := Tongue(ctx)
@@ -477,9 +489,9 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceS
 	if o.Body != nil {
 		body := o.Body
 		if board.Near {
-			body = func(ctx context.Context) h.Node { return whenNear(ctx, lines, forceShow, o.Body) }
+			body = func(ctx context.Context) h.Node { return whenNear(ctx, func(t *rx.Track) TileRoom { return place.Get(t).room() }, forceShow, o.Body) }
 		}
-		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), waitingRoom(o.Waiting, lines), body(ctx)))
+		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), waitingRoom(o.Waiting, place.Peek().Lines), body(ctx)))
 	}
 	return h.Fragment(parts...)
 }
