@@ -43,6 +43,13 @@ func TestDesktopBarTitleGivesGlyphOverhangRoom(t *testing.T) {
 	}
 }
 
+// The amount of a transfer without an account stood to the right of all other fields, beside an empty sign.
+func TestAFieldWithoutASignHasNoRoomForOne(t *testing.T) {
+	if rendered := strings.ReplaceAll(css.RenderGlobalCSS(oneLook()), " ", ""); !strings.Contains(rendered, "span:empty:has(+input){display:none}") {
+		t.Error("an empty sign before a field keeps its room")
+	}
+}
+
 func relativeLuminance(hex string) float64 {
 	hex = strings.TrimPrefix(hex, "#")
 	channel := func(i int) float64 {

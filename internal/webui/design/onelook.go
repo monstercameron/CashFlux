@@ -51,6 +51,10 @@ func oneLook() []css.GlobalRule {
 		css.Global(css.LayerWhen, "[data-notice]", css.Container(slimList, css.Decls("flex-wrap: wrap; gap: var(--fw-space-2xs); padding-inline: var(--fw-space-sm)"))),
 		css.Global(css.LayerWhen, "[data-notice] > div", css.Container(slimList, css.Decls("flex: 1 1 100%"))),
 
+		// An amount whose account nobody has chosen yet has no sign before it, and no room for one: its
+		// field begins where the others do.
+		css.Global(css.LayerWhen, "span:empty:has(+ input)", css.Decls("display: none")),
+
 		// Something that opens. The browser draws a triangle for one widget, and another one has a
 		// triangle that points down while it is closed (monstercameron/GoWebFrameWidgets#281).
 		css.Global(css.LayerWhen, "details > summary", css.Decls("display: flex; align-items: center; gap: var(--fw-space-2xs)")),
