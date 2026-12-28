@@ -351,8 +351,7 @@ func redoGoal(tx *kernel.Tx, c store.RecordChange, deleted map[string]deletedGoa
 		c.Before = was.own
 	}
 	if c.Before == nil {
-		// What waits for it comes by itself. A goal that an Undo brings back knows what it paid for.
-		after.Spent = slices.DeleteFunc(after.Spent, func(e domain.GoalSpending) bool { return e.Pending })
+		// A goal that an Undo brings back knows what it paid for. The purchases that it waits for come by themselves.
 		return goalbook.Create(tx, after)
 	}
 	if err := json.Unmarshal(c.Before, &before); err != nil {

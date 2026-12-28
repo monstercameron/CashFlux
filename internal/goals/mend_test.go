@@ -4,6 +4,8 @@ package goals
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -104,6 +106,84 @@ func TestMend(t *testing.T) {
 		if out, err := b.funds(9).Mend(nil, func(string) (*domain.Transaction, Refunds, error) { return nil, Refunds{}, nil }); err != nil || len(out.Goals) != 0 {
 			t.Errorf("a purchase that is gone: %v, %v", out, err)
 		}
+	})
+}
+
+// side is what a device has, to be compared with after a sync.
+func (b *book) side() Side {
+	all, by := slices.Clone(b.goals), map[string]*domain.Transaction{}
+	for id, c := range b.purchases {
+		by[id] = c.After
+	}
+	return Side{Goals: all, Transaction: func(id string) *domain.Transaction { return by[id] }}
+}
+
+// mendWith puts the purchases of other devices into the goals of b, compared with sides.
+func (b *book) mendWith(today int, others []*book, sides ...Side) {
+	b.t.Helper()
+	for _, other := range others {
+		maps.Copy(b.purchases, other.purchases)
+	}
+	var all []domain.Transaction
+	for _, id := range slices.Sorted(maps.Keys(b.purchases)) {
+		all = append(all, *b.purchases[id].After)
+	}
+	b.take(b.funds(today).Mend(all, func(id string) (*domain.Transaction, Refunds, error) {
+		return b.purchases[id].After, b.purchases[id].RefundsAfter, nil
+	}, sides...))
+}
+
+func TestMendComparesBothSides(t *testing.T) {
+	t.Run("a purchase that the goals do not know", func(t *testing.T) {
+		here, there := bookOf(t, carFund("fund", 500)), bookOf(t, carFund("fund", 500))
+		here.enter(5, boughtOn("mine", 200, 5), Refunds{})
+		there.enter(5, boughtOn("theirs", 100, 5), Refunds{})
+		mine := here.side()
+		here.mendWith(6, []*book{there}, mine, there.side())
+		here.holds("both are paid", 200)
+	})
+	t.Run("a purchase of two goals that came from two sides", func(t *testing.T) {
+		start := func() *book { return bookOf(t, carFund("one", 500), carFund("two", 500)) }
+		here, there := start(), start()
+		here.enter(5, boughtOn("a", 700, 5), Refunds{})
+		mine, theirs := here.side(), there.side()
+		here.goals[1] = there.goals[1] // the second goal is that of the device without the purchase
+		here.mendWith(6, nil, mine, theirs)
+		here.holds("the second one pays its part again", 0, 300)
+	})
+	// Both entered a purchase that the goal cannot pay with the other one. The one that a side paid comes before
+	// one that nobody paid, although its day is later.
+	t.Run("in the order in which goals paid", func(t *testing.T) {
+		here, there := bookOf(t, carFund("fund", 500)), bookOf(t, carFund("fund", 500))
+		here.enter(8, boughtOn("mine", 400, 8), Refunds{})
+		there.enter(8, boughtOn("another", 300, 2), Refunds{})
+		mine, theirs := here.side(), there.side()
+		here.goals = bookOf(t, carFund("fund", 500)).goals // both have to be paid again
+		here.mendWith(9, []*book{there}, mine, theirs)
+		if paid := here.goals[0].Spent; len(paid) == 0 || paid[0].TransactionID != "mine" || paid[0].Amount.Amount != 400 {
+			t.Errorf("paid %+v", paid)
+		}
+		here.holds("nothing is left", 0)
+	})
+	// Of 80 that came back, this goal got 50, because it was full or another one is gone. One device that did
+	// everything is right; between two, what the refund is worth counts.
+	t.Run("one side that did everything is right", func(t *testing.T) {
+		after := func(sides int, category string) *book {
+			b := bookOf(t, carFund("fund", 500))
+			bought := boughtOn("a", 200, 5)
+			b.enter(5, bought, Refunds{})
+			b.enter(6, bought, refundOf(bought, 80, 6))
+			b.goals[0].Spent[0].Returned[0].Amount.Amount, b.goals[0].CurrentAmount.Amount = 50, 350
+			had := b.side()
+			b.goals = slices.Clone(b.goals)
+			b.goals[0].Spent = slices.Clone(b.goals[0].Spent)
+			b.goals[0].Spent[0].CategoryID = category
+			b.mendWith(7, nil, slices.Repeat([]Side{had}, sides)...)
+			return b
+		}
+		after(1, "").holds("one side", 350)
+		after(1, "car").holds("one side, and two categories became one", 350)
+		after(2, "").holds("two sides", 380)
 	})
 }
 
