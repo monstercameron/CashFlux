@@ -109,7 +109,7 @@ func when(ctx context.Context, p reports.Page) string {
 	from := i18n.Str("from", design.Day(ctx, span.From, p.Today))
 	switch {
 	case span.Time.Kind == reports.Months:
-		return plural(ctx, "web.reports.when.months", span.Time.Months)
+		return design.Plural(ctx, "web.reports.when.months", span.Time.Months)
 	case span.Time.Kind == reports.AllDays:
 		return i18n.T(ctx, "web.reports.when.since", from)
 	case span.Days == 1:
@@ -134,7 +134,7 @@ func than(ctx context.Context, p reports.Page) string {
 		return i18n.T(ctx, "web.reports.than.year")
 	}
 	if p.RightBefore() {
-		return plural(ctx, "web.reports.than.days", p.Before.Days)
+		return design.Plural(ctx, "web.reports.than.days", p.Before.Days)
 	}
 	return i18n.T(ctx, "web.reports.than.dates", i18n.Str("from", design.Day(ctx, p.Before.From, p.Today)), i18n.Str("to", design.Day(ctx, p.Before.To, p.Today)))
 }

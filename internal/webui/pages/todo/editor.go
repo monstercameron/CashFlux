@@ -37,7 +37,7 @@ func (p *todo) form(ctx context.Context, open record) h.Node {
 			fields, save := p.editing(ctx, newest)
 			return fields, save, err
 		},
-		RemoveLabel: kit.Msg("web.todo.do.delete"), Removed: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.todo.did.deleted", removed.Tasks) }),
+		RemoveLabel: kit.Msg("web.todo.do.delete"), Removed: kit.Fn(func(*rx.Track) string { return design.Plural(ctx, "web.todo.did.deleted", removed.Tasks) }),
 		Remove: func(ctx context.Context) (receipt kernel.Receipt, err error) {
 			removed, err = p.area.Remove(ctx, id)
 			return removed.Receipt, err
@@ -207,7 +207,7 @@ func reminder(ctx context.Context, before int) string {
 	if before == 0 {
 		return i18n.T(ctx, "web.todo.remind.day")
 	}
-	return plural(ctx, "web.todo.remind.before", before)
+	return design.Plural(ctx, "web.todo.remind.before", before)
 }
 
 func levelOptions() []kit.Option {

@@ -142,7 +142,7 @@ func categorizeFields(ctx context.Context, open transactions.Filing) func(*valid
 			func(f filing) string { return f.categoryID }, func(f *filing, v string) { f.categoryID = v },
 			func(context.Context, filing) ([]kit.Option, error) { return optionsOf(open.Categories), nil })}
 		if len(open.Same) > 0 {
-			out = append(out, design.SwitchInput(m, widgets.Field{Name: "same", Label: kit.Lit(plural(ctx, "web.transactions.file.same", len(open.Same), payee))},
+			out = append(out, design.SwitchInput(m, widgets.Field{Name: "same", Label: kit.Lit(design.Plural(ctx, "web.transactions.file.same", len(open.Same), payee))},
 				func(f filing) bool { return f.same }, func(f *filing, v bool) { f.same = v }))
 		}
 		if open.CanRule {
@@ -173,7 +173,7 @@ func (p *ledger) watchAutoAdvance(ctx context.Context, id string, saved, moved *
 func because(ctx context.Context, prefix string, use transactions.Suggestion) string {
 	category, text := i18n.Str("category", use.Category), i18n.Str("text", use.Text)
 	if use.Why == transactions.WhyBefore {
-		return plural(ctx, prefix+string(use.Why), use.Count, category)
+		return design.Plural(ctx, prefix+string(use.Why), use.Count, category)
 	}
 	return i18n.T(ctx, prefix+string(use.Why), category, text)
 }

@@ -133,7 +133,7 @@ func (p *page) checks(ctx context.Context, now rx.Getter[assistant.Automations])
 				id := "checks-" + string(group.Owner)
 				out[i] = design.Group{
 					ID: id, Title: i18n.T(ctx, places[group.Owner].label), Folded: p.folded(t, id, true),
-					Note: count(ctx, "web.assistant.checks.count", len(group.Checks), design.Count("on", group.On)),
+					Note: design.Plural(ctx, "web.assistant.checks.count", len(group.Checks), design.Count("on", group.On)),
 				}
 				for _, check := range group.Checks {
 					out[i].Rows = append(out[i].Rows, p.check(ctx, check, v.CanEdit))
@@ -192,7 +192,7 @@ func spent(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 				for _, use := range now(t).Cost.Uses {
 					out = append(out, design.Row{
 						ID: string(use.Kind), Title: i18n.T(ctx, "web.assistant.use."+string(use.Kind)),
-						Detail: count(ctx, "web.assistant.use.count", use.Count), Total: &kernel.Total{Amount: use.Amount},
+						Detail: design.Plural(ctx, "web.assistant.use.count", use.Count), Total: &kernel.Total{Amount: use.Amount},
 					})
 				}
 				return out
@@ -200,7 +200,7 @@ func spent(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 		}),
 		quiet(func(t *rx.Track) string {
 			if n := now(t).Cost.Unknown; n > 0 {
-				return count(ctx, "web.assistant.cost.unknown", n)
+				return design.Plural(ctx, "web.assistant.cost.unknown", n)
 			}
 			return ""
 		}),

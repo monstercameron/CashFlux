@@ -64,7 +64,7 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 
 // likely is an entry of another account that may be the other side, and says why.
 func (p *ledger) likely(ctx context.Context, ref transactions.Ref, likely transactions.Likely) design.Row {
-	why := plural(ctx, "web.transactions.other.days", likely.Days)
+	why := design.Plural(ctx, "web.transactions.other.days", likely.Days)
 	switch {
 	case !likely.SameAmount:
 		why = i18n.T(ctx, "web.transactions.other.about")

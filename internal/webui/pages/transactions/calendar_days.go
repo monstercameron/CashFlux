@@ -230,5 +230,5 @@ func chosenDayTitle(ctx context.Context, days []time.Time, today time.Time) stri
 		from, to := ends(ctx, design.DayAlone, days[0], days[len(days)-1], today)
 		return i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to))
 	}
-	return plural(ctx, "web.transactions.cal.days", len(days))
+	return design.Plural(ctx, "web.transactions.cal.days", len(days))
 }

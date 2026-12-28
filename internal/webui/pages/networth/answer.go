@@ -81,14 +81,14 @@ func answer(ctx context.Context, p networth.Page) []design.Sentence {
 func links(ctx context.Context, p networth.Page, memberID string) []widgets.Action {
 	var out []widgets.Action
 	if len(p.Old) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(plural(ctx, "web.networth.confirm", len(p.Old))), Href: design.ForMember(confirmBalances, memberID)})
+		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(design.Plural(ctx, "web.networth.confirm", len(p.Old))), Href: design.ForMember(confirmBalances, memberID)})
 	}
 	if missing := p.Missing; len(missing) > 0 && p.CanEdit {
 		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})
 	}
-	counts := plural(ctx, "web.networth.counts.all", p.InUse)
+	counts := design.Plural(ctx, "web.networth.counts.all", p.InUse)
 	if p.Counted < p.InUse {
-		counts = plural(ctx, "web.networth.counts.some", p.InUse, design.Count("counted", p.Counted))
+		counts = design.Plural(ctx, "web.networth.counts.some", p.InUse, design.Count("counted", p.Counted))
 	}
 	return append(out, widgets.Action{ID: "counts", Label: kit.Lit(counts), Href: openAddress(openCounts)})
 }

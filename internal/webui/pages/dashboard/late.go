@@ -94,9 +94,9 @@ func (p *home) lateSummary(ctx context.Context, s sheet, count int) design.Atten
 func (p *home) latePayments(context.Context) h.Node {
 	count := design.Field(p.data, func(s sheet) int { return len(late(s.Needs)) })
 	return h.If(func(t *rx.Track) bool { return count(t) > 1 }, func(ctx context.Context) h.Node {
-		title := kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.dashboard.late", count(t)) })
+		title := kit.Fn(func(t *rx.Track) string { return design.Plural(ctx, "web.dashboard.late", count(t)) })
 		return design.Rows(ctx, design.RowsOpts{Title: title, Label: title, Limit: maxListed,
-			MoreText: func(_ string, count int) string { return plural(ctx, "web.dashboard.late.more", count) },
+			MoreText: func(_ string, count int) string { return design.Plural(ctx, "web.dashboard.late.more", count) },
 			Total: design.Field(p.data, func(s sheet) *kernel.Total {
 				if s.Late.Count != len(late(s.Needs)) {
 					return nil
@@ -118,7 +118,7 @@ func (p *home) lateRows(ctx context.Context, s sheet) []design.Row {
 			Facts: []design.Fact{wasDue(ctx, s, need.Day)}, Total: total(need.Amount),
 			Actions: []widgets.Action{action}, ActionLabels: []kit.Text{actionLabel}}
 		if need.Missed > 0 {
-			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: plural(ctx, "web.dashboard.missed", need.Missed)})
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: design.Plural(ctx, "web.dashboard.missed", need.Missed)})
 		}
 	}
 	return rows

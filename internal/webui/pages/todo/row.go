@@ -117,7 +117,7 @@ func facts(ctx context.Context, in spot) []design.Fact {
 		add(design.Plain, "web.todo.repeat."+string(task.Repeat))
 	}
 	if task.Steps > 0 {
-		out = append(out, design.Fact{Text: plural(ctx, "web.todo.fact.steps", task.Steps, design.Count("done", task.StepsDone))})
+		out = append(out, design.Fact{Text: design.Plural(ctx, "web.todo.fact.steps", task.Steps, design.Count("done", task.StepsDone))})
 	}
 	if task.ClosesItself {
 		add(design.Plain, "web.todo.fact.closes")

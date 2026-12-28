@@ -68,7 +68,7 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		func(ctx context.Context) h.Node {
 			return design.Filters(ctx, p.rc, design.FiltersOpts{
 				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Ready: p.choicesReady, Views: p.saved(ctx),
-				Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.transactions.matches", s.Count) }),
+				Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.transactions.matches", s.Count) }),
 			})
 		},
 		p.order,

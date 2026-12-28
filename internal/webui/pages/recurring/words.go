@@ -25,10 +25,6 @@ func size(m money.Money) string {
 	return design.AmountText(m)
 }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, design.Count("count", count))...)
-}
-
 // often writes how often something comes. inside is for the middle of a sentence.
 func often(ctx context.Context, rhythm string, inside bool) string {
 	if inside {

@@ -117,7 +117,7 @@ func (p *todo) suggestion(ctx context.Context, s tasks.Suggestion) design.Row {
 func suggested(ctx context.Context, s tasks.Suggestion) string {
 	switch name := i18n.Str("name", s.Name); s.Kind {
 	case tasks.ReviewWaiting:
-		return plural(ctx, "web.todo.suggest.review", s.Count)
+		return design.Plural(ctx, "web.todo.suggest.review", s.Count)
 	case tasks.OverspentBudget:
 		return i18n.T(ctx, "web.todo.suggest.over", name)
 	default:

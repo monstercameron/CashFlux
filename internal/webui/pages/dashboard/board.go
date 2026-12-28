@@ -197,7 +197,3 @@ func line(ctx context.Context, says rx.Getter[*design.Sentence]) h.Node {
 		return h.Fragment()
 	})
 }
-
-func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
-}

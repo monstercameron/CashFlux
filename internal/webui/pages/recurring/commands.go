@@ -135,10 +135,10 @@ func (p *page) payAll(ctx context.Context, s sheet, dues []recurring.Due) *widge
 	if !s.CanEdit || len(bills) < 2 {
 		return nil
 	}
-	return &widgets.Action{ID: "all-paid", Label: kit.Lit(plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
+	return &widgets.Action{ID: "all-paid", Label: kit.Lit(design.Plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
 		p.do.Queue(design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.MarkAllPaid(ctx, bills...) },
-			Done: kit.Lit(plural(ctx, "web.recurring.did.all", len(bills))),
+			Done: kit.Lit(design.Plural(ctx, "web.recurring.did.all", len(bills))),
 		})
 	}}
 }
@@ -175,7 +175,7 @@ func (p *page) post(ctx context.Context) {
 			count.Set(posted.Count)
 			return posted.Receipt, err
 		},
-		Done: kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.recurring.did.posted", count.Get(t)) }),
+		Done: kit.Fn(func(t *rx.Track) string { return design.Plural(ctx, "web.recurring.did.posted", count.Get(t)) }),
 	})
 }
 

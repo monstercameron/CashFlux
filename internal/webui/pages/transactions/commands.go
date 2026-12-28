@@ -36,7 +36,7 @@ func (p *ledger) file(ctx context.Context, use transactions.Suggestion, refs ...
 }
 
 func filed(ctx context.Context, category string, count int) string {
-	return plural(ctx, "web.transactions.did.category", count, i18n.Str("category", category))
+	return design.Plural(ctx, "web.transactions.did.category", count, i18n.Str("category", category))
 }
 
 func (p *ledger) accept(ctx context.Context, refs ...transactions.Ref) {
@@ -44,14 +44,14 @@ func (p *ledger) accept(ctx context.Context, refs ...transactions.Ref) {
 }
 
 func (p *ledger) remove(ctx context.Context, refs ...transactions.Ref) {
-	p.queue(plural(ctx, "web.transactions.did.delete", len(refs)), func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
+	p.queue(design.Plural(ctx, "web.transactions.did.delete", len(refs)), func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, refs) })
 }
 
 // removeOpen deletes the transaction in the drawer and closes that.
 func (p *ledger) removeOpen(ctx context.Context, ref transactions.Ref) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) },
-		Done: kit.Lit(plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
+		Done: kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1)), Then: func(kernel.Receipt) { p.close() },
 	})
 }
 
@@ -162,7 +162,7 @@ func listed(s sheet) []string {
 func (p *ledger) bulk(ctx context.Context) []design.BulkAction {
 	run := func(done string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) func([]string) error {
 		return func(ids []string) error {
-			return p.do.Submit(ctx, design.RunOpts{Do: p.on(ids, do), Done: kit.Lit(plural(ctx, done, len(ids)))})
+			return p.do.Submit(ctx, design.RunOpts{Do: p.on(ids, do), Done: kit.Lit(design.Plural(ctx, done, len(ids)))})
 		}
 	}
 	return []design.BulkAction{

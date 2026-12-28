@@ -134,7 +134,7 @@ func countBudgets(key string) func(context.Context, health.Page) design.Sentence
 
 func budgetsOver(ctx context.Context, p health.Page) string {
 	if over := len(have(p.Budgets).Over); over > 0 {
-		return plural(ctx, "web.health.budgets.is.over", over)
+		return design.Plural(ctx, "web.health.budgets.is.over", over)
 	}
 	return i18n.T(ctx, "web.health.budgets.is.none")
 }
@@ -217,7 +217,7 @@ func average(ctx context.Context, p health.Page) string {
 	if len(p.Months) == 1 {
 		return i18n.T(ctx, "web.health.part.one", i18n.Str("month", design.Month(p.Months[0].From)))
 	}
-	return plural(ctx, "web.health.part.average", len(p.Months))
+	return design.Plural(ctx, "web.health.part.average", len(p.Months))
 }
 
 func link(id, address string) widgets.Action {

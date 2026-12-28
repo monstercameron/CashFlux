@@ -88,7 +88,7 @@ func accountGroup(ctx context.Context, a investments.Account, today time.Time, w
 			Total: &kernel.Total{Amount: *a.Cash, Missing: a.CashMissing},
 		}
 		if a.CashNoValue > 0 {
-			cashRow.Note = plural(ctx, "web.investments.cash.unpriced", a.CashNoValue)
+			cashRow.Note = design.Plural(ctx, "web.investments.cash.unpriced", a.CashNoValue)
 		}
 		out.Rows = append(out.Rows, cashRow)
 	}

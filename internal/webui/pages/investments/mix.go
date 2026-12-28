@@ -201,7 +201,7 @@ func (p *page) sold(ctx context.Context, data rx.Getter[sheet]) h.Node {
 						out[i].Total = &gain
 					}
 					if year.Unknown > 0 {
-						out[i].Note = plural(ctx, "web.investments.sold.unknown", year.Unknown)
+						out[i].Note = design.Plural(ctx, "web.investments.sold.unknown", year.Unknown)
 					}
 				}
 				return out

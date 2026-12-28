@@ -38,7 +38,7 @@ func (p *page) dues(ctx context.Context, s sheet, dues []recurring.Due) []design
 
 // leftFact says what is left after the bills of a day.
 func leftFact(ctx context.Context, left money.Money, count int) design.Fact {
-	out := design.Fact{Text: plural(ctx, "web.recurring.fact.leftDay", count, i18n.Str("amount", design.AmountText(left)))}
+	out := design.Fact{Text: design.Plural(ctx, "web.recurring.fact.leftDay", count, i18n.Str("amount", design.AmountText(left)))}
 	if left.IsNegative() {
 		out.Tone = design.Bad
 	}
@@ -124,7 +124,7 @@ func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.
 		out = append(out, movedFact(ctx, today, due))
 	}
 	if due.Missed > 0 {
-		add(plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
+		add(design.Plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
 	}
 	if due.Over != nil {
 		add(i18n.T(ctx, "web.recurring.fact.over", i18n.Str("amount", design.AmountText(*due.Over))), design.Watch)

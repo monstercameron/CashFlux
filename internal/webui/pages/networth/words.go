@@ -63,10 +63,6 @@ func currencies(ctx context.Context, codes []string) design.Part {
 	return design.Word("currencies", joinCurrencies(ctx, codes))
 }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, design.Count("count", count))...)
-}
-
 // says is a paragraph in a panel or a drawer, drawn again when its words or the language change.
 func says(sentences rx.Getter[[]design.Sentence]) h.Node {
 	return h.If(rx.Const(true), func(ctx context.Context) h.Node {

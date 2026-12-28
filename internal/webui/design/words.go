@@ -35,6 +35,11 @@ func CountText(n int) string { return Decimal(int64(n), 0) }
 // writes 2000 without a separator. That one is for years, and for numbers that name something.
 func Count(name string, n int) i18n.Arg { return i18n.Str(name, CountText(n)) }
 
+// Plural is a message in the words for how many there are, with that number as {count}.
+func Plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
+	return i18n.Plural(ctx, key, float64(n), append(args, Count("count", n))...)
+}
+
 // PercentMark is the percent suffix for the active language: "%" in English, " %" in Spanish.
 func PercentMark() string {
 	if Language() == "es" {

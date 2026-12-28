@@ -34,11 +34,7 @@ func (p *todo) run(do command, say func(tasks.Outcome) string) { p.do.Run(told(d
 
 // counted is a message about how many to-dos changed.
 func counted(ctx context.Context, key string) func(tasks.Outcome) string {
-	return func(out tasks.Outcome) string { return plural(ctx, key, out.Tasks) }
-}
-
-func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
+	return func(out tasks.Outcome) string { return design.Plural(ctx, key, out.Tasks) }
 }
 
 // tick marks a to-do as done or opens it again. Ticks wait for each other, so that going quickly
@@ -59,7 +55,7 @@ func (p *todo) completed(ctx context.Context) func(tasks.Outcome) string {
 		if !out.Next.IsZero() {
 			return i18n.T(ctx, "web.todo.did.doneNext", i18n.Str("day", design.Day(ctx, out.Next, design.Today(ctx))))
 		}
-		return plural(ctx, "web.todo.did.done", out.Tasks)
+		return design.Plural(ctx, "web.todo.did.done", out.Tasks)
 	}
 }
 

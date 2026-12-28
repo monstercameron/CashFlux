@@ -112,7 +112,7 @@ func (r *pricing) draw(ctx context.Context, today time.Time) h.Node {
 func (r *pricing) newer(ctx context.Context) h.Node {
 	return kit.Disclosure(ctx, kit.DisclosureOpts{
 		Common: kit.Common{ID: "newer"}, Quiet: true, Open: len(r.old) == 0,
-		Summary: kit.Lit(plural(ctx, "web.investments.prices.new", len(r.lately))),
+		Summary: kit.Lit(design.Plural(ctx, "web.investments.prices.new", len(r.lately))),
 		Body: func(ctx context.Context) h.Node {
 			items := make([]func(context.Context) h.Node, len(r.lately))
 			for i, line := range r.lately {
@@ -213,7 +213,7 @@ func (r *pricing) confirm(ctx context.Context, do *design.Command, lines []*pric
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return r.page.area.ConfirmPrices(ctx, day, ids...)
 		},
-		Done: kit.Lit(plural(ctx, "web.investments.prices.confirmed", len(ids))),
+		Done: kit.Lit(design.Plural(ctx, "web.investments.prices.confirmed", len(ids))),
 		Then: func(kernel.Receipt) {
 			for _, line := range lines {
 				line.saved.Set(true)

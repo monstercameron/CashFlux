@@ -64,7 +64,7 @@ func firstFee(p investments.Page) investments.Fee {
 func feeless(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	count := func(t *rx.Track) string {
 		if fees := data(t).Fees; fees.Unknown > 0 && len(fees.Rows) > 0 {
-			return plural(ctx, "web.investments.fees.missing", fees.Unknown)
+			return design.Plural(ctx, "web.investments.fees.missing", fees.Unknown)
 		}
 		return ""
 	}

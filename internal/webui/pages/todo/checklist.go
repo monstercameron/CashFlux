@@ -40,7 +40,7 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 	for i, list := range lists {
 		options[i] = kit.Option{
 			Value: list.Key, Label: kit.Lit(checklistTitle(ctx, list)),
-			Description: kit.Lit(plural(ctx, "web.todo.list.sum", len(list.Steps), i18n.Str("day", design.Day(ctx, list.Due, today)))),
+			Description: kit.Lit(design.Plural(ctx, "web.todo.list.sum", len(list.Steps), i18n.Str("day", design.Day(ctx, list.Due, today)))),
 		}
 	}
 	steps := func(t *rx.Track) []design.Row {
@@ -77,7 +77,7 @@ func (p *todo) addChecklist(ctx context.Context, id string, list tasks.Checklist
 		draft.Steps = append(draft.Steps, design.Wording(ctx, step.Key))
 	}
 	o := told(func(ctx context.Context) (tasks.Outcome, error) { return p.area.AddChecklist(ctx, draft) },
-		func(tasks.Outcome) string { return plural(ctx, "web.todo.did.checklist", len(draft.Steps)) })
+		func(tasks.Outcome) string { return design.Plural(ctx, "web.todo.did.checklist", len(draft.Steps)) })
 	o.Then = func(kernel.Receipt) { p.close() }
 	p.do.Run(o)
 }

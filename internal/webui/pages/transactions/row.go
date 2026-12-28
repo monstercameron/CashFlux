@@ -197,7 +197,7 @@ func iconOf(row transactions.Row) string {
 func categoryOf(ctx context.Context, row transactions.Row) string {
 	switch {
 	case row.Parts > 0:
-		return plural(ctx, "web.transactions.parts", row.Parts)
+		return design.Plural(ctx, "web.transactions.parts", row.Parts)
 	case row.Flow == transactions.Moved && row.Other != "":
 		return i18n.T(ctx, "web.transactions.transfer")
 	}

@@ -88,7 +88,7 @@ func reviewFacts(ctx context.Context, m transactions.Merchant, days string) []de
 	case 1:
 		out[reviewAccountFact].Text = m.Accounts[0]
 	default:
-		out[reviewAccountFact].Text = plural(ctx, "web.transactions.review.accounts", len(m.Accounts))
+		out[reviewAccountFact].Text = design.Plural(ctx, "web.transactions.review.accounts", len(m.Accounts))
 	}
 	if m.ForOthers {
 		out[reviewMemberFact].Text = listOf(ctx, m.Members)
@@ -225,7 +225,7 @@ func (p *ledger) reviewSumOf(ctx context.Context, chosen *design.Selection) rx.G
 		if now.ids == "" {
 			return ""
 		}
-		count := plural(ctx, "web.transactions.strip.count", strings.Count(now.ids, "\n")+1)
+		count := design.Plural(ctx, "web.transactions.strip.count", strings.Count(now.ids, "\n")+1)
 		if got, ok := data.Get(t); ok && got.summed == now {
 			if sum := sumText(ctx, got.Answer); sum != "" {
 				return count + i18n.T(ctx, "web.transactions.sep") + sum
@@ -245,7 +245,7 @@ func (p *ledger) reviewBulk(ctx context.Context) []design.BulkAction {
 			}
 			return p.do.Submit(ctx, design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return do(ctx, refs) },
-				Done: kit.Lit(plural(ctx, done, len(refs))),
+				Done: kit.Lit(design.Plural(ctx, done, len(refs))),
 			})
 		}
 	}

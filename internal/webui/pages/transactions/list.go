@@ -324,7 +324,3 @@ func (p *ledger) show(words map[string]string) {
 	}
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
 }
-
-func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
-}

@@ -222,9 +222,9 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 		rows = append(rows, design.Row{ID: "overdrawn", Title: i18n.T(ctx, "web.dashboard.sum.overdrawn"), Total: less(m.Overdrawn), Href: s.address("/accounts", "")})
 	}
 	if m.LateCount > 0 {
-		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: lateBillHref(s)})
+		rows = append(rows, design.Row{ID: "late", Title: design.Plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: lateBillHref(s)})
 	}
-	rows = append(rows, design.Row{ID: "bills", Title: plural(ctx, "web.dashboard.sum.bills", m.BillCount), Total: less(m.Bills), Href: s.address("/recurring", "")})
+	rows = append(rows, design.Row{ID: "bills", Title: design.Plural(ctx, "web.dashboard.sum.bills", m.BillCount), Total: less(m.Bills), Href: s.address("/recurring", "")})
 	setAside, keep := "/goals?open=aside", "/recurring?open=keep"
 	if !s.CanEdit {
 		setAside, keep = "/goals", "/recurring" // both drawers are forms

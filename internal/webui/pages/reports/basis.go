@@ -101,16 +101,16 @@ func notCounted(ctx context.Context, p reports.Page) []design.Row {
 	b := p.Basis
 	var rows []design.Row
 	if b.Transfers > 0 {
-		rows = append(rows, design.Row{ID: "transfers", Title: plural(ctx, "web.reports.basis.transfers", b.Transfers)})
+		rows = append(rows, design.Row{ID: "transfers", Title: design.Plural(ctx, "web.reports.basis.transfers", b.Transfers)})
 	}
 	if b.LeftOut > 0 {
-		rows = append(rows, design.Row{ID: "leftOut", Title: plural(ctx, "web.reports.basis.leftOut", b.LeftOut), Total: &b.LeftOutAmount})
+		rows = append(rows, design.Row{ID: "leftOut", Title: design.Plural(ctx, "web.reports.basis.leftOut", b.LeftOut), Total: &b.LeftOutAmount})
 	}
 	if b.Corrected > 0 {
-		rows = append(rows, design.Row{ID: "corrected", Title: plural(ctx, "web.reports.basis.corrected", b.Corrected), Total: &b.CorrectedAmount, Signed: true})
+		rows = append(rows, design.Row{ID: "corrected", Title: design.Plural(ctx, "web.reports.basis.corrected", b.Corrected), Total: &b.CorrectedAmount, Signed: true})
 	}
 	if b.Later > 0 {
-		rows = append(rows, design.Row{ID: "later", Title: plural(ctx, "web.reports.basis.later", b.Later)})
+		rows = append(rows, design.Row{ID: "later", Title: design.Plural(ctx, "web.reports.basis.later", b.Later)})
 	}
 	return rows
 }

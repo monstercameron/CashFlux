@@ -122,7 +122,7 @@ func (p *page) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 		out = append(out, entry(keepID))
 	}
 	if s.CanEdit && s.ToPost > 0 {
-		out = append(out, widgets.MenuEntry{ID: "post", Label: kit.Lit(plural(ctx, "web.recurring.more.post", s.ToPost)), OnSelect: func() { p.post(ctx) }})
+		out = append(out, widgets.MenuEntry{ID: "post", Label: kit.Lit(design.Plural(ctx, "web.recurring.more.post", s.ToPost)), OnSelect: func() { p.post(ctx) }})
 	}
 	return append(out, widgets.MenuEntry{ID: "download", Label: kit.Msg("web.recurring.more.download"), OnSelect: p.download(ctx)})
 }
@@ -171,7 +171,7 @@ func (p *page) nothingYet(ctx context.Context, _ rx.Getter[sheet], canEdit bool)
 			o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.recurring.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}}
 		}
 		if found > 0 {
-			o.Text = kit.Lit(plural(ctx, "web.recurring.empty.found", found))
+			o.Text = kit.Lit(design.Plural(ctx, "web.recurring.empty.found", found))
 			o.Actions = append(o.Actions, widgets.Action{ID: "look", Label: kit.Msg("web.recurring.empty.look"), Variant: kit.Outline, OnClick: func() { p.open(panel{openVerb, checkID}) }})
 		}
 		return design.EmptyState(ctx, o)
@@ -207,7 +207,7 @@ func (p *page) filters(ctx context.Context) h.Node {
 				named(accountKey, nil, func(c recurring.Choices) []recurring.Choice { return c.Accounts }),
 				named(budgetKey, none, func(c recurring.Choices) []recurring.Choice { return c.Budgets }),
 			},
-			Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.recurring.filter.matches", s.shown()) }),
+			Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.recurring.filter.matches", s.shown()) }),
 		}
 		if search {
 			o.Search = kit.Msg("web.recurring.filter.search")

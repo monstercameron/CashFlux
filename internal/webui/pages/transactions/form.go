@@ -134,7 +134,7 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 			newest, err := p.area.Form(ctx, open.ID, transactions.Seed{})
 			return entryOf(newest.Draft), save(newest.Stamp), err
 		}
-		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(plural(ctx, "web.transactions.did.delete", 1))
+		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }
 	} else {
 		if len(open.Accounts) > 1 {

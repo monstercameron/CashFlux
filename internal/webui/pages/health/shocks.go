@@ -39,7 +39,7 @@ func sizeText(ctx context.Context, kind health.ShockKind, o health.Outcome) stri
 	case health.Bill:
 		return i18n.T(ctx, "web.health.bill", i18n.Str("bill", whole(o.Bill)))
 	case health.Rates:
-		return plural(ctx, "web.health.rates", o.Percent)
+		return design.Plural(ctx, "web.health.rates", o.Percent)
 	}
 	return i18n.T(ctx, "web.health.pay", i18n.Int("percent", o.Percent))
 }

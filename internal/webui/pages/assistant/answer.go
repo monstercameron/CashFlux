@@ -91,7 +91,7 @@ func findingsAnswer(ctx context.Context, start assistant.Page) ([]design.Sentenc
 	case start.Findings > 0 && start.First != nil:
 		see := kit.Msg("web.assistant.answer.see")
 		if start.Findings > 1 {
-			see = kit.Lit(count(ctx, "web.assistant.answer.seeAll", start.Findings))
+			see = kit.Lit(design.Plural(ctx, "web.assistant.answer.seeAll", start.Findings))
 		}
 		answer := []design.Sentence{
 			design.SayCount("web.assistant.answer.findings", start.Findings, design.Word("finding", said(ctx, start.First.Says, start.Today))),

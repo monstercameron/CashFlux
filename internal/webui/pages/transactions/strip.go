@@ -226,7 +226,7 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 	for i, day := range days {
 		countText, ok := counts[day.Count]
 		if !ok {
-			countText = plural(ctx, "web.transactions.strip.count", day.Count)
+			countText = design.Plural(ctx, "web.transactions.strip.count", day.Count)
 			counts[day.Count] = countText
 		}
 		note := []string{countText}

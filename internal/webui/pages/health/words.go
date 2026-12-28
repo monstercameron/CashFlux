@@ -58,10 +58,6 @@ func without(ctx context.Context, codes []string) design.Sentence {
 	return design.Say("web.health.part.missing", currencies(ctx, codes))
 }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, design.Count("count", count))...)
-}
-
 // line is a name with its value.
 type line struct{ name, value string }
 

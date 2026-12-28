@@ -181,7 +181,7 @@ func heldWorth(ctx context.Context, w investments.HeldWorth) string {
 		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", joinCurrencies(ctx, w.Missing))))
 	}
 	if w.NoValue > 0 {
-		missing = append(missing, plural(ctx, "web.investments.move.noValue", w.NoValue))
+		missing = append(missing, design.Plural(ctx, "web.investments.move.noValue", w.NoValue))
 	}
 	if len(missing) == 0 {
 		return exact(w.Amount)

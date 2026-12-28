@@ -157,14 +157,10 @@ func itemTexts(ctx context.Context, items []assistant.Item) []string {
 		if slices.Contains(plainItems, item.Kind) {
 			out[i] = i18n.T(ctx, key)
 		} else {
-			out[i] = count(ctx, key, item.Count)
+			out[i] = design.Plural(ctx, key, item.Count)
 		}
 	}
 	return out
-}
-
-func count(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
 }
 
 // quiet is a line of text that explains what is around it. There is no line without a text.

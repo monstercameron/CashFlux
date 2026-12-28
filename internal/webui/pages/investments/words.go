@@ -85,10 +85,6 @@ func tenths(n int64) string {
 
 func percent(n int64) string { return strconv.FormatInt(n, 10) }
 
-func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, design.Count("count", count))...)
-}
-
 func joinCurrencies(ctx context.Context, codes []string) string {
 	return strings.Join(codes, i18n.T(ctx, "web.investments.sep"))
 }

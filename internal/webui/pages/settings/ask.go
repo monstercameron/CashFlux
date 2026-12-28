@@ -127,7 +127,7 @@ func number(n int) string { return design.Decimal(int64(n), 0) }
 
 // message fills in the words of a plural message.
 func message(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.settings."+key, float64(count), append(args, i18n.Str("count", number(count)))...)
+	return design.Plural(ctx, "web.settings."+key, count, args...)
 }
 
 // counted is message with words of its own for none.

@@ -98,7 +98,7 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			day := sumOn(s(t).calendar.Days, date.ISO())
 			label := i18n.T(ctx, "web.transactions.cal.quiet")
 			if day.Count > 0 {
-				label = plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
+				label = design.Plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
 				if len(day.Total.Missing) > 0 {
 					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(day.Total.Missing, ", ")))
 				}

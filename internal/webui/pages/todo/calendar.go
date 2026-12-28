@@ -112,7 +112,7 @@ func (p *todo) monthOn(ctx context.Context, m monthState) h.Node {
 		// Only the words: with a Count, the calendar would speak of events.
 		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
 			if n := m.count(t, date); n > 0 {
-				return widgets.CalendarDayMeta{Label: kit.Lit(plural(ctx, "web.todo.calendar.count", n))}
+				return widgets.CalendarDayMeta{Label: kit.Lit(design.Plural(ctx, "web.todo.calendar.count", n))}
 			}
 			return widgets.CalendarDayMeta{}
 		},

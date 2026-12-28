@@ -65,7 +65,7 @@ func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
 
 // lookLink opens the list of everything worth a look.
 func lookLink(ctx context.Context, key string, count int) widgets.Action {
-	return widgets.Action{ID: "look", Label: kit.Lit(plural(ctx, key, count)), Href: "?open=" + openLook}
+	return widgets.Action{ID: "look", Label: kit.Lit(design.Plural(ctx, key, count)), Href: "?open=" + openLook}
 }
 
 func answerKey(m dashboard.Spendable, member, hasLate bool) string {

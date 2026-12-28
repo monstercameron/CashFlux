@@ -101,7 +101,7 @@ func (p *page) shifts(ctx context.Context, t *rx.Track, v assistant.Insights) de
 	for i, s := range v.Shifts {
 		detail := i18n.T(ctx, "web.assistant.changed."+string(s.Compared), i18n.Str("amount", design.AmountText(s.Difference)))
 		if s.Purchases > 0 {
-			detail += " " + count(ctx, "web.assistant.changed.by", s.Purchases)
+			detail += " " + design.Plural(ctx, "web.assistant.changed.by", s.Purchases)
 		}
 		row := design.Row{ID: s.ID, Part: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent, Href: shiftHref(s)}
 		if v.CanEdit {

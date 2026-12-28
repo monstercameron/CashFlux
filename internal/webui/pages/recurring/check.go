@@ -113,7 +113,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 	}
 	for _, gone := range rev.Stopped {
 		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
-			Detail: plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
+			Detail: design.Plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{
 				{ID: "pause-" + gone.ItemID, Label: kit.Msg("web.recurring.do.pause"), Variant: kit.Outline, OnClick: func() { p.pause(ctx, gone.ItemID, gone.Name, true) }},
@@ -177,7 +177,7 @@ func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design
 func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {
 	row := design.Row{
 		ID: "card-" + offer.ItemID, Title: offer.Name, Href: panel{openVerb, offer.ItemID}.href(),
-		Detail: plural(ctx, "web.recurring.check.cardDetail", offer.Count, i18n.Str("card", offer.Card)),
+		Detail: design.Plural(ctx, "web.recurring.check.cardDetail", offer.Count, i18n.Str("card", offer.Card)),
 	}
 	if s.CanEdit {
 		row.Actions = []widgets.Action{
@@ -202,7 +202,7 @@ func priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
 
 // still is a subscription that charges although somebody cancelled it.
 func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) design.Row {
-	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: plural(ctx, "web.recurring.check.charged", c.Count,
+	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: design.Plural(ctx, "web.recurring.check.charged", c.Count,
 		i18n.Str("amount", design.AmountText(c.Total.Amount)), i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today)))}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
@@ -262,7 +262,7 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	if f.Amount.IsPositive() {
 		key += ".in"
 	}
-	return plural(ctx, key, f.Count, args...)
+	return design.Plural(ctx, key, f.Count, args...)
 }
 
 // found shows the payments behind a finding.

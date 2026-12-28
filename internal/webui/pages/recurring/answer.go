@@ -30,7 +30,7 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 	}
 	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
 	if n := rev.Count + len(s.Absent); n > 0 {
-		link("check", kit.Lit(plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
+		link("check", kit.Lit(design.Plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
 	}
 	switch s.Opening.Case {
 	case recurring.CaseTight, recurring.CaseUnderKeep, recurring.CaseRunsOut:

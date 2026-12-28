@@ -184,7 +184,7 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 	}
 	switch f.Kind {
 	case reports.FreeDays:
-		row.Title, row.Href = plural(ctx, key, f.Count), openAddress(openDays)
+		row.Title, row.Href = design.Plural(ctx, key, f.Count), openAddress(openDays)
 	case reports.BillShare:
 		row.Title, row.Href = i18n.T(ctx, key, i18n.Int("percent", f.Percent)), "?"+byKey+"="+string(reports.ByClass)
 	case reports.Dearest:

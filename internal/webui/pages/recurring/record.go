@@ -137,7 +137,7 @@ func dayRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
 		out.Facts = append(out.Facts, movedFact(ctx, s.Today, due))
 	}
 	if due.Missed > 0 {
-		out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.recurring.fact.missed", due.Missed), Tone: design.Watch})
+		out.Facts = append(out.Facts, design.Fact{Text: design.Plural(ctx, "web.recurring.fact.missed", due.Missed), Tone: design.Watch})
 	}
 	return out
 }

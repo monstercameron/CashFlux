@@ -37,7 +37,7 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 		out.Links = append(out.Links, widgets.Action{ID: "take-back", Label: kit.Msg("web.transactions.takeBack"), Href: "/documents?takeback=" + url.QueryEscape(id)})
 	}
 	if s.Sorted > 0 {
-		out.Links = append(out.Links, widgets.Action{ID: "sorted", Label: kit.Lit(plural(ctx, "web.transactions.byItself", s.Sorted)), OnClick: p.sorted})
+		out.Links = append(out.Links, widgets.Action{ID: "sorted", Label: kit.Lit(design.Plural(ctx, "web.transactions.byItself", s.Sorted)), OnClick: p.sorted})
 	}
 	for _, concern := range s.Concerns {
 		out.Attention = append(out.Attention, p.attention(ctx, concern, s.CanEdit))

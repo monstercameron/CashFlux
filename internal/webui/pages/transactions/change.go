@@ -73,7 +73,7 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 		return design.Anew(ctx, now, nil, func(ctx context.Context, offered transactions.ChangePreview) h.Node {
 			return design.Editor(ctx, design.EditorOpts[change]{
 				Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
-				Saved: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.transactions.did.change", changed.Peek()) }),
+				Saved: kit.Fn(func(*rx.Track) string { return design.Plural(ctx, "web.transactions.did.change", changed.Peek()) }),
 				Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
 					return changeFields(m, offered)
 				},

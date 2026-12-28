@@ -70,9 +70,9 @@ func decided(ctx context.Context, line assistant.ProposalLine) string {
 	case line.State == assistant.Undone:
 		return i18n.T(ctx, "web.assistant.plan.undone")
 	case line.Made == line.Count:
-		return count(ctx, "web.assistant.plan.made", line.Made)
+		return design.Plural(ctx, "web.assistant.plan.made", line.Made)
 	}
-	return count(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made))
+	return design.Plural(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made))
 }
 
 func (r *reviewing) possible(ctx context.Context) h.Node {
@@ -141,7 +141,7 @@ func (r *reviewing) buttons(ctx context.Context) h.Node {
 						if none(t) {
 							return i18n.T(ctx, "web.assistant.plan.make.none")
 						}
-						return count(ctx, "web.assistant.plan.make", len(r.chosen(t)))
+						return design.Plural(ctx, "web.assistant.plan.make", len(r.chosen(t)))
 					})}),
 				button(ctx, "decline", kit.Msg("web.assistant.plan.no"), kit.Ghost, r.decline)),
 			quiet(func(t *rx.Track) string {
@@ -157,7 +157,7 @@ func (r *reviewing) approve(ctx context.Context) {
 	approval := assistant.Approval{ProposalID: r.id, ChangeIDs: r.chosen(rx.Untracked()), Stamp: r.now(rx.Untracked()).Stamp}
 	r.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return r.area.Approve(ctx, approval) },
-		Done: kit.Lit(count(ctx, "web.assistant.plan.made", len(approval.ChangeIDs))),
+		Done: kit.Lit(design.Plural(ctx, "web.assistant.plan.made", len(approval.ChangeIDs))),
 		Then: func(kernel.Receipt) { r.closePanel(); r.reload() },
 		// The drawer stays and shows what the changes look like now.
 		Conflict: func() { r.moved.Set(true); r.again() },

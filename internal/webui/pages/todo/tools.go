@@ -30,7 +30,7 @@ func (p *todo) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return h.Key(func(t *rx.Track) bool { return s(t).look.layout == tasks.List }, func(ctx context.Context, listed bool) h.Node {
 				found := design.Filters(ctx, p.rc, design.FiltersOpts{
 					Search: kit.Msg("web.todo.search"), Filters: filters(listed), Views: p.saved(ctx),
-					Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.todo.matches", s.Matching) }),
+					Matches: design.Field(p.data, func(s sheet) string { return design.Plural(ctx, "web.todo.matches", s.Matching) }),
 				})
 				if !listed {
 					return found

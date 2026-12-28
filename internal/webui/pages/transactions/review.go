@@ -90,8 +90,8 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 		return nil
 	}
 	choices, count := review.Sure, review.SureCount
-	return &widgets.Action{ID: id, Label: kit.Lit(plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
-		p.queue(plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
+	return &widgets.Action{ID: id, Label: kit.Lit(design.Plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
+		p.queue(design.Plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}
 }
 
@@ -114,7 +114,7 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	} else {
 		out.Facts = []design.Fact{{Text: days}}
 		if n := len(m.Transactions); n > 1 {
-			out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.transactions.review.count", n)})
+			out.Facts = append(out.Facts, design.Fact{Text: design.Plural(ctx, "web.transactions.review.count", n)})
 		}
 	}
 	if s.CanEdit {

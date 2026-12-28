@@ -200,7 +200,7 @@ func (a *importing) buttons(ctx context.Context, seen rx.Getter[investments.Impo
 	return sideBySide(ctx, func(ctx context.Context) h.Node {
 		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "import-save", Disabled: func(t *rx.Track) bool { p := seen(t); return p.Unsure || p.Count == 0 }}, Busy: a.do.IsBusy,
-			Label:   kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.investments.import.save", seen(t).Count) }),
+			Label:   kit.Fn(func(t *rx.Track) string { return design.Plural(ctx, "web.investments.import.save", seen(t).Count) }),
 			OnClick: func() { a.save(ctx, seen(rx.Untracked())) },
 		})
 	}, func(ctx context.Context) h.Node {
@@ -216,7 +216,7 @@ func (a *importing) save(ctx context.Context, seen investments.ImportPreview) {
 	file.Stamp = seen.Stamp
 	a.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return a.page.area.Import(ctx, file) },
-		Done: kit.Lit(plural(ctx, "web.investments.import.saved", seen.Count)),
+		Done: kit.Lit(design.Plural(ctx, "web.investments.import.saved", seen.Count)),
 		Then: func(kernel.Receipt) { a.saved.Set(true); a.page.close() },
 	})
 }

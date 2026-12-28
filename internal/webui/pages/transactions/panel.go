@@ -352,7 +352,7 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 		case at.id == importID:
 			return i18n.T(ctx, "web.transactions.importFile")
 		case at.id == changeID:
-			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
+			return design.Plural(ctx, "web.transactions.change.title", len(loaded.refs))
 		case at.verb == fileVerb && loaded.filing.ID != "":
 			return titleOf(ctx, loaded.filing.Row)
 		case at.verb == splitVerb && loaded.split.ID != "":

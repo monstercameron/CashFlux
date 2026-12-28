@@ -198,16 +198,16 @@ func (p *page) drawProposal(ctx context.Context, m assistant.Message) h.Node {
 	if line == nil {
 		return h.Fragment()
 	}
-	title, label := count(ctx, "web.assistant.plan", line.Count), kit.Lit(count(ctx, "web.assistant.plan.check", line.Count))
+	title, label := design.Plural(ctx, "web.assistant.plan", line.Count), kit.Lit(design.Plural(ctx, "web.assistant.plan.check", line.Count))
 	switch {
 	case line.State == assistant.Declined:
 		title, label = i18n.T(ctx, "web.assistant.plan.declined"), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Undone:
 		title, label = i18n.T(ctx, "web.assistant.plan.undone"), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved && line.Made == line.Count:
-		title, label = count(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
+		title, label = design.Plural(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved:
-		title, label = count(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made)), kit.Msg("web.assistant.plan.see")
+		title, label = design.Plural(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made)), kit.Msg("web.assistant.plan.see")
 	}
 	return h.Div(ds.RowWrap, h.Span(ds.Strong, h.T(title)), button(ctx, "plan-"+line.ID, label, kit.Secondary, func() { p.goTo(reviewKey, line.ID) }))
 }

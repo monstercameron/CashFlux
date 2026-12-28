@@ -94,7 +94,7 @@ func overall(ctx context.Context, p reports.Page) string {
 
 func takeaway(ctx context.Context, p reports.Page) string {
 	if p.StepKind == reports.Monthly && p.Finished > 0 {
-		return plural(ctx, "web.reports.chart.kept", p.Finished, design.Count("kept", p.KeptIn))
+		return design.Plural(ctx, "web.reports.chart.kept", p.Finished, design.Count("kept", p.KeptIn))
 	}
 	text := i18n.T(ctx, "web.reports.chart.one", i18n.Str("in", whole(p.In.Amount)), i18n.Str("out", whole(p.Out.Amount)))
 	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {

@@ -100,7 +100,7 @@ func summary(ctx context.Context, id string, now settings.Page) string {
 	s := now.Summary
 	word := func(key string) string { return i18n.T(ctx, "web.settings."+key) }
 	count := func(key string, n int, args ...i18n.Arg) string {
-		return i18n.Plural(ctx, "web.settings."+key, float64(n), append(args, design.Count("count", n))...)
+		return design.Plural(ctx, "web.settings."+key, n, args...)
 	}
 	switch id {
 	case currencies:
