@@ -184,6 +184,10 @@ func setDistinctNonZero(v reflect.Value) bool {
 		v.Set(reflect.ValueOf(domain.LiabilityNegativeOwed))
 		return true
 	}
+	if v.Type() == reflect.TypeFor[domain.MonthDays]() {
+		v.Set(reflect.ValueOf(domain.MonthDays{10, 25})) // only two days that a month can have are stored
+		return true
+	}
 	if v.Type() == reflect.TypeFor[time.Time]() {
 		cur := v.Interface().(time.Time)
 		next := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
