@@ -20,6 +20,8 @@ const (
 	early = 3 * time.Minute
 	// tellFor is how long signing out waits for the server.
 	tellFor = 15 * time.Second
+	// lookFor is how long an address has to say what server is there.
+	lookFor = 15 * time.Second
 	// leastPassword is the least number of characters of a password.
 	leastPassword = 12
 	// longestName is the most bytes of a name that a server takes.
@@ -234,7 +236,9 @@ func (s *service) Find(ctx context.Context, address string, plain bool) (Server,
 }
 
 func (s *service) look(ctx context.Context, address string) (Server, error) {
-	server, err := s.ports.Backend.Look(ctx, address)
+	waits, stop := context.WithTimeout(ctx, lookFor)
+	defer stop()
+	server, err := s.ports.Backend.Look(waits, address)
 	switch {
 	case ctx.Err() != nil:
 		return Server{}, ctx.Err()

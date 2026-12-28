@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -676,4 +677,15 @@ func TestConcurrentRenewSerializesWithinTab(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Something that takes a question and says nothing is no server, and nobody waits for it for ever.
+func TestAnAddressThatNeverAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.between = func(string) error { time.Sleep(time.Hour); return nil }
+		if _, err := w.tabs[0].Find(t.Context(), "one.example", false); !problem(err, "address", ProblemUnreachable) {
+			t.Errorf("it says %v", err)
+		}
+	})
 }
