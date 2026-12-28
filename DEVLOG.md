@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, completeness and links
+
+A crawler opened every link of the sample as owner, as somebody who may only look, without a household, without an
+exchange rate and in two random households. It compared each page with the same address without one of its words: a
+word that changes nothing is a promise nobody keeps. What it cannot see are menus and charts that navigate without a
+link; reading those by hand gave the faults of the spending chart, Help and Imports. Going Back in a browser on nearly
+every page showed that Werks saves the position too late (#301) and does not restore it when only the filters change
+(#300).
+
 ## 2026-12-28: round 8, languages
 
 A browser can draw a keyed branch twice: once as one piece of HTML, and again where that does not fit. State that is

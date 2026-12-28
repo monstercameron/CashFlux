@@ -145,6 +145,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Duplicates opens at its top. Search finds "Start over or erase".
+- Imports names no AI service while there is none.
+- "Take this import back" says what there is to take back, or why it cannot be.
+- Somebody who may only look is no longer led to forms they cannot use, and a link to an event shows them its payments.
+- The lines of the full report open what is behind them.
+- "How this adds up" in Help opens Home, where it stands.
+- "Open transactions" under a tile for one category or tag shows exactly those; figures about cash lead to Accounts, parts of net worth to Net worth.
+- On Home, "Reports" and the category that changed most open the report on this month.
+- A part of the spending chart on Home opens exactly the transactions it counts, also those without a category.
+- Back returns to the same place on Home and on your own pages.
 - Spanish: everyday spending is no longer called daily spending, missing sentences are back, and plurals, figures and joined names are right.
 - Several currencies without an exchange rate are no longer spoken of as one.
 - A tile no longer disappears from beside its settings in Studio.
