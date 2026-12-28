@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,14 +23,14 @@ import (
 type start struct {
 	example    dashboard.API
 	kept, open bool
-	asked      int
+	asked      atomic.Int32
 }
 
 func (s *start) Example(ctx context.Context) (dashboard.Page, error) {
 	return s.example.Page(ctx, dashboard.View{})
 }
 func (s *start) OpenExample(context.Context) (kernel.Receipt, error) {
-	s.asked++
+	s.asked.Add(1)
 	return kernel.Receipt{}, nil
 }
 func (s *start) IsExample(context.Context) (bool, error) { return s.open, nil }
@@ -64,7 +65,7 @@ func TestTheFirstView(t *testing.T) {
 		t.Error("the picture of the example is missing")
 	}
 	s.Press("button", "Look around in a sample household")
-	s.WaitFor("the example to be asked for", func() bool { return begin.asked == 1 })
+	s.WaitFor("the example to be asked for", func() bool { return begin.asked.Load() == 1 })
 }
 
 func TestWhatIsSaidAboutTheData(t *testing.T) {

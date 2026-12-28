@@ -53,7 +53,7 @@ func TestReadReleasesPayloadOnDispose(t *testing.T) {
 	show := rx.New(true)
 	var data *design.Data[*readPayload]
 	var wp weak.Pointer[readPayload]
-	var ready bool
+	var ready atomic.Bool
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return h.If(show.Get, func(ctx context.Context) h.Node {
 			data = design.Read(ctx, func(context.Context) (*readPayload, error) {
@@ -63,14 +63,14 @@ func TestReadReleasesPayloadOnDispose(t *testing.T) {
 			})
 			return h.P(h.Text(func(t *rx.Track) string {
 				if _, ok := data.Get(t); ok {
-					ready = true
+					ready.Store(true)
 					return "loaded"
 				}
 				return "loading"
 			}))
 		})
 	})
-	s.WaitFor("loaded", func() bool { return ready })
+	s.WaitFor("loaded", ready.Load)
 	if data.Peek() == nil {
 		t.Fatal("expected loaded payload before dispose")
 	}
