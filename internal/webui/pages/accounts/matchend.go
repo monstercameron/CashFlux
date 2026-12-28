@@ -92,7 +92,7 @@ func (m *match) finish(accepted *money.Money) {
 			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted})
 			return finished.Receipt, err
 		},
-		Done: kit.Msg("web.accounts.match.done", i18n.Str("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))),
+		Done: kit.Msg("web.accounts.match.done", design.Named("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))),
 		Then: func(kernel.Receipt) { m.page.close() },
 	})
 }

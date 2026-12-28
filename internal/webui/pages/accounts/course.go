@@ -61,7 +61,7 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 	switch {
 	case d.Low != nil && d.Low.Cause != "":
 		return i18n.T(ctx, "web.accounts.chart.low", i18n.Str("amount", design.AmountText(d.Low.Amount)),
-			i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())), i18n.Str("cause", d.Low.Cause))
+			i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())), design.Named("cause", d.Low.Cause))
 	case d.Low != nil:
 		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())))
 	case len(d.Past) > 0:

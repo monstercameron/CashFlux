@@ -55,7 +55,7 @@ func (p *page) named(ctx context.Context, listID, id, name string, held int, can
 		at := panel{verb: openVerb, id: listID, sub: id}
 		row.Href = at.href()
 		row.Actions = []widgets.Action{p.inPlace(at, widgets.Action{ID: "edit", Label: kit.Msg("web.accounts.entry.edit")})}
-		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.entry.editOf", i18n.Str("name", name))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.entry.editOf", design.Named("name", name))}
 	}
 	return row
 }
@@ -110,7 +110,7 @@ func groupFields(ctx context.Context, choices []accounts.GroupChoice) func(*vali
 	for i, choice := range choices {
 		options[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(choice.Name)}
 		if choice.OtherGroup != "" {
-			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", i18n.Str("account", choice.Name), i18n.Str("group", choice.OtherGroup)))
+			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", design.Named("account", choice.Name), design.Named("group", choice.OtherGroup)))
 		}
 	}
 	return func(m *validate.TypedForm[accounts.GroupDraft]) []widgets.FormField[accounts.GroupDraft] {

@@ -208,7 +208,11 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 }
 
 // listed writes names one after another: "Rent, Food and Power".
-func listed(ctx context.Context, names []string) string {
+func listed(ctx context.Context, texts []string) string {
+	names := make([]string, len(texts))
+	for i, text := range texts {
+		names[i] = design.Isolated(text)
+	}
 	if len(names) < 2 {
 		return strings.Join(names, "")
 	}

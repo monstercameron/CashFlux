@@ -66,8 +66,8 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 		key = "web.accounts.spare.textFree"
 	}
 	row := design.Row{
-		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", i18n.Str("from", s.From), i18n.Str("to", s.To)), Total: &kernel.Total{Amount: s.Amount},
-		Detail: i18n.T(ctx, key, i18n.Str("from", s.From), i18n.Str("balance", design.AmountText(s.Balance)),
+		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", design.Named("from", s.From), design.Named("to", s.To)), Total: &kernel.Total{Amount: s.Amount},
+		Detail: i18n.T(ctx, key, design.Named("from", s.From), i18n.Str("balance", design.AmountText(s.Balance)),
 			i18n.Str("keep", design.AmountText(s.Keep)), i18n.Str("reserved", design.AmountText(s.Reserved))),
 	}
 	if !canEdit {
@@ -75,7 +75,7 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 	}
 	row.Actions = []widgets.Action{
 		{ID: "move", Label: kit.Msg("web.accounts.spare.move", amount), OnClick: func() {
-			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, i18n.Str("to", s.To)), Do: func(context.Context) (kernel.Receipt, error) {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, design.Named("to", s.To)), Do: func(context.Context) (kernel.Receipt, error) {
 				done, err := p.area.ApproveSweep(ctx, s, i18n.T(ctx, "web.accounts.move.entry"))
 				return done.Receipt, err
 			}})
@@ -85,8 +85,8 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 		}},
 	}
 	row.ActionLabels = []kit.Text{
-		kit.Msg("web.accounts.spare.moveOf", amount, i18n.Str("from", s.From), i18n.Str("to", s.To)),
-		kit.Msg("web.accounts.spare.skipOf", i18n.Str("from", s.From), i18n.Str("to", s.To)),
+		kit.Msg("web.accounts.spare.moveOf", amount, design.Named("from", s.From), design.Named("to", s.To)),
+		kit.Msg("web.accounts.spare.skipOf", design.Named("from", s.From), design.Named("to", s.To)),
 	}
 	return row
 }
@@ -103,7 +103,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		often = "monthly" // as the kernel reads a rule that does not say
 	}
 	row := design.Row{ID: r.ID, Title: i18n.T(ctx, "web.accounts.spare."+often,
-		i18n.Str("keep", design.AmountText(r.Keep)), i18n.Str("from", named(r.From)), i18n.Str("to", named(r.To)))}
+		i18n.Str("keep", design.AmountText(r.Keep)), design.Named("from", named(r.From)), design.Named("to", named(r.To)))}
 	if r.Paused {
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.rule.paused")}}
 	}
@@ -114,7 +114,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.rule.remove"), Variant: kit.Ghost, OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.rule.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveSweepRule(ctx, r.ID) }})
 		}}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.rule.removeOf", i18n.Str("from", named(r.From)), i18n.Str("to", named(r.To)))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.rule.removeOf", design.Named("from", named(r.From)), design.Named("to", named(r.To)))}
 	}
 	return row
 }
@@ -172,7 +172,7 @@ func accountOptions(ctx context.Context, choices []accounts.TransferChoice) []ki
 	for i, choice := range choices {
 		label := choice.Name
 		if choice.Balance != nil {
-			label = i18n.T(ctx, "web.accounts.move.option", i18n.Str("account", choice.Name), i18n.Str("amount", design.AmountText(*choice.Balance)))
+			label = i18n.T(ctx, "web.accounts.move.option", design.Named("account", choice.Name), i18n.Str("amount", design.AmountText(*choice.Balance)))
 		}
 		out[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(label), Group: kit.Msg("web.accounts.kind." + string(choice.Kind))}
 	}

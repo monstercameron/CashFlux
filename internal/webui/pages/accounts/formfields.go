@@ -308,7 +308,7 @@ func (f accountForm) shares(ctx context.Context, m *validate.TypedForm[draft]) [
 		if len(out) > 0 {
 			name += "." + owner.ID
 		}
-		field := widgets.Field{Name: name, Label: kit.Lit(i18n.T(ctx, "web.accounts.form.share", i18n.Str("member", owner.Name))), Hidden: only(m, split)}
+		field := widgets.Field{Name: name, Label: kit.Lit(i18n.T(ctx, "web.accounts.form.share", design.Named("member", owner.Name))), Hidden: only(m, split)}
 		out = append(out, design.NumberInput(m, field, func(d draft) *int {
 			if share, ok := d.Shares[owner.ID]; ok {
 				return &share

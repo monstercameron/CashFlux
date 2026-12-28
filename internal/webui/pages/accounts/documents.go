@@ -28,7 +28,7 @@ func renewal(ctx context.Context) accounts.RenewalTask {
 		if document == "" {
 			return i18n.T(ctx, "web.accounts.file.renew.any")
 		}
-		return i18n.T(ctx, "web.accounts.file.renew", i18n.Str("document", document))
+		return i18n.T(ctx, "web.accounts.file.renew", design.Named("document", document))
 	}}
 }
 
@@ -89,7 +89,7 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 				return removed.Receipt, err
 			}})
 		}}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", i18n.Str("name", row.Title))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", design.Named("name", row.Title))}
 	}
 	return row
 }

@@ -42,11 +42,28 @@ func Figure(name, text string, tone Tone) Part {
 }
 
 // Word is an ordinary value inside a sentence, such as a name or a day.
-func Word(name, text string) Part { return Part{Name: name, Text: text} }
+func Word(name, text string) Part { return Part{Name: name, Text: Isolated(text)} }
+
+// Named is the name of a record for a message that is not a Sentence. The name may be in any script.
+func Named(name, text string) i18n.Arg { return i18n.Str(name, Isolated(text)) }
+
+// Isolated keeps a name in Hebrew or Arabic from turning around what stands beside it: "عمل: $2,500" was drawn
+// with the amount before the name and its sign at the wrong end. The marks around the name cannot be seen.
+// A list whose names are isolated already stays as it is.
+func Isolated(text string) string {
+	const isolate, end = "\u2068", "\u2069"
+	turns := func(r rune) bool {
+		return unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
+	}
+	if strings.Contains(text, isolate) || !strings.ContainsFunc(text, turns) {
+		return text
+	}
+	return isolate + text + end
+}
 
 // Link is a part that leads somewhere, such as "Goals" in "Choose its account on {place}.". href is as in
 // a Row.
-func Link(name, text, href string) Part { return Part{Name: name, Text: text, Href: href} }
+func Link(name, text, href string) Part { return Part{Name: name, Text: Isolated(text), Href: href} }
 
 // Sentence is a message from the catalogue with values in it. Translators see one whole
 // sentence, "You can spend {amount} until {day}.", and may reorder the values.

@@ -43,3 +43,12 @@ func TestSpanishSpeaksOfSeveralAccounts(t *testing.T) {
 		}
 	}
 }
+
+// "עמל ($2,500)" was drawn as "(2,500$) עמל".
+func TestAnAccountInHebrewLeavesItsAmountAsItIs(t *testing.T) {
+	hebrew := savings()
+	hebrew.Name = "חיסכון"
+	app, api := household(t, checking(), hebrew)
+	s := open(t, app, api, "/accounts?open=transfer")
+	s.WaitFor("the name apart from its amount", func() bool { return strings.Contains(s.Text(), "\u2068חיסכון\u2069 (") })
+}

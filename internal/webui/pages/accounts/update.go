@@ -260,14 +260,14 @@ func (l *line) draw(context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					check := l.check(t)
 					if check.Debt && !check.Amount.IsZero() && check.Owed {
-						return i18n.T(ctx, "web.accounts.check.now.owing", i18n.Str("account", check.Name), i18n.Str("amount", design.AmountText(check.Amount)))
+						return i18n.T(ctx, "web.accounts.check.now.owing", design.Named("account", check.Name), i18n.Str("amount", design.AmountText(check.Amount)))
 					}
-					return i18n.T(ctx, "web.accounts.check.now", i18n.Str("account", check.Name), i18n.Str("amount", stands(ctx, check)))
+					return i18n.T(ctx, "web.accounts.check.now", design.Named("account", check.Name), i18n.Str("amount", stands(ctx, check)))
 				})
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.changeOf", i18n.Str("account", l.check(rx.Untracked()).Name))},
+					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.changeOf", design.Named("account", l.check(rx.Untracked()).Name))},
 					Label:  kit.Msg("web.accounts.check.change"), Variant: kit.Ghost, OnClick: func() { l.again.Set(true); l.field.ref.Focus() },
 				})
 			},
@@ -298,7 +298,7 @@ func (l *line) form(ctx context.Context) h.Node {
 
 func (l *line) label(check accounts.Check) kit.Text {
 	if check.Valued {
-		return kit.Msg("web.accounts.check.worth", i18n.Str("account", check.Name))
+		return kit.Msg("web.accounts.check.worth", design.Named("account", check.Name))
 	}
 	return kit.Lit(check.Name)
 }
@@ -312,7 +312,7 @@ func (l *line) way(ctx context.Context, name string) h.Node {
 func ways() []kit.Option { return design.WordOptions("web.accounts.check.", owedWay, favorWay) }
 
 func (l *line) button(ctx context.Context) h.Node {
-	name := i18n.Str("account", l.check(rx.Untracked()).Name)
+	name := design.Named("account", l.check(rx.Untracked()).Name)
 	return design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if l.field.empty(t) {
@@ -356,7 +356,7 @@ func (l *line) save(ctx context.Context) {
 			}
 			return receipt, err
 		},
-		Done: kit.Msg("web.accounts.check.saved", i18n.Str("account", check.Name)),
+		Done: kit.Msg("web.accounts.check.saved", design.Named("account", check.Name)),
 		Then: func(kernel.Receipt) { l.field.set(""); l.finish() },
 		Conflict: func() {
 			l.seen.Set(meanwhile)

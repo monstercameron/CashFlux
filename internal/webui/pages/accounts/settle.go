@@ -163,7 +163,7 @@ func (p *page) settling(ctx context.Context) h.Node {
 // why says why there is a question. When no answer is possible yet, the kernel's own words say what
 // has to be put right first.
 func (q debtQuestion) why(ctx context.Context) string {
-	account := i18n.Str("account", q.Account)
+	account := design.Named("account", q.Account)
 	switch {
 	case q.State == accounts.DebtWaits || len(q.ways()) == 0:
 		problem := kernel.Problem{Code: q.Question}
@@ -356,7 +356,7 @@ func (s *settling) confirm(ctx context.Context) h.Node {
 			if c.balance == c.before {
 				key = "web.accounts.settle.sure.stays"
 			}
-			return i18n.T(ctx, key, i18n.Str("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.balance))) +
+			return i18n.T(ctx, key, design.Named("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.balance))) +
 				" " + i18n.T(ctx, "web.accounts.settle.sure.more")
 		}),
 		Actions: []widgets.Action{
@@ -370,7 +370,7 @@ func (s *settling) settle(ctx context.Context) {
 	c := s.chosen.Peek()
 	s.page.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.page.settle(ctx, c) },
-		Done: kit.Msg("web.accounts.settle.done", i18n.Str("account", c.account), i18n.Str("after", owed(ctx, c.balance))),
+		Done: kit.Msg("web.accounts.settle.done", design.Named("account", c.account), i18n.Str("after", owed(ctx, c.balance))),
 		Then: func(kernel.Receipt) {
 			s.page.settledID.Set(c.id)
 			s.page.close()

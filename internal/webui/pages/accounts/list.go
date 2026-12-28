@@ -186,7 +186,7 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.SearchKey, "") }}}
 		return design.NothingFound(ctx, o)
 	case nothingOfMember:
-		o.Title = kit.Msg("web.accounts.member.none", i18n.Str("member", now.member))
+		o.Title = kit.Msg("web.accounts.member.none", design.Named("member", now.member))
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.MemberKey, "") }}}
 	default:
 		o.Title = kit.Msg("web.accounts.empty.look")
@@ -236,7 +236,7 @@ func (p *page) groups(ctx context.Context, s sheet, side accounts.Side) []design
 		if group.OwnGroupID != "" && s.CanEdit {
 			at := panel{verb: openVerb, id: groupsID, sub: group.OwnGroupID}
 			item.Action = &widgets.Action{ID: "edit-" + group.ID, Label: kit.Msg("web.accounts.entry.edit"), Variant: kit.Ghost, Href: at.href()}
-			item.ActionLabel = kit.Msg("web.accounts.entry.editOf", i18n.Str("name", item.Title))
+			item.ActionLabel = kit.Msg("web.accounts.entry.editOf", design.Named("name", item.Title))
 		}
 		out[i] = item
 	}

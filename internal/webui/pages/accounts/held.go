@@ -41,7 +41,7 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 			}),
 			Choose: func(id string) { p.open(panel{verb: openVerb, id: id}) },
 			ChooseLabel: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.accounts.held.open", i18n.Str("account", readOut(s(t), p.pointed.Get(t)).Name))
+				return i18n.T(ctx, "web.accounts.held.open", design.Named("account", readOut(s(t), p.pointed.Get(t)).Name))
 			}),
 			Note: func(t *rx.Track) []design.Sentence { return legend(ctx, s(t)) },
 		})
@@ -69,7 +69,7 @@ func largest(ctx context.Context, s sheet) string {
 	if len(shares) == 1 {
 		key = "web.accounts.held.all."
 	}
-	return i18n.T(ctx, key+word, i18n.Str("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
+	return i18n.T(ctx, key+word, design.Named("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
 }
 
 // readOut is the account the picture speaks of: the one that is pointed at, or the one it rests on.
