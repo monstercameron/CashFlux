@@ -116,6 +116,10 @@ func TestRateProblems(t *testing.T) {
 	expect(t, "the main currency on no day", err, "code: "+settings.ProblemCurrency, "day: "+settings.ProblemDay)
 	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "USD", Base: "USD"}})
 	expect(t, "a proposal that says nothing", err, "code: "+settings.ProblemCurrency, "worth: "+settings.ProblemRate, "day: "+settings.ProblemDay)
+	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "QQQ", Worth: rateFrom(t, 1), Base: "USD", Day: today}})
+	expect(t, "a proposal for a currency that there is not", err, "code: "+settings.ProblemCurrency)
+	_, err = api.SaveProposals(t.Context(), []settings.Proposal{{Code: "EUR", Worth: rateFrom(t, 1_000_000_000_000_000), Base: "USD", Day: today}})
+	expect(t, "a proposal that cannot be right", err, "worth: "+settings.ProblemRate)
 	if rate := rateOf(t, api, "EUR"); rate.Worth.String() != "1.08" {
 		t.Error("a refused rate replaced the old one")
 	}
@@ -459,4 +463,13 @@ func TestLookUpRespectsMonthlyLimitAndRecordsUnknown(t *testing.T) {
 		t.Fatalf("LookUp sent request despite limit: %q", h.question)
 	}
 	_ = f
+}
+
+func rateFrom(t *testing.T, worth int64) money.Rate {
+	t.Helper()
+	rate, err := money.NewRate(worth, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rate
 }

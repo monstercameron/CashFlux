@@ -537,10 +537,10 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 				return conflict("main currency", p.Base)
 			}
 			var problems kernel.Problems
-			if code == b.base || code == "" {
+			if _, known := b.settings.FXRates[code]; code == b.base || !known && !currency.Valid(code) {
 				problems.Add("code", ProblemCurrency)
 			}
-			if p.Worth.Sign() <= 0 {
+			if p.Worth.Sign() <= 0 || !currency.Likely(p.Worth) {
 				problems.Add("worth", ProblemRate)
 			}
 			if p.Day.IsZero() || dateutil.DayStart(p.Day).After(today) {
