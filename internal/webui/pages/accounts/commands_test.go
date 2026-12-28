@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -198,6 +199,25 @@ func TestMoveBetweenCurrencies(t *testing.T) {
 	s.WaitFor("the message", has(s, "Money moved"))
 	if got := today(t, api, "euro"); got != money.New(182_00, "EUR") {
 		t.Errorf("the account holds %v", got)
+	}
+}
+
+// Somebody who can only look was told to finish a statement and to move spare money, with a button "Transactions" that
+// had nothing to do with either.
+func TestViewersAreNotGivenWork(t *testing.T) {
+	app, api := household(t, checking(), savings(), asset("bills", "Bills Account", domain.TypeChecking, -120_00))
+	if _, err := api.KeepStatement(t.Context(), "savings", accounts.Statement{Day: day(4), Balance: &money.Money{Amount: 1_00, Currency: "USD"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("the work", has(s, "matching Rainy Day Savings"))
+	app.Identity.Become(domain.RoleViewer)
+	for _, address := range []string{"", "?open=savings"} {
+		s = open(t, app, api, "/accounts"+address)
+		s.WaitFor("what everybody has to know", has(s, "Move at least $120 into Bills Account to cover it.", "Rainy Day Savings"))
+		if has(s, "matching Rainy Day Savings")() {
+			t.Errorf("%q: a viewer is asked to match a statement: %s", address, s.Text())
+		}
 	}
 }
 

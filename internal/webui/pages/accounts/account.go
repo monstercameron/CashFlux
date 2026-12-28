@@ -36,16 +36,12 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 		own: d.CanChooseDefault(), checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
 	shown := 0
-	for _, c := range d.Concerns {
-		if c.Kind == accounts.NoRate && !out.edit {
-			continue
-		}
+	for _, c := range concernsFor(d.Concerns, out.edit) {
 		if shown++; shown > 3 {
 			break
 		}
-		covers := c.Kind == accounts.Overdrawn || c.Kind == accounts.OverLimit || c.Kind == accounts.WillRunShort
 		switch {
-		case !out.edit || covers && !out.transfer:
+		case c.Kind.NeedsMoney() && !out.transfer:
 			out.alertTransactions = true
 		case c.Kind == accounts.Overdrawn || c.Kind == accounts.WillRunShort:
 			out.alertTransfer = true
@@ -79,18 +75,11 @@ func (p *page) account(ctx context.Context) h.Node {
 // accountAlerts surfaces urgent account concerns (over-limit, overdrawn, running short, etc.) at
 // the top of the drawer, before the balance trend chart.
 func (p *page) accountAlerts(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(now(t).Concerns) > 0 }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(concernsFor(now(t).Concerns, can.edit)) > 0 }, func(ctx context.Context) h.Node {
 		return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
-			d := now(t)
-			if len(d.Concerns) == 0 {
-				return nil
-			}
 			out := &design.Opening{}
 			r := rights{today: p.today(), edit: can.edit, transfer: can.transfer}
-			for _, concern := range d.Concerns {
-				if concern.Kind == accounts.NoRate && !can.edit {
-					continue
-				}
+			for _, concern := range concernsFor(now(t).Concerns, can.edit) {
 				item := attention(ctx, concern, r, p.inPlace)
 				item.ID = "drawer-" + item.ID
 				if item.Action.ID != "" {
