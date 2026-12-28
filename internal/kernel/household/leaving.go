@@ -264,12 +264,6 @@ func (t theirs) pass(tx *kernel.Tx, heirID string) error {
 			return err
 		}
 	}
-	for _, b := range t.budgets {
-		b.OwnerID, b.Scope = owner, scope
-		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
-			return err
-		}
-	}
 	for _, g := range t.goals {
 		if g.OwnerID == t.personID {
 			g.OwnerID, g.Scope = owner, scope
@@ -289,40 +283,32 @@ func (t theirs) pass(tx *kernel.Tx, heirID string) error {
 			return err
 		}
 	}
-	return t.passEntries(tx, heirID)
-}
-
-func (t theirs) passEntries(tx *kernel.Tx, heirID string) error {
-	for _, transaction := range t.transactions {
-		if err := kernel.Put(tx, kernel.Transactions, t.handOver(transaction, heirID)); err != nil {
-			return err
-		}
-	}
-	for _, task := range t.tasks {
-		task.MemberID = heirID
-		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
-			return err
-		}
-	}
-	for _, rule := range t.rules {
-		rule.SetMemberID = heirID
-		if err := kernel.Put(tx, kernel.Rules, rule); err != nil {
-			return err
-		}
-	}
-	for _, document := range t.documents {
-		document.MemberID = heirID
-		if err := kernel.Put(tx, kernel.Documents, document); err != nil {
-			return err
-		}
-	}
-	for _, m := range t.members {
-		m.Prefs.DefaultMemberID = heirID
-		if err := kernel.Put(tx, kernel.Members, m); err != nil {
+	for _, save := range []func() error{
+		saving(tx, kernel.Budgets, t.budgets, func(b *domain.Budget) { b.OwnerID, b.Scope = owner, scope }),
+		saving(tx, kernel.Transactions, t.transactions, func(transaction *domain.Transaction) { *transaction = t.handOver(*transaction, heirID) }),
+		saving(tx, kernel.Tasks, t.tasks, func(task *domain.Task) { task.MemberID = heirID }),
+		saving(tx, kernel.Rules, t.rules, func(rule *rules.Rule) { rule.SetMemberID = heirID }),
+		saving(tx, kernel.Documents, t.documents, func(document *domain.Document) { document.MemberID = heirID }),
+		saving(tx, kernel.Members, t.members, func(m *domain.Member) { m.Prefs.DefaultMemberID = heirID }),
+	} {
+		if err := save(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// saving saves records after a change to each of them.
+func saving[T any](tx *kernel.Tx, in kernel.Collection[T], records []T, change func(*T)) func() error {
+	return func() error {
+		for _, record := range records {
+			change(&record)
+			if err := kernel.Put(tx, in, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 // handOver gives a person's share of a transaction to the heir or the household. Without an heir the

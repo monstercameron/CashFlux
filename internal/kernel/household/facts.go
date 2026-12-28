@@ -38,18 +38,13 @@ type facts struct {
 	left map[string]string
 	// deals are the costs and payments, newest first.
 	deals []deal
-	// accounts, txns and links are read once per request so worths, counting, and details share them.
-	accts     []domain.Account
-	acctsRead bool
-	acctsByID map[string]domain.Account
-	txns      []domain.Transaction
-	txnsRead  bool
-	links     []domain.TxnLink
-	linksRead bool
-	// book is that of counting. It holds entries in [bookFrom, bookTo] when non-zero, otherwise all.
-	book     *lookback.Book
-	bookFrom time.Time
-	bookTo   time.Time
+	// The accounts, transactions and links are read once, by whoever asks first.
+	accts kept[domain.Account]
+	txns  kept[domain.Transaction]
+	links kept[domain.TxnLink]
+	// book has the entries of the days in counted, see counting.
+	book    *lookback.Book
+	counted lookback.Period
 }
 
 // deal is a cost or a payment as it is saved.
@@ -86,51 +81,26 @@ func (f *facts) setPeople(members []domain.Member) {
 	}
 }
 
-func (f *facts) accounts() ([]domain.Account, error) {
-	if !f.acctsRead {
-		var err error
-		if f.accts, err = kernel.List(f.r, kernel.Accounts); err != nil {
-			return nil, err
-		}
-		f.acctsRead = true
-	}
-	return f.accts, nil
+// kept is a collection that is read once.
+type kept[T any] struct {
+	list []T
+	read bool
 }
 
-func (f *facts) accountsByID() (map[string]domain.Account, error) {
-	if f.acctsByID == nil {
-		list, err := f.accounts()
-		if err != nil {
-			return nil, err
-		}
-		f.acctsByID = make(map[string]domain.Account, len(list))
-		for _, a := range list {
-			f.acctsByID[a.ID] = a
-		}
+func (k *kept[T]) from(r kernel.Reader, c kernel.Collection[T]) ([]T, error) {
+	if k.read {
+		return k.list, nil
 	}
-	return f.acctsByID, nil
+	var err error
+	k.list, err = kernel.List(r, c)
+	k.read = err == nil
+	return k.list, err
 }
+
+func (f *facts) accounts() ([]domain.Account, error) { return f.accts.from(f.r, kernel.Accounts) }
 
 func (f *facts) transactions() ([]domain.Transaction, error) {
-	if !f.txnsRead {
-		var err error
-		if f.txns, err = kernel.List(f.r, kernel.Transactions); err != nil {
-			return nil, err
-		}
-		f.txnsRead = true
-	}
-	return f.txns, nil
-}
-
-func (f *facts) txnLinks() ([]domain.TxnLink, error) {
-	if !f.linksRead {
-		var err error
-		if f.links, err = kernel.List(f.r, kernel.TxnLinks); err != nil {
-			return nil, err
-		}
-		f.linksRead = true
-	}
-	return f.links, nil
+	return f.txns.from(f.r, kernel.Transactions)
 }
 
 func (f *facts) has(personID string) bool { _, ok := f.place[personID]; return ok }

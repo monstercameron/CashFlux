@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/counted"
@@ -51,11 +50,11 @@ func (f *facts) worths() (worths, error) {
 	sums := map[string]*sum{}
 	of := func(id string) *sum {
 		if sums[id] == nil {
-			sums[id] = &sum{amount: money.Zero(rates.Base), missing: map[string]bool{}}
+			sums[id] = newSum(f.zero)
 		}
 		return sums[id]
 	}
-	all := &sum{amount: money.Zero(rates.Base), missing: map[string]bool{}}
+	all := newSum(f.zero)
 	for _, account := range accounts {
 		parts := f.owned(account)
 		if balances[account.ID].IsZero() {
@@ -96,7 +95,7 @@ func (f *facts) worths() (worths, error) {
 			}
 		}
 	}
-	out := worths{shared: of("").total(), all: all.total(), people: map[string]kernel.Total{}, zero: money.Zero(rates.Base)}
+	out := worths{shared: of("").total(), all: all.total(), people: map[string]kernel.Total{}, zero: f.zero}
 	for id, s := range sums {
 		if id != "" {
 			out.people[id] = s.total()
@@ -110,6 +109,8 @@ type sum struct {
 	amount  money.Money
 	missing map[string]bool
 }
+
+func newSum(zero money.Money) *sum { return &sum{amount: zero, missing: map[string]bool{}} }
 
 func (s *sum) add(minor int64) (err error) {
 	s.amount, err = s.amount.Add(money.New(minor, s.amount.Currency))
@@ -166,166 +167,130 @@ type flow struct {
 	count int
 }
 
-// countingIn returns the transactions covering [from, to] (or all when either is zero) with what
-// they count for, and whom each of their lines belongs to: the ids of people in the household, and
-// "" for nobody.
-func (f *facts) countingIn(from, to time.Time) (*lookback.Book, lookback.By, error) {
-	unbounded := from.IsZero() || to.IsZero()
-	covered := f.book != nil && (f.bookFrom.IsZero() || (!unbounded && !from.Before(f.bookFrom) && !to.After(f.bookTo)))
-	if !covered {
+// counting returns what the transactions of some days count for, and whom each of their lines belongs to.
+func (f *facts) counting(days lookback.Period) (*lookback.Book, lookback.By, error) {
+	accounts, err := f.accounts()
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[string]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	if f.book == nil || f.counted != days {
 		transactions, err := f.transactions()
 		if err != nil {
 			return nil, nil, err
 		}
-		links, err := f.txnLinks()
+		links, err := f.links.from(f.r, kernel.TxnLinks)
 		if err != nil {
 			return nil, nil, err
 		}
-		asked := lookback.Asked{From: from, To: to}
-		if unbounded {
-			asked = lookback.Asked{}
-		}
-		if f.book, err = lookback.New(transactions, links, f.rates, f.today, asked); err != nil {
+		if f.book, err = lookback.New(transactions, links, f.rates, f.today, lookback.Asked{From: days.From, To: days.To}); err != nil {
 			return nil, nil, err
 		}
-		if unbounded {
-			f.bookFrom, f.bookTo = time.Time{}, time.Time{}
-		} else {
-			f.bookFrom, f.bookTo = from, to
-		}
+		f.counted = days
 	}
-	accounts, err := f.accountsByID()
-	if err != nil {
-		return nil, nil, err
-	}
-	return f.book, lookback.ByPerson(accounts, nil), nil
+	return f.book, lookback.ByPerson(byID, nil), nil
 }
 
-// flows returns one result for each period. The figures are those of the reports.
-func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
-	var minFrom, maxTo time.Time
-	for i, period := range periods {
-		if period.From.IsZero() || period.To.IsZero() {
-			minFrom, maxTo = time.Time{}, time.Time{}
-			break
-		}
-		if i == 0 || period.From.Before(minFrom) {
-			minFrom = period.From
-		}
-		if i == 0 || period.To.After(maxTo) {
-			maxTo = period.To
+// divide gives everybody their part of what a line of a transaction counts for: spending as an amount above
+// zero, and nothing without an exchange rate. What belongs to nobody in the household has the id "".
+func (f *facts) divide(entry lookback.Entry, line counted.Line, by lookback.By) ([]share, error) {
+	amount := line.Value
+	if entry.Kind == counted.Spent {
+		var err error
+		if amount, err = amount.NegChecked(); err != nil {
+			return nil, err
 		}
 	}
-	book, by, err := f.countingIn(minFrom, maxTo)
+	parts := by(entry.Transaction, line)
+	weights := make([]int64, len(parts))
+	for i, part := range parts {
+		weights[i] = part.Weight
+	}
+	amounts, err := money.Allocate(amount.Amount, weights)
 	if err != nil {
 		return nil, err
 	}
-	var out []flows
-	for _, period := range periods {
-		one := flows{of: map[string]flow{}}
-		for _, side := range []lookback.Side{lookback.Out, lookback.In} {
-			if err := one.read(book, period, side, by, f.has, f.zero); err != nil {
-				return nil, err
-			}
+	out := make([]share, len(parts))
+	for i, part := range parts {
+		if out[i].Amount = amounts[i]; f.has(part.Key) {
+			out[i].Person = part.Key
 		}
-		out = append(out, one)
 	}
 	return out, nil
 }
 
-func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By, has func(string) bool, zero money.Money) error {
-	amounts, missing, counts := map[string]money.Money{}, map[string]map[string]bool{}, map[string]int{}
-	err := book.Visit(period, side, func(entry lookback.Entry) error {
-		if entry.NoRate {
-			return recordNoRateFlow(entry, by, has, counts, missing)
+// flows returns one result for each period. The figures are those of the reports.
+func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
+	all := periods[0]
+	for _, period := range periods[1:] {
+		if period.From.Before(all.From) {
+			all.From = period.From
 		}
+		if period.To.After(all.To) {
+			all.To = period.To
+		}
+	}
+	book, by, err := f.counting(all)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]flows, len(periods))
+	for i, period := range periods {
+		out[i].of = map[string]flow{}
+		for _, side := range []lookback.Side{lookback.Out, lookback.In} {
+			sums, counts, err := f.sums(book, period, side, by)
+			if err != nil {
+				return nil, err
+			}
+			for id, count := range counts {
+				one, total := out[i].of[id], sums[id].total()
+				one.count += count
+				if side == lookback.Out {
+					one.Spent = &total
+				} else {
+					one.Income = &total
+				}
+				out[i].of[id] = one
+			}
+		}
+	}
+	return out, nil
+}
+
+// sums adds up one side of a period for each person, and counts the transactions they have a part in.
+func (f *facts) sums(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By) (map[string]*sum, map[string]int, error) {
+	sums, counts := map[string]*sum{}, map[string]int{}
+	err := book.Visit(period, side, func(entry lookback.Entry) error {
 		in := map[string]bool{}
 		for _, line := range entry.Lines {
-			amount := line.Value
-			if entry.Kind == counted.Spent {
-				var err error
-				if amount, err = amount.NegChecked(); err != nil {
-					return err
-				}
-			}
-			parts := by(entry.Transaction, line)
-			weights := make([]int64, len(parts))
-			for i, part := range parts {
-				weights[i] = part.Weight
-			}
-			shares, err := money.Allocate(amount.Amount, weights)
+			parts, err := f.divide(entry, line, by)
 			if err != nil {
 				return err
 			}
-			for i, share := range shares {
-				key := parts[i].Key
-				if !has(key) {
-					key = ""
+			for _, part := range parts {
+				to := sums[part.Person]
+				if to == nil {
+					to = newSum(f.zero)
+					sums[part.Person] = to
 				}
-				if !line.Own.IsZero() {
-					in[key] = true
-				}
-				cur, ok := amounts[key]
-				if !ok {
-					cur = zero
-				}
-				sum, err := cur.Add(money.New(share, amount.Currency))
-				if err != nil {
+				if err := to.add(part.Amount); err != nil {
 					return err
 				}
-				amounts[key] = sum
+				if line.Own.IsZero() {
+					continue
+				}
+				if in[part.Person] = true; entry.NoRate {
+					to.missing[entry.Own.Currency] = true
+				}
 			}
 		}
-		for key := range in {
-			counts[key]++
+		for id := range in {
+			counts[id]++
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	for key, count := range counts {
-		amount, ok := amounts[key]
-		if !ok {
-			amount = zero
-		}
-		total := &kernel.Total{Amount: amount, Missing: slices.Sorted(maps.Keys(missing[key]))}
-		one := fs.of[key]
-		one.count += count
-		if side == lookback.Out {
-			one.Spent = total
-		} else {
-			one.Income = total
-		}
-		fs.of[key] = one
-	}
-	return nil
-}
-
-func recordNoRateFlow(entry lookback.Entry, by lookback.By, has func(string) bool, counts map[string]int, missing map[string]map[string]bool) error {
-	ownAmt, err := entry.OwnAmount()
-	if err != nil {
-		return err
-	}
-	in := map[string]bool{}
-	for _, line := range entry.Lines {
-		if line.Own.IsZero() {
-			continue
-		}
-		for _, part := range by(entry.Transaction, line) {
-			key := part.Key
-			if !has(key) {
-				key = ""
-			}
-			in[key] = true
-		}
-	}
-	for key := range in {
-		counts[key]++
-		if missing[key] == nil {
-			missing[key] = map[string]bool{}
-		}
-		missing[key][ownAmt.Currency] = true
-	}
-	return nil
+	return sums, counts, err
 }

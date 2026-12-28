@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settle"
 )
@@ -27,7 +25,7 @@ type settled struct {
 
 func (f *facts) settle() (settled, error) {
 	var out settled
-	if slices.ContainsFunc(f.deals, func(d deal) bool { return d.unclear }) {
+	if len(f.unclear()) > 0 {
 		return out, nil
 	}
 	for _, currency := range f.currencies() {
@@ -134,17 +132,11 @@ func paymentID(debtID string) string { return "paid-" + debtID }
 // opening says what comes first.
 func (f *facts) opening(s settled) (Opening, error) {
 	out := Opening{Count: len(s.debts)}
-	var newest *deal
-	for i := range f.deals {
-		if f.deals[i].Kind == Cost {
-			newest = &f.deals[i]
-			break
-		}
-	}
+	newest := slices.IndexFunc(f.deals, func(d deal) bool { return d.Kind == Cost })
 	switch {
 	case len(f.people) == 0:
 		out.Case = Nobody
-	case slices.ContainsFunc(f.deals, func(d deal) bool { return d.unclear }):
+	case len(f.unclear()) > 0:
 		out.Case = Unclear
 	case len(s.debts) > 0:
 		largest, err := f.largest(s.debts)
@@ -160,8 +152,8 @@ func (f *facts) opening(s settled) (Opening, error) {
 		}
 	case len(f.people) == 1:
 		out.Case, out.Name = Alone, f.people[0].Name
-	case newest != nil:
-		out.Case, out.LastSplit = Even, newest.Day
+	case newest >= 0:
+		out.Case, out.LastSplit = Even, f.deals[newest].Day
 	default:
 		out.Case = NoCosts
 	}
@@ -219,14 +211,9 @@ func (f *facts) owedFor() (int, time.Time, error) {
 
 // largest compares debts at today's rates. Without a rate for one of them it is the first.
 func (f *facts) largest(debts []Debt) (Debt, error) {
-	settings, err := kernel.Settings(f.r)
-	if err != nil {
-		return Debt{}, err
-	}
-	rates := kernelread.Rates(settings)
 	best, most := debts[0], money.Money{}
 	for i, debt := range debts {
-		worth, err := rates.Convert(debt.Amount, rates.Base)
+		worth, err := f.rates.Convert(debt.Amount, f.rates.Base)
 		switch {
 		case errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate):
 			return debts[0], nil
