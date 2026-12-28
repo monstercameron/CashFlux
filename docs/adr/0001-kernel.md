@@ -36,7 +36,7 @@ Read `internal/kernel/doc.go` first. In short:
 
 **Writes.** `Kernel.Do` runs a `Command`: a name (`"accounts.archive"`), the access it needs, and a plan. The plan reads and stages records on a `Tx`. Then the registered reactions and invariants run. Then everything is committed in one step, only if the data is still at the version that was read. Otherwise the plan runs again.
 
-**Reactions and invariants** are `kernel.Hook`s. A consequence that must happen together with a change (a transaction draws down a fund) is a reaction in the area that owns the consequence. A rule that must always hold (the two sides of a transfer cancel out) is an invariant. Neither is called by hand.
+**Reactions and invariants** are `kernel.Hook`s. A consequence that must happen together with a change (a transaction draws down a fund) is a reaction in the area that owns the consequence. A rule that must always hold (the two sides of a transfer cancel out) is an invariant. Neither is called by hand. An Undo or a Redo runs the invariants but no reactions, because it brings back what they wrote. A reaction with `Mends` runs then as well, for what later records depend on, such as the interest of a loan or a matched statement.
 
 **Observers** hear about a commit afterwards. Network calls, notifications and saving to disk go there.
 
