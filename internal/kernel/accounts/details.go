@@ -94,8 +94,8 @@ type Coming struct {
 	Amount money.Money
 }
 
-// Aside is money set aside in an account for a goal, or for the purpose in Name when there is no
-// GoalID. NoRate is set when Amount is in another currency and no exchange rate exists to convert it
+// Aside is money set aside in an account for a goal. Without a GoalID it is a transfer to the account that waits to be
+// made, for the purpose in Name if it has one: no goal has set it aside. NoRate is set when Amount is in another currency and no exchange rate exists to convert it
 // to the account's currency.
 type Aside struct {
 	GoalID string
@@ -361,7 +361,8 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 	return nil
 }
 
-// aside lists what is set aside in an account. Amounts in another currency are kept as they are
+// aside lists what is set aside in an account, also for finished goals that still hold money, as Goals does, and the
+// transfers to it that wait. Amounts in another currency are kept as they are
 // and marked NoRate when there is no exchange rate to convert them.
 func (b *books) aside(account domain.Account) []Aside {
 	here := func(amount money.Money) (money.Money, bool) {
@@ -376,7 +377,7 @@ func (b *books) aside(account domain.Account) []Aside {
 	var out []Aside
 	for _, goal := range b.goals {
 		for _, a := range goal.Allocations {
-			if a.AccountID == account.ID && !a.Amount.IsZero() && !goal.Archived {
+			if a.AccountID == account.ID && !a.Amount.IsZero() {
 				converted, noRate := here(a.Amount)
 				out = append(out, Aside{GoalID: goal.ID, Name: goal.Name, Amount: converted, NoRate: noRate})
 			}

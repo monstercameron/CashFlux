@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -54,8 +55,12 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 	if err != nil {
 		return books{}, err
 	}
+	rooms := map[string]goalplan.Room{}
 	for _, account := range b.inUse {
 		_, _ = b.of(account) // notes in b.known what is reserved
+		if room, ok := b.room(account); ok {
+			rooms[account.ID] = room
+		}
 	}
 	short := map[string]Concern{}
 	for _, account := range b.inUse {
@@ -67,7 +72,7 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 			}
 		}
 	}
-	b.cachedPasts, b.cachedShort = b.pasts(b.accountList), short
+	b.cachedPasts, b.cachedShort, b.cachedRooms = b.pasts(b.accountList), short, rooms
 	b.knownOnly = true
 	b.r, b.dues = nil, dues.Book{}
 	b.accountList, b.transactions, b.goals, b.earmarks = nil, nil, nil, nil
@@ -92,6 +97,7 @@ func clonePageBase(in books) books {
 		}
 	}
 	out.cachedShort = maps.Clone(in.cachedShort)
+	out.cachedRooms = maps.Clone(in.cachedRooms)
 	out.sweeps.Suggestions = slices.Clone(in.sweeps.Suggestions)
 	out.sweeps.Rules = slices.Clone(in.sweeps.Rules)
 	for i := range out.sweeps.Rules {

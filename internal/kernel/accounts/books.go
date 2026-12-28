@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -38,6 +39,7 @@ type books struct {
 	sweeps      Sweeps
 	cachedPasts map[string][]DayBalance
 	cachedShort map[string]Concern
+	cachedRooms map[string]goalplan.Room
 }
 
 // readBooks loads every record needed by queries that inspect live transactions or dues directly.

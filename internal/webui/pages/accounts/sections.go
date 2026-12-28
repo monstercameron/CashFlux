@@ -55,11 +55,16 @@ func (p *page) aside(ctx context.Context, now rx.Getter[accounts.Details]) h.Nod
 		var out []design.Row
 		for i, aside := range now(t).Aside {
 			row := design.Row{ID: strconv.Itoa(i), Title: aside.Name, Total: &kernel.Total{Amount: aside.Amount}}
-			if aside.NoRate {
-				row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.aside.noRate"), Tone: design.Watch}}
-			}
-			if aside.GoalID != "" {
+			switch waits := i18n.T(ctx, "web.accounts.aside.waits"); {
+			case aside.GoalID != "":
 				row.Href = pageOf("/goals", design.OpenKey, aside.GoalID)
+			case row.Title == "":
+				row.Title = waits
+			default:
+				row.Facts = append(row.Facts, design.Fact{Text: waits})
+			}
+			if aside.NoRate {
+				row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.accounts.aside.noRate"), Tone: design.Watch})
 			}
 			out = append(out, row)
 		}

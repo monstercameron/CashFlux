@@ -359,7 +359,7 @@ func (in look) inAccount(id string, out *Opening) (*Opening, error) {
 	}
 	out.Case, out.Account, out.Balance, out.Free = InAccount, place.name, place.room.Balance, place.free
 	out.Amount = kernel.Total{Amount: place.room.Aside, Missing: place.room.Missing}
-	if place.room.Aside.Amount > place.room.Balance.Amount {
+	if place.room.Over().IsPositive() {
 		out.Case = OverAccount
 	}
 	return out, nil
@@ -397,10 +397,7 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 			if err != nil {
 				return nil, err
 			}
-			if place.known && place.room.Aside.Amount > place.room.Balance.Amount {
-				if missing[a.AccountID], err = place.room.Unclaimed(); err != nil {
-					return nil, err
-				}
+			if missing[a.AccountID] = place.room.Over(); missing[a.AccountID].IsPositive() {
 				over = append(over, Concern{Kind: ConcernOverbooked, AccountID: a.AccountID, Account: place.name, Amount: place.room.Aside, Free: place.room.Balance})
 			}
 		}
@@ -564,15 +561,7 @@ func (in look) fill(place *Place, amounts []money.Money) error {
 		return err
 	}
 	place.Free = ptr(spot.free)
-	left, err := spot.room.Unclaimed()
-	if err != nil {
-		return err
-	}
-	if left.IsNegative() {
-		over, err := left.NegChecked()
-		if err != nil {
-			return err
-		}
+	if over := spot.room.Over(); over.IsPositive() {
 		place.Over = &over
 	}
 	return nil

@@ -51,6 +51,7 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.soon.late":       "Was due {day}",
 	"web.accounts.aside":           "Set aside",
 	"web.accounts.aside.noRate":    "No exchange rate",
+	"web.accounts.aside.waits":     "Waits to be transferred",
 	"web.accounts.details":         "Details",
 	"web.accounts.details.limit":   "{percent}% of {limit}",
 	"web.accounts.details.used":    "Limit used",

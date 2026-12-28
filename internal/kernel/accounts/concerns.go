@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -37,7 +38,8 @@ const (
 	// NoRate: Count accounts are not counted, because the currencies in Missing have no exchange
 	// rate. It is about no single account.
 	NoRate ConcernKind = "noRate"
-	// Overbooked: Amount is set aside in an account that holds only Balance.
+	// Overbooked: goals have set aside Amount in an account that holds only Balance. Transfers that wait
+	// are not in it.
 	Overbooked ConcernKind = "overbooked"
 	// Unfinished: comparing the account with its statement of Day was started and not finished.
 	// Day is zero when it was not filled in.
@@ -85,9 +87,7 @@ func (b *books) concerns(list []domain.Account) ([]Concern, error) {
 	size := func(c Concern) int64 {
 		amount := c.Amount
 		if c.Kind == Overbooked { // what is missing there, as on Goals
-			if missing, err := c.Amount.Sub(c.Balance); err == nil {
-				amount = missing
-			}
+			amount = goalplan.Room{Balance: c.Balance, Aside: c.Amount}.Over()
 		}
 		converted, _ := b.inBase(amount)
 		return converted.Amount
@@ -123,9 +123,8 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 				add(short)
 			}
 		}
-		// An amount set aside that cannot be worked out has its own message on the page of goals.
-		if held, problem := b.of(account); problem == nil && !account.IsLiability() && held.reserved > max(0, held.balance) {
-			add(Concern{Kind: Overbooked, Amount: money.New(held.reserved, account.Currency), Balance: balance})
+		if room, ok := b.room(account); ok && !account.IsLiability() && room.Over().IsPositive() {
+			add(Concern{Kind: Overbooked, Amount: room.Aside, Balance: balance})
 		}
 	}
 	match, started, err := unfinished(b.r, account)
@@ -141,6 +140,21 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 		}
 	}
 	return out, nil
+}
+
+// room is what goals have set aside in an account and what it holds, as Goals says it. sweep.Reserved is another
+// amount: spare money has to leave alone what waits to be transferred too. It is false when it is not known.
+func (b *books) room(account domain.Account) (goalplan.Room, bool) {
+	if b.cachedRooms != nil {
+		room, ok := b.cachedRooms[account.ID]
+		return room, ok
+	}
+	balance, ok := b.stored[account.ID]
+	if !ok {
+		return goalplan.Room{}, false
+	}
+	room, err := goalplan.NewRoom(account, balance, money.Zero(account.Currency), b.goals, b.rates)
+	return room, err == nil
 }
 
 // withoutRate is about the accounts whose amount cannot be converted and is missing in the totals.

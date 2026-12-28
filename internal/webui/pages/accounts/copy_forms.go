@@ -94,7 +94,7 @@ var smallCopy = i18n.Catalog{
 
 		"web.accounts.spare.now":       "To move now",
 		"web.accounts.spare.title":     "From {from} to {to}",
-		"web.accounts.spare.text":      "{from} holds {balance}. You keep {keep}, and {reserved} is set aside.",
+		"web.accounts.spare.text":      "{from} holds {balance}. You keep {keep}, and {reserved} is set aside or waits to be transferred.",
 		"web.accounts.spare.textFree":  "{from} holds {balance}. You keep {keep}.",
 		"web.accounts.spare.move":      "Move {amount}",
 		"web.accounts.spare.moveOf":    "Move {amount} from {from} to {to}",

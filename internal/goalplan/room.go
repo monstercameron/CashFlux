@@ -53,6 +53,12 @@ func NewRoom(account domain.Account, balance, going money.Money, goals []domain.
 // set aside than there is.
 func (r Room) Unclaimed() (money.Money, error) { return r.Balance.Sub(r.Aside) }
 
+// Over is how much more is set aside than the account holds, and never below zero. A balance below zero
+// counts as nothing: money that is owed is not set aside too much.
+func (r Room) Over() money.Money {
+	return money.New(max(0, r.Aside.Amount-max(0, r.Balance.Amount)), r.Aside.Currency)
+}
+
 // Free is what the account can give goals now, after what still has to leave it. It is never below
 // zero.
 func (r Room) Free() (money.Money, error) {
