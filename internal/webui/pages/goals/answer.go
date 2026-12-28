@@ -31,26 +31,23 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 }
 
 func answer(ctx context.Context, o goals.Opening) []design.Sentence {
-	key := "web.goals.answer." + string(o.Case)
-	tone := tones[o.Case]
-	behindDone := o.Case == goals.Done && o.Behind > 0 && !o.Amount.Amount.IsZero()
-	if behindDone {
-		tone = design.Watch
-		key = "web.goals.answer.doneBehind"
-		if o.Spendable.IsPositive() {
-			key += ".free"
-		}
+	said, tone := string(o.Case), tones[o.Case]
+	owes, needs := !o.Debts.Amount.IsZero(), !o.Amount.Amount.IsZero()
+	behindDone := o.Case == goals.Done && o.Behind > 0 && needs
+	switch {
+	case behindDone && o.Spendable.IsPositive():
+		said, tone = "doneBehind.free", design.Watch
+	case behindDone:
+		said, tone = "doneBehind", design.Watch
+	case o.Case == goals.Done && owes && needs:
+		said = "doneDebts"
+	case o.Case == goals.Done && owes:
+		said = "onlyDebts"
 	}
+	key := "web.goals.answer." + said
 	inAccount := o.Case == goals.InAccount || o.Case == goals.OverAccount // the goals of everybody count there
 	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds && !inAccount {
 		key += ".member"
-	}
-	owes := !o.Debts.Amount.IsZero()
-	if o.Case == goals.Done && owes && !behindDone {
-		key = strings.Replace(key, ".done", ".doneDebts", 1)
-		if o.Amount.Amount.IsZero() {
-			key = strings.Replace(key, ".doneDebts", ".onlyDebts", 1)
-		}
 	}
 	missing := design.Word("currencies", strings.Join(o.Amount.Missing, i18n.T(ctx, "web.goals.sep")))
 	parts := []design.Part{
@@ -66,7 +63,7 @@ func answer(ctx context.Context, o goals.Opening) []design.Sentence {
 		first = design.Sentence{Key: key, Count: o.Behind, Plural: true, Parts: parts}
 	}
 	out := []design.Sentence{first}
-	if owes && !strings.Contains(key, ".onlyDebts") {
+	if owes && said != "onlyDebts" {
 		out = append(out, debtsBeside(o))
 	}
 	if len(o.Amount.Missing) > 0 && o.Case != goals.NoRate {
