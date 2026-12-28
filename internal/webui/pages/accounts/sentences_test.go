@@ -27,3 +27,19 @@ func TestWhatHappenedThisMonthIsSaidInSentences(t *testing.T) {
 		}
 	}
 }
+
+// These stand over a list or name several accounts: "No está en el dibujo: Ahorros y Efectivo" spoke of one.
+func TestSpanishSpeaksOfSeveralAccounts(t *testing.T) {
+	spanish, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spanish.Messages["web.accounts.archived"]; got != "Archivadas" {
+		t.Errorf("the archived accounts stand under %q", got)
+	}
+	for _, key := range []string{"web.accounts.held.noRate", "web.accounts.held.leftOut"} {
+		if text := spanish.Messages[key]; strings.HasPrefix(text, "No está ") || strings.Contains(text, " la dejas ") {
+			t.Errorf("%s speaks of one account: %q", key, text)
+		}
+	}
+}
