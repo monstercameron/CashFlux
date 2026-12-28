@@ -4,13 +4,11 @@ package credit
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -67,37 +65,29 @@ func second(a credit.Answer, partial design.Sentence) design.Sentence {
 	return design.Say("web.credit.answer.payAll", design.Figure("amount", design.AmountText(a.Pay.Amount), design.Plain))
 }
 
-// attention is what needs a payment. Somebody who cannot pay reads the same in the rows.
+// attention is what needs a payment, what is late first. Somebody who cannot pay reads the same in the rows.
 func attention(ctx context.Context, p credit.Page) []design.Attention {
 	if !p.CanPay {
 		return nil
 	}
 	var needs []design.Attention
-	for _, c := range p.Concerns[:min(maxConcerns, len(p.Concerns))] {
-		need := design.Attention{ID: string(c.Kind) + "-" + c.AccountID}
-		card := design.Word("card", c.Name)
-		switch c.Kind {
-		case credit.OverLimit:
-			need.Tone, need.Action = design.Bad, pay(c.AccountID, &c.Pay)
-			need.Text = design.Say("web.credit.need.over", card, design.Word("amount", design.AmountText(c.Amount)), design.Word("limit", design.AmountText(c.Limit)))
-		case credit.Unpaid:
-			need.Tone, need.Action = design.Watch, pay(c.AccountID, nil)
-			need.Text = design.Say("web.credit.need.unpaid", card, design.Word("day", design.Day(ctx, c.Day, p.Today)))
-		default:
-			continue
-		}
-		needs = append(needs, need)
+	for _, late := range p.Late {
+		needs = append(needs, design.LateAttention(ctx, latePayment(late), p.Today, p.CanPay, ""))
 	}
-	return needs
+	for _, c := range p.Concerns {
+		needs = append(needs, design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Bad, Action: pay(c.AccountID, c.Pay),
+			Text: design.Say("web.credit.need.over", design.Word("card", c.Name), design.Word("amount", design.AmountText(c.Amount)), design.Word("limit", design.AmountText(c.Limit)))})
+	}
+	return needs[:min(maxConcerns, len(needs))]
 }
 
-// pay opens the form for a transfer to a card. A nil amount leaves the field empty.
-func pay(accountID string, amount *money.Money) widgets.Action {
-	href := "/accounts?open=transfer&to=" + url.QueryEscape(accountID)
-	if amount != nil {
-		href += "&amount=" + amount.Format(currency.Decimals(amount.Currency))
-	}
-	return widgets.Action{ID: "pay", Label: kit.Msg("web.credit.pay"), Variant: kit.Outline, Href: href}
+func latePayment(late credit.Late) design.LatePayment {
+	return design.LatePayment{BillID: late.BillID, ToDebt: late.ToDebt, Name: late.Name, Day: late.Day, Amount: late.Amount}
+}
+
+// pay opens the form for a transfer to a card.
+func pay(accountID string, amount money.Money) widgets.Action {
+	return widgets.Action{ID: "pay", Label: kit.Msg("web.credit.pay"), Variant: kit.Outline, Href: design.MoveTo(accountID, amount)}
 }
 
 // whose returns the key of a message about the cards of one member, or about everybody's.

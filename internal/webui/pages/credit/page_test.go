@@ -153,7 +153,7 @@ func TestCards(t *testing.T) {
 	}
 	for _, href := range []string{
 		"/accounts?open=transfer&to=sapphire&amount=3620.00", "/accounts?open=transfer&to=everyday&amount=3360.00",
-		"/accounts?edit=store", "/settings?view=currencies", "/accounts?open=transfer&to=everyday",
+		"/accounts?edit=store", "/settings?view=currencies", "/accounts?open=transfer&to=everyday&amount=140.00",
 	} {
 		if !leadsTo(s, href) {
 			t.Errorf("nothing leads to %s", href)
@@ -180,7 +180,27 @@ func TestCardOpensOverTheView(t *testing.T) {
 func TestAttention(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.WaitFor("the card above its limit", has(s, "Sapphire Card is $120 over its limit of $5,000."))
-	s.WaitFor("the payment that is missing", has(s, "No payment for Everyday Card was found for Dec 5."))
+	s.WaitFor("the payment that is missing", has(s, "$140 on Everyday Card was due Dec 5."))
+}
+
+// The page said "No payment for Everyday Card was found", also about one that Bills had as paid, and "At least $140 due
+// Dec 20" two days after that day.
+func TestADayThatHasPassed(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("the late payment on its row", has(s, "Late: $140 was due Dec 5"))
+	passed := changed(t, "", func(p *credit.Page) {
+		for i := range p.Cards {
+			p.Cards[i].Late, p.Cards[i].Due = nil, p.Today.AddDate(0, 0, -2)
+		}
+	})
+	s = open(t, passed, "")
+	s.WaitFor("the cards", has(s, "At least $154, due since Dec 20", "Payment due since Dec 20", "Paid Dec 12, was due Dec 20"))
+	late := changed(t, "", func(p *credit.Page) { p.Cards[1].Due = p.Cards[1].Late[0].Day })
+	s = open(t, late, "")
+	s.WaitFor("the late payment", has(s, "Late: $140 was due Dec 5"))
+	if strings.Contains(s.Text(), "due since") {
+		t.Error("says on one row twice that the payment is late")
+	}
 }
 
 func TestPayments(t *testing.T) {

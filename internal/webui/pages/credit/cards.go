@@ -5,6 +5,7 @@ package credit
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,7 +54,10 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, whose(p, "web.credit.owes"),
 			i18n.Str("amount", design.AmountText(card.Owed)), i18n.Str("member", p.Member))})
 	}
-	if !card.Due.IsZero() {
+	for _, late := range card.Late {
+		row.Facts = append(row.Facts, design.LateFact(ctx, latePayment(late), p.Today))
+	}
+	if !card.Due.IsZero() && !saysLate(card) {
 		row.Facts = append(row.Facts, design.Fact{Text: due(ctx, p, card)})
 	}
 	if !card.Favor.IsZero() {
@@ -67,24 +71,32 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 	return row
 }
 
-// due says when the next payment is due, or that it is there already. Today it says that nothing was
-// paid yet, unless money came in that may be the payment.
+// saysLate reports whether the next payment is one that is late, which the row says already.
+func saysLate(card credit.Card) bool {
+	return slices.ContainsFunc(card.Late, func(l credit.Late) bool { return l.Day.Equal(card.Due) })
+}
+
+// due says when the next payment is due, or that it is there already. Its day can have passed: the payment may still be
+// booked, or was made after it. Today it says that nothing was paid yet, unless money came in that may be the payment.
 func due(ctx context.Context, p credit.Page, card credit.Card) string {
-	day := i18n.Str("day", design.Day(ctx, card.Due, p.Today))
+	day, passed := i18n.Str("day", design.Day(ctx, card.Due, p.Today)), ""
+	if card.Due.Before(p.Today) {
+		passed = ".passed"
+	}
 	switch {
 	case !card.DuePaid && card.Owed.IsZero() && card.State != credit.Unbalanced:
 		// The kernel names a day for a card that owes nothing only when the app books a payment then.
 		return i18n.T(ctx, "web.credit.due.booked", day)
 	case card.DuePaid && card.PaidOn.IsZero():
-		return i18n.T(ctx, "web.credit.due.marked", day)
+		return i18n.T(ctx, "web.credit.due.marked"+passed, day)
 	case card.DuePaid:
-		return i18n.T(ctx, "web.credit.due.paid", i18n.Str("paid", design.Day(ctx, card.PaidOn, p.Today)), day)
+		return i18n.T(ctx, "web.credit.due.paid"+passed, i18n.Str("paid", design.Day(ctx, card.PaidOn, p.Today)), day)
 	case card.DueLeast != nil:
-		return i18n.T(ctx, "web.credit.due.least", i18n.Str("amount", design.AmountText(*card.DueLeast)), day)
+		return i18n.T(ctx, "web.credit.due.least"+passed, i18n.Str("amount", design.AmountText(*card.DueLeast)), day)
 	case card.Due.Equal(p.Today) && len(card.DueUnsure) == 0:
 		return i18n.T(ctx, "web.credit.due.today")
 	}
-	return i18n.T(ctx, "web.credit.due", day)
+	return i18n.T(ctx, "web.credit.due"+passed, day)
 }
 
 // advise adds what can be done about a card, and the button for it.
@@ -100,7 +112,7 @@ func advise(ctx context.Context, p credit.Page, card credit.Card, row *design.Ro
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.credit.closes", i18n.Str("day", design.Day(ctx, card.Closes, p.Today)))})
 		}
 		if p.CanPay {
-			row.Actions = []widgets.Action{pay(card.AccountID, &card.Pay)}
+			row.Actions = []widgets.Action{pay(card.AccountID, card.Pay)}
 		}
 	case credit.NoLimit:
 		row.Note = i18n.T(ctx, "web.credit.noLimit")

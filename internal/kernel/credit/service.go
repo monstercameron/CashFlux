@@ -50,19 +50,27 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil || len(cards) == 0 {
 			return out, err
 		}
+		late, err := debts.Late()
+		if err != nil {
+			return Page{}, err
+		}
 		for i := range cards {
 			if err := cards[i].due(debts); err != nil {
 				return Page{}, err
 			}
+			cards[i].Late = kernelread.LateOn(late, cards[i].AccountID)
 			out.Cards = append(out.Cards, cards[i].Card)
 		}
+		out.Late = slices.DeleteFunc(late, func(l Late) bool {
+			return !slices.ContainsFunc(cards, func(c card) bool { return c.AccountID == l.DebtID })
+		})
 		if out.Answer, err = answer(debts, cards); err != nil {
 			return Page{}, err
 		}
-		if err := payments(debts, cards, &out); err != nil {
+		if err := payments(debts, cards, &out.Payments); err != nil {
 			return Page{}, err
 		}
-		out.Concerns = slices.Concat(overLimit(cards), out.Concerns)
+		out.Concerns = overLimit(cards)
 		if out.Answer.Case != Unknown {
 			out.History, err = history(debts, cards)
 		}
@@ -415,9 +423,8 @@ func overLimit(cards []card) []Concern {
 	return out
 }
 
-// payments fills in how the cards were paid, and the concerns that follow from it.
-func payments(debts *kernelread.Debts, cards []card, page *Page) error {
-	out := &page.Payments
+// payments fills in how the cards were paid.
+func payments(debts *kernelread.Debts, cards []card, out *Payments) error {
 	for _, c := range cards {
 		of, err := debts.Payments(c.account)
 		if err != nil {
@@ -426,10 +433,6 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 		past, err := of.Past(pastMonths)
 		if err != nil {
 			return err
-		}
-		latest := slices.IndexFunc(past, func(due repay.Due) bool { return due.Verdict != repay.Unjudged })
-		if latest >= 0 && (past[latest].Verdict == repay.Missed || past[latest].Verdict == repay.Waiting) && c.Owed.IsPositive() {
-			page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: past[latest].Day})
 		}
 		line := CardPayments{AccountID: c.AccountID, Name: c.Name, HasDay: c.account.DueDayOfMonth > 0}
 		for i, due := range past {
@@ -440,9 +443,6 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 		out.Paid, out.Judged, out.Unsure = out.Paid+line.Paid, out.Judged+line.Judged, out.Unsure+len(line.Unsure)
 		out.Cards = append(out.Cards, line)
 	}
-	slices.SortStableFunc(page.Concerns, func(x, y Concern) int {
-		return cmp.Or(y.Day.Compare(x.Day), cmp.Compare(x.Name, y.Name))
-	})
 	return nil
 }
 

@@ -50,12 +50,15 @@ func page(member string, answer credit.Answer, cards []credit.Card) credit.Page 
 	return credit.Page{Today: on(time.December, 22), CanEdit: true, CanPay: true, Member: member, Answer: answer, Cards: cards}
 }
 
+// unpaid is the payment that is late on the everyday card.
+var unpaid = credit.Late{BillID: "everyday", ToDebt: true, DebtID: "everyday", Name: "Everyday Card", Amount: usd(140_00), Day: on(time.December, 5)}
+
 // The cards. Their figures agree with the answers below.
 var (
 	sapphire = credit.Card{AccountID: "sapphire", Name: "Sapphire Card", State: credit.Over, Percent: 102, Target: 30,
 		Owed: usd(5_120_00), Limit: usd(5_000_00), Excess: usd(120_00), Pay: usd(3_620_00), Closes: on(time.January, 14), Due: on(time.January, 8), DueLeast: new(usd(154_00))}
 	everyday = credit.Card{AccountID: "everyday", Name: "Everyday Card", State: credit.Above, Percent: 58, Target: 30,
-		Owed: usd(6_960_00), Limit: usd(12_000_00), Pay: usd(3_360_00), Closes: on(time.December, 26), Due: on(time.January, 5)}
+		Owed: usd(6_960_00), Limit: usd(12_000_00), Pay: usd(3_360_00), Closes: on(time.December, 26), Due: on(time.January, 5), Late: []credit.Late{unpaid}}
 	travel = credit.Card{AccountID: "travel", Name: "Travel Card", State: credit.Within, Percent: 25, Target: 30,
 		Owed: money.New(1_000_00, "EUR"), Limit: money.New(4_000_00, "EUR")}
 	cascade = credit.Card{AccountID: "cascade", Name: "Cascade Community Credit Union Platinum Rewards Card", State: credit.Within, Percent: 2, Target: 30,
@@ -70,10 +73,6 @@ var (
 
 func overLimit() credit.Concern {
 	return credit.Concern{Kind: credit.OverLimit, AccountID: sapphire.AccountID, Name: sapphire.Name, Amount: sapphire.Excess, Limit: sapphire.Limit, Pay: sapphire.Pay}
-}
-
-func unpaid() credit.Concern {
-	return credit.Concern{Kind: credit.Unpaid, AccountID: everyday.AccountID, Name: everyday.Name, Amount: everyday.Owed, Day: on(time.December, 5)}
 }
 
 func paid(card credit.Card, judged int, missed ...credit.Missed) credit.CardPayments {
@@ -123,8 +122,7 @@ func everybody() credit.Page {
 		Owed: kernel.Total{Amount: usd(15_497_40)}, Pay: kernel.Total{Amount: usd(6_980_00)}, Above: 2,
 		NoLimit: 1, NoLimitCard: store.Name, Missing: []string{"CHF"}},
 		[]credit.Card{sapphire, everyday, travel, cascade, grocery, alpine, store})
-	p.Concerns = []credit.Concern{overLimit(),
-		unpaid()}
+	p.Late, p.Concerns = []credit.Late{unpaid}, []credit.Concern{overLimit()}
 	p.Payments = credit.Payments{Months: 12, Paid: 42, Judged: 45, Unsure: 1, Cards: []credit.CardPayments{
 		doubtful(paid(sapphire, 11), time.November, 8, "Corner Shop", 50_00), paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)),
 		late(paid(travel, 12), time.December, 2, 3),
@@ -138,7 +136,7 @@ func robin() credit.Page {
 		Owed: kernel.Total{Amount: usd(8_040_00)}, Pay: kernel.Total{Amount: usd(3_360_00)}, PayExact: usd(3_360_00),
 		Above: 1, AboveCard: everyday.Name},
 		[]credit.Card{everyday, travel})
-	p.Concerns = []credit.Concern{unpaid()}
+	p.Late = []credit.Late{unpaid}
 	p.Payments = credit.Payments{Months: 12, Paid: 22, Judged: 24, Cards: []credit.CardPayments{
 		paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12)}}
 	p.History = history(credit.More, 1_860_00, 4_896_00, 0, 6_180_00, 5_400_00, 4_700_00, 4_350_00, 5_100_00, 6_900_00, 8_040_00)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -43,8 +44,10 @@ type Page struct {
 	// Member is the name of the member of the View, or "" for everybody.
 	Member string
 	Answer Answer
-	// Concerns are worst first: cards above their limit, the furthest above first, then payments that
-	// were not found, the latest due date first.
+	// Late are the payments on the cards of the page that are late, by the rule of Bills, the one that waits longest
+	// first.
+	Late []Late
+	// Concerns are the cards above their limit, the furthest above first.
 	Concerns []Concern
 	// Cards are the counted ones first, most used first, then those that are not counted, by name.
 	Cards    []Card
@@ -105,17 +108,16 @@ const (
 	// OverLimit is a card that owes more than its limit. Amount is how much more, Limit the limit and
 	// Pay what brings it down to the target.
 	OverLimit ConcernKind = "overLimit"
-	// Unpaid is a card whose latest judged due date, Day, has no payment, and which still owes
-	// something, which is Amount. The payment may still be booked when Day is five days ago or less.
-	Unpaid ConcernKind = "unpaid"
 )
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // Concern is one thing that needs a decision. Its amounts are in the currency of the card.
 type Concern struct {
 	Kind               ConcernKind
 	AccountID, Name    string
 	Amount, Limit, Pay money.Money
-	Day                time.Time
 }
 
 // State says how a card stands.
@@ -158,7 +160,9 @@ type Card struct {
 	Pay money.Money
 	// Closes is the next statement day, today included. Zero when it is not known.
 	Closes time.Time
-	// Due is the next payment day, today included. It is zero when nobody said on which day the card is
+	// Late are its payments that are late.
+	Late []Late
+	// Due is the next payment day, today included, or a day of this month that has passed while its payment is open. It is zero when nobody said on which day the card is
 	// paid, and when nothing is owed, unless the app books a payment for that day by itself all the
 	// same. It is the day of the bill that stands for the payment, when there is one.
 	//

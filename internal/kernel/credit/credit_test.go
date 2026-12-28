@@ -289,9 +289,6 @@ func TestPayments(t *testing.T) {
 	if p := got.Payments; p.Paid != 6 || p.Judged != 8 || p.Months != 5 {
 		t.Errorf("%d of %d in %d months", p.Paid, p.Judged, p.Months)
 	}
-	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "late", Name: "The late", Amount: usd(445_00), Day: on(2026, 6, 10)}}; !reflect.DeepEqual(got.Concerns, want) {
-		t.Errorf("concerns %+v", got.Concerns)
-	}
 }
 
 func TestPaymentsThatNeedAWord(t *testing.T) {
@@ -323,13 +320,9 @@ func TestPaymentsThatNeedAWord(t *testing.T) {
 	if !reflect.DeepEqual(lines["a"], want) {
 		t.Errorf("got  %+v\nwant %+v", lines["a"], want)
 	}
-	// A payment for June 18 may still be booked, so it is not counted, but it is worth a look.
+	// A payment for June 18 may still be booked, so it is not counted.
 	if open := lines["open"]; open.Paid != 1 || open.Judged != 2 || len(open.Missed) != 1 {
 		t.Errorf("%+v", open)
-	}
-	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "open", Name: "The open", Amount: usd(520_00), Day: on(2026, 6, 18)},
-		{Kind: credit.Unpaid, AccountID: "next", Name: "The next", Amount: usd(531_00), Day: on(2026, 5, 25)}}; !reflect.DeepEqual(got.Concerns, want) {
-		t.Errorf("%+v", got.Concerns)
 	}
 	if got.Payments.Unsure != 1 {
 		t.Errorf("%d cannot be told", got.Payments.Unsure)
@@ -371,22 +364,42 @@ func TestWhatIsDueNext(t *testing.T) {
 	}
 }
 
-func TestConcernsAreInOrder(t *testing.T) {
-	unpaid := func(id string, day int) domain.Account {
-		return with(card(id, 100_00, 1000_00), func(a *domain.Account) { a.DueDayOfMonth = day })
+// Credit said "No payment for The card was found for June 10" also about a payment that Bills had as paid, and offered
+// to pay with an empty amount. It names the payments that are late by the rule of Bills, with what is left to pay.
+func TestLatePaymentsOfCards(t *testing.T) {
+	due := func(id string, day int) domain.Account {
+		return with(card(id, 500_00, 5000_00), func(a *domain.Account) { a.DueDayOfMonth, a.MinPayment = day, usd(25_00) })
 	}
-	f, api := household(t, unpaid("a", 10), unpaid("b", 12), card("little", 1010_00, 1000_00), card("much", 1200_00, 1000_00), in("JPY", card("yen", 3000, 1000)))
-	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "1", AccountID: "a", Date: on(2026, 5, 1), Amount: usd(-1_00), Desc: "Tea"},
-		domain.Transaction{ID: "2", AccountID: "b", Date: on(2026, 5, 1), Amount: usd(-1_00), Desc: "Tea"})
+	f, api := household(t, due("later", 10), due("first", 5), due("booked", 18), due("done", 10))
+	for _, id := range []string{"later", "first", "booked", "done"} {
+		pay(t, f, "apr "+id, id, on(2026, 4, 3), 25_00)
+		pay(t, f, "may "+id, id, on(2026, 5, 3), 25_00)
+	}
+	pay(t, f, "jun done", "done", on(2026, 6, 9), 25_00)
+	got := page(t, api, "")
+	late := func(id string, day int) credit.Late {
+		return credit.Late{BillID: id, ToDebt: true, DebtID: id, Name: "The " + id, Day: on(2026, 6, day), Amount: usd(25_00)}
+	}
+	if want := []credit.Late{late("first", 5), late("later", 10)}; !reflect.DeepEqual(got.Late, want) {
+		t.Errorf("got  %+v\nwant %+v", got.Late, want)
+	}
+	for _, c := range got.Cards {
+		if named := slices.ContainsFunc(got.Late, func(l credit.Late) bool { return l.DebtID == c.AccountID }); named != (len(c.Late) == 1) {
+			t.Errorf("the row of %s has %+v", c.AccountID, c.Late)
+		}
+	}
+}
+
+func TestConcernsAreInOrder(t *testing.T) {
+	_, api := household(t, card("little", 1010_00, 1000_00), card("much", 1200_00, 1000_00), in("JPY", card("yen", 3000, 1000)))
 	var got []string
 	for _, c := range page(t, api, "").Concerns {
 		got = append(got, string(c.Kind)+" "+c.AccountID)
 	}
-	if want := []string{"overLimit much", "overLimit little", "overLimit yen", "unpaid b", "unpaid a"}; !slices.Equal(got, want) {
+	if want := []string{"overLimit much", "overLimit little", "overLimit yen"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
-	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) || c.Pay != usd(900_00) || !c.Day.IsZero() {
+	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) || c.Pay != usd(900_00) {
 		t.Errorf("%+v", c)
 	}
 }
