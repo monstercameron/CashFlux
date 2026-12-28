@@ -4,6 +4,7 @@ package dues
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Forecast plays everything that is known to come up to a day against the household's cash and
@@ -145,10 +147,17 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	return out, len(out.Events) > 0, nil
 }
 
-// RunsShort says when an account is expected to go below zero for the first time up to a day. One that
-// is overdrawn today is not reported: that is no expectation.
+// RunsShort says when an account that holds cash is expected to go below zero for the first time up to a day, also one
+// that is locked or left out of net worth: its bills have to be paid all the same. One that is overdrawn today is not
+// reported, because that is no expectation, and neither is one whose balance grows beyond counting.
 func (b Book) RunsShort(id string, to time.Time) (Short, bool, error) {
+	if !transfer.CanSend(b.accounts[id]) {
+		return Short{}, false, nil
+	}
 	forecast, known, err := b.AccountForecast(id, to)
+	if errors.Is(err, money.ErrOverflow) {
+		return Short{}, false, nil
+	}
 	if err != nil || !known || !forecast.Overdrawn.Amount.IsZero() {
 		return Short{}, false, err
 	}

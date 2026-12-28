@@ -19,7 +19,8 @@ import (
 
 // troubledHousehold is a random household whose accounts hold little: some are below zero, some cannot pay their next
 // bills, some cards are over their limit, and goals and waiting transfers want more than there is. There are four
-// currencies, one of which has no exchange rate, accounts that were put away, and accounts of one person.
+// currencies, one of which has no exchange rate, accounts that were put away, are locked or left out of net worth, and accounts
+// of one person.
 func troubledHousehold(seed uint64) parityHousehold {
 	rng := rand.New(rand.NewPCG(seed, seed^0x51ed270b))
 	now := time.Date(2026, time.March, 2+rng.IntN(26), 14, 0, 0, 0, time.UTC)
@@ -39,6 +40,9 @@ func troubledHousehold(seed uint64) parityHousehold {
 			a.Scope = domain.ScopeIndividual
 		}
 		a.OpeningBalance = money.New(int64(rng.IntN(1000_00)-200_00), a.Currency)
+		if a.ExcludeFromNetWorth = rng.IntN(7) == 0; rng.IntN(7) == 0 {
+			a.LockUntil = parityDay(2027, time.January, 1)
+		}
 		if a.Type.IsLiability() {
 			a.Class, a.LiabilitySign = domain.ClassLiability, domain.LiabilityNegativeOwed
 			a.OpeningBalance.Amount = -int64(rng.IntN(1000_00))

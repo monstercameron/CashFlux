@@ -318,15 +318,15 @@ func (b *books) unpaid() ([]Finding, error) {
 }
 
 func (b *books) short() ([]Finding, error) {
+	troubles, err := b.Troubles(b.Today.AddDate(0, 0, shortDays))
+	if err != nil {
+		return nil, err
+	}
 	var out []Finding
-	for _, account := range b.CashAccounts() {
-		short, ok, err := b.RunsShort(account.ID, b.Today.AddDate(0, 0, shortDays))
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			out = append(out, Finding{ID: string(FoundShort) + ":" + account.ID + ":" + short.Day.Format(time.DateOnly), RecordID: account.ID,
-				Says: Fact{Kind: FoundShort, Name: account.Name, Amount: short.Amount, Day: short.Day}})
+	for _, t := range troubles {
+		if t.Kind == dues.RunningShort {
+			out = append(out, Finding{ID: string(FoundShort) + ":" + t.Account.ID + ":" + t.Day.Format(time.DateOnly), RecordID: t.Account.ID,
+				Says: Fact{Kind: FoundShort, Name: t.Account.Name, Amount: t.Amount, Day: t.Day}})
 		}
 	}
 	return out, nil

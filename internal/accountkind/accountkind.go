@@ -71,6 +71,16 @@ func Spendable(a domain.Account, stated int64, day time.Time) bool {
 	return Counts(a) && Of(a, day) == Cash && stated >= 0
 }
 
+// Overdrawn returns by how much an account is below zero. stated is the amount as a person reads it. Any account of the
+// household's can be, except a debt, which owes, and a house or a car, which only has a value.
+func Overdrawn(a domain.Account, stated money.Money) (by money.Money, below bool) {
+	if a.IsLiability() || OfType(a.Type) == Property || !stated.IsNegative() {
+		return money.Money{}, false
+	}
+	by, err := stated.NegChecked()
+	return by, err == nil
+}
+
 // OverLimit returns by how much a card is over its limit on a day. stated is the amount as a person reads it, so what
 // is owed is negative. A limit in another currency than the account says nothing.
 func OverLimit(a domain.Account, stated money.Money, day time.Time) (by money.Money, over bool) {

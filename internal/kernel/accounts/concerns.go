@@ -28,7 +28,7 @@ type ConcernKind string
 
 // The kinds of concerns, worst first. The comments say which fields of Concern they fill.
 const (
-	// Overdrawn: a cash account is Amount below zero.
+	// Overdrawn: an account is Amount below zero.
 	Overdrawn ConcernKind = "overdrawn"
 	// OverLimit: a card is Amount over its Limit.
 	OverLimit ConcernKind = "overLimit"
@@ -105,18 +105,14 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 		out = append(out, c)
 	}
 	if balance, ok := b.stated(account); ok {
-		cash := transfer.CanSend(account)
+		overdraft, below := accountkind.Overdrawn(account, balance)
 		excess, over := accountkind.OverLimit(account, balance, b.today)
 		switch {
-		case cash && balance.IsNegative():
-			amount, err := balance.NegChecked()
-			if err != nil {
-				return nil, err
-			}
-			add(Concern{Kind: Overdrawn, Amount: amount})
+		case below:
+			add(Concern{Kind: Overdrawn, Amount: overdraft})
 		case over:
 			add(Concern{Kind: OverLimit, Amount: excess, Limit: account.CreditLimit})
-		case cash:
+		case transfer.CanSend(account):
 			if short, ok, err := b.runsShort(account); err != nil {
 				return nil, err
 			} else if ok {
@@ -195,8 +191,5 @@ func (b *books) runsShort(account domain.Account) (Concern, bool, error) {
 		return c, ok, nil
 	}
 	short, ok, err := b.dues.RunsShort(account.ID, b.today.AddDate(0, 0, warnDays))
-	if errors.Is(err, money.ErrOverflow) {
-		return Concern{}, false, nil
-	}
 	return Concern{Kind: WillRunShort, Amount: short.Amount, Day: short.Day, Cause: short.Cause}, ok, err
 }

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -19,11 +18,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
-	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
@@ -44,9 +40,7 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 		on   bool
 		list func() ([]Need, error)
 	}{
-		{true, f.overdrawn},
-		{true, func() ([]Need, error) { return f.shortSoon(o.BillDays) }},
-		{true, f.overLimit},
+		{true, func() ([]Need, error) { return f.strained(o.BillDays) }},
 		{true, f.rateNeeds},
 		{o.Bills, func() ([]Need, error) { return f.billNeeds(o.BillDays) }},
 		{o.Bills, f.incomeNeed},
@@ -73,73 +67,36 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 	return out, failed
 }
 
-// overdrawn lists the accounts in view that are below zero, the one that lacks the most first.
-func (f *facts) overdrawn() ([]Need, error) {
-	balances, err := f.balances(false)
-	if err != nil {
-		return nil, err
-	}
-	var out []Need
-	for _, account := range f.accounts {
-		if account.IsLiability() {
-			continue
-		}
-		balance := balances[account.ID]
-		if !balance.IsNegative() {
-			continue
-		}
-		if balance, err = balance.NegChecked(); err != nil {
-			return nil, err
-		}
-		out = append(out, Need{Kind: NeedOverdrawn, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: balance})
-	}
-	slices.SortStableFunc(out, func(a, b Need) int { return f.rates.LargerFirst(a.Amount, b.Amount) })
-	return out, nil
-}
-
-// shortSoon lists the accounts in view that hold cash and will be below zero within some days, as Accounts and Bills
-// expect it: the household can have enough and the money lie in another account. A bill that the account cannot pay
-// is as bad as one that is late, so it stands before budgets that are over, as on those pages.
-func (f *facts) shortSoon(days int) ([]Need, error) {
+// strained lists the accounts in view that lack money, as every page that warns about one: those below zero, those that
+// cannot pay a bill within some days, and cards over their limit. The household can have enough and the money lie in
+// another account. A bill that the account cannot pay is as bad as one that is late, so it stands before budgets that are
+// over.
+func (f *facts) strained(days int) ([]Need, error) {
 	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
-	var out []Need
-	for _, account := range f.accounts {
-		if !transfer.CanSend(account) {
-			continue
-		}
-		short, ok, err := book.RunsShort(account.ID, f.today.AddDate(0, 0, days))
-		if errors.Is(err, money.ErrOverflow) {
-			continue // A balance that grows beyond counting does not run short.
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		out = append(out, Need{Kind: NeedShort, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: short.Amount, Day: short.Day})
-	}
-	return out, nil
-}
-
-// overLimit lists the cards in view that owe more than their limit, the one that is furthest over it first.
-func (f *facts) overLimit() ([]Need, error) {
-	balances, err := f.balances(false)
+	troubles, err := book.Troubles(f.today.AddDate(0, 0, days))
 	if err != nil {
 		return nil, err
 	}
+	mine := f.inView()
 	var out []Need
-	for _, account := range f.accounts {
-		stated := balances[account.ID]
-		stated.Amount = reconcile.Stated(stated.Amount, reconcile.ConventionFor(account))
-		if by, over := accountkind.OverLimit(account, stated, f.today); over {
-			out = append(out, Need{Kind: NeedOverLimit, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: by})
+	for _, t := range troubles {
+		if mine != nil && !mine(t.Account.ID) {
+			continue
 		}
+		need := Need{Level: Wrong, RecordID: t.Account.ID, Name: t.Account.Name, Amount: t.Amount}
+		switch t.Kind {
+		case dues.Overdrawn:
+			need.Kind = NeedOverdrawn
+		case dues.RunningShort:
+			need.Kind, need.Day = NeedShort, t.Day
+		case dues.OverLimit:
+			need.Kind = NeedOverLimit
+		}
+		out = append(out, need)
 	}
-	slices.SortStableFunc(out, func(a, b Need) int { return f.rates.LargerFirst(a.Amount, b.Amount) })
 	return out, nil
 }
 
