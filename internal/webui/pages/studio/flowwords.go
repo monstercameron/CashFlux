@@ -168,10 +168,10 @@ func actionText(ctx context.Context, action workflows.Action, names map[string]s
 // like any other transfer.
 func effectText(ctx context.Context, effect workflows.Effect) string {
 	action := effect.Action
-	if action.Kind == workflows.ActionApplyRules && effect.Count > 0 {
-		key := "web.studio.flow.do.applyRules.done"
+	if (action.Kind == workflows.ActionApplyRules || action.Kind == workflows.ActionPostRecurring) && effect.Count > 0 {
+		key := "web.studio.flow.do." + string(action.Kind) + ".done"
 		if effect.State == workflows.Would {
-			key = "web.studio.flow.do.applyRules.would"
+			key = "web.studio.flow.do." + string(action.Kind) + ".would"
 		}
 		return i18n.Plural(ctx, key, float64(effect.Count), design.Count("count", effect.Count))
 	}

@@ -23,15 +23,20 @@ import (
 // transferDescription is the text of the transactions a workflow books.
 const transferDescription = "Automated transfer"
 
-// effect works out one action of a run: it notes on the effect why there is nothing to do or why it
-// is impossible, and otherwise returns the step that does it. An error means that the whole command
-// has to be given up.
-func (e *engine) effect(run workflow.Run, place int) (step, error) {
+// How the summaries of the actions begin that say how many payments they concerned. A page reads the number back.
+const (
+	bookedSummary = "Book what is due: "
+	filedSummary  = "Apply rules: "
+)
+
+// effect does one action of a run, or notes on the effect why there is nothing to do or why it is
+// impossible. An error means that the whole command has to be given up.
+func (e *engine) effect(run workflow.Run, place int, at occasion) error {
 	effect := &run.Effects[place]
 	if workflow.OncePerChange(effect.Kind) {
 		if e.once[effect.Kind] {
 			skip(effect, ProblemOncePerChange)
-			return nil, nil
+			return nil
 		}
 		e.once[effect.Kind] = true
 	}
@@ -39,16 +44,16 @@ func (e *engine) effect(run workflow.Run, place int) (step, error) {
 	case workflow.ActionNotify:
 		if strings.TrimSpace(effect.Message) == "" {
 			fail(effect, ProblemMessage)
-			return nil, nil
+			return nil
 		}
-		message := effect.Message
-		return func() error { e.tx.Notify(NoticeMessage, message); return nil }, nil
+		e.tx.Notify(NoticeMessage, effect.Message)
+		return nil
 	case workflow.ActionCreateTask:
 		return e.createTask(effect, taskID(run.ID, place))
 	case workflow.ActionSetCategory, workflow.ActionAddTag, workflow.ActionFlagReview:
 		return e.changeTransaction(effect)
 	case workflow.ActionFlagBudgetOver:
-		return e.flagBudgets(effect, run.ID)
+		return e.flagBudgets(effect, run.ID, at)
 	case workflow.ActionTransfer:
 		return e.transfer(effect, run.ID+":"+strconv.Itoa(place))
 	case ActionRoundUp, ActionSpareMoney:
@@ -56,45 +61,42 @@ func (e *engine) effect(run workflow.Run, place int) (step, error) {
 	case workflow.ActionApplyRules:
 		return e.applyRules(effect)
 	case workflow.ActionPostRecurring:
-		return e.bookDue(effect), nil
+		return e.bookDue(effect)
 	case workflow.ActionAgentRun:
 		// It is asked once this command is saved, because a question cannot be taken back. See errands.go.
 		effect.State = workflow.EffectWaiting
-		return nil, nil
+		return nil
 	default:
 		fail(effect, ProblemUnknownAction)
-		return nil, nil
+		return nil
 	}
 }
 
 // bookDue books the bills and income that are due and book themselves, in the same step as the run.
-func (e *engine) bookDue(effect *workflow.Effect) step {
-	return func() error {
-		count, err := e.books(e.tx)
-		effect.Summary = fmt.Sprintf("Book what is due: %d booked", count)
-		return err
-	}
+func (e *engine) bookDue(effect *workflow.Effect) error {
+	count, err := e.books(e.tx)
+	effect.Summary = fmt.Sprintf(bookedSummary+"%d booked", count)
+	e.booked = e.booked || count > 0
+	return err
 }
 
 // createTask adds a to-do, unless one with the same title is still open.
-func (e *engine) createTask(effect *workflow.Effect, id string) (step, error) {
+func (e *engine) createTask(effect *workflow.Effect, id string) error {
 	if strings.TrimSpace(effect.Title) == "" {
 		fail(effect, ProblemTaskTitle)
-		return nil, nil
+		return nil
 	}
-	tasks, err := kernel.List(e.r, kernel.Tasks)
+	tasks, err := kernel.List(e.tx, kernel.Tasks)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if e.titles[effect.Title] || slices.ContainsFunc(tasks, func(task domain.Task) bool {
+	if slices.ContainsFunc(tasks, func(task domain.Task) bool {
 		return task.Status == domain.StatusOpen && task.Title == effect.Title
 	}) {
 		skip(effect, ProblemTaskOpen)
-		return nil, nil
+		return nil
 	}
-	e.titles[effect.Title] = true
-	task := newTask(id, *effect)
-	return func() error { return kernel.Put(e.tx, kernel.Tasks, task) }, nil
+	return kernel.Put(e.tx, kernel.Tasks, newTask(id, *effect))
 }
 
 func taskID(runID string, place int) string { return idOf("task", runID, strconv.Itoa(place)) }
@@ -110,67 +112,60 @@ func newTask(id string, effect workflow.Effect) domain.Task {
 }
 
 // changeTransaction sets the category or adds a tag to the transaction that started the workflow.
-func (e *engine) changeTransaction(effect *workflow.Effect) (step, error) {
-	txn, ok := e.changed[effect.TxnID]
-	if !ok {
-		var err error
-		if txn, ok, err = kernel.Get(e.r, kernel.Transactions, effect.TxnID); err != nil {
-			return nil, err
-		}
+func (e *engine) changeTransaction(effect *workflow.Effect) error {
+	txn, ok, err := kernel.Get(e.tx, kernel.Transactions, effect.TxnID)
+	if err != nil {
+		return err
 	}
 	if !ok {
 		skip(effect, ProblemTransactionGone)
-		return nil, nil
+		return nil
 	}
 	if effect.Kind == workflow.ActionSetCategory {
 		h, err := e.household()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		switch category, known := h.categories[effect.CategoryID]; {
 		case !known:
 			fail(effect, ProblemCategoryGone)
-			return nil, nil
+			return nil
 		case txn.IsTransfer() || txn.IsBalanceCheckpoint():
 			skip(effect, ProblemAlreadySo)
-			return nil, nil
+			return nil
 		case txn.IsMoneyBack() && category.Kind == domain.KindIncome:
 			skip(effect, ProblemMoneyBack)
-			return nil, nil
+			return nil
 		case !txn.CategoryFits(category.Kind):
 			skip(effect, ProblemAlreadySo)
-			return nil, nil
+			return nil
 		case len(txn.Splits) > 0:
 			skip(effect, ProblemSplit)
-			return nil, nil
+			return nil
 		}
 	}
 	changed, ok := workflow.ChangeTransaction(txn, *effect)
 	if !ok {
 		skip(effect, ProblemAlreadySo)
-		return nil, nil
+		return nil
 	}
-	e.changed[effect.TxnID] = changed
-	return func() error { return kernel.Put(e.tx, kernel.Transactions, changed) }, nil
+	return kernel.Put(e.tx, kernel.Transactions, changed)
 }
 
 // applyRules fills uncategorized transactions using ruleapply.FillIn inside the same kernel
 // transaction as the workflow run, so existing categories are preserved and Undo reverts every change.
-func (e *engine) applyRules(effect *workflow.Effect) (step, error) {
-	in, err := kernelread.Rules(e.r)
+func (e *engine) applyRules(effect *workflow.Effect) error {
+	in, err := kernelread.Rules(e.tx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	txns, err := kernel.List(e.r, kernel.Transactions)
+	txns, err := kernel.List(e.tx, kernel.Transactions)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	filer := ruleapply.New(in)
-	var changed []domain.Transaction
+	changed := 0
 	for _, txn := range txns {
-		if updated, ok := e.changed[txn.ID]; ok {
-			txn = updated
-		}
 		if !ruleapply.Concerns(txn) || dateutil.RecordedDay(txn.Date, e.now).After(e.today) {
 			continue
 		}
@@ -178,52 +173,38 @@ func (e *engine) applyRules(effect *workflow.Effect) (step, error) {
 		if !ok {
 			continue
 		}
-		e.changed[filed.ID] = filed
-		changed = append(changed, filed)
-	}
-	if len(changed) == 0 {
-		skip(effect, ProblemAlreadySo)
-		return nil, nil
-	}
-	effect.Summary = fmt.Sprintf("Apply rules: %d updated", len(changed))
-	return func() error {
-		for _, txn := range changed {
-			if err := kernel.Put(e.tx, kernel.Transactions, txn); err != nil {
-				return err
-			}
+		if err := kernel.Put(e.tx, kernel.Transactions, filed); err != nil {
+			return err
 		}
+		changed++
+	}
+	if changed == 0 {
+		skip(effect, ProblemAlreadySo)
 		return nil
-	}, nil
+	}
+	effect.Summary = fmt.Sprintf(filedSummary+"%d updated", changed)
+	e.booked = true
+	return nil
 }
 
-// flagBudgets adds a to-do for each budget that is over its limit and has none yet.
-func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error) {
-	in, err := kernelread.Budgets(e.r, e.now)
-	if err != nil {
-		return nil, err
+// flagBudgets adds a to-do for each budget that is over its limit and has none yet. When that is what started the run,
+// it is about the day on which it happened.
+func (e *engine) flagBudgets(effect *workflow.Effect, runID string, at occasion) error {
+	when := e.now
+	if at.event == workflow.TriggerBudgetExceeded && !at.day.IsZero() {
+		when = timeOn(at.day, e.now)
 	}
-	if len(e.changed) > 0 {
-		// The same run has put a transaction in another category, which counts for its budget already.
-		links, err := kernel.List(e.r, kernel.TxnLinks)
-		if err != nil {
-			return nil, err
-		}
-		in.Transactions = slices.Clone(in.Transactions)
-		for i, txn := range in.Transactions {
-			if changed, ok := e.changed[txn.ID]; ok {
-				in.Transactions[i] = changed
-			}
-		}
-		ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, in.Period.Now, links), in.Accounts)
-		in.Ledger = &ledger
-	}
-	budgets, err := kernel.List(e.r, kernel.Budgets)
+	in, err := kernelread.Budgets(e.tx, when)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	tasks, err := kernel.List(e.r, kernel.Tasks)
+	budgets, err := kernel.List(e.tx, kernel.Budgets)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	tasks, err := kernel.List(e.tx, kernel.Tasks)
+	if err != nil {
+		return err
 	}
 	var added []domain.Task
 	if everyday, ok := in.EverydayBudget(); ok && everyday.Valid && everyday.Status.State == budgeting.StateOver {
@@ -248,16 +229,14 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 	}
 	if len(added) == 0 {
 		skip(effect, ProblemNoneOver)
-		return nil, nil
-	}
-	return func() error {
-		for _, task := range added {
-			if err := kernel.Put(e.tx, kernel.Tasks, task); err != nil {
-				return err
-			}
-		}
 		return nil
-	}, nil
+	}
+	for _, task := range added {
+		if err := kernel.Put(e.tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func flagged(tasks []domain.Task, flag domain.Task) bool {
@@ -301,24 +280,24 @@ func overEverydayTask(percent int) domain.Task {
 // transfer moves money. A scheduled transfer happens once a period, whether the schedule or a
 // person starts it: its transactions get their ids from the period, so a second device that does
 // the same makes the same records. id stands in for the period when there is none.
-func (e *engine) transfer(effect *workflow.Effect, id string) (step, error) {
+func (e *engine) transfer(effect *workflow.Effect, id string) error {
 	h, err := e.household()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if problem := incomplete(*effect); problem != "" {
 		fail(effect, problem)
-		return nil, nil
+		return nil
 	}
 	if problem := h.transferProblem(effect.TransferFromAccountID, effect.TransferToAccountID, effect.TransferAmount); problem != "" {
 		fail(effect, problem)
-		return nil, nil
+		return nil
 	}
 	if effect.DedupeKey != "" {
 		id = effect.DedupeKey
 		if moved, err := e.moved(id); err != nil || moved {
 			skip(effect, ProblemAlreadyMoved)
-			return nil, err
+			return err
 		}
 	}
 	return e.book(h, effect, id, transferDescription)
@@ -339,8 +318,8 @@ func incomplete(effect workflow.Effect) string {
 	return ""
 }
 
-// book returns the step that makes the transactions of a transfer.
-func (e *engine) book(h household, effect *workflow.Effect, id, description string) (step, error) {
+// book makes the transactions of a transfer, or says why that is impossible.
+func (e *engine) book(h household, effect *workflow.Effect, id, description string) error {
 	from, to := h.accounts[effect.TransferFromAccountID], h.accounts[effect.TransferToAccountID]
 	effect.Summary = fmt.Sprintf("Move %s %s from %s to %s",
 		money.FormatMinor(effect.TransferAmount, h.rates.TwoDecimals.Decimals(from.Currency)), from.Currency, from.Name, to.Name)
@@ -349,31 +328,30 @@ func (e *engine) book(h household, effect *workflow.Effect, id, description stri
 	switch {
 	case errors.Is(err, transfer.ErrAmount):
 		fail(effect, ProblemTransferAmount)
-		return nil, nil
+		return nil
 	case errors.Is(err, transfer.ErrNoRate):
 		fail(effect, ProblemNoRate)
-		return nil, nil
-	case err != nil:
-		return nil, err
-	}
-	return func() error {
-		for _, row := range rows.All() {
-			if err := kernel.Create(e.tx, kernel.Transactions, row); err != nil {
-				return err
-			}
-		}
 		return nil
-	}, nil
+	case err != nil:
+		return err
+	}
+	for _, row := range rows.All() {
+		if err := kernel.Create(e.tx, kernel.Transactions, row); err != nil {
+			return err
+		}
+	}
+	e.booked = true
+	return nil
 }
 
 // moved reports whether the transfer with a key has already happened: it is in the ledger, or an
 // earlier run did it and somebody deleted the transactions since.
 func (e *engine) moved(key string) (bool, error) {
-	_, booked, err := kernel.Get(e.r, kernel.Transactions, transfer.RowID(key, "out"))
+	_, booked, err := kernel.Get(e.tx, kernel.Transactions, transfer.RowID(key, "out"))
 	if err != nil || booked {
 		return booked, err
 	}
-	runs, err := kernel.List(e.r, kernel.WorkflowRuns)
+	runs, err := kernel.List(e.tx, kernel.WorkflowRuns)
 	return slices.ContainsFunc(runs, func(run workflow.Run) bool {
 		return !run.DryRun && slices.ContainsFunc(run.Effects, func(effect workflow.Effect) bool {
 			return effect.DedupeKey == key && effect.State == workflow.EffectDone

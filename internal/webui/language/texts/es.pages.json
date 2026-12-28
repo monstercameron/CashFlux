@@ -11306,6 +11306,14 @@
 			"one": "Aplicar tus reglas ({count} movimiento)",
 			"other": "Aplicar tus reglas ({count} movimientos)"
 		},
+		"web.studio.flow.do.postRecurring.done": {
+			"one": "Anotar lo que vence ({count} pago anotado)",
+			"other": "Anotar lo que vence ({count} pagos anotados)"
+		},
+		"web.studio.flow.do.postRecurring.would": {
+			"one": "Anotar lo que vence ({count} pago)",
+			"other": "Anotar lo que vence ({count} pagos)"
+		},
 		"web.studio.flow.run.skipped": {
 			"one": "{count} quedó fuera, porque no había nada que hacer.",
 			"other": "{count} quedaron fuera, porque no había nada que hacer."

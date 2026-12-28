@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -85,16 +84,9 @@ func (s service) Begin(ctx context.Context, errand Errand) (kernel.Receipt, erro
 		}
 		// An earlier version left other work as errands too. All of it is done in this step, as in a run of today.
 		e := newEngine(tx, s.book)
-		e.titles, e.changed = map[string]bool{}, map[string]domain.Transaction{}
 		run.Effects = slices.Clone(run.Effects)
-		do, err := e.effect(run, errand.Place)
-		if err != nil {
+		if err := e.effect(run, errand.Place, occasion{event: run.Event, causes: run.CauseIDs}); err != nil {
 			return err
-		}
-		if do != nil {
-			if err := do(); err != nil {
-				return err
-			}
 		}
 		return kernel.SetValue(tx, kernel.Values, key, cmp.Or(run.Effects[errand.Place].Problem, errandDone))
 	})

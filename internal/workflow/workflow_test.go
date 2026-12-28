@@ -149,7 +149,7 @@ func TestValidate(t *testing.T) {
 }
 
 func TestAgentRunPlansAReadableSummary(t *testing.T) {
-	e := planAction(Action{Kind: ActionAgentRun, Prompt: "Summarise my week"}, Context{})
+	e := PlanAction(Action{Kind: ActionAgentRun, Prompt: "Summarise my week"}, Context{})
 	if e.Prompt != "Summarise my week" {
 		t.Fatalf("prompt = %q", e.Prompt)
 	}
@@ -161,7 +161,7 @@ func TestAgentRunPlansAReadableSummary(t *testing.T) {
 func TestAgentRunPromptExpandsAgainstLiveFigures(t *testing.T) {
 	// A scheduled question can carry the numbers it is asking about, the same way
 	// a scheduled notification can.
-	e := planAction(Action{Kind: ActionAgentRun, Prompt: "We spent {{spend}} — unusual?"},
+	e := PlanAction(Action{Kind: ActionAgentRun, Prompt: "We spent {{spend}} — unusual?"},
 		Context{Vars: map[string]float64{"spend": 312}})
 	if strings.Contains(e.Prompt, "{{") {
 		t.Fatalf("prompt was not expanded: %q", e.Prompt)
@@ -172,7 +172,7 @@ func TestAgentRunPromptExpandsAgainstLiveFigures(t *testing.T) {
 }
 
 func TestAnAgentRunWithNoQuestionSaysSoRatherThanLookingEmpty(t *testing.T) {
-	e := planAction(Action{Kind: ActionAgentRun}, Context{})
+	e := PlanAction(Action{Kind: ActionAgentRun}, Context{})
 	if !strings.Contains(e.Summary, "no question") {
 		t.Fatalf("summary = %q", e.Summary)
 	}
@@ -182,7 +182,7 @@ func TestALongScheduledQuestionIsTruncatedOnARuneBoundary(t *testing.T) {
 	// A summary is a label, not a transcript — and cutting mid-rune would print
 	// mojibake in the run log.
 	long := strings.Repeat("héllo wörld ", 20)
-	e := planAction(Action{Kind: ActionAgentRun, Prompt: long}, Context{})
+	e := PlanAction(Action{Kind: ActionAgentRun, Prompt: long}, Context{})
 	if strings.Contains(e.Summary, "�") {
 		t.Fatalf("summary split a rune: %q", e.Summary)
 	}

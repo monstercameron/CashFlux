@@ -124,17 +124,17 @@ func (h household) monthlyProblem(a workflow.Action) (field, code string) {
 	return "", ""
 }
 
-// monthly works out one of the two monthly transfers of this month.
-func (e *engine) monthly(effect *workflow.Effect) (step, error) {
+// monthly does one of the two monthly transfers for this month.
+func (e *engine) monthly(effect *workflow.Effect) error {
 	h, err := e.household()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	action := workflow.Action{Kind: effect.Kind, TransferFromAccountID: effect.TransferFromAccountID, TransferToAccountID: effect.TransferToAccountID}
 	if _, problem := h.monthlyProblem(action); problem != "" {
 		effect.TransferAmount = 0
 		fail(effect, problem)
-		return nil, nil
+		return nil
 	}
 	key, field, description, work := roundUpKey, "roundUpLastPeriod", roundUpDescription, e.roundUps
 	if effect.Kind == ActionSpareMoney {
@@ -144,41 +144,35 @@ func (e *engine) monthly(effect *workflow.Effect) (step, error) {
 	effect.DedupeKey = key + "|" + month
 	amount, problem, err := work(h, *effect)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	effect.TransferAmount = amount
 	if moved, err := e.moved(effect.DedupeKey); err != nil || moved {
 		skip(effect, ProblemAlreadyMoved)
-		return nil, err
+		return err
 	}
 	switch {
 	case problem != "":
 		fail(effect, problem)
-		return nil, nil
+		return nil
 	case amount == 0:
 		skip(effect, ProblemNothingToMove)
-		return nil, nil
+		return nil
 	}
 	var left []time.Time
 	if effect.Kind == ActionRoundUp {
-		if left, err = leftOut(e.r, effect.Step, e.today); err != nil {
-			return nil, err
-		}
-	}
-	book, err := e.book(h, effect, effect.DedupeKey, description)
-	if err != nil || book == nil {
-		return nil, err
-	}
-	return func() error {
-		if err := book(); err != nil {
+		if left, err = leftOut(e.tx, effect.Step, e.today); err != nil {
 			return err
 		}
-		changes := map[string]any{field: month}
-		if effect.Kind == ActionRoundUp {
-			changes[leftOutField] = rounding.Written(left)
-		}
-		return setPreferences(e.tx, changes)
-	}, nil
+	}
+	if err := e.book(h, effect, effect.DedupeKey, description); err != nil || isFailed(*effect) {
+		return err
+	}
+	changes := map[string]any{field: month}
+	if effect.Kind == ActionRoundUp {
+		changes[leftOutField] = rounding.Written(left)
+	}
+	return setPreferences(e.tx, changes)
 }
 
 // leftOut returns the months whose change the round-up never moves.
@@ -196,11 +190,11 @@ func leftOut(r kernel.Reader, step int64, today time.Time) ([]time.Time, error) 
 
 // roundUps adds up what rounding the payments of last month comes to.
 func (e *engine) roundUps(_ household, effect workflow.Effect) (int64, string, error) {
-	all, err := kernel.List(e.r, kernel.Transactions)
+	all, err := kernel.List(e.tx, kernel.Transactions)
 	if err != nil {
 		return 0, "", err
 	}
-	amount, err := rounding.Monthly(e.r, all, effect.TransferFromAccountID, effect.Step, e.today)
+	amount, err := rounding.Monthly(e.tx, all, effect.TransferFromAccountID, effect.Step, e.today)
 	if err != nil {
 		return 0, ProblemNoBalance, nil // The payments are too large to add up.
 	}
@@ -211,12 +205,12 @@ func (e *engine) roundUps(_ household, effect workflow.Effect) (int64, string, e
 func (e *engine) spare(h household, effect workflow.Effect) (int64, string, error) {
 	var goals []domain.Goal
 	var earmarks []domain.Earmark
-	all, err := kernel.List(e.r, kernel.Transactions)
+	all, err := kernel.List(e.tx, kernel.Transactions)
 	if err == nil {
-		goals, err = goalbook.All(e.r, e.today)
+		goals, err = goalbook.All(e.tx, e.today)
 	}
 	if err == nil {
-		earmarks, err = kernel.List(e.r, kernel.Earmarks)
+		earmarks, err = kernel.List(e.tx, kernel.Earmarks)
 	}
 	if err != nil {
 		return 0, "", err

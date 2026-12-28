@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -41,8 +42,9 @@ func (a area) canEdit() bool { return a.s.k.Allows(kernel.EditRecords) }
 
 // look answers a query with the workflows and their runs at hand.
 func look[T any](ctx context.Context, a area, read func(view) (T, error)) (T, error) {
-	return kernel.Query(ctx, a.s.k, func(r kernel.Reader) (T, error) {
+	return kernel.Query(Quietly(ctx), a.s.k, func(r kernel.Reader) (T, error) {
 		v, err := readView(r, a.s.k.Now(), a.s.k.Today())
+		v.book = a.s.book
 		if err != nil {
 			var none T
 			return none, err
@@ -335,12 +337,11 @@ func (a area) Try(ctx context.Context, draft Draft) (Run, error) {
 	})
 }
 
-// try says what a workflow would do now. It is the calculation of a real run without the writing.
+// try says what a workflow would do now: it rehearses the run.
 func (v view) try(w workflow.Workflow, known names) (Run, error) {
-	e := trial(v.r, v.now, v.today)
 	at := occasion{event: w.Trigger.Kind}
 	if w.Trigger.Kind == workflow.TriggerTxnAdded {
-		txn, err := v.example(e, w)
+		txn, err := v.example(w)
 		if err != nil && !isBroken(err) {
 			return Run{}, err
 		}
@@ -355,7 +356,7 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 			at.transaction, at.causes = txn, []string{txn.ID}
 		}
 	}
-	run, _, err := e.prepare(w, at)
+	run, err := rehearse(v.r, v.now, v.book, w, at)
 	if isBroken(err) {
 		run.Problem, run.ProblemArgs = known.reason(v.home, w)
 		err = nil
@@ -366,8 +367,17 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 	return v.run(run, true)
 }
 
+// rehearse returns the run that a workflow would have on an occasion.
+func rehearse(r kernel.Reader, now time.Time, book BookDue, w workflow.Workflow, at occasion) (run workflow.Run, err error) {
+	err = kernel.Rehearse(r, now, func(tx *kernel.Tx) error {
+		run, err = newEngine(tx, book).perform(w, at)
+		return err
+	})
+	return run, err
+}
+
 // example returns the latest transaction that a workflow would start for, or nil.
-func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, error) {
+func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	all, err := kernel.List(v.r, kernel.Transactions)
 	if err != nil {
 		return nil, err
@@ -382,7 +392,8 @@ func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, erro
 	if len(newest) == 0 {
 		return nil, nil
 	}
-	data, err := e.facts.data(w)
+	facts := facts{r: v.r, now: v.now}
+	data, err := facts.data(w)
 	if err != nil {
 		return nil, err
 	}

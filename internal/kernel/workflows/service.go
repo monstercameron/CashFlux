@@ -125,7 +125,7 @@ func (s service) Remove(ctx context.Context, workflowID string) (kernel.Receipt,
 }
 
 func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error) {
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldRun, error) {
+	return kernel.Query(Quietly(ctx), s.k, func(r kernel.Reader) (OldRun, error) {
 		w, err := kernel.Require(r, kernel.Workflows, workflowID)
 		if err := cmp.Or(err, readable(w)); err != nil {
 			return OldRun{}, err
@@ -141,7 +141,7 @@ func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error)
 			}
 			at.transaction, at.causes = &latest, []string{latest.ID}
 		}
-		run, _, err := trial(r, s.k.Now(), s.k.Today()).prepare(w, at)
+		run, err := rehearse(r, s.k.Now(), s.book, w, at)
 		if err != nil {
 			return OldRun{}, wording(err)
 		}

@@ -268,7 +268,7 @@ func Plan(wf Workflow, ctx Context) (effects []Effect, matched bool, err error) 
 		return nil, false, nil
 	}
 	for _, a := range wf.Actions {
-		effects = append(effects, planAction(a, ctx))
+		effects = append(effects, PlanAction(a, ctx))
 	}
 	return effects, true, nil
 }
@@ -319,11 +319,11 @@ func Expand(s string, ctx Context) string {
 	return b.String()
 }
 
-// planAction turns one action into its Effect, including a plain-English summary.
+// PlanAction turns one action into its Effect, including a plain-English summary.
 // Transaction-mutating effects carry the triggering transaction's id from ctx.
 // The free-text fields (task title/notes, notify message) pass through Expand so
 // {{expr}} templates resolve against the live context.
-func planAction(a Action, ctx Context) Effect {
+func PlanAction(a Action, ctx Context) Effect {
 	e := Effect{Kind: a.Kind, Title: Expand(a.Title, ctx), Notes: Expand(a.Notes, ctx),
 		Message: Expand(a.Message, ctx), CategoryID: a.CategoryID, Tag: a.Tag, TxnID: ctx.TxnID,
 		ResolveCondition: a.ResolveCondition, Prompt: Expand(a.Prompt, ctx), Step: a.Step}

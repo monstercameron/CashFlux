@@ -25,12 +25,19 @@ type occasion struct {
 	event workflow.TriggerKind
 	// runID names the run. An occasion that must only count once has an id that follows from it.
 	runID string
-	// day is the day a turn of a schedule was planned for. Zero means today.
+	// day is the day a turn of a schedule was planned for, a bill was due, or a budget went over its limit. Zero means
+	// today.
 	day time.Time
 	// causes are the records it is about.
 	causes []string
 	// transaction is the one that was added, if that is what happened.
 	transaction *domain.Transaction
+}
+
+// timeOn returns a plain day at the time of day that the clock shows.
+func timeOn(day, now time.Time) time.Time {
+	y, m, d := day.Date()
+	return time.Date(y, m, d, now.Hour(), now.Minute(), now.Second(), 0, now.Location())
 }
 
 // idOf returns an id that follows from parts, so that the same occasion gives the same records on
@@ -59,6 +66,9 @@ func (f *facts) context(w workflow.Workflow, txn *domain.Transaction) (workflow.
 	}
 	return txncontext.New(*txn, *data), nil
 }
+
+// forget lets the next question look at the books again.
+func (f *facts) forget() { f.names, f.figures = nil, nil }
 
 // aboutHistory are the names that compare a transaction with earlier ones.
 var aboutHistory = []string{"txn_payee_typical", "txn_vs_typical"}
@@ -98,10 +108,8 @@ func (f *facts) data(w workflow.Workflow) (*txncontext.Dataset, error) {
 	return f.names, nil
 }
 
-// engine works out what workflows do and carries them out inside one command. Without a command it
-// can only try them.
+// engine carries out workflows inside one command, or inside the rehearsal of one.
 type engine struct {
-	r     kernel.Reader
 	tx    *kernel.Tx
 	books BookDue
 	now   time.Time
@@ -109,32 +117,46 @@ type engine struct {
 	facts facts
 	// home is what workflows refer to, once it was needed.
 	home *household
-	// once are the actions on the whole household that this command has already asked for.
+	// once are the actions on the whole household that this command has already asked for, since it last booked
+	// something.
 	once map[workflow.ActionKind]bool
-	runs []workflow.Run
+	// booked says that a step has changed what the next one looks at. See settle.
+	booked bool
+	runs   []workflow.Run
 	// refused are the runs that are only recorded to say why nothing happened.
 	refused []workflow.Run
 	// marks are what to remember, also when the work is taken back.
 	marks []mark
-	// titles are the to-dos, and changed the transaction, as earlier actions of the same run leave them.
-	titles  map[string]bool
-	changed map[string]domain.Transaction
 }
 
 func newEngine(tx *kernel.Tx, book BookDue) *engine {
-	e := trial(tx, tx.Now(), tx.Today())
-	e.tx, e.books = tx, book
-	return e
+	return &engine{tx: tx, books: book, now: tx.Now(), today: tx.Today(), facts: facts{r: tx, now: tx.Now()}, once: map[workflow.ActionKind]bool{}}
 }
 
-// trial returns an engine that changes nothing.
-func trial(r kernel.Reader, now, today time.Time) *engine {
-	return &engine{r: r, now: now, today: today, facts: facts{r: r, now: now}, once: map[workflow.ActionKind]bool{}}
+// settle makes the next step see what the ones before it booked, with all that follows a payment, as if somebody had
+// booked it before the workflow began. What is due is booked once, because nothing more falls due in one command.
+func (e *engine) settle() error {
+	if !e.booked {
+		return nil
+	}
+	e.forget()
+	e.askAgain()
+	return e.tx.Settle()
+}
+
+// askAgain lets the actions on the whole household look again, except for booking what is due.
+func (e *engine) askAgain() {
+	maps.DeleteFunc(e.once, func(kind workflow.ActionKind, _ bool) bool { return kind != workflow.ActionPostRecurring })
+}
+
+func (e *engine) forget() {
+	e.booked, e.home = false, nil
+	e.facts.forget()
 }
 
 func (e *engine) household() (household, error) {
 	if e.home == nil {
-		h, err := readHousehold(e.r)
+		h, err := readHousehold(e.tx)
 		if err != nil {
 			return h, err
 		}
@@ -229,14 +251,9 @@ func (e *engine) run(w workflow.Workflow, at occasion) (workflow.Run, error) {
 		}
 		return earlier, err
 	}
-	run, steps, err := e.prepare(w, at)
+	run, err := e.perform(w, at)
 	if err != nil || !run.Matched {
 		return run, err
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
-			return workflow.Run{}, fmt.Errorf("workflow %q: %w", w.ID, err)
-		}
 	}
 	if slices.ContainsFunc(run.Effects, isFailed) {
 		e.tx.Notify(NoticeFailed, w.Name)
@@ -249,44 +266,102 @@ func (e *engine) keep(run workflow.Run) error {
 	return kernel.Put(e.tx, kernel.WorkflowRuns, run)
 }
 
-// step is the writing that one action comes to.
-type step func() error
-
 func isFailed(effect workflow.Effect) bool { return effect.State == workflow.EffectFailed }
 
-// prepare works out what a workflow does on an occasion and returns the steps that do it. It writes
-// nothing itself, so trying a workflow is the same calculation as running it. When one action cannot
-// be done there are no steps at all.
-func (e *engine) prepare(w workflow.Workflow, at occasion) (workflow.Run, []step, error) {
-	run, err := plan(&e.facts, w, at)
-	if err != nil || !run.Matched {
-		return run, nil, err
+// perform does what a workflow does on an occasion, one action after the other, so that each sees what the ones before
+// it did. The condition is judged once, before the first. When one action cannot be done, none of them is. Trying a
+// workflow is the same work, rehearsed.
+func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error) {
+	run := begin(w, at, e.now)
+	if err := e.settle(); err != nil {
+		return run, err
 	}
-	e.titles, e.changed = map[string]bool{}, map[string]domain.Transaction{}
-	before := maps.Clone(e.once)
-	var steps []step
-	for i := range run.Effects {
-		if run.Effects[i].Problem != "" {
-			continue
-		}
-		do, err := e.effect(run, i)
-		if err != nil {
-			return run, nil, fmt.Errorf("workflow %q, action %d: %w", w.ID, i, err)
-		}
-		if do != nil {
-			steps = append(steps, do)
-		}
+	ctx, err := e.facts.context(w, at.transaction)
+	if err != nil {
+		return run, err
 	}
-	if !slices.ContainsFunc(run.Effects, isFailed) {
-		return run, steps, nil
+	if run.Effects, run.Matched, err = workflow.Plan(w, ctx); err != nil {
+		return run, whyBroken(w, at.transaction, ctx, err)
+	}
+	if !run.Matched {
+		return run, nil
+	}
+	before, moves := maps.Clone(e.once), map[string]bool{}
+	err = e.tx.Attempt(func() (bool, error) {
+		for i := range w.Actions {
+			if err := e.act(w, at, &run, i, moves); err != nil {
+				return false, fmt.Errorf("workflow %q, action %d: %w", w.ID, i, err)
+			}
+		}
+		return !slices.ContainsFunc(run.Effects, isFailed), nil
+	})
+	if err != nil || !slices.ContainsFunc(run.Effects, isFailed) {
+		return run, err
 	}
 	e.once = before
+	e.forget()
 	for i := range run.Effects {
 		if effect := &run.Effects[i]; effect.State == workflow.EffectDone || effect.State == workflow.EffectWaiting {
 			skip(effect, ProblemStopped)
 		}
 	}
-	return run, nil, nil
+	return run, nil
+}
+
+// act does one action of a run. Its texts have the figures of this moment. moves are the marks of the transfers that
+// this run has come to.
+func (e *engine) act(w workflow.Workflow, at occasion, run *workflow.Run, place int, moves map[string]bool) error {
+	if err := e.settle(); err != nil {
+		return err
+	}
+	txn, err := e.current(at.transaction)
+	if err != nil {
+		return err
+	}
+	ctx, err := e.facts.context(w, txn)
+	if err != nil {
+		return err
+	}
+	effect := &run.Effects[place]
+	*effect = workflow.PlanAction(w.Actions[place], ctx)
+	missing := workflow.Missing(w.Actions[place], ctx)
+	switch {
+	case workflow.NeedsAddition(effect.Kind) && txn == nil:
+		skip(effect, ProblemNeedsTransaction)
+		return nil
+	case workflow.NotOnAdditions(effect.Kind) && txn != nil:
+		fail(effect, ProblemTransferTrigger)
+		return nil
+	case missing != "":
+		// The text would keep the braces, and nobody is helped by a to-do like that.
+		fail(effect, ProblemNoFigure, missing)
+		return nil
+	case effect.Kind == workflow.ActionTransfer && effect.DedupeKey != "":
+		// A turn that comes late still belongs to the period it was planned for. Otherwise a month's end
+		// that is caught up on the 2nd would use up the next month's transfer.
+		day := at.day
+		if day.IsZero() {
+			day = e.now
+		}
+		key := workflow.KeyIn(effect.DedupeKey, w.Trigger.Cadence, day)
+		if moves[key] {
+			key += ":" + strconv.Itoa(place) // a second transfer of the same workflow
+		}
+		moves[key], effect.DedupeKey = true, key
+	}
+	return e.effect(*run, place, at)
+}
+
+// current returns a transaction as the steps before this one left it.
+func (e *engine) current(txn *domain.Transaction) (*domain.Transaction, error) {
+	if txn == nil {
+		return nil, nil
+	}
+	now, there, err := kernel.Get(e.tx, kernel.Transactions, txn.ID)
+	if err != nil || !there {
+		return txn, err
+	}
+	return &now, nil
 }
 
 // refuse records that a workflow could not run because its condition cannot be worked out, and why.
@@ -296,7 +371,7 @@ func (e *engine) refuse(w workflow.Workflow, at occasion) (workflow.Run, error) 
 	if err != nil {
 		return run, err
 	}
-	known, err := readNames(e.r, e.now)
+	known, err := readNames(e.tx, e.now)
 	if err != nil {
 		return run, err
 	}
@@ -308,47 +383,6 @@ func (e *engine) refuse(w workflow.Workflow, at occasion) (workflow.Run, error) 
 
 func begin(w workflow.Workflow, at occasion, now time.Time) workflow.Run {
 	return workflow.Run{ID: at.runID, WorkflowID: w.ID, At: now.Format(time.RFC3339), Event: at.event, CauseIDs: at.causes}
-}
-
-// plan works out what a workflow does on an occasion, without doing it.
-func plan(f *facts, w workflow.Workflow, at occasion) (workflow.Run, error) {
-	run := begin(w, at, f.now)
-	ctx, err := f.context(w, at.transaction)
-	if err != nil {
-		return run, err
-	}
-	effects, matched, err := workflow.Plan(w, ctx)
-	if err != nil {
-		return run, whyBroken(w, at.transaction, ctx, err)
-	}
-	run.Matched, run.Effects = matched, effects
-	// A turn that comes late still belongs to the period it was planned for. Otherwise a month's end
-	// that is caught up on the 2nd would use up the next month's transfer.
-	day := at.day
-	if day.IsZero() {
-		day = f.now
-	}
-	keys := map[string]bool{}
-	for i := range run.Effects {
-		effect := &run.Effects[i]
-		missing := workflow.Missing(w.Actions[i], ctx)
-		switch {
-		case workflow.NeedsAddition(effect.Kind) && at.transaction == nil:
-			skip(effect, ProblemNeedsTransaction)
-		case workflow.NotOnAdditions(effect.Kind) && at.transaction != nil:
-			fail(effect, ProblemTransferTrigger)
-		case missing != "":
-			// The text would keep the braces, and nobody is helped by a to-do like that.
-			fail(effect, ProblemNoFigure, missing)
-		case effect.Kind == workflow.ActionTransfer && effect.DedupeKey != "":
-			key := workflow.KeyIn(effect.DedupeKey, w.Trigger.Cadence, day)
-			if keys[key] {
-				key += ":" + strconv.Itoa(i) // a second transfer of the same workflow
-			}
-			keys[key], effect.DedupeKey = true, key
-		}
-	}
-	return run, nil
 }
 
 func skip(effect *workflow.Effect, problem string) {
