@@ -37,7 +37,6 @@ var nowCopy = map[string]string{
 	"web.planning.view.purchase":   "Purchase",
 	"web.planning.view.year":       "Year ahead",
 	"web.planning.view.retirement": "Retirement",
-	"web.planning.on":              "on {day}",
 	"web.planning.about":           "About {amount}",
 	"web.planning.partial":         "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.planning.noRate":          "Your accounts are in {currencies}, and there is no exchange rate. Add one to see what lies ahead.",

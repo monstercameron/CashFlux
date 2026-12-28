@@ -99,7 +99,7 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 		if bill != "" {
 			key += ".after"
 		}
-		return i18n.T(ctx, key, i18n.Str("on", onDay(ctx, day, s.Today)), i18n.Str("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
+		return i18n.T(ctx, key, i18n.Str("on", design.OnDay(ctx, day, s.Today)), i18n.Str("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
 	}
 	switch {
 	case o.Case == recurring.CaseNothingDue:
@@ -108,7 +108,7 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 		return say("web.recurring.cash.below", o.Short.Day, o.ShortAfter)
 	case o.Low.Day.Equal(s.Today):
 		if income := s.Forecast.Income(); income != nil {
-			return i18n.T(ctx, "web.recurring.cash.today.until", i18n.Str("income", income.Name), i18n.Str("on", onDay(ctx, income.Day, s.Today)))
+			return i18n.T(ctx, "web.recurring.cash.today.until", i18n.Str("income", income.Name), i18n.Str("on", design.OnDay(ctx, income.Day, s.Today)))
 		}
 		return say("web.recurring.cash.today", o.Low.Day, "")
 	}
@@ -119,7 +119,7 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 func cashNotes(ctx context.Context, s sheet) []design.Sentence {
 	var out []design.Sentence
 	if stop := s.Forecast.StopsAt(); stop != nil && len(s.Forecast.KnownDays()) > 0 {
-		out = append(out, design.Say("web.recurring.cash.ends", design.Word("on", onDay(ctx, stop.Day, s.Today)), design.Word("bill", stop.Name), design.Word("currency", stop.Amount.Currency)))
+		out = append(out, design.Say("web.recurring.cash.ends", design.Word("on", design.OnDay(ctx, stop.Day, s.Today)), design.Word("bill", stop.Name), design.Word("currency", stop.Amount.Currency)))
 	}
 	if s.look.filtered() {
 		out = append(out, design.Say("web.recurring.cash.whole"))

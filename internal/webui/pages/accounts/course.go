@@ -6,7 +6,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -70,24 +69,13 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 	switch {
 	case d.Low != nil && d.Low.Cause != "":
 		return i18n.T(ctx, "web.accounts.chart.low", i18n.Str("amount", design.AmountText(d.Low.Amount)),
-			i18n.Str("when", on(ctx, d.Low.Day, p.today())), i18n.Str("cause", d.Low.Cause))
+			i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())), i18n.Str("cause", d.Low.Cause))
 	case d.Low != nil:
-		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", on(ctx, d.Low.Day, p.today())))
+		return i18n.T(ctx, "web.accounts.chart.lowest", i18n.Str("amount", design.AmountText(d.Low.Amount)), i18n.Str("when", design.OnDay(ctx, d.Low.Day, p.today())))
 	case len(d.Past) > 0:
 		return i18n.T(ctx, "web.accounts.chart.past", i18n.Str("day", design.Day(ctx, d.Past[0].Day, p.today())))
 	}
 	return ""
-}
-
-// on writes a day as a part of a sentence: "on Friday", but "today".
-func on(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	for _, word := range []string{"yesterday", "today", "tomorrow"} {
-		if text == i18n.T(ctx, "web.day."+word) {
-			return text
-		}
-	}
-	return i18n.T(ctx, "web.accounts.on", i18n.Str("day", text))
 }
 
 // flow is what happened this month: money in and out, or for things with a value their change. What those figures

@@ -81,7 +81,6 @@ var pageWords = map[string]string{
 	"web.recurring.link.sum":         "How this adds up",
 	"web.recurring.link.keep":        "What to keep",
 	"web.recurring.link.help":        "What could help",
-	"web.recurring.on":               "on {day}",
 	"web.recurring.viewer":           "You can look at bills here, but not change them.",
 	"web.recurring.link.pay":         "Add your pay",
 	"web.recurring.need.late":        "{name} of {amount} was due {day}.",

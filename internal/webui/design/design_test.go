@@ -232,3 +232,13 @@ func TestDayNonBreakingInSpanish(t *testing.T) {
 		}
 	}
 }
+
+func TestADayAfterAVerb(t *testing.T) {
+	today := time.Date(2026, time.March, 4, 0, 0, 0, 0, time.UTC) // a Wednesday
+	for days, want := range map[int]string{-2: "on Mar 2", -1: "yesterday", 0: "today", 1: "tomorrow", 2: "on Friday"} {
+		got := text(func(ctx context.Context) h.Node { return h.T(design.OnDay(ctx, today.AddDate(0, 0, days), today)) })(t)
+		if got != want {
+			t.Errorf("%d days ahead: got %q, want %q", days, got, want)
+		}
+	}
+}

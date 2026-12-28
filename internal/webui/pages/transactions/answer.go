@@ -119,7 +119,7 @@ func span(ctx context.Context, a transactions.Answer, today time.Time) (string, 
 		from, until := ends(ctx, design.Day, a.From, to, today)
 		last := design.Word("to", until)
 		if a.From.Equal(to) {
-			return ".day", []design.Part{design.Word("day", capital(onDay(ctx, to, today)))}
+			return ".day", []design.Part{design.Word("day", capital(design.OnDay(ctx, to, today)))}
 		}
 		if a.From.IsZero() {
 			return ".until", []design.Part{last}

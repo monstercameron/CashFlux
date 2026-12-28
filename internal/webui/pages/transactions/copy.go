@@ -34,7 +34,6 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.about.budget":     "About this budget",
 	"web.transactions.about.bill":       "About this bill",
 	"web.transactions.about.event":      "About this event",
-	"web.transactions.on":               "on {day}",
 	"web.transactions.yes":              "Yes",
 	"web.transactions.no":               "No",
 	"web.transactions.unnamed":          "No name",

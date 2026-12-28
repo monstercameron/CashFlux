@@ -122,7 +122,7 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 
 func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence {
 	until, asked := design.Word("day", design.Day(ctx, b.Until, b.Today)), month("month", b.Month)
-	ready := design.Word("day", on(ctx, b.Ready, b.Today))
+	ready := design.Word("day", design.OnDay(ctx, b.Ready, b.Today))
 	now := b.Month.IsZero()
 	switch b.State {
 	case planning.PurchaseNoPrice:

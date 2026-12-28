@@ -120,7 +120,7 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 	switch need.Kind {
 	case recurring.ChargingAgain:
 		return design.Attention{
-			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", onDay(ctx, need.Day, s.Today))),
+			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today))),
 			Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
 		}
 	case recurring.AccountOverdrawn:
@@ -130,7 +130,7 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 		}
 		return out
 	}
-	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", onDay(ctx, need.Day, s.Today)))}
+	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {
 		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
 	}
@@ -142,7 +142,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	o := s.Opening
 	until := design.Word("day", design.Day(ctx, o.Until, s.Today))
 	amount := func(text string, tone design.Tone) design.Part { return design.Figure("amount", text, tone) }
-	on := func(day time.Time) design.Part { return design.Word("on", onDay(ctx, day, s.Today)) }
+	on := func(day time.Time) design.Part { return design.Word("on", design.OnDay(ctx, day, s.Today)) }
 	var out []design.Sentence
 	if o.Late > 0 {
 		out = append(out, late(s))
@@ -205,13 +205,4 @@ func missingList(ctx context.Context, lists ...[]string) string {
 	}
 	slices.Sort(all)
 	return strings.Join(slices.Compact(all), i18n.T(ctx, "web.recurring.sep"))
-}
-
-// onDay writes a day for the middle of a sentence: "tomorrow", "on Monday", "on Dec 28".
-func onDay(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	if day.Sub(today).Abs() <= 24*time.Hour {
-		return text
-	}
-	return i18n.T(ctx, "web.recurring.on", i18n.Str("day", text))
 }

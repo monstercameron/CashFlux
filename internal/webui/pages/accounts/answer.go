@@ -186,7 +186,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 		say("overLimit", design.Word("limit", design.AmountText(c.Limit)))
 	case accounts.WillRunShort:
 		out.Action = lead(cover, act("transfer"))
-		day := design.Word("when", on(ctx, c.Day, today))
+		day := design.Word("when", design.OnDay(ctx, c.Day, today))
 		if c.Cause == "" {
 			say("shortly", day)
 		} else {

@@ -55,17 +55,6 @@ func amount(name string, m money.Money) design.Part { return design.Word(name, w
 
 func month(name string, day time.Time) design.Part { return design.Word(name, design.Month(day)) }
 
-// on writes a day after a verb: "on Jan 2", but "tomorrow".
-func on(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	for _, near := range []string{"web.day.yesterday", "web.day.today", "web.day.tomorrow"} {
-		if text == i18n.T(ctx, near) {
-			return text
-		}
-	}
-	return msg(ctx, "on", i18n.Str("day", text))
-}
-
 func currencies(ctx context.Context, codes []string) design.Part {
 	return design.Word("currencies", strings.Join(codes, msg(ctx, "sep")))
 }

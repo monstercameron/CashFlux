@@ -64,7 +64,7 @@ func yearOpening(ctx context.Context, y planning.Year) *design.Opening {
 		return withoutRate(ctx, y.CanEdit, y.Missing)
 	case planning.YearNoPace:
 		return &design.Opening{
-			Answer: partial(ctx, []design.Sentence{say("noPace", design.Word("day", on(ctx, y.Ready, y.Today)))}, y.Missing),
+			Answer: partial(ctx, []design.Sentence{say("noPace", design.Word("day", design.OnDay(ctx, y.Ready, y.Today)))}, y.Missing),
 			Links:  links(ctx, y.CanEdit, y.Missing)[1:], // there is no usual month to explain
 		}
 	}

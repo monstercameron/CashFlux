@@ -71,9 +71,9 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	case planning.CashNothingDue:
 		return nil
 	case planning.CashRunsOut:
-		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
+		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	case planning.CashBelowKeep:
-		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
+		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", design.OnDay(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	default:
 		answer = append(answer, say("cash.lasts", figure("amount", c.Low.Amount, design.Plain), design.Word("day", design.Day(ctx, c.To, c.Today))))
 	}

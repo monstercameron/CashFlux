@@ -70,19 +70,10 @@ func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details
 	return design.Record(ctx, o)
 }
 
-// onDay writes a day for the middle of a sentence: "yesterday", "on Friday", "on Dec 5".
-func onDay(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
-	if day.Sub(today).Abs() <= 24*time.Hour {
-		return text
-	}
-	return i18n.T(ctx, "web.transactions.on", i18n.Str("day", text))
-}
-
 // standing says what happened, in one sentence, and what came back of it.
 func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.Sentence {
 	amount := design.Figure("amount", design.AmountText(d.Amount.Abs()), design.Plain)
-	day := design.Word("day", onDay(ctx, d.Day, d.Today))
+	day := design.Word("day", design.OnDay(ctx, d.Day, d.Today))
 	payee, account := design.Word("payee", titleOf(ctx, d.Row)), design.Word("account", d.Account)
 	when := ""
 	if d.Day.After(d.Today) {

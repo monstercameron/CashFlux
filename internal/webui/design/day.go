@@ -22,6 +22,21 @@ func wholeDate(s string) string { return whole.Replace(s) }
 // where some languages put an article before it: "vence el 3 abr". DayAlone is for one that stands by itself.
 func Day(ctx context.Context, day, today time.Time) string { return dayAs(ctx, day, today, DaySaid) }
 
+// OnDay writes a day after a verb: "on Friday", "on Dec 5", but "today".
+func OnDay(ctx context.Context, day, today time.Time) string {
+	text := Day(ctx, day, today)
+	if nearDay(day, today) {
+		return text
+	}
+	return i18n.T(ctx, "web.day.on", i18n.Str("day", text))
+}
+
+// nearDay reports whether a day has a name of its own: yesterday, today or tomorrow.
+func nearDay(day, today time.Time) bool {
+	days := int(day.Sub(today) / (24 * time.Hour))
+	return days >= -1 && days <= 1
+}
+
 // DayAlone is Day for a place that has only the day, such as a column or a fact, and for two days with a word
 // between them: "3 abr a 9 abr".
 func DayAlone(ctx context.Context, day, today time.Time) string {
@@ -30,7 +45,7 @@ func DayAlone(ctx context.Context, day, today time.Time) string {
 
 func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, layout string) string) string {
 	switch days := int(day.Sub(today) / (24 * time.Hour)); {
-	case days >= -1 && days <= 1:
+	case nearDay(day, today):
 		return i18n.T(ctx, [...]string{"web.day.yesterday", "web.day.today", "web.day.tomorrow"}[days+1])
 	case days > 1 && days < 7:
 		return wholeDate(write(day, DayInWeek))

@@ -31,6 +31,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.day.yesterday":     "yesterday",
 	"web.day.today":         "today",
 	"web.day.tomorrow":      "tomorrow",
+	"web.day.on":            "on {day}",
 }}
 
 // Bundle returns the messages of the widgets, the shared parts and the given pages.

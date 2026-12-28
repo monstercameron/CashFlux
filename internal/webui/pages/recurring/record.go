@@ -69,7 +69,7 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 	}
 	if d.Charging != nil {
 		add("charging", design.Say("web.recurring.need.charging", design.Word("name", d.Name), design.Word("amount", design.AmountText(d.Charging.Total.Amount)),
-			design.Word("day", onDay(ctx, d.Charging.CancelledOn, s.Today))), panel{openVerb, checkID}.href())
+			design.Word("day", design.OnDay(ctx, d.Charging.CancelledOn, s.Today))), panel{openVerb, checkID}.href())
 	}
 	if d.Price != nil {
 		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), panel{priceVerb, d.ID}.href())
@@ -107,7 +107,7 @@ func (p *page) paidMore(d recurring.Detail, price money.Money) design.Attention 
 func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentence {
 	out := []design.Sentence{design.Say("web.recurring.item.says", design.Word("name", d.Name),
 		design.Figure("amount", size(d.Amount), design.Plain), design.Word("often", often(ctx, string(d.Cadence), true)))}
-	day := func(when time.Time) design.Part { return design.Word("day", onDay(ctx, when, s.Today)) }
+	day := func(when time.Time) design.Part { return design.Word("day", design.OnDay(ctx, when, s.Today)) }
 	switch {
 	case !d.CancelledOn.IsZero():
 		out = append(out, design.Say("web.recurring.item.cancelled", day(d.CancelledOn)))

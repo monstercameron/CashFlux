@@ -113,7 +113,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 		key = "web.transactions.is.unmatched"
 	}
 	out := []design.Sentence{design.Say(key, design.Figure("amount", design.AmountText(open.Amount.Abs()), design.Plain),
-		design.Word("day", onDay(ctx, open.Day, p.today(rx.Untracked()))), design.Word("account", open.Account))}
+		design.Word("day", design.OnDay(ctx, open.Day, p.today(rx.Untracked()))), design.Word("account", open.Account))}
 	if open.BankText != "" {
 		out = append(out, design.Say("web.transactions.file.bank", design.Word("text", open.BankText)))
 	}

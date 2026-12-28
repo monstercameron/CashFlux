@@ -64,7 +64,7 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 
 func cashTitle(ctx context.Context, c planning.Cash) string {
 	if c.State == planning.CashRunsOut {
-		return msg(ctx, "cash.runsOut", i18n.Str("day", on(ctx, c.Trouble.Day, c.Today)))
+		return msg(ctx, "cash.runsOut", i18n.Str("day", design.OnDay(ctx, c.Trouble.Day, c.Today)))
 	}
 	return msg(ctx, "cash.ends", i18n.Str("day", design.Day(ctx, c.To, c.Today)), i18n.Str("amount", whole(c.End)))
 }
@@ -86,7 +86,7 @@ func cashMark(ctx context.Context, c planning.Cash) *design.LineMark {
 	case planning.CashLasts:
 		key, at, tone = "cash.mark.low", c.Low, design.Plain
 	}
-	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", on(ctx, at.Day, c.Today)))}
+	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", design.OnDay(ctx, at.Day, c.Today)))}
 }
 
 // drops are what comes in and goes out. What is overdue counts today.

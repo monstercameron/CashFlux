@@ -116,7 +116,7 @@ func (tr *trial) says(ctx context.Context, t *rx.Track) []design.Sentence {
 		key, tone = "web.recurring.try.lower", design.Bad
 	}
 	return []design.Sentence{design.Say(key, design.Figure("gain", size(moved.Gain), tone),
-		design.Word("low", design.AmountText(moved.Low.Amount)), design.Word("when", onDay(ctx, moved.Low.Day, s.Today)))}
+		design.Word("low", design.AmountText(moved.Low.Amount)), design.Word("when", design.OnDay(ctx, moved.Low.Day, s.Today)))}
 }
 
 // notes stand under the slider: whether the money lasts, whether the day is late, and that nothing has

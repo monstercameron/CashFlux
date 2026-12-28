@@ -28,7 +28,6 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.remove.done":  "Account deleted",
 
 	"web.accounts.course":       "Balance over time",
-	"web.accounts.on":           "on {day}",
 	"web.accounts.flow":         "In {in} and out {out} this month.",
 	"web.accounts.flow.none":    "No money in or out this month.",
 	"web.accounts.flow.besides": "In {in} and out {out} this month, without transfers.",
