@@ -69,6 +69,15 @@ func choiceField(field widgets.Field, options []kit.Option) widgets.Field {
 	return field
 }
 
+// WordOptions are choices whose words are in the copy: the key of each is the prefix and its value.
+func WordOptions[V ~string](prefix string, values ...V) []kit.Option {
+	out := make([]kit.Option, len(values))
+	for i, value := range values {
+		out[i] = kit.Option{Value: string(value), Label: kit.Msg(prefix + string(value))}
+	}
+	return out
+}
+
 // ListInput returns a form field for several of the options.
 func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) []string, set func(*T, []string), options []kit.Option) widgets.FormField[T] {
 	none := get(model.Peek())

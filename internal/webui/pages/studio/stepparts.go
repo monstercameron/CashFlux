@@ -72,7 +72,7 @@ func takeFields(model stepModel, form studio.Form, when whenStep) []stepField {
 	}
 	fields := []stepField{
 		liveChoice(design.ChosenInput(model, widgets.Field{Name: "of", Label: kit.Msg("web.studio.step.of"), Hidden: when(isKind(studio.Take))}, startsWith, take,
-			append(options("web.studio.records.", everyRecord...),
+			append(design.WordOptions("web.studio.records.", everyRecord...),
 				kit.Option{Value: fromFigure, Label: kit.Msg("web.studio.step.of.figure")}, kit.Option{Value: fromChart, Label: kit.Msg("web.studio.step.of.chart")})), model, startsWith),
 		figureInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.step.formula"), Help: kit.Msg("web.studio.step.formula.help"), Required: true,
 			Hidden: when(func(s studio.Step) bool {
@@ -159,7 +159,7 @@ func (p *page) columnFields(model stepModel, tile tileModel, when whenStep) []st
 	return []stepField{
 		liveChoice(design.ChosenInput(model, widgets.Field{Name: "sum", Label: kit.Msg("web.studio.step.how"), Hidden: when(isKind(studio.AddUp))},
 			func(s studio.Step) string { return string(s.Sum) }, func(s *studio.Step, v string) { s.Sum = studio.Sum(v) },
-			options("web.studio.step.sum.", studio.Added, studio.Rows, studio.Average, studio.Smallest, studio.Greatest)), model,
+			design.WordOptions("web.studio.step.sum.", studio.Added, studio.Rows, studio.Average, studio.Smallest, studio.Greatest)), model,
 			func(s studio.Step) string { return string(s.Sum) }),
 		p.redrawn(tile, id, design.PickInput(model, widgets.Field{Name: "column", Label: kit.Msg("web.studio.step.column"), Required: true,
 			Hidden: when(func(s studio.Step) bool { return s.Kind == studio.Keep || summed(s) })},
@@ -168,7 +168,7 @@ func (p *page) columnFields(model stepModel, tile tileModel, when whenStep) []st
 			func(s studio.Step) string { return s.By }, func(s *studio.Step, v string) { s.By = v }, columns)),
 		liveChoice(design.ChosenInput(model, widgets.Field{Name: "test", Label: kit.Msg("web.studio.step.test"), Hidden: when(isKind(studio.Keep))},
 			func(s studio.Step) string { return string(s.Test) }, func(s *studio.Step, v string) { s.Test = studio.Test(v) },
-			options("web.studio.step.test.", studio.Is, studio.IsNot, studio.Contains, studio.More, studio.Less)), model,
+			design.WordOptions("web.studio.step.test.", studio.Is, studio.IsNot, studio.Contains, studio.More, studio.Less)), model,
 			func(s studio.Step) string { return string(s.Test) }),
 		design.TextInput(model, widgets.Field{Name: "value", Label: kit.Msg("web.studio.step.with"), Hidden: when(isKind(studio.Keep))},
 			func(s studio.Step) string { return s.Value }, func(s *studio.Step, v string) { s.Value = v }),
@@ -230,7 +230,7 @@ func showFields(model stepModel, form studio.Form, when whenStep) []stepField {
 	fields := []stepField{
 		design.ChoiceInput(model, widgets.Field{Name: "as", Label: kit.Msg("web.studio.step.as"), Hidden: when(isKind(studio.Show))},
 			func(s studio.Step) string { return string(s.As) }, func(s *studio.Step, v string) { s.As = studio.Kind(v) },
-			append([]kit.Option{{Label: kit.Msg("web.studio.step.as.fits")}}, options("web.studio.kind.", studio.Figure, studio.Records, studio.Chart)...)),
+			append([]kit.Option{{Label: kit.Msg("web.studio.step.as.fits")}}, design.WordOptions("web.studio.kind.", studio.Figure, studio.Records, studio.Chart)...)),
 		line("below", "web.studio.field.line", func(l studio.Line) string { return l.Below }, func(l *studio.Line, v string) { l.Below = v }),
 		figureInput(model, widgets.Field{Name: "target", Label: kit.Msg("web.studio.field.target"), Hidden: when(shows(studio.Figure))}, form, target, setTarget),
 	}
@@ -246,7 +246,7 @@ func showFields(model stepModel, form studio.Form, when whenStep) []stepField {
 func buttonFields(model stepModel, when whenStep) []stepField {
 	return []stepField{liveChoice(design.ChoiceInput(model, widgets.Field{Name: "press", Label: kit.Msg("web.studio.step.press"), Hidden: when(isKind(studio.Button))},
 		func(s studio.Step) string { return string(s.Press) }, func(s *studio.Step, v string) { s.Press = studio.Pressed(v) },
-		options("web.studio.press.", studio.ApplyRules, studio.BookDue, studio.AddTask)), model,
+		design.WordOptions("web.studio.press.", studio.ApplyRules, studio.BookDue, studio.AddTask)), model,
 		func(s studio.Step) string { return string(s.Press) }),
 		design.TextInput(model, widgets.Field{Name: "words", Label: kit.Msg("web.studio.step.words"), Help: kit.Msg("web.studio.step.words.help"), Hidden: when(isKind(studio.Button))},
 			func(s studio.Step) string { return s.Value }, func(s *studio.Step, v string) { s.Value = v }),

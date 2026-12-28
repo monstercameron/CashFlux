@@ -32,7 +32,7 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "days"}, Label: kit.Msg("web.accounts.days"), Value: chosen,
-				Options: options("web.accounts.days.", strconv.Itoa(quarter), strconv.Itoa(year), allDays), OnChange: func(days string) { design.SetWord(p.rc, daysKey, days) },
+				Options: design.WordOptions("web.accounts.days.", strconv.Itoa(quarter), strconv.Itoa(year), allDays), OnChange: func(days string) { design.SetWord(p.rc, daysKey, days) },
 			})
 		},
 		func(ctx context.Context) h.Node {

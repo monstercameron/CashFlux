@@ -50,7 +50,7 @@ func (p *todo) views(ctx context.Context) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(p.look(t).layout)) })
 	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.todo.view"), Value: chosen,
-		Options: options("web.todo.view.", list, "board", "calendar"),
+		Options: design.WordOptions("web.todo.view.", list, "board", "calendar"),
 		OnChange: func(layout string) {
 			if layout == list {
 				layout = ""
@@ -60,19 +60,10 @@ func (p *todo) views(ctx context.Context) h.Node {
 	})
 }
 
-// options are choices whose last word of the copy key is their value.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
-	}
-	return out
-}
-
 // filters are the choices of the filter drawer. Only a list can be arranged.
 func filters(listed bool) []design.Filter {
 	filter := func(id, label, prefix string, values ...string) design.Filter {
-		return design.Filter{ID: id, Label: kit.Msg(label), Options: rx.Const(options(prefix, values...))}
+		return design.Filter{ID: id, Label: kit.Msg(label), Options: rx.Const(design.WordOptions(prefix, values...))}
 	}
 	out := []design.Filter{
 		filter(priorityKey, "web.todo.priority", "web.todo.level.", "any", "high", "medium", "low"),

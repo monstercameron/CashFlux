@@ -250,7 +250,7 @@ func (p *page) views(ctx context.Context) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.look(t).layout) })
 	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.recurring.view"), Value: chosen,
-		Options: options("web.recurring.view.", aheadView, calendarView, allView),
+		Options: design.WordOptions("web.recurring.view.", aheadView, calendarView, allView),
 		OnChange: func(layout string) {
 			if layout == aheadView {
 				layout = ""

@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -31,15 +30,6 @@ func often(ctx context.Context, rhythm string, inside bool) string {
 		rhythm += ".in"
 	}
 	return i18n.T(ctx, "web.recurring.every."+rhythm)
-}
-
-// options are choices whose last word of the copy key is their value.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
-	}
-	return out
 }
 
 // todo is the address of a new to-do with this title.

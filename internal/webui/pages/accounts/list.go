@@ -90,7 +90,7 @@ func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.WithContext(ctx, h.Key(shape, func(ctx context.Context, keys string) h.Node {
 		return design.Segmented(ctx, kit.SegmentedOpts{
 			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
-			Options:  options("web.accounts.view.", strings.Split(keys, ",")...),
+			Options:  design.WordOptions("web.accounts.view.", strings.Split(keys, ",")...),
 			OnChange: p.groupBy,
 		})
 	}))
@@ -120,15 +120,6 @@ func (p *page) groupingEntries(s sheet) []widgets.MenuEntry {
 			ID: "by-" + by, Label: kit.Msg("web.accounts.view." + by), Radio: true, Checked: rx.Const(string(s.By) == by),
 			OnSelect: func() { p.groupBy(by) },
 		})
-	}
-	return out
-}
-
-// options are choices whose value is the last word of their copy key.
-func options(prefix string, values ...string) []kit.Option {
-	out := make([]kit.Option, len(values))
-	for i, value := range values {
-		out[i] = kit.Option{Value: value, Label: kit.Msg(prefix + value)}
 	}
 	return out
 }

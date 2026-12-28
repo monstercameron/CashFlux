@@ -69,7 +69,7 @@ func oneAction(model *validate.TypedForm[workflows.Action], form workflows.Form,
 	var fields []widgets.FormField[action]
 	if len(kinds) > 1 {
 		fields = append(fields, design.ChosenInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.studio.flow.field.kind")},
-			func(a action) string { return string(a.Kind) }, func(a *action, v string) { a.Kind = workflows.ActionKind(v) }, options("web.studio.flow.kind.", kinds...)))
+			func(a action) string { return string(a.Kind) }, func(a *action, v string) { a.Kind = workflows.ActionKind(v) }, design.WordOptions("web.studio.flow.kind.", kinds...)))
 	}
 	return append(fields,
 		text("title", widgets.Field{Required: true, Help: figures, Hidden: only(workflows.ActionCreateTask)},

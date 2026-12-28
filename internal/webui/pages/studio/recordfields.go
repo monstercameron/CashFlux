@@ -41,7 +41,7 @@ func narrowing[T any](model *validate.TypedForm[T], at string, form studio.Form,
 	}
 	return []widgets.FormField[T]{
 		field("only", "side", fits(studio.Transactions),
-			append([]kit.Option{{Value: string(studio.Both), Label: kit.Msg("web.studio.side.both")}}, options("web.studio.side.", studio.Spent, studio.Earned)...),
+			append([]kit.Option{{Value: string(studio.Both), Label: kit.Msg("web.studio.side.both")}}, design.WordOptions("web.studio.side.", studio.Spent, studio.Earned)...),
 			func(l studio.List) string { return string(l.Only) }, func(l *studio.List, v string) { l.Only = studio.Side(v) }),
 		field("accountId", "account", fits(studio.Transactions, studio.Bills), choices("web.studio.any.account", now.AccountID, form.Accounts),
 			func(l studio.List) string { return l.AccountID }, func(l *studio.List, v string) { l.AccountID = v }),
@@ -61,7 +61,7 @@ func sorting[T any](model *validate.TypedForm[T], at string, hidden func(*rx.Tra
 	rows, setRows := partOf(list, func(l studio.List) string { return strconv.Itoa(l.Rows) }, func(l *studio.List, v string) { l.Rows, _ = strconv.Atoi(v) })
 	return []widgets.FormField[T]{
 		design.ChoiceInput(model, widgets.Field{Name: at + "order", Label: kit.Msg("web.studio.field.order"), Hidden: hidden, Kind: widgets.FieldSelect}, order, setOrder,
-			append([]kit.Option{{Label: kit.Msg("web.studio.order.usual")}}, options("web.studio.order.", studio.Largest, studio.ByName, studio.Oldest)...)),
+			append([]kit.Option{{Label: kit.Msg("web.studio.order.usual")}}, design.WordOptions("web.studio.order.", studio.Largest, studio.ByName, studio.Oldest)...)),
 		design.ChosenInput(model, widgets.Field{Name: at + "rows", Label: kit.Msg("web.studio.field.rows"), Hidden: hidden}, rows, setRows, numbers("web.studio.rows", list(&draft).Rows, 3, 5, 10)),
 	}
 }
@@ -103,7 +103,7 @@ func charting[T any](model *validate.TypedForm[T], at string, form studio.Form, 
 	formula, setFormula := partOf(chart, func(c studio.ChartOf) string { return c.Formula }, func(c *studio.ChartOf, v string) { c.Formula = v })
 	everyChart := []studio.ChartKind{studio.NetWorth, studio.Flow, studio.Spending, studio.Income, studio.Left, studio.Shares, studio.OfFigure}
 	return []widgets.FormField[T]{
-		field("over", "over", over(everyChart...), options("web.studio.over.", everyChart...),
+		field("over", "over", over(everyChart...), design.WordOptions("web.studio.over.", everyChart...),
 			func(c studio.ChartOf) string { return string(c.Over) }, func(c *studio.ChartOf, v string) { c.Over = studio.ChartKind(v) }),
 		figureInput(model, widgets.Field{Name: at + "formula", Label: kit.Msg("web.studio.field.figure"), Hidden: over(studio.OfFigure)}, form, formula, setFormula),
 		field("categoryId", "category", over(studio.Spending, studio.Income, studio.Left), choices("web.studio.any.category", now.CategoryID, form.Categories),

@@ -277,7 +277,7 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 		return model.Value(t).Start.Kind != workflows.StartScheduled
 	}
 	every := design.ChosenInput(model, widgets.Field{Name: "start.every", Label: kit.Msg("web.studio.flow.often"), Hidden: scheduled},
-		func(d draft) string { return string(d.Start.Every) }, func(d *draft, v string) { d.Start.Every = workflows.Cadence(v) }, options("web.studio.flow.every.", cadences...))
+		func(d draft) string { return string(d.Start.Every) }, func(d *draft, v string) { d.Start.Every = workflows.Cadence(v) }, design.WordOptions("web.studio.flow.every.", cadences...))
 	first := design.DayInput(model, widgets.Field{Name: "start.firstDay", Label: kit.Msg("web.studio.flow.first"), Hidden: scheduled},
 		func(d draft) time.Time { return d.Start.FirstDay }, func(d *draft, v time.Time) { d.Start.FirstDay = v })
 	on := design.SwitchInput(model, widgets.Field{Name: "on", Label: kit.Msg("web.studio.flow.turned")},
@@ -297,7 +297,7 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 
 func startKindField(model flowModel, form workflows.Form) flowField {
 	type draft = workflows.Draft
-	startOpts := options("web.studio.flow.start.", startKinds...)
+	startOpts := design.WordOptions("web.studio.flow.start.", startKinds...)
 	field := widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when"), Options: startOpts}
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
 		first := true

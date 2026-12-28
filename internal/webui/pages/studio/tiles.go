@@ -166,7 +166,7 @@ func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], wa
 					},
 					Filters: []design.Filter{{
 						ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
-							return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, options("web.studio.kind.", all(t).Kinds...)...)
+							return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, design.WordOptions("web.studio.kind.", all(t).Kinds...)...)
 						},
 					}},
 				})
@@ -175,7 +175,7 @@ func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], wa
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "look"}, Label: kit.Msg("web.studio.tiles.look"), Value: way, OnChange: remember,
-				Options: options("web.studio.tiles.", asWall, asList),
+				Options: design.WordOptions("web.studio.tiles.", asWall, asList),
 			})
 		},
 	}})

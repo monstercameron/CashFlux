@@ -109,7 +109,7 @@ func (p *page) stepFields(ctx context.Context, model stepModel, tile tileModel, 
 				return i18n.T(ctx, "web.studio.step."+string(model.Value(t).Kind)+".help")
 			}),
 		}, func(s studio.Step) string { return string(s.Kind) }, func(s *studio.Step, v string) { s.Kind = studio.StepKind(v); *s = filled(*s) },
-			options("web.studio.step.", everyStep...)),
+			design.WordOptions("web.studio.step.", everyStep...)),
 	}
 	fields = append(fields, takeFields(model, form, when)...)
 	fields = append(fields, p.sourceFields(model, tile, when)...)

@@ -227,13 +227,13 @@ func inputs(ctx context.Context, known recurring.Choices, today time.Time) func(
 		})
 		out := []widgets.FormField[draft]{
 			design.ChoiceInput(m, widgets.Field{Name: "way", Label: kit.Msg("web.recurring.form.way")},
-				func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, options("web.recurring.form.", goesOut, comesIn)),
+				func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, design.WordOptions("web.recurring.form.", goesOut, comesIn)),
 			design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.recurring.form.name"), Required: true},
 				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 			design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Help: changed, Required: true},
 				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
 			selectInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
-				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v); d.followNext() }, options("web.recurring.every.", rhythms...)),
+				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v); d.followNext() }, design.WordOptions("web.recurring.every.", rhythms...)),
 			monthDay(m, 0, today),
 			monthDay(m, 1, today),
 			design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true},
@@ -242,7 +242,7 @@ func inputs(ctx context.Context, known recurring.Choices, today time.Time) func(
 				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),
 			pays(ctx, m, known),
 			design.ChoiceInput(m, widgets.Field{Name: "how", Label: kit.Msg("web.recurring.form.how"), Hidden: only(m, goesOut)},
-				func(d draft) string { return d.How }, func(d *draft, v string) { d.How = v }, options("web.recurring.form.", bySelf, byThem, byApp)),
+				func(d draft) string { return d.How }, func(d *draft, v string) { d.How = v }, design.WordOptions("web.recurring.form.", bySelf, byThem, byApp)),
 			design.SwitchInput(m, widgets.Field{Name: "books", Label: kit.Msg("web.recurring.form.app"), Hidden: only(m, comesIn)},
 				func(d draft) bool { return d.How == byApp }, func(d *draft, v bool) { d.How = howOf(v, false) }),
 		}

@@ -309,7 +309,7 @@ func (l *line) way(ctx context.Context, name string) h.Node {
 	})
 }
 
-func ways() []kit.Option { return options("web.accounts.check.", owedWay, favorWay) }
+func ways() []kit.Option { return design.WordOptions("web.accounts.check.", owedWay, favorWay) }
 
 func (l *line) button(ctx context.Context) h.Node {
 	name := i18n.Str("account", l.check(rx.Untracked()).Name)

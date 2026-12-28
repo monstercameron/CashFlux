@@ -153,7 +153,7 @@ func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft],
 			func(d accounts.SweepDraft) string { return d.ToAccountID }, func(d *accounts.SweepDraft, v string) { d.ToAccountID = v }, names),
 		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.accounts.rule.often")},
 			func(d accounts.SweepDraft) string { return string(d.Cadence) }, func(d *accounts.SweepDraft, v string) { setText(&d.Cadence, v) },
-			options("web.accounts.rule.", cadences...)),
+			design.WordOptions("web.accounts.rule.", cadences...)),
 	}
 }
 
