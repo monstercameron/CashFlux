@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -145,21 +144,13 @@ func (tr *trial) arm() {
 	}
 }
 
-func unitOf(code string) int64 {
-	one := int64(1)
-	for range currency.Decimals(code) {
-		one *= 10
-	}
-	return one
-}
-
 // previewStops delegates to allocation.Plan.Stops so the slider renders at its final size and
 // value on frame 1 without duplicating the kernel's stop-list math.
 func previewStops(s sheet, id string) ([]money.Money, int) {
 	if s.Amount == nil || id == "" {
 		return nil, -1
 	}
-	return s.Plan.Stops(id, s.ask.Fixed, unitOf(s.Amount.Currency))
+	return s.Plan.Stops(id, s.ask.Fixed)
 }
 
 // stopList returns the authoritative Trial stops once loaded, otherwise previewStops from Plan.

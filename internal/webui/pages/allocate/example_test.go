@@ -200,7 +200,7 @@ func (e *example) plan(ask allocation.Ask) allocation.Plan {
 
 // split gives the places the amounts that were chosen, and shares the rest in proportion to their scores.
 func split(p *allocation.Plan, amount money.Money, fixed map[string]money.Money) {
-	p.Amount = &amount
+	p.Amount, p.Whole = &amount, 100
 	left, score := amount.Amount, int64(0)
 	for _, place := range p.Places {
 		if chosen, ok := fixed[place.ID]; ok {

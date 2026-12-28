@@ -58,7 +58,7 @@ func (c Concern) Spent() (money.Money, error)
 func (p Place) Covers() bool
 func (p Plan) Has(does Does) bool
 func (p Plan) Misfit() bool
-func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int)
+func (p Plan) Stops(placeID string, fixed map[string]money.Money) ([]money.Money, int)
 func (p Plan) Takers() []Place
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -281,6 +281,8 @@ Source*Source
 Sources[]Source
 // Amount is what is shared out; nil when the Ask had none.
 Amount*money.Money
+// Whole is how many of the smallest units make one whole unit of Amount in this household; zero without Amount.
+Wholeint64
 // Available is what the page offers to fill in, in the currency of the source: Spendable, or
 // Source.Free when that is less.
 Availablemoney.Money

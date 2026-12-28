@@ -178,7 +178,7 @@ func (b *book) fill(d draft, ask Ask, shared *fillShared) (*draft, error) {
 	d.places, d.gets = slices.Clone(d.places), make([]int64, len(d.places))
 	if p.Source != nil && ask.Amount != nil && ask.Amount.IsPositive() && ask.Amount.Currency == code {
 		amount := *ask.Amount
-		p.Amount = &amount
+		p.Amount, p.Whole = &amount, b.Rates.TwoDecimals.Whole(code)
 		if err := b.split(&d, ask.Fixed, code, shared); err != nil {
 			return nil, err
 		}

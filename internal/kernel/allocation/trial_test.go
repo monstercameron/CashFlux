@@ -8,7 +8,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func (h home) trial(t *testing.T, ask Ask, place string) Trial {
@@ -119,6 +121,16 @@ func TestStopsInOtherCurrencies(t *testing.T) {
 	if last := tr.Stops[len(tr.Stops)-1]; last.Amount != usd(2000) || *find(t, last.Plan, "account:carte").Arrives != money.New(1000, "EUR") {
 		t.Errorf("the most is %v", last.Amount)
 	}
+	same(t, "what makes a dollar", tr.Stops[0].Plan.Whole, int64(100))
+	yen := household(t, []domain.Account{holds("bank", domain.TypeChecking, money.New(50000, "JPY")), owes("card", money.New(-1000, "JPY"), 20)})
+	do(t, yen.Fixture, func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "JPY"})
+	})
+	plan, err := yen.Plan(t.Context(), Ask{FromAccountID: "bank", Amount: &money.Money{Amount: 60, Currency: "JPY"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "what makes a yen", plan.Whole, int64(1))
 	same(t, "steps of one yen", stops(7, 60, currency.Units(nil).Whole("JPY"))[:6], []int64{0, 2, 4, 6, 7, 8})
 }
 

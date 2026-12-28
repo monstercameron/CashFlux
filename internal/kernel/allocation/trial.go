@@ -48,7 +48,7 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 		if ask.Fixed == nil {
 			ask.Fixed = map[string]money.Money{}
 		}
-		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), b.Rates.TwoDecimals.Whole(code)) {
+		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), now.plan.Whole) {
 			ask.Fixed[placeID] = money.New(amount, code)
 			d, err := b.fill(*ready, ask, shared)
 			if err != nil {
@@ -63,10 +63,10 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 	})
 }
 
-// Stops returns the candidate amounts for placeID given the current Plan, fixed amounts, and one
-// major unit of the plan currency, along with the index of what placeID currently gets.
+// Stops returns the candidate amounts for placeID given the current Plan and fixed amounts, along with
+// the index of what placeID currently gets.
 // It returns nil, -1 when there is no amount, the place cannot be found, or only one stop exists.
-func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int) {
+func (p Plan) Stops(placeID string, fixed map[string]money.Money) ([]money.Money, int) {
 	if p.Amount == nil || placeID == "" {
 		return nil, -1
 	}
@@ -89,7 +89,7 @@ func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]
 	if place.Most != nil && place.Most.Currency == code && place.Most.Amount < top {
 		top = place.Most.Amount
 	}
-	raw := stops(place.Gets.Amount, top, one)
+	raw := stops(place.Gets.Amount, top, p.Whole)
 	if len(raw) <= 1 {
 		return nil, -1
 	}

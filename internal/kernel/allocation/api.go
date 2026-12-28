@@ -118,6 +118,8 @@ type Plan struct {
 	Sources []Source
 	// Amount is what is shared out; nil when the Ask had none.
 	Amount *money.Money
+	// Whole is how many of the smallest units make one whole unit of Amount in this household; zero without Amount.
+	Whole int64
 	// Available is what the page offers to fill in, in the currency of the source: Spendable, or
 	// Source.Free when that is less.
 	Available money.Money
