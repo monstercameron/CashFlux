@@ -72,7 +72,7 @@ var (
 )
 
 func overLimit() credit.Concern {
-	return credit.Concern{Kind: credit.OverLimit, AccountID: sapphire.AccountID, Name: sapphire.Name, Amount: sapphire.Excess, Limit: sapphire.Limit, Pay: sapphire.Pay}
+	return credit.Concern{Kind: credit.OverLimit, AccountID: sapphire.AccountID, Name: sapphire.Name, Amount: sapphire.Excess, Limit: sapphire.Limit}
 }
 
 func paid(card credit.Card, judged int, missed ...credit.Missed) credit.CardPayments {

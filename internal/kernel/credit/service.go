@@ -418,7 +418,7 @@ func overLimit(cards []card) []Concern {
 	slices.SortStableFunc(over, func(x, y card) int { return cmp.Compare(y.excess, x.excess) })
 	var out []Concern
 	for _, c := range over {
-		out = append(out, Concern{Kind: OverLimit, AccountID: c.AccountID, Name: c.Name, Amount: c.Excess, Limit: c.Limit, Pay: c.Pay})
+		out = append(out, Concern{Kind: OverLimit, AccountID: c.AccountID, Name: c.Name, Amount: c.Excess, Limit: c.Limit})
 	}
 	return out
 }

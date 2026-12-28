@@ -181,6 +181,10 @@ func TestAttention(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.WaitFor("the card above its limit", has(s, "Sapphire Card is $120 over its limit of $5,000."))
 	s.WaitFor("the payment that is missing", has(s, "$140 on Everyday Card was due Dec 5."))
+	// The form had what brings the card down to 30%, $3,620, while Home and Notifications had the $120 of the warning.
+	if !leadsTo(s, "/accounts?open=transfer&to=sapphire&amount=120.00") {
+		t.Error("the warning does not lead to the amount it names")
+	}
 }
 
 // The page said "No payment for Everyday Card was found", also about one that Bills had as paid, and "At least $140 due

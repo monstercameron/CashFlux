@@ -105,8 +105,8 @@ type ConcernKind string
 
 // The kinds of concerns.
 const (
-	// OverLimit is a card that owes more than its limit. Amount is how much more, Limit the limit and
-	// Pay what brings it down to the target.
+	// OverLimit is a card that owes more than its limit. Amount is how much more, which is what solves it, and
+	// Limit is the limit.
 	OverLimit ConcernKind = "overLimit"
 )
 
@@ -115,9 +115,9 @@ type Late = kernelread.Late
 
 // Concern is one thing that needs a decision. Its amounts are in the currency of the card.
 type Concern struct {
-	Kind               ConcernKind
-	AccountID, Name    string
-	Amount, Limit, Pay money.Money
+	Kind            ConcernKind
+	AccountID, Name string
+	Amount, Limit   money.Money
 }
 
 // State says how a card stands.

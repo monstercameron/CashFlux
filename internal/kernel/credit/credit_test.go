@@ -399,7 +399,7 @@ func TestConcernsAreInOrder(t *testing.T) {
 	if want := []string{"overLimit much", "overLimit little", "overLimit yen"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
-	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) || c.Pay != usd(900_00) {
+	if c := page(t, api, "").Concerns[0]; c.Amount != usd(200_00) || c.Limit != usd(1000_00) {
 		t.Errorf("%+v", c)
 	}
 }

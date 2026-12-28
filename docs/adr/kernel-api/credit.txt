@@ -110,7 +110,7 @@ type Case string
 type Concern struct {
 KindConcernKind
 AccountID, Namestring
-Amount, Limit, Paymoney.Money
+Amount, Limitmoney.Money
 }
 type ConcernKind string
 type Credit struct {

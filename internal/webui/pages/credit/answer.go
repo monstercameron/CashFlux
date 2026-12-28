@@ -75,7 +75,7 @@ func attention(ctx context.Context, p credit.Page) []design.Attention {
 		needs = append(needs, design.LateAttention(ctx, latePayment(late), p.Today, p.CanPay, ""))
 	}
 	for _, c := range p.Concerns {
-		needs = append(needs, design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Bad, Action: pay(c.AccountID, c.Pay),
+		needs = append(needs, design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Bad, Action: pay(c.AccountID, c.Amount), // as on Home: the way to 30% stands with the card
 			Text: design.Say("web.credit.need.over", design.Word("card", c.Name), design.Word("amount", design.AmountText(c.Amount)), design.Word("limit", design.AmountText(c.Limit)))})
 	}
 	return needs[:min(maxConcerns, len(needs))]
