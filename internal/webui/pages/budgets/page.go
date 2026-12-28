@@ -154,7 +154,10 @@ func members(page budgets.Page) []design.MemberChoice {
 func (p *plan) month(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[budgets.Page]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 		flex := func(t *rx.Track) bool { return page(t).Pool != nil }
-		return h.IfElse(flex,
+		// The budgets come first. The browser gets a turn before what no budget counts and the plan, so
+		// that a tap does not wait until all of it is drawn.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), h.IfElse(flex,
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.flex(ctx, page) },
@@ -163,9 +166,13 @@ func (p *plan) month(ctx context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.evidence(ctx, page) },
-					func(ctx context.Context) h.Node { return p.around(ctx, page) },
-					func(context.Context) h.Node { return notCounted(page) })
-			})
+					func(ctx context.Context) h.Node {
+						return stage.Wrap(ctx, 1, 0, func(ctx context.Context) h.Node { return p.around(ctx, page) })
+					},
+					func(ctx context.Context) h.Node {
+						return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node { return notCounted(page) })
+					})
+			}))
 	}})
 }
 
