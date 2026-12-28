@@ -118,6 +118,34 @@ func TestWhatItCounts(t *testing.T) {
 	s.WaitFor("a figure nobody explained", has(s, "Open it to see what it is made of."))
 }
 
+// slowPreview holds back what a tile in the form would look like.
+type slowPreview struct {
+	studio.API
+	hold chan struct{}
+}
+
+func (a slowPreview) Preview(ctx context.Context, draft studio.Draft, view studio.View) (studio.Shown, error) {
+	select {
+	case <-a.hold:
+		return a.API.Preview(ctx, draft, view)
+	case <-ctx.Done():
+		return studio.Shown{}, ctx.Err()
+	}
+}
+
+// What a chart counts stands below its picture. Before the picture it would be pushed down by all of it.
+func TestWhatItCountsComesWithTheTile(t *testing.T) {
+	area := slowPreview{page.Example(), make(chan struct{})}
+	s := open(t, area, "/studio?edit=month")
+	s.WaitFor("the form", func() bool { return hasButton(s, "Save tile") || hasButton(s, "Save") })
+	s.Flush()
+	if has(s, "What it counts")() {
+		t.Error("what it counts stands there before the tile above it")
+	}
+	close(area.hold)
+	s.WaitFor("what it counts", has(s, "What was spent this month, less refunds."))
+}
+
 func TestPages(t *testing.T) {
 	made := &somePages{}
 	s := webuitest.New(t).Open(t, "/studio", "/studio?view=pages", page.Page(page.Areas{Made: page.Example(), Pages: made}), page.Copy)

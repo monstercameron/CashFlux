@@ -89,9 +89,12 @@ func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft], empty
 		})
 		return stacked(ctx,
 			func(ctx context.Context) h.Node { return p.source().drawn(ctx, shown, false).panel(ctx, 2) },
+			// What it counts comes with the tile above it, which is much higher than the lines that stand in for it.
 			func(ctx context.Context) h.Node {
-				return p.counts(ctx, func(t *rx.Track) string { return countedKey(rested.Get(t)) }, func(ctx context.Context) ([]counted, error) {
-					return p.countedIn(ctx, rested.Peek())
+				return h.If(func(t *rx.Track) bool { _, ok := shown.Get(t); return ok || shown.Err(t) != nil }, func(ctx context.Context) h.Node {
+					return p.counts(ctx, func(t *rx.Track) string { return countedKey(rested.Get(t)) }, func(ctx context.Context) ([]counted, error) {
+						return p.countedIn(ctx, rested.Peek())
+					})
 				})
 			})
 	})
