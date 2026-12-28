@@ -82,9 +82,10 @@ func PrepareWins(in WinsInput) milestones.Input {
 	if in.BudgetLedger != nil {
 		streakTxns = in.BudgetLedger
 	}
+	since, days := NoSpendStreak(streakTxns, in.Now, in.NoSpendLimit)
 	return milestones.Input{
-		ReachedGoals: reached, NetWorthMinor: netWorth,
-		NoSpendDays: NoSpendStreak(streakTxns, in.Now, in.NoSpendLimit),
+		ReachedGoals: reached, NetWorthMinor: netWorth, BaseCurrency: in.Rates.Base,
+		NoSpendDays: days, NoSpendSince: since,
 		KeptBudgets: kept, KeptPeriodKey: lastMonth.Format("2006-01"), Now: in.Now,
 	}
 }

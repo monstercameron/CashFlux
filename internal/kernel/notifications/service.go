@@ -310,13 +310,16 @@ func (s service) Visit(ctx context.Context, wins ...string) (kernel.Receipt, err
 		if err != nil {
 			return err
 		}
-		before := len(seen)
+		before := slices.Clone(seen)
+		if seen, err = renewSeen(tx, tx.Now(), seen); err != nil {
+			return err
+		}
 		for _, key := range wins {
 			if key = strings.TrimSpace(key); key != "" && !slices.Contains(seen, key) {
 				seen = append(seen, key)
 			}
 		}
-		if len(seen) != before {
+		if !slices.Equal(seen, before) {
 			if err := kernel.SetValue(tx, kernel.Values, winsKey, strings.Join(seen, "\n")); err != nil {
 				return err
 			}

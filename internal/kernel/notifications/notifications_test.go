@@ -589,18 +589,51 @@ func TestWins(t *testing.T) {
 		return w
 	}
 	want := []notifications.Win{
-		{Key: "goal:New roof", Kind: notifications.GoalReached, GoalID: "roof", Name: "New roof", New: true},
-		{Key: "networth:1000000", Kind: notifications.NetWorthReached, Amount: usd(1000000), New: true},
-		{Key: "nospend:14", Kind: notifications.DaysWithoutSpend, Count: 15, New: true},
+		{Key: "reached:roof", Kind: notifications.GoalReached, GoalID: "roof", Name: "New roof", New: true},
+		{Key: "worth:USD:1000000", Kind: notifications.NetWorthReached, Amount: usd(1000000), New: true},
+		{Key: "unspent:2026-03-03:14", Kind: notifications.DaysWithoutSpend, Count: 15, New: true},
 	}
 	if got := wins(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
 	}
-	if _, err := n.Visit(t.Context(), "goal:New roof", "networth:1000000", " "); err != nil {
+	if _, err := n.Visit(t.Context(), "reached:roof", "worth:USD:1000000", " "); err != nil {
 		t.Fatal(err)
 	}
 	if got := wins(); got[0].New || got[1].New || !got[2].New {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// TestWinsOfAnEarlierVersionAreSeen fails when an update says again what somebody has seen, or when the old name of a
+// goal still speaks for another one after the first visit.
+func TestWinsOfAnEarlierVersionAreSeen(t *testing.T) {
+	f, n := household(t)
+	reached := func(id string) domain.Goal {
+		return domain.Goal{ID: id, Name: "Trip", Kind: domain.GoalKindMilestone, DoneAt: day(time.March, 1)}
+	}
+	kerneltest.Seed(t, f, kernel.Goals, reached("a"))
+	f.Store.Write(t, "appkv", "cashflux:wins-seen", "goal:Trip\nnetworth:1000000\nnospend:14")
+	isNew := func() (out []string) {
+		wins, err := n.Wins(t.Context())
+		if err != nil || len(wins) < 3 {
+			t.Fatalf("%+v, %v", wins, err)
+		}
+		for _, w := range wins {
+			if w.New {
+				out = append(out, w.Key)
+			}
+		}
+		return out
+	}
+	if got := isNew(); len(got) != 0 {
+		t.Errorf("said again: %q", got)
+	}
+	if _, err := n.Visit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Goals, reached("b"))
+	if got := isNew(); !slices.Equal(got, []string{"reached:b"}) {
+		t.Errorf("new are %q, not only the second goal", got)
 	}
 }
 

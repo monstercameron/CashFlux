@@ -38,7 +38,11 @@ func TestNoSpendStreak(t *testing.T) {
 		{"negative bound", nil, -1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := NoSpendStreak(tc.txns, now, tc.max); got != tc.want {
+			since, got := NoSpendStreak(tc.txns, now, tc.max)
+			if first := time.Date(2026, 3, 9-tc.want, 0, 0, 0, 0, time.UTC); tc.want > 0 && tc.want < tc.max && !since.Equal(first) {
+				t.Errorf("since %v, not %v", since, first)
+			}
+			if got != tc.want {
 				t.Fatalf("got %d want %d", got, tc.want)
 			}
 		})

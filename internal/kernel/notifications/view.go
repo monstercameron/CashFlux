@@ -189,9 +189,11 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 		if err != nil {
 			return nil, err
 		}
+		reached := notificationview.PrepareWins(in)
+		seen = milestones.Renew(seen, reached, goalNames(in.Goals))
 		var wins []Win
-		for _, m := range milestones.Detect(notificationview.PrepareWins(in)) {
-			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: !slices.Contains(seen, strings.TrimSpace(m.Key))}
+		for _, m := range milestones.Detect(reached) {
+			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: !slices.Contains(seen, m.Key)}
 			if m.Kind == NetWorthReached {
 				win.Amount = money.New(m.Value, in.Rates.Base)
 			} else {
@@ -206,6 +208,27 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 		}
 		return wins, nil
 	})
+}
+
+func goalNames(goals []domain.Goal) []milestones.Goal {
+	out := make([]milestones.Goal, len(goals))
+	for i, goal := range goals {
+		out[i] = milestones.Goal{ID: goal.ID, Name: goal.Name}
+	}
+	return out
+}
+
+// renewSeen returns what somebody has seen with the keys of today. The household is only read when an earlier version
+// left some.
+func renewSeen(r kernel.Reader, now time.Time, seen []string) ([]string, error) {
+	if !milestones.HasOld(seen) {
+		return seen, nil
+	}
+	in, err := winsInput(r, now)
+	if err != nil {
+		return nil, err
+	}
+	return milestones.Renew(seen, notificationview.PrepareWins(in), goalNames(in.Goals)), nil
 }
 
 func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, error) {
