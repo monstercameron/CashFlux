@@ -144,3 +144,25 @@ func TestWideWindowShowsUrgentBeforeChartAndDoesNotSayCoveredWhenLate(t *testing
 		t.Fatal("collapsed late-bills entry does not link to /recurring")
 	}
 }
+
+// Both are settled by moving money into the account, and the form opens with the amount.
+func TestAShortAccountAndACardOverItsLimitLeadToMovingMoney(t *testing.T) {
+	app := household(t)
+	card := domain.Account{ID: "visa", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(-1250_00), CreditLimit: usd(1000_00)}
+	bank := domain.Account{ID: "bills", Name: "Bills account", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(300_00)}
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, card, bank)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "rent-now", Label: "Rent", Amount: usd(-450_00), Cadence: domain.CadenceMonthly, NextDue: app.Fixture.Kernel.Now(), AccountID: "bills"})
+	s := app.open(t, "/?open=look")
+	s.WaitFor("the account", has(s, "Bills account may be short by $150 from today."))
+	s.WaitFor("the card", has(s, "Visa is $250 over its limit."))
+	for address, label := range map[string]string{
+		"/accounts?open=transfer&to=bills&amount=150.00": "Move money", "/accounts?open=transfer&to=visa&amount=250.00": "Pay",
+	} {
+		links := s.QueryAll(`[role="dialog"] a[href="` + address + `"]`)
+		if len(links) != 1 || links[0].Text() != label {
+			t.Errorf("%d links to %s, want one that says %q", len(links), address, label)
+		}
+	}
+}

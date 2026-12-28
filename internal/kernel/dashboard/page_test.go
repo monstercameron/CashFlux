@@ -1122,3 +1122,49 @@ func TestRateNeedsCoversGoalAllocationsAndUnratedBills(t *testing.T) {
 		t.Errorf("NeedRate codes = %v, want CHF and GBP", codes)
 	}
 }
+
+// The household has enough: $10,000 in savings. The checking account has $300 and rent of $450 leaves it on March 20, so
+// money has to be moved before, and today when the rent is due today. A card owes $1,250 of a limit of $1,000.
+func TestNeedsNameAnAccountThatRunsShortAndACardOverItsLimit(t *testing.T) {
+	f, api := fresh(t)
+	savings := account("savings", "USD", 10_000_00)
+	savings.Type = domain.TypeSavings
+	card := func(id string, owed int64) domain.Account {
+		a := account(id, "USD", -owed)
+		a.Type, a.Class, a.LiabilitySign, a.CreditLimit = domain.TypeCreditCard, domain.ClassLiability, domain.LiabilityNegativeOwed, usd(1000_00)
+		return a
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, savings, account("checking", "USD", 300_00), card("full", 1000_00), card("over", 1250_00), card("far over", 1900_00))
+	rent := repeating("rent", 450_00, on(3, 20))
+	rent.AccountID = "checking"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+
+	needs := home(t, api, "").Needs
+	if got, want := kinds(needs, dashboard.Wrong), []string{"overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Errorf("wrong: %q, want %q", got, want)
+	}
+	if got, want := kinds(needs, dashboard.Now), []string{"short checking"}; !slices.Equal(got, want) {
+		t.Fatalf("now: %q, want %q", got, want)
+	}
+	by := map[string]dashboard.Need{}
+	for _, need := range needs {
+		by[need.Name] = need
+	}
+	if n := by["checking"]; n.Amount != usd(150_00) || !n.Day.Equal(on(3, 20)) || n.RecordID != "checking" {
+		t.Errorf("the account that runs short: %+v", n)
+	}
+	if n := by["over"]; n.Amount != usd(250_00) || n.RecordID != "over" {
+		t.Errorf("the card over its limit: %+v", n)
+	}
+
+	rent.NextDue = on(3, 18)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"short checking", "overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Errorf("wrong, when the rent is due today: %q, want %q", got, want)
+	}
+	rent.NextDue = on(4, 10)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got := kinds(home(t, api, "").Needs, dashboard.Now); len(got) != 0 {
+		t.Errorf("rent in more than three weeks is no need of now: %q", got)
+	}
+}

@@ -261,6 +261,11 @@ type NeedKind string
 const (
 	// NeedOverdrawn is an account below zero: RecordID, Amount.
 	NeedOverdrawn NeedKind = "overdrawn"
+	// NeedShort is an account with cash that will be below zero at the end of a day soon, unless money is
+	// moved into it: RecordID, Amount too little, Day.
+	NeedShort NeedKind = "short"
+	// NeedOverLimit is a card that owes more than its limit: RecordID, Amount too much.
+	NeedOverLimit NeedKind = "overLimit"
 	// NeedOver is a budget that is used up and more: RecordID, Amount too much, and DaysLeft in its
 	// period after today.
 	NeedOver NeedKind = "over"

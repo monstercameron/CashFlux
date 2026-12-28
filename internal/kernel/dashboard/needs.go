@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
@@ -16,19 +17,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // needOrder is the order of needs of the same level.
 var needOrder = []NeedKind{
-	NeedOverdrawn, NeedBillLate, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
+	NeedOverdrawn, NeedShort, NeedBillLate, NeedOverLimit, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
 	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview, NeedCopies,
 }
 
-// needs lists everything that deserves a look, worst first. Money below zero and missing exchange
-// rates are always part of it; the rest can be switched off. When something cannot be read, the
+// needs lists everything that deserves a look, worst first. Money below zero, now or within the days in which a
+// bill is worth a look, cards over their limit and missing exchange rates are always part of it; the rest can be
+// switched off. When something cannot be read, the
 // error says so and the list holds everything else.
 func (f *facts) needs(o NeedOptions) ([]Need, error) {
 	var out []Need
@@ -38,6 +43,8 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 		list func() ([]Need, error)
 	}{
 		{true, f.overdrawn},
+		{true, func() ([]Need, error) { return f.shortSoon(o.BillDays) }},
+		{true, f.overLimit},
 		{true, f.rateNeeds},
 		{o.Bills, func() ([]Need, error) { return f.billNeeds(o.BillDays) }},
 		{o.Budgets, f.budgetNeeds},
@@ -82,6 +89,55 @@ func (f *facts) overdrawn() ([]Need, error) {
 			return nil, err
 		}
 		out = append(out, Need{Kind: NeedOverdrawn, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: balance})
+	}
+	slices.SortStableFunc(out, func(a, b Need) int { return f.rates.LargerFirst(a.Amount, b.Amount) })
+	return out, nil
+}
+
+// shortSoon lists the accounts in view that hold cash and will be below zero within some days, as Accounts and Bills
+// expect it: the household can have enough and the money lie in another account.
+func (f *facts) shortSoon(days int) ([]Need, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	var out []Need
+	for _, account := range f.accounts {
+		if !transfer.CanSend(account) {
+			continue
+		}
+		short, ok, err := book.RunsShort(account.ID, f.today.AddDate(0, 0, days))
+		if errors.Is(err, money.ErrOverflow) {
+			continue // A balance that grows beyond counting does not run short.
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		need := Need{Kind: NeedShort, Level: Now, RecordID: account.ID, Name: account.Name, Amount: short.Amount, Day: short.Day}
+		if !short.Day.After(f.today) {
+			need.Level = Wrong
+		}
+		out = append(out, need)
+	}
+	return out, nil
+}
+
+// overLimit lists the cards in view that owe more than their limit, the one that is furthest over it first.
+func (f *facts) overLimit() ([]Need, error) {
+	balances, err := f.balances(false)
+	if err != nil {
+		return nil, err
+	}
+	var out []Need
+	for _, account := range f.accounts {
+		stated := balances[account.ID]
+		stated.Amount = reconcile.Stated(stated.Amount, reconcile.ConventionFor(account))
+		if by, over := accountkind.OverLimit(account, stated, f.today); over {
+			out = append(out, Need{Kind: NeedOverLimit, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: by})
+		}
 	}
 	slices.SortStableFunc(out, func(a, b Need) int { return f.rates.LargerFirst(a.Amount, b.Amount) })
 	return out, nil
