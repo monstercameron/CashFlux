@@ -20,8 +20,8 @@ import (
 // A goal in dollars, yen or dinars is to pay off a loan in another currency or the same one, with interest and taxes or
 // without, with bills or without, and is paused for some months or not. While it is paused it asks for nothing. Whoever pays
 // what it asks for in every other month owes nothing after its day, but for the smallest coins of both, and it
-// asks for nothing more in a month that was paid. A pause without interest, taxes and payments changes nothing: what the goal said that it
-// needs afterwards is what it asks for.
+// asks for nothing more in a month that was paid. The bills go on in a pause. When they are paid, and nothing is charged, the goal asks
+// afterwards for what it said that it needs then.
 func TestAGoalThatIsPausedOrInAnotherCurrencyPaysTheLoanOff(t *testing.T) {
 	worth := map[string]string{"JPY": "0.0067", "KWD": "3.25", "EUR": "1.0937"}
 	size := map[string]int64{"USD": 100, "EUR": 100, "JPY": 100, "KWD": 300} // so that every loan is worth a few thousand dollars
@@ -63,7 +63,7 @@ func TestAGoalThatIsPausedOrInAnotherCurrencyPaysTheLoanOff(t *testing.T) {
 		c.must(err)
 		pause, length := r.IntN(2*months), 1+r.IntN(3)
 		length = min(length, months-1-pause) // it has a month left at least
-		said := int64(-1)
+		said, skipped := int64(-1), false    // what it said in the pause, and whether nobody paid a bill in it
 		for n := range months {
 			on := onDay(2026, time.Month(3+n), 1+r.IntN(27))
 			c.on(on)
@@ -80,22 +80,24 @@ func TestAGoalThatIsPausedOrInAnotherCurrencyPaysTheLoanOff(t *testing.T) {
 			}
 			if saver, err := goal.Saver(goal.Part.Amount); err != nil {
 				t.Fatal(err)
-			} else if path, reached, err := goalplan.Path(saver); err != nil || !reached || len(path) > months-n && !(goal.Paused && (*loan.InterestRateAPR > 0 || loan.PaymentIncludes != nil)) { // what the pause costs is not in it
+			} else if path, reached, err := goalplan.Path(saver); err != nil || !reached || len(path) > months-n {
 				t.Errorf("seed %d: on %s it takes %v in %d months and not %d: %v", seed, on.Format(time.DateOnly), goal.Part, len(path), months-n, err)
 			}
 			if saver, err := goal.Saver(goal.Part.Amount); err != nil || goal.AsksNow() && saver.First != goal.Needs.Amount+goal.OthersDue.Amount {
 				t.Errorf("seed %d: on %s Goals goes on with %d this month, and Budgets asks for %v: %v", seed, on.Format(time.DateOnly), saver.First, goal.Needs, err)
 			}
 			if goal.Paused {
-				if said = goal.Part.Amount; billed && goal.Due.IsPositive() && r.IntN(2) == 0 { // the bill is paid all the same
+				said = goal.Part.Amount
+				if goal.Due.IsPositive() && r.IntN(3) > 0 {
 					due, err := c.rates().Convert(goal.Due, of)
 					c.must(err)
 					c.send("own", "car", money.New(max(due.Amount, 1), of), on)
-					said = -1
+				} else if goal.Due.IsPositive() {
+					skipped = true
 				}
 				continue
 			}
-			if said >= 0 && *loan.InterestRateAPR == 0 && loan.PaymentIncludes == nil && said != goal.Part.Amount {
+			if off := said - goal.Part.Amount; said >= 0 && !skipped && *loan.InterestRateAPR == 0 && loan.PaymentIncludes == nil && max(off, -off) > coin.Amount {
 				t.Errorf("seed %d: it said that it needs %d after the pause, and asks for %v", seed, said, goal.Part)
 			}
 			said = -1
