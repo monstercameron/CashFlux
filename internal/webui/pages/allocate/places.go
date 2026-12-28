@@ -46,7 +46,7 @@ func (p *page) places(_ context.Context, now rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).listed()) > 0 }, func(context.Context) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return now(t).drawn() }, func(ctx context.Context) h.Node {
 			return kit.Disclosure(ctx, kit.DisclosureOpts{
-				Common: kit.Common{ID: "all-places"}, Quiet: true,
+				Common: kit.Common{ID: "all-places"}, Quiet: true, Mount: design.MountFolded(ctx),
 				Summary: kit.Fn(func(t *rx.Track) string {
 					return i18n.T(ctx, "web.allocate.list.all", design.Count("count", len(now(t).listed())))
 				}),

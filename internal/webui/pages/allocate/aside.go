@@ -68,7 +68,7 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 func (p *page) leftOut(_ context.Context, now rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).LeftOut) > 0 }, func(ctx context.Context) h.Node {
 		return kit.Disclosure(ctx, kit.DisclosureOpts{
-			Common: kit.Common{ID: "left-out"}, Quiet: true, Open: now(rx.Untracked()).Opening.Case == allocation.CaseLeftOut,
+			Common: kit.Common{ID: "left-out"}, Quiet: true, Mount: design.MountFolded(ctx), Open: now(rx.Untracked()).Opening.Case == allocation.CaseLeftOut,
 			Summary: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.allocate.out", design.Count("count", len(now(t).LeftOut)))
 			}),

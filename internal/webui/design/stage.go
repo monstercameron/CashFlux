@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
 var stageRoom = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--stage-h)")) }}
@@ -94,8 +95,14 @@ func drawsInSteps(ctx context.Context) bool {
 // Enabled reports whether this stage defers items past Initial.
 func (s *Stage) Enabled() bool { return s.enabled }
 
-// MountsLate reports whether pages may mount what is out of sight later, as they do in a browser.
-func MountsLate() bool { return defaultStageEnabled }
+// MountFolded is when the body of a closed disclosure is mounted: in a browser once somebody opens it, so that
+// opening the page does not wait for what nobody sees.
+func MountFolded(ctx context.Context) kit.DisclosureMount {
+	if defaultStageEnabled || drawsInSteps(ctx) {
+		return kit.DisclosureLazyOnce
+	}
+	return kit.DisclosureEager
+}
 
 // Ready returns a reactive getter reporting whether the item at index should mount.
 // Registering index ensures the stage schedules macrotask yields until index is mounted.
