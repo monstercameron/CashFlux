@@ -570,7 +570,7 @@ func TestLosingBillPaymentRemovesItsPaidMark(t *testing.T) {
 			// A pays r0 (will collide with B's rename of r0) AND marks r1 paid independently.
 			_, err := a.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due0})
 			a.must("pay r0", err)
-			_, err = a.host.Recurring.MarkPaid(ctx, "r1", due1)
+			_, err = a.host.Recurring.MarkPaid(ctx, bills.RecurringBill("r1"), due1)
 			a.must("mark r1", err)
 
 			// B renames r0.
@@ -596,7 +596,7 @@ func TestLosingBillPaymentRemovesItsPaidMark(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !isPaidFn("r1", due1) {
+				if !isPaidFn(bills.RecurringBill("r1"), due1) {
 					t.Errorf("%s: unrelated paid mark for r1 was dropped: %q", d.devID, d.data().KV[bills.PaidKey])
 				}
 			}
@@ -855,7 +855,7 @@ func TestOldVersionConflictPreservesAllLaterWork(t *testing.T) {
 		// Later work done on B after the update.
 		_, err = b.host.Transactions.SaveView(ctx, "later", "Later", transactions.View{Search: "zz", Time: transactions.Time{Kind: transactions.ThisMonth}})
 		b.must("view", err)
-		_, err = b.host.Recurring.MarkPaid(ctx, "r0", reviewDay(-1))
+		_, err = b.host.Recurring.MarkPaid(ctx, bills.RecurringBill("r0"), reviewDay(-1))
 		b.must("paid", err)
 		b.pay(ctx, "later-pay", "c1", 4242)
 		_, err = b.host.Tasks.SaveView(ctx, "Later tasks", tasks.View{})
@@ -911,7 +911,7 @@ func TestOvertakenCombinePreservesDeletionsFromBothDevices(t *testing.T) {
 		a.must("view", err)
 		_, err = a.host.Notifications.Post(ctx, notifications.Note{ID: "n1", Severity: notifications.Info, Title: copytext.Plain("n1")})
 		a.must("post", err)
-		_, err = a.host.Recurring.MarkPaid(ctx, "r0", reviewDay(-1))
+		_, err = a.host.Recurring.MarkPaid(ctx, bills.RecurringBill("r0"), reviewDay(-1))
 		a.must("mark", err)
 		a.sync(ctx)
 		b.sync(ctx)
@@ -1141,9 +1141,9 @@ func TestJoinedSavedListWritesOneActivityEntry(t *testing.T) {
 		a, b := devs[0], devs[1]
 		due0, due1 := reviewDay(-1), reviewDay(-2)
 
-		ra, err := a.host.Recurring.MarkPaid(ctx, "r0", due0)
+		ra, err := a.host.Recurring.MarkPaid(ctx, bills.RecurringBill("r0"), due0)
 		a.must("mark r0", err)
-		_, err = b.host.Recurring.MarkPaid(ctx, "r1", due1)
+		_, err = b.host.Recurring.MarkPaid(ctx, bills.RecurringBill("r1"), due1)
 		b.must("mark r1", err)
 
 		a.sync(ctx)
@@ -1179,7 +1179,7 @@ func TestJoinedSavedListWritesOneActivityEntry(t *testing.T) {
 		}
 		isPaid, err := bills.IsPaid(a.data().KV[bills.PaidKey])
 		a.must("parse paid", err)
-		if !isPaid("r0", due0) || !isPaid("r1", due1) {
+		if !isPaid(bills.RecurringBill("r0"), due0) || !isPaid(bills.RecurringBill("r1"), due1) {
 			t.Errorf("marks disturbed after refused Undo: %s", a.data().KV[bills.PaidKey])
 		}
 	})
