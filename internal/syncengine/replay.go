@@ -232,7 +232,7 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		}
 		return at
 	}
-	past := takenBackLater(ds.AuditEntries, commands, day)
+	past, here := takenBackLater(ds.AuditEntries, commands, day)
 	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals, AuditEntries: past}); err != nil {
 		return ds, fmt.Errorf("syncengine: load the household to redo changes: %w", err)
 	}
@@ -257,10 +257,6 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		return receipt.EntryID, nil
 	}
 	host.at = earliest
-	here := map[string]string{} // the commands and their entries here, empty for one that changed nothing
-	for _, e := range past {
-		here[e.ID] = e.ID
-	}
 	var months []string
 	for _, one := range commands {
 		host.at = day(one)
@@ -299,8 +295,11 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 }
 
 // takenBackLater returns the entries of a history from the oldest one on that an Undo in commands takes back
-// and that is none of commands. They get times before those of commands, for these are done after them.
-func takenBackLater(entries []auditlog.Entry, commands []again, day func(again) time.Time) []auditlog.Entry {
+// and that is none of commands. They get times before those of commands, for these are done after them. They keep only
+// what they did to the records of replayTables: the others are not there, and the kernel takes back nothing that it does
+// not find as it was left. here has the id of each, or nothing for one that changed nothing here.
+func takenBackLater(entries []auditlog.Entry, commands []again, day func(again) time.Time) (past []auditlog.Entry, here map[string]string) {
+	here = map[string]string{}
 	undone := map[string]bool{}
 	for _, one := range commands {
 		for _, id := range one.undoes {
@@ -311,7 +310,7 @@ func takenBackLater(entries []auditlog.Entry, commands []again, day func(again) 
 		delete(undone, one.id)
 	}
 	if len(undone) == 0 {
-		return nil
+		return nil, here
 	}
 	entries = slices.Clone(entries)
 	auditlog.Sort(entries) // newest first
@@ -333,8 +332,12 @@ func takenBackLater(entries []auditlog.Entry, commands []again, day func(again) 
 			entries[i].At = before.Add(-time.Millisecond)
 		}
 		before = entries[i].At
+		entries[i].Changes = slices.DeleteFunc(slices.Clone(entries[i].Changes), func(c auditlog.RecordChange) bool { return !replayTables[c.Table] })
+		if here[entries[i].ID] = entries[i].ID; len(entries[i].Changes) == 0 {
+			here[entries[i].ID] = ""
+		}
 	}
-	return entries
+	return entries, here
 }
 
 // errTakesMore means that an Undo takes back other commands here than on its own device.

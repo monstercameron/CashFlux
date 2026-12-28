@@ -263,3 +263,38 @@ func cents(t *testing.T, text string) (n int64) {
 	}
 	return n
 }
+
+// One device takes back that two categories were merged, and with it a later change of three payments. The other one did
+// something else in the meantime and syncs first, so that the Undo is done again after it. What it brings back was not
+// just bought: a goal that had not paid for it does not pay now.
+func TestAnUndoOfAMergeDoneAgainPaysNothingNew(t *testing.T) {
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		homeStory(t, fmt.Sprintf("%v", order), 2, func(r *homeRun) {
+			r.must(1, "buys for the whole goal", homeBuy("n1", "jpy", "JPY", "c1", 19_737, r.first))
+			r.must(1, "sets aside", homeAside("n2", "f2", "eur", "EUR", 36_55))
+			aside := r.steps[len(r.steps)-1].entry
+			r.must(1, "merges", homeMerge("c3", "c1"))
+			merge := r.steps[len(r.steps)-1].entry
+			r.must(1, "changes three", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+				refs, err := h.Transactions.Refs(ctx, []string{"n1", "x00001", "x00005"})
+				if err != nil {
+					return kernel.Receipt{}, err
+				}
+				category := "c4"
+				return h.Transactions.Change(ctx, transactions.Change{Transactions: refs, CategoryID: &category})
+			})
+			r.meet()
+			r.mark()
+			r.must(1, "takes the money back", r.activity(aside))
+			r.must(0, "takes the merge back", r.activity(merge))
+			want := r.goalsOf(0)["goals of c1 paid USD"]
+			asked := r.meet(order...)
+			for i := range r.devs {
+				if got := r.goalsOf(i)["goals of c1 paid USD"]; got != want {
+					r.t.Errorf("device %c: the goals paid %s, want %s", 'a'+i, got, want)
+				}
+			}
+			r.likeOne(asked)
+		})
+	}
+}
