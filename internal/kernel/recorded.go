@@ -82,7 +82,8 @@ var recordedValues = map[string]parts{
 		kept: "weekStart dateStyle backendDisabled aiDisabled aiProxyDisabled payCycleAnchor monthlyIncomeMinor budgetIncomeMode budgetPaycheckMinMinor budgetIncomeAvgMonths budgetIncomeCategoryIds budgetRolloverLeftover idleCashBenchmarkApr " +
 			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
 		hidden: "serverMode serverUrl serverToken serverCsrf rememberAiKey",
-		view:   "theme accent compact scale motion connectionSegment",
+		// The look of earlier versions. Now all of it is in cashflux:look, and nothing here is written any more.
+		view: "theme accent compact scale motion connectionSegment",
 	},
 
 	"cashflux:occurrences:paid":      allKept,
@@ -129,7 +130,7 @@ var recordedValues = map[string]parts{
 	"cashflux:notify:ruleconfig":     allKept,
 	"cashflux:backupCadence":         allKept,
 	"cashflux:sampleActive":          allKept,
-	"cashflux:look":                  allKept, // colours, corners and letters
+	"cashflux:look":                  allKept, // everything about the look, see wholeLook
 	"cashflux:theme":                 allKept, // the same from an earlier version
 	"cashflux:hidden-modules":        allKept, // pages that are not in the menu
 	"cashflux:nav-menu:":             allKept, // how each member arranged the menu

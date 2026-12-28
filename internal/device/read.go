@@ -353,25 +353,25 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 	return kept, err
 }
 
-func (d *Device) takeLook(look lookFile) error {
-	for name, part := range map[string]json.RawMessage{lookKey: look.Look, themeKey: look.Theme} {
-		value := string(part)
-		if name == themeKey && len(part) > 0 && value != "null" {
-			values := map[string]string{theme.ThemeKey: value}
-			theme.CheckSaved(values)
-			value = values[theme.ThemeKey]
-		}
-		var err error
-		if value == "" || value == "null" {
-			err = d.app.DeleteSettingKV(name)
-		} else {
-			err = d.app.SetSettingKV(name, value)
-		}
-		if err != nil {
-			return err
-		}
+func (d *Device) takeLook(file lookFile) error {
+	values := map[string]string{theme.ThemeKey: string(file.Theme)}
+	if values[theme.ThemeKey] == "null" {
+		values[theme.ThemeKey] = ""
 	}
-	return nil
+	theme.CheckSaved(values)
+	look, err := settings.LookFromFile(string(file.Look), values[theme.ThemeKey], d.setting)
+	if err != nil {
+		return err
+	}
+	if values[theme.ThemeKey] == "" {
+		err = d.app.DeleteSettingKV(themeKey)
+	} else {
+		err = d.app.SetSettingKV(themeKey, values[theme.ThemeKey])
+	}
+	if err != nil {
+		return err
+	}
+	return d.app.SetSettingKV(lookKey, string(look))
 }
 
 func (d *Device) takeTexts(texts map[string]map[string]string) error {

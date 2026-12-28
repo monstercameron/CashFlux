@@ -210,6 +210,8 @@ func AgeChoices() []int
 func Invariants() []kernel.Hook
 func LockMinutes() []int
 func LocksLater(from, to int) bool
+func LookForFile(value func(name string) string) (json.RawMessage, error)
+func LookFromFile(look, theme string, value func(name string) string) (json.RawMessage, error)
 func New(*kernel.Kernel) API
 func NewWithHost(k *kernel.Kernel, host Host) API
 func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API

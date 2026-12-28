@@ -115,7 +115,7 @@ const preset = "USD"
 // setting that is not known here, so that nothing of the sample is left behind.
 func ofDevice(name string) bool {
 	return slices.ContainsFunc([]string{
-		"cashflux:prefs", "cashflux:theme", "cashflux:fonts", "cashflux:banner", "cashflux:active-lang", "cashflux:languages",
+		"cashflux:prefs", "cashflux:look", "cashflux:theme", "cashflux:fonts", "cashflux:banner", "cashflux:active-lang", "cashflux:languages",
 		"cashflux:nav-", "cashflux:rail-", "cashflux:hidden-modules", "cashflux:txn-cols", "cashflux:budgets:density",
 		"cashflux:muzak", "cashflux:notify:browser", "cashflux:backupCadence", "cashflux:assistant-privacy-default",
 		"cashflux:chat-system-prompt", "cashflux:websearch-key", "cashflux:learn-threshold",

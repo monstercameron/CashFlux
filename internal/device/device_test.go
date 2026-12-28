@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -407,7 +408,7 @@ func TestLookAndTexts(t *testing.T) {
 	ok(t, f.app.SetSettingKV("cashflux:look", `{"corners":"round"}`))
 	must(t, with(f.Accept, f.read(t, file.Data, "").ID))
 	theme, _ := f.app.GetSettingKV("cashflux:theme")
-	if look, there := f.app.GetSettingKV("cashflux:look"); there || !strings.Contains(theme, "#101010") {
+	if look, _ := f.app.GetSettingKV("cashflux:look"); strings.Contains(look, "round") || !strings.Contains(look, "#101010") || !strings.Contains(theme, "#101010") {
 		t.Errorf("look %q, theme %q", look, theme)
 	}
 	for _, texts := range []string{`{"de":{"a":"1","b":"2"}}`, `{"de":{"b":"3"},"fr":{"a":"4"}}`} {
@@ -420,6 +421,28 @@ func TestLookAndTexts(t *testing.T) {
 		t.Errorf("texts %v", got)
 	}
 	refused(t, failed(f.Accept(t.Context(), f.read(t, []byte("a,b\n1,2"), "").ID)), ": "+settings.ProblemUnknown)
+}
+
+// A file with the look has all of it, also the size of text and the movement, and brings all of it back.
+func TestALookFileHasTheWholeLook(t *testing.T) {
+	f := home(t)
+	api, err := apphost.New(f.app, apphost.Options{Settings: f.Device})
+	ok(t, err)
+	look := func() settings.Look { return must(t, api.Settings.Appearance).Look }
+	want := settings.Look{Accent: "#3f7fc4", Scale: 125, Compact: true, Still: true, Corners: settings.CornersRound}
+	must(t, with(api.Settings.SetLook, want))
+	file := must(t, with(f.Export, settings.ExportLook))
+	must(t, with(api.Settings.SetLook, settings.Look{Scale: 100}))
+	must(t, with(f.Accept, f.read(t, file.Data, "").ID))
+	if got := look(); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	// One of an earlier version does not say the last three.
+	must(t, with(f.Accept, f.read(t, []byte(`{"cashfluxLook":1,"look":{"accent":"#8b6cc9","corners":"square"}}`), "").ID))
+	want.Accent, want.Corners = "#8b6cc9", settings.CornersSquare
+	if got := look(); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
 }
 
 func TestLookFileImportChecksThemeValues(t *testing.T) {

@@ -56,7 +56,8 @@ func TestTheGreenOfAnEarlierVersion(t *testing.T) {
 	for _, colour := range []string{"#2e8b57", "#3f7fc4", "", "#2e8b57", ""} {
 		choose(colour)
 	}
-	choose("#3f7fc4")
+	// A look that an earlier version wrote is read with the preferences, where its accent counted.
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"accent":"#3f7fc4"}`)
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#2e8b57"}`)
 	if got := accent(); got != "" {
 		t.Errorf("the earlier version went back to its standard, and this is %q", got)
@@ -64,6 +65,35 @@ func TestTheGreenOfAnEarlierVersion(t *testing.T) {
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#c45a86"}`)
 	if got := accent(); got != "#c45a86" {
 		t.Errorf("the earlier version chose another colour, and this is %q", got)
+	}
+}
+
+// The whole look is one stored value, so whatever brings that back brings back everything: the history, a file,
+// a copy, another device.
+func TestTheLookIsOneValue(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#c45a86","scale":150,"compact":true,"motion":"off","later":1}`)
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"theme":"carbon","corners":"square"}`)
+	was := settings.Look{Theme: "carbon", Accent: "#c45a86", Scale: 150, Compact: true, Still: true, Corners: settings.CornersSquare}
+	if got := must(t, api.Appearance).Look; got != was {
+		t.Fatalf("a look of an earlier version is read as %+v", got)
+	}
+	before := records(f)
+	want := settings.Look{Accent: "#2e8b57", Scale: 110, Corners: settings.CornersRound, Typeface: settings.TypefaceSerif, Own: ownColours()}
+	if _, err := api.SetLook(t.Context(), want); err != nil {
+		t.Fatal(err)
+	}
+	after := records(f)
+	if before["settingskv"]["cashflux:prefs"] != after["settingskv"]["cashflux:prefs"] {
+		t.Error("a part of the look is in the preferences")
+	}
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"accent":"#1f8a94","scale":90}`)
+	got := must(t, api.Appearance).Look
+	if got.Own == nil || got.Own.Light.Page != "#ffffff" {
+		t.Errorf("got %+v", got.Own)
+	}
+	if got.Own, want.Own = nil, nil; got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 

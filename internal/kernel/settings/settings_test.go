@@ -311,7 +311,7 @@ func TestNoCommandTouchesOtherPreferences(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const want = `"{\"accent\":\"#3f7fc4\",\"compact\":false,\"dateStyle\":\"iso\",\"later\":{\"a\":1},\"monthlyIncomeMinor\":400000,\"motion\":\"off\",\"payCycleAnchor\":\"2026-03-13\",\"scale\":120,\"serverToken\":\"secret\",\"weekStart\":\"monday\"}"`
+	const want = `"{\"dateStyle\":\"iso\",\"later\":{\"a\":1},\"monthlyIncomeMinor\":400000,\"payCycleAnchor\":\"2026-03-13\",\"serverToken\":\"secret\",\"weekStart\":\"monday\"}"`
 	if got := f.Store.Dump()["settingskv"]["cashflux:prefs"]; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

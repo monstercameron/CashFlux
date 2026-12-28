@@ -285,13 +285,21 @@ func emergencyOwner(members []domain.Member) string {
 }
 
 func (d *Device) lookFile() ([]byte, error) {
-	out := lookFile{CashFluxLook: 1}
-	for name, part := range map[string]*json.RawMessage{lookKey: &out.Look, themeKey: &out.Theme} {
-		if raw, ok := d.app.GetSettingKV(name); ok && json.Valid([]byte(raw)) {
-			*part = json.RawMessage(raw)
-		}
+	look, err := settings.LookForFile(d.setting)
+	if err != nil {
+		return nil, err
+	}
+	out := lookFile{CashFluxLook: 1, Look: look}
+	if raw := d.setting(themeKey); json.Valid([]byte(raw)) {
+		out.Theme = json.RawMessage(raw)
 	}
 	return json.MarshalIndent(out, "", "  ")
+}
+
+// setting returns a stored setting of the open household, or nothing.
+func (d *Device) setting(name string) string {
+	raw, _ := d.app.GetSettingKV(name)
+	return raw
 }
 
 // log is what somebody needs who looks for a fault. It counts records and names none.

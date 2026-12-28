@@ -501,6 +501,7 @@ func TestStartOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:theme", "dark")
+	f.Store.Write(t, "settingskv", "cashflux:look", `{"accent":"#123456","scale":125}`)
 	f.Store.Write(t, "settingskv", "cashflux:taxes", "{}")
 	f.Store.Write(t, "settingskv", "cashflux:not-known-here", "1")
 	f.Store.Write(t, "appkv", "cashflux:layout", "[]")
@@ -533,7 +534,7 @@ func TestStartOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := f.Store.Dump()
-	if len(after) != 2 || len(after["settings"]) != 1 || len(after["settingskv"]) != 2 {
+	if len(after) != 2 || len(after["settings"]) != 1 || len(after["settingskv"]) != 3 || after["settingskv"]["cashflux:look"] != before["settingskv"]["cashflux:look"] {
 		t.Errorf("left %v", after)
 	}
 	var kept string

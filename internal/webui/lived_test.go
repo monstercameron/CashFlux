@@ -72,6 +72,8 @@ type lived struct {
 	tb      testing.TB
 	state   *appstate.App
 	host    *apphost.Host
+	device  *device.Device
+	ai      device.AIService // nil is a device without one
 	commits *design.Commits
 	now     time.Time
 }
@@ -295,11 +297,16 @@ func ptr[T any](v T) *T { return &v }
 
 func newLived(tb testing.TB, ds store.Dataset, now time.Time) *lived {
 	tb.Helper()
+	return newLivedWith(tb, ds, now, nil)
+}
+
+func newLivedWith(tb testing.TB, ds store.Dataset, now time.Time, ai device.AIService) *lived {
+	tb.Helper()
 	// One thread as in the browser, for the reasons that webuitest gives.
 	zone, threads := time.Local, runtime.GOMAXPROCS(1)
 	time.Local = time.UTC
 	tb.Cleanup(func() { time.Local = zone; runtime.GOMAXPROCS(threads) })
-	c := &lived{tb: tb, now: now, commits: design.NewCommits()}
+	c := &lived{tb: tb, now: now, commits: design.NewCommits(), ai: ai}
 	state, err := appstate.New(io.Discard, false)
 	if err != nil {
 		tb.Fatal(err)
@@ -310,7 +317,8 @@ func newLived(tb testing.TB, ds store.Dataset, now time.Time) *lived {
 		tb.Fatal(err)
 	}
 	observers := []kernel.Observer{c.commits, lateObserver{&c.own}}
-	c.host, err = apphost.New(state, apphost.Options{Observers: observers, Settings: device.New(state, device.Options{Observers: observers})})
+	c.device = device.New(state, device.Options{Observers: observers, AI: c.ai})
+	c.host, err = apphost.New(state, apphost.Options{Observers: observers, Settings: c.device})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -336,11 +344,18 @@ func (tb quietTB) Errorf(format string, args ...any) {
 
 func (c *lived) open(tb testing.TB, address, tongue string) *livedScreen {
 	tb.Helper()
+	return c.openOn(tb, address, tongue, func(*testkit.Env) {})
+}
+
+// openOn is open on a device that set prepares.
+func (c *lived) openOn(tb testing.TB, address, tongue string, set func(*testkit.Env)) *livedScreen {
+	tb.Helper()
 	design.SetLanguage(tongue)
 	english := words.DefaultBundle()
 	ui := New(c.host, c.commits, Options{Translate: func(key string, args ...any) string { return english.T(words.English, key, args...) }})
 	env := testkit.New(quietTB{tb}, testkit.WithApp(ui), testkit.InitialURL(address), testkit.WithLocale(tongue))
 	env.SetReducedMotion(true)
+	set(env)
 	dom := env.MountApp()
 	s := &livedScreen{TestDOM: dom, env: env, user: testkit.NewUser(env), tb: tb}
 	s.settle()

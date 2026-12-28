@@ -524,9 +524,34 @@ func scratch(r Reader, now time.Time) *Tx {
 	return newTx(view, Actor{}, now)
 }
 
+// lookValue is the stored look of the app.
+const lookValue = "cashflux:look"
+
+// wholeLook reports whether the history has all of a change of the look. Earlier versions kept the accent, the
+// size of text, the distances and the movement in the preferences, where the history left them out. Such an
+// entry would put back only half of what somebody changed, and say that it was done. A look that has everything
+// says how large the text is, and one side of a complete change always does.
+func wholeLook(change auditlog.RecordChange, current json.RawMessage) bool {
+	sides := []json.RawMessage{change.Record}
+	if change.Added() {
+		sides = append(sides, current)
+	}
+	for _, field := range change.Fields {
+		sides = append(sides, field.Before, field.After)
+	}
+	return slices.ContainsFunc(sides, func(side json.RawMessage) bool {
+		var text string
+		var look struct{ Scale int }
+		return json.Unmarshal(side, &text) == nil && json.Unmarshal([]byte(text), &look) == nil && look.Scale > 0
+	})
+}
+
 // before returns a record as it was before a restorable change, starting from how it is after it. It
 // returns false when the values do not make a record that this version can read.
 func before(change auditlog.RecordChange, current json.RawMessage) (json.RawMessage, bool) {
+	if change.Table == SettingValues.table && change.ID == lookValue && !wholeLook(change, current) {
+		return nil, false
+	}
 	if change.Added() {
 		return nil, true
 	}

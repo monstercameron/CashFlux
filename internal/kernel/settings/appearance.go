@@ -5,6 +5,7 @@ package settings
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -57,53 +58,118 @@ var menuPages = func() (out []string) {
 	return out
 }()
 
-// savedLook is what lookKey holds. The rest of a Look is in the preferences, where it always was.
+// savedLook is what lookKey holds: the whole look, in one value. So the history, a file with the look, a copy
+// of the household and other devices have all of it or nothing.
+//
+// Earlier versions wrote none of the last three, which were in the preferences together with the accent that
+// counted. Such a look has no Scale, and is read with the preferences until somebody changes it.
 type savedLook struct {
-	Theme string `json:"theme,omitempty"`
-	// Accent is the one somebody chose. The one in the preferences counts, but only this says whether
-	// earlierAccent there was a choice.
+	Theme    string      `json:"theme,omitempty"`
 	Accent   string      `json:"accent,omitempty"`
 	Corners  Corners     `json:"corners,omitempty"`
 	Typeface Typeface    `json:"typeface,omitempty"`
 	Own      *OwnColours `json:"own,omitempty"`
+	Scale    int         `json:"scale,omitempty"` // never zero in a whole look
+	Compact  bool        `json:"compact,omitempty"`
+	Still    bool        `json:"still,omitempty"`
+}
+
+func (l Look) saved() savedLook {
+	return savedLook{Theme: l.Theme, Accent: l.Accent, Corners: l.Corners, Typeface: l.Typeface, Own: l.Own,
+		Scale: cmp.Or(l.Scale, prefs.ScaleDefault), Compact: l.Compact, Still: l.Still}
 }
 
 // openLook returns the look as it is saved. What an earlier version saved and nobody can use now has
 // its standard.
-func openLook(r kernel.Reader) (Look, prefs.Prefs, error) {
-	p, err := kernelread.Preferences(r)
+func openLook(r kernel.Reader) (Look, error) {
+	saved, err := lookIn(func(name string) (string, error) {
+		raw, _, err := kernel.Value(r, kernel.SettingValues, name)
+		return raw, err
+	})
+	return saved.read(), err
+}
+
+// lookIn puts the whole look together from the stored values that value returns.
+func lookIn(value func(name string) (string, error)) (savedLook, error) {
+	raw, err := value(lookKey)
 	if err != nil {
-		return Look{}, p, err
+		return savedLook{}, err
 	}
-	look := Look{Scale: p.Scale, Compact: p.Compact, Still: p.Motion == prefs.MotionOff}
 	var saved savedLook
-	there, err := loadJSON(r, kernel.SettingValues, lookKey, &saved)
-	if err != nil {
-		return Look{}, p, err
-	}
-	if !there {
-		if saved, err = earlierLook(r); err != nil {
-			return Look{}, p, err
+	if json.Unmarshal([]byte(raw), &saved) != nil {
+		if raw, err = value(themeKey); err != nil {
+			return savedLook{}, err
 		}
+		saved = earlierLook(raw)
 	}
-	if accent, ok := colour(p.Accent); ok && (accent != earlierAccent || saved.Accent == earlierAccent) {
+	if saved.Scale > 0 {
+		return saved, nil
+	}
+	if raw, err = value(kernelread.PreferencesKey); err != nil {
+		return savedLook{}, err
+	}
+	p, err := prefs.Parse(raw)
+	return saved.with(p), err
+}
+
+// LookForFile returns the whole look as it goes into a file. value returns a stored setting, or nothing.
+func LookForFile(value func(name string) string) (json.RawMessage, error) {
+	saved, err := lookIn(func(name string) (string, error) { return value(name), nil })
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(saved.read().saved())
+}
+
+// LookFromFile returns what is to be stored of a look that a file has, with the theme beside it. A file of an
+// earlier version does not say how large the text is and whether there is movement: those stay as value has them.
+func LookFromFile(look, theme string, value func(name string) string) (json.RawMessage, error) {
+	var saved savedLook
+	if json.Unmarshal([]byte(look), &saved) != nil {
+		saved = earlierLook(theme)
+	}
+	if saved.Scale == 0 {
+		now, err := lookIn(func(name string) (string, error) { return value(name), nil })
+		if err != nil {
+			return nil, err
+		}
+		saved.Scale, saved.Compact, saved.Still = now.Scale, now.Compact, now.Still
+	}
+	return json.Marshal(saved.read().saved())
+}
+
+// with completes the look of an earlier version from the preferences. The accent there counts, but only the
+// look says whether earlierAccent was a choice.
+func (l savedLook) with(p prefs.Prefs) savedLook {
+	accent, ok := colour(p.Accent)
+	if !ok || accent == earlierAccent && l.Accent != earlierAccent {
+		accent = ""
+	}
+	l.Accent, l.Scale, l.Compact, l.Still = accent, p.Scale, p.Compact, p.Motion == prefs.MotionOff
+	return l
+}
+
+// read returns what can be used of a whole look.
+func (l savedLook) read() Look {
+	look := Look{Scale: l.Scale, Compact: l.Compact, Still: l.Still}
+	if accent, ok := colour(l.Accent); ok {
 		look.Accent = accent
 	}
-	if _, ok := themeOf(saved.Theme); ok {
-		look.Theme = saved.Theme
+	if _, ok := themeOf(l.Theme); ok {
+		look.Theme = l.Theme
 	}
-	if saved.Corners.valid() {
-		look.Corners = saved.Corners
+	if l.Corners.valid() {
+		look.Corners = l.Corners
 	}
-	if saved.Typeface.valid() {
-		look.Typeface = saved.Typeface
+	if l.Typeface.valid() {
+		look.Typeface = l.Typeface
 	}
-	if saved.Own != nil {
-		if own, bad := saved.Own.clean(); len(bad) == 0 {
+	if l.Own != nil {
+		if own, bad := l.Own.clean(); len(bad) == 0 {
 			look.Own = &own
 		}
 	}
-	return look, p, nil
+	return look
 }
 
 func (c Corners) valid() bool { return c == CornersSoft || c == CornersSquare || c == CornersRound }
@@ -114,14 +180,13 @@ func (t Typeface) valid() bool {
 
 // earlierLook reads the theme that somebody made with an earlier version. It had one mode, so the
 // other keeps CashFlux's colours. One of the ready-made themes was no wish for its colours.
-func earlierLook(r kernel.Reader) (savedLook, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, themeKey)
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return savedLook{}, err
+func earlierLook(raw string) savedLook {
+	if strings.TrimSpace(raw) == "" {
+		return savedLook{}
 	}
 	was, err := theme.FromJSON([]byte(raw))
 	if err != nil {
-		return savedLook{}, nil
+		return savedLook{}
 	}
 	var out savedLook
 	switch {
@@ -136,7 +201,7 @@ func earlierLook(r kernel.Reader) (savedLook, error) {
 	}
 	for _, each := range ready {
 		if paletteOf(each) == paletteOf(was) {
-			return out, nil
+			return out
 		}
 	}
 	own := cashflux
@@ -146,7 +211,7 @@ func earlierLook(r kernel.Reader) (savedLook, error) {
 		own.Dark = paletteOf(was)
 	}
 	out.Own = &own
-	return out, nil
+	return out
 }
 
 func paletteOf(t theme.Theme) Palette {
@@ -297,7 +362,7 @@ func better(value string, on Palette, needs int) string {
 
 func (s service) Appearance(ctx context.Context) (Appearance, error) {
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Appearance, error) {
-		look, _, err := openLook(r)
+		look, err := openLook(r)
 		if err != nil {
 			return Appearance{}, err
 		}
@@ -321,7 +386,7 @@ func (s service) Appearance(ctx context.Context) (Appearance, error) {
 
 func (s service) CheckLook(ctx context.Context, look Look) ([]Contrast, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Contrast, error) {
-		saved, _, err := openLook(r)
+		saved, err := openLook(r)
 		if err != nil {
 			return nil, err
 		}
@@ -334,7 +399,7 @@ func (s service) CheckLook(ctx context.Context, look Look) ([]Contrast, error) {
 
 func (s service) SetLook(ctx context.Context, look Look) (kernel.Receipt, error) {
 	return s.change(ctx, "setLook", func(tx *kernel.Tx) error {
-		saved, p, err := openLook(tx)
+		saved, err := openLook(tx)
 		if err != nil {
 			return err
 		}
@@ -348,17 +413,7 @@ func (s service) SetLook(ctx context.Context, look Look) (kernel.Receipt, error)
 		if err := refuseFaint(saved, next); err != nil {
 			return err
 		}
-		motion := p.Motion
-		switch {
-		case next.Still:
-			motion = prefs.MotionOff
-		case saved.Still:
-			motion = prefs.MotionFull
-		}
-		if err := setPreferences(tx, map[string]any{"accent": cmp.Or(next.Accent, earlierAccent), "scale": next.Scale, "compact": next.Compact, "motion": motion}); err != nil {
-			return err
-		}
-		return saveJSON(tx, kernel.SettingValues, lookKey, savedLook{Theme: next.Theme, Accent: next.Accent, Corners: next.Corners, Typeface: next.Typeface, Own: next.Own})
+		return saveJSON(tx, kernel.SettingValues, lookKey, next.saved())
 	})
 }
 
