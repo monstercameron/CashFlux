@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
@@ -128,7 +127,7 @@ func (p *history) follow(ctx context.Context, first opened) h.Node {
 		case failure == gone:
 			return design.Gone(ctx, p.leave)
 		case failure == broken:
-			return p.failed(ctx, now.Peek().err)
+			return design.LoadFailed(ctx, now.Peek().err, p.opened.Reload)
 		case first.panel.verb == undoKey:
 			return p.undo(ctx, func(t *rx.Track) activity.Plan { return now.Get(t).plan })
 		}
@@ -149,11 +148,4 @@ func kindOfFailure(err error) string {
 		return gone
 	}
 	return broken
-}
-
-func (p *history) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-	})
 }

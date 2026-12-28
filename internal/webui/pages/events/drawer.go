@@ -125,10 +125,7 @@ func follow(ctx context.Context, area events.API, loaded *design.Data[chosen], i
 		case gone:
 			return design.Gone(ctx, close)
 		case broken:
-			return design.Notice(ctx, widgets.AlertOpts{
-				Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(now.Peek().err)),
-				Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: loaded.Reload}},
-			})
+			return design.LoadFailed(ctx, now.Peek().err, loaded.Reload)
 		}
 		return choose(ctx, area, id, page.Today, func(t *rx.Track) events.Choosing { return now.Get(t).all }, close)
 	})

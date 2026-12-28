@@ -92,7 +92,7 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 	return h.Key(state.Get, func(ctx context.Context, now fileState) h.Node {
 		switch now {
 		case fileFailed:
-			return loadFailed(ctx, problem.Peek(), load)
+			return LoadFailed(ctx, problem.Peek(), load)
 		case fileHidden:
 			return h.P(noteStyle.Sheet(), kit.Msg("web.file.hidden").Node(ctx))
 		case fileShown:

@@ -296,7 +296,7 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return p.failed(ctx, loaded.err)
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case loaded.panel.id == design.OpenNew && !p.data.Peek().CanEdit:
 		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case (loaded.panel.id == design.OpenNew || loaded.panel.id == lineID) && len(loaded.form.Accounts) == 0:
@@ -325,7 +325,7 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 
 func (p *ledger) importPanel(ctx context.Context, smart bool) h.Node {
 	if p.importer == nil {
-		return p.failed(ctx, kernel.ErrNotFound)
+		return design.LoadFailed(ctx, kernel.ErrNotFound, p.opened.Reload)
 	}
 	accountID := ""
 	if accounts := p.look(rx.Untracked()).view().AccountIDs; len(accounts) == 1 {
@@ -367,12 +367,5 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return titleOf(ctx, loaded.Row)
 		}
 		return i18n.T(ctx, "web.transactions.one")
-	})
-}
-
-func (p *ledger) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

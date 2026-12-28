@@ -167,7 +167,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case errors.Is(open.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case open.err != nil:
-		return p.failed(ctx, open.err)
+		return design.LoadFailed(ctx, open.err, p.opened.Reload)
 	case at.adds():
 		return p.ifCanEdit(ctx, open.form.CanEdit, func() h.Node { return p.adding(ctx, open.form) })
 	case at.verb == editVerb:
@@ -238,12 +238,5 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 			return loaded.details.Name
 		}
 		return kit.Msg("web.accounts.account").Getter(ctx)(t)
-	})
-}
-
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

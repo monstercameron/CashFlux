@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
@@ -116,7 +115,7 @@ func (p *page) shown(ctx context.Context, open shown) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return p.failed(ctx, loaded.err)
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case !open.sheet.CanEdit && (at.verb != openVerb || at.adds() || at.id == keepID):
 		return p.readOnly(ctx, loaded)
 	case at.verb == editVerb || at.adds():
@@ -183,13 +182,6 @@ func (p *page) drawerTitle(ctx context.Context) kit.Text {
 			return loaded.detail.Name
 		}
 		return i18n.T(ctx, "web.recurring.title")
-	})
-}
-
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }
 

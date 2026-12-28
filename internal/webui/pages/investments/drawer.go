@@ -228,10 +228,7 @@ func (p *page) panel(ctx context.Context, r shown) h.Node {
 	case errors.Is(r.err, kernel.ErrNotFound):
 		return design.Gone(ctx, func() { p.leave(panel{}) })
 	case r.err != nil:
-		return design.Notice(ctx, widgets.AlertOpts{
-			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: p.problem(ctx, r.err),
-			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-		})
+		return design.LoadFailed(ctx, r.err, p.opened.Reload)
 	}
 	switch r.panel.verb {
 	case priceKey:

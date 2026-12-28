@@ -198,10 +198,7 @@ func (p *page) drawn(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return design.Notice(ctx, widgets.AlertOpts{
-			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(loaded.err)),
-			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-		})
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case (loaded.cost != nil || loaded.debt != nil) && !loaded.edits:
 		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
 	case (loaded.person != nil || loaded.leaving != nil) && !loaded.manages:

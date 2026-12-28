@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -135,7 +134,7 @@ func (p *plan) opens(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return p.failed(ctx, loaded.err)
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case at.id == planID:
 		return p.planning(ctx, loaded)
 	case at.id == closeID:
@@ -190,12 +189,5 @@ func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
 			return loaded.why.Line.Name
 		}
 		return kit.Msg("web.budgets.budget").Getter(ctx)(t)
-	})
-}
-
-func (p *plan) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

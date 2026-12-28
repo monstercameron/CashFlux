@@ -124,7 +124,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case errors.Is(open.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case open.err != nil:
-		return p.failed(ctx, open.err, p.opened.Reload)
+		return design.LoadFailed(ctx, open.err, p.opened.Reload)
 	case (at.changes() || at.id == pastID && !at.names) && !open.edits:
 		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case at.names:
@@ -169,12 +169,4 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		}
 		return name
 	})
-}
-
-func (p *page) failed(ctx context.Context, err error, retry func()) h.Node {
-	o := widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err))}
-	if retry != nil {
-		o.Actions = []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}}
-	}
-	return design.Notice(ctx, o)
 }

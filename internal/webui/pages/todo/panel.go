@@ -154,7 +154,7 @@ func (p *todo) opens(ctx context.Context, loaded record) h.Node {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
-		return p.failed(ctx, loaded.err)
+		return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 	case !loaded.edits && (loaded.panel.adds() || loaded.panel.verb == editVerb || loaded.panel == panel{openVerb, openChecklists}):
 		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.todo.viewer")})
 	case loaded.panel == panel{openVerb, openChecklists}:
@@ -180,12 +180,5 @@ func (p *todo) drawerTitle(ctx context.Context) kit.Text {
 			return titleOf(ctx, loaded.Row.Wording)
 		}
 		return i18n.T(ctx, key)
-	})
-}
-
-func (p *todo) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }

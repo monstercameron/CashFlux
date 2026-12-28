@@ -92,7 +92,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 				case errors.Is(loaded.err, kernel.ErrNotFound):
 					return design.Gone(ctx, p.close)
 				case loaded.err != nil:
-					return p.failed(ctx, loaded.err)
+					return design.LoadFailed(ctx, loaded.err, p.opened.Reload)
 				}
 				return p.shown(ctx, loaded)
 			})
@@ -165,13 +165,6 @@ func (p *page) title(ctx context.Context, at panel) kit.Text {
 			return loaded.goal.Name
 		}
 		return i18n.T(ctx, "web.goals."+key, with("goal", loaded.goal.Name))
-	})
-}
-
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 	})
 }
 

@@ -292,7 +292,7 @@ func (l loadView) state(t *rx.Track) loadState {
 
 func (l loadView) draw(ctx context.Context) h.Node {
 	hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold)
-	problem := func(ctx context.Context) h.Node { return loadFailed(ctx, l.err(rx.Untracked()), l.again) }
+	problem := func(ctx context.Context) h.Node { return LoadFailed(ctx, l.err(rx.Untracked()), l.again) }
 	return h.Key(l.state, func(ctx context.Context, s loadState) h.Node {
 		switch s {
 		case failed:
@@ -309,13 +309,9 @@ func (l loadView) draw(ctx context.Context) h.Node {
 	})
 }
 
-// LoadFailed renders the app's standard inline error notice with a retry action for a read that
-// failed outside Load (such as a deferred opening summary or side-column suggestions).
+// LoadFailed says that something could not be read, and offers to try again. Load shows it by itself; it is for
+// what is read outside of Load, such as the record of a drawer.
 func LoadFailed(ctx context.Context, err error, retry func()) h.Node {
-	return loadFailed(ctx, err, retry)
-}
-
-func loadFailed(ctx context.Context, err error, retry func()) h.Node {
 	return Notice(ctx, widgets.AlertOpts{
 		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(Use(ctx).Problem(err)),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}},
