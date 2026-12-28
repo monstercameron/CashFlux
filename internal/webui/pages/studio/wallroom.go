@@ -12,10 +12,10 @@ import (
 
 // What the parts of a tile on the wall take, in lines of its text, measured at 360 and 1280 px in both languages.
 const (
-	figureLines                = 1.45    // a figure in the larger text of a sentence
+	figureLines                = 1.45   // a figure in the larger text of a sentence
 	rowLines                   = 3.05   // a record with its amount and what stands below its name
 	wideRow                    = 5.0    // the row of a table with many columns, which has two lines of cells
-	quietLines                 = 1.1   // a quiet sentence with the gap above it
+	quietLines                 = 1.1    // a quiet sentence with the gap above it
 	gapLines                   = 0.4    // the gap between two parts
 	wideLetters, narrowLetters = 52, 39 // letters on a line of a tile in a wide window, and on a phone
 )

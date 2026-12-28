@@ -72,12 +72,12 @@ func whenNear(ctx context.Context, room rx.Getter[TileRoom], forceShow *rx.Signa
 		return h.Div(boardRoomStyle.Sheet(),
 			css.BindProp("--room", high(func(r TileRoom) float64 { return r.Wide })),
 			css.BindProp("--room-narrow", high(func(r TileRoom) float64 { return r.Narrow })), h.Aria("hidden", "true"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
-			seen := stopgap.NearWindow(ctx, el, BoardNearWindow)
-			rx.WatchSync(ctx, func(t *rx.Track) {
-				if seen(t) {
-					near.Set(true)
-				}
-			})
-		}))
+				seen := stopgap.NearWindow(ctx, el, BoardNearWindow)
+				rx.WatchSync(ctx, func(t *rx.Track) {
+					if seen(t) {
+						near.Set(true)
+					}
+				})
+			}))
 	})
 }

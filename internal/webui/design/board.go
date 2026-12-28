@@ -59,6 +59,9 @@ type Tile struct {
 	Title kit.Text
 	// Link leads to the page behind the tile, or is one command.
 	Link *widgets.Action
+	// Light says that its body is a few words. On a board with Near it does not wait: how many lines the
+	// words take in a narrow column is only known once they are there.
+	Light bool
 	// Open is an address the whole tile leads to, such as "?open=<id>". The links and buttons in the
 	// tile stay their own.
 	Open string
@@ -488,13 +491,18 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Pla
 	}
 	if o.Body != nil {
 		body := o.Body
-		if board.Near {
-			body = func(ctx context.Context) h.Node { return whenNear(ctx, func(t *rx.Track) TileRoom { return place.Get(t).room() }, forceShow, o.Body) }
+		if board.waits(o) {
+			body = func(ctx context.Context) h.Node {
+				return whenNear(ctx, func(t *rx.Track) TileRoom { return place.Get(t).room() }, forceShow, o.Body)
+			}
 		}
 		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), waitingRoom(o.Waiting, place.Peek().Lines), body(ctx)))
 	}
 	return h.Fragment(parts...)
 }
+
+// waits reports that the body of a tile is built only when it comes near the window.
+func (o BoardOpts) waits(tile Tile) bool { return o.Near && !tile.Light }
 
 // emptyShape changes when an empty view has to be drawn again.
 func emptyShape(ctx context.Context, o *widgets.EmptyOpts) string {

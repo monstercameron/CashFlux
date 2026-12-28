@@ -253,7 +253,7 @@ func roomFor(kind studio.Kind) int {
 func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool, batch *shownMap) design.Tile {
 	first := row(rx.Untracked())
 	tile := design.Tile{
-		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(),
+		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(), Light: first.Kind == studio.Figure,
 		Body: func(ctx context.Context) h.Node {
 			ready := func(t *rx.Track) bool {
 				all, _ := batch.get(t)
