@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Names in formulas and what a consent covers
+The id of a record is kept as a short mark in the name inside a saved formula (`figures.Calls`), put in by one reaction (`made.KeepNames`),
+instead of a second field beside each of seven kinds of formulas. Whatever evaluates a stored formula turns it into the names of today first:
+Studio, workflows, to-dos and covers do. A conversation keeps the kinds of data that were named (`ConversationDetails.Told`). It is one text and
+not a list, so that the sync can go on comparing the details as a whole. The round of Accounts has three of its five roles at work.
+
 ## 2026-12-28: Ended sign-ins and new passwords
 The server looks up the stored sign-in on each request, in one place, with one small query; open streams ask before each message. That made
 a lost answer to a password change visible at once, so the app now finishes such a change itself. A changed password, the ended sign-ins and
