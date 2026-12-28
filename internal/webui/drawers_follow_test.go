@@ -16,7 +16,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // change is what happens in the other window.
@@ -150,7 +152,7 @@ func namesChange(tx *kernel.Tx) error {
 			return eachOf(tx, kernel.AccountGroups, func(v *domain.AccountGroup) bool { v.Name += other; return true })
 		},
 		func() error {
-			return eachOf(tx, kernel.Formulas, func(v *domain.Formula) bool { v.Name += other; return true })
+			return eachOf(tx, kernel.Molecules, func(v *domain.Molecule) bool { v.Title += other; return true }) // its name never changes
 		},
 		func() error {
 			return eachOf(tx, kernel.SharedExpenses, func(v *domain.SharedExpense) bool { v.Desc += other; return true })
@@ -244,8 +246,9 @@ func idsIn(all []layer) []string {
 		_, query, _ := strings.Cut(one.address, "?")
 		words, _ := url.ParseQuery(query)
 		for key, values := range words {
-			if key != "view" && !slices.Contains(out, values[0]) {
-				out = append(out, values[0])
+			id := values[0][strings.LastIndex(values[0], ":")+1:] // "goal:g-trip" is a place in Allocate
+			if key != "view" && !slices.Contains(out, id) {
+				out = append(out, id)
 			}
 		}
 	}
@@ -269,7 +272,7 @@ func takeAway(tx *kernel.Tx, id string) error {
 		func() error { _, err := kernel.Delete(tx, kernel.Institutions, id); return err },
 		func() error { _, err := kernel.Delete(tx, kernel.AccountGroups, id); return err },
 		func() error { _, err := kernel.Delete(tx, kernel.Plans, id); return err },
-		func() error { _, err := kernel.Delete(tx, kernel.Formulas, id); return err },
+		func() error { _, err := kernel.Delete(tx, kernel.Molecules, id); return err },
 		func() error { _, err := kernel.Delete(tx, kernel.Documents, id); return err },
 		func() error { _, err := kernel.Delete(tx, kernel.Artifacts, id); return err },
 		func() error { _, err := kernel.Delete(tx, kernel.Conversations, id); return err },
@@ -336,17 +339,38 @@ type window struct {
 	screen *livedScreen
 }
 
-// windows opens layers, all in one household but for those that need their own.
+// followed is the household that the layers are about, with an import that waits for its review.
+func followed(tb testing.TB, with func(*store.Dataset)) *lived {
+	tb.Helper()
+	ds := followedBooks()
+	if with != nil {
+		with(&ds)
+	}
+	c := newLivedWith(tb, ds, dayOf(2026, 3, 18).Add(12*time.Hour), noAnswer{})
+	file := documents.File{Name: "april.csv", MIME: "text/csv", AccountID: "chk", Data: []byte("Date,Description,Amount\n2026-03-12,Noodle House,-31.17\n2026-03-14,Corner Shop,-9.80\n")}
+	if _, err := c.host.Documents.Read(tb.Context(), "imp", file); err != nil {
+		tb.Fatal(err)
+	}
+	return c
+}
+
+// windows opens layers, all in one household but for those that need their own. Each has to show something: two
+// drawers that both say that nothing is there are always alike.
 func windows(tb testing.TB, all []layer) (open []*window, households []*lived) {
-	common := newLived(tb, followedBooks(), dayOf(2026, 3, 18).Add(12*time.Hour))
+	tb.Helper()
+	common := followed(tb, nil)
 	households = []*lived{common}
 	for _, one := range all {
 		c := common
-		if one.alone {
-			c = newLived(tb, followedBooks(), dayOf(2026, 3, 18).Add(12*time.Hour))
+		if one.alone || one.with != nil {
+			c = followed(tb, one.with)
 			households = append(households, c)
 		}
-		open = append(open, &window{one, c, one.open(tb, c)})
+		w := &window{one, c, one.open(tb, c)}
+		if over := len(w.screen.QueryAll(`[role="dialog"]`)) > 0; over == one.page || strings.Contains(w.screen.said(), "This no longer exists") {
+			tb.Errorf("%s does not open what the test is about:\n%s", one, oneLine(drawerOf(w.screen.said())))
+		}
+		open = append(open, w)
 	}
 	return open, households
 }

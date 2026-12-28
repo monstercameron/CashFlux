@@ -32,9 +32,9 @@ func unclear(ctx context.Context, p investments.Page) []design.Attention {
 			Text: design.Say("web.investments.unclear", design.Word("account", u.Account)),
 			Action: widgets.Action{
 				ID: "currency-" + u.AccountID, Label: kit.Msg("web.investments.unclear.answer"),
-				Href:  "?" + panel{verb: currencyKey, id: u.AccountID}.key(),
-				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.investments.unclear.answerOf", i18n.Str("account", u.Account)))},
+				Href: "?" + panel{verb: currencyKey, id: u.AccountID}.key(),
 			},
+			ActionLabel: kit.Msg("web.investments.unclear.answerOf", i18n.Str("account", u.Account)),
 		}
 	}
 	return out
