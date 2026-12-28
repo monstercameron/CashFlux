@@ -353,6 +353,12 @@ func (c *lived) open(tb testing.TB, address, tongue string) *livedScreen {
 // openOn is open on a device that set prepares.
 func (c *lived) openOn(tb testing.TB, address, tongue string, set func(*testkit.Env)) *livedScreen {
 	tb.Helper()
+	// The app speaks the language of the household, whatever the device prefers.
+	if tongue != "en" {
+		if _, err := c.host.Settings.SetLanguage(tb.Context(), tongue); err != nil {
+			tb.Fatal(err)
+		}
+	}
 	design.SetLanguage(tongue)
 	english := words.DefaultBundle()
 	var waits *rest
