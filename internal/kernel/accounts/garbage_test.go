@@ -155,3 +155,17 @@ func TestARuleForSpareMoneyRefusesWhatCannotBeMeant(t *testing.T) {
 		t.Errorf("the largest amount: %v", err)
 	}
 }
+
+// An unknown reason for another rate was taken as "the old rate was wrong", and all interest was worked out anew.
+func TestAnUnknownReasonForAnotherRateChangesNothing(t *testing.T) {
+	loan := domain.Account{
+		ID: "loan", Name: "Car loan", OwnerID: domain.GroupOwnerID, Type: domain.TypeLoan, Class: domain.ClassLiability,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-10_000_00), MinPayment: usd(300_00),
+	}.WithRateAPR(6)
+	f, api := seedLoanWithInterest(t, loan)
+	change := edit(t, api, "loan")
+	change.APR, change.RateKind = aprPtr(9), "maybe"
+	want := []string{"rateKind=accounts.problem.rateKind"}
+	refuses(t, f, "edit", want, func() error { return dropRec(api.Edit(t.Context(), change)) })
+	refuses(t, f, "preview", want, func() error { _, err := api.PreviewEdit(t.Context(), change); return err })
+}

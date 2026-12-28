@@ -83,7 +83,7 @@ func ApplyRate(prior domain.Account, account *domain.Account, rate *float64, kin
 	if !rateChanged {
 		return false, false, false
 	}
-	if hasBooked && kind == RateUnchosen {
+	if hasBooked && kind != RateWasWrong && kind != RateChanged {
 		return false, true, false
 	}
 	if kind == RateChanged {
