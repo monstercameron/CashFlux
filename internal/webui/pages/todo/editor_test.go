@@ -49,8 +49,8 @@ func TestEditAndConflict(t *testing.T) {
 	s := open(t, app, api, "/todo")
 	choose(s, "Pay the bill", "Edit")
 	s.Fill("What needs doing", "Pay the water bill")
-	s.Press("button", "Save to-do")
-	s.WaitFor("the message", has(s, "To-do saved"))
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the new title", has(s, "Today 1Pay the water bill"))
 	s.WaitFor("the drawer to close", closed(s))
 
@@ -64,7 +64,7 @@ func TestEditAndConflict(t *testing.T) {
 	if _, err := api.Edit(t.Context(), before.Edit); err != nil {
 		t.Fatal(err)
 	}
-	s.Press("button", "Save to-do")
+	s.Press("button", "Save changes")
 	s.Press("button", "Use mine")
 	s.WaitFor("my version", has(s, "Today 1Pay for water"))
 }

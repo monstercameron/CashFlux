@@ -94,14 +94,14 @@ func TestPlanInTheForm(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/events?open=trip")
 	s.Fill("Planned cost", "150")
-	s.Press("button", "Save event")
+	s.Press("button", "Save changes")
 	s.WaitFor("the plan", has(s, "$24.50 of the $150 planned is left."))
 	if got := first(t, api).Planned; got == nil || !got.Equal(money.New(15000, "USD")) {
 		t.Errorf("planned %v", got)
 	}
 	s.Press("button", "Edit Portugal")
 	s.Fill("Planned cost", "")
-	s.Press("button", "Save event")
+	s.Press("button", "Save changes")
 	s.WaitFor("the plan to go", func() bool { return !strings.Contains(s.Text(), "$150") })
 	if got := first(t, api).Planned; got != nil {
 		t.Errorf("still planned: %v", got)

@@ -8,6 +8,8 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var copyForms = i18n.Catalog{
 	Messages: map[string]string{
 		"web.editor.says":        "What saving does",
+		"web.editor.save":        "Save changes",
+		"web.editor.saved":       "Changes saved",
 		"web.editor.lateFailed":  "The form you closed was not saved",
 		"web.editor.savingSlow":  "Saving takes longer than usual.",
 		"web.editor.slow.find":   "Still looking for the server. It has not answered yet.",

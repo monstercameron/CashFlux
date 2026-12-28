@@ -52,7 +52,9 @@ type EditorOpts[T any] struct {
 	Suggested bool
 	// Brought says that Initial holds what somebody typed elsewhere, such as in a QuickAdd, and that is
 	// saved nowhere yet. The form then warns before it is lost, although nothing was changed in it.
-	Brought   bool
+	Brought bool
+	// SaveLabel and Saved are the button and what is said afterwards. A new record ends in the words that opened the
+	// form, "Add goal" and "Goal added". Left out, they are "Save changes" and "Changes saved", for a record that exists.
 	SaveLabel kit.Text
 	Saved     kit.Text
 	// Slow says what the form waits for when Save takes long. Unset it says that saving does, so a form
@@ -97,6 +99,9 @@ type EditorOpts[T any] struct {
 func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	if o.Equal == nil {
 		o.Equal = func(a, b T) bool { return reflect.DeepEqual(a, b) }
+	}
+	if o.SaveLabel.Zero() {
+		o.SaveLabel, o.Saved = kit.Msg("web.editor.save"), kit.Msg("web.editor.saved")
 	}
 	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
 	entered := typedIn(ctx, fmt.Sprintf("%T", o.Initial))

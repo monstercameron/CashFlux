@@ -181,7 +181,7 @@ func TestEdit(t *testing.T) {
 		t.Errorf("saved %+v", got)
 	}
 	s.drawerSays("Japan trip has $3,200 of $5,500.")
-	s.sees("Goal saved")
+	s.sees("Changes saved")
 }
 
 func TestEditConflict(t *testing.T) {

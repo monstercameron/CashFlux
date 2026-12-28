@@ -150,12 +150,10 @@ var Copy = i18n.Catalog{
 		"web.todo.did.separate": "It is a to-do of its own now",
 		"web.todo.did.added":    "To-do added",
 		"web.todo.did.step":     "Step added",
-		"web.todo.did.saved":    "To-do saved",
 
 		"web.todo.form.add":     "Add to-do",
 		"web.todo.form.edit":    "Edit to-do",
 		"web.todo.form.step":    "Add step",
-		"web.todo.form.save":    "Save to-do",
 		"web.todo.form.title":   "What needs doing",
 		"web.todo.form.day":     "Day",
 		"web.todo.form.dayHelp": "Give it a day to repeat it or to be reminded.",

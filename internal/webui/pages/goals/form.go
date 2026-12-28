@@ -52,7 +52,7 @@ func (p *page) adding(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[goals.Draft]{
 		Initial: start, Fields: f.fields(ctx), Says: p.costs(f),
 		Save:      func(ctx context.Context, d goals.Draft) (kernel.Receipt, error) { return p.area.Add(ctx, filledIn(d)) },
-		SaveLabel: kit.Msg("web.goals.form.save"), Saved: kit.Msg("web.goals.form.added"),
+		SaveLabel: kit.Msg("web.goals.add"), Saved: kit.Msg("web.goals.form.added"),
 		Close: func() { p.openGoal(start.ID) }, GiveUp: p.close,
 	})
 }
@@ -71,7 +71,7 @@ func (p *page) editing(ctx context.Context, open record) h.Node {
 			newest, err := p.area.Goal(ctx, open.goal.ID)
 			return newest.Form.Draft, saveOn(newest.Form.Stamp), err
 		},
-		SaveLabel: kit.Msg("web.goals.form.save"), Saved: kit.Msg("web.goals.form.saved"), Close: p.done(open.panel),
+		Close: p.done(open.panel),
 	})
 }
 

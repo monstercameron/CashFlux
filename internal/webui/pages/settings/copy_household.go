@@ -210,9 +210,7 @@ var calendarCopy = i18n.Catalog{
 		"web.settings.field.key.help":     "Leave it empty to make it from the name.",
 		"web.settings.field.required":     "{kind}, has to be filled in",
 		"web.settings.field.optional":     "{kind}",
-		"web.settings.field.save":         "Save field",
 		"web.settings.field.added":        "Field added",
-		"web.settings.field.saved":        "Field saved",
 		"web.settings.field.remove":       "Delete field",
 
 		"web.settings.record.transaction": "Transactions",

@@ -93,7 +93,7 @@ func (p *page) add(ctx context.Context, form investments.Form, accountID string)
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.close, Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
-		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.saved"),
+		SaveLabel: kit.Msg("web.investments.add"), Saved: kit.Msg("web.investments.form.saved"),
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			out := investments.Draft{ID: d.ID, AccountID: d.Account, Details: d.details(), Shares: typed(d.Shares), Paid: d.Paid, Priced: d.Priced, Bought: d.Bought}
 			if d.Price != nil {
@@ -113,8 +113,7 @@ func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(*form.Edit, form.Account.ID), Close: p.close, Save: save(form.Edit.Stamp),
-		Fields:    func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
-		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.edited"),
+		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
 		Says: func(ctx context.Context, d draft) ([]design.Sentence, error) {
 			if d.Account == "" || d.Account == form.Account.ID {
 				return nil, nil

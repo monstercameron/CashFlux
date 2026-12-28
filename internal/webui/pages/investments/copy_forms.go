@@ -56,9 +56,7 @@ var formWords = map[string]string{
 	"web.investments.form.region":        "Region",
 	"web.investments.form.bought":        "Bought on",
 	"web.investments.form.bought.help":   "Only if you bought them all on one day.",
-	"web.investments.form.save":          "Save holding",
 	"web.investments.form.saved":         "Holding added",
-	"web.investments.form.edited":        "Changes saved",
 	"web.investments.move.stays":         "Moving this changes no balances and books nothing. Past sales and dividends stay in {account}.",
 	"web.investments.move.side":          "{account}: holdings from {before} to {after}. Balance {balance}.",
 	"web.investments.move.behind":        "{account} says {balance}, but its holdings would be worth {value}.",
@@ -66,8 +64,6 @@ var formWords = map[string]string{
 
 	"web.investments.buy.save":         "Add purchase",
 	"web.investments.buy.saved":        "Purchase added",
-	"web.investments.buy.change":       "Save purchase",
-	"web.investments.buy.changed":      "Purchase saved",
 	"web.investments.buy.after":        "You will hold {shares} for which you paid {amount}.",
 	"web.investments.buy.after.noCost": "You will hold {shares}.",
 

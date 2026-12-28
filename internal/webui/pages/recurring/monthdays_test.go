@@ -27,10 +27,10 @@ func TestChooseBothDaysOfTheMonth(t *testing.T) {
 	s.WaitFor("two days", has(s, "First day of the month", "Second day of the month", "In a month without that day, it comes on the last one."))
 	s.Field("First day of the month").Change("15")
 	s.Field("Second day of the month").Change("15")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("two different days", has(s, "Choose two different days."))
 	s.Field("Second day of the month").Change("31")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	added := func() (domain.Recurring, bool) {
 		for _, item := range kerneltest.All(t, app.Fixture, kernel.Recurring) {
 			if item.Label == "Rent share" {
@@ -48,7 +48,7 @@ func TestChooseBothDaysOfTheMonth(t *testing.T) {
 	s = open(t, app, "/recurring?edit="+got.ID)
 	s.Field("First day of the month").Change("10")
 	s.Field("Second day of the month").Change("25")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("it is changed", func() bool { now, _ := added(); return now.MonthDays == domain.MonthDays{10, 25} })
 	if now, _ := added(); !now.NextDue.Equal(day(3, 25)) {
 		t.Errorf("next on %v", now.NextDue)

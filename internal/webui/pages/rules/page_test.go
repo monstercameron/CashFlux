@@ -325,10 +325,10 @@ func TestEditAndConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.WaitFor("the new name, which nobody typed over", func() bool { return s.Field("Rename it to").Value() == "Fuel" })
-	s.User.Click(button(s, "Save rule"))
+	s.User.Click(button(s, "Save changes"))
 	s.WaitFor("the question", has(s, "Someone changed this while you were editing"))
 	s.Press("button", "Use mine")
-	s.WaitFor("the message", has(s, "Rule saved"))
+	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the rule, open to read", has(s, "Adds the tags car, trip"))
 	s.WaitFor("what the other changed", has(s, "Renames it to Fuel"))
 }

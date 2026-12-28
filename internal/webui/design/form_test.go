@@ -254,12 +254,12 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 	s.WaitFor("what is wrong with it in yen", func() bool { return strings.Contains(s.Text(), whole) })
 	s.Fill("Account", "berlin")
 	s.WaitFor("the reason instead", func() bool { return strings.Contains(s.Text(), why) && !strings.Contains(s.Text(), whole) })
-	s.Press("button", "Submit")
+	s.Press("button", "Save changes")
 	s.Fill("Amount", "52.60")
 	if strings.Contains(s.Text(), why) {
 		t.Error("the reason stays after an amount is typed")
 	}
-	s.Press("button", "Submit")
+	s.Press("button", "Save changes")
 	s.WaitFor("it to be saved", func() bool { return len(saved) > 0 })
 	if len(saved) != 1 || *saved[0].Amount != money.New(5260, "EUR") {
 		t.Errorf("saved %+v", saved)

@@ -32,7 +32,7 @@ func form(ctx context.Context, area events.API, page events.Page, id, fresh stri
 	added := events.Draft{ID: fresh, FirstDay: page.Today}
 	o := design.EditorOpts[events.Draft]{
 		Initial: added, Fields: fields(page.Currency), GiveUp: close,
-		SaveLabel: kit.Msg("web.events.form.save"), Saved: outcome(ctx, taken.Get, waiting.Get),
+		SaveLabel: kit.Msg("web.events.add"), Saved: outcome(ctx, taken.Get, waiting.Get),
 		Save: func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
 			tagged, err := area.Add(ctx, draft)
 			asks = err == nil && tagged.Proposed > 0
@@ -45,7 +45,7 @@ func form(ctx context.Context, area events.API, page events.Page, id, fresh stri
 			return design.Gone(ctx, close)
 		}
 		row := page.Events[i]
-		o.Initial, o.Stored, o.Saved = row.Draft, true, kit.Msg("web.events.saved")
+		o.Initial, o.Stored, o.SaveLabel = row.Draft, true, kit.Text{}
 		o.Save = func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
 			tagged, err := area.Edit(ctx, events.Edit{Draft: draft, Stamp: row.Stamp})
 			moved := !draft.FirstDay.Equal(row.FirstDay) || !draft.LastDay.Equal(row.LastDay)

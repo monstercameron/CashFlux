@@ -115,7 +115,7 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	}
 	saved := rx.New(i18n.T(ctx, "web.budgets.form.added"))
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Fn(saved.Get),
+		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.budgets.add"), Saved: kit.Fn(saved.Get),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
 		Says:   f.joinedNote,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
@@ -140,7 +140,7 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 	}
 	form := open.why.Form
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: draftOf(form.Draft), Save: save(form.Stamp), SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Msg("web.budgets.form.saved"),
+		Initial: draftOf(form.Draft), Save: save(form.Stamp),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, false) },
 		Close:  func() { p.open(panel{verb: openVerb, id: form.ID}) },
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {

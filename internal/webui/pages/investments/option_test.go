@@ -71,7 +71,7 @@ func TestEditingAnOption(t *testing.T) {
 	s, api := units(t, "/investments?edit=calls")
 	sees(t, s, "Count contracts, not the shares they stand for.")
 	s.Fill("Name", "January calls")
-	press(s, inDrawer, "Save holding")
+	press(s, inDrawer, "Save changes")
 	s.WaitFor("the change", func() bool {
 		held, err := api.Holding(t.Context(), "calls")
 		return err == nil && held.Name == "January calls"

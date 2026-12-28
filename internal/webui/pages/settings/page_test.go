@@ -326,10 +326,10 @@ func TestTheFirstFieldIsOfferedRightBelowTheTitle(t *testing.T) {
 func TestFields(t *testing.T) {
 	s, _ := open(t, "/settings?view=fields")
 	s.Press("button", "Add field")
-	s.Press("button", "Save field")
+	s.PressInDrawer("Add field")
 	s.WaitFor("the missing name", refused(s))
 	s.Fill("Name", "Warranty until")
-	s.Press("button", "Save field")
+	s.PressInDrawer("Add field")
 	s.WaitFor("the field", has(s, "Warranty until"))
 	s.Press("link", "Card runs out")
 	s.Press("button", "Delete field")
@@ -964,7 +964,7 @@ func TestDeviceOfflineSentenceUpdatesAndBeforeCopyRow(t *testing.T) {
 
 func TestFieldSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
 	s, _ := open(t, "/settings?view=fields&open=new")
-	s.WaitFor("custom field form", has(s, "Save field"))
+	s.WaitFor("custom field form", has(s, "Add field"))
 	if selects := s.QueryAll(`[role="dialog"] select`); len(selects) < 2 {
 		t.Fatalf("got %d selects, want at least 2", len(selects))
 	}

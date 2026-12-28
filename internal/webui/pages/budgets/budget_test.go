@@ -85,7 +85,7 @@ func TestAddABudget(t *testing.T) {
 	s.Press("button", "Make a budget: Haircuts")
 	s.WaitFor("the form", has(s, "What is it for?", "You usually spend about"))
 	enter(s, "Amount", "60")
-	inDrawer(s, "Save budget")
+	inDrawer(s, "Add budget")
 	s.WaitFor("the message", has(s, "Budget added"))
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("its bar", has(s, "of $60"))
@@ -110,7 +110,7 @@ func TestCountItInABudgetThatExists(t *testing.T) {
 	if strings.Contains(s.Text(), "What is it for?") {
 		t.Error("the fields of a new budget are still there")
 	}
-	inDrawer(s, "Save budget")
+	inDrawer(s, "Add budget")
 	s.WaitFor("the message", has(s, "Food counts it now"))
 	food := func() budgets.Line {
 		lines := current(t, api).Budgets
@@ -131,7 +131,7 @@ func TestAddABudgetForSomethingNew(t *testing.T) {
 	enter(s, "What is it for?", "Gifts")
 	s.Field("What is it for?").KeyDown("Enter")
 	enter(s, "Amount", "25")
-	inDrawer(s, "Save budget")
+	inDrawer(s, "Add budget")
 	s.WaitFor("the message", has(s, "Budget added"))
 	names := []string{}
 	for _, category := range kerneltest.All(t, app.Fixture, kernel.Categories) {
@@ -147,8 +147,8 @@ func TestChangeAnAmount(t *testing.T) {
 	s := open(t, app, api, "/budgets?edit=food")
 	s.WaitFor("the form", func() bool { return s.Field("Amount").Value() == "600.00" })
 	enter(s, "Amount", "650")
-	inDrawer(s, "Save budget")
-	s.WaitFor("the message", has(s, "Budget saved"))
+	inDrawer(s, "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the budget again", has(s, "$478 left, 13 days left.", "Set amount"))
 	if got := line(t, api, february, "food").Limit; got != usd(60000) {
 		t.Errorf("February has %v now", got)
@@ -177,7 +177,7 @@ func TestSomebodyElseChangedTheBudget(t *testing.T) {
 	enter(s, "Amount", "650")
 	changeFood(t, api, 80000)
 	s.WaitFor("what changed meanwhile", has(s, "$800"))
-	inDrawer(s, "Save budget")
+	inDrawer(s, "Save changes")
 	s.WaitFor("the question", has(s, "Use mine", "Use theirs"))
 	if limit := line(t, api, budgets.View{}, "food").Limit; limit != usd(80000) {
 		t.Errorf("the budget is %v before anybody has answered", limit)

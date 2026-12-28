@@ -99,7 +99,7 @@ func TestAddAsksForALongEvent(t *testing.T) {
 	s := open(t, app, api, "/events?open=new")
 	s.Fill("Name", "New kitchen")
 	s.Fill("First day", app.Today().AddDate(0, 0, -20).Format(time.DateOnly))
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the question", has(s, "No payment belongs to New kitchen yet."))
 	s.WaitFor("the message", has(s, "Now choose which payments belong to it."))
 }
@@ -111,7 +111,7 @@ func TestShortEventTakesItsDays(t *testing.T) {
 	s.Fill("Name", "Seaside")
 	s.Fill("First day", app.Today().AddDate(0, 0, -5).Format(time.DateOnly))
 	s.Fill("Last day", app.Today().AddDate(0, 0, -3).Format(time.DateOnly))
-	s.Press("button", "Save event")
+	s.PressInDrawer("Add event")
 	s.WaitFor("the message", has(s, "Event added with 2 payments"))
 	s.WaitFor("the drawer to close", noDrawer(s))
 }

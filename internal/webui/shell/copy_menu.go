@@ -45,7 +45,6 @@ var menuCopy = map[string]string{
 	"web.menu.did.layout":        "Layout changed",
 	"web.menu.did.move":          "Moved",
 	"web.menu.did.add":           "Group added",
-	"web.menu.did.edit":          "Group saved",
 	"web.menu.did.remove":        "Group deleted",
 	"web.menu.did.reset":         "The menu is as it was at first",
 	"web.menu.form.name":         "Name",
@@ -57,5 +56,4 @@ var menuCopy = map[string]string{
 	"web.menu.form.link.name":    "Name",
 	"web.menu.form.link.address": "Address",
 	"web.menu.form.add":          "Add group",
-	"web.menu.form.save":         "Save group",
 }

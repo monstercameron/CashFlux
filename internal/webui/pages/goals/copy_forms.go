@@ -81,9 +81,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.form.note":       "Note",
 	"web.goals.form.budgets":    "Budgets that save for it",
 	"web.goals.form.months":     "Months",
-	"web.goals.form.save":       "Save goal",
 	"web.goals.form.added":      "Goal added",
-	"web.goals.form.saved":      "Goal saved",
 
 	"web.goals.measure.money":  "An amount of money",
 	"web.goals.measure.steps":  "Steps",

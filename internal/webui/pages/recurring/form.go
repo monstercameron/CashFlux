@@ -93,10 +93,10 @@ func (d draft) filledIn() (recurring.Draft, error) {
 
 // form adds or changes an item.
 func (p *page) form(ctx context.Context, open record) h.Node {
-	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices, p.data.Peek().Today), Close: p.close, SaveLabel: kit.Msg("web.recurring.form.save")}
+	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices, p.data.Peek().Today), Close: p.close}
 	if open.panel.adds() {
 		o.Initial = p.start(open.choices)
-		o.Saved = kit.Msg("web.recurring.form.added")
+		o.SaveLabel, o.Saved = kit.Msg("web.recurring.form.new"), kit.Msg("web.recurring.form.added")
 		o.Save = func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			filled, err := d.filledIn()
 			if err != nil {
@@ -117,7 +117,7 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 			return p.area.Edit(ctx, form)
 		}
 	}
-	o.Initial, o.Save, o.Saved = drafted(open.form.Draft), save(open.form), kit.Msg("web.recurring.form.saved")
+	o.Initial, o.Save = drafted(open.form.Draft), save(open.form)
 	o.Reload = func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 		newest, err := p.area.Form(ctx, id)
 		return drafted(newest.Draft), save(newest), err

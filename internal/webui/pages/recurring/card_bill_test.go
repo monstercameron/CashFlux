@@ -26,7 +26,7 @@ func TestMakeBillFromCardKeepsCardAndLeavesCashAlone(t *testing.T) {
 	href := "/recurring?open=new&startTitle=DoorDash&startAmount=90.00&startCurrency=USD&startAccount=acct-card&startDay=2026-12-30&startWay=out"
 	s := open(t, app, href)
 	s.WaitFor("form open", func() bool { return s.Field("Name").Value() == "DoorDash" })
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("saved", has(s, "DoorDash"))
 
 	all := kerneltest.All(t, app.Fixture, kernel.Recurring)
@@ -114,7 +114,7 @@ func TestMakeBillUnderAnotherNameKeepsThePayment(t *testing.T) {
 	s := open(t, app, "/recurring?open=new&startTitle=SQ+IRONWORKS&startAmount=30.00&startCurrency=USD&startAccount="+account+"&startDay=2027-01-05&startWay=out&startPaidWith=iron")
 	s.WaitFor("form open", func() bool { return s.Field("Name").Value() == "SQ IRONWORKS" })
 	s.Field("Name").Input("Gym")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("saved", has(s, "Gym"))
 	links := kerneltest.All(t, app.Fixture, kernel.TxnLinks)
 	if len(links) != 1 || links[0].Primary() != "iron" || !links[0].OccurrenceDate.Equal(paid) {

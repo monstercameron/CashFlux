@@ -123,9 +123,7 @@ var drawerWords = map[string]string{
 	"web.recurring.form.company":     "Company",
 	"web.recurring.form.saveUp":      "Save up for it a little each month",
 	"web.recurring.form.saveUpHelp":  "CashFlux keeps a goal for it.",
-	"web.recurring.form.save":        "Save",
 	"web.recurring.form.added":       "Added",
-	"web.recurring.form.saved":       "Changes saved",
 
 	"web.recurring.check.title":        "Things to check",
 	"web.recurring.check.charging":     "Still charging after you cancelled",

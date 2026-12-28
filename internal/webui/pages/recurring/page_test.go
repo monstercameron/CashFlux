@@ -345,12 +345,12 @@ func TestEmptyThenAdd(t *testing.T) {
 	s := open(t, app, "/recurring")
 	s.WaitFor("the empty page", has(s, "See what is due before it leaves your account"))
 	s.Press("button", "Add bill")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("the missing name and amount", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 2 })
 	s.Fill("Name", "Rent")
 	s.Fill("Amount", "1400")
 	s.Fill("Next on", "2026-04-01")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("the new bill", has(s, "Rent"))
 	all := kerneltest.All(t, app.Fixture, kernel.Recurring)
 	if len(all) != 1 || all[0].Amount != usd(-1_400_00) || !all[0].NextDue.Equal(day(4, 1)) || all[0].Cadence != domain.CadenceMonthly {
@@ -365,7 +365,7 @@ func TestEditAndDelete(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?edit=rent")
 	s.Fill("Amount", "1450.50")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the message", has(s, "Changes saved"))
 	if got := saved(t, app, "rent"); got.Amount != usd(-1_450_50) || got.AccountID != "checking" {
 		t.Errorf("saved %+v", got)
@@ -391,7 +391,7 @@ func TestSomebodyElseChangedIt(t *testing.T) {
 	if _, err := api.Edit(t.Context(), form); err != nil {
 		t.Fatal(err)
 	}
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the question", func() bool { return s.User != nil && strings.Contains(s.Text(), "Use mine") })
 	if got := saved(t, app, "rent").Label; got != "House" {
 		t.Errorf("the other change was overwritten: %q", got)
@@ -820,7 +820,7 @@ func TestWhichDebtABillPays(t *testing.T) {
 	s := open(t, app, "/recurring?edit=card-bill")
 	s.WaitFor("what it means", has(s, "Pays off", "Each payment lowers what you owe on Sapphire Card, whatever the amount."))
 	s.Fill("Amount", "75")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the new amount", func() bool { return saved(t, app, "card-bill").Amount == usd(-75_00) })
 	if got := saved(t, app, "card-bill"); got.PaysAccountID != "card" {
 		t.Errorf("it pays %q now", got.PaysAccountID)
@@ -830,7 +830,7 @@ func TestWhichDebtABillPays(t *testing.T) {
 	s.WaitFor("the choice", has(s, "Pays off"))
 	s.Field("Pays off").Change("none")
 	s.WaitFor("that it lowers nothing", lacks(s, "whatever the amount"))
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the choice is saved", func() bool { return saved(t, app, "card-bill").PaysNoDebt })
 	if got := saved(t, app, "card-bill"); got.PaysAccountID != "" {
 		t.Errorf("it still pays %q", got.PaysAccountID)
@@ -840,7 +840,7 @@ func TestWhichDebtABillPays(t *testing.T) {
 	s.WaitFor("the question", has(s, "Not chosen", "Choose the loan or card if this bill pays one."))
 	s.Field("Pays off").Change("card")
 	s.WaitFor("what it means", has(s, "what you owe on Sapphire Card"))
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("the link", func() bool { return saved(t, app, "power").PaysAccountID == "card" })
 
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "card", Name: "Sapphire Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,

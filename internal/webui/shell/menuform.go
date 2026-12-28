@@ -74,7 +74,7 @@ func (a *arranged) form(ctx context.Context, view string) h.Node {
 		if !found {
 			return design.Gone(ctx, back)
 		}
-		o.Initial, o.SaveLabel, o.Saved = formOf(g), kit.Msg("web.menu.form.save"), kit.Msg("web.menu.did.edit")
+		o.Initial, o.SaveLabel = formOf(g), kit.Text{}
 		o.Save = func(ctx context.Context, f groupForm) (kernel.Receipt, error) {
 			return a.area.EditGroup(ctx, f.draft(g.Entries))
 		}

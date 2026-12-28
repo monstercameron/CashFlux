@@ -50,9 +50,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.formula":        "Name in formulas",
 		"web.budgets.form.formulaHelp":    "Short name for custom formulas. Leave empty to use the budget name.",
 		"web.budgets.form.note":           "Note",
-		"web.budgets.form.save":           "Save budget",
 		"web.budgets.form.added":          "Budget added",
-		"web.budgets.form.saved":          "Budget saved",
 
 		"web.budgets.form.usual.weekly":      "You usually spend about {amount} a week on this.",
 		"web.budgets.form.usual.biweekly":    "You usually spend about {amount} every two weeks on this.",

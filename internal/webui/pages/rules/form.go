@@ -62,7 +62,7 @@ func (p *page) editing(ctx context.Context, form rules.Form) h.Node {
 			newest, err := p.area.Form(ctx, rules.Seed{RuleID: id})
 			return draftOf(newest), save, err
 		},
-		Says: tryOut.rule, SaveLabel: kit.Msg("web.rules.form.save"), Saved: kit.Msg("web.rules.did.save"),
+		Says:  tryOut.rule,
 		Close: func() { p.open(panel{verb: openVerb, id: id}) },
 	})
 }

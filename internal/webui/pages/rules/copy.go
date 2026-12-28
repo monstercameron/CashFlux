@@ -141,7 +141,6 @@ var drawerCopy = map[string]string{
 	"web.rules.order.moved":  "{rule} is number {place} of {count}",
 
 	"web.rules.did.add":        "Rule added",
-	"web.rules.did.save":       "Rule saved",
 	"web.rules.did.delete":     "Rule deleted",
 	"web.rules.did.move":       "Order changed",
 	"web.rules.did.past":       "Past transactions changed",
@@ -154,7 +153,6 @@ var drawerCopy = map[string]string{
 var formCopy = map[string]string{
 	"web.rules.form.add":          "Add rule",
 	"web.rules.form.edit":         "Edit rule",
-	"web.rules.form.save":         "Save rule",
 	"web.rules.form.text":         "When a transaction says",
 	"web.rules.form.textHelp":     "The beginning of a word is enough.",
 	"web.rules.form.only":         "Only when",

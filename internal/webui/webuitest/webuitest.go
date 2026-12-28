@@ -174,6 +174,24 @@ func (s *Screen) Press(role, name string) {
 	s.User.Click(control)
 }
 
+// PressInDrawer presses the button of the drawer with this name. The page behind it often has one with the same
+// name: "Add event" opens the form, and "Add event" is what the form ends in.
+func (s *Screen) PressInDrawer(name string) {
+	s.tb.Helper()
+	var control *testkit.TestEl
+	s.WaitFor("the button "+name+" of the drawer to take a press", func() bool {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			busy, _ := button.Attr("aria-busy")
+			if _, disabled := button.Attr("disabled"); strings.TrimSpace(button.Text()) == name && busy != "true" && !disabled {
+				control = button
+				return true
+			}
+		}
+		return false
+	})
+	s.User.Click(control)
+}
+
 // Field waits for the field with this label.
 func (s *Screen) Field(label string) *testkit.TestEl {
 	s.tb.Helper()

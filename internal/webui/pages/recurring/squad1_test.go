@@ -94,7 +94,7 @@ func TestBillFormRejectsNegativeAndZero(t *testing.T) {
 	s := open(t, app, "/recurring?open=new")
 	s.Fill("Name", "Bad Bill")
 	s.Fill("Amount", "-60")
-	s.Press("button", "Save")
+	s.PressInDrawer("Add bill")
 	s.WaitFor("refuses negative add", has(s, "Enter an amount above zero."))
 	if all := kerneltest.All(t, app.Fixture, kernel.Recurring); len(all) != len(bills()) {
 		t.Fatalf("negative bill was saved: %+v", all)
@@ -102,13 +102,13 @@ func TestBillFormRejectsNegativeAndZero(t *testing.T) {
 
 	s = open(t, app, "/recurring?edit=power")
 	s.Fill("Amount", "-60")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("refuses negative edit", has(s, "Enter an amount above zero."))
 	if got := saved(t, app, "power"); got.Amount != usd(-96_00) {
 		t.Fatalf("negative edit changed power amount to %v", got.Amount)
 	}
 	s.Fill("Amount", "0")
-	s.Press("button", "Save")
+	s.Press("button", "Save changes")
 	s.WaitFor("refuses zero edit", has(s, "Enter an amount above zero."))
 	if got := saved(t, app, "power"); got.Amount != usd(-96_00) {
 		t.Fatalf("zero edit changed power amount to %v", got.Amount)

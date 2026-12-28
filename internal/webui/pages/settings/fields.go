@@ -76,7 +76,7 @@ func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, cl
 	}
 	o := design.EditorOpts[settings.FieldDraft]{
 		Initial: settings.FieldDraft{ID: kernel.NewID(), For: "transaction", Kind: settings.FieldText}, Close: close,
-		SaveLabel: kit.Msg("web.settings.field.save"), Saved: kit.Msg("web.settings.field.added"),
+		SaveLabel: kit.Msg("web.settings.field.add"), Saved: kit.Msg("web.settings.field.added"),
 		Fields: func(model *validate.TypedForm[settings.FieldDraft]) []widgets.FormField[settings.FieldDraft] {
 			return fieldFields(model, now, id == design.OpenNew)
 		},
@@ -92,7 +92,7 @@ func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, cl
 			if field.ID != id {
 				continue
 			}
-			o.Initial, o.Stored, o.Saved = field.FieldDraft, true, kit.Msg("web.settings.field.saved")
+			o.Initial, o.Stored, o.SaveLabel = field.FieldDraft, true, kit.Text{}
 			o.Save = func(ctx context.Context, draft settings.FieldDraft) (kernel.Receipt, error) {
 				return p.then(p.area.EditField(ctx, settings.FieldEdit{FieldDraft: draft, Stamp: field.Stamp}))
 			}
