@@ -142,6 +142,8 @@ type RowsOpts struct {
 
 	// focus keeps the focus in the list, see newFocusKeeper. The list sets it.
 	focus *focusKeeper
+	// titleID is the id of the visible heading, or "". The list sets it.
+	titleID string
 }
 
 // Rows is a list of records: the evidence of a register page. When a record changes only the
@@ -165,11 +167,14 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
+	if !o.Title.Zero() {
+		o.titleID = id + "-title"
+	}
 	limit := newRowLimit(ctx, o)
 	o.focus.onMore = limit.mount.expandAll
 	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
-		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
+		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, o.titleID, plain)))
 	}
 	if o.Groups != nil {
 		grid = append(grid, groupItems(limit), limit.mount.groupsSpacer(o))

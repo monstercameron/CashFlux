@@ -112,6 +112,25 @@ func TestGroupHeadingWithTwoLines(t *testing.T) {
 	}
 }
 
+// "Cash and savings" stands under "You own" and, for an overdrawn account, under "You owe". A screen reader
+// lists both as regions, which had the same name.
+func TestAGroupIsNamedAfterItsListToo(t *testing.T) {
+	groups := rx.Const([]design.Group{{ID: "cash", Title: "Cash and savings", Rows: tasks("Checking")}})
+	for title, want := range map[string]string{"You owe": "You owe Cash and savings", "": "Cash and savings"} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Accounts"), Title: kit.Lit(title), Groups: groups})
+		})
+		ids, _ := s.QueryAll(`[data-group="cash"]`)[0].Attr("aria-labelledby")
+		var words []string
+		for _, id := range strings.Fields(ids) {
+			words = append(words, s.QueryAll("#" + id)[0].Text())
+		}
+		if got := strings.Join(words, " "); got != want {
+			t.Errorf("under %q the group is called %q, want %q", title, got, want)
+		}
+	}
+}
+
 func TestGroupsFold(t *testing.T) {
 	l := drawGroups(t, design.Group{ID: "late", Title: "Late", Rows: tasks("Rent")}, design.Group{ID: "done", Title: "Done", Folded: true, Rows: tasks("Filters")})
 	if strings.Contains(l.Text(), "Filters") {

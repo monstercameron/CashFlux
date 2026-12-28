@@ -6,6 +6,7 @@ import (
 	"context"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -73,7 +74,7 @@ func groupItems(limit *rowLimit) h.Node {
 			} else {
 				body = h.If(open, buildRows)
 			}
-			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
+			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", strings.TrimSpace(o.titleID+" "+id)),
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), body))
 		})
