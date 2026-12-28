@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: One press is one change, and answers to alerts outlive the alerts
+A workflow booked due payments in a second command, so its Undo left them. The booking happens inside the run now.
+Running all reactions again on the whole command counted goals and loans twice, so `tx.Follow` runs them for what one
+step changed. Wins are named by ids and first days instead of names, and a step counts only when no equal or higher one
+was seen. Answers to alerts are stored apart from the list, because the list forgets an alert when its reason ends. The
+first version took "raised and not listed" for "dismissed", which is wrong beyond the limit of 50 alerts; the test with
+a large household found that on the branch. Lesson: run the whole of apphost before each push.
+
 ## 2026-12-28: The same days from the bank on two devices
 Two devices that import files with the same days make the same records by themselves. When the app found one payment
 for a due date on each device, one match gives way without a question, and the history of the other command no longer

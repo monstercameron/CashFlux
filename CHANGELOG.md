@@ -53,6 +53,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The assistant names the exchange rate it needs when some payments could not be checked.
+- A monthly round-up names the months it left out while the app was closed.
+- A purchase that fits today and not later says so.
 - Adding all payments of a long trip or purchase to one event, and undoing that, is about ten times faster.
 - An exchange rate takes a point before its decimals, like every amount. "1,08" and "1 234.5" are refused.
 - Choosing an account in another currency empties the amount and says why.
@@ -128,6 +131,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Dates in older alerts are shown in your language.
+- The retirement form marks the field that is too large.
+- With very many alerts, a check with nothing new no longer saves and syncs, and what you did with an alert is remembered when newer ones take its place.
+- An alert that you dismissed, read or put off stays that way when an Undo brings its reason back. A new amount or due date is a new alert.
+- A win is announced once, when something is reached for the first time. Renaming a goal does not announce it again.
+- Setting up the first account, pay or bill, and switching the assistant on, are undone in one step.
+- Undoing a workflow takes back everything it did, also the payments it booked, and a run that fails leaves nothing behind.
 - Bank files added on two devices before they sync: every payment that is there twice is offered in Duplicates, also transfers that each bank dates differently. The sync no longer asks about them, no import is lost, and a joined payment stays when one of its files is taken back.
 - Undo works again after two budgets for the same spending came to have the same rhythm.
 - Changing how often a budget repeats and changing it back leaves everything as it was.
