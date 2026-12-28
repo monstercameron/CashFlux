@@ -84,3 +84,26 @@ func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
 		check("plurals."+key, forms)
 	}
 }
+
+// TestSpanishFiguresLookLikeTheApp: the app writes 1,000 and 1,234.50 in every language and reads a point as
+// the start of the decimals. "Escribe un tipo entre 0 % y 1.000 %" therefore asked for something that was
+// read as 1. The percent sign stands after a space, as in all other Spanish texts.
+func TestSpanishFiguresLookLikeTheApp(t *testing.T) {
+	texts, err := Read("es")
+	if err != nil {
+		t.Fatalf("Read(es): %v", err)
+	}
+	pointed, tight := regexp.MustCompile(`\d\.\d{3}`), regexp.MustCompile(`(?:\d|\}|%[ds]|%\.\df)%`)
+	check := func(kind string, entries map[string]string) {
+		for key, text := range entries {
+			if pointed.MatchString(text) || tight.MatchString(text) {
+				t.Errorf("es %s %q writes a figure as nowhere else: %q", kind, key, text)
+			}
+		}
+	}
+	check("messages", texts.Messages)
+	check("kernel", texts.Kernel)
+	for key, forms := range texts.Plurals {
+		check("plurals."+key, forms)
+	}
+}
