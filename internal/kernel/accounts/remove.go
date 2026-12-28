@@ -33,7 +33,7 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 		}
 		if hasTxns {
 			var problems kernel.Problems
-			problems.Add("", ProblemHasTransactions, account.Name)
+			problems.Add("", ProblemHasTransactions)
 			return problems.Err()
 		}
 		sold, err := soldFrom(tx, accountID)
@@ -42,7 +42,7 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 		}
 		if sold {
 			var problems kernel.Problems
-			problems.Add("", ProblemHasSales, account.Name)
+			problems.Add("", ProblemHasSales)
 			return problems.Err()
 		}
 		if err := Forget(tx, accountID); err != nil {

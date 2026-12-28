@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -86,9 +88,19 @@ func problems(t *testing.T, err error) []string {
 	}
 	var codes []string
 	for _, p := range invalid.Problems {
+		readable(t, p)
 		codes = append(codes, p.Code)
 	}
 	return codes
+}
+
+// readable checks that a refusal has exactly the values that its text has places for. One too many was shown to people
+// as "%!(EXTRA string=Checking)".
+func readable(t *testing.T, p kernel.Problem) {
+	t.Helper()
+	if said := kerneltext.Say(p.Code, p.Args...); strings.Contains(said, "%!") || strings.Contains(said, "%s") || strings.Contains(said, "%d") {
+		t.Errorf("%s says %q", p.Code, said)
+	}
 }
 
 func wantProblems(t *testing.T, err error, want ...string) {

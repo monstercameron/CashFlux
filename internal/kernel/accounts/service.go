@@ -141,7 +141,7 @@ func requireDefault(r kernel.Reader, accountID string) error {
 	var problems kernel.Problems
 	switch {
 	case account.Archived:
-		problems.Add("account", ProblemDefaultArchived, account.Name)
+		problems.Add("account", ProblemDefaultArchived)
 	case !transfer.CanReceive(account):
 		problems.Add("account", ProblemNoCash, account.Name)
 	}

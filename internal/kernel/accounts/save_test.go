@@ -39,6 +39,7 @@ func problemCodes(t *testing.T, err error) []string {
 	}
 	var codes []string
 	for _, p := range invalid.Problems {
+		readable(t, p)
 		codes = append(codes, p.Field+"="+p.Code)
 	}
 	return codes

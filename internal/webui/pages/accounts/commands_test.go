@@ -112,6 +112,9 @@ func TestDeleteSaysWhyItCannot(t *testing.T) {
 	s := open(t, app, api, "/accounts?open=savings")
 	choose(s, "Delete account")
 	s.WaitFor("the reason", has(s, "This account still has transactions. An archived account keeps them."))
+	if strings.Contains(s.Text(), "%!") {
+		t.Errorf("the refusal has a value too many: %s", s.Text())
+	}
 	stored(t, app, "savings")
 }
 
