@@ -99,22 +99,6 @@ func (m MultiCriteria) Equal(other MultiCriteria) bool {
 		equalStrings(a.Tags, b.Tags)
 }
 
-// Values returns the selected values for one dimension (nil for an unknown field).
-func (m MultiCriteria) Values(field FilterField) []string {
-	switch field {
-	case FieldAccount:
-		return m.Accounts
-	case FieldCategory:
-		return m.Categories
-	case FieldMember:
-		return m.Members
-	case FieldTags:
-		return m.Tags
-	default:
-		return nil
-	}
-}
-
 // Toggle adds value to a dimension if absent, or removes it if present — the
 // natural action of clicking a checkbox. Unknown fields are ignored.
 func (m MultiCriteria) Toggle(field FilterField, value string) MultiCriteria {
