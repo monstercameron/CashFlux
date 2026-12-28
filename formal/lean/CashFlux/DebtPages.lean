@@ -305,7 +305,8 @@ structure TotalEntry where
   ownScale : Nat
   deriving DecidableEq, Repr
 
-/-- Exact model of one step of `books.total` + `Debts.AddTo`. -/
+/-- Exact model of one step of `books.total` + `Debts.AddTo`. Every entry owes something (`Debts.PlannedDebts` lists no
+other), so the step of `Debts.AddTo` for an amount of zero, which needs no rate, is not part of it. -/
 def addTotalEntry (baseScale : Nat) (t : DebtTotal) (e : TotalEntry) : DebtTotal :=
   if e.outside = .leftOut || !e.known then t
   else if !e.hasFX then { t with missing := insertSorted e.currency t.missing }

@@ -379,8 +379,11 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 }
 
 // AddTo adds an amount in any currency to a total in the base currency, or its currency to those
-// without an exchange rate.
+// without an exchange rate. Nothing is nothing in every currency, so for zero no rate is missing.
 func (d *Debts) AddTo(total *kernel.Total, amount money.Money) error {
+	if amount.IsZero() {
+		return nil
+	}
 	converted, err := d.Rates.Convert(amount, d.Rates.Base)
 	if currency.NoRate(err) {
 		if at, found := slices.BinarySearch(total.Missing, amount.Currency); !found {
