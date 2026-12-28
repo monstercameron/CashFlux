@@ -127,6 +127,7 @@ func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
 func Ring(id string, above func(id string) string) []string
 func Rivals[T any](c Collection[T], claims func(T) []string, same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
+func Seen(name string) bool
 func SetRead(tx *Tx, space Keyspace, name, next string) error
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)

@@ -41,3 +41,11 @@ func TestANameThatNobodyCanSeeIsRefused(t *testing.T) {
 		t.Errorf("a to-do with such a title already: %v", err)
 	}
 }
+
+func TestSeen(t *testing.T) {
+	for name, want := range map[string]bool{"": false, " \n": false, "\u200b": false, "\u3164 \u2800": false, "a": true, " ? ": true} {
+		if got := kernel.Seen(name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+}

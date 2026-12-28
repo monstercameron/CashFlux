@@ -314,7 +314,7 @@ func (s service) SaveView(ctx context.Context, viewID, name string, view View) (
 	return s.k.Do(ctx, kernel.Command{Name: "transactions.saveView", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		var problems kernel.Problems
 		name := strings.TrimSpace(name)
-		if name == "" {
+		if !kernel.Seen(name) {
 			problems.Add("name", ProblemViewName)
 		}
 		if err := problems.Err(); err != nil {

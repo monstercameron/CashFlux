@@ -243,6 +243,8 @@ func TestWhatAGroupCannotBe(t *testing.T) {
 		field, code string
 	}{
 		"no name":       {menu.Draft{Entries: one}, "name", menu.ProblemName},
+		"unseen":        {menu.Draft{Name: "\u200b", Entries: one}, "name", menu.ProblemName},
+		"unseen link":   {menu.Draft{Name: "A", Entries: link("\u200b", "/goals")}, "entries.0.name", menu.ProblemName},
 		"a taken name":  {menu.Draft{Name: "friday", Entries: one}, "name", menu.ProblemName},
 		"a long name":   {menu.Draft{Name: strings.Repeat("ä", 41), Entries: one}, "name", menu.ProblemLong},
 		"empty":         {menu.Draft{Name: "A"}, "entries", menu.ProblemEmpty},

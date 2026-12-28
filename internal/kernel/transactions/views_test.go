@@ -27,7 +27,9 @@ func TestSavedViews(t *testing.T) {
 	done(t)(api.SaveView(t.Context(), "w", "groceries", view))
 	p = page(t, api, view)
 	same(t, "replaced", []any{len(p.Views), p.ActiveViewID, p.Views[0].Name}, []any{1, "v", "groceries"})
-	refused(t, transactions.ProblemViewName)(api.SaveView(t.Context(), "x", " ", view))
+	for _, name := range []string{" ", "\u200b"} {
+		refused(t, transactions.ProblemViewName)(api.SaveView(t.Context(), "x", name, view))
+	}
 	if _, err := api.SaveView(t.Context(), "", "New", view); err == nil {
 		t.Error("saved without an id")
 	}

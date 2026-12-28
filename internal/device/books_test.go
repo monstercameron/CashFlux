@@ -26,6 +26,8 @@ func TestWorkspaces(t *testing.T) {
 	const badName = "name: " + settings.ProblemName
 	refused(t, f.AddBook(ctx, "b2", "boat"), badName)
 	refused(t, f.AddBook(ctx, "b2", " "), badName)
+	refused(t, f.AddBook(ctx, "b2", "\u200b"), badName)
+	refused(t, f.RenameBook(ctx, "boat", "\u200b"), badName)
 	refused(t, f.RenameBook(ctx, "boat", "HOUSEHOLD"), badName)
 	ok(t, f.RenameBook(ctx, "boat", "Sailing boat"))
 	ok(t, f.OpenBook(ctx, "default"))

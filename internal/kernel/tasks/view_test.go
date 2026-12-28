@@ -338,7 +338,7 @@ func TestSavedViews(t *testing.T) {
 	if got := show(t, api, tasks.View{Layout: tasks.Board, Group: tasks.ByLevel}); len(got.SavedViews) != 1 || got.ActiveView != "monday" {
 		t.Errorf("saving under the same name: %+v", got.SavedViews)
 	}
-	for _, name := range []string{"", " ", strings.Repeat("x", 41)} {
+	for _, name := range []string{"", " ", "\u200b", strings.Repeat("x", 41)} {
 		_, err := api.SaveView(t.Context(), name, monday)
 		if got := codes(t, err); !slices.Equal(got, []string{tasks.ProblemViewName}) {
 			t.Errorf("%q: %v", name, got)

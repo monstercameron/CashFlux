@@ -21,7 +21,7 @@ func (s service) SaveView(ctx context.Context, name string, view View) (kernel.R
 	return s.k.Do(ctx, kernel.Command{Name: "tasks.saveView", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
 		name := strings.TrimSpace(name)
 		var problems kernel.Problems
-		if name == "" || utf8.RuneCountInString(name) > todoview.MaxNameLen {
+		if !kernel.Seen(name) || utf8.RuneCountInString(name) > todoview.MaxNameLen {
 			problems.Add("name", ProblemViewName, todoview.MaxNameLen)
 			return problems.Err()
 		}

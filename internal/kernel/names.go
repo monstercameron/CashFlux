@@ -16,7 +16,7 @@ const ProblemUnseen = "kernel.problem.unseen"
 func checkNames[T any](tx *Tx, c Collection[T], value T) error {
 	for _, field := range [...]string{"Name", "Title"} {
 		name := textOf(value, field)
-		if name == "" || strings.ContainsFunc(name, seen) {
+		if name == "" || Seen(name) {
 			continue
 		}
 		before, _, err := Get(tx, c, c.id(value))
@@ -41,6 +41,10 @@ func textOf(record any, field string) string {
 	}
 	return ""
 }
+
+// Seen reports whether a name shows anything. A command asks this about a name that it keeps outside a
+// record of its own; for every other, Put asks.
+func Seen(name string) bool { return strings.ContainsFunc(name, seen) }
 
 // seen says whether a character leaves something on the page. The four fillers of Korean and the empty
 // pattern of Braille count as a letter and as a sign, and are drawn as nothing.

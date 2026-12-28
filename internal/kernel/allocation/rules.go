@@ -223,7 +223,7 @@ func (s service) AddMix(ctx context.Context, mix Mix) (kernel.Receipt, error) {
 		}
 		mix.Name = strings.TrimSpace(mix.Name)
 		var problems kernel.Problems
-		if mix.Name == "" || slices.ContainsFunc(c.stored.own, func(p domain.AllocationProfile) bool {
+		if !kernel.Seen(mix.Name) || slices.ContainsFunc(c.stored.own, func(p domain.AllocationProfile) bool {
 			return p.ID != mix.ID && strings.EqualFold(strings.TrimSpace(p.Name), mix.Name)
 		}) {
 			problems.Add("name", ProblemMixName)

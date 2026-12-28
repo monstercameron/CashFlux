@@ -70,8 +70,10 @@ func TestSavedViews(t *testing.T) {
 		t.Errorf("an id twice: %v", err)
 	}
 	var invalid *kernel.InvalidError
-	if _, err := api.SaveView(ctx, "v4", " ", view); !errors.As(err, &invalid) || invalid.Problems[0].Code != reports.ProblemName {
-		t.Errorf("without a name: %v", err)
+	for _, name := range []string{" ", "\u200b"} {
+		if _, err := api.SaveView(ctx, "v4", name, view); !errors.As(err, &invalid) || invalid.Problems[0].Code != reports.ProblemName {
+			t.Errorf("without a name: %v", err)
+		}
 	}
 	f.Identity.Become(domain.RoleViewer)
 	if got := page(t, api, march).Views; len(got) != 0 {

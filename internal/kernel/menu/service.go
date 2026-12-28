@@ -284,7 +284,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 		}
 	}
 	switch {
-	case out.Name == "" || taken:
+	case !kernel.Seen(out.Name) || taken:
 		problems.Add("name", ProblemName)
 	case utf8.RuneCountInString(out.Name) > limits.name:
 		problems.Add("name", ProblemLong, limits.name)
@@ -320,7 +320,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 
 func check(problems *kernel.Problems, field string, entry storedEntry) {
 	switch {
-	case entry.Name == "":
+	case !kernel.Seen(entry.Name):
 		problems.Add(field+"name", ProblemName)
 	case utf8.RuneCountInString(entry.Name) > limits.name:
 		problems.Add(field+"name", ProblemLong, limits.name)

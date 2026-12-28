@@ -173,7 +173,7 @@ func (d *Device) AddBook(ctx context.Context, bookID, name string) error {
 		if books.Has(bookID) {
 			return kernel.ErrExists
 		}
-		if strings.TrimSpace(name) == "" || bookID == "" || taken(books, "", name) {
+		if !kernel.Seen(name) || bookID == "" || taken(books, "", name) {
 			return invalid("name", settings.ProblemName)
 		}
 		here, err := d.open()
@@ -197,7 +197,7 @@ func (d *Device) RenameBook(ctx context.Context, bookID, name string) error {
 		if !books.Has(bookID) {
 			return kernel.ErrNotFound
 		}
-		if strings.TrimSpace(name) == "" || taken(books, bookID, name) {
+		if !kernel.Seen(name) || taken(books, bookID, name) {
 			return invalid("name", settings.ProblemName)
 		}
 		return d.save(map[string]string{booksKey: encode(books.Rename(bookID, strings.TrimSpace(name)))})

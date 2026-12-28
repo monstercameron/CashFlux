@@ -5,7 +5,6 @@ package reports
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -241,7 +240,7 @@ func (s *service) Choose(ctx context.Context, time Time, against Against) (kerne
 func (s *service) SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.saveView", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
 		var problems kernel.Problems
-		if strings.TrimSpace(name) == "" {
+		if !kernel.Seen(name) {
 			problems.Add("name", ProblemName)
 		}
 		if err := problems.Err(); err != nil {

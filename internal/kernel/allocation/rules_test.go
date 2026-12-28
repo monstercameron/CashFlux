@@ -152,6 +152,7 @@ func TestMixesOfTheirOwn(t *testing.T) {
 		field, code string
 	}{
 		"no name":    {Mix{ID: "x", Weights: mix.Weights}, "name", ProblemMixName},
+		"unseen":     {Mix{ID: "x", Name: "\u200b", Weights: mix.Weights}, "name", ProblemMixName},
 		"taken":      {Mix{ID: "x", Name: "ours", Weights: mix.Weights}, "name", ProblemMixName},
 		"no weights": {Mix{ID: "x", Name: "New"}, "weights", ProblemWeights},
 		"built in":   {Mix{ID: MixDebt, Name: "New", Weights: mix.Weights}, "mix", ProblemMix},
