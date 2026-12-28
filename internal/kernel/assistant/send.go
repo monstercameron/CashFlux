@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -99,6 +100,9 @@ func (s service) subject(b *books, id string, out *prepared) (subject, error) {
 // finish composes the request and works out what it can cost and whether it may be made.
 func (s service) finish(b *books, c aidesk.Connection, of subject, out *prepared) error {
 	var err error
+	if of.dates, err = kernelread.DateStyle(b.r, s.k.Actor().MemberID); err != nil {
+		return err
+	}
 	if out.draft, err = b.compose(of, c.Model); err != nil {
 		return err
 	}

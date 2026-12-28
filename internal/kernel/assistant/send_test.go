@@ -655,3 +655,26 @@ func TestTotalsOnlyResendsVerifiedTotalsAnswers(t *testing.T) {
 		t.Errorf("preview ItemTalk = %d, want %d (earlier turns sent)", gotTalk, len(req.Turns)-1)
 	}
 }
+
+// The assistant is asked to write days as the person who asks reads them everywhere else. The data stays as it is.
+func TestTheAssistantWritesDaysInTheStyleOfThePerson(t *testing.T) {
+	h := household(t)
+	ask := func(id string) aidesk.Talk {
+		t.Helper()
+		h.put(t, "c-"+id, id, unknownQuestion)
+		h.send(t, id+"-a", Totals)
+		return h.service.asked[len(h.service.asked)-1]
+	}
+	plain := ask("q1")
+	if strings.Contains(plain.Rules, "every day of the month") {
+		t.Errorf("days in words need no rule: %s", plain.Rules)
+	}
+	h.value(t, kernel.SettingValues, "cashflux:prefs", `{"dateStyle":"eu"}`)
+	if got := ask("q2"); !strings.Contains(got.Rules, "March 14, 2026 is 14/03/2026.") || got.Data != plain.Data {
+		t.Errorf("the household has days as 14/03/2026: %s", got.Rules)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Members, domain.Member{ID: "member-owner", Name: "Kim", Prefs: domain.MemberPrefs{DateStyle: "iso"}})
+	if got := ask("q3"); !strings.Contains(got.Rules, "March 14, 2026 is 2026-03-14.") {
+		t.Errorf("the person has days as 2026-03-14: %s", got.Rules)
+	}
+}
