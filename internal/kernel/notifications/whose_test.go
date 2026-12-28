@@ -22,7 +22,9 @@ func TestCheckLeavesTheNameOfWhoLeft(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("heir %q, rule for %q", c.heir, c.rule), func(t *testing.T) {
 			f, n := household(t)
-			ruleFor := func(member string) string { return fmt.Sprintf(`{"enabled":{},"members":{"default-large":%q}}`, member) }
+			ruleFor := func(member string) string {
+				return fmt.Sprintf(`{"enabled":{},"members":{"default-large":%q}}`, member)
+			}
 			f.Store.Write(t, "settingskv", notify.RuleConfigKey(), ruleFor("ben"))
 			check(t, n)
 			if got := find(t, page(t, n, notifications.Lens{}), sofa).MemberID; got != "ben" {
