@@ -58,12 +58,16 @@ func (p *page) readyFlows(ctx context.Context) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[tried]{Data: first, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
 				// Rounding up is only finished once somebody says between which accounts.
-				ids := slices.DeleteFunc(slices.Clone(now(rx.Untracked()).Ready), func(id string) bool { return id == workflows.RoundUpID })
-				ids = ids[:min(len(ids), mostReady)]
-				if len(ids) == 0 {
-					return h.P(ds.Prose, kit.Msg("web.studio.flow.samples.text").Node(ctx))
+				ready := func(t *rx.Track) []string {
+					ids := slices.DeleteFunc(slices.Clone(now(t).Ready), func(id string) bool { return id == workflows.RoundUpID })
+					return ids[:min(len(ids), mostReady)]
 				}
-				return p.flowSampler(ctx, ids)
+				return design.Anew(ctx, ready, nil, func(ctx context.Context, ids []string) h.Node {
+					if len(ids) == 0 {
+						return h.P(ds.Prose, kit.Msg("web.studio.flow.samples.text").Node(ctx))
+					}
+					return p.flowSampler(ctx, ids)
+				})
 			}})
 		},
 	})
@@ -90,9 +94,10 @@ func (p *page) flowSampler(ctx context.Context, ids []string) h.Node {
 				name := i18n.T(ctx, "web.studio.flow.ready."+id)
 				data := design.Read(ctx, func(ctx context.Context) (tried, error) { return p.tryReady(ctx, id, name) })
 				return design.Load(ctx, design.LoadOpts[tried]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[tried]) h.Node {
-					return h.Key(func(t *rx.Track) string { return shape(now(t).run) }, func(ctx context.Context, _ string) h.Node {
-						return p.readyFlow(ctx, id, now(rx.Untracked()))
-					})
+					alike := func(a, b tried) bool {
+						return sameFlow(flowOpened{Form: a.Form}, flowOpened{Form: b.Form}) && design.Same(a.run, b.run)
+					}
+					return design.Anew(ctx, now, alike, func(ctx context.Context, now tried) h.Node { return p.readyFlow(ctx, id, now) })
 				}})
 			}))
 		}},

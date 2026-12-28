@@ -108,17 +108,29 @@ func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft], em
 			return s, err
 		})
 		return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
-			form := now(rx.Untracked())
-			if form.missing {
-				return design.Gone(ctx, p.close)
-			}
-			draft.Set(form.Draft)
-			if !form.CanEdit {
-				return h.P(ds.Muted, kit.Msg("web.studio.canLook").Node(ctx))
-			}
-			return p.settings(ctx, asked, form, draft)
+			return design.Anew(ctx, now, sameSheet, func(ctx context.Context, form sheet) h.Node {
+				switch {
+				case form.missing:
+					return design.Gone(ctx, p.close)
+				case !form.CanEdit:
+					draft.Set(form.Draft)
+					return h.P(ds.Muted, kit.Msg("web.studio.canLook").Node(ctx))
+				}
+				if asked.edit == design.OpenNew {
+					form.Draft.ID = design.Remembered(ctx, "id", func() string { return form.Draft.ID })
+				}
+				return p.settings(ctx, asked, form, draft)
+			})
 		}})
 	})
+}
+
+// sameSheet compares what the form is made of. A tile that nobody has saved gets another id each time.
+func sameSheet(a, b sheet) bool {
+	if a.Stamp == "" {
+		b.Draft.ID = a.Draft.ID
+	}
+	return design.Same(a, b)
 }
 
 // sheet reads the tile that the address asks for, with the words a new one starts with.
@@ -170,16 +182,14 @@ func (p *page) form(ctx context.Context, seed studio.Seed, asked address) (studi
 
 // settings is the form of a tile. The fields are those of its kind.
 func (p *page) settings(ctx context.Context, asked address, form sheet, draft *rx.Signal[studio.Draft]) h.Node {
-	followed := false
 	editor := design.EditorOpts[studio.Draft]{
 		Title: kit.Msg("web.studio.new"), Initial: form.Draft, Close: p.close, SaveLabel: kit.Msg("web.studio.save"), Saved: kit.Msg("web.studio.saved"),
 		Save: p.Made.AddTile, History: true, Says: p.inWords,
 		Fields: func(model *validate.TypedForm[studio.Draft]) []widgets.FormField[studio.Draft] {
-			if !followed { // the first form is the one on the page
-				followed = true
-				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
-			}
 			return p.tileFields(ctx, model, form.Form)
+		},
+		Shown: func(model *validate.TypedForm[studio.Draft], _ []widgets.FormField[studio.Draft]) {
+			rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
 		},
 	}
 	if canBeSteps(form.Draft.Kind) {

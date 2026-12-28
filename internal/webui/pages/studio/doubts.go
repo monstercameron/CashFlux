@@ -54,9 +54,12 @@ func (p *page) doubts(ctx context.Context, id string) h.Node {
 		}
 		return nil
 	}
-	return h.If(func(t *rx.Track) bool { return len(open(t)) > 0 }, func(ctx context.Context) h.Node {
+	return design.Anew(ctx, open, nil, func(ctx context.Context, doubts []studio.Doubt) h.Node {
+		if len(doubts) == 0 {
+			return h.Fragment()
+		}
 		var said []func(context.Context) h.Node
-		for _, doubt := range open(rx.Untracked()) {
+		for _, doubt := range doubts {
 			said = append(said, func(ctx context.Context) h.Node {
 				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(doubtText(ctx, doubt))})
 			})

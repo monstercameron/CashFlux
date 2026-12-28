@@ -25,17 +25,16 @@ type flowShown struct {
 }
 
 // flow is one workflow in the drawer: what it does, what it would do now and what it did last.
-func (p *page) flow(ctx context.Context, id string) h.Node {
+func (p *page) flow(ctx context.Context, asked address) h.Node {
 	data := design.Read(ctx, func(ctx context.Context) (flowShown, error) {
-		found, err := p.Workflows.Workflow(ctx, id)
+		found, err := p.Workflows.Workflow(ctx, asked.open)
 		if errors.Is(err, kernel.ErrNotFound) {
 			return flowShown{missing: true}, nil
 		}
 		return flowShown{Details: found}, err
 	})
-	return design.Load(ctx, design.LoadOpts[flowShown]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[flowShown]) h.Node {
-		return design.Rewritten(ctx, func(t *rx.Track) string { return shape(now(t).Details) }, func(ctx context.Context) h.Node {
-			shown := now(rx.Untracked())
+	return design.Load(ctx, design.LoadOpts[flowShown]{Data: data, Lines: 8, View: func(ctx context.Context, _ rx.Getter[flowShown]) h.Node {
+		return design.Anew(ctx, follow(ctx, p, data, asked), nil, func(ctx context.Context, shown flowShown) h.Node {
 			if shown.missing {
 				return design.Gone(ctx, p.close)
 			}

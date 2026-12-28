@@ -332,31 +332,33 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
 			switch asked := addressOf(key); {
 			case asked.view == pagesView && p.own != nil && asked.open == design.OpenNew:
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.pageForm(ctx)
+				return p.whoEdits(ctx, p.pageForm)
 			case asked.view == workflowsView && p.flows != nil && asked.open == design.OpenNew && asked.from == "":
 				return p.flowStarts(ctx)
 			case asked.view == workflowsView && p.flows != nil && (asked.open == design.OpenNew || asked.edit != ""):
 				return p.flowForm(ctx, asked)
 			case asked.view == workflowsView && p.flows != nil:
-				return p.flow(ctx, asked.open)
+				return p.flow(ctx, asked)
 			case asked.view == pagesView, asked.view == workflowsView:
 				return design.Gone(ctx, p.close)
 			case asked.view != figuresView:
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.starts(ctx, asked)
+				return p.whoEdits(ctx, func(ctx context.Context) h.Node { return p.starts(ctx, asked) })
 			case asked.open == design.OpenNew || asked.edit != "":
-				if !p.canEdit(rx.Untracked()) {
-					return p.onlyLooking(ctx)
-				}
-				return p.figureForm(ctx, asked)
+				return p.whoEdits(ctx, func(ctx context.Context) h.Node { return p.figureForm(ctx, asked) })
 			default:
-				return p.figure(ctx, asked.open)
+				return p.figure(ctx, asked)
 			}
 		},
 	})
+}
+
+// whoEdits draws a form for those who may change something, and says why there is none to the others.
+func (p *page) whoEdits(ctx context.Context, form func(context.Context) h.Node) h.Node {
+	return h.IfElse(p.canEdit, form, p.onlyLooking)
+}
+
+// follow is what a drawer shows while the address names it. It slides out as it was.
+func follow[T any](ctx context.Context, p *page, data *design.Data[T], asked address) rx.Getter[T] {
+	key := asked.drawer()
+	return data.Follow(ctx, func(T) bool { return p.at(rx.Untracked()).drawer() == key })
 }
