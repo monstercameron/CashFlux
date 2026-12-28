@@ -251,18 +251,35 @@ func TestTakingBackSaysWhatThereIsToTakeBack(t *testing.T) {
 }
 
 func TestAnImportThatCannotBeTakenBackSaysWhy(t *testing.T) {
-	old := &oldImport{API: page.Example()}
+	// Its lines were not kept yet.
+	old := &changedImport{page.Example(), func(d *documents.Details) {
+		d.CanEdit, d.CanTakeBack, d.NoLines, d.Changed, d.Ticked = true, false, true, 0, 0
+	}}
 	s := webuitest.New(t).Open(t, "/documents", "/documents?takeback=may", page.Page(old), page.Copy)
 	shows(s, "5 transactions were added May 6.", "This import is from an earlier version and cannot be taken back.")
 	hides(s, "were changed since.")
 }
 
-// oldImport has imports from before their lines were kept.
-type oldImport struct{ documents.API }
+func TestNobodyWhoMayOnlyLookIsAskedToMatch(t *testing.T) {
+	for _, canEdit := range []bool{true, false} {
+		api := &changedImport{page.Example(), func(d *documents.Details) { d.CanEdit = canEdit }}
+		s := webuitest.New(t).Open(t, "/documents", "/documents?open=may", page.Page(api), page.Copy)
+		shows(s, "5 transactions were added May 6.")
+		if got := strings.Contains(s.Text(), "Match with a statement"); got != canEdit {
+			t.Errorf("may change %v, offered %v", canEdit, got)
+		}
+	}
+}
 
-func (o *oldImport) Details(ctx context.Context, id string) (documents.Details, error) {
-	d, err := o.API.Details(ctx, id)
-	d.CanEdit, d.CanTakeBack, d.NoLines, d.Changed, d.Ticked = true, false, true, 0, 0
+// changedImport is an area whose imports differ from the example.
+type changedImport struct {
+	documents.API
+	change func(*documents.Details)
+}
+
+func (c *changedImport) Details(ctx context.Context, id string) (documents.Details, error) {
+	d, err := c.API.Details(ctx, id)
+	c.change(&d)
 	return d, err
 }
 

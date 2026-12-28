@@ -66,7 +66,7 @@ func see(d documents.Details) *widgets.Action {
 }
 
 func actions(d documents.Details) []widgets.Action {
-	if d.TakenBack || d.Kind != documents.Statement || d.AccountID == "" {
+	if !d.CanEdit || d.TakenBack || d.Kind != documents.Statement || d.AccountID == "" {
 		return nil
 	}
 	return []widgets.Action{{ID: "match", Label: kit.Msg("web.documents.match"), Href: "/accounts?match=" + url.QueryEscape(d.AccountID)}}
