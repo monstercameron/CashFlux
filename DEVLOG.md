@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The same bills booked on two different days
+A test of the sync failed only between 23:00 and midnight, and a change of the test had hidden it. It was a real fault: one
+device had begun a new day and booked more due dates than the other, the sync asked, and "Combine both" dropped all bookings
+of one device. Every due date that either booked stays now, once, and the bill goes on from the device that is further
+ahead. In the first design each device worked out the history again; the TLA+ model showed that two devices could then
+disagree, so only commands that were not sent yet are corrected. The sync tests start on a fixed day now.
+
+A test that read pages after 26 quiet milliseconds failed on slow computers in other cases each time. The pages now say
+what still loads, and the tests wait for that. They check the same and take half as long.
+
 ## 2026-12-28: An answer with a hole in it
 Two CI runs showed a Studio tile without a value after a change of month, and an open page kept it. The figures read
 the bills late. When something was saved at that moment, that read failed with "the data moved on", and the figures
