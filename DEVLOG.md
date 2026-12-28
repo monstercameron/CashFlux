@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: values that read around what is gone
+
+`kernel.Value` itself reads around ids that are gone and follows heirs and merged categories, so no reader can forget it.
+A value that the history leaves out keeps the id, and that is what makes a later Undo exact. The random search for Undo
+compares every page and every stored value; what it still refuses was traced to test steps that write past the app.
+
 ## 2026-12-27: what is shown is what is booked
 
 What a page shows of the next payment of a loan and what is booked now come from one function
