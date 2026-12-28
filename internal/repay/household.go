@@ -175,7 +175,8 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 	return p, nil
 }
 
-// asks tells payments which due dates the household is asked for.
+// asks tells payments which due dates the household is asked for. Everything that says which due date a payment is for goes
+// by it: the pages, and the taxes and insurance that are booked (Book.payments).
 func (h Household) asks(p *Payments, account domain.Account, rows []domain.Transaction) {
 	paying := h.payingBills(account)
 	for _, item := range paying {

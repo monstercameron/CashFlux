@@ -140,7 +140,7 @@ func taxesAfter(t *testing.T, loan domain.Account, rows ...domain.Transaction) m
 	var err error
 	saved := []domain.Transaction{}
 	for _, row := range rows {
-		if saved, err = PreviewAdded(loan, saved, []domain.Transaction{row}, day(2026, 6, 20)); err != nil {
+		if saved, err = PreviewAdded(loan, saved, []domain.Transaction{row}, day(2026, 6, 20), nil); err != nil {
 			t.Fatal(err)
 		}
 	}

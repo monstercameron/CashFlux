@@ -41,10 +41,10 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 
 	// detail.go: years Paid overflow and Interest overflow.
 	clk := clock{first: b.Today, day: 15}
-	if _, err := years([]payoff.DebtMonth{{Paid: huge}, {Paid: 1}}, repay.Terms{}, clk, "USD"); err == nil {
+	if _, err := years([]payoff.DebtMonth{{Paid: huge}, {Paid: 1}}, kernelread.PlannedDebt{}, clk, "USD"); err == nil {
 		t.Error("years paid overflow succeeded")
 	}
-	if _, err := years([]payoff.DebtMonth{{Interest: huge}, {Interest: 1}}, repay.Terms{}, clk, "USD"); err == nil {
+	if _, err := years([]payoff.DebtMonth{{Interest: huge}, {Interest: 1}}, kernelread.PlannedDebt{}, clk, "USD"); err == nil {
 		t.Error("years interest overflow succeeded")
 	}
 

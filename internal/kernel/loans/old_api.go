@@ -38,6 +38,9 @@ func (s service) Settle(ctx context.Context, payments []string) (kernel.Receipt,
 				continue
 			}
 			b := book{repay.NewBook(account, all, tx.Now())}
+			if err := b.askedBy(tx); err != nil {
+				return err
+			}
 			if err := b.settle(tx, payments); err != nil {
 				return err
 			}

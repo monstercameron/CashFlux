@@ -36,7 +36,7 @@ type monthShare struct {
 	own    int64
 	inDays int64 // the part of own that came in the days on which Payments.On counts it
 	paidOn time.Time
-	by     string   // the payment with which it got the whole payment that is saved for the debt
+	by     string   // the payment that completed the payment of the debt in it (completes)
 	ids    []string // all payments that were given to it
 	parts  []share  // by the place of the due date in the month
 }
@@ -213,7 +213,7 @@ func (a *assigning) toNamed(x piece) error {
 		}
 	}
 	inDays := !x.day.Before(a.p.opens(due)) && !x.day.After(due.AddDate(0, 0, GraceDays))
-	return a.count(due, got, x, inDays)
+	return a.count(m, got, x, inDays)
 }
 
 // older gives a payment to the months before the one in whose days it came, and returns what is left of it.
@@ -318,9 +318,14 @@ func (a *assigning) current(due time.Time, x piece) error {
 // give gives all of a payment to a month: to its due dates in the order of their days what each lacks, the one first
 // that was marked as paid with it. What is too much stays with the last of them.
 func (a *assigning) give(due time.Time, m month, got *monthShare, x piece, inDays bool) error {
-	if err := a.count(due, got, x, inDays); err != nil {
+	if err := a.pour(due, m, got, x); err != nil {
 		return err
 	}
+	return a.count(m, got, x, inDays)
+}
+
+// pour is give for the due dates of the month.
+func (a *assigning) pour(due time.Time, m month, got *monthShare, x piece) error {
 	if len(m.asks) == 1 {
 		return a.add(&got.parts[0], x)
 	}
@@ -357,15 +362,33 @@ func (a *assigning) fill(due time.Time, m month, got *monthShare, k int, x piece
 	if err != nil || taken.own <= 0 {
 		return rest, err
 	}
-	if err := a.count(due, got, taken, false); err != nil {
+	if err := a.add(&got.parts[k], taken); err != nil {
 		return rest, err
 	}
-	return rest, a.add(&got.parts[k], taken)
+	return rest, a.count(m, got, taken, false)
 }
 
-// count adds a payment to what a month got in the currency of the debt.
-func (a *assigning) count(due time.Time, got *monthShare, x piece, inDays bool) (err error) {
-	least := a.p.least(due)
+// completes reports whether a month has the payment of the debt: what is saved for it, or all that the bills ask for that
+// stand for it, when those are a little less.
+func (a *assigning) completes(m month, got *monthShare) bool {
+	if got.own >= a.p.least(m.due) {
+		return true
+	}
+	bills := false
+	for k, asks := range m.asks {
+		if asks.extra || asks.bill == a.p.account.ID {
+			continue
+		}
+		if bills = true; !a.p.pays(m.due, got.parts[k], asks.amount) {
+			return false
+		}
+	}
+	return bills
+}
+
+// count adds a payment to what a month got in the currency of the debt, once its due dates have it.
+func (a *assigning) count(m month, got *monthShare, x piece, inDays bool) (err error) {
+	least := a.p.least(m.due)
 	if got.own, err = money.Add(got.own, x.own); err != nil {
 		return err
 	}
@@ -378,7 +401,7 @@ func (a *assigning) count(due time.Time, got *monthShare, x piece, inDays bool) 
 			got.paidOn = x.day
 		}
 	}
-	if got.by == "" && got.own >= least {
+	if got.by == "" && a.completes(m, got) {
 		got.by = x.id
 	}
 	return nil

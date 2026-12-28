@@ -27,13 +27,13 @@ func TestPreviewAddedCoversLoanShareRules(t *testing.T) {
 
 	// Non-installment accounts return existing + added untouched.
 	checking := domain.Account{ID: "chk", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
-	out, err := repay.PreviewAdded(checking, nil, []domain.Transaction{{ID: "t1", AccountID: "chk", Date: now, Amount: money.New(-100, "USD")}}, now)
+	out, err := repay.PreviewAdded(checking, nil, []domain.Transaction{{ID: "t1", AccountID: "chk", Date: now, Amount: money.New(-100, "USD")}}, now, nil)
 	if err != nil || len(out) != 1 {
 		t.Fatalf("non-installment: (%d, %v), want (1, nil)", len(out), err)
 	}
 
 	// Empty added returns existing untouched.
-	out, err = repay.PreviewAdded(loan, nil, nil, now)
+	out, err = repay.PreviewAdded(loan, nil, nil, now, nil)
 	if err != nil || len(out) != 0 {
 		t.Fatalf("empty added: (%d, %v), want (0, nil)", len(out), err)
 	}
@@ -43,7 +43,7 @@ func TestPreviewAddedCoversLoanShareRules(t *testing.T) {
 		ID: "p1-in", AccountID: "car", Date: time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC),
 		Amount: money.New(620_00, "USD"), TransferAccountID: "chk", TransferGroupID: "g1",
 	}
-	out, err = repay.PreviewAdded(loan, nil, []domain.Transaction{pay}, now)
+	out, err = repay.PreviewAdded(loan, nil, []domain.Transaction{pay}, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestPreviewAddedCoversLoanShareRules(t *testing.T) {
 		ID: "chg1", AccountID: "car", Date: time.Date(2026, time.March, 19, 0, 0, 0, 0, time.UTC),
 		Amount: money.New(-99_12, "USD"), Desc: "Interest charged",
 	}
-	out2, err := repay.PreviewAdded(loan, out, []domain.Transaction{lenderCharge}, now)
+	out2, err := repay.PreviewAdded(loan, out, []domain.Transaction{lenderCharge}, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPreviewAddedCoversLoanShareRules(t *testing.T) {
 	confirmedLoan := loan
 	confirmedLoan.BalanceAsOf = time.Date(2026, time.March, 20, 0, 0, 0, 0, time.UTC)
 	confirmedLoan.PaymentIncludes = nil
-	out3, err := repay.PreviewAdded(confirmedLoan, nil, []domain.Transaction{pay}, now)
+	out3, err := repay.PreviewAdded(confirmedLoan, nil, []domain.Transaction{pay}, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestPreviewAddedCoversLoanShareRules(t *testing.T) {
 	posLoan.OpeningBalance = money.New(reconcile.Stored(-16200_00, conv), "USD")
 	posPay := pay
 	posPay.Amount = money.New(reconcile.Stored(620_00, conv), "USD")
-	out4, err := repay.PreviewAdded(posLoan, nil, []domain.Transaction{posPay}, now)
+	out4, err := repay.PreviewAdded(posLoan, nil, []domain.Transaction{posPay}, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

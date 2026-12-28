@@ -43,7 +43,7 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 		rows = slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
 			return dateutil.CalendarDayUTC(row.Date).After(today)
 		})
-		book = NewBook(account, rows, h.now())
+		book = NewBook(account, rows, h.now()).AskedBy(&h)
 		if !book.paidOutside(rows) {
 			months, err := book.MonthsOn(on)
 			if err != nil {

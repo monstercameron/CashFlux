@@ -321,7 +321,7 @@ func (h Household) paying(account domain.Account, rows []domain.Transaction, day
 	convention := reconcile.ConventionFor(account)
 	payment := domain.Transaction{ID: "~planned-" + strconv.Itoa(n), AccountID: account.ID, TransferAccountID: "~planned", Date: day,
 		Amount: money.New(reconcile.Stored(amount, convention), account.Currency)}
-	if after, err = PreviewAdded(account, rows, []domain.Transaction{payment}, h.now()); err != nil {
+	if after, err = PreviewAdded(account, rows, []domain.Transaction{payment}, h.now(), &h); err != nil {
 		return nil, 0, err
 	}
 	if today := dateutil.CalendarDayUTC(h.Today); day.Before(today) {

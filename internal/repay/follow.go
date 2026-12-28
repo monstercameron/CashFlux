@@ -29,7 +29,7 @@ type Booked struct {
 type Scope struct {
 	All  bool
 	From string
-	// Was is the loan as it was before the command. Without it, it is what the changes make of the book, which is
+	// Was is the loan as it was before the command, with the bills that asked for it then. Without it, it is what the changes make of the book, which is
 	// not all when something else was brought up to date before.
 	Was *Book
 }
@@ -300,13 +300,14 @@ func AffectsShares(c Change) bool {
 
 // PreviewAdded returns the entries of an account as they are once added is saved next to existing:
 // with the interest and escrow that saving books, and the later entries that it works out anew. For
-// an account that is no loan with installments those are just existing and added.
-func PreviewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time) ([]domain.Transaction, error) {
+// an account that is no loan with installments those are just existing and added. home is the household whose bills pay
+// the loan (Book.AskedBy), or nil.
+func PreviewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time, home *Household) ([]domain.Transaction, error) {
 	all := slices.Concat(existing, added)
 	if !account.IsInstallment() || len(added) == 0 {
 		return all, nil
 	}
-	b := NewBook(account, all, now)
+	b := NewBook(account, all, now).AskedBy(home)
 	var changes []Change
 	for _, row := range added {
 		if row.AccountID == account.ID {

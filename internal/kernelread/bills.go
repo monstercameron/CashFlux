@@ -31,7 +31,9 @@ func Recurring(r kernel.Reader) ([]domain.Recurring, error) {
 
 // DueDates knows which due dates of bills are dealt with.
 type DueDates struct {
-	r kernel.Reader
+	// booked reports whether there is a value under a key that remembers a booking, and payment returns an entry.
+	booked  func(key string) (bool, error)
+	payment func(id string) (domain.Transaction, bool, error)
 	// Marked has the due dates that somebody marked as paid, by domain.OccurrenceKey.
 	Marked map[string]int64
 	// Matched has the transaction that pays a due date, by billmatch.Key: see bills.Matches.
@@ -54,8 +56,18 @@ func readDueDatesWithLinks(r kernel.Reader, links []domain.TxnLink) (DueDates, e
 	if err != nil {
 		return DueDates{}, err
 	}
+	return DueDatesOf(raw, links, func(key string) (bool, error) {
+		_, booked, err := kernel.Value(r, kernel.Values, key)
+		return booked, err
+	}, func(id string) (domain.Transaction, bool, error) { return kernel.Get(r, kernel.Transactions, id) })
+}
+
+// DueDatesOf is ReadDueDates for records that are not in the kernel, as while two devices combine theirs. raw is the
+// value under bills.PaidKey.
+func DueDatesOf(raw string, links []domain.TxnLink, booked func(key string) (bool, error), payment func(id string) (domain.Transaction, bool, error)) (DueDates, error) {
 	matches := bills.MatchesOf(links)
-	out := DueDates{r: r, Matched: matches.ByDue, Taken: matches.Taken}
+	out := DueDates{booked: booked, payment: payment, Matched: matches.ByDue, Taken: matches.Taken}
+	var err error
 	if out.Marked, err = bills.Paid(raw); err != nil {
 		return DueDates{}, err
 	}
@@ -64,8 +76,7 @@ func readDueDatesWithLinks(r kernel.Reader, links []domain.TxnLink) (DueDates, e
 
 // Booked reports whether the app has booked a due date, also when the transactions are gone since.
 func (d DueDates) Booked(itemID string, due time.Time) (bool, error) {
-	_, booked, err := kernel.Value(d.r, kernel.Values, bills.BookedKey(itemID, due))
-	return booked, err
+	return d.booked(bills.BookedKey(itemID, due))
 }
 
 // Settled reports whether nothing is left to do about a due date of a bill: somebody marked it as
@@ -98,7 +109,7 @@ func (d DueDates) SettledOn(billID string, due, now time.Time) (time.Time, error
 	if !repeats {
 		return time.Time{}, nil
 	}
-	payment, there, err := kernel.Get(d.r, kernel.Transactions, d.Matched[billmatch.Key(item, due)])
+	payment, there, err := d.payment(d.Matched[billmatch.Key(item, due)])
 	if err != nil || !there {
 		return time.Time{}, err
 	}
@@ -152,6 +163,16 @@ func Payable(r kernel.Reader, now time.Time) (repay.Household, error) {
 		return repay.Household{}, err
 	}
 	return debts.bills, nil
+}
+
+// PayableFor is Payable for the book of a loan, and nil when nothing in it depends on the bills: only taxes and insurance
+// are booked for a due date.
+func PayableFor(r kernel.Reader, account domain.Account, now time.Time) (*repay.Household, error) {
+	if !account.IsInstallment() || !repay.HasIncluded(account) {
+		return nil, nil
+	}
+	home, err := Payable(r, now)
+	return &home, err
 }
 
 // Settled returns the question whether a due date of a bill is dealt with, as DueDates.Settled. It does

@@ -272,16 +272,16 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 	if rows.Fee != nil {
 		leaving = append(leaving, *rows.Fee)
 	}
-	if plan.From, err = transferSide(from, transactions, leaving, now, through); err != nil {
+	if plan.From, err = transferSide(r, from, transactions, leaving, now, through); err != nil {
 		return transferPlan{}, err
 	}
-	plan.To, err = transferSide(to, transactions, []domain.Transaction{rows.In}, now, through)
+	plan.To, err = transferSide(r, to, transactions, []domain.Transaction{rows.In}, now, through)
 	return plan, err
 }
 
 // transferSide compares the balance of an account with and without the new rows, including any
 // loan interest or escrow entries that saving books or works out anew next to them.
-func transferSide(account domain.Account, transactions, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
+func transferSide(r kernel.Reader, account domain.Account, transactions, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
 	convention := reconcile.ConventionFor(account)
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
 	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
@@ -294,7 +294,11 @@ func transferSide(account domain.Account, transactions, added []domain.Transacti
 	if err != nil {
 		return TransferSide{}, err
 	}
-	afterRows, err := repay.PreviewAdded(account, kept, added, now)
+	home, err := kernelread.PayableFor(r, account, now)
+	if err != nil {
+		return TransferSide{}, err
+	}
+	afterRows, err := repay.PreviewAdded(account, kept, added, now, home)
 	if err != nil {
 		return TransferSide{}, amountProblem(err)
 	}

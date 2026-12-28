@@ -172,11 +172,11 @@ func (t Terms) Opened(paid, interest, left int64) []DuePart {
 	var out []DuePart
 	owed := left + paid // with the interest
 	for i, line := range t.Lines {
-		pays := min(paid, line.Toward())
+		pays := min(owed, line.Toward())
 		if i == len(t.Lines)-1 {
 			pays = paid
 		}
-		if i > 0 && pays <= 0 {
+		if i > 0 && owed <= 0 {
 			break
 		}
 		owed -= pays

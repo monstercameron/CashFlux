@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -92,11 +93,18 @@ func bookShares(tx *kernel.Tx) error {
 			return err
 		}
 		b, scope := book{repay.NewBook(account, all, tx.Now())}, scopes[id]
+		if err := b.askedBy(tx); err != nil {
+			return err
+		}
 		prior, changed := priors[id]
 		if !changed {
 			prior = account
 		}
-		scope.Was = repay.NewBook(prior, b.Before(touched[id]).Rows, tx.Now())
+		home, err := kernelread.PayableFor(tx.Before(), prior, tx.Now())
+		if err != nil {
+			return err
+		}
+		scope.Was = repay.NewBook(prior, b.Before(touched[id]).Rows, tx.Now()).AskedBy(home)
 		if tx.Undoing() {
 			err = b.mend(tx, touched[id], scope)
 		} else {
@@ -107,6 +115,14 @@ func bookShares(tx *kernel.Tx) error {
 		}
 	}
 	return nil
+}
+
+// askedBy tells the book which bills ask for the payments, when it matters: taxes and insurance are booked for the due date
+// that a payment is for.
+func (b book) askedBy(tx *kernel.Tx) error {
+	home, err := kernelread.PayableFor(tx, b.Account, tx.Now())
+	b.AskedBy(home)
+	return err
 }
 
 // mend brings the shares up to date after an Undo of an older change. What it takes back or puts back comes with

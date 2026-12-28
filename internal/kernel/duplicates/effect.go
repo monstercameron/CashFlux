@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -48,7 +49,11 @@ func (p *plan) afterRows(account domain.Account, rows []domain.Transaction) (aft
 		return afterRows, beforeOwn, afterOwn, nil
 	}
 	changes := loanChanges(beforeOwn, afterOwn)
-	book := repay.NewBook(account, afterRows, p.b.now)
+	home, err := kernelread.PayableFor(p.b.r, account, p.b.now)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	book := repay.NewBook(account, afterRows, p.b.now).AskedBy(home)
 	if _, err = book.Follow(repay.IncludedPart, changes, repay.Scope{}); err != nil {
 		return nil, nil, nil, err
 	}

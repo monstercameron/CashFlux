@@ -574,3 +574,22 @@ func TestACardIsDueWithWhatIsOwed(t *testing.T) {
 		t.Errorf("Bills asks for %d and Debt for %v, and 200.00 are owed", sum, d.Next.Amount)
 	}
 }
+
+// The first payment that the app knows of came on March 28 for March 15, as the bill says, with $400.00 of April; the
+// rest of April came on its day. Loans says that both are paid, so both have their $200.00 of taxes.
+func TestTaxesAreBookedForTheDueDateThatIsPaid(t *testing.T) {
+	a := carLoan("car", 20_000_00, 1_000_00, 6, 15)
+	in := dollars(200_00)
+	a.PaymentIncludes = &in
+	c := newDebtHome(t, onDay(2026, 3, 10), store.Dataset{Accounts: []domain.Account{checkingOf(), a}, Recurring: []domain.Recurring{debtBill("x", "Car", 1_000_00, domain.CadenceMonthly, onDay(2026, 3, 15), "car")}})
+	c.on(onDay(2026, 3, 28)).send("chk", "car", dollars(1_000_00), onDay(2026, 3, 28))
+	c.send("chk", "car", dollars(400_00), onDay(2026, 3, 28))
+	c.on(onDay(2026, 4, 15)).send("chk", "car", dollars(600_00), onDay(2026, 4, 15))
+	if next := c.loan("car").Next.Day; !next.Equal(onDay(2026, 5, 15)) {
+		t.Fatalf("next %s", next)
+	}
+	// 20000.00 + 100.00 + 200.00 - 1400.00 = 18900.00, and + 94.50 + 200.00 - 600.00 = 18594.50.
+	if owed := c.loan("car").Owed.Amount; owed != 18_594_50 {
+		t.Errorf("owed %d, by hand 1859450:\n%s", owed, c.book("car"))
+	}
+}

@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -155,10 +156,13 @@ type extraPayment struct {
 	least int64
 }
 
-// count numbers the due dates that were completed in one month, by the day of the payment.
+// count numbers the due dates that were completed in one month, by the day of the payment, and those of one day in their own
+// order: the id of a payment says nothing.
 func count(paid []paidDue) {
 	months := map[string]int{}
-	slices.SortStableFunc(paid, func(x, y paidDue) int { return ComparePayments(x.by, y.by) })
+	slices.SortStableFunc(paid, func(x, y paidDue) int {
+		return cmp.Or(dateutil.CalendarDayUTC(x.by.Date).Compare(dateutil.CalendarDayUTC(y.by.Date)), x.due.Compare(y.due))
+	})
 	for i := range paid {
 		month := MonthOf(paid[i].by.Date)
 		paid[i].nth = months[month]
@@ -223,6 +227,9 @@ func sameDay(x, y domain.Transaction) bool {
 	return dateutil.CalendarDayUTC(x.Date).Equal(dateutil.CalendarDayUTC(y.Date))
 }
 
+// HasIncluded reports whether a payment of a loan contains taxes and insurance, or did once.
+func HasIncluded(account domain.Account) bool { return hasIncluded(account) }
+
 func hasIncluded(account domain.Account) bool {
 	return Includes(account) > 0 || slices.ContainsFunc(account.PastPayments, func(past domain.PastPayment) bool {
 		return past.Includes != nil && past.Includes.IsPositive()
@@ -264,7 +271,14 @@ func (b *Book) shares(pays []domain.Transaction, entries []string) ([]dueShare, 
 		return dateutil.MonthStart(dateutil.CalendarDayUTC(row.Date))
 	}
 	if account.DueDayOfMonth > 0 {
-		dueOf = (&Payments{account: account}).dueOf
+		var err error
+		p, days := b.payments(account, pays), map[string]time.Time{}
+		for _, row := range pays {
+			if days[row.ID], err = p.dueOf(row); err != nil {
+				return nil, err
+			}
+		}
+		dueOf = func(row domain.Transaction) time.Time { return days[row.ID] }
 	}
 	out, err := b.give(account, pays, dueOf, nil)
 	if err != nil {
@@ -279,19 +293,11 @@ func (b *Book) shares(pays []domain.Transaction, entries []string) ([]dueShare, 
 
 // give is shares with due dates whose regular payment was another one.
 func (b *Book) give(account domain.Account, pays []domain.Transaction, dueOf func(domain.Transaction) time.Time, regular map[time.Time]int64) ([]dueShare, error) {
-	p := Payments{account: account, onlyOwn: true, regular: regular}
 	if account.DueDayOfMonth <= 0 {
-		return b.byMonth(&p, pays, dueOf)
+		return b.byMonth(&Payments{account: account, regular: regular}, pays, dueOf)
 	}
-	for _, row := range pays {
-		p.moves = append(p.moves, move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date), in: b.Stated(row), pay: b.Stated(row)})
-	}
-	p.first = p.moves[0].day
-	if !b.Confirmed.IsZero() && !b.confirmedAfter(pays[0]) {
-		// What was due before somebody said what is owed is done with. Nobody knows it of that day itself.
-		p.knownFrom = bills.NextDue(account.DueDayOfMonth, b.Confirmed)
-		p.settled = func(due time.Time) (bool, error) { return due.Before(p.knownFrom), nil }
-	}
+	p := b.payments(account, pays)
+	p.regular = regular
 	alloc, err := p.allocate()
 	if err != nil {
 		return nil, err
@@ -302,6 +308,38 @@ func (b *Book) give(account domain.Account, pays []domain.Transaction, dueOf fun
 	}
 	slices.SortFunc(out, func(x, y dueShare) int { return x.due.Compare(y.due) })
 	return out, nil
+}
+
+// payments are the payments of the loan with the due dates that they can be for: those that the household is asked for.
+func (b *Book) payments(account domain.Account, pays []domain.Transaction) *Payments {
+	p := &Payments{account: account, onlyOwn: true}
+	for _, row := range pays {
+		p.moves = append(p.moves, move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date), in: b.Stated(row), pay: b.Stated(row)})
+	}
+	p.first = p.moves[0].day
+	if b.home != nil {
+		b.home.asks(p, account, b.Rows)
+	}
+	if b.Confirmed.IsZero() || b.confirmedAfter(pays[0]) {
+		return p
+	}
+	// What was due before somebody said what is owed is done with. Nobody knows it of that day itself.
+	read := p.read
+	if read == nil {
+		read = p.alone
+	}
+	p.read = func(due time.Time) (month, error) {
+		m, err := read(due)
+		over := m.last().Before(b.Confirmed)
+		for i := range m.asks {
+			asks := &m.asks[i]
+			if asks.known = !over; over {
+				asks.marked, asks.on, asks.kept, asks.itself = true, time.Time{}, false, false
+			}
+		}
+		return m, err
+	}
+	return p
 }
 
 // once finds the due dates whose payment was regular once: it has its entry, and is less than what is saved now,
@@ -328,13 +366,17 @@ func (b *Book) once(account domain.Account, pays []domain.Transaction, entries [
 }
 
 // dueOf is the due date in whose days a payment falls.
-func (p *Payments) dueOf(row domain.Transaction) time.Time {
-	at := dateutil.CalendarDayUTC(row.Date)
-	due := bills.NextDue(p.account.DueDayOfMonth, at)
-	if at.Before(p.opens(due)) {
-		due = previous(p.account.DueDayOfMonth, due)
+func (p *Payments) dueOf(row domain.Transaction) (time.Time, error) {
+	at, day := dateutil.CalendarDayUTC(row.Date), p.account.DueDayOfMonth
+	due := p.next(bills.NextDue(day, at)) // a bill can begin the days of a month before the debt does
+	for range 3 {
+		begins, err := p.begins(due)
+		if err != nil || !at.Before(begins) {
+			return due, err
+		}
+		due = previous(day, due)
 	}
-	return due
+	return due, nil
 }
 
 // byMonth is shares for a loan without a payment day.

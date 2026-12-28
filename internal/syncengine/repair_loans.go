@@ -11,8 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -105,6 +109,35 @@ func (l loanSide) leftOut(month string, now time.Time) bool {
 	return paid && b.Find(repay.ShareID(repay.InterestPrefix, l.account.ID, payment.Date)) < 0
 }
 
+// payingHousehold is the household whose bills ask for the payments of a loan, so that taxes and insurance are booked for the
+// due date that a payment is for, as in the kernel. It is nil for a loan without them.
+func payingHousehold(ds *store.Dataset, loan domain.Account, now time.Time) (*repay.Household, error) {
+	if !repay.HasIncluded(loan) {
+		return nil, nil
+	}
+	byID := make(map[string]domain.Transaction, len(ds.Transactions))
+	rows := map[string][]domain.Transaction{}
+	for _, row := range ds.Transactions {
+		byID[row.ID] = row
+		rows[row.AccountID] = append(rows[row.AccountID], row)
+	}
+	dates, err := kernelread.DueDatesOf(ds.KV[bills.PaidKey], ds.TxnLinks, func(key string) (bool, error) {
+		_, booked := ds.KV[key]
+		return booked, nil
+	}, func(id string) (domain.Transaction, bool, error) {
+		row, there := byID[id]
+		return row, there, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	home := repay.Household{Accounts: slices.DeleteFunc(slices.Clone(ds.Accounts), func(a domain.Account) bool { return a.Archived }),
+		Items: cancelwatch.Mark(ds.Recurring, ds.SubscriptionCancellations), Rates: kernelread.Rates(ds.Settings),
+		Rows: func(accountID string) []domain.Transaction { return rows[accountID] }, Today: dateutil.CalendarDayUTC(now), Now: now, Dealt: dates.Settled,
+		DealtOn: func(billID string, due time.Time) (time.Time, error) { return dates.SettledOn(billID, due, now) }}
+	return &home, nil
+}
+
 // repairLoans works out the interest, taxes and insurance of loans anew after the payments of both sides came
 // together, by the rules of repay.Book, as internal/kernel/loans does for a command. What is missing for a payment is
 // booked, what belongs to none goes, and the interest of a month counts what the other side paid before it.
@@ -125,6 +158,11 @@ func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]st
 		if len(touched) == 0 && (complete || len(compared) == 0) {
 			continue
 		}
+		home, err := payingHousehold(ds, account, now)
+		if err != nil {
+			return nil, fmt.Errorf("syncengine: bills of loan %s: %w", id, err)
+		}
+		b.AskedBy(home)
 		save := func(prefix string, booked []repay.Booked, err error) error {
 			for _, one := range booked {
 				if err != nil {

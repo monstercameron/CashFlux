@@ -203,6 +203,9 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 	return out, nil
 }
 
+// adds is what the first payment adds to a debt, when it does not cover the taxes and insurance in it.
+func adds(d kernelread.PlannedDebt) int64 { return d.Terms.Ahead - d.Ahead }
+
 // next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month in which nothing is
 // left to pay is passed over.
 func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
@@ -210,7 +213,7 @@ func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
 	for i, row := range now.rows[d.Account.ID] {
 		includes := kernelread.Includes(d.Account)
 		if i == 0 {
-			includes = d.Terms.Includes - (d.Terms.Ahead - d.Ahead) // what the payment is enough for
+			includes = d.Terms.Includes - adds(d)
 		}
 		if row.Paid > 0 || includes > 0 {
 			out.Amount.Amount, out.Includes.Amount = row.Paid, includes
@@ -218,14 +221,11 @@ func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
 				out.Day = clockOf(d).at(i + 1)
 			}
 			if i == 0 {
-				first := d.Terms.Opened(row.Paid, row.Interest, row.Left)[0]
-				if out.Amount.Amount = first.Paid; len(d.Terms.Lines) > 0 {
-					out.Day = first.Day
+				first, whole := d.Terms.Opened(row.Paid-adds(d), row.Interest, row.Left)[0], d.Terms.Includes
+				if len(d.Terms.Lines) > 0 {
+					out.Day, whole = first.Day, d.Terms.Lines[0].Includes
 				}
-				if len(d.Terms.Lines) > 1 {
-					short := max(0, -first.Paid)
-					out.Amount.Amount, out.Includes.Amount = max(0, first.Paid), d.Terms.Lines[0].Includes-short // what it is enough for
-				}
+				out.Amount.Amount, out.Includes.Amount = max(0, first.Paid), whole-max(0, -first.Paid) // what the payment is enough for
 			}
 			if d.Account.Type.IsRevolving() && row.Paid <= row.Least { // the interest that is still to come is no part of what is due now
 				out.Amount.Amount = min(out.Amount.Amount, d.Terms.Owed)

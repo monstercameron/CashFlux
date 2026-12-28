@@ -19,6 +19,9 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	earliest := scope.From
 	b.lowered = nil
 	before := b.Before(changes)
+	if scope.Was != nil { // its bills were others: a booking marks a due date and moves the bill on
+		before.home = scope.Was.home
+	}
 	for _, c := range changes {
 		was, is := before.IsPayment(c.Before), b.IsPayment(c.After)
 		if was && is && b.Stated(*c.After) < b.Stated(*c.Before) {
@@ -92,11 +95,20 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	return done, nil
 }
 
-// withEntries is paidDues, where a due date whose payment moved to another month still has the entry that it had. It
-// also returns the entries that belong to a due date.
+// withEntries is paidDues, where a due date still has the entry that it had, also when its payment moved to another month
+// or another due date was completed on the same day. It also returns the entries that belong to a due date.
 func (b *Book) withEntries(past map[dueKey]paidDue) (paid []paidDue, taken map[string]bool, err error) {
 	if paid, err = b.paidDues(); err != nil {
 		return nil, nil, err
+	}
+	for i := range paid {
+		had := past[paid[i].dueKey].entry
+		if had == "" || had == paid[i].entry {
+			continue
+		}
+		if j := slices.IndexFunc(paid, func(p paidDue) bool { return p.entry == had }); j >= 0 && past[paid[j].dueKey].entry != had && sameDay(paid[i].by, paid[j].by) {
+			paid[i].entry, paid[j].entry = had, paid[i].entry
+		}
 	}
 	taken = map[string]bool{}
 	for _, p := range paid {
@@ -224,7 +236,7 @@ func (b *Book) chargedIncluded(paid paidDue, part int64) bool {
 func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transaction) ([]Booked, error) {
 	had := map[string]bool{}
 	for _, rows := range sides {
-		side := Book{Account: b.Account, Confirmed: b.Confirmed, convention: b.convention}
+		side := Book{Account: b.Account, Confirmed: b.Confirmed, convention: b.convention, home: b.home}
 		for _, row := range rows {
 			if row.AccountID == b.Account.ID {
 				side.Rows = append(side.Rows, row)

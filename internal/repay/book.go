@@ -43,6 +43,8 @@ type Book struct {
 	// Confirmed is the day somebody last said what is owed, or zero.
 	Confirmed  time.Time
 	convention reconcile.Convention
+	// home is the household whose bills pay the loan, or nil. See AskedBy.
+	home *Household
 	// lowered are the payments that a change made smaller.
 	lowered map[string]bool
 }
@@ -64,6 +66,13 @@ func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *
 			b.Rows = append(b.Rows, row)
 		}
 	}
+	return b
+}
+
+// AskedBy tells the book which bills ask for the payments of the loan, so that taxes and insurance are booked for the due
+// date that a payment is for on every page (Payments.allocate). Without it the loan is taken to have no bill.
+func (b *Book) AskedBy(h *Household) *Book {
+	b.home = h
 	return b
 }
 

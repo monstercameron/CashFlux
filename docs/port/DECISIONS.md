@@ -170,6 +170,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   payment always has one, for people who pay once a month on any day, unless its due date was paid with the second payment of the month before: then the
   later one is something extra, and the entry stays where it was booked. The entry follows its payments: an edited, moved or removed part takes it along or
   back, on two devices as well, and one that a person deleted does not come back.
+- **Taxes and insurance are booked for the due date that the payment pays** (`repay.Book.AskedBy`): the book of a loan asks the same function as the pages,
+  `Payments.allocate`, with the bills of the household, also in a preview, in the comparison of duplicates and when two devices combine. A due date has its
+  payment when it got what is saved for the loan, or all that the bills ask for that stand for it. What was booked before a command is read with the bills
+  of before it. A bill that changes later moves no entry by itself.
 - **The next payment of a debt is the first line that Bills has for it** (`repay.Household.Begin`, the one function, for Loans, Debt and the plan; `LoanPages.lean` and
   `Debt.lean`): what is left of the oldest open due date of all its bills, late or not, on the day on which it is due, also when somebody put it on another
   one. All that is open in the calendar month in which it is paid comes with it, each due date with its own amount, because interest is booked once in a

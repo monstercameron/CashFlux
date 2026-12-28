@@ -40,7 +40,7 @@ type termsHome struct {
 	billed int64
 	sent   []sentPayment
 	// other says that the entries can be others than those of a household with the same payments: the app booked
-	// some for the bill, or the payment of the loan was another one before.
+	// some for the bill or moved it on, or the payment of the loan was another one before.
 	other bool
 }
 
@@ -258,7 +258,8 @@ func (h *termsHome) step() kernel.Receipt {
 		rows := len(h.rows())
 		posted, err := h.h.Recurring.PostDue(ctx)
 		h.must(err)
-		h.other = h.other || len(h.rows()) != rows
+		// Also when it only moved the bill on, past due dates for which nothing was left: the bill of now says nothing of them.
+		h.other = h.other || len(h.rows()) != rows || len(posted.Changes) > 0
 		return posted.Receipt
 	}
 	p := sentPayment{fmt.Sprintf("t%02d", h.made), today, h.size()}
@@ -435,20 +436,39 @@ func (h *termsHome) dealtWith(today time.Time) {
 	}
 }
 
-// replay enters the payments as they are now, in order, for a loan with the terms of now, and compares the entries.
+// replay enters the payments as they are now, in order, for a loan with the terms and the bill of now, and compares the
+// entries. The bill says which due dates were open, so it says as well for which one a payment has taxes.
 func (h *termsHome) replay() {
 	h.t.Helper()
 	loan, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Account, error) { return kernel.Require(r, kernel.Accounts, "loan") })
 	h.must(err)
+	var bill domain.Recurring
+	if h.bill {
+		bill, err = kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Recurring, error) { return kernel.Require(r, kernel.Recurring, "bill") })
+		h.must(err)
+	}
 	other := newLoanHome(h.t, h.seed)
 	other.now = h.now
 	h.must(other.change(func(tx *kernel.Tx) error {
-		if _, err := kernel.Delete(tx, kernel.Recurring, "bill"); err != nil {
+		var err error
+		if h.bill {
+			err = kernel.Put(tx, kernel.Recurring, bill)
+		} else {
+			_, err = kernel.Delete(tx, kernel.Recurring, "bill")
+		}
+		if err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Accounts, loan)
 	}))
-	h.must(other.change(func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Accounts, loan) })) // with its own past payments
+	h.must(other.change(func(tx *kernel.Tx) error { // with their own past payments and amounts
+		if h.bill {
+			if err := kernel.Put(tx, kernel.Recurring, bill); err != nil {
+				return err
+			}
+		}
+		return kernel.Put(tx, kernel.Accounts, loan)
+	}))
 	list := slices.Clone(h.sent)
 	slices.SortStableFunc(list, func(x, y sentPayment) int { return x.day.Compare(y.day) })
 	for _, p := range list {
