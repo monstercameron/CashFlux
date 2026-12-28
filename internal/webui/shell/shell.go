@@ -238,6 +238,8 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx), barStyle.Sheet()}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
 			return h.Div(barEndStyle.Sheet(), design.BarEndWidth(ctx),
+				// First, because it is known last and as wide as a name: here it moves no other button.
+				who.button(ctx),
 				// On phones the bottom bar has this button.
 				h.If(func(t *rx.Track) bool { return !wide(t) && !phone(t) }, func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
@@ -246,7 +248,6 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 					})
 				}),
 				find.button(ctx, wide),
-				who.button(ctx),
 				news.button(ctx),
 			)
 		},

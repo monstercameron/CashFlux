@@ -383,3 +383,13 @@ func TestPersonRowsKeepStatusAndActionInline(t *testing.T) {
 		t.Errorf("divided lock row count = %d, want 1", got)
 	}
 }
+
+// Who is using the app is read after the bar is drawn, and a name is as wide as it is. To the right of
+// Search it pushed that away while somebody reached for it.
+func TestTheNameOfThePersonMovesNoOtherButton(t *testing.T) {
+	s, _ := frame(t, nil, ana, ben)
+	s.WaitFor("the person", func() bool { return len(s.QueryAll("#person")) == 1 })
+	if html := s.HTML(); strings.Index(html, `id="person"`) > strings.Index(html, `id="find"`) {
+		t.Error("the button with the person stands after Search")
+	}
+}
