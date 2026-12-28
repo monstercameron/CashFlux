@@ -479,7 +479,7 @@ func TestPauseFromTheDrawer(t *testing.T) {
 
 func TestMinimumPayment(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()...), "/recurring?open=card")
-	s.WaitFor("the answer", has(s, "At least $35 is due on Sapphire Card by Apr 5."))
+	s.WaitFor("the answer", has(s, "At least $35 on Sapphire Card is due Apr 5."))
 	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?amount=35.00&open=transfer&to=card" {
 		t.Errorf("Pay leads to %q", href)
 	}

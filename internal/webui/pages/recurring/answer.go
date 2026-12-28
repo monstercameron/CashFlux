@@ -100,10 +100,7 @@ func (p *page) lateAttention(ctx context.Context, s sheet, due recurring.Due) de
 	out := design.Attention{
 		ID:   "late-" + keyOf(due),
 		Tone: design.Bad,
-		Text: design.Say("web.recurring.need.late",
-			design.Word("name", due.Name),
-			design.Word("amount", size(due.Amount)),
-			design.Word("day", design.Day(ctx, due.Day, s.Today))),
+		Text: design.LateSentence(ctx, design.LatePayment{BillID: due.BillID, Name: due.Name, ToDebt: due.ItemID == "", Day: due.Day, Amount: due.Amount.Abs()}, s.Today),
 	}
 	if s.CanEdit && due.Way != "" {
 		action := p.payAction(ctx, due)

@@ -280,7 +280,7 @@ func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 		Actions: []widgets.Action{{ID: "account", Label: kit.Msg("web.recurring.item.openAccount"), Href: "/accounts?" + url.Values{design.OpenKey: {d.ID}}.Encode()}},
 	}
 	if due := d.Bill; due != nil {
-		o.Answer = rx.Const([]design.Sentence{design.Say("web.recurring.item.minimum", design.Figure("amount", size(due.Amount), design.Plain),
+		o.Answer = rx.Const([]design.Sentence{design.Say(design.Passed("web.recurring.item.minimum", due.Day, s.Today), design.Figure("amount", size(due.Amount), design.Plain),
 			design.Word("debt", due.Name), design.Word("day", design.Day(ctx, due.Day, s.Today)))})
 		if s.CanEdit {
 			main := p.payAction(ctx, *due)

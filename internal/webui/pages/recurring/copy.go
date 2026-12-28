@@ -83,7 +83,6 @@ var pageWords = map[string]string{
 	"web.recurring.link.help":        "What could help",
 	"web.recurring.viewer":           "You can look at bills here, but not change them.",
 	"web.recurring.link.pay":         "Add your pay",
-	"web.recurring.need.late":        "{name} of {amount} was due {day}.",
 	"web.recurring.need.absent":      "{name} of {amount} was due {day} and has not come in yet.",
 	"web.recurring.need.charging":    "{name} has charged {amount} since you cancelled it {day}.",
 	"web.recurring.need.cardOffer":   "{name} was paid only with {card}. Mark it on {card} so it is not taken off your cash.",

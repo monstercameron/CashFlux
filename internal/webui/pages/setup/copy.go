@@ -47,7 +47,6 @@ var Copy = i18n.Catalog{
 		"web.setup.spend.asideShort":       "Your bills until {day} need {amount} of the money you set aside for goals.",
 		"web.setup.spend.short":            "You are {amount} short until {day}.",
 		"web.setup.spend.today":            "the end of today",
-		"web.setup.spend.after":            "{name} of {amount} is due {day}.",
 
 		"web.setup.accounts":              "Accounts",
 		"web.setup.accounts.ask":          "What is in the account you pay from? That is enough for a first answer.",

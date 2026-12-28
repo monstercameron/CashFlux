@@ -45,12 +45,9 @@ func PayLate(late LatePayment) string {
 // LateAttention says that a payment is late and leads to where it is paid. Whoever may not pay it sees it on Bills.
 // prefix keeps the ids of a drawer apart from those of the page below it.
 func LateAttention(ctx context.Context, late LatePayment, today time.Time, canEdit bool, prefix string) Attention {
-	id, said := prefix+"late-"+late.BillID, "web.late.debt"
-	if !late.ToDebt {
-		said = "web.late.payment"
-	}
+	id := prefix + "late-" + late.BillID
 	out := Attention{ID: id, Tone: Bad,
-		Text:   Say(said, Word("name", late.Name), Word("amount", AmountText(late.Amount)), Word("day", Day(ctx, late.Day, today))),
+		Text:   LateSentence(ctx, late, today),
 		Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.late.pay"), Href: PayLate(late)}}
 	if !late.ToDebt {
 		out.Action.Label = kit.Msg("web.late.record")
@@ -60,6 +57,33 @@ func LateAttention(ctx context.Context, late LatePayment, today time.Time, canEd
 	}
 	out.ActionLabel = labelFor(ctx, out.Action.Label, late.Name)
 	return out
+}
+
+// Passed returns the key of a text about a day, and the one for a day that lies in the past when it does: nothing is due
+// on a day that is over.
+func Passed(key string, day, today time.Time) string {
+	if day.Before(today) {
+		return key + ".passed"
+	}
+	return key
+}
+
+// LateSentence says that a payment is late. A payment on a debt is named by its amount: the debt itself was not due.
+func LateSentence(ctx context.Context, late LatePayment, today time.Time) Sentence {
+	said := "web.late.payment"
+	if late.ToDebt {
+		said = "web.late.debt"
+	}
+	return Say(said, Word("name", late.Name), Word("amount", AmountText(late.Amount)), Word("day", Day(ctx, late.Day, today)))
+}
+
+// DueSentence says it of a payment whose day is today or ahead.
+func DueSentence(ctx context.Context, due LatePayment, today time.Time) Sentence {
+	said := "web.due.payment"
+	if due.ToDebt {
+		said = "web.due.debt"
+	}
+	return Say(said, Word("name", due.Name), Word("amount", AmountText(due.Amount)), Word("day", Day(ctx, due.Day, today)))
 }
 
 // LateFact says it on the row of the debt that waits for the payment.

@@ -675,7 +675,7 @@ func TestSetupNamesBillsDueAfterPeriodEnd(t *testing.T) {
 		Cash:  kernel.Total{Amount: money.New(185000, "USD")},
 		Left:  kernel.Total{Amount: money.New(185000, "USD")},
 		After: &dashboard.ComingAfter{
-			First: dashboard.Bill{Name: "Rent", Amount: money.New(90000, "USD"), Due: jan1},
+			First: dashboard.Bill{ID: "recurring:rent", RecurringID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Due: jan1},
 			Count: 1,
 			Total: kernel.Total{Amount: money.New(90000, "USD")},
 		},

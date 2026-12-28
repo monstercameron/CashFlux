@@ -142,6 +142,10 @@ func needID(need dashboard.Need) string {
 	return "need-" + string(need.Kind) + "-" + id
 }
 
+func paymentOf(need dashboard.Need) design.LatePayment {
+	return design.LatePayment{BillID: need.RecordID, Name: need.Name, ToDebt: need.ToDebt, Day: need.Day, Amount: need.Amount}
+}
+
 func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence {
 	name, amount := design.Word("name", design.BudgetName(ctx, need.RecordID, need.Name)), design.Word("amount", design.AmountText(need.Amount))
 	day := design.Word("day", "")
@@ -163,9 +167,9 @@ func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence
 	case dashboard.NeedNear:
 		return design.SayCount("web.dashboard.need.near", need.DaysLeft, name, amount)
 	case dashboard.NeedBillLate:
-		return design.Say("web.dashboard.need.billLate", name, amount, day)
+		return design.LateSentence(ctx, paymentOf(need), s.Today)
 	case dashboard.NeedBill:
-		return design.Say("web.dashboard.need.bill", name, amount, day)
+		return design.DueSentence(ctx, paymentOf(need), s.Today)
 	case dashboard.NeedIncome:
 		switch {
 		case need.Count == 1:

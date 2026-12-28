@@ -135,12 +135,11 @@ func (g *guide) spendingNote(ctx context.Context, t *rx.Track, page setup.Page, 
 }
 
 func afterPeriod(ctx context.Context, after dashboard.ComingAfter, today time.Time) design.Sentence {
+	if first := after.First; after.Count == 1 {
+		return design.DueSentence(ctx, design.LatePayment{BillID: first.ID, Name: first.Name, ToDebt: first.RecurringID == "", Day: first.Due, Amount: first.Amount}, today)
+	}
 	day := design.Word("day", design.Day(ctx, after.First.Due, today))
 	name := design.Word("name", after.First.Name)
-	if after.Count == 1 {
-		return design.Say("web.setup.spend.after", name,
-			design.Word("amount", design.AmountText(after.First.Amount)), day)
-	}
 	return design.SayCount("web.setup.spend.afterMany", after.Count-1, name,
 		design.Word("amount", design.AmountText(after.Total.Amount)), day)
 }
