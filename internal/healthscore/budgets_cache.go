@@ -18,9 +18,7 @@ type budgetPlan struct {
 	cats []domain.Category
 	// smoothed holds only active negative smoothing bills tracked by budget.
 	smoothed []domain.Recurring
-	// recurring holds all active negative recurring bills tracked by budget (smoothing and transfer-matchable).
-	recurring []domain.Recurring
-	// hasBills is true when recurring contains a non-smoothing bill that may be paid by transfer.
+	// hasBills is true when budget tracks a non-smoothing bill that may be paid by transfer.
 	hasBills bool
 	// byMonth holds only transactions in records.byMonth that can match budget (nil when smoothing
 	// items exist or records.byMonth is absent).
@@ -35,20 +33,20 @@ type seriesBudgets struct {
 // limits reports whether a budget limits spending.
 func limits(b domain.Budget) bool { return !b.TrackingOnly && !b.IsSaving() }
 
+// activeBills are the bills that are paid, also those that no budget tracks: they share the payments of a debt with the others.
 func activeBills(all []domain.Recurring) []domain.Recurring {
 	var out []domain.Recurring
 	for _, r := range all {
-		if r.Active() && r.Amount.IsNegative() && r.CategoryID != "" {
+		if r.Active() && r.Amount.IsNegative() {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-func recurringFor(b domain.Budget, covers map[string]bool, bills []domain.Recurring) (smoothed, all []domain.Recurring, hasBills bool) {
+func recurringFor(b domain.Budget, covers map[string]bool, bills []domain.Recurring) (smoothed []domain.Recurring, hasBills bool) {
 	for _, r := range bills {
 		if b.TracksCategory(r.CategoryID) || covers[r.CategoryID] {
-			all = append(all, r)
 			if r.Smooths() {
 				smoothed = append(smoothed, r)
 			} else {
@@ -56,7 +54,7 @@ func recurringFor(b domain.Budget, covers map[string]bool, bills []domain.Recurr
 			}
 		}
 	}
-	return smoothed, all, hasBills
+	return smoothed, hasBills
 }
 
 func isOutgoingTransfer(t *domain.Transaction) bool {
@@ -103,7 +101,7 @@ func buildSeriesBudgets(records Records) *seriesBudgets {
 				plan.cats = append(plan.cats, c)
 			}
 		}
-		plan.smoothed, plan.recurring, plan.hasBills = recurringFor(b, covers, bills)
+		plan.smoothed, plan.hasBills = recurringFor(b, covers, bills)
 		sb.plans = append(sb.plans, plan)
 	}
 	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.Smooths) {

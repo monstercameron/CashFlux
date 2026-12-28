@@ -44,7 +44,7 @@ func planOf(budget domain.Budget, view budgeting.ViewInput) budgetPlan {
 	plan := budgetPlan{budget: budget, cats: view.Categories}
 	if len(view.Recurring) > 0 {
 		covers := categorytree.DescendantsOfAll(view.Categories, budget.TrackedCategoryIDs())
-		plan.smoothed, plan.recurring, plan.hasBills = recurringFor(budget, covers, view.Recurring)
+		plan.smoothed, plan.hasBills = recurringFor(budget, covers, view.Recurring)
 	}
 	return plan
 }
@@ -72,7 +72,7 @@ func (l budgetLook) judge(plan budgetPlan) {
 		return budgeting.EarlierIn(l.records.Between(start, end))(start, end, keep)
 	}
 	if plan.hasBills && l.shared.transferredOut(from, to, rows) {
-		in.Recurring = plan.recurring
+		in.Recurring = l.records.View.Recurring // all of them: a transfer to a debt pays one of its bills, and that can be in another budget
 	}
 	kept := budgeting.EvaluateViewBudget(budget, in)
 	switch {
