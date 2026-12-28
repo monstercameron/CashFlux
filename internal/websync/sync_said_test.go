@@ -7,6 +7,7 @@ package websync_test
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 func homeSaysHeld(account string, minor int64, day time.Time) homeDo {
@@ -76,5 +79,43 @@ func TestTwoDevicesKeepABalanceThatWasSaid(t *testing.T) {
 				r.saidHolds("without tea", "spare", 494_00, said.AddDate(0, 0, -1))
 			})
 		}
+	}
+}
+
+// A household of an earlier version has two corrections on one day. One device says the balance of another day, and
+// takes that back once both know of it. Both devices then have exactly what they had, and after putting it back
+// what they had with it.
+func TestTwoDevicesUndoWhatWasSaidExactly(t *testing.T) {
+	for _, order := range homeOrders {
+		homeStory(t, fmt.Sprint(order), max(2, len(order)), func(r *homeRun) {
+			old, said := r.first.AddDate(0, 0, -1), r.first
+			for i, minor := range []int64{862_30, 447_47} {
+				row, _ := provisional.New(fmt.Sprint("old", i), "spare", "", 0, minor, "USD", old, old)
+				for _, d := range r.devs {
+					if err := d.app.Store().PutTransaction(row); err != nil {
+						r.t.Fatal(err)
+					}
+				}
+			}
+			r.meet(order...)
+			r.meet(order...)
+			before := r.devs[0].data()
+			set := r.must(0, "says the balance", homeSaysHeld("spare", 300_00, said))
+			r.meet(order...)
+			r.meet(order...)
+			with := r.devs[0].data()
+			for _, want := range []store.Dataset{before, with, before} {
+				r.day++
+				r.undoOnActivity(0, set)
+				r.meet(order...)
+				r.meet(order...)
+				for i, d := range r.devs {
+					got := d.data()
+					if !reflect.DeepEqual(got.Transactions, want.Transactions) || !reflect.DeepEqual(got.Accounts, want.Accounts) {
+						r.t.Errorf("device %c has\n%v\n%v\nwant\n%v\n%v", 'a'+i, got.Transactions, got.Accounts, want.Transactions, want.Accounts)
+					}
+				}
+			}
+		})
 	}
 }

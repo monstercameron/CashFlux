@@ -126,14 +126,32 @@ func Hold(account domain.Account, said []domain.SaidBalance, rows []domain.Trans
 		if err != nil {
 			return nil, fmt.Errorf("provisional: hold the balance of %s on %s: %w", account.ID, day.Format(time.DateOnly), err)
 		}
-		if change := settled(account, s, corrections[day], amount); change != (Correction{}) {
+		there := corrections[day]
+		// Two devices with an earlier version could leave several on one day. While they are right together they stay: an
+		// Undo brings them back, and they have to be what they were.
+		if len(there) > 1 && sumsTo(there, money.New(amount, account.Currency)) {
+			continue
+		}
+		if change := settled(account, s, there, amount); change != (Correction{}) {
 			out = append(out, change)
 		}
-		for i := 1; i < len(corrections[day]); i++ { // two devices with an earlier version could leave several
-			out = append(out, Correction{Before: &corrections[day][i]})
+		for i := range there[min(1, len(there)):] {
+			out = append(out, Correction{Before: &there[i+1]})
 		}
 	}
 	return out, nil
+}
+
+// sumsTo reports whether corrections come to an amount together.
+func sumsTo(rows []domain.Transaction, want money.Money) bool {
+	sum := money.Zero(want.Currency)
+	for _, row := range rows {
+		var err error
+		if sum, err = sum.Add(row.Amount); err != nil {
+			return false
+		}
+	}
+	return sum == want
 }
 
 // missing is what the correction of a day has to be. booked is what the earlier ones come to.
