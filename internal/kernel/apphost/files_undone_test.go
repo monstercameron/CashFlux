@@ -299,3 +299,24 @@ func TestUndoingAnImportLeavesNoHalfOfATransfer(t *testing.T) {
 	}
 	e.again(first.EntryID, before, e.stored())
 }
+
+// Taking an import back left a payment that somebody had changed. It belongs to no file then, also after the take-back was
+// undone and done again, whatever a file that was added in between says.
+func TestDoingATakeBackAgainLeavesAKeptPaymentAlone(t *testing.T) {
+	e := joinHome(t)
+	e.imports("one", septFile)
+	e.rename("GYM", "Gym for two")
+	back, err := e.host.Documents.TakeBack(e.ctx, "one", documents.ChangedKeep)
+	e.done(back, err)
+	e.imports("two", laterFile)
+	kept := e.stored()
+
+	e.now = e.now.Add(time.Minute)
+	e.undoInActivity(back.EntryID)
+	e.again(back.EntryID, kept, e.stored())
+	e.undoInActivity(back.EntryID)
+	e.done(e.host.Documents.TakeBack(e.ctx, "two", documents.ChangedRemove))
+	if got, want := e.booked(), (map[string]string{"GYM": ""}); !reflect.DeepEqual(got, want) {
+		t.Errorf("%v is booked, want %v", got, want)
+	}
+}

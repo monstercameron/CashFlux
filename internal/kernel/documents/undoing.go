@@ -100,7 +100,8 @@ func endHalves(tx *kernel.Tx) error {
 }
 
 // had returns the transactions of this import before the Undo. One that somebody had deleted before this
-// import brought it again is not among them: the Undo deletes it again, whatever file has it.
+// import brought it again is not among them: the Undo deletes it again, whatever file has it. Neither is one that the
+// Undo leaves there without this import, as it was before.
 func (in *imported) had(tx *kernel.Tx) (map[string]domain.Transaction, error) {
 	own, deleted := map[string]domain.Transaction{}, kernelread.Gone(tx)
 	for _, l := range in.lines {
@@ -116,7 +117,11 @@ func (in *imported) had(tx *kernel.Tx) (map[string]domain.Transaction, error) {
 			if err != nil {
 				return nil, err
 			}
-			if there && !again && !in.passedOn(t) {
+			now, stays, err := kernel.Get(tx, kernel.Transactions, id)
+			if err != nil {
+				return nil, err
+			}
+			if there && !again && !in.passedOn(t) && (!stays || now.SourceDocID == in.ID) {
 				own[id] = t
 			}
 		}
