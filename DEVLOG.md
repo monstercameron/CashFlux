@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, existing proofs
+
+Models of loan taxes, of what is left of a bill, of workflows that wait for bills and of what an Undo may leave were
+tied to the code only by their comments. Walks through them in Go tests found one fault, 36 of 2,197 cases of taxes,
+brought in the same morning.
+
+A walk that chooses its cases to fit the code proves nothing about the others: the lender's charge was always picked to
+match the app's own sum, which hid that it is compared with several months at once.
+
 ## 2026-12-28: round 8, missing proofs, and which months of a loan are open
 
 Five Lean models were added. The code agreed with four of them at once; the fifth, typed days, found "june 31st" and
