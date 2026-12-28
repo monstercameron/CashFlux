@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"path"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -215,7 +213,6 @@ type Fixture struct {
 
 	broken map[integrity.Check]string
 	unread string
-	area   string
 }
 
 // New returns a Fixture for the household's owner at Now. Options add hooks and observers.
@@ -237,10 +234,6 @@ func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture {
 		tb.Fatalf("new kernel: %v", err)
 	}
 	f.Kernel = k
-	if _, file, _, ok := runtime.Caller(1); ok {
-		folder := path.Dir(file)
-		f.area = path.Join(path.Base(path.Dir(folder)), path.Base(folder))
-	}
 	tb.Cleanup(func() { f.checkBooks(tb) })
 	return f
 }
@@ -269,16 +262,13 @@ var waiting = map[string]bool{
 	"TestChecksGoBankByBank":    true, // accounts/page_test.go
 }
 
-// waitingAreas are the folders in which every test waits like that.
-var waitingAreas = map[string]bool{}
-
 func (f *Fixture) checkBooks(tb testing.TB) {
 	tb.Helper()
 	if tb.Skipped() {
 		return
 	}
 	report := tb.Errorf
-	if name, _, _ := strings.Cut(tb.Name(), "/"); waiting[name] || waitingAreas[f.area] {
+	if name, _, _ := strings.Cut(tb.Name(), "/"); waiting[name] {
 		report = tb.Logf
 	}
 	// The context of the test has ended.

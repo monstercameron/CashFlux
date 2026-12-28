@@ -56,7 +56,6 @@ Identity*Identity
 
 brokenmap[integrity.Check]string
 unreadstring
-areastring
 }
 type Identity struct {
 musync.Mutex
