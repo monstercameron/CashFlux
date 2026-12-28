@@ -381,13 +381,13 @@ func TestLoanPageYearsMatchTheProvedModel(t *testing.T) {
 		if !strings.HasPrefix(line, "0\t") {
 			continue
 		}
-		f := parseBookingInts(t, line, 17)
+		f := parseBookingInts(t, line, 18)
 		cur := curByID(f[1])
 		owed, aprBps, payment, extra := f[2], f[3], f[4], f[5]
-		workedOut, leftTerm, passed, dueDay := f[6] == 1, int(f[7]), f[8], int(f[9])
-		wantInt, wantPaid, wantClears, wantYears := f[11], f[12], f[14] == 1, int(f[16])
-		// Check clearing, no-passed, no-extra schedules through the real loans.API.Page!
-		if !wantClears || passed != 0 || extra != 0 || checked >= 15 {
+		workedOut, leftTerm, regular, dueDay := f[6] == 1, int(f[7]), f[8] == 0 && f[9] == 0, int(f[10])
+		wantInt, wantPaid, wantClears, wantYears := f[12], f[13], f[15] == 1, int(f[17])
+		// Check clearing, regular, no-extra schedules through the real loans.API.Page!
+		if !wantClears || !regular || extra != 0 || checked >= 15 {
 			continue
 		}
 		checked++

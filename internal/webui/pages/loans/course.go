@@ -81,6 +81,8 @@ func message(ctx context.Context, l loans.Loan, stop loans.Stop) string {
 	switch {
 	case next == nil:
 		return i18n.T(ctx, "web.loans.course.left")
+	case next.Interest.IsZero() && next.Includes.IsPositive(), next.Interest.Amount > next.Payment.Amount:
+		return i18n.T(ctx, "web.loans.course.left")
 	case next.Interest.IsZero():
 		return i18n.T(ctx, "web.loans.course.free")
 	}
@@ -102,6 +104,10 @@ func nextPayment(ctx context.Context, p loans.Page, l loans.Loan) []design.Sente
 	if next == nil || l.State != loans.Ends {
 		return nil
 	}
-	return []design.Sentence{design.Say("web.loans.course.next", design.Word("payment", design.AmountText(next.Payment)),
-		design.Word("day", design.Day(ctx, next.Day, p.Today)), design.Word("principal", design.AmountText(next.Principal)))}
+	payment := design.Word("payment", design.AmountText(money.New(next.Payment.Amount+next.Includes.Amount, next.Payment.Currency)))
+	day := design.Word("day", design.Day(ctx, next.Day, p.Today))
+	if !next.Principal.IsPositive() {
+		return []design.Sentence{design.Say("web.loans.course.next.none", payment, day)}
+	}
+	return []design.Sentence{design.Say("web.loans.course.next", payment, day, design.Word("principal", design.AmountText(next.Principal)))}
 }

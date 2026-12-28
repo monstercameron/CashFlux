@@ -305,10 +305,12 @@ type Year struct {
 	Months         []Month
 }
 
-// Month is one payment. Payment is Interest and Principal together, without taxes and insurance.
+// Month is one payment. Payment is Interest and Principal together, without taxes and insurance. For the next
+// payment Includes is what is booked for those, so that Payment and Includes are what is left to pay by Day. It is
+// zero in the months of a schedule.
 type Month struct {
-	Day                                time.Time
-	Payment, Interest, Principal, Left money.Money
+	Day                                          time.Time
+	Payment, Includes, Interest, Principal, Left money.Money
 }
 
 // LastReason says why the last payment of a loan is not the same as the others.

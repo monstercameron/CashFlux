@@ -101,20 +101,27 @@ func (b *Book) Charged(day time.Time, stated int64) bool {
 // Interest is what was owed before a payment for the whole months since the one before it, or since
 // the debt was confirmed, and for one month at least. An unknown rate gives none.
 func (b *Book) Interest(payment domain.Transaction) (int64, error) {
-	day := dateutil.CalendarDayUTC(payment.Date)
+	owed, apr, months, err := b.charge(dateutil.CalendarDayUTC(payment.Date))
+	if err != nil || apr <= 0 {
+		return 0, err
+	}
+	return Interest(owed, apr, months)
+}
+
+// charge returns what the interest of a payment on a day is worked out from. The rate is zero when nobody knows it.
+func (b *Book) charge(day time.Time) (owed int64, apr float64, months int, err error) { // float: the rate as the account stores it
 	apr, known := b.Account.RateAPROn(day)
 	if !known || apr <= 0 {
-		return 0, nil
+		return 0, 0, 0, nil
 	}
 	before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
 	if err != nil {
-		return 0, err
+		return 0, 0, 0, err
 	}
-	owed, err := money.Neg(reconcile.Stated(before.Amount, b.convention))
-	if err != nil {
-		return 0, err
+	if owed, err = money.Neg(reconcile.Stated(before.Amount, b.convention)); err != nil {
+		return 0, 0, 0, err
 	}
-	months := 1
+	months = 1
 	if since := b.since(day); !since.IsZero() {
 		months = max(1, Months(since, day))
 	}
@@ -122,7 +129,7 @@ func (b *Book) Interest(payment domain.Transaction) (int64, error) {
 	if months > 1 {
 		month, err := Interest(owed, apr, 1)
 		if err != nil {
-			return 0, err
+			return 0, 0, 0, err
 		}
 		for first, back := monthBefore(day), months-1; back > 0; first, back = monthBefore(first), back-1 {
 			if b.Charged(first, -month) {
@@ -130,7 +137,7 @@ func (b *Book) Interest(payment domain.Transaction) (int64, error) {
 			}
 		}
 	}
-	return Interest(owed, apr, months)
+	return owed, apr, months, nil
 }
 
 // since is the day of the last payment before a day, or the one on which the debt was confirmed when that

@@ -68,8 +68,8 @@ var wantedDifferences = []wantedDifference{
 	{
 		ID:     "W8",
 		Domain: "Debt Payoff",
-		Figure: "Multi-debt avalanche/snowball total interest with ahead payments, loan term, or escrow",
-		Reason: "Legacy payoff.BuildPlanChecked without repay terms omits payments already made toward the upcoming payment day (Ahead), remaining loan term, and escrow/tax stripping; the kernel (kernelread.PlannedDebts + repay.Of) includes all three to match lender amortization.",
+		Figure: "Multi-debt avalanche/snowball total interest with ahead payments, months without a payment, loan term, or escrow",
+		Reason: "Legacy payoff.BuildPlanChecked without repay terms omits payments already made toward the upcoming payment day (Ahead), the interest since the last payment (MoreMonths), remaining loan term, and escrow/tax stripping; the kernel (kernelread.PlannedDebts + repay.Household.Opening) includes them all to match lender amortization.",
 		Issue:  "#561, #698, #736",
 	},
 	{

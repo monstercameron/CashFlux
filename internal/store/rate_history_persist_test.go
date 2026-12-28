@@ -110,11 +110,11 @@ func TestOlderFileWithoutRateHistoryLoadsSameFigures(t *testing.T) {
 		MinPayment: money.New(1_800_00, "USD"), DueDayOfMonth: 5,
 	}
 	first := time.Date(2026, 2, 5, 0, 0, 0, 0, time.UTC)
-	gotTerms, gotSum, err := repay.OfSummary(acct, -300_000_00, 0, first, 5)
+	gotTerms, gotSum, err := repay.OfSummary(acct, -300_000_00, 0, repay.Open{Due: first, Day: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTerms, wantSum, err := repay.OfSummary(wantAcct, -300_000_00, 0, first, 5)
+	wantTerms, wantSum, err := repay.OfSummary(wantAcct, -300_000_00, 0, repay.Open{Due: first, Day: 5})
 	if err != nil {
 		t.Fatal(err)
 	}

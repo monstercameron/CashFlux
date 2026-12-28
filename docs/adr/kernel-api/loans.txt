@@ -191,7 +191,7 @@ Years[]Year
 }
 type Month struct {
 Daytime.Time
-Payment, Interest, Principal, Leftmoney.Money
+Payment, Includes, Interest, Principal, Leftmoney.Money
 }
 type NextRate struct {
 Ratemoney.Rate

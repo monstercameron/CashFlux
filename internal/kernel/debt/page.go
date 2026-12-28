@@ -206,13 +206,17 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 	return out, nil
 }
 
-// next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month whose
-// payment was made already is passed over.
+// next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month in which nothing is
+// left to pay is passed over.
 func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
-	out := Next{AccountID: d.Account.ID, Name: d.Account.Name, Amount: money.Zero(d.Account.Currency)}
+	out := Next{AccountID: d.Account.ID, Name: d.Account.Name, Amount: money.Zero(d.Account.Currency), Includes: money.Zero(d.Account.Currency)}
 	for i, row := range now.rows[d.Account.ID] {
-		if row.Paid > 0 {
-			out.Amount.Amount = row.Paid
+		includes := kernelread.Includes(d.Account)
+		if i == 0 {
+			includes = d.Terms.Includes - (d.Terms.Ahead - d.Ahead) // what the payment is enough for
+		}
+		if row.Paid > 0 || includes > 0 {
+			out.Amount.Amount, out.Includes.Amount = row.Paid, includes
 			if d.Account.DueDayOfMonth > 0 {
 				out.Day = clockOf(d).at(i + 1)
 			}

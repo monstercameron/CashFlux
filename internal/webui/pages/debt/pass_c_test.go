@@ -122,3 +122,10 @@ func TestSliderRefreshesValueTextWhenStopsChange(t *testing.T) {
 		return after != "" && after != before && strings.Contains(after, "1,300.00")
 	})
 }
+
+// The page named a mortgage payment without the taxes and insurance in it.
+func TestTheNextPaymentHasItsTaxes(t *testing.T) {
+	b := household(t)
+	taxed := detailOverride{books: b, edit: func(d *debt.Detail) { d.Next.Includes = usd(200_00) }}
+	says(t, b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(taxed), page.Copy), "$490 by Jan 5", "Taxes and insurance in it", "$200.00")
+}

@@ -40,7 +40,7 @@ type PlannedDebt struct {
 	Known bool
 	// Terms are those of the debt by itself, in the account's currency. Its Payment is the minimum.
 	Terms repay.Terms
-	// Ahead was already paid toward the next payment day, in the account's currency.
+	// Ahead was already paid toward the next payment, in the account's currency.
 	Ahead int64
 	// InBase is the debt in the base currency. It is only filled in for a debt in the plan.
 	InBase payoff.Debt
@@ -68,20 +68,7 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	debt := PlannedDebt{Account: account, Known: known}
 	if known {
 		var err error
-		if debt.Terms, err = d.Terms(account); err == nil && account.DueDayOfMonth > 0 {
-			// A month that was paid before it began is charged later, so the plan begins with it and what was paid for
-			// it. One that was paid in the month itself is charged already, and the plan begins with the one after. So it does
-			// when more than one was paid ahead: they are charged together with the next payment, as they are booked.
-			var next coming
-			if next, err = d.coming(account); err == nil && next.done {
-				if next.months > 0 && next.before == 0 {
-					stated, _ := d.Stated(account)
-					debt.Terms, _, err = repay.PassedSummary(d.asPaid(account), stated, Includes(account), next.last, next.day, 0)
-				} else {
-					debt.Terms, err = d.Coming(account)
-				}
-			}
-		}
+		debt.Terms, err = d.Terms(account)
 		if err != nil {
 			return PlannedDebt{}, fmt.Errorf("account %s: %w", account.ID, err)
 		}
@@ -108,17 +95,14 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	if debt.Outside != InPlan {
 		return debt, nil
 	}
-	if account.DueDayOfMonth > 0 {
-		var err error
-		if debt.Ahead, err = d.ahead(account, debt.Terms); err != nil {
-			return PlannedDebt{}, err
-		}
-	}
-	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later}
+	// What a first payment that is not enough for the taxes and insurance in it adds to the debt takes no money from it.
+	debt.Ahead = min(debt.Terms.Ahead, debt.Terms.Payment)
+	adds := debt.Terms.Ahead - debt.Ahead
+	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later, MoreMonths: debt.Terms.MoreMonths}
 	for _, amount := range []struct {
 		from int64
 		to   *int64
-	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {debt.Terms.Passed, &debt.InBase.Passed}} {
+	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {adds, &debt.InBase.Adds}} {
 		converted, err := d.Rates.Convert(money.New(amount.from, account.Currency), d.Rates.Base)
 		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
 			debt.Outside, debt.InBase = NoExchange, payoff.Debt{}
@@ -132,32 +116,6 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	// What is left of a debt after rounding to another currency may be nothing, but it is still owed.
 	debt.InBase.Balance, debt.InBase.MinPayment = max(1, debt.InBase.Balance), max(1, debt.InBase.MinPayment)
 	return debt, nil
-}
-
-// ahead is what was paid toward the first payment, so that what is left of it is still to be paid: nothing
-// when that payment day is done, however it was dealt with, and all of it when the app will book it.
-func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) {
-	payments, err := d.Payments(account)
-	if err != nil {
-		return 0, err
-	}
-	paid, err := payments.PaidToward(terms.First)
-	if err != nil {
-		return 0, err
-	}
-	done, err := d.Done(account, terms.First)
-	if err != nil {
-		return 0, err
-	}
-	includes := Includes(account)
-	toward := paid - includes
-	switch {
-	case done:
-		return max(toward, terms.Payment), nil
-	case toward >= terms.Payment:
-		return 0, nil
-	}
-	return max(0, toward), nil
 }
 
 // DebtPlan is the money beyond the minimums and which debt it goes to.

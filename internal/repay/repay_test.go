@@ -437,15 +437,15 @@ func TestPayoffPlanUsesCurrentAndFutureRateNotPast(t *testing.T) {
 	flat6 := loan(6, 1_800_00)
 
 	nov5 := day(2026, 11, 5)
-	gotPast, sumPast, err := OfSummary(pastChange, -296_616_25, 0, nov5, 5)
+	gotPast, sumPast, err := OfSummary(pastChange, -296_616_25, 0, Open{Due: nov5, Day: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want7, sum7, err := OfSummary(flat7, -296_616_25, 0, nov5, 5)
+	want7, sum7, err := OfSummary(flat7, -296_616_25, 0, Open{Due: nov5, Day: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sum6, err := OfSummary(flat6, -296_616_25, 0, nov5, 5)
+	_, sum6, err := OfSummary(flat6, -296_616_25, 0, Open{Due: nov5, Day: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,11 +461,11 @@ func TestPayoffPlanUsesCurrentAndFutureRateNotPast(t *testing.T) {
 	if !first.Equal(day(2026, 12, 5)) {
 		t.Fatalf("Next = %s, want 2026-12-05", first)
 	}
-	gotFuture, planFuture, err := OfPlan(futureChange, -296_616_25, 0, first, dueDay)
+	gotFuture, planFuture, err := OfPlan(futureChange, -296_616_25, 0, Open{Due: first, Day: dueDay})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, plan7, err := OfPlan(flat7, -296_616_25, 0, first, dueDay)
+	_, plan7, err := OfPlan(flat7, -296_616_25, 0, Open{Due: first, Day: dueDay})
 	if err != nil {
 		t.Fatal(err)
 	}

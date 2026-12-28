@@ -66,12 +66,14 @@ def aheadRow (curId dueDay owed aprBps payment includes found : Nat) (done : Boo
     if out = .inPlan then
       let bb := toBaseFloor c.rate c.scale 100 owed
       let bm := toBaseFloor c.rate c.scale 100 payment
-      let ba := toBaseNat c.rate c.scale 100 ah
-      let op := otherDebtMonth1Pay extra bm ba bb aprBps otherMin 0 otherOwed otherAprBps 120000
-      (bb, bm, ba, op)
+      let size := toBaseNat c.rate c.scale 100 ah.natAbs
+      -- Below zero the debt takes that much more than its minimum.
+      let up := if ah < 0 then size else 0
+      let op := otherDebtMonth1Pay extra (bm + up) (size - up) bb aprBps otherMin 0 otherOwed otherAprBps 120000
+      (bb, bm, ((size - up : Nat) : Int) - up, op)
     else
       (0, 0, 0, 0)
-  let cols : List Nat :=
+  let cols : List Int :=
     [curId, dueDay, owed, aprBps, payment, includes, found, bool01 done, extra,
      otherOwed, otherAprBps, otherMin,
      outsideCode out, ah, bBal, bMin, bAh, otherPay]

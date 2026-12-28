@@ -45,9 +45,9 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	out.Interest, out.Favor, out.Payment, out.bill = amount(0), amount(0), amount(max(0, each.Amount)), bill
 	var err error
 	if keepRows {
-		out.terms, out.plan, err = b.ComingPlan(account)
+		out.terms, out.plan, err = b.TermsPlan(account)
 	} else {
-		out.terms, out.summary, err = b.ComingSummary(account)
+		out.terms, out.summary, err = b.TermsSummary(account)
 	}
 	if err != nil {
 		return loan{}, err
@@ -407,25 +407,27 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 func (l loan) next() (*Month, error) {
 	if l.State == Ends {
 		out := l.month(l.plan.Rows[0])
+		out.Includes = l.amount(l.terms.Includes)
 		return &out, nil
 	}
-	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1)
+	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1+l.terms.MoreMonths)
 	if err != nil {
 		return nil, err
 	}
-	if interest, err = money.Add(interest, l.terms.Passed); err != nil {
-		return nil, err
-	}
-	left, err := money.Add(l.terms.Owed, interest)
+	pays, err := money.Sub(l.terms.Payment, l.terms.Ahead)
 	if err != nil {
 		return nil, err
 	}
-	return &Month{Day: l.terms.First, Payment: l.amount(l.terms.Payment), Interest: l.amount(interest),
-		Principal: l.amount(l.terms.Payment - interest), Left: l.amount(left - l.terms.Payment)}, nil
+	left, err := money.Sub(l.terms.Owed, pays-interest)
+	if err != nil {
+		return nil, err
+	}
+	return &Month{Day: l.terms.First, Payment: l.amount(pays), Includes: l.amount(l.terms.Includes), Interest: l.amount(interest),
+		Principal: l.amount(pays - interest), Left: l.amount(left)}, nil
 }
 
 func (l loan) month(row payoff.AmortRow) Month {
-	return Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Interest: l.amount(row.InterestMinor),
+	return Month{Day: row.Date, Payment: l.amount(row.PaymentMinor), Includes: l.amount(0), Interest: l.amount(row.InterestMinor),
 		Principal: l.amount(row.PrincipalMinor), Left: l.amount(row.BalanceMinor)}
 }
 

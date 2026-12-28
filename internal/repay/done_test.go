@@ -272,8 +272,9 @@ func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 	apr := 12.0
 	first := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	account := domain.Account{ID: "a", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: &apr, MinPayment: money.New(400_00, "USD")}
-	terms, _, err := PassedSummary(account, -1200_00, 0, bills.NextDue(31, first.AddDate(0, 0, 1)), 31, 1)
-	if err != nil || terms.Owed != 1200_00 || terms.Passed != 12_00 || !terms.First.Equal(first.AddDate(0, 0, 31)) {
+	open := Open{Due: bills.NextDue(31, first.AddDate(0, 0, 1)), Day: 31, MoreMonths: 1}
+	terms, _, err := OfSummary(account, -1200_00, 0, open)
+	if err != nil || terms.Owed != 1200_00 || terms.MoreMonths != 1 || !terms.First.Equal(first.AddDate(0, 0, 31)) {
 		t.Fatalf("%+v, %v", terms, err)
 	}
 	plan, err := terms.With(0)
@@ -281,7 +282,7 @@ func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, principal, interest := plan.Rows[0], int64(0), int64(0)
-	if row.InterestMinor != 24_12 || row.PrincipalMinor != 375_88 || row.BalanceMinor != 824_12 {
+	if row.InterestMinor != 24_00 || row.PrincipalMinor != 376_00 || row.BalanceMinor != 824_00 {
 		t.Errorf("%+v", row)
 	}
 	for _, r := range plan.Rows {
@@ -290,7 +291,7 @@ func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 	if principal != 1200_00 || interest != plan.Interest || plan.Paid != principal+interest {
 		t.Errorf("%d and %d, but %d and %d in all", principal, interest, plan.Interest, plan.Paid)
 	}
-	if none, _, err := PassedSummary(account, 0, 0, first, 31, 1); err != nil || none.Standing != PaidOff {
+	if none, _, err := OfSummary(account, 0, 0, open); err != nil || none.Standing != PaidOff {
 		t.Errorf("%+v, %v", none, err)
 	}
 }

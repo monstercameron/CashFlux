@@ -22,7 +22,7 @@ func EachMonth(account domain.Account, stated int64, today time.Time, month mone
 	least := each.Amount
 	if least <= 0 {
 		first, day := Next(account, today)
-		terms, _, err := OfSummary(account, stated, Includes(account), first, day)
+		terms, _, err := OfSummary(account, stated, Includes(account), Open{Due: first, Day: day})
 		if err != nil {
 			return each, false, err
 		}

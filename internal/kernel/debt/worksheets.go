@@ -73,11 +73,15 @@ func (b *books) combine(offer Offer) (Combined, error) {
 		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Balance); err != nil {
 			return Combined{}, err
 		}
-		// Interest of months that were paid ahead has to be paid off as well. The saved plan counts it too.
-		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Passed); err != nil {
+		// Interest of months in which none was charged has to be paid off as well. The saved plan counts it too.
+		passed, err := repay.Interest(d.InBase.Balance, d.InBase.AprPercent, d.InBase.MoreMonths)
+		if err != nil {
 			return Combined{}, err
 		}
-		if cost, err = money.Add(cost, d.InBase.Passed); err != nil {
+		if loan.Balance, err = money.Add(loan.Balance, passed); err != nil {
+			return Combined{}, err
+		}
+		if cost, err = money.Add(cost, passed); err != nil {
 			return Combined{}, err
 		}
 		if now, err = money.Add(now, d.InBase.MinPayment); err != nil {

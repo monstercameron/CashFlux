@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Calculations of the Debt page:
-- paid-ahead with taxes and insurance (`Debts.ahead`, `Debts.plan`) and month-1 budget available for
+- paid-ahead with taxes and insurance (`Debts.plan`, `repay.Household.Opening`) and month-1 budget available for
   other debts (`payoff.newRun`, `payoff.payMonth`);
 - missing exchange rates named in plan classification and totals (`Debts.plan`, `Debts.AddTo`, `books.total`);
 - a debt's schedule in its own currency (`books.own`) and calendar-year rollups (`detail.years`);
@@ -69,83 +69,39 @@ theorem fromBaseNat_zero (r : Worth) (ownScale baseScale : Nat) (hn : 0 < r.num)
   have hpos : 0 < r.num * baseScale := Nat.mul_pos hn hs
   exact Nat.div_eq_of_lt (by omega)
 
-/-! ### Paid-ahead, taxes & insurance, and month-1 money for other debts (`Debts.ahead`, `payoff`) -/
+/-! ### Paid-ahead, taxes & insurance, and month-1 money for other debts (`Debts.plan`, `payoff`) -/
 
-/-- Exact model of `Debts.ahead` (`internal/kernelread/debtplan.go:125`):
-- `payment`: principal-and-interest minimum (`terms.Payment`)
-- `includes`: taxes and insurance (`Includes(account)`)
-- `found`: total amount paid toward the next due date (`found.Amount`)
-- `done`: whether nothing is left to pay on that due date (`d.Done`). -/
-def aheadOf (payment includes found : Nat) (done : Bool) : Nat :=
-  if done then
-    max (found - includes) payment
-  else if found ≥ payment + includes then
-    0
-  else
-    found - includes
+/-- What `Debts.plan` takes for paid ahead when `found` came in for a due date without taxes being booked. -/
+def aheadOf (payment includes found : Nat) (done : Bool) : Int :=
+  paidAhead payment (restOf payment includes found done).1 (restOf payment includes found done).2
 
-/-- **Taxes and insurance inside a payment never count as paid ahead.** Adding `includes` to both
-the scheduled payment and what came in leaves the paid-ahead amount unchanged, whether the due date
-is done or still open. -/
-theorem aheadOf_excludes_taxes_and_insurance (payment includes toward : Nat) (done : Bool) :
-    aheadOf payment includes (toward + includes) done = aheadOf payment 0 toward done := by
-  unfold aheadOf
-  cases done with
-  | true => simp
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel, Nat.sub_zero, Nat.add_zero]
-    by_cases h : toward ≥ payment
-    · have h1 : toward + includes ≥ payment + includes := by omega
-      simp [h, h1]
-    · have h1 : ¬(toward + includes ≥ payment + includes) := by omega
-      simp [h, h1]
-
-/-- **Paying no more than taxes and insurance counts nothing as paid ahead** while the payment day
-is still open. -/
-theorem aheadOf_escrow_only_zero (payment includes found : Nat) (h : found ≤ includes) :
-    aheadOf payment includes found false = 0 := by
-  unfold aheadOf
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  split <;> omega
-
-/-- **Paying the full scheduled payment (including taxes and insurance) counts only the
-principal-and-interest minimum as paid ahead.** -/
-theorem aheadOf_full_payment_is_minimum (payment includes : Nat) :
-    aheadOf payment includes (payment + includes) true = payment := by
-  unfold aheadOf
-  simp
-
-/-- Paid-ahead on an ordinary due date (done iff `found ≥ payment + includes`). -/
+/-- Paid-ahead on an ordinary due date. Once it has everything the plan begins with the one after it. -/
 def aheadAt (payment includes found : Nat) : Nat :=
-  aheadOf payment includes found (decide (found ≥ payment + includes))
+  if found ≥ payment + includes then 0 else min payment found
 
-/-- **Up to the full scheduled payment, paid-ahead never exceeds the P&I minimum**, and each extra
-cent paid raises paid-ahead by 0 or 1 cent. -/
-theorem aheadAt_step_bounds (payment includes found : Nat) (h : found < payment + includes) :
-    aheadAt payment includes found ≤ aheadAt payment includes (found + 1) ∧
+theorem aheadAt_eq (payment includes found : Nat) :
+    aheadOf payment includes found (decide (found ≥ payment + includes)) = aheadAt payment includes found := by
+  unfold aheadOf aheadAt restOf
+  by_cases h : found ≥ payment + includes
+  · simp only [h, decide_true, ↓reduceIte]; exact paidAhead_whole payment includes
+  · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+    exact paidAhead_part payment includes found (by omega)
+
+/-- **Paid-ahead never exceeds the P&I minimum**, and each extra cent paid raises it by 1 cent at most. -/
+theorem aheadAt_step_bounds (payment includes found : Nat) :
     aheadAt payment includes (found + 1) ≤ aheadAt payment includes found + 1 ∧
     aheadAt payment includes found ≤ payment ∧
     aheadAt payment includes (found + 1) ≤ payment := by
-  unfold aheadAt aheadOf
-  by_cases h1 : found + 1 ≥ payment + includes
-  · have h0 : ¬(found ≥ payment + includes) := by omega
-    simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte, h1, decide_true]
-    omega
-  · have h0 : ¬(found ≥ payment + includes) := by omega
-    simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte, h1]
-    omega
+  unfold aheadAt
+  split <;> split <;> omega
 
 /-- **Even after FX conversion with the 1-unit minimum floor, paying up to the full scheduled payment
 never makes `InBase.Ahead` exceed `InBase.MinPayment`.** -/
-theorem aheadInBase_le_minInBase (r : Worth) (ownScale baseScale payment includes found : Nat)
-    (h : found ≤ payment + includes) :
+theorem aheadInBase_le_minInBase (r : Worth) (ownScale baseScale payment includes found : Nat) :
     toBaseNat r ownScale baseScale (aheadAt payment includes found) ≤
       toBaseFloor r ownScale baseScale payment := by
   have hle : aheadAt payment includes found ≤ payment := by
-    unfold aheadAt aheadOf
-    by_cases hge : found ≥ payment + includes
-    · simp only [hge, decide_true, ↓reduceIte]; omega
-    · simp only [hge, decide_false, Bool.false_eq_true, ↓reduceIte]; omega
+    unfold aheadAt; split <;> omega
   have hm := toBaseNat_mono r ownScale baseScale hle
   unfold toBaseFloor
   omega
@@ -169,7 +125,7 @@ theorem one_more_cent_never_lowers_others
     (hfound : found < payment + includes) (hbal : 1 ≤ balance) (hother : otherAhead ≤ otherMins) :
     availForOthers extra payment (aheadAt payment includes found) balance rate q otherMins otherAhead ≤
       availForOthers extra payment (aheadAt payment includes (found + 1)) (balance - 1) rate q otherMins otherAhead := by
-  obtain ⟨_, hstep, ha0, ha1⟩ := aheadAt_step_bounds payment includes found hfound
+  obtain ⟨hstep, ha0, ha1⟩ := aheadAt_step_bounds payment includes found
   have hint : Amortize.interest rate q (balance - 1) ≤ Amortize.interest rate q balance :=
     Amortize.interest_mono rate q (by omega)
   unfold availForOthers
@@ -193,8 +149,8 @@ theorem one_more_cent_never_lowers_others_fx
     availForOthers extra (toBaseFloor r ownScale baseScale payment)
         (toBaseNat r ownScale baseScale (aheadAt payment includes (found + 1))) bal1 rate q otherMins otherAhead =
       extra + (otherMins - otherAhead) := by
-  have ha0 := aheadInBase_le_minInBase r ownScale baseScale payment includes found (by omega)
-  have ha1 := aheadInBase_le_minInBase r ownScale baseScale payment includes (found + 1) (by omega)
+  have ha0 := aheadInBase_le_minInBase r ownScale baseScale payment includes found
+  have ha1 := aheadInBase_le_minInBase r ownScale baseScale payment includes (found + 1)
   unfold availForOthers
   dsimp only
   constructor <;> omega

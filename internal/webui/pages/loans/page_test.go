@@ -522,3 +522,18 @@ func TestWrongBalanceRowActionNamesLoan(t *testing.T) {
 		t.Fatalf("href = %q, want /accounts?confirm=tools", href)
 	}
 }
+
+// The next payment is named with the taxes and insurance in it, also when nothing of it comes off the loan.
+func TestTheNextPaymentHasItsTaxes(t *testing.T) {
+	next := func(payment, interest, includes int64) loans.API {
+		return changing(func(p *loans.Page) error {
+			if p.Loan != nil && p.Loan.Next != nil {
+				usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+				p.Loan.Next.Payment, p.Loan.Next.Interest, p.Loan.Next.Includes, p.Loan.Next.Principal = usd(payment), usd(interest), usd(includes), usd(payment-interest)
+			}
+			return nil
+		})
+	}
+	says(t, open(t, next(1_300_00, 500_00, 200_00), "&account=car"), "Your next payment is $1,500, due", "$800 of it comes off the loan.")
+	says(t, open(t, next(100_00, 500_00, 200_00), "&account=car"), "Your next payment is $300, due", "None of it comes off the loan.")
+}

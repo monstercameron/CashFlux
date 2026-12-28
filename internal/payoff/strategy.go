@@ -21,10 +21,13 @@ type Debt struct {
 	MinPayment int64
 	// Ahead was already paid toward the payment of the first month, and is not in Balance any more. It
 	// counts toward the minimum and the budget of that month. The other debts get their minimums even
-	// when it was more than the budget.
+	// when it was more than the budget. It is below zero when that payment is higher than MinPayment.
 	Ahead int64
-	// Passed is interest of earlier months that is owed on top of Balance. It is charged in the first month.
-	Passed int64
+	// MoreMonths is for how many months of interest the first payment is charged besides its own, or -1 when its
+	// own is charged already, as in Loan.
+	MoreMonths int
+	// Adds is what the first payment adds to the debt, when it does not cover the taxes and insurance in it.
+	Adds int64
 	// Term is the month in which the term of a loan ends, or zero. All that is still owed is due then,
 	// so rounding the monthly payment leaves nothing for a month after it.
 	Term int
@@ -266,10 +269,7 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 		if d.Balance <= 0 {
 			continue // nothing owed, so it is not part of the plan
 		}
-		if d.Balance, err = money.Add(d.Balance, max(0, d.Passed)); err == nil {
-			r.owed, err = money.Add(r.owed, d.Balance)
-		}
-		if err != nil {
+		if r.owed, err = money.Add(r.owed, d.Balance); err != nil {
 			return fail("opening balances", err)
 		}
 		rate, err := monthlyRate(d.AprPercent)
@@ -281,11 +281,18 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 	}
 	r.first = r.budget
 	for _, d := range debts {
-		r.first = max(0, r.first-max(0, d.Ahead))
+		var err error
+		if r.first, err = money.Sub(r.first, d.Ahead); err != nil {
+			return fail("first budget", err)
+		}
+		r.first = max(0, r.first)
 	}
-	least := int64(0) // what the first month needs all the same; part of the budget, so it fits
+	least := int64(0) // what the first month needs all the same
 	for i := range r.active {
-		least += r.active[i].minimum(1)
+		var err error
+		if least, err = money.Add(least, r.active[i].minimum(1)); err != nil {
+			return fail("first minimums", err)
+		}
 	}
 	r.first = max(r.first, least)
 	r.order = make([]int, len(r.active))
@@ -409,11 +416,23 @@ type owing struct {
 	row     DebtMonth // of the month that is being paid
 }
 
+// charge is the interest of a month.
+func (d *owing) charge(month int) (int64, error) {
+	rate := d.rate
+	if month == 1 {
+		var err error
+		if rate, err = forMonths(rate, d.MoreMonths); err != nil {
+			return 0, err
+		}
+	}
+	return rate.Of(d.Balance, money.RoundHalfAwayFromZero)
+}
+
 // minimum is the minimum payment of a month. In the first one what was paid ahead is off it.
 func (d *owing) minimum(month int) int64 {
 	least := max(0, d.MinPayment)
 	if month == 1 {
-		least = max(0, least-max(0, d.Ahead))
+		least = max(0, least-d.Ahead)
 	}
 	return least
 }
@@ -445,14 +464,14 @@ func payMonth(debts []owing, order []int, budget int64, strategy Strategy, month
 		if d.Balance == 0 {
 			continue
 		}
-		interest, err := d.rate.Of(d.Balance, money.RoundHalfAwayFromZero)
+		interest, err := d.charge(month)
 		if err == nil {
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
+		if err == nil && month == 1 {
+			d.Balance, err = money.Add(d.Balance, max(0, d.Adds))
+		}
 		if err == nil {
-			if month == 1 {
-				interest += max(0, d.Passed) // part of the balance, so it fits
-			}
 			d.row = DebtMonth{Interest: interest, Least: d.minimum(month)}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}

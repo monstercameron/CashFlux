@@ -97,7 +97,7 @@ def combines : List String :=
         toString (if nextEnds then nextP.paid else 0) ]
     "\t".intercalate cols
 
-/-- Paid-ahead vectors for `Debts.ahead` in `internal/kernelread/debtplan.go`, covering taxes and
+/-- Paid-ahead vectors for `Debts.plan` in `internal/kernelread/debtplan.go`, covering taxes and
 insurance (`includes`), part payments, exact full payments, overpayments, manually marked due dates,
 and autopost items.
 Fields (5): payment, includes, found, done (0/1), ahead. -/
@@ -133,7 +133,8 @@ def paidAheads : List String :=
     | 4 => (payment, includes, part 5 % least, true)
     | _ => (payment, includes, least + (part 5 % 10000), false)
   (fixed ++ rand).map fun (payment, includes, found, done) =>
-    let out := paidAhead payment includes found done
+    let rest := restOf payment includes found done
+    let out := paidAhead payment rest.1 rest.2
     s!"{payment}\t{includes}\t{found}\t{if done then 1 else 0}\t{out}"
 
 def main (args : List String) : IO Unit := do

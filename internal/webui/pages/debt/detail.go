@@ -178,6 +178,7 @@ func figures(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 		add(d.Reason != "", "why", func() string { return i18n.T(ctx, "web.debt.why."+string(d.Reason), i18n.Str("currency", d.Currency)) })
 		add(d.Next.AccountID != "", "next", func() string { return nextText(ctx, "web.debt.one.by", d.Next, d.Today) })
 		add(d.Next.AccountID != "" && d.NextInterest.IsPositive(), "interest", func() string { return design.FullAmount(d.NextInterest) })
+		add(d.Next.Includes.IsPositive(), "includes", func() string { return design.FullAmount(d.Next.Includes) })
 		add(d.Minimum != nil, "minimum", func() string { return design.FullAmount(*d.Minimum) })
 		add(d.Rate != nil, "rate", func() string { return design.RateText(*d.Rate) })
 		add(d.NextRate != nil, "nextRate", func() string {

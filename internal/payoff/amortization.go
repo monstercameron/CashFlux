@@ -38,6 +38,12 @@ type Loan struct {
 	Payment int64
 	// Extra is paid each month on top of Payment.
 	Extra int64
+	// MoreMonths and Ahead say how the first payment is not like the others. MoreMonths is for how many months of
+	// interest it is charged besides its own, at once and without interest on interest: those in which nothing was
+	// charged, or -1 when its own month is charged already. Ahead was paid toward it before and is not in Balance
+	// any more; it is below zero when more than Payment is asked for.
+	MoreMonths int
+	Ahead      int64
 	// First is the date of the first payment, which is one month after the interest starts to run.
 	First time.Time
 	// DueDay is the day of the month of the payments, 1 to 31, for a First that falls in a month
@@ -139,7 +145,7 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 	}
 	out := Schedule{Payment: l.Payment}
 	if l.Payment == 0 && l.Term > 0 {
-		if out.Payment, err = LevelPayment(l.Balance, l.APRPercent, l.Term); err != nil {
+		if out.Payment, err = LevelPaymentAfter(l.Balance, l.APRPercent, l.Term, l.MoreMonths); err != nil {
 			return Schedule{}, Summary{}, err
 		}
 	}
@@ -154,6 +160,9 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 	}
 	sum := Summary{Payment: out.Payment}
 	balance, settles := l.Balance, lastStep(l.Later, months)
+	if l.MoreMonths != 0 || l.Ahead != 0 {
+		settles = max(settles, 2) // the first payment says nothing about the others
+	}
 	for i := 0; i < months && balance > 0; i++ {
 		if step, changes := stepAt(l.Later, i+1); changes {
 			if rate, err = monthlyRate(step.APRPercent); err != nil {
@@ -168,16 +177,25 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 				}
 			}
 		}
-		interest, err := rate.Of(balance, money.RoundHalfAwayFromZero)
+		charged, pays := rate, want
+		if i == 0 {
+			if charged, err = forMonths(rate, l.MoreMonths); err != nil {
+				return Schedule{}, Summary{}, err
+			}
+			if pays, err = money.Sub(want, l.Ahead); err != nil {
+				return Schedule{}, Summary{}, fmt.Errorf("payoff: first payment: %w", err)
+			}
+		}
+		interest, err := charged.Of(balance, money.RoundHalfAwayFromZero)
 		if err != nil {
 			return Schedule{}, Summary{}, fmt.Errorf("payoff: interest: %w", err)
 		}
-		if i+1 == settles && want <= interest {
+		if i+1 == settles && pays <= interest {
 			// The debt never goes down any more.
 			short := Shortfall{Payment: i + 1, Interest: interest}
 			return Schedule{Payment: out.Payment, Final: out.Final, Short: short}, Summary{Payment: out.Payment, Final: out.Final, Short: short}, nil
 		}
-		principal := want - interest
+		principal := pays - interest
 		if principal >= balance || i+1 == l.Term {
 			principal = balance
 		}
@@ -220,6 +238,12 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 // is always more than the first month's interest. Without interest it is the balance in equal parts,
 // rounded up.
 func LevelPayment(balance int64, aprPercent float64, months int) (int64, error) {
+	return LevelPaymentAfter(balance, aprPercent, months, 0)
+}
+
+// LevelPaymentAfter is LevelPayment when the first payment is charged the interest of moreMonths besides that of
+// its own month, or of one less. What is owed after the first payment then falls to zero with the others.
+func LevelPaymentAfter(balance int64, aprPercent float64, months, moreMonths int) (int64, error) {
 	if balance <= 0 || months <= 0 {
 		return 0, nil
 	}
@@ -240,12 +264,37 @@ func LevelPayment(balance int64, aprPercent float64, months int) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
+	owing := balance
+	if moreMonths != 0 {
+		// It is as if this were owed and only its own month charged.
+		first, err := forMonths(rate, moreMonths)
+		if err != nil {
+			return 0, err
+		}
+		as, err := first.Add(one).Div(rate.Add(one))
+		if err != nil {
+			return 0, err
+		}
+		share = share.Mul(as)
+		if owing, err = as.Of(balance, money.RoundHalfAwayFromZero); err != nil {
+			return 0, fmt.Errorf("payoff: level payment: %w", err)
+		}
+	}
 	payment, err := share.Of(balance, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return 0, fmt.Errorf("payoff: level payment: %w", err)
 	}
-	least, err := MinimumPayment(balance, aprPercent)
+	least, err := MinimumPayment(owing, aprPercent)
 	return max(payment, least), err
+}
+
+// forMonths is the rate that a payment is charged for its own month and some more, or for one less.
+func forMonths(monthly money.Rate, more int) (money.Rate, error) {
+	if more == 0 {
+		return monthly, nil
+	}
+	months, err := money.NewRate(int64(max(0, 1+more)), 1)
+	return monthly.Mul(months), err
 }
 
 // MinimumPayment is the smallest monthly payment that ends the debt: one minor unit more than the

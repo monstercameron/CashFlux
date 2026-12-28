@@ -211,8 +211,9 @@ Paid, Interest, Leftmoney.Money
 }
 type Next struct {
 AccountID, Namestring
-// Amount is in the currency of the debt, less what was already paid toward Day.
-Amountmoney.Money
+// Amount is in the currency of the debt, less what was already paid toward Day. Includes is what is paid on
+// top of it for taxes and insurance.
+Amount, Includesmoney.Money
 // Day is zero when the account has no payment day.
 Daytime.Time
 }

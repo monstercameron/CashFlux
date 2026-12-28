@@ -50,9 +50,13 @@ type Terms struct {
 	// First is the next payment, and Day the day of the month to count the others from.
 	First time.Time
 	Day   int
-	// Passed is the interest of the month before First when the payment of that month was made already.
-	// Owed is without it, and With has it in the interest of the first payment.
-	Passed int64
+	// MoreMonths is for how many months of interest First is charged besides its own, or -1 when its own is
+	// booked already, and Ahead what was paid toward it before, as in payoff.Loan. They make First what is
+	// booked when the rest of it is paid (Open).
+	MoreMonths int
+	Ahead      int64
+	// Includes are the taxes and insurance that are booked with First, on top of its part of Payment.
+	Includes int64
 	// Left is how many payments of the term are left from First on, or zero when that is not known.
 	// TermEnds is the last of them.
 	Left     int
@@ -66,24 +70,25 @@ type Terms struct {
 // The recorded payment decides. Without one it is worked out from the payments that are left, which
 // are known only when the account has both the number of payments and the day of the first one.
 func Of(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := OfSummary(account, stated, includes, first, day)
+	out, _, err := OfSummary(account, stated, includes, Open{Due: first, Day: day})
 	return out, err
 }
 
-// OfPlan is Of, also returning the schedule without an extra payment when one was worked out.
-func OfPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
-	out, plan, _, err := of(account, stated, includes, first, day, true)
+// OfPlan is Of from an open payment on, also returning the schedule without an extra payment when one was worked out.
+func OfPlan(account domain.Account, stated, includes int64, open Open) (Terms, payoff.Schedule, error) {
+	out, plan, _, err := of(account, stated, includes, open, true)
 	return out, plan, err
 }
 
-// OfSummary is Of, also returning the payoff summary without allocating per-month schedule rows.
-func OfSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
-	out, _, sum, err := of(account, stated, includes, first, day, false)
+// OfSummary is OfPlan with the payoff summary, without allocating per-month schedule rows.
+func OfSummary(account domain.Account, stated, includes int64, open Open) (Terms, payoff.Summary, error) {
+	out, _, sum, err := of(account, stated, includes, open, false)
 	return out, sum, err
 }
 
-func of(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
-	out := Terms{Standing: Ends, First: first, Day: day}
+func of(account domain.Account, stated, includes int64, open Open, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
+	first, day := open.Due, open.Day
+	out := Terms{Standing: Ends, First: first, Day: day, MoreMonths: open.MoreMonths, Ahead: open.Ahead, Includes: open.Includes}
 	out.APR, out.HasRate = account.RateAPROn(first)
 	out.Later = laterRates(account, first, day)
 	out.Left, out.TermEnds = left(account, first, day)
@@ -106,7 +111,7 @@ func of(account domain.Account, stated, includes int64, first time.Time, day int
 	}
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
-		if out.Payment, err = WorkOut(out.Owed, out.APR, out.Left); err != nil {
+		if out.Payment, err = payoff.LevelPaymentAfter(out.Owed, out.APR, out.Term(), out.MoreMonths); err != nil {
 			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 		}
 	}
@@ -176,37 +181,18 @@ func (t Terms) APRAt(payment int) float64 { // float: the rate as the account st
 
 // With returns every payment when that much is paid on top each month.
 func (t Terms) With(extra int64) (payoff.Schedule, error) {
-	balance, err := money.Add(t.Owed, t.Passed)
-	if err != nil {
-		return payoff.Schedule{}, err
-	}
-	out, err := payoff.Amortize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day, Later: t.Later,
-	})
-	if err != nil || len(out.Rows) == 0 {
-		return out, err
-	}
-	out.Rows[0].InterestMinor += t.Passed
-	out.Rows[0].PrincipalMinor -= t.Passed
-	out.Interest, err = money.Add(out.Interest, t.Passed)
-	return out, err
+	return payoff.Amortize(t.loan(extra))
+}
+
+func (t Terms) loan(extra int64) payoff.Loan {
+	return payoff.Loan{Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+		Later: t.Later, MoreMonths: t.MoreMonths, Ahead: t.Ahead}
 }
 
 // Summary returns the payoff totals, end date, and balance at term when that much is paid on top
 // each month, without allocating per-month schedule rows.
 func (t Terms) Summary(extra int64) (payoff.Summary, error) {
-	balance, err := money.Add(t.Owed, t.Passed)
-	if err != nil {
-		return payoff.Summary{}, err
-	}
-	out, err := payoff.Summarize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day, Later: t.Later,
-	}, t.Left)
-	if err != nil || out.Months == 0 {
-		return out, err
-	}
-	out.Interest, err = money.Add(out.Interest, t.Passed)
-	return out, err
+	return payoff.Summarize(t.loan(extra), t.Left)
 }
 
 // Term is how many payments there are at most, the last of which takes the rest, or zero for a payment

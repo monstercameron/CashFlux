@@ -646,7 +646,7 @@ func (p *parityChecker) compareDebtPayoff() {
 
 	if len(oldDebtsRaw) > 0 && kDebt.Plan != nil {
 		extra := kDebt.Plan.Edit.Extra.Amount
-		// Read kernel's exact planned debt terms to verify whether any difference is purely W8 (Ahead/Term/Escrow) or W1 (legacy sign).
+		// Read kernel's exact planned debt terms to verify whether any difference is purely W8 (Ahead/MoreMonths/Term/Escrow) or W1 (legacy sign).
 		planned, err := kernel.Query(p.t.Context(), p.host.Kernel, func(r kernel.Reader) ([]kernelread.PlannedDebt, error) {
 			d, err := kernelread.ReadDebts(r, p.now)
 			if err != nil {
@@ -660,7 +660,7 @@ func (p *parityChecker) compareDebtPayoff() {
 			for _, pd := range planned {
 				if pd.Outside == kernelread.InPlan {
 					kPayoffDebts = append(kPayoffDebts, pd.InBase)
-					if pd.InBase.Ahead > 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
+					if pd.InBase.Ahead != 0 || pd.InBase.Adds != 0 || pd.InBase.MoreMonths != 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
 						hasRepayTerms = true
 					}
 				}

@@ -22,7 +22,7 @@ import (
 // from zero to the minor unit. Then every debt gets its minimum, or what is left of it, and all other
 // money goes to one debt after the other in the chosen Order. What has already been paid toward the
 // next payment day counts as paid. Rates and minimums stay as they are today and nothing new is
-// borrowed. The part of a payment that is taxes and insurance is not in any amount here.
+// borrowed. The part of a payment that is taxes and insurance is in no amount here but Next.Includes.
 type API interface {
 	// Frame returns what the page needs around whichever of its views is open.
 	Frame(ctx context.Context) (Frame, error)
@@ -194,8 +194,9 @@ type End struct {
 // Next is the next payment on a debt.
 type Next struct {
 	AccountID, Name string
-	// Amount is in the currency of the debt, less what was already paid toward Day.
-	Amount money.Money
+	// Amount is in the currency of the debt, less what was already paid toward Day. Includes is what is paid on
+	// top of it for taxes and insurance.
+	Amount, Includes money.Money
 	// Day is zero when the account has no payment day.
 	Day time.Time
 }

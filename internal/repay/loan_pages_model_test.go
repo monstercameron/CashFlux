@@ -50,25 +50,26 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 		switch {
 		case strings.HasPrefix(line, "0\t"):
 			kind0++
-			f := parseInt64Fields(t, line, 17)
+			f := parseInt64Fields(t, line, 18)
 			owed, aprBps, payment, extra := f[2], f[3], f[4], f[5]
 			workedOut := f[6] == 1
-			leftTerm, passed, dueDay := int(f[7]), f[8], int(f[9])
-			wantMonths, wantInt, wantPaid, wantPrin := int(f[10]), f[11], f[12], f[13]
-			wantClears, wantLeftAtTerm, wantYears := f[14] == 1, f[15], int(f[16])
+			leftTerm, moreMonths, ahead, dueDay := int(f[7]), int(f[8]), f[9], int(f[10])
+			wantMonths, wantInt, wantPaid, wantPrin := int(f[11]), f[12], f[13], f[14]
+			wantClears, wantLeftAtTerm, wantYears := f[15] == 1, f[16], int(f[17])
 
 			first := bills.NextDue(dueDay, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 			terms := repay.Terms{
-				Standing:  repay.Ends,
-				Owed:      owed,
-				Payment:   payment,
-				WorkedOut: workedOut,
-				APR:       float64(aprBps) / 100,
-				HasRate:   true,
-				First:     first,
-				Day:       dueDay,
-				Passed:    passed,
-				Left:      leftTerm,
+				Standing:   repay.Ends,
+				Owed:       owed,
+				Payment:    payment,
+				WorkedOut:  workedOut,
+				APR:        float64(aprBps) / 100,
+				HasRate:    true,
+				First:      first,
+				Day:        dueDay,
+				MoreMonths: moreMonths,
+				Ahead:      ahead,
+				Left:       leftTerm,
 			}
 			plan, err := terms.With(extra)
 			if err != nil {
@@ -126,12 +127,13 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 
 		case strings.HasPrefix(line, "1\t"):
 			kind1++
-			f := parseInt64Fields(t, line, 14)
+			f := parseInt64Fields(t, line, 15)
 			cur := testCurrency(f[1])
 			owed, aprBps, recordedPay := f[2], f[3], f[4]
 			workedOut := f[5] == 1
-			leftTerm, dueDay := int(f[6]), int(f[7])
-			wantPassed, wantMonths, wantInt, wantPaid := f[8], int(f[9]), f[10], f[11]
+			leftTerm, dueDay, moreMonths := int(f[6]), int(f[7]), int(f[8])
+			f = f[1:]
+			wantPayment, wantMonths, wantInt, wantPaid := f[8], int(f[9]), f[10], f[11]
 			wantClears, wantAtBal := f[12] == 1, f[13]
 
 			apr := float64(aprBps) / 100
@@ -152,23 +154,24 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 				acct.MinPayment = money.New(recordedPay, cur)
 			}
 			next := bills.NextDue(dueDay, first.AddDate(0, 0, 1))
-			ltPlan, plan, err := repay.PassedPlan(acct, -owed, 0, next, dueDay, 1)
+			open := repay.Open{Due: next, Day: dueDay, MoreMonths: moreMonths}
+			planTerms, plan, err := repay.OfPlan(acct, -owed, 0, open)
 			if err != nil {
-				t.Fatalf("line %d: PassedPlan: %v", idx+1, err)
+				t.Fatalf("line %d: OfPlan: %v", idx+1, err)
 			}
-			ltSum, sum, err := repay.PassedSummary(acct, -owed, 0, next, dueDay, 1)
+			sumTerms, sum, err := repay.OfSummary(acct, -owed, 0, open)
 			if err != nil {
-				t.Fatalf("line %d: PassedSummary: %v", idx+1, err)
+				t.Fatalf("line %d: OfSummary: %v", idx+1, err)
 			}
-			if ltPlan.Passed != wantPassed || ltSum.Passed != wantPassed {
-				t.Fatalf("line %d: Passed=(%d, %d), want %d", idx+1, ltPlan.Passed, ltSum.Passed, wantPassed)
+			if planTerms.Payment != wantPayment || sumTerms.Payment != wantPayment {
+				t.Fatalf("line %d: Payment=(%d, %d), want %d", idx+1, planTerms.Payment, sumTerms.Payment, wantPayment)
 			}
 			if len(plan.Rows) != wantMonths || plan.Interest != wantInt || plan.Paid != wantPaid || plan.Clears != wantClears {
-				t.Fatalf("line %d: PassedPlan=(%d %d %d %v), want=(%d %d %d %v)",
+				t.Fatalf("line %d: OfPlan=(%d %d %d %v), want=(%d %d %d %v)",
 					idx+1, len(plan.Rows), plan.Interest, plan.Paid, plan.Clears, wantMonths, wantInt, wantPaid, wantClears)
 			}
 			if sum.Months != len(plan.Rows) || sum.Interest != plan.Interest || sum.Paid != plan.Paid || sum.Clears != plan.Clears || sum.AtBalance != wantAtBal {
-				t.Fatalf("line %d: PassedSummary=(%d %d %d %v at=%d), want=(%d %d %d %v at=%d)",
+				t.Fatalf("line %d: OfSummary=(%d %d %d %v at=%d), want=(%d %d %d %v at=%d)",
 					idx+1, sum.Months, sum.Interest, sum.Paid, sum.Clears, sum.AtBalance,
 					len(plan.Rows), plan.Interest, plan.Paid, plan.Clears, wantAtBal)
 			}

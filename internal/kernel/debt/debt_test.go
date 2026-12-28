@@ -159,7 +159,7 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	}
 	done := on(2027, 4, 28)
 	if a := got.Answer; a.Case != debt.Pay || a.Count != 2 || a.Others || a.Monthly != usd(150_00) || !a.Done.Equal(done) ||
-		a.Next != (debt.Next{AccountID: "visa", Name: "The visa", Amount: usd(125_00), Day: on(2026, 7, 5)}) {
+		a.Next != (debt.Next{AccountID: "visa", Name: "The visa", Amount: usd(125_00), Includes: usd(0), Day: on(2026, 7, 5)}) {
 		t.Errorf("answer %+v", a)
 	}
 	plan := got.Plan
@@ -297,8 +297,8 @@ func TestAnswers(t *testing.T) {
 		"no exchange rate":   {accounts: []domain.Account{foreign}, want: debt.Answer{Case: debt.NeedsDetails, Others: true}},
 		"outside by choice":  {accounts: []domain.Account{out, mortgage, hidden}, want: debt.Answer{Case: debt.NonePlanned, Others: true, Owed: kernel.Total{Amount: usd(201000_00)}}},
 		"minimums":           {accounts: []domain.Account{visa(), store()}, want: debt.Answer{Case: debt.Minimums, Monthly: usd(75_00), Count: 2, Done: on(2028, 7, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}}},
-		"one":                {accounts: []domain.Account{store(), mortgage}, want: debt.Answer{Case: debt.One, Monthly: usd(25_00), Count: 1, Others: true, Done: on(2028, 4, 28), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 4, 28)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(25_00), Day: on(2026, 6, 28)}}},
-		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 9, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Day: on(2026, 6, 28)}}},
+		"one":                {accounts: []domain.Account{store(), mortgage}, want: debt.Answer{Case: debt.One, Monthly: usd(25_00), Count: 1, Others: true, Done: on(2028, 4, 28), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 4, 28)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(25_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
+		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 9, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
 		"one that never end": {accounts: []domain.Account{owes("visa", 1000_00, 24, 20_00, 5)}, want: debt.Answer{Case: debt.Never, Debt: "The visa", Monthly: usd(20_00), Needed: usd(20_00), Count: 1}},
 		"two that never end": {accounts: []domain.Account{owes("a", 1000_00, 24, 10_00, 5), owes("b", 1000_00, 12, 5_00, 0)}, saved: `{"defaultExtraMinor":500}`, want: debt.Answer{Case: debt.Never, Monthly: usd(20_00), Needed: usd(26_19), Count: 2}},
 	} {
@@ -393,7 +393,8 @@ func TestWhatWasPaidAlreadyCounts(t *testing.T) {
 	if got := page(t, api, debt.View{}); got.Answer.Case != debt.Pay || got.Answer.Next.Amount != usd(50_00) {
 		t.Errorf("answer %+v", got.Answer)
 	}
-	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(4_80) || !d.HasBill {
+	// June 28 is paid, so the store charges two months until July 28.
+	if d := detail(t, api, "store", debt.View{}); d.NextInterest != usd(9_50) || !d.HasBill {
 		t.Errorf("store %+v", d)
 	}
 }

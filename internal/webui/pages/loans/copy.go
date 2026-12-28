@@ -84,6 +84,7 @@ var Copy = i18n.Catalog{
 		"web.loans.course.never":     "At {payment} a month there is always something left",
 		"web.loans.course.rescued":   "At {payment} a month it is gone in {month}",
 		"web.loans.course.next":      "Your next payment is {payment}, due {day}. {principal} of it comes off the loan.",
+		"web.loans.course.next.none": "Your next payment is {payment}, due {day}. None of it comes off the loan.",
 		"web.loans.course.left":      "What you still owe",
 		"web.loans.course.now":       "As now",
 		"web.loans.course.done":      "Done in {month}",

@@ -216,60 +216,47 @@ theorem combined_runAhead_difference
   dsimp only
   omega
 
-/-! ### Taxes and insurance in what was paid ahead (`Debts.ahead` in `internal/kernelread/debtplan.go`) -/
+/-! ### Taxes and insurance in the first payment (`repay.Household.Opening`, `Debts.plan`) -/
 
-/-- What was paid ahead toward a debt's first payment in the plan: `payment` is the principal-and-interest
-part of the minimum, `includes` is taxes and insurance, `found` is what came in for that due date, and
-`done` says whether nothing is left to pay on it. Matches `Debts.ahead` in
-`internal/kernelread/debtplan.go`. -/
-def paidAhead (payment includes found : Nat) (done : Bool) : Nat :=
-  if done then
-    max (found - includes) payment
-  else if found ≥ payment + includes then
-    0
-  else
-    found - includes
+/-- What was paid ahead toward a debt's first payment: `payment` is the principal-and-interest part of the
+minimum, `rest` what is left to pay by that day with taxes and insurance, and `taxes` what will be booked for
+those with it. It is below zero when the debt gets more than `payment`. -/
+def paidAhead (payment rest taxes : Nat) : Int := min (payment : Int) ((payment : Int) - ((rest : Int) - taxes))
 
-/-- **Taxes and insurance never count as paid ahead.** Adding `includes` to both the scheduled
-payment and what came in leaves the paid-ahead amount unchanged, whether the payment day is done
-or still open. -/
-theorem paidAhead_excludes_escrow (payment includes toward : Nat) (done : Bool) :
-    paidAhead payment includes (toward + includes) done = paidAhead payment 0 toward done := by
-  unfold paidAhead
-  cases done with
-  | true => simp
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel, Nat.sub_zero, Nat.add_zero]
-    by_cases h : toward ≥ payment
-    · have h1 : toward + includes ≥ payment + includes := by omega
-      simp [h, h1]
-    · have h1 : ¬(toward + includes ≥ payment + includes) := by omega
-      simp [h, h1]
+/-- What the first payment adds to the debt, because it does not cover the taxes and insurance that are booked. -/
+def addedTaxes (rest taxes : Nat) : Nat := taxes - rest
 
-/-- **Paying no more than taxes and insurance counts nothing as paid ahead** while the payment
-day is still open. -/
-theorem paidAhead_escrow_only_is_zero (payment includes found : Nat) (h : found ≤ includes) :
-    paidAhead payment includes found false = 0 := by
-  unfold paidAhead
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  split <;> omega
+/-- **The first payment adds up**: what the debt gets of it and the taxes are what is left to pay, and what that
+does not cover is owed on top. -/
+theorem first_payment_adds_up (payment rest taxes : Nat) :
+    ((payment : Int) - paidAhead payment rest taxes) + taxes = rest + (addedTaxes rest taxes : Int) := by
+  unfold paidAhead addedTaxes; omega
 
-/-- **Recording the full scheduled payment (including taxes and insurance) counts only the
-principal-and-interest minimum as paid ahead.** -/
-theorem paidAhead_full_payment_is_minimum (payment includes : Nat) :
-    paidAhead payment includes (payment + includes) true = payment := by
-  unfold paidAhead
-  simp
+/-- **A whole payment is nothing ahead.** -/
+theorem paidAhead_whole (payment includes : Nat) : paidAhead payment (payment + includes) includes = 0 := by
+  unfold paidAhead; omega
 
-/-- **Up to the full scheduled payment, what was paid ahead never exceeds the minimum**, so
-crossing from one cent short to the full payment never dips into money meant for other debts. -/
-theorem paidAhead_le_payment_until_full (payment includes found : Nat)
-    (h : found ≤ payment + includes) :
-    paidAhead payment includes found (decide (found ≥ payment + includes)) ≤ payment := by
-  unfold paidAhead
-  by_cases hge : found ≥ payment + includes
-  · simp [hge]; omega
-  · simp [hge]; omega
+/-- **Only taxes that were booked are taken off.** A part of the payment for which none were booked went to the
+debt with all of it, up to the payment. -/
+theorem paidAhead_part (payment includes found : Nat) (h : found ≤ payment + includes) :
+    paidAhead payment (payment + includes - found) includes = (min payment found : Nat) := by
+  unfold paidAhead; omega
+
+/-- Once they are booked, the part went to the debt without them. -/
+theorem paidAhead_booked (payment includes found : Nat) (hi : includes ≤ found) (h : found ≤ payment + includes) :
+    paidAhead payment (payment + includes - found) 0 = (found - includes : Nat) := by
+  unfold paidAhead; omega
+
+/-- **What was paid ahead never exceeds the minimum**, so it never dips into money meant for other debts. -/
+theorem paidAhead_le_payment (payment rest taxes : Nat) : paidAhead payment rest taxes ≤ payment := by
+  unfold paidAhead; omega
+
+/-- What is left of a due date and the taxes that come with it, when `found` came in for it and none were booked:
+the next one is whole when it is `done`, and so is one that the app books by itself although it is paid. -/
+def restOf (payment includes found : Nat) (done : Bool) : Nat × Nat :=
+  if done then (payment + includes, includes)
+  else if found ≥ payment + includes then (payment + includes, 0)
+  else (payment + includes - found, includes)
 
 private theorem sum_ahead_plus_remaining (ahead : Nat → Nat) (debts : List Debt)
     (h : ∀ d ∈ debts, ahead d.id ≤ d.minimum) :

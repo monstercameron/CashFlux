@@ -2,9 +2,8 @@
 SPDX-License-Identifier: MIT
 
 Calculations of Loans, Payments, Credit, and Reconciliation:
-1. Loan schedules, summaries, passed interest, term remainder, a payment ahead, and calendar-year rollups
-   (`repay.Terms.With`, `repay.Terms.Summary`, `repay.Terms.LeftAtTerm`, `repay.PassedPlan`,
-   `loans.loan.years`);
+1. Loan schedules, summaries, the first payment (`repay.Household.Opening`), term remainder, and calendar-year
+   rollups (`repay.Terms.With`, `repay.Terms.Summary`, `repay.Terms.LeftAtTerm`, `loans.loan.years`);
 2. Payment windows and due dates (`repay.Payments.On`, `repay.Payments.Done`,
    `repay.Payments.PaidOn`, `repay.purchases.refunds`, `repay.Due.DaysAfter`), including Gregorian
    day-31 clamping and the exact overlap between consecutive `Done` windows;
@@ -25,36 +24,41 @@ import CashFlux.Credit
 namespace CashFlux.LoanPages
 open CashFlux CashFlux.Amortize CashFlux.Loans
 
-/-! ### 1. Loan schedules, summaries, passed interest, and term remainder (`repay.Terms`) -/
+/-! ### 1. Loan schedules, summaries, the first payment, and term remainder (`repay.Terms`) -/
 
-/-- One row of `Terms.With(extra)`: principal is signed (`Int`) because when `passed > 0`
-(a payment was already made this month) `out.Rows[0].PrincipalMinor -= passed` can be negative
-while `principal + interest = paid` still holds identically. -/
+/-- One row of `Terms.With(extra)`. What was paid and the principal are signed, because of the first payment: it
+can be less than its interest, which is that of some months at once, and less than the taxes in it. -/
 structure TermRow where
-  paid : Nat
+  paid : Int
   interest : Nat
   principal : Int
   left : Nat
   deriving DecidableEq, Repr
 
-/-- Exact model of `Terms.With(extra)` (`internal/repay/repay.go:133-148`):
-runs `Amortize.pay` on `owed + passed`, then adds `passed` to row 0's interest and subtracts
-`passed` from row 0's principal. When `want ≤ interest p q (owed + passed)`, the debt does not go
-down and the schedule has no rows (matching `payoff.Amortize`). -/
-def termsWith (p q owed passed want : Nat) (settle : Bool) (n : Nat) : List TermRow :=
-  let balance := owed + passed
-  if balance = 0 ∨ want ≤ Amortize.interest p q balance then []
-  else
-    match Amortize.pay p q want settle n balance with
-    | [] => []
-    | r0 :: rest =>
-      let p0 : Int := (r0.paid : Int) - (r0.interest : Int) - (passed : Int)
-      let row0 : TermRow := ⟨r0.paid, r0.interest + passed, p0, r0.left⟩
-      let tail := rest.map fun r => ⟨r.paid, r.interest, (r.paid : Int) - (r.interest : Int), r.left⟩
-      row0 :: tail
+/-- A payment after the first one. -/
+def toTerm (r : Amortize.Row) : TermRow := ⟨r.paid, r.interest, (r.paid : Int) - (r.interest : Int), r.left⟩
 
-/-- Remaining balance after a `TermRow` schedule starting from `owed + passed` (or `owed` if empty
-and `passed = 0`). Matches the ending `balance` in `payoff.amortize`. -/
+/-- What the first payment takes off the debt: all of it when it is the last one, or enough. -/
+def firstOff (owed i : Nat) (first : Int) (last : Bool) : Int :=
+  if last = true ∨ (owed : Int) ≤ first - i then owed else first - i
+
+theorem firstOff_le (owed i : Nat) (first : Int) (last : Bool) : firstOff owed i first last ≤ owed := by
+  unfold firstOff; split <;> omega
+
+/-- Exact model of `Terms.With(extra)` (`payoff.amortize` with `MoreMonths` and `Ahead`). The first payment is
+`first`, `Payment + Extra - Ahead`, and is charged the interest of `months` months at once, `1 + MoreMonths`; the
+others are `want`. There are no rows when the debt never goes down: when a first payment that is like the others
+does not cover its interest, or else the second one. -/
+def termsWith (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n : Nat) : List TermRow :=
+  if owed = 0 ∨ n = 0 then []
+  else
+    let i := Amortize.interest (p * months) q owed
+    let off := firstOff owed i first (settle && n == 1)
+    let b := ((owed : Int) - off).toNat
+    if (months = 1 ∧ first = want ∧ want ≤ i) ∨ (0 < b ∧ 1 < n ∧ want ≤ Amortize.interest p q b) then []
+    else ⟨off + i, i, off, b⟩ :: (Amortize.pay p q want settle (n - 1) b).map toTerm
+
+/-- What is owed after a schedule. -/
 def termEndLeft : List TermRow → Nat → Nat
   | [], b => b
   | r :: rest, _ => termEndLeft rest r.left
@@ -64,7 +68,7 @@ def termsWithInterest (rows : List TermRow) : Nat :=
   (rows.map TermRow.interest).sum
 
 /-- Total paid of a `termsWith` schedule. -/
-def termsWithPaid (rows : List TermRow) : Nat :=
+def termsWithPaid (rows : List TermRow) : Int :=
   (rows.map TermRow.paid).sum
 
 /-- Total signed principal of a `termsWith` schedule. -/
@@ -72,10 +76,10 @@ def termsWithPrincipal (rows : List TermRow) : Int :=
   (rows.map TermRow.principal).sum
 
 /-- Whether a `termsWith` schedule clears the debt (`out.Clears` in `payoff.amortize`). -/
-def termsWithClears (owed passed : Nat) (rows : List TermRow) : Bool :=
-  decide (termEndLeft rows (owed + passed) = 0)
+def termsWithClears (owed : Nat) (rows : List TermRow) : Bool :=
+  decide (termEndLeft rows owed = 0)
 
-/-- Exact model of `Terms.LeftAtTerm` (`internal/repay/repay.go:216-224`). -/
+/-- Exact model of `Terms.LeftAtTerm`. -/
 def leftAtTerm (leftTerm owed : Nat) (clears : Bool) (rows : List TermRow) : Nat :=
   if leftTerm = 0 ∨ owed = 0 ∨ !clears ∨ rows.length ≤ leftTerm then 0
   else (rows[leftTerm - 1]?.map TermRow.left).getD 0
@@ -84,197 +88,234 @@ def leftAtTerm (leftTerm owed : Nat) (clears : Bool) (rows : List TermRow) : Nat
 structure TermSummary where
   months : Nat
   interest : Nat
-  paid : Nat
+  paid : Int
   clears : Bool
   atBalance : Nat
   deriving DecidableEq, Repr
 
 /-- Single-pass accumulator matching the loop of `payoff.amortize` with `keepRows = false`. -/
 def summarizeLoop (p q want : Nat) (settle : Bool) (atMonth : Nat) :
-    Nat → Nat → Nat → Nat → Nat → Nat → Nat → TermSummary
-  | 0, b, idx, totInt, totPaid, atBal, _ =>
+    Nat → Nat → Nat → Nat → Int → Nat → TermSummary
+  | 0, b, idx, totInt, totPaid, atBal =>
     let finalAt := if atMonth = 0 ∨ idx ≤ atMonth then 0 else atBal
     ⟨idx, totInt, totPaid, decide (b = 0), finalAt⟩
-  | n + 1, b, idx, totInt, totPaid, atBal, origFuel =>
+  | n + 1, b, idx, totInt, totPaid, atBal =>
     if b = 0 then
       let finalAt := if atMonth = 0 ∨ idx ≤ atMonth then 0 else atBal
       ⟨idx, totInt, totPaid, true, finalAt⟩
     else
       let i := Amortize.interest p q b
       let off := Amortize.part want i b (settle && n == 0)
-      let paid := off + i
       let b' := b - off
       let idx' := idx + 1
       let atBal' := if atMonth > 0 ∧ idx' = atMonth then b' else atBal
-      summarizeLoop p q want settle atMonth n b' idx' (totInt + i) (totPaid + paid) atBal' origFuel
+      summarizeLoop p q want settle atMonth n b' idx' (totInt + i) (totPaid + ((off + i : Nat) : Int)) atBal'
 
-/-- Exact model of `Terms.Summary(extra)` (`internal/repay/repay.go:152-165`). -/
-def termsSummary (p q owed passed want : Nat) (settle : Bool) (n leftTerm : Nat) : TermSummary :=
-  let balance := owed + passed
-  if balance = 0 then ⟨0, 0, 0, true, 0⟩
-  else if want ≤ Amortize.interest p q balance then ⟨0, 0, 0, false, 0⟩
+/-- Exact model of `Terms.Summary(extra)`. -/
+def termsSummary (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n leftTerm : Nat) : TermSummary :=
+  if owed = 0 ∨ n = 0 then ⟨0, 0, 0, decide (owed = 0), 0⟩
   else
-    let s := summarizeLoop p q want settle leftTerm n balance 0 0 0 0 n
-    if s.months = 0 then s else { s with interest := s.interest + passed }
+    let i := Amortize.interest (p * months) q owed
+    let off := firstOff owed i first (settle && n == 1)
+    let b := ((owed : Int) - off).toNat
+    if (months = 1 ∧ first = want ∧ want ≤ i) ∨ (0 < b ∧ 1 < n ∧ want ≤ Amortize.interest p q b) then ⟨0, 0, 0, false, 0⟩
+    else summarizeLoop p q want settle leftTerm (n - 1) b 1 i (off + i) (if leftTerm = 1 then b else 0)
 
-private theorem pay_row_ge (p q want : Nat) (settle : Bool) (n : Nat) :
-    ∀ b r, r ∈ Amortize.pay p q want settle n b → r.interest ≤ r.paid := by
-  induction n with
-  | zero => intro _ _ hr; simp [Amortize.pay] at hr
-  | succ n ih =>
-    intro b r hr
-    unfold Amortize.pay at hr
-    split at hr
-    · simp at hr
-    · simp only [List.mem_cons] at hr
-      rcases hr with rfl | hrest
-      · dsimp only; omega
-      · exact ih _ r hrest
-
-private theorem map_row_sums (rows : List Amortize.Row) (hge : ∀ r ∈ rows, r.interest ≤ r.paid) :
-    let trows := rows.map fun r => (⟨r.paid, r.interest, (r.paid : Int) - (r.interest : Int), r.left⟩ : TermRow)
-    termsWithPrincipal trows + (termsWithInterest trows : Int) = (termsWithPaid trows : Int) ∧
-    termsWithInterest trows = (rows.map Amortize.Row.interest).sum ∧
-    termsWithPaid trows = (rows.map Amortize.Row.paid).sum ∧
-    ∀ b, termEndLeft trows b = Amortize.left rows b := by
+private theorem map_row_sums (rows : List Amortize.Row) :
+    termsWithPrincipal (rows.map toTerm) + (termsWithInterest (rows.map toTerm) : Int) = termsWithPaid (rows.map toTerm) ∧
+    termsWithInterest (rows.map toTerm) = (rows.map Amortize.Row.interest).sum ∧
+    termsWithPaid (rows.map toTerm) = (((rows.map Amortize.Row.paid).sum : Nat) : Int) ∧
+    ∀ b, termEndLeft (rows.map toTerm) b = Amortize.left rows b := by
   induction rows with
-  | nil =>
-    simp [termsWithPrincipal, termsWithInterest, termsWithPaid, termEndLeft, Amortize.left]
+  | nil => simp [termsWithPrincipal, termsWithInterest, termsWithPaid, termEndLeft, Amortize.left]
   | cons r rest ih =>
-    have hr := hge r (by simp)
-    obtain ⟨hsum, hint, hpaid, hend⟩ := ih (fun x hx => hge x (by simp [hx]))
+    obtain ⟨hsum, hint, hpaid, hend⟩ := ih
     refine ⟨?_, ?_, ?_, ?_⟩
-    · simp only [termsWithPrincipal, termsWithInterest, termsWithPaid, List.map_cons, List.sum_cons] at *
+    · simp only [termsWithPrincipal, termsWithInterest, termsWithPaid, List.map_cons, List.sum_cons, toTerm] at *
       omega
-    · simp only [termsWithInterest, List.map_cons, List.sum_cons] at *; omega
-    · simp only [termsWithPaid, List.map_cons, List.sum_cons] at *; omega
+    · simp only [termsWithInterest, List.map_cons, List.sum_cons, toTerm] at *; omega
+    · simp only [termsWithPaid, List.map_cons, List.sum_cons, toTerm] at *; omega
     · intro b
-      simp only [List.map_cons, termEndLeft, Amortize.left]
+      simp only [List.map_cons, termEndLeft, Amortize.left, toTerm]
       exact hend r.left
 
 /-- **Every row of a loan schedule splits cleanly into principal and interest.** -/
-theorem termsWith_row_conserves (p q owed passed want : Nat) (settle : Bool) (n : Nat) :
-    ∀ r ∈ termsWith p q owed passed want settle n,
-      r.principal + (r.interest : Int) = (r.paid : Int) := by
+theorem termsWith_row_conserves (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n : Nat) :
+    ∀ r ∈ termsWith p q owed months first want settle n, r.principal + (r.interest : Int) = r.paid := by
   intro r hr
   unfold termsWith at hr
   dsimp only at hr
   split at hr
   · simp at hr
-  · cases hpay : Amortize.pay p q want settle n (owed + passed) with
-    | nil => rw [hpay] at hr; simp at hr
-    | cons r0 rest =>
-      rw [hpay] at hr
-      simp only [List.mem_cons] at hr
+  · split at hr
+    · simp at hr
+    · simp only [List.mem_cons] at hr
       rcases hr with rfl | hmem
-      · dsimp only; omega
+      · rfl
       · rcases List.mem_map.mp hmem with ⟨x, _, rfl⟩
-        dsimp only; omega
+        simp only [toTerm]; omega
 
-/-- **The whole loan schedule ties out**, even with `passed > 0` (payment already made this month):
-total paid plus ending balance equals owed plus total interest, AND signed total principal plus
-ending balance equals owed. -/
-theorem termsWith_ties_out (p q owed passed want : Nat) (settle : Bool) (n : Nat)
-    (hpos : 0 < n) (hbal : 0 < owed + passed) (hcov : Amortize.interest p q (owed + passed) < want) :
-    let rows := termsWith p q owed passed want settle n
-    (termsWithPaid rows : Int) + (termEndLeft rows (owed + passed) : Int) =
-      (owed : Int) + (termsWithInterest rows : Int) ∧
-    termsWithPrincipal rows + (termEndLeft rows (owed + passed) : Int) = (owed : Int) := by
-  have hcond : ¬(owed + passed = 0 ∨ want ≤ Amortize.interest p q (owed + passed)) := by omega
-  have htie := Amortize.pay_ties_out p q want settle n (owed + passed) hcov
-  have hge := pay_row_ge p q want settle n (owed + passed)
-  cases n with
-  | zero => omega
-  | succ m =>
-    have hne : owed + passed ≠ 0 := by omega
-    have hpay : Amortize.pay p q want settle (m + 1) (owed + passed) =
-        ⟨Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (settle && m == 0) +
-          Amortize.interest p q (owed + passed),
-         Amortize.interest p q (owed + passed),
-         (owed + passed) - Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (settle && m == 0)⟩ ::
-        Amortize.pay p q want settle m
-          ((owed + passed) - Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (settle && m == 0)) := by
-      conv => lhs; unfold Amortize.pay
-      rw [ite_eq_right hne]
-    unfold termsWith
-    dsimp only
-    rw [ite_eq_right hcond, hpay]
-    dsimp only
-    have hgeRest : ∀ r ∈ Amortize.pay p q want settle m
-        ((owed + passed) - Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (settle && m == 0)),
-        r.interest ≤ r.paid := by
-      intro r hr
-      exact hge r (by rw [hpay]; exact List.mem_cons_of_mem _ hr)
-    obtain ⟨hsum, hint, hpaid, hend⟩ := map_row_sums _ hgeRest
-    rw [hpay] at htie
-    simp only [List.map_cons, List.sum_cons, Amortize.left] at htie
-    simp only [termsWithPaid, termsWithInterest, termsWithPrincipal, termEndLeft,
-      List.map_cons, List.sum_cons] at hsum hint hpaid ⊢
-    rw [hpaid, hint, hend]
-    constructor <;> omega
+/-- **The whole loan schedule ties out**, whatever the first payment is and however many months of interest it is
+charged: the principal and what is left at the end are what was owed, and what was paid is that and the interest. -/
+theorem termsWith_ties_out (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n : Nat) :
+    let rows := termsWith p q owed months first want settle n
+    termsWithPrincipal rows + (termEndLeft rows owed : Int) = (owed : Int) ∧
+    termsWithPaid rows = termsWithPrincipal rows + (termsWithInterest rows : Int) := by
+  unfold termsWith
+  dsimp only
+  split
+  · simp [termsWithPrincipal, termsWithPaid, termsWithInterest, termEndLeft]
+  · rename_i hne
+    split
+    · simp [termsWithPrincipal, termsWithPaid, termsWithInterest, termEndLeft]
+    · rename_i hgo
+      have hoff := firstOff_le owed (Amortize.interest (p * months) q owed) first (settle && n == 1)
+      generalize hi : Amortize.interest (p * months) q owed = i at *
+      generalize ho : firstOff owed i first (settle && n == 1) = off at *
+      generalize hb : ((owed : Int) - off).toNat = b at *
+      obtain ⟨hsum, hint, hpaid, hend⟩ := map_row_sums (Amortize.pay p q want settle (n - 1) b)
+      have htie : ((Amortize.pay p q want settle (n - 1) b).map Amortize.Row.paid).sum +
+          Amortize.left (Amortize.pay p q want settle (n - 1) b) b =
+          b + ((Amortize.pay p q want settle (n - 1) b).map Amortize.Row.interest).sum := by
+        by_cases hb0 : b = 0
+        · subst hb0; cases n - 1 <;> simp [Amortize.pay, Amortize.left]
+        · by_cases hn1 : n - 1 = 0
+          · rw [hn1]; simp [Amortize.pay, Amortize.left]
+          · exact Amortize.pay_ties_out p q want settle (n - 1) b (by omega)
+      simp only [termsWithPaid, termsWithInterest, termsWithPrincipal, termEndLeft, List.map_cons, List.sum_cons] at hsum hint hpaid ⊢
+      rw [hend]
+      constructor <;> omega
 
-/-- **The principal of a clearing schedule adds up to the debt**, and total paid equals owed plus
-total interest. -/
-theorem termsWith_cleared_principal_eq_owed (p q owed passed want : Nat) (settle : Bool) (n : Nat)
-    (hpos : 0 < n) (hbal : 0 < owed + passed) (hcov : Amortize.interest p q (owed + passed) < want)
-    (hclear : termsWithClears owed passed (termsWith p q owed passed want settle n) = true) :
-    let rows := termsWith p q owed passed want settle n
-    termsWithPrincipal rows = (owed : Int) ∧
-    termsWithPaid rows = owed + termsWithInterest rows := by
-  obtain ⟨h1, h2⟩ := termsWith_ties_out p q owed passed want settle n hpos hbal hcov
-  unfold termsWithClears at hclear
-  have hend : termEndLeft (termsWith p q owed passed want settle n) (owed + passed) = 0 :=
-    of_decide_eq_true hclear
-  rw [hend] at h1 h2
+/-- **The principal of a clearing schedule adds up to the debt**, and what is paid is that and the interest. -/
+theorem termsWith_cleared_principal_eq_owed (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n : Nat)
+    (hclear : termsWithClears owed (termsWith p q owed months first want settle n) = true) :
+    let rows := termsWith p q owed months first want settle n
+    termsWithPrincipal rows = (owed : Int) ∧ termsWithPaid rows = owed + (termsWithInterest rows : Int) := by
+  obtain ⟨h1, h2⟩ := termsWith_ties_out p q owed months first want settle n
+  have hend := of_decide_eq_true hclear
+  dsimp only
+  rw [hend] at h1
   exact ⟨by omega, by omega⟩
 
-/-- **A loan with a term clears and its principal adds up to the debt.** -/
-theorem termsWith_term_principal_eq_owed (p q owed passed want : Nat) (n : Nat)
-    (hpos : 0 < n) (hbal : 0 < owed + passed) (hcov : Amortize.interest p q (owed + passed) < want) :
-    let rows := termsWith p q owed passed want true n
-    termsWithClears owed passed rows = true ∧
-    termsWithPrincipal rows = (owed : Int) ∧
-    termsWithPaid rows = owed + termsWithInterest rows := by
-  have hclears : termsWithClears owed passed (termsWith p q owed passed want true n) = true := by
-    have hcond : ¬(owed + passed = 0 ∨ want ≤ Amortize.interest p q (owed + passed)) := by omega
-    have hterm := Amortize.pay_term_ends p q want n (owed + passed) hpos
-    cases n with
-    | zero => omega
-    | succ m =>
-      have hne : owed + passed ≠ 0 := by omega
-      have hpay : Amortize.pay p q want true (m + 1) (owed + passed) =
-          ⟨Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (true && m == 0) +
-            Amortize.interest p q (owed + passed),
-           Amortize.interest p q (owed + passed),
-           (owed + passed) - Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (true && m == 0)⟩ ::
-          Amortize.pay p q want true m
-            ((owed + passed) - Amortize.part want (Amortize.interest p q (owed + passed)) (owed + passed) (true && m == 0)) := by
-        conv => lhs; unfold Amortize.pay
-        rw [ite_eq_right hne]
-      have hge := pay_row_ge p q want true (m + 1) (owed + passed)
-      have hgeRest : ∀ r ∈ Amortize.pay p q want true m _, r.interest ≤ r.paid :=
-        fun r hr => hge r (by rw [hpay]; exact List.mem_cons_of_mem _ hr)
-      obtain ⟨_, _, _, hend⟩ := map_row_sums _ hgeRest
-      rw [hpay] at hterm
-      simp only [Amortize.left] at hterm
-      unfold termsWithClears
-      rw [decide_eq_true_eq]
-      unfold termsWith
-      dsimp only
-      rw [ite_eq_right hcond, hpay]
-      dsimp only [termEndLeft]
-      rw [hend, hterm]
-  obtain ⟨hp, ht⟩ := termsWith_cleared_principal_eq_owed p q owed passed want true n hpos hbal hcov hclears
+/-- **A loan with a term clears and its principal adds up to the debt**, when it goes down at all. -/
+theorem termsWith_term_principal_eq_owed (p q owed months : Nat) (first : Int) (want : Nat) (n : Nat)
+    (hgo : termsWith p q owed months first want true n ≠ []) :
+    let rows := termsWith p q owed months first want true n
+    termsWithClears owed rows = true ∧ termsWithPrincipal rows = (owed : Int) ∧
+    termsWithPaid rows = owed + (termsWithInterest rows : Int) := by
+  have hclears : termsWithClears owed (termsWith p q owed months first want true n) = true := by
+    unfold termsWithClears
+    rw [decide_eq_true_eq]
+    unfold termsWith at hgo ⊢
+    dsimp only at hgo ⊢
+    split at hgo
+    · exact absurd rfl hgo
+    · rename_i hne
+      split at hgo
+      · exact absurd rfl hgo
+      · rename_i hrun
+        rw [ite_eq_right hne, ite_eq_right hrun]
+        simp only [termEndLeft]
+        obtain ⟨_, _, _, hend⟩ := map_row_sums (Amortize.pay p q want true (n - 1)
+          ((owed : Int) - firstOff owed (Amortize.interest (p * months) q owed) first (true && n == 1)).toNat)
+        rw [hend]
+        by_cases hn1 : n = 1
+        · subst hn1; simp [firstOff, Amortize.pay, Amortize.left]
+        · exact Amortize.pay_term_ends p q want (n - 1) _ (by omega)
+  obtain ⟨hp, ht⟩ := termsWith_cleared_principal_eq_owed p q owed months first want true n hclears
   exact ⟨hclears, hp, ht⟩
 
+/-- **What is shown for the next payment is what is booked with it, and adds up.** When `rest` is paid on its day,
+`taxes` of it are booked for taxes and insurance, so `rest - taxes` is the first payment of the schedule
+(`repay.Household.Opening`). Its interest is what `repay.Interest` books for those months, once, and unless it pays off the debt
+the interest, the taxes and the principal are the rest, to the cent. -/
+theorem first_payment_is_what_is_booked (p q owed months rest taxes want : Nat) (settle : Bool) (n : Nat) (r : TermRow)
+    (hr : (termsWith p q owed months ((rest : Int) - taxes) want settle n).head? = some r) :
+    r.interest = Amortize.interest (p * months) q owed ∧ r.principal + (r.left : Int) = owed ∧
+    (0 < r.left → (r.interest : Int) + taxes + r.principal = rest) := by
+  unfold termsWith at hr
+  dsimp only at hr
+  split at hr
+  · simp at hr
+  · split at hr
+    · simp at hr
+    · simp only [List.head?_cons, Option.some.injEq] at hr
+      subst hr
+      have hle := firstOff_le owed (Amortize.interest (p * months) q owed) ((rest : Int) - taxes) (settle && n == 1)
+      refine ⟨rfl, by dsimp only; omega, fun hleft => ?_⟩
+      dsimp only at hleft ⊢
+      unfold firstOff at hleft ⊢
+      split at hleft
+      · omega
+      · rename_i hno
+        rw [ite_eq_right hno]; omega
+
+/-- **A first payment that is like the others makes the schedule of `payoff.Amortize`.** -/
+theorem termsWith_regular (p q owed want : Nat) (settle : Bool) (n : Nat) (hcov : Amortize.interest p q owed < want) :
+    termsWith p q owed 1 want want settle n = (Amortize.pay p q want settle n owed).map toTerm := by
+  unfold termsWith
+  cases n with
+  | zero => simp [Amortize.pay]
+  | succ m =>
+    by_cases ho : owed = 0
+    · subst ho; simp [Amortize.pay]
+    · have hne : ¬(owed = 0 ∨ m + 1 = 0) := by omega
+      rw [ite_eq_right hne]
+      dsimp only
+      rw [Nat.mul_one]
+      have hbeq : (settle && m + 1 == 1) = (settle && m == 0) := by simp
+      rw [hbeq]
+      have hoff : firstOff owed (Amortize.interest p q owed) want (settle && m == 0) =
+          ((Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0) : Nat) : Int) := by
+        unfold firstOff Amortize.part
+        by_cases hl : (settle && m == 0) = true
+        · simp [hl]
+        · have hl' : (settle && m == 0) = false := by simpa using hl
+          rw [hl']
+          by_cases hc : owed + Amortize.interest p q owed ≤ want
+          · have h2 : (owed : Int) ≤ (want : Int) - Amortize.interest p q owed := by omega
+            rw [ite_eq_left (Or.inr h2), ite_eq_left (by simp [hc])]
+          · have h2 : ¬(owed : Int) ≤ (want : Int) - Amortize.interest p q owed := by omega
+            rw [ite_eq_right (by simp [h2]), ite_eq_right (by simp [hc])]; omega
+      have hle := Amortize.part_le want (Amortize.interest p q owed) owed (settle && m == 0) hcov
+      rw [hoff]
+      have hb : ((owed : Int) - ((Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0) : Nat) : Int)).toNat =
+          owed - Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0) := by omega
+      rw [hb]
+      have hmono := Amortize.interest_mono p q (Nat.sub_le owed (Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0)))
+      have hrun : ¬((1 = 1 ∧ (want : Int) = want ∧ want ≤ Amortize.interest p q owed) ∨
+          (0 < owed - Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0) ∧ 1 < m + 1 ∧
+            want ≤ Amortize.interest p q (owed - Amortize.part want (Amortize.interest p q owed) owed (settle && m == 0)))) := by omega
+      rw [ite_eq_right hrun]
+      conv => rhs; unfold Amortize.pay
+      rw [ite_eq_right ho]
+      simp only [List.map_cons, toTerm, Nat.add_sub_cancel]
+      rw [List.cons.injEq, TermRow.mk.injEq]
+      exact ⟨⟨by omega, rfl, by omega, rfl⟩, rfl⟩
+
+/-- Exact model of `payoff.LevelPaymentAfter`: the level payment when the first one is charged `m` months of interest
+at once. It is that of the balance on which one month comes to the same after the first payment. -/
+def levelAfter (p q months m balance : Nat) : Nat :=
+  if p = 0 then (balance + months - 1) / months
+  else max (Amortize.interest p q (roundNat (balance * (q + p * m)) (q + p)) + 1)
+    (roundNat (balance * p * (q + p) ^ months * (q + p * m)) (q * ((q + p) ^ months - q ^ months) * (q + p)))
+
+/-- **The balance that stands in for it owes the same after the first payment**, so with `Amortize.level_formula`
+nothing is owed after the last one, before rounding. -/
+theorem levelAfter_same_after_first (p q b as want m : Int) (h : as * (q + p) = b * (q + p * m)) :
+    Amortize.exact p q as want 1 = b * (q + p * m) - want * q := by
+  unfold Amortize.exact Amortize.exact
+  rw [← h]
+  simp [Int.pow_succ]
+
 /-- Helper relating `summarizeLoop` to `Amortize.pay` for arbitrary starting index and accumulators. -/
-private theorem summarizeLoop_eq_pay (p q want : Nat) (settle : Bool) (atMonth origFuel : Nat) :
-    ∀ (n b idx totInt totPaid atBal : Nat),
+private theorem summarizeLoop_eq_pay (p q want : Nat) (settle : Bool) (atMonth : Nat) :
+    ∀ (n b idx totInt : Nat) (totPaid : Int) (atBal : Nat),
       let rows := Amortize.pay p q want settle n b
-      let s := summarizeLoop p q want settle atMonth n b idx totInt totPaid atBal origFuel
+      let s := summarizeLoop p q want settle atMonth n b idx totInt totPaid atBal
       s.months = idx + rows.length ∧
       s.interest = totInt + (rows.map Amortize.Row.interest).sum ∧
-      s.paid = totPaid + (rows.map Amortize.Row.paid).sum ∧
+      s.paid = totPaid + (((rows.map Amortize.Row.paid).sum : Nat) : Int) ∧
       s.clears = decide (Amortize.left rows b = 0) ∧
       s.atBalance =
         if atMonth = 0 ∨ idx + rows.length ≤ atMonth then 0
@@ -312,7 +353,7 @@ private theorem summarizeLoop_eq_pay (p q want : Nat) (settle : Bool) (atMonth o
       simp only [hb, ↓reduceIte]
       have hrec := ih (b - Amortize.part want (Amortize.interest p q b) b (settle && n == 0))
         (idx + 1) (totInt + Amortize.interest p q b)
-        (totPaid + (Amortize.part want (Amortize.interest p q b) b (settle && n == 0) + Amortize.interest p q b))
+        (totPaid + ((Amortize.part want (Amortize.interest p q b) b (settle && n == 0) + Amortize.interest p q b : Nat) : Int))
         (if atMonth > 0 ∧ idx + 1 = atMonth then b - Amortize.part want (Amortize.interest p q b) b (settle && n == 0) else atBal)
       dsimp only at hrec ⊢
       obtain ⟨hm, hi, hp, hc, ha⟩ := hrec
@@ -345,90 +386,72 @@ private theorem summarizeLoop_eq_pay (p q want : Nat) (settle : Bool) (atMonth o
               rfl
 
 private theorem map_getElem?_left (rows : List Amortize.Row) (k : Nat) :
-    ((rows.map fun r => (⟨r.paid, r.interest, (r.paid : Int) - (r.interest : Int), r.left⟩ : TermRow))[k]?.map TermRow.left) =
+    ((rows.map toTerm)[k]?.map TermRow.left) =
       (rows[k]?.map Amortize.Row.left) := by
   rw [List.getElem?_map]
   cases rows[k]? <;> rfl
 
 /-- **The summary equals the schedule** (`Terms.Summary(extra)` vs `Terms.With(extra)` and
-`Terms.LeftAtTerm`), for every loan, extra payment, `passed` interest, and term length. -/
-theorem termsSummary_eq_termsWith (p q owed passed want : Nat) (settle : Bool) (n leftTerm : Nat) :
-    let rows := termsWith p q owed passed want settle n
-    let sum := termsSummary p q owed passed want settle n leftTerm
+`Terms.LeftAtTerm`), for every loan, extra payment, first payment, and term length. -/
+theorem termsSummary_eq_termsWith (p q owed months : Nat) (first : Int) (want : Nat) (settle : Bool) (n leftTerm : Nat) :
+    let rows := termsWith p q owed months first want settle n
+    let sum := termsSummary p q owed months first want settle n leftTerm
     sum.months = rows.length ∧
     sum.interest = termsWithInterest rows ∧
     sum.paid = termsWithPaid rows ∧
-    sum.clears = termsWithClears owed passed rows ∧
+    sum.clears = termsWithClears owed rows ∧
     (0 < owed → sum.clears = true → sum.atBalance = leftAtTerm leftTerm owed sum.clears rows) := by
-  by_cases hbal0 : owed + passed = 0
-  · have ho : owed = 0 := by omega
-    have hp : passed = 0 := by omega
-    subst ho; subst hp
-    simp [termsWith, termsSummary, termsWithInterest, termsWithPaid, termsWithClears, termEndLeft, leftAtTerm]
-  · by_cases hno : want ≤ Amortize.interest p q (owed + passed)
-    · unfold termsWith termsSummary termsWithInterest termsWithPaid termsWithClears termEndLeft leftAtTerm
-      dsimp only
-      have hcond : owed + passed = 0 ∨ want ≤ Amortize.interest p q (owed + passed) := Or.inr hno
-      have hne : ¬(owed = 0 ∧ passed = 0) := by omega
-      rw [ite_eq_left hcond, ite_eq_right hbal0, ite_eq_left hno]
-      simp [hne]
-    · have hcond : ¬(owed + passed = 0 ∨ want ≤ Amortize.interest p q (owed + passed)) := by omega
-      obtain ⟨hm, hi, hp, hc, ha⟩ := summarizeLoop_eq_pay p q want settle leftTerm n n (owed + passed) 0 0 0 0
-      unfold termsWith termsSummary
-      rw [ite_eq_right hcond, ite_eq_right hbal0, ite_eq_right hno]
-      cases hpay : Amortize.pay p q want settle n (owed + passed) with
-      | nil =>
-        rw [hpay] at hm hi hp hc ha
-        simp only [List.length_nil, Nat.zero_add, List.map_nil, List.sum_nil, Amortize.left] at hm hi hp hc ha
-        rw [ite_eq_left hm]
-        refine ⟨hm, ?_, ?_, ?_, fun _ hcl => ?_⟩
-        · simp [termsWithInterest, hi]
-        · simp [termsWithPaid, hp]
-        · simp [termsWithClears, termEndLeft, hc]
-        · rw [hc] at hcl
-          have : owed + passed = 0 := of_decide_eq_true hcl
-          omega
-      | cons r0 rest =>
-        have hge := pay_row_ge p q want settle n (owed + passed)
-        have hgeRest : ∀ r ∈ rest, r.interest ≤ r.paid :=
-          fun r hr => hge r (by rw [hpay]; exact List.mem_cons_of_mem _ hr)
-        obtain ⟨_, hintR, hpaidR, hendR⟩ := map_row_sums rest hgeRest
-        rw [hpay] at hm hi hp hc ha
-        simp only [List.length_cons, Nat.zero_add, List.map_cons, List.sum_cons, Amortize.left] at hm hi hp hc ha
-        have hne0 : (summarizeLoop p q want settle leftTerm n (owed + passed) 0 0 0 0 n).months ≠ 0 := by omega
-        rw [ite_eq_right hne0]
-        dsimp only
-        refine ⟨?_, ?_, ?_, ?_, ?_⟩
-        · simp only [List.length_cons, List.length_map]; omega
-        · simp only [termsWithInterest, List.map_cons, List.sum_cons] at *
-          omega
-        · simp only [termsWithPaid, List.map_cons, List.sum_cons] at *
-          omega
-        · unfold termsWithClears
-          simp only [termEndLeft, hendR, hc]
-          rfl
-        · intro howed hcl
-          unfold leftAtTerm
-          rw [hcl, ha]
-          simp only [Bool.not_true, List.length_cons, List.length_map]
-          by_cases hskip : leftTerm = 0 ∨ rest.length + 1 ≤ leftTerm
-          · have h1 : leftTerm = 0 ∨ owed = 0 ∨ false = true ∨ rest.length + 1 ≤ leftTerm := by
-              rcases hskip with h | h; exact Or.inl h; exact Or.inr (Or.inr (Or.inr h))
-            rw [ite_eq_left hskip, ite_eq_left h1]
-          · have h1 : ¬(leftTerm = 0 ∨ owed = 0 ∨ false = true ∨ rest.length + 1 ≤ leftTerm) := by
-              intro hx; rcases hx with h | h | h | h
-              · exact hskip (Or.inl h)
-              · omega
-              · cases h
-              · exact hskip (Or.inr h)
-            have hgt0 : ¬(leftTerm ≤ 0) := by omega
-            rw [ite_eq_right hskip, ite_eq_right hgt0, ite_eq_right h1]
-            simp only [Nat.sub_zero]
-            cases hlt : leftTerm - 1 with
-            | zero => simp
-            | succ k =>
-              simp only [List.getElem?_cons_succ]
-              rw [map_getElem?_left rest k]
+  unfold termsWith termsSummary
+  dsimp only
+  split
+  · refine ⟨rfl, rfl, rfl, rfl, fun ho hc => ?_⟩
+    have := of_decide_eq_true hc
+    omega
+  · rename_i hne
+    have howed : 0 < owed := by omega
+    split
+    · refine ⟨rfl, rfl, rfl, ?_, fun _ hc => by simp at hc⟩
+      have h0 : ¬termEndLeft [] owed = 0 := by simp only [termEndLeft]; omega
+      simp [termsWithClears, h0]
+    · generalize Amortize.interest (p * months) q owed = i
+      generalize firstOff owed i first (settle && n == 1) = off
+      generalize ((owed : Int) - off).toNat = b
+      obtain ⟨hm, hi, hp, hc, ha⟩ := summarizeLoop_eq_pay p q want settle leftTerm (n - 1) b 1 i (off + i) (if leftTerm = 1 then b else 0)
+      generalize summarizeLoop p q want settle leftTerm (n - 1) b 1 i (off + i) (if leftTerm = 1 then b else 0) = s at *
+      generalize Amortize.pay p q want settle (n - 1) b = rest at *
+      obtain ⟨_, hintR, hpaidR, hendR⟩ := map_row_sums rest
+      refine ⟨?_, ?_, ?_, ?_, ?_⟩
+      · simp only [List.length_cons, List.length_map]; omega
+      · simp only [termsWithInterest, List.map_cons, List.sum_cons] at *; omega
+      · simp only [termsWithPaid, List.map_cons, List.sum_cons] at *; omega
+      · unfold termsWithClears
+        simp only [termEndLeft, hendR, hc]
+      · intro _ hcl
+        unfold leftAtTerm
+        rw [hcl, ha]
+        simp only [Bool.not_true, List.length_cons, List.length_map]
+        by_cases hskip : leftTerm = 0 ∨ 1 + rest.length ≤ leftTerm
+        · have h1 : leftTerm = 0 ∨ owed = 0 ∨ false = true ∨ rest.length + 1 ≤ leftTerm := by
+            rcases hskip with h | h
+            · exact Or.inl h
+            · exact Or.inr (Or.inr (Or.inr (by omega)))
+          rw [ite_eq_left hskip, ite_eq_left h1]
+        · have h1 : ¬(leftTerm = 0 ∨ owed = 0 ∨ false = true ∨ rest.length + 1 ≤ leftTerm) := by
+            intro hx; rcases hx with h | h | h | h
+            · exact hskip (Or.inl h)
+            · omega
+            · cases h
+            · exact hskip (Or.inr (by omega))
+          rw [ite_eq_right hskip, ite_eq_right h1]
+          by_cases h2 : leftTerm ≤ 1
+          · have h3 : leftTerm = 1 := by omega
+            subst h3; simp
+          · rw [ite_eq_right h2]
+            obtain ⟨k, hk⟩ : ∃ k, leftTerm = k + 2 := ⟨leftTerm - 2, by omega⟩
+            subst hk
+            have e1 : k + 2 - 1 - 1 = k := by omega
+            have e2 : k + 2 - 1 = k + 1 := by omega
+            rw [e1, e2, List.getElem?_cons_succ, map_getElem?_left rest k]
 
 /-- **What is left at the end of the term is exactly what the schedule says.** -/
 theorem leftAtTerm_eq_schedule (leftTerm owed : Nat) (rows : List TermRow)
@@ -439,26 +462,6 @@ theorem leftAtTerm_eq_schedule (leftTerm owed : Nat) (rows : List TermRow)
   rw [ite_eq_right hcond]
   rw [List.getElem?_eq_getElem (by omega)]
   rfl
-
-/-- Exact model of `repay.PassedPlan` (`internal/repay/passed.go`) for one month: advances by 1 month, charging
-one month's interest `passed` on `owed` before starting the schedule on `owed + passed`. -/
-def laterWith (p q owed want : Nat) (settle : Bool) (n : Nat) : List TermRow :=
-  termsWith p q owed (Amortize.interest p q owed) want settle n
-
-def laterSummary (p q owed want : Nat) (settle : Bool) (n leftTerm : Nat) : TermSummary :=
-  termsSummary p q owed (Amortize.interest p q owed) want settle n leftTerm
-
-/-- **`PassedSummary` agrees with `PassedPlan`**, and when it clears, its principal sums to `owed`. -/
-theorem later_summary_eq_plan (p q owed want : Nat) (settle : Bool) (n leftTerm : Nat) :
-    let rows := laterWith p q owed want settle n
-    let sum := laterSummary p q owed want settle n leftTerm
-    sum.months = rows.length ∧
-    sum.interest = termsWithInterest rows ∧
-    sum.paid = termsWithPaid rows ∧
-    sum.clears = termsWithClears owed (Amortize.interest p q owed) rows := by
-  obtain ⟨h1, h2, h3, h4, _⟩ :=
-    termsSummary_eq_termsWith p q owed (Amortize.interest p q owed) want settle n leftTerm
-  exact ⟨h1, h2, h3, h4⟩
 
 /-- One calendar-year rollup (`Year` in `internal/kernel/loans/page.go:452`). -/
 structure LoanYear where

@@ -135,7 +135,7 @@ func TestAnExtraAmount(t *testing.T) {
 		t.Error("the same amount has two pictures")
 	}
 	// $16,200.00 at 7.4 % cost $99.90 in the first month. The extra amount does not change this.
-	want := loans.Month{Day: on(7, 5), Payment: usd(620_00), Interest: usd(99_90), Principal: usd(520_10), Left: usd(15679_90)}
+	want := loans.Month{Day: on(7, 5), Payment: usd(620_00), Includes: usd(0), Interest: usd(99_90), Principal: usd(520_10), Left: usd(15679_90)}
 	if got.Next == nil || *got.Next != want || *got.Next != *plain.Next {
 		t.Errorf("next %+v, want %+v", got.Next, want)
 	}
@@ -201,7 +201,7 @@ func TestTheNextPaymentOfALoanThatNeverEnds(t *testing.T) {
 	for payment, left := range map[int64]int64{99_90: 16200_00, 90_00: 16209_90} {
 		_, api := service(t, with(carLoan(), func(a *domain.Account) { a.MinPayment = usd(payment) }))
 		got := page(t, api, loans.View{}).Loan
-		want := loans.Month{Day: on(7, 5), Payment: usd(payment), Interest: usd(99_90), Principal: usd(payment - 99_90), Left: usd(left)}
+		want := loans.Month{Day: on(7, 5), Payment: usd(payment), Includes: usd(0), Interest: usd(99_90), Principal: usd(payment - 99_90), Left: usd(left)}
 		if got.State != loans.NeverEnds || got.Next == nil || *got.Next != want {
 			t.Errorf("%s: %+v, want %+v", got.State, got.Next, want)
 		}
