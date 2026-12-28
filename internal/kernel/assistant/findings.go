@@ -59,7 +59,9 @@ var checks = []struct {
 	{OfTransactions, FoundUnsorted, string(FoundUnsorted)},
 	{OfBills, FoundUnpaid, "SMART-T7"},
 	{OfBills, FoundDearer, "SMART-BL16"},
+	{OfAccounts, FoundOverdrawn, string(FoundOverdrawn)},
 	{OfAccounts, FoundShort, "SMART-A8"},
+	{OfAccounts, FoundOverLimit, string(FoundOverLimit)},
 	{OfAccounts, FoundFee, "SMART-A9"},
 	{OfAccounts, FoundMoved, "SMART-A1"},
 	{OfAccounts, FoundOldBalance, string(FoundOldBalance)},
@@ -130,7 +132,9 @@ func (b *books) computeFindings() (found, error) {
 		{FoundLarge, func() ([]Finding, error) { return b.largeWith(getEngine) }},
 		{FoundNew, func() ([]Finding, error) { return b.freshWith(getEngine) }},
 		{FoundUnsorted, b.unsorted},
-		{FoundShort, b.short},
+		{FoundOverdrawn, func() ([]Finding, error) { return b.lacking(dues.Overdrawn) }},
+		{FoundShort, func() ([]Finding, error) { return b.lacking(dues.RunningShort) }},
+		{FoundOverLimit, func() ([]Finding, error) { return b.lacking(dues.OverLimit) }},
 		{FoundUnpaid, b.unpaid},
 		{FoundDearer, func() ([]Finding, error) { return b.dearerWith(getEngine) }},
 		{FoundFee, b.fees},
@@ -158,15 +162,16 @@ func (b *books) computeFindings() (found, error) {
 	return found{list: grouped(all), unchecked: unchecked}, err
 }
 
-// level says what is worse: money that will be missing, as on Home and Bills, money that may be lost, what is late, and
-// the rest.
+// level says what is worse: money that is missing or will be, as on Home and Bills, money that may be lost, what is late,
+// and the rest.
 var level = map[FactKind]int{
-	FoundShort:     0,
-	FoundDuplicate: 1, FoundLarge: 1, FoundNew: 1, FoundDearer: 1, FoundFee: 1, FoundMoved: 1,
-	FoundUnpaid: 2, FoundOldBalance: 3, FoundUnsorted: 3,
+	FoundOverdrawn: 0, FoundShort: 1, FoundOverLimit: 2,
+	FoundDuplicate: 3, FoundLarge: 3, FoundNew: 3, FoundDearer: 3, FoundFee: 3, FoundMoved: 3,
+	FoundUnpaid: 4, FoundOldBalance: 5, FoundUnsorted: 5,
 }
 
-// rank sorts findings by their level, and in each the larger amount first.
+// rank sorts findings by their level, and in each the larger amount first. Of the accounts that will run short the soonest
+// comes first, as on the other pages.
 func (b *books) rank(list []Finding) error {
 	size := map[string]int64{}
 	for _, f := range list {
@@ -182,7 +187,11 @@ func (b *books) rank(list []Finding) error {
 		}
 	}
 	slices.SortFunc(list, func(x, y Finding) int {
-		return cmp.Or(level[x.Says.Kind]-level[y.Says.Kind], cmp.Compare(size[y.ID], size[x.ID]), y.Says.Day.Compare(x.Says.Day), cmp.Compare(x.ID, y.ID))
+		sooner := 0
+		if x.Says.Kind == FoundShort && y.Says.Kind == FoundShort {
+			sooner = x.Says.Day.Compare(y.Says.Day)
+		}
+		return cmp.Or(level[x.Says.Kind]-level[y.Says.Kind], sooner, cmp.Compare(size[y.ID], size[x.ID]), y.Says.Day.Compare(x.Says.Day), cmp.Compare(x.ID, y.ID))
 	})
 	return nil
 }
@@ -317,19 +326,42 @@ func (b *books) unpaid() ([]Finding, error) {
 	return out, nil
 }
 
-func (b *books) short() ([]Finding, error) {
-	troubles, err := b.Troubles(b.Today.AddDate(0, 0, shortDays))
+// lackKinds are the findings about an account that lacks money.
+var lackKinds = map[dues.TroubleKind]FactKind{dues.Overdrawn: FoundOverdrawn, dues.RunningShort: FoundShort, dues.OverLimit: FoundOverLimit}
+
+// lacking finds the accounts that lack money in one way. A shortage that was dismissed comes back when its day changes, and
+// an account that is overdrawn or over its limit comes back in the next month.
+func (b *books) lacking(kind dues.TroubleKind) ([]Finding, error) {
+	troubles, err := b.troubled()
 	if err != nil {
 		return nil, err
 	}
 	var out []Finding
 	for _, t := range troubles {
-		if t.Kind == dues.RunningShort {
-			out = append(out, Finding{ID: string(FoundShort) + ":" + t.Account.ID + ":" + t.Day.Format(time.DateOnly), RecordID: t.Account.ID,
-				Says: Fact{Kind: FoundShort, Name: t.Account.Name, Amount: t.Amount, Day: t.Day}})
+		if t.Kind != kind {
+			continue
 		}
+		until := t.Day.Format("2006-01")
+		if kind == dues.RunningShort {
+			until = t.Day.Format(time.DateOnly)
+		}
+		fact := lackKinds[kind]
+		out = append(out, Finding{ID: string(fact) + ":" + t.Account.ID + ":" + until, RecordID: t.Account.ID,
+			Says: Fact{Kind: fact, Name: t.Account.Name, Amount: t.Amount, Day: t.Day}})
 	}
 	return out, nil
+}
+
+// troubled asks once for the accounts that lack money.
+func (b *books) troubled() ([]dues.Trouble, error) {
+	if b.troubles == nil {
+		troubles, err := b.Troubles(b.Today.AddDate(0, 0, shortDays))
+		if err != nil {
+			return nil, err
+		}
+		b.troubles = &troubles
+	}
+	return *b.troubles, nil
 }
 
 func (b *books) fees() ([]Finding, error) {

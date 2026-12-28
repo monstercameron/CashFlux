@@ -72,6 +72,8 @@ const FoundLarge
 const FoundMoved
 const FoundNew
 const FoundOldBalance
+const FoundOverLimit
+const FoundOverdrawn
 const FoundShort
 const FoundUnpaid
 const FoundUnsorted

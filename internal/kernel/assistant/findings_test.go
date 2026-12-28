@@ -61,6 +61,14 @@ func TestFindings(t *testing.T) {
 			gas.AccountID = "small"
 			kerneltest.Seed(t, f, kernel.Recurring, gas)
 		}, Fact{Name: "Small", Amount: usd(1500), Day: day(3, 27)}, FixNothing, "small"},
+		FoundOverdrawn: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Accounts, account("red", "Red", domain.TypeChecking, usd(-700)))
+		}, Fact{Name: "Red", Amount: usd(700), Day: day(3, 18)}, FixNothing, "red"},
+		FoundOverLimit: {func(t *testing.T, f *kerneltest.Fixture) {
+			card := account("full", "Full card", domain.TypeCreditCard, usd(-52000))
+			card.CreditLimit = usd(50000)
+			kerneltest.Seed(t, f, kernel.Accounts, card)
+		}, Fact{Name: "Full card", Amount: usd(2000), Day: day(3, 18)}, FixNothing, "full"},
 		FoundFee: {func(t *testing.T, f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Transactions, pay("od", day(3, 3), "Overdraft fee", "fun", -3500), pay("od-2", day(3, 9), "Wire fee", "fun", -1000), pay("od-0", day(2, 27), "Overdraft fee", "fun", -3500))
 		}, Fact{Name: "Everyday", Amount: usd(4500), Day: day(3, 1)}, FixNothing, "chk"},
@@ -138,23 +146,28 @@ func TestFindingsAreRankedByValue(t *testing.T) {
 	}
 }
 
-// Two findings with the same title have distinct IDs and can each be attached to a question (#580).
-// Money that will be missing stands before a purchase that was made already, however large that was.
-func TestAnAccountThatRunsShortIsTheFirstFinding(t *testing.T) {
+// Money that is missing stands before money that will be missing, the soonest first, and both before a purchase that was
+// made already, however large that was.
+func TestAccountsThatLackMoneyAreTheFirstFindings(t *testing.T) {
 	h := household(t)
+	card := account("full", "Full card", domain.TypeCreditCard, usd(-90000))
+	card.CreditLimit = usd(50000)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, card, account("red", "Red", domain.TypeChecking, usd(-700)), account("later", "Later", domain.TypeChecking, usd(1000)))
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: "roof", Label: "Roof", Amount: usd(-80000), Cadence: domain.CadenceMonthly, NextDue: day(3, 29), AccountID: "later"})
 	gas := domain.Recurring{ID: "gas", Label: "Gas", Amount: usd(-2500), Cadence: domain.CadenceMonthly, NextDue: day(3, 27), AccountID: "small"}
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("small", "Small", domain.TypeChecking, usd(1000)))
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, gas)
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("sofa", day(3, 15), "Sofa house", "fun", -150000))
-	var kinds []FactKind
+	var names []string
 	for _, f := range h.found(t) {
-		kinds = append(kinds, f.Says.Kind)
+		names = append(names, f.Says.Name)
 	}
-	if want := []FactKind{FoundShort, FoundLarge}; !slices.Equal(kinds, want) {
-		t.Errorf("found %q, want %q", kinds, want)
+	if want := []string{"Red", "Small", "Later", "Full card", "Sofa house"}; !slices.Equal(names, want) {
+		t.Errorf("found %q, want %q", names, want)
 	}
 }
 
+// Two findings with the same title have distinct IDs and can each be attached to a question (#580).
 func TestFindingsWithTheSameNameHaveDistinctIDs(t *testing.T) {
 	h := household(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring,

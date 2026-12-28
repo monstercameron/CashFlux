@@ -1218,6 +1218,8 @@
 		"web.assistant.fact.found.large": "{amount} en {name} {day} es mucho más de lo habitual.",
 		"web.assistant.fact.found.moved": "El saldo de {name} se movió en {amount} desde {day}, algo poco habitual.",
 		"web.assistant.fact.found.new": "{name} parece una suscripción nueva, {amount} {day}.",
+		"web.assistant.fact.found.limit": "{name} supera su límite en {amount}.",
+		"web.assistant.fact.found.overdrawn": "{name} está en descubierto por {amount}.",
 		"web.assistant.fact.found.short": "Se espera que a {name} le falten {amount} {day}.",
 		"web.assistant.fact.found.unpaid": "{name}, {amount}, vencía {day} y no ha salido de ninguna cuenta.",
 		"web.assistant.fact.habit.payday": "En los tres días después de un ingreso gastas {amount} más al día.",
@@ -9567,6 +9569,14 @@
 		"web.assistant.fact.found.new.several": {
 			"one": "{count} pago parece una suscripción nueva.",
 			"other": "{count} pagos parecen suscripciones nuevas."
+		},
+		"web.assistant.fact.found.limit.several": {
+			"one": "{count} tarjeta supera su límite.",
+			"other": "{count} tarjetas superan su límite."
+		},
+		"web.assistant.fact.found.overdrawn.several": {
+			"one": "{count} cuenta está en descubierto.",
+			"other": "{count} cuentas están en descubierto."
 		},
 		"web.assistant.fact.found.short.several": {
 			"one": "Se espera que {count} cuenta se quede corta.",

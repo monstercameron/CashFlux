@@ -66,6 +66,10 @@ const (
 	FoundOldBalance FactKind = "found.balance"
 	// FoundShort: on Day the account Name is expected to be Amount below zero.
 	FoundShort FactKind = "found.short"
+	// FoundOverdrawn: the account Name is Amount below zero on Day, today.
+	FoundOverdrawn FactKind = "found.overdrawn"
+	// FoundOverLimit: the card Name owes Amount more than its limit on Day, today.
+	FoundOverLimit FactKind = "found.limit"
 	// FoundUnsorted: Count payments, Amount together, have no category.
 	FoundUnsorted FactKind = "found.unsorted"
 )

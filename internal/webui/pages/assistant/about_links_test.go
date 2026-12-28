@@ -218,7 +218,7 @@ func TestEveryFindingStarterHasNoHole(t *testing.T) {
 	for _, kind := range []assistant.FactKind{
 		assistant.FoundDuplicate, assistant.FoundUnpaid, assistant.FoundDearer, assistant.FoundLarge,
 		assistant.FoundNew, assistant.FoundFee, assistant.FoundMoved, assistant.FoundOldBalance,
-		assistant.FoundShort, assistant.FoundUnsorted,
+		assistant.FoundOverdrawn, assistant.FoundShort, assistant.FoundOverLimit, assistant.FoundUnsorted,
 	} {
 		check(string(kind)+" named", assistant.Fact{Kind: assistant.StartFinding, Name: "Netflix", Count: 1})
 		check(string(kind)+" unnamed", assistant.Fact{Kind: assistant.StartFinding, Other: string(kind), Count: 2})

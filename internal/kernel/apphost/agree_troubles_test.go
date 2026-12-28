@@ -87,8 +87,16 @@ func onBills(t *testing.T, host *Host) (out []warned) {
 func onInsights(t *testing.T, host *Host) (out []warned) {
 	for _, f := range answered(host.Assistant.Insights(t.Context()))(t).Findings {
 		for _, one := range append(slices.Clone(f.Each), f) {
-			if one.Says.Kind == assistant.FoundShort && one.RecordID != "" {
+			if one.RecordID == "" { // several as one
+				continue
+			}
+			switch one.Says.Kind {
+			case assistant.FoundOverdrawn:
+				out = append(out, warned{kind: overdrawn, id: one.RecordID, amount: one.Says.Amount})
+			case assistant.FoundShort:
 				out = append(out, shortOn(one.RecordID, one.Says.Amount, one.Says.Day))
+			case assistant.FoundOverLimit:
+				out = append(out, warned{kind: overLimit, id: one.RecordID, amount: one.Says.Amount})
 			}
 		}
 	}
@@ -165,7 +173,7 @@ func TestEveryPageNamesTheSameAccounts(t *testing.T) {
 		same("Bills", bills, only(all, func(w warned) bool {
 			return w.kind == short || w.kind == overdrawn && paysSoon(h, w.id)
 		}))
-		same("Insights", onInsights(t, host), only(all, func(w warned) bool { return w.kind == short }))
+		same("Insights", onInsights(t, host), all)
 	}
 	if seen[overdrawn] < 50 || seen[short] < 50 || seen[overLimit] < 20 {
 		t.Errorf("too little to look at: %v", seen)
