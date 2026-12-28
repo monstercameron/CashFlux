@@ -286,26 +286,24 @@ func handleOAuthRefresh(cfg Config, store *Store) http.HandlerFunc {
 		}
 		var access, refresh string
 		if !rotated {
-			if subtle.ConstantTimeCompare([]byte(session.TokenHash), []byte(presentedHash)) == 1 && subtle.ConstantTimeCompare([]byte(session.RotationBinding), []byte(binding)) == 1 && !session.UsedAt.IsZero() && session.SuccessorJTI != "" && now.Sub(session.UsedAt) >= 0 && now.Sub(session.UsedAt) <= refreshReuseGrace && session.RevokedAt.IsZero() {
-				pair, ok, err := (&authServer{cfg: cfg, store: store}).refreshSuccessorPair(session, now)
-				if err != nil {
-					writeErrorJSON(w, ErrorReasonInternal, "refresh token lookup failed")
+			pair, ok, err := (&authServer{cfg: cfg, store: store}).refreshAgain(session, presentedHash, binding, now)
+			if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "refresh token lookup failed")
+				return
+			}
+			if ok {
+				if suspended, err := store.IsUserSuspended(session.UserID); err != nil {
+					writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+					return
+				} else if suspended {
+					_ = store.RevokeRefreshSessionFamily(session.FamilyID, now)
+					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.suspended", "user", session.UserID)
+					writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
 					return
 				}
-				if ok {
-					if suspended, err := store.IsUserSuspended(session.UserID); err != nil {
-						writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
-						return
-					} else if suspended {
-						_ = store.RevokeRefreshSessionFamily(session.FamilyID, now)
-						auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.suspended", "user", session.UserID)
-						writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
-						return
-					}
-					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
-					logRefreshGrace(cfg, session.FamilyID)
-					access, refresh = pair.AccessToken, pair.RefreshToken
-				}
+				auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
+				logRefreshGrace(cfg, session.FamilyID)
+				access, refresh = pair.AccessToken, pair.RefreshToken
 			}
 			if refresh == "" {
 				if strings.TrimSpace(session.FamilyID) != "" {

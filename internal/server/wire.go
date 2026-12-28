@@ -323,6 +323,7 @@ func (a tokenAuthenticator) Authenticate(_ context.Context, cred identity.Creden
 		if !ok {
 			return identity.Principal{}, identity.Unauthenticated()
 		}
+		refreshArrived(a.store, claims, now)
 		expiresAt = time.Unix(claims.Exp, 0).UTC()
 	}
 	return identity.Principal{

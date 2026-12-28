@@ -28,6 +28,9 @@ type sessionClaims struct {
 	Exp    int64  `json:"exp"`
 	JTI    string `json:"jti,omitempty"`
 	Family string `json:"fam,omitempty"`
+	// Refresh names the refresh credential that an access token was given with. A device that uses the one
+	// has the other.
+	Refresh string `json:"ref,omitempty"`
 }
 
 func issueSessionToken(cfg Config, userID, tokenType string, ttl time.Duration, now time.Time) (string, error) {

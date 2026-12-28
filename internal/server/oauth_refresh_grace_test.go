@@ -16,11 +16,13 @@ func TestOAuthRefreshReuseGraceReturnsSamePairThenRevokes(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		lateReuse    bool
+		lost         bool // the answer to the first renewal never arrived
 		deviceBound  bool
 		hashMismatch bool
 		wantGrace    bool
 	}{
 		{name: "bound within grace", deviceBound: true, wantGrace: true},
+		{name: "an answer that never arrived", lateReuse: true, lost: true, deviceBound: true, wantGrace: true},
 		{name: "unbound replay"},
 		{name: "after grace", lateReuse: true, deviceBound: true},
 		{name: "token hash mismatch", deviceBound: true, hashMismatch: true},
@@ -76,6 +78,11 @@ func TestOAuthRefreshReuseGraceReturnsSamePairThenRevokes(t *testing.T) {
 				t.Fatalf("refresh cookie attributes changed: %+v", firstRefresh)
 			}
 
+			if !tc.lost {
+				if _, ok := authUserForToken(firstResponse.AccessToken, cfg, store); !ok {
+					t.Fatal("the new access token was refused")
+				}
+			}
 			if tc.lateReuse {
 				if _, err := store.db.Exec(`UPDATE refresh_tokens SET used_at = ? WHERE jti = ?`, formatTime(time.Now().UTC().Add(-31*time.Second)), claims.JTI); err != nil {
 					t.Fatalf("age consumed token: %v", err)

@@ -88,13 +88,15 @@ func authUserForToken(token string, cfg Config, store *Store) (AuthUser, bool) {
 			return authUserFromToken(token), true
 		}
 	}
-	if userID, ok := verifySessionToken(cfg, token, "access", time.Now().UTC()); ok {
+	now := time.Now().UTC()
+	if claims, ok := verifySessionClaims(cfg, token, "access", now); ok {
 		if store != nil {
-			if deleted, err := store.AccountDeleted(userID); err != nil || deleted {
+			if deleted, err := store.AccountDeleted(claims.Sub); err != nil || deleted {
 				return AuthUser{}, false
 			}
+			refreshArrived(store, claims, now)
 		}
-		return AuthUser{ID: userID, Token: token}, true
+		return AuthUser{ID: claims.Sub, Token: token}, true
 	}
 	return AuthUser{}, false
 }

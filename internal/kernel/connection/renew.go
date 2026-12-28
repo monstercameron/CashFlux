@@ -156,6 +156,11 @@ func (s *service) renewNow(ctx context.Context, who Who, used Secret) error {
 	} else if err != nil {
 		saved = next // it counts in this tab, and the next renewal tries to save again
 	}
+	if rec.Credential != Typed {
+		rest, enough := context.WithTimeout(ctx, restFor)
+		defer enough()
+		grant.Subscription, _ = s.ports.Backend.Subscription(rest, rec.Server, grant.Short)
+	}
 	s.change(func() {
 		if s.who() != who {
 			return

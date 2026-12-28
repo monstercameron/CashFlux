@@ -1064,11 +1064,9 @@ func (s *authServer) issueSession(userID string, now time.Time, deviceLabel stri
 	return access, refresh, familyID, nil
 }
 
-const refreshReuseGrace = 10 * time.Second
-
-// RefreshToken rotates a refresh token. A same-device replay within the
-// configured grace window receives a fresh access token and the existing
-// successor refresh token; any other reuse revokes the family.
+// RefreshToken rotates a refresh token. A replay that refreshAgain allows receives
+// a fresh access token and the existing successor refresh token; any other reuse
+// revokes the family.
 func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTokenRequest) (backendrpc.TokenPairResponse, error) {
 	return s.refreshTokenWithBinding(ctx, req, grpcRefreshBinding(ctx), "grpc")
 }
@@ -1100,23 +1098,21 @@ func (s *authServer) refreshTokenWithBinding(ctx context.Context, req backendrpc
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "refresh token lookup failed")
 	}
 	if !rotated {
-		if hmac.Equal([]byte(session.TokenHash), []byte(presentedHash)) && binding != "" && hmac.Equal([]byte(session.RotationBinding), []byte(binding)) && !session.UsedAt.IsZero() && session.SuccessorJTI != "" && now.Sub(session.UsedAt) >= 0 && now.Sub(session.UsedAt) <= refreshReuseGrace && session.RevokedAt.IsZero() {
-			pair, ok, err := s.refreshSuccessorPair(session, now)
-			if err != nil {
-				return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "refresh token lookup failed")
+		pair, ok, err := s.refreshAgain(session, presentedHash, binding, now)
+		if err != nil {
+			return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "refresh token lookup failed")
+		}
+		if ok {
+			if suspended, err := s.store.IsUserSuspended(session.UserID); err != nil {
+				return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "suspension check failed")
+			} else if suspended {
+				_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
+				s.auditActor(ctx, session.UserID, "auth.token.refresh.suspended", "user", session.UserID)
+				return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
 			}
-			if ok {
-				if suspended, err := s.store.IsUserSuspended(session.UserID); err != nil {
-					return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "suspension check failed")
-				} else if suspended {
-					_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
-					s.auditActor(ctx, session.UserID, "auth.token.refresh.suspended", "user", session.UserID)
-					return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
-				}
-				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
-				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", transport, "family_id", session.FamilyID)
-				return pair, nil
-			}
+			s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
+			slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", transport, "family_id", session.FamilyID)
+			return pair, nil
 		}
 		if strings.TrimSpace(session.FamilyID) != "" {
 			_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
@@ -1145,7 +1141,7 @@ func makeRefreshSuccessor(cfg Config, userID, familyID, jti string, now time.Tim
 }
 
 func tokenPairFromSuccessor(cfg Config, successor RefreshSession, issuedAt time.Time) (backendrpc.TokenPairResponse, error) {
-	access, err := issueSessionToken(cfg, successor.UserID, "access", sessionAccessTTL, issuedAt)
+	access, err := issueSessionTokenWithClaims(cfg, sessionClaims{Sub: successor.UserID, Type: "access", Exp: issuedAt.Add(sessionAccessTTL).Unix(), Refresh: successor.JTI})
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, err
 	}
@@ -1173,17 +1169,14 @@ func refreshBindingFromDeviceID(deviceID string) string {
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(hash[:])
 }
 
-func (s *authServer) refreshSuccessorPair(consumed RefreshSession, now time.Time) (backendrpc.TokenPairResponse, bool, error) {
-	successor, ok, err := s.store.GetRefreshSession(consumed.SuccessorJTI)
-	if err != nil || !ok || !successor.UsedAt.IsZero() || !successor.RevokedAt.IsZero() {
-		return backendrpc.TokenPairResponse{}, false, err
-	}
+// successorPairAgain makes the tokens of a renewal that was answered before, with a fresh access token.
+func (s *authServer) successorPairAgain(successor RefreshSession, now time.Time) (backendrpc.TokenPairResponse, bool, error) {
 	accessID, err := randomURLToken(18)
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, false, fmt.Errorf("server session: generate grace access id: %w", err)
 	}
 	access, err := issueSessionTokenWithClaims(s.cfg, sessionClaims{
-		Sub: successor.UserID, Type: "access", Exp: now.Add(sessionAccessTTL).Unix(), JTI: accessID,
+		Sub: successor.UserID, Type: "access", Exp: now.Add(sessionAccessTTL).Unix(), JTI: accessID, Refresh: successor.JTI,
 	})
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, false, err

@@ -88,7 +88,12 @@ type Backend interface {
 	SignIn(ctx context.Context, server Server, way Way) (Grant, error)
 	// Renew exchanges a credential for a new Grant, which names the account that the server gave it
 	// for. For a Typed one it asks whether it is accepted.
+	//
+	// It uses nothing of what it got: the server answers the old credential once more until it hears from the
+	// new one, and must not hear from it before the record has it. So the Grant has no Subscription, except for
+	// a Typed one, which is never replaced.
 	Renew(ctx context.Context, record Record) (Grant, error)
+	Subscription(ctx context.Context, server Server, short Secret) (Subscription, error)
 	// End tells the server that a sign-in is over. ErrRefused means that it knows already.
 	End(ctx context.Context, record Record, short Secret) error
 

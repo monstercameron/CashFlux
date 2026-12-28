@@ -43,7 +43,8 @@ type world struct {
 	blocked bool // the browser lets no window open
 }
 
-// fakeServer replaces a saved credential at each renewal and refuses the ones before it.
+// fakeServer replaces a saved credential at each renewal. It answers the one before until it hears from the new one,
+// and after that the old one ends the sign-in.
 type fakeServer struct {
 	id       string
 	sessions map[string]*session
@@ -55,6 +56,8 @@ type fakeServer struct {
 
 type session struct {
 	account, renew, short string
+	before                string // the credential that renew has replaced
+	arrived               bool   // the server has heard from whoever has renew
 	over                  bool
 }
 
@@ -222,7 +225,13 @@ func (w *world) Look(ctx context.Context, address string) (Server, error) {
 
 func (s *fakeServer) grant(w *world, id string) Grant {
 	se := s.sessions[id]
-	se.renew, se.short = w.idLocked("renew"), w.idLocked("short")
+	se.before, se.renew, se.short, se.arrived = se.renew, w.idLocked("renew"), w.idLocked("short"), false
+	return s.gives(w, id)
+}
+
+// gives is the grant that a sign-in has now.
+func (s *fakeServer) gives(w *world, id string) Grant {
+	se := s.sessions[id]
 	w.device = id
 	g := Grant{Device: id, Account: Account{ID: se.account, Name: se.account}, Credential: s.kind, Short: NewSecret(id + " " + se.short), Ends: w.now.Add(15 * time.Minute)}
 	if s.kind == Saved {
@@ -295,7 +304,14 @@ func (w *world) of(s *fakeServer, rec Record) string {
 		return w.cookies[rec.Server.Address]
 	}
 	id, renew, _ := strings.Cut(rec.Secret.Open(), " ")
-	if se := s.sessions[id]; se == nil || se.renew != renew {
+	switch se := s.sessions[id]; {
+	case se == nil:
+		return ""
+	case se.renew != renew && (se.before != renew || se.arrived):
+		if se.before == renew {
+			w.noteLocked("%s ends %s, whose old credential came back", s.id, id)
+			se.over = true
+		}
 		return ""
 	}
 	return id
@@ -335,7 +351,21 @@ func (w *world) renew(rec Record) (Grant, error) {
 		return Grant{}, ErrRefused
 	}
 	w.noteLocked("%s renews %s of %s for %s", s.id, id, s.sessions[id].account, rec.Account.ID)
+	if _, renew, _ := strings.Cut(rec.Secret.Open(), " "); rec.Credential == Saved && s.sessions[id].renew != renew {
+		s.sessions[id].short = w.idLocked("short")
+		return s.gives(w, id), nil
+	}
 	return s.grant(w, id), nil
+}
+
+func (w *world) Subscription(ctx context.Context, server Server, short Secret) (Subscription, error) {
+	if err := w.step(ctx, "the subscription"); err != nil {
+		return Subscription{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, _, err := w.askedLocked(server, short)
+	return Subscription{Status: "active", Active: err == nil}, err
 }
 
 func (w *world) End(ctx context.Context, rec Record, short Secret) error {
@@ -368,6 +398,7 @@ func (w *world) askedLocked(server Server, short Secret) (*fakeServer, *session,
 	}
 	id, value, _ := strings.Cut(short.Open(), " ")
 	if se := s.sessions[id]; se != nil && !se.over && se.short == value {
+		se.arrived = true
 		return s, se, nil
 	}
 	return s, nil, ErrRefused

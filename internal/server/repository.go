@@ -315,6 +315,8 @@ type RefreshSession struct {
 	RevokedAt       time.Time
 	SuccessorJTI    string
 	RotationBinding string
+	// ArrivedAt is when a device first showed that it has this credential, or zero.
+	ArrivedAt time.Time
 }
 
 type RefreshSessionFamily struct {
@@ -438,9 +440,9 @@ WHERE jti = ? AND token_hash = ? AND used_at = '' AND revoked_at = '' AND expire
 // GetRefreshSession returns one refresh session by JTI.
 func (s *Store) GetRefreshSession(jti string) (RefreshSession, bool, error) {
 	var session RefreshSession
-	var expiresAt, usedAt, revokedAt string
-	err := s.db.QueryRow(`SELECT jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at, successor_jti, rotation_binding FROM refresh_tokens WHERE jti = ?`, jti).
-		Scan(&session.JTI, &session.FamilyID, &session.UserID, &session.TokenHash, &session.DeviceLabel, &expiresAt, &usedAt, &revokedAt, &session.SuccessorJTI, &session.RotationBinding)
+	var expiresAt, usedAt, revokedAt, arrivedAt string
+	err := s.db.QueryRow(`SELECT jti, family_id, user_id, token_hash, device_label, expires_at, used_at, revoked_at, successor_jti, rotation_binding, arrived_at FROM refresh_tokens WHERE jti = ?`, jti).
+		Scan(&session.JTI, &session.FamilyID, &session.UserID, &session.TokenHash, &session.DeviceLabel, &expiresAt, &usedAt, &revokedAt, &session.SuccessorJTI, &session.RotationBinding, &arrivedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RefreshSession{}, false, nil
 	}
@@ -462,6 +464,12 @@ func (s *Store) GetRefreshSession(jti string) (RefreshSession, bool, error) {
 		session.RevokedAt, parseErr = parseTime(revokedAt)
 		if parseErr != nil {
 			return RefreshSession{}, false, fmt.Errorf("server store: parse refresh revoked time: %w", parseErr)
+		}
+	}
+	if arrivedAt != "" {
+		session.ArrivedAt, parseErr = parseTime(arrivedAt)
+		if parseErr != nil {
+			return RefreshSession{}, false, fmt.Errorf("server store: parse refresh arrival time: %w", parseErr)
 		}
 	}
 	return session, true, nil

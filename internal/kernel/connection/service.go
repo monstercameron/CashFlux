@@ -21,6 +21,8 @@ const (
 	// renewFor is how long a renewal can go on. It is much longer than anybody waits, because the server may have
 	// replaced the credential already, and short enough that a lost question is soon asked again.
 	renewFor = time.Minute
+	// restFor is how long a renewal waits for the subscription, which can also be missing.
+	restFor = 10 * time.Second
 	// tellFor is how long signing out waits for the server.
 	tellFor = 15 * time.Second
 	// lookFor is how long an address has to say what server is there.

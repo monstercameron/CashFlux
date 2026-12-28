@@ -241,13 +241,13 @@ func (l *Link) Renew(ctx context.Context, record connection.Record) (connection.
 		}
 		grant.Secret, grant.Short, grant.Ends = connection.NewSecret(pair.RefreshToken), connection.NewSecret(pair.AccessToken), l.after(pair.ExpiresInSeconds)
 	}
-	// The server has replaced the credential by now, so the new one counts even without this answer.
-	rest, enough := context.WithTimeout(context.WithoutCancel(ctx), restFor)
-	defer enough()
-	if account, subscription, err := l.me(rest, server, grant.Short); err == nil {
-		grant.Account, grant.Subscription = account, subscription
-	}
 	return grant, nil
+}
+
+// Subscription asks what the server says about the subscription of a sign-in.
+func (l *Link) Subscription(ctx context.Context, server connection.Server, short connection.Secret) (connection.Subscription, error) {
+	_, subscription, err := l.me(ctx, server, short)
+	return subscription, err
 }
 
 // errNoMark: without its mark the server does not take its cookie, not even to end the sign-in.

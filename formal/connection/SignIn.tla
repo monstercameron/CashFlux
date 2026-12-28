@@ -5,9 +5,10 @@
 (* All tabs share one record: which sign-in this device has and what it    *)
 (* renews it with. Each tab knows the sign-in too, in memory, and learns   *)
 (* from the others only that something changed. A server gives a new        *)
-(* credential at each renewal. For a short time it answers the one before  *)
-(* once more, because an answer can be lost. After that the old one ends   *)
-(* the whole sign-in.                                                      *)
+(* credential at each renewal. It answers the one before once more until   *)
+(* it hears from the new one, because an answer can be lost. After that,   *)
+(* and a few seconds for tabs that ask at once, the old one ends the whole *)
+(* sign-in.                                                                *)
 (*                                                                         *)
 (* There are three kinds of server:                                        *)
 (*   "record" the credential is in the record                              *)
@@ -17,7 +18,8 @@
 (*                                                                         *)
 (* The app can be closed at any step, the server can be out of reach, and  *)
 (* its answer can be lost. Not here: how a password is checked, and that   *)
-(* the server at an address can become another one (tests in Go).          *)
+(* the server at an address can become another one (tests in Go), and that *)
+(* a request of a closed app reaches the server later.                     *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets, TLC
 
@@ -36,6 +38,8 @@ CONSTANTS
     CheckAnswer,  \* an answer counts only for the sign-in that asked
     CheckMark,    \* "signed out" is written down before a cookie is given up
     CheckOrder,   \* the record is deleted before the server is told
+    CheckArrived, \* the server gives an old credential up only when it has heard from the new one
+    CheckSaved,   \* the new credential is in the record before the server hears from it
     CheckTyped    \* a code that a person typed stays when the server refuses it
 
 \* Which servers there are in a configuration.
@@ -48,6 +52,7 @@ VARIABLES
     live,    \* sign-in -> whether the server still knows it
     now,     \* sign-in -> the number of the credential that is valid
     grace,   \* sign-in -> whether the one before is still answered
+    arrived, \* sign-in -> the newest credential that the server has heard from
     rec,     \* [s, g, n]: the sign-in in the record and its credential. s = 0 is none. n counts
              \* its changes, also a deletion: "none" twice need not be the same none.
     cookie,  \* server -> [s, g] of its cookie
@@ -67,8 +72,8 @@ VARIABLES
     told,    \* sign-ins that the server was told to end
     best     \* sign-in -> the newest credential that was in the record
 
-vars == <<made, home, live, now, grace, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, asked, over, stored, stuck, told, best>>
-server == <<made, home, live, now, grace>>
+vars == <<made, home, live, now, grace, arrived, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, asked, over, stored, stuck, told, best>>
+server == <<made, home, live, now, grace, arrived>>
 ghosts == <<asked, over, stored, stuck, told, best>>
 
 SignIns == 1..MaxSignIns
@@ -82,6 +87,7 @@ Alike == Permutations(Tabs)
 Init ==
     /\ made = 0 /\ home = [s \in SignIns |-> NoAsk.to] /\ live = [s \in SignIns |-> FALSE]
     /\ now = [s \in SignIns |-> 1] /\ grace = [s \in SignIns |-> FALSE]
+    /\ arrived = [s \in SignIns |-> 1]
     /\ rec = [s |-> 0, g |-> 0, n |-> 0] /\ cookie = [v \in Servers |-> None] /\ mark = {}
     /\ tab = [t \in Tabs |-> 0] /\ shown = [t \in Tabs |-> "out"] /\ heard = [t \in Tabs |-> TRUE]
     /\ turn = NoTab /\ pc = [t \in Tabs |-> Rest] /\ ask = [t \in Tabs |-> NoAsk] /\ data = [t \in Tabs |-> 0]
@@ -103,6 +109,9 @@ Use(t, s, what) ==
 Adopt(t) == Use(t, rec.s, IF rec.s = 0 THEN "out" ELSE "in")
 Tell(t) == heard' = [u \in Tabs |-> u = t]
 
+\* The server hears from credential g of s: a request comes with what it gave together with g.
+Arrives(s, g) == arrived' = [arrived EXCEPT ![s] = IF g > @ THEN g ELSE @]
+
 \* The credential that a renewal of s shows the server.
 Shows(t, s) == IF KindOf(s) = "cookie" THEN (IF cookie[home[s]].s = s THEN cookie[home[s]].g ELSE 0) ELSE pc[t].g
 
@@ -116,7 +125,7 @@ SignIn(t, v) ==
         /\ made' = s /\ home' = [home EXCEPT ![s] = v] /\ live' = [live EXCEPT ![s] = TRUE]
         /\ cookie' = IF Kind[v] = "cookie" THEN [cookie EXCEPT ![v] = [s |-> s, g |-> 1]] ELSE cookie
         /\ Go(t, "signedin", s, 1, 0)
-    /\ UNCHANGED <<now, grace, rec, mark, tab, shown, heard, ask, data, closes, ghosts>>
+    /\ UNCHANGED <<now, grace, arrived, rec, mark, tab, shown, heard, ask, data, closes, ghosts>>
 
 \* When they do not take turns, another tab may have signed in or out meanwhile. What it did stays then,
 \* and this sign-in is ended like one that a person ends.
@@ -166,6 +175,7 @@ Answered(t) ==
           /\ live' = [live EXCEPT ![s] = fits \/ again]
           /\ \E ans \in IF Loss THEN {gives, -1} ELSE {gives} :
                 /\ Go(t, "answered", s, pc[t].g, ans)
+                /\ IF CheckSaved THEN UNCHANGED arrived ELSE Arrives(s, ans)
                 /\ cookie' = IF KindOf(s) = "cookie" /\ ans > 0 THEN [cookie EXCEPT ![home[s]] = [s |-> s, g |-> ans]] ELSE cookie
     /\ UNCHANGED <<made, home, rec, mark, tab, shown, heard, turn, ask, data, closes, ghosts>>
 
@@ -176,6 +186,7 @@ NoAnswer(t) ==
 
 Renewed(t) ==
     /\ pc[t].at = "answered" /\ Done(t)
+    /\ Arrives(pc[t].s, pc[t].ans)
     /\ LET s == pc[t].s
            ends == pc[t].ans = 0 \/ (~CheckRefused /\ pc[t].ans = -1)
        IN IF ~Same(t)
@@ -187,16 +198,17 @@ Renewed(t) ==
           THEN /\ IF KindOf(s) = "code" /\ CheckTyped THEN UNCHANGED rec ELSE Put(0, 0)
                /\ Use(t, s, "expired") /\ Tell(t) /\ UNCHANGED <<stored, best>>
           ELSE Use(t, tab[t], IF tab[t] = 0 THEN "out" ELSE "unreachable") /\ UNCHANGED <<rec, heard, stored, best>>
-    /\ UNCHANGED <<server, cookie, mark, ask, closes, asked, over, stuck, told>>
+    /\ UNCHANGED <<made, home, live, now, grace, cookie, mark, ask, closes, asked, over, stuck, told>>
 
 \* The server stops to answer the old credential, or somebody changed the code of their own server.
 GraceEnds(s) ==
-    /\ grace[s] /\ (ShortRequest => \A t \in Tabs : pc[t].s # s)
+    /\ grace[s] /\ (CheckArrived => arrived[s] = now[s])
+    /\ (ShortRequest => \A t \in Tabs : pc[t].s # s)
     /\ grace' = [grace EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<made, home, live, now, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
+    /\ UNCHANGED <<made, home, live, now, arrived, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
 CodeChanged(s) ==
     /\ s <= made /\ live[s] /\ KindOf(s) = "code" /\ live' = [live EXCEPT ![s] = FALSE]
-    /\ UNCHANGED <<made, home, now, grace, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
+    /\ UNCHANGED <<made, home, now, grace, arrived, rec, cookie, mark, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
 
 ----
 \* Signing out: a mark when the credential is a cookie, then the record, then the server.
@@ -232,12 +244,12 @@ TellServer(t) ==
     /\ \/ Forget(pc[t].s) /\ told' = told \cup {pc[t].s}
        \/ Loss /\ UNCHANGED <<live, mark, cookie, told>>
     /\ IF CheckOrder THEN Done(t) ELSE Go(t, "delete", pc[t].s, pc[t].g, 0) /\ UNCHANGED turn
-    /\ UNCHANGED <<made, home, now, grace, rec, tab, shown, heard, ask, data, closes, asked, over, stored, stuck, best>>
+    /\ UNCHANGED <<made, home, now, grace, arrived, rec, tab, shown, heard, ask, data, closes, asked, over, stored, stuck, best>>
 
 \* A later start with a network tells the server what it does not know yet.
 TellLater(t, s) ==
     /\ Free(t) /\ s \in mark /\ rec.s # s /\ Forget(s)
-    /\ UNCHANGED <<made, home, now, grace, rec, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
+    /\ UNCHANGED <<made, home, now, grace, arrived, rec, tab, shown, heard, turn, pc, ask, data, closes, ghosts>>
 
 ----
 \* Anything else a tab asks its server.
@@ -286,6 +298,6 @@ TypedStays == \A s \in stored : KindOf(s) = "code" /\ s \notin asked /\ s = made
 NeverOlder == rec.s # 0 => rec.g = best[rec.s]
 \* 5. What is on the page is the answer to the sign-in of the page.
 OwnAnswers == \A t \in Tabs : data[t] # 0 => data[t] = tab[t]
-\* 6. A server ends no sign-in that nobody ended. This needs answers that arrive.
+\* 6. A server ends no sign-in that nobody ended, also when answers are lost and the app is closed.
 NeverRevoked == \A s \in stored : live[s] \/ s \in asked \/ KindOf(s) = "code"
 ====

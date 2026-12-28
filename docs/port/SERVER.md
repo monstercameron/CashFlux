@@ -102,6 +102,25 @@ and the 1 minute poll remains as a safety net. With step 4:
 The older `/grpc` calls and legacy rows without a sealed label still carry names and colours of workspaces, and the
 older `/grpc` calls do not check that data is sealed. Only the client sees to it there.
 
+## When an old credential counts again
+
+Each renewal of a sign-in replaces its credential, and an old one that comes back ends the whole sign-in, because two
+people may have it. The answer to a renewal can be lost, though, or come when the device has long given up. The device
+then has nothing but the old credential. Ten seconds of patience, as before, signed it out. The rule now:
+
+- **An old credential counts until the server has heard from its successor.** The access token names the credential that
+  it was given with, and the first request with it is the proof. The app sends that request at once, but only after it
+  has saved the new credential, so that closing the app in between loses nothing.
+- **After that it counts for ten seconds more**, for two tabs that asked at once, and then ends the sign-in.
+- **A thief gains nothing.** A credential whose successor arrived is worth as little as before. One whose successor never
+  arrived is still the credential of the device: whoever stole it gets the one successor there is, and never a second
+  one beside it. As soon as they use that, the next renewal of the device brings an old credential and ends the sign-in
+  for both. It also needs the binding of the device, and lives no longer than its own thirty days.
+
+`internal/server/refresh_reuse.go` has the rule, and `formal/connection/SignIn.tla` its model (`CheckArrived`,
+`CheckSaved`). Not covered: a request that a proxy holds back and delivers after the device has renewed again, a device
+that cannot save the new credential and is closed, and the operator console, which sends no binding.
+
 ## Why not Wire's tunnel
 
 Wire's gRPC tunnel passes calls on to separate HTTPS services, and it wants to know who somebody is before the socket

@@ -5,6 +5,7 @@ package connection
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -233,4 +234,52 @@ func TestSigningOutEndsTheWaiting(t *testing.T) {
 		}
 		w.kinds(SignedOut)
 	})
+}
+
+// The answer to a renewal is lost, the app is closed, and it asks again with what it still has. Nobody is signed out.
+func TestALostRenewalSignsNobodyOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.signedIn(w.tabs[0], "one.example", ana)
+		for _, lost := range []struct {
+			what string
+			slow time.Duration
+		}{{"renewed", 70 * time.Second}, {"renewed", 24 * time.Hour}} {
+			w.mu.Lock()
+			w.slow = map[string]time.Duration{lost.what: lost.slow}
+			w.mu.Unlock()
+			if _, err := w.tab().Check(t.Context()); err == nil {
+				t.Fatalf("an answer after %s was waited for", lost.slow)
+			}
+		}
+		w.mu.Lock()
+		w.slow = nil
+		w.mu.Unlock()
+		if got, err := ask(t, w.tab(), "/x"); err != nil || got != "200 for ana" {
+			w.fail("%q, %v", got, err)
+		}
+	})
+}
+
+// The server gives the old credential up when it hears from the new one, so that one has to be saved by then. Else an
+// app that is closed in between comes back with nothing.
+func TestANewCredentialIsSavedBeforeTheServerHearsOfIt(t *testing.T) {
+	w := newWorld(t, 1)
+	w.signedIn(w.tabs[0], "one.example", ana)
+	reopened := w.tab()
+	w.between = func(what string) error {
+		if what != "the subscription" {
+			return nil
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		id, saved, _ := strings.Cut(w.rec.Secret.Open(), " ")
+		if now := w.servers["https://one.example"].sessions[id].renew; saved != now {
+			t.Errorf("the record has %s, and the server hears from %s", saved, now)
+		}
+		return nil
+	}
+	if state, err := reopened.Check(t.Context()); err != nil || !state.Subscription.Active {
+		t.Errorf("%+v, %v", state, err)
+	}
 }

@@ -74,5 +74,8 @@ func (l *Link) fromCookie(ctx context.Context, server connection.Server) (connec
 		l.end(ctx, record, connection.Secret{})
 		return connection.Grant{}, noRefusal(err)
 	}
+	rest, enough := context.WithTimeout(ctx, restFor)
+	defer enough()
+	grant.Subscription, _ = l.Subscription(rest, server, grant.Short)
 	return grant, nil
 }
