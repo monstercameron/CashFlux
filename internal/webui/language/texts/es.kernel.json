@@ -234,6 +234,8 @@
 		"debt.problem.owed": "Escribe un saldo mayor que cero.",
 		"debt.problem.payment": "Escribe un pago mayor que cero.",
 		"debt.problem.rate": "Escribe un tipo de interés entre 0 % y 1,000 %.",
+		"device.problem.elsewhere": "Otra ventana de CashFlux guardó algo mientras tanto, así que no se cambió nada. Vuelve a mirar e inténtalo otra vez.",
+		"device.problem.refused": "El navegador no deja que CashFlux guarde nada, así que no se cambió nada. Comprueba si bloquea el almacenamiento de este sitio.",
 		"documents.notice.broughtBack": "Pagos que vuelven a estar en tus cuentas: %d.",
 		"documents.notice.kept": "Movimientos cambiados que se quedan como los dejaste: %d.",
 		"documents.notice.leftAbove": "Líneas encima de los nombres de las columnas que no se leyeron: %d. La primera es «%s».",
