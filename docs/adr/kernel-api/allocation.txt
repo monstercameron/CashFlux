@@ -54,7 +54,11 @@ const ShortGoals
 const ShortKeep
 const Stay
 const Transfer
+func (c Concern) Spent() (money.Money, error)
+func (p Plan) Has(does Does) bool
+func (p Plan) Misfit() bool
 func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int)
+func (p Plan) Takers() []Place
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI

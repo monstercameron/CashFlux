@@ -183,7 +183,7 @@ func spokenFor(c allocation.Concern, day design.Part) design.Sentence {
 		return design.Say("web.allocate.need.spoken", design.Word("amount", design.AmountText(c.Amount)), day)
 	}
 	savings := design.Word("savings", design.AmountText(*c.Savings))
-	needed, err := c.Amount.Sub(*c.Savings)
+	needed, err := c.Spent()
 	if err != nil || !needed.IsPositive() {
 		return design.Say("web.allocate.need.savings", savings, day)
 	}

@@ -4,7 +4,6 @@ package allocate
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -34,7 +33,7 @@ func (p *page) share(_ context.Context, now rx.Getter[sheet], dock design.DockOp
 					})
 				},
 				func(context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return misfit(now(t)) }, func(ctx context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return now(t).Misfit() }, func(ctx context.Context) h.Node {
 						return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.allocate.share.misfit"),
 							Actions: []widgets.Action{{ID: "again", Label: kit.Msg("web.allocate.part.back"), Variant: kit.Outline, OnClick: p.startAgain}}})
 					})
@@ -76,10 +75,7 @@ func (p *page) stayNotice(ctx context.Context, now rx.Getter[sheet]) h.Node {
 
 // onlyStays reports whether every place that gets money keeps it in the source account.
 func onlyStays(plan allocation.Plan) bool {
-	places := takers(plan)
-	return len(places) > 0 && !slices.ContainsFunc(places, func(p allocation.Place) bool {
-		return p.Does != allocation.Stay && p.Gets != nil && p.Gets.IsPositive()
-	})
+	return len(plan.Takers()) > 0 && !plan.Has(allocation.Transfer) && !plan.Has(allocation.SetAside)
 }
 
 // shareable says that there is an amount to share out, and that this person may.
@@ -128,21 +124,9 @@ func (p *page) dock(ctx context.Context) design.DockOpts {
 	}
 }
 
-// misfit says that the amounts somebody chose do not fit into the whole, or into their places.
-func misfit(s sheet) bool {
-	return s.Over != nil || slices.ContainsFunc(s.Places, func(p allocation.Place) bool {
-		return p.Fixed && p.Gets != nil && p.Most != nil && p.Gets.Amount > p.Most.Amount
-	})
-}
-
 // follows names what a person has to do after sharing out: CashFlux moves no money by itself.
 func follows(plan allocation.Plan) string {
-	moves, sets := false, false
-	for _, place := range takers(plan) {
-		moves = moves || place.Does == allocation.Transfer
-		sets = sets || place.Does == allocation.SetAside
-	}
-	switch {
+	switch moves, sets := plan.Has(allocation.Transfer), plan.Has(allocation.SetAside); {
 	case moves && sets:
 		return "web.allocate.share.both"
 	case moves:

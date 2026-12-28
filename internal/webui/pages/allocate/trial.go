@@ -84,7 +84,7 @@ func (p *page) tries(ctx context.Context) *trial {
 		if asked := p.rc.Query(t, tryKey); s.find(asked) != nil {
 			return asked
 		}
-		if places := takers(s.Plan); len(places) > 0 {
+		if places := s.Takers(); len(places) > 0 {
 			return places[0].ID
 		}
 		return ""
