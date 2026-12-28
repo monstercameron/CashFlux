@@ -3,14 +3,14 @@ SPDX-License-Identifier: MIT
 
 What the balances beside the lines of a bank's file say about which way the money went, when nothing else does:
 - in a file without gaps each line after the first one that was booked gets its true direction;
-- a file that lists the newest line first is read just as well, as long as one order fits better than the other;
+- a file that lists the newest line first is read just as well: the days of the lines say which order it has, or else
+  the one that fits better, and when both fit, only what they agree on counts;
 - the balances say nothing about the first line that was booked: both directions agree with all of them, so without
   the balance before it a person has to be asked.
 
-When both orders fit equally well, the balances do not say which line came first. That case is not part of this.
-Neither are fees, and what words and signs say.
+Fees, lines that share a balance, and what words and signs say are not part of this.
 
-Go: internal/statement/proving.go (follow, stepOf, steps).
+Go: internal/statement/proving.go (listedBy, follow, stepOf, steps, common).
 -/
 namespace CashFlux.BalanceSteps
 
@@ -47,31 +47,42 @@ def Booked (owed : Bool) : Int → List Int → List Line → Prop
   | _, _, _ => False
 
 inductive Verdict where
-  /-- Most balances do not follow, so they say nothing. -/
+  /-- Most balances do not follow, or both orders fit and contradict each other, so they say nothing. -/
   | nothing
-  /-- Both orders fit equally well. -/
-  | either
   | ways (ds : List (Option Int))
   deriving DecidableEq, Repr
 
-/-- The directions of the lines of a file, which has the oldest or the newest first (`steps`). `start` is the balance
-that the file states for its begin. -/
-def steps (owed : Bool) (start : Option Int) (lines : List Line) : Verdict :=
+/-- What two readings of a file agree on. -/
+def agreed (a b : List (Option Int)) : List (Option Int) := List.zipWith (fun x y => if x = y then x else none) a b
+
+/-- `common`: nothing when two readings give a line different directions, or when they share none. -/
+def common (a b : List (Option Int)) : Verdict :=
+  if (List.zipWith (fun x y : Option Int => x.isSome && y.isSome && x != y) a b).any id || !(agreed a b).any Option.isSome then .nothing
+  else .ways (agreed a b)
+
+/-- The directions of the lines of a file (`steps`). `start` is the balance that the file states for its begin, and
+`listed` is what the days of the lines show: the oldest line is first, or the newest, or they do not say. -/
+def steps (owed : Bool) (start : Option Int) (listed : Option Bool) (lines : List Line) : Verdict :=
   let forward := follow owed start lines
   let back := follow owed start lines.reverse
-  if lines.length < 2 ∨ lines.length - 1 ≤ 2 * min (missed forward) (missed back) then .nothing
-  else if missed forward < missed back then .ways forward
-  else if missed back < missed forward then .ways back.reverse
-  else .either
+  if lines.length < 2 then .nothing
+  else match listed with
+    | some true => if lines.length - 1 ≤ 2 * missed forward then .nothing else .ways forward
+    | some false => if lines.length - 1 ≤ 2 * missed back then .nothing else .ways back.reverse
+    | none =>
+      if lines.length - 1 ≤ 2 * min (missed forward) (missed back) then .nothing
+      else if missed forward < missed back then .ways forward
+      else if missed back < missed forward then .ways back.reverse
+      else common forward back.reverse
 
 /-- `steps` for an account. The balances of a debt can be what is owed, above zero, or what it holds, below zero; when
 there are both, they are not read. `opening` is money in the account, also for a debt. -/
-def read (debt : Bool) (opening : Option Int) (lines : List Line) : Verdict :=
+def read (debt : Bool) (opening : Option Int) (listed : Option Bool) (lines : List Line) : Verdict :=
   let above := lines.any (0 < ·.balance)
   let below := lines.any (·.balance < 0)
   if debt && above == below then .nothing
-  else if debt && above then steps true (opening.map (-·)) lines
-  else steps false opening lines
+  else if debt && above then steps true (opening.map (-·)) listed lines
+  else steps false opening listed lines
 
 theorem way_true {owed : Bool} {b d : Int} {l : Line} (hd : Direction d) (hs : 0 < l.size)
     (h : l.balance = b + moves owed d l.size) :
@@ -144,30 +155,101 @@ theorem true_reverse {found : List (Option Int)} {ds : List Int} (h : AllTrue fo
   rw [List.getElem?_reverse (by omega), ← e]
   exact h _ _ hi
 
-/-- **No line gets a wrong direction**, whether the file has the oldest line first or the newest: `ds` are the true
-directions in the order of the file. -/
-theorem steps_true {owed : Bool} {start : Option Int} {lines : List Line} {ds : List Int} {b : Int} {found : List (Option Int)}
-    (h : steps owed start lines = .ways found) (s : States start b)
-    (booked : Booked owed b ds lines ∨ Booked owed b ds.reverse lines.reverse) : AllTrue found ds := by
+theorem agreed_true {a b : List (Option Int)} {ds : List Int} (len : a.length = b.length) (h : AllTrue a ds ∨ AllTrue b ds) :
+    AllTrue (agreed a b) ds := by
+  have both : ∀ (i : Nat) (d : Int), (agreed a b)[i]? = some (some d) → a[i]? = some (some d) ∧ b[i]? = some (some d) := by
+    intro i d hi
+    unfold agreed at hi
+    rw [List.getElem?_zipWith] at hi
+    split at hi
+    · rename_i x y hx hy
+      by_cases e : x = y
+      · rw [ite_eq_left e] at hi
+        have := Option.some.inj hi
+        subst e; subst this
+        exact ⟨hx, hy⟩
+      · rw [ite_eq_right e] at hi; simp at hi
+    · simp at hi
+  have size : (agreed a b).length = a.length := by unfold agreed; rw [List.length_zipWith]; omega
+  rcases h with ⟨e, h⟩ | ⟨e, h⟩
+  · exact ⟨size.trans e, fun i d hi => h i d (both i d hi).1⟩
+  · exact ⟨size.trans (len.trans e), fun i d hi => h i d (both i d hi).2⟩
+
+theorem follow_length {owed : Bool} : ∀ {lines : List Line} {start : Option Int}, (follow owed start lines).length = lines.length
+  | [], _ => rfl
+  | _ :: rest, _ => by rw [follow, List.length_cons, List.length_cons, follow_length]
+
+/-- The lines were booked in the order of the file, or in the other one, and the days do not say otherwise. -/
+def BookedAs (owed : Bool) (b : Int) (listed : Option Bool) (ds : List Int) (lines : List Line) : Prop :=
+  listed ≠ some false ∧ Booked owed b ds lines ∨ listed ≠ some true ∧ Booked owed b ds.reverse lines.reverse
+
+/-- **No line gets a wrong direction**, whether the file has the oldest line first or the newest, and whether its days
+say so or not: `ds` are the true directions in the order of the file. -/
+theorem steps_true {owed : Bool} {start : Option Int} {listed : Option Bool} {lines : List Line} {ds : List Int} {b : Int}
+    {found : List (Option Int)} (h : steps owed start listed lines = .ways found) (s : States start b)
+    (booked : BookedAs owed b listed ds lines) : AllTrue found ds := by
+  have right : (listed ≠ some false ∧ AllTrue (follow owed start lines) ds ∧ missed (follow owed start lines) = 0) ∨
+      (listed ≠ some true ∧ AllTrue (follow owed start lines.reverse).reverse ds ∧ missed (follow owed start lines.reverse) = 0) := by
+    rcases booked with ⟨l, booked⟩ | ⟨l, booked⟩
+    · exact Or.inl ⟨l, follow_sound booked s⟩
+    · obtain ⟨t, z⟩ := follow_sound booked s
+      have := true_reverse t
+      rw [List.reverse_reverse] at this
+      exact Or.inr ⟨l, this, z⟩
   unfold steps at h
   dsimp only at h
   split at h
   · simp at h
-  · rcases booked with booked | booked
-    · obtain ⟨t, z⟩ := follow_sound booked s
-      split at h
-      · exact Verdict.ways.inj h ▸ t
+  · split at h
+    · split at h
+      · simp at h
+      · rcases right with r | r
+        · exact Verdict.ways.inj h ▸ r.2.1
+        · exact absurd rfl r.1
+    · split at h
+      · simp at h
+      · rcases right with r | r
+        · exact absurd rfl r.1
+        · exact Verdict.ways.inj h ▸ r.2.1
+    · split at h
+      · simp at h
       · split at h
-        · omega
-        · simp at h
-    · obtain ⟨t, z⟩ := follow_sound booked s
-      split at h
-      · omega
-      · split at h
-        · have := true_reverse t
-          rw [List.reverse_reverse] at this
-          exact Verdict.ways.inj h ▸ this
-        · simp at h
+        · rcases right with r | r
+          · exact Verdict.ways.inj h ▸ r.2.1
+          · omega
+        · split at h
+          · rcases right with r | r
+            · omega
+            · exact Verdict.ways.inj h ▸ r.2.1
+          · unfold common at h
+            split at h
+            · simp at h
+            · refine Verdict.ways.inj h ▸ agreed_true (by simp [follow_length]) ?_
+              rcases right with r | r
+              · exact Or.inl r.2.1
+              · exact Or.inr r.2.1
+
+/-- **A file with days leaves one line open at most.** When its lines are of different days, every one but the first that
+was booked gets its direction, and that one too when the balance before it is stated. -/
+theorem steps_listed {owed oldestFirst : Bool} {start : Option Int} {l : Line} {rest : List Line} {d : Int} {ds : List Int} {b : Int}
+    (booked : Booked owed b (d :: ds) (l :: rest)) (s : States start b) (two : rest ≠ []) :
+    ∃ first, (start = some b → first = some d) ∧ (start = none → first = none) ∧
+      steps owed start (some oldestFirst) (if oldestFirst then l :: rest else (l :: rest).reverse) =
+        .ways (if oldestFirst then first :: ds.map some else (first :: ds.map some).reverse) := by
+  have two : 0 < rest.length := List.length_pos_iff.2 two
+  obtain ⟨_, z⟩ := follow_sound booked s
+  refine ⟨if start = some b then some d else none, fun h => ite_eq_left h, fun h => by simp [h], ?_⟩
+  have f : follow owed start (l :: rest) = (if start = some b then some d else none) :: ds.map some := by
+    rcases s with s | s
+    · subst s; simpa using follow_true_after booked
+    · subst s; simpa using follow_true booked
+  cases oldestFirst
+  · unfold steps
+    simp only [Bool.false_eq_true, ite_false, List.length_reverse, List.reverse_reverse, List.length_cons, z]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), f]
+  · unfold steps
+    simp only [ite_true, List.length_cons, z]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), f]
 
 /-- **Every line but the first one that was booked gets a direction**, so a person is asked about one line at most. -/
 theorem steps_all {owed : Bool} {start : Option Int} {l : Line} {rest : List Line} {d : Int} {ds : List Int} {b : Int}

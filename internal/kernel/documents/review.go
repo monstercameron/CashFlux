@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
 // compared is an import compared with everything there is.
@@ -241,8 +242,13 @@ func (c compared) line(v verdict) Line {
 		amount := money.New(v.said.Amount, cmp.Or(v.bought.Currency, c.said.code))
 		out.Amount = &amount
 	}
-	if v.said.Flaw == badCurrency {
+	switch v.said.Flaw {
+	case badCurrency:
 		out.Currency = v.said.Currency
+	case statement.Undirected:
+		if likely := money.New(v.said.Amount, c.said.code); !likely.IsZero() && !likely.ExceedsMax() {
+			out.Likely = &likely
+		}
 	}
 	if v.denied != nil {
 		out.CalledOff, out.CalledOffIn = v.denied.word, v.denied.file

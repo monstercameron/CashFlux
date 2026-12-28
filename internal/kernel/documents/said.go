@@ -140,7 +140,7 @@ func (in *imported) table(source statement.Source, decimals int, account domain.
 		read := func(raw string) *int64 { return in.written(raw, account, reading.Decimal, decimals) }
 		reading.Opening, reading.Closing = in.stated(cmp.Or(in.Start, read(in.StartRaw)), account), in.stated(cmp.Or(in.End, read(in.EndRaw)), account)
 	}
-	reading.Words = in.words()
+	reading.Words, reading.Told = in.words(), in.told()
 	reading, doubts = whole.Directions(reading, doubts, decimals)
 	if in.Answers[QuestionSign] != "" {
 		doubts.Sign.Settled = true
@@ -157,6 +157,17 @@ func (in *imported) words() map[string]statement.Meaning {
 	for kind, choice := range in.Answers {
 		if word, ok := strings.CutPrefix(string(kind), string(QuestionWord)+":"); ok {
 			out[word] = statement.Meaning(choice)
+		}
+	}
+	return out
+}
+
+// told are the directions that a person gave to single lines, by their number in the file.
+func (in *imported) told() map[int]statement.Meaning {
+	out := map[int]statement.Meaning{}
+	for _, l := range in.lines {
+		if l.Direction != "" {
+			out[l.Number] = l.Direction
 		}
 	}
 	return out

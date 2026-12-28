@@ -37,6 +37,7 @@ var lineCopy = i18n.Catalog{
 
 		"web.documents.ask.count":         "Question {number} of {total}",
 		"web.documents.ask.unreadable":    "{why} Correct it, or leave the line out.",
+		"web.documents.ask.direction":     "The file does not say whether {amount} came in or went out. Which was it?",
 		"web.documents.ask.same":          "{name}, {amount}, {day}, is already here. Is it the same payment?",
 		"web.documents.ask.deleted":       "You had this transaction and deleted it {day}. Add it again?",
 		"web.documents.ask.calledOff":     "{file} says “{word}” for this payment, so your bank seems to have taken it back. Add it all the same?",
@@ -82,6 +83,8 @@ var lineCopy = i18n.Catalog{
 		"web.documents.do.ask.of":     "Ask again: {name}",
 		"web.documents.do.skip":       "Skip",
 		"web.documents.do.correct":    "Correct it",
+		"web.documents.do.cameIn":     "It came in",
+		"web.documents.do.wentOut":    "It went out",
 		"web.documents.do.wait":       "Wait for the bank",
 		"web.documents.do.paid":       "Paid from",
 

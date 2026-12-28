@@ -30,6 +30,8 @@ type Reading struct {
 	Card, Debt bool
 	// Words are the meanings that a person gave to words in the column of directions, by WordKey.
 	Words map[string]Meaning
+	// Told are the directions that a person gave to single lines that were Undirected, by their number.
+	Told map[int]Meaning
 	// Opening and Closing are the balances that the file states, as money in the account, or nil.
 	Opening, Closing *int64
 
@@ -69,7 +71,8 @@ const (
 	BadAmount Flaw = "amount"
 	NoText    Flaw = "text"
 	TooShort  Flaw = "short"
-	// Undirected is a line of which the file does not say whether money came or went.
+	// Undirected is a line of which the file does not say whether money came or went. Its Amount goes the way of
+	// the other lines, to propose it, and HasAmount is false.
 	Undirected Flaw = "direction"
 )
 
@@ -157,6 +160,7 @@ func (s Source) Doubts(r Reading, decimals int) (Reading, Doubts) {
 // reading says may change after it.
 func (s Source) Directions(r Reading, d Doubts, decimals int) (Reading, Doubts) {
 	w, sign, words := s.reader(r, decimals).settle()
+	w = w.told(r.Told)
 	r.ways, d.Sign, d.Said, d.Words = &w, sign, w.said, words
 	r.Turned = w.sign < 0 && !w.byWord
 	return r, d
@@ -238,7 +242,36 @@ func (s Source) Read(r Reading, decimals int) []Line {
 	for _, line := range s.Lines {
 		out = append(out, in.line(line))
 	}
+	in.propose(out)
 	return out
+}
+
+// propose gives the lines without a direction the amount that they have if they went the way of the others: of
+// those with the same text, or else of most of them.
+func (r reader) propose(lines []Line) {
+	ways, all := map[string]int{}, 0
+	for _, line := range lines {
+		if line.HasAmount {
+			way := cmp.Compare(line.Amount, 0)
+			ways[WordKey(line.Text)] += way
+			all += way
+		}
+	}
+	told := map[int]Meaning{}
+	for _, line := range lines {
+		if line.Flaw == Undirected {
+			told[line.Number] = MeansOut
+			if cmp.Or(ways[WordKey(line.Text)], all) > 0 {
+				told[line.Number] = MeansIn
+			}
+		}
+	}
+	w := r.ways.told(told)
+	for i := range lines {
+		if lines[i].Flaw == Undirected {
+			lines[i].Amount, _ = r.effect(r.mark(r.entry(r.Source.Lines[i]), w), w)
+		}
+	}
 }
 
 func (r reader) line(source SourceLine) Line {

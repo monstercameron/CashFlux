@@ -3,8 +3,10 @@
 package statement
 
 import (
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -67,6 +69,7 @@ type ways struct {
 // entry is what a line has for its direction.
 type entry struct {
 	number   int
+	day      time.Time // zero when it cannot be read
 	cells    []string
 	size     int64 // with its sign
 	readable bool
@@ -116,6 +119,7 @@ func (r reader) entries() []entry {
 
 func (r reader) entry(line SourceLine) entry {
 	e := entry{number: line.Number, cells: line.Cells}
+	e.day, _ = readDay(at(line.Cells, r.Layout.Day), r.Order, r.day)
 	if r.Layout.Amount >= 0 {
 		e.size, e.readable = r.value(at(line.Cells, r.Layout.Amount))
 	} else {
@@ -221,11 +225,12 @@ func (r reader) settle() (ways, Doubt, []Word) {
 	}
 	unsigned := example != "" && !slices.ContainsFunc(entries, func(e entry) bool { return signed(at(e.cells, r.Layout.Amount)) })
 	w, proven := r.best(entries, []ways{asWritten, turned})
-	var steps map[int]int64
+	var byStep *ways
 	if unsigned {
-		steps = r.steps(entries)
+		byStep = r.byStep(entries, asWritten.sign)
 	}
-	if proven && (steps == nil || r.unbroken(entries, w)) {
+	// Where one way fits all balances beside the lines, it is still a guess for the first line that was booked.
+	if proven && byStep == nil {
 		w.said = true
 		return w, Doubt{}, nil
 	}
@@ -236,10 +241,51 @@ func (r reader) settle() (ways, Doubt, []Word) {
 	if words := r.words(entries, mostWords); len(words) > 0 {
 		return r.byWords(entries, ways{sign: 1, byWord: true, said: true, noFee: w.noFee}, words)
 	}
-	if steps != nil {
-		return ways{sign: asWritten.sign, steps: steps, byStep: true, said: !r.Debt}, Doubt{}, nil
+	if byStep != nil {
+		return *byStep, Doubt{}, nil
 	}
 	return w, Doubt{Example: example}, nil
+}
+
+// told adds the directions of single lines, by their number, where the file does not say them.
+func (w ways) told(lines map[int]Meaning) ways {
+	if len(lines) == 0 || !w.byStep && !w.byWord {
+		return w
+	}
+	steps := map[int]int64{}
+	for number, means := range lines {
+		switch means {
+		case MeansIn:
+			steps[number] = 1
+		case MeansOut:
+			steps[number] = -1
+		}
+		if w.byStep {
+			steps[number] *= w.sign
+		}
+	}
+	maps.Copy(steps, w.steps)
+	w.steps = steps
+	return w
+}
+
+// byStep gives lines without any sign their direction by the balances beside them. Those of which the balances
+// say nothing get it from their text, if that says it. It is nil when the balances do not say enough.
+func (r reader) byStep(entries []entry, sign int64) *ways {
+	w := ways{sign: sign, byStep: true, said: !r.Debt}
+	if w.steps = r.steps(entries, false); w.steps == nil && r.Layout.Fee >= 0 {
+		w.noFee = true
+		w.steps = r.steps(entries, true)
+	}
+	if w.steps == nil {
+		return nil
+	}
+	for _, e := range entries {
+		if way := textWay(at(e.cells, r.Layout.Text)); way != 0 && w.steps[e.number] == 0 {
+			w.steps[e.number] = way * sign
+		}
+	}
+	return &w
 }
 
 // twoColumns settles a file with columns for money out and money in. Where such a column writes everything
@@ -289,7 +335,7 @@ func (r reader) byWords(entries []entry, w ways, words []Word) (ways, Doubt, []W
 	if w, _ = r.best(entries, options); !w.byWord {
 		return w, Doubt{}, nil
 	}
-	w.steps = r.steps(entries)
+	w.steps = r.steps(entries, w.noFee)
 	// The balances say what a word means when all lines with it go one way.
 	for i := range words {
 		if words[i].Means != "" {

@@ -5,6 +5,7 @@ package statement
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 )
@@ -31,6 +32,30 @@ var sectionWords = func() map[string]int64 {
 	}
 	return out
 }()
+
+// textWords are words in the text of a payment that say its direction when nothing else does. A deposit can also be
+// paid to a landlord, and a refund or a salary have a fee, so any word of the second list takes that back.
+var (
+	textWords = stateWords("payroll|salary|wages|deposit|refund|gehalt|lohn|einzahlung|erstattung|nomina|salario|sueldo|deposito|reembolso|devolucion|" +
+		"salaire|versement|remboursement|stipendio|versamento|rimborso|salaris|storting|terugbetaling")
+	textUnsure = stateWords("to|for|fee|fees|charge|tax|taxes|service|services|security|rent|rental|withdrawal|payment|purchase|returned|reversal|reversed|safe|box|" +
+		"fur|an|gebuhr|kaution|miete|para|a|por|comision|cargo|pago|alquiler|fianza|pour|frais|loyer|per|commissione|affitto|naar|voor|kosten|huur")
+)
+
+// textWay is 1 when the text of a payment says that money came in, and 0 when it does not say.
+func textWay(text string) int64 {
+	came := false
+	for word := range strings.FieldsFuncSeq(amountmath.Unaccented(text), func(c rune) bool { return !unicode.IsLetter(c) }) {
+		if textUnsure[word] {
+			return 0
+		}
+		came = came || textWords[word]
+	}
+	if came {
+		return 1
+	}
+	return 0
+}
 
 const paymentsWord = "payments"
 

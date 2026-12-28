@@ -70,6 +70,42 @@ func TestAPrintedStatementWithTheDayFirst(t *testing.T) {
 	}
 }
 
+// The balances say which way each line went, but not of the oldest one. A person is asked about that line alone.
+func TestTheOldestLineWithoutASignIsAsked(t *testing.T) {
+	const paid = "Date,Description,Amount,Balance\n2026-06-04,BUS,20.00,1135.00\n2026-06-03,RENT,900.00,1155.00\n2026-06-02,GROCER,45.00,2055.00\n2026-06-01,ACME,2000.00,2100.00\n"
+	h := newHome(t)
+	r := h.receipt("june", paid, File{Name: "june.csv", AccountID: "checking"})
+	if len(r.Lines.Need) != 1 || len(r.Lines.New) != 3 || slices.ContainsFunc(r.Questions, func(q Question) bool { return q.Open }) {
+		t.Fatalf("got %+v", r)
+	}
+	line := r.Lines.Need[0]
+	if line.Text != "ACME" || line.Problem != UnreadableDirection || line.Amount != nil || line.Likely == nil || line.Likely.Amount != -2000_00 {
+		t.Errorf("got %+v", line)
+	}
+	_, err := h.s.Add(t.Context(), "june", r.Stamp)
+	refused(t, err, ProblemOpen)
+	_, err = h.s.Decide(t.Context(), "june", Decision{Kind: CameIn}, r.Lines.New[0].ID)
+	refused(t, err, ProblemDecision)
+
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: WentOut}, line.ID))
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: Again}, line.ID))
+	if r = h.review("june"); len(r.Lines.Need) != 1 {
+		t.Fatalf("the answer was not taken back: %+v", r.Lines)
+	}
+	h.ok(h.s.Decide(t.Context(), "june", Decision{Kind: CameIn}, line.ID))
+	if r = h.review("june"); len(r.Lines.Need) != 0 || r.Sums.In.Amount != 2000_00 || r.Sums.Out.Amount != 965_00 {
+		t.Fatalf("got %+v", r.Sums)
+	}
+	h.add("june")
+	h.want("checking 06-01 ACME 2000.00", "checking 06-02 GROCER -45.00", "checking 06-03 RENT -900.00", "checking 06-04 BUS -20.00")
+
+	// The next file overlaps. Whoever says the same about the line again finds the payment that is there.
+	r = h.receipt("again", paid+"2026-05-31,SHOP,5.00,100.00\n", File{Name: "again.csv", AccountID: "checking"})
+	if len(r.Lines.Here) != 4 || len(r.Lines.Need) != 1 || r.Lines.Need[0].Text != "SHOP" {
+		t.Errorf("got %+v", r.Lines)
+	}
+}
+
 func TestPurchasesWithAPlus(t *testing.T) {
 	h := newHome(t)
 	r := h.read("card", "card", "06/13/2026,SHOP,45.99\n06/14/2026,CAFE,3.00\n06/20/2026,PAYMENT THANK YOU,-20.00\n")

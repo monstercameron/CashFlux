@@ -4,10 +4,10 @@ package statement
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
 )
@@ -36,12 +36,13 @@ func TestTheDirectionByTheBalancesMatchesTheProvedModel(t *testing.T) {
 			reading.Opening = &modelNumbers(t, f[1])[0]
 		}
 		var entries []entry
-		balances := modelNumbers(t, f[3])
+		balances, listed := modelNumbers(t, f[3]), int(modelNumbers(t, f[4])[0])
+		start := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
 		for k, size := range modelNumbers(t, f[2]) {
-			entries = append(entries, entry{number: k + 1, size: size, readable: true, balance: balances[k], balanced: true})
+			entries = append(entries, entry{number: k + 1, day: start.AddDate(0, 0, k*listed), size: size, readable: true, balance: balances[k], balanced: true})
 		}
 		got := "-"
-		if ways := (reader{Reading: reading, decimals: 2}).steps(slices.Clone(entries)); ways != nil {
+		if ways := (reader{Reading: reading, decimals: 2}).steps(entries, false); ways != nil {
 			said := make([]string, len(entries))
 			for k, e := range entries {
 				said[k] = fmt.Sprint(ways[e.number])
@@ -51,8 +52,8 @@ func TestTheDirectionByTheBalancesMatchesTheProvedModel(t *testing.T) {
 		} else {
 			silent++
 		}
-		if got != f[4] {
-			t.Errorf("line %d, %q: got %s, the model has %s", i+1, f[:4], got, f[4])
+		if got != f[5] {
+			t.Errorf("line %d, %q: got %s, the model has %s", i+1, f[:5], got, f[5])
 		}
 	}
 	if read < 300 || silent < 30 {

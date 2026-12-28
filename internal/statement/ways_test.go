@@ -3,7 +3,11 @@
 package statement
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -127,13 +131,130 @@ func TestBalancesProveTheDirection(t *testing.T) {
 		"stated ends":             {file: "Date,Description,Amount\n2026-09-01,A,5.00\n2026-09-02,B,7.00\n", first: minor(20_00), last: minor(8_00), want: []int64{-500, -700}, said: true},
 		"no signs, one goes the other way": {file: head + "2026-09-01,A,5.00,95.00\n2026-09-02,B,7.00,88.00\n2026-09-03,C,100.00,188.00\n2026-09-04,D,3.00,185.00\n2026-09-05,E,1.00,184.00\n", first: minor(100_00),
 			want: []int64{-500, -700, 10000, -300, -100}, said: true},
-		"no signs, all one way": {file: head + "2026-09-01,A,5.00,95.00\n2026-09-02,B,7.00,88.00\n", want: []int64{-500, -700}, said: true},
-		"a debt below zero":     {file: head + "2026-09-01,A,5.00,-5.00\n2026-09-02,B,-7.00,2.00\n2026-09-02,B,3.00,-1.00\n", debt: true, want: []int64{500, -700, 300}},
-		"a debt all the time":   {file: head + "2026-09-01,A,5.00,-15.00\n2026-09-02,B,-7.00,-8.00\n2026-09-02,B,3.00,-11.00\n", debt: true, want: []int64{-500, 700, -300}},
+		// Nothing says what the balance was before A, so B going out is no proof for A.
+		"no signs, all one way":              {file: head + "2026-09-01,A,5.00,95.00\n2026-09-02,B,7.00,88.00\n", want: []int64{-700}, flaws: 1, said: true},
+		"no signs, all one way, a start":     {file: head + "2026-09-01,A,5.00,95.00\n2026-09-02,B,7.00,88.00\n", first: minor(100_00), want: []int64{-500, -700}, said: true},
+		"no signs, a start against the rest": {file: head + "2026-09-01,A,2000.00,2100.00\n2026-09-02,B,45.00,2055.00\n2026-09-03,C,900.00,1155.00\n", first: minor(100_00), want: []int64{2000_00, -45_00, -900_00}, said: true},
+		"a debt below zero":                  {file: head + "2026-09-01,A,5.00,-5.00\n2026-09-02,B,-7.00,2.00\n2026-09-02,B,3.00,-1.00\n", debt: true, want: []int64{500, -700, 300}},
+		"a debt all the time":                {file: head + "2026-09-01,A,5.00,-15.00\n2026-09-02,B,-7.00,-8.00\n2026-09-02,B,3.00,-11.00\n", debt: true, want: []int64{-500, 700, -300}},
 		"they explain a word": {file: "Date,Description,Direction,Amount,Balance\n2026-09-01,A,Zig,5.00,95.00\n2026-09-02,B,Zag,7.00,102.00\n2026-09-03,C,Zig,2.00,100.00\n", first: minor(100_00),
 			want: []int64{-500, 700, -200}, said: true},
 		"they prove nothing": {file: head + "2026-09-01,A,5.00,1.00\n2026-09-02,B,7.00,2.00\n2026-09-03,C,2.00,3.00\n", want: []int64{500, 700, 200}, open: true},
 	})
+}
+
+// Without a sign, a word or the balance before it, the first line that was booked can have gone either way. It is the
+// only one that is left open, in whatever order the file has its lines.
+func TestTheOldestLineIsNotGuessed(t *testing.T) {
+	const head = "Date,Description,Amount,Balance\n"
+	paid := []string{"2026-09-01,ACME,2000.00,2100.00\n", "2026-09-02,GROCER,45.00,2055.00\n", "2026-09-03,RENT,900.00,1155.00\n", "2026-09-04,BUS,20.00,1135.00\n"}
+	wages := []string{"2026-07-31,ACME,500.00,1000.00\n", "2026-08-14,ACME,500.00,1500.00\n"}
+	file := func(lines []string, newestFirst bool) string {
+		if newestFirst {
+			lines = slices.Clone(lines)
+			slices.Reverse(lines)
+		}
+		return head + strings.Join(lines, "")
+	}
+	checkAll(t, map[string]directed{
+		"a paycheck":                         {file: file(paid, false), want: []int64{-45_00, -900_00, -20_00}, flaws: 1, said: true},
+		"a paycheck, newest first":           {file: file(paid, true), want: []int64{-20_00, -900_00, -45_00}, flaws: 1, said: true},
+		"a paycheck and a start":             {file: file(paid, true), first: minor(100_00), want: []int64{-20_00, -900_00, -45_00, 2000_00}, said: true},
+		"equal ones":                         {file: file(wages, false), want: []int64{500_00}, flaws: 1, said: true},
+		"equal ones, newest first":           {file: file(wages, true), want: []int64{500_00}, flaws: 1, said: true},
+		"equal ones, newest first, a start":  {file: file(wages, true), first: minor(500_00), want: []int64{500_00, 500_00}, said: true},
+		"what is owed":                       {file: file(paid, false), debt: true, card: true, want: []int64{45_00, 900_00, 20_00}, flaws: 1},
+		"what is owed, newest first":         {file: file(paid, true), debt: true, card: true, want: []int64{20_00, 900_00, 45_00}, flaws: 1},
+		"what is owed, and a start":          {file: file(wages, true), debt: true, card: true, first: minor(-500_00), want: []int64{-500_00, -500_00}},
+		"one day, both orders fit":           {file: head + "2026-09-01,A,5.00,100.00\n2026-09-01,B,5.00,105.00\n2026-09-01,C,5.00,110.00\n2026-09-01,D,5.00,115.00\n", open: true, want: []int64{500, 500, 500, 500}},
+		"one day, one order fits":            {file: head + "2026-09-01,A,5.00,100.00\n2026-09-01,B,7.00,107.00\n2026-09-01,C,2.00,105.00\n", want: []int64{700, -200}, flaws: 1, said: true},
+		"a balance for each day":             {file: head + "2026-09-01,A,5.00,\n2026-09-01,B,7.00,88.00\n2026-09-02,C,2.00,\n2026-09-02,D,1.00,85.00\n2026-09-03,E,9.00,94.00\n", want: []int64{-200, -100, 900}, flaws: 2, said: true},
+		"a balance for each day and a start": {file: head + "2026-09-01,A,5.00,\n2026-09-01,B,7.00,88.00\n2026-09-02,C,2.00,\n2026-09-02,D,1.00,85.00\n", first: minor(100_00), want: []int64{-500, -700, -200, -100}, said: true},
+	})
+}
+
+// The text of a payment can say what the balances do not. What a person says about the line counts like that.
+func TestTheOldestLineByItsTextOrAPerson(t *testing.T) {
+	read := func(text string, told map[int]Meaning) (Line, Reading) {
+		s, err := OpenText("Date,Description,Amount,Fee,Balance\n2026-09-01," + text + ",20.00,0.50,120.00\n2026-09-02,GROCER,45.00,0.00,75.00\n2026-09-03,BUS,5.00,0.00,70.00\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, d := s.Settle(2)
+		r.Told = told
+		r, _ = s.Directions(r, d, 2)
+		return s.Read(r, 2)[0], r
+	}
+	for text, want := range map[string]int64{
+		"ACME PAYROLL": 19_50, "Mobile Deposit": 19_50, "REFUND SHOE STORE": 19_50, "Gehalt September": 19_50, "Nómina ACME": 19_50,
+		"ACME": 0, "PAYROLL SERVICE FEE": 0, "Security deposit": 0, "RETURNED DEPOSIT": 0, "Depositors Bank": 0,
+	} {
+		line, _ := read(text, nil)
+		if want == 0 && (line.Flaw != Undirected || line.HasAmount || line.Amount != -20_50) || want != 0 && (line.Flaw != "" || line.Amount != want) {
+			t.Errorf("%s: got %+v", text, line)
+		}
+	}
+	for means, want := range map[Meaning]int64{MeansIn: 19_50, MeansOut: -20_50} {
+		if line, _ := read("ACME", map[int]Meaning{2: means}); line.Flaw != "" || line.Amount != want || line.Fee != 50 {
+			t.Errorf("told %s: got %+v", means, line)
+		}
+	}
+	// The balances say it of the second line, so nobody can turn it around.
+	if _, r := read("ACME", map[int]Meaning{3: MeansIn}); r.ways.steps[3] != -1 {
+		t.Errorf("got %v", r.ways.steps)
+	}
+}
+
+// Files are drawn with known directions. Each line has its true one or none, and with days in the file only the
+// lines before its first balance have none.
+func TestNoDirectionIsWrong(t *testing.T) {
+	draw := rand.New(rand.NewPCG(8, 28))
+	for range 3000 {
+		n, newest, days := 2+draw.IntN(6), draw.IntN(2) == 0, draw.IntN(3) > 0
+		balance, truth, lines := int64(draw.IntN(100000)), map[int]int64{}, []string{}
+		start := balance
+		for i := range n {
+			way, size := int64(1-2*draw.IntN(2)), int64(1+draw.IntN(4))*500
+			balance += way * size
+			day := 1
+			if days {
+				day += i
+			}
+			lines = append(lines, fmt.Sprintf("2026-09-%02d,A%d,%d.%02d,%.2f\n", day, i, size/100, size%100, float64(balance)/100))
+			truth[i] = way
+		}
+		if newest {
+			slices.Reverse(lines)
+		}
+		s, err := OpenText("Date,Description,Amount,Balance\n" + strings.Join(lines, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, d := s.Settle(2)
+		stated := draw.IntN(3) == 0
+		if stated {
+			r.Opening = &start
+		}
+		r, d = s.Directions(r, d, 2)
+		if d.Sign.Open() {
+			if days {
+				t.Fatalf("nothing found in\n%s", strings.Join(lines, ""))
+			}
+			continue
+		}
+		open := 0
+		for _, line := range s.Read(r, 2) {
+			i, _ := strconv.Atoi(line.Text[1:])
+			if line.Flaw == Undirected {
+				open++
+			} else if (line.Amount > 0) != (truth[i] > 0) {
+				t.Fatalf("line %d has %d in\n%s", i, line.Amount, strings.Join(lines, ""))
+			}
+		}
+		if days && open > 1 || days && (open == 0) != stated {
+			t.Fatalf("%d lines are open in\n%s", open, strings.Join(lines, ""))
+		}
+	}
 }
 
 func TestFeesAndPaymentsThatDidNotHappen(t *testing.T) {

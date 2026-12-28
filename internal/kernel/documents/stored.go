@@ -138,6 +138,8 @@ type line struct {
 	Bad      statement.Flaw `json:"bad,omitempty"`
 	// Edit replaces what the line says. A line that a person added has nothing else.
 	Edit *edit `json:"edit,omitempty"`
+	// Direction is what a person said when the file does not say whether the money of the line came or went.
+	Direction statement.Meaning `json:"direction,omitempty"`
 	// CategoryID is what a person chose, also when that is no category at all.
 	CategoryID *string `json:"category,omitempty"`
 	// AsIncome is set when a person said that a line is income although its category is for spending.

@@ -394,7 +394,7 @@ const (
 	UnreadableText     Unreadable = "text"
 	UnreadableCurrency Unreadable = "currency" // Line.Currency is not that of the account
 	UnreadableShort    Unreadable = "short"    // it has fewer columns than the others
-	// UnreadableDirection: the file does not say whether money came or went.
+	// UnreadableDirection: the file does not say whether money came or went. CameIn and WentOut answer it.
 	UnreadableDirection Unreadable = "direction"
 	UnreadableStrange   Unreadable = "strange" // a service read a day that does not fit the statement
 )
@@ -411,6 +411,8 @@ type Line struct {
 	Text     string
 	Amount   *money.Money
 	Currency string // only for UnreadableCurrency
+	// Likely is only there for UnreadableDirection: the amount as it would be if the line went the way of the others.
+	Likely *money.Money
 	// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
 	// out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
 	CalledOff, CalledOffIn string
@@ -486,7 +488,10 @@ const (
 	Wait DecisionKind = "wait"
 	// Paid: a receipt or order is booked as a payment from AccountID, such as the wallet.
 	Paid DecisionKind = "paid"
-	// Again takes an answer back: the line is compared again.
+	// CameIn and WentOut say the direction of a line with UnreadableDirection. It is then compared like any other.
+	CameIn  DecisionKind = "came-in"
+	WentOut DecisionKind = "went-out"
+	// Again takes the last answer back: the line is compared again.
 	Again DecisionKind = "again"
 )
 

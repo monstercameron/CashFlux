@@ -4,6 +4,7 @@ package statement
 
 import (
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -50,8 +51,9 @@ func (r reader) fitting(entries []entry, options []ways, views []int64) []ways {
 	return fits
 }
 
-// breaks counts the balances beside the lines that do not follow from the one before, in the order of the
-// file or the other way round, and says how many there are to compare. Some banks print a balance only once for each day: the lines between two of them count together.
+// breaks counts the balances beside the lines that do not follow from the one before, in the order in which they
+// were booked, and says how many there are to compare. Some banks print a balance only once for each day: the lines
+// between two of them count together.
 func (r reader) breaks(entries []entry, w ways, views []int64) (fewest, compared int, ok bool) {
 	amounts := r.effects(entries, w)
 	if amounts == nil {
@@ -60,9 +62,17 @@ func (r reader) breaks(entries []entry, w ways, views []int64) (fewest, compared
 	back, backwards := slices.Clone(entries), slices.Clone(amounts)
 	slices.Reverse(back)
 	slices.Reverse(backwards)
+	order := listedBy(entries)
 	fewest = -1
 	for _, view := range views {
-		for _, steps := range [][]Step{balancedSteps(entries, amounts, view), balancedSteps(back, backwards, view)} {
+		var each [][]Step
+		if order != newestFirst {
+			each = append(each, balancedSteps(entries, amounts, view))
+		}
+		if order != oldestFirst {
+			each = append(each, balancedSteps(back, backwards, view))
+		}
+		for _, steps := range each {
 			if len(steps) < 2 {
 				return 0, 0, false
 			}
@@ -75,11 +85,35 @@ func (r reader) breaks(entries []entry, w ways, views []int64) (fewest, compared
 	return fewest, compared, true
 }
 
-// unbroken reports whether every balance beside the lines follows from the one before.
-func (r reader) unbroken(entries []entry, w ways) bool {
-	views, _ := r.views(entries)
-	breaks, _, ok := r.breaks(entries, w, views)
-	return ok && breaks == 0
+// listOrder is how a file has its lines.
+type listOrder int
+
+const (
+	anyOrder listOrder = iota // its days do not say
+	oldestFirst
+	newestFirst
+)
+
+// listedBy is the order that the days of the lines show.
+func listedBy(entries []entry) listOrder {
+	up, down := false, false
+	var before time.Time
+	for _, e := range entries {
+		if e.day.IsZero() {
+			continue
+		}
+		if !before.IsZero() {
+			up, down = up || e.day.After(before), down || e.day.Before(before)
+		}
+		before = e.day
+	}
+	switch {
+	case up && !down:
+		return oldestFirst
+	case down && !up:
+		return newestFirst
+	}
+	return anyOrder
 }
 
 // views are the ways in which the balances of the account can be meant. Those of a debt may be what the account
@@ -120,78 +154,116 @@ func balancedSteps(entries []entry, amounts []int64, way int64) []Step {
 }
 
 // steps gives lines their direction by the balances beside them: up is in and down is out, and the other way
-// round where the balances are what is owed. A line that does not follow from the one before gets none, and
-// neither does the first one, unless the file states a balance before it. It is nil when most of them do
-// not follow, or when they do so in both orders and differently.
-func (r reader) steps(entries []entry) map[int]int64 {
-	var lines []entry
-	above, below := false, false
+// round where the balances are what is owed. Lines that share a balance get one when they all went the same way.
+// A line that does not follow from the one before gets none, and neither does the first one that was booked,
+// unless the file states a balance before it. When the days do not say which line that is, the order that fits
+// better counts, and when both fit, only what they agree on. It is nil when most lines do not follow, or
+// when nothing is left. noFee says that the amounts hold their fees already.
+func (r reader) steps(entries []entry, noFee bool) map[int]int64 {
+	balanced, above, below := 0, false, false
 	for _, e := range entries {
 		if e.balanced {
-			lines = append(lines, e)
+			balanced++
 			above, below = above || e.balance > 0, below || e.balance < 0
 		}
 	}
-	if len(lines) < 2 || r.Debt && above == below {
+	if balanced < 2 || r.Debt && above == below {
 		return nil
 	}
 	owed := r.Debt && above
-	forward, missed := r.follow(lines, owed)
-	slices.Reverse(lines)
-	back, missedBack := r.follow(lines, owed)
+	back := slices.Clone(entries)
+	slices.Reverse(back)
+	forward, missed := r.follow(entries, owed, noFee)
+	backward, missedBack := r.follow(back, owed, noFee)
+	switch listedBy(entries) {
+	case oldestFirst:
+		missedBack = balanced
+	case newestFirst:
+		missed = balanced
+	}
 	switch {
-	case min(missed, missedBack)*2 >= len(lines)-1:
+	case min(missed, missedBack)*2 >= balanced-1:
 		return nil
 	case missed < missedBack:
 		return forward
 	case missed > missedBack:
-		return back
+		return backward
 	}
-	for number, way := range back {
-		if other, ok := forward[number]; ok && other != way {
-			return nil
-		}
-	}
-	return forward
+	return common(forward, backward)
 }
 
-// follow is steps for lines in the order in which they were booked, and how many do not follow.
-func (r reader) follow(lines []entry, owed bool) (out map[int]int64, missed int) {
+// common is what two readings of a file agree on. It is nil when they contradict each other or share nothing.
+func common(a, b map[int]int64) map[int]int64 {
+	out := map[int]int64{}
+	for number, way := range a {
+		other, ok := b[number]
+		if ok && other != way {
+			return nil
+		}
+		if ok {
+			out[number] = way
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// follow is steps for lines in the order in which they were booked, and how many balances do not follow.
+func (r reader) follow(entries []entry, owed, noFee bool) (out map[int]int64, missed int) {
 	out = map[int]int64{}
-	for i, e := range lines {
-		var before int64
-		switch {
-		case i > 0:
-			before = lines[i-1].balance
-		case r.Opening == nil:
+	first, before := true, int64(0)
+	if r.Opening != nil {
+		if before = *r.Opening; owed {
+			before = -before
+		}
+	}
+	start := 0
+	for i, e := range entries {
+		if !e.balanced {
 			continue
-		case owed:
-			before = -*r.Opening
-		default:
-			before = *r.Opening
 		}
-		change, err := money.Sub(e.balance, before)
-		if owed {
-			change = -change
+		if !first || r.Opening != nil {
+			change, err := money.Sub(e.balance, before)
+			if owed {
+				change = -change
+			}
+			if way, ok := r.stepOf(entries[start:i+1], change, noFee); err == nil && ok {
+				for _, moved := range entries[start : i+1] {
+					out[moved.number] = way
+				}
+			} else if !first {
+				missed++
+			}
 		}
-		if way, ok := r.stepOf(e, change); err == nil && ok {
-			out[e.number] = way
-		} else if i > 0 {
-			missed++
-		}
+		first, before, start = false, e.balance, i+1
 	}
 	return out, missed
 }
 
-// stepOf is the direction that a change of the balance gives a line, and false when that is not its amount.
-func (r reader) stepOf(e entry, change int64) (int64, bool) {
-	fee, ok := r.fee(e.cells)
-	if !ok {
-		return 0, false
-	}
-	size := max(e.size, -e.size)
+// stepOf is the direction that a change of the balance gives the lines before it, and false when they did not
+// all go one way.
+func (r reader) stepOf(lines []entry, change int64, noFee bool) (int64, bool) {
 	for _, way := range []int64{1, -1} {
-		if amount, err := money.Sub(size*way, fee); err == nil && amount == change {
+		sum, err := int64(0), error(nil)
+		for _, e := range lines {
+			fee, ok := r.fee(e.cells)
+			if !ok {
+				return 0, false
+			}
+			if noFee {
+				fee = 0
+			}
+			var amount int64
+			if amount, err = money.Sub(max(e.size, -e.size)*way, fee); err != nil {
+				break
+			}
+			if sum, err = money.Add(sum, amount); err != nil {
+				break
+			}
+		}
+		if err == nil && sum == change {
 			return way, true
 		}
 	}

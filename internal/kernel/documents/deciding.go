@@ -213,7 +213,16 @@ func (c compared) decide(v *verdict, d Decision) error {
 	case Leave:
 		ok, answer.TransactionID, answer.AccountID = true, "", ""
 	case Again:
+		if v.line.Decided == nil {
+			v.line.Direction = ""
+		}
 		v.line.Decided = nil
+		return nil
+	case CameIn, WentOut:
+		if v.said.Flaw != statement.Undirected {
+			return refuse("", ProblemDecision)
+		}
+		v.line.Direction = map[DecisionKind]statement.Meaning{CameIn: statement.MeansIn, WentOut: statement.MeansOut}[d.Kind]
 		return nil
 	case TakeOut:
 		ok = v.back != nil && v.back.payment != nil && (d.TransactionID == "" || d.TransactionID == v.back.payment.ID)

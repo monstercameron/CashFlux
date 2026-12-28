@@ -12,6 +12,7 @@ const BlockedOff
 const BlockedOffline
 const BlockedPrice
 const BlockedRefused
+const CameIn
 const ChangedAsk
 const ChangedKeep
 const ChangedRemove
@@ -115,6 +116,7 @@ const UnreadableStrange
 const UnreadableText
 const Wait
 const Waiting
+const WentOut
 const Yes
 func (r Review) MoneyBack(e LineEdit) bool
 func EarlyReactions() []kernel.Hook
@@ -291,6 +293,8 @@ Daytime.Time
 Textstring
 Amount*money.Money
 Currencystring// only for UnreadableCurrency
+// Likely is only there for UnreadableDirection: the amount as it would be if the line went the way of the others.
+Likely*money.Money
 // CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
 // out as left out. Separate adds it all the same. With DoubtCalledOff it is the word in another file, CalledOffIn.
 CalledOff, CalledOffInstring

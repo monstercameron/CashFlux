@@ -60,6 +60,8 @@ func (r *review) ask(ctx context.Context, now documents.Review, line documents.L
 // question is the question about a line as a sentence.
 func question(ctx context.Context, now documents.Review, line documents.Line) design.Sentence {
 	switch {
+	case line.Likely != nil:
+		return design.Say("web.documents.ask.direction", design.Figure("amount", design.AmountText(line.Likely.Abs()), design.Plain))
 	case line.Doubt == documents.DoubtUnreadable:
 		return design.Say("web.documents.ask.unreadable", design.Word("why", problemText(ctx, line)))
 	case line.Doubt == documents.DoubtDeleted:
@@ -129,8 +131,16 @@ func (r *review) answers(ctx context.Context, o *design.RecordOpts, now document
 	leave := action("leave", documents.Decision{Kind: documents.Leave})
 	switch line.Doubt {
 	case documents.DoubtUnreadable:
-		o.Main = &widgets.Action{ID: "correct", Label: kit.Msg("web.documents.do.correct"), OnClick: func() { r.open(lineKey, correct+line.ID) }}
-		o.Actions = []widgets.Action{leave}
+		if line.Likely != nil {
+			likely, other := action("cameIn", documents.Decision{Kind: documents.CameIn}), action("wentOut", documents.Decision{Kind: documents.WentOut})
+			if !line.Likely.IsPositive() {
+				likely, other = other, likely
+			}
+			o.Main, o.Actions = &likely, []widgets.Action{other, leave}
+		} else {
+			o.Main = &widgets.Action{ID: "correct", Label: kit.Msg("web.documents.do.correct"), OnClick: func() { r.open(lineKey, correct+line.ID) }}
+			o.Actions = []widgets.Action{leave}
+		}
 	case documents.DoubtDeleted:
 		o.Actions = []widgets.Action{leave, action("addAgain", documents.Decision{Kind: documents.Separate})}
 	case documents.DoubtCalledOff:
