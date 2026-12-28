@@ -50,3 +50,14 @@ func TestAContrastThemeKeepsBarsAndWhatIsChosen(t *testing.T) {
 		}
 	}
 }
+
+// The cross of Cancel is a background as well. Without a rule of its own there is a gap before the word.
+func TestAContrastThemeKeepsTheCrossOfCancel(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(context.Context, *router.Context) h.Node { return h.Main() })
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	if rule := `:has(+button[type="submit"])::before{forced-color-adjust:none;background:ButtonText`; !strings.Contains(css, rule) {
+		t.Errorf("no rule %s", rule)
+	}
+}

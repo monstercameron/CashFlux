@@ -328,5 +328,7 @@ func formSigns() []css.GlobalRule {
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, save, css.Decls(`content: ""; flex: none; box-sizing: border-box; inline-size: 0.45em; block-size: 0.85em; margin-inline: 0.25em; border: solid currentColor; border-width: 0 0.11em 0.11em 0; transform: translateY(-0.1em) rotate(45deg)`)),
 		css.Global(css.LayerWhen, giveUp, css.Decls(`content: ""; flex: none; inline-size: 0.8em; block-size: 0.8em; margin-inline: 0.1em; background: currentColor; clip-path: polygon(8% 0, 50% 42%, 92% 0, 100% 8%, 58% 50%, 100% 92%, 92% 100%, 50% 58%, 8% 100%, 0 92%, 42% 50%, 0 8%)`)),
+		// The cross is a background, which a system that chooses the colours takes away.
+		css.GlobalMedia(css.LayerWhen, forced, giveUp, ownInk, css.Decls("background: ButtonText")),
 	}
 }
