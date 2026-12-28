@@ -31,6 +31,8 @@ type Toaster struct {
 	region *h.ElRef
 	// height is how high the messages are, in pixels.
 	height *rx.Signal[float64]
+	// pageStart is where the page begins beside the list of pages, in pixels.
+	pageStart *rx.Signal[float64]
 	// kept is the height that an open drawer or question keeps free, see keepRoom.
 	kept *rx.Signal[float64]
 	// keptFor is what keeps more than the messages take, or nil.
@@ -85,7 +87,7 @@ type messageClock struct {
 
 func newToaster(ctx context.Context) *Toaster {
 	m := &Toaster{
-		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), kept: rx.New(0.0), flow: rx.New(false),
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), pageStart: rx.New(0.0), kept: rx.New(0.0), flow: rx.New(false),
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
 	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
@@ -407,6 +409,14 @@ func (m *Toaster) pointerHold(pointerType string) {
 func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	size, view := observers.ElementSize(ctx, el), observers.ViewportSize(ctx)
 	bar := Use(ctx).bar
+	if page := el.Closest("body").Find("main"); page.IsConnected() {
+		width := observers.ElementSize(ctx, page) // which changes when the list of pages comes or goes
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			width(t)
+			view(t)
+			m.pageStart.Set(page.BoundingRect().Left)
+		})
+	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		height := size(t).Height
 		m.height.Set(height)

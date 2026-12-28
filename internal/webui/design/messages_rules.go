@@ -20,7 +20,7 @@ func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
 		h.Style(h.Text(func(t *rx.Track) string {
-			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t), r.bottom.Get(t)) +
+			return pageStart(r.Toasts.pageStart.Get(t)) + chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t), r.bottom.Get(t)) +
 				surfaceRoom(r.Toasts.kept.Get(t))
 		})),
 		r.Toasts.Node(ctx))
@@ -44,6 +44,14 @@ func surfaceRoom(kept float64) string {
 	return css.RenderGlobalCSS([]css.GlobalRule{
 		css.Global(css.LayerBase, ":is("+openSurface+", [data-top]:has(> "+openSurface+"))", css.Decls("--message-room: calc("+px+" + "+aroundMessage+")")),
 	})
+}
+
+// pageStart says how wide the list of pages beside the page is, which no strip of messages covers.
+func pageStart(start float64) string {
+	if start <= 0 {
+		return ""
+	}
+	return css.RenderGlobalCSS([]css.GlobalRule{css.Global(css.LayerBase, ":root", css.Decls("--page-start: "+strconv.FormatFloat(start, 'f', 1, 64)+"px"))})
 }
 
 func chromeVars(message, dock, bar, barEnd, bottom float64) string {
@@ -82,6 +90,7 @@ func messageRules() []css.GlobalRule {
 		modal  = drawer + `, [data-top] > ` + openSurface + `, ` + openSurface + ` > [data-arrows]`
 		open   = `:root:has(` + modal + `) [data-toast-width]`
 		flow   = `[data-toast-width][data-flow="true"]`
+		strip  = `:root:not(:has(` + modal + `)) [data-toast-width]:not([data-flow="true"]):has([data-tone])`
 		page   = `:root:not(:has(` + modal + `, ` + flow + `)) [data-page]:not(:has(` + pinned + `))`
 		moving = "(prefers-reduced-motion: no-preference)"
 		how    = " var(--fw-duration-moderate) var(--fw-ease-out)"
@@ -115,6 +124,13 @@ func messageRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, `:root:not(:has(`+modal+`, `+pinned+`)) `+flow, css.Decls("position: relative; inset: auto; width: auto; max-width: none; margin-block-start: calc(-1 * var(--w-bottom-bar-space, 0rem)); padding-inline: var(--fw-space-md); padding-block-end: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-md)); box-sizing: border-box")),
 		css.GlobalMedia(css.LayerWhen, moving, ":is("+drawer+", "+viewer+", "+middle+", "+page+")", css.Decls("transition: padding-block-end"+how)),
 		css.GlobalMedia(css.LayerWhen, moving, pinned, css.Decls("transition: margin-block-start"+how)),
+		// A message that floated over the page left half a button sticking out from under it. It has a strip of its
+		// own instead, as the bottom bar has: the page ends above it, and scrolls clear of it.
+		css.Global(css.LayerWhen, strip, css.Decls("inset-inline: var(--page-start, 0px) 0; bottom: calc(var(--fw-inset-toast, 0px) + var(--w-bottom-bar-space, var(--cf-safe-bottom, 0px))); width: auto; max-width: none; align-items: flex-end; box-sizing: border-box; padding: var(--fw-space-2xs) max(var(--fw-space-md), var(--cf-safe-right, 0px)) var(--fw-space-2xs) max(var(--fw-space-md), var(--cf-safe-left, 0px)); border-block-start: var(--fw-line-default); background: var(--fw-surface-alt); pointer-events: auto")),
+		// The room of a dock is measured from a message that keeps clear of the edge.
+		css.Global(css.LayerWhen, `:root:has(`+pinned+`:not([data-crowded="true"])) [data-toast-width]:not([data-flow="true"])`, css.Decls("margin-block-end: var(--fw-space-sm)")),
+		css.Global(css.LayerWhen, strip+" > *", css.Decls("inline-size: min(100%, var(--fw-size-panel))")),
+		css.Global(css.LayerWhen, strip+" [data-tone]", css.Decls("border-block: 0; border-inline-end: 0; border-radius: 0; padding-block: var(--fw-space-2xs); background: transparent; box-shadow: none")),
 		css.Global(css.LayerWhen, open, css.Decls("--fw-inset-toast: 0rem; --w-bottom-bar-space: 0rem")),
 		css.GlobalMedia(css.LayerWhen, moving, `[data-toast-width]:not([data-flow="true"])`, css.Decls("transition: bottom"+how)),
 		// Cap tall floating toasts so their action button stays reachable inside the viewport.

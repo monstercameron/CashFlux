@@ -402,3 +402,27 @@ func TestARestingDockKeepsNoRoom(t *testing.T) {
 		}
 	}
 }
+
+// A message has a strip as wide as the page, from which no part of a button can stick out: at the sides it ends with
+// the page, below it is the edge of the window, the bottom bar or a dock. Over an open drawer it stays a card.
+func TestAMessageHasAStripOfItsOwn(t *testing.T) {
+	rules := strings.ReplaceAll(css.RenderGlobalCSS(messageRules()), " ", "")
+	const strip = `[data-toast-width]:not([data-flow="true"]):has([data-tone])`
+	for _, want := range []string{
+		strip + `{inset-inline:var(--page-start,0px)0;bottom:calc(var(--fw-inset-toast,0px)+var(--w-bottom-bar-space,`,
+		`width:auto;max-width:none;`, `pointer-events:auto`, `{margin-block-end:var(--fw-space-sm)}`,
+	} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("missing rule %s in:\n%s", want, rules)
+		}
+	}
+	if at := strings.Index(rules, strip); at < 0 || !strings.HasSuffix(rules[:at], `))`) || !strings.Contains(rules[max(0, at-600):at], `:root:not(:has(`) {
+		t.Error("the strip is there over an open drawer too")
+	}
+	if got := pageStart(224); !strings.Contains(got, "--page-start:224.0px") && !strings.Contains(got, "--page-start: 224.0px") {
+		t.Errorf("beside the list of pages it begins at %q", got)
+	}
+	if got := pageStart(0); got != "" {
+		t.Errorf("without a list of pages it says %q", got)
+	}
+}
