@@ -51,20 +51,21 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 			return Page{}, err
 		}
 	}
-	rows := b.rows(inUse, concerns)
-	if search := strings.ToLower(strings.TrimSpace(view.Search)); search != "" {
-		found := func(row Row) bool {
-			return strings.Contains(strings.ToLower(row.Name), search) || strings.Contains(strings.ToLower(row.Bank), search)
-		}
-		rows = slices.DeleteFunc(rows, func(row Row) bool { return !found(row) })
-	}
-	if page.Sides, err = b.sides(page.By, rows, strings.TrimSpace(view.Search) != ""); err != nil {
+	search := strings.ToLower(strings.TrimSpace(view.Search))
+	if page.Sides, err = b.sides(page.By, found(b.rows(inUse, concerns), search), search != ""); err != nil {
 		return Page{}, err
 	}
-	if view.Archived {
-		page.Archived = b.rows(away, nil)
+	if view.Archived || search != "" {
+		page.Archived = found(b.rows(away, nil), search)
 	}
 	return page, nil
+}
+
+// found leaves the rows that have the text in their name or bank. It is in small letters, and empty for all of them.
+func found(rows []Row, text string) []Row {
+	return slices.DeleteFunc(rows, func(row Row) bool {
+		return !strings.Contains(strings.ToLower(row.Name), text) && !strings.Contains(strings.ToLower(row.Bank), text)
+	})
 }
 
 // rows describes accounts with how their balances came about, see bySize.

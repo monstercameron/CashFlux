@@ -19,7 +19,8 @@ type View struct {
 	By Grouping
 	// MemberID leaves only the accounts of one member and the shared ones.
 	MemberID string
-	// Search leaves only the accounts with this text in their name or bank.
+	// Search leaves only the accounts with this text in their name or bank. It looks at those that were
+	// put away too, because an old account is what people search for.
 	Search string
 	// Archived adds the accounts that were put away.
 	Archived bool
@@ -58,7 +59,8 @@ type Page struct {
 	Concerns []Concern
 	// Sides are what is owned and what is owed, or a single list by bank and by group. A side
 	// without accounts is left out.
-	Sides    []Side
+	Sides []Side
+	// Archived are the accounts that were put away, when the view asks for them or searches.
 	Archived []Row
 }
 

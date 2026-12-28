@@ -64,3 +64,18 @@ func TestAnOwedAmountWithoutAnOppositeIsRefused(t *testing.T) {
 		t.Error("a refused amount changed something")
 	}
 }
+
+// Somebody who looks for an old account finds it, also when the archived ones are not on the page.
+func TestTheSearchFindsArchivedAccounts(t *testing.T) {
+	_, api := wealthy(t)
+	name := page(t, api, accounts.View{Archived: true}).Archived[0].Name
+	for _, archived := range []bool{false, true} {
+		got := page(t, api, accounts.View{Search: name, Archived: archived})
+		if len(got.Archived) != 1 || got.Archived[0].AccountID != "old" {
+			t.Errorf("shown %v: a search for %q finds %+v", archived, name, got.Archived)
+		}
+		if got = page(t, api, accounts.View{Search: "fund", Archived: archived}); len(got.Archived) != 0 {
+			t.Errorf("shown %v: a search for another account lists %+v", archived, got.Archived)
+		}
+	}
+}

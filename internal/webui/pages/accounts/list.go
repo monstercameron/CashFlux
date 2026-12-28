@@ -25,6 +25,7 @@ const (
 	something found = iota
 	nothingYet
 	nothingOfMember
+	onlyArchived // what the search found was put away
 	noMatch
 )
 
@@ -34,6 +35,8 @@ func (s sheet) found() found {
 		return nothingOfMember
 	case s.Accounts == 0:
 		return nothingYet
+	case len(s.Sides) == 0 && len(s.Archived) > 0:
+		return onlyArchived
 	case len(s.Sides) == 0:
 		return noMatch
 	}
@@ -159,7 +162,11 @@ func (s sheet) shape() shape {
 // stand next to each other where there is room, as in a ledger.
 func (p *page) inUse(s rx.Getter[sheet], stage *design.Stage) h.Node {
 	return h.Key(func(t *rx.Track) shape { return s(t).shape() }, func(ctx context.Context, now shape) h.Node {
-		if now.found != something {
+		switch now.found {
+		case something:
+		case onlyArchived:
+			return h.Fragment() // the list of those follows
+		default:
 			return p.nothing(ctx, now)
 		}
 		items := make([]widgets.GridItem, now.sides)
