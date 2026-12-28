@@ -1902,7 +1902,7 @@ func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {
 		if err == nil {
 			next = make([]settings.SyncDevice, 0, len(list))
 			for _, d := range list {
-				next = append(next, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last})
+				next = append(next, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last.In(now.Location())})
 			}
 		}
 
