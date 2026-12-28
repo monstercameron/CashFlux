@@ -7,10 +7,13 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // Several files can have one payment. The first one books it and the others find it there. When the first
-// one is taken back, the payment passes to the next. Model: HandOver in formal/documents/Import.tla.
+// one is taken back, the payment passes to the next. Two can also have booked it both, each on a device that
+// did not know of the other, and somebody joined the two payments in Duplicates: then the file whose payment
+// went into the other one has it as well. Model: HandOver in formal/documents/Import.tla.
 
 // heirs returns, by the id of a transaction this import added, the other import that has it too.
 func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
@@ -32,13 +35,18 @@ func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
 	return heirsOf(tx, in.ID, own)
 }
 
-// heirsOf returns, by the id of a transaction, an import that found it there.
+// heirsOf returns, by the id of a transaction, an import that found it there, or whose own transaction was joined
+// with it.
 func heirsOf(tx *kernel.Tx, except string, own map[string]bool) (map[string]*imported, error) {
 	out := map[string]*imported{}
 	if len(own) == 0 {
 		return out, nil
 	}
 	all, _, err := heads(tx)
+	if err != nil {
+		return nil, err
+	}
+	now, err := kernelread.StandsFor(tx)
 	if err != nil {
 		return nil, err
 	}
@@ -51,12 +59,38 @@ func heirsOf(tx *kernel.Tx, except string, own map[string]bool) (map[string]*imp
 			return nil, err
 		}
 		for _, l := range other.lines {
-			if l.Done != nil && l.Done.State == StateHere && !l.Done.documents() && own[l.Done.TransactionID] && out[l.Done.TransactionID] == nil {
-				out[l.Done.TransactionID] = other
+			has, err := l.Done.has(now)
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range has {
+				if own[id] && out[id] == nil {
+					out[id] = other
+				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// has returns the transactions that a line of a statement stands for now, first the one on its own account.
+func (done *outcome) has(now func(id string) (string, error)) ([]string, error) {
+	if done == nil || done.documents() || done.State != StateHere && done.State != StateNew {
+		return nil, nil
+	}
+	ids := []string{done.TransactionID}
+	for _, id := range done.Booked {
+		if id != done.TransactionID {
+			ids = append(ids, id)
+		}
+	}
+	for i, id := range ids {
+		var err error
+		if ids[i], err = now(id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
 }
 
 // inherit gives transactions to the import that has them too. The other side of a transfer goes along,
@@ -112,16 +146,41 @@ func saveAll(tx *kernel.Tx, heirs map[string]*imported) error {
 
 // take makes transactions those of this import, the first of which one of its lines had found.
 func (in *imported) take(tx *kernel.Tx, was *outcome, joined *joined, ids ...string) error {
-	at := slices.IndexFunc(in.lines, func(l line) bool {
-		return l.Done != nil && l.Done.State == StateHere && l.Done.TransactionID == ids[0]
-	})
+	now, err := kernelread.StandsFor(tx)
+	if err != nil {
+		return err
+	}
+	at := -1
+	var has []string
+	for i := range in.lines {
+		if has, err = in.lines[i].Done.has(now); err != nil {
+			return err
+		}
+		if slices.Contains(has, ids[0]) {
+			at = i
+			break
+		}
+	}
 	if at < 0 {
 		return nil
 	}
 	done := in.lines[at].Done
-	done.State, done.Booked, done.Print, done.Joined = StateNew, ids, map[string]string{}, joined
-	in.Counts.New++
-	in.Counts.Here--
+	if done.State == StateHere {
+		done.State, done.Booked, done.Print, done.Joined = StateNew, ids, map[string]string{}, joined
+		in.Counts.New++
+		in.Counts.Here--
+	} else {
+		// Its own payment was joined with this one, which has its place from now on.
+		done.TransactionID, done.Booked = has[0], slices.DeleteFunc(has, func(id string) bool { return id == "" })
+		for _, id := range ids {
+			if !slices.Contains(done.Booked, id) {
+				done.Booked = append(done.Booked, id)
+			}
+		}
+		if done.Joined == nil {
+			done.Joined = joined
+		}
+	}
 	for _, id := range ids {
 		if print, ok := was.Print[id]; ok {
 			done.Print[id] = print
