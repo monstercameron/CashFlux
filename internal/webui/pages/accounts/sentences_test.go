@@ -60,7 +60,7 @@ func TestNothingToTickIsASentenceAndNoListBox(t *testing.T) {
 	s.Field("Last day").Change("2026-03-10")
 	enter(s, "Balance on that day", "1,400")
 	s.Press("button", "Next")
-	s.WaitFor("the sentence", has(s, "There is nothing to tick up to this day."))
+	s.WaitFor("the sentence", has(s, "There is nothing left to tick up to this day."))
 	if len(s.QueryAll(`[role="listbox"]`)) != 0 {
 		t.Error("there is a list box without a choice")
 	}
