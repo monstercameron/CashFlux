@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: settings that came later
+
+Four faults of the sixth check had one thread: a rule or a setting that came later changed what older records mean. Old
+amounts now name their currency before the main one changes, and every step that the app does by itself is tried on
+records that break today's rules. The first repair of Undo let too much through; the random test of the history model
+caught it, so only the two kinds of links that a command leaves behind on purpose are exempt.
+
+The proofs failed on GitHub without saying why: a warning far from the end of the build. The gate now shows it. The
+kernel gates have been green on GitHub for the first time, and the full test run and the proofs are green again, though
+not yet all three on one commit.
+
 ## 2026-12-27: values that read around what is gone
 
 `kernel.Value` itself reads around ids that are gone and follows heirs and merged categories, so no reader can forget it.

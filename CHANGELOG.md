@@ -121,6 +121,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- After a split of shares, a broker's list keeps the day and the cost of every purchase.
+- Selling or removing a holding with a dividend, and a person leaving with settled costs, can be undone and put back.
+- Changing the main currency no longer takes the value, cost and gain of older holdings and sales away, or counts them in another currency.
+- Correcting an old card keeps its orders, refunds and other links, and can be undone.
+- An old card with spending filed under income is corrected again, and CashFlux says which entry needs another category.
 - Undoing a finished statement from Activity brings back what you had typed, and undoing a reopened one no longer leaves it as unfinished.
 - An alert for somebody who left is theirs again when their removal is undone.
 - Old preferences that name something that is gone mean the same on every page.
