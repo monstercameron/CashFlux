@@ -14,7 +14,7 @@ func (m *Toaster) setLeft(el *h.ElRef) {
 	if ctrl == "" {
 		ctrl = el.Closest("[data-" + controlKey + "]").Data(controlKey)
 	}
-	m.leftPlace = place{el.Closest("[data-group]").Data("group"), el.Closest("[data-row]").Data("row"), ctrl}
+	m.leftPlace = place{el.Closest("[data-group]").Data("group"), rowOf(el), ctrl}
 }
 
 // noteFocus remembers the last focused control outside the toast region so Undo can return focus there.
@@ -47,10 +47,19 @@ func (m *Toaster) returnFocus(allowInToast bool) {
 	if !body.IsConnected() || (!focusLost(body) && (!allowInToast || !holdsFocus(m.region))) {
 		return
 	}
+	if !allowInToast && m.leftPlace == (place{}) && m.passes() {
+		return
+	}
 	if target := m.focusTarget(body); target != nil {
 		m.setLeft(nil)
 		target.Focus()
 	}
+}
+
+// passes reports that passOn finds the new self of the control that had the focus, or the nearest one: better than the
+// top of the page, when an answer draws its own button anew and a message comes at the same time.
+func (m *Toaster) passes() bool {
+	return m.left != nil && m.spot.el == m.left && !m.left.IsConnected() && m.spot.within.IsConnected()
 }
 
 // focusTarget is where the focus was, its new self when the row was drawn anew, or else the top of what is open.
@@ -77,7 +86,7 @@ func findRecreatedControl(body *h.ElRef, at place) *h.ElRef {
 	if at.row == "" && at.group == "" {
 		return nil
 	}
-	rows := body.FindAll("[data-row]")
+	rows := rowsIn(body)
 	if at.row != "" {
 		if el := pickRowControl(rows, at.row, at.control); el != nil {
 			return el
@@ -88,7 +97,7 @@ func findRecreatedControl(body *h.ElRef, at place) *h.ElRef {
 			if grp.Data("group") != at.group {
 				continue
 			}
-			if el := pickRowControl(grp.FindAll("[data-row]"), "", at.control); el != nil {
+			if el := pickRowControl(rowsIn(grp), "", at.control); el != nil {
 				return el
 			}
 			if head := grp.Find(`[data-control="heading"]`); head.IsConnected() {

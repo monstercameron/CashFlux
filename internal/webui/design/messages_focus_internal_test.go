@@ -146,6 +146,49 @@ func TestEscapeOnFocusedMessageDismissesAndReturnsFocus(t *testing.T) {
 	}
 }
 
+// The Stack of Widgets says data-row for its direction. A button in one that was drawn anew gave the focus to the first
+// list on the page that stood in such a Stack: an answer about an import scrolled the page by 369 px.
+func TestTheFocusOfAButtonInAStackGoesToNoList(t *testing.T) {
+	var says *Toaster
+	page, turn, started := &h.ElRef{}, rx.New(0), rx.New(false)
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		says = Use(ctx).Toasts
+		stack := func(inside h.Node) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{func(context.Context) h.Node { return inside }}})
+		}
+		return h.Div(h.Body(h.Ref(page),
+			h.Main(h.TabIndex(-1), h.ID("main"),
+				h.Key(turn.Get, func(context.Context, int) h.Node {
+					return stack(h.Button(h.ID("answer"), h.Type("button"), h.T("Mar 4")))
+				}),
+				stack(h.Ul(h.Li(h.Data("row", "line"), h.A(h.ID("line"), h.Data(controlKey, "title"), h.Href("?line=1"), h.T("Coffee House")))))),
+			h.Div(h.ID("modal-root")),
+			h.If(started.Get, func(ctx context.Context) h.Node { return says.Node(ctx) }),
+		))
+	})
+	env := testkit.New(t, testkit.WithApp(app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))))
+	dom := env.HydrateSSR("/t")
+	started.Set(true)
+	env.Flush()
+	var inToast atomic.Bool
+	wireTestFocus(t, dom, &inToast)
+	answer := page.Find("#answer")
+	answer.Focus()
+	says.setLeft(answer)
+	if says.leftPlace != (place{}) {
+		t.Errorf("a button in a stack is in the row %+v", says.leftPlace)
+	}
+	if rows := rowsIn(page); len(rows) != 1 || rows[0].Data("row") != "line" {
+		t.Errorf("%d rows are on the page, want the one of the list", len(rows))
+	}
+	if row := rowOf(page.Find("#line")); row != "line" {
+		t.Errorf("the title of the line is in the row %q", row)
+	}
+}
+
 // In a narrow box a name, its sentence and Undo stand under one another, and the message covers "Add account"
 // on the page where somebody starts.
 func TestAMessageIsWideEnoughToStayLow(t *testing.T) {

@@ -21,6 +21,22 @@ const (
 	headControl = "heading"
 )
 
+// rowOf is the id of the row around a control, or empty. The Stack of Widgets has data-row as well, for its direction,
+// and a button in one is only in a row when the list around both says so.
+func rowOf(el *h.ElRef) string {
+	row := el.Closest("[data-row]")
+	if isStack(row) {
+		row = el.Closest("li[data-row]")
+	}
+	return row.Data("row")
+}
+
+// rowsIn are the rows inside of an element, without the Stacks.
+func rowsIn(el *h.ElRef) []*h.ElRef { return slices.DeleteFunc(el.FindAll("[data-row]"), isStack) }
+
+// isStack knows a Stack by data-wrap, which every one has and no row.
+func isStack(el *h.ElRef) bool { return el.Data("wrap") != "" }
+
 // place is where a control is. The heading of a group has no row.
 type place struct{ group, row, control string }
 
@@ -93,7 +109,7 @@ func (k *focusKeeper) keep(ctx context.Context, rows rx.Getter[[]place]) h.Item 
 func (k *focusKeeper) hold(at place, el *h.ElRef) { k.held.set(&holding{at, el}) }
 
 func placeOf(el *h.ElRef) place {
-	return place{el.Closest("[data-group]").Data("group"), el.Closest("[data-row]").Data("row"), el.Data(controlKey)}
+	return place{el.Closest("[data-group]").Data("group"), rowOf(el), el.Data(controlKey)}
 }
 
 func indexOf(rows []place, p place) int {
