@@ -5,6 +5,7 @@ package tasks
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -39,7 +40,7 @@ func Reactions() []kernel.Hook {
 
 // Invariants returns the rules every change to tasks has to keep.
 func Invariants() []kernel.Hook {
-	return []kernel.Hook{{Name: "tasks.tree", Tables: []string{kernel.Tasks.Table()}, Run: tree}}
+	return []kernel.Hook{kernel.Keep("tasks.tree", []string{kernel.Tasks.Table()}, tree)}
 }
 
 // unlink frees tasks from records and members that are being deleted. The tasks stay.
@@ -191,44 +192,46 @@ func (h *happened) holds(condition string) (bool, error) {
 	return false, nil
 }
 
-// RuleCircle says that a to-do, whose title it has, would be a step of itself.
-const RuleCircle = "tasks.rule.circle"
+// What would be wrong with the to-dos after a change, with the title of the to-do.
+const (
+	RuleCircle = "tasks.rule.circle" // it would be a step of itself, by way of the one whose title comes second
+	RuleStep   = "tasks.rule.step"   // it is a step, and what it is a step of would be gone
+)
 
-// tree makes sure that every step keeps its task and that no task ends up below itself, where no
-// list would show it. Undoing a command that created a task conflicts with steps added since.
-func tree(tx *kernel.Tx) error {
-	deltas, err := kernel.Deltas(tx, kernel.Tasks)
+// tree finds steps without their task and tasks that stand below themselves.
+func tree(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	all, err := kernel.List(r, kernel.Tasks)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	tasks, err := kernel.ByID(tx, kernel.Tasks)
-	if err != nil {
-		return err
+	byID := make(map[string]domain.Task, len(all))
+	for _, task := range all {
+		byID[task.ID] = task
 	}
-	for _, task := range tasks {
-		for _, delta := range deltas {
-			if delta.After == nil && task.ParentID == delta.ID {
-				return fmt.Errorf("%w: task %q still has steps", kernel.ErrConflict, delta.ID)
-			}
-		}
-	}
-	for _, delta := range deltas {
-		if delta.After == nil || delta.After.ParentID == "" || delta.Before != nil && delta.Before.ParentID == delta.After.ParentID {
+	above := func(id string) string { return byID[id].ParentID }
+	ids := touched.IDs(kernel.Tasks.Table())
+	var out []kernel.Breach
+	for _, task := range all {
+		own := slices.Contains(ids, task.ID)
+		if task.ParentID == "" || !own && !slices.Contains(ids, task.ParentID) {
 			continue
 		}
-		if _, ok := tasks[delta.After.ParentID]; !ok {
-			return fmt.Errorf("%w: the task that %q is a step of is gone", kernel.ErrConflict, delta.ID)
-		}
-		seen := map[string]bool{}
-		for id := delta.After.ParentID; id != "" && !seen[id]; {
-			if id == delta.ID {
-				return kernel.Breaks(kernel.Problem{Field: "parent", Code: RuleCircle, Args: []any{delta.After.Title}})
-			}
-			seen[id] = true
-			id = tasks[id].ParentID
+		parent, there := byID[task.ParentID]
+		if !there {
+			out = append(out, breach(RuleStep, []string{task.ID, task.ParentID}, task.Title))
+		} else if ring := kernel.Ring(task.ID, above); ring != nil {
+			out = append(out, breach(RuleCircle, ring, task.Title, parent.Title))
 		}
 	}
-	return nil
+	return out, nil
+}
+
+func breach(code string, ids []string, titles ...any) kernel.Breach {
+	out := kernel.Breach{Problem: kernel.Problem{Field: "parent", Code: code, Args: titles}}
+	for _, id := range ids {
+		out.Records = append(out.Records, kernel.RefOf(kernel.Tasks, id))
+	}
+	return out
 }
 
 // ForgetParents puts the steps of tasks that are gone on their own. Sync uses it when the other device added

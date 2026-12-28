@@ -83,6 +83,14 @@ func (p *todo) move(id, place string) {
 	})
 }
 
+// separate makes a step a to-do of its own.
+func (p *todo) separate(id string) {
+	p.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Separate(ctx, id) },
+		Done: kit.Msg("web.todo.did.separate"),
+	})
+}
+
 // add adds a to-do that has nothing but a title and what the page shows.
 func (p *todo) add(title string) {
 	draft := tasks.Draft{ID: kernel.NewID(), Fields: p.start("")}

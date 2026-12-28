@@ -181,7 +181,7 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 		}
 		return b.byID[id].ParentID
 	}
-	if draft.PartOfID != "" && (!there || circle(draft.ID, partOf) != nil) {
+	if draft.PartOfID != "" && (!there || kernel.Ring(draft.ID, partOf) != nil) {
 		problems.Add("partOf", ProblemPart)
 	}
 	moved := old == nil || old.Name != name || b.parent[old.ID] != draft.PartOfID

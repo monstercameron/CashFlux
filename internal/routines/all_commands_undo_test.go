@@ -428,6 +428,8 @@ func buildBaselineTemplate(t *testing.T) baselineTemplate {
 	ok(t, err)
 	_, err = h.Tasks.Add(ctx, tasks.Draft{ID: "tk-3", Fields: tasks.Fields{Title: "Call bank", MemberID: "m1"}})
 	ok(t, err)
+	_, err = h.Tasks.Add(ctx, tasks.Draft{ID: "tk-step", ParentID: "tk-1", Fields: tasks.Fields{Title: "Find the statement"}})
+	ok(t, err)
 
 	// Investments.
 	paidInv := usd(2000_00)

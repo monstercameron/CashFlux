@@ -198,3 +198,84 @@ func TestUndoDoesNotOrphanSteps(t *testing.T) {
 		t.Errorf("undo brought a step back without its task: %v", err)
 	}
 }
+
+// Old data has two to-dos that are steps of each other, and one that is a step of itself.
+func TestOldCirclesAreTakenApart(t *testing.T) {
+	old := func(t *testing.T) (*kerneltest.Fixture, tasks.API) {
+		f, api := household(t)
+		kerneltest.Seed(t, f, kernel.Tasks, task("hen", under("egg")), task("egg", under("hen")), task("tail", under("tail")))
+		return f, api
+	}
+	for _, id := range []string{"hen", "egg", "tail"} {
+		t.Run(id, func(t *testing.T) {
+			f, api := old(t)
+			before := []domain.Task{stored(t, f, "hen"), stored(t, f, "egg"), stored(t, f, "tail")}
+			receipt, err := api.Separate(t.Context(), id)
+			if err != nil {
+				t.Fatalf("nobody can take them apart: %v", err)
+			}
+			if got := stored(t, f, id); got.ParentID != "" {
+				t.Fatalf("%s is a step of %q still", id, got.ParentID)
+			}
+			if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+				t.Fatalf("the Undo right after: %v", err)
+			}
+			for i, was := range before {
+				if got := stored(t, f, was.ID); got.ParentID != was.ParentID || got.Order != was.Order {
+					t.Errorf("%d: got %+v, want %+v", i, got, was)
+				}
+			}
+			removed, err := api.Remove(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Kernel.Undo(t.Context(), removed.Receipt); err != nil {
+				t.Errorf("the Undo right after removing: %v", err)
+			}
+		})
+	}
+	f, api := old(t)
+	if _, err := api.Prioritize(t.Context(), tasks.High, "hen"); err != nil {
+		t.Errorf("a change that has nothing to do with it: %v", err)
+	}
+	_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.nest", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Tasks, task("move", under("move")))
+	}})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || !slices.Equal(invalid.Problems[0].Args, []any{"move", "move"}) {
+		t.Errorf("a new circle: %v, want one that names the to-do", err)
+	}
+}
+
+func TestSeparate(t *testing.T) {
+	f, api := household(t)
+	receipt, err := api.Separate(t.Context(), "fuel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(t, f, "fuel"); got.ParentID != "" {
+		t.Errorf("it is a step still: %+v", got)
+	}
+	if again, err := api.Separate(t.Context(), "fuel"); err != nil || len(again.Changes) != 0 {
+		t.Errorf("one that is on its own already: %+v, %v", again, err)
+	}
+	if _, err := api.Separate(t.Context(), "nothing"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("one that is gone: %v", err)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil || stored(t, f, "fuel").ParentID != "van" {
+		t.Errorf("the Undo: %v, %+v", err, stored(t, f, "fuel"))
+	}
+}
+
+// Only an area that forgets the steps could do this. Nobody would see them again.
+func TestNoCommandLeavesAStepBehind(t *testing.T) {
+	f, _ := household(t)
+	_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.drop", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		_, err := kernel.Delete(tx, kernel.Tasks, "van")
+		return err
+	}})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || invalid.Problems[0].Code != tasks.RuleStep {
+		t.Errorf("got %v, want %s", err, tasks.RuleStep)
+	}
+}

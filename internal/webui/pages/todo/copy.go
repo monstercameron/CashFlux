@@ -136,6 +136,7 @@ var Copy = i18n.Catalog{
 		"web.todo.move.top":      "Move to top",
 		"web.todo.move.up":       "Move up",
 		"web.todo.move.down":     "Move down",
+		"web.todo.do.separate":   "Make it a to-do of its own",
 
 		"web.todo.priority":      "Priority",
 		"web.todo.priority.high": "Important",
@@ -145,6 +146,7 @@ var Copy = i18n.Catalog{
 		"web.todo.did.doneNext": "To-do done. The next one is due {day}.",
 		"web.todo.did.reopened": "To-do reopened",
 		"web.todo.did.ordered":  "Order changed",
+		"web.todo.did.separate": "It is a to-do of its own now",
 		"web.todo.did.added":    "To-do added",
 		"web.todo.did.step":     "Step added",
 		"web.todo.did.saved":    "To-do saved",

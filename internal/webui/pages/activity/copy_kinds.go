@@ -24,6 +24,7 @@ var copyKinds = i18n.Catalog{
 		"web.activity.did.budgets.release":                  "Lowered to what was spent",
 		"web.activity.did.tasks.complete":                   "To-do done",
 		"web.activity.did.tasks.reopen":                     "To-do reopened",
+		"web.activity.did.tasks.separate":                   "Step made a to-do of its own",
 		"web.activity.did.tasks.reschedule":                 "To-do moved",
 		"web.activity.did.tasks.assign":                     "To-do handed over",
 		"web.activity.did.tasks.prioritize":                 "Priority changed",

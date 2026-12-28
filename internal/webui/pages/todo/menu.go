@@ -127,9 +127,11 @@ func placeMenu(in spot) (entries []widgets.MenuEntry, topID, upID, downID string
 		{ID: "up", Label: kit.Msg("web.todo.move.up"), Disabled: rx.Const(in.at <= 0)},
 		{ID: "down", Label: kit.Msg("web.todo.move.down"), Disabled: rx.Const(in.at >= last)},
 		{Separator: true},
-		{ID: "edit", Label: kit.Msg("web.todo.do.edit")},
-		{ID: "delete", Label: kit.Msg("web.todo.do.delete")},
 	}
+	if in.rows[in.at].Parent != nil {
+		entries = append(entries, widgets.MenuEntry{ID: "separate", Label: kit.Msg("web.todo.do.separate")})
+	}
+	entries = append(entries, widgets.MenuEntry{ID: "edit", Label: kit.Msg("web.todo.do.edit")}, widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.todo.do.delete")})
 	return entries, topID, upID, downID
 }
 
@@ -157,6 +159,8 @@ func (p *todo) chooseRowAction(ctx context.Context, id, taskID, href, topID, upI
 		p.move(taskID, upID)
 	case "down":
 		p.move(taskID, downID)
+	case "separate":
+		p.separate(taskID)
 	case "edit":
 		p.open(panel{editVerb, taskID})
 	case "go":

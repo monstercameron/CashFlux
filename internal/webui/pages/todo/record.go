@@ -49,6 +49,12 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 		}
 		o.Actions = []widgets.Action{{ID: "record-edit", Label: kit.Msg("web.todo.do.edit"), OnClick: func() { p.open(panel{editVerb, id}) }}}
 		o.More = p.dates(ctx, id)
+		if now(rx.Untracked()).Row.Parent != nil {
+			o.More = append(o.More, widgets.MenuEntry{Separator: true}, widgets.MenuEntry{
+				ID: "separate", Label: kit.Msg("web.todo.do.separate"), OnSelect: func() { p.separate(id) },
+				Disabled: func(t *rx.Track) bool { return now(t).Row.Parent == nil },
+			})
+		}
 	}
 	return design.Record(ctx, o)
 }

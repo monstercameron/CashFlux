@@ -19,21 +19,6 @@ const (
 	RuleName   = "categories.rule.name"   // the name that two in one place have
 )
 
-// circle returns the categories that are part of each other when one stands below itself, beginning with it.
-func circle(id string, partOf func(id string) string) []string {
-	path := []string{id}
-	for above := partOf(id); above != ""; above = partOf(above) {
-		if above == id {
-			return path
-		}
-		if slices.Contains(path, above) {
-			return nil // it leads to a circle that it is not part of
-		}
-		path = append(path, above)
-	}
-	return nil
-}
-
 // sameName reports whether two categories in one place cannot be told apart.
 func sameName(a, b domain.Category) bool { return a.ID != b.ID && catname.EqualNames(a.Name, b.Name) }
 
@@ -50,7 +35,7 @@ func tree(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
 		if !there || !slices.Contains(touched.IDs(kernel.Categories.Table()), c.ID) && !slices.Contains(touched.IDs(kernel.Categories.Table()), above.ID) {
 			continue
 		}
-		if ring := circle(c.ID, partOf); ring != nil {
+		if ring := kernel.Ring(c.ID, partOf); ring != nil {
 			breach := kernel.Breach{Problem: kernel.Problem{Field: "partOf", Code: RuleCircle, Args: []any{c.Name, above.Name}}}
 			for _, id := range ring {
 				breach.Records = append(breach.Records, kernel.RefOf(kernel.Categories, id))

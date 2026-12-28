@@ -534,6 +534,11 @@ func commandCasesPart4() map[string]cmdCase {
 				return env.host.Tasks.Move(t.Context(), "tk-3", "tk-1")
 			},
 		},
+		"Tasks.Separate": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Tasks.Separate(t.Context(), "tk-step")
+			},
+		},
 		"Tasks.AcceptSuggestion": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				sugs, err := env.host.Tasks.Suggestions(t.Context())
