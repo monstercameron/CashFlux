@@ -35,7 +35,7 @@ func (o Owed) All() []bills.Bill { return slices.Concat(o.Late, o.Open) }
 // names no account counts as paid from cash.
 func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.Settled, today time.Time, rates currency.Rates) (Owed, error) {
 	if settled == nil {
-		settled = func(string, time.Time) (bool, error) { return false, nil }
+		settled = nothing
 	}
 	if err := fits(accounts, recurring); err != nil {
 		return Owed{}, err
@@ -56,6 +56,9 @@ func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.
 	return out, nil
 }
 
+// nothing is settled for whoever does not say what is.
+func nothing(string, time.Time) (bool, error) { return false, nil }
+
 // NextDays is how many days after Until Home looks ahead for bills that follow right after the
 // period ends.
 const NextDays = 7
@@ -65,7 +68,7 @@ const NextDays = 7
 func (h Household) Next() ([]bills.Bill, error) {
 	settled := h.Settled
 	if settled == nil {
-		settled = func(string, time.Time) (bool, error) { return false, nil }
+		settled = nothing
 	}
 	accounts, view := h.household()
 	if err := fits(accounts, h.Recurring); err != nil {
@@ -75,16 +78,9 @@ func (h Household) Next() ([]bills.Bill, error) {
 	last := Until(h.Today).AddDate(0, 0, NextDays)
 	var out []bills.Bill
 	for _, bill := range bills.OccurrencesWithin(accounts, h.Recurring, first, last, h.Rates) {
-		named := bill.Named()
-		done, err := settled(bill.AccountID, named)
+		done, err := settled.Bill(bill)
 		if err != nil {
 			return nil, err
-		}
-		if !done && bill.AnchorAccountID != "" && bill.AnchorAccountID != bill.AccountID {
-			done, err = settled(bill.AnchorAccountID, named)
-			if err != nil {
-				return nil, err
-			}
 		}
 		if !done {
 			out = append(out, bill)
