@@ -155,6 +155,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Short buttons are wide enough for a finger, and names in drawers stay whole with large text.
+- Files, To-do and Studio tell a screen reader when a search finds nothing.
+- Escape leads back to the row of a record that was opened by its address.
+- Fields, table buttons and long panels come wholly into sight with the keyboard, also with large text.
+- A balance that was confirmed stays where it is in Update balances.
+- Add holding and Import on Investments lead to adding an account when there is none.
+- The keyboard focus stays on the page when a press takes its button along, and is at the top when another page comes.
 - The person's name in the top bar moves no other button.
 - Studio: tiles, workflows and the form for a new chart hold still.
 - In an empty household, the first steps stay on the screen while the example is worked out.

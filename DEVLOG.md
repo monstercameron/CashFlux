@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, accessibility and keyboard
+
+The focus is handed on by one rule in `design/focusback.go`. The first version handed it to the nearest button also on a
+new page, which was dangerous after an import: one more Enter would have added lines unread. Two measuring tools were
+wrong and hid faults: the crawler had erased the sample household, and `keyboard.mjs` looked for an account called
+"false".
+
 ## 2026-12-28: round 8, things that move
 
 Every control and heading was measured frame by frame. Most jumps had one of three causes: something late stood above
