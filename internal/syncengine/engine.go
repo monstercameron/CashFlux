@@ -1165,7 +1165,7 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err != nil {
 		return nil, err
 	}
-	repaired, err := repairBudgetStarts(raw, ds, applied)
+	repaired, err := repairBudgetStarts(raw, ds, applied, e.cfg.Now())
 	if err != nil {
 		return nil, err
 	}

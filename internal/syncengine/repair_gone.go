@@ -51,7 +51,7 @@ func mayNeedRepair(c store.RecordChange) bool {
 	case auditLogTable:
 		return false
 	case valueTable, settingValueTable:
-		return kernel.NamesRecords(c.Table, c.ID) || c.ID == categoryMergesKey || c.ID == learnedKey
+		return kernel.NamesRecords(c.Table, c.ID) || c.ID == categoryMergesKey || c.ID == learnedKey || isPreferences(c)
 	}
 	return true
 }
@@ -666,11 +666,15 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
+	weekRepairs, err := repairWeeks(mergedDS, refTime)
+	if err != nil {
+		return nil, err
+	}
 	// A command that was sent and that another device dropped since is sent again with the result.
 	unsent := onlyIn(mergedDS.AuditEntries, serverDS.AuditEntries)
 	forgotten, err := forgetGivenWay(mergedDS, own, others, unsent, serverDS.KV[bills.PaidKey])
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(goneRepairs, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, forgotten), nil
+	return slices.Concat(goneRepairs, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, weekRepairs, forgotten), nil
 }
