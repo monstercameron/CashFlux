@@ -26,7 +26,6 @@ var openHousehold = []string{"Decimals", "MinorFromMajor", "MinorFromMajorChecke
 // onlyShown are the functions of calculating packages that write an amount for a screen of the open
 // household and do nothing else with it.
 var onlyShown = []string{
-	"internal/accountview.FormatLimitShort",
 	"internal/budgetview.FormatMoney",
 	"internal/budgetview.PresentAnnualScenario",
 	"internal/budgetview.PresentTrackRow",

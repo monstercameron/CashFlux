@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/carduse"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -191,11 +190,6 @@ func BuildAccountProfile(a domain.Account, displayBalance money.Money) AccountPr
 		}
 	}
 	return p
-}
-
-// FormatLimitShort formats a money amount in compact accounting format for inline chips.
-func FormatLimitShort(m money.Money) string {
-	return money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
 }
 
 func formatRatePct(v float64) string {
