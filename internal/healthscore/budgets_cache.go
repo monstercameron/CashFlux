@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -29,10 +28,12 @@ type budgetPlan struct {
 }
 
 type seriesBudgets struct {
-	hasSmoothed bool
-	transfers   *monthIndex
-	plans       []budgetPlan
+	transfers *monthIndex // the outgoing transfers, nil like budgetPlan.byMonth
+	plans     []budgetPlan
 }
+
+// limits reports whether a budget limits spending.
+func limits(b domain.Budget) bool { return !b.TrackingOnly && !b.IsSaving() }
 
 func activeBills(all []domain.Recurring) []domain.Recurring {
 	var out []domain.Recurring
@@ -58,184 +59,102 @@ func recurringFor(b domain.Budget, covers map[string]bool, bills []domain.Recurr
 	return smoothed, all, hasBills
 }
 
-func hasOutgoingTransfer(txns []domain.Transaction) bool {
+func isOutgoingTransfer(t *domain.Transaction) bool {
+	return t.IsTransfer() && t.Amount.IsNegative() && t.CountsInReports()
+}
+
+// transferredOut reports whether money was transferred out of an account in [start, end). txns are the ones to
+// look through when no index covers start.
+func (sb *seriesBudgets) transferredOut(start, end time.Time, txns []domain.Transaction) bool {
+	if sb != nil && sb.transfers.covers(start) {
+		return len(sb.transfers.between(start, end)) > 0
+	}
 	for i := range txns {
-		if txns[i].IsTransfer() && txns[i].Amount.IsNegative() && txns[i].CountsInReports() {
+		if isOutgoingTransfer(&txns[i]) {
 			return true
 		}
 	}
 	return false
 }
 
-func (sb *seriesBudgets) hasTransferIn(start, end time.Time) (has, known bool) {
-	if sb == nil || sb.transfers == nil {
-		return false, false
-	}
-	if !sb.transfers.since.IsZero() && start.Before(sb.transfers.since) {
-		return false, false
-	}
-	return len(sb.transfers.between(start, end)) > 0, true
-}
-
 func buildSeriesBudgets(records Records) *seriesBudgets {
 	sb := &seriesBudgets{}
 	bills := activeBills(records.View.Recurring)
-	for _, r := range bills {
-		if r.Smooths() {
-			sb.hasSmoothed = true
-			break
-		}
-	}
-	if len(records.Budgets) == 0 {
-		return sb
-	}
-	catByID := make(map[string]domain.Category, len(records.View.Categories))
+	byID := make(map[string]domain.Category, len(records.View.Categories))
 	for _, c := range records.View.Categories {
-		catByID[c.ID] = c
+		byID[c.ID] = c
 	}
-	sb.plans = make([]budgetPlan, 0, len(records.Budgets))
-	catToPlans := map[string][]int{}
-	var tagPlans, billPlans []int
+	byCategory := map[string][]int{} // the plans that track a category
 	for _, b := range records.Budgets {
-		if b.TrackingOnly || b.IsSaving() {
+		if !limits(b) {
 			continue
 		}
-		idx := len(sb.plans)
+		n, plan := len(sb.plans), budgetPlan{budget: b}
 		covers := categorytree.DescendantsOfAll(records.View.Categories, b.TrackedCategoryIDs())
-		var slimCats []domain.Category
-		if len(covers) > 0 {
-			slimCats = make([]domain.Category, 0, len(covers))
-			for id := range covers {
-				if c, ok := catByID[id]; ok {
-					slimCats = append(slimCats, c)
-				}
-			}
-		}
-		planSmooth, planRec, hasBill := recurringFor(b, covers, bills)
-		sb.plans = append(sb.plans, budgetPlan{budget: b, cats: slimCats, smoothed: planSmooth, recurring: planRec, hasBills: hasBill})
 		for _, id := range b.TrackedCategoryIDs() {
-			catToPlans[id] = append(catToPlans[id], idx)
+			byCategory[id] = append(byCategory[id], n)
 		}
 		for id := range covers {
-			if !slices.Contains(catToPlans[id], idx) {
-				catToPlans[id] = append(catToPlans[id], idx)
+			byCategory[id] = append(byCategory[id], n)
+			if c, ok := byID[id]; ok {
+				plan.cats = append(plan.cats, c)
 			}
 		}
-		if len(b.TrackedTags) > 0 {
-			tagPlans = append(tagPlans, idx)
-		}
-		if hasBill {
-			billPlans = append(billPlans, idx)
-		}
+		plan.smoothed, plan.recurring, plan.hasBills = recurringFor(b, covers, bills)
+		sb.plans = append(sb.plans, plan)
 	}
-	if sb.hasSmoothed || records.byMonth == nil || len(sb.plans) == 0 {
-		return sb
+	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.Smooths) {
+		sb.partition(records.byMonth, byCategory)
 	}
-	partitionByBudget(sb, records.byMonth, catToPlans, tagPlans, billPlans)
 	return sb
 }
 
-// partitionByBudget splits src into one monthIndex per budget plan without extra copies, using
-// src.spans (already grouped and sorted by calendar month).
-func partitionByBudget(sb *seriesBudgets, src *monthIndex, catToPlans map[string][]int, tagPlans, billPlans []int) {
-	n := len(sb.plans)
-	counts := make([]int, n)
-	transferCount := 0
-	seen := make([]int, n)
-	mark := 0
-	forEachMatch := func(t *domain.Transaction, visit func(planIdx int)) {
-		if !t.CountsInReports() {
-			return
-		}
-		mark++
-		emit := func(pi int) {
-			if seen[pi] != mark {
-				seen[pi] = mark
-				visit(pi)
+// partition gives every plan the transactions that can match its budget, each of them once.
+func (sb *seriesBudgets) partition(src *monthIndex, byCategory map[string][]int) {
+	sb.transfers = &monthIndex{since: src.since}
+	share := len(src.flat) / len(sb.plans) // a start for the size of a plan
+	for n := range sb.plans {
+		sb.plans[n].byMonth = &monthIndex{since: src.since, flat: make([]domain.Transaction, 0, share)}
+	}
+	last := make([]*domain.Transaction, len(sb.plans)) // what each plan was given last
+	for _, span := range src.spans {
+		for i := span.start; i < span.end; i++ {
+			t := &src.flat[i]
+			if !t.CountsInReports() {
+				continue
 			}
-		}
-		if t.IsTransfer() && t.Amount.IsNegative() {
-			for _, pi := range billPlans {
-				emit(pi)
+			if isOutgoingTransfer(t) {
+				sb.transfers.add(span.ym, t)
 			}
-			return
-		}
-		if len(t.Tags) > 0 {
-			for _, pi := range tagPlans {
-				if sb.plans[pi].budget.TracksAnyTag(t.Tags) {
-					emit(pi)
+			sb.matching(t, byCategory, func(n int) {
+				if last[n] != t {
+					last[n] = t
+					sb.plans[n].byMonth.add(span.ym, t)
 				}
-			}
-		}
-		if t.HasSplits() {
-			for _, sp := range t.Splits {
-				for _, pi := range catToPlans[sp.CategoryID] {
-					emit(pi)
-				}
-			}
-		} else {
-			for _, pi := range catToPlans[t.CategoryID] {
-				emit(pi)
-			}
-		}
-	}
-	for i := range src.flat {
-		t := &src.flat[i]
-		if t.IsTransfer() && t.Amount.IsNegative() && t.CountsInReports() {
-			transferCount++
-		}
-		forEachMatch(t, func(pi int) { counts[pi]++ })
-	}
-	txIdx := &monthIndex{since: src.since}
-	if transferCount > 0 {
-		txIdx.flat = make([]domain.Transaction, 0, transferCount)
-		txIdx.spans = make([]monthSpan, 0, len(src.spans))
-	}
-	sb.transfers = txIdx
-	indices := make([]*monthIndex, n)
-	for i := range n {
-		idx := &monthIndex{since: src.since}
-		if counts[i] > 0 {
-			idx.flat = make([]domain.Transaction, 0, counts[i])
-			idx.spans = make([]monthSpan, 0, len(src.spans))
-		}
-		indices[i] = idx
-		sb.plans[i].byMonth = idx
-	}
-	spanStart := make([]int, n)
-	for _, sp := range src.spans {
-		for i := range n {
-			spanStart[i] = len(indices[i].flat)
-		}
-		txStart := len(txIdx.flat)
-		for j := sp.start; j < sp.end; j++ {
-			t := &src.flat[j]
-			if transferCount > 0 && t.IsTransfer() && t.Amount.IsNegative() && t.CountsInReports() {
-				txIdx.flat = append(txIdx.flat, *t)
-			}
-			forEachMatch(t, func(pi int) {
-				indices[pi].flat = append(indices[pi].flat, *t)
 			})
-		}
-		if end := len(txIdx.flat); end > txStart {
-			txIdx.spans = append(txIdx.spans, monthSpan{ym: sp.ym, start: txStart, end: end})
-		}
-		for i := range n {
-			if end := len(indices[i].flat); end > spanStart[i] {
-				indices[i].spans = append(indices[i].spans, monthSpan{ym: sp.ym, start: spanStart[i], end: end})
-			}
 		}
 	}
 }
 
-func rolloverWindowStart(budget domain.Budget, start time.Time, vp budgeting.ViewPeriod) time.Time {
-	first := budget.RolloverStart
-	if first.IsZero() {
-		first, _ = budgeting.RangeBefore(budget, start, vp.WeekStart, vp.PayCycleAnchor)
+// matching visits every plan whose budget a transaction can match, some of them more than once.
+func (sb *seriesBudgets) matching(t *domain.Transaction, byCategory map[string][]int, visit func(n int)) {
+	transfer := isOutgoingTransfer(t)
+	for n := range sb.plans {
+		if plan := &sb.plans[n]; transfer && plan.hasBills || !transfer && plan.budget.TracksAnyTag(t.Tags) {
+			visit(n)
+		}
 	}
-	first, _ = budgeting.RangeOn(budget, first, vp.WeekStart, vp.PayCycleAnchor)
-	if first.After(start) {
-		first = start
+	if transfer {
+		return
 	}
-	return first
+	if !t.HasSplits() {
+		for _, n := range byCategory[t.CategoryID] {
+			visit(n)
+		}
+	}
+	for _, part := range t.Splits {
+		for _, n := range byCategory[part.CategoryID] {
+			visit(n)
+		}
+	}
 }

@@ -45,219 +45,17 @@ func (r *Records) PrepareIndex(since time.Time) {
 // slices the month index directly (zero allocations for whole calendar months); otherwise it
 // filters the full refunded ledger.
 func (r Records) Between(start, end time.Time) []domain.Transaction {
-	if r.byMonth != nil && (r.byMonth.since.IsZero() || !start.Before(r.byMonth.since)) {
+	if r.byMonth.covers(start) {
 		return r.byMonth.between(start, end)
 	}
-	all := r.refunded()
+	return within(r.refunded(), start, end)
+}
+
+func within(txns []domain.Transaction, start, end time.Time) []domain.Transaction {
 	var out []domain.Transaction
-	for i := range all {
-		d := all[i].Date
-		if !d.Before(start) && d.Before(end) {
-			out = append(out, all[i])
-		}
-	}
-	return out
-}
-
-type yearMonth struct {
-	year  int
-	month time.Month
-}
-
-func (a yearMonth) cmp(b yearMonth) int {
-	if a.year != b.year {
-		return cmp.Compare(a.year, b.year)
-	}
-	return cmp.Compare(a.month, b.month)
-}
-
-type monthSpan struct {
-	ym    yearMonth
-	start int
-	end   int
-}
-
-// monthIndex stores transactions >= since in one contiguous slice grouped by calendar month,
-// so any whole-month window [start, end) is returned as a zero-copy subslice.
-type monthIndex struct {
-	since time.Time
-	flat  []domain.Transaction
-	spans []monthSpan // sorted by ym
-}
-
-func buildMonthIndex(txns []domain.Transaction, since time.Time) *monthIndex {
-	idx := &monthIndex{since: since}
-	total := 0
-	minYM, maxYM := yearMonth{}, yearMonth{}
 	for i := range txns {
-		d := txns[i].Date
-		if !since.IsZero() && d.Before(since) {
-			continue
-		}
-		y, m, _ := d.Date()
-		ym := yearMonth{y, m}
-		if total == 0 {
-			minYM, maxYM = ym, ym
-		} else {
-			if ym.cmp(minYM) < 0 {
-				minYM = ym
-			}
-			if ym.cmp(maxYM) > 0 {
-				maxYM = ym
-			}
-		}
-		total++
-	}
-	if total == 0 {
-		return idx
-	}
-	baseOrd := minYM.year*12 + int(minYM.month) - 1
-	spanLen := maxYM.year*12 + int(maxYM.month) - 1 - baseOrd + 1
-	// Guard against extreme bogus dates (e.g., year 0001..9999) by falling back to map-based indexing.
-	if spanLen <= 0 || spanLen > 2400 {
-		return buildMonthIndexMap(txns, since)
-	}
-	counts := make([]int, spanLen)
-	for i := range txns {
-		d := txns[i].Date
-		if !since.IsZero() && d.Before(since) {
-			continue
-		}
-		y, m, _ := d.Date()
-		counts[y*12+int(m)-1-baseOrd]++
-	}
-	nonEmpty := 0
-	for _, n := range counts {
-		if n > 0 {
-			nonEmpty++
-		}
-	}
-	idx.spans = make([]monthSpan, 0, nonEmpty)
-	cursor := make([]int, spanLen)
-	offset := 0
-	for k, n := range counts {
-		if n == 0 {
-			continue
-		}
-		ord := baseOrd + k
-		ym := yearMonth{year: ord / 12, month: time.Month(ord%12 + 1)}
-		idx.spans = append(idx.spans, monthSpan{ym: ym, start: offset, end: offset + n})
-		cursor[k] = offset
-		offset += n
-	}
-	idx.flat = make([]domain.Transaction, total)
-	for i := range txns {
-		d := txns[i].Date
-		if !since.IsZero() && d.Before(since) {
-			continue
-		}
-		y, m, _ := d.Date()
-		k := y*12 + int(m) - 1 - baseOrd
-		pos := cursor[k]
-		idx.flat[pos] = txns[i]
-		cursor[k] = pos + 1
-	}
-	return idx
-}
-
-func buildMonthIndexMap(txns []domain.Transaction, since time.Time) *monthIndex {
-	counts := make(map[yearMonth]int)
-	total := 0
-	for i := range txns {
-		d := txns[i].Date
-		if !since.IsZero() && d.Before(since) {
-			continue
-		}
-		y, m, _ := d.Date()
-		counts[yearMonth{y, m}]++
-		total++
-	}
-	idx := &monthIndex{since: since}
-	if total == 0 {
-		return idx
-	}
-	keys := make([]yearMonth, 0, len(counts))
-	for ym := range counts {
-		keys = append(keys, ym)
-	}
-	slices.SortFunc(keys, func(a, b yearMonth) int { return a.cmp(b) })
-	idx.spans = make([]monthSpan, len(keys))
-	cursor := make(map[yearMonth]int, len(keys))
-	offset := 0
-	for i, ym := range keys {
-		n := counts[ym]
-		idx.spans[i] = monthSpan{ym: ym, start: offset, end: offset + n}
-		cursor[ym] = offset
-		offset += n
-	}
-	idx.flat = make([]domain.Transaction, total)
-	for i := range txns {
-		d := txns[i].Date
-		if !since.IsZero() && d.Before(since) {
-			continue
-		}
-		y, m, _ := d.Date()
-		ym := yearMonth{y, m}
-		pos := cursor[ym]
-		idx.flat[pos] = txns[i]
-		cursor[ym] = pos + 1
-	}
-	return idx
-}
-
-func isMonthStart(t time.Time) bool {
-	return t.Day() == 1 && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0
-}
-
-func (idx *monthIndex) between(start, end time.Time) []domain.Transaction {
-	if idx == nil || len(idx.spans) == 0 || !end.After(start) {
-		return nil
-	}
-	sy, sm, _ := start.Date()
-	ey, em, _ := end.Date()
-	startYM := yearMonth{sy, sm}
-	endYM := yearMonth{ey, em}
-	// Exact whole calendar-month range: return contiguous flat subslice with zero allocations.
-	if isMonthStart(start) && isMonthStart(end) {
-		lo, _ := slices.BinarySearchFunc(idx.spans, startYM, func(s monthSpan, target yearMonth) int {
-			return s.ym.cmp(target)
-		})
-		hi, _ := slices.BinarySearchFunc(idx.spans, endYM, func(s monthSpan, target yearMonth) int {
-			return s.ym.cmp(target)
-		})
-		if lo >= hi {
-			return nil
-		}
-		return idx.flat[idx.spans[lo].start:idx.spans[hi-1].end]
-	}
-	lo, _ := slices.BinarySearchFunc(idx.spans, startYM, func(s monthSpan, target yearMonth) int {
-		return s.ym.cmp(target)
-	})
-	lastYM := endYM
-	if isMonthStart(end) {
-		lastYM = yearMonth{end.AddDate(0, 0, -1).Year(), end.AddDate(0, 0, -1).Month()}
-	}
-	total := 0
-	for i := lo; i < len(idx.spans) && idx.spans[i].ym.cmp(lastYM) <= 0; i++ {
-		sp := idx.spans[i]
-		for j := sp.start; j < sp.end; j++ {
-			d := idx.flat[j].Date
-			if !d.Before(start) && d.Before(end) {
-				total++
-			}
-		}
-	}
-	if total == 0 {
-		return nil
-	}
-	out := make([]domain.Transaction, 0, total)
-	for i := lo; i < len(idx.spans) && idx.spans[i].ym.cmp(lastYM) <= 0; i++ {
-		sp := idx.spans[i]
-		for j := sp.start; j < sp.end; j++ {
-			d := idx.flat[j].Date
-			if !d.Before(start) && d.Before(end) {
-				out = append(out, idx.flat[j])
-			}
+		if d := txns[i].Date; !d.Before(start) && d.Before(end) {
+			out = append(out, txns[i])
 		}
 	}
 	return out
@@ -373,21 +171,20 @@ func MeasureSeries(records Records, points []DayPoint) []Measures {
 	if len(points) == 0 {
 		return nil
 	}
-	inUse := slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
-	rates := records.View.Rates
-	refunded := records.refunded()
-	firstWhole, haveFirst := cashflow.FirstWholeMonth(refunded)
+	records = records.netted()
+	inUse, rates := records.inUse(), records.View.Rates
+	firstWhole, haveFirst := cashflow.FirstWholeMonth(records.refunded())
 	shared := &seriesCache{
-		inUse:       inUse,
-		rates:       rates,
-		refunded:    refunded,
-		firstWhole:  firstWhole,
-		haveFirst:   haveFirst,
-		typical:     map[time.Time]monthSummary{},
-		periodCache: map[periodWindow][]domain.Transaction{},
-		budgets:     buildSeriesBudgets(records),
-		worthByDay:  buildWorthCache(inUse, records.View.Transactions, rates, points),
-		heldByDay:   buildBalancesCache(inUse, records.View.Transactions, rates, points),
+		records:    records,
+		inUse:      inUse,
+		rates:      rates,
+		firstWhole: firstWhole,
+		haveFirst:  haveFirst,
+		typical:    map[time.Time]monthSummary{},
+		windows:    map[periodWindow][]domain.Transaction{},
+		budgets:    buildSeriesBudgets(records),
+		worthByDay: buildWorthCache(inUse, records.View.Transactions, rates, points),
+		heldByDay:  buildBalancesCache(inUse, records.View.Transactions, rates, points),
 	}
 	out := make([]Measures, len(points))
 	for i, pt := range points {
@@ -410,26 +207,26 @@ type worthPair struct {
 }
 
 type seriesCache struct {
-	inUse       []domain.Account
-	rates       currency.Rates
-	refunded    budgeting.NettedLedger
-	firstWhole  time.Time
-	haveFirst   bool
-	typical     map[time.Time]monthSummary
-	cardRows    []domain.Transaction // see onCards
-	periodCache map[periodWindow][]domain.Transaction
-	budgets     *seriesBudgets
-	worthByDay  map[time.Time]worthPair
-	heldByDay   map[time.Time][]holding
+	records    Records
+	inUse      []domain.Account
+	rates      currency.Rates
+	firstWhole time.Time
+	haveFirst  bool
+	typical    map[time.Time]monthSummary
+	cardRows   []domain.Transaction // see onCards
+	windows    map[periodWindow][]domain.Transaction
+	budgets    *seriesBudgets
+	worthByDay map[time.Time]worthPair
+	heldByDay  map[time.Time][]holding
 }
 
-func (c *seriesCache) monthOf(records Records, month time.Time) monthSummary {
+func (c *seriesCache) summary(month time.Time) monthSummary {
 	if hit, ok := c.typical[month]; ok {
 		return hit
 	}
-	txns := []domain.Transaction(c.refunded)
-	if records.byMonth != nil && (records.byMonth.since.IsZero() || !month.Before(records.byMonth.since)) {
-		txns = records.byMonth.between(month, dateutil.AddMonths(month, 1))
+	txns := []domain.Transaction(c.records.refunded())
+	if c.records.byMonth.covers(month) {
+		txns = c.records.byMonth.between(month, dateutil.AddMonths(month, 1))
 	}
 	flow, missing, err := cashflow.MonthSummary(txns, c.inUse, c.rates, month)
 	hit := monthSummary{flow: flow, missing: missing, err: err}
@@ -437,7 +234,7 @@ func (c *seriesCache) monthOf(records Records, month time.Time) monthSummary {
 	return hit
 }
 
-func (c *seriesCache) typicalFor(records Records, through time.Time) (cashflow.TypicalMonth, error) {
+func (c *seriesCache) typicalFor(through time.Time) (cashflow.TypicalMonth, error) {
 	end := dateutil.MonthStart(through)
 	start := dateutil.AddMonths(end, -averageMonths)
 	if !c.haveFirst || !c.firstWhole.Before(end) {
@@ -450,7 +247,7 @@ func (c *seriesCache) typicalFor(records Records, through time.Time) (cashflow.T
 	var flows []cashflow.MonthFlow
 	var missing []string
 	for month := start; month.Before(end); month = dateutil.AddMonths(month, 1) {
-		part := c.monthOf(records, month)
+		part := c.summary(month)
 		if part.err != nil {
 			return cashflow.TypicalMonth{}, part.err
 		}
@@ -474,9 +271,10 @@ func (c *seriesCache) onCards() []domain.Transaction {
 		cards[a.ID] = accountkind.OfType(a.Type) == accountkind.Cards
 	}
 	c.cardRows = []domain.Transaction{}
-	for i := range c.refunded {
-		if cards[c.refunded[i].AccountID] {
-			c.cardRows = append(c.cardRows, c.refunded[i])
+	refunded := c.records.refunded()
+	for i := range refunded {
+		if cards[refunded[i].AccountID] {
+			c.cardRows = append(c.cardRows, refunded[i])
 		}
 	}
 	return c.cardRows
@@ -537,11 +335,8 @@ func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates cu
 // MeasureKeptFromTypical works out only the Kept (savings rate) measure from a precomputed
 // cashflow.TypicalMonth, matching MeasureKept without rescanning transactions.
 func MeasureKeptFromTypical(typical cashflow.TypicalMonth, rates currency.Rates, day time.Time) Measures {
-	day = dateutil.DayStart(day)
-	zero := money.Zero(rates.Base)
-	m := gauge{rates: rates, Measures: Measures{
-		Day: day, Typical: typical, Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
-	}}
+	m := newGauge(rates, day)
+	m.Typical = typical
 	m.measureKept()
 	return m.Measures
 }
@@ -549,20 +344,9 @@ func MeasureKeptFromTypical(typical cashflow.TypicalMonth, rates currency.Rates,
 // MeasureKept works out only the Typical month and Kept (savings rate) measure, reusing the same
 // rule as MeasureOn without computing balances, budgets, cards, or net worth history.
 func MeasureKept(records Records, day time.Time, closed bool) Measures {
-	day = dateutil.DayStart(day)
-	rates := records.View.Rates
-	zero := money.Zero(rates.Base)
-	m := gauge{rates: rates, Measures: Measures{
-		Day: day, Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
-	}}
-	through := day
-	if closed {
-		through = day.AddDate(0, 0, 1)
-	}
-	inUse := slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
+	m := newGauge(records.View.Rates, day)
 	var err error
-	m.Typical, err = cashflow.Typical(records.refunded(), inUse, rates, through, averageMonths)
-	if err != nil {
+	if m.Typical, err = cashflow.Typical(records.refunded(), records.inUse(), m.rates, m.through(closed), averageMonths); err != nil {
 		m.Kept.fail(err)
 		return m.Measures
 	}
@@ -574,28 +358,20 @@ func MeasureKept(records Records, day time.Time, closed bool) Measures {
 // month and over, so that the month counts as a whole one. A figure that cannot be worked out is
 // Unread and leaves the others alone.
 func MeasureOn(records Records, day time.Time, closed bool) Measures {
-	return measureWith(records, day, closed, nil)
+	return measureWith(records.netted(), day, closed, nil)
 }
 
+// measureWith takes from shared what several days have in common. It is nil for a single day.
 func measureWith(records Records, day time.Time, closed bool, shared *seriesCache) Measures {
-	day = dateutil.DayStart(day)
-	rates := records.View.Rates
-	zero := money.Zero(rates.Base)
-	m := gauge{rates: rates, Measures: Measures{
-		Day: day, Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
-	}}
-	through := day
-	if closed {
-		through = day.AddDate(0, 0, 1)
-	}
+	m := newGauge(records.View.Rates, day)
 	var inUse []domain.Account
 	var err error
 	if shared != nil {
 		inUse = shared.inUse
-		m.Typical, err = shared.typicalFor(records, through)
+		m.Typical, err = shared.typicalFor(m.through(closed))
 	} else {
-		inUse = slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
-		m.Typical, err = cashflow.Typical(records.refunded(), inUse, rates, through, averageMonths)
+		inUse = records.inUse()
+		m.Typical, err = cashflow.Typical(records.refunded(), inUse, m.rates, m.through(closed), averageMonths)
 	}
 	if err != nil {
 		for _, measure := range []*Measure{&m.Kept, &m.Reserve, &m.Payments} {
@@ -604,23 +380,17 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 	}
 	var held []holding
 	if shared != nil && shared.heldByDay != nil {
-		held = shared.heldByDay[day]
+		held = shared.heldByDay[m.Day]
 	} else {
-		held = balancesOn(inUse, records.View.Transactions, rates, day)
+		held = balancesOn(inUse, records.View.Transactions, m.rates, m.Day)
 	}
 	m.measureKept()
 	m.measureReserve(held)
 	m.measurePayments(held, records.View.Recurring)
-	var periodCache map[periodWindow][]domain.Transaction
-	var budgets *seriesBudgets
-	if shared != nil {
-		periodCache = shared.periodCache
-		budgets = shared.budgets
-	}
-	m.measureBudgets(records, closed, periodCache, budgets)
+	m.measureBudgets(records, closed, shared)
 	m.measureCards(held)
 	if shared != nil && shared.worthByDay != nil {
-		m.applyWorth(shared.worthByDay[day])
+		m.applyWorth(shared.worthByDay[m.Day])
 	} else {
 		m.measureWorth(inUse, records.View.Transactions)
 	}
@@ -633,11 +403,37 @@ type gauge struct {
 	rates currency.Rates
 }
 
+func newGauge(rates currency.Rates, day time.Time) gauge {
+	zero := money.Zero(rates.Base)
+	return gauge{rates: rates, Measures: Measures{
+		Day: dateutil.DayStart(day), Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
+	}}
+}
+
+// through is the day in whose month the average month ends: the next one when the month is over.
+func (g *gauge) through(closed bool) time.Time {
+	if closed {
+		return g.Day.AddDate(0, 0, 1)
+	}
+	return g.Day
+}
+
 func (r Records) refunded() budgeting.NettedLedger {
 	if r.View.Ledger != nil {
 		return *r.View.Ledger
 	}
 	return budgeting.NewNettedLedger(r.View.Transactions)
+}
+
+// netted keeps the refunded ledger, which is then worked out only once.
+func (r Records) netted() Records {
+	refunded := r.refunded()
+	r.View.Ledger = &refunded
+	return r
+}
+
+func (r Records) inUse() []domain.Account {
+	return slices.DeleteFunc(slices.Clone(r.Accounts), func(a domain.Account) bool { return a.Archived })
 }
 
 // holding is what is in an account in the base currency; what is owed is negative.
