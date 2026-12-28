@@ -145,7 +145,11 @@ const (
 	ProblemIndexDuplicate = "investments.problem.indexDuplicate"
 	ProblemUnclear        = "investments.problem.unclear" // nobody has said in which currency the amounts are
 	ProblemUnknown        = "investments.problem.unknownCurrency"
-	ProblemDecimals       = "investments.problem.decimals" // the currency the amounts were entered in
+	// NoticeSplit says that more shares at the same cost were taken for a split of shares: every purchase kept
+	// its day and its cost, and got its part of the new shares.
+	NoticeSplit = "investments.notice.split"
+
+	ProblemDecimals = "investments.problem.decimals" // the currency the amounts were entered in
 	// ProblemOtherAccount has the currency of the account the holding is in.
 	ProblemOtherAccount = "investments.problem.otherAccount"
 	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines

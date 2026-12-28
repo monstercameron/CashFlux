@@ -345,6 +345,7 @@
 		"investments.problem.category": "Elige una categoría.",
 		"investments.problem.columns": "Di primero qué son las columnas marcadas.",
 		"investments.problem.currency": "Escribe este importe en %s.",
+		"investments.notice.split": "El coste siguió igual, así que cuenta como un desdoblamiento de acciones: cada compra conserva su día y su coste.",
 		"investments.problem.decimals": "Los importes se guardaron con los céntimos de %s, y esta moneda tiene otros. Escríbelos otra vez.",
 		"investments.problem.future": "Elige hoy o un día anterior.",
 		"investments.problem.index": "Pega al menos dos líneas con una fecha y un valor.",

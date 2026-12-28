@@ -126,7 +126,13 @@ func (p plan) edit(edit Edit) error {
 	// holding first.
 	shares, paid := quantity.Decimal(edit.Shares), minor(edit.Paid)
 	if shares != h.Position.Shares || !sameAmount(paid, h.Cost) {
-		changed, err := h.With(shares, paid)
+		change := func() (holdings.Position, error) { return h.With(shares, paid) }
+		if shares > h.Position.Shares && h.IsSplit(shares, paid) {
+			// Shares that somebody bought would have cost something. Without this they would have no day and no cost.
+			change = func() (holdings.Position, error) { return h.Split(shares) }
+			p.tx.Notify(NoticeSplit)
+		}
+		changed, err := change()
 		if err != nil {
 			return h.refused(err, p.today)
 		}

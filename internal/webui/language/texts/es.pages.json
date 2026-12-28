@@ -4499,6 +4499,8 @@
 		"web.investments.check.cost": "{amount} pagados",
 		"web.investments.check.cost.unknown": "coste desconocido",
 		"web.investments.check.fewer": "Si vendiste {shares}, excluye esto y anota la venta en su lugar.",
+		"web.investments.check.split": "Otra cantidad de acciones por el mismo coste. Eso es lo que parece un desdoblamiento de acciones: cada compra conserva su día y su coste.",
+		"web.investments.check.split.yes": "Las acciones de {name} se desdoblaron",
 		"web.investments.check.gone": "Ya no tengo {name}. Eliminarla.",
 		"web.investments.check.held": "{shares} en tu poder",
 		"web.investments.check.leftOut": "No incluida",

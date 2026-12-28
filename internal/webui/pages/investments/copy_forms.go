@@ -143,6 +143,8 @@ var formWords = map[string]string{
 	"web.investments.check.cost.unknown": "cost not known",
 	"web.investments.check.becomes":      "{before} becomes {after}",
 	"web.investments.check.fewer":        "If you sold {shares}, leave this out and record the sale instead.",
+	"web.investments.check.split":        "Another number of shares for the same cost. That is what a split of shares looks like: every purchase keeps its day and its cost.",
+	"web.investments.check.split.yes":    "The shares of {name} were split",
 	"web.investments.check.gone":         "I no longer have {name}. Delete it.",
 	"web.investments.check.skip":         "Leave this one out",
 	"web.investments.check.take":         "Use it after all",

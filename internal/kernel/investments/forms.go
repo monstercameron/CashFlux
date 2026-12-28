@@ -227,6 +227,9 @@ type Import struct {
 	// GoneIDs are holdings that are not in the file and that the household no longer has. They are
 	// deleted as by Remove. The others that are not in the file stay as they are.
 	GoneIDs []string
+	// NotSplitIDs are holdings with ImportRow.Split of which the person says that the shares were not split.
+	// The purchases stay as they are then, and the shares that they do not explain have no day.
+	NotSplitIDs []string
 	// Stamp is that of the preview the person agreed to. PreviewImport ignores it.
 	Stamp kernel.Stamp
 }
@@ -296,6 +299,10 @@ type ImportRow struct {
 	// Fewer is how many shares fewer the file has, zero when it does not. Import takes over the number
 	// of the file and records no sale.
 	Fewer Decimal
+	// Split says that the file has another number of shares at the same cost, which is what a split of shares, or
+	// putting them together, looks like. Every purchase then keeps its day and its cost and gets its part of the
+	// new shares, unless the holding is in Import.NotSplitIDs. The page asks.
+	Split bool
 }
 
 // Amounts are what a table can say about a holding. Price and Cost are nil when they are not known.

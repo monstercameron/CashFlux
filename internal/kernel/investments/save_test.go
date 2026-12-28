@@ -592,3 +592,95 @@ func TestUnreadable(t *testing.T) {
 		t.Error("a number that does not fit has a price")
 	}
 }
+
+// After a split of shares a broker's list has more shares at the same cost. Shares that were bought would have cost
+// something, so every purchase keeps its day and its cost and gets its part. The page asks, and somebody can say no.
+func TestImportAfterASplit(t *testing.T) {
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: "s", AccountID: "broker", Name: "Chips", Ticker: "CHIP", Shares: 5, CostBasisMinor: 180_00, AssetClass: "stocks", SecurityType: domain.SecurityStock,
+		HoldingDetails: domain.HoldingDetails{Currency: "USD"}, Lots: []domain.Lot{{ID: "a", Date: on(2024, 1, 2), Shares: 3, CostBasisMinor: 90_00}, {ID: "b", Date: on(2026, 1, 2), Shares: 2, CostBasisMinor: 90_00}}})
+	list := func(shares, cost string) investments.Import {
+		return investments.Import{ID: "i", AccountID: "broker", Day: today, Table: "Symbol,Description,Quantity,Price,Cost Basis Total\nCHIP,Chips," + shares + ",30.00," + cost + "\n"}
+	}
+	seen := func(file investments.Import) (investments.Import, investments.ImportRow) {
+		t.Helper()
+		got, err := api.PreviewImport(t.Context(), file)
+		if err != nil || len(got.Changed) != 1 {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		file.Stamp = got.Stamp
+		return file, got.Changed[0]
+	}
+	before := f.Store.Dump()
+
+	file, row := seen(list("10", "180.00"))
+	if !row.Split || row.Fewer != 0 || *row.After.Cost != usd(180_00) {
+		t.Errorf("it does not ask: %+v", row)
+	}
+	receipt, err := api.Import(t.Context(), file)
+	done(t, receipt, err)
+	h := open(t, api, "s")
+	if h.Shares != 10*one || h.Undated != 0 || *h.Cost != usd(180_00) || h.Purchases[1].Shares != 6*one || h.Purchases[0].Shares != 4*one || h.Purchases[0].Paid != usd(90_00) {
+		t.Errorf("%+v, purchases %+v", h.Row, h.Purchases)
+	}
+	if got, err := api.PreviewImport(t.Context(), list("10", "180.00")); err != nil || got.Count != 0 {
+		t.Errorf("the same list again: %+v, %v", got, err)
+	}
+	// Six of the old ones for $240: they cost $90 and had been held for long.
+	sale, err := api.PreviewSell(t.Context(), investments.Order{ID: "x", HoldingID: "s", Day: today, Shares: 6 * one, Received: usd(240_00), Stamp: h.Stamp})
+	if err != nil || *sale.Gain != usd(150_00) || sale.Parts.Long == nil || *sale.Parts.Long != usd(150_00) {
+		t.Errorf("sold: %+v, %v", sale, err)
+	}
+	undo(t, f, receipt, before)
+
+	// One for five, which has fewer shares and is no sale either.
+	file, row = seen(list("1", "180.00"))
+	if !row.Split || row.Fewer != 0 {
+		t.Errorf("put together: %+v", row)
+	}
+	receipt, err = api.Import(t.Context(), file)
+	done(t, receipt, err)
+	if h := open(t, api, "s"); h.Shares != one || h.Undated != 0 || h.Purchases[1].Shares != 6*one/10 {
+		t.Errorf("%+v", h)
+	}
+	undo(t, f, receipt, before)
+
+	// Somebody says that it was none: the purchases stay, and the others have no day.
+	no := list("10", "180.00")
+	no.NotSplitIDs = []string{"s"}
+	file, row = seen(no)
+	if !row.Split {
+		t.Errorf("the question is gone with the answer: %+v", row)
+	}
+	if err := func() error {
+		wrong := file
+		wrong.NotSplitIDs = nil
+		_, err := api.Import(t.Context(), wrong)
+		return err
+	}(); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("another answer than the one that was shown: %v", err)
+	}
+	receipt, err = api.Import(t.Context(), file)
+	done(t, receipt, err)
+	if h := open(t, api, "s"); h.Undated != 5*one || h.Purchases[1].Shares != 3*one {
+		t.Errorf("%+v", h)
+	}
+	undo(t, f, receipt, before)
+
+	// More shares that cost more were bought, and that is not asked.
+	if _, row = seen(list("10", "400.00")); row.Split {
+		t.Errorf("bought: %+v", row)
+	}
+
+	// The form of the holding has the same rule, and says so.
+	form, err := api.Form(t.Context(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Shares = 10 * one
+	receipt, err = api.Edit(t.Context(), *form.Edit)
+	done(t, receipt, err)
+	if h := open(t, api, "s"); h.Undated != 0 || h.Purchases[0].Shares != 4*one || len(receipt.Notices) != 1 || receipt.Notices[0].Code != investments.NoticeSplit {
+		t.Errorf("%+v, it says %+v", h, receipt.Notices)
+	}
+}

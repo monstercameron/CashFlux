@@ -95,7 +95,7 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 		}
 		list.Rows[i].Kind = string(class)
 	}
-	steps, missing, leftOut, err := holdings.Plan(have, list, account.Currency, dayOf(file.Day))
+	steps, missing, leftOut, err := holdings.Plan(have, list, account.Currency, dayOf(file.Day), file.NotSplitIDs...)
 	if err != nil {
 		return tooLarge(err)
 	}
@@ -153,7 +153,9 @@ func (out *imported) take(i int, step holdings.Step, file Import, account domain
 		out.Same = append(out.Same, row)
 		return nil
 	}
-	row.Fewer = max(row.Before.Shares-row.After.Shares, 0)
+	if row.Split = step.Split; !row.Split || slices.Contains(file.NotSplitIDs, row.HoldingID) {
+		row.Fewer = max(row.Before.Shares-row.After.Shares, 0)
+	}
 	out.Changed, out.put = append(out.Changed, row), append(out.put, after)
 	return nil
 }

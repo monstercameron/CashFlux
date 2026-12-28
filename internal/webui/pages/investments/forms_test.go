@@ -171,6 +171,24 @@ func TestImporting(t *testing.T) {
 	sees(t, s, "Bond Market Fund", "24.6", "at $296.10")
 }
 
+// Twice the shares at the same cost look like a split. The page asks, and shows what comes of the answer.
+func TestImportingAfterASplit(t *testing.T) {
+	s := at(t, "/investments?open=import")
+	s.Fill("Or paste the table here", "Symbol,Description,Quantity,Last price,Cost basis\nVTI,Vanguard Total Market,39.2,146.75,\"4,420.00\"")
+	press(s, inDrawer, "Check the file")
+	sees(t, s, "19.6 held becomes 39.2 held", "That is what a split of shares looks like: every purchase keeps its day and its cost.")
+	hides(t, s, "$4,420 paid becomes")
+	s.Press("switch", "The shares of Vanguard Total Market were split")
+	s.WaitFor("the answer", func() bool {
+		on, _ := s.Find("switch", "The shares of Vanguard Total Market were split").Attr("aria-checked")
+		return on == "false"
+	})
+	s.Press("switch", "The shares of Vanguard Total Market were split")
+	press(s, inDrawer, "Import 1 holding")
+	s.WaitFor("the drawer to close", closed(s))
+	sees(t, s, "39.2", "at $146.75")
+}
+
 // A column nobody can be sure about is asked for, and nothing is guessed.
 func TestImportingAnUnsureColumn(t *testing.T) {
 	s := at(t, "/investments?open=import")

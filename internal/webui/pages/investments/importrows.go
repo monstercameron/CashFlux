@@ -94,6 +94,21 @@ func (a *importing) changes(ctx context.Context, r investments.ImportRow) design
 	if r.Fewer != 0 {
 		out.Note, out.NoteTone = i18n.T(ctx, "web.investments.check.fewer", i18n.Str("shares", howMany(ctx, r.Fewer, investments.NoUnit))), design.Watch
 	}
+	if r.Split {
+		// The question whether it was one, answered with yes until somebody says no.
+		out.Note = i18n.T(ctx, "web.investments.check.split")
+		out.Switch = &design.Switch{
+			On: !slices.Contains(a.file.Peek().NotSplitIDs, r.HoldingID), Label: i18n.T(ctx, "web.investments.check.split.yes", nameOf(r.Name, r.Ticker)),
+			Set: func(split bool) {
+				a.change(func(file *investments.Import) {
+					file.NotSplitIDs = slices.DeleteFunc(file.NotSplitIDs, func(id string) bool { return id == r.HoldingID })
+					if !split {
+						file.NotSplitIDs = append(file.NotSplitIDs, r.HoldingID)
+					}
+				})
+			},
+		}
+	}
 	return out
 }
 
