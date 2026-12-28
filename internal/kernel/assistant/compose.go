@@ -274,7 +274,7 @@ func (w *writer) turns(s subject) {
 }
 
 // namesDetail are the sentences of the device with a bill, a payment or an account in them.
-var namesDetail = map[FactKind]bool{SayBill: true, SayLate: true, SayAccount: true, SayDebt: true, SayLargest: true, SayPaid: true, SayReceived: true}
+var namesDetail = map[FactKind]bool{SayBill: true, SayBillSince: true, SayLate: true, SayAccount: true, SayDebt: true, SayOverdrawn: true, SayLargest: true, SayPaid: true, SayReceived: true}
 
 // spoken is an earlier message as the service gets it, and false when it may not.
 // Under Totals, an earlier answer goes along only when the app knows no detail or remembered fact

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -311,9 +312,13 @@ func (b *books) sayBills(q asks) (answer, error) {
 		return out, nil
 	}
 	out.say(Fact{Kind: SayBills, Count: len(open), Amount: total.Amount, Until: until}, total)
-	first := open[0]
-	amount, err := first.Amount.AbsChecked()
-	out.says = append(out.says, Fact{Kind: SayBill, Name: first.Name, Amount: amount, Day: first.Day})
+	// A payment that may still be booked has a day that has passed, so it is only named when nothing follows it.
+	next, kind := slices.IndexFunc(open, func(d dues.Due) bool { return !d.Day.Before(b.Today) }), SayBill
+	if next < 0 {
+		next, kind = 0, SayBillSince
+	}
+	amount, err := open[next].Amount.AbsChecked()
+	out.says = append(out.says, Fact{Kind: kind, Name: open[next].Name, Amount: amount, Day: open[next].Day})
 	return out, err
 }
 
@@ -413,6 +418,9 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	fact := Fact{Kind: SayAccount, Name: account.Name, Amount: balance}
 	if balance.IsNegative() {
 		fact.Kind = SayDebt
+		if _, below := accountkind.Overdrawn(account, balance); below {
+			fact.Kind = SayOverdrawn
+		}
 		if fact.Amount, err = balance.NegChecked(); err != nil {
 			return answer{}, err
 		}

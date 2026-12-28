@@ -144,6 +144,7 @@ const SayAffordAsk
 const SayAffordBy
 const SayAffordSooner
 const SayBill
+const SayBillSince
 const SayBills
 const SayBudget
 const SayBudgetMet
@@ -176,6 +177,7 @@ const SayNoHealth
 const SayNoPace
 const SayNotAfford
 const SayOutOf
+const SayOverdrawn
 const SayOwed
 const SayPaid
 const SayReceived

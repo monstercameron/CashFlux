@@ -91,8 +91,10 @@ const (
 	// SayMadeOf follows them: the household owns Amount and owes Than.
 	SayMadeOf FactKind = "say.madeOf"
 	// SayAccount: the account Name holds Amount in its own currency. SayDebt: Amount is owed on it.
-	SayAccount FactKind = "say.account"
-	SayDebt    FactKind = "say.debt"
+	// SayOverdrawn: it is one for cash and Amount below zero.
+	SayAccount   FactKind = "say.account"
+	SayDebt      FactKind = "say.debt"
+	SayOverdrawn FactKind = "say.overdrawn"
 	// SaySpent: Amount was spent on Name, on everything without a Name, from Day to Until. Refunds
 	// lower it, transfers and later days do not count. SaySpentNothing: nothing was.
 	SaySpent        FactKind = "say.spent"
@@ -118,10 +120,12 @@ const (
 	SayHealth   FactKind = "say.health"
 	SayNoHealth FactKind = "say.noHealth"
 	// SayBills: Count bills, Amount together, are due until Until. SayNoBills: none is. SayBill: the
-	// next one is Name, Amount, on Day.
-	SayBills   FactKind = "say.bills"
-	SayNoBills FactKind = "say.noBills"
-	SayBill    FactKind = "say.bill"
+	// next one is Name, Amount, on Day. SayBillSince: no other follows Name, Amount, which was due on Day
+	// and may still be booked.
+	SayBills     FactKind = "say.bills"
+	SayNoBills   FactKind = "say.noBills"
+	SayBill      FactKind = "say.bill"
+	SayBillSince FactKind = "say.billSince"
 	// SayLate: Count bills are late, Amount together. The oldest is Name, and was due on Day.
 	SayLate FactKind = "say.late"
 	// SayBudget: Amount is left of the budget Name until Until. The everyday amount of the flex method has no

@@ -88,7 +88,7 @@ func (q questioned) asked(question string) []assistant.Fact {
 }
 
 // belowZero are the sentences that name an amount below zero without its sign.
-var belowZero = []assistant.FactKind{assistant.SayOwed, assistant.SayDebt, assistant.SayBudgetOver, assistant.SayShort}
+var belowZero = []assistant.FactKind{assistant.SayOwed, assistant.SayDebt, assistant.SayOverdrawn, assistant.SayBudgetOver, assistant.SayShort}
 
 // says checks that a question is answered with a total, or that nobody knows it when all of it is without a
 // rate. What is missing has to be named with it.

@@ -5,9 +5,12 @@ package apphost
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
@@ -97,4 +100,40 @@ func TestPlanningKnowsWhichPaymentsAreLate(t *testing.T) {
 		}
 		return sameLate(t, about, "Planning", got, want)
 	})
+}
+
+// The assistant counts the late bills, names the oldest, and never calls a passed day the next one.
+func TestTheAssistantKnowsWhichBillsAreLate(t *testing.T) {
+	since := 0
+	someLate(t, 100, func(t *testing.T, about string, f *kerneltest.Fixture, bills map[late]recurring.Due) int {
+		says := answered(assistant.NewWith(f.Kernel, assistantOutside(f.Kernel, nil)).Answer(t.Context(), "Which bills are due?"))(t)
+		days := slices.Sorted(maps.Keys(lateDays(bills)))
+		at := slices.IndexFunc(says, func(s assistant.Fact) bool { return s.Kind == assistant.SayLate })
+		if (at >= 0) != (len(bills) > 0) {
+			t.Fatalf("%s: Bills has %v late, the assistant says %+v", about, bills, says)
+		}
+		if at >= 0 && (says[at].Count != len(bills) || says[at].Day.Format(time.DateOnly) != days[0]) {
+			t.Errorf("%s: Bills has %v late, the assistant says %+v", about, bills, says[at])
+		}
+		for _, s := range says {
+			if s.Kind == assistant.SayBill && s.Day.Before(f.Kernel.Today()) {
+				t.Errorf("%s: the assistant says that the next bill is one of %v", about, s.Day)
+			}
+			if s.Kind == assistant.SayBillSince {
+				since++
+			}
+		}
+		return len(bills)
+	})
+	if since == 0 {
+		t.Error("no payment that may still be booked is the only one: this tests too little")
+	}
+}
+
+func lateDays(bills map[late]recurring.Due) map[string]bool {
+	out := map[string]bool{}
+	for l := range bills {
+		out[l.day] = true
+	}
+	return out
 }

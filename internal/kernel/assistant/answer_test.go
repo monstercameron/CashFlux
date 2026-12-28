@@ -79,7 +79,7 @@ func TestAnswersThatAreBelowZero(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("car", day(3, 16), "Dealer", "fun", -2000000), pay("more", day(3, 17), "Corner shop", "food", -15000))
 	for text, want := range map[string][]Fact{
 		"what is our net worth":           {{Kind: SayOwed, Amount: usd(645000)}, {Kind: SayMadeOf, Amount: usd(200000), Than: usd(845000)}},
-		"what is the balance of everyday": {{Kind: SayDebt, Name: "Everyday", Amount: usd(815000)}},
+		"what is the balance of everyday": {{Kind: SayOverdrawn, Name: "Everyday", Amount: usd(815000)}},
 		"how is the food budget":          {{Kind: SayBudgetOver, Name: "Food", Amount: usd(5000), Until: day(3, 31)}},
 	} {
 		if got, _ := h.put(t, "c-"+text, "q-"+text, text); !sameFacts(got.Says, want) {
@@ -342,7 +342,7 @@ func TestLateBillsAreNotTheNextOnes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := household(t)
 			kerneltest.Seed(t, h.Fixture, kernel.Recurring, c.seed...)
-			questions := map[string][]Fact{"which bills are due": c.month}
+			questions := map[string][]Fact{"which bills are due": c.month, "Which bills are late?": c.month, "which payments are overdue": c.month, "¿Qué pagos están atrasados?": c.month}
 			if c.today != nil {
 				questions["what bills are due today"] = c.today
 			}
