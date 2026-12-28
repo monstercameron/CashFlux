@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -37,6 +38,9 @@ func rowsIn(el *h.ElRef) []*h.ElRef { return slices.DeleteFunc(el.FindAll("[data
 // isStack knows a Stack by data-wrap, which every one has and no row.
 func isStack(el *h.ElRef) bool { return el.Data("wrap") != "" }
 
+// windowSize is a variable for the tests.
+var windowSize = observers.ViewportSize
+
 // place is where a control is. The heading of a group has no row.
 type place struct{ group, row, control string }
 
@@ -55,7 +59,9 @@ type focusKeeper struct {
 	keys      map[string]func(id string)
 	// onMore expands progressively mounted rows; it returns true if any were still pending.
 	onMore func() bool
-	window rx.Getter[observers.SizeEntry]
+	// window is asked for when it is needed. The browser lays out the page to answer, and while a page is built
+	// it would do so again for every list.
+	window func() rx.Getter[observers.SizeEntry]
 }
 
 // holding is the control that has the focus.
@@ -67,7 +73,7 @@ type holding struct {
 // newFocusKeeper returns what keeps the focus in one list. It comes before the rows, which tell it of their
 // menus; keep then ties it to the element of the list.
 func newFocusKeeper(ctx context.Context, selection *Selection, keys map[string]func(id string)) *focusKeeper {
-	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys, window: observers.ViewportSize(ctx)}
+	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys, window: sync.OnceValue(func() rx.Getter[observers.SizeEntry] { return windowSize(ctx) })}
 	if selection != nil {
 		selection.list.set(k.list)
 	}
@@ -156,7 +162,7 @@ func (k *focusKeeper) restore(from *h.ElRef, candidates []place, moved bool) {
 // payment that gets its category leaves the ones that need one, and whoever goes on with the next is a thousand
 // pixels further down.
 func (k *focusKeeper) outOfSight(p place) bool {
-	el, window := k.find(p), k.window(rx.Untracked()).Height
+	el, window := k.find(p), k.window()(rx.Untracked()).Height
 	if el == nil || window <= 0 {
 		return false
 	}
