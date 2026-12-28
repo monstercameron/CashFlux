@@ -169,6 +169,7 @@ func cloneRows(in []Row) []Row {
 	for i, r := range in {
 		r.Amount = clonePtr(r.Amount)
 		r.Of = clonePtr(r.Of)
+		r.Whole = clonePtr(r.Whole)
 		r.Value = clonePtr(r.Value)
 		out[i] = r
 	}

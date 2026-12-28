@@ -161,6 +161,7 @@ var tileCopy = map[string]string{
 	"web.studio.tile.toWall":  "Open Studio",
 	"web.studio.tile.empty":   "Nothing to show yet.",
 	"web.studio.tile.of":      "{percent}% of {target}",
+	"web.studio.tile.part":    "Part of {amount}",
 	"web.studio.tile.before":  "{value} the time before",
 	"web.studio.wrong.gone":   "It uses a figure that is gone.",
 	"web.studio.wrong.record": "What it was about has been deleted.",

@@ -116,33 +116,77 @@ func (m *moment) cell(r record, column string) cell {
 }
 
 // only returns the part of a transaction whose lines fit, which is all of it when it is not split. It is
-// false when none does.
+// false when none does. Where some lines are left out, all that is said, added up and sorted is the part.
 func (r record) only(fits func(part) bool) (record, bool, error) {
 	if len(r.parts) == 0 {
 		return r, fits(part{category: r.category}), nil
 	}
-	out := r
-	out.parts, out.size, out.signed = nil, nil, nil
-	for _, line := range r.parts {
-		if !fits(line) {
-			continue
-		}
-		if len(out.parts) == 0 {
-			out.category, out.size, out.signed = line.category, line.size, line.signed
-		} else if line.size != nil && out.size != nil {
-			size, err := out.size.Add(*line.size)
-			if err != nil {
-				return record{}, false, err
-			}
-			signed, err := out.signed.Add(*line.signed)
-			if err != nil {
-				return record{}, false, err
-			}
-			out.size, out.signed = &size, &signed
-		}
-		out.parts = append(out.parts, line)
+	left := slices.DeleteFunc(slices.Clone(r.parts), func(p part) bool { return !fits(p) })
+	if len(left) == 0 {
+		return record{}, false, nil
 	}
-	return out, len(out.parts) > 0, nil
+	if len(left) == len(r.parts) {
+		return r, true, nil
+	}
+	out := r
+	out.parts = left
+	if out.Whole == nil {
+		out.Whole = r.Amount
+	}
+	var err error
+	if out.Amount, err = sumOf(left, func(p part) *money.Money { return &p.booked }); err != nil {
+		return record{}, false, err
+	}
+	if out.size, err = sumOf(left, func(p part) *money.Money { return p.size }); err != nil {
+		return record{}, false, err
+	}
+	if out.signed, err = sumOf(left, func(p part) *money.Money { return p.signed }); err != nil {
+		return record{}, false, err
+	}
+	out.height = nil
+	if out.signed != nil {
+		height, err := out.signed.AbsChecked()
+		if err != nil {
+			return record{}, false, err
+		}
+		out.height = &height
+	}
+	if out.category, err = largestPart(left); err != nil {
+		return record{}, false, err
+	}
+	out.About = out.category
+	return out, true, nil
+}
+
+// sumOf adds up an amount of parts. It is nil when they have none, because an exchange rate is missing.
+func sumOf(parts []part, of func(part) *money.Money) (*money.Money, error) {
+	first := of(parts[0])
+	if first == nil {
+		return nil, nil
+	}
+	sum := *first
+	for _, p := range parts[1:] {
+		var err error
+		if sum, err = sum.Add(*of(p)); err != nil {
+			return nil, err
+		}
+	}
+	return &sum, nil
+}
+
+// largestPart returns the category of the largest part, of equal ones the first.
+func largestPart(parts []part) (string, error) {
+	id, most := "", int64(-1)
+	for _, p := range parts {
+		size, err := p.booked.AbsChecked()
+		if err != nil {
+			return "", err
+		}
+		if size.Amount > most {
+			id, most = p.category, size.Amount
+		}
+	}
+	return id, nil
 }
 
 // split returns a transaction as one row for each category in it.

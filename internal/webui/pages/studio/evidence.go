@@ -115,6 +115,9 @@ func recordRows(ctx context.Context, shown studio.Shown) h.Node {
 		if !record.Day.IsZero() {
 			row.Facts = append(row.Facts, design.Fact{Text: design.DayAlone(ctx, record.Day, shown.Today)})
 		}
+		if record.Whole != nil {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.tile.part", i18n.Str("amount", design.AmountText(*record.Whole)))})
+		}
 		if record.About != "" {
 			row.Facts = append(row.Facts, design.Fact{Text: record.About})
 		}

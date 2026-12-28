@@ -495,6 +495,9 @@ Daytime.Time
 // Amount is in the record's own currency: what a transaction moved, a balance, what is spent of
 // a budget or category, what a goal has, what a bill asks. It is nil for a to-do.
 Amount*money.Money
+// Whole is the amount of the whole transaction when only some of its lines are asked for. Amount is
+// then what those come to.
+Whole*money.Money
 // Of is the limit of a budget or the target of a goal, and Used how much of it that is in whole
 // percent, rounded down.
 Of*money.Money

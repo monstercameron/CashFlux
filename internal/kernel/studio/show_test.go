@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // A budget is in the list from the month it begins, as on the Budgets page, and measured from its first day.
@@ -79,8 +80,8 @@ func TestWhatTilesShow(t *testing.T) {
 		{list(studio.List{Of: studio.Transactions, Only: studio.Spent}), "Zug -10.00; Cafe -25.00; Market -100.00; Landlord -1000.00"},
 		{list(studio.List{Of: studio.Transactions, Only: studio.Earned}), "Work 3000.00"},
 		{list(studio.List{Of: studio.Goals, Only: studio.Earned}), text(h.show(t, list(studio.List{Of: studio.Goals})))},
-		{list(studio.List{Of: studio.Transactions, CategoryID: "food"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
-		{list(studio.List{Of: studio.Transactions, MemberID: "ben"}), "Zug -10.00; Cafe -25.00; Market -100.00"},
+		{list(studio.List{Of: studio.Transactions, CategoryID: "food"}), "Zug -10.00; Cafe -25.00; Market -40.00"},
+		{list(studio.List{Of: studio.Transactions, MemberID: "ben"}), "Zug -10.00; Cafe -25.00; Market -60.00"},
 		{list(studio.List{Of: studio.Transactions, Tag: "trip"}), "Market -100.00"},
 		{list(studio.List{Of: studio.Transactions, AccountID: "card"}), "Cafe -25.00"},
 		{list(studio.List{Of: studio.Accounts}), "Abroad 40.00; Bank 3700.00; Card -25.00"},
@@ -188,7 +189,7 @@ func TestWhoIsLooking(t *testing.T) {
 		link  studio.Link
 	}{
 		{figure("expense"), "85.00", reports},
-		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00; Market -100.00", records},
+		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00; Market -60.00", records},
 		{chart(studio.ChartOf{Over: studio.Shares}), "House 60.00 7059; Food 25.00 2941; leads House70.59%", reports},
 		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/85.00; overspent 85.00; without CHF", months},
 		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "03-18 -25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
@@ -284,5 +285,36 @@ func TestBudgetsCountBillsPaidByTransfer(t *testing.T) {
 		if got := text(h.show(t, c.draft)); got != c.want {
 			t.Errorf("%+v\n shows %s\nwant %s", c.draft, got, c.want)
 		}
+	}
+}
+
+// A list about somebody or something sorts by the part of a payment that fits, shows it, and says what
+// the whole payment was.
+func TestAListSortsByThePartThatFits(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "club", AccountID: "bank", Payee: "Club", Date: day(time.March, 15), Amount: usd(-28_891),
+			Splits: []domain.CategorySplit{{CategoryID: "out", Amount: usd(-28_391), MemberID: "ann"}, {CategoryID: "food", Amount: usd(-500), MemberID: "ben"}}},
+		domain.Transaction{ID: "abroad-split", AccountID: "abroad", Payee: "Markt", Date: day(time.March, 16), Amount: money.New(-900, "CHF"),
+			Splits: []domain.CategorySplit{{CategoryID: "house", Amount: money.New(-600, "CHF")}, {CategoryID: "food", Amount: money.New(-300, "CHF")}}})
+	largest := func(l studio.List) studio.Draft {
+		l.Of, l.Order, l.Only, l.Rows = studio.Transactions, studio.Largest, studio.Spent, 10
+		return list(l)
+	}
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{largest(studio.List{MemberID: "ben"}), "Market -60.00; Cafe -25.00; Club -5.00; Markt -9.00; Zug -10.00; without CHF"},
+		{largest(studio.List{CategoryID: "food"}), "Club -288.91; Market -40.00; Cafe -25.00; Markt -3.00; Zug -10.00; without CHF"},
+		{largest(studio.List{CategoryID: "house"}), "Landlord -1000.00; Market -60.00; Markt -6.00; without CHF"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft.List, got, c.want)
+		}
+	}
+	rows := h.show(t, largest(studio.List{CategoryID: "house"})).Rows
+	if rows[0].Whole != nil || rows[1].Whole == nil || *rows[1].Whole != usd(-10_000) || rows[1].About != "House" || *rows[2].Whole != money.New(-900, "CHF") {
+		t.Errorf("whole payments: %+v", rows)
 	}
 }

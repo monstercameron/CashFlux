@@ -34,11 +34,11 @@ type record struct {
 	// main currency. For other records both are the value of Amount, which is below zero for a debt. They
 	// are nil without an exchange rate for the currency lacks.
 	size, signed *money.Money
-	// whole is the size of all of a transaction, also when only some of its lines count, and that of a
-	// balance. Lists are sorted by it.
-	whole *money.Money
-	limit *money.Money
-	lacks string
+	// height is signed without its sign, by which lists are sorted: that of what a transaction or its part
+	// counts for, and that of a balance.
+	height *money.Money
+	limit  *money.Money
+	lacks  string
 	// value is what a group of records comes to, exactly.
 	value *figures.Value
 	// nothing marks a transaction that is left out of reports. It is listed and adds nothing up.
@@ -50,6 +50,8 @@ type record struct {
 type part struct {
 	category     string
 	size, signed *money.Money
+	// booked is what a line has in the transaction, with its sign and in its currency.
+	booked money.Money
 	// fits is true for a line that the limits of a list or step ask for.
 	fits bool
 }
@@ -123,7 +125,7 @@ func (m *moment) inMain(amount money.Money) (*money.Money, error) {
 }
 
 // valued fills in the value of a record in the main currency. size and signed both keep the signed
-// amount so sums add up signed values, while whole keeps its magnitude for largest-first ordering.
+// amount so sums add up signed values, while height keeps its magnitude for largest-first ordering.
 func (m *moment) valued(row *record) error {
 	if row.Amount == nil {
 		return nil
@@ -136,8 +138,8 @@ func (m *moment) valued(row *record) error {
 		row.lacks = row.Amount.Currency
 		return nil
 	}
-	whole, err := signed.AbsChecked()
-	row.signed, row.size, row.whole = signed, signed, &whole
+	height, err := signed.AbsChecked()
+	row.signed, row.size, row.height = signed, signed, &height
 	if err != nil || row.Of == nil {
 		return err
 	}
@@ -256,7 +258,7 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 	if entry.NoRate {
 		row.lacks = entry.Own.Currency
 		for _, line := range entry.Lines {
-			row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), fits: fits(line)})
+			row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), booked: booked(*row.Amount, line), fits: fits(line)})
 		}
 		return nil
 	}
@@ -271,11 +273,11 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 		return err
 	}
 	signed := entry.Value
-	whole, err := signed.AbsChecked()
+	height, err := signed.AbsChecked()
 	if err != nil {
 		return err
 	}
-	row.size, row.signed, row.whole = &size, &signed, &whole
+	row.size, row.signed, row.height = &size, &signed, &height
 	for _, line := range entry.Lines {
 		lineSize := line.Value
 		if entry.Kind == counted.Spent || signed.IsNegative() {
@@ -283,9 +285,17 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 				return err
 			}
 		}
-		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &lineSize, signed: &line.Value, fits: fits(line)})
+		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &lineSize, signed: &line.Value, booked: booked(*row.Amount, line), fits: fits(line)})
 	}
 	return nil
+}
+
+// booked is what a line of a transaction over amount says in the books, before anything came back.
+func booked(amount money.Money, line counted.Line) money.Money {
+	if line.Split.Amount.Currency == "" && line.Split.Amount.IsZero() {
+		return amount
+	}
+	return money.New(line.Split.Amount.Amount, amount.Currency)
 }
 
 // largestLine is the category that most of some lines belongs to.
@@ -519,7 +529,7 @@ func ordered(rows []record, order Order) {
 
 // bySize puts the largest first and those without an exchange rate or an amount last.
 func bySize(a, b record) int {
-	a.size, b.size = cmp.Or(a.whole, a.size), cmp.Or(b.whole, b.size)
+	a.size, b.size = cmp.Or(a.height, a.size), cmp.Or(b.height, b.size)
 	switch {
 	case a.value != nil && b.value != nil:
 		return b.value.Size().Compare(a.value.Size())
