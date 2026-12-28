@@ -377,6 +377,9 @@ type CoverOffer struct {
 Sources[]Source
 Moves[]Move
 Total, Shortkernel.Total
+// Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
+// they stay over or short for their bills.
+Lackingkernel.Total
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.

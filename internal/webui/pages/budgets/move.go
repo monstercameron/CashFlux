@@ -340,21 +340,21 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	v.shown, v.of = offer, d
 	v.mu.Unlock()
 	v.live.Set(offer)
-	missing := slices.Concat(offer.Total.Missing, offer.Short.Missing)
+	missing := slices.Concat(offer.Total.Missing, offer.Short.Missing, offer.Lacking.Missing)
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
 	var out []design.Sentence
 	switch {
-	case d.Source == fromNext && offer.Total.Amount.IsPositive() && offer.Short.Amount.IsPositive():
+	case d.Source == fromNext && offer.Total.Amount.IsPositive() && offer.Lacking.Amount.IsPositive():
 		out = append(out, design.Say("web.budgets.move.borrowsShort",
 			design.Word("amount", design.AmountText(offer.Total.Amount)),
-			design.Figure("short", design.AmountText(offer.Short.Amount), design.Watch)))
+			design.Figure("short", design.AmountText(offer.Lacking.Amount), design.Watch)))
 	case d.Source == fromNext && offer.Total.Amount.IsPositive():
 		out = append(out, design.Say("web.budgets.move.borrows", design.Word("amount", design.AmountText(offer.Total.Amount))))
-	case offer.Short.Amount.IsPositive() && offer.Total.Amount.IsPositive():
+	case offer.Lacking.Amount.IsPositive() && offer.Total.Amount.IsPositive():
 		out = append(out, design.Say("web.budgets.move.partial",
 			design.Word("moved", design.AmountText(offer.Total.Amount)),
-			design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
+			design.Figure("amount", design.AmountText(offer.Lacking.Amount), design.Watch)))
 	case offer.Short.Amount.IsPositive():
 		out = append(out, design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
 	case offer.Total.Amount.IsPositive() && len(missing) == 0:

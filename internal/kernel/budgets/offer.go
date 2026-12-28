@@ -22,7 +22,8 @@ import (
 type need struct {
 	budget domain.Budget
 	stamp  kernel.Stamp
-	amount money.Money
+	// amount is what was asked for, and by what it is over or short for its bills now.
+	amount, by money.Money
 }
 
 func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, error) {
@@ -88,11 +89,12 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 		b = b.WithBaseCurrency(p.base)
 		line := p.figuresOf(budgeting.EvaluateViewBudget(b, p.own(b)))
 		p.stand(&line)
+		by := money.Zero(b.Limit.Currency)
+		if line.Standing == OverLimit || named && line.Standing == ShortForBills {
+			by = line.By
+		}
 		if asked.Currency == "" && line.Standing != Unknown {
-			asked = money.Zero(b.Limit.Currency)
-			if line.Standing == OverLimit || named && line.Standing == ShortForBills {
-				asked = line.By
-			}
+			asked = by
 		}
 		switch {
 		case b.IsSaving() || b.TrackingOnly:
@@ -109,7 +111,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, need{budget: b, stamp: stamp, amount: asked})
+			out = append(out, need{budget: b, stamp: stamp, amount: asked, by: by})
 		}
 	}
 	slices.SortFunc(out, func(a, b need) int {
@@ -252,7 +254,7 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 		}
 		brings[move.ToID] = sum
 	}
-	var found, short []money.Money
+	var found, short, lacking []money.Money
 	for _, n := range needs {
 		got, ok := brings[n.budget.ID]
 		if !ok {
@@ -262,13 +264,23 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 		if err != nil {
 			return err
 		}
-		found, short = append(found, got), append(short, rest)
+		stays, err := n.by.Sub(got)
+		if err != nil {
+			return err
+		}
+		if stays.Amount < rest.Amount {
+			stays = rest
+		}
+		found, short, lacking = append(found, got), append(short, rest), append(lacking, stays)
 	}
 	var err error
 	if out.Total, err = p.sumOwn(r, found); err != nil {
 		return err
 	}
-	out.Short, err = p.sumOwn(r, short)
+	if out.Short, err = p.sumOwn(r, short); err != nil {
+		return err
+	}
+	out.Lacking, err = p.sumOwn(r, lacking)
 	return err
 }
 

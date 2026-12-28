@@ -355,6 +355,9 @@ type CoverOffer struct {
 	Sources      []Source
 	Moves        []Move
 	Total, Short kernel.Total
+	// Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
+	// they stay over or short for their bills.
+	Lacking kernel.Total
 }
 
 // Source is a budget that can give money. Those chosen share the amount by what they have to spare.

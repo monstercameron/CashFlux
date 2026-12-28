@@ -92,23 +92,25 @@ func TestCoverOffer(t *testing.T) {
 		ask            budgets.CoverAsk
 		sources, moves []string
 		total, short   int64
+		// lacking is by what food and fun stay over, which is more than short when less was asked for.
+		lacking int64
 	}{
 		{name: "one, chosen by the kernel", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}}},
 			sources: []string{"clothes true 8000 kept 0 gives 3800 after 4200", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:3800 USD] 0"}, total: 3800},
 		{name: "chosen by a person, by what each has", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(1300)}, FromIDs: []string{"kids", "clothes"}},
 			sources: []string{"clothes true 8000 kept 0 gives 800 after 7200", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 500 after 4500", "tight false 501 kept 0 gives 0 after 501"},
-			moves:   []string{"food map[clothes:800 USD kids:500 USD] 0"}, total: 1300},
+			moves:   []string{"food map[clothes:800 USD kids:500 USD] 0"}, total: 1300, lacking: 2500},
 		{name: "not enough", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{"tight"}},
 			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight true 501 kept 0 gives 501 after 0"},
-			moves:   []string{"food map[tight:501 USD] 0"}, total: 501, short: 199},
+			moves:   []string{"food map[tight:501 USD] 0"}, total: 501, short: 199, lacking: 3299},
 		{name: "nobody chosen", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{}},
-			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"}, short: 700},
+			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"}, short: 700, lacking: 3800},
 		{name: "everything that is over", ask: budgets.CoverAsk{MemberID: "ben", FromIDs: []string{"clothes", "kids"}},
 			sources: []string{"clothes true 8000 kept 0 gives 2461 after 5539", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 1539 after 3461", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:2461 USD kids:1339 USD] 0", "fun map[kids:200 USD] 0"}, total: 4000},
 		{name: "from next month", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}, "fun": usd(6000)}, FromNext: true},
-			moves: []string{"food map[] 3800", "fun map[] 4999"}, total: 8799, short: 1001},
+			moves: []string{"food map[] 3800", "fun map[] 4999"}, total: 8799, short: 1001, lacking: 1001},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := offer(t, api, tt.ask)
@@ -118,6 +120,9 @@ func TestCoverOffer(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Total, total(tt.total)) || !reflect.DeepEqual(got.Short, total(tt.short)) {
 				t.Errorf("total %v, short %v", got.Total, got.Short)
+			}
+			if !reflect.DeepEqual(got.Lacking, total(tt.lacking)) {
+				t.Errorf("lacking %v, want %d", got.Lacking, tt.lacking)
 			}
 			if len(got.Moves) > 0 {
 				receipt, err := api.Cover(t.Context(), budgets.Cover{Moves: got.Moves})
