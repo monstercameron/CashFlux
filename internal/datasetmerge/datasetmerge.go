@@ -6,7 +6,8 @@
 // id and other contents it is two: that of the target stays as it is, and that of the source gets another id, which everything
 // that names it then says. That holds as well for ids that the app works out from a month, a due date or a record, see made.go.
 //
-// Settings, preferences and the state of the app stay those of the target. An amount never changes its currency, see money.go.
+// Settings, preferences and the state of the app stay those of the target, and the report names what the source had chosen, see
+// left.go. An amount never changes its currency, see money.go.
 //
 // Joining the same source again adds nothing.
 package datasetmerge
@@ -58,6 +59,8 @@ type Report struct {
 	// KeptFromTarget lists the parts that are no records and that differed: settings, preferences and the state of the app.
 	// They stay as the target has them.
 	KeptFromTarget []string `json:"keptFromTarget,omitempty"`
+	// NotTaken are the settings among them that people of the source had chosen, so that somebody can choose them again.
+	NotTaken []Setting `json:"notTaken,omitempty"`
 	// UnmergeableCollections names the parts of the source that this version does not know. They are not taken.
 	UnmergeableCollections []string `json:"unmergeableCollections,omitempty"`
 	// MainCurrency is that of the source, when the target counts in another one. Amounts keep their currency, but a number in a
@@ -99,6 +102,7 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 	if err := j.settle(); err != nil {
 		return fail("compare the records", err)
 	}
+	report.NotTaken = j.notTaken()
 	out, err := j.document(&report)
 	if err != nil {
 		return fail("write the household", err)

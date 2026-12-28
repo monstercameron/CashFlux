@@ -6,6 +6,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,49 @@ func TestPreviewMergeComputesRatherThanEstimates(t *testing.T) {
 	snap, _, _ := store.GetSnapshotForUser("dst", "ws-dst")
 	if ids := txnIDs(t, snap.Dataset); ids["t9"] {
 		t.Errorf("the preview mutated the target: %s", snap.Dataset)
+	}
+}
+
+// Settings of the source are not taken, and with some of them something stops. Whoever joins reads that before and afterwards.
+func TestMergeSaysWhatStops(t *testing.T) {
+	const accounts = `{"accounts":[{"id":"chk","name":"Checking","currency":"USD","type":"checking"},{"id":"sav","name":"Savings","currency":"USD","type":"savings"}]`
+	target := []byte(accounts + `}`)
+	store := openTestStore(t)
+	migrateTestUsers(t, store, "src", "dst")
+	seedWorkspace(t, store, "dst", "ws-dst", "Target", target)
+	seedWorkspace(t, store, "src", "ws-src", "Source", []byte(accounts+`,"settingsState":{"cashflux:prefs":"{\"weekStart\":\"monday\",`+
+		`\"roundUpEnabled\":true,\"roundUpFromAccountId\":\"chk\",\"roundUpToAccountId\":\"sav\",`+
+		`\"sweepEnabled\":true,\"sweepFromAccountId\":\"chk\",\"sweepToAccountId\":\"sav\"}"}}`))
+	preview, err := store.PreviewMerge("src", "ws-src", "dst", "ws-dst", datasetmerge.PreferTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"monthly round-up of the source stops", "spare money of the source stops", "Studio, Workflows", "the first day of the week"} {
+		if !strings.Contains(strings.Join(preview.Warnings, "\n"), want) {
+			t.Errorf("the preview does not say %q: %q", want, preview.Warnings)
+		}
+	}
+	now := time.Now().UTC()
+	result, _, err := store.MergeWorkspaceSnapshot("src", "ws-src", "dst", "ws-dst", datasetmerge.PreferTarget, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Warnings, preview.Warnings) {
+		t.Errorf("the receipt says %q, and the preview said %q", result.Warnings, preview.Warnings)
+	}
+	if _, err := store.RollbackWorkspaceSnapshot("dst", "ws-dst", result.ArchivedVersion, now); err != nil {
+		t.Fatal(err)
+	}
+	if back, _, _ := store.GetSnapshotForUser("dst", "ws-dst"); string(back.Dataset) != string(target) {
+		t.Errorf("after taking the merge back the household is %s", back.Dataset)
+	}
+}
+
+func TestEverySettingThatIsNotTakenHasWords(t *testing.T) {
+	for _, setting := range datasetmerge.Settings {
+		if (stopsWith[setting] == "") == (otherSettings[setting] == "") {
+			t.Errorf("%s needs words in one of the two lists", setting)
+		}
 	}
 }
 

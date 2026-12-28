@@ -61,29 +61,69 @@ func (s *Store) previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targ
 		return blockPreview(out, err.Error()), nil
 	}
 	out.Merge = &report
+	out.Warnings = append(out.Warnings, mergeWarnings(report)...)
+	return out, nil
+}
+
+// mergeWarnings says what somebody has to know about a merge, before it and in its receipt.
+func mergeWarnings(report datasetmerge.Report) []string {
+	var out []string
 	if report.Conflicts > 0 {
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
+		out = append(out, fmt.Sprintf(
 			"%d record(s) of the source have an id that something else has in the target; both are kept, and those of the source get a new id",
 			report.Conflicts))
 	}
-	if len(report.KeptFromTarget) > 0 {
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"settings, preferences and saved views are NOT merged — the target keeps its own (%s)", strings.Join(report.KeptFromTarget, ", ")))
-	}
+	out = append(out, notTakenWarnings(report.NotTaken)...)
 	if report.MainCurrency != "" {
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
+		out = append(out, fmt.Sprintf(
 			"the source counts in %s and the target does not: every amount keeps its currency, plans and goals are converted, "+
 				"and numbers in formulas and conditions of the source stay as they are, so somebody should look at them", report.MainCurrency))
 	}
 	if len(report.WithoutRate) > 0 {
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
+		out = append(out, fmt.Sprintf(
 			"the target has no exchange rate for %s, so its totals leave out what is in there until it has one", strings.Join(report.WithoutRate, ", ")))
 	}
 	for _, name := range report.UnmergeableCollections {
-		out.Warnings = append(out.Warnings, fmt.Sprintf(
+		out = append(out, fmt.Sprintf(
 			"this version does not know %q, so what the source has there is not merged", name))
 	}
-	return out, nil
+	return out
+}
+
+// stopsWith says what stops because the target keeps its own settings, and where it can be set up again.
+var stopsWith = map[datasetmerge.Setting]string{
+	datasetmerge.MonthlyRoundUp:   "the monthly round-up of the source stops; to go on with it, set up “Round up and save” in the target under Studio, Workflows",
+	datasetmerge.MonthlySpare:     "the monthly move of spare money of the source stops; to go on with it, set up “Move spare money” in the target under Studio, Workflows",
+	datasetmerge.GoalRoundUps:     "purchases of the source are no longer rounded up for a goal; to go on with it, turn it on in the target under Goals, Round-ups",
+	datasetmerge.BudgetLeftovers:  "what is left in budgets of the source is no longer offered to a goal; to go on with it, turn it on in the target under Budgets",
+	datasetmerge.UntouchedAccount: "accounts of the source that no page may take money from are not protected in the target; choose them again under Allocate, “Never take money from”",
+}
+
+// otherSettings are the names of the settings with which nothing stops.
+var otherSettings = map[datasetmerge.Setting]string{
+	datasetmerge.WeekStart: "the first day of the week", datasetmerge.Payday: "the payday", datasetmerge.DateStyle: "how dates are written",
+	datasetmerge.Reminders: "alerts and reminders", datasetmerge.BudgetMethod: "the way of budgeting", datasetmerge.BudgetIncome: "the income that budgets count on",
+	datasetmerge.ExchangeRates: "exchange rates", datasetmerge.UsualAccount: "the usual account for new transactions",
+	datasetmerge.Allocation: "how money is divided on Allocate", datasetmerge.DebtPlan: "the plan for paying off debt",
+	datasetmerge.Planning: "the assumptions for planning, bills and investments", datasetmerge.Taxes: "the details for taxes",
+	datasetmerge.Answers: "answers to suggestions of the app", datasetmerge.Saved: "saved views, reports and templates",
+	datasetmerge.Look: "the look, the language and the menu", datasetmerge.Assistant: "instructions and limits for the assistant",
+}
+
+// notTakenWarnings names the settings of the source that the target does not take over.
+func notTakenWarnings(settings []datasetmerge.Setting) []string {
+	var out, others []string
+	for _, setting := range settings {
+		if text, stops := stopsWith[setting]; stops {
+			out = append(out, text)
+			continue
+		}
+		others = append(others, otherSettings[setting])
+	}
+	if len(others) > 0 {
+		out = append(out, "the target keeps its own settings, so these of the source are not taken over: "+strings.Join(others, "; "))
+	}
+	return out
 }
 
 // MergeWorkspaceSnapshot merges the source's records into the target's snapshot.
@@ -198,7 +238,7 @@ ON CONFLICT(user_id, workspace_id) DO UPDATE SET dataset_json = excluded.dataset
 	return MigrationResult{
 		Mode: MigrateMerge, WorkspaceID: targetWorkspaceID,
 		SourceUserID: sourceUserID, TargetUserID: targetUserID,
-		ArchivedVersion: priorVersion, CommittedAt: stamp,
+		ArchivedVersion: priorVersion, CommittedAt: stamp, Warnings: mergeWarnings(report),
 	}, report, nil
 }
 
