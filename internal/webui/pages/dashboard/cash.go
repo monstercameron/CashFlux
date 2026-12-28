@@ -254,10 +254,14 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: href})
 	}
 	rows = append(rows, design.Row{ID: "bills", Title: plural(ctx, "web.dashboard.sum.bills", m.BillCount), Total: less(m.Bills), Href: s.address("/recurring", "")})
+	setAside, keep := "/goals?open=aside", "/recurring?open=keep"
+	if !s.CanEdit {
+		setAside, keep = "/goals", "/recurring" // both drawers are forms
+	}
 	for _, part := range []struct {
 		id, href string
 		kernel.Total
-	}{{"aside", "/goals", m.Aside}, {"goals", "/goals?open=aside", m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", "/recurring?open=keep", kernel.Total{Amount: m.Keep}}} {
+	}{{"aside", "/goals", m.Aside}, {"goals", setAside, m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", keep, kernel.Total{Amount: m.Keep}}} {
 		if !part.Amount.IsZero() || len(part.Missing) > 0 {
 			row := design.Row{ID: part.id, Title: i18n.T(ctx, "web.dashboard.sum."+part.id), Total: less(part.Total), Href: s.address(part.href, "")}
 			if part.id == "goals" && m.GoalsFlat != nil {

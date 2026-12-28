@@ -281,6 +281,11 @@ func TestSumDeepLinks(t *testing.T) {
 	if links := s.QueryAll(`a[href="/debt?view=credit"]`); len(links) != 1 {
 		t.Errorf("expected 1 credit card debt link, got %d", len(links))
 	}
+
+	h.Identity.Become(domain.RoleViewer)
+	s = h.open(t, "/")
+	s.WaitFor("sum", has(s, "How this adds up"))
+	leads(t, s, "Still to set aside this month", "/goals")
 }
 
 // The needs can be told to leave bills out. The link of the sum still has to name the day that is paid, or
