@@ -57,7 +57,7 @@ func TestAnOwedAmountWithoutAnOppositeIsRefused(t *testing.T) {
 		t.Errorf("balance: %v", got)
 	}
 	_, err = api.KeepStatement(t.Context(), "card", accounts.Statement{Balance: &least, Owed: true, Day: day(18)})
-	if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"balance=" + accounts.ProblemUnusable}) {
+	if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"balance=" + accounts.ProblemTooLarge}) {
 		t.Errorf("statement: %v", got)
 	}
 	if !reflect.DeepEqual(f.Store.Dump(), before) {

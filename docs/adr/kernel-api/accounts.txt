@@ -688,6 +688,8 @@ CanSearchbool
 HasGroupsbool
 // Accounts is how many are in use, whatever the search leaves.
 Accountsint
+// PutAway is how many are archived, whether or not Archived lists them.
+PutAwayint
 // By is the grouping in effect.
 ByGrouping
 Members[]Owner
@@ -701,6 +703,7 @@ Concerns[]Concern
 // Sides are what is owned and what is owed, or a single list by bank and by group. A side
 // without accounts is left out.
 Sides[]Side
+// Archived are the accounts that were put away, when the view asks for them or searches.
 Archived[]Row
 }
 type RateKind string
@@ -955,7 +958,8 @@ type View struct {
 ByGrouping
 // MemberID leaves only the accounts of one member and the shared ones.
 MemberIDstring
-// Search leaves only the accounts with this text in their name or bank.
+// Search leaves only the accounts with this text in their name or bank. It looks at those that were
+// put away too, because an old account is what people search for.
 Searchstring
 // Archived adds the accounts that were put away.
 Archivedbool

@@ -213,7 +213,7 @@ func (s *Statement) check(account domain.Account, today time.Time) error {
 	if s.Balance != nil && s.Owed {
 		balance, err := s.Balance.NegChecked()
 		if err != nil {
-			problems.Add("balance", ProblemUnusable)
+			problems.Add("balance", ProblemTooLarge)
 			return problems.Err()
 		}
 		s.Balance, s.Owed = &balance, false
@@ -224,8 +224,11 @@ func (s *Statement) check(account domain.Account, today time.Time) error {
 		}
 		balance := money.New(s.Balance.Amount, account.Currency)
 		s.Balance = &balance
+		if balance.ExceedsMax() {
+			problems.Add("balance", ProblemTooLarge)
+		}
 	}
-	if s.Day.After(dateutil.CalendarDayUTC(today)) {
+	if problems.CheckDay("day", s.Day); !dateutil.Mistyped(s.Day) && s.Day.After(dateutil.CalendarDayUTC(today)) {
 		problems.Add("day", ProblemFutureBalance)
 	}
 	return problems.Err()
@@ -268,8 +271,9 @@ func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 	parts := append(strings.SplitN(raw, "|", 3), "", "")
 	var out match
 	if minor, err := money.ParseMinor(strings.TrimSpace(parts[0]), units.Decimals(account.Currency)); err == nil {
-		amount := money.New(minor, account.Currency)
-		out.Statement.Balance = &amount
+		if amount := money.New(minor, account.Currency); !amount.ExceedsMax() {
+			out.Statement.Balance = &amount
+		}
 	}
 	if day, err := dateutil.ParseDate(strings.TrimSpace(parts[1])); err == nil {
 		out.Statement.Day = day
