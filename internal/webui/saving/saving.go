@@ -373,6 +373,9 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 			Actions: append(s.reload(trouble), s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue)),
 		})
 	}
+	if trouble == settings.TroubleMissing {
+		return s.missing(ctx)
+	}
 	why, actions := "web.saving.unopened.unread", []widgets.Action{s.action("try", "web.saving.try", kit.Primary, s.try)}
 	hasRescue := false
 	switch trouble {
@@ -410,6 +413,28 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 			}),
 		}}),
 	)
+}
+
+// missing asks what to do with a household in which saved changes cannot be read any more.
+func (s *saving) missing(ctx context.Context) h.Node {
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.missing"),
+		Text: kit.Fn(func(t *rx.Track) string {
+			now, says := s.Status(t), []string{i18n.T(ctx, "web.saving.missing.unknown")}
+			if now.Missing > 0 {
+				says[0] = design.Plural(ctx, "web.saving.missing.text", now.Missing)
+			}
+			if !now.Until.IsZero() {
+				says = append(says, i18n.T(ctx, "web.saving.missing.until", i18n.Str("day", design.DayStored(now.Until.Local()))))
+			}
+			return strings.Join(append(says, i18n.T(ctx, "web.saving.missing.choose"), i18n.T(ctx, "web.saving.unopened.kept"), i18n.T(ctx, "web.saving.rescue.note")), " ")
+		}),
+		Actions: []widgets.Action{
+			s.action("file", "web.saving.newer.file", kit.Primary, s.rescue),
+			s.action("rest", "web.saving.missing.open", kit.Secondary, s.openRest),
+			s.action("try", "web.saving.try", kit.Ghost, s.try),
+		},
+	})
 }
 
 // action is a button that shows that it works, and keeps the others from being pressed meanwhile.
@@ -476,6 +501,12 @@ func (s *saving) openSaved(sure bool) func(context.Context) {
 
 func (s *saving) startOver(ctx context.Context) {
 	if err := s.Saving.StartOver(ctx); err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
+	}
+}
+
+func (s *saving) openRest(ctx context.Context) {
+	if err := s.Saving.OpenRest(ctx); err != nil {
 		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
 	}
 }

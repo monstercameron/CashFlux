@@ -112,9 +112,17 @@ func New(place *Place, o Options) *Keeper {
 // none: then the window keeps what it shows and saves that. When the household cannot be
 // opened, saving stays off, nothing can be written, and Status says why. Changes of this window that no
 // copy has are not given up for it: then Open returns ErrUnsaved.
+//
+// When saved changes are missing in it, it is not shown either, and Open returns ErrMissing. The person then
+// decides, see OpenRest.
 func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	return k.open(ctx, home, false)
+}
+
+// open is Open with turn held. rest says that the person knows what is missing.
+func (k *Keeper) open(ctx context.Context, home Household, rest bool) (bool, error) {
 	if k.isErased() {
 		return false, ErrErased
 	}
@@ -129,6 +137,11 @@ func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	}
 	if err == nil && seen.Dataset != nil && k.holds() {
 		return false, fmt.Errorf("keep: open the household: %w", ErrUnsaved)
+	}
+	if err == nil && seen.unread && !rest {
+		k.o.Log.WarnContext(ctx, "a part of the saved household cannot be read", "saves", seen.missing)
+		k.set(func() { k.status = k.asks(seen) })
+		return false, ErrMissing
 	}
 	through := k.count()
 	if err == nil && seen.Dataset != nil {
@@ -525,6 +538,11 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 		k.set(func() { k.tries = 0 })
 		return false, nil
 	}
+	if err == nil && seen.unread {
+		// This window can have more than what is left there, so it keeps what it shows until the person decides.
+		k.set(func() { k.halt("") })
+		return true, ErrUnsaved
+	}
 	again, through := false, k.count()
 	if err == nil {
 		again, err = k.home.Follow(ctx, seen.Dataset)
@@ -599,6 +617,10 @@ func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
 	seen, err := k.place.Read(ctx)
 	if err != nil {
 		return err
+	}
+	if seen.unread {
+		k.set(func() { k.status = k.asks(seen) })
+		return nil
 	}
 	through := k.count()
 	if err := k.home.Enter(ctx, seen.Dataset); err != nil {

@@ -2,7 +2,10 @@
 
 package settings
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Saving is what a person can do when this window does not save the household, or could not open it.
 // It is not part of the Host, because a window without a place to save in has none. What SavingStatus
@@ -23,6 +26,9 @@ type Saving interface {
 	// StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
 	// and what could not be opened stays on the device.
 	StartOver(ctx context.Context) error
+	// OpenRest opens the household without the changes that cannot be read any more. It is only there for
+	// TroubleMissing, and a copy of everything that was there stays on the device.
+	OpenRest(ctx context.Context) error
 	// SaveAgain saves what this window holds onto the device again after what was saved there vanished
 	// (TroubleGone). It writes only while the device is still empty. Only a person may decide this.
 	SaveAgain(ctx context.Context) error
@@ -61,6 +67,9 @@ const (
 	TroubleUnread Trouble = "unread"
 	// TroubleDamaged means that neither the household nor its backup can be read.
 	TroubleDamaged Trouble = "damaged"
+	// TroubleMissing means that the household can be opened, but that some of the changes that were saved cannot be
+	// read any more. Status says how many. It is only there with SavingUnopened.
+	TroubleMissing Trouble = "missing"
 	// TroublePending means that a change of the passcode has begun and is not finished.
 	TroublePending Trouble = "pending"
 	// TroubleNewer means that a newer CashFlux saved the household. This one must not write it, and
@@ -92,4 +101,8 @@ type SavingStatus struct {
 	Unsaved int
 	// Copied means that a copy of this window has all of them.
 	Copied bool
+	// Missing is how many saved changes at least cannot be read any more, with TroubleMissing. It is 0 when nobody
+	// can tell. Until is when the newest change was made that can still be read, or zero without any.
+	Missing int
+	Until   time.Time
 }

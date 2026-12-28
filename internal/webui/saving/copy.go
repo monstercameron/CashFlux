@@ -41,6 +41,11 @@ var Copy = i18n.Catalog{
 		"web.saving.unopened.new":      "Start a new household",
 		"web.saving.unopened.unusable": "This device handed everything out, but CashFlux could not open it. Download what is saved before you try anything else.",
 		"web.saving.unopened.owner":    "CashFlux cannot read whether this household belongs to a server account. If it does, open it from that account on another device. Otherwise download what is saved here before you try anything else.",
+		"web.saving.missing":           "Some of what you saved cannot be read any more",
+		"web.saving.missing.unknown":   "What is saved on this device is damaged. CashFlux cannot tell how much is missing.",
+		"web.saving.missing.until":     "The newest change that is still there is from {day}.",
+		"web.saving.missing.choose":    "Download what is saved before you go on. A backup, or another device that you sync with, may have the rest. If you open what is left, a copy of the damaged data stays on this device.",
+		"web.saving.missing.open":      "Open what is left",
 		"web.saving.reload":            "Reload",
 		"web.saving.rescue.note":       "The downloaded copy holds everything as saved on this device, including connection details, and is meant for you only.",
 		"web.saving.newer":             "A newer CashFlux has saved this household",
@@ -77,6 +82,10 @@ var Copy = i18n.Catalog{
 		"web.saving.held.text": {
 			One:   "{count} change would be lost when the household opens. Download a copy of this window, then try again.",
 			Other: "{count} changes would be lost when the household opens. Download a copy of this window, then try again.",
+		},
+		"web.saving.missing.text": {
+			One:   "What is saved on this device is damaged. At least {count} saved change cannot be read.",
+			Other: "What is saved on this device is damaged. At least {count} saved changes cannot be read.",
 		},
 		"web.saving.newer.unsaved": {
 			One:   "{count} change in this window is not saved, because this version is too old to add it. Download a copy of this window first, then reload this page.",

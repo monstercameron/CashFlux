@@ -6806,6 +6806,11 @@
 		"web.saving.new.do": "Empezar de cero",
 		"web.saving.new.text": "CashFlux empieza vacío. Los datos dañados se quedan en este dispositivo como están, para que aún se puedan reparar. Si tienes una copia de seguridad, puedes abrirla después en Ajustes, Tus datos.",
 		"web.saving.newer": "Un CashFlux más nuevo ha guardado este hogar",
+		"web.saving.missing": "Parte de lo que guardaste ya no se puede leer",
+		"web.saving.missing.choose": "Descarga lo guardado antes de seguir. Puede que una copia de seguridad, u otro dispositivo con el que sincronizas, tenga el resto. Si abres lo que queda, una copia de los datos dañados se queda en este dispositivo.",
+		"web.saving.missing.open": "Abrir lo que queda",
+		"web.saving.missing.unknown": "Lo guardado en este dispositivo está dañado. CashFlux no puede saber cuánto falta.",
+		"web.saving.missing.until": "El cambio más reciente que todavía está es del {day}.",
 		"web.saving.newer.file": "Descargar lo guardado",
 		"web.saving.newer.text": "Recarga esta página para abrirlo con la versión más nueva. No se eliminó ni se cambió nada.",
 		"web.saving.open.failed": "No funcionó. No se cambió nada.",
@@ -11274,6 +11279,10 @@
 		"web.saving.give.text": {
 			"one": "{count} cambio solo está en esta ventana y en ninguna copia. Se perderá.",
 			"other": "{count} cambios solo están en esta ventana y en ninguna copia. Se perderán."
+		},
+		"web.saving.missing.text": {
+			"one": "Lo guardado en este dispositivo está dañado. No se puede leer al menos {count} cambio guardado.",
+			"other": "Lo guardado en este dispositivo está dañado. No se pueden leer al menos {count} cambios guardados."
 		},
 		"web.saving.held.text": {
 			"one": "Al abrir el hogar se perdería {count} cambio. Descarga una copia de esta ventana e inténtalo de nuevo.",

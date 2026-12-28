@@ -202,6 +202,15 @@ func open(t *testing.T, d *disk) *window {
 	return w
 }
 
+// decided goes on after an Open that asked, because err says that saved changes are missing.
+func (w *window) decided(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, keep.ErrMissing) {
+		t.Fatalf("Open = %v, want that something is missing", err)
+	}
+	ok(t, w.OpenRest(t.Context()))
+}
+
 // change adds an event, as a command does.
 func (w *window) change(t *testing.T, name string) {
 	t.Helper()
@@ -629,7 +638,9 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	w.clock.ring(t)
 	stray := saved.WorkspacePrefix(saved.DefaultWorkspace) + "old:batch"
 	d.values[stray], d.damaged[stray] = "x", true
-	w = open(t, d)
+	w = closed(t, d)
+	w.decided(t, w.open(t))
+	w.clock.ring(t)
 	w.shows(t, "one")
 	if _, there := d.values[stray]; there {
 		t.Error("the damaged record is found again at every start")
@@ -644,8 +655,9 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	// While it is being repaired, another window writes.
 	d.values[stray], d.damaged[stray] = "x", true
 	other := closed(t, d)
+	other.decided(t, other.open(t))
 	d.during = func() { d.values[saved.GenerationKey] = "elsewhere" }
-	ok(t, other.open(t))
+	other.clock.ring(t)
 	other.shows(t, "one two")
 }
 

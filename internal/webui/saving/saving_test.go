@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -84,6 +85,8 @@ func (k *keeper) Rescue(context.Context) (settings.File, error) {
 }
 
 func (k *keeper) StartOver(context.Context) error { return k.call("new") }
+
+func (k *keeper) OpenRest(context.Context) error { return k.call("rest") }
 
 func (k *keeper) SaveAgain(context.Context) error { return k.call("save-again") }
 
@@ -343,6 +346,30 @@ func TestWhatWasSavedIsGone(t *testing.T) {
 	s.WaitFor("save-again twice", func() bool { return s.called("save-again") == 2 })
 	s.status.Set(settings.SavingStatus{})
 	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "is gone") })
+}
+
+// Some of what was saved cannot be read. The person hears how much and until when before anything opens, and can have
+// the file with everything first.
+func TestAHouseholdInWhichChangesAreMissing(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing, Missing: 4, Until: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)})
+	s.says(t, "Some of what you saved cannot be read any more")
+	s.says(t, "At least 4 saved changes cannot be read. The newest change that is still there is from Dec 21, 2026.")
+	s.says(t, "CashFlux saves nothing until you decide what to do")
+	if strings.Contains(s.Text(), "The page") {
+		t.Error("the household is shown before anybody chose")
+	}
+	s.Press("button", "Download what is saved")
+	s.waits(t, "rescue")
+	s.fail(errDevice)
+	s.Press("button", "Open what is left")
+	s.waits(t, "rest")
+	s.says(t, "Nothing was changed.")
+	s.status.Set(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing, Missing: 1})
+	s.says(t, "At least 1 saved change cannot be read. Download")
+	s.status.Set(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleMissing})
+	s.says(t, "CashFlux cannot tell how much is missing.")
+	s.status.Set(settings.SavingStatus{})
+	s.says(t, "The page")
 }
 
 func TestADamagedHousehold(t *testing.T) {

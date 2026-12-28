@@ -206,6 +206,7 @@ const TroubleDamaged
 const TroubleEarlier
 const TroubleGone
 const TroubleLocked
+const TroubleMissing
 const TroubleNewer
 const TroubleNoRoom
 const TroubleOther
@@ -1071,6 +1072,9 @@ Rescue(ctx context.Context) (File, error)
 // StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
 // and what could not be opened stays on the device.
 StartOver(ctx context.Context) error
+// OpenRest opens the household without the changes that cannot be read any more. It is only there for
+// TroubleMissing, and a copy of everything that was there stays on the device.
+OpenRest(ctx context.Context) error
 // SaveAgain saves what this window holds onto the device again after what was saved there vanished
 // (TroubleGone). It writes only while the device is still empty. Only a person may decide this.
 SaveAgain(ctx context.Context) error
@@ -1084,6 +1088,10 @@ TroubleTrouble
 Unsavedint
 // Copied means that a copy of this window has all of them.
 Copiedbool
+// Missing is how many saved changes at least cannot be read any more, with TroubleMissing. It is 0 when nobody
+// can tell. Until is when the newest change was made that can still be read, or zero without any.
+Missingint
+Untiltime.Time
 }
 type ServerHousehold struct{ ID, Name string }
 type Service struct {

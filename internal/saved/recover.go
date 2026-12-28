@@ -81,6 +81,39 @@ type Recovered struct {
 	// Lacks means that something may be missing which was saved and cannot be read any more. Only a Repair
 	// can lack anything, and many lack nothing. It is also true when nobody can tell.
 	Lacks bool
+	// Missing is how many saves at least cannot be read, when it Lacks something. It is 0 when nobody can tell.
+	Missing int
+}
+
+// lacking completes what was read up to the save reached with what may be missing in it. last is the newest save that
+// the journal names, and the others are as in lacks. Each save counts the cursor on by one, and one that is there
+// and could not be used is missing as well.
+func (s Snapshot) lacking(out Recovered, reached, last Head, anchored bool, claimed map[string]bool) Recovered {
+	if out.Lacks = out.Repair && s.lacks(reached.Generation, anchored, claimed); !out.Lacks {
+		return out
+	}
+	unused, through := 0, max(reached.Cursor, last.Cursor)
+	for key, raw := range s.Values {
+		var node Node
+		if raw == "" || claimed[key] || !isNode(key, s.Workspace) {
+			continue
+		}
+		unused++
+		if json.Unmarshal([]byte(raw), &node) == nil && node.BaseHash == reached.BaseHash {
+			through = max(through, node.Through)
+		}
+	}
+	for key := range s.Errors {
+		if isNode(key, s.Workspace) {
+			unused++
+		}
+	}
+	out.Missing = max(unused, int(through-reached.Cursor))
+	return out
+}
+
+func isNode(key, workspace string) bool {
+	return strings.HasPrefix(key, WorkspacePrefix(workspace)) && strings.HasSuffix(key, ":batch")
 }
 
 // lacks reports whether something may be missing in a household that was read up to the generation reached.
@@ -145,7 +178,7 @@ func (s Snapshot) Recovered() (Recovered, error) {
 			repair = true
 		}
 		repair = repair || s.HasUnclaimed(nil)
-		return Recovered{string(data), parsed, repair, repair && s.lacks(Generation(checkpoint), live && named, nil)}, nil
+		return s.lacking(Recovered{Dataset: string(data), Parsed: parsed, Repair: repair}, Head{BaseHash: Hash(checkpoint), Generation: Generation(checkpoint)}, head, live && named, nil), nil
 	}
 	if head.Version == 1 && head.Workspace != s.Workspace && head.BaseHash == Hash(checkpoint) {
 		// A matching authenticated head binds this checkpoint to the other
@@ -157,7 +190,7 @@ func (s Snapshot) Recovered() (Recovered, error) {
 		repair = true
 	}
 	if head.Version != 1 || head.Workspace != s.Workspace || head.BaseHash != Hash(checkpoint) {
-		return Recovered{string(data), parsed, true, s.lacks(Generation(checkpoint), false, nil)}, nil
+		return s.lacking(Recovered{Dataset: string(data), Parsed: parsed, Repair: true}, Head{BaseHash: Hash(checkpoint), Generation: Generation(checkpoint)}, Head{}, false, nil), nil
 	}
 	if records, err := Records(checkpoint, headRaw, head.Generation, s.Workspace, s.Read); err == nil {
 		portable, err := Portable(baseDataset, records)
@@ -168,12 +201,13 @@ func (s Snapshot) Recovered() (Recovered, error) {
 				claimed[key] = true
 			}
 			repair = repair || keyErr != nil || s.HasUnclaimed(claimed)
-			return Recovered{portable, nil, repair, repair && s.lacks(head.Generation, named, claimed)}, nil
+			return s.lacking(Recovered{Dataset: portable, Repair: repair}, head, head, named, claimed), nil
 		}
 	}
 	// Walk backwards first, then validate/replay oldest to newest. If the tail
 	// is damaged, independently authenticated earlier nodes can still be used.
 	nodes, seen, complete := s.nodes(head)
+	last := head
 	if !complete {
 		if recovered, ok := s.findHead(checkpoint); ok && recovered.Tail != head.Tail {
 			head, named = recovered, false
@@ -224,7 +258,8 @@ func (s Snapshot) Recovered() (Recovered, error) {
 		claimed[key] = true
 	}
 	whole := priorGeneration == head.Generation && cursor == head.Cursor
-	return Recovered{string(data), parsed, true, s.lacks(priorGeneration, named && whole, claimed)}, nil
+	reached := Head{BaseHash: head.BaseHash, Generation: priorGeneration, Cursor: cursor}
+	return s.lacking(Recovered{Dataset: string(data), Parsed: parsed, Repair: true}, reached, last, named && whole, claimed), nil
 }
 
 // newerHead reports whether a newer version wrote the head of the journal. That one may have changed the
@@ -264,7 +299,7 @@ func (s Snapshot) findHead(checkpoint string) (Head, bool) {
 		var next string
 		var chosen Node
 		for key, raw := range s.Values {
-			if !strings.HasPrefix(key, WorkspacePrefix(s.Workspace)) || !strings.HasSuffix(key, ":batch") || raw == "" {
+			if !isNode(key, s.Workspace) || raw == "" {
 				continue
 			}
 			var node Node

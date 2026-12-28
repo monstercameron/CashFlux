@@ -190,7 +190,11 @@ func TestARepairWaitsForTheStart(t *testing.T) {
 				spoil(d)
 				before := maps.Clone(d.values)
 				w, s, err := starting(t, d, &key{})
-				ok(t, err)
+				if name == "something in the journal" {
+					w.decided(t, err)
+				} else {
+					ok(t, err)
+				}
 				w.shows(t, "journal one")
 				ok(t, w.Elsewhere(t.Context())) // it is not another household
 				w.is(t, settings.SavingStatus{Copied: true})
@@ -363,7 +367,9 @@ func TestAChangeThatTheVersionBeforeBegan(t *testing.T) {
 					same, _, _, _ := finish(maps.Clone(began.values))
 					d, w, s, err := finish(ageAll(t, began.values))
 					if second == "nowhere" {
-						ok(t, err)
+						if !saves || !errors.Is(err, keep.ErrMissing) { // see below
+							ok(t, err)
+						}
 						d.lockIs(t, "new code")
 					} else if !errors.Is(err, keep.ErrPending) {
 						t.Fatal(err)
@@ -440,12 +446,22 @@ func TestWhetherARepairedHouseholdLacksSomething(t *testing.T) {
 			test.spoil(d)
 			before := maps.Clone(d.values)
 			waits, s, err := starting(t, d, &key{})
-			ok(t, err)
+			at := closed(t, d)
+			if name == "the last save" { // a person decides, and so nothing is written
+				waits.decided(t, err)
+				at.decided(t, at.open(t))
+			} else {
+				ok(t, err)
+			}
 			waits.shows(t, test.shows)
 			if waits.Lacks() != test.lacks || !maps.Equal(before, d.values) {
 				t.Errorf("Lacks = %v, or something was written", waits.Lacks())
 			}
-			at := open(t, d) // repairs it at once
+			if name == "the last save" {
+				at.clock.ring(t)
+			} else {
+				ok(t, at.open(t)) // repairs it at once
+			}
 			if at.Lacks() != test.lacks {
 				t.Errorf("without waiting Lacks = %v", at.Lacks())
 			}
