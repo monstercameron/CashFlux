@@ -69,6 +69,19 @@ func (c Coverage) Counts(t domain.Transaction, part *domain.CategorySplit) bool 
 	return false
 }
 
+// BelongsTo reports whether a transaction, or one part of a split one, is a member's, by the rule for the budgets of
+// one person. Without a member everything is. t knows the owner of its account, see WithAccountOwners.
+func BelongsTo(memberID string, t domain.Transaction, part *domain.CategorySplit) bool {
+	switch own := (domain.Budget{Scope: domain.ScopeIndividual, OwnerID: memberID}); {
+	case memberID == "":
+		return true
+	case part != nil:
+		return ownsSplitScope(own, t, *part)
+	default:
+		return ownsTransactionScope(own, t)
+	}
+}
+
 // Unbudgeted is the BG11 catch-all: every expense in [start, end) that falls in a category
 // no budget covers, so /budgets can show a synthetic "Unbudgeted: $X this month" row that
 // expands to the per-category breakdown. Total is the sum of Categories' amounts.
@@ -99,7 +112,16 @@ func CoveredCategories(budgets []domain.Budget, cats []domain.Category) map[stri
 // by id; categories that net to zero or below are omitted.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all NettedLedger, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
-	covered := CoverageOf(budgets, cats).Counts
+	return ComputeUnbudgetedOf("", budgets, cats, all, start, end, rates)
+}
+
+// ComputeUnbudgetedOf is ComputeUnbudgeted for what belongs to one member, see BelongsTo. budgets are those of
+// everybody: what one of them counts is budgeted.
+func ComputeUnbudgetedOf(memberID string, budgets []domain.Budget, cats []domain.Category, all NettedLedger, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
+	counts := CoverageOf(budgets, cats).Counts
+	covered := func(t domain.Transaction, part *domain.CategorySplit) bool {
+		return !BelongsTo(memberID, t, part) || counts(t, part)
+	}
 	nameByID := make(map[string]string, len(cats))
 	for _, c := range cats {
 		nameByID[c.ID] = c.Name

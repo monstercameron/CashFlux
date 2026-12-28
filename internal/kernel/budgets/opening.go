@@ -178,6 +178,9 @@ func (p picture) openNext(r kernel.Reader, page *Page) error {
 		return err
 	}
 	switch {
+	case page.MemberID != "":
+		out.Case, out.Of = NextPlain, kernel.Total{Amount: money.Zero(p.base)}
+		out.Amount = page.Planned
 	case !out.Amount.Complete() || !out.Of.Complete():
 		missing := p.missing(slices.Concat(out.Amount.Missing, out.Of.Missing))
 		out.Case, out.Amount, out.Of = NextPlain, page.Planned, kernel.Total{Amount: money.Zero(p.base), Missing: missing}

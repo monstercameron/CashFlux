@@ -49,8 +49,14 @@ type Page struct {
 	Method   Method
 	// CanEdit reports whether the person may change budgets.
 	CanEdit bool
-	// Members are the people whose budgets can be looked at.
+	// Members are the people whose budgets can be looked at. Under the flex method there is one amount for the whole
+	// household, so there is nobody to choose.
 	Members []Choice
+	// MemberID and Member are the member of the view, empty for everyone. The figures are then those of the member's
+	// own and the shared budgets, and what came in, what no budget counts and which bills a budget of theirs has are
+	// what is the member's. The income of the household is shared out by the budgets of everybody, so Income,
+	// CarriedIn and Unassigned are empty.
+	MemberID, Member string
 	// Opening is the answer at the top, Concerns what to do about it: at most three, the most
 	// pressing first.
 	Opening  Opening

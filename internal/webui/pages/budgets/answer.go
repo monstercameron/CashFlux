@@ -201,7 +201,7 @@ func spare(page budgets.Page) bool {
 
 // earnsNothing reports that a plan for all the income has no income to go by.
 func earnsNothing(page budgets.Page) bool {
-	return len(page.IncomeCategoriesGone) == 0 && page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
+	return page.MemberID == "" && len(page.IncomeCategoriesGone) == 0 && page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
 }
 
 // unplanned is about the income without a job. That more was given out than comes in is said below,

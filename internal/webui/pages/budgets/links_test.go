@@ -6,6 +6,7 @@ package budgets_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -43,7 +44,7 @@ func TestSortThemCarriesMonthAndMember(t *testing.T) {
 	app, api := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ann", Name: "Ann"})
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
-		domain.Transaction{ID: "feb-uncat", AccountID: "checking", Date: date(2, 14), Payee: "Corner shop", Amount: usd(-5997)},
+		domain.Transaction{ID: "feb-uncat", AccountID: "checking", Date: date(2, 14), Payee: "Corner shop", Amount: usd(-5997), MemberIDs: []string{"ann"}},
 	)
 
 	s := open(t, app, api, "/budgets?month=2026-02")
@@ -85,4 +86,23 @@ func TestRulesOffersPaycheckAsStartingIncome(t *testing.T) {
 		r, err := api.Rules(t.Context())
 		return err == nil && r.Income.Kind == budgets.FixedIncome && r.Income.Fixed == usd(240000)
 	})
+}
+
+// The page of one member says what came in for them, and leads to the plan for the income of the household.
+func TestThePageOfOneMemberLeadsToTheWholePlan(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "bo", Name: "Bo"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "gift", AccountID: "checking", Date: date(3, 2), Payee: "Aunt", CategoryID: "salary", Amount: usd(4321), MemberIDs: []string{"ann"}},
+	)
+	s := open(t, app, api, "/budgets?member=ann")
+	s.WaitFor("Ann's money", has(s, "Ann and the household", "Come in for Ann so far", "$43.21", "The plan for all income"))
+	for _, wrong := range []string{"Income you count on", "Not planned", "Over your income", "than comes in"} {
+		if strings.Contains(s.Text(), wrong) {
+			t.Errorf("the page of Ann says %q", wrong)
+		}
+	}
+	if href, _ := s.Find("link", "The plan for all income").Attr("href"); href != "/budgets?month=2026-03" {
+		t.Errorf("the whole plan is at %q", href)
+	}
 }

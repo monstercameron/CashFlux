@@ -58,10 +58,14 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{From: p.from, To: lastDay(p.to), Base: p.base, Method: Method(p.method()), Phase: p.phase()}
+		page := Page{From: p.from, To: lastDay(p.to), Base: p.base, Method: Method(p.method()), Phase: p.phase(), MemberID: p.member}
 		page.Today, page.CanEdit = dateutil.DayStart(p.now), s.k.Allows(kernel.EditRecords)
 		if page.Members, err = p.people(r); err != nil {
 			return Page{}, err
+		}
+		page.Member = p.members[p.member]
+		if p.method() == budgeting.MethodFlex {
+			page.Members = nil
 		}
 		for _, v := range p.views {
 			line, err := p.line(r, v)
@@ -113,6 +117,9 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		p.from, p.to = budgeting.PeriodRange(domain.PeriodMonthly, in.day, in.weekStart)
 	}
 	p.day = budgeting.ResolveViewPeriod(p.from, p.to, in.now, in.weekStart, in.payday).Anchor
+	if p.member, err = in.member(r, view.MemberID); err != nil {
+		return picture{}, err
+	}
 	if p.prefs, err = kernelread.Preferences(r); err != nil {
 		return picture{}, err
 	}
@@ -133,7 +140,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	}
 	p.inPlan, _ = split(p.all, p.started)
 	p.began, _ = cashflow.FirstDay(p.figures.Transactions)
-	shown := budgeting.ViewBudgets(p.inPlan, view.MemberID)
+	shown := budgeting.ViewBudgets(p.inPlan, p.member)
 	periods := make([]budgeting.ViewPeriod, len(shown))
 	spans := make([]budgeting.PeriodSpan, 0, len(shown)*2)
 	for i, b := range shown {
@@ -152,6 +159,19 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		p.views = append(p.views, p.measured(b, own))
 	}
 	return p, nil
+}
+
+// member returns the member of a view. The flex method has one amount for the whole household, and somebody who is
+// gone has no view, so everybody's is shown.
+func (c calendar) member(r kernel.Reader, id string) (string, error) {
+	if id == "" || c.method == budgeting.MethodFlex {
+		return "", nil
+	}
+	_, there, err := kernel.Get(r, kernel.Members, id)
+	if err != nil || !there {
+		return "", err
+	}
+	return id, nil
 }
 
 // measured evaluates a budget for a page or a drawer. The period before counts only when the records have all

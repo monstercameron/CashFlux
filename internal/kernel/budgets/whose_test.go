@@ -88,3 +88,51 @@ func TestTheYearOfABudgetOfOnePersonHasOnlyTheirBills(t *testing.T) {
 		t.Errorf("all budgets expect %v in June, want %v", year.Months[month].Expected, want)
 	}
 }
+
+// The page of one member says of them what Home and Reports say, and leaves the plan for the income of the household
+// to the page of everyone.
+func TestThePageOfOneMemberIsAboutTheirMoney(t *testing.T) {
+	f, api := couple(t)
+	pay := func(id, from, category string, cents int64, who ...string) domain.Transaction {
+		return domain.Transaction{ID: id, Payee: id, AccountID: from, CategoryID: category, Date: date(time.March, 5), Amount: usd(cents), MemberIDs: who}
+	}
+	split := pay("warehouse", "joint", "", -900)
+	split.Splits = []domain.CategorySplit{{CategoryID: "medical", MemberID: "ben", Amount: usd(-700)}, {CategoryID: "medical", Amount: usd(-200)}}
+	earlier := pay("february", "anas", "salary", 400000)
+	earlier.Date = date(time.February, 1)
+	kerneltest.Seed(t, f, kernel.Transactions, split, earlier,
+		pay("anas-pay", "anas", "salary", 300000), pay("bens-pay", "bens", "salary", 45000), pay("gift", "joint", "salary", 1000), pay("ben-gift", "joint", "salary", 50, "ben"),
+		pay("doctor", "anas", "medical", -18741), pay("concert", "anas", "fun", -2000), pay("nobodys", "joint", "medical", -3000))
+	for member, want := range map[string]struct {
+		in, without int64
+		planned     bool
+	}{
+		"":     {300000 + 45000 + 1000 + 50, 900 + 18741 + 2000 + 3000, true},
+		"ana":  {300000, 18741 + 2000, false},
+		"ben":  {45050, 700, false},
+		"gone": {300000 + 45000 + 1000 + 50, 900 + 18741 + 2000 + 3000, true},
+	} {
+		page, err := api.Page(t.Context(), budgets.View{MemberID: member})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Received.Amount != usd(want.in) || page.Unbudgeted.Amount != usd(want.without) {
+			t.Errorf("%q: %v came in and %v is without a budget; want %d and %d", member, page.Received, page.Unbudgeted, want.in, want.without)
+		}
+		if (page.Unassigned != nil) != want.planned || page.Income.Amount.IsPositive() != want.planned || (page.MemberID == "") != want.planned {
+			t.Errorf("%q of %q: income %v, not planned %v", member, page.MemberID, page.Income, page.Unassigned)
+		}
+		for _, concern := range page.Concerns {
+			if member != "" && member != "gone" && (concern.Kind == budgets.PlanTooBig || concern.Kind == budgets.IncomeLate) {
+				t.Errorf("%q: %+v is about the income of the household", member, concern)
+			}
+		}
+		next, err := api.Page(t.Context(), budgets.View{From: date(time.April, 1), To: date(time.April, 30), MemberID: member})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plain := next.Opening.Case == budgets.NextPlain; plain == want.planned {
+			t.Errorf("%q: the next month opens with %s", member, next.Opening.Case)
+		}
+	}
+}

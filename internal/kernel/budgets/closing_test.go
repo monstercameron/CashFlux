@@ -43,13 +43,13 @@ func TestClosing(t *testing.T) {
 		Over:      []budgets.BudgetAmount{{ID: "fun", Name: "fun", Amount: usd(700)}, {ID: "paris", Name: "paris", Amount: money.New(200, "EUR")}, {ID: "food", Name: "food", Amount: usd(200)}},
 		OverTotal: kernel.Total{Amount: usd(1300), Missing: []string{"PLN"}}, // $7 + $2 + EUR 2 (at 2:1 rate = $4)
 		Left:      kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
-		Received: total(300000), Income: total(300000),
+		Received: total(0), Income: total(0), // Nothing came in for Ben, and the plan for the income is everybody's.
 	}
 	if got := closing(date(2, 14), "ben"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	all := closing(date(2, 14), "")
-	if want := []budgets.BudgetAmount{{ID: "anas", Name: "anas", Amount: usd(50)}, {ID: "food", Name: "food", Amount: usd(100)}}; !slices.Equal(all.Raises, want) || all.Left.Amount != usd(15050) {
+	if want := []budgets.BudgetAmount{{ID: "anas", Name: "anas", Amount: usd(50)}, {ID: "food", Name: "food", Amount: usd(100)}}; !slices.Equal(all.Raises, want) || all.Left.Amount != usd(15050) || all.Received.Amount != usd(300000) || all.Income.Amount != usd(300000) {
 		t.Errorf("everyone: %+v", all)
 	}
 	if _, err := api.CopyRaises(t.Context(), date(2, 14), []string{"food"}); err != nil {

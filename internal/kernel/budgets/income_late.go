@@ -17,7 +17,7 @@ import (
 // plan and what was changed for these periods only. It is about the days in view, as the plan is.
 func (p picture) incomeConcern(r kernel.Reader, about map[ConcernKind][]Concern, page *Page) error {
 	gone := dateutil.DaysBetween(page.From, page.Today) + 1
-	if page.Phase != Current || gone*2 < dateutil.DaysBetween(page.From, page.To)+1 || !page.Income.Complete() || !page.Received.Complete() ||
+	if page.MemberID != "" || page.Phase != Current || gone*2 < dateutil.DaysBetween(page.From, page.To)+1 || !page.Income.Complete() || !page.Received.Complete() ||
 		!page.CarriedIn.Complete() || !page.Planned.Complete() || !page.Saved.Complete() {
 		return nil
 	}

@@ -28,6 +28,8 @@ func (p *plan) panel(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 func planTitle(ctx context.Context, page budgets.Page) string {
 	free := page.Unassigned
 	switch {
+	case page.MemberID != "":
+		return i18n.T(ctx, "web.budgets.plan.member", i18n.Str("member", page.Member))
 	case free == nil && complete(page.Income, page.CarriedIn, page.Planned, page.Saved):
 		return i18n.T(ctx, "web.budgets.plan.noIncome")
 	case free == nil || spare(page): // the page says at its top what has no job
@@ -54,7 +56,10 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 	row := func(id string, total kernel.Total) design.Row {
 		return design.Row{ID: "plan-" + id, Title: i18n.T(ctx, "web.budgets.plan."+id), Total: &total}
 	}
-	rows := []design.Row{row("income", page.Income)}
+	var rows []design.Row
+	if page.MemberID == "" {
+		rows = append(rows, row("income", page.Income))
+	}
 	if !page.CarriedIn.Amount.IsZero() || !page.CarriedIn.Complete() {
 		rows = append(rows, row("carried", page.CarriedIn))
 	}
@@ -87,7 +92,17 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 		rows = append(rows, goalsRow)
 	}
 	if page.Phase != budgets.Future {
-		rows = append(rows, row("received", page.Received))
+		received := row("received", page.Received)
+		if page.MemberID != "" {
+			received.Title = i18n.T(ctx, "web.budgets.plan.received.member", i18n.Str("member", page.Member))
+		}
+		rows = append(rows, received)
+	}
+	if page.MemberID != "" {
+		rows = append(rows, design.Row{
+			ID: "plan-whole", Title: i18n.T(ctx, "web.budgets.plan.whole"), Detail: i18n.T(ctx, "web.budgets.plan.whole.why"),
+			Href: pageOf("/budgets", "month", page.From.Format("2006-01")),
+		})
 	}
 	return rows
 }
@@ -111,8 +126,14 @@ func (p *plan) around(_ context.Context, page rx.Getter[budgets.Page]) h.Node {
 
 // unbudgeted lists where money went that no budget counts.
 func (p *plan) unbudgeted(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
+	title := kit.Fn(func(t *rx.Track) string {
+		if now := page(t); now.MemberID != "" {
+			return i18n.T(ctx, "web.budgets.none.title.member", i18n.Str("member", now.Member))
+		}
+		return i18n.T(ctx, "web.budgets.none.title")
+	})
 	return design.Rows(ctx, design.RowsOpts{
-		Label: kit.Msg("web.budgets.none.title"), Title: kit.Msg("web.budgets.none.title"),
+		Label: title, Title: title,
 		Total: func(t *rx.Track) *kernel.Total { total := page(t).Unbudgeted; return &total },
 		Limit: 5,
 		MoreText: func(_ string, count int) string {

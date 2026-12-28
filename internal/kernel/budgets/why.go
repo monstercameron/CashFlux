@@ -331,6 +331,9 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
+		if memberID, err = in.member(r, memberID); err != nil {
+			return Year{}, err
+		}
 		var budgets []domain.Budget
 		for _, b := range budgeting.ViewBudgets(all, memberID) {
 			budgets = append(budgets, b.WithBaseCurrency(in.base))

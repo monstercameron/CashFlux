@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgetplan"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -84,7 +85,7 @@ func (p picture) spending(page *Page) error {
 			if seen.Counts(t, part) {
 				spentCodes = append(spentCodes, t.Amount.Currency)
 			}
-			if !counted.Counts(t, part) {
+			if budgeting.BelongsTo(p.member, t, part) && !counted.Counts(t, part) {
 				unbudgetedCodes = append(unbudgetedCodes, t.Amount.Currency)
 			}
 		}
@@ -100,7 +101,7 @@ func (p picture) spending(page *Page) error {
 		return err
 	}
 	page.Spent = kernel.Total{Amount: spent.Amount, Missing: p.missing(spentCodes)}
-	rest, err := budgeting.ComputeUnbudgeted(p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
+	rest, err := budgeting.ComputeUnbudgetedOf(p.member, p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
 	if err != nil {
 		return err
 	}
@@ -173,8 +174,20 @@ func (p picture) incomeDay(phase Phase) time.Time {
 	return p.day
 }
 
-// income fills in what the plan counts on and what has come in.
+// income fills in what the plan counts on and what has come in. The income of the household is shared out by the
+// budgets of everybody, so the page of one member compares nothing with it and only says what came in for them.
 func (p picture) income(r kernel.Reader, page *Page) error {
+	page.Income.Amount = money.Zero(p.base)
+	if p.member == "" {
+		if err := p.expects(page); err != nil {
+			return err
+		}
+	}
+	return p.received(page)
+}
+
+// expects fills in the income that the plan counts on.
+func (p picture) expects(page *Page) error {
 	basis, period := p.countsOn(), p.figures.Period
 	period.Anchor = p.incomeDay(page.Phase)
 	if basis.Mode == budgeting.IncomeModeCategories && len(basis.CategoryIDs) > 0 {
@@ -196,11 +209,24 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	if page.Income.Amount, err = p.scaled(money.New(monthly, p.base)); err != nil {
-		return err
-	}
+	page.Income.Amount, err = p.scaled(money.New(monthly, p.base))
+	return err
+}
+
+// received fills in what came in during the days in view, and which balances were corrected.
+func (p picture) received(page *Page) error {
 	inView := lookback.Period{From: p.from, To: lastDay(p.to)}
-	book, err := lookback.New(p.figures.Transactions, p.links, p.rates, p.now, lookback.Asked{From: inView.From, To: inView.To})
+	asked := lookback.Asked{From: inView.From, To: inView.To}
+	if p.member != "" {
+		accounts := make(map[string]domain.Account, len(p.figures.Accounts))
+		for _, account := range p.figures.Accounts {
+			accounts[account.ID] = account
+		}
+		asked.Line = func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, accounts[t.AccountID], p.member)
+		}
+	}
+	book, err := lookback.New(p.figures.Transactions, p.links, p.rates, p.now, asked)
 	if err != nil {
 		return err
 	}
@@ -300,6 +326,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
+	if p.member != "" {
+		page.CarriedIn = kernel.Total{Amount: money.Zero(p.base)} // It is part of the income of the household.
+	}
 	return p.scaleSavings(page, savingBudgetsTotal)
 }
 
@@ -411,9 +440,9 @@ func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
 	return pool, err
 }
 
-// unassigned works out how much of the income has no job yet.
+// unassigned works out how much of the income has no job yet. In the view of one member nobody can say.
 func unassigned(page *Page) error {
-	if len(page.IncomeCategoriesGone) > 0 && page.Income.Amount.IsZero() {
+	if page.MemberID != "" || len(page.IncomeCategoriesGone) > 0 && page.Income.Amount.IsZero() {
 		return nil
 	}
 	for _, total := range []kernel.Total{page.Income, page.CarriedIn, page.Planned, page.Saved} {
