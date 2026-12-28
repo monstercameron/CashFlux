@@ -172,7 +172,7 @@ var Copy = i18n.Catalog{
 		"web.settings.currency.SZL": "Swazi Lilangeni",
 		"web.settings.currency.TJS": "Tajikistani Somoni",
 		"web.settings.currency.TMT": "Turkmenistani Manat",
-		"web.settings.currency.TOP": "Tongan Paʻanga",
+		"web.settings.currency.TOP": "Tongan Pa’anga",
 		"web.settings.currency.VUV": "Vanuatu Vatu",
 		"web.settings.currency.WST": "Samoan Tala",
 		"web.settings.currency.XAF": "Central African CFA Franc",

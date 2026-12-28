@@ -32,7 +32,7 @@ type fontFaceRule struct {
 	glyphs map[rune]bool
 }
 
-// TestBundledFontsCoverEveryCurrencySymbol checks that every symbol internal/currency uses is
+// TestBundledFontsCoverEveryCurrencySymbol checks that every symbol and name internal/currency uses is
 // covered by both bundled font families (CSS unicode-range and actual glyphs in the .woff2 files),
 // and that the extra symbol subsets are not triggered by ordinary ASCII/Latin-1 text at startup.
 func TestBundledFontsCoverEveryCurrencySymbol(t *testing.T) {
@@ -47,12 +47,12 @@ func TestBundledFontsCoverEveryCurrencySymbol(t *testing.T) {
 			t.Fatalf("no @font-face rules found for %q", family)
 		}
 		for _, c := range currency.List() {
-			for _, r := range c.Symbol {
+			for _, r := range c.Symbol + c.Name {
 				if unicode.IsSpace(r) {
 					continue
 				}
 				if !familyCoversRune(list, r) {
-					t.Errorf("%s lacks glyph %q (U+%04X) needed for %s (%s)", family, r, r, c.Code, c.Symbol)
+					t.Errorf("%s lacks glyph %q (U+%04X) needed for %s (%s, %s)", family, r, r, c.Code, c.Symbol, c.Name)
 				}
 			}
 		}
