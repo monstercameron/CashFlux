@@ -54,28 +54,12 @@ func (p *page) askedOn(d recurring.Detail, raw string) *recurring.Due {
 // payment asks what was paid. A minimum payment is a transfer to the debt, and what has nothing left
 // to pay — including a day named in the address that is no longer open — is shown as it is.
 func (p *page) payment(ctx context.Context, loaded record) h.Node {
-	at := loaded.panel
-	return h.Key(func(t *rx.Track) string {
-		day := p.rc.Query(t, dueKey)
-		now, ok := p.opened.Get(t)
-		if !ok || now.panel != at {
-			return ""
-		}
-		due := p.askedOn(now.detail, day)
+	return h.Key(func(t *rx.Track) string { return p.rc.Query(t, dueKey) }, func(ctx context.Context, day string) h.Node {
+		due := p.askedOn(loaded.detail, day)
 		if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
-			return "bill"
+			return p.subject(ctx, loaded.detail)
 		}
-		return "pay:" + due.Day.Format(time.DateOnly) + ":" + string(due.Way)
-	}, func(ctx context.Context, key string) h.Node {
-		if key == "" {
-			return h.Fragment()
-		}
-		now := p.opened.Peek()
-		due := p.askedOn(now.detail, p.rc.PeekQuery(dueKey))
-		if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
-			return p.subject(ctx, at)
-		}
-		return p.payForm(ctx, now, *due)
+		return p.payForm(ctx, loaded, *due)
 	})
 }
 

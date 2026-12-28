@@ -72,7 +72,7 @@ func (p *page) keep(ctx context.Context) h.Node {
 		start.amount = &now
 	}
 	return design.Editor(ctx, design.EditorOpts[reserve]{
-		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.keep.save"), Saved: kit.Msg("web.recurring.keep.saved"),
+		Initial: start, Stored: true, Close: p.close, SaveLabel: kit.Msg("web.recurring.keep.save"), Saved: kit.Msg("web.recurring.keep.saved"),
 		Fields: func(m *validate.TypedForm[reserve]) []widgets.FormField[reserve] {
 			return []widgets.FormField[reserve]{design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.keep.amount"), Help: kit.Msg("web.recurring.keep.help")},
 				func(r reserve) *money.Money { return r.amount }, func(r *reserve, v *money.Money) { r.amount = v }, func(reserve) string { return s.Base })}

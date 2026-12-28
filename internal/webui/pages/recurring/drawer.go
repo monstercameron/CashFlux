@@ -63,47 +63,91 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(string) kit.Text { return p.drawerTitle(ctx) },
-		Body: func(ctx context.Context, _ string, _ func()) h.Node {
-			loaded := p.opened.Peek()
-			switch at := loaded.panel; {
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
-			case !p.data.Peek().CanEdit && (at.verb != openVerb || at.adds() || at.id == keepID):
-				return p.readOnly(ctx, loaded)
-			case at.verb == editVerb || at.adds():
-				return p.form(ctx, loaded)
-			case at.verb == payVerb:
-				return p.payment(ctx, loaded)
-			case at.verb == moveVerb:
-				return p.moving(ctx, loaded.detail)
-			case at == panel{openVerb, checkID}:
-				return p.check(ctx)
-			case at == panel{openVerb, sumID}:
-				return p.sum(ctx)
-			case at == panel{openVerb, keepID}:
-				return p.keep(ctx)
-			case at == panel{openVerb, dayID}:
-				return p.day(ctx)
-			case at == panel{openVerb, helpID}:
-				return p.help(ctx, loaded.later)
-			case at.verb == priceVerb:
-				return p.price(ctx, at.id)
-			case at.verb == foundVerb:
-				return p.found(ctx, at.id)
-			default:
-				return p.subject(ctx, at)
+		Body: func(ctx context.Context, key string, _ func()) h.Node {
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.String() == key })
+			now := func(t *rx.Track) shown {
+				out := shown{record: opened(t), sheet: p.now(t)}
+				rev, _ := p.review.Get(t)
+				switch id := out.panel.id; out.panel.verb {
+				case priceVerb:
+					out.rise = riseIn(rev, id)
+				case foundVerb:
+					out.found = foundIn(rev, id)
+				}
+				return out
 			}
+			return design.Anew(ctx, now, alike, p.shown)
 		},
 	})
+}
+
+// shown is what the open drawer is about, with what it takes from the page behind it.
+type shown struct {
+	record
+	sheet sheet
+	rise  *recurring.PriceRise
+	found *recurring.Found
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again. The check, the sum and the day
+// keep up by themselves, and a form needs little of the page.
+func alike(a, b shown) bool {
+	if !design.StillThere(a.err, b.err) || a.sheet.CanEdit != b.sheet.CanEdit || !a.sheet.Today.Equal(b.sheet.Today) {
+		return false
+	}
+	switch at := a.panel; {
+	case at.verb == openVerb && (at.id == checkID || at.id == sumID || at.id == dayID):
+		return true
+	case at.verb == openVerb && at.id == keepID:
+		return a.sheet.Base == b.sheet.Base && a.sheet.Opening.Keep == b.sheet.Opening.Keep
+	case at.adds(), at.verb == editVerb, at.verb == payVerb, at.verb == moveVerb:
+		return a.sheet.Base == b.sheet.Base && design.Same(a.record, b.record)
+	case at.verb == priceVerb:
+		return design.Same(a.rise, b.rise)
+	case at.verb == foundVerb:
+		return design.Same(a.found, b.found)
+	}
+	return design.Same(a, b)
+}
+
+func (p *page) shown(ctx context.Context, open shown) h.Node {
+	loaded := open.record
+	switch at := loaded.panel; {
+	case errors.Is(loaded.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case loaded.err != nil:
+		return p.failed(ctx, loaded.err)
+	case !open.sheet.CanEdit && (at.verb != openVerb || at.adds() || at.id == keepID):
+		return p.readOnly(ctx, loaded)
+	case at.verb == editVerb || at.adds():
+		return p.form(ctx, loaded)
+	case at.verb == payVerb:
+		return p.payment(ctx, loaded)
+	case at.verb == moveVerb:
+		return p.moving(ctx, loaded.detail)
+	case at == panel{openVerb, checkID}:
+		return p.check(ctx)
+	case at == panel{openVerb, sumID}:
+		return p.sum(ctx)
+	case at == panel{openVerb, keepID}:
+		return p.keep(ctx)
+	case at == panel{openVerb, dayID}:
+		return p.day(ctx)
+	case at == panel{openVerb, helpID}:
+		return p.help(ctx, loaded.later)
+	case at.verb == priceVerb:
+		return p.price(ctx, at.id)
+	case at.verb == foundVerb:
+		return p.found(ctx, at.id)
+	}
+	return p.subject(ctx, loaded.detail)
 }
 
 // readOnly is what somebody who may not change anything sees at the address of a form.
 func (p *page) readOnly(ctx context.Context, loaded record) h.Node {
 	switch loaded.panel.verb {
 	case payVerb, moveVerb:
-		return p.subject(ctx, loaded.panel)
+		return p.subject(ctx, loaded.detail)
 	case priceVerb:
 		return p.price(ctx, loaded.panel.id)
 	case foundVerb:

@@ -53,11 +53,11 @@ func (v *view) sheet(ctx context.Context) h.Node {
 		Title: func(string) kit.Text { return kit.Fn(func(t *rx.Track) string { return loan(t).Name }) },
 		Body: func(ctx context.Context, _ string, _ func()) h.Node {
 			items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return known(ctx, page, loan) }}
-			if page(rx.Untracked()).CanEdit {
-				items = append(items, func(ctx context.Context) h.Node {
+			items = append(items, func(context.Context) h.Node {
+				return h.If(func(t *rx.Track) bool { return page(t).CanEdit }, func(ctx context.Context) h.Node {
 					return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "edit"}, Label: kit.Msg("web.loans.edit"), Variant: kit.Outline, OnClick: func() { v.edit(loan) }}))
 				})
-			}
+			})
 			return h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Items: items}))
 		},
 	})

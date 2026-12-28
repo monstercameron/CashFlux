@@ -56,20 +56,24 @@ func (v *view) editor(ctx context.Context) h.Node {
 		},
 		Close: func() { design.CloseDrawer(v.rc, editKey) },
 		Title: func(string) kit.Text { return kit.Msg("web.loans.form") },
-		Body: func(ctx context.Context, _ string, close func()) h.Node {
-			now := loaded.Peek()
-			if now.err == nil && !now.form.CanEdit {
-				now.err = design.Use(ctx).Kernel.Actor().Refusal()
-			}
-			switch {
-			case errors.Is(now.err, kernel.ErrNotFound):
-				return design.Gone(ctx, close)
-			case now.err != nil:
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
-			}
-			return v.form(ctx, now.form, close)
+		Body: func(ctx context.Context, key string, close func()) h.Node {
+			now := loaded.Follow(ctx, func(o opened) bool { return editKey+" "+o.id == key })
+			return design.Anew(ctx, now, nil, func(ctx context.Context, now opened) h.Node { return v.shown(ctx, now, close) })
 		},
 	})
+}
+
+func (v *view) shown(ctx context.Context, now opened, close func()) h.Node {
+	if now.err == nil && !now.form.CanEdit {
+		now.err = design.Use(ctx).Kernel.Actor().Refusal()
+	}
+	switch {
+	case errors.Is(now.err, kernel.ErrNotFound):
+		return design.Gone(ctx, close)
+	case now.err != nil:
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Lit(design.Use(ctx).Problem(now.err))})
+	}
+	return v.form(ctx, now.form, close)
 }
 
 func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {

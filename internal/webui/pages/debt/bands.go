@@ -23,10 +23,6 @@ const colours = 8
 // bands lays the debt that is gone last at the bottom, so that the others melt away from above.
 // Each keeps its colour whatever is tried. A dotted line shows how it goes without the extra.
 func (p *plan) bands(ctx context.Context, now rx.Getter[debt.Plan], shown rx.Getter[debt.Stop]) design.Picture {
-	inks := map[string]design.Ink{}
-	for i, planned := range p.frame.Peek().Planned {
-		inks[planned.AccountID] = design.Ink(i%colours + 1)
-	}
 	return design.BandsPicture(design.BandsOpts{
 		Today: func(t *rx.Track) time.Time { page, _ := p.data.Get(t); return page.Today }, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
 		OtherName: kit.Msg("web.debt.road.without"),
@@ -37,6 +33,11 @@ func (p *plan) bands(ctx context.Context, now rx.Getter[debt.Plan], shown rx.Get
 			return nil
 		},
 		Bands: func(t *rx.Track) []design.TimeBand {
+			frame, _ := p.frame.Get(t)
+			inks := map[string]design.Ink{}
+			for i, planned := range frame.Planned {
+				inks[planned.AccountID] = design.Ink(i%colours + 1)
+			}
 			debts := shown(t).Road.Debts
 			out := make([]design.TimeBand, len(debts))
 			for i, d := range debts {

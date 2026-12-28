@@ -25,7 +25,7 @@ func (p *page) price(ctx context.Context, itemID string) h.Node {
 	if rise == nil {
 		return design.Gone(ctx, p.close)
 	}
-	raise := rx.New(false)
+	raise := design.Remembered(ctx, "raise", func() *rx.Signal[bool] { return rx.New(false) })
 	o := design.RecordOpts{Answer: rx.Const([]design.Sentence{design.SayCount("web.recurring.price.says", rise.Times,
 		design.Word("name", rise.Name), design.Figure("new", design.AmountText(rise.New), design.Plain), design.Word("old", design.AmountText(rise.Old)))})}
 	if !s.CanEdit {

@@ -76,7 +76,7 @@ func (p *page) move(ctx context.Context, due recurring.Due, to time.Time, done s
 func (p *page) moving(ctx context.Context, d recurring.Detail) h.Node {
 	days := d.Movable
 	if days == nil {
-		return p.subject(ctx, panel{moveVerb, d.ID})
+		return p.subject(ctx, d)
 	}
 	today := design.Today(ctx)
 	word := func(name string, day time.Time) design.Part { return design.Word(name, design.Day(ctx, day, today)) }

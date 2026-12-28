@@ -4,8 +4,6 @@ package recurring
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"time"
 
@@ -23,29 +21,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// subject shows one item, or the minimum payment of a debt, until somebody deletes it.
-func (p *page) subject(ctx context.Context, at panel) h.Node {
-	last := p.opened.Peek()
-	return design.Rewritten(ctx, func(t *rx.Track) string {
-		// While another drawer loads, this one stays as it is.
-		if now, ok := p.opened.Get(t); ok && now.panel == at {
-			text, _ := json.Marshal(now.detail)
-			return fmt.Sprint(now.err != nil, p.now(t).CanEdit, p.now(t).Today.Format(time.DateOnly), string(text))
-		}
-		return ""
-	}, func(ctx context.Context) h.Node {
-		if now := p.opened.Peek(); now.panel == at {
-			last = now
-		}
-		switch d := last.detail; {
-		case last.err != nil:
-			return design.Gone(ctx, p.close)
-		case d.Minimum:
-			return p.minimum(ctx, d)
-		default:
-			return p.one(ctx, d)
-		}
-	})
+// subject shows one item, or the minimum payment of a debt.
+func (p *page) subject(ctx context.Context, d recurring.Detail) h.Node {
+	if d.Minimum {
+		return p.minimum(ctx, d)
+	}
+	return p.one(ctx, d)
 }
 
 // one is an item with what can be done with it.

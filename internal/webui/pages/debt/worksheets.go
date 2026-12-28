@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -20,7 +21,21 @@ import (
 // combining tries one new loan in place of some debts of the saved plan. Cards are ticked at first:
 // they are what people combine.
 func (d *debts) combining(ctx context.Context) h.Node {
-	frame := d.frame.Peek()
+	return design.Anew(ctx, d.planned, nil, d.combine)
+}
+
+// framed is what the forms beside the plan offer.
+type framed struct {
+	Planned  []debt.Planned
+	Currency string
+}
+
+func (d *debts) planned(t *rx.Track) framed {
+	now, _ := d.frame.Get(t)
+	return framed{now.Planned, now.Currency}
+}
+
+func (d *debts) combine(ctx context.Context, frame framed) h.Node {
 	var start debt.Offer
 	options := make([]kit.Option, len(frame.Planned))
 	for i, planned := range frame.Planned {
@@ -80,7 +95,11 @@ func combined(ctx context.Context, offer debt.Offer, c debt.Combined) []design.S
 
 // estimating works out a debt that is not in the app.
 func (d *debts) estimating(ctx context.Context) h.Node {
-	currency := func(debt.Single) string { return d.frame.Peek().Currency }
+	return h.Key(func(t *rx.Track) string { return d.planned(t).Currency }, d.estimate)
+}
+
+func (d *debts) estimate(ctx context.Context, code string) h.Node {
+	currency := func(debt.Single) string { return code }
 	return design.Worksheet(ctx, design.WorksheetOpts[debt.Single]{
 		Fields: func(m *validate.TypedForm[debt.Single]) []widgets.FormField[debt.Single] {
 			return []widgets.FormField[debt.Single]{

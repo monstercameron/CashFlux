@@ -93,12 +93,13 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 // shape is what the drawer is built for. Texts change in place, buttons do not.
 type shape struct {
 	state         debt.State
+	reason        debt.Reason
 	edit, canPlan bool
 	loan, card    bool
 }
 
 func shapeOf(now debt.Detail) shape {
-	return shape{state: now.State, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard}
+	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard}
 }
 
 func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], close func()) h.Node {
