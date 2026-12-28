@@ -218,7 +218,9 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 	} else {
 		add("category", item.Category)
 	}
-	link("budget", item.Budget, "/budgets", item.BudgetID)
+	for _, budget := range item.Budgets {
+		link("budget", budget.Name, "/budgets", budget.ID)
+	}
 	link("debt", item.Debt, "/debt", item.DebtID)
 	add("company", item.Provider)
 	link("goal", item.Goal, "/goals", item.GoalID)

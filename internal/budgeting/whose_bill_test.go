@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -92,6 +93,49 @@ func TestAllBudgetsTogetherCountWhatOneOfThemCounts(t *testing.T) {
 		got, err := SmoothingLandingTogether(c.budgets, recurring, []domain.Transaction{paid}, whoseAccounts, start, end, "USD", currency.Rates{Base: "USD"})
 		if err != nil || got != c.want {
 			t.Errorf("%s: %d off, %v; want %d", name, got, err, c.want)
+		}
+	}
+}
+
+// Every page that names the budget of a bill gets the same ones, in the same order.
+func TestBudgetsOfBill(t *testing.T) {
+	categories := []domain.Category{{ID: "parent"}, {ID: "child", ParentID: "parent"}, {ID: "other"}}
+	budget := func(id, owner, category string) domain.Budget {
+		b := domain.Budget{ID: id, OwnerID: owner, Scope: domain.ScopeIndividual, CategoryID: category}
+		if owner == domain.GroupOwnerID {
+			b.Scope = domain.ScopeShared
+		}
+		return b
+	}
+	saving, tracking := budget("a-saving", "ana", "child"), budget("a-tracking", "ana", "child")
+	saving.Direction, tracking.TrackingOnly = domain.DirectionSave, true
+	budgets := []domain.Budget{saving, tracking, budget("a-all", domain.GroupOwnerID, "child"), budget("a-ben", "ben", "child"), budget("b-parent", "ana", "parent"),
+		budget("c-child", "ana", "child"), budget("d-all", domain.GroupOwnerID, "parent")}
+	ids := func(list []domain.Budget) (out []string) {
+		for _, b := range list {
+			out = append(out, b.ID)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		from, category string
+		want           []string
+	}{
+		"of Ana":                {"anas", "child", []string{"c-child", "b-parent", "a-all", "d-all"}},
+		"the category above":    {"anas", "parent", []string{"b-parent", "d-all"}},
+		"of Ben":                {"bens", "child", []string{"a-ben", "a-all", "d-all"}},
+		"from a shared account": {"joint", "child", []string{"a-all", "d-all"}},
+		"from nowhere":          {"", "child", []string{"a-all", "d-all"}},
+		"nobody has a budget":   {"anas", "other", nil},
+		"without a category":    {"anas", "", nil},
+	} {
+		if got := ids(BudgetsOfBill(domain.Recurring{AccountID: c.from, CategoryID: c.category, Amount: usd(-100)}, whoseAccounts, categories, budgets)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	for member, want := range map[string][]string{"": {"a-all", "d-all"}, "ana": {"a-tracking", "c-child", "b-parent", "a-all", "d-all"}, "ben": {"a-ben", "a-all", "d-all"}} {
+		if got := ids(BudgetsOfSpending("child", member, categories, budgets)); !slices.Equal(got, want) {
+			t.Errorf("what %q spends: %v, want %v", member, got, want)
 		}
 	}
 }

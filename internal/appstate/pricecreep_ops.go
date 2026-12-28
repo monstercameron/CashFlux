@@ -66,11 +66,11 @@ func (a *App) PriceCreepBudgetImpactTarget(recurringID string, newMinor int64) (
 		return pricecreep.BudgetImpact{}, "", fmt.Errorf("convert monthly price change: %w", err)
 	}
 
-	b, found := pricecreep.BudgetFor(r, a.Accounts(), a.Categories(), a.Budgets())
-	if !found {
+	counting := budgeting.BudgetsOfBill(r, a.Accounts(), a.Categories(), a.Budgets())
+	if len(counting) == 0 {
 		return pricecreep.Preview("", base, 0, 0, delta.Amount, false), "", nil
 	}
-	now := a.clock()
+	b, now := counting[0], a.clock()
 	in, err := a.BudgetViewInput(now)
 	if err != nil {
 		return pricecreep.BudgetImpact{}, "", fmt.Errorf("build budget view input: %w", err)

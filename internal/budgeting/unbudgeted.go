@@ -52,34 +52,37 @@ func (c Coverage) Counts(t domain.Transaction, part *domain.CategorySplit) bool 
 		if !ActiveOn(b, t.Date) {
 			continue
 		}
-		if b.TracksAnyTag(t.Tags) { // As in ContributionChecked: a tag takes the whole transaction or none of it.
-			if ownsTransactionScope(b, t) {
-				return true
-			}
-			continue
-		}
+		line := domain.CategorySplit{CategoryID: t.CategoryID}
 		if part != nil {
-			if (b.TracksCategory(part.CategoryID) || scope.categories[part.CategoryID]) && ownsSplitScope(b, t, *part) {
-				return true
-			}
-		} else if (b.TracksCategory(t.CategoryID) || scope.categories[t.CategoryID]) && ownsTransactionScope(b, t) {
+			line = *part
+		}
+		if CountsLine(b, t, line, domain.Account{}, scope.categories) {
 			return true
 		}
 	}
 	return false
 }
 
+// CountsLine reports whether a spending budget counts a line of a transaction, whatever its day: the one line of a
+// transaction that is not split has its category and no member. A tag takes the whole transaction or none of it, as
+// in ContributionChecked. account is that of the transaction; a ledger that went through WithAccountOwners needs none.
+func CountsLine(b domain.Budget, t domain.Transaction, line domain.CategorySplit, account domain.Account, covers map[string]bool) bool {
+	if b.TracksAnyTag(t.Tags) {
+		line = domain.CategorySplit{}
+	} else if !b.TracksCategory(line.CategoryID) && !covers[line.CategoryID] {
+		return false
+	}
+	return b.Scope != domain.ScopeIndividual || t.LineBelongsTo(line, account, b.OwnerID)
+}
+
 // BelongsTo reports whether a transaction, or one part of a split one, is a member's, by the rule for the budgets of
 // one person. Without a member everything is. t knows the owner of its account, see WithAccountOwners.
 func BelongsTo(memberID string, t domain.Transaction, part *domain.CategorySplit) bool {
-	switch own := (domain.Budget{Scope: domain.ScopeIndividual, OwnerID: memberID}); {
-	case memberID == "":
-		return true
-	case part != nil:
-		return ownsSplitScope(own, t, *part)
-	default:
-		return ownsTransactionScope(own, t)
+	line := domain.CategorySplit{}
+	if part != nil {
+		line = *part
 	}
+	return memberID == "" || t.LineBelongsTo(line, domain.Account{}, memberID)
 }
 
 // Unbudgeted is the BG11 catch-all: every expense in [start, end) that falls in a category

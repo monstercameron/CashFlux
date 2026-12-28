@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
-	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
@@ -158,8 +158,8 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 		if err := b.wait(&line, item, accountNames); err != nil {
 			return nil, err
 		}
-		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
-			line.BudgetID, line.Budget = budget.ID, budget.Name
+		for _, budget := range budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets) {
+			line.Budgets = append(line.Budgets, Choice{ID: budget.ID, Name: budget.Name})
 		}
 		switch {
 		case !item.Amount.IsNegative():

@@ -360,7 +360,8 @@ Risenint
 
 AccountID, Accountstring
 CategoryID, Categorystring
-BudgetID, Budgetstring
+// Budgets are those that count the item, the one that fits it best first.
+Budgets[]Choice
 // DebtID is the account that the item pays off.
 DebtID, Debtstring
 Providerstring

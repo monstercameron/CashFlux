@@ -82,7 +82,7 @@ func TestCategoryDetail(t *testing.T) {
 	if mart.Name != "Mega Mart" || mart.Counted != usd(3000) || *mart.Whole != usd(5000) {
 		t.Errorf("mart: %+v", mart)
 	}
-	if d := detail(t, api, march, "snacks"); d.PartsBy != reports.Shops || text(d.Parts) != "Mega Mart 30.00 100% new 30.00\n" || d.BudgetID != "" || *d.Line.Percent != 3 {
+	if d := detail(t, api, march, "snacks"); d.PartsBy != reports.Shops || text(d.Parts) != "Mega Mart 30.00 100% new 30.00\n" || d.BudgetID != "b1" || *d.Line.Percent != 3 {
 		t.Errorf("snacks: %+v", d)
 	}
 	none := detail(t, api, march, reports.None)

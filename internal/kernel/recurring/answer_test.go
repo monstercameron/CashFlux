@@ -621,3 +621,34 @@ func TestAMissedMinimumPaymentIsListed(t *testing.T) {
 		}
 	}
 }
+
+// A shared budget counts a bill from anybody's account, and a person's own only theirs: Bills finds what Budgets lists.
+func TestBillsFindsTheBudgetsOfABill(t *testing.T) {
+	bens := called("gym", "Gym", usd(-3000), day(3, 25))
+	bens.AccountID, bens.CategoryID = "bens", "fun"
+	anas := called("films", "Films", usd(-1500), day(3, 26))
+	anas.AccountID, anas.CategoryID = "anas", "fun"
+	f, api := setup(t, bens, anas)
+	own := func(id, owner string) domain.Account {
+		return domain.Account{ID: id, Name: id, Currency: "USD", OwnerID: owner, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeChecking}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, own("bens", "ben"), own("anas", "ana"))
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "all", Name: "Everybody", CategoryID: "fun", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(9000)},
+		domain.Budget{ID: "own", Name: "Ben", CategoryID: "fun", OwnerID: "ben", Scope: domain.ScopeIndividual, Period: domain.PeriodMonthly, Limit: usd(9000)})
+	for budget, want := range map[string][]string{"all": {"Films", "Gym"}, "own": {"Gym"}} {
+		var got []string
+		for _, group := range pageOf(t, api, View{BudgetID: budget}).Groups {
+			for _, item := range group.Items {
+				got = append(got, item.Name)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has %v, want %v", budget, got, want)
+		}
+	}
+	if item, err := api.Item(t.Context(), "gym"); err != nil || !slices.Equal(item.Budgets, []Choice{{ID: "own", Name: "Ben"}, {ID: "all", Name: "Everybody"}}) {
+		t.Errorf("the gym counts in %+v (%v)", item.Budgets, err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -202,9 +203,12 @@ func (r *report) elsewhere(a asked, out *Detail) error {
 	if err != nil {
 		return err
 	}
-	budgets = byName(budgets, func(b domain.Budget) (string, string) { return b.Name, b.ID })
-	if at := slices.IndexFunc(budgets, func(b domain.Budget) bool { return b.TracksCategory(out.CategoryID) }); at >= 0 {
-		out.BudgetID = budgets[at].ID
+	member := ""
+	if len(r.view.MemberIDs) == 1 {
+		member = r.view.MemberIDs[0]
+	}
+	if counting := budgeting.BudgetsOfSpending(out.CategoryID, member, r.categories, budgets); len(counting) > 0 {
+		out.BudgetID = counting[0].ID
 	}
 	return nil
 }

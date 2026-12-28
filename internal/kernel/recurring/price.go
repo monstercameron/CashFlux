@@ -70,10 +70,11 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	if err != nil {
 		return err
 	}
-	budget, ok := pricecreep.BudgetFor(item, accounts, categories, budgets)
-	if !ok || budget.ID != change.BudgetID {
+	counting := budgeting.BudgetsOfBill(item, accounts, categories, budgets)
+	if len(counting) == 0 || counting[0].ID != change.BudgetID {
 		return kernel.ErrConflict
 	}
+	budget := counting[0]
 	household, err := kernel.Settings(tx)
 	if err != nil {
 		return err

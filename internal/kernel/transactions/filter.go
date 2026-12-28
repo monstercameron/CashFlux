@@ -491,12 +491,7 @@ func (s *budgetScope) tracks(categoryID string) bool {
 }
 
 func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
-	acct := s.accounts[t.AccountID]
-	own := s.Scope != domain.ScopeIndividual || t.LineBelongsTo(l.Split, acct, s.OwnerID)
-	if s.TracksAnyTag(t.Tags) {
-		return s.Scope != domain.ScopeIndividual || t.LineBelongsTo(domain.CategorySplit{}, acct, s.OwnerID)
-	}
-	return own && s.tracks(l.CategoryID)
+	return budgeting.CountsLine(s.Budget, t, domain.CategorySplit{CategoryID: l.CategoryID, MemberID: l.Split.MemberID}, s.accounts[t.AccountID], s.covers)
 }
 
 // billPayments returns the IDs of transactions joined to a bill by link, booking or match.

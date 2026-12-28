@@ -3,45 +3,14 @@
 package pricecreep
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
-
-// BudgetFor returns the spending budget a recurring item counts towards: one with the owner of the
-// item's account that tracks its category. A budget for exactly that category goes before one for a
-// category above it.
-func BudgetFor(item domain.Recurring, accounts []domain.Account, categories []domain.Category, budgets []domain.Budget) (domain.Budget, bool) {
-	at := slices.IndexFunc(accounts, func(a domain.Account) bool { return a.ID == item.AccountID })
-	if item.CategoryID == "" || at < 0 {
-		return domain.Budget{}, false
-	}
-	var exact, above []domain.Budget
-	for _, b := range budgets {
-		tracked := b.TrackedCategoryIDs()
-		switch {
-		case b.IsSaving() || b.TrackingOnly || b.Scope != accounts[at].Scope || b.OwnerID != accounts[at].OwnerID:
-		case slices.Contains(tracked, item.CategoryID):
-			exact = append(exact, b)
-		case categorytree.DescendantsOfAll(categories, tracked)[item.CategoryID]:
-			above = append(above, b)
-		}
-	}
-	if len(exact) == 0 {
-		exact = above
-	}
-	if len(exact) == 0 {
-		return domain.Budget{}, false
-	}
-	return slices.MinFunc(exact, func(a, b domain.Budget) int { return cmp.Compare(a.ID, b.ID) }), true
-}
 
 // Raise returns how much more a budget needs per period when an item's price goes from old to
 // price. Both are above zero and in the same currency. The difference is spread over a year first,

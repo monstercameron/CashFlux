@@ -3,9 +3,11 @@
 package budgeting
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -19,6 +21,44 @@ import (
 func CountsBill(b domain.Budget, bill domain.Recurring, accounts []domain.Account, covers map[string]bool) bool {
 	return bill.Amount.IsNegative() && bill.CategoryID != "" && (b.TracksCategory(bill.CategoryID) || covers[bill.CategoryID]) &&
 		OwnsBill(b, bill, accounts)
+}
+
+// BudgetsOfBill lists the budgets that count a bill, for every page that names one: those that hold money back for
+// it on Budgets. What saves up or has no limit holds nothing back. The one that fits it best comes first: a person's
+// own before a shared one, and one for exactly its category before one for a category above it.
+func BudgetsOfBill(bill domain.Recurring, accounts []domain.Account, categories []domain.Category, budgets []domain.Budget) []domain.Budget {
+	return bestFirst(bill.CategoryID, budgets, func(b domain.Budget) bool {
+		return !b.TrackingOnly && CountsBill(b, bill, accounts, categorytree.DescendantsOfAll(categories, b.TrackedCategoryIDs()))
+	})
+}
+
+// BudgetsOfSpending lists the budgets that count all that somebody spends in a category, in the order of
+// BudgetsOfBill. For everybody's spending, without a member, a budget of one person has only a part of it.
+func BudgetsOfSpending(categoryID, memberID string, categories []domain.Category, budgets []domain.Budget) []domain.Budget {
+	return bestFirst(categoryID, budgets, func(b domain.Budget) bool {
+		return (b.Scope != domain.ScopeIndividual || memberID != "" && b.OwnerID == memberID) &&
+			(b.TracksCategory(categoryID) || categorytree.DescendantsOfAll(categories, b.TrackedCategoryIDs())[categoryID])
+	})
+}
+
+func bestFirst(categoryID string, budgets []domain.Budget, counts func(domain.Budget) bool) []domain.Budget {
+	var out []domain.Budget
+	for _, b := range budgets {
+		if categoryID != "" && !b.IsSaving() && counts(b) {
+			out = append(out, b)
+		}
+	}
+	rank := func(b domain.Budget) (place int) {
+		if b.Scope != domain.ScopeIndividual {
+			place += 2
+		}
+		if !b.TracksCategory(categoryID) {
+			place++
+		}
+		return place
+	}
+	slices.SortFunc(out, func(a, b domain.Budget) int { return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.ID, b.ID)) })
+	return out
 }
 
 // OwnsBill is the part of CountsBill about people, whatever the category of the bill is.

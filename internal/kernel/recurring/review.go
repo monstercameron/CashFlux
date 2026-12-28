@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
-	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -335,7 +334,8 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: b.now, Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
-		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
+		if counting := budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets); len(counting) > 0 {
+			budget := counting[0]
 			start := budgeting.AmountStart(budget.Period, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
 			if now, after, err := raised(budget.WithBaseCurrency(b.base()), item, rise.New, start, b.Rates); err == nil {
 				rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after

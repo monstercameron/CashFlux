@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -229,7 +230,10 @@ func (b *books) saySpendable(q asks) (answer, error) {
 			wanted = func(other domain.Budget) bool { return other.ID == budget.ID }
 		}
 		if category, ok := one(b.categories, q.words, func(c domain.Category) string { return c.Name }); ok {
-			of := func(budget domain.Budget) bool { return !budget.IsSaving() && budget.CategoryID == category.ID }
+			counting := budgeting.BudgetsOfSpending(category.ID, "", b.categories, limits)
+			of := func(budget domain.Budget) bool {
+				return slices.ContainsFunc(counting, func(other domain.Budget) bool { return other.ID == budget.ID })
+			}
 			if slices.ContainsFunc(limits, of) {
 				wanted = of
 			}

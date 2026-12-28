@@ -213,7 +213,8 @@ type Item struct {
 
 	AccountID, Account   string
 	CategoryID, Category string
-	BudgetID, Budget     string
+	// Budgets are those that count the item, the one that fits it best first.
+	Budgets []Choice
 	// DebtID is the account that the item pays off.
 	DebtID, Debt string
 	Provider     string

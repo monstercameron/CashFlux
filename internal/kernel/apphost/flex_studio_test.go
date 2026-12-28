@@ -150,7 +150,7 @@ func TestUnderFlexNoPageSpeaksOfASingleBudget(t *testing.T) {
 			t.Errorf("%s: the goal names the budget %v, want %v", method, got, named)
 		}
 		at := slices.IndexFunc(bills.Items, func(i recurring.Item) bool { return i.ID == "box" })
-		if got := bills.Items[at].Budget == "Food"; got != named {
+		if got := slices.Contains(bills.Items[at].Budgets, recurring.Choice{ID: "food", Name: "Food"}); got != named {
 			t.Errorf("%s: Bills names the budget %v, want %v", method, got, named)
 		}
 		if !detail.Budgeted {

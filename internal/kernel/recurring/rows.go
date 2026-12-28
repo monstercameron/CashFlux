@@ -36,7 +36,8 @@ func (v View) shows(item Item) bool {
 	switch {
 	case v.Kind != "" && item.Kind != v.Kind, v.AccountID != "" && item.AccountID != v.AccountID && item.DebtID != v.AccountID:
 		return false
-	case v.BudgetID == NoBudget && (item.BudgetID != "" || item.Kind == Income), v.BudgetID != "" && v.BudgetID != NoBudget && item.BudgetID != v.BudgetID:
+	case v.BudgetID == NoBudget && (len(item.Budgets) > 0 || item.Kind == Income),
+		v.BudgetID != "" && v.BudgetID != NoBudget && !slices.ContainsFunc(item.Budgets, func(b Choice) bool { return b.ID == v.BudgetID }):
 		return false
 	}
 	wanted := strings.ToLower(strings.TrimSpace(v.Search))
