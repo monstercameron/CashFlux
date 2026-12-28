@@ -177,6 +177,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   which takes its place, or confirms the balance after the bank charged it: after the day of the statement, or else of the bill. So a new card that is
   added after that day begins with the interest of the next month. What was not entered in a month that is over adds nothing: the balance says what is owed.
   In the last month a goal therefore asks for what is owed with that interest, as Debt does. A bill asks for no more than what is owed.
+  A paused goal for a debt asks from the end of the pause on for what is owed then: with the interest of the months of the pause, and less what the bills
+  pay in them (`goalplan.Goal.AfterPause`).
 - **What goals ask for in the months ahead comes from one place** (`goalplan.Ahead`): Budgets, its year and Planning read it, month by month and with the
   interest of a debt. This month asks for `Needs`. In every month the bills for a debt pay their part first, also in the last one: of the last $400.00 a
   bill of $250.00 pays $250.00 and the goal $150.00.

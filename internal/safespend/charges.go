@@ -197,7 +197,8 @@ func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) er
 // began, both with what this month's payments are charged on top, and without the taxes that are booked for later months.
 func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing int64, err error) {
 	if g.Wait > 0 {
-		return dateutil.CalendarDayUTC(g.PausedUntil), g.DebtBalance.Amount, g.ToGo.Amount, nil
+		owed, missing, err = g.AfterPause()
+		return dateutil.CalendarDayUTC(g.PausedUntil), owed, missing, err
 	}
 	from = dateutil.CalendarDayUTC(today)
 	start, err := g.Have.Sub(g.Aside)

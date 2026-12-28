@@ -65,9 +65,6 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if now, later, known := goalplan.DebtRates(debt, h.Today); known && (now.APR > 0 || len(later) > 0) {
 			g.DebtAPR, g.DebtLater = now.APR, later
 		}
-		if err := h.askFor(g, debt, due); err != nil {
-			return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
-		}
 		for _, part := range []struct {
 			to   *money.Money
 			from money.Money
@@ -75,6 +72,9 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 			if *part.to, err = h.Rates.Convert(part.from, g.Needs.Currency); err != nil {
 				return nil, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
 			}
+		}
+		if err := h.askFor(g, debt, due); err != nil {
+			return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
 		}
 		g.Needs.Amount = goalplan.StillAsks(goalplan.StillAsks(g.Needs.Amount, g.Due.Amount), g.OthersDue.Amount)
 		if err := h.also(paid, debt, g.Needs); err != nil {

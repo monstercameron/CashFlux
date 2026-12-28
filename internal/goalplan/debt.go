@@ -266,6 +266,46 @@ func (g Goal) Owes(debt domain.Account, owed money.Money, transactions []domain.
 	return g, err
 }
 
+// AfterPause returns what is owed on the debt of a paused goal when the month begins in which the pause ends, and how much of
+// it the goal lacks. Until then each month charges its interest and only the bills are paid, as in Paths. The interest of the
+// month in which it ends is part of both, as that of a running month is.
+func (g Goal) AfterPause() (owed, lacks int64, err error) {
+	saver, err := g.Saver(0)
+	if err != nil {
+		return 0, 0, err
+	}
+	now, err := DebtMonthlyRate(saver.DebtAPR)
+	if err != nil {
+		return 0, 0, err
+	}
+	rates, err := debtRatesFrom(now, saver.DebtLater)
+	if err != nil {
+		return 0, 0, err
+	}
+	if lacks, err = money.Sub(saver.Target, saver.Have); err != nil {
+		return 0, 0, err
+	}
+	lacks = max(lacks, 0)
+	owed = max(saver.DebtBalance, lacks)
+	for month := 1; month <= g.Wait && lacks > 0; month++ {
+		paid := saver.comes(month-1, lacks)
+		interest, err := rates.in(month).Of(owed-paid, money.RoundHalfAwayFromZero)
+		if err == nil && paid == lacks {
+			interest = 0 // the bills got there
+		}
+		if err == nil {
+			owed, err = money.Add(owed, interest-paid)
+		}
+		if err == nil {
+			lacks, err = money.Add(lacks, interest-paid)
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	return owed, lacks, nil
+}
+
 // paidOff is what a goal has that pays off a debt: what is gone of the debt it began with, and not more
 // than its target. All amounts are not below zero, and base is not below target.
 func paidOff(target, base, owed int64) int64 { return min(max(base-owed, 0), target) }
