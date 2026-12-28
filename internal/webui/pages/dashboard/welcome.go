@@ -78,6 +78,9 @@ func (p *home) waysIn(ctx context.Context) h.Node {
 	}})
 }
 
+// exampleLines is how many lines of waiting are as high as the example, on a phone and on a wide window.
+const exampleLines = 27
+
 // example is what Home says and draws for the example household, by the same parts as for one's own.
 func (p *home) example(ctx context.Context) h.Node {
 	data := design.Read(ctx, func(ctx context.Context) (sheet, error) {
@@ -87,7 +90,7 @@ func (p *home) example(ctx context.Context) h.Node {
 	return widgets.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.dashboard.example"), Subtitle: kit.Msg("web.dashboard.example.mark"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
-			return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
+			return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: exampleLines, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
 				return design.Showpiece(ctx, design.ShowpieceOpts{
 					ID: "example", Quiet: true, Title: kit.Lit(answer(ctx, page(rx.Untracked()))[0].String(ctx)),
 					Note:    rx.Const([]design.Sentence{design.Say("web.dashboard.example.note")}),

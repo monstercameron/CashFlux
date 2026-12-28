@@ -68,6 +68,30 @@ func TestTheFirstView(t *testing.T) {
 	s.WaitFor("the example to be asked for", func() bool { return begin.asked.Load() == 1 })
 }
 
+// slowExample has the example only when the test lets it.
+type slowExample struct {
+	start
+	gate chan struct{}
+}
+
+func (s *slowExample) Example(ctx context.Context) (dashboard.Page, error) {
+	<-s.gate
+	return s.start.Example(ctx)
+}
+
+// The first steps stand below the example on a phone. They were pushed down by 313 px, off the screen, when it came.
+func TestTheFirstStepsStandStillWhileTheExampleIsWorkedOut(t *testing.T) {
+	begin := &slowExample{start{example: household(t).api}, make(chan struct{})}
+	h := empty(t)
+	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{Start: begin}), page.Copy)
+	s.WaitFor("the first steps", has(s, "0 of 4 done"))
+	if lines := len(s.QueryAll(`section [aria-busy="true"] [data-shape]`)); lines < 27 {
+		t.Errorf("%d lines wait for the example, which is as high as 27", lines)
+	}
+	close(begin.gate)
+	s.WaitFor("the example", has(s, "Worked out for a made-up household."))
+}
+
 func TestWhatIsSaidAboutTheData(t *testing.T) {
 	s := empty(t).with(t, &start{example: household(t).api, kept: true})
 	s.WaitFor("where it is", has(s, "Your data is stored on this device."))

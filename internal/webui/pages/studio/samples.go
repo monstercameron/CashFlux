@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -78,13 +79,20 @@ func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 	)
 }
 
+// How many lines of waiting are as high as the finished tiles: beside their names, and below them on a phone.
+const wideSamples, narrowSamples = 10, 34
+
 // samples shows finished tiles one at a time, as they would look when they are kept as they are.
 func (p *page) samples(ctx context.Context) h.Node {
 	ready := design.Read(ctx, p.Made.Ready)
 	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
-			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 6, View: p.sampler})
+			lines := wideSamples
+			if observers.MatchMedia(ctx, ds.BelowMD)(rx.Untracked()) {
+				lines = narrowSamples
+			}
+			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: lines, View: p.sampler})
 		},
 	})
 }
