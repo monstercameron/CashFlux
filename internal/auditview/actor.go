@@ -32,7 +32,3 @@ func SetSessionActor(actor string) { sessionActor = actor }
 
 // SessionActor returns the current ambient actor override ("" when none).
 func SessionActor() string { return sessionActor }
-
-// IsAssistantSession reports whether the current mutation is being made via the
-// assistant.
-func IsAssistantSession() bool { return sessionActor == ActorAssistant }
