@@ -33,8 +33,10 @@ type picture struct {
 	prefs     prefs.Prefs
 	household settings.Settings
 	figures   budgeting.ViewInput
-	links     []domain.TxnLink
-	members   map[string]string // names by id
+	// bills say what is still due in figures.
+	bills   *kernelread.BillsDue
+	links   []domain.TxnLink
+	members map[string]string // names by id
 	// unratedBills are kept out of figures, so that one bill without an exchange rate does not take
 	// the others with it.
 	unratedBills []domain.Recurring
@@ -137,7 +139,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	if p.household, err = kernel.Settings(r); err != nil {
 		return picture{}, err
 	}
-	if p.figures, err = p.calendar.figures(r); err != nil {
+	if p.figures, p.bills, err = p.calendar.figuresWithBills(r); err != nil {
 		return picture{}, err
 	}
 	if p.links, err = kernel.List(r, kernel.TxnLinks); err != nil {

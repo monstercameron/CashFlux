@@ -38,22 +38,30 @@ func BeforeItBegan(item domain.Recurring, p domain.Payment, today time.Time) boo
 }
 
 // BillsDue answers the questions of budgets about bills as Bills and Home do. It reads the debts when it is asked
-// first. now is the kernel's clock, and r has to be the one of the question that is being answered.
+// first.
 type BillsDue struct {
-	r       kernel.Reader
-	now     time.Time
+	load    func() (*Debts, error)
 	debts   *Debts
 	entered map[string][]budgeting.OpenPayment
 }
 
-// ReadBillsDue makes one.
-func ReadBillsDue(r kernel.Reader, now time.Time) *BillsDue { return &BillsDue{r: r, now: now} }
+// ReadBillsDue makes one from the accounts, transactions and items of the household. Nobody may change those as long as it
+// is asked. now is the kernel's clock, and r has to be the one of the question that is being answered.
+func ReadBillsDue(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) *BillsDue {
+	return &BillsDue{load: func() (*Debts, error) { return ReadDebtsShared(r, now, accounts, transactions, items) }}
+}
+
+// Debts returns the debts that the answers go by, so that the same question does not read them again.
+func (b *BillsDue) Debts() (*Debts, error) {
+	err := b.read()
+	return b.debts, err
+}
 
 func (b *BillsDue) read() error {
 	if b.debts != nil {
 		return nil
 	}
-	debts, err := ReadDebts(b.r, b.now)
+	debts, err := b.load()
 	if err != nil {
 		return err
 	}

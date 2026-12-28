@@ -257,7 +257,11 @@ func (p picture) scaled(monthly money.Money) (money.Money, error) {
 
 // savings fills in what is saved, and the leftover that is added to the income.
 func (p picture) savings(r kernel.Reader, page *Page) error {
-	book, err := saving.Read(r, p.now)
+	debts, err := p.bills.Debts()
+	if err != nil {
+		return err
+	}
+	book, err := saving.ReadFrom(r, p.now, debts)
 	if err != nil {
 		return err
 	}

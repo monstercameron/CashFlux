@@ -112,31 +112,37 @@ func (c calendar) rangeOf(b domain.Budget) (time.Time, time.Time) {
 
 // figures loads what evaluating budgets needs.
 func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
+	in, _, err := c.figuresWithBills(r)
+	return in, err
+}
+
+// figuresWithBills is figures for somebody who asks about the debts as well.
+func (c calendar) figuresWithBills(r kernel.Reader) (budgeting.ViewInput, *kernelread.BillsDue, error) {
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
-		return budgeting.ViewInput{}, err
+		return budgeting.ViewInput{}, nil, err
 	}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
-		return budgeting.ViewInput{}, err
+		return budgeting.ViewInput{}, nil, err
 	}
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
-		return budgeting.ViewInput{}, err
+		return budgeting.ViewInput{}, nil, err
 	}
 	categories, err := kernel.List(r, kernel.Categories)
 	if err != nil {
-		return budgeting.ViewInput{}, err
+		return budgeting.ViewInput{}, nil, err
 	}
 	recurring, err := kernelread.Recurring(r)
 	if err != nil {
-		return budgeting.ViewInput{}, err
+		return budgeting.ViewInput{}, nil, err
 	}
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(transactions, c.now, links), accounts)
-	due := kernelread.ReadBillsDue(r, c.now)
+	due := kernelread.ReadBillsDue(r, c.now, accounts, transactions, recurring)
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
 		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks,
-	}, nil
+	}, due, nil
 }

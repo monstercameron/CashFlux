@@ -78,7 +78,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	if err != nil {
 		return Book{}, err
 	}
-	return readFrom(r, now, debts)
+	return ReadFrom(r, now, debts)
 }
 
 // ReadShared is Read for a caller that loaded accounts, transactions and items already.
@@ -87,10 +87,11 @@ func ReadShared(r kernel.Reader, now time.Time, accounts []domain.Account, trans
 	if err != nil {
 		return Book{}, err
 	}
-	return readFrom(r, now, debts)
+	return ReadFrom(r, now, debts)
 }
 
-func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
+// ReadFrom is Read for a caller that has the debts already.
+func ReadFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	list, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
 		return Book{}, err

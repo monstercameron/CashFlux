@@ -324,7 +324,7 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
-		figures, err := in.figures(r)
+		figures, bills, err := in.figuresWithBills(r)
 		if err != nil {
 			return Year{}, err
 		}
@@ -332,7 +332,11 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
-		book, err := saving.Read(r, in.now)
+		debts, err := bills.Debts()
+		if err != nil {
+			return Year{}, err
+		}
+		book, err := saving.ReadFrom(r, in.now, debts)
 		if err != nil {
 			return Year{}, err
 		}
