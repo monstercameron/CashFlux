@@ -92,7 +92,7 @@ func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 		Save: p.area.AddGroup,
 	}
 	if !adds {
-		o.Save = p.saveGroup(form)
+		o.Stored, o.Save = true, p.saveGroup(form)
 		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), kit.Msg("web.accounts.group.removed")
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveGroup(ctx, form.ID) }
 	}

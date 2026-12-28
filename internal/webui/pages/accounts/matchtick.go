@@ -4,9 +4,9 @@ package accounts
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -97,7 +97,7 @@ func (m *match) clear(cleared bool, ids []string, failed func()) {
 }
 
 // list keeps the order it opened with, so that a line does not move away when it is ticked. What was
-// ticked before comes first, then what is left.
+// ticked before comes first, then what is left. A transaction that is no longer up to the last day leaves.
 func (m *match) list(ctx context.Context) h.Node {
 	// wanted are the ticks somebody pressed that the kernel has not saved yet. Pressing quickly must
 	// not make earlier ones flicker.
@@ -105,8 +105,10 @@ func (m *match) list(ctx context.Context) h.Node {
 	selected := rx.NewEqual([]string(nil), slices.Equal[[]string])
 	order := rx.NewEqual([]string(nil), slices.Equal[[]string])
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		now, ids := m.now(t), slices.Clone(order.Peek())
-		for _, id := range append(idsOf(now.Ticked), idsOf(now.Open)...) {
+		now := m.now(t)
+		there := append(idsOf(now.Ticked), idsOf(now.Open)...)
+		ids := slices.DeleteFunc(slices.Clone(order.Peek()), func(id string) bool { return !slices.Contains(there, id) })
+		for _, id := range there {
 			if !slices.Contains(ids, id) {
 				ids = append(ids, id)
 			}
@@ -145,7 +147,12 @@ func (m *match) list(ctx context.Context) h.Node {
 			m.clear(on, changed, func() { m.forget(wanted, changed) })
 		}
 	}
-	return h.Key(func(t *rx.Track) string { return strings.Join(order.Get(t), " ") }, func(ctx context.Context, _ string) h.Node {
+	lines := func(t *rx.Track) string {
+		order.Get(t)
+		now := m.now(t)
+		return fmt.Sprint(m.lines(now, order.Peek()))
+	}
+	return h.Key(lines, func(ctx context.Context, _ string) h.Node {
 		return widgets.List(ctx, widgets.ListOpts{
 			Common: kit.Common{ID: "ticks", Disabled: func(t *rx.Track) bool { return !m.now(t).CanEdit }}, Label: kit.Msg("web.accounts.match.list"), Divided: true,
 			Selection: widgets.SelectMultiple, Selected: selected, OnSelect: press, Items: m.items(ctx, order.Peek()), Empty: kit.Msg("web.accounts.match.nothing"),
@@ -173,18 +180,24 @@ func (m *match) forget(wanted *rx.Signal[map[string]bool], ids []string) {
 	})
 }
 
-func (m *match) items(ctx context.Context, order []string) []widgets.ListItem {
-	now := m.now(rx.Untracked())
+// lines are the transactions in an order.
+func (m *match) lines(now accounts.Reconciliation, order []string) []accounts.StatementRow {
 	rows := map[string]accounts.StatementRow{}
 	for _, row := range slices.Concat(now.Ticked, now.Open) {
 		rows[row.ID] = row
 	}
-	var out []widgets.ListItem
+	var out []accounts.StatementRow
 	for _, id := range order {
-		row, ok := rows[id]
-		if !ok {
-			continue
+		if row, ok := rows[id]; ok {
+			out = append(out, row)
 		}
+	}
+	return out
+}
+
+func (m *match) items(ctx context.Context, order []string) []widgets.ListItem {
+	var out []widgets.ListItem
+	for _, row := range m.lines(m.now(rx.Untracked()), order) {
 		name := row.Payee
 		if name == "" {
 			name = row.Description
@@ -193,7 +206,7 @@ func (m *match) items(ctx context.Context, order []string) []widgets.ListItem {
 			name = i18n.T(ctx, "web.accounts.match.unnamed")
 		}
 		out = append(out, widgets.ListItem{
-			ID: id, Label: kit.Lit(name), Text: kit.Lit(design.DayAlone(ctx, row.Day, m.page.today())),
+			ID: row.ID, Label: kit.Lit(name), Text: kit.Lit(design.DayAlone(ctx, row.Day, m.page.today())),
 			Trailing: func(ctx context.Context) h.Node {
 				return design.Amount(ctx, design.AmountOpts{Value: row.Amount, Signed: true})
 			},

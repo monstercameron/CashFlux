@@ -85,7 +85,12 @@ func (m *match) statement(ctx context.Context) h.Node {
 }
 
 func (m *match) statementForm(ctx context.Context) h.Node {
-	now := m.now(rx.Untracked())
+	return design.Anew(ctx, m.now, func(a, b accounts.Reconciliation) bool {
+		return a.Currency == b.Currency && design.Same(a.Statement, b.Statement)
+	}, m.reading)
+}
+
+func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node {
 	start := reading{Way: owedWay, Day: now.Statement.Day}
 	if balance := now.Statement.Balance; balance != nil {
 		amount := *balance

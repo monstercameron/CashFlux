@@ -35,10 +35,14 @@ func (p *page) check(t *rx.Track, accountID string) (accounts.Check, bool) {
 	return accounts.Check{}, false
 }
 
-// round is one time of going through the balances: which lines there are, in which order. It is
-// fixed when the drawer opens, so that nothing moves under the thumb while lines get saved.
+// round is one time of going through the balances: which lines there are, in which order. A line keeps
+// its place while lines get saved, so that nothing moves under the thumb.
 type round struct {
-	page        *page
+	page *page
+	// ctx outlives a drawing, and all are the lines by the id of their account, with what is typed in them.
+	ctx context.Context
+	all map[string]*line
+
 	old, lately []bank
 	lines       []*line // the old ones, from top to bottom
 	named       bool    // some account has a bank, so the others say that they have none
@@ -48,36 +52,63 @@ type round struct {
 
 // bank is the lines of one bank, because its app shows its accounts together.
 type bank struct {
-	name string
-	ids  []string
+	name  string
+	lines []*line
 }
 
 func (p *page) update(ctx context.Context, at panel) h.Node {
+	checks := design.Field(p.checks, func(all accounts.Checks) accounts.Checks { return all })
 	if at.verb == confirmVerb {
-		if check, ok := p.check(rx.Untracked(), at.id); ok {
-			return p.updateOne(ctx, check)
-		}
-		return design.Gone(ctx, p.close)
+		return p.confirming(ctx, at.id, checks)
 	}
-	r := &round{page: p, do: design.NewCommand(ctx)}
-	for _, held := range p.checks.Peek().Banks {
+	r := &round{page: p, ctx: ctx, all: map[string]*line{}, do: design.NewCommand(ctx)}
+	return design.Anew(ctx, checks, sameLines, func(ctx context.Context, now accounts.Checks) h.Node {
+		return p.ifCanEdit(ctx, now.CanEdit, func() h.Node { r.arrange(now); return r.draw(ctx) })
+	})
+}
+
+// sameLines reports that the same accounts stand at the same banks. Everything else on a line keeps up by itself.
+func sameLines(a, b accounts.Checks) bool {
+	return a.CanEdit == b.CanEdit && slices.EqualFunc(a.Banks, b.Banks, func(a, b accounts.Bank) bool {
+		return a.Name == b.Name && slices.EqualFunc(a.Rows, b.Rows, func(a, b accounts.Check) bool {
+			return a.AccountID == b.AccountID && a.Name == b.Name && a.Debt == b.Debt && a.Valued == b.Valued && a.Shown.Currency == b.Shown.Currency
+		})
+	})
+}
+
+// arrange puts the lines under their banks. One that waited when it was first there stays among the old ones.
+func (r *round) arrange(now accounts.Checks) {
+	r.old, r.lately, r.lines, r.named = nil, nil, nil, false
+	for _, held := range now.Banks {
 		r.named = r.named || held.Name != ""
 		old, lately := bank{name: held.Name}, bank{name: held.Name}
 		for _, check := range held.Rows {
-			if check.Old {
-				old.ids = append(old.ids, check.AccountID)
+			l := r.line(check)
+			if l.old {
+				old.lines = append(old.lines, l)
 			} else {
-				lately.ids = append(lately.ids, check.AccountID)
+				lately.lines = append(lately.lines, l)
 			}
 		}
-		if len(old.ids) > 0 {
-			r.old = append(r.old, old)
+		if len(old.lines) > 0 {
+			r.old, r.lines = append(r.old, old), append(r.lines, old.lines...)
 		}
-		if len(lately.ids) > 0 {
+		if len(lately.lines) > 0 {
 			r.lately = append(r.lately, lately)
 		}
 	}
-	return r.draw(ctx)
+}
+
+// line is the one for an account, with what somebody typed there. In another currency that would be another
+// amount, so it begins anew.
+func (r *round) line(check accounts.Check) *line {
+	if l := r.all[check.AccountID]; l != nil && l.seen.Peek().Currency == check.Shown.Currency {
+		return l
+	}
+	l := &line{round: r, id: check.AccountID, old: check.Old, seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(r.ctx)}
+	l.field = newAmountField(r.ctx, nil, check.Shown.Currency)
+	r.all[l.id] = l
+	return l
 }
 
 func (r *round) draw(ctx context.Context) h.Node {
@@ -89,12 +120,12 @@ func (r *round) draw(ctx context.Context) h.Node {
 		return h.P(ds.Muted, kit.Msg(key).Node(ctx))
 	}}
 	for _, held := range r.old {
-		items = append(items, func(ctx context.Context) h.Node { return r.bank(ctx, held, true) })
+		items = append(items, func(ctx context.Context) h.Node { return r.bank(ctx, held) })
 	}
 	if len(r.lately) > 0 {
 		count := 0
 		for _, held := range r.lately {
-			count += len(held.ids)
+			count += len(held.lines)
 		}
 		items = append(items, func(ctx context.Context) h.Node {
 			return kit.Disclosure(ctx, kit.DisclosureOpts{
@@ -103,7 +134,7 @@ func (r *round) draw(ctx context.Context) h.Node {
 				Body: func(ctx context.Context) h.Node {
 					banks := make([]func(context.Context) h.Node, len(r.lately))
 					for i, held := range r.lately {
-						banks[i] = func(ctx context.Context) h.Node { return r.bank(ctx, held, false) }
+						banks[i] = func(ctx context.Context) h.Node { return r.bank(ctx, held) }
 					}
 					return widgets.Stack(ctx, widgets.StackOpts{Items: banks})
 				},
@@ -141,7 +172,7 @@ func (r *round) ending(ctx context.Context) h.Node {
 	}})
 }
 
-func (r *round) bank(ctx context.Context, held bank, old bool) h.Node {
+func (r *round) bank(ctx context.Context, held bank) h.Node {
 	var items []func(context.Context) h.Node
 	if r.named {
 		name := kit.Lit(held.name)
@@ -150,13 +181,7 @@ func (r *round) bank(ctx context.Context, held bank, old bool) h.Node {
 		}
 		items = append(items, func(ctx context.Context) h.Node { return h.H3(ds.Muted, name.Node(ctx)) })
 	}
-	for _, id := range held.ids {
-		check, _ := r.page.check(rx.Untracked(), id)
-		l := &line{round: r, id: id, seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(ctx)}
-		l.field = newAmountField(ctx, nil, check.Shown.Currency)
-		if old {
-			r.lines = append(r.lines, l)
-		}
+	for _, l := range held.lines {
 		items = append(items, l.draw)
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
@@ -182,6 +207,7 @@ func (r *round) next(after *line) {
 type line struct {
 	round *round
 	id    string
+	old   bool // nobody had confirmed the balance for long when it was first there
 	field *amountField
 	owed  *rx.Signal[string]
 	// seen is the balance on the screen when the person began to type. The kernel refuses to replace

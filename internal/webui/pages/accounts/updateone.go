@@ -48,14 +48,40 @@ type reply struct {
 	change *accounts.Balance
 }
 
+// confirming asks for the balance of an account as long as there is one to confirm.
+func (p *page) confirming(ctx context.Context, accountID string, checks rx.Getter[accounts.Checks]) h.Node {
+	type asked struct {
+		check       accounts.Check
+		there, edit bool
+	}
+	now := func(t *rx.Track) asked {
+		check, there := p.check(t, accountID)
+		return asked{check, there, checks(t).CanEdit}
+	}
+	same := func(a, b asked) bool {
+		x, y := a.check, b.check
+		return a.there == b.there && a.edit == b.edit && x.Name == y.Name && x.Debt == y.Debt && x.Valued == y.Valued &&
+			x.Shown.Currency == y.Shown.Currency && owedWord(x) == owedWord(y)
+	}
+	seen := rx.New(now(rx.Untracked()).check.Shown)
+	return design.Anew(ctx, now, same, func(ctx context.Context, open asked) h.Node {
+		return p.ifCanEdit(ctx, open.edit, func() h.Node {
+			if !open.there {
+				return design.Gone(ctx, p.close)
+			}
+			return p.updateOne(ctx, open.check, seen)
+		})
+	})
+}
+
 // updateOne asks for the balance of one account: an amount and Go. The day is there for whoever reads
 // a statement.
-func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
+func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Signal[money.Money]) h.Node {
 	debt := check.Debt
 	update := func(q question) accounts.BalanceUpdate {
 		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: i18n.T(ctx, "web.accounts.check.entry")}
 	}
-	entry, seen := kernel.NewID(), rx.New(check.Shown)
+	entry := kernel.NewID()
 	current, rawBad := rx.New(question{}), rx.New(false)
 	answered := design.ReadBy(ctx, current.Get, func(ctx context.Context, asked question) (reply, error) {
 		if asked == (question{}) {
@@ -112,14 +138,15 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 			return receipt, err
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
+			return p.readingFields(ctx, m, check, answer)
+		},
+		Shown: func(m *validate.TypedForm[reading], fields []widgets.FormField[reading]) {
 			rx.WatchSync(ctx, func(t *rx.Track) { current.Set(m.Value(t).question()) })
-			fields := p.readingFields(ctx, m, check, answer)
 			balance := fields[0]
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				text := balance.Binding.Value.Get(t)
 				rawBad.Set(text != "" && !balance.Validate(text, nil).Zero())
 			})
-			return fields
 		},
 	})
 }

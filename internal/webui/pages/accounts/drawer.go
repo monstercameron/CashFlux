@@ -116,14 +116,8 @@ func idOf(word string) string {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows an account, a form or a list. When one follows another, the first stays until the
@@ -143,25 +137,37 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case at.updates():
-				return p.ifCanEdit(ctx, p.checks.Peek().CanEdit, func() h.Node { return p.update(ctx, at) })
-			case errors.Is(loaded.err, kernel.ErrNotFound) && at.verb == settleVerb:
-				return p.settled(ctx)
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
+			if at := panelOf(key); at.updates() {
+				return p.update(ctx, at)
 			}
-			return p.shown(ctx, loaded)
+			now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			return design.Anew(ctx, now, alike, p.shown)
 		},
 	})
+}
+
+// edits reports that this person may change what the drawer is about.
+func (r record) edits() bool {
+	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit || r.group.CanEdit || r.banks.CanEdit || r.spare.CanEdit
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by
+// itself, and so do the steps of matching and of settling.
+func alike(a, b record) bool {
+	at := a.panel
+	forms := at.adds() || at.verb == editVerb || at.id == transferID || at.sub != ""
+	return design.StillThere(a.err, b.err) && a.edits() == b.edits() && (!forms || design.Same(a, b))
 }
 
 func (p *page) shown(ctx context.Context, open record) h.Node {
 	at := open.panel
 	switch {
+	case errors.Is(open.err, kernel.ErrNotFound) && at.verb == settleVerb:
+		return p.settled(ctx)
+	case errors.Is(open.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case open.err != nil:
+		return p.failed(ctx, open.err)
 	case at.adds():
 		return p.ifCanEdit(ctx, open.form.CanEdit, func() h.Node { return p.adding(ctx, open.form) })
 	case at.verb == editVerb:

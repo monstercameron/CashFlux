@@ -71,7 +71,6 @@ type pair struct {
 type transfer struct {
 	page           *page
 	choices        []accounts.TransferChoice
-	model          *validate.TypedForm[move]
 	now            *rx.Signal[move]
 	pair           *design.Data[pair]
 	effect         *design.Data[effect]
@@ -137,9 +136,10 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 			return done.Receipt, err
 		},
 		Fields: func(model *validate.TypedForm[move]) []widgets.FormField[move] {
-			f.model = model
+			return f.fields(ctx, model)
+		},
+		Shown: func(model *validate.TypedForm[move], _ []widgets.FormField[move]) {
 			rx.WatchSync(ctx, func(t *rx.Track) { f.now.Set(model.Value(t)) })
-			return f.fields(ctx)
 		},
 	})
 }
@@ -210,7 +210,7 @@ func (f *transfer) left(t *rx.Track) money.Money {
 // currency is that of an account, or "" while none is chosen.
 func (f *transfer) currency(accountID string) string { return currencyIn(f.choices, accountID) }
 
-func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
+func (f *transfer) fields(ctx context.Context, model *validate.TypedForm[move]) []widgets.FormField[move] {
 	from := func(m move) string { return f.currency(m.From) }
 	same := func(t *rx.Track, _ func(string) string) bool {
 		now := f.now.Get(t)
@@ -219,18 +219,18 @@ func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
 	}
 	names := accountOptions(ctx, f.choices)
 	out := []widgets.FormField[move]{
-		design.ChoiceInput(f.model, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.move.from"), Required: true},
+		design.ChoiceInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.move.from"), Required: true},
 			func(m move) string { return m.From }, func(m *move, v string) { m.From = v }, names),
-		design.ChoiceInput(f.model, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.move.to"), Required: true},
+		design.ChoiceInput(model, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.move.to"), Required: true},
 			func(m move) string { return m.To }, func(m *move, v string) { m.To = v }, names),
-		design.AccountAmountInput(f.model, widgets.Field{Name: "amount", Label: kit.Msg("web.accounts.move.amount"), Required: true},
+		design.AccountAmountInput(model, widgets.Field{Name: "amount", Label: kit.Msg("web.accounts.move.amount"), Required: true},
 			func(m move) *money.Money { return m.Amount }, func(m *move, v *money.Money) { m.Amount = v },
 			func(m move) string { return cmp.Or(f.currency(m.From), f.currency(m.To)) }),
-		design.AccountAmountInput(f.model, widgets.Field{Name: "received", Label: kit.Msg("web.accounts.move.received"), Help: f.rate(ctx), Hidden: same},
+		design.AccountAmountInput(model, widgets.Field{Name: "received", Label: kit.Msg("web.accounts.move.received"), Help: f.rate(ctx), Hidden: same},
 			func(m move) *money.Money { return m.Received }, func(m *move, v *money.Money) { m.Received = v }, func(m move) string { return f.currency(m.To) }),
-		design.DayInput(f.model, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.move.day"), Required: true},
+		design.DayInput(model, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.move.day"), Required: true},
 			func(m move) time.Time { return m.Day }, func(m *move, v time.Time) { m.Day = v }),
-		design.SwitchInput(f.model, widgets.Field{Name: "bill", Label: kit.Fn(func(t *rx.Track) string {
+		design.SwitchInput(model, widgets.Field{Name: "bill", Label: kit.Fn(func(t *rx.Track) string {
 			if bill := f.bill(t); bill != nil {
 				return i18n.T(ctx, "web.accounts.move.bill", i18n.Str("day", design.Day(ctx, bill.Day, f.page.today())))
 			}
@@ -241,9 +241,9 @@ func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
 	// What the move does stands above the rare choices, where nobody has to look for it.
 	out = append(out, f.effects(ctx)...)
 	return append(out, design.Fold(kit.Msg("web.accounts.form.more"),
-		design.AmountInput(f.model, widgets.Field{Name: "fee", Label: kit.Msg("web.accounts.move.fee")},
+		design.AmountInput(model, widgets.Field{Name: "fee", Label: kit.Msg("web.accounts.move.fee")},
 			func(m move) *money.Money { return m.Fee }, func(m *move, v *money.Money) { m.Fee = v }, from),
-		design.TextInput(f.model, widgets.Field{Name: "note", Label: kit.Msg("web.accounts.move.note")},
+		design.TextInput(model, widgets.Field{Name: "note", Label: kit.Msg("web.accounts.move.note")},
 			func(m move) string { return m.Note }, func(m *move, v string) { m.Note = v }))...)
 }
 

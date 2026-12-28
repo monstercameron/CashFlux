@@ -55,7 +55,7 @@ func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	if !ok {
 		return design.Gone(ctx, p.back(banksID))
 	}
-	o.Initial, o.Save = bank.InstitutionDraft, p.saveBank(bank)
+	o.Initial, o.Stored, o.Save = bank.InstitutionDraft, true, p.saveBank(bank)
 	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), kit.Msg("web.accounts.bank.removed")
 	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveInstitution(ctx, bank.ID) }
 	return design.Editor(ctx, o)
