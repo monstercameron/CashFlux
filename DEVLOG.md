@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, speed, and the end of the round
+
+The repairs of 27 and 28 December were right and slow: many asked the same question once per bill, per month or per
+goal. What helped was not keeping more answers but asking once: only transfers that can settle something, one book per
+debt, one list of payments per page. Random tests compare each fast way with the plain one. 300 commits made the program
+7.7 MB larger, mostly by generic code that is compiled once per type of record; form code has a small generic shell
+around one plain function now. Pages are drawn in steps with `design.Stage`. Reading `innerWidth` while a page is built
+forces a layout.
+
+All 18 agents of round 8 have reported. The independent check runs part by part, by agents who wrote none of the code.
+Its first finished part, investments, net worth, taxes and reports, found seven faults that the round had not seen.
+
 ## 2026-12-28: round 8, a lighter program
 
 The linker keeps a whole table when anything reads one entry. That is how 11,000 texts and 76 detectors of an app that no

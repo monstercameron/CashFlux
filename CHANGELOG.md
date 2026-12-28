@@ -66,6 +66,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Workflows opens at once when nothing changed since the last visit.
+- Accounts, To-do, Allocate, Budgets, Bills and Transactions answer a tap while they are still being drawn.
+- Home, Accounts, Budgets, Goals, Debt, Allocate, Planning, the Assistant and the alerts need about half the work they needed this morning in a household with many payments.
 - The program is about 3 MB smaller (about 420 KB of the download): the texts and the detectors of the old app are no longer in it.
 - Calculations for budgets, safe spending, saving, notifications and the import of CSV files are split into small named steps, and helpers that pages had copied stand in one place. Their results are the same.
 - Amounts can be typed with a comma before the decimals in every language, and the field says how it reads them.
