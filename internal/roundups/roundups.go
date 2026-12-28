@@ -11,7 +11,6 @@
 package roundups
 
 import (
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -42,16 +41,6 @@ func Delta(amount, step int64) int64 {
 	return step - rem
 }
 
-// ExpenseDelta returns the spare-change minor units accrued by a signed
-// transaction amount rounded up to step. Only negative amounts (expenses)
-// accrue spare change; zero and positive amounts (income) return 0.
-func ExpenseDelta(amount, step int64) int64 {
-	if amount >= 0 {
-		return 0
-	}
-	return Delta(amount, step)
-}
-
 // Contribution is one transaction's spare-change contribution to the jar, kept
 // for the determinism/explainability rule (list the contributing txns).
 type Contribution struct {
@@ -69,9 +58,6 @@ type Accrual struct {
 	Contributions []Contribution
 	Currency      string
 }
-
-// HasSpareChange reports whether anything accrued.
-func (a Accrual) HasSpareChange() bool { return a.TotalCents > 0 }
 
 // MinRateDays is how long round-ups must have been running before a rate can be
 // projected from them (EC-13).
@@ -139,67 +125,6 @@ func ceilDiv(a, b int64) int64 {
 		return 0
 	}
 	return q
-}
-
-// AccrueStep computes the virtual round-up jar for the window (since, now] at
-// rounding granularity step (in minor units):
-//
-//   - Only expenses count — income, transfers, and balance checkpoints are skipped
-//     (transfers move money you already had; balance corrections are not spending).
-//   - Only participating accounts count. An empty participating set means "all
-//     accounts participate", the friendly default before the user narrows it.
-//   - Refund-paired transactions (XC2) are skipped on both sides: a refunded
-//     purchase should not seed the jar with spare change that was handed back.
-//   - Exact multiples of step (round-up delta of 0) contribute nothing and are
-//     not listed — there is no spare change to accrue.
-//   - Returns money.ErrCurrencyMismatch if contributing expenses mix currencies,
-//     and money.ErrOverflow if the running jar total exceeds int64.
-//
-// since is exclusive and now is inclusive, so a transaction dated exactly on the
-// last sweep stamp is not double-counted by the next sweep.
-func AccrueStep(txns []domain.Transaction, step int64, participating map[string]bool, links []domain.TxnLink, since, now time.Time) (Accrual, error) {
-	out := Accrual{}
-	if step <= 0 {
-		return out, nil
-	}
-	for _, t := range txns {
-		if !t.IsExpense() || t.IsBalanceCheckpoint() {
-			continue
-		}
-		if len(participating) > 0 && !participating[t.AccountID] {
-			continue
-		}
-		if !t.Date.After(since) || t.Date.After(now) {
-			continue
-		}
-		if _, paired := txnlinks.PairOf(t.ID, links); paired {
-			continue
-		}
-		delta := Delta(t.Amount.Amount, step)
-		if delta <= 0 {
-			continue
-		}
-		cur := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))
-		if out.Currency == "" {
-			out.Currency = cur
-		} else if cur != "" && out.Currency != cur {
-			return Accrual{}, fmt.Errorf("roundups: %w: %q vs %q", money.ErrCurrencyMismatch, out.Currency, cur)
-		}
-		next, err := money.Add(out.TotalCents, delta)
-		if err != nil {
-			return Accrual{}, fmt.Errorf("roundups: total: %w", err)
-		}
-		spend, err := money.Abs(t.Amount.Amount)
-		if err != nil {
-			spend = math.MaxInt64
-		}
-		out.TotalCents = next
-		out.Contributions = append(out.Contributions, Contribution{
-			TxnID: t.ID, Payee: t.Payee, Date: t.Date,
-			SpendCents: spend, RoundCents: delta,
-		})
-	}
-	return out, nil
 }
 
 // Accrue computes the virtual round-up jar for the window (since, now] using
