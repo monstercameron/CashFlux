@@ -51,6 +51,8 @@ func priced(tx *kernel.Tx, id string, price money.Money) (domain.Recurring, erro
 		return item, problem("price", ProblemItemCurrency, item.Amount.Currency)
 	case !price.IsPositive():
 		return item, problem("price", ProblemAmount)
+	case price.ExceedsMax():
+		return item, problem("price", ProblemTooLarge)
 	}
 	return item, nil
 }
