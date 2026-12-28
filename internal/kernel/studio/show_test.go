@@ -211,6 +211,24 @@ func TestWhoIsLooking(t *testing.T) {
 	}
 }
 
+// Reports says what came in and went out. A figure about what is there leads to a page that says so.
+func TestAFigureLeadsToThePageThatHasIt(t *testing.T) {
+	h := household(t)
+	for figureName, want := range map[string]studio.Link{
+		"networth_cash": {Worth: true}, "networth_liquid_pct": {Worth: true}, "assets": {Worth: true},
+		"liquid_cash": {Of: studio.Accounts}, "safe_to_spend": {Of: studio.Accounts}, "idle_cash": {Of: studio.Accounts},
+		"expense": {Reports: true, From: day(time.March, 1), To: day(time.March, 18)},
+	} {
+		shown, err := h.Preview(t.Context(), figure(figureName), studio.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shown.Link != want {
+			t.Errorf("%s leads to %+v, want %+v", figureName, shown.Link, want)
+		}
+	}
+}
+
 // TestARowNamesWhatItsFigureLeavesOut checks that a sum without one of its currencies is told from one
 // that is complete, also when both stand on the same tile.
 func TestARowNamesWhatItsFigureLeavesOut(t *testing.T) {

@@ -195,8 +195,12 @@ func (m *moment) linkOf(source string, p lookback.Period) Link {
 		return Link{Of: Bills}
 	case figures.OfMoney:
 		switch about.Name {
-		case "net_worth", "assets", "liabilities", "networth_change", "networth_change_pct":
+		case "net_worth", "assets", "liabilities", "networth_change", "networth_change_pct",
+			"networth_cash", "networth_invested", "networth_property", "networth_other_assets", "networth_liquid_pct":
 			return Link{Worth: true}
+		case "liquid_cash", "unreserved_cash", "safe_to_spend", "idle_cash", "idle_cash_forgone_annual", "idle_cash_benchmark",
+			"cash_runway_days", "report_runway_months":
+			return Link{Of: Accounts} // Reports knows what came and went, not what is there
 		}
 		return Link{Reports: true, From: p.From, To: p.Until(m.today).To, MemberID: m.memberID}
 	}
