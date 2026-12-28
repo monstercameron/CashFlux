@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- "Twice a month" keeps two days of your own choice, such as the 10th and 25th, or the 15th and the last day (#923).
 - In Spanish, quick add understands Spanish days and words, such as "ayer" and "4 de marzo".
 - In Spanish, amounts can be typed with a comma before the decimals: 12,50 or 1.234,56.
 - Sync: the notice after a choice names a conversation, the place of a tile and a saved insight that go.
@@ -145,6 +146,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Reports also know the Spanish words for interest.
+- Budgets says what was changed for one time only, next to a plan for all the income.
+- "Can we afford it?" and Goals count the interest of a card once when a goal pays the card off.
+- Goals names the same last month for a loan as Budgets once this month's bill is paid.
+- Two bills joined to the two sides of one transfer no longer raise a warning.
+- "next friday" is the Friday of the week after this one, by the first day of your week.
+- Pay on the 15th and the last day is found as twice a month, and no longer as every two weeks.
+- When a statement has amounts without a sign, the oldest line is asked about and not guessed.
+- A printed statement that writes the day first gets its own year.
 - Duplicates opens at its top. Search finds "Start over or erase".
 - Imports names no AI service while there is none.
 - "Take this import back" says what there is to take back, or why it cannot be.

@@ -4,6 +4,19 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, days, directions and debt goals
+
+The month in which a debt goal ends was worked out in two places. `goalplan.Ahead` began with what is still asked for
+this month, `Saver` with the next payment, so that trials match Debt. A trial now says that it is one (`Goal.Try`), and
+the saved plan begins with what it asks for.
+
+What a goal pays on a debt has the interest in it, which is spending already. It came back for loans and not for cards,
+because the bank charges those and only the words of an entry say that it is interest. Capping it by today's balance
+was wrong: the goal takes over all later interest, so all of the usual interest comes back.
+
+"Your plan" stays the amounts of every month. What was changed once is a line of its own (`Page.Once`), the figure that
+the warning about late income used already.
+
 ## 2026-12-28: round 8, completeness and links
 
 A crawler opened every link of the sample as owner, as somebody who may only look, without a household, without an
