@@ -358,23 +358,42 @@ func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Dr
 	if !paired {
 		return kernel.Put(tx, kernel.Transactions, next)
 	}
-	size := *d.Amount
-	if other.Amount.Currency != prior.Amount.Currency {
+	switch {
+	case other.Amount.Currency != prior.Amount.Currency:
 		if d.Received == nil || !d.Received.IsPositive() || d.Received.Currency != other.Amount.Currency {
 			return problem("received", ProblemReceived)
 		}
-		size = *d.Received
+		other.Amount = b.alike(other, *d.Received)
+	case b.alike(prior, *d.Amount) != prior.Amount:
+		other.Amount = b.alike(other, *d.Amount)
 	}
-	other.Amount = b.alike(other, size)
-	other.Date, other.Note, other.ExcludeFromReports = next.Date, next.Note, next.ExcludeFromReports
-	other.SetOwners(next.Owners())
-	if d.Cleared != prior.Cleared {
-		other = cleared(other, d.Cleared, tx.Now())
-	}
+	other = follow(other, prior, next, tx.Now())
 	if err := kernel.Put(tx, kernel.Transactions, next); err != nil {
 		return err
 	}
 	return kernel.Put(tx, kernel.Transactions, other)
+}
+
+// follow gives the other side of a transfer what a command changed on this one. Each side can come from a
+// bank of its own, with its own day, note, people and marks, so what nobody changed here stays there. Every
+// command that saves one side of a transfer goes through it.
+func follow(other, prior, next domain.Transaction, now time.Time) domain.Transaction {
+	if !dateutil.CalendarDayUTC(prior.Date).Equal(dateutil.CalendarDayUTC(next.Date)) {
+		other.Date = next.Date
+	}
+	if strings.TrimSpace(prior.Note) != strings.TrimSpace(next.Note) {
+		other.Note = next.Note
+	}
+	if prior.ExcludeFromReports != next.ExcludeFromReports {
+		other.ExcludeFromReports = next.ExcludeFromReports
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(prior.Owners())), slices.Sorted(slices.Values(next.Owners()))) {
+		other.SetOwners(next.Owners())
+	}
+	if prior.Cleared != next.Cleared {
+		other = cleared(other, next.Cleared, now)
+	}
+	return other
 }
 
 // alike returns an amount with the direction that a side of a transfer has.

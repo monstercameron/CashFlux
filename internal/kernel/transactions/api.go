@@ -74,9 +74,9 @@ type API interface {
 	// the direction that were typed: a line that could mean two things is refused with what Reading.Problem
 	// says, and one that needs a category like a draft in Add.
 	AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
-	// Edit replaces the details of a transaction. For a transfer, amount, day and note change on
-	// both sides in one commit, cleared changes on the other side only when the person changed it,
-	// and payee, category and ComesIn are ignored. The parts of
+	// Edit replaces the details of a transaction. For a transfer, amount, day, note, people, cleared and
+	// left out go over to the other side in the same commit, each only when it differs from what this side
+	// had: two banks can give one transfer two days. Payee, category and ComesIn are ignored. The parts of
 	// a split keep their shares when the amount changes, and add up to the new amount. When the
 	// transaction was matched with a statement and its amount, day or account changes, the area of
 	// accounts opens the match again and says so with accounts.NoticeReopened. A payment without a

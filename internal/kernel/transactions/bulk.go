@@ -72,6 +72,39 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 	return lookedAt(t), ""
 }
 
+// followed returns the other sides of changed transfers that were not chosen themselves, as follow leaves them.
+func (b *books) followed(rows []domain.Transaction, all []changed, now time.Time) ([]changed, error) {
+	chosen := map[string]bool{}
+	for _, t := range rows {
+		chosen[t.ID] = true
+	}
+	var out []changed
+	for _, one := range all {
+		other, ok, err := b.otherSide(one.before.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok && !chosen[other.ID] {
+			out = append(out, changed{before: other, after: follow(other, one.before, one.after, now)})
+		}
+	}
+	return out, nil
+}
+
+// saveBoth stores changed transactions, and what goes over to the other sides of the transfers among them.
+func (b *books) saveBoth(tx *kernel.Tx, rows []domain.Transaction, all []changed) error {
+	others, err := b.followed(rows, all, tx.Now())
+	if err != nil {
+		return err
+	}
+	for _, one := range slices.Concat(all, others) {
+		if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c changed) differs() bool {
 	x, y := c.before, c.after
 	return x.CategoryID != y.CategoryID || c.lostParts || x.Cleared != y.Cleared || x.ExcludeFromReports != y.ExcludeFromReports ||
@@ -110,16 +143,13 @@ func (s service) PreviewChange(ctx context.Context, change Change) (ChangePrevie
 				out.Matched++
 			}
 		}
-		if change.Cleared != nil && !*change.Cleared {
-			others := Change{Cleared: change.Cleared}
-			all, err := b.withSides(rows)
-			if err != nil {
-				return ChangePreview{}, err
-			}
-			for _, one := range b.apply(others, all[len(rows):], b.now) {
-				if one.before.Cleared && !one.after.Cleared && b.matched(one.before) {
-					out.Matched++
-				}
+		others, err := b.followed(rows, b.apply(change, rows, b.now), b.now)
+		if err != nil {
+			return ChangePreview{}, err
+		}
+		for _, one := range others {
+			if one.before.Cleared && !one.after.Cleared && b.matched(one.before) {
+				out.Matched++
 			}
 		}
 		return out, nil
@@ -142,24 +172,14 @@ func (s service) Change(ctx context.Context, change Change) (kernel.Receipt, err
 		if err := b.checkChange(change); err != nil {
 			return err
 		}
-		skipped := 0
-		for _, one := range b.apply(change, rows, tx.Now()) {
+		skipped, all := 0, b.apply(change, rows, tx.Now())
+		for _, one := range all {
 			if one.skipped != "" {
 				skipped++
 			}
-			if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
-				return err
-			}
 		}
-		others := Change{MemberIDs: change.MemberIDs, Cleared: change.Cleared, LeftOut: change.LeftOut}
-		all, err := b.withSides(rows)
-		if err != nil {
+		if err := b.saveBoth(tx, rows, all); err != nil {
 			return err
-		}
-		for _, one := range b.apply(others, all[len(rows):], tx.Now()) {
-			if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
-				return err
-			}
 		}
 		if skipped > 0 {
 			tx.Notify(NoticeSkipped, skipped)
@@ -188,16 +208,7 @@ func (s service) SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) 
 		if err != nil {
 			return err
 		}
-		all, err := b.withSides(rows)
-		if err != nil {
-			return err
-		}
-		for _, one := range b.apply(Change{LeftOut: &leftOut}, all, tx.Now()) {
-			if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
-				return err
-			}
-		}
-		return nil
+		return b.saveBoth(tx, rows, b.apply(Change{LeftOut: &leftOut}, rows, tx.Now()))
 	})
 }
 
