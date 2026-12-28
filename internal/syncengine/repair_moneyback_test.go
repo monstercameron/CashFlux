@@ -92,3 +92,22 @@ func TestRepairingMoneyBack(t *testing.T) {
 		t.Errorf("what is right: %+v, %v", changes, err)
 	}
 }
+
+// Extra is a category for spending by now, so money back gets it again. The store has to be changed for that as well, not
+// only what reading it shows.
+func TestRepairingMoneyBackGivesItsCategoryBack(t *testing.T) {
+	ds := withPay(domain.KindExpense, "", true)
+	ds.KV = map[string]string{moneyback.Key("pay"): `{"category":"extra"}`}
+	raw := raw2JSON(t, ds)
+	read, err := store.Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := moneyBackAsStored(raw, &read); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := repairMoneyBack(&read)
+	if err != nil || len(changes) != 4 || read.Transactions[0].CategoryID != "extra" || len(read.KV) != 0 {
+		t.Errorf("%d changes, %v; %+v, %q", len(changes), err, read.Transactions, read.KV)
+	}
+}

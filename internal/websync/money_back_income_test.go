@@ -11,7 +11,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 )
@@ -77,5 +79,45 @@ func TestSyncPutsNoMoneyBackUnderIncome(t *testing.T) {
 		reviewSettleAll(ctx, a, b)
 		assertReviewSame(t, a, b)
 		check("extra")
+	})
+}
+
+// A payment came in under Extra, a category for income. One device marks it as money back, so the category is put aside,
+// while another one makes Extra a category for spending. After the sync the payment is under Extra on both, at once and
+// not only when the app is opened again.
+func TestSyncGivesMoneyBackItsCategory(t *testing.T) {
+	homeStory(t, "moneyback", 2, func(r *homeRun) {
+		r.must(0, "add a category", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			return h.Categories.Add(ctx, categories.Draft{ID: "extra", Name: "Extra", Kind: categories.Income})
+		})
+		r.must(0, "a payment comes in", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			return h.Transactions.Add(ctx, transactions.Draft{ID: "pay", Amount: homeAmount(100_00, "USD"), ComesIn: true, Payee: "Shop", CategoryID: "extra", AccountID: "chk", Day: reviewDay(0)})
+		})
+		r.meet()
+		r.mark()
+		r.must(1, "mark it as money back", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			refs, err := h.Transactions.Refs(ctx, []string{"pay"})
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			return h.Transactions.SetMoneyBack(ctx, refs[0], true)
+		})
+		r.must(0, "make the category one for spending", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			form, err := h.Categories.Form(ctx, "extra", "")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			form.Draft.Kind = categories.Spending
+			return h.Categories.Edit(ctx, form.Draft)
+		})
+		r.meet()
+		for i, dev := range r.devs {
+			paid, err := kernel.Query(r.ctx, dev.host.Kernel, func(q kernel.Reader) (domain.Transaction, error) {
+				return kernel.Require(q, kernel.Transactions, "pay")
+			})
+			if err != nil || !paid.MoneyBack || paid.CategoryID != "extra" {
+				t.Errorf("device %d: money back %v under %q, %v", i, paid.MoneyBack, paid.CategoryID, err)
+			}
+		}
 	})
 }

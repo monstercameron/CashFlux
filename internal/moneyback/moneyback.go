@@ -13,6 +13,7 @@
 package moneyback
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -24,6 +25,10 @@ const keyPrefix = "cashflux:money-back:"
 
 // Key is the name of the value with the Aside of a payment.
 func Key(transactionID string) string { return keyPrefix + transactionID }
+
+// Kept reports whether the text of a stored household has an Aside of any payment. It is much quicker than
+// reading the household.
+func Kept(household []byte) bool { return bytes.Contains(household, []byte(keyPrefix)) }
 
 // Aside are the categories that were taken off a payment, or off the lines of its split. A line that kept
 // its own is "".

@@ -73,10 +73,11 @@ func changeOf(table, id string, before, after any) (store.RecordChange, error) {
 }
 
 // moneyBackAsStored puts back what reading a household mended in its money back, so that repairMoneyBack
-// finds it and the stored records are changed as well. raw is the household as it is stored.
+// finds it and the stored records are changed as well. raw is the household as it is stored. A payment that got its
+// category back has nothing put aside any more, so only raw says that there was something.
 func moneyBackAsStored(raw []byte, ds *store.Dataset) error {
-	mended := func(t domain.Transaction) bool { return t.IsMoneyBack() && ds.KV[moneyback.Key(t.ID)] != "" }
-	if !slices.ContainsFunc(ds.Transactions, mended) {
+	aside := func(t domain.Transaction) bool { return t.IsMoneyBack() && ds.KV[moneyback.Key(t.ID)] != "" }
+	if !moneyback.Kept(raw) && !slices.ContainsFunc(ds.Transactions, aside) {
 		return nil
 	}
 	var stored struct {
@@ -94,7 +95,7 @@ func moneyBackAsStored(raw []byte, ds *store.Dataset) error {
 	}
 	for i, t := range ds.Transactions {
 		before, ok := was[t.ID]
-		if !ok || !mended(t) || moneyback.Same(before, t) {
+		if !ok || !t.IsMoneyBack() || moneyback.Same(before, t) {
 			continue
 		}
 		ds.Transactions[i].CategoryID, ds.Transactions[i].Splits = before.CategoryID, before.Splits
