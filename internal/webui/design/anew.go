@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -117,11 +118,15 @@ func newStaying() *staying {
 func (k *staying) inner(ctx context.Context) *staying { return remember(ctx, k, "anew", newStaying) }
 
 // remember returns the part of that name in the drawing before, or a new one. A part that is left while
-// what is around it stays is forgotten: a form that somebody gives up and opens again begins anew.
+// what is around it stays is forgotten: a form that somebody gives up and opens again begins anew. What was never on
+// the page was not left. A browser draws a part as one piece of HTML first, and where that cannot be it throws the
+// drawing away and draws the part again, which then has to find what the first one found.
 func remember[P any](ctx context.Context, k *staying, name string, make func() P) P {
 	if k == nil {
 		return make()
 	}
+	var shown atomic.Bool
+	rx.AfterCommit(ctx, func() { shown.Store(true) })
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	turn, key := k.turn, name+" "+strconv.Itoa(k.drawn[name])
@@ -129,9 +134,12 @@ func remember[P any](ctx context.Context, k *staying, name string, make func() P
 	rx.OnCleanup(ctx, func() {
 		k.mu.Lock()
 		defer k.mu.Unlock()
-		if k.turn == turn {
+		if k.turn != turn {
+			return
+		}
+		k.drawn[name]--
+		if shown.Load() {
 			delete(k.parts, key)
-			k.drawn[name]--
 		}
 	})
 	if part, ok := k.parts[key].(P); ok {
