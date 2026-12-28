@@ -124,17 +124,13 @@ func (l *line) numberAt(i int, word string) (number, bool) {
 
 // isMoney reports whether what is written on a number is a currency, and not a unit such as kg.
 func (l *line) isMoney(mark string) bool {
-	return currency.IsSign(mark) || l.names(mark) && (!wordy[strings.ToLower(mark)] || mark == strings.ToUpper(mark))
+	return currency.IsSign(mark) || l.names(mark) && (!currency.IsWordCode(mark) || mark == strings.ToUpper(mark))
 }
 
 // names reports whether a word can name a currency: a known one, or the code of an account from old data.
 func (l *line) names(word string) bool {
 	return len(currency.Meant(word)) > 0 || slices.Contains(l.home.Codes, strings.ToUpper(word))
 }
-
-// wordy are codes of currencies that are words or short names as well. They count in capitals only, and
-// only beside a number.
-var wordy = set("all ang bam bob cop cup dop gel lak mad mop mur pen ron sos top try")
 
 // in are the words that a currency at the end can follow, and joins those between an amount and a shop.
 var (
@@ -152,7 +148,7 @@ func set(words string) map[string]bool {
 }
 
 // markAt returns what names a currency at a word that is no number. Anywhere in the line that is a sign or a
-// code. A word such as "euros" counts beside a number, after "in" and at the end.
+// code; one that is a word as well only in capitals and beside a number. A word such as "euros" counts beside a number, after "in" and at the end.
 func (l *line) markAt(i int) string {
 	bare := func(i int) string { return strings.Trim(l.words[i], ".()"+after) }
 	word, last := bare(i), i == len(l.words)-1
@@ -174,7 +170,7 @@ func (l *line) markAt(i int) string {
 	case !l.names(word):
 		return ""
 	case currency.Valid(code) || slices.Contains(l.home.Codes, code):
-		if wordy[strings.ToLower(word)] && (word != strings.ToUpper(word) || !behind && !before) {
+		if currency.IsWordCode(word) && (word != strings.ToUpper(word) || !behind && !before) {
 			return ""
 		}
 		return word

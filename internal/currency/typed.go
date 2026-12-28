@@ -5,6 +5,7 @@ package currency
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -156,4 +157,57 @@ func (u Units) ReadTyped(text, code string) (int64, error) {
 func IsSign(mark string) bool {
 	return mark != "" && !strings.ContainsFunc(mark, func(r rune) bool { return !unicode.Is(unicode.Sc, r) && !unicode.IsUpper(r) }) &&
 		strings.ContainsFunc(mark, func(r rune) bool { return unicode.Is(unicode.Sc, r) })
+}
+
+// wordCodes are codes of currencies that are words or short names as well, in small letters.
+var wordCodes = []string{"all", "ang", "bam", "bob", "cop", "cup", "dop", "gel", "lak", "mad", "mop", "mur", "pen", "ron", "sos", "top", "try"}
+
+// IsWordCode reports whether a code is a word as well, as in "20 try thai" and "TOP 5".
+func IsWordCode(code string) bool { return slices.Contains(wordCodes, strings.ToLower(code)) }
+
+// beside finds a sign or a code next to a number.
+var beside = regexp.MustCompile(`([A-Z]{0,3}\p{Sc}|\b[A-Z]{3})[ \x{00a0}]?[-\x{2212}]?[0-9]|[0-9][ \x{00a0}]?(\p{Sc}|[A-Z]{3}\b)`)
+
+// Marks returns the signs and codes that stand beside the numbers of a text that nobody typed for this app,
+// such as a statement or a receipt, each once and in their order. Words are left out.
+func Marks(text string) []string {
+	var out []string
+	for _, found := range beside.FindAllStringSubmatch(text, -1) {
+		mark := found[1] + found[2]
+		if !IsSign(mark) && (!Valid(mark) || IsWordCode(mark)) || slices.Contains(out, mark) {
+			continue
+		}
+		out = append(out, mark)
+	}
+	return out
+}
+
+// Named returns the currency that a sign or a code stands for when nothing else is known: "£" for British
+// pounds. It is empty for a sign that this package does not know.
+func Named(mark string) string {
+	meant := Meant(mark)
+	for _, code := range meant {
+		if strings.EqualFold(Symbol(code), mark) {
+			return code
+		}
+	}
+	if len(meant) == 0 {
+		return ""
+	}
+	return meant[0]
+}
+
+// Of returns the currency of the amounts in such a text: usual when no amount names one or when one of them can be
+// in it, as "$" can be for Canadian dollars, and otherwise the first one that is named.
+func Of(text, usual string) string {
+	marks := Marks(text)
+	if len(marks) == 0 || slices.ContainsFunc(marks, func(mark string) bool { return Fits(mark, usual) }) {
+		return usual
+	}
+	for _, mark := range marks {
+		if code := Named(mark); code != "" {
+			return code
+		}
+	}
+	return usual
 }

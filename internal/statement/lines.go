@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/amountmath"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 )
 
@@ -70,7 +71,9 @@ type Line struct {
 	Balance            int64
 	HasBalance         bool
 	Currency, Category string
-	Flaw               Flaw
+	// Mark is the sign or code of a currency that is written on the amount itself, or empty.
+	Mark string
+	Flaw Flaw
 }
 
 // Settle finds out how a table is to be read, and what it leaves open.
@@ -245,6 +248,11 @@ func (r reader) line(source SourceLine) Line {
 	var dayErr error
 	line.Day, dayErr = readDay(at(cells, l.Day), r.Order, r.day)
 	line.Amount, line.HasAmount = r.amount(cells)
+	for _, column := range []int{l.Amount, l.Out, l.In} {
+		if marks := currency.Marks(at(cells, column)); line.Mark == "" && len(marks) > 0 {
+			line.Mark = marks[0]
+		}
+	}
 	line.Balance, line.HasBalance = r.value(at(cells, l.Balance))
 	switch {
 	case len(cells) <= l.Day || len(cells) <= max(l.Amount, min(l.Out, l.In)):

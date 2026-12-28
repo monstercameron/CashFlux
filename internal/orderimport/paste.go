@@ -117,10 +117,10 @@ func isItemLine(line string) bool {
 	return len([]rune(line)) >= 8
 }
 
-// splitNamePrice separates a trailing "$x.xx" price off a product-title line.
+// splitNamePrice separates a trailing "$x.xx" or "€x.xx" price off a product-title line.
 // When no price is present the whole line is the name and unit is 0.
 func splitNamePrice(line, code string, units currency.Units) (name string, unit int64) {
-	if i := strings.LastIndex(line, "$"); i > 0 {
+	if i := strings.LastIndexAny(line, "$€£¥"); i > 0 {
 		if v, ok := readAmount(line[i:], code, units); ok {
 			return strings.TrimSpace(strings.TrimRight(line[:i], " -\t")), v
 		}

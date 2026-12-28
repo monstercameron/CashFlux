@@ -51,6 +51,20 @@ func TestMeant(t *testing.T) {
 	}
 }
 
+func TestCurrencyOfAText(t *testing.T) {
+	for text, want := range map[string]string{
+		"Milk 2.50\nTOTAL 2.50": "USD", "Milk €2.50\nTOTAL €2.50": "EUR", "Milk 2,50 €": "EUR", "TOTAL EUR 12.50": "EUR", "£12.50": "GBP", "¥1200": "JPY", "$12.50 card, €11.20": "USD",
+		"CA$5": "CAD", "TOP 5 songs, TRY 2": "USD", "SKU ABC 123": "USD", "1.200 CHF": "CHF", "−$3": "USD", "₿3": "USD", "Room 5 EUROPA": "USD",
+	} {
+		if got := Of(text, "USD"); got != want {
+			t.Errorf("%q is in %s, want %s", text, got, want)
+		}
+	}
+	if got := Of("Coffee $4.50", "CAD"); got != "CAD" {
+		t.Errorf("a dollar sign in Canada is %s", got)
+	}
+}
+
 func TestReadTyped(t *testing.T) {
 	for _, c := range []struct {
 		text, code string

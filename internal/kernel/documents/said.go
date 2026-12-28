@@ -92,6 +92,8 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 				read.Flaw = l.Bad
 			case known && currency.Valid(read.Currency) && read.Currency != account.Currency:
 				read.Flaw = badCurrency
+			case known && read.Mark != "" && !currency.Fits(read.Mark, account.Currency):
+				read.Currency, read.Flaw = cmp.Or(currency.Named(read.Mark), read.Mark), badCurrency
 			case read.Amount == 0:
 				read.Flaw = statement.BadAmount
 			}

@@ -109,6 +109,10 @@ func TestChangesThatMakeNoSense(t *testing.T) {
 		call("add_task", `{"title":"The only one"}`), call("add_task", `{"title":"The only one"}`),
 		call("add_task", `{"title":" "}`), call("add_task", `{"title":"x","day":"soon"}`), call("add_task", `{"title":"x","day":"1826-03-01"}`),
 		call("add_payment", `{"name":"Baker","amount":"0","day":"2026-03-17","account":"a1"}`),
+		// Money in another currency than the account is never recorded as that of the account.
+		call("add_payment", `{"name":"Baker","amount":"5000","currency":"JPY","day":"2026-03-17","account":"a1"}`),
+		call("add_income", `{"name":"Baker","amount":"€12","day":"2026-03-17","account":"a1"}`),
+		call("add_payment", `{"name":"Baker","amount":"12,50","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"1.999","day":"2026-03-17","account":"a1"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"a9"}`),
 		call("add_payment", `{"name":"Baker","amount":"5","day":"2026-03-17","account":"g1"}`),

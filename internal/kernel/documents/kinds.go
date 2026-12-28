@@ -33,7 +33,8 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 	pdf := bytes.HasPrefix(f.Data, []byte("%PDF"))
 	text := plainText(f.Data, pdf)
 	source, err := statement.OpenIn(f.Data, code, units)
-	if orders := ordersFrom(base, text, code, units); orders != nil && !pdf && f.TransactionID == "" {
+	bought := currency.Of(text, code)
+	if orders := ordersFrom(base, text, bought, units); orders != nil && !pdf && f.TransactionID == "" {
 		if len(orders.lines) > limits.Lines {
 			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
 		}
@@ -41,7 +42,7 @@ func split(f File, code string, units currency.Units) (parts []*imported, unread
 		holdOne([]*imported{orders}, f, false)
 		return []*imported{orders}, false, nil
 	}
-	receipt := receiptFrom(base, text, code, units)
+	receipt := receiptFrom(base, text, bought, units)
 	unclear := errors.Is(err, statement.ErrPicture) || errors.Is(err, statement.ErrKind)
 	switch {
 	case receipt != nil && (f.TransactionID != "" || unclear):
@@ -189,7 +190,7 @@ func (in *imported) readAs(r kernel.Reader, receipt bool, base string, units cur
 	}
 	var read *imported
 	if receipt {
-		read = receiptFrom(head{}, in.Text, base, units)
+		read = receiptFrom(head{}, in.Text, currency.Of(in.Text, base), units)
 	} else if source, err := statement.OpenTextIn(in.Text, base, units); err == nil {
 		read = byAccount(head{Kind: Statement}, source)[0]
 	}
