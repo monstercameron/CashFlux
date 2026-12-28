@@ -99,7 +99,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	entered := typedIn(ctx, fmt.Sprintf("%T", o.Initial))
 	versions := newConflict(ctx, o, entered)
 	e := editor{
-		entered: entered, record: func() []plainField { return plainFields(versions.draft(o.Initial)) },
+		entered: entered, record: func() []plainField { return versions.draft(o.Initial) },
 		draft: draftFor(model, o.Equal), fields: func() []plainField {
 			drawn := o.Fields(model)
 			if o.Shown != nil {

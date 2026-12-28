@@ -104,15 +104,21 @@ func (c *conflict[T]) decided(ctx context.Context, before map[string]string, min
 }
 
 // texts are the values of a record as the form writes them.
-func (c *conflict[T]) texts(record T) map[string]string { return textsOf(plainFields(c.draft(record))) }
+func (c *conflict[T]) texts(record T) map[string]string { return textsOf(c.draft(record)) }
 
 // compare puts what the person's form says on top of the newest record. It returns the fields that
 // differ, and whether the other person changed one of them. Values are compared as the form
 // writes them.
 func (c *conflict[T]) compare(before map[string]string, mine, theirs T) (merged T, differs []difference, seen bool) {
 	model := validate.NewTypedFormEqual(context.Background(), theirs, c.Equal)
-	result := c.Fields(model)
-	my, their := c.draft(mine), c.draft(theirs)
+	result := plainFields(c.Fields(model))
+	differs, seen = mergeForms(result, before, c.draft(mine), c.draft(theirs))
+	return model.Peek(), differs, seen
+}
+
+// mergeForms writes my values into the fields of the newest record, and is the part of compare that is the same for every
+// kind of record.
+func mergeForms(result []plainField, before map[string]string, my, their []plainField) (differs []difference, seen bool) {
 	for i, field := range my {
 		if field.Binding.Value == nil {
 			continue
@@ -122,8 +128,8 @@ func (c *conflict[T]) compare(before map[string]string, mine, theirs T) (merged 
 			continue
 		}
 		differs = append(differs, difference{name: field.Name, label: field.Label,
-			mine:   func(ctx context.Context) h.Node { return reading(ctx, plainOf(field)) },
-			theirs: func(ctx context.Context) h.Node { return reading(ctx, plainOf(their[i])) }})
+			mine:   func(ctx context.Context) h.Node { return reading(ctx, field) },
+			theirs: func(ctx context.Context) h.Node { return reading(ctx, their[i]) }})
 		seen = seen || before[field.Name] != their[i].Binding.Value.Peek()
 	}
 	// Twice, because an amount is read in the currency of the record, which may be a later field.
@@ -134,12 +140,12 @@ func (c *conflict[T]) compare(before map[string]string, mine, theirs T) (merged 
 			}
 		}
 	}
-	return model.Peek(), differs, seen
+	return differs, seen
 }
 
 // draft returns the fields of a form nobody sees, for reading a record the way the form does.
-func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
-	return c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal))
+func (c *conflict[T]) draft(record T) []plainField {
+	return plainFields(c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal)))
 }
 
 // ask waits for the answer. It is undecided when the form is gone, now or before there is one.
