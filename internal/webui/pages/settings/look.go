@@ -25,8 +25,23 @@ import (
 // menuDrawer chooses the pages of the menu.
 const menuDrawer = "menu"
 
-func (p *page) appearance(ctx context.Context) h.Node {
-	data, speech := design.Read(ctx, p.area.Appearance), design.Read(ctx, p.area.Calendar)
+// lookTopic is the look: what this browser has for itself, around what everyone in the household has. The
+// keys stand last, and only once there is what stands above them, which would push them off the window.
+func (p *page) lookTopic(ctx context.Context, missing *design.Data[absent]) h.Node {
+	data := design.Read(ctx, p.area.Appearance)
+	above := func(t *rx.Track) bool {
+		_, asked := missing.Get(t)
+		return asked && (data.Ready(t) || data.Err(t) != nil)
+	}
+	return h.Fragment(
+		p.mode(ctx),
+		orNotYet(appearance, missing, func(ctx context.Context) h.Node { return p.appearance(ctx, data) })(ctx),
+		h.If(above, p.singleKeys),
+	)
+}
+
+func (p *page) appearance(ctx context.Context, data *design.Data[settings.Appearance]) h.Node {
+	speech := design.Read(ctx, p.area.Calendar)
 	top := section{viewOnly: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.CanEdit }}
 	return h.Fragment(
 		p.language(ctx, speech),

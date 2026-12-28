@@ -70,3 +70,14 @@ func TestAnswersFitTheRoomThatIsKept(t *testing.T) {
 		}
 	}
 }
+
+// The switch for single keys stood on the page before the look above it had been read, and then moved down by
+// more than a window.
+func TestTheKeysWaitForTheLookAboveThem(t *testing.T) {
+	api := &fake{API: slowParts{API: page.WholeExample()}, index: &settings.Page{}}
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=appearance", page.Page(api), page.Copy)
+	s.WaitFor("light or dark", has(s, "Light or dark"))
+	if has(s, "Single-key shortcuts")() {
+		t.Error("the switch for single keys is there before what stands above it")
+	}
+}
