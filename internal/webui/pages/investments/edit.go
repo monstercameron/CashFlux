@@ -193,16 +193,6 @@ func heldWorth(ctx context.Context, w investments.HeldWorth) string {
 	return exact(w.Amount) + " (" + note + ")"
 }
 
-// alwaysChoiceInput is design.ChoiceInput for a required field that always starts with a value:
-// when rendered as a select (>4 options) it omits the redundant "Choose one" placeholder.
-func alwaysChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options []kit.Option) widgets.FormField[T] {
-	if len(options) <= 4 {
-		return design.ChoiceInput(model, field, get, set, options)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, options
-	return design.TextInput(model, field, get, set)
-}
-
 func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investments.Form) []widgets.FormField[draft] {
 	isNew := form.Edit == nil
 	money2 := func(d draft) string { return currencyIn(form, d.Account) }
@@ -227,7 +217,7 @@ func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investm
 
 	var fields []widgets.FormField[draft]
 	if isNew || len(form.Accounts) > 1 {
-		fields = append(fields, alwaysChoiceInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accountOptions(form)))
+		fields = append(fields, design.ChosenInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accountOptions(form)))
 	}
 	fields = append(fields,
 		design.TextInput(m, with(field("ticker"), "ticker.help"), func(d draft) string { return d.Ticker }, func(d *draft, v string) { d.Ticker = v }),

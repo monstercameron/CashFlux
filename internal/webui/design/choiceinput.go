@@ -45,6 +45,15 @@ func ChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get f
 	return TextInput(model, choiceField(field, options), get, set)
 }
 
+// ChosenInput is ChoiceInput for a choice that always has a value. Its list does not offer "Choose one".
+func ChosenInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options []kit.Option) widgets.FormField[T] {
+	if len(options) <= fewOptions {
+		return ChoiceInput(model, field, get, set, options)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, options
+	return TextInput(model, field, get, set)
+}
+
 func choiceField(field widgets.Field, options []kit.Option) widgets.Field {
 	field.Kind, field.Options = widgets.FieldRadio, options
 	grouped := slices.ContainsFunc(options, func(o kit.Option) bool { return !o.Group.Zero() })

@@ -76,16 +76,6 @@ func (p *page) filledIn(draft costDraft, people []household.Who, currencies []st
 	return draft
 }
 
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput(m costModel, field widgets.Field, get func(costDraft) string, set func(*costDraft, string), opts []kit.Option) costField {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
-}
-
 func (p *page) costFields(ctx context.Context, form household.CostForm) func(costModel) []costField {
 	people := make([]kit.Option, len(form.People))
 	for i, person := range form.People {
@@ -153,7 +143,7 @@ func detailFields(m costModel, currencies []string) []costField {
 	for i, code := range currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 	}
-	return append(out, alwaysChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
+	return append(out, design.ChosenInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
 		func(d costDraft) string { return d.Currency }, func(d *costDraft, v string) { d.Currency = v }, options))
 }
 

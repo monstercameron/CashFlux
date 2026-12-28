@@ -26,16 +26,6 @@ const mainCurrency = "/settings?view=currencies&open=base&back=setup"
 // currencyField asks which currency the household counts in, as a part of what is entered first. The one
 // of the region is chosen already and is called a guess. The first day of the week comes with it: the
 // field says which one it is, and the settings change it.
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
-}
-
 func currencyField[T any](ctx context.Context, m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
@@ -49,7 +39,7 @@ func currencyField[T any](ctx context.Context, m *validate.TypedForm[T], page se
 		Name: "currency", Label: kit.Msg("web.setup.currency"), Help: kit.Msg(help + string(page.WeekStart)), Required: true,
 	}
 	if page.Currency != "" {
-		return alwaysChoiceInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
+		return design.ChosenInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
 	}
 	return design.ChoiceInput(m, field, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
 }

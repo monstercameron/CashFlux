@@ -33,16 +33,6 @@ func startRules(form allocation.RulesForm) allocation.Rules {
 	return rules
 }
 
-// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
-// for five or more.
-func alwaysChoiceInput(m *validate.TypedForm[allocation.Rules], field widgets.Field, get func(allocation.Rules) string, set func(*allocation.Rules, string), opts []kit.Option) widgets.FormField[allocation.Rules] {
-	if len(opts) <= 4 {
-		return design.ChoiceInput(m, field, get, set, opts)
-	}
-	field.Kind, field.Options = widgets.FieldSelect, opts
-	return design.TextInput(m, field, get, set)
-}
-
 // weightFields say how much each thing counts, while "Your own mix" is chosen.
 func weightFields(ctx context.Context, model *validate.TypedForm[allocation.Rules]) []widgets.FormField[allocation.Rules] {
 	var fields []widgets.FormField[allocation.Rules]
@@ -66,7 +56,7 @@ func weightFields(ctx context.Context, model *validate.TypedForm[allocation.Rule
 		for i, weight := range weights {
 			options[i] = kit.Option{Value: strconv.Itoa(weight), Label: kit.Lit(counts(ctx, weight))}
 		}
-		fields = append(fields, alwaysChoiceInput(model, widgets.Field{
+		fields = append(fields, design.ChosenInput(model, widgets.Field{
 			Name: "weights." + string(criterion.by), Label: kit.Msg("web.allocate.by." + string(criterion.by)),
 			Hidden: func(_ *rx.Track, values func(string) string) bool { return values("mixId") != "" },
 		}, get, func(r *allocation.Rules, text string) { *criterion.pick(&r.Weights), _ = strconv.Atoi(text) }, options))
@@ -104,7 +94,7 @@ func mixField(ctx context.Context, model *validate.TypedForm[allocation.Rules], 
 	for _, mix := range form.Mixes {
 		mixes = append(mixes, kit.Option{Value: mix.ID, Label: mixName(mix.ID, mix.Name)})
 	}
-	return alwaysChoiceInput(model, widgets.Field{Name: "mixId", Label: kit.Msg("web.allocate.rules.first"), Help: fits(ctx, form)},
+	return design.ChosenInput(model, widgets.Field{Name: "mixId", Label: kit.Msg("web.allocate.rules.first"), Help: fits(ctx, form)},
 		func(r allocation.Rules) string { return r.MixID }, func(r *allocation.Rules, id string) { r.MixID = id },
 		append(mixes, kit.Option{Label: mixName("", "")}))
 }

@@ -62,7 +62,7 @@ func sorting[T any](model *validate.TypedForm[T], at string, hidden func(*rx.Tra
 	return []widgets.FormField[T]{
 		design.ChoiceInput(model, widgets.Field{Name: at + "order", Label: kit.Msg("web.studio.field.order"), Hidden: hidden, Kind: widgets.FieldSelect}, order, setOrder,
 			append([]kit.Option{{Label: kit.Msg("web.studio.order.usual")}}, options("web.studio.order.", studio.Largest, studio.ByName, studio.Oldest)...)),
-		alwaysChoiceInput(model, widgets.Field{Name: at + "rows", Label: kit.Msg("web.studio.field.rows"), Hidden: hidden}, rows, setRows, numbers("web.studio.rows", list(&draft).Rows, 3, 5, 10)),
+		design.ChosenInput(model, widgets.Field{Name: at + "rows", Label: kit.Msg("web.studio.field.rows"), Hidden: hidden}, rows, setRows, numbers("web.studio.rows", list(&draft).Rows, 3, 5, 10)),
 	}
 }
 
@@ -96,7 +96,7 @@ func charting[T any](model *validate.TypedForm[T], at string, form studio.Form, 
 	field := func(name, label string, hidden func(*rx.Track, func(string) string) bool, options []kit.Option, read func(studio.ChartOf) string, write func(*studio.ChartOf, string)) widgets.FormField[T] {
 		get, set := partOf(chart, read, write)
 		if name == "over" {
-			return alwaysChoiceInput(model, widgets.Field{Name: at + name, Label: kit.Msg("web.studio.field." + label), Hidden: hidden}, get, set, options)
+			return design.ChosenInput(model, widgets.Field{Name: at + name, Label: kit.Msg("web.studio.field." + label), Hidden: hidden}, get, set, options)
 		}
 		return design.ChoiceInput(model, widgets.Field{Name: at + name, Label: kit.Msg("web.studio.field." + label), Hidden: hidden}, get, set, options)
 	}

@@ -411,3 +411,17 @@ func TestNumberInputNeverLeaksErrUnread(t *testing.T) {
 		t.Fatalf("raw errUnread leaked into UI: %q", s.Text())
 	}
 }
+
+func TestAChoiceThatAlwaysHasAValueOffersNoEmptyLine(t *testing.T) {
+	same := func(a, b record) bool { return reflect.DeepEqual(a, b) }
+	chosen := func(names ...string) widgets.Field {
+		m := validate.NewTypedFormEqual(context.Background(), record{Kind: "cash"}, same)
+		return design.ChosenInput(m, field("kind", "Kind"), func(r record) string { return r.Kind }, func(r *record, v string) { r.Kind = v }, options(names...)).Field
+	}
+	if few := chosen("Cash", "Card", "Loan", "Car"); few.Kind != widgets.FieldRadio || len(few.Options) != 4 {
+		t.Errorf("four choices are no buttons: %v with %d options", few.Kind, len(few.Options))
+	}
+	if many := chosen("Cash", "Card", "Loan", "Car", "House"); many.Kind != widgets.FieldSelect || len(many.Options) != 5 || !many.Placeholder.Zero() {
+		t.Errorf("five choices are no list without an empty line: %v with %d options", many.Kind, len(many.Options))
+	}
+}
