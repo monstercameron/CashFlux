@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Which way the money went in a bank file
+
+The direction of money was guessed in three places; it is one reading now, with the balances of the file as proof, and it is tried on 33 files in the shapes of 29 banks and card companies. A word that the app does not know leads to one question for each word, instead of one wrong answer for all lines. A line that the bank called off needed a key of its own: with the usual one, a payment that was declined and tried again on the same day was taken for known in the next file. A TLA+ model shows both ways to get it wrong. A sweep over finished months found that "the time before" had two meanings in Studio; it has one for finished months now, and the running month follows.
+
 ## 2026-12-28: Groups in the menu, and two more people in a round
 
 The menu got a sixth group. The trap was the arranged menus: they store each page under its group, and the code that completes them marked a page as placed before it looked whether the group is the right one, so a moved page would have gone. Pages move first now, with what a person said about them. The gate found that the shell read the list of groups past the kernel; the group for people's own pages is part of that list now, and a special case went away. One text was both the name of the group "setup" and of the page; they are apart.

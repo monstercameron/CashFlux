@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The review of an import says how much comes in and how much goes out.
 - A step can be made a to-do of its own from its menu.
 - Net worth can show one person.
 - An import says what it could not read, such as a sheet without payments or a scanned page.
@@ -132,6 +133,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A list of holdings shows every detail that it changes, and "Cash" or "Margin" under "Type" no longer turns shares into cash.
+- Saving a transfer changes on the other side only what you changed; its day, note, people and "left out of reports" stay.
+- Studio: a figure of a finished month counts a refund that came later, as Reports does, and the figures for the time before cover the whole month before.
+- "Page 1 of 1" and days alone in a PDF are no payments and no question.
+- A fee in a column of its own is part of what left the account.
+- A payment that the bank declined, reverted or cancelled is left out of an import, with the bank's word, and can still be added.
+- A bank file says itself which way its money went: two columns with any habit of signs, words such as "Af" and "Bij", a sign, or a section such as "Deposits". Balances in the file prove it, and the app asks about each word that it does not know.
 - Activity says the right balance of a loan before an older payment is undone. It left out the interest that is booked again.
 - A page that moves to another group of the menu stays in a menu that somebody arranged, hidden or a favorite as before. It would have been missing.
 - Two devices that book the same bills on different days, around midnight or in two time zones, no longer ask a question, and no booking is lost.
