@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Garbage in, second half
+A check refuses only what is new; what is already there is left out of sums and named. An attempt to mark impossible amounts was taken back,
+because a too large amount must never become a figure. Checking ids in the kernel showed that five tests had marked bills that do not exist.
+The tests of the admin client went on with a sign-in that ends when somebody becomes an owner; they sign in again now. Lesson from both: run
+the tests of everything that depends on a change, `websync` and `adminclient` included, before pushing.
+
 ## 2026-12-28: Accounts, pass 1, look and language
 Fifteen repairs. Names from people go into sentences with `design.Named`, which sets names from right to left apart; other pages follow. Making
 the letters of `html` bigger with CSS is no test of large text, because the rules hang on a media query: use the text size in Settings.
