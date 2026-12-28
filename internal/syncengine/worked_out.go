@@ -207,7 +207,7 @@ func goalMoneyOf(fields map[string]json.RawMessage) (goalMoney, bool) {
 }
 
 // withoutWorkedOut returns entries without the records that the app worked out in them, and these records by the
-// id of the entry. booked are payments that both sides booked. The entries that were given stay as they are.
+// id of the entry. booked is what both sides booked and gives way here. The entries that were given stay as they are.
 func withoutWorkedOut(entries []auditlog.Entry, booked map[RecordKey]bool) ([]auditlog.Entry, map[string]map[RecordKey]workedOut) {
 	out, of := slices.Clone(entries), map[string]map[RecordKey]workedOut{}
 	for i, e := range out {
@@ -252,16 +252,16 @@ func settleWorkedOut(local, remote []store.RecordChange, colliding map[RecordKey
 	var mine, theirs map[RecordKey]workedOut
 	var here, there map[RecordKey]store.RecordChange
 	rewrite, skip := map[RecordKey]*store.RecordChange{}, map[RecordKey]bool{}
-	var booked map[RecordKey]bool
+	var booked bothSides
 	if len(colliding) > 0 {
 		booked = bookedInChanges(local, remote)
 	}
 	for _, k := range sortedRecordKeys(colliding) {
-		if k.Table != goalTable && !isBillMatch(k) && !booked[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
+		if k.Table != goalTable && !isBillMatch(k) && !booked.mine[k] && !booked.theirs[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
 			continue
 		}
 		if mine == nil {
-			mine, theirs, here, there = givingWay(local, booked), givingWay(remote, booked), lastChanges(local), lastChanges(remote)
+			mine, theirs, here, there = givingWay(local, booked.mine), givingWay(remote, booked.theirs), lastChanges(local), lastChanges(remote)
 		}
 		own, both := here[k]
 		switch {

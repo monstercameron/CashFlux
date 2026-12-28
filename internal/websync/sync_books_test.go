@@ -183,6 +183,9 @@ type books struct {
 	base    *appstate.App
 	start   bookEffect
 	effects map[string]bookEffect     // by entry
+	receipt map[string]kernel.Receipt // by entry
+	says    map[string]auditlog.Entry // the entries of the household that is checked
+	whole   map[string]auditlog.Entry // the entries as they were when they still had their values
 	seen    map[string]auditlog.Entry // every entry there ever was
 	bulk    map[string][]string       // the payments of every bulk change, by its tag
 	bulkAt  map[string]time.Time      // when that tag was last given
@@ -197,7 +200,7 @@ const bulkInPart = "bulk change in part"
 
 func newBooks(t *testing.T, base *appstate.App, ds store.Dataset) *books {
 	b := &books{
-		t: t, base: base, start: effectOfHousehold(ds), effects: map[string]bookEffect{}, seen: map[string]auditlog.Entry{},
+		t: t, base: base, start: effectOfHousehold(ds), effects: map[string]bookEffect{}, receipt: map[string]kernel.Receipt{}, whole: map[string]auditlog.Entry{}, seen: map[string]auditlog.Entry{},
 		bulk: map[string][]string{}, bulkAt: map[string]time.Time{}, server: map[string]bool{}, counts: map[string]map[string]bool{},
 		known: map[string]bool{}, names: map[recordRef]map[string]bool{}, failed: map[string]int{},
 	}
@@ -281,6 +284,7 @@ func (b *books) did(d *reviewDevice) {
 	for _, r := range d.rec.list {
 		if _, ok := b.effects[r.EntryID]; !ok && r.EntryID != "" {
 			b.effects[r.EntryID] = effectOfReceipt(b.t, r)
+			b.receipt[r.EntryID] = r
 			b.counts[d.devID][r.EntryID] = true
 		}
 	}
@@ -526,13 +530,71 @@ func (b *books) effect(id string) (bookEffect, bool) {
 		return b.repaired(e), true
 	}
 	effect, ours := b.effects[id]
+	if says, here := b.says[id]; ours && here {
+		effect = b.asItSays(says, effect)
+	}
 	return effect, ours
+}
+
+// asItSays is the effect of a command as its entry has it now. Two devices that book the same due dates of a bill each
+// did it, and in the history only one of the two commands did. The other one goes on from where that left the bill.
+func (b *books) asItSays(e auditlog.Entry, all bookEffect) bookEffect {
+	r := b.receipt[e.ID]
+	has := map[recordRef]auditlog.RecordChange{}
+	for _, c := range e.Changes {
+		has[recordRef{c.Table, c.ID}] = c
+	}
+	if e.Dropped { // after 90 days it only says which records it changed
+		for _, c := range b.whole[e.ID].Changes {
+			if now, there := has[recordRef{c.Table, c.ID}]; there && now.Before == c.Before {
+				has[recordRef{c.Table, c.ID}] = c
+			}
+		}
+	}
+	given, later := map[recordRef]bool{}, map[recordRef]auditlog.RecordChange{}
+	for _, c := range kernel.Describe(r.Changes) {
+		k := recordRef{c.Table, c.ID}
+		if says, there := has[k]; !there {
+			given[k] = true
+		} else if c.Table == "recurring" && says.Before != c.Before && !slices.ContainsFunc(says.Fields, func(f auditlog.FieldValues) bool { return f.Before == nil && f.After == nil }) {
+			later[k] = says
+		}
+	}
+	if len(given)+len(later) == 0 {
+		return all
+	}
+	r.Changes = slices.DeleteFunc(slices.Clone(r.Changes), func(c kernel.Change) bool { return given[recordRef{c.Table, c.ID}] })
+	for i, c := range r.Changes {
+		says, other := later[recordRef{c.Table, c.ID}]
+		if !other {
+			continue
+		}
+		var before map[string]json.RawMessage
+		if err := json.Unmarshal(c.Before, &before); err != nil {
+			b.t.Fatal(err)
+		}
+		for _, f := range says.Fields {
+			before[f.Key] = f.Before
+		}
+		raw, err := json.Marshal(before)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		r.Changes[i].Before = raw
+	}
+	return effectOfReceipt(b.t, r)
 }
 
 // check holds a device against the books: the money, each record and what cannot be true together.
 func (b *books) check(ctx context.Context, d *reviewDevice, when string, ds store.Dataset, clock time.Time) {
 	b.t.Helper()
 	b.read(ds)
+	b.says = make(map[string]auditlog.Entry, len(ds.AuditEntries))
+	for _, e := range ds.AuditEntries {
+		if b.says[e.ID] = e; !e.Dropped {
+			b.whole[e.ID] = e
+		}
+	}
 	counts := b.counts[d.devID]
 	want := bookEffect{accounts: maps.Clone(b.start.accounts), budgets: b.start.budgets, goals: b.start.goals}
 	open := chain{}
@@ -712,7 +774,7 @@ func (b *books) lost(was, now store.Dataset, clock time.Time) (must, may []audit
 			continue
 		}
 		may = append(may, e)
-		if !clearedByAge(e, clock) && touchesOther(e, a, z) && !sameUndoStays(e, before, now, undoneNow) {
+		if !clearedByAge(e, clock) && touchesOther(e, a, z) && !sameUndoStays(e, before, now, undoneNow) && !bookedByOthers(e, now, undoneNow) {
 			must = append(must, e)
 		}
 	}
@@ -756,6 +818,36 @@ func sameUndoStays(e auditlog.Entry, before map[string]auditlog.Entry, now store
 	}
 	return slices.ContainsFunc(now.AuditEntries, func(n auditlog.Entry) bool {
 		return len(n.Undoes) == 1 && !undoneNow[n.ID] && randomSameWork(e, n) && randomSameWork(of, have[n.Undoes[0]])
+	})
+}
+
+// bookedByOthers reports whether other commands say of every due date that this one booked that they booked it, in the
+// same way, and the bills go on no earlier than where it left them.
+func bookedByOthers(e auditlog.Entry, now store.Dataset, undoneNow map[string]bool) bool {
+	if e.Command != "recurring.postDue" {
+		return false
+	}
+	made, next := map[string]bool{}, map[string]time.Time{}
+	for _, n := range now.AuditEntries {
+		for _, c := range n.Changes {
+			if !undoneNow[n.ID] && c.Added() {
+				made[c.Table+c.ID+c.After] = true
+			}
+		}
+	}
+	for _, r := range now.Recurring {
+		next[r.ID] = r.NextDue
+	}
+	return !slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool {
+		switch {
+		case joinedList(c.ID):
+			return false
+		case c.Table == "recurring":
+			var left time.Time
+			at := slices.IndexFunc(c.Fields, func(f auditlog.FieldValues) bool { return f.Key == "nextDue" })
+			return at < 0 || json.Unmarshal(c.Fields[at].After, &left) != nil || next[c.ID].Before(left)
+		}
+		return !made[c.Table+c.ID+c.After]
 	})
 }
 

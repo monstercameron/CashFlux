@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -24,15 +25,37 @@ func BookingID(recurringID string, due time.Time) string {
 	return string(b)
 }
 
+// BookedPrefix is what every BookedKey begins with.
+const BookedPrefix = "recurring-occurrence:recurring:"
+
 // BookedKey is where the app remembers that it has booked a due date. It stays when the
 // transactions are edited or deleted, so the due date is never booked again.
 func BookedKey(recurringID string, due time.Time) string {
 	var buf [96]byte
-	b := append(buf[:0], "recurring-occurrence:recurring:"...)
+	b := append(buf[:0], BookedPrefix...)
 	b = strconv.AppendQuote(b, recurringID)
 	b = append(b, ':')
 	b = due.AppendFormat(b, dateutil.Layout)
 	return string(b)
+}
+
+// BookedOf returns the recurring item and the due date of a BookedKey, and false for another key.
+func BookedOf(key string) (recurringID string, due time.Time, ok bool) {
+	rest, ok := strings.CutPrefix(key, BookedPrefix)
+	if !ok {
+		return "", time.Time{}, false
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	day, ok := strings.CutPrefix(rest[len(quoted):], ":")
+	recurringID, err = strconv.Unquote(quoted)
+	if !ok || err != nil {
+		return "", time.Time{}, false
+	}
+	due, err = time.Parse(dateutil.Layout, day)
+	return recurringID, due, err == nil && BookedKey(recurringID, due) == key
 }
 
 // RecurringBill is what a recurring item is called among bills.

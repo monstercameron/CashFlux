@@ -259,13 +259,11 @@ func TestAPhoneFromADrawerPaysNoBillTwice(t *testing.T) {
 				}
 				if postsFirst {
 					r.post(devB)
-					r.combine(devB)
-				} else {
-					if r.combine(devB) {
-						r.t.Error("the phone was asked although nobody did anything on it")
-					}
-					r.post(devB)
 				}
+				if r.combine(devB) {
+					r.t.Error("the phone was asked although nobody did anything on it")
+				}
+				r.post(devB)
 				r.finish()
 				r.post(devA) // nothing is left to post for the weeks that were posted
 				r.finish()
@@ -278,10 +276,7 @@ func TestAPhoneFromADrawerPaysNoBillTwice(t *testing.T) {
 					}
 					want := weeks + 1
 					if !slices.ContainsFunc(ds.Recurring, func(b domain.Recurring) bool { return b.ID == "gym" }) {
-						want = 0 // the choice said that it drops the bill, and then its payments go with it
-						if !postsFirst {
-							r.t.Errorf("%s lost the gym bill", d.devID)
-						}
+						r.t.Errorf("%s lost the gym bill", d.devID)
 					}
 					if len(days) != want {
 						r.t.Errorf("%s has paid the gym on %d days, want %d", d.devID, len(days), want)

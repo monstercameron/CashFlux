@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalmath "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -665,7 +666,9 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	forgotten, err := forgetGivenWay(mergedDS, own, others)
+	// A command that was sent and that another device dropped since is sent again with the result.
+	unsent := onlyIn(mergedDS.AuditEntries, serverDS.AuditEntries)
+	forgotten, err := forgetGivenWay(mergedDS, own, others, unsent, serverDS.KV[bills.PaidKey])
 	if err != nil {
 		return nil, err
 	}

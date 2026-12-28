@@ -65,7 +65,7 @@ func carriedValues() []carried {
 		}},
 		{name: "cashflux:import-file:", table: "documents", plain: true},
 		{name: "cashflux:import-trail:", table: "documents", change: (*join).inTrail},
-		{name: bookedPrefix, table: "recurring", change: func(j *join, value any) (any, error) {
+		{name: bills.BookedPrefix, table: "recurring", change: func(j *join, value any) (any, error) {
 			rows, _ := value.([]any)
 			return value, j.rows(kernel.Transactions.Table(), rows)
 		}},
@@ -108,7 +108,7 @@ func (j *join) valueName(name string) (string, bool) {
 	rest := name[len(c.name):]
 	switch c.table {
 	case kernel.Recurring.Table():
-		item, day, ok := cutBooked(name)
+		item, day, ok := bills.BookedOf(name)
 		return bills.BookedKey(j.now(c.table, item), day), ok
 	case kernel.Workflows.Table():
 		for id := rest; id != ""; {

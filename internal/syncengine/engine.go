@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backoff"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
@@ -1108,10 +1109,11 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	var postRepaired []store.RecordChange
 	if len(rec.ApplyRecords) > 0 && slices.ContainsFunc(rec.ApplyRecords, mayNeedRepair) {
 		var repErr error
-		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units, unseen, allRemoteChanges(remoteBatches))
+		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units, unseen, allRemoteChanges(remoteBatches), localPending)
 		if repErr != nil {
 			return 0, repErr
 		}
+		postRepaired, rec.RewritePending = intoPending(postRepaired, localPending, rec.RewritePending)
 	}
 	if len(rec.RewritePending) > 0 {
 		outbox = e.applyOutboxRewrites(outbox, rec.RewritePending, head)
@@ -1150,7 +1152,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 
 // repairAfterReceiveLocked makes the records fit together again after changes of others were applied. own are the
 // changes of this device that the others did not know, and others theirs.
-func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units currency.Units, own, others []store.RecordChange) ([]store.RecordChange, error) {
+func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units currency.Units, own, others, unsent []store.RecordChange) ([]store.RecordChange, error) {
 	raw, err := e.local.ExportRedactedJSON()
 	if err != nil {
 		return nil, fmt.Errorf("export dataset for post-receive repair: %w", err)
@@ -1206,7 +1208,8 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		}
 		repaired = append(repaired, goalCh...)
 	}
-	forgotten, err := forgetGivenWay(&ds, did, theyDid)
+	waits, _ := parseAddedAudits(lastChanges(unsent))
+	forgotten, err := forgetGivenWay(&ds, did, theyDid, waits, theirPaidList(ds, own, others))
 	if err != nil {
 		return nil, err
 	}
@@ -1218,6 +1221,48 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, fmt.Errorf("apply post-receive repairs: %w", err)
 	}
 	return repaired, nil
+}
+
+// theirPaidList returns the list of what is paid as the others have it. ds is after both.
+func theirPaidList(ds store.Dataset, own, others []store.RecordChange) string {
+	k := RecordKey{Table: valueTable, ID: bills.PaidKey}
+	raw, changed := json.RawMessage(nil), false
+	if c, wrote := lastChanges(others)[k]; wrote {
+		raw, changed = c.After, true
+	} else if at := slices.IndexFunc(own, func(c store.RecordChange) bool { return c.Table == k.Table && c.ID == k.ID }); at >= 0 {
+		raw, changed = own[at].Before, true
+	}
+	if !changed {
+		return ds.KV[k.ID]
+	}
+	list, _ := rawToString(raw)
+	return list
+}
+
+// intoPending takes the changes out of repaired that only correct an entry of the history that this device has not
+// sent. It is sent as it is now, or not at all, and nobody else ever sees the first one.
+func intoPending(repaired, pending []store.RecordChange, rewrite map[RecordKey]*store.RecordChange) ([]store.RecordChange, map[RecordKey]*store.RecordChange) {
+	waits := lastChanges(pending)
+	rest := repaired[:0:0]
+	for _, c := range repaired {
+		k := RecordKey{Table: c.Table, ID: c.ID}
+		first, unsent := waits[k]
+		if next := rewrite[k]; next != nil { // an entry of this very meeting
+			first, unsent = *next, true
+		}
+		if k.Table != auditLogTable || !unsent || first.Before != nil {
+			rest = append(rest, c)
+			continue
+		}
+		if rewrite == nil {
+			rewrite = map[RecordKey]*store.RecordChange{}
+		}
+		rewrite[k] = nil
+		if c.After != nil {
+			rewrite[k] = &store.RecordChange{Table: k.Table, ID: k.ID, After: c.After}
+		}
+	}
+	return rest, rewrite
 }
 
 func logHasSnapshot(log []logEntry) bool {

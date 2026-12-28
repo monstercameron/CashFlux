@@ -93,8 +93,18 @@ func bookedByBoth(mine, theirs []auditlog.Entry, here, there func(id string) (js
 	return out
 }
 
-// bookedInChanges is bookedByBoth for changes that meet.
-func bookedInChanges(local, remote []store.RecordChange) map[RecordKey]bool {
+// madeByBoth returns the payments that both sides booked, from a file or because a bill was due.
+func madeByBoth(mine, theirs []auditlog.Entry, here, there func(id string) (json.RawMessage, error)) bothSides {
+	var out bothSides
+	for k := range bookedByBoth(mine, theirs, here, there) {
+		out.add(k, true, true)
+	}
+	out.addPostings(onlyIn(mine, theirs), onlyIn(theirs, mine))
+	return out
+}
+
+// bookedInChanges is madeByBoth for changes that meet.
+func bookedInChanges(local, remote []store.RecordChange) bothSides {
 	here, there := lastChanges(local), lastChanges(remote)
 	mine, _ := parseAddedAudits(here)
 	theirs, _ := parseAddedAudits(there)
@@ -103,11 +113,11 @@ func bookedInChanges(local, remote []store.RecordChange) map[RecordKey]bool {
 			return of[RecordKey{Table: transactionTable, ID: id}].After, nil
 		}
 	}
-	return bookedByBoth(mine, theirs, last(here), last(there))
+	return madeByBoth(mine, theirs, last(here), last(there))
 }
 
-// bookedInDatasets is bookedByBoth for two whole households.
-func bookedInDatasets(local, server store.Dataset) map[RecordKey]bool {
+// bookedInDatasets is madeByBoth for two whole households.
+func bookedInDatasets(local, server store.Dataset) bothSides {
 	last := func(ds store.Dataset) func(string) (json.RawMessage, error) {
 		var at map[string]int
 		return func(id string) (json.RawMessage, error) {
@@ -123,17 +133,18 @@ func bookedInDatasets(local, server store.Dataset) map[RecordKey]bool {
 			return nil, nil
 		}
 	}
-	return bookedByBoth(local.AuditEntries, server.AuditEntries, last(local), last(server))
+	return madeByBoth(local.AuditEntries, server.AuditEntries, last(local), last(server))
 }
 
-// givesWay is workedOutChanges with the payments that both sides booked.
+// givesWay is workedOutChanges with what both sides booked and gives way on the side of the entry.
 func givesWay(e auditlog.Entry, booked map[RecordKey]bool) map[RecordKey]workedOut {
 	out := workedOutChanges(e)
-	if e.Command != importCommand || len(e.Undoes) > 0 || len(booked) == 0 {
+	posts := postsBills(e)
+	if e.Command != importCommand && !posts || len(e.Undoes) > 0 || len(booked) == 0 {
 		return out
 	}
 	for _, c := range e.Changes {
-		if k := (RecordKey{Table: c.Table, ID: c.ID}); booked[k] && c.Added() {
+		if k := (RecordKey{Table: c.Table, ID: c.ID}); booked[k] && (c.Added() || posts && c.Table == recurringTable) {
 			if out == nil {
 				out = map[RecordKey]workedOut{}
 			}

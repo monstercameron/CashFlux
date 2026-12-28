@@ -29,7 +29,7 @@ func (j *join) readMade() error {
 	made := make(map[string]maker) // by the hash in the ids of a transfer
 	remember := func(id string, m maker) { made[transfer.RowID(id, "")] = m }
 	for name := range j.from.ds.KV {
-		if item, day, ok := cutBooked(name); ok {
+		if item, day, ok := bills.BookedOf(name); ok {
 			remember(bills.BookingID(item, day), j.booking(item, day))
 		}
 	}
@@ -320,23 +320,3 @@ func (j *join) needsNew(n *node) bool {
 	}
 	return false
 }
-
-// cutBooked reads the name of the value that says that the app has booked a due date.
-func cutBooked(name string) (item string, day time.Time, ok bool) {
-	rest, ok := strings.CutPrefix(name, bookedPrefix)
-	if !ok {
-		return "", day, false
-	}
-	quoted, err := strconv.QuotedPrefix(rest)
-	if err != nil {
-		return "", day, false
-	}
-	item, err = strconv.Unquote(quoted)
-	if err != nil {
-		return "", day, false
-	}
-	day, err = dateutil.ParseDate(strings.TrimPrefix(rest[len(quoted):], ":"))
-	return item, day, err == nil && bills.BookedKey(item, day) == name
-}
-
-const bookedPrefix = "recurring-occurrence:recurring:"

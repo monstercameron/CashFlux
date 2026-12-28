@@ -11,12 +11,26 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// forgetGivenWay takes the matches and the booked payments that gave way (see worked_out.go and booked_twice.go)
-// out of the commands that had made them. Both devices made one record, and one of the two stays. Two entries that
-// each made it would say that neither can be undone, for nobody knows what comes back. On one device the second
-// command would not have made the record at all, and that is what its entry says now. An undo of it forgets the
-// record as well, and an entry that did nothing else goes. commands are those that only one side knew.
-func forgetGivenWay(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.RecordChange, error) {
+// forgetGivenWay takes what gave way out of the commands that had made it, see worked_out.go, booked_twice.go and
+// booked_bills.go. Both devices made one record, and one of the two stays. Two entries that each made it would say
+// that neither can be undone, for nobody knows what comes back. On one device the second command would not have made
+// the record at all, and that is what its entry says now. An undo of it forgets the record as well, and an entry
+// that did nothing else goes. own are the commands that
+// only this side knew, others those that only the other one did, and unsent those of own that are not on the server.
+func forgetGivenWay(ds *store.Dataset, own, others, unsent []auditlog.Entry, theirPaid string) ([]store.RecordChange, error) {
+	matches, err := forgetMatches(ds, own, others)
+	if err != nil {
+		return nil, err
+	}
+	postings, err := forgetPostings(ds, unsent, others, theirPaid)
+	if err != nil {
+		return nil, err
+	}
+	return append(matches, postings...), nil
+}
+
+// forgetMatches does it for the matches and for the payments that two imports booked.
+func forgetMatches(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.RecordChange, error) {
 	type making struct{ entry, after string }
 	made, booked := map[RecordKey][]making{}, map[RecordKey]map[string]bool{}
 	for _, entries := range commands {
@@ -86,18 +100,26 @@ func forgetGivenWay(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.Re
 			}
 		}
 	}
+	return rewriteEntries(ds, func(e *auditlog.Entry) bool {
+		gone := forgotten[e.ID]
+		e.Changes = slices.DeleteFunc(slices.Clone(e.Changes), func(c auditlog.RecordChange) bool {
+			return gone[RecordKey{Table: c.Table, ID: c.ID}]
+		})
+		return gone != nil
+	})
+}
+
+// rewriteEntries corrects entries of the history with to, which says whether it did. An entry that has no changes
+// left goes.
+func rewriteEntries(ds *store.Dataset, to func(*auditlog.Entry) bool) ([]store.RecordChange, error) {
 	var out []store.RecordChange
 	kept := ds.AuditEntries[:0:0]
 	for _, e := range ds.AuditEntries {
-		gone := forgotten[e.ID]
-		if gone == nil {
+		next := e
+		if !to(&next) {
 			kept = append(kept, e)
 			continue
 		}
-		next := e
-		next.Changes = slices.DeleteFunc(slices.Clone(e.Changes), func(c auditlog.RecordChange) bool {
-			return gone[RecordKey{Table: c.Table, ID: c.ID}]
-		})
 		var after any
 		if len(next.Changes) > 0 {
 			kept, after = append(kept, next), next
@@ -105,6 +127,9 @@ func forgetGivenWay(ds *store.Dataset, commands ...[]auditlog.Entry) ([]store.Re
 		change, err := changeOf(auditLogTable, e.ID, e, after)
 		if err != nil {
 			return nil, err
+		}
+		if after == nil {
+			change.Before = nil // with it, this would look like a device that trims its history, which is not shared
 		}
 		out = append(out, change)
 	}
