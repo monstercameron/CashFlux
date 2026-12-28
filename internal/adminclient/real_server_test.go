@@ -218,6 +218,20 @@ func signInTab(t *testing.T, tab connection.Tab, address string, way connection.
 	return state
 }
 
+// promote makes an account an owner of the server. That ends its open sign-ins at once, so the person signs in again.
+func (w *realWorld) promote(t *testing.T, host *apphost.Host, tab connection.Tab, userID, name string) {
+	t.Helper()
+	if err := w.store.SetUserRole(userID, server.RoleOwner); err != nil {
+		t.Fatalf("SetUserRole: %v", err)
+	}
+	host.Admin.Forget()
+	if ov, err := host.Admin.Overview(t.Context()); err != nil || ov.Access != admin.SignedOut {
+		t.Fatalf("Overview with the sign-in from before the promotion = %+v, %v; want SignedOut", ov, err)
+	}
+	signInTab(t, tab, w.secure.URL, connection.Way{Kind: connection.WithPassword, Name: name, Password: testPassword})
+	host.Admin.Forget()
+}
+
 type memKeeper struct {
 	mu  sync.Mutex
 	rec connection.Record
@@ -378,9 +392,7 @@ func TestRealServerAdminAllQueriesAndCache(t *testing.T) {
 				state := signInTab(t, tab, w.secure.URL, connection.Way{
 					Kind: connection.WithNewAccount, Name: "alice-admin", Password: testPassword,
 				})
-				if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
-					t.Fatalf("SetUserRole: %v", err)
-				}
+				w.promote(t, host, tab, state.Account.ID, "alice-admin")
 				wantUsers = 5
 			} else {
 				signInTab(t, tab, w.secure.URL, connection.Way{
@@ -398,6 +410,7 @@ func TestRealServerAdminAllQueriesAndCache(t *testing.T) {
 			}
 
 			// Overview hits real /v1/admin/overview and /v1/admin/pending-devices.
+			hitsBefore := w.hits.Load()
 			ov, err := host.Admin.Overview(ctx)
 			if err != nil {
 				t.Fatalf("Overview(): %v", err)
@@ -426,8 +439,8 @@ func TestRealServerAdminAllQueriesAndCache(t *testing.T) {
 
 			// Cached within 30s: second Overview makes no additional requests.
 			hitsAfterFirst := w.hits.Load()
-			if hitsAfterFirst != 2 {
-				t.Fatalf("hits after first Overview = %d, want 2", hitsAfterFirst)
+			if made := hitsAfterFirst - hitsBefore; made != 2 {
+				t.Fatalf("the first Overview sent %d requests, want 2", made)
 			}
 			if ov2, err := host.Admin.Overview(ctx); err != nil || ov2.Access != admin.Granted || w.hits.Load() != hitsAfterFirst {
 				t.Fatalf("cached Overview = %+v, %v, hits=%d", ov2, err, w.hits.Load())
@@ -481,10 +494,7 @@ func TestRealServerRefusedNotAdmin(t *testing.T) {
 	}
 
 	// Promote to owner -> Granted, then demote back -> Refused drops cached data.
-	if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
-		t.Fatalf("promote: %v", err)
-	}
-	host.Admin.Forget()
+	w.promote(t, host, tab, state.Account.ID, "regular-member")
 	if ov, err := host.Admin.Overview(ctx); err != nil || ov.Access != admin.Granted {
 		t.Fatalf("promoted Overview() = %+v, %v", ov, err)
 	}
@@ -538,9 +548,7 @@ func TestRealServerSignedOut(t *testing.T) {
 		state := signInTab(t, tab, w.secure.URL, connection.Way{
 			Kind: connection.WithNewAccount, Name: "ephemeral-owner", Password: testPassword,
 		})
-		if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
-			t.Fatalf("SetUserRole: %v", err)
-		}
+		w.promote(t, host, tab, state.Account.ID, "ephemeral-owner")
 		if ov, err := host.Admin.Overview(ctx); err != nil || ov.Access != admin.Granted {
 			t.Fatalf("Overview before revoke = %+v, %v", ov, err)
 		}
