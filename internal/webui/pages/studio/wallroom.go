@@ -3,7 +3,6 @@
 package studio
 
 import (
-	"math"
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
@@ -62,7 +61,7 @@ func noteLines(blocks []studio.Block, letters int) float64 {
 		for _, word := range block.Words {
 			count += utf8.RuneCountInString(word.Text)
 		}
-		lines += max(1, math.Ceil(float64(count)/float64(letters)))
+		lines += float64(max(1, (count+letters-1)/letters))
 	}
 	return lines
 }
