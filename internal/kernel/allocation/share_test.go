@@ -5,6 +5,7 @@ package allocation
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -192,23 +193,40 @@ func TestWhatStaysChangesNothing(t *testing.T) {
 	refused(t, err, "amount", ProblemNothing)
 }
 
+// pay moves money from the bank account to the card today.
+func (h home) pay(t *testing.T, id string, amount int64) kernel.Receipt {
+	t.Helper()
+	receipt, err := h.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return errors.Join(
+			kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-out", AccountID: "checking", TransferAccountID: "visa", TransferGroupID: id, Amount: usd(-amount), Date: on(3, 18)}),
+			kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-in", AccountID: "visa", TransferAccountID: "checking", TransferGroupID: id, Amount: usd(amount), Date: on(3, 18)}))
+	}})
+	ok(t, err)
+	return receipt
+}
+
+// A transfer from before is no answer to what is decided after it, also when both are of the same day.
+func TestATransferThatWasThereDoesNotCarryADecisionOut(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000)), owes("visa", usd(-6000), 20)})
+	h.rule(t, func(*Rules) {})
+	h.pay(t, "earlier", 4000)
+	h.share(t, "s", Ask{Amount: some(2000)})
+	if known := kerneltest.All(t, h.Fixture, kernel.Earmarks)[0].KnownTxnIDs; !slices.Equal(known, []string{"earlier-in"}) {
+		t.Errorf("the decision knows %v", known)
+	}
+	if waiting := h.plan(t, Ask{}).Waiting; len(waiting) != 1 {
+		t.Errorf("%d transfers wait, want the one that was decided", len(waiting))
+	}
+}
+
 func TestATransferThatIsMadeLeavesTheList(t *testing.T) {
 	h, ask := start(t)
 	h.share(t, "s", ask)
-	pay := func(id string, amount int64) kernel.Receipt {
-		receipt, err := h.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			return errors.Join(
-				kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-out", AccountID: "checking", TransferAccountID: "visa", TransferGroupID: id, Amount: usd(-amount), Date: on(3, 18)}),
-				kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id + "-in", AccountID: "visa", TransferAccountID: "checking", TransferGroupID: id, Amount: usd(amount), Date: on(3, 18)}))
-		}})
-		ok(t, err)
-		return receipt
-	}
 	left := func() int { return len(h.plan(t, Ask{}).Waiting) }
-	if pay("half", 1000); left() != 1 {
+	if h.pay(t, "half", 1000); left() != 1 {
 		t.Error("half of it made it true")
 	}
-	receipt := pay("all", 2000)
+	receipt := h.pay(t, "all", 2000)
 	if left() != 0 {
 		t.Error("it is still on the list")
 	}

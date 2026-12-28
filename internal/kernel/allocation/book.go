@@ -72,7 +72,10 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 	if err != nil {
 		return nil, err
 	}
-	return bookFromBase(r, base), nil
+	b := bookFromBase(r, base)
+	// What is decided now has to know the transfers that were there before it; see plan.
+	b.Transactions, err = kernel.List(r, kernel.Transactions)
+	return b, err
 }
 
 // readRecords reads what buildBase works everything out from.
