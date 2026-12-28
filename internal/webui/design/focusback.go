@@ -28,6 +28,8 @@ const (
 	settling = 100 * time.Millisecond
 	// typedIntoSelector are the controls that open the keyboard of a phone.
 	typedIntoSelector = "input, select, textarea"
+	// foldedSelector is the part of a disclosure that shows only while it is open.
+	foldedSelector = "details:not([open]) > :not(summary)"
 )
 
 func spotOf(el *h.ElRef) spot {
@@ -45,10 +47,8 @@ func (m *Toaster) pressed(h.Event) {
 // nearest. The focus goes into a field only when it came from one.
 func (s spot) heir() *h.ElRef {
 	id, name := identity(s.el)
-	if id != "" {
-		if again := s.within.Find(`[id="` + id + `"]`); again.IsConnected() && !again.Closest("[disabled]").IsConnected() {
-			return again
-		}
+	if again := s.again(id); again != nil {
+		return again
 	}
 	typed := s.el.Closest(typedIntoSelector) != nil
 	var best *h.ElRef
@@ -65,6 +65,18 @@ func (s spot) heir() *h.ElRef {
 		}
 	}
 	return best
+}
+
+// again is the same control drawn anew, if it can have the focus.
+func (s spot) again(id string) *h.ElRef {
+	if id == "" {
+		return nil
+	}
+	el := s.within.Find(`[id="` + id + `"]`)
+	if !el.IsConnected() || el.Closest("[disabled]").IsConnected() || inFold(el) {
+		return nil
+	}
+	return el
 }
 
 func distance(a, b h.Rect) float64 {

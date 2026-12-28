@@ -63,6 +63,16 @@ func TestTheFocusStaysWhenItsControlIsDrawnAnew(t *testing.T) {
 			if got := dom.FocusedID(); got != c.want {
 				t.Errorf("the focus is on %q, want %q", got, c.want)
 			}
+
+			// A list that folds takes its controls out of reach, though they are still in the page.
+			at := spot{el: pay, within: page}
+			if at.again("pay") == nil {
+				t.Error("the new control is not found")
+			}
+			probe.inFold = func(*h.ElRef) bool { return true }
+			if at.again("pay") != nil {
+				t.Error("the focus would go to a control that is folded away")
+			}
 		})
 	}
 }

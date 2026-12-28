@@ -32,5 +32,8 @@ func identity(el *h.ElRef) (id, name string) {
 	return at.Get("id").String(), name
 }
 
+// inFold reports whether the control is in the closed part of a disclosure, where nothing can have the focus.
+func inFold(el *h.ElRef) bool { return el.Closest(foldedSelector).IsConnected() }
+
 // chosenIn is the chosen radio button of a group.
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"]:checked`) }

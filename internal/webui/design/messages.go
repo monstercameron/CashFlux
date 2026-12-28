@@ -586,7 +586,7 @@ func topSurface(from *h.ElRef) *h.ElRef {
 
 // stops are what Tab reaches inside an element, in order. Of radio buttons that is the chosen one.
 func stops(in *h.ElRef) []*h.ElRef {
-	const reached = `:is(a[href], button, input:not([type="hidden"], [type="radio"]), input[type="radio"]:checked, select, textarea, summary, [tabindex]):not(:disabled, [tabindex="-1"], [inert] *)`
+	const reached = `:is(a[href], button, input:not([type="hidden"], [type="radio"]), input[type="radio"]:checked, select, textarea, summary, [tabindex]):not(:disabled, [tabindex="-1"], [inert] *, ` + foldedSelector + `, ` + foldedSelector + ` *)`
 	return slices.DeleteFunc(in.FindAll(reached), func(el *h.ElRef) bool {
 		r := el.BoundingRect()
 		return r.Width <= 0 || r.Height <= 0
