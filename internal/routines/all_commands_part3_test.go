@@ -163,7 +163,7 @@ func commandCasesPart3() map[string]cmdCase {
 				ok(t, env.app.AfterReversal())
 			},
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Investments.SetCurrency(t.Context(), "a-inv-eur", "EUR")
+				return env.host.Investments.SetCurrency(t.Context(), "a-inv-eur", investments.Answer{Currency: "EUR"})
 			},
 		},
 		"Investments.SetTargets": {

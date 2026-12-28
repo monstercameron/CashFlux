@@ -232,7 +232,7 @@ func normalized(ds Dataset) (Dataset, error) {
 	if err != nil {
 		return Dataset{}, err
 	}
-	return nameRecurring(backfillBudgetCurrencies(backfillLegacyTransferGroups(ds))), nil
+	return nameRecurring(nameCurrencies(backfillLegacyTransferGroups(ds))), nil
 }
 
 // LoadPrepared persists a dataset returned by PrepareDataset without repeating

@@ -350,8 +350,32 @@ func TestUnclear(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: "us", AccountID: "euros", Name: "Old", Date: on(2025, 2, 2), Shares: 1, ProceedsMinor: 900, GainMinor: 100, BasisMinor: 800})
 	got := page(t, api, investments.View{Months: 12})
 	want := []investments.Unclear{{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"u"}, SaleIDs: []string{"us"}, Entered: "USD", Currency: "EUR"}}
+	readings := got.Unclear[0].Readings
+	got.Unclear[0].Readings = nil
 	if !reflect.DeepEqual(got.Unclear, want) {
 		t.Errorf("%+v", got.Unclear)
+	}
+	// Each answer says what comes of it. In yen the numbers were typed as dollars, or as yen before that.
+	for _, c := range []struct {
+		investments.Answer
+		likely                      bool
+		cost, value, received, gain int64
+	}{
+		{investments.Answer{Currency: "EUR", Then: "EUR"}, true, 90000, 100000, 900, 100},
+		{investments.Answer{Currency: "USD", Then: "USD"}, true, 90000, 100000, 900, 100},
+		{investments.Answer{Currency: "JPY", Then: "JPY"}, false, 90000, 100000, 900, 100},
+		{investments.Answer{Currency: "JPY", Then: "USD"}, false, 900, 1000, 9, 1},
+		{investments.Answer{Currency: "KWD", Then: "USD"}, false, 900000, 1000000, 9000, 1000},
+	} {
+		i := slices.IndexFunc(readings, func(r investments.Reading) bool { return r.Answer == c.Answer })
+		if i < 0 {
+			t.Errorf("%+v is not offered", c.Answer)
+			continue
+		}
+		in := func(minor int64) money.Money { return money.New(minor, c.Currency) }
+		if r := readings[i]; r.Likely != c.likely || *r.Cost != in(c.cost) || *r.Value != in(c.value) || *r.Received != in(c.received) || *r.Gain != in(c.gain) {
+			t.Errorf("%+v leads to cost %v, value %v, received %v, gain %v; likely %v", c.Answer, r.Cost, r.Value, r.Received, r.Gain, r.Likely)
+		}
 	}
 	if got.Total.Amount != usd(1500000) || got.Opening.Gain.Amount != usd(50000) || got.Opening.Prices != 1 || len(got.Fees.Rows) != 0 {
 		t.Errorf("total %v, %+v", got.Total, got.Opening)
@@ -383,27 +407,36 @@ func TestUnclear(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
-	_, err := api.SetCurrency(t.Context(), "euros", "ABC")
+	_, err := api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "ABC"})
 	refuses(t, err, "currency unknownCurrency")
-	_, err = api.SetCurrency(t.Context(), "euros", "JPY")
-	refuses(t, err, "currency decimals")
-	if _, err := api.SetCurrency(t.Context(), "gone", "EUR"); !errors.Is(err, kernel.ErrNotFound) {
+	_, err = api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "JPY"})
+	refuses(t, err, "then then")
+	_, err = api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "JPY", Then: "?"})
+	refuses(t, err, "currency unknownCurrency")
+	if _, err := api.SetCurrency(t.Context(), "gone", investments.Answer{Currency: "EUR"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("%v", err)
 	}
 
 	before := f.Store.Dump()
-	receipt, err := api.SetCurrency(t.Context(), "euros", "eur")
+	receipt, err := api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "eur"})
 	done(t, receipt, err)
 	if got := page(t, api, investments.View{}); got.Unclear != nil || got.Opening.Gain.Amount != usd(50000+20000) || *got.Accounts[0].Cash != eur(400000) || got.Sales[0].Gain.Amount != usd(200) {
 		t.Errorf("%+v", got)
 	}
-	if again, err := api.SetCurrency(t.Context(), "euros", "USD"); err != nil || again.Changed() {
+	if again, err := api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "USD"}); err != nil || again.Changed() {
 		t.Errorf("an answer was given already: %v", err)
 	}
 	undo(t, f, receipt, before)
 
+	receipt, err = api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "JPY", Then: "USD"})
+	done(t, receipt, err)
+	if h := open(t, api, "u"); *h.Cost != money.New(900, "JPY") || *h.Value != money.New(1000, "JPY") {
+		t.Errorf("in yen: %+v", h.Row)
+	}
+	undo(t, f, receipt, before)
+
 	// The other answer: dollars in an account in euros. A euro is two dollars, so $1,000 are EUR 500.
-	receipt, err = api.SetCurrency(t.Context(), "euros", "USD")
+	receipt, err = api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: "USD"})
 	done(t, receipt, err)
 	got = page(t, api, investments.View{})
 	if row := got.Accounts[0].Rows[0]; *row.Value != usd(100000) || *got.Accounts[0].Cash != eur(450000) || got.Opening.Gain.Amount != usd(60000) {
@@ -456,10 +489,14 @@ func TestAnotherHouseholdCurrency(t *testing.T) {
 		{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"yen"}, Entered: "JPY", Currency: "EUR"},
 		{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"u"}, Entered: "USD", Currency: "EUR"},
 	} {
-		if got := page(t, api, investments.View{}).Unclear; len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+		got := page(t, api, investments.View{}).Unclear
+		if len(got) != 1 {
+			t.Fatalf("it asks about %+v", got)
+		}
+		if got[0].Readings = nil; !reflect.DeepEqual(got[0], want) {
 			t.Fatalf("it asks about %+v, want %+v", got, want)
 		}
-		works(t)(api.SetCurrency(t.Context(), "euros", want.Entered))
+		works(t)(api.SetCurrency(t.Context(), "euros", investments.Answer{Currency: want.Entered}))
 	}
 	if got := page(t, api, investments.View{}).Unclear; got != nil {
 		t.Errorf("it asks again: %+v", got)

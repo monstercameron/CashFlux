@@ -869,7 +869,9 @@ func mcInvestor(t *testing.T, seed uint64) {
 		}
 	}
 	e.asks("at the end", len(asked))
-	e.exact("answer", func() (kernel.Receipt, error) { return e.host.Investments.SetCurrency(e.ctx, "eu", "EUR") })
+	e.exact("answer", func() (kernel.Receipt, error) {
+		return e.host.Investments.SetCurrency(e.ctx, "eu", investments.Answer{Currency: "EUR"})
+	})
 	for _, q := range asked {
 		take(q.holding, q.sale)
 	}

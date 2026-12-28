@@ -216,14 +216,29 @@ func (failing) Form(context.Context, string) (investments.Form, error) {
 // Nobody guesses a currency: until somebody says it, the holding has no value and can only be deleted.
 func TestSayingTheCurrency(t *testing.T) {
 	s := at(t, "/investments?open=older")
-	sees(t, s, "Say which currency this is in, then you see what it is worth.", "Currency not known", "Depot Frankfurt has older entries that do not say whether they are in USD or EUR.")
+	sees(t, s, "Say which currency this is in, then you see what it is worth.", "Currency not known", "Depot Frankfurt has older entries that do not say their currency.")
 	hides(t, s, "Buy", "You paid for one")
 	press(s, inDrawer, "Say the currency")
-	s.Press("radio", "EUR")
+	sees(t, s, "Each answer shows what the amounts are with it.", "US Dollar (USD): cost $60.00, value $72.00")
+	s.Press("radio", "Euro (EUR): cost €60.00, value €72.00")
 	press(s, inDrawer, "Save currency")
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("the question to go", lacks(s, "Currency not known"))
 	sees(t, s, "at €24.00", "as of Dec 18", "€72.00")
+}
+
+// Any other currency can be chosen as well, and says what it would make of the amounts: six thousand cents are 60 yen.
+func TestSayingAnotherCurrency(t *testing.T) {
+	s := at(t, "/investments?currency=euro")
+	s.Press("radio", "Another currency")
+	s.User.Press(s.Field("Which currency"), "ArrowDown")
+	s.WaitFor("the list", func() bool { return len(s.QueryAll(`[role="option"]`)) > 0 })
+	const yen = "Japanese Yen (JPY): cost ¥60, value ¥72"
+	s.Fill("Which currency", yen)
+	s.User.Tab()
+	s.WaitFor("the yen", func() bool { return s.Field("Which currency").Value() == yen })
+	press(s, inDrawer, "Save currency")
+	s.WaitFor("the question to go", lacks(s, "Currency not known"))
 }
 
 // contested is an area in which somebody else has just changed the purchase that is being edited.

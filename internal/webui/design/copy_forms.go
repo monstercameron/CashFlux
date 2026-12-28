@@ -107,6 +107,10 @@ var copyForms = i18n.Catalog{
 		"web.form.undo": "Undo",
 		"web.form.redo": "Redo",
 
+		"web.currencyAnswer.way":   "{currency}: {amounts}",
+		"web.currencyAnswer.which": "Which currency",
+		"web.currencyAnswer.other": "Another currency",
+
 		"web.form.number":     "Type a number, such as {example}",
 		"web.form.commas":     "Use commas between thousands and a point before the decimals, as in {example}",
 		"web.form.decimals":   "Use at most {count} digits after the point",

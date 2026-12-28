@@ -712,7 +712,10 @@ type Recurring struct {
 	Label   string           `json:"label"`
 	Amount  money.Money      `json:"amount"`
 	Cadence RecurringCadence `json:"cadence"`
-	NextDue time.Time        `json:"nextDue"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
+	NextDue time.Time    `json:"nextDue"`
 	// DueDay is the day of the month the item falls on when NextDue had to move to the end of a
 	// shorter month: 31 while NextDue is February 28. Zero means the day of NextDue.
 	DueDay     int    `json:"dueDay,omitempty"`
@@ -1020,6 +1023,9 @@ type Budget struct {
 	CategoryID string      `json:"categoryId"`
 	Period     Period      `json:"period"`
 	Limit      money.Money `json:"limit"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
 	// TrackingOnly tracks a category's spending without assigning a planned
 	// allocation or showing misleading spent/limit percentages (#94).
 	TrackingOnly bool `json:"trackingOnly,omitempty"`
@@ -1791,6 +1797,9 @@ type Earmark struct {
 	// Arrives is Amount in the currency of the destination, at the rate of the day it was shared
 	// out. Nil for entries of older versions.
 	Arrives *money.Money `json:"arrives,omitempty"`
+	// Assumed is the amount as it was when an older record without a currency was given one, and nothing said that
+	// it is the right one. While it still is the amount, the household is asked.
+	Assumed *money.Money `json:"assumed,omitempty"`
 	// KnownTxnIDs are the transactions that had brought money to the destination by the time of the decision.
 	// It was made with them in mind, so none of them makes it (waiting.Known).
 	KnownTxnIDs []string `json:"knownTxnIds,omitempty"`

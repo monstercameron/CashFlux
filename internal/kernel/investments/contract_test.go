@@ -101,7 +101,7 @@ func TestContractEmptyHousehold(t *testing.T) {
 	if _, err := api.Import(ctx, investments.Import{ID: "i", AccountID: "missing", Day: today, Table: "Symbol,Quantity\nVTI,1"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("Import empty = %v, want ErrNotFound", err)
 	}
-	if _, err := api.SetCurrency(ctx, "missing", "USD"); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := api.SetCurrency(ctx, "missing", investments.Answer{Currency: "USD"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("SetCurrency empty = %v, want ErrNotFound", err)
 	}
 
@@ -228,7 +228,9 @@ func TestContractViewer(t *testing.T) {
 			return api.RecordIncome(ctx, investments.Income{ID: "d1", HoldingID: "h", Day: today, Amount: usd(500), CategoryID: "div"})
 		}},
 		{"Import", func() (kernel.Receipt, error) { return api.Import(ctx, imp) }},
-		{"SetCurrency", func() (kernel.Receipt, error) { return api.SetCurrency(ctx, "euros", "EUR") }},
+		{"SetCurrency", func() (kernel.Receipt, error) {
+			return api.SetCurrency(ctx, "euros", investments.Answer{Currency: "EUR"})
+		}},
 		{"SetTargets", func() (kernel.Receipt, error) {
 			return api.SetTargets(ctx, []investments.Target{{Class: investments.Stocks, Percent: ref(10000)}})
 		}},
@@ -360,7 +362,7 @@ func TestContractUndo(t *testing.T) {
 	})
 	check(t, "SetCurrency", func(f *kerneltest.Fixture, api investments.API) (kernel.Receipt, map[string]map[string]string) {
 		before := f.Store.Dump()
-		r, err := api.SetCurrency(ctx, "euros", "EUR")
+		r, err := api.SetCurrency(ctx, "euros", investments.Answer{Currency: "EUR"})
 		return done(t, r, err), before
 	})
 	check(t, "SetTargets", func(f *kerneltest.Fixture, api investments.API) (kernel.Receipt, map[string]map[string]string) {
@@ -409,14 +411,14 @@ func TestContractErrors(t *testing.T) {
 	refuses(t, err, "targets range")
 
 	// SetCurrency validation errors.
-	_, err = api.SetCurrency(ctx, "euros", "NOPE")
+	_, err = api.SetCurrency(ctx, "euros", investments.Answer{Currency: "NOPE"})
 	refuses(t, err, "currency unknownCurrency")
-	if receipt, err := api.SetCurrency(ctx, "euros", "JPY"); err != nil || receipt.Changed() {
+	if receipt, err := api.SetCurrency(ctx, "euros", investments.Answer{Currency: "JPY"}); err != nil || receipt.Changed() {
 		t.Errorf("nothing was unclear: %v, %v", receipt.Changed(), err)
 	}
 	kerneltest.Seed(t, f, kernel.Holdings, holding("unclear", "euros", 1, 1, 1))
-	_, err = api.SetCurrency(ctx, "euros", "JPY")
-	refuses(t, err, "currency decimals")
+	_, err = api.SetCurrency(ctx, "euros", investments.Answer{Currency: "JPY"})
+	refuses(t, err, "then then") // typed as dollars or as yen: that makes a hundredfold difference
 
 	// Failed storage commit leaves store unchanged.
 	var failOn bool

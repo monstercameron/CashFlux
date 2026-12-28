@@ -102,7 +102,7 @@ func (s scene) lists(out *Page) error {
 		return err
 	}
 	out.Behind = out.Behind[:min(len(out.Behind), mostBehind)]
-	out.Unclear = s.unclear(s.shown)
+	out.Unclear = s.questions(s.historyAccounts)
 	out.ByGain, err = s.byGain()
 	return err
 }

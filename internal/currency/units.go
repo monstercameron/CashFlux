@@ -113,6 +113,18 @@ func (u Units) Major(minor int64, code string) float64 {
 	return float64(minor) / math.Pow10(u.Decimals(code))
 }
 
+// Reread returns the number for the amount that somebody typed when a number was stored in the smallest units of
+// then, if it was meant in the currency to: 100000 stored as dollars was typed as 1,000.00, which is 1000 of the
+// smallest units of the yen and 1000000 of those of the Kuwaiti dinar. What a currency has no units for is rounded
+// half away from zero. Proved in formal/lean/CashFlux/MainCurrency.lean.
+func (u Units) Reread(minor int64, then, to string) (int64, error) {
+	rate, err := money.NewRate(u.Whole(to), u.Whole(then))
+	if err != nil {
+		return 0, fmt.Errorf("currency: read an amount again: %w", err)
+	}
+	return rate.Of(minor, money.RoundHalfAwayFromZero)
+}
+
 // Whole returns how many of the smallest units make one whole unit of a currency.
 func (u Units) Whole(code string) int64 {
 	units := int64(1)

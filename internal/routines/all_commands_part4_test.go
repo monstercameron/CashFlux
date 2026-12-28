@@ -195,6 +195,19 @@ func commandCasesPart4() map[string]cmdCase {
 				return env.host.Settings.SetBase(t.Context(), settings.BaseDraft{Code: "EUR"}, prev.Stamp)
 			},
 		},
+		"Settings.NameAssumed": {
+			prepare: func(t *testing.T, env *cmdEnv) {
+				assumed := usd(80_00)
+				bill := domain.Recurring{ID: "older", Label: "Older bill", Amount: assumed, Assumed: &assumed, AccountID: "a-chk", Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, 9)}
+				ok(t, env.app.Store().PutRecurring(bill))
+				ok(t, env.app.AfterReversal())
+			},
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				all, err := env.host.Settings.Assumed(t.Context())
+				ok(t, err)
+				return env.host.Settings.NameAssumed(t.Context(), settings.Answer{Currency: "JPY", Then: "USD"}, all.Stamp)
+			},
+		},
 		"Settings.SetWeekStart": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Settings.SetWeekStart(t.Context(), settings.WeekStart("monday"))

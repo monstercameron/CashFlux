@@ -36,7 +36,7 @@ var investmentsKernelKeys = Catalog{
 	"investments.problem.unknownCurrency": "CashFlux does not know this currency.",
 	// %s = currency code.
 	"investments.notice.split":     "The cost stayed the same, so this counts as a split of shares: every purchase keeps its day and its cost.",
-	"investments.problem.decimals": "The amounts were saved in cents of %s, and this currency has other cents. Enter them again instead.",
+	"investments.problem.then":     "The amounts could mean two things in this currency. Choose the one with the right numbers.",
 	// %s = currency code.
 	"investments.problem.otherAccount": "Choose an account in %s. Moving a holding converts nothing.",
 	"investments.problem.table":        "There is no table here, or it has more than 20,000 lines.",

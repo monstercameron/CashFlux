@@ -190,11 +190,11 @@ func namesCurrencies(t *testing.T, receipt kernel.Receipt) {
 			case kernel.RealizedSales.Table():
 				return bareIn(raw, func(v domain.RealizedSale) bool { return v.Currency == "" })
 			case kernel.Budgets.Table():
-				return bareIn(raw, func(v domain.Budget) bool { _, bare := mainmoney.Budget(v, "USD"); return bare })
+				return bareIn(raw, func(v domain.Budget) bool { _, bare := mainmoney.Old{First: "USD"}.Budget(v); return bare })
 			case kernel.Recurring.Table():
-				return bareIn(raw, func(v domain.Recurring) bool { _, bare := mainmoney.Bill(v, "USD"); return bare })
+				return bareIn(raw, func(v domain.Recurring) bool { _, bare := mainmoney.Old{First: "USD"}.Bill(v); return bare })
 			case kernel.Earmarks.Table():
-				return bareIn(raw, func(v domain.Earmark) bool { _, bare := mainmoney.Earmark(v, "USD"); return bare })
+				return bareIn(raw, func(v domain.Earmark) bool { _, bare := mainmoney.Old{First: "USD"}.Earmark(v); return bare })
 			}
 			return false
 		}

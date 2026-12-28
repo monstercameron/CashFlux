@@ -184,6 +184,13 @@ func (e *example) Currencies(context.Context) (settings.Currencies, error) {
 	return out, err
 }
 
+// Assumed has none: the household of the example is a new one.
+func (e *example) Assumed(context.Context) (settings.Assumed, error) { return settings.Assumed{}, nil }
+
+func (e *example) NameAssumed(context.Context, settings.Answer, kernel.Stamp) (kernel.Receipt, error) {
+	return kernel.Receipt{}, nil
+}
+
 func (e *example) rate(code string) int {
 	return slices.IndexFunc(e.cur.Rates, func(r settings.Rate) bool { return r.Code == code })
 }

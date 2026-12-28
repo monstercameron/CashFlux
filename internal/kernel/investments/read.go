@@ -30,6 +30,7 @@ type books struct {
 	r          kernel.Reader
 	now, today time.Time
 	rates      currency.Rates
+	unread     []string // the currencies with a rate that cannot be read
 	windows    freshness.Windows
 	// accounts are the investment accounts in use, by name. allAccounts holds every account,
 	// including archived ones, so past sales and income stay visible after an account is archived.
@@ -77,7 +78,7 @@ func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 	}
 	b := &books{
 		r: r, now: now, today: dateutil.CalendarDayUTC(now),
-		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings),
+		rates: kernelread.Rates(settings), unread: settings.Unreadable(), windows: kernelread.FreshnessWindows(settings),
 		names: map[string]string{}, currencies: map[string]string{},
 	}
 	all, err := kernel.List(r, kernel.Accounts)

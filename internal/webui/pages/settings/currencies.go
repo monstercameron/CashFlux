@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -25,6 +24,8 @@ import (
 const (
 	baseDrawer   = "base"
 	lookupDrawer = "lookup"
+	// assumedDrawer asks about older amounts that do not say their currency.
+	assumedDrawer = "amounts"
 )
 
 func (p *page) currencies(ctx context.Context) h.Node {
@@ -50,6 +51,8 @@ func (p *page) currencies(ctx context.Context) h.Node {
 				return kit.Msg("web.settings.base.title")
 			case lookupDrawer:
 				return kit.Msg("web.settings.lookup")
+			case assumedDrawer:
+				return kit.Msg("web.settings.assumed.title")
 			}
 			return namedText(ctx, id)
 		}, func(ctx context.Context, id string, close func()) h.Node {
@@ -60,6 +63,8 @@ func (p *page) currencies(ctx context.Context) h.Node {
 				return p.changeBase(ctx, now, close)
 			case id == lookupDrawer:
 				return p.lookup(ctx, close)
+			case id == assumedDrawer:
+				return p.nameAssumed(ctx, close)
 			default:
 				return p.rateForm(ctx, now, id, close)
 			}
@@ -76,19 +81,11 @@ func namedText(ctx context.Context, code string) kit.Text {
 }
 
 // named is a currency as people know it: "Euro (EUR)".
-func named(ctx context.Context, code string) string {
-	key := "web.settings.currency." + code
-	if text := i18n.T(ctx, key); text != key {
-		return text + " (" + code + ")"
-	}
-	if known, ok := currency.Lookup(code); ok {
-		return known.Name + " (" + code + ")"
-	}
-	return code
-}
+func named(ctx context.Context, code string) string { return design.CurrencyName(ctx, code) }
 
 func (p *page) rates(ctx context.Context, now rx.Getter[settings.Currencies]) h.Node {
 	return h.Fragment(
+		p.assumed(ctx),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.base"), Rows: func(t *rx.Track) []design.Row {
 			row := design.Row{ID: baseDrawer, Title: i18n.T(ctx, "web.settings.base"), Detail: named(ctx, now(t).Base)}
 			if now(t).CanEdit {

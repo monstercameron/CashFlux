@@ -68,6 +68,13 @@ type API interface {
 	// ProblemUnread at "code", because nobody could say that rate in the new main currency. The stamp
 	// is that of the preview the person saw.
 	SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
+	// Assumed returns the older amounts of budgets, bills, transfers still to be made and templates that do not say
+	// their currency, with what each answer makes of them. It is empty when there are none.
+	Assumed(ctx context.Context) (Assumed, error)
+	// NameAssumed writes an answer into all of Assumed.Amounts, in one step. A currency that CashFlux does not know
+	// is ProblemAnswerCurrency at "currency". An answer without Then that could mean two amounts is
+	// ProblemAnswerThen at "then". Stamp is that of Assumed.
+	NameAssumed(ctx context.Context, answer Answer, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// Calendar returns how days are counted and written.
 	Calendar(ctx context.Context) (Calendar, error)
@@ -175,6 +182,8 @@ const (
 	// AboutBackup: a reminder for backups is on and its time is over, or there are records and never
 	// was a backup while sync is off. Count is zero in the second case.
 	AboutBackup AlertAbout = "backup"
+	// AboutAssumed: older amounts do not say their currency, see Assumed. Count is how many.
+	AboutAssumed AlertAbout = "assumed"
 	// AboutOldRates: rates in use are more than 30 days old. A rate without a day is not.
 	AboutOldRates AlertAbout = "oldRates"
 )

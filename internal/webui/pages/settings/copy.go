@@ -63,9 +63,18 @@ var pageCopy = i18n.Catalog{
 		"web.settings.alert.missingRate.do":    "Add rate",
 		"web.settings.alert.missingRate.other": "There is no exchange rate for {currency}, so some totals leave it out.",
 		"web.settings.alert.backup.do":         "Back up now",
-		"web.settings.alert.oldRates.do":       "Check rates",
-		"web.settings.alert.rates.look":        "See rates",
-		"web.settings.alert.backup.none":       "There is no backup of your data yet. If this device is lost, your data is lost too.",
+		"web.settings.alert.assumed.do":        "Say the currency",
+
+		"web.settings.assumed.title":     "Older amounts without a currency",
+		"web.settings.assumed.note":      "They count in {currency}, but nothing says that this is right.",
+		"web.settings.assumed.answer":    "Say the currency",
+		"web.settings.assumed.says":      "An earlier version of CashFlux did not keep the currency of these budgets, bills, transfers and templates. Each answer shows what the amounts are with it.",
+		"web.settings.assumed.field":     "The amounts are in",
+		"web.settings.assumed.save":      "Save currency",
+		"web.settings.assumed.saved":     "Currency of older amounts saved",
+		"web.settings.alert.oldRates.do": "Check rates",
+		"web.settings.alert.rates.look":  "See rates",
+		"web.settings.alert.backup.none": "There is no backup of your data yet. If this device is lost, your data is lost too.",
 
 		"web.settings.summary.alerts":   "{on} of {all} are on",
 		"web.settings.summary.ai.off":   "Off",
@@ -101,6 +110,9 @@ var pageCopy = i18n.Catalog{
 			Other: "There is no exchange rate for {currency}, so {count} accounts are not counted.",
 		},
 		"web.settings.alert.backup": {One: "Your last backup is {count} day old.", Other: "Your last backup is {count} days old."},
+		"web.settings.alert.assumed": {
+			One: "{count} older amount does not say its currency.", Other: "{count} older amounts do not say their currency.",
+		},
 		"web.settings.alert.oldRates": {
 			One: "{count} exchange rate is older than 30 days.", Other: "{count} exchange rates are older than 30 days.",
 		},

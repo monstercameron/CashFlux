@@ -146,6 +146,8 @@
 3 balanceSnapshots[].debtMark.was int64
 3 balanceSnapshots[].debtMark.wasBack bool
 2 balanceSnapshots[].id string
+3 budgets[].assumed.Amount int64
+3 budgets[].assumed.Currency string
 2 budgets[].categoryId string
 2 budgets[].categoryIds[] string
 2 budgets[].coveredAt time.Time
@@ -398,6 +400,8 @@
 2 earmarks[].amount.Currency string
 3 earmarks[].arrives.Amount int64
 3 earmarks[].arrives.Currency string
+3 earmarks[].assumed.Amount int64
+3 earmarks[].assumed.Currency string
 2 earmarks[].createdAt time.Time
 2 earmarks[].currency string
 2 earmarks[].destinationId string
@@ -681,6 +685,8 @@
 2 recurring[].accountId string
 2 recurring[].amount.Amount int64
 2 recurring[].amount.Currency string
+3 recurring[].assumed.Amount int64
+3 recurring[].assumed.Currency string
 2 recurring[].autopay bool
 2 recurring[].autopost bool
 2 recurring[].cadence string

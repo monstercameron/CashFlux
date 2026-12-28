@@ -30,6 +30,7 @@ type known struct {
 	weekStart  WeekStart
 	fields     int
 	alertsOn   int
+	assumed    int // how many older amounts do not say their currency
 }
 
 func openKnown(r kernel.Reader, now time.Time) (known, error) {
@@ -61,6 +62,11 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 		return out, err
 	}
 	out.weekStart = p.WeekStart
+	assumed, err := assumptions(r)
+	if err != nil {
+		return out, err
+	}
+	out.assumed = len(assumed)
 	defs, err := kernel.List(r, kernel.CustomFields)
 	if err != nil {
 		return out, err
@@ -162,6 +168,9 @@ func (n known) alerts(sync SyncState, now time.Time) []Alert {
 	var out []Alert
 	if sync.Waits() {
 		out = append(out, Alert{Kind: AboutSync, Sync: sync})
+	}
+	if n.assumed > 0 {
+		out = append(out, Alert{Kind: AboutAssumed, Count: n.assumed})
 	}
 	old := 0
 	missing := Alert{Kind: AboutMissingRate}

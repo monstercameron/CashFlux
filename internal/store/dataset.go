@@ -191,5 +191,5 @@ func migrate(ds Dataset) (Dataset, error) {
 		return Dataset{}, err
 	}
 	ds, _ = MendMoneyBack(backfillLegacyTransferGroups(ds))
-	return nameRecurring(mendBudgetStarts(backfillBudgetCurrencies(ds))), nil
+	return nameRecurring(mendBudgetStarts(nameCurrencies(ds))), nil
 }

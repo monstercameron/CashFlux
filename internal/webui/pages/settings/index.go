@@ -77,6 +77,11 @@ func attention(now settings.Page, gone absent) []design.Attention {
 			if alert.Count == 0 {
 				entry.Text = design.Say("web.settings.alert.backup.none")
 			}
+		case settings.AboutAssumed:
+			entry.Text, entry.Action = design.SayCount("web.settings.alert.assumed", alert.Count), button(at(currencies, assumedDrawer))
+			if !now.CanEdit {
+				entry.Action = lookAt
+			}
 		case settings.AboutOldRates:
 			entry.Text, entry.Action = design.SayCount("web.settings.alert.oldRates", alert.Count), button(at(currencies, ""))
 			if !now.CanEdit {

@@ -101,11 +101,11 @@ type API interface {
 	// by now it is kernel.ErrConflict, and with an Unsure column ProblemColumns at "columns".
 	Import(ctx context.Context, file Import) (kernel.Receipt, error)
 
-	// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
-	// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
-	// ProblemUnknown at "currency", and one with another number of decimals than Unclear.Entered,
-	// in whose cents the amounts were saved, ProblemDecimals.
-	SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
+	// SetCurrency says what the amounts of the Unclear holdings and sales of an account are, with one of its
+	// Readings. It accepts every currency, and changes nothing at all when none is unclear. A currency CashFlux
+	// does not know is ProblemUnknown at "currency". An answer without Then that could mean two amounts is
+	// ProblemThen at "then".
+	SetCurrency(ctx context.Context, accountID string, answer Answer) (kernel.Receipt, error)
 
 	// SetTargets saves how much of each class the household wants. Together they must be 100%, else
 	// ProblemTargets at "targets" with the sum. None at all, or only empty
@@ -149,8 +149,8 @@ const (
 	// its day and its cost, and got its part of the new shares.
 	NoticeSplit = "investments.notice.split"
 
-	ProblemDecimals = "investments.problem.decimals" // the currency the amounts were entered in
-	// ProblemOtherAccount has the currency of the account the holding is in.
+	// ProblemThen is an answer that could mean two amounts: Answer.Then says which.
+	ProblemThen         = "investments.problem.then"
 	ProblemOtherAccount = "investments.problem.otherAccount"
 	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines
 )
@@ -327,16 +327,6 @@ type Opening struct {
 type Behind struct {
 	AccountID, Account string
 	Balance, Holdings  money.Money
-}
-
-// Unclear is an account whose older holdings and sales do not say in which currency they are.
-type Unclear struct {
-	AccountID, Account string
-	HoldingIDs         []string
-	SaleIDs            []string
-	// Entered is what the household counted in when they were entered, which the forms showed, and Currency
-	// that of the account.
-	Entered, Currency string
 }
 
 // Account is an investment account with what it holds.

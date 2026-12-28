@@ -6,16 +6,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // spell writes the currency down that held until now in every record of an older version that does not name
-// one, before the household counts in another. base is the main currency that they were entered under. See
-// package mainmoney.
-func spell(tx *kernel.Tx, base string) error {
+// one, before the household counts in another. household are the settings from before. See package mainmoney.
+func spell(tx *kernel.Tx, household settings.Settings) error {
+	base := household.RatesIn(household.BaseCurrency).First()
 	accounts, err := kernel.List(tx, kernel.Accounts)
 	if err != nil {
 		return err
 	}
+	old := mainmoney.OldIn(household.RatesIn(household.BaseCurrency), household.Unreadable(), accounts)
 	in := make(map[string]string, len(accounts))
 	bare := make(map[string]string) // those that did not name their currency
 	for _, a := range accounts {
@@ -37,9 +39,9 @@ func spell(tx *kernel.Tx, base string) error {
 		spellEach(tx, kernel.RealizedSales, func(s domain.RealizedSale) (domain.RealizedSale, bool) {
 			return mainmoney.Sale(s, in[s.AccountID], base)
 		}),
-		spellEach(tx, kernel.Budgets, func(b domain.Budget) (domain.Budget, bool) { return mainmoney.Budget(b, base) }),
-		spellEach(tx, kernel.Recurring, func(r domain.Recurring) (domain.Recurring, bool) { return mainmoney.Bill(r, base) }),
-		spellEach(tx, kernel.Earmarks, func(e domain.Earmark) (domain.Earmark, bool) { return mainmoney.Earmark(e, base) }),
+		spellEach(tx, kernel.Budgets, old.Budget),
+		spellEach(tx, kernel.Recurring, old.Bill),
+		spellEach(tx, kernel.Earmarks, old.Earmark),
 	} {
 		if err := write(); err != nil {
 			return err
@@ -49,8 +51,8 @@ func spell(tx *kernel.Tx, base string) error {
 	if err != nil || !ok {
 		return err
 	}
-	text, changed, err := mainmoney.Templates(raw, base, func(id string) string { return in[id] })
-	if err != nil || !changed {
+	text, err := old.Templates(raw)
+	if err != nil || text == raw {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, mainmoney.TemplatesKey, text)

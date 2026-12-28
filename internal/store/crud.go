@@ -285,7 +285,7 @@ func (s *SQLiteStore) PutBudget(b domain.Budget) error {
 		if err != nil {
 			return fmt.Errorf("store: resolve budget currency: %w", err)
 		}
-		b = b.WithBaseCurrency(settings.BaseCurrency)
+		b = b.WithBaseCurrency(settings.RatesIn(settings.BaseCurrency).First())
 	}
 	return putJSON(s, "budgets", b.ID, b)
 }

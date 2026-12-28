@@ -41,7 +41,6 @@ const ProblemBalance
 const ProblemCategory
 const ProblemColumns
 const ProblemCurrency
-const ProblemDecimals
 const ProblemFuture
 const ProblemIndex
 const ProblemIndexDuplicate
@@ -58,6 +57,7 @@ const ProblemPurchases
 const ProblemRange
 const ProblemTable
 const ProblemTargets
+const ProblemThen
 const ProblemTooMany
 const ProblemUnclear
 const ProblemUnknown
@@ -157,11 +157,11 @@ PreviewImport(ctx context.Context, file Import) (ImportPreview, error)
 // by now it is kernel.ErrConflict, and with an Unsure column ProblemColumns at "columns".
 Import(ctx context.Context, file Import) (kernel.Receipt, error)
 
-// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
-// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
-// ProblemUnknown at "currency", and one with another number of decimals than Unclear.Entered,
-// in whose cents the amounts were saved, ProblemDecimals.
-SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
+// SetCurrency says what the amounts of the Unclear holdings and sales of an account are, with one of its
+// Readings. It accepts every currency, and changes nothing at all when none is unclear. A currency CashFlux
+// does not know is ProblemUnknown at "currency". An answer without Then that could mean two amounts is
+// ProblemThen at "then".
+SetCurrency(ctx context.Context, accountID string, answer Answer) (kernel.Receipt, error)
 
 // SetTargets saves how much of each class the household wants. Together they must be 100%, else
 // ProblemTargets at "targets" with the sum. None at all, or only empty
@@ -200,6 +200,7 @@ SharesDecimal
 Price*Price
 Cost*money.Money
 }
+type Answer = mainmoney.Answer
 type Behind struct {
 AccountID, Accountstring
 Balance, Holdingsmoney.Money
@@ -635,6 +636,12 @@ Price*Price
 Pricedtime.Time
 Oldbool
 }
+type Reading struct {
+Answer
+Likelybool
+// Cost and Value are those of the holdings, and Received and Gain those of the sales.
+Cost, Value, Received, Gain*money.Money
+}
 type Result struct {
 Startmoney.Money
 // In and Out are transfers with accounts that are not in the figures, and income that no holding
@@ -749,6 +756,10 @@ SaleIDs[]string
 // Entered is what the household counted in when they were entered, which the forms showed, and Currency
 // that of the account.
 Entered, Currencystring
+// Readings are what each answer leads to: first those with these two currencies, and when the books do not say
+// what the household counted in, with every other that it has or ever had a rate for (Likely). Then those with
+// any other currency.
+Readings[]Reading
 }
 type Unit string
 type Used struct {

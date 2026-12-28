@@ -160,11 +160,22 @@ func (f *filler) household(t *testing.T) Dataset {
 	for i := range ds.Budgets {
 		ds.Budgets[i].Limit.Currency, ds.Budgets[i].TargetAmount.Currency = "EUR", "USD"
 	}
+	// An amount without a currency is given one when it is read, see nameCurrencies.
+	named := func(m *money.Money) {
+		if m.Currency == "" && m.Amount != 0 {
+			m.Currency = "EUR"
+		}
+	}
+	for i := range ds.Earmarks {
+		named(&ds.Earmarks[i].Amount)
+	}
 	for i := range ds.Recurring {
+		named(&ds.Recurring[i].Amount)
 		ds.Recurring[i].Label = f.text()
 	}
 	for i := range ds.Transactions {
 		one := &ds.Transactions[i]
+		named(&one.Amount)
 		one.TransferGroupID = f.text()
 		one.SetOwners(append(one.MemberIDs, one.MemberID)) // it is written as a list
 	}

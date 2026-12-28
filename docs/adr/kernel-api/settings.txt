@@ -3,6 +3,7 @@ The exported API of internal/kernel/settings. Written by: go run ./tools/kernelg
 const AIKey
 const AIOff
 const AIServer
+const AboutAssumed
 const AboutBackup
 const AboutMissingRate
 const AboutOldRates
@@ -23,6 +24,10 @@ const AsksAmount
 const AsksDays
 const AsksNothing
 const AsksRhythm
+const AssumedBill
+const AssumedBudget
+const AssumedTemplate
+const AssumedTransfer
 const CopyBack
 const CopyBulk
 const CopyConflict
@@ -92,6 +97,8 @@ const ProblemAILimit
 const ProblemAIPrice
 const ProblemAddress
 const ProblemAnswer
+const ProblemAnswerCurrency
+const ProblemAnswerThen
 const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
@@ -302,6 +309,13 @@ PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
 // ProblemUnread at "code", because nobody could say that rate in the new main currency. The stamp
 // is that of the preview the person saw.
 SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
+// Assumed returns the older amounts of budgets, bills, transfers still to be made and templates that do not say
+// their currency, with what each answer makes of them. It is empty when there are none.
+Assumed(ctx context.Context) (Assumed, error)
+// NameAssumed writes an answer into all of Assumed.Amounts, in one step. A currency that CashFlux does not know
+// is ProblemAnswerCurrency at "currency". An answer without Then that could mean two amounts is
+// ProblemAnswerThen at "then". Stamp is that of Assumed.
+NameAssumed(ctx context.Context, answer Answer, stamp kernel.Stamp) (kernel.Receipt, error)
 
 // Calendar returns how days are counted and written.
 Calendar(ctx context.Context) (Calendar, error)
@@ -429,6 +443,7 @@ Name, Partstring
 Before, Aftermoney.Money
 }
 type Amounts struct{ Workspaces, Accounts, Transactions, Budgets, Goals, Files int }
+type Answer = mainmoney.Answer
 type Appearance struct {
 CanEditbool
 LookLook
@@ -446,6 +461,28 @@ Accents[]string
 Pages[]MenuPage
 }
 type Asks string
+type Assumed struct {
+// Currency is the one they count in.
+Currencystring
+Amounts[]AssumedAmount
+// Readings are what the answers lead to: first those with the currencies that the books name, then those with
+// every other one.
+Readings[]AssumedReading
+Stampkernel.Stamp
+}
+type AssumedAmount struct {
+KindAssumedKind
+Namestring
+// Amount is what it counts for now.
+Amountmoney.Money
+}
+type AssumedKind string
+type AssumedReading struct {
+Answer
+// Likely is set for a currency that the household has or ever had a rate for, or an account in.
+Likelybool
+Amounts[]money.Money
+}
 type BaseChange struct {
 // Rates are all rates after the change, by code. Before is nil for the old main currency.
 Rates[]RateMove
