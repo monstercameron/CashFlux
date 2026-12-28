@@ -235,3 +235,17 @@ func TestRepairMissingDoesNotPutCategoryBackOnSplitOrTransfer(t *testing.T) {
 		}
 	}
 }
+
+// A repair starts over when another tab saved something meanwhile. It says what it did in the end, not twice.
+func TestARepairThatStartsOverCountsOnce(t *testing.T) {
+	f, api := household(t)
+	seedGoneRefs(t, f)
+	f.Store.BeforeCommit(func() { f.Store.Write(t, "appkv", "another-tab", "1") })
+	repaired, err := api.RepairMissing(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired.Removed != 3 || len(repaired.Remaining) != 4 {
+		t.Errorf("%d removed and %d remaining, want 3 and 4", repaired.Removed, len(repaired.Remaining))
+	}
+}

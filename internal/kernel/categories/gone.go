@@ -30,6 +30,7 @@ func (s service) Missing(ctx context.Context) ([]MissingRef, error) {
 func (s service) RepairMissing(ctx context.Context) (Repaired, error) {
 	var out Repaired
 	receipt, err := s.change(ctx, "repairMissing", func(tx *kernel.Tx, b *books) error {
+		out = Repaired{} // the plan starts over when the data moved under it
 		found, err := b.missing()
 		if err != nil {
 			return err
