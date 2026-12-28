@@ -104,8 +104,10 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 				return receipt, err
 			},
 			Fields: func(m *validate.TypedForm[monthDraft]) []widgets.FormField[monthDraft] {
-				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(m.Value(t)) })
 				return monthFields(ctx, m, first)
+			},
+			Shown: func(m *validate.TypedForm[monthDraft], _ []widgets.FormField[monthDraft]) {
+				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(m.Value(t)) })
 			},
 			Says: because(why),
 		})

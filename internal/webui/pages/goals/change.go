@@ -26,7 +26,7 @@ type pause struct{ Until time.Time }
 func (p *page) pausing(ctx context.Context, open record) h.Node {
 	g, until := open.goal, rx.New(open.goal.PausedUntil)
 	return design.Editor(ctx, design.EditorOpts[pause]{
-		Initial: pause{g.PausedUntil}, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.pause"),
+		Initial: pause{g.PausedUntil}, Stored: true, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.pause"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			return i18n.T(ctx, "web.goals.pause.done", with("goal", g.Name), with("day", design.Day(ctx, until.Get(t), g.Today)))
 		}),
@@ -58,7 +58,12 @@ type plan struct{ Monthly *money.Money }
 // For a debt goal that bills already pay each month, the box asks for the extra amount on top of
 // those bills so typing "107.33" adds to the bills instead of being swallowed by them.
 func (p *page) trying(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
-	first := now(rx.Untracked())
+	return design.Anew(ctx, now, func(a, b goals.Goal) bool {
+		return a.Name == b.Name && a.Form.Currency == b.Form.Currency && (a.Pays == nil) == (b.Pays == nil) && design.Same(a.Bills, b.Bills)
+	}, func(ctx context.Context, first goals.Goal) h.Node { return p.tryingFor(ctx, first, now) })
+}
+
+func (p *page) tryingFor(ctx context.Context, first goals.Goal, now rx.Getter[goals.Goal]) h.Node {
 	extra := first.Pays != nil && first.Bills != nil && first.Bills.IsPositive()
 	field := widgets.Field{Name: "amount", Label: kit.Msg("web.goals.try.amount")}
 	if extra {

@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -107,96 +106,56 @@ func summary(_ context.Context, now rx.Getter[sheet]) h.Node {
 
 // changeRules is the drawer with the rules, and below them what belongs to them but saves by itself.
 func (p *page) changeRules(ctx context.Context) h.Node {
-	return p.withRules(ctx, func(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
-		first := now(rx.Untracked())
-		initial := startRules(first)
-		edited := rx.NewEqual(initial.Weights, nil)
-		ownStamp := rx.New(initial.Stamp)
-		mixes := rx.NewEqual(first.Mixes, nil)
-		// Remember mixes saved from this drawer so an in-flight Rules reload cannot erase them.
-		var addedMixes []allocation.Mix
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			next := slices.Clone(now(t).Mixes)
-			for _, m := range addedMixes {
-				if !slices.ContainsFunc(next, func(x allocation.Mix) bool { return x.ID == m.ID }) {
-					next = append(next, m)
-				}
-			}
-			mixes.Set(next)
-		})
-		var syncOwn func(kernel.Stamp)
-		onOwn := func(stamp kernel.Stamp, added *allocation.Mix) {
-			if stamp != "" {
-				ownStamp.Set(stamp)
-			}
-			if added != nil {
-				addedMixes = append(addedMixes, *added)
-				cur := slices.Clone(mixes.Peek())
-				if !slices.ContainsFunc(cur, func(m allocation.Mix) bool { return m.ID == added.ID }) {
-					mixes.Set(append(cur, *added))
-				}
-			}
-			if syncOwn != nil {
-				syncOwn(stamp)
-			}
-		}
+	return p.withRules(ctx, openRules, func(ctx context.Context, form allocation.RulesForm) h.Node {
+		edited := rx.NewEqual(startRules(form).Weights, nil)
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return p.editRules(ctx, first, ownStamp.Peek, func(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
-					syncOwn = func(stamp kernel.Stamp) {
-						if stamp == "" {
-							return
-						}
-						cur := model.Peek()
-						cur.Stamp = stamp
-						model.Store().Set(cur)
-					}
+				return p.editRules(ctx, form, ruleFields, func(model *validate.TypedForm[allocation.Rules], _ []widgets.FormField[allocation.Rules]) {
 					rx.WatchSync(ctx, func(t *rx.Track) { edited.Set(model.Value(t).Weights) })
-					return ruleFields(ctx, model, form, mixes.Get)
 				})
 			},
-			func(ctx context.Context) h.Node { return p.ownMix(ctx, now, edited.Peek, onOwn) },
-			func(ctx context.Context) h.Node { return p.around(ctx, first) },
+			func(ctx context.Context) h.Node { return p.ownMix(ctx, form, edited.Peek) },
+			func(ctx context.Context) h.Node { return p.around(ctx, form) },
 		}})
 	})
 }
 
 // changePoints is the drawer with the opinion about each kind of place.
 func (p *page) changePoints(ctx context.Context) h.Node {
-	return p.withRules(ctx, func(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
-		first := now(rx.Untracked())
-		return p.editRules(ctx, first, func() kernel.Stamp { return first.Rules.Stamp }, pointFields)
+	return p.withRules(ctx, openPoints, func(ctx context.Context, form allocation.RulesForm) h.Node {
+		return p.editRules(ctx, form, pointFields, nil)
 	})
 }
 
-func (p *page) withRules(ctx context.Context, view func(context.Context, rx.Getter[allocation.RulesForm]) h.Node) h.Node {
-	return design.Load(ctx, design.LoadOpts[allocation.RulesForm]{Data: design.Read(ctx, p.area.Rules), Lines: 6, View: view})
+// withRules draws what this word of the address opens, with the rules and mixes there are now.
+func (p *page) withRules(ctx context.Context, word string, view func(context.Context, allocation.RulesForm) h.Node) h.Node {
+	data := design.Read(ctx, p.area.Rules)
+	return design.Load(ctx, design.LoadOpts[allocation.RulesForm]{Data: data, Lines: 6, View: func(ctx context.Context, _ rx.Getter[allocation.RulesForm]) h.Node {
+		now := data.Follow(ctx, func(allocation.RulesForm) bool { return p.rc.PeekQuery(design.OpenKey) == word })
+		return design.Anew(ctx, now, nil, view)
+	}})
 }
 
 type fieldsOf func(context.Context, *validate.TypedForm[allocation.Rules], allocation.RulesForm) []widgets.FormField[allocation.Rules]
 
-// editRules is a form for some of the rules, as they were when it opened. A change by somebody else
-// is told on saving.
-func (p *page) editRules(ctx context.Context, form allocation.RulesForm, stampNow func() kernel.Stamp, fields fieldsOf) h.Node {
+// editRules is a form for some of the rules. shown is given the one that is drawn.
+func (p *page) editRules(ctx context.Context, form allocation.RulesForm, fields fieldsOf, shown func(*validate.TypedForm[allocation.Rules], []widgets.FormField[allocation.Rules])) h.Node {
 	return design.Editor(ctx, design.EditorOpts[allocation.Rules]{
-		Initial: startRules(form), Close: p.close, SaveLabel: kit.Msg("web.allocate.rules.save"), Saved: kit.Msg("web.allocate.rules.saved"),
+		Initial: startRules(form), Stored: true, Close: p.close, SaveLabel: kit.Msg("web.allocate.rules.save"), Saved: kit.Msg("web.allocate.rules.saved"),
 		Fields: func(model *validate.TypedForm[allocation.Rules]) []widgets.FormField[allocation.Rules] {
 			return fields(ctx, model, form)
 		},
-		Save: func(ctx context.Context, rules allocation.Rules) (kernel.Receipt, error) {
-			rules.Stamp = stampNow()
-			return p.area.SetRules(ctx, rules)
-		},
+		Shown: shown, Save: p.area.SetRules,
 	})
 }
 
-func ruleFields(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm, mixes rx.Getter[[]allocation.Mix]) []widgets.FormField[allocation.Rules] {
+func ruleFields(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
 	accounts := make([]kit.Option, len(form.Accounts))
 	for i, account := range form.Accounts {
 		accounts[i] = kit.Option{Value: account.ID, Label: kit.Lit(account.Name)}
 	}
 	fields := []widgets.FormField[allocation.Rules]{
-		mixField(ctx, model, form, mixes),
+		mixField(ctx, model, form),
 	}
 	fields = append(fields, weightFields(ctx, model)...)
 	return append(fields,

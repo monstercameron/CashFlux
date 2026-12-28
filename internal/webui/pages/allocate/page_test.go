@@ -110,6 +110,15 @@ func (f *fake) SetRules(ctx context.Context, rules allocation.Rules) (kernel.Rec
 	return f.command(ctx, "rules", func() (kernel.Receipt, error) { return f.API.SetRules(ctx, rules) })
 }
 
+// Rules has the mixes that somebody saved, as those of the kernel have.
+func (f *fake) Rules(ctx context.Context) (allocation.RulesForm, error) {
+	form, err := f.API.Rules(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	form.Mixes = append(slices.Clone(form.Mixes), f.mixes...)
+	return form, err
+}
+
 func (f *fake) AddMix(ctx context.Context, mix allocation.Mix) (kernel.Receipt, error) {
 	f.mu.Lock()
 	f.mixes = append(f.mixes, mix)

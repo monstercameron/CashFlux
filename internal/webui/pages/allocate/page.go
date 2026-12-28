@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -308,10 +309,13 @@ func (p *page) drawerTitle(ctx context.Context, word string) kit.Text {
 	case openPoints:
 		return kit.Msg("web.allocate.points")
 	}
-	if place := p.data.Peek().find(word); place != nil {
-		return kit.Lit(place.Name)
-	}
-	return kit.Msg("web.allocate.list")
+	name := i18n.T(ctx, "web.allocate.list")
+	return kit.Fn(func(t *rx.Track) string {
+		if now, _ := p.data.Get(t); now.find(word) != nil {
+			name = now.find(word).Name // it keeps its name while the drawer slides out
+		}
+		return name
+	})
 }
 
 func (p *page) open(word string) { p.rc.SetQuery(design.OpenKey, word, router.WithScroll(false)) }
