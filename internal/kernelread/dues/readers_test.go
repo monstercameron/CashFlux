@@ -23,6 +23,7 @@ var (
 		"accounts/remove.go":      "deletes those of an account",
 		"accounts/service.go":     "links the bills of a debt that is archived to it",
 		"accounts/transfer.go":    "links the bill that a transfer pays to its debt",
+		"settings/assumed.go":     "the currency of an older amount, also of a cancelled bill, and writes the item back as it is stored",
 		"transactions/choices.go": "the names of bills to filter by, also cancelled ones",
 		"transactions/details.go": "the name of the bill a transaction pays",
 		"transactions/page.go":    "the name of the bill the list is filtered by",
