@@ -67,39 +67,69 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	return page, nil
 }
 
-// rows describes accounts, the largest amount first and those that cannot be compared last.
+// rows describes accounts with how their balances came about, see bySize.
 func (b *books) rows(list []domain.Account, concerns []Concern) []Row {
-	size := map[string]int64{}
-	unknown := func(id string) bool { _, ok := size[id]; return !ok }
-	out := make([]Row, 0, len(list))
 	pasts := b.pasts(list)
+	out := make([]Row, 0, len(list))
 	for _, account := range list {
-		row := Row{
-			AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
-			Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
-		}
-		if amount, ok := b.stated(account); ok {
-			row.Amount, row.Past = &amount, pasts[account.ID]
-			row.InFavor = account.IsLiability() && amount.IsPositive()
-			if converted, ok := b.inBase(amount); ok {
-				size[account.ID] = converted.Amount
-				if amount.Currency != b.rates.Base {
-					row.InBase = &converted
-				}
-			}
-		}
-		for _, c := range concerns {
-			if c.AccountID == account.ID && c.Kind.aboutBalance() {
-				row.Worst = c.Kind
-				break
-			}
+		row := b.row(account, concerns)
+		if row.Amount != nil {
+			row.Past = pasts[account.ID]
 		}
 		out = append(out, row)
 	}
-	slices.SortStableFunc(out, func(x, y Row) int {
-		return cmp.Or(rank(unknown(x.AccountID))-rank(unknown(y.AccountID)), cmp.Compare(size[y.AccountID], size[x.AccountID]))
-	})
+	b.bySize(out)
 	return out
+}
+
+// plainRows are the accounts in use without what takes long to work out: their pasts and concerns.
+func (b *books) plainRows() []Row {
+	out := make([]Row, 0, len(b.inUse))
+	for _, account := range b.inUse {
+		out = append(out, b.row(account, nil))
+	}
+	b.bySize(out)
+	return out
+}
+
+// row describes an account without its past.
+func (b *books) row(account domain.Account, concerns []Concern) Row {
+	row := Row{
+		AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
+		Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
+	}
+	if amount, ok := b.stated(account); ok {
+		row.Amount = &amount
+		row.InFavor = account.IsLiability() && amount.IsPositive()
+		if converted, ok := b.inBase(amount); ok && amount.Currency != b.rates.Base {
+			row.InBase = &converted
+		}
+	}
+	for _, c := range concerns {
+		if c.AccountID == account.ID && c.Kind.aboutBalance() {
+			row.Worst = c.Kind
+			break
+		}
+	}
+	return row
+}
+
+// bySize puts the largest amount first and those that cannot be compared last.
+func (b *books) bySize(rows []Row) {
+	size := func(row Row) (amount int64, known bool) {
+		switch {
+		case row.InBase != nil:
+			return row.InBase.Amount, true
+		case row.Amount != nil && row.Amount.Currency == b.rates.Base:
+			return row.Amount.Amount, true
+		}
+		return 0, false
+	}
+	slices.SortStableFunc(rows, func(x, y Row) int {
+		sizeX, knownX := size(x)
+		sizeY, knownY := size(y)
+		return cmp.Or(rank(!knownX)-rank(!knownY), cmp.Compare(sizeY, sizeX))
+	})
 }
 
 // sides puts rows into the lists of the page.

@@ -38,18 +38,20 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 			return Institutions{}, err
 		}
 		directory.Rows = append(directory.Rows, InstitutionRow{
-			InstitutionEdit: InstitutionEdit{
-				InstitutionDraft: InstitutionDraft{
-					ID: entry.ID, Name: entry.CleanName(), Color: entry.Color,
-					SupportPhone: strings.TrimSpace(entry.SupportPhone), SupportURL: entry.SupportURL, Note: entry.Note,
-				},
-				Stamp: stamp,
-			},
-			Swatch:   institution.SwatchColor(entry),
-			Accounts: held[entry.ID],
+			InstitutionEdit: InstitutionEdit{InstitutionDraft: draftOf(entry), Stamp: stamp},
+			Swatch:          institution.SwatchColor(entry),
+			Accounts:        held[entry.ID],
 		})
 	}
 	return directory, nil
+}
+
+// draftOf is an institution as its form shows it.
+func draftOf(entry domain.Institution) InstitutionDraft {
+	return InstitutionDraft{
+		ID: entry.ID, Name: entry.CleanName(), Color: entry.Color,
+		SupportPhone: strings.TrimSpace(entry.SupportPhone), SupportURL: entry.SupportURL, Note: entry.Note,
+	}
 }
 
 func (s service) AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error) {

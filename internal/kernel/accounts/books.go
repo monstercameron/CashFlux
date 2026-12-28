@@ -51,23 +51,14 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	if b.holdings, err = readHoldings(r, b.today); err != nil {
 		return nil, err
 	}
-	var all []domain.Account
-	for _, account := range b.accounts {
-		all = append(all, account)
-	}
+	all := slices.Clone(b.accountList)
 	slices.SortFunc(all, func(x, y domain.Account) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
 	})
 	// The error is about the first account that could not be worked out. All of those are missing
 	// from the map, and shown as unknown.
 	b.stored, _ = ledger.BalancesThrough(all, b.transactions, b.today)
-	for _, account := range all {
-		if account.Archived {
-			b.away = append(b.away, account)
-		} else {
-			b.inUse = append(b.inUse, account)
-		}
-	}
+	b.split(all)
 	var banks []domain.Institution
 	for _, read := range []func() error{
 		func() error { return load(r, kernel.AccountGroups, &b.groups) },
@@ -82,7 +73,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
 	b.banks = domain.InstitutionByID(banks)
-	if b.dues, err = readDues(r, now, b.transactions); err != nil {
+	if b.dues, err = b.readDues(); err != nil {
 		return nil, err
 	}
 	rules, err := kernel.List(r, kernel.SweepRules)
@@ -92,26 +83,28 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	return b, err
 }
 
-// readDues is dues.Read for somebody who has the transactions already.
-func readDues(r kernel.Reader, now time.Time, transactions []domain.Transaction) (dues.Book, error) {
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return dues.Book{}, err
+// split tells the accounts in use from those that were put away.
+func (b *books) split(list []domain.Account) {
+	for _, account := range list {
+		if account.Archived {
+			b.away = append(b.away, account)
+		} else {
+			b.inUse = append(b.inUse, account)
+		}
 	}
-	return readDuesWithAccounts(r, now, accounts, transactions)
 }
 
-// readDuesWithAccounts is dues.Read for somebody who has accounts and transactions already.
-func readDuesWithAccounts(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction) (dues.Book, error) {
-	items, err := kernelread.Recurring(r)
+// readDues is dues.Read for somebody who has the accounts and the transactions already.
+func (b *books) readDues() (dues.Book, error) {
+	items, err := kernelread.Recurring(b.r)
 	if err != nil {
 		return dues.Book{}, err
 	}
-	debts, err := kernelread.ReadDebtsShared(r, now, accounts, transactions, items)
+	debts, err := kernelread.ReadDebtsShared(b.r, b.now, b.accountList, b.transactions, items)
 	if err != nil {
 		return dues.Book{}, err
 	}
-	return dues.ReadFromDebts(r, now, debts)
+	return dues.ReadFromDebts(b.r, b.now, debts)
 }
 
 // stated returns what an account holds today as a person reads it: money owed is negative.

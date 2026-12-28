@@ -129,7 +129,7 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 }
 
 func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (Form, error) {
-	out := Form{Today: today, CanEdit: canEdit, Owners: []Owner{{ID: domain.GroupOwnerID}}}
+	out := Form{Today: today, CanEdit: canEdit}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return Form{}, err
@@ -174,9 +174,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 	if err != nil {
 		return Form{}, err
 	}
-	for _, m := range members {
-		out.Owners = append(out.Owners, Owner{ID: m.ID, Name: m.Name})
-	}
+	out.Owners = owners(members)
 	directory, err := buildInstitutions(r)
 	if err != nil {
 		return Form{}, err
@@ -186,6 +184,15 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 	}
 	out.Fields, err = ownFields(r)
 	return out, err
+}
+
+// owners are the household as a whole and each of its members.
+func owners(members []domain.Member) []Owner {
+	out := []Owner{{ID: domain.GroupOwnerID}}
+	for _, m := range members {
+		out = append(out, Owner{ID: m.ID, Name: m.Name})
+	}
+	return out
 }
 
 // currencyChoices puts the household's currency first, then the common ones, those the household

@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
@@ -159,28 +158,19 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 			count++
 		}
 	}
-	var own []domain.Transaction
-	if count > 0 {
-		own = make([]domain.Transaction, 0, count)
-		for i := range b.transactions {
-			if b.transactions[i].AccountID == account.ID {
-				own = append(own, b.transactions[i])
-			}
+	own := make([]domain.Transaction, 0, count)
+	for i := range b.transactions {
+		if b.transactions[i].AccountID == account.ID {
+			own = append(own, b.transactions[i])
 		}
 	}
 	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
 		b.stored[account.ID] = bal
-		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.holdings.accountList, b.transactions, b.rates, b.today); rErr == nil {
-			b.holdings.known[account.ID] = holding{balance: bal.Amount, reserved: reserved.Amount}
+		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.accountList, b.transactions, b.rates, b.today); rErr == nil {
+			b.known[account.ID] = holding{balance: bal.Amount, reserved: reserved.Amount}
 		}
 	}
-	for _, a := range b.accounts {
-		if a.Archived {
-			b.away = append(b.away, a)
-		} else {
-			b.inUse = append(b.inUse, a)
-		}
-	}
+	b.split(b.accountList)
 	if err := load(r, kernel.Members, &b.members); err != nil {
 		return nil, nil, err
 	}
@@ -192,7 +182,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		}
 	}
 	if !account.Archived && transfer.CanSend(account) {
-		if b.dues, err = readDues(r, now, b.transactions); err != nil {
+		if b.dues, err = b.readDues(); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -228,7 +218,7 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	out := Form{
 		Today:   b.today,
 		CanEdit: canEdit,
-		Owners:  make([]Owner, 0, len(b.members)+1),
+		Owners:  owners(b.members),
 		Edit: Edit{
 			Stamp: stamp,
 			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOfOn(account, b.today), Custom: account.Custom},
@@ -238,39 +228,11 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if out.Currency == "" {
 		out.Currency = accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
 	}
-	out.Owners = append(out.Owners, Owner{ID: domain.GroupOwnerID})
-	for _, m := range b.members {
-		out.Owners = append(out.Owners, Owner{ID: m.ID, Name: m.Name})
-	}
 	if bank, ok := b.banks[account.InstitutionID]; ok {
-		out.Institutions = []InstitutionDraft{{
-			ID: bank.ID, Name: bank.CleanName(), Color: bank.Color,
-			SupportPhone: strings.TrimSpace(bank.SupportPhone), SupportURL: bank.SupportURL, Note: bank.Note,
-		}}
+		out.Institutions = []InstitutionDraft{draftOf(bank)}
 	}
 	out.Fields, err = ownFields(r)
 	return out, err
-}
-
-func (b *books) rowWithoutPast(account domain.Account, concerns []Concern) Row {
-	row := Row{
-		AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
-		Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
-	}
-	if amount, ok := b.stated(account); ok {
-		row.Amount = &amount
-		row.InFavor = account.IsLiability() && amount.IsPositive()
-		if converted, ok := b.inBase(amount); ok && amount.Currency != b.rates.Base {
-			row.InBase = &converted
-		}
-	}
-	for _, c := range concerns {
-		if c.AccountID == account.ID && c.Kind.aboutBalance() {
-			row.Worst = c.Kind
-			break
-		}
-	}
-	return row
 }
 
 func (b *books) details(account domain.Account, own []domain.Transaction, days int) (Details, error) {
@@ -281,7 +243,7 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 			return Details{}, err
 		}
 	}
-	out.Row = b.rowWithoutPast(account, out.Concerns)
+	out.Row = b.row(account, out.Concerns)
 	if out.Debt {
 		if out.Row, err = owed(out.Row); err != nil {
 			return Details{}, err

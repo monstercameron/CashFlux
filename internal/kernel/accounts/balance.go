@@ -172,19 +172,9 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 	if update.repeats(plan) {
 		return account, all, false, nil
 	}
-	entry, needed := provisional.New(update.EntryID, account.ID, update.Description, 0, plan.amount,
-		account.Currency, plan.Day, plan.Day)
-	if needed && update.CategoryID != "" {
-		cat, err := kernel.Require(r, kernel.Categories, update.CategoryID)
-		if err != nil {
-			return account, all, false, err
-		}
-		if !entry.CategoryFits(cat.Kind) {
-			var problems kernel.Problems
-			problems.Add("category", ProblemUnusable)
-			return account, all, false, problems.Err()
-		}
-		entry.CategoryID = update.CategoryID
+	entry, needed, err := plan.entry(r, account, update)
+	if err != nil {
+		return account, all, false, err
 	}
 	sim := all
 	if len(plan.replaced) > 0 || needed {
@@ -201,6 +191,25 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 	}
 	account.BalanceAsOf = now
 	return account, sim, len(plan.replaced) > 0 || needed, nil
+}
+
+// entry is the correction to book. needed is false when the transactions alone give the balance.
+func (c correction) entry(r kernel.Reader, account domain.Account, update BalanceUpdate) (entry domain.Transaction, needed bool, err error) {
+	entry, needed = provisional.New(update.EntryID, account.ID, update.Description, 0, c.amount, account.Currency, c.Day, c.Day)
+	if !needed || update.CategoryID == "" {
+		return entry, needed, nil
+	}
+	category, err := kernel.Require(r, kernel.Categories, update.CategoryID)
+	if err != nil {
+		return entry, false, err
+	}
+	if !entry.CategoryFits(category.Kind) {
+		var problems kernel.Problems
+		problems.Add("category", ProblemUnusable)
+		return entry, false, problems.Err()
+	}
+	entry.CategoryID = update.CategoryID
+	return entry, true, nil
 }
 
 // check refuses an update that cannot be meant.
@@ -238,21 +247,11 @@ func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error 
 			return err
 		}
 	}
-	entry, needed := provisional.New(update.EntryID, account.ID, update.Description, 0, plan.amount,
-		account.Currency, plan.Day, plan.Day)
+	entry, needed, err := plan.entry(tx, account, update)
+	if err != nil {
+		return err
+	}
 	if needed {
-		if update.CategoryID != "" {
-			cat, err := kernel.Require(tx, kernel.Categories, update.CategoryID)
-			if err != nil {
-				return err
-			}
-			if !entry.CategoryFits(cat.Kind) {
-				var problems kernel.Problems
-				problems.Add("category", ProblemUnusable)
-				return problems.Err()
-			}
-		}
-		entry.CategoryID = update.CategoryID
 		if err := kernel.Create(tx, kernel.Transactions, entry); err != nil {
 			return err
 		}

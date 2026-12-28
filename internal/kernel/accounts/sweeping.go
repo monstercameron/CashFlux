@@ -261,38 +261,30 @@ type holdings struct {
 type holding struct{ balance, reserved int64 }
 
 func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
-	var h holdings
-	_, err := loadHoldings(r, today, &h)
-	return h, err
-}
-
-func loadHoldings(r kernel.Reader, today time.Time, h *holdings) ([]domain.Account, error) {
-	*h = holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
+	h := holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
 	settings, err := kernel.Settings(r)
 	if err != nil {
-		return nil, err
+		return h, err
 	}
 	h.rates = settings.RatesIn(settings.BaseCurrency)
-	list, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
+	if h.accountList, err = kernel.List(r, kernel.Accounts); err != nil {
+		return h, err
 	}
-	h.accountList = list
-	for _, account := range list {
+	for _, account := range h.accountList {
 		h.accounts[account.ID] = account
 	}
 	if h.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-		return nil, err
+		return h, err
 	}
 	if h.goals, err = goalbook.All(r, h.through); err != nil {
-		return nil, err
+		return h, err
 	}
-	rawEarmarks, err := kernel.List(r, kernel.Earmarks)
+	earmarks, err := kernel.List(r, kernel.Earmarks)
 	if err != nil {
-		return nil, err
+		return h, err
 	}
-	h.earmarks, err = waiting.Open(rawEarmarks, h.accountList, h.transactions, h.rates, h.through)
-	return list, err
+	h.earmarks, err = waiting.Open(earmarks, h.accountList, h.transactions, h.rates, h.through)
+	return h, err
 }
 
 func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
