@@ -56,6 +56,11 @@ def ordinal (past : Bool) (now : CalDate) (d : Nat) : Option CalDate :=
 def onWeekday (past : Bool) (now : CalDate) (wd : Nat) : CalDate :=
   if past then subDays ((weekday now + 7 - wd) % 7) now else addDays ((wd + 7 - weekday now) % 7) now
 
+/-- "next friday" for a household whose week starts on `start`, with 0 for Sunday (`tryWeekday`): the first day of
+the week of today, seven days, and the days from the first one to that weekday. -/
+def nextWeekday (start : Nat) (now : CalDate) (wd : Nat) : CalDate :=
+  addDays (7 - (weekday now + 7 - start) % 7 + (wd + 7 - start) % 7) now
+
 inductive Order where
   | monthFirst | dayFirst | eitherWay
   deriving DecidableEq, Repr
@@ -335,6 +340,34 @@ theorem onWeekday_near (past : Bool) (now : CalDate) (wd : Nat) (nv : now.valid)
       unfold daysBetween
       rw [o]
       omega
+
+/-- **"Next friday" is the Friday of the week after this one**: it is a Friday, and it comes after the days that are
+left of this week and before the week after the next one starts. That holds for a payment, too. -/
+theorem nextWeekday_in_next_week (start : Nat) (now : CalDate) (wd : Nat) (nv : now.valid) (hs : start < 7) (hw : wd < 7) :
+    (nextWeekday start now wd).valid ∧ weekday (nextWeekday start now wd) = wd ∧
+      (7 : Int) - ((weekday now + 7 - start) % 7 : Nat) ≤ daysBetween now (nextWeekday start now wd) ∧
+      daysBetween now (nextWeekday start now wd) < (14 : Int) - ((weekday now + 7 - start) % 7 : Nat) := by
+  have hn : weekday now < 7 ∧ (toOrdinal now + 1) % 7 = (weekday now : Int) := by unfold weekday; omega
+  obtain ⟨v, o⟩ := addDays_valid_and_ordinal (7 - (weekday now + 7 - start) % 7 + (wd + 7 - start) % 7) now nv
+  refine ⟨v, ?_, ?_⟩
+  · show weekday (addDays _ now) = wd
+    unfold weekday at *
+    rw [o]
+    omega
+  · show _ ≤ daysBetween now (addDays _ now) ∧ daysBetween now (addDays _ now) < _
+    unfold daysBetween
+    rw [o]
+    omega
+
+/-- On the last day of a week "next" is tomorrow for the first day of the week, and on any day "next friday" is later
+than "friday" or that same day. -/
+theorem nextWeekday_not_before (start : Nat) (now : CalDate) (wd : Nat) (nv : now.valid) (hy : 10 ≤ now.year)
+    (hs : start < 7) (hw : wd < 7) :
+    daysBetween now (onWeekday false now wd) ≤ daysBetween now (nextWeekday start now wd) := by
+  obtain ⟨_, w1, _, near⟩ := onWeekday_near false now wd nv hy hw
+  obtain ⟨_, w2, from', _⟩ := nextWeekday_in_next_week start now wd nv hs hw
+  unfold daysBetween weekday at *
+  omega
 
 /-! ### 3/4 -/
 

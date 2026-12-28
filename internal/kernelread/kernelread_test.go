@@ -159,6 +159,12 @@ func TestTypedDays(t *testing.T) {
 			t.Errorf("%+v: got %d", c, got.Order)
 		}
 	}
+	for start, want := range map[string]time.Weekday{"monday": time.Monday, "saturday": time.Saturday, "": time.Sunday} {
+		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"weekStart":"`+start+`"}`)
+		if got := read(t, f, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, "ann") }); got.WeekStart != want {
+			t.Errorf("a week that starts on %q: got %v", start, got.WeekStart)
+		}
+	}
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, "{")
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (duedate.How, error) { return kernelread.TypedDays(r, "ann") }); err == nil {
 		t.Error("damaged preferences were read as if nothing was wrong")

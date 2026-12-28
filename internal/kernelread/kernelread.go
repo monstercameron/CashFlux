@@ -82,6 +82,7 @@ func DecimalComma(r kernel.Reader) (bool, error) {
 // TypedDays returns how member writes a day in one line of text: with Spanish words when the app is in Spanish, and so that 3/4 is the day that the app itself
 // would write that way. A style with the name of the month does not say it. English then puts the month
 // first, as it always has here. In another language nobody knows, and 3/4 is left for the person to say.
+// "Next friday" is one in the next week of the household.
 func TypedDays(r kernel.Reader, member string) (duedate.How, error) {
 	style, err := DateStyle(r, member)
 	if err != nil {
@@ -91,7 +92,11 @@ func TypedDays(r kernel.Reader, member string) (duedate.How, error) {
 	if err != nil {
 		return duedate.How{}, err
 	}
-	how := duedate.How{Spanish: strings.HasPrefix(language, "es")}
+	household, err := Preferences(r)
+	if err != nil {
+		return duedate.How{}, err
+	}
+	how := duedate.How{Spanish: strings.HasPrefix(language, "es"), WeekStart: household.WeekStartWeekday()}
 	switch {
 	case style == prefs.DateEU:
 		how.Order = duedate.DayFirst

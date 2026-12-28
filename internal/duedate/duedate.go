@@ -136,6 +136,8 @@ const (
 // How is the way somebody writes days. The zero value is the usual one in English.
 type How struct {
 	Order Order
+	// WeekStart is the first day of the week of the household, for "next friday".
+	WeekStart time.Weekday
 	// Spanish adds the Spanish words to the English ones.
 	Spanish bool
 }
@@ -521,7 +523,9 @@ func (p *parser) tryNextUnit() (time.Time, bool) {
 //
 // A bare weekday means the SOONEST one, today included: someone typing "pay rent
 // friday" on a Friday means today, and pushing it a week would quietly make the
-// task late. "next friday" always skips to the following week's.
+// task late. "next friday" is the one in the week after this one, by the first day
+// of the week of the household: tomorrow, on the last day of a week, for "next" its
+// first day. That is how people say it, and it is never the friday of this week.
 func (p *parser) tryWeekday() (time.Time, bool) {
 	for i := range p.low {
 		if !p.free(i) {
@@ -531,28 +535,25 @@ func (p *parser) tryWeekday() (time.Time, bool) {
 		if !ok {
 			continue
 		}
-		skipWeek := false
+		nextWeek := false
 		from := i
 		if j := i - 1; p.free(j) {
 			switch p.low[j] {
 			case "next":
-				skipWeek, from = true, j
+				nextWeek, from = true, j
 			case "this", "on", "by", "coming":
 				from = j
 			}
 		}
 		delta := (int(wd) - int(p.now.Weekday()) + 7) % 7
-		if skipWeek {
-			// "next <weekday>" is the one in the following week, so a same-name day
-			// later THIS week is not it.
-			if delta == 0 {
-				delta = 7
-			}
-			delta += 7
-		} else if p.past && delta > 0 {
+		p.take(from, i+1)
+		if nextWeek {
+			into := (int(wd) - int(p.how.WeekStart) + 7) % 7
+			return dateutil.WeekStart(p.now, p.how.WeekStart).AddDate(0, 0, 7+into), true
+		}
+		if p.past && delta > 0 {
 			delta -= 7
 		}
-		p.take(from, i+1)
 		return p.now.AddDate(0, 0, delta), true
 	}
 	return time.Time{}, false

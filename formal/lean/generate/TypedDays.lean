@@ -5,8 +5,8 @@ Writes days as somebody types them, and which day each is.
 Go: internal/duedate/typed_days_model_test.go.
 
 A line: 1 for a payment that was made and 0 for something to do; the order of day and month (0 month first, 1 day
-first, 2 nobody knows); today; the words; and the day, or - when they are not a day. Days are year-month-day without
-zeros in front.
+first, 2 nobody knows); today; the words; the day, or - when they are not a day; and the first day of the week, 0 for
+Sunday. Days are year-month-day without zeros in front.
 -/
 import CashFlux.TypedDays
 import CashFlux.Testing
@@ -34,6 +34,7 @@ inductive Words where
   | dated (m d y : Nat) (style : Nat)
   | numbered (d : Nat)
   | weekday (wd : Nat)
+  | nextOf (wd : Nat)
   | slash (a b : Nat)
   | slashYear (a b y : Nat)
   | after (n : Nat) (unit : Nat)
@@ -53,15 +54,17 @@ def Words.text : Words → String
   | .dated m d y style => s!"{styled m d style} {y}"
   | .numbered d => s!"the {d}{ending d}"
   | .weekday wd => weekdayNames.getD wd ""
+  | .nextOf wd => s!"next {weekdayNames.getD wd ""}"
   | .slash a b => s!"{a}/{b}"
   | .slashYear a b y => s!"{a}/{b}/{y}"
   | .after n unit => s!"in {n} " ++ ["days", "weeks", "months", "years"].getD unit ""
 
-def Words.day (past : Bool) (o : Order) (now : CalDate) : Words → Option CalDate
+def Words.day (past : Bool) (o : Order) (start : Nat) (now : CalDate) : Words → Option CalDate
   | .named m d _ => monthDay past now m d
   | .dated m d y _ => real y m d
   | .numbered d => ordinal past now d
   | .weekday wd => some (onWeekday past now wd)
+  | .nextOf wd => some (nextWeekday start now wd)
   | .slash a b => (monthAndDay o a b).bind fun (m, d) => monthDay past now m d
   | .slashYear a b y => (monthAndDay o a b).bind fun (m, d) => real (if y < 100 then 2000 + y else y) m d
   | .after n unit => some <| match unit with
@@ -72,8 +75,15 @@ def Words.day (past : Bool) (o : Order) (now : CalDate) : Words → Option CalDa
 
 def orders : List Order := [.monthFirst, .dayFirst, .eitherWay]
 
-def line (past : Bool) (o : Nat) (now : CalDate) (w : Words) : String :=
-  "\t".intercalate [if past then "1" else "0", toString o, dayText (some now), w.text, dayText (w.day past (orders.getD o .monthFirst) now)]
+def lineOf (start : Nat) (past : Bool) (o : Nat) (now : CalDate) (w : Words) : String :=
+  "\t".intercalate [if past then "1" else "0", toString o, dayText (some now), w.text, dayText (w.day past (orders.getD o .monthFirst) start now), toString start]
+
+def line : Bool → Nat → CalDate → Words → String := lineOf 0
+
+/-- "Next" and each day of the week, on each day of a week, for each first day of the week that there is. -/
+def nextWeek : List String :=
+  [0, 1, 6].flatMap fun start => (List.range 7).flatMap fun ahead => (List.range 7).flatMap fun wd =>
+    [false, true].map fun past => lineOf start past 0 (addDays ahead ⟨2026, 12, 28⟩) (.nextOf wd)
 
 /-- The ends of months and years, and days around February 29, also in 2100, which has none. -/
 def days : List CalDate :=
@@ -104,4 +114,4 @@ def drawn (r : Array Nat) : String :=
 
 def main (args : List String) : IO Unit := do
   let numbers := (randoms 20261229 (500 * 10)).toArray
-  write args "typed-days.tsv" (chosen ++ (List.range 500).map fun i => drawn (numbers.extract (i * 10) (i * 10 + 10)))
+  write args "typed-days.tsv" (chosen ++ nextWeek ++ (List.range 500).map fun i => drawn (numbers.extract (i * 10) (i * 10 + 10)))

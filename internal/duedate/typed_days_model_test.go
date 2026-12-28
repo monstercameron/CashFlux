@@ -3,6 +3,7 @@
 package duedate
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ import (
 )
 
 // The days come from the Lean model in formal/lean/CashFlux/TypedDays.lean: a day without its year or month is the
-// next one of that name, for a payment the last one, and 3/4 is read as the person writes days.
+// next one of that name, for a payment the last one, "next friday" is in the week after this one, and 3/4 is read as the person writes days.
 func TestTypedDaysMatchTheProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "typed-days.tsv")
 	if len(lines) < 1000 {
@@ -23,7 +24,11 @@ func TestTypedDaysMatchTheProvedModel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		how := How{Order: map[string]Order{"0": MonthFirst, "1": DayFirst, "2": EitherWay}[f[1]]}
+		start, err := strconv.Atoi(f[5])
+		if err != nil {
+			t.Fatal(err)
+		}
+		how := How{Order: map[string]Order{"0": MonthFirst, "1": DayFirst, "2": EitherWay}[f[1]], WeekStart: time.Weekday(start)}
 		draft := how.parse("Water "+f[3], now.Add(15*time.Hour), f[0] == "1")
 		got := "-"
 		if !draft.Due.IsZero() {
