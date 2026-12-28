@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: What the app works out itself is not merged
+
+Two devices that both booked what was due, settled a goal or added interest used to bring two versions of the app's own work, and a person had to choose between them. Sync now redoes the commands of one side after those of the other and lets the app work out its part once. When the history has too few values for that, it falls back to a repair. `Meeting.tla` and `SyncWorkedOut.tla` specify the sequences, with 11 broken configurations, and two Go tests walk both small worlds through the real code. 1,000 random households with two to four devices had no failure after the last change.
+
+Known limits: Undo from Activity is refused when the clock of another device is ahead. When goals cannot pay for everything, purchases of the other device may count as entered later. After more than twelve months away, an old bulk change can end up in part.
+
 ## 2026-12-28: Joining two households, and what the assistant proposes
 
 Joining was rebuilt. Two records with one id and other contents are two records: the one that comes in gets a new id, and everything that names it follows. Ids that the app works out, such as those of monthly transfers, follow what they were made from. Tests join changed copies of the example household, and join twice, which must add nothing. Anything stored that is worked out from ids has to be worked out anew in `datasetmerge`; no test finds a new one of these by itself.
