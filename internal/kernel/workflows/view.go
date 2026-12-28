@@ -103,6 +103,15 @@ func troubled(run workflow.Run) bool {
 	return run.Problem != "" || slices.ContainsFunc(run.Effects, isFailed)
 }
 
+// comparableNow reports a run that only lacked an exchange rate which there is by now.
+func (v view) comparableNow(run workflow.Run) bool {
+	if run.Problem != ProblemNotCompared || len(run.ProblemArgs) != 1 {
+		return false
+	}
+	_, err := v.home.rates.Convert(money.New(0, run.ProblemArgs[0]), v.home.base)
+	return err == nil
+}
+
 // day returns the calendar day of a run where the household is.
 func (v view) day(run workflow.Run) time.Time {
 	at, dayOnly := runTime(run)
@@ -121,7 +130,7 @@ func (v view) failure(w workflow.Workflow, known names) (*Failure, error) {
 		return out, nil
 	}
 	i := slices.IndexFunc(v.runs, func(run workflow.Run) bool { return run.WorkflowID == w.ID })
-	if i < 0 {
+	if i < 0 || v.comparableNow(v.runs[i]) {
 		return nil, nil
 	}
 	run, err := v.run(v.runs[i], false)

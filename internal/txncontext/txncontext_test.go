@@ -5,6 +5,7 @@ package txncontext
 import (
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -72,6 +73,30 @@ func TestTheTextStandsForAMissingPayee(t *testing.T) {
 	for _, payee := range []string{"", " "} {
 		if got := Strings(domain.Transaction{Payee: payee, Desc: "UBER TRIP"}, nil, nil, nil)["txn_payee"]; got != "UBER TRIP" {
 			t.Errorf("payee %q: got %q", payee, got)
+		}
+	}
+}
+
+// A condition compares amounts in the main currency. Without an exchange rate there is no amount at all,
+// also when the household has a figure of that name.
+func TestAmountsAreInTheMainCurrency(t *testing.T) {
+	d := Dataset{Vars: map[string]float64{"txn_abs": 7}, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}}
+	for _, c := range []struct {
+		amount money.Money
+		want   float64
+		known  bool
+	}{{money.New(-10000, "USD"), 100, true}, {money.New(-10000, "EUR"), 125, true}, {money.New(-9000, "JPY"), 0, false}} {
+		got := New(domain.Transaction{ID: "1", Payee: "Shop", Amount: c.amount}, d)
+		if abs, ok := got.Vars["txn_abs"]; ok != c.known || abs != c.want {
+			t.Errorf("%v: txn_abs = %v (known %v)", c.amount, abs, ok)
+		}
+		for _, name := range AmountNames {
+			if _, ok := got.Vars[name]; ok != c.known {
+				t.Errorf("%v: %s is known: %v", c.amount, name, ok)
+			}
+		}
+		if want := d.Rates.TwoDecimals.AmountText(c.amount.Abs()); got.Amounts["txn_abs"] != want {
+			t.Errorf("a message would say %q instead of %q", got.Amounts["txn_abs"], want)
 		}
 	}
 }

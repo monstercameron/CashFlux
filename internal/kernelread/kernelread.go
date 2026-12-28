@@ -206,7 +206,7 @@ func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 		Accounts:     data.Accounts,
 		Categories:   data.Categories,
 		CustomFields: data.CustomDefs,
-		TwoDecimals:  data.Rates.TwoDecimals,
+		Rates:        data.Rates,
 	}, nil
 }
 

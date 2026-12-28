@@ -102,7 +102,7 @@ func (p *page) flowSampler(ctx context.Context, ids []string) h.Node {
 func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 	return stacked(ctx,
 		func(ctx context.Context) h.Node {
-			return flowSteps(ctx, now.Draft, namesOf(now.Form), comparedIn(now.Form, now.Draft))
+			return flowSteps(ctx, now.Draft, namesOf(now.Form), comparedIn(now.Form, now.Draft), now.Form.Currency)
 		},
 		func(ctx context.Context) h.Node {
 			return stacked(ctx,

@@ -95,11 +95,19 @@ func Variables(w Workflow) []string {
 
 // Missing returns the first figure in the texts of an action that has no value in a context, or "".
 func Missing(action Action, ctx Context) string {
-	for _, name := range Variables(Workflow{Actions: []Action{action}}) {
-		_, number := ctx.Vars[name]
-		_, text := ctx.Strs[name]
-		if !number && !text {
-			return name
+	for _, text := range []string{action.Title, action.Notes, action.Message, action.Prompt} {
+		for _, expr := range templates(text) {
+			if _, written := ctx.Amounts[expr]; written {
+				continue // Expand writes it as it is, in its own currency
+			}
+			names, _ := formula.References(expr)
+			for _, name := range names {
+				_, number := ctx.Vars[name]
+				_, words := ctx.Strs[name]
+				if !number && !words {
+					return name
+				}
+			}
 		}
 	}
 	return ""

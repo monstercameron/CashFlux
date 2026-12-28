@@ -27,6 +27,7 @@ const Monthly
 const More
 const NoticeFailed
 const NoticeMessage
+const NoticeNotCompared
 const Number
 const ProblemAccountGone
 const ProblemAccountUnusable
@@ -55,6 +56,7 @@ const ProblemNoFigure
 const ProblemNoRate
 const ProblemNoTransactions
 const ProblemNoneOver
+const ProblemNotCompared
 const ProblemNothingToMove
 const ProblemOff
 const ProblemOncePerChange
@@ -227,6 +229,8 @@ DraftDraft
 Namesmap[string]string
 // CompareAs says what the figure in Draft.Only is, nil without one.
 CompareAs*Compared
+// Currency is the main currency, in which a condition compares amounts.
+Currencystring
 // OnlyOutgoing is set when this workflow flags new transactions using the unsigned amount
 // (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
 // (txn_amount < -X) that a page can offer without changing saved data.

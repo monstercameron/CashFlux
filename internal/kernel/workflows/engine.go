@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
@@ -82,7 +83,7 @@ func (f *facts) data(w workflow.Workflow) (*txncontext.Dataset, error) {
 		if err != nil {
 			return nil, err
 		}
-		data.TwoDecimals = settings.TwoDecimals
+		data.Rates = kernelread.Rates(settings)
 		if data.Accounts, err = kernel.List(f.r, kernel.Accounts); err != nil {
 			return nil, err
 		}
@@ -158,14 +159,19 @@ func waiting(r kernel.Reader, event workflow.TriggerKind) ([]workflow.Workflow, 
 }
 
 // happen carries out the workflows that wait for an occasion. One whose condition cannot be
-// evaluated does nothing: the page shows what is wrong with it.
+// evaluated does nothing: the page shows what is wrong with it. That an amount could not be compared is
+// recorded, because nothing is wrong with such a workflow.
 func (e *engine) happen(flows []workflow.Workflow, at func(workflow.Workflow) (occasion, error)) error {
 	for _, w := range flows {
 		what, err := at(w)
 		if err != nil {
 			return err
 		}
-		if _, err := e.run(w, what); err != nil && !isBroken(err) {
+		_, err = e.run(w, what)
+		if unrated, ok := err.(unratedError); ok {
+			err = e.notCompared(w, what, unrated.currency)
+		}
+		if err != nil && !isBroken(err) {
 			return err
 		}
 	}
@@ -180,6 +186,37 @@ func (e brokenError) Error() string { return "evaluate condition: " + e.cause.Er
 func isBroken(err error) bool {
 	_, ok := err.(brokenError)
 	return ok
+}
+
+// unratedError means that a condition compares the amount of a transaction whose currency has no exchange
+// rate.
+type unratedError struct{ currency string }
+
+func (e unratedError) Error() string { return "no exchange rate for " + e.currency }
+
+// whyBroken says why the condition of a workflow could not be evaluated for a transaction.
+func whyBroken(w workflow.Workflow, txn *domain.Transaction, ctx workflow.Context, cause error) error {
+	names, err := formula.References(w.Condition)
+	if err != nil || txn == nil {
+		return brokenError{cause}
+	}
+	for _, name := range names {
+		if _, known := ctx.Vars[name]; !known && slices.Contains(txncontext.AmountNames, name) {
+			return unratedError{txn.Amount.Currency}
+		}
+	}
+	return brokenError{cause}
+}
+
+// notCompared records that a workflow did not look at a transaction, and says so once for all of them.
+func (e *engine) notCompared(w workflow.Workflow, at occasion, code string) error {
+	if !slices.ContainsFunc(e.refused, func(run workflow.Run) bool { return run.WorkflowID == w.ID && run.Problem == ProblemNotCompared }) {
+		e.tx.Notify(NoticeNotCompared, w.Name, code)
+	}
+	run := begin(w, at, e.now)
+	run.Problem, run.ProblemArgs = ProblemNotCompared, []string{code}
+	e.refused = append(e.refused, run)
+	return kernel.Put(e.tx, kernel.WorkflowRuns, run)
 }
 
 // run carries out one workflow and records it. A run that is already recorded is not repeated. One
@@ -282,7 +319,7 @@ func plan(f *facts, w workflow.Workflow, at occasion) (workflow.Run, error) {
 	}
 	effects, matched, err := workflow.Plan(w, ctx)
 	if err != nil {
-		return run, brokenError{err}
+		return run, whyBroken(w, at.transaction, ctx, err)
 	}
 	run.Matched, run.Effects = matched, effects
 	// A turn that comes late still belongs to the period it was planned for. Otherwise a month's end

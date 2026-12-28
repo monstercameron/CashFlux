@@ -457,3 +457,40 @@ func TestARunThatBreaksInTheMiddleLeavesNothing(t *testing.T) {
 		t.Error("something stayed behind")
 	}
 }
+
+// Limits are in the main currency. What has no exchange rate is not compared: it is neither flagged by its
+// bare number nor passed over in silence, and it says so once however many came.
+func TestALimitIsInTheMainCurrency(t *testing.T) {
+	large := flow("large", workflow.TriggerTxnAdded, when("txn_abs >= 100"), does(workflow.Action{Kind: workflow.ActionFlagReview}))
+	f, api := household(t, large)
+	in := func(id, account string, amount money.Money) domain.Transaction {
+		txn := purchase(id, "Shop "+id, 0)
+		txn.AccountID, txn.Amount = account, amount
+		return txn
+	}
+	receipt := put(t, f, kernel.Transactions, in("euro-small", "euro", money.New(-7900, "EUR")), in("euro-large", "euro", money.New(-8000, "EUR")),
+		in("yen1", "yen", money.New(-9000, "JPY")), in("yen2", "yen", money.New(-50, "JPY")))
+	same(t, "notices", notices(receipt), []string{workflows.NoticeNotCompared + " Name of large"})
+	if args := receipt.Notices[0].Args; !slices.Equal(args, []any{"Name of large", "JPY"}) {
+		t.Errorf("the notice says %v", args)
+	}
+	for id, flagged := range map[string]bool{"euro-small": false, "euro-large": true, "yen1": false, "yen2": false} {
+		if got := slices.Contains(find(t, f, kernel.Transactions, id).Tags, workflow.ReviewTag); got != flagged {
+			t.Errorf("%s is flagged: %v", id, got)
+		}
+	}
+	var seen []string
+	for _, run := range kerneltest.All(t, f, kernel.WorkflowRuns) {
+		seen = append(seen, strings.Join(run.CauseIDs, " ")+" "+run.Problem)
+	}
+	slices.Sort(seen)
+	same(t, "runs", seen, []string{"euro-large ", "yen1 " + workflows.ProblemNotCompared, "yen2 " + workflows.ProblemNotCompared})
+	// Nothing is wrong with the workflow itself, and a try passes over what it cannot compare.
+	same(t, "problems", fields(rowOf(t, api, "large").Problems), nil)
+	if run := must[workflows.OldRun](t)(api.Preview(t.Context(), "large")); !run.Matched || run.Transaction.ID != "euro-large" {
+		t.Errorf("tried with %+v", run.Transaction)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil || len(page(t, api).Runs) != 0 {
+		t.Errorf("undo: %v", err)
+	}
+}

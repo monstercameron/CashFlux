@@ -10,6 +10,7 @@
 package appstate
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1636,8 +1637,14 @@ func (a *App) txnContext(t domain.Transaction) workflow.Context {
 	return txncontext.New(t, txncontext.Dataset{
 		Vars: a.engineVars(), Transactions: a.Transactions(),
 		Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(),
-		TwoDecimals: a.Settings().TwoDecimals,
+		Rates: a.mainRates(),
 	})
+}
+
+// mainRates are the exchange rates into the household's main currency.
+func (a *App) mainRates() currency.Rates {
+	settings := a.Settings()
+	return settings.RatesIn(cmp.Or(settings.BaseCurrency, "USD"))
 }
 
 // addTagUnique adds a tag unless it is blank or already there.

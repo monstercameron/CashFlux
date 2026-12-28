@@ -43,10 +43,14 @@ func startText(ctx context.Context, start workflows.Start) string {
 }
 
 // flowSteps is a workflow from its start to its last action, as one path to read down.
-func flowSteps(ctx context.Context, draft workflows.Draft, names map[string]string, compared *workflows.Compared) h.Node {
+func flowSteps(ctx context.Context, draft workflows.Draft, names map[string]string, compared *workflows.Compared, currency string) h.Node {
 	steps := []widgets.FlowStep{{Kind: widgets.FlowStart, Label: kit.Lit(startText(ctx, draft.Start))}}
 	if only := onlyText(ctx, draft, compared); only != "" {
-		steps = append(steps, widgets.FlowStep{Kind: widgets.FlowCondition, Label: kit.Lit(only)})
+		step := widgets.FlowStep{Kind: widgets.FlowCondition, Label: kit.Lit(only)}
+		if draft.Formula != "" { // its numbers do not say it
+			step.Detail = kit.Msg("web.studio.flow.only.in", i18n.Str("currency", currency))
+		}
+		steps = append(steps, step)
 	}
 	for _, action := range draft.Actions {
 		label := previewTokens(ctx, actionText(ctx, action, names))

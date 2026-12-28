@@ -182,8 +182,9 @@ type Compared struct {
 type ValueKind string
 
 const (
-	// Amount is money: Clause.Amount, always written in the main currency. The amount of a
-	// transaction is compared with it in the currency of that transaction, so 500 is 500 of either.
+	// Amount is money: Clause.Amount, always written in the main currency. The amount of a transaction is
+	// converted into it before they are compared. Without an exchange rate they are not, see
+	// ProblemNotCompared.
 	Amount ValueKind = "amount"
 	// Number is a number or percentage: Clause.Hundredths, so that 1250 is 12.5.
 	Number ValueKind = "number"
@@ -272,6 +273,8 @@ type Details struct {
 	Names map[string]string
 	// CompareAs says what the figure in Draft.Only is, nil without one.
 	CompareAs *Compared
+	// Currency is the main currency, in which a condition compares amounts.
+	Currency string
 	// OnlyOutgoing is set when this workflow flags new transactions using the unsigned amount
 	// (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
 	// (txn_amount < -X) that a page can offer without changing saved data.
@@ -428,6 +431,9 @@ const (
 	ProblemTransactionGone = "workflows.problem.transactionGone"
 	// ProblemNoRate is a transfer between currencies without an exchange rate.
 	ProblemNoRate = "workflows.problem.noRate"
+	// ProblemNotCompared is a transaction whose amount was not compared with the limit of a condition,
+	// because there is no exchange rate for its currency, which is the argument.
+	ProblemNotCompared = "workflows.problem.notCompared"
 	// ProblemNoFigure is a figure in a condition or text that has no value right now. Its argument is
 	// the name.
 	ProblemNoFigure = "workflows.problem.noFigure"
@@ -467,4 +473,7 @@ const (
 	// NoticeFailed says that a workflow failed and changed nothing. Its argument is the name of the
 	// workflow.
 	NoticeFailed = "workflows.notice.failed"
+	// NoticeNotCompared says that a workflow left out what was added in a currency without an exchange
+	// rate. Its arguments are the name of the workflow and the currency.
+	NoticeNotCompared = "workflows.notice.notCompared"
 )

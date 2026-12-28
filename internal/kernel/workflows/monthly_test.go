@@ -351,7 +351,7 @@ func TestAFormOffersWhatItsFieldsCanChoose(t *testing.T) {
 		{Name: "net_worth", Code: "studio.figure.net_worth", Kind: workflows.Amount},
 		{Name: "budget_food_spent", Code: "studio.figure.budget.spent", Args: []any{"Food"}, Kind: workflows.Amount},
 		{Name: "cushion", Title: "Our cushion", Kind: workflows.Amount},
-		{Name: "txn_abs", Code: "workflows.figure.txn_abs", Kind: workflows.Amount, OfTransaction: true},
+		{Name: "txn_abs", Code: "workflows.figure.txn_abs", Args: []any{"USD"}, Kind: workflows.Amount, OfTransaction: true},
 		{Name: "txn_payee", Code: "workflows.figure.txn_payee", Kind: workflows.Words, OfTransaction: true},
 		{Name: "cf_txn_trip", Title: "Trip", Kind: workflows.Words, OfTransaction: true},
 	} {

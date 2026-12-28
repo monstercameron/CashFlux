@@ -81,7 +81,11 @@ func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
 		}
 	}
 	for name, kind := range aboutTransaction {
-		out.figures[name] = Compared{Name: name, Code: "workflows.figure." + name, Kind: kind, OfTransaction: true}
+		one := Compared{Name: name, Code: "workflows.figure." + name, Kind: kind, OfTransaction: true}
+		if kind == Amount {
+			one.Args = []any{out.base}
+		}
+		out.figures[name] = one
 	}
 	for _, field := range txncontext.TransactionFields(fields) {
 		one := Compared{Name: txncontext.CustomPrefix + field.Key, Title: field.Label, Kind: Words, OfTransaction: true}

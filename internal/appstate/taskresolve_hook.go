@@ -52,7 +52,7 @@ func (a *App) resolveTasksForTxn(t domain.Transaction) {
 	context := txncontext.New(t, txncontext.Dataset{
 		Vars: a.taskResolveVars(), Transactions: a.Transactions(),
 		Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(),
-		TwoDecimals: a.Settings().TwoDecimals,
+		Rates: a.mainRates(),
 	})
 	ev := taskresolve.Event{
 		Vars: context.Vars,

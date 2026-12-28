@@ -82,6 +82,7 @@ var flowCopy = map[string]string{
 	"web.studio.flow.start.manual":          "When you press Run now",
 
 	"web.studio.flow.only.formula":     "Only if {formula}",
+	"web.studio.flow.only.in":          "Amounts are in {currency}.",
 	"web.studio.flow.only.more":        "Only if {figure} is more than {value}",
 	"web.studio.flow.only.less":        "Only if {figure} is less than {value}",
 	"web.studio.flow.only.equal":       "Only if {figure} is {value}",
@@ -165,7 +166,7 @@ var flowCopy = map[string]string{
 	"web.studio.flow.is":               "Is",
 	"web.studio.flow.value":            "Value",
 	"web.studio.flow.formula":          "Condition as a formula",
-	"web.studio.flow.formula.help":     "Choose a figure above to replace it with a simple condition.",
+	"web.studio.flow.formula.help":     "Amounts are in {currency}. Choose a figure above to replace it with a simple condition.",
 	"web.studio.flow.compare.more":     "More than",
 	"web.studio.flow.compare.less":     "Less than",
 	"web.studio.flow.compare.equal":    "Exactly",

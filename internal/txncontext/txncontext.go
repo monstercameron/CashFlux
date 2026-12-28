@@ -35,17 +35,22 @@ type Dataset struct {
 	Accounts     []domain.Account
 	Categories   []domain.Category
 	CustomFields []customfields.Def
-	// TwoDecimals are the decimals that the household counts each currency in.
-	TwoDecimals currency.Units
+	// Rates are the exchange rates into the household's main currency, in which conditions compare amounts,
+	// with the decimals that it counts each currency in.
+	Rates currency.Rates
 }
+
+// AmountNames are the variables that hold money. They are in the main currency, and a transaction whose
+// currency has no exchange rate does not have them: its bare number would be compared with another money.
+var AmountNames = []string{"txn_amount", "txn_abs", "txn_payee_typical"}
 
 // New returns the full description of txn.
 func New(txn domain.Transaction, d Dataset) workflow.Context {
 	defs := TransactionFields(d.CustomFields)
 	return workflow.Context{
-		Vars:    Vars(d.Vars, txn, d.Transactions, defs, d.TwoDecimals),
+		Vars:    Vars(d.Vars, txn, d.Transactions, defs, d.Rates),
 		Strs:    Strings(txn, d.Accounts, d.Categories, defs),
-		Amounts: Amounts(d.Amounts, txn, d.Transactions, d.TwoDecimals),
+		Amounts: Amounts(d.Amounts, txn, d.Transactions, d.Rates.TwoDecimals),
 		TxnID:   txn.ID,
 	}
 }
@@ -84,24 +89,30 @@ func TransactionFields(defs []customfields.Def) []customfields.Def {
 
 // Vars returns a copy of base with the transaction's numbers added.
 //
+// txn_amount, txn_abs and txn_payee_typical are in the main currency; see AmountNames.
+//
 // txn_payee_typical and txn_vs_typical say what the merchant normally charges and how this
 // charge compares, 1.2 being twenty percent more than usual. Both are 0 when the merchant has too
 // little history, so a condition such as txn_vs_typical > 1.15 is false for a first charge.
 //
 // A transaction's own custom field replaces the household total of the same name. A field the
 // transaction does not carry reads 0.
-func Vars(base map[string]float64, txn domain.Transaction, transactions []domain.Transaction, defs []customfields.Def, units currency.Units) map[string]float64 {
+func Vars(base map[string]float64, txn domain.Transaction, transactions []domain.Transaction, defs []customfields.Def, rates currency.Rates) map[string]float64 {
 	vars := make(map[string]float64, len(base)+len(defs)+4)
 	maps.Copy(vars, base)
-	unit := math.Pow10(units.Decimals(txn.Amount.Currency))
-	amount := float64(txn.Amount.Amount) / unit
-	vars["txn_amount"] = amount
-	vars["txn_abs"] = math.Abs(amount)
-	vars["txn_payee_typical"] = 0
+	typical, known := payeebase.Typical(transactions, txn)
 	vars["txn_vs_typical"] = 0
-	if typical, ok := payeebase.Typical(transactions, txn); ok {
-		vars["txn_payee_typical"] = float64(typical) / unit
+	if known {
 		vars["txn_vs_typical"] = math.Abs(float64(txn.Amount.Amount)) / float64(typical)
+	}
+	for _, name := range AmountNames {
+		delete(vars, name)
+	}
+	if amount, ok := InMain(txn.Amount, rates); ok {
+		vars["txn_amount"], vars["txn_abs"] = amount, math.Abs(amount)
+	}
+	if usual, ok := InMain(money.New(typical, txn.Amount.Currency), rates); ok {
+		vars["txn_payee_typical"] = usual
 	}
 	for _, def := range defs {
 		switch def.Type {
@@ -115,6 +126,19 @@ func Vars(base map[string]float64, txn domain.Transaction, transactions []domain
 		}
 	}
 	return vars
+}
+
+// InMain returns an amount in the main currency as a number that a condition compares, and false when there
+// is no exchange rate for it. Without a main currency there is nothing to convert.
+func InMain(amount money.Money, rates currency.Rates) (float64, bool) {
+	if rates.Base != "" && amount.Currency != rates.Base {
+		converted, err := rates.Convert(amount, rates.Base)
+		if err != nil {
+			return 0, false
+		}
+		amount = converted
+	}
+	return float64(amount.Amount) / math.Pow10(rates.TwoDecimals.Decimals(amount.Currency)), true
 }
 
 // Strings returns the transaction's names and texts. One that it does not have reads "". Lines of a

@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -91,7 +92,7 @@ func onlyFields(model flowModel, form workflows.Form) []flowField {
 		design.TextInput(model, widgets.Field{Name: "only.text", Label: kit.Msg("web.studio.flow.value"), Hidden: unlessKind(workflows.Words)},
 			func(d draft) string { return clause(d).Text },
 			func(d *draft, v string) { change(d, func(c *workflows.Clause) { c.Text = v }) }),
-		design.TextInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.flow.formula"), Help: kit.Msg("web.studio.flow.formula.help"), Hidden: func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Formula == "" }},
+		design.TextInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.flow.formula"), Help: kit.Msg("web.studio.flow.formula.help", i18n.Str("currency", form.Currency)), Hidden: func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Formula == "" }},
 			func(d draft) string { return d.Formula }, func(d *draft, v string) { d.Formula = v }),
 	}
 }

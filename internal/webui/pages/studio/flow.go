@@ -105,7 +105,9 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 		}
 	}
 	o.Sections = []design.Section{
-		{Title: kit.Msg("web.studio.flow.does"), Body: func(ctx context.Context) h.Node { return flowSteps(ctx, now.Draft, now.Names, now.CompareAs) }},
+		{Title: kit.Msg("web.studio.flow.does"), Body: func(ctx context.Context) h.Node {
+			return flowSteps(ctx, now.Draft, now.Names, now.CompareAs, now.Currency)
+		}},
 		{Title: kit.Msg("web.studio.flow.would"), Body: func(ctx context.Context) h.Node { return runBody(ctx, now.Now) }},
 		did,
 	}

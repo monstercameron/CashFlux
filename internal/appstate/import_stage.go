@@ -534,7 +534,7 @@ type importAutomationContext struct {
 	accounts, categories map[string]string
 	merchants            map[string][]int64
 	positions            map[string]int
-	units                currency.Units
+	rates                currency.Rates
 }
 
 func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutomationContext {
@@ -545,7 +545,7 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	if base == "" {
 		base = "USD"
 	}
-	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: settings.TwoDecimals}
+	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, rates: settings.RatesIn(base)}
 	// The engine sees the complete imported ledger once, before automation. Row
 	// fields override this frozen aggregate surface in event().
 	links := a.TxnLinks()
@@ -588,7 +588,7 @@ func importMerchantKey(txn domain.Transaction) string {
 }
 
 func (c importAutomationContext) event(txn domain.Transaction) workflow.Context {
-	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs, c.units), Strs: map[string]string{}, TxnID: txn.ID}
+	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs, c.rates), Strs: map[string]string{}, TxnID: txn.ID}
 	ctx.Strs["txn_payee"], ctx.Strs["txn_desc"] = txn.Payee, txn.Desc
 	ctx.Strs["txn_tags"] = strings.Join(txn.Tags, ",")
 	ctx.Strs["txn_account"], ctx.Strs["txn_category"] = c.accounts[txn.AccountID], c.categories[txn.CategoryID]
@@ -616,7 +616,9 @@ func (c importAutomationContext) event(txn domain.Transaction) workflow.Context 
 			median = low + (median-low)/2
 		}
 		if median > 0 {
-			ctx.Vars["txn_payee_typical"] = c.units.Major(median, txn.Amount.Currency)
+			if usual, ok := txncontext.InMain(money.New(median, txn.Amount.Currency), c.rates); ok {
+				ctx.Vars["txn_payee_typical"] = usual
+			}
 			ctx.Vars["txn_vs_typical"] = math.Abs(float64(txn.Amount.Amount)) / float64(median)
 		}
 	}

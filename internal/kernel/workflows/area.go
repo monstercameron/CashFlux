@@ -133,7 +133,7 @@ func (v view) details(w workflow.Workflow) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
-	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
+	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w), Currency: v.home.base}
 	if w.ID != RoundUpID && w.ID != SpareMoneyID {
 		if stamp, err := kernel.StampOf(v.r, kernel.Workflows, w.ID); err == nil {
 			out.Stamp = stamp
@@ -387,9 +387,14 @@ func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, erro
 		return nil, err
 	}
 	for _, t := range newest[:min(len(newest), mostTried)] {
-		matched, err := workflow.Eval(w.Condition, txncontext.New(*t, *data))
+		about := txncontext.New(*t, *data)
+		matched, err := workflow.Eval(w.Condition, about)
 		if err != nil {
-			return nil, brokenError{err}
+			err = whyBroken(w, t, about, err)
+			if _, unrated := err.(unratedError); unrated {
+				continue
+			}
+			return nil, err
 		}
 		if matched {
 			return t, nil
