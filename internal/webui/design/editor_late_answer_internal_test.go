@@ -35,7 +35,10 @@ type lateDrawer struct {
 	answer  chan error
 }
 
-func openLateDrawer(t *testing.T) *lateDrawer {
+func openLateDrawer(t *testing.T) *lateDrawer { return openWaitingDrawer(t, kit.Text{}) }
+
+// openWaitingDrawer has a form that waits for something other than saving.
+func openWaitingDrawer(t *testing.T, slow kit.Text) *lateDrawer {
 	t.Helper()
 	prev := slowSaveAfter
 	slowSaveAfter = 40 * time.Millisecond
@@ -55,7 +58,7 @@ func openLateDrawer(t *testing.T) *lateDrawer {
 			return h.Fragment(Use(ctx).Toasts.Node(ctx), Drawer(ctx, DrawerOpts{Key: d.key.Get, Close: func() { d.key.Set("") }, Title: func(key string) kit.Text { return kit.Lit(key) },
 				IsForm: func(string) bool { return true },
 				Body: func(ctx context.Context, key string, close func()) h.Node {
-					return Editor(ctx, EditorOpts[string]{Initial: key, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("It is saved"), Close: close, Save: save,
+					return Editor(ctx, EditorOpts[string]{Initial: key, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("It is saved"), Slow: slow, Close: close, Save: save,
 						Fields: func(m *validate.TypedForm[string]) []widgets.FormField[string] {
 							return []widgets.FormField[string]{TextInput(m, widgets.Field{Name: "name", Label: kit.Lit("Name")},
 								func(s string) string { return s }, func(s *string, v string) { *s = v })}
@@ -202,6 +205,19 @@ func TestASlowSaveIsWrittenOnce(t *testing.T) {
 	d.save()
 	d.answer <- nil
 	d.waitFor("the drawer to close", func() bool { return d.key.Peek() == "" })
+}
+
+// A form that saves nothing says what it waits for, and when it was closed meanwhile only why it failed.
+func TestAFormSaysWhatItWaitsFor(t *testing.T) {
+	d := openWaitingDrawer(t, kit.Msg("web.editor.slow.find"))
+	d.save()
+	d.waitFor("what it waits for", func() bool { return d.says("Still looking for the server.") })
+	clickButton(t, d.dom, "Cancel")
+	d.answer <- errors.New("nobody is there")
+	d.waitFor("the reason", func() bool { return d.says("because nobody is there") })
+	if d.says("Saving takes longer") || d.says("was not saved") {
+		t.Errorf("it speaks of saving: %q", d.dom.Text())
+	}
 }
 
 // The question which version to keep goes away with its form, and the save ends as not saved.

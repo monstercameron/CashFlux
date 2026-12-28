@@ -29,7 +29,9 @@ type question[T any] struct {
 	// says is what the button would send, and has to be read before it works.
 	says       func(context.Context, T) ([]design.Sentence, error)
 	save, done kit.Text
-	do         func(context.Context, T) error
+	// slow says what do waits for when it takes long and is not saving.
+	slow kit.Text
+	do   func(context.Context, T) error
 	// close closes the drawer. A question that is one step of several stays, and the next one follows.
 	close func()
 	stays bool
@@ -38,7 +40,7 @@ type question[T any] struct {
 func ask[T any](ctx context.Context, p *page, q question[T]) h.Node {
 	o := design.EditorOpts[T]{
 		Initial: q.initial, Fields: q.fields, SaveLabel: q.save, Save: onDevice(p, q.done, q.do), Close: q.close,
-		Says: q.says, SaysFirst: q.says != nil,
+		Slow: q.slow, Says: q.says, SaysFirst: q.says != nil,
 	}
 	if q.stays {
 		o.Close, o.GiveUp = func() {}, q.close

@@ -31,7 +31,7 @@ func (p *page) changeBase(ctx context.Context, now settings.Currencies, close fu
 	asked := design.Remembered(ctx, "asked", func() *rx.Signal[bool] { return rx.New(false) })
 	return h.IfElse(func(t *rx.Track) bool { return !asked.Get(t) }, func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[settings.BaseDraft]{
-			Initial: draft.Peek(), SaveLabel: kit.Msg("web.settings.base.preview"),
+			Initial: draft.Peek(), SaveLabel: kit.Msg("web.settings.base.preview"), Slow: kit.Msg("web.editor.slow.work"),
 			Fields: func(model *validate.TypedForm[settings.BaseDraft]) []widgets.FormField[settings.BaseDraft] {
 				return baseFields(model, now)
 			},

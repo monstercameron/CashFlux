@@ -65,7 +65,7 @@ func (p *page) cloud(ctx context.Context) h.Node {
 				return p.conflict(ctx, close)
 			case codeDrawer:
 				return ask(ctx, p, question[codeDraft]{
-					text: []kit.Text{kit.Msg("web.settings.sync.unlock.text")}, fields: codeField, save: kit.Msg("web.settings.sync.locked.do"), close: close,
+					text: []kit.Text{kit.Msg("web.settings.sync.unlock.text")}, fields: codeField, save: kit.Msg("web.settings.sync.locked.do"), slow: kit.Msg("web.editor.slow.sync"), close: close,
 					do: func(ctx context.Context, d codeDraft) error { return p.area.Unlock(ctx, d.Passcode) },
 				})
 			case passwordDrawer:
@@ -247,7 +247,8 @@ func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now se
 
 func (p *page) passwordForm(ctx context.Context, close func()) h.Node {
 	return ask(ctx, p, question[settings.PasswordDraft]{
-		save: kit.Msg("web.settings.sync.password.save"), done: kit.Msg("web.settings.sync.password.saved"), do: p.area.SetPassword, close: close,
+		save: kit.Msg("web.settings.sync.password.save"), done: kit.Msg("web.settings.sync.password.saved"),
+		slow: kit.Msg("web.editor.slow.server"), do: p.area.SetPassword, close: close,
 		fields: func(model *validate.TypedForm[settings.PasswordDraft]) []widgets.FormField[settings.PasswordDraft] {
 			return []widgets.FormField[settings.PasswordDraft]{
 				secretInput(model, "old", "web.settings.sync.password.old", "", "current-password",

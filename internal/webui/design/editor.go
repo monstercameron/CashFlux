@@ -55,6 +55,9 @@ type EditorOpts[T any] struct {
 	Brought   bool
 	SaveLabel kit.Text
 	Saved     kit.Text
+	// Slow says what the form waits for when Save takes long. Unset it says that saving does, so a form
+	// that asks a server or reads a file has to say so here.
+	Slow kit.Text
 	// Remove deletes the open record. Leave it out for a new one.
 	Remove      func(context.Context) (kernel.Receipt, error)
 	RemoveLabel kit.Text
@@ -108,7 +111,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 			return plainFields(drawn)
 		},
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
-		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, headingLevel: o.HeadingLevel,
+		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, slow: o.Slow, headingLevel: o.HeadingLevel,
 		brought: o.Brought, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
@@ -132,7 +135,7 @@ type editor struct {
 	answer                              rx.Getter[[]Sentence]
 	question                            *question
 	saveLabel, removeLabel, giveUpLabel kit.Text
-	saved, removed                      kit.Text
+	saved, removed, slow                kit.Text
 	links, actions                      []widgets.Action
 	saysFirst, history, final, closes   bool
 	brought                             bool
@@ -209,7 +212,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}),
 		// While the question is open it is the person who is waited for.
 		h.If(func(t *rx.Track) bool { return slowSave.Get(t) && !e.question.open.Get(t) }, func(context.Context) h.Node {
-			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(kit.Msg("web.editor.savingSlow").Getter(ctx)))
+			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(firstOf(e.slow, kit.Msg("web.editor.savingSlow")).Getter(ctx)))
 		}),
 		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
@@ -280,7 +283,7 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 			done(receipt)
 			return nil
 		case errors.Is(refused, errUndecided) && leftBehind(ctx):
-			command.tellLate(kernel.ErrConflict)
+			command.tellLate(kernel.ErrConflict, e.lateTitle())
 			return nil
 		case errors.Is(refused, errUndecided):
 			formErr.Set(undecidedText(rx.Untracked()))
@@ -295,7 +298,7 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 			return nil
 		}
 		if leftBehind(ctx) { // the form can no longer say it
-			command.tellLate(refused)
+			command.tellLate(refused, e.lateTitle())
 			return err
 		}
 		if !errors.Is(refused, kernel.ErrConflict) { // which is settled when the form has the newer record
@@ -324,6 +327,15 @@ func (e editor) refusedBefore(ctx context.Context, area *h.ElRef, fields []plain
 	if tell {
 		e.leadToProblem(ctx, area, fields, why)
 	}
+}
+
+// lateTitle stands over why a form that was closed meanwhile failed. One that saves nothing has no such title,
+// and the reason stands for itself.
+func (e editor) lateTitle() kit.Text {
+	if !e.slow.Zero() {
+		return kit.Text{}
+	}
+	return kit.Msg("web.editor.lateFailed")
 }
 
 func hasActiveFieldErrors(err error, fields []plainField) bool {

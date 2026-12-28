@@ -273,7 +273,7 @@ type backupDraft struct {
 func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.Node {
 	return ask(ctx, p, question[backupDraft]{
 		text:    []kit.Text{kit.Lit(message(ctx, "backup.what", now.Here.Workspaces, i18n.Str("inside", amounts(ctx, now.Here))))},
-		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), close: close, fields: backupFields,
+		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), slow: kit.Msg("web.editor.slow.backup"), close: close, fields: backupFields,
 		do: func(saving context.Context, draft backupDraft) error {
 			if draft.Protect {
 				trimmed := strings.TrimSpace(draft.Passphrase)

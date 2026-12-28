@@ -59,7 +59,7 @@ type serverDraft struct{ Address string }
 func (p *page) serverStep(ctx context.Context, now settings.SyncStatus, close func()) h.Node {
 	return ask(ctx, p, question[serverDraft]{
 		text: []kit.Text{kit.Msg("web.settings.sync.server.text"), kit.Msg("web.settings.sync.cloud")}, initial: serverDraft{now.SameSite},
-		save: kit.Msg("web.settings.sync.next"), close: close, stays: true,
+		save: kit.Msg("web.settings.sync.next"), slow: kit.Msg("web.editor.slow.find"), close: close, stays: true,
 		do: func(ctx context.Context, d serverDraft) error { return p.area.FindServer(ctx, d.Address) },
 		fields: func(model *validate.TypedForm[serverDraft]) []widgets.FormField[serverDraft] {
 			return []widgets.FormField[serverDraft]{design.TextInput(model,
@@ -71,7 +71,7 @@ func (p *page) serverStep(ctx context.Context, now settings.SyncStatus, close fu
 
 func (p *page) signInStep(ctx context.Context, close func()) h.Node {
 	return ask(ctx, p, question[settings.SignInDraft]{
-		save: kit.Msg("web.settings.sync.next"), close: close, stays: true, do: p.area.SignIn,
+		save: kit.Msg("web.settings.sync.next"), slow: kit.Msg("web.editor.slow.server"), close: close, stays: true, do: p.area.SignIn,
 		fields: func(model *validate.TypedForm[settings.SignInDraft]) []widgets.FormField[settings.SignInDraft] {
 			return []widgets.FormField[settings.SignInDraft]{
 				design.SwitchInput(model, widgets.Field{Name: "new", Label: kit.Msg("web.settings.sync.account.new")},
@@ -128,12 +128,11 @@ func (p *page) startStep(ctx context.Context, now rx.Getter[settings.SyncStatus]
 					Main:   &widgets.Action{ID: "start-own", Label: kit.Msg("web.settings.sync.start.sample.own"), Href: "/setup"},
 				})
 			}
-			return design.Record(ctx, design.RecordOpts{
-				Answer: always([]design.Sentence{design.Say("web.settings.sync.start.text", design.Figure("name", status.Household, design.Plain),
-					design.Word("inside", amounts(ctx, status.Here)), design.Figure("server", status.Server, design.Plain))}),
-				Main: &widgets.Action{ID: "start-sync", Label: kit.Msg("web.settings.sync.start"), Busy: p.run.IsBusy, OnClick: func() {
-					p.act(kit.Msg("web.settings.sync.started"), func(ctx context.Context) error { return p.area.StartSync(ctx, "") }, close)
-				}},
+			return ask(ctx, p, question[struct{}]{
+				text: []kit.Text{kit.Lit(startText(ctx, status, newHousehold))},
+				save: kit.Msg("web.settings.sync.start"), slow: kit.Msg("web.editor.slow.sync"), done: kit.Msg("web.settings.sync.started"), close: close,
+				do:     func(ctx context.Context, _ struct{}) error { return p.area.StartSync(ctx, "") },
+				fields: func(*validate.TypedForm[struct{}]) []widgets.FormField[struct{}] { return nil },
 			})
 		}
 		return p.startForm(ctx, status, close)
@@ -154,7 +153,7 @@ func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close 
 		choices = append(choices, kit.Option{Value: there.ID, Label: householdLabel(there)})
 	}
 	form := design.Editor(ctx, design.EditorOpts[startDraft]{
-		Initial: startDraft{initial}, SaveLabel: kit.Msg("web.settings.sync.start"), Close: close,
+		Initial: startDraft{initial}, SaveLabel: kit.Msg("web.settings.sync.start"), Slow: kit.Msg("web.editor.slow.sync"), Close: close,
 		Save: onDevice(p, kit.Msg("web.settings.sync.started"), func(ctx context.Context, d startDraft) error {
 			if d.Household == newHousehold {
 				d.Household = ""

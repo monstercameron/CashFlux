@@ -7,9 +7,16 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // copyForms is the wording of forms, filters and records.
 var copyForms = i18n.Catalog{
 	Messages: map[string]string{
-		"web.editor.says":       "What saving does",
-		"web.editor.lateFailed": "The form you closed was not saved",
-		"web.editor.savingSlow": "Saving takes longer than usual.",
+		"web.editor.says":        "What saving does",
+		"web.editor.lateFailed":  "The form you closed was not saved",
+		"web.editor.savingSlow":  "Saving takes longer than usual.",
+		"web.editor.slow.find":   "Still looking for the server. It has not answered yet.",
+		"web.editor.slow.server": "Still waiting for the server to answer.",
+		"web.editor.slow.sync":   "Still syncing. With a large household or a slow connection this can take a few minutes.",
+		"web.editor.slow.ai":     "Still testing the key. The service has not answered yet.",
+		"web.editor.slow.read":   "Still reading the file.",
+		"web.editor.slow.backup": "Still making the backup.",
+		"web.editor.slow.work":   "Still working it out.",
 
 		"web.editor.meanwhile":       "This changed while the form was open",
 		"web.editor.meanwhile.stays": "What you entered stays as it is. Meanwhile it was changed to:",

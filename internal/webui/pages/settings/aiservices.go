@@ -264,8 +264,10 @@ func sharedRows(ctx context.Context, now settings.Service) []design.Row {
 func (p *page) keyForm(ctx context.Context, now settings.Service, starts bool, close func()) h.Node {
 	text, save, done, do := "web.settings.ai.key.off", "web.settings.ai.key.save", "web.settings.ai.key.done", p.area.SetKey
 	var says func(context.Context, settings.KeyDraft) ([]design.Sentence, error)
+	var slow kit.Text
 	if starts || now.Mode != settings.AIOff {
 		text, save, done = "web.settings.ai.key.text", "web.settings.ai.key.test", "web.settings.ai.key.works"
+		slow = kit.Msg("web.editor.slow.ai")
 		says = func(_ context.Context, draft settings.KeyDraft) ([]design.Sentence, error) {
 			return []design.Sentence{design.Say("web.settings.ai.key.sends", design.Word("address", placeOf(ctx, draft.Address)))}, nil
 		}
@@ -291,7 +293,7 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, starts bool, c
 	}
 	return ask(ctx, p, question[settings.KeyDraft]{
 		text: texts, initial: settings.KeyDraft{Address: now.Address},
-		save: kit.Msg(save), done: kit.Msg(done), do: do, says: says, close: close,
+		save: kit.Msg(save), done: kit.Msg(done), do: do, slow: slow, says: says, close: close,
 		fields: func(model *validate.TypedForm[settings.KeyDraft]) []widgets.FormField[settings.KeyDraft] {
 			fields := []widgets.FormField[settings.KeyDraft]{
 				secretInput(model, "key", "web.settings.ai.key", "", "off",
@@ -332,6 +334,10 @@ type oneText struct{ Value string }
 // jevForm is keyForm for Jev, which has only one address.
 func (p *page) jevForm(ctx context.Context, now settings.Service, starts bool, close func()) h.Node {
 	text, save, done := "web.settings.ai.jevKey.off", "web.settings.ai.key.save", "web.settings.ai.key.done"
+	var slow kit.Text
+	if now.Jev.On || starts {
+		slow = kit.Msg("web.editor.slow.ai")
+	}
 	if now.Jev.On {
 		text, save, done = "web.settings.ai.jevKey.text", "web.settings.ai.key.test", "web.settings.ai.key.works"
 	}
@@ -346,7 +352,7 @@ func (p *page) jevForm(ctx context.Context, now settings.Service, starts bool, c
 		}
 	}
 	return ask(ctx, p, question[oneText]{
-		text: keyTexts(text, now), save: kit.Msg(save), done: kit.Msg(done), do: do, close: close,
+		text: keyTexts(text, now), save: kit.Msg(save), done: kit.Msg(done), slow: slow, do: do, close: close,
 		fields: func(model *validate.TypedForm[oneText]) []widgets.FormField[oneText] {
 			return []widgets.FormField[oneText]{secretInput(model, "key", "web.settings.ai.jevKey", "web.settings.ai.jevKey.help", "off",
 				func(d oneText) string { return d.Value }, func(d *oneText, v string) { d.Value = v })}

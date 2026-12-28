@@ -103,7 +103,7 @@ func (a *importing) chooseFrom(ctx context.Context, form investments.Form) h.Nod
 	var next investments.Import
 	return design.Editor(ctx, design.EditorOpts[source]{
 		Initial:   source{file.AccountID, file.Day, file.Table},
-		SaveLabel: kit.Msg("web.investments.import.next"),
+		SaveLabel: kit.Msg("web.investments.import.next"), Slow: kit.Msg("web.editor.slow.read"),
 		// Nothing is saved here. The kernel only reads the file, and refuses one that is no table.
 		Save: func(ctx context.Context, s source) (kernel.Receipt, error) {
 			next = with(s)

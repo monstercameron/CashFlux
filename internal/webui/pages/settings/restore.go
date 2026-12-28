@@ -87,7 +87,7 @@ type passphraseDraft struct{ Passphrase string }
 func (p *page) passphrase(ctx context.Context, r *restoring, close func()) h.Node {
 	return ask(ctx, p, question[passphraseDraft]{
 		text: []kit.Text{kit.Msg("web.settings.restore.encrypted", i18n.Str("name", r.name))},
-		save: kit.Msg("web.settings.restore.open"), close: close, stays: true,
+		save: kit.Msg("web.settings.restore.open"), slow: kit.Msg("web.editor.slow.read"), close: close, stays: true,
 		do: func(ctx context.Context, draft passphraseDraft) (err error) {
 			if r.in, err = p.area.Read(ctx, r.name, r.data, draft.Passphrase); err == nil {
 				r.step.Set(decideStep)
