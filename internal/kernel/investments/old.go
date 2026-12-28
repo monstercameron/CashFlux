@@ -147,7 +147,7 @@ func (s scene) oldSums(out *OldPage) error {
 		}
 	}
 	out.Invested, out.Cost = worth.Total(), cost.Total()
-	percent, ok, err := holdings.Share(out.Opening.Gain.Amount.Amount, out.Cost.Amount.Amount, whole)
+	percent, ok, err := holdings.Share(out.Opening.Gain.Amount.Amount, out.Cost.Amount.Amount, WholePercent)
 	if ok {
 		out.Percent = &percent
 	}

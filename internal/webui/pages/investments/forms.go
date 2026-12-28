@@ -124,7 +124,7 @@ func validateTargetPercent(text string, _ func(string) string) kit.Text {
 		return kit.Text{}
 	}
 	cleaned := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
-	if minor, err := money.ParseMinor(cleaned, 2); err == nil && (minor < 0 || minor > 10000) {
+	if minor, err := money.ParseMinor(cleaned, 2); err == nil && (minor < 0 || minor > investments.WholePercent) {
 		return kit.Msg("web.investments.targets.percentRange")
 	}
 	return kit.Text{}

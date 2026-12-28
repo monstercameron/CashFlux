@@ -79,7 +79,9 @@ const Uninvested
 const Unnamed
 const Unsorted
 const Up
+const WholePercent
 func (d Decimal) String() string
+func (o Opening) Against(earned money.Money) bool
 func Classes() []Class
 func ColumnUses() []ColumnUse
 func Invariants() []kernel.Hook

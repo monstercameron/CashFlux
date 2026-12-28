@@ -326,6 +326,16 @@ type Opening struct {
 	OldBalances int
 }
 
+// WholePercent is 100% as the Percent of a Target is counted, in hundredths of a percent. No target is above it.
+const WholePercent = 10_000
+
+// Against reports that a result of another time went the other way than the gain at the top, which counts from the
+// day each holding was bought. Next to each other the two look wrong until somebody says so. An answer that leaves a
+// currency out is compared with nothing.
+func (o Opening) Against(earned money.Money) bool {
+	return len(o.Worth.Missing) == 0 && (o.Way == Up && earned.IsNegative() || o.Way == Down && earned.IsPositive())
+}
+
 // Behind is an account whose holdings are worth more than its balance.
 type Behind struct {
 	AccountID, Account string

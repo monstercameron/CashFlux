@@ -180,17 +180,8 @@ func legend(ctx context.Context, s story) []design.Sentence {
 		return []design.Sentence{design.Say("web.investments.did.short.index", design.Word("index", s.IndexName))}
 	}
 	out := []design.Sentence{design.Say("web.investments.did.short")}
-	top, here := s.Opening, s.Result.Earned
-	key := ""
-	switch {
-	case s.allTime || len(top.Worth.Missing) > 0:
-	case top.Way == investments.Up && here.IsNegative():
-		key = "web.investments.did.longer.up"
-	case top.Way == investments.Down && here.IsPositive():
-		key = "web.investments.did.longer.down"
-	}
-	if key != "" {
-		out = append(out, design.Say(key, design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
+	if top := s.Opening; !s.allTime && top.Against(s.Result.Earned) {
+		out = append(out, design.Say("web.investments.did.longer."+string(top.Way), design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
 	}
 	return out
 }
