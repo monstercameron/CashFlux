@@ -727,9 +727,13 @@ func (h *whoseHome) alerts(viewer string) {
 	board, err := h.host.Notifications.Alerts(h.ctx, notifications.View{MemberID: viewer})
 	h.must("Notifications", err)
 	got, want := map[string]bool{}, map[string]bool{}
+	short := map[string]bool{} // which ones these are is asked in TestEveryPageNamesTheSameAccounts
 	for _, group := range board.Groups {
 		for _, entry := range group.Entries {
 			for _, a := range entry.Alerts {
+				if a.Kind == notifications.RunsShort {
+					short[a.About.ID] = true
+				}
 				if a.Kind == notifications.BudgetOver || a.Kind == notifications.BalanceLow || a.Kind == notifications.Overdrawn {
 					got[string(a.Kind)+" "+a.About.ID] = true
 				}
@@ -751,6 +755,8 @@ func (h *whoseHome) alerts(viewer string) {
 			want[string(notifications.Overdrawn)+" "+a.ID] = true
 			h.seen["overdrawn"]++
 		case a.Type == domain.TypeInvestment || a.ExcludeFromNetWorth: // only cash that counts can run low
+		case short[a.ID]: // that says more than that it is low, and one alert is enough
+			h.seen["short"]++
 		case held == 0, whoseWorth[a.Currency] > 0 && held*whoseWorth[a.Currency] < 100_00:
 			want[string(notifications.BalanceLow)+" "+a.ID] = true
 			h.seen["low"]++

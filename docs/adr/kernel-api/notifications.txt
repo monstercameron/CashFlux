@@ -21,6 +21,7 @@ const LargeCharge
 const NeedsYou
 const NetWorthReached
 const NoAction
+const OverLimit
 const Overdrawn
 const PayAbsent
 const PayBill
@@ -29,6 +30,7 @@ const Posted
 const ProblemDays
 const ProblemNote
 const RateMissing
+const RunsShort
 const Summary
 const TaskDue
 const UnusualCharge
@@ -105,7 +107,8 @@ Duetime.Time
 DaysLeftint
 // Late means that Due has passed.
 Latebool
-// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+// Amount is the bill, the charge, the pay or what an account will be short by or is over its limit by, above zero, or
+// the balance, in its own currency. For a
 // budget it is what it is over by or has left. It is nil for the other kinds.
 Amount*money.Money
 Readbool

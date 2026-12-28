@@ -96,6 +96,7 @@ What the button says and where it leads:
 | `BudgetNear` | Open budget → `/budgets?open=<id>` | Open budgets → `/budgets` |
 | `BalanceOld` | Update balance → `/accounts?confirm=<id>` | Update balances → `/accounts?open=confirm` |
 | `BalanceLow`, `Overdrawn` | Move money → `/accounts?open=transfer&to=<id>` | Open accounts → `/accounts` |
+| `RunsShort`, `OverLimit` | Move money → `/accounts?open=transfer&to=<id>&amount=<what is missing>` | always single, they are urgent |
 | `LargeCharge`, `UnusualCharge`, `Paycheck` | See transaction → `/transactions?open=<id>` | Show them → `?open=<kind>` |
 | `TaskDue` | Mark as done: `do.CompleteTask`, message "To-do done" | Open to-dos → `/todo` |
 | `Summary` | Open report → `/reports?from=<day>&to=<day>` | never several |
@@ -164,7 +165,7 @@ Wins lead to `/goals?open=<id>`, `/networth` and `/budgets?month=2026-11`; days 
 **9a. `notifications.API`**, most important first. Before the list can be built:
 
 ```go
-type Kind string // BillDue BudgetOver BudgetNear BalanceOld BalanceLow Overdrawn LargeCharge UnusualCharge Paycheck TaskDue Summary BackupDue RateMissing Posted
+type Kind string // BillDue BudgetOver BudgetNear BalanceOld BalanceLow Overdrawn RunsShort OverLimit LargeCharge UnusualCharge Paycheck TaskDue Summary BackupDue RateMissing Posted
 Page(ctx context.Context, view View) (Page, error)
 type View struct { MemberID string; Since time.Time }
 type Page struct {
@@ -185,7 +186,7 @@ Wake(ctx context.Context, ids ...string) (kernel.Receipt, error) // ends Snooze
 With the old screen go `Lens`, `Tab`, `Counts`, `Unread`, `RuleID`, `Link`, `Action`, `SetRead`, `DismissAll`, `Restore` and the stored routes.
 
 - **Wrong today**: a late bill loses its alert the day after it was due (#544, money). A low balance and "last week" keep the figures of an earlier day (#545, money).
-- An account below zero is critical, "{account} is overdrawn", as on Home and Accounts. A new summary replaces the one before.
+- An account below zero is critical, "{account} is overdrawn", as on Home and Accounts. So are one that cannot pay what leaves it in the days before a bill is told about, "{account} may be short by {amount}", and a card over its limit, "{card} is {amount} over its limit". Urgent alerts stand in Home's order: overdrawn, short, late bill, over the limit, budget, to-do. An account that runs short is not also said to run low. Each kind has its switch in Settings, and a dismissed one comes back in the next week if it still holds. A new summary replaces the one before.
 - A budget or account that belongs to a member passes its owner on to the alert, as to-dos do. Today the filter shows it for everybody.
 - **Wording**, `internal/i18n`: `notify.billTitle` "Pay %s" ("is due soon" is wrong once it is late); `notify.budgetOverBody` and `budgetNearBody` "%s of %s spent"; `notify.largeTitle` "Large payment to %s" with the body "More than the %s you set" (it is compared with a limit, not with what is usual); `notify.unusualBody` "Usually around %s"; `notify.lowBalTitle` "%s is running low", body "Below the %s you set"; `notify.staleTitle` "%s has an old balance"; `notify.paycheckTitle` "Your paycheck arrived"; `notify.digestBody` and `digestBodyMonthly` "%s came in, %s went out". Amounts below zero with a minus, not in parentheses.
 

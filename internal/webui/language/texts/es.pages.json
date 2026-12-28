@@ -6877,6 +6877,8 @@
 		"web.settings.alert.default-low-balance": "Saldos bajos",
 		"web.settings.alert.default-low-balance.help": "Se te avisa cuando una cuenta tiene menos de esto.",
 		"web.settings.alert.default-low-balance.limit": "Por debajo de {amount}",
+		"web.settings.alert.default-over-limit": "Tarjetas que superan su límite",
+		"web.settings.alert.default-runs-short": "Cuentas que se quedarán cortas",
 		"web.settings.alert.default-paycheck": "Sueldo que ha entrado",
 		"web.settings.alert.default-paycheck.help": "Los importes menores no cuentan como sueldo.",
 		"web.settings.alert.default-paycheck.limit": "Desde {amount}",

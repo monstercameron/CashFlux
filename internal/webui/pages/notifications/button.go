@@ -26,6 +26,8 @@ var words = map[notifications.Kind]string{
 	notifications.BalanceOld:    "old",
 	notifications.BalanceLow:    "low",
 	notifications.Overdrawn:     "low",
+	notifications.RunsShort:     "low",
+	notifications.OverLimit:     "low",
 	notifications.LargeCharge:   "transaction",
 	notifications.UnusualCharge: "transaction",
 	notifications.Paycheck:      "transaction",
@@ -66,6 +68,11 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 				lacks = a.Amount
 			}
 			word, href = "move", transferTo(about, lacks)
+		}
+	case notifications.RunsShort, notifications.OverLimit:
+		href = "/accounts?open=" + about
+		if may {
+			word, href = "move", transferTo(about, a.Amount)
 		}
 	case notifications.BudgetOver, notifications.BudgetNear:
 		word, href = "budget", "/budgets?open="+about

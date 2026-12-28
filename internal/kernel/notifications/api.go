@@ -87,6 +87,8 @@ const (
 	BalanceOld    Kind = "balanceOld"
 	BalanceLow    Kind = "balanceLow"
 	Overdrawn     Kind = "overdrawn"
+	RunsShort     Kind = "runsShort"
+	OverLimit     Kind = "overLimit"
 	LargeCharge   Kind = "largeCharge"
 	UnusualCharge Kind = "unusualCharge"
 	Paycheck      Kind = "paycheck"
@@ -211,7 +213,8 @@ type Alert struct {
 	DaysLeft int
 	// Late means that Due has passed.
 	Late bool
-	// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+	// Amount is the bill, the charge, the pay or what an account will be short by or is over its limit by, above zero, or
+	// the balance, in its own currency. For a
 	// budget it is what it is over by or has left. It is nil for the other kinds.
 	Amount *money.Money
 	Read   bool

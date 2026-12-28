@@ -340,6 +340,9 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain
 		alert.DaysLeft = dateutil.DaysBetween(dateutil.DayStart(now), alert.Due)
 		alert.Late, alert.About.Day = alert.DaysLeft < 0, alert.Due
 		alert.Body = notifyfeed.DueText(alert.DaysLeft)
+		if alert.Kind == RunsShort {
+			alert.Body = notifyfeed.ShortText(alert.DaysLeft)
+		}
 	}
 	if alert.About.Kind == AboutTransaction {
 		var txn domain.Transaction

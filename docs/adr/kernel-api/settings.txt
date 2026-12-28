@@ -14,10 +14,12 @@ const AlertBalances
 const AlertBills
 const AlertBudgets
 const AlertLarge
+const AlertLimit
 const AlertLow
 const AlertMissing
 const AlertPay
 const AlertPayLate
+const AlertShort
 const AlertSummary
 const AlertTasks
 const AlertUnusual

@@ -374,6 +374,23 @@ func TestDebtBillAlertLinksToTransferForm(t *testing.T) {
 	leadsTo(t, s, "Move money: Pay Loan from Priya's parents", "/accounts?open=transfer&to=acct-familyloan&amount=200.00")
 }
 
+// The button moves what is missing: into the account that cannot pay, and to the card that is over its limit.
+func TestAccountsThatLackMoneyGetIt(t *testing.T) {
+	app, api := household(t)
+	today := app.Today()
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "gas", Label: "Gas", AccountID: "checking", Amount: usd(-80_00), Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, 3)})
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "visa", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-525_00), CreditLimit: usd(500_00), BalanceAsOf: today})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the shortage", has(s, "Not enough for what has to be paid in 3 days"))
+	leadsTo(t, s, "Move money: Checking may be short by $30.00", "/accounts?open=transfer&to=checking&amount=30.00")
+	leadsTo(t, s, "Move money: Visa is $25.00 over its limit", "/accounts?open=transfer&to=visa&amount=25.00")
+	if strings.Contains(s.Text(), "running low") {
+		t.Error("Checking is said to run low as well")
+	}
+}
+
 // TestAMissingRateIsAdded pins that the alert about a currency without an exchange rate offers to add it.
 func TestAMissingRateIsAdded(t *testing.T) {
 	app, api := household(t)

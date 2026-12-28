@@ -28,6 +28,8 @@ func DefaultRoutes() []Route {
 		{"default-budget", "/budgets"},
 		{"default-stale", "/accounts"},
 		{"default-low", "/accounts"},
+		{RuleRunsShort, "/accounts"},
+		{RuleOverLimit, "/accounts"},
 		{"default-goal", "/goals"},
 		{"default-large", "/transactions"},
 		{"default-unusual", "/transactions"},

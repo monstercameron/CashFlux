@@ -47,6 +47,9 @@ type Input struct {
 	Bills []Bill
 	// Absent is the income that was due and has not come in, the earliest first, as on Bills and Home.
 	Absent []Income
+	// Short is the accounts that cannot pay what leaves them up to BillLead days from today, the soonest first, and
+	// OverLimit the cards that owe more than their limit, as on Home and Bills.
+	Short, OverLimit []Lack
 	// Missing holds the currencies without an exchange rate that the household is asked for, as on Home.
 	Missing    []string
 	Windows    freshness.Windows
@@ -69,6 +72,20 @@ type Bill struct {
 	MemberID string
 	// Collected means that the biller takes the money, so nobody has to pay it.
 	Collected bool
+}
+
+// Lack is an account that lacks money.
+type Lack struct {
+	ID, Name string
+	// Amount is what is missing, above zero and in the currency of the account.
+	Amount money.Money
+	// Day is the plain day on which it will be missing, and Cause the largest payment of that day.
+	Day   time.Time
+	Cause string
+	// Limit is that of a card.
+	Limit money.Money
+	// MemberID is whose account it is. Empty means everyone's.
+	MemberID string
 }
 
 // Income is one due date of an income.
@@ -162,7 +179,7 @@ func Find(in Input) Found {
 	f.age()
 	for _, rule := range []func(){
 		f.missingRates, f.staleBalances, f.billsDue, f.budgets, f.taskReminders, f.digest,
-		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.paychecks, f.payAbsent,
+		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.short, f.overLimit, f.paychecks, f.payAbsent,
 	} {
 		rule()
 	}
@@ -463,6 +480,17 @@ func DueText(days int) copytext.Text {
 	default:
 		return say("notify.billBody", days)
 	}
+}
+
+// ShortText says how far away the day is on which an account runs short.
+func ShortText(days int) copytext.Text {
+	switch {
+	case days <= 0:
+		return say("notify.shortToday")
+	case days == 1:
+		return say("notify.shortTomorrow")
+	}
+	return say("notify.shortBody", days)
 }
 
 // leadText says how many days ahead an alert comes. key has a wording of its own for no day and for one.

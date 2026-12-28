@@ -105,6 +105,10 @@ func kindOf(id string, severity Severity) Kind {
 			return Overdrawn
 		}
 		return BalanceLow
+	case notify.RuleRunsShort:
+		return RunsShort
+	case notify.RuleOverLimit:
+		return OverLimit
 	case notify.RuleLarge:
 		return LargeCharge
 	case notify.RuleUnusual:

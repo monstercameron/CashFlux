@@ -37,11 +37,13 @@ func Select(items []notifyfeed.Item, now int64, f Filter) []notifyfeed.Item {
 	})
 }
 
-// urgentOrder puts urgent (critical) alerts in Home's order: overdrawn account, late bill,
-// overspent budget, late to-do; any other kind follows.
+// urgentOrder puts urgent (critical) alerts in Home's order: overdrawn account, one that runs short, late bill,
+// card over its limit, overspent budget, late to-do; any other kind follows.
 var urgentOrder = []string{
 	notify.RuleLowBalance,
+	notify.RuleRunsShort,
 	notify.RuleBillDue,
+	notify.RuleOverLimit,
 	notify.RuleBudget,
 	notify.RuleTaskReminder,
 }
@@ -54,7 +56,7 @@ func urgentRank(rule string) int {
 }
 
 // SortForAttention puts the most severe first. Among urgent (critical) alerts it orders by kind
-// first in Home's order (overdrawn, late bill, over budget, late to-do), then by due day, then the
+// first in Home's order (see urgentOrder), then by due day, then the
 // largest amount, and then newest first. Within other severities, something with a due day comes
 // before something without.
 func SortForAttention(items []notifyfeed.Item, rates currency.Rates) {

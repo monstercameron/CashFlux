@@ -125,6 +125,14 @@ func TestRules(t *testing.T) {
 		{"pay without an exchange rate", notify.RulePayAbsent, func(in *Input) {
 			in.Absent = []Income{pay(day(time.February, 20)), {Name: "Side job", Day: day(time.March, 6), Amount: money.New(100, "CHF")}}
 		}, []string{"pay@2026-03-06: warning: 2 payments to you have not come in yet / Say in Bills whether they came."}},
+		{"accounts that run short", notify.RuleRunsShort, func(in *Input) {
+			in.Short = []Lack{{ID: "a", Name: "Joint", Amount: usd(1500), Day: day(time.March, 18)}, {ID: "b", Name: "Mine", Amount: money.New(2000, "EUR"), Day: day(time.March, 19)}, {ID: "c", Name: "Yours", Amount: usd(1), Day: day(time.March, 25)}}
+		}, []string{"a@2026-W12: critical: Joint may be short by $15.00 / Not enough for what has to be paid today",
+			"b@2026-W12: critical: Mine may be short by €20.00 / Not enough for what has to be paid tomorrow",
+			"c@2026-W12: critical: Yours may be short by $0.01 / Not enough for what has to be paid in 7 days"}},
+		{"a card over its limit", notify.RuleOverLimit, func(in *Input) {
+			in.OverLimit = []Lack{{ID: "visa", Name: "Visa", Amount: usd(2500), Limit: usd(100000)}}
+		}, []string{"visa@2026-W12: critical: Visa is $25.00 over its limit / The limit is $1,000.00"}},
 		{"budgets near and over", notify.RuleBudget, func(in *Input) {
 			in.Budgets = []budgeting.ViewBudget{
 				budget("food", domain.PeriodMonthly, budgeting.StateNear), budget("fuel", domain.PeriodWeekly, budgeting.StateOver),

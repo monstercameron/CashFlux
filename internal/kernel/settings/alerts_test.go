@@ -16,7 +16,7 @@ import (
 func TestTheStandardAlerts(t *testing.T) {
 	_, api, h := household(t)
 	page := must(t, api.Alerts)
-	if len(page.Rules) != 12 || page.Base != "USD" || !page.CanEdit || page.Outside != settings.PermissionRefused {
+	if len(page.Rules) != 14 || page.Base != "USD" || !page.CanEdit || page.Outside != settings.PermissionRefused {
 		t.Errorf("got %+v", page)
 	}
 	for _, rule := range page.Rules {

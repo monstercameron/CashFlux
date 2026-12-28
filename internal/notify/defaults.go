@@ -141,6 +141,8 @@ func DefaultRules() []Rule {
 		{ID: RuleBackup, Event: EventBackupDue, Enabled: true, Channels: inApp},
 		{ID: RuleLarge, Event: EventLargeTransaction, Enabled: true, Channels: inApp, Threshold: defaultLargeTxnMinor},
 		{ID: RuleLowBalance, Event: EventLowBalance, Enabled: true, Channels: inApp, Threshold: defaultLowBalanceMinor},
+		{ID: RuleRunsShort, Event: EventRunsShort, Enabled: true, Channels: inApp},
+		{ID: RuleOverLimit, Event: EventOverLimit, Enabled: true, Channels: inApp},
 		{ID: RulePaycheck, Event: EventPaycheckLanded, Enabled: true, Channels: inApp, Threshold: defaultPaycheckMinor},
 		{ID: RulePayAbsent, Event: EventPayAbsent, Enabled: true, Channels: inApp},
 		{ID: RuleUnusual, Event: EventUnusualCharge, Enabled: true, Channels: inApp, Threshold: defaultUnusualFloorMinor},

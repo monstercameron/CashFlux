@@ -134,11 +134,15 @@ func (f *finder) paychecks() {
 
 // lowBalances compares what each account with cash that counts holds today with the floor, which is an amount
 // in the base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
-// more urgent.
+// more urgent. Of one that runs short only that is said, unless nobody wants to hear it.
 func (f *finder) lowBalances() {
 	floor := f.threshold(notify.RuleLowBalance)
 	if floor <= 0 {
 		return
+	}
+	short := make(map[string]bool, len(f.Short))
+	for _, lack := range f.Short {
+		short[lack.ID] = f.Config.IsEnabled(notify.RuleRunsShort)
 	}
 	// An account whose amounts cannot be added up is not in balances. The Accounts page reports it.
 	balances, _ := ledger.BalancesThrough(f.Accounts, f.Transactions, f.Now)
@@ -156,12 +160,13 @@ func (f *finder) lowBalances() {
 		if floored && !ok {
 			f.found.unjudged[about(notify.RuleLowBalance, a.ID)] = true
 		}
-		if !balance.IsNegative() && (!floored || !ok || inBase.Amount >= floor) {
+		_, below := accountkind.Overdrawn(a, balance)
+		if !below && (!floored || !ok || inBase.Amount >= floor || short[a.ID]) {
 			continue
 		}
 		limit := f.amount(money.New(floor, f.Rates.Base))
 		severity, title, body := notify.SeverityWarning, "notify.lowTitle", say("notify.lowBody", limit)
-		if balance.IsNegative() {
+		if below {
 			severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
 		}
 		f.add(notify.Candidate{
@@ -175,6 +180,40 @@ func (f *finder) lowBalances() {
 				EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts",
 			},
 		})
+	}
+}
+
+// short reports the accounts that cannot pay what is known to leave them in the days before a bill is told about. The
+// household can have enough and the money lie in another account. The money is missing until somebody moves some, so an
+// alert that was dismissed comes back in the next week.
+func (f *finder) short() {
+	for _, a := range f.Short {
+		days := dateutil.DaysBetween(f.today, a.Day)
+		c := f.lack(a, notify.RuleRunsShort, ShortText(days))
+		c.Due, c.Title = a.Day, say("notify.shortTitle", a.Name, f.amount(a.Amount))
+		c.Reason.Trigger, c.Reason.Threshold = say("why.short"), leadText("why.billLead", BillLead(f.Config))
+		if a.Cause != "" {
+			c.Reason.Observed = say("why.shortCause", a.Cause)
+		}
+		f.add(c)
+	}
+}
+
+// overLimit reports the cards that owe more than their limit, week by week.
+func (f *finder) overLimit() {
+	for _, a := range f.OverLimit {
+		c := f.lack(a, notify.RuleOverLimit, say("notify.overLimitBody", f.amount(a.Limit)))
+		c.Title, c.Reason.Trigger = say("notify.overLimitTitle", a.Name, f.amount(a.Amount)), say("why.overLimit")
+		f.add(c)
+	}
+}
+
+// lack is what every alert about an account that lacks money has in common.
+func (f *finder) lack(a Lack, rule string, body copytext.Text) notify.Candidate {
+	return notify.Candidate{
+		RuleID: rule, Severity: notify.SeverityCritical, MemberID: a.MemberID, Amount: &a.Amount,
+		Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, Body: body,
+		Reason: notify.Reason{EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts"},
 	}
 }
 

@@ -9,6 +9,8 @@ var alertCopy = i18n.Catalog{
 		"web.settings.alert.default-bill-due":      "Bills that are due",
 		"web.settings.alert.default-budget":        "Budgets near or over their limit",
 		"web.settings.alert.default-low-balance":   "Low balances",
+		"web.settings.alert.default-runs-short":    "Accounts that will run short",
+		"web.settings.alert.default-over-limit":    "Cards over their limit",
 		"web.settings.alert.default-large":         "Large transactions",
 		"web.settings.alert.default-unusual":       "Unusual charges",
 		"web.settings.alert.default-paycheck":      "Pay that came in",

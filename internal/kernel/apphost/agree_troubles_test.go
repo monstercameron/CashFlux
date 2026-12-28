@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -55,7 +56,34 @@ func onAccounts(t *testing.T, host *Host, h parityHousehold) (out []warned) {
 	return out
 }
 
-// homeDays is how far ahead Home looks at most.
+// onNotifications reads the alerts in the order of the page. An alert has the balance of an overdrawn account, below zero.
+func onNotifications(t *testing.T, host *Host) (out []warned) {
+	low := map[string]bool{}
+	for _, group := range answered(host.Notifications.Alerts(t.Context(), notifications.View{}))(t).Groups {
+		for _, entry := range group.Entries {
+			for _, a := range entry.Alerts {
+				switch a.Kind {
+				case notifications.Overdrawn:
+					out = append(out, warned{kind: overdrawn, id: a.About.ID, amount: a.Amount.Abs()})
+				case notifications.RunsShort:
+					out = append(out, shortOn(a.About.ID, *a.Amount, a.Due))
+				case notifications.OverLimit:
+					out = append(out, warned{kind: overLimit, id: a.About.ID, amount: *a.Amount})
+				case notifications.BalanceLow:
+					low[a.About.ID] = true
+				}
+			}
+		}
+	}
+	for _, w := range out {
+		if low[w.id] {
+			t.Errorf("two alerts say that %s lacks money", w.id)
+		}
+	}
+	return out
+}
+
+// homeDays is how far ahead Home looks at most, and how many days ahead alerts come unless somebody chose others.
 const homeDays = 14
 
 func onHome(t *testing.T, host *Host, memberID string) (out []warned) {
@@ -134,13 +162,25 @@ func only(list []warned, keep func(warned) bool) (out []warned) {
 	return out
 }
 
+// ids keeps the order of a page.
+func ids(list []warned) (out []string) {
+	for _, w := range list {
+		out = append(out, w.id)
+	}
+	return out
+}
+
 // TestEveryPageNamesTheSameAccounts asks the pages that warn about an account which ones are overdrawn, run short or are over
-// their limit, and by how much. Where a page says less, the reason stands beside it.
+// their limit, and by how much, first as somebody who may change the household and then as somebody who may only look. Where
+// a page says less, the reason stands beside it.
 func TestEveryPageNamesTheSameAccounts(t *testing.T) {
 	seen := map[string]int{}
 	for seed := range uint64(150) {
 		h := troubledHousehold(seed)
-		host := opened(t, h)
+		app := loadParityApp(t, h.data, h.now)
+		role := domain.RoleOwner
+		app.SetActiveRoleFunc(func() domain.MemberRole { return role })
+		host := answered(New(app, Options{}))(t)
 		sorted := func(list []warned) []warned {
 			return slices.SortedFunc(slices.Values(list), func(a, b warned) int { return strings.Compare(a.String(), b.String()) })
 		}
@@ -174,6 +214,23 @@ func TestEveryPageNamesTheSameAccounts(t *testing.T) {
 			return w.kind == short || w.kind == overdrawn && paysSoon(h, w.id)
 		}))
 		same("Insights", onInsights(t, host), all)
+
+		// Alerts come as many days ahead as those about bills, which is two weeks here.
+		answered(host.Notifications.Check(t.Context()))(t)
+		alerts := onNotifications(t, host)
+		same("Notifications", alerts, only(all, reach))
+
+		// The worst stands first, and it is the same one everywhere.
+		if home, insights := ids(onHome(t, host, "")), ids(only(onInsights(t, host), reach)); !slices.Equal(home, ids(alerts)) || !slices.Equal(home, insights) {
+			t.Errorf("%s: the order on Home is %v, on Notifications %v, on Insights %v", h.name, home, ids(alerts), insights)
+		}
+
+		role = domain.RoleViewer
+		same("Accounts for a viewer", onAccounts(t, host, h), all)
+		same("Home for a viewer", onHome(t, host, ""), only(all, reach))
+		same("Bills for a viewer", onBills(t, host), bills)
+		same("Insights for a viewer", onInsights(t, host), all)
+		same("Notifications for a viewer", onNotifications(t, host), alerts)
 	}
 	if seen[overdrawn] < 50 || seen[short] < 50 || seen[overLimit] < 20 {
 		t.Errorf("too little to look at: %v", seen)

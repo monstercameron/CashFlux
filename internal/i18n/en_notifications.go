@@ -43,6 +43,15 @@ var notificationsKeys = Catalog{
 	"why.lowFloorAmount": "Your floor is %s.",
 	"why.lowNowAmount":   "The balance is %s.",
 
+	// %s = an account and what it lacks; then in how many days.
+	"notify.shortTitle":    "%s may be short by %s",
+	"notify.shortBody":     "Not enough for what has to be paid in %d days",
+	"notify.shortToday":    "Not enough for what has to be paid today",
+	"notify.shortTomorrow": "Not enough for what has to be paid tomorrow",
+	// %s = a card and by how much; then its limit.
+	"notify.overLimitTitle": "%s is %s over its limit",
+	"notify.overLimitBody":  "The limit is %s",
+
 	// %s = the name of an income; then its amount and how many days ago it was due.
 	"notify.payAbsentTitle": "%s has not come in yet",
 	"notify.payAbsentBody":  "You expected %s %d days ago.",

@@ -410,7 +410,7 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 }
 
 // listDues fills in the bills that are behind and those due as many days from today as the household wants to hear
-// ahead, and the income that has not come in. It uses what view has read, so that the ledger is not copied again.
+// ahead, the income that has not come in and the accounts that lack money in those days. It uses what view has read, so that the ledger is not copied again.
 func listDues(r kernel.Reader, now time.Time, view budgeting.ViewInput, in *notifyfeed.Input) error {
 	debts, err := kernelread.ReadDebtsShared(r, now, view.Accounts, view.Transactions, view.Recurring)
 	if err != nil {
@@ -420,7 +420,8 @@ func listDues(r kernel.Reader, now time.Time, view budgeting.ViewInput, in *noti
 	if err != nil {
 		return err
 	}
-	ahead, err := book.Ahead(book.Today.AddDate(0, 0, max(notifyfeed.BillLead(in.Config), 0)))
+	last := book.Today.AddDate(0, 0, max(notifyfeed.BillLead(in.Config), 0))
+	ahead, err := book.Ahead(last)
 	if err != nil {
 		return err
 	}
@@ -441,6 +442,26 @@ func listDues(r kernel.Reader, now time.Time, view budgeting.ViewInput, in *noti
 	for _, d := range absent {
 		of, _ := book.Account(d.AccountID)
 		in.Absent = append(in.Absent, notifyfeed.Income{Name: d.Name, Day: d.Day, Amount: d.Amount, Value: d.Value, MemberID: of.SoloOwner()})
+	}
+	return listLacks(book, last, in)
+}
+
+// listLacks fills in the accounts that will run short by a day and the cards over their limit. Those below zero are found
+// with the low balances.
+func listLacks(book dues.Book, last time.Time, in *notifyfeed.Input) error {
+	troubles, err := book.Troubles(last)
+	if err != nil {
+		return err
+	}
+	for _, t := range troubles {
+		lack := notifyfeed.Lack{ID: t.Account.ID, Name: t.Account.Name, Amount: t.Amount, Day: t.Day, Cause: t.Cause,
+			Limit: t.Account.CreditLimit, MemberID: t.Account.SoloOwner()}
+		switch t.Kind {
+		case dues.RunningShort:
+			in.Short = append(in.Short, lack)
+		case dues.OverLimit:
+			in.OverLimit = append(in.OverLimit, lack)
+		}
 	}
 	return nil
 }

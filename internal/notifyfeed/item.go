@@ -214,6 +214,8 @@ func known(ruleID string) bool {
 		notify.RuleBackup,
 		notify.RuleLarge,
 		notify.RuleLowBalance,
+		notify.RuleRunsShort,
+		notify.RuleOverLimit,
 		notify.RulePaycheck,
 		notify.RulePayAbsent,
 		notify.RuleUnusual,

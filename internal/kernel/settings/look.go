@@ -103,6 +103,8 @@ const (
 	AlertBills    AlertKind = "default-bill-due"
 	AlertBudgets  AlertKind = "default-budget"
 	AlertLow      AlertKind = "default-low-balance"
+	AlertShort    AlertKind = "default-runs-short"
+	AlertLimit    AlertKind = "default-over-limit"
 	AlertLarge    AlertKind = "default-large"
 	AlertUnusual  AlertKind = "default-unusual"
 	AlertPay      AlertKind = "default-paycheck"
