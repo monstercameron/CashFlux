@@ -623,7 +623,6 @@
 		"web.activity.strip.all": "Mostrar todos los días",
 		"web.activity.strip.day": "Mostrar solo este día",
 		"web.activity.strip.day.one": "Mostrar solo {day}",
-		"web.activity.strip.mine": "{count} tuyos",
 		"web.activity.strip.none": "Sin cambios",
 		"web.activity.title": "Actividad",
 		"web.activity.undo": "Deshacer",
@@ -945,7 +944,6 @@
 		"web.artifacts.answer.closed": "Tienes {files}. Este navegador no deja que CashFlux los abra.",
 		"web.artifacts.answer.elsewhere.only": "Tu único archivo está en otro dispositivo.",
 		"web.artifacts.answer.notHere.only": "Tu único archivo no está en este dispositivo.",
-		"web.artifacts.answer.some": "{broken} no se pueden abrir en este dispositivo.",
 		"web.artifacts.attach": "Adjuntar",
 		"web.artifacts.attach.account": "Una cuenta",
 		"web.artifacts.attach.choice": "{name}, {amount}, {day}",
@@ -2529,7 +2527,6 @@
 		"web.dashboard.title": "Inicio",
 		"web.dashboard.todo.add": "Añadir pendiente",
 		"web.dashboard.todo.all": "Todos los pendientes",
-		"web.dashboard.todo.late": "{late} atrasados, {open} abiertos.",
 		"web.dashboard.todo.none": "Nada que hacer.",
 		"web.dashboard.todo.tick": "Marcar {task} como hecho",
 		"web.dashboard.todo.title": "Pendientes",
@@ -9252,6 +9249,10 @@
 			"one": "{count} cambio",
 			"other": "{count} cambios"
 		},
+		"web.activity.strip.mine": {
+			"one": "{count} tuyo",
+			"other": "{count} tuyos"
+		},
 		"web.activity.undo.also": {
 			"one": "{count} cambio posterior depende de él y también se deshará.",
 			"other": "{count} cambios posteriores dependen de él y también se desharán."
@@ -9339,6 +9340,10 @@
 		"web.artifacts.answer.notHere": {
 			"one": "{count} de tus {files} archivos no está en este dispositivo.",
 			"other": "{count} de tus {files} archivos no están en este dispositivo."
+		},
+		"web.artifacts.answer.some": {
+			"one": "{broken} no se puede abrir en este dispositivo.",
+			"other": "{broken} no se pueden abrir en este dispositivo."
 		},
 		"web.artifacts.did.deleted": {
 			"one": "Archivo eliminado",
@@ -9865,6 +9870,10 @@
 		"web.dashboard.sum.late": {
 			"one": "{count} factura atrasada",
 			"other": "{count} facturas atrasadas"
+		},
+		"web.dashboard.todo.late": {
+			"one": "{late} atrasado, {open} por hacer.",
+			"other": "{late} atrasados, {open} por hacer."
 		},
 		"web.dashboard.todo.open": {
 			"one": "{open} está abierto.",

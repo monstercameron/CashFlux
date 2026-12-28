@@ -7,8 +7,8 @@ package language
 import (
 	"os"
 	"regexp"
-	"strings"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +126,25 @@ func TestAGoalIsAMeta(t *testing.T) {
 	for _, key := range []string{"activity.rule.goal-arithmetic", "activity.rule.reserved"} {
 		if text := texts.Kernel[key]; !regexp.MustCompile(`(?i)\b(la|una) meta\b`).MatchString(text) {
 			t.Errorf("%s does not call the goal a meta: %q", key, text)
+		}
+	}
+}
+
+// TestSpanishSaysOneAsOne: a Spanish verb and adjective change with a number where the English ones do not, so
+// these sentences have two forms. "1 atrasados, 2 abiertos" stood on Home, "1 de tus 5 archivos no se pueden
+// abrir" in Artifacts and "1 tuyos" in the history.
+func TestSpanishSaysOneAsOne(t *testing.T) {
+	texts, err := Read("es")
+	if err != nil {
+		t.Fatalf("Read(es): %v", err)
+	}
+	for key, one := range map[string]string{
+		"web.dashboard.todo.late":   "{late} atrasado, {open} por hacer.",
+		"web.artifacts.answer.some": "{broken} no se puede abrir en este dispositivo.",
+		"web.activity.strip.mine":   "{count} tuyo",
+	} {
+		if forms := texts.Plurals[key]; forms["one"] != one || forms["other"] == one {
+			t.Errorf("%s: %q", key, forms)
 		}
 	}
 }

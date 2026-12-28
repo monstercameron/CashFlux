@@ -83,7 +83,6 @@ var tileMessages = map[string]string{
 	"web.dashboard.recent.none":  "No transactions yet.",
 
 	"web.dashboard.todo.title": "To-do",
-	"web.dashboard.todo.late":  "{late} late, {open} open.",
 	"web.dashboard.todo.tick":  "Mark {task} as done",
 	"web.dashboard.todo.none":  "Nothing to do.",
 	"web.dashboard.todo.add":   "Add to-do",
@@ -164,6 +163,7 @@ var tilePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.budgets.near":        {One: "{number} budget is nearly used up.", Other: "{number} budgets are nearly used up."},
 	"web.dashboard.budgets.fine":        {One: "Your budget is on track.", Other: "All {number} budgets are on track."},
 	"web.dashboard.budgets.finePartial": {One: "{number} counted budget is on track.", Other: "{number} counted budgets are on track."},
+	"web.dashboard.todo.late":           {One: "{late} late, {open} open.", Other: "{late} late, {open} open."},
 	"web.dashboard.todo.open":           {One: "{open} is open.", Other: "{open} are open."},
 	"web.dashboard.worth.without":       {One: "{accounts} is left out, because it has no exchange rate.", Other: "{accounts} are left out, because they have no exchange rate."},
 	"web.dashboard.goals.says":          {One: "{good} of {count} goal is on track.", Other: "{good} of {count} goals are on track."},

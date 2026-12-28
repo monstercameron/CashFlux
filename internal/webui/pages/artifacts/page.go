@@ -150,7 +150,7 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 		answer = design.SayCount("web.artifacts.answer.none", o.Files, count(design.Bad))
 	case o.Broken > 0:
 		some := i18n.T(ctx, "web.artifacts.answer.broken", design.Count("broken", o.Broken), design.Count("files", o.Files))
-		answer = design.Say("web.artifacts.answer.some", design.Figure("broken", some, design.Bad))
+		answer = design.SayCount("web.artifacts.answer.some", o.Broken, design.Figure("broken", some, design.Bad))
 	}
 	sentences := []design.Sentence{answer}
 	if not := o.Elsewhere + o.NotHere; not > 0 {

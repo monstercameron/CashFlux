@@ -27,7 +27,7 @@ func (p *home) tasksTile(ctx context.Context) design.Tile {
 			open, late := tasks(t).Open, tasks(t).Late
 			says := design.SayCount("web.dashboard.todo.open", open, design.Figure("open", design.CountText(open), design.Plain))
 			if late > 0 {
-				says = design.Say("web.dashboard.todo.late", design.Figure("late", design.CountText(late), design.Bad), design.Word("open", design.CountText(open)))
+				says = design.SayCount("web.dashboard.todo.late", late, design.Figure("late", design.CountText(late), design.Bad), design.Word("open", design.CountText(open)))
 			}
 			return &says
 		},
