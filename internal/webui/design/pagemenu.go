@@ -143,7 +143,7 @@ func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 		if !here.IsConnected() || !m.topRef.IsConnected() {
 			return
 		}
-		if by := outOfSight(m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height, m.footH.Peek()); by != 0 {
+		if by := outOfSight(m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height, m.frame.Find("[data-menu-foot]").BoundingRect().Height); by != 0 {
 			m.frame.SetScrollTop(m.frame.ScrollTop() + by)
 		}
 	})

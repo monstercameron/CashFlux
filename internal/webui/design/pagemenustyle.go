@@ -19,15 +19,16 @@ var (
 		return css.Style(css.Decls("--menu-side: 0px; --menu-sign: "+menuSign+"; --menu-tall: var(--fw-control-icon-sm); --menu-entry: 0 var(--fw-space-xs); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--fw-space-sm); flex: none; min-width: 0; color: var(--fw-fg)"),
 			css.AttrSel(`[data-column="true"]`, css.Decls("--menu-side: var(--fw-space-sm); --menu-top: sticky; --menu-above: var(--fw-space-sm); --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle); position: sticky; top: "+barHeight+"; align-self: flex-start; width: var(--fw-size-nav-rail); height: calc(var(--fw-size-viewport) - "+barHeight+"); overflow-y: auto; scroll-padding-top: var(--menu-top-room, 0px); scroll-padding-bottom: var(--menu-foot-room, 0px); padding: 0 var(--menu-side); border-inline-end: var(--fw-line-subtle)"),
 				css.Media(ds.Short, css.Decls("position: static; height: auto"))),
-			// In a drawer the search and the button at the end stay in sight as well.
-			css.AttrSel(`[data-column="false"]`, css.Decls("--menu-top: sticky; --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle)"),
-				css.Media(ds.Short, css.Decls("--menu-top: static"))),
+			// In a drawer the search and the button at the end stay in sight as well. They also cover the inner
+			// margin of the drawer, where the list would show above and below them.
+			css.AttrSel(`[data-column="false"]`, css.Decls("--menu-top: sticky; --menu-spill: var(--fw-space-sm); --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle)"),
+				css.Media(ds.Short, css.Decls("--menu-top: static; --menu-spill: 0px"))),
 			css.AttrSel(`[data-slim="true"]`, css.Decls("--menu-side: var(--fw-space-2xs); --menu-sign: "+menuSignSlim+"; --menu-way: column; --menu-place: center; --menu-entry: 0 var(--fw-border-width-accent) 0 0; --menu-gap: 0px; --menu-apart: 0px; --menu-branch: 0px; --menu-stem: 0px; --menu-tall: var(--fw-control-icon); scrollbar-width: none; --menu-words: none; width: var(--fw-size-nav-rail-slim); gap: var(--fw-space-xs)")),
 			css.AttrSel(`[data-instant="true"]`, css.Decls("--menu-time: 0s")))
 	}}
 	// The search stays in sight above a long list.
 	menuTopStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: var(--menu-top, static); inset-block-start: 0; z-index: 1; display: flex; flex-direction: var(--menu-way, row); align-items: center; gap: var(--menu-gap, var(--fw-space-2xs)); margin-inline: calc(-1 * var(--menu-side)); padding: var(--menu-above, 0px) var(--menu-side) var(--fw-space-sm); background: var(--menu-ground, transparent); border-block-end: var(--menu-edge, none)"))
+		return css.Style(css.Decls("position: var(--menu-top, static); inset-block-start: 0; z-index: 1; display: flex; flex-direction: var(--menu-way, row); align-items: center; gap: var(--menu-gap, var(--fw-space-2xs)); margin-inline: calc(-1 * var(--menu-side)); padding: var(--menu-above, 0px) var(--menu-side) var(--fw-space-sm); background: var(--menu-ground, transparent); border-block-end: var(--menu-edge, none); box-shadow: 0 calc(-1 * var(--menu-spill, 0px)) 0 var(--menu-ground, transparent)"))
 	}}
 	menuFieldStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("position: relative; flex: 1; min-width: 0")) }}
 	menuFindStyle  = ds.Lazy{Build: func() css.Sheet {
@@ -93,7 +94,7 @@ var (
 			css.Media("(hover: none)", css.Decls("display: none")))
 	}}
 	menuFootStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: var(--menu-top, static); inset-block-end: calc(-1 * var(--fw-border-width)); z-index: 1; display: flex; flex-direction: var(--menu-way, row); align-items: center; justify-content: space-between; gap: var(--fw-space-2xs); margin-block-start: auto; margin-inline: calc(-1 * var(--menu-side)); padding: var(--fw-space-xs) var(--menu-side); background: var(--menu-ground, transparent); border-block-start: var(--menu-edge, none)"))
+		return css.Style(css.Decls("position: var(--menu-top, static); inset-block-end: calc(-1 * var(--fw-border-width)); z-index: 1; display: flex; flex-direction: var(--menu-way, row); align-items: center; justify-content: space-between; gap: var(--fw-space-2xs); margin-block-start: auto; margin-inline: calc(-1 * var(--menu-side)); padding: var(--fw-space-xs) var(--menu-side); background: var(--menu-ground, transparent); border-block-start: var(--menu-edge, none); box-shadow: 0 var(--menu-spill, 0px) 0 var(--menu-ground, transparent)"))
 	}}
 	menuNoneStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; padding-inline: var(--fw-space-xs); font-size: var(--fw-text-sm); color: var(--fw-muted); overflow-wrap: anywhere"))

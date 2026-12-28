@@ -105,6 +105,25 @@ func TestTheSideMenuKeepsRoomForHeaderAndItsBars(t *testing.T) {
 	}
 }
 
+// The search above a menu and the commands below it cover the margin of a drawer too. Half a line of the list
+// stood below "Customize".
+func TestNothingShowsBesideTheFixedPartsOfAMenu(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Arrange: func() {}, Groups: rx.Const([]design.MenuGroup(nil))})
+	})
+	css := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+	for _, want := range []string{
+		"--menu-spill:var(--fw-space-sm)",
+		"box-shadow:0calc(-1*var(--menu-spill,0px))0var(--menu-ground,transparent)",
+		"box-shadow:0var(--menu-spill,0px)0var(--menu-ground,transparent)",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
 // The toast alignment rules hold on to the structure widgets.Toaster draws and align the icon,
 // first line of text, action button and close button on one vertical centre line.
 func TestMessagesAlignTheirContents(t *testing.T) {
