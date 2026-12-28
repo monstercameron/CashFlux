@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -295,8 +296,14 @@ func share(listed []Account) error {
 	return nil
 }
 
+// byWorth puts the largest first. Of two that are equal the first by name comes first, as on the page of accounts: the
+// percent that is left over by rounding goes to that one.
 func byWorth(a, b Account) int {
-	return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), cmp.Compare(a.ID, b.ID))
+	return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), byName(a, b))
+}
+
+func byName(a, b Account) int {
+	return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 }
 
 // movers are the accounts behind the change. What they moved adds up to it, so an account that is
@@ -304,7 +311,7 @@ func byWorth(a, b Account) int {
 func movers(listed []Account) []Account {
 	out := slices.DeleteFunc(slices.Clone(listed), func(a Account) bool { return a.LeftOut != "" || a.Move.IsZero() })
 	slices.SortFunc(out, func(a, b Account) int {
-		return cmp.Or(cmp.Compare(size(b.Move), size(a.Move)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(size(b.Move), size(a.Move)), byName(a, b))
 	})
 	return out
 }
