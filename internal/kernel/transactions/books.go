@@ -306,7 +306,7 @@ func (s *summer) add(amount money.Money) error {
 		return nil
 	}
 	converted, err := s.rates.Convert(amount, s.rates.Base)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		if s.missing == nil {
 			s.missing = map[string]bool{}
 		}

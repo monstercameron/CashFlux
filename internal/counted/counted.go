@@ -20,7 +20,6 @@
 package counted
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -173,7 +172,7 @@ func (c Counter) countSlow(t domain.Transaction) (Entry, error) {
 	}
 	if !t.HasSplits() || !domain.SplitsReconcile(entry.Own, lines) {
 		value, err := c.convert(entry.Own)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own}}
 			entry.NoRate = true
 			return entry, nil
@@ -196,7 +195,7 @@ func (c Counter) countSplits(t domain.Transaction, entry Entry, lines []domain.C
 		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: parts[i]}
 	}
 	values, err := shares(parts, c.convert)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		entry.NoRate = true
 		return entry, nil
 	}

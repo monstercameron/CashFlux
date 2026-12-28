@@ -8,7 +8,6 @@ package capgains
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -140,7 +139,7 @@ func (b Books) sale(stored domain.RealizedSale) (Sale, error) {
 	out.Gain.Amount, out.Long.Amount = stored.GainMinor, stored.LongTermGainMinor
 	for _, amount := range []*money.Money{&out.Received, &out.Gain, &out.Long} {
 		converted, err := b.Rates.Convert(*amount, base)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			out.Left = NoRate
 			break
 		}

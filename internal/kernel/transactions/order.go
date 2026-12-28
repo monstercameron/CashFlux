@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -99,7 +100,7 @@ func (b *books) shownValue(h hit, f *filter) (int64, bool, error) {
 		}
 	}
 	converted, err := b.rates.Convert(shown, b.rates.Base)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		return 0, false, nil
 	}
 	return converted.Amount, err == nil, err

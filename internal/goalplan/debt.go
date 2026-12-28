@@ -131,7 +131,7 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 	goal.Contributions, goal.Moves = nil, nil
 	code := goal.TargetAmount.Currency
 	so, err := followed(goal, debt, owed, transactions, rates, today)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		goal.CurrentAmount = money.New(1, debt.Currency) // Of names the currency, and nothing is known
 		return goal, nil
 	}

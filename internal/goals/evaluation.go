@@ -3,7 +3,6 @@
 package goals
 
 import (
-	"errors"
 	"fmt"
 	"math/bits"
 	"slices"
@@ -65,14 +64,10 @@ func AllocationTotal(g domain.Goal, rates currency.Rates, to string) (money.Mone
 	return total, nil
 }
 
-func isRateErr(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
 func missingRateCodes(rates currency.Rates, codes ...string) []string {
 	var out []string
 	for _, code := range codes {
-		if _, err := rates.Convert(money.New(1, code), rates.Base); isRateErr(err) {
+		if _, err := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(err) {
 			out = append(out, code)
 		}
 	}
@@ -92,7 +87,7 @@ func EvaluateCoverage(g domain.Goal, rates currency.Rates) (CoverageEvaluation, 
 	var err error
 	c.Saved, err = rates.Convert(saved, g.TargetAmount.Currency)
 	if err != nil {
-		if isRateErr(err) && rates.Base != "" {
+		if currency.NoRate(err) && rates.Base != "" {
 			if missing := missingRateCodes(rates, saved.Currency, g.TargetAmount.Currency); len(missing) > 0 {
 				c.UnavailableCurrencies = missing
 			} else {
@@ -123,7 +118,7 @@ func EvaluateCoverage(g domain.Goal, rates currency.Rates) (CoverageEvaluation, 
 		for code := range codes {
 			allCodes = append(allCodes, code)
 		}
-		if isRateErr(err) && rates.Base != "" {
+		if currency.NoRate(err) && rates.Base != "" {
 			if missing := missingRateCodes(rates, allCodes...); len(missing) > 0 {
 				c.UnavailableCurrencies = missing
 			} else {
@@ -173,7 +168,7 @@ func EvaluateGoal(g domain.Goal, tasks TaskSummary, rates currency.Rates, now ti
 		e.Progress = Progress{Kind: domain.GoalKindFinancial, Percent: e.Coverage.SavedPercent}
 		if e.Err == nil {
 			e.MonthlyNeeded, e.HasMonthlyNeeded, e.Err = MonthlyNeeded(g, rates, now)
-			if e.Err != nil && len(e.Coverage.UnavailableCurrencies) == 0 && isRateErr(e.Err) {
+			if e.Err != nil && len(e.Coverage.UnavailableCurrencies) == 0 && currency.NoRate(e.Err) {
 				r := rates
 				if code := g.TargetAmount.Currency; !r.Has(code) {
 					r = currency.Rates{Base: code}

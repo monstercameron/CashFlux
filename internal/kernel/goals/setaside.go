@@ -378,13 +378,9 @@ func holder(r kernel.Reader, field, id string) (domain.Account, error) {
 	return account, nil
 }
 
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
 func convert(amount money.Money, code string, rates currency.Rates) (money.Money, error) {
 	converted, err := rates.Convert(amount, code)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		missing := code
 		if _, err := rates.Convert(amount, rates.Base); err != nil {
 			missing = amount.Currency

@@ -5,7 +5,6 @@ package budgets
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -158,7 +157,7 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 		}
 		v := budgeting.EvaluateViewBudget(b, p.own(b))
 		funds, err := budgeting.CoverSourceFunds(b, p.figures)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			continue // It is on the page as a budget without figures.
 		}
 		if err != nil {

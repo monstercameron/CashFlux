@@ -4,7 +4,6 @@ package reports
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -226,17 +225,13 @@ func (f *facts) entered(amount *money.Money, missing *[]string) (*int64, error) 
 	}
 	converted, err := f.rates.Convert(*amount, f.rates.Base)
 	switch {
-	case noRate(err):
+	case currency.NoRate(err):
 		*missing = append(*missing, amount.Currency)
 		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("reports: an amount for the taxes: %w", err)
 	}
 	return &converted.Amount, nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // sales returns the investments that were sold in a time, the newest first. One that was partly held

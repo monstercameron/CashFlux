@@ -209,7 +209,7 @@ func (in look) basics(code string) (*Basics, error) {
 	}
 	basis, err := emergencyfund.Derive(emergencyfund.Records{Recurring: recurring, Accounts: in.Accounts, Categories: categories,
 		Ledger: budgeting.NewNettedLedgerAsOf(in.Transactions, in.Today, links), Rates: in.Rates, Now: in.Today})
-	if noRate(err) {
+	if currency.NoRate(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -226,7 +226,7 @@ func (in look) basics(code string) (*Basics, error) {
 			return nil, err
 		}
 		there, err := in.Rates.Convert(money.New(amount, in.Rates.Base), code)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			return nil, nil
 		}
 		if err != nil {

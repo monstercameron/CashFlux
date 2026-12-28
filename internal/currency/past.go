@@ -4,7 +4,6 @@ package currency
 
 import (
 	"encoding/json"
-	"errors"
 	"maps"
 	"time"
 
@@ -90,7 +89,7 @@ func (r Rates) ConvertOn(amount money.Money, to string, day time.Time) (most mon
 	most, always = money.Zero(normalize(to)), true
 	for _, rates := range r.On(day) {
 		converted, err := rates.Convert(amount, to)
-		if errors.Is(err, ErrUnknownRate) || errors.Is(err, ErrInvalidRate) {
+		if NoRate(err) {
 			always = false
 			continue
 		}

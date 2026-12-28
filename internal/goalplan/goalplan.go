@@ -128,7 +128,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	}
 	g.Missing = append(g.Missing, missing...)
 	// Without a rate for its own currency it is in no sum of the household and gets no share.
-	if _, err := rates.Convert(money.New(1, code), rates.Base); noRate(err) {
+	if _, err := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(err) {
 		g.Missing = append(g.Missing, code)
 	}
 	slices.Sort(g.Missing)
@@ -474,11 +474,11 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 	total = money.Zero(code)
 	for _, c := range codes {
 		converted, err := rates.Convert(money.New(byCode[c], c), code)
-		if noRate(err) {
-			if _, err := rates.Convert(money.New(1, c), rates.Base); noRate(err) {
+		if currency.NoRate(err) {
+			if _, err := rates.Convert(money.New(1, c), rates.Base); currency.NoRate(err) {
 				missing = append(missing, c)
 			}
-			if _, err := rates.Convert(money.New(1, code), rates.Base); noRate(err) {
+			if _, err := rates.Convert(money.New(1, code), rates.Base); currency.NoRate(err) {
 				missing = append(missing, code)
 			}
 			continue
@@ -493,10 +493,6 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
 	return total, missing, nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // lacking is how much more is wanted than there is, and never below zero.

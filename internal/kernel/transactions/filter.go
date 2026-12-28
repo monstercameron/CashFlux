@@ -449,7 +449,7 @@ func (b *books) size(h hit) (int64, bool, error) {
 		return 0, false, err
 	}
 	converted, err := b.rates.Convert(listed, b.rates.Base)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		return 0, false, nil
 	}
 	return converted.Amount, err == nil, err

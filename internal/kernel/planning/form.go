@@ -228,7 +228,7 @@ func (d PlanDraft) start(b dues.Book, problems *kernel.Problems) (int64, error) 
 		return 0, nil
 	}
 	value, err := b.Rates.Convert(accounts[at].Balance, b.Rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		problems.Add("startsWith", ProblemRate, accounts[at].Balance.Currency)
 		return 0, nil
 	}

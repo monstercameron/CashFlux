@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -74,7 +75,7 @@ func (l budgetLook) judge(plan budgetPlan) {
 	switch {
 	case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):
 		return
-	case kept.Error != nil && isRate(kept.Error):
+	case kept.Error != nil && currency.NoRate(kept.Error):
 		for _, code := range in.Unrated(kept) {
 			l.missing[code] = true
 		}

@@ -113,7 +113,7 @@ func Amounts(from, to domain.Account, amount, received int64, rates currency.Rat
 		arriving.Amount = received
 		if received == 0 {
 			if arriving, err = rates.Convert(src, dstCode); err != nil {
-				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				if currency.NoRate(err) {
 					return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrNoRate, src.Currency, dstCode, err)
 				}
 				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrAmount, src.Currency, dstCode, err)

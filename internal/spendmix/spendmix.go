@@ -17,7 +17,6 @@
 package spendmix
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"sort"
@@ -107,7 +106,7 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 			for _, s := range t.Splits {
 				amt, err := rates.ToBase(s.Amount)
 				if err != nil {
-					if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					if currency.NoRate(err) {
 						noteMissing(s.Amount.Currency)
 					}
 					continue
@@ -118,7 +117,7 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		}
 		amt, err := rates.ToBase(t.Amount)
 		if err != nil {
-			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			if currency.NoRate(err) {
 				noteMissing(t.Amount.Currency)
 			}
 			continue

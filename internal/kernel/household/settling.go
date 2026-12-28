@@ -215,7 +215,7 @@ func (f *facts) largest(debts []Debt) (Debt, error) {
 	for i, debt := range debts {
 		worth, err := f.rates.Convert(debt.Amount, f.rates.Base)
 		switch {
-		case errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate):
+		case currency.NoRate(err):
 			return debts[0], nil
 		case err != nil:
 			return Debt{}, err

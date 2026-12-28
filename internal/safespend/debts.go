@@ -3,7 +3,6 @@
 package safespend
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -114,7 +113,7 @@ func (h Household) billsFor(place, code string, owed Owed) (money.Money, error) 
 			continue
 		}
 		there, err := h.Rates.Convert(bill.Amount, code)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err == nil {
@@ -149,7 +148,7 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 			amount = *entry.Arrives
 		}
 		there, err := h.Rates.Convert(amount, debt.Currency)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err == nil {
@@ -160,8 +159,4 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 		}
 	}
 	return money.New(max(due.Amount, decided.Amount), debt.Currency), nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }

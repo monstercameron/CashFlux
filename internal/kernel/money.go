@@ -3,7 +3,6 @@
 package kernel
 
 import (
-	"errors"
 	"maps"
 	"slices"
 
@@ -52,7 +51,7 @@ func (s *Summer) Add(amount money.Money) error {
 		return nil
 	}
 	converted, err := s.rates.Convert(amount, s.to)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		s.missing[amount.Currency] = true
 		return nil
 	}

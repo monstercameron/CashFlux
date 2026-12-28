@@ -90,7 +90,7 @@ func (b *books) held(accountID string, amount money.Money) (money.Money, error) 
 // inBase returns the size of an amount in the household's currency, and false without a rate.
 func (b *books) inBase(amount money.Money) (int64, bool, error) {
 	converted, err := b.rates.Convert(amount, b.rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return 0, false, nil
 	}
 	if err != nil {

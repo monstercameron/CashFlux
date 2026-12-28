@@ -4,7 +4,6 @@ package healthscore
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -16,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -415,10 +413,6 @@ func (g *gauge) finishWorth() {
 
 // noon keeps the time of day clear of both ends of a period.
 const noon = 12 * time.Hour
-
-func isRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
 
 // largestFirst sorts by amount, and what nobody entered last.
 func largestFirst(list []Amount) {

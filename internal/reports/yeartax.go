@@ -3,7 +3,6 @@
 package reports
 
 import (
-	"errors"
 	"slices"
 	"sort"
 	"time"
@@ -67,7 +66,7 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 				for _, s := range t.Splits {
 					conv, err := rates.Convert(s.Amount, rates.Base)
 					if err != nil {
-						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+						if currency.NoRate(err) {
 							noteMissing(s.Amount.Currency)
 							continue
 						}
@@ -83,7 +82,7 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
-				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				if currency.NoRate(err) {
 					noteMissing(t.Amount.Currency)
 					continue
 				}
@@ -99,7 +98,7 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 				for _, s := range t.Splits {
 					conv, err := rates.Convert(s.Amount, rates.Base)
 					if err != nil {
-						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+						if currency.NoRate(err) {
 							noteMissing(s.Amount.Currency)
 							continue
 						}
@@ -111,7 +110,7 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
-				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				if currency.NoRate(err) {
 					noteMissing(t.Amount.Currency)
 					continue
 				}

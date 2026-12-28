@@ -4,7 +4,6 @@ package kernelread
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -110,7 +109,7 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 		to   *int64
 	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {adds, &debt.InBase.Adds}, {debt.Terms.Restated, &debt.InBase.Restated}} {
 		converted, err := d.Rates.Convert(money.New(amount.from, account.Currency), d.Rates.Base)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			debt.Outside, debt.Own, debt.InBase = NoExchange, payoff.Debt{}, payoff.Debt{}
 			return debt, nil
 		}
@@ -161,7 +160,7 @@ func ReadDebtPlan(r kernel.Reader) (DebtPlan, error) {
 	plan.Extra = max(0, saved.Extra)
 	if rates := Rates(household); plan.Extra > 0 && saved.Currency != "" && saved.Currency != rates.Base {
 		converted, err := rates.Convert(money.New(plan.Extra, saved.Currency), rates.Base)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if currency.NoRate(err) {
 			plan.Extra = 0
 			return plan, nil
 		}

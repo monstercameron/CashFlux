@@ -3,7 +3,6 @@
 package repay
 
 import (
-	"errors"
 	"strings"
 	"time"
 
@@ -77,7 +76,7 @@ func (h Household) in(amount money.Money, code string) (money.Money, bool, error
 		return amount, true, nil
 	}
 	out, err := h.Rates.Convert(amount, code)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return money.Money{}, false, nil
 	}
 	return out, err == nil, err

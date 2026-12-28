@@ -252,7 +252,7 @@ func recorded(r kernel.Reader, month time.Time) (bool, error) {
 
 // leftoverProblem explains why the leftover of a budget is not known.
 func leftoverProblem(err error) error {
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		var problems kernel.Problems
 		problems.Add("", ProblemLeftoverRate)
 		return problems.Err()

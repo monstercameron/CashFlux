@@ -4,11 +4,9 @@ package transactions
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -205,8 +203,4 @@ func (b *books) unlinked() (transferpair.Unlinked, error) {
 		b.pairs = &found
 	}
 	return *b.pairs, nil
-}
-
-func missingRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }

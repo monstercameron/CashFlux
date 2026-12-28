@@ -6,7 +6,6 @@
 package reportview
 
 import (
-	"errors"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -91,7 +90,7 @@ func cardsOwed(accounts []domain.Account, txns []domain.Transaction, bounds []ti
 		if a.Archived || a.Type != domain.TypeCreditCard {
 			continue
 		}
-		if _, err := rates.Convert(money.New(1, a.Currency), rates.Base); noRate(err) {
+		if _, err := rates.Convert(money.New(1, a.Currency), rates.Base); currency.NoRate(err) {
 			leftOut = append(leftOut, a.Name)
 			continue
 		}
@@ -131,10 +130,6 @@ func cardsOwed(accounts []domain.Account, txns []domain.Transaction, bounds []ti
 // owedMinor is what a debt owes at a stored balance: nothing when it was paid too much.
 func owedMinor(a domain.Account, stored int64) int64 {
 	return reconcile.OwedMinor(reconcile.Stated(stored, reconcile.ConventionFor(a)))
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // cardDay returns a transaction's calendar day in cutoff's time zone, or its own calendar day when

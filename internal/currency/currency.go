@@ -25,6 +25,10 @@ var ErrUnknownRate = errors.New("currency: no exchange rate for currency")
 // ErrInvalidRate is returned when a required rate is not finite and positive.
 var ErrInvalidRate = errors.New("currency: exchange rate must be finite and positive")
 
+// NoRate reports whether an error says that a currency has no exchange rate that can be used. Whoever adds up
+// amounts names that currency then, and goes on with the others.
+func NoRate(err error) bool { return errors.Is(err, ErrUnknownRate) || errors.Is(err, ErrInvalidRate) }
+
 // Currency describes a currency for display and minor-unit math.
 type Currency struct {
 	Code     string // ISO-4217 code, uppercase (e.g. "USD")

@@ -6,7 +6,6 @@ package recurringreview
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -106,7 +105,7 @@ func size(amount money.Money, rates currency.Rates) (money.Money, bool, error) {
 		return amount, false, err
 	}
 	amount, err = rates.Convert(amount, rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return money.Money{}, false, nil
 	}
 	return amount, err == nil, err

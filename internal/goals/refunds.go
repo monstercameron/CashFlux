@@ -199,7 +199,7 @@ func (s *spender) refund(next event) error {
 			entry := s.goals[p.goal].Spent[p.at]
 			paid, err := s.worth(entry, t)
 			if err != nil {
-				if !noRate(err) {
+				if !currency.NoRate(err) {
 					return fmt.Errorf("goal %q: %w", s.goals[p.goal].ID, err)
 				}
 				s.skip(s.goals[p.goal], t, SkippedNoRate, entry.Amount.Currency)
@@ -223,10 +223,6 @@ func (s *spender) refund(next event) error {
 		}
 	}
 	return nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // share is the part of an amount that goes with part of a whole.
@@ -258,7 +254,7 @@ func (s *spender) returns(p part, t *domain.Transaction, amount money.Money, day
 	}
 	entry := g.Spent[p.at]
 	back, err := s.putBack(g, entry.AccountID, amount)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		s.skip(*g, t, SkippedNoRate, amount.Currency)
 		return nil
 	}

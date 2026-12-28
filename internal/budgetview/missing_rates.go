@@ -3,7 +3,6 @@
 package budgetview
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,7 +22,7 @@ func MissingRateCurrency(err error) string {
 	if err == nil {
 		return ""
 	}
-	if !errors.Is(err, currency.ErrUnknownRate) && !errors.Is(err, currency.ErrInvalidRate) {
+	if !currency.NoRate(err) {
 		return ""
 	}
 	if m := unknownRateCodeRe.FindStringSubmatch(err.Error()); len(m) == 2 {

@@ -132,7 +132,7 @@ func (h Household) EachMonth() (map[string]money.Money, error) {
 		}
 		debt := h.Accounts[i]
 		amount, err := h.Rates.Convert(bill.Amount, debt.Currency)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err == nil {

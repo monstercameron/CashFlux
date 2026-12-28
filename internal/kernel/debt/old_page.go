@@ -5,7 +5,6 @@ package debt
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/carduse"
@@ -130,7 +129,7 @@ func (b *books) limit(d kernelread.PlannedDebt) (int, *money.Money, error) {
 		return 0, nil, nil
 	}
 	limit, err := b.Rates.Convert(d.Account.CreditLimit, d.Account.Currency)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return 0, nil, nil
 	}
 	if err != nil {

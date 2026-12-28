@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -142,7 +143,7 @@ func (b *books) near(x, y money.Money) (same, near bool, err error) {
 		return same, same, nil
 	}
 	converted, err := b.rates.Convert(x, y.Currency)
-	if missingRate(err) {
+	if currency.NoRate(err) {
 		return false, false, nil
 	}
 	if err != nil {

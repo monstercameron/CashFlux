@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -269,7 +270,7 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, erro
 			continue
 		}
 		converted, err := b.rates.Convert(amount, to)
-		if missingRate(err) {
+		if currency.NoRate(err) {
 			missing[amount.Currency] = true
 			continue
 		}
