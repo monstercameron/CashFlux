@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -43,6 +44,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 type homeDo = func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error)
@@ -185,7 +187,7 @@ func (r *homeRun) mark() {
 
 func homeRefused(err error) bool {
 	var inv *kernel.InvalidError
-	return errors.As(err, &inv) || errors.Is(err, kernel.ErrConflict) || errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kernel.ErrStale) || fundsRefused(err)
+	return errors.As(err, &inv) || errors.Is(err, kernel.ErrConflict) || errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kernel.ErrStale) || errors.Is(err, errPaidAlready) || fundsRefused(err)
 }
 
 func (r *homeRun) on(dev int, what string, do homeDo) (int, bool) {
@@ -615,7 +617,10 @@ func (r *homeRun) asOne() []string {
 	return best
 }
 
-var homeDate = regexp.MustCompile(`"date":"[^"]*"`)
+var (
+	homeDate    = regexp.MustCompile(`"date":"[^"]*"`)
+	homePressed = regexp.MustCompile(` pay bill (\w+) due (\d\d-\d\d)`)
+)
 
 // allowed takes out of the differences what is right although one device does it in another way.
 func (r *homeRun) allowed(diff, refused []string) (out []string) {
@@ -628,12 +633,23 @@ func (r *homeRun) allowed(diff, refused []string) (out []string) {
 	for i := range r.devs {
 		told = told && strings.Contains(r.paidTwice(i), " "+string(settings.TwiceSpare))
 	}
-	pays := slices.ContainsFunc(refused, func(x string) bool { return strings.Contains(x, " pay bill ") })
+	var pays []string // the payments of bills that somebody pressed Pay for, when the app had booked them on one device
+	for _, x := range refused {
+		of := homePressed.FindStringSubmatch(x)
+		if of == nil {
+			continue
+		}
+		for year := r.first.Year(); year <= r.first.Year()+1; year++ {
+			if due, err := time.Parse("2006-01-02", fmt.Sprintf("%d-%s", year, of[2])); err == nil {
+				pays = append(pays, transfer.RowID(bills.BookingID(of[1], due), "transaction"))
+			}
+		}
+	}
 	for _, x := range diff {
 		switch {
 		case told && strings.HasPrefix(x, "only after the sync: ") && strings.HasSuffix(x, " a monthly transfer"):
 			// It moved spare money that one device would have moved for the other month, and everybody was told.
-		case pays && strings.Contains(x, `"source":"recurring"`) && sameButDate(x):
+		case sameButDate(x) && slices.ContainsFunc(pays, func(id string) bool { return strings.Contains(x, id) }):
 			// Somebody pressed Pay before the day came: the payment has that day, in whatever order the devices are taken.
 		default:
 			out = append(out, x)
@@ -645,6 +661,9 @@ func (r *homeRun) allowed(diff, refused []string) (out []string) {
 // otherStory notes why one device cannot do what the devices did apart. These are questions of meaning and not of money:
 // what comes out has a test of its own, or is the same with one word more.
 func (r *homeRun) otherStory(refused []string) {
+	if r.undonePaymentStays() {
+		r.unlike = "one paid a bill and took that back, and the other one paid it: TestAPaymentThatOneDeletedAndTheOtherMade"
+	}
 	merged := map[string]string{}
 	for _, s := range r.steps {
 		if strings.HasPrefix(s.what, "remove transfer-") && slices.ContainsFunc(r.steps[:s.at], func(x homeStep) bool {
@@ -690,6 +709,26 @@ func (r *homeRun) otherStory(refused []string) {
 			r.unlike = "money back was entered with the category that its purchase had on that device"
 		}
 	}
+}
+
+// undonePaymentStays reports whether a device took back the payment of a due date that is paid all the same, because
+// another device had paid it too.
+func (r *homeRun) undonePaymentStays() bool {
+	ds := r.devs[0].data()
+	by := map[string]int{}
+	for _, s := range r.steps {
+		by[s.entry] = s.dev
+	}
+	return slices.ContainsFunc(ds.AuditEntries, func(undo auditlog.Entry) bool {
+		dev, known := by[undo.ID]
+		return known && len(undo.Undoes) > 0 && slices.ContainsFunc(undo.Changes, func(c auditlog.RecordChange) bool {
+			_, _, booked := bills.BookedOf(c.ID)
+			return booked && c.Removed() && ds.KV[c.ID] != "" && slices.ContainsFunc(ds.AuditEntries, func(e auditlog.Entry) bool {
+				maker, known := by[e.ID]
+				return (!known || maker != dev) && slices.ContainsFunc(e.Changes, func(x auditlog.RecordChange) bool { return x.Table == c.Table && x.ID == c.ID && x.Added() })
+			})
+		})
+	})
 }
 
 // homeDevOrders are all orders of n devices.
@@ -827,9 +866,15 @@ func homeMove(id, from, cur, to string, amount int64, received *money.Money, day
 	}
 }
 
+// errPaidAlready says that Pay did nothing. The page says it to the person as well.
+var errPaidAlready = errors.New("the due date is paid already")
+
 func homePay(bill string, due time.Time, amount money.Money, on time.Time) homeDo {
 	return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
 		out, err := h.Recurring.Pay(ctx, recurring.Payment{ID: bill, Due: due, Amount: amount, On: on})
+		if err == nil && out.Already {
+			err = errPaidAlready
+		}
 		return out.Receipt, err
 	}
 }

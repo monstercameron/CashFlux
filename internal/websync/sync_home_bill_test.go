@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // homePaidBill is a bill that is due on 12 September and that one device books while the other one has a payment for it.
@@ -230,33 +231,64 @@ func TestABillThatOneBookedAndTheOtherTypedWithAChoice(t *testing.T) {
 	}
 }
 
-// Both press Pay for a bill, and one of them deletes that payment again. The other one never did, so its payment
-// stays, once, whoever syncs first.
+// Both pay a bill, with Pay or because its day came, and one of them deletes that payment again or takes it back. The
+// other one never did, so its payment stays, once, whoever syncs first.
 func TestAPaymentThatOneDeletedAndTheOtherMade(t *testing.T) {
 	for _, bill := range []string{"r0", "rl"} {
-		for _, order := range homeOrders {
-			homeBillStory(t, fmt.Sprintf("%s %v", bill, order), max(2, len(order)), homePaidBill{}, func(r *homeRun) {
-				due, account, amount := homeDue, "bill", int64(77_31)
-				if bill == "rl" {
-					due, account, amount = homeDue.AddDate(0, 0, 1), "chk", 400_00
+		for _, how := range []string{"deletes it", "undoes it", "undoes it on Activity"} {
+			for _, books := range []bool{false, true} {
+				if books && bill == "rl" {
+					continue // it does not book itself
 				}
-				before := homeBalance(r.devs[0].data(), account)
-				r.must(0, "pays it", homePay(bill, due, money.Money{}, time.Time{}))
-				r.must(1, "pays it", homePay(bill, due, money.Money{}, time.Time{}))
-				var id string
-				for _, x := range r.devs[0].data().Transactions {
-					if x.AccountID == account && x.Amount.Amount == -amount && x.Source == domain.TxnSourceRecurring {
-						id = x.ID
-					}
+				for _, order := range homeOrders {
+					homeBillStory(t, fmt.Sprintf("%s %s %v %v", bill, how, books, order), max(2, len(order)), homePaidBill{}, func(r *homeRun) {
+						due, account, amount := homeDue, "bill", int64(77_31)
+						if bill == "rl" {
+							due, account, amount = homeDue.AddDate(0, 0, 1), "chk", 400_00
+						}
+						before := homeBalance(r.devs[0].data(), account)
+						paid := r.must(0, "pays it", homePay(bill, due, money.Money{}, time.Time{}))
+						if books {
+							r.must(1, "books it", homeRoutine)
+						} else {
+							r.must(1, "pays it", homePay(bill, due, money.Money{}, time.Time{}))
+						}
+						switch how {
+						case "undoes it":
+							if !r.undo(0, paid) {
+								r.t.Fatal("the undo was refused")
+							}
+						case "undoes it on Activity":
+							r.undoOnActivity(0, paid)
+						default:
+							var id string
+							for _, x := range r.devs[0].data().Transactions {
+								if x.AccountID == account && x.Amount.Amount == -amount && x.Source == domain.TxnSourceRecurring {
+									id = x.ID
+								}
+							}
+							r.must(0, "deletes it", homeRemove(id))
+						}
+						r.meet(order...)
+						for i := range r.devs {
+							ds := r.devs[i].data()
+							got, times := homeBalance(ds, account)-before, 0
+							for _, x := range ds.Transactions {
+								switch {
+								case x.AccountID != account || x.Date.Before(r.first):
+								case x.Amount.Amount == -amount:
+									times++
+								case books && strings.HasPrefix(x.ID, transfer.RowPrefix):
+									got -= x.Amount.Amount // the app moved spare money when it was opened
+								}
+							}
+							if got != -amount || times != 1 {
+								r.t.Errorf("device %c: it is paid %d times, and the account changed by %d, want %d: %v", 'a'+i, times, got, -amount, homePaid(ds, account, r.first))
+							}
+						}
+					})
 				}
-				r.must(0, "deletes it", homeRemove(id))
-				r.meet(order...)
-				for i := range r.devs {
-					if got := homeBalance(r.devs[i].data(), account) - before; got != -amount {
-						r.t.Errorf("device %c: the account changed by %d, want %d: %v", 'a'+i, got, -amount, homePaid(r.devs[i].data(), account, r.first))
-					}
-				}
-			})
+			}
 		}
 	}
 }
