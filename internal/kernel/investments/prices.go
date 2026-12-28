@@ -29,8 +29,8 @@ func (b *books) quotes(list []held) []Quote {
 	var out []Quote
 	at := map[string]int{}
 	for _, h := range list {
-		if h.unclear || h.expired {
-			continue // a new price would mix two currencies, or there is none any more
+		if h.unclear || h.wrong || h.expired {
+			continue // a new price would mix two currencies, say nothing, or there is none any more
 		}
 		id := h.security()
 		i, ok := at[id]

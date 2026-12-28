@@ -394,6 +394,7 @@
 		"investments.problem.unclear": "Di primero en qué moneda se escribieron los importes de esta cuenta.",
 		"investments.problem.unknownCurrency": "CashFlux no conoce esta moneda.",
 		"investments.problem.view": "Esta vista no existe. Vuelve a todas las inversiones.",
+		"investments.problem.wrong": "Los números de «%s» no pueden ser correctos. Elimínala y añádela otra vez.",
 		"kernel.busy": "Tus anotaciones se están actualizando. Inténtalo de nuevo en un momento.",
 		"kernel.conflict": "Alguien cambió esto mientras lo editabas. No se guardó nada. Ábrelo otra vez para ver lo último.",
 		"kernel.failed": "No funcionó y no se guardó nada. Inténtalo de nuevo.",

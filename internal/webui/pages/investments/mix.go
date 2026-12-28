@@ -217,6 +217,9 @@ func soldRows(ctx context.Context, today time.Time, sales []investments.Sold) []
 			ID: sale.ID, Title: sale.Name, Href: openAddress(sale.ID), Signed: true,
 			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, sale.Unit)}, {Text: design.DayAlone(ctx, sale.Day, today)}},
 		}
+		if sale.Wrong {
+			rows[i].Facts[0].Text, rows[i].Facts[0].Tone = i18n.T(ctx, "web.investments.wrong.row"), design.Bad
+		}
 		if sale.Unclear {
 			rows[i].Note, rows[i].NoteTone = i18n.T(ctx, "web.investments.unclear.row"), design.Watch
 			continue

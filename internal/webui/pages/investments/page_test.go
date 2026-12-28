@@ -19,8 +19,10 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/investments"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -517,4 +519,15 @@ func TestViewerBlockedFromMutationDrawers(t *testing.T) {
 		s := open(t, area, path)
 		sees(t, s, "You can look at this page, but not change it.")
 	}
+}
+
+// A holding whose numbers cannot be right is named above the list, because the totals are without it.
+func TestAHoldingWithImpossibleNumbersIsNamed(t *testing.T) {
+	area := webuitest.New(t)
+	kerneltest.Seed(t, area.Fixture, kernel.Accounts, domain.Account{ID: "b", Name: "Broker", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(1000_00)})
+	kerneltest.Seed(t, area.Fixture, kernel.Holdings,
+		domain.Holding{ID: "good", AccountID: "b", Name: "World fund", Shares: 10, CostBasisMinor: 400_00, CurrentPriceMinorPerShare: 50_00},
+		domain.Holding{ID: "wrong", AccountID: "b", Name: "Odd fund", Shares: -3, CostBasisMinor: 1, CurrentPriceMinorPerShare: 50_00})
+	s := area.Open(t, "/investments", "/investments", page.Page(investments.New(area.Kernel)), page.Copy)
+	sees(t, s, "World fund", "Odd fund has numbers that cannot be right, so it counts in no total here.", "Numbers cannot be right")
 }

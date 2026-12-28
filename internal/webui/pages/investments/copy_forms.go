@@ -15,6 +15,11 @@ var formWords = map[string]string{
 
 	"web.investments.adjustment":        "Balance adjustment",
 	"web.investments.unclear":           "{account} has older entries that do not say their currency. They count nowhere until you say so.",
+	"web.investments.wrong":             "{name} has numbers that cannot be right, so it counts in no total here.",
+	"web.investments.wrong.look":        "Look at it",
+	"web.investments.wrong.row":         "Numbers cannot be right",
+	"web.investments.one.wrong":         "The number of shares or an amount of this holding cannot be right, so it counts in no total. Delete it and add it again.",
+	"web.investments.sale.wrong":        "You sold {name} for {amount}. The number of shares that is stored cannot be right.",
 	"web.investments.unclear.answer":    "Say the currency",
 	"web.investments.unclear.row":       "Currency not known",
 	"web.investments.one.unclear":       "Say which currency this is in, then you see what it is worth.",

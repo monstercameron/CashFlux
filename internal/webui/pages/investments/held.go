@@ -115,7 +115,7 @@ func heldRow(ctx context.Context, r investments.Row, today time.Time, wide bool)
 	out := design.Row{ID: r.ID, Title: r.Name, Href: openAddress(r.ID)}
 	if wide {
 		out.Facts = inColumns(ctx, r, today)
-		if !r.Expires.IsZero() && !r.Expired && !r.Unclear {
+		if !r.Expires.IsZero() && !r.Expired && !r.Unclear && !r.Wrong {
 			out.Detail = i18n.T(ctx, "web.investments.expires", i18n.Str("day", design.Day(ctx, r.Expires, today)))
 		}
 	} else {
@@ -136,6 +136,8 @@ func inColumns(ctx context.Context, r investments.Row, today time.Time) []design
 		return i18n.T(ctx, key, i18n.Str("day", design.Day(ctx, day, today)))
 	}
 	switch {
+	case r.Wrong:
+		return []design.Fact{{}, {}, {}}
 	case r.Unclear:
 	case r.Expired:
 		since = design.Fact{Text: day("web.investments.expired", r.Expires), Tone: design.Watch}
@@ -159,6 +161,8 @@ func inColumns(ctx context.Context, r investments.Row, today time.Time) []design
 func countAndPrice(ctx context.Context, r investments.Row, today time.Time) []design.Fact {
 	count := howMany(ctx, r.Shares, r.Unit)
 	switch {
+	case r.Wrong:
+		return nil
 	case r.Unclear:
 		return []design.Fact{{Text: count}}
 	case r.Expired:
@@ -191,6 +195,8 @@ func undated(p investments.Page) bool {
 func gained(ctx context.Context, r investments.Row) (string, design.Tone) {
 	key, tone := "web.investments.gain.none", design.Plain
 	switch {
+	case r.Wrong:
+		return i18n.T(ctx, "web.investments.wrong.row"), design.Bad
 	case r.Unclear:
 		return i18n.T(ctx, "web.investments.unclear.row"), design.Watch
 	case r.Cost == nil:

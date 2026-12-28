@@ -29,14 +29,16 @@ var investmentsKernelKeys = Catalog{
 	"investments.problem.keeps":   "This sale can no longer be taken back, because its shares were changed or sold since.",
 	"investments.problem.columns": "Say what the marked columns are first.",
 	// %s = percent.
-	"investments.problem.targets":         "The targets add up to %s%%. They have to make 100%%.",
-	"investments.problem.index":           "Paste at least two lines with a date and a value.",
-	"investments.problem.indexDuplicate":  "Each date can only appear once.",
-	"investments.problem.unclear":         "First say in which currency the amounts of this account were entered.",
+	"investments.problem.targets":        "The targets add up to %s%%. They have to make 100%%.",
+	"investments.problem.index":          "Paste at least two lines with a date and a value.",
+	"investments.problem.indexDuplicate": "Each date can only appear once.",
+	"investments.problem.unclear":        "First say in which currency the amounts of this account were entered.",
+	// %s = name of the holding.
+	"investments.problem.wrong":           "The numbers of “%s” cannot be right. Delete it and add it again.",
 	"investments.problem.unknownCurrency": "CashFlux does not know this currency.",
 	// %s = currency code.
-	"investments.notice.split":     "The cost stayed the same, so this counts as a split of shares: every purchase keeps its day and its cost.",
-	"investments.problem.then":     "The amounts could mean two things in this currency. Choose the one with the right numbers.",
+	"investments.notice.split": "The cost stayed the same, so this counts as a split of shares: every purchase keeps its day and its cost.",
+	"investments.problem.then": "The amounts could mean two things in this currency. Choose the one with the right numbers.",
 	// %s = currency code.
 	"investments.problem.otherAccount": "Choose an account in %s. Moving a holding converts nothing.",
 	"investments.problem.table":        "There is no table here, or it has more than 20,000 lines.",

@@ -672,8 +672,9 @@ func TestUnreadable(t *testing.T) {
 	}
 	f, api := traded(t)
 	kerneltest.Seed(t, f, kernel.Holdings, holding("huge", "broker", 1e300, 1, 1))
-	if _, err := api.Prices(t.Context()); err == nil {
-		t.Error("a number that does not fit has a price")
+	prices, err := api.Prices(t.Context())
+	if err != nil || slices.ContainsFunc(prices.Rows, func(q investments.Quote) bool { return slices.Contains(q.HoldingIDs, "huge") }) {
+		t.Errorf("a number that does not fit has a price: %+v, %v", prices.Rows, err)
 	}
 }
 

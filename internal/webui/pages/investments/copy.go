@@ -56,6 +56,7 @@ var pageWords = map[string]string{
 	"web.investments.behind.update":    "Update balance",
 	"web.investments.behind.updateOf":  "Update balance for {account}",
 	"web.investments.unclear.answerOf": "Choose currency for {account}",
+	"web.investments.wrong.lookAt":     "Look at {name}",
 
 	"web.investments.months":               "Time shown",
 	"web.investments.months.1":             "1 month",
@@ -185,6 +186,7 @@ var pageWords = map[string]string{
 
 var pagePlurals = map[string]i18n.PluralForms{
 	"web.investments.answer.unknown":  {One: "That leaves out {count} holding whose cost or price is missing.", Other: "That leaves out {count} holdings whose cost or price is missing."},
+	"web.investments.wrong.more":      {One: "{name} and {count} other holding have numbers that cannot be right, so they count in no total here.", Other: "{name} and {count} other holdings have numbers that cannot be right, so they count in no total here."},
 	"web.investments.answer.earned":   {One: "In the last month they earned {amount}.", Other: "In the last {count} months they earned {amount}."},
 	"web.investments.answer.lost":     {One: "In the last month they lost {amount}.", Other: "In the last {count} months they lost {amount}."},
 	"web.investments.old.all":         {One: "The price needs a look", Other: "All {count} prices need a look"},

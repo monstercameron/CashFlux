@@ -144,6 +144,7 @@ const (
 	ProblemIndex          = "investments.problem.index"
 	ProblemIndexDuplicate = "investments.problem.indexDuplicate"
 	ProblemUnclear        = "investments.problem.unclear" // nobody has said in which currency the amounts are
+	ProblemWrong          = "investments.problem.wrong"   // the name of a holding whose numbers cannot be right
 	ProblemUnknown        = "investments.problem.unknownCurrency"
 	// NoticeSplit says that more shares at the same cost were taken for a split of shares: every purchase kept
 	// its day and its cost, and got its part of the new shares.
@@ -227,6 +228,8 @@ type Page struct {
 	Behind []Behind
 	// Unclear are the accounts shown with holdings or sales whose currency nobody knows, by name.
 	Unclear []Unclear
+	// Wrong are the holdings shown whose numbers cannot be right, by name. They count in no total and no share.
+	Wrong []Choice
 
 	// From is the day whose end opens the window. It is not before the first record of the accounts
 	// shown.
@@ -365,6 +368,9 @@ type Row struct {
 	Expired bool
 	// Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
 	Unclear bool
+	// Wrong says that its numbers cannot be right, such as shares or a price below zero in a file that somebody
+	// changed. Shares is zero then and means nothing, the amounts are nil, and it can only be removed.
+	Wrong bool
 	// Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
 	// true for a price of more than 30 days ago, or of an unknown day.
 	Price  *Price
@@ -449,7 +455,9 @@ type Sold struct {
 	Unit Unit
 	// Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
 	// nothing.
-	Unclear  bool
+	Unclear bool
+	// Wrong says that the stored number of shares cannot be right. Shares is zero then and means nothing.
+	Wrong    bool
 	Received money.Money
 	// Gain is what was received less what the shares cost, negative for a loss, and nil when the cost
 	// is not known.

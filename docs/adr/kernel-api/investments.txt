@@ -62,6 +62,7 @@ const ProblemTooMany
 const ProblemUnclear
 const ProblemUnknown
 const ProblemView
+const ProblemWrong
 const RealEstate
 const RegionColumn
 const Same
@@ -522,6 +523,8 @@ OpeningOpening
 Behind[]Behind
 // Unclear are the accounts shown with holdings or sales whose currency nobody knows, by name.
 Unclear[]Unclear
+// Wrong are the holdings shown whose numbers cannot be right, by name. They count in no total and no share.
+Wrong[]Choice
 
 // From is the day whose end opens the window. It is not before the first record of the accounts
 // shown.
@@ -683,6 +686,9 @@ Expirestime.Time
 Expiredbool
 // Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
 Unclearbool
+// Wrong says that its numbers cannot be right, such as shares or a price below zero in a file that somebody
+// changed. Shares is zero then and means nothing, the amounts are nil, and it can only be removed.
+Wrongbool
 // Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
 // true for a price of more than 30 days ago, or of an unknown day.
 Price*Price
@@ -738,6 +744,8 @@ UnitUnit
 // Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
 // nothing.
 Unclearbool
+// Wrong says that the stored number of shares cannot be right. Shares is zero then and means nothing.
+Wrongbool
 Receivedmoney.Money
 // Gain is what was received less what the shares cost, negative for a loss, and nil when the cost
 // is not known.

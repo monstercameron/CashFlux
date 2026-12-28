@@ -19,6 +19,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// mostNamed is how many holdings with wrong numbers the opening names. The list marks all of them.
+const mostNamed = 3
+
 // unclear asks about the accounts with older holdings that do not say which currency they are in.
 // Until somebody answers they have no value here, because a guess could be wrong by any amount.
 func unclear(ctx context.Context, p investments.Page) []design.Attention {
@@ -36,6 +39,23 @@ func unclear(ctx context.Context, p investments.Page) []design.Attention {
 			},
 			ActionLabel: kit.Msg("web.investments.unclear.answerOf", i18n.Str("account", u.Account)),
 		}
+	}
+	return out
+}
+
+// wrong names the holdings whose numbers cannot be right, because the totals are without them.
+func wrong(p investments.Page) []design.Attention {
+	out := make([]design.Attention, min(len(p.Wrong), mostNamed))
+	for i := range out {
+		held := p.Wrong[i]
+		out[i] = design.Attention{ID: "wrong-" + held.ID, Tone: design.Bad, Text: design.Say("web.investments.wrong", design.Word("name", held.Name))}
+		if p.CanEdit {
+			out[i].Action = widgets.Action{ID: "look-" + held.ID, Label: kit.Msg("web.investments.wrong.look"), Href: openAddress(held.ID)}
+			out[i].ActionLabel = kit.Msg("web.investments.wrong.lookAt", i18n.Str("name", held.Name))
+		}
+	}
+	if more := len(p.Wrong) - len(out); more > 0 {
+		out[len(out)-1].Text = design.SayCount("web.investments.wrong.more", more, design.Word("name", p.Wrong[len(out)-1].Name))
 	}
 	return out
 }

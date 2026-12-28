@@ -4867,6 +4867,7 @@
 		"web.investments.one.transactions": "Movimientos",
 		"web.investments.one.unclear": "Di en qué moneda está y verás cuánto vale.",
 		"web.investments.one.up": "Vale {amount}, {gain} más de lo que pagaste.",
+		"web.investments.one.wrong": "El número de participaciones o un importe de esta inversión no puede ser correcto, así que no cuenta en ningún total. Elimínala y añádela otra vez.",
 		"web.investments.paid": "Pagado",
 		"web.investments.paid.none": "Todavía no ha pagado nada.",
 		"web.investments.paid.year": "{amount} en los últimos 12 meses.",
@@ -4911,6 +4912,7 @@
 		"web.investments.sale.undone": "Venta anulada. Vuelves a tener {shares} de {name}.",
 		"web.investments.sale.up": "Vendiste {shares} por {amount}, {gain} más de lo que costaron.",
 		"web.investments.sale.used": "Comprada y vendida",
+		"web.investments.sale.wrong": "Vendiste {name} por {amount}. El número de participaciones guardado no puede ser correcto.",
 		"web.investments.sell.all": "Vender las {shares}",
 		"web.investments.sell.cash": "El dinero se queda en {account} como efectivo.",
 		"web.investments.sell.dearest": "Primero las más caras",
@@ -4975,6 +4977,10 @@
 		"web.investments.why.number": "CashFlux no puede leer «{text}» como número.",
 		"web.investments.why.total": "Esta línea suma las demás.",
 		"web.investments.why.twice": "Está dos veces en el archivo con precios distintos, o encaja con varias inversiones.",
+		"web.investments.wrong": "{name} tiene números que no pueden ser correctos, así que no cuenta en ningún total de aquí.",
+		"web.investments.wrong.look": "Revisarla",
+		"web.investments.wrong.lookAt": "Revisar {name}",
+		"web.investments.wrong.row": "Los números no pueden ser correctos",
 		"web.key.add": "Añadir algo, o empezar la acción principal",
 		"web.key.close": "Cerrar, o volver",
 		"web.key.find": "Buscar en todo",
@@ -10631,6 +10637,10 @@
 		"web.investments.unit.shares": {
 			"one": "{shares} acción",
 			"other": "{shares} acciones"
+		},
+		"web.investments.wrong.more": {
+			"one": "{name} y {count} inversión más tienen números que no pueden ser correctos, así que no cuentan en ningún total de aquí.",
+			"other": "{name} y {count} inversiones más tienen números que no pueden ser correctos, así que no cuentan en ningún total de aquí."
 		},
 		"web.loans.answer.all.costs": {
 			"one": "Hasta entonces tu {count} préstamo cuesta {interest} de intereses.",

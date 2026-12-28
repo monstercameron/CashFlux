@@ -83,6 +83,9 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 		if h.unclear {
 			return problem("currency", ProblemUnclear)
 		}
+		if h.wrong {
+			return problem("shares", ProblemWrong, h.title())
+		}
 		// Compared by what the words mean: a file with "Equity" does not change a holding in stocks.
 		stored := h.Holding
 		stored.AssetClass = string(h.class())

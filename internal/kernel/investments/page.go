@@ -103,6 +103,11 @@ func (s scene) lists(out *Page) error {
 	}
 	out.Behind = out.Behind[:min(len(out.Behind), mostBehind)]
 	out.Unclear = s.questions(s.historyAccounts)
+	for _, h := range s.heldIn(s.shown) {
+		if h.wrong {
+			out.Wrong = append(out.Wrong, Choice{ID: h.ID, Name: h.title()})
+		}
+	}
 	out.ByGain, err = s.byGain()
 	return err
 }
@@ -260,7 +265,7 @@ func (s scene) fees(out *Page) error {
 	}
 	inBase := map[string]*money.Money{}
 	for _, h := range s.held {
-		if h.expired {
+		if h.expired || h.wrong {
 			continue
 		}
 		if h.Position.Fee == nil {
@@ -346,14 +351,15 @@ func latestFirst(list []domain.RealizedSale) {
 // sold describes a sale in a list.
 func (b *books) sold(sale domain.RealizedSale) (Sold, error) {
 	shares, err := sharesOf(sale.Shares)
-	if err != nil {
-		return Sold{}, err
+	wrong := err != nil || shares < 0
+	if wrong {
+		shares = 0
 	}
 	code, known := b.currencyOf(sale)
 	out := Sold{
 		ID: sale.ID, HoldingID: sale.HoldingID, Name: cmp.Or(sale.Name, sale.Ticker),
 		AccountID: sale.AccountID, Account: b.names[sale.AccountID], Day: dayOf(sale.Date),
-		Shares: shares, Unit: units[b.soldType(sale)], Unclear: !known, Received: money.Zero(code),
+		Shares: shares, Unit: units[b.soldType(sale)], Unclear: !known, Wrong: wrong, Received: money.Zero(code),
 	}
 	if known {
 		out.Received.Amount = sale.ProceedsMinor

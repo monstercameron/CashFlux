@@ -4,6 +4,7 @@ package investments
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -19,7 +20,7 @@ func opening(ctx context.Context, s sheet, loaded bool) *design.Opening {
 	if !loaded || s.gone || s.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, s.Page), Links: links(ctx, s.Page), Attention: append(unclear(ctx, s.Page), attention(ctx, s.Page)...)}
+	return &design.Opening{Answer: answer(ctx, s.Page), Links: links(ctx, s.Page), Attention: slices.Concat(wrong(s.Page), unclear(ctx, s.Page), attention(ctx, s.Page))}
 }
 
 // answer is what the investments are worth, and what they gained. What is left out takes the place of

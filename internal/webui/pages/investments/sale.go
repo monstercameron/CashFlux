@@ -41,6 +41,9 @@ func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 	if sale.Unclear {
 		return design.Say("web.investments.sale.unclear", design.Word("shares", howMany(ctx, sale.Shares, sale.Unit)))
 	}
+	if sale.Wrong {
+		return design.Say("web.investments.sale.wrong", design.Word("name", sale.Name), figure("amount", whole(sale.Received)))
+	}
 	key, gain := "web.investments.sale.noCost", ""
 	if sale.Gain != nil {
 		gain = whole(*sale.Gain)
