@@ -108,3 +108,25 @@ func TestACardWithADaySpreadsItsInterest(t *testing.T) {
 		t.Errorf("%v is owed at the end", left.Owed)
 	}
 }
+
+// $5,500.00 are owed on a card with a least payment of $300.00. Until its $110.00 of interest are entered, Debt takes the
+// payment of this month to be charged with them. Once they are, they are in the $5,610.00, and the payment leaves $5,310.00.
+func TestDebtChargesTheInterestOfACardOnce(t *testing.T) {
+	c := cardGoal(t, 500_00, time.Time{})
+	card, _, err := c.app.Store().GetAccount("card")
+	c.must(err)
+	card.DueDayOfMonth, card.MinPayment, card.Scope = 5, dollars(300_00), domain.ScopeShared
+	c.must(c.app.PutAccount(card))
+	first := func() int64 { return c.on(onDay(2026, 3, 4)).debt("card").Years[0].Months[0].Left.Amount }
+	if left := first(); left != 5_310_00 {
+		t.Errorf("before it is entered the first payment leaves %d", left)
+	}
+	c.interestOn(onDay(2026, 3, 3), 110_00)
+	if left := first(); left != 5_310_00 {
+		t.Errorf("once it is entered the first payment leaves %d", left)
+	}
+	c.send("chk", "card", dollars(300_00), onDay(2026, 3, 4))
+	if left := first(); left != 5_310_00+106_20-300_00 {
+		t.Errorf("the payment of April leaves %d", left)
+	}
+}

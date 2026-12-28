@@ -686,9 +686,10 @@ func answers(t *testing.T, api API) (answered []string) {
 }
 
 func TestQueriesReportBrokenRecords(t *testing.T) {
-	// Paying later needs no names, and only one item looks at goals.
+	// Paying later needs no budgets, and only one item looks at goals. What a debt asks for needs the names of the
+	// categories, which can say that something on a card is interest.
 	for table, fine := range map[string][]string{
-		"recurring": nil, "accounts": nil, "transactions": nil, "categories": {"later"}, "budgets": {"later"},
+		"recurring": nil, "accounts": nil, "transactions": nil, "categories": nil, "budgets": {"later"},
 		"goals": {"choices", "export", "later", "month", "page", "review"},
 	} {
 		f, api := lived(t)

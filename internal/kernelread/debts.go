@@ -47,6 +47,8 @@ type Debts struct {
 	transactions []domain.Transaction
 	accounts     []domain.Account
 	items        []domain.Recurring
+	// categories are the names of the categories by id. With the words of an entry they say what is interest on a card.
+	categories map[string]string
 }
 
 // ReadDebts loads them. now is the kernel's clock.
@@ -104,6 +106,14 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 		return nil, err
 	}
 	d.links, d.bills.Refunds = links, repay.Refunds(links)
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	d.categories = make(map[string]string, len(categories))
+	for _, c := range categories {
+		d.categories[c.ID] = c.Name
+	}
 	if !shared {
 		if items, err = Recurring(r); err != nil {
 			return nil, err

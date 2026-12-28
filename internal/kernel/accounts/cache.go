@@ -23,6 +23,7 @@ var pageBaseDeps = []string{
 	kernel.Values.Table(),
 	kernel.Accounts.Table(),
 	kernel.Transactions.Table(),
+	kernel.Categories.Table(),
 	kernel.Goals.Table(),
 	kernel.Earmarks.Table(),
 	kernel.Recurring.Table(),

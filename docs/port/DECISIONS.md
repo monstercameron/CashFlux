@@ -165,6 +165,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   It is spending in its own category. So the bill counts that much less in what is left for goals and in a budget that counts both (`budgeting.debtInterest`,
   `interest_once` in `BillParts.lean`), and the forecast leaves the interest out of the everyday spending. Of a card bill of $400.00 with $120.00 of interest, a
   budget has $120.00 spent and $280.00 still to pay, and its page says why. The taxes and insurance of a loan are the same. A budget that counts only the bill has all of it.
+  Once the interest of a month is entered on a card, Debt does not charge the payment of that month with it again (`kernelread.Debts.open`), as on a loan.
 - **What goals ask for in the months ahead comes from one place** (`goalplan.Ahead`): Budgets, its year and Planning read it, month by month and with the
   interest of a debt. This month asks for `Needs`. In every month the bills for a debt pay their part first, also in the last one: of the last $400.00 a
   bill of $250.00 pays $250.00 and the goal $150.00.

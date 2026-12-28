@@ -21,6 +21,7 @@ var snapshotCacheDeps = []string{
 	kernel.Values.Table(),
 	kernel.Accounts.Table(),
 	kernel.Transactions.Table(),
+	kernel.Categories.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.Recurring.Table(),
 	kernel.Cancellations.Table(),
