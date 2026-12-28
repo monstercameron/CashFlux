@@ -141,6 +141,8 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	if p.Saved.Amount != amt(wantSav) || (!p.Saved.Complete()) != wantSavMiss {
 		t.Fatalf("row %d (%s): Saved = %+v, want amount=%v miss=%v", row, baseCur, p.Saved, amt(wantSav), wantSavMiss)
 	}
+	// What a budget without an exchange rate left is not known either, as finishing the month says.
+	carMiss = carMiss || pooled && (b1Lim > 0 && b1Miss && !b1Sav && !b1Trk || b2Lim > 0 && b2Miss && !b2Sav && !b2Trk)
 	if (!p.CarriedIn.Complete()) != carMiss {
 		t.Fatalf("row %d (%s): CarriedIn = %+v, want miss=%v", row, baseCur, p.CarriedIn, carMiss)
 	}

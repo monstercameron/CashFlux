@@ -333,15 +333,19 @@ type Closing struct {
 Month, Nexttime.Time
 // Ended reports that the month is over. Until then its figures can still change.
 Endedbool
-// Over are the budgets that are over, the worst first, OverTotal their sum, and Left what the
-// others have left. CoverOffer finds the money for the first, Leftover says what can be done
-// with the second.
+// Over are the budgets that are over, the worst first, and OverTotal their sum. CoverOffer finds the
+// money for them.
 Over[]BudgetAmount
 OverTotalkernel.Total
+// Left is what all budgets together have left, as Page says it: what one spent too much is taken off,
+// and a purchase counts once, however many of them track it. It is never negative. Leftover says what
+// can be done with it.
 Leftkernel.Total
-// Stays is the part of Left in budgets that carry over, which keep it for their next period. Goes is the
-// other part, for the income of the next month or for a goal.
-Stays, Goeskernel.Total
+// Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
+// negative when they are over together: they start that much lower. Goes is the part for the income of
+// the next month or for a goal, and Added what is left only because the budgets were raised with
+// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
+Stays, Goes, Addedkernel.Total
 // Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 // period already is not among them.
 Raises[]BudgetAmount
@@ -482,12 +486,13 @@ Monthtime.Time
 // Due reports that there is something to move and that it has not been moved or skipped. There is
 // nothing for a month that the records do not have from its first day on.
 Duebool
-// Found is what the budgets have left. Amount is the part that can be set aside; it is less
+// Found is what the budgets of the rule have left together, but not more than Closing.Goes: what
+// another budget is over is gone. Amount is the part that can be set aside; it is less
 // when the goal's account does not hold enough, and zero when the goal can take nothing.
 Found, Amountmoney.Money
 // CarriedAsPool reports that the household already adds leftover to the next month's income.
 CarriedAsPoolbool
-// Budgets and Goals are the choices for the rule. A budget's Amount is what it adds to Found.
+// Budgets and Goals are the choices for the rule. A budget's Amount is what it has left by itself.
 Budgets[]LeftoverBudget
 Goals[]Choice
 }

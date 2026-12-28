@@ -39,39 +39,6 @@ func TestBC4B1RollupUsesStandingPlanAndActualSpend(t *testing.T) {
 	}
 }
 
-func TestBC4B1PooledRolloverUsesPriorHistoryAndBoost(t *testing.T) {
-	// R7-squad-2-4: PeriodBoosts without PeriodTopups represent money moved from
-	// another budget and keep counting in pooled leftover; PeriodTopups record
-	// unfunded raises "from nowhere" and must not create next month's income.
-	in := viewTestInput()
-	in.Period.Anchor = mustDate("2026-10-01")
-	in.Period.Now = mustDate("2026-10-01")
-	in.PoolRollover = true
-	in.Transactions = []domain.Transaction{cmtTxn(-2000, mustDate("2026-09-12"))}
-	b := cmtBudget(domain.PeriodMonthly, 1000)
-	b.LimitHistory = map[string]int64{"2026-09-01": 3000, "2026-10-01": 1000}
-	b.PeriodBoosts = map[string]int64{"2026-09-01": 500}
-
-	got := EvaluateViewBudget(b, in)
-	if !got.Valid {
-		t.Fatalf("view failed: %+v", got.Error)
-	}
-	if got.PooledRollover != 1500 {
-		t.Fatalf("moved-boost pooled rollover = %d, want 1500 from prior historical cap 3500 less 2000 spent", got.PooledRollover)
-	}
-
-	// Same +500 recorded as an unfunded raise ("from nowhere") via PeriodTopups must not add to pooled leftover.
-	bUnfunded := b
-	bUnfunded.PeriodTopups = map[string]int64{"2026-09-01": 500}
-	gotUnfunded := EvaluateViewBudget(bUnfunded, in)
-	if !gotUnfunded.Valid {
-		t.Fatalf("unfunded view failed: %+v", gotUnfunded.Error)
-	}
-	if gotUnfunded.PooledRollover != 1000 {
-		t.Fatalf("unfunded-raise pooled rollover = %d, want 1000 from base 3000 less 2000 spent", gotUnfunded.PooledRollover)
-	}
-}
-
 func TestBC4B1RemainingPerDayCountsPartialCalendarDay(t *testing.T) {
 	in := viewTestInput()
 	in.Period.Anchor = mustDate("2026-10-01")

@@ -206,22 +206,12 @@ func join(a, b kernel.Total) (kernel.Total, error) {
 // openPast adds up what the periods that ended in view had left. When none did, as with a yearly
 // budget, it is the share of the plan for those days less what is gone of them.
 func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
-	var left []money.Money
-	for _, v := range p.views {
-		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
-			continue
-		}
-		ended, missing, err := p.endedLeft(v, p.from, p.to)
-		if err != nil {
-			return err
-		}
-		left, unknown = append(left, ended...), append(unknown, missing...)
-	}
-	total, err := p.sum(r, left)
+	end, err := p.monthEnd(r, p.from, p.to)
 	if err != nil {
 		return err
 	}
-	if len(left) == 0 {
+	total := end.left
+	if len(end.ended) == 0 {
 		var gone money.Money
 		if gone, err = p.goneInView(page.Spent.Amount); err == nil {
 			total.Amount, err = page.Planned.Amount.Sub(gone)

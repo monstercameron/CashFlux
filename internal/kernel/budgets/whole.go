@@ -222,30 +222,20 @@ func (p picture) spendingScopes() []domain.Budget {
 // transfer-paid recurring bills settle CommittedWithAccounts without entering spend or pace totals.
 func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted, month []domain.Transaction) (budgeting.Pace, budgeting.CommittedResult, error) {
 	none := budgeting.Pace{}
-	spentRes := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
-		Ledger: posted, Categories: p.figures.Categories, Statuses: plans,
-		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
-	})
-	if !spentRes.Known {
-		return none, budgeting.CommittedResult{}, issueErr(spentRes.Issues, "sum selected-period budget spending")
-	}
-	if err := nonRateIssueErr(spentRes.Issues); err != nil {
-		return none, budgeting.CommittedResult{}, err
-	}
-	spent := spentRes.Amount
-	landed, err := budgeting.SmoothingLandingTogether(p.spendingScopes(), p.figures.Recurring, posted, p.figures.Accounts, p.from, p.to, p.base, p.rates)
+	// What a transfer paid is told apart from what was spent, and both are gone.
+	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Limit.Amount, p.from, p.to, p.rates, p.figures.StillDue)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	if out.Spent.Amount, err = spent.Sub(money.New(landed, p.base)); err != nil {
+	gone, err := p.goneTogether(p.partsInView())
+	if err != nil {
+		return none, budgeting.CommittedResult{}, err
+	}
+	if out.Spent.Amount, err = gone.Sub(open.PaidByTransfer); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
 	out.Left.Missing = p.missing(append(out.Limit.Missing, out.Spent.Missing...))
 	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
-		return none, budgeting.CommittedResult{}, err
-	}
-	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates, p.figures.StillDue)
-	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
 	out.Bills.Amount = open.Required

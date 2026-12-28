@@ -261,9 +261,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	var accountSaved, carried []money.Money
+	var accountSaved []money.Money
 	var savingPlans []budgeting.Status
-	var savedMissing, carriedMissing []string
+	var savedMissing []string
 	for _, a := range budgetview.SavingsAccounts(book.Accounts, book.All, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
@@ -277,10 +277,6 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		accountSaved = append(accountSaved, row.Monthly)
 	}
 	for _, v := range p.views {
-		carried = append(carried, money.New(v.PooledRollover, p.base))
-		if hasPooledRolloverRateIssue(v.Issues) {
-			carriedMissing = append(carriedMissing, p.own(v.Budget).UnratedLeftover(v)...)
-		}
 		if !v.Budget.IsSaving() {
 			continue
 		}
@@ -322,12 +318,8 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if page.Waiting, err = p.sumOf(r, needs.waiting); err != nil {
 		return err
 	}
-	if page.CarriedIn, err = p.sum(r, carried); err != nil {
+	if page.CarriedIn, err = p.carriedIn(r); err != nil {
 		return err
-	}
-	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
-	if p.member != "" {
-		page.CarriedIn = kernel.Total{Amount: money.Zero(p.base)} // It is part of the income of the household.
 	}
 	return p.scaleSavings(page, savingBudgetsTotal)
 }
@@ -348,13 +340,15 @@ func (p picture) scaleSavings(page *Page, savingTotal kernel.Total) error {
 	return err
 }
 
-func hasPooledRolloverRateIssue(issues []budgeting.ViewIssue) bool {
-	for _, issue := range issues {
-		if (issue.Operation == "evaluate pooled rollover" || issue.Operation == "convert pooled rollover") && isRateErr(issue.Err) {
-			return true
-		}
+// carriedIn is what the month before handed on to the income of this one, exactly as Closing says it. In the view of
+// one member it is nothing: it is part of the income of the household.
+func (p picture) carriedIn(r kernel.Reader) (kernel.Total, error) {
+	if !p.pooled || p.member != "" {
+		return kernel.Total{Amount: money.Zero(p.base)}, nil
 	}
-	return false
+	month := dateutil.MonthStart(dateutil.DayStart(p.day))
+	end, err := p.monthEnd(r, dateutil.AddMonths(month, -1), month)
+	return end.goes, err
 }
 
 // unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.

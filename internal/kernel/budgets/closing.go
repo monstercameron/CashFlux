@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -22,15 +21,19 @@ type Closing struct {
 	Month, Next time.Time
 	// Ended reports that the month is over. Until then its figures can still change.
 	Ended bool
-	// Over are the budgets that are over, the worst first, OverTotal their sum, and Left what the
-	// others have left. CoverOffer finds the money for the first, Leftover says what can be done
-	// with the second.
+	// Over are the budgets that are over, the worst first, and OverTotal their sum. CoverOffer finds the
+	// money for them.
 	Over      []BudgetAmount
 	OverTotal kernel.Total
-	Left      kernel.Total
-	// Stays is the part of Left in budgets that carry over, which keep it for their next period. Goes is the
-	// other part, for the income of the next month or for a goal.
-	Stays, Goes kernel.Total
+	// Left is what all budgets together have left, as Page says it: what one spent too much is taken off,
+	// and a purchase counts once, however many of them track it. It is never negative. Leftover says what
+	// can be done with it.
+	Left kernel.Total
+	// Stays is the part of Left in budgets that carry over, which keep it for their next period. It is
+	// negative when they are over together: they start that much lower. Goes is the part for the income of
+	// the next month or for a goal, and Added what is left only because the budgets were raised with
+	// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
+	Stays, Goes, Added kernel.Total
 	// Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 	// period already is not among them.
 	Raises []BudgetAmount
@@ -60,46 +63,19 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 			return Closing{}, err
 		}
 		out := Closing{Month: month, Next: next, Ended: page.Phase == Past, Received: page.Received, Income: page.Income}
-		var over, left []money.Money
-		var unknown []string
-		stays, goes := new(remainder), new(remainder)
-		budgets := make([]domain.Budget, 0, len(p.views))
-		for _, v := range p.views {
-			budgets = append(budgets, v.Budget)
-			if v.Budget.IsSaving() || v.Budget.TrackingOnly {
-				continue
-			}
-			bOver, pOver, pLeft, pMissing, err := p.closeBudget(v, month, next)
-			if err != nil {
-				return Closing{}, err
-			}
-			if bOver.IsPositive() {
-				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: bOver})
-			}
-			over, left, unknown = append(over, pOver...), append(left, pLeft...), append(unknown, pMissing...)
-			part := goes
-			if p.figures.Carries(v.Budget) {
-				part = stays
-			}
-			part.left, part.unknown = append(part.left, pLeft...), append(part.unknown, pMissing...)
-		}
-		if out.OverTotal, err = p.sum(r, over); err != nil {
+		end, err := p.monthEnd(r, month, next)
+		if err != nil {
 			return Closing{}, err
 		}
-		if out.Left, err = p.sum(r, left); err != nil {
+		if err := out.fill(p, r, end); err != nil {
 			return Closing{}, err
 		}
-		if out.Stays, err = p.remaining(r, stays); err != nil {
-			return Closing{}, err
-		}
-		if out.Goes, err = p.remaining(r, goes); err != nil {
-			return Closing{}, err
-		}
-		missing := p.missing(unknown)
-		out.OverTotal.Missing = p.missing(append(out.OverTotal.Missing, missing...))
-		out.Left.Missing = p.missing(append(out.Left.Missing, missing...))
 		if err := p.worstFirst(out.Over); err != nil {
 			return Closing{}, err
+		}
+		budgets := make([]domain.Budget, len(p.views))
+		for i, v := range p.views {
+			budgets[i] = v.Budget
 		}
 		for id, amount := range monthclose.CopyBoosts(budgets, p.raisePeriods, nil) {
 			b := budgets[slices.IndexFunc(budgets, func(b domain.Budget) bool { return b.ID == id })]
@@ -110,70 +86,37 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 	})
 }
 
-// remainder is what some of the budgets have left, and the currencies without a rate that keep one of them out.
-type remainder struct {
-	left    []money.Money
-	unknown []string
-}
-
-func (p picture) remaining(r kernel.Reader, part *remainder) (kernel.Total, error) {
-	out, err := p.sum(r, part.left)
-	out.Missing = p.missing(append(out.Missing, part.unknown...))
-	return out, err
-}
-
-// closeBudget splits what each period of v.Budget that ended in the month truly left into overages and leftovers.
-func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (budgetOver money.Money, over, left []money.Money, unknown []string, err error) {
-	ended, unknown, err := p.endedLeft(v, month, next)
-	if err != nil {
-		return money.Money{}, nil, nil, nil, err
-	}
-	for _, rem := range ended {
-		if !rem.IsNegative() {
-			left = append(left, rem)
+// fill sets what the budgets have too much or left at the end of the month.
+func (c *Closing) fill(p picture, r kernel.Reader, end monthEnd) error {
+	var over []money.Money
+	for _, o := range end.ended {
+		if !o.left.IsNegative() {
 			continue
 		}
-		amount := rem.Abs()
-		if len(over) == 0 {
-			budgetOver = amount
-		} else if budgetOver, err = budgetOver.Add(amount); err != nil {
-			return money.Money{}, nil, nil, nil, err
-		}
+		amount := o.left.Abs()
 		over = append(over, amount)
+		i := slices.IndexFunc(c.Over, func(b BudgetAmount) bool { return b.ID == o.budget.ID })
+		if i < 0 {
+			c.Over = append(c.Over, BudgetAmount{ID: o.budget.ID, Name: o.budget.Name, Amount: amount})
+			continue
+		}
+		var err error
+		if c.Over[i].Amount, err = c.Over[i].Amount.Add(amount); err != nil {
+			return err
+		}
 	}
-	return budgetOver, over, left, unknown, nil
+	var err error
+	if c.OverTotal, err = p.sum(r, over); err != nil {
+		return err
+	}
+	c.OverTotal.Missing = p.missing(append(c.OverTotal.Missing, end.left.Missing...))
+	c.Left, c.Stays, c.Goes, c.Added = end.left, end.stays, end.goes, end.added
+	c.Left.Amount = notBelowZero(c.Left.Amount)
+	return nil
 }
 
-// endedLeft returns what each period of v.Budget that ended after one day and by another truly left, see
-// budgeting.EndedIn, and the currencies that keep one from being worked out. For a budget that carries over (rollover
-// or envelope), each period's limit already includes the prior period's ending balance, so only the last period
-// counts instead of summing cumulative balances multiple times.
-func (p picture) endedLeft(v budgeting.ViewBudget, after, until time.Time) (left []money.Money, unknown []string, err error) {
-	carries := p.figures.Carries(v.Budget)
-	for _, span := range budgeting.EndedIn(v.Budget, after, until, p.weekStart, p.payday) {
-		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
-			continue // The budget had not begun.
-		}
-		cur := v
-		if !cur.Start.Equal(span.Start) {
-			cur = p.at(v.Budget, span.Start)
-		}
-		if !cur.Valid {
-			if carries {
-				left = nil
-			}
-			return left, p.figures.Unrated(cur), nil
-		}
-		rem, err := budgeting.StatusLeft(cur.Status)
-		if err != nil {
-			return nil, nil, err
-		}
-		if carries {
-			left = left[:0]
-		}
-		left = append(left, rem)
-	}
-	return left, nil, nil
+func notBelowZero(amount money.Money) money.Money {
+	return money.New(max(amount.Amount, 0), amount.Currency)
 }
 
 // raisePeriods returns the starts of a budget's own period and of the one after it.

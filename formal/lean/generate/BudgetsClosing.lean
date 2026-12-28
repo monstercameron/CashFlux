@@ -28,11 +28,11 @@ def sweepEdgeInputs : List (Nat × Bool × Bool × Int × Nat × Int × Bool × 
     (2, true,  false, 20000,  50000,  90000,  false, false, false, false, false, false, 100000, 90000), -- KWD with transfer-paid bill & earmark cap
     (0, true,  false, 0,      100000, 100000, false, false, false, false, false, false, 100000, 0),     -- R7-squad-2-1: full limit paid by transfer -> 0
     (0, true,  false, 20000,  50000,  90000,  false, false, false, false, false, false, 100000, 0),     -- b1 trulyLeft = 30k + b2 10k = 40k
-    (0, true,  false, 60000,  50000,  90000,  false, false, false, false, false, false, 100000, 0),     -- b1 trulyLeft = -10k -> 0, b2 10k = 10k
+    (0, true,  false, 60000,  50000,  90000,  false, false, false, false, false, false, 100000, 0),     -- b1 is 10k over, b2 has 10k left: nothing
     (0, true,  false, 60000,  0,      90000,  false, false, false, false, false, false, 12000,  0),     -- room caps at $120
     (0, true,  false, 60000,  0,      90000,  false, false, false, false, false, false, 100000, 90000), -- room caps at $100
     (0, true,  false, 60000,  0,      90000,  false, false, false, false, false, false, 50000,  50000), -- room = 0
-    (0, true,  false, 60000,  0,      105000, false, false, false, false, false, false, 100000, 0),     -- overspent b2 gives 0
+    (0, true,  false, 60000,  0,      105000, false, false, false, false, false, false, 100000, 0),     -- b1 has 40k left, b2 is 5k over: 35k
     (0, true,  false, 103000, 0,      102000, false, false, false, false, false, false, 100000, 0),     -- none left
     (0, true,  false, 60000,  0,      90000,  true,  false, false, false, false, false, 100000, 0),     -- b2 saving excluded
     (0, true,  false, 60000,  0,      90000,  false, true,  false, false, false, false, 100000, 0),     -- b2 rollover excluded
@@ -48,7 +48,7 @@ def sweepEdgeInputs : List (Nat × Bool × Bool × Int × Nat × Int × Bool × 
 def sweepRow (t : Nat × Bool × Bool × Int × Nat × Int × Bool × Bool × Bool × Bool × Bool × Bool × Int × Int) : String :=
   let (cur, en, pl, sp1, pbt1, sp2, b2S, b2R, b2W, b2E, b2M, b2T, bal, ear) := t
   let i1 : SweepItem := ⟨true, false, false, false, false, true, false, false, 100000, sp1, pbt1⟩
-  let i2 : SweepItem := ⟨true, false, b2S, b2T, b2R, !b2W, b2E, b2M, 100000, sp2, 0⟩
+  let i2 : SweepItem := ⟨true, false, b2S, b2T, b2R, !b2W, b2E, b2M, if b2W then 400000 else 100000, sp2, 0⟩ -- four weeks ended in February
   let room := max 0 (bal - ear)
   match sweepFound en pl [i1, i2] with
   | none =>
@@ -85,23 +85,23 @@ Format:
    wantOver, wantLeft, wantMiss, wantCopied, wantNextBoostAfter, cur -/
 def closingVectors : List String :=
   let edges : List (Nat × Int × Nat × Int × Int × Int × Int × Bool × Int × Int × Int × Int) :=
-    [ -- R7-specialist-15-4: weekly $100 budget with $300 spent in Week 2 -> $200 over, $300 left (plus b1 $0 over/$500 left)
+    [ -- R7-specialist-15-4: weekly $100 budget with $300 spent in Week 2 -> $200 over, $100 left (plus $500 of b1)
       (0, 0,     0,     0,     30000, 0,     0,     true,  50000, 0,   0,   0),
-      -- JPY (0 decimals): weekly ¥10,000 budget with ¥30,000 spent in Week 2 -> ¥20,000 over, ¥80,000 left
+      -- JPY (0 decimals): weekly ¥10,000 budget with ¥30,000 spent in Week 2 -> ¥20,000 over, ¥60,000 left
       (1, 0,     0,     0,     30000, 0,     0,     true,  50000, 0,   0,   0),
-      -- KWD (3 decimals): weekly 10.000 KWD budget with 30.000 KWD spent in Week 2 -> 20.000 KWD over, 80.000 KWD left
+      -- KWD (3 decimals): weekly 10.000 KWD budget with 30.000 KWD spent in Week 2 -> 20.000 KWD over, 60.000 KWD left
       (2, 0,     0,     0,     30000, 0,     0,     true,  50000, 0,   0,   0),
       -- JPY with transfer-paid bill & CopyRaises
       (1, 20000, 40000, 10000, 10000, 10000, 10000, true,  0,     100, 50,  0),
       -- KWD with invalid PLN budget & CopyRaises
       (2, 50500, 0,     0,     0,     0,     0,     false, 20000, 250, 0,   0),
-      -- R7-specialist-15-4: weekly $100 budget with $300 spent in Week 4 -> $200 over, $300 left
+      -- R7-specialist-15-4: weekly $100 budget with $300 spent in Week 4 -> $200 over, $100 left (plus $500 of b1)
       (0, 0,     0,     0,     0,     0,     30000, true,  50000, 0,   0,   0),
-      -- R7-specialist-15-4: weekly overspent in two weeks ($150 W1, $300 W2) -> $250 over, $200 left
+      -- R7-specialist-15-4: weekly overspent in two weeks ($150 W1, $300 W2) -> $250 over, nothing left
       (0, 50000, 0,     15000, 30000, 0,     0,     true,  50000, 100, 0,   0),
       -- R7-squad-2-1: monthly b1 $500 limit, $100 spent, $400 paid by transfer -> $0 left
       (0, 10000, 40000, 10000, 10000, 10000, 10000, true,  0,     0,   0,   0),
-      -- R7-squad-2-1: monthly b1 $500 limit, $200 spent, $400 paid by transfer -> $100 over
+      -- R7-squad-2-1: monthly b1 $500 limit, $200 spent, $400 paid by transfer -> $100 over, taken off what is left
       (0, 20000, 40000, 10000, 10000, 10000, 10000, true,  0,     100, 50,  0),
       -- b2 invalid marks both totals missing
       (0, 50500, 0,     0,     0,     0,     0,     false, 20000, 250, 0,   0) ]
@@ -130,7 +130,7 @@ def closingVectors : List String :=
     let b3 : ClosingBudget := ⟨true, false, [⟨true, 50000, b3Sp, 0⟩]⟩
     let c := closingTotals [b1, b2, b3]
     let (copied, st') := applyCopyRaise ⟨lt, nb, nt⟩
-    s!"1\t{b1Sp}\t{b1Pbt}\t{w1Sp}\t{w2Sp}\t{w3Sp}\t{w4Sp}\t{bool01 b2V}\t{b3Sp}\t{lt}\t{nb}\t{nt}\t{c.overTotal}\t{c.leftTotal}\t{bool01 c.missing}\t{copied}\t{st'.nextBoost}\t{cur}"
+    s!"1\t{b1Sp}\t{b1Pbt}\t{w1Sp}\t{w2Sp}\t{w3Sp}\t{w4Sp}\t{bool01 b2V}\t{b3Sp}\t{lt}\t{nb}\t{nt}\t{c.overTotal}\t{closingLeft [b1, b2, b3]}\t{bool01 c.missing}\t{copied}\t{st'.nextBoost}\t{cur}"
 
 def main (args : List String) : IO Unit := do
   write args "budgets-closing.tsv" (sweepEdgeInputs.map sweepRow ++ sweepRandoms ++ closingVectors)

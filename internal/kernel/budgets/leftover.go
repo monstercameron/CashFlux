@@ -107,6 +107,7 @@ type earmarking struct {
 	goal    domain.Goal
 	account domain.Account
 	rates   currency.Rates
+	from    []string // the budgets that give it, by id
 }
 
 func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarking, error) {
@@ -153,10 +154,31 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if known, err := recorded(r, in.day); err != nil || !known {
 		return out, earmarking{}, err
 	}
+	from, err := s.found(r, in, budgets, rule, memberID, &out)
+	if err != nil {
+		return fail(err)
+	}
+	if out.Due = out.Found.IsPositive(); !out.Due {
+		return out, earmarking{}, nil
+	}
+	to, room, err := leftoverRoom(r, in, rule.TargetGoalID, allGoals)
+	if err != nil {
+		return fail(err)
+	}
+	if out.Amount = out.Found; room.Amount < out.Amount.Amount {
+		out.Amount = room
+	}
+	to.from = from
+	return out, to, nil
+}
+
+// found sets what the budgets of the rule have left, by themselves and together, and returns the ids of those that give
+// it: not of those that gave it before.
+func (s service) found(r kernel.Reader, in calendar, budgets []domain.Budget, rule budgeting.SweepConfig, memberID string, out *Leftover) (from []string, err error) {
 	for _, id := range rule.BudgetIDs {
 		done, _, err := kernel.Value(r, kernel.Values, budgetMonthKey(in.day, id))
 		if err != nil {
-			return fail(err)
+			return nil, err
 		}
 		if done != "" {
 			rule.SweptBudgetIDs = append(rule.SweptBudgetIDs, id)
@@ -164,28 +186,57 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	}
 	figures, err := in.figures(r)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
-	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, figures, rule, memberID, method, nil)
+	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, figures, rule, memberID, in.method, nil)
 	if err != nil {
-		return fail(leftoverProblem(err))
+		return nil, leftoverProblem(err)
 	}
-	if !plan.HasLeftover() {
-		return out, earmarking{}, nil
-	}
-	out.Found, out.Due = plan.Total, true
 	for _, line := range plan.Lines {
 		i := slices.IndexFunc(out.Budgets, func(b LeftoverBudget) bool { return b.ID == line.BudgetID })
 		out.Budgets[i].Amount = line.Leftover
 	}
-	to, room, err := leftoverRoom(r, in, rule.TargetGoalID, allGoals)
+	for _, b := range out.Budgets {
+		if rule.Participates(b.ID) && !slices.Contains(rule.SweptBudgetIDs, b.ID) && b.Excluded == "" {
+			from = append(from, b.ID)
+		}
+	}
+	out.Found, err = s.canMove(r, in.day, memberID, from, rule.SweptBudgetIDs)
+	return from, leftoverProblem(err)
+}
+
+// canMove is what some budgets have left together at the end of a month, but not more than all budgets hand
+// on, see Closing.Goes: what another one spent too much is gone, and what was moved before is not there twice. It is
+// never negative.
+func (s service) canMove(r kernel.Reader, month time.Time, memberID string, from, moved []string) (money.Money, error) {
+	next := dateutil.AddMonths(month, 1)
+	p, err := s.picture(r, View{From: month, To: lastDay(next), MemberID: memberID})
 	if err != nil {
-		return fail(err)
+		return money.Money{}, err
 	}
-	if out.Amount = plan.Total; room.Amount < out.Amount.Amount {
-		out.Amount = room
+	end, err := p.monthEnd(r, month, next)
+	if err != nil {
+		return money.Money{}, err
 	}
-	return out, to, nil
+	// Like Goes, this leaves a purchase to the budget that carries over when that one counts it too.
+	leftOf := func(ids []string) (money.Money, error) {
+		some, _ := split(end.ended, func(o endedPart) bool { return o.carries || slices.Contains(ids, o.budget.ID) })
+		left, err := p.leftTogether(r, some)
+		if err != nil {
+			return money.Money{}, err
+		}
+		return left.Amount.Sub(end.stays.Amount)
+	}
+	left, err := leftOf(from)
+	if err != nil {
+		return money.Money{}, err
+	}
+	before, err := leftOf(moved)
+	if err != nil {
+		return money.Money{}, err
+	}
+	most, err := end.goes.Amount.Sub(notBelowZero(before))
+	return notBelowZero(money.New(min(left.Amount, most.Amount), p.base)), err
 }
 
 // recorded reports whether the records have a month from its first day on. What is left of a month they
@@ -367,11 +418,9 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
-		for _, b := range now.Budgets {
-			if b.Amount.IsPositive() {
-				if err := kernel.SetValue(tx, kernel.Values, budgetMonthKey(now.Month, b.ID), leftoverMoved); err != nil {
-					return err
-				}
+		for _, id := range to.from {
+			if err := kernel.SetValue(tx, kernel.Values, budgetMonthKey(now.Month, id), leftoverMoved); err != nil {
+				return err
 			}
 		}
 		return setHandledMonth(tx, move.MemberID, now.Month)

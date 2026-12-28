@@ -71,10 +71,4 @@ func TestUnratedNamesOnlyWhatTheBudgetCounts(t *testing.T) {
 			}
 		})
 	}
-
-	in := ViewInput{Transactions: []domain.Transaction{paid("JPY", day(9, 3), nil), paid("CHF", day(7, 3), nil)}, Base: "USD", Rates: currency.Rates{Base: "USD"},
-		Period: ViewPeriod{Anchor: day(10, 10), Now: day(10, 10), WeekStart: time.Monday}}
-	if got := in.UnratedLeftover(EvaluateViewBudget(shared, in)); !slices.Equal(got, []string{"JPY"}) {
-		t.Errorf("what was left last month misses %v, want [JPY]", got)
-	}
 }

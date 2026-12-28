@@ -143,29 +143,29 @@ const ViewIssueRolloverStartAssumed = "RolloverStartAssumed"
 
 // ViewBudget holds unformatted figures and their provenance for a budget card.
 type ViewBudget struct {
-	CommitmentError                   *BudgetEvaluationError
-	Error                             *BudgetEvaluationError
-	PeriodStatus                      PeriodStatus
-	Projection                        Pace
-	FreeAfterCommitted                money.Money
-	Rollover                          RolloverView
-	Budget                            domain.Budget
-	Start, End                        time.Time
-	Status                            Status
-	Valid                             bool
-	Covers                            map[string]bool
-	Carry                             money.Money
-	HasCarry                          bool
-	CarryDelta, Boost, PooledRollover int64
-	Covered, Early                    bool
-	Committed                         CommittedResult
-	LandingItems                      []CommittedItem
-	Prior                             Status
-	HasPrior                          bool
-	PriorSpentBase, PriorLimitBase    int64
-	PaceOver                          money.Money
-	RestPerDay                        int64
-	Issues                            []ViewIssue
+	CommitmentError                *BudgetEvaluationError
+	Error                          *BudgetEvaluationError
+	PeriodStatus                   PeriodStatus
+	Projection                     Pace
+	FreeAfterCommitted             money.Money
+	Rollover                       RolloverView
+	Budget                         domain.Budget
+	Start, End                     time.Time
+	Status                         Status
+	Valid                          bool
+	Covers                         map[string]bool
+	Carry                          money.Money
+	HasCarry                       bool
+	CarryDelta, Boost              int64
+	Covered, Early                 bool
+	Committed                      CommittedResult
+	LandingItems                   []CommittedItem
+	Prior                          Status
+	HasPrior                       bool
+	PriorSpentBase, PriorLimitBase int64
+	PaceOver                       money.Money
+	RestPerDay                     int64
+	Issues                         []ViewIssue
 	// NoRate names the currencies that keep a part out of the figures of EverydayBudget.
 	NoRate []string
 }
@@ -444,8 +444,6 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		eval.Limit = chain.Current.EffectiveCap
 		v.Carry, v.HasCarry = chain.Current.CarryIn, len(chain.Prior) > 0
 		v.CarryDelta = v.Carry.Amount
-	} else if in.PoolRollover && !b.IsSaving() && !b.TrackingOnly {
-		v.evaluatePooledRollover(in)
 	}
 	v.Boost = eval.PeriodBoosts[KeyOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)]
 	if v.Boost != 0 && !in.Carries(b) {
@@ -459,79 +457,6 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	// Preserve the effective cap even when current-period evaluation subsequently fails.
 	v.Status.Limit = eval.Limit
 	return eval
-}
-
-// evaluatePooledRollover sums positive funded leftovers from every period of v.Budget that ended
-// within the calendar month preceding in.Period.Anchor, so each ended period counts once in the
-// month immediately following it (never re-counting quarterly/yearly leftovers or a current-month week).
-func (v *ViewBudget) evaluatePooledRollover(in ViewInput) {
-	b, p := v.Budget, in.Period
-	monthStart := dateutil.MonthStart(dateutil.DayStart(p.Anchor))
-	prevMonthStart := dateutil.AddMonths(monthStart, -1)
-	totalLeft := money.Zero(b.Limit.Currency)
-	for _, span := range EndedIn(b, prevMonthStart, monthStart, p.WeekStart, p.PayCycleAnchor) {
-		left, err := v.pooledPeriodLeftover(in, span.Start, span.End)
-		if err != nil {
-			v.issue("evaluate pooled rollover", err)
-			return
-		}
-		if left.Amount > 0 {
-			if totalLeft, err = totalLeft.Add(left); err != nil {
-				v.issue("evaluate pooled rollover", err)
-				return
-			}
-		}
-	}
-	if totalLeft.Amount > 0 {
-		amount, err := currency.ConvertBetween(totalLeft.Amount, totalLeft.Currency, in.Base, in.Rates)
-		if err != nil {
-			v.issue("convert pooled rollover", err)
-		} else {
-			v.PooledRollover = amount
-		}
-	}
-}
-
-func (v *ViewBudget) pooledPeriodLeftover(in ViewInput, start, end time.Time) (money.Money, error) {
-	b := v.Budget
-	prevWin, err := ActivePeriod(b, start, end)
-	if err != nil || !prevWin.Active {
-		return money.Zero(b.Limit.Currency), err
-	}
-	previous := b
-	previous.Limit = prevWin.Base
-	// Only funded adjustments (moved from another budget) carry forward as pooled leftover.
-	// Positive unfunded top-ups ("from nowhere", recorded in PeriodTopups) do not create next month's income.
-	boost := previous.PeriodBoost(start)
-	if topup := previous.PeriodTopups[start.Format(time.DateOnly)]; topup > 0 {
-		if boost, err = money.Sub(boost, topup); err != nil {
-			return money.Money{}, err
-		}
-	}
-	if previous.Limit, err = previous.Limit.Add(money.New(boost, previous.Limit.Currency)); err != nil {
-		return money.Money{}, err
-	}
-	prevTxns := in.periodTxns(start, end)
-	if prevWin.ActiveStart.After(start) {
-		prevTxns = transactionsInPeriod(prevTxns, prevWin.ActiveStart, end)
-	}
-	prev, err := evaluateWith(previous, NettedLedger(prevTxns), prevWin.ActiveStart, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
-	if err != nil {
-		return money.Money{}, err
-	}
-	commitBudget := b
-	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, in.Rates)
-	if err != nil {
-		return money.Money{}, err
-	}
-	if prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold); err != nil {
-		return money.Money{}, err
-	}
-	if err = prev.addGone(commitBudget, in, prevTxns, prevWin.ActiveStart, end); err != nil {
-		return money.Money{}, err
-	}
-	return StatusLeft(prev)
 }
 
 // addGone fills in which bills a period before the one in view paid by transfer, and what it put aside for later

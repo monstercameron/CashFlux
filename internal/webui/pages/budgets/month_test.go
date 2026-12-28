@@ -7,6 +7,7 @@ package budgets_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -48,7 +49,10 @@ func TestFinishAMonth(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
 	s := open(t, app, api, "/budgets?month=2026-02&open=close")
-	s.WaitFor("the month", has(s, "In February 2026 $4,200 came in", "Overspent", "$38 over", "Your budgets have $50 left.", "Give it to a goal"))
+	s.WaitFor("the month", has(s, "In February 2026 $4,200 came in", "Overspent", "$38 over", "Your budgets have $12 left. The $38 over is already taken off.", "Give it to a goal"))
+	if strings.Contains(s.Text(), "Only monthly budgets") {
+		t.Error("all budgets are monthly, and the drawer speaks of others")
+	}
 	inDrawer(s, "Move money")
 	s.WaitFor("where it can come from", has(s, "gives $38, $12 left"))
 }
@@ -214,6 +218,35 @@ func TestCoverAllUsesPeriodStartAndOffersOnlyWhatCanGive(t *testing.T) {
 	if next() {
 		t.Error("the next period of a budget that carries over is offered, and refused afterwards")
 	}
+}
+
+// What becomes of what is left is said for budgets that carry over and are over, and for money that came from nowhere.
+func TestFinishAMonthSaysWhereItGoes(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	february := time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)
+	forms, err := api.Forms(t.Context(), february)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, form := range forms {
+		switch form.Name {
+		case "Food":
+			form.CarryOver, form.Day = true, february
+			_, err = api.Edit(t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp})
+		case "Car":
+			_, err = api.Raise(t.Context(), budgets.Raise{ID: form.ID, Stamp: form.Stamp, Day: february, Amount: usd(1000)})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := open(t, app, api, "/budgets?month=2026-02&open=close")
+	s.WaitFor("where it goes", has(s, "Your budgets have $22 left.", "$10 of it was added this month from nowhere, so it is not passed on.",
+		"The budgets that carry over start the next month $38 lower.", "The rest is added to the income of the next month."))
 }
 
 func TestFinishMonthLeftoverNoteAndDecideCount(t *testing.T) {

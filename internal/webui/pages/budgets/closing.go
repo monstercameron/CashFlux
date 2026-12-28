@@ -5,6 +5,7 @@ package budgets
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -40,7 +42,9 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		}
 		return note
 	}
-	leftSection := section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() || !c.Left.Complete() }, p.closeLeft)
+	leftSection := section("left", func(c budgets.Closing) bool {
+		return c.Left.Amount.IsPositive() || c.Goes.Amount.IsPositive() || !c.Left.Complete()
+	}, p.closeLeft)
 	if p.canEdit() {
 		return h.Key(func(t *rx.Track) bool { return len(open(t).closing.Over) > 1 }, func(ctx context.Context, many bool) h.Node {
 			if many {
@@ -139,27 +143,15 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	}
 	text := func(t *rx.Track) string {
 		now := open(t)
-		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
-		if !now.closing.Left.Complete() {
-			out += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, now.closing.Left.Missing)))
+		out := whatIsLeft(ctx, now.closing)
+		if where := whereItGoes(ctx, now.closing, now.leftover); where != "" {
+			out = append(out, where)
 		}
-		pool, wait := "web.budgets.close.pool", "web.budgets.close.wait"
-		if stays := now.closing.Stays.Amount; stays.IsPositive() {
-			if !now.closing.Goes.Amount.IsPositive() {
-				return out + " " + i18n.T(ctx, "web.budgets.close.stays")
-			}
-			out += " " + i18n.T(ctx, "web.budgets.close.staysPart", i18n.Str("amount", design.AmountText(stays)))
-			pool, wait = pool+"Rest", wait+"Rest"
+		weekly := func(b budgets.LeftoverBudget) bool { return b.Excluded == budgets.ExcludedPeriod }
+		if decides(t) && slices.ContainsFunc(now.leftover.Budgets, weekly) {
+			out = append(out, i18n.T(ctx, "web.budgets.close.leftMonthly"))
 		}
-		switch {
-		case now.leftover.CarriedAsPool:
-			return out + " " + i18n.T(ctx, pool)
-		case !now.closing.Ended:
-			return out + " " + i18n.T(ctx, wait, i18n.Str("month", design.Month(now.closing.Month)))
-		case decides(t) && now.leftover.Amount.Amount < now.closing.Goes.Amount.Amount:
-			return out + " " + i18n.T(ctx, "web.budgets.close.leftMonthly")
-		}
-		return out
+		return strings.Join(out, " ")
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return h.P(h.Text(text)) },
@@ -167,6 +159,55 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 			return h.If(decides, func(ctx context.Context) h.Node { return p.leftGoal(ctx, open) })
 		},
 	}})
+}
+
+// whatIsLeft says what all budgets have left together, and what is not in it any more or is not handed on.
+func whatIsLeft(ctx context.Context, c budgets.Closing) []string {
+	var out []string
+	say := func(key string, amount money.Money) {
+		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(amount))))
+	}
+	if c.Left.Amount.IsPositive() {
+		say("web.budgets.close.leftText", c.Left.Amount)
+		if c.OverTotal.Amount.IsPositive() {
+			say("web.budgets.close.lessOver", c.OverTotal.Amount)
+		}
+	}
+	if !c.Left.Complete() {
+		out = append(out, i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, c.Left.Missing))))
+	}
+	if c.Added.Amount.IsPositive() {
+		say("web.budgets.close.added", c.Added.Amount)
+	}
+	return out
+}
+
+// whereItGoes says what stays in the budgets, and what becomes of the rest.
+func whereItGoes(ctx context.Context, c budgets.Closing, l budgets.Leftover) string {
+	stays, goes := c.Stays.Amount, c.Goes.Amount.IsPositive()
+	if stays.IsPositive() && !goes && stays == c.Left.Amount {
+		return i18n.T(ctx, "web.budgets.close.stays")
+	}
+	var out []string
+	if !stays.IsZero() {
+		key := "web.budgets.close.staysPart"
+		if stays.IsNegative() {
+			key = "web.budgets.close.staysLess"
+		}
+		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(stays.Abs()))))
+	}
+	rest := ""
+	if !stays.IsZero() || c.Added.Amount.IsPositive() {
+		rest = "Rest"
+	}
+	switch {
+	case !goes:
+	case l.CarriedAsPool:
+		out = append(out, i18n.T(ctx, "web.budgets.close.pool"+rest))
+	case !c.Ended:
+		out = append(out, i18n.T(ctx, "web.budgets.close.wait"+rest, i18n.Str("month", design.Month(c.Month))))
+	}
+	return strings.Join(out, " ")
 }
 
 // goalOf names the goal that gets what is left.

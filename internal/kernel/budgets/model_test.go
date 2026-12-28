@@ -27,7 +27,7 @@ import (
 // These tests wire Slice 2's PaidByTransfer/Accounts follow-ups and walk
 // formal/budgets/Budgets.tla alongside internal/kernel/budgets and
 // internal/monthclose across one and two devices. They verify all 15
-// specification invariants and all 13 single-guard broken configurations:
+// specification invariants and all 14 single-guard broken configurations:
 //   - CheckPaidByTransfer        (Budgets.no-paid-by-transfer.broken.cfg)
 //   - CheckRequired              (Budgets.no-bills-holdback.broken.cfg)
 //   - CheckPositiveFloor         (Budgets.no-positive-floor.broken.cfg)
@@ -41,6 +41,7 @@ import (
 //   - CheckCarrySkipSaving       (Budgets.carry-includes-saving.broken.cfg)
 //   - CheckCarrySkipTracking     (Budgets.carry-includes-tracking.broken.cfg)
 //   - CheckCarryNoUnfundedTopups (Budgets.carry-includes-unfunded-topups.broken.cfg)
+//   - CheckCarryNetsOver         (Budgets.carry-forgets-over.broken.cfg)
 
 // TestWholePerDayAndPaceRespectPaidByTransfer verifies the whole.go Slice 2
 // follow-up: Whole.PerDay subtracts PaidByTransfer, Whole pace includes
@@ -1122,6 +1123,18 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 		}
 		// Funded carry stays conserved: A=$1, B=$3, C=$3, S=$0, T=$0 -> $7.00 (700).
 		checkCarry("after funded move and CopyRaises", 700)
+
+		// A budget with a limit of $1 of which $2 are spent, OverLimit and OverSpent in Budgets.tla, takes $1 off.
+		dev.Clock.Set(modelToday)
+		kerneltest.Seed(t, dev.Fixture, kernel.Categories, domain.Category{ID: "cat-over", Name: "Over", Kind: domain.KindExpense})
+		kerneltest.Seed(t, dev.Fixture, kernel.Budgets, domain.Budget{
+			ID: "o", Name: "Over", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, CategoryID: "cat-over",
+			Period: domain.PeriodMonthly, Limit: usd(100), EffectiveFrom: modelMonth0, LimitHistory: map[string]int64{"2026-12-01": 100},
+		})
+		spent := spend("over", "cat-over", modelToday, 200)
+		spent.AccountID = kerneltest.All(t, dev.Fixture, kernel.Accounts)[0].ID
+		kerneltest.Seed(t, dev.Fixture, kernel.Transactions, spent)
+		checkCarry("with one that is over", 600)
 	})
 }
 
@@ -1145,6 +1158,7 @@ type tlaGuards struct {
 	carrySkipSaving       bool
 	carrySkipTracking     bool
 	carryNoUnfundedTopups bool
+	carryNetsOver         bool
 }
 
 type tlaCarry struct {
@@ -1187,6 +1201,7 @@ var (
 	tlaSpent          = [3]int{0, 0, 0}
 	tlaRequired       = [3]int{0, 2, 0}
 	tlaPaidByTransfer = [3]int{2, 0, 0}
+	tlaOver           = 1 - 2 // OverLimit - OverSpent
 )
 
 func tlaLimit0(s tlaState, d, b int) int {
@@ -1296,7 +1311,7 @@ func tlaFirstViolation(s tlaState) string {
 		if c.fromB > max(0, tlaBaseLimit[1]+c.moveB-tlaSpent[1]) {
 			return "CarryNoUnfundedTopups"
 		}
-		if c.total != 7 {
+		if c.total != 7+tlaOver {
 			return "CarryConserved"
 		}
 	}
@@ -1412,7 +1427,7 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 				if g.carryPaidByTransfer {
 					left -= tlaPaidByTransfer[b]
 				}
-				return max(0, left)
+				return left
 			}
 			fA, fB, fC := carryBudget(0), carryBudget(1), carryBudget(2)
 			fSav, fTrk := 0, 0
@@ -1422,11 +1437,15 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 			if !g.carrySkipTracking {
 				fTrk = 2
 			}
+			over := tlaOver
+			if !g.carryNetsOver {
+				over = max(0, tlaOver)
+			}
 			n := s
 			n.ops++
 			n.carried[d] = tlaCarry{
 				done: true, fromA: fA, fromB: fB, fromC: fC,
-				fromSav: fSav, fromTrk: fTrk, total: fA + fB + fC + fSav + fTrk,
+				fromSav: fSav, fromTrk: fTrk, total: max(0, fA+fB+fC+over+fSav+fTrk),
 				moveA: s.move[d][0], moveB: s.move[d][1],
 			}
 			out = append(out, n)
@@ -1549,7 +1568,7 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		balancedMove: true, stamp: true, rolloverNoStack: true,
 		rolloverOnlyTopups: true, undoGuard: true, atomicSync: true,
 		carryPaidByTransfer: true, carrySkipSaving: true,
-		carrySkipTracking: true, carryNoUnfundedTopups: true,
+		carrySkipTracking: true, carryNoUnfundedTopups: true, carryNetsOver: true,
 	}
 	states, violation := runTLABFS(allOn, 3)
 	if violation != "" {
@@ -1578,6 +1597,7 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		{"carry-includes-saving", func(g *tlaGuards) { g.carrySkipSaving = false }, "CarrySkipsSaving"},
 		{"carry-includes-tracking", func(g *tlaGuards) { g.carrySkipTracking = false }, "CarrySkipsTracking"},
 		{"carry-includes-unfunded-topups", func(g *tlaGuards) { g.carryNoUnfundedTopups = false }, "CarryNoUnfundedTopups"},
+		{"carry-forgets-over", func(g *tlaGuards) { g.carryNetsOver = false }, "CarryConserved"},
 	}
 	for _, tc := range broken {
 		t.Run(tc.name, func(t *testing.T) {

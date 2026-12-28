@@ -36,16 +36,16 @@ func viewTestInput() ViewInput {
 
 func TestEvaluateViewBudget(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                   string
-		rollover, pool                                         bool
-		boost, previous, spent, wantLimit, wantCarry, wantPool int64
+		name                                         string
+		rollover, pool                               bool
+		boost, previous, spent, wantLimit, wantCarry int64
 	}{
-		{"plain", false, false, 0, 3000, 2000, 10000, 0, 0},
-		{"carry and boost", true, false, 500, 3000, 2000, 17500, 7000, 0},
-		{"pooled leftover", false, true, 0, 3000, 2000, 10000, 0, 7000},
-		{"carry excludes pool", true, true, 0, 3000, 2000, 17000, 7000, 0},
-		{"deficit and release", true, true, -500, 12000, 2000, 7500, -2000, 0},
-		{"pool excludes deficit", false, true, 0, 12000, 2000, 10000, 0, 0},
+		{"plain", false, false, 0, 3000, 2000, 10000, 0},
+		{"carry and boost", true, false, 500, 3000, 2000, 17500, 7000},
+		{"a pool raises no budget", false, true, 0, 3000, 2000, 10000, 0},
+		{"carry excludes pool", true, true, 0, 3000, 2000, 17000, 7000},
+		{"deficit and release", true, true, -500, 12000, 2000, 7500, -2000},
+		{"a pool lowers no budget", false, true, 0, 12000, 2000, 10000, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := viewTestInput()
@@ -59,7 +59,7 @@ func TestEvaluateViewBudget(t *testing.T) {
 			in.Transactions = []domain.Transaction{cmtTxn(-tc.previous, mustDate("2026-05-15")), cmtTxn(-tc.spent, mustDate("2026-06-10")), cmtTxn(-90000, mustDate("2026-07-01"))}
 			before := b.Limit
 			got := EvaluateViewBudget(b, in)
-			if !got.Valid || len(got.Issues) != 0 || got.Status.Limit.Amount != tc.wantLimit || got.Status.Spent.Amount != tc.spent || got.CarryDelta != tc.wantCarry || got.PooledRollover != tc.wantPool {
+			if !got.Valid || len(got.Issues) != 0 || got.Status.Limit.Amount != tc.wantLimit || got.Status.Spent.Amount != tc.spent || got.CarryDelta != tc.wantCarry {
 				t.Fatalf("view = %+v", got)
 			}
 			if !got.Covered || !got.HasPrior || got.Prior.Spent.Amount != tc.previous || got.PriorLimitBase != 10000 || got.PriorSpentBase != tc.previous {

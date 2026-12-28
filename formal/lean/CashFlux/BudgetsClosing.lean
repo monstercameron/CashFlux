@@ -4,15 +4,18 @@ SPDX-License-Identifier: MIT
 End-of-period movement and month-close arithmetic:
 - Leftover sweep (`leftover.go`, `budgeting.ComputeSweepWithRates`, `goals.EarmarkRoom`/`Earmark`):
   eligibility filtering (including saving and tracking-only isolation), transfer-paid bill deduction
-  (`Budgets.periodLeft`), all-or-nothing rate guard, per-budget non-overgiving, room capping,
+  (`Budgets.periodLeft`), all-or-nothing rate guard, never more than the month hands on, room capping,
   conservation of account earmarks + free room, and exact undo inverse;
+- What a month hands on (`together.go`): what one budget spent too much is gone for the others, a purchase
+  counts once however many budgets track it, and what stays in the budgets that carry over, what goes to
+  the next month and what came from nowhere add up to what is left;
 - Month closing (`closing.go`, `monthclose.CopyBoosts`):
   per-period Over / Left partition across every period ending in the closed month, transfer-paid
   bill deduction, saving and tracking-only isolation, invalid-rate propagation, idempotent raise copy
   with exact undo inverse, and AdjustPreview totals.
 
 Reuses `CashFlux.Budgets` (`adjusted`, `periodLeft`).
-Go: internal/kernel/budgets/leftover.go, internal/kernel/budgets/closing.go,
+Go: internal/kernel/budgets/leftover.go, internal/kernel/budgets/closing.go, internal/kernel/budgets/together.go,
 internal/budgeting/sweep.go, internal/monthclose/monthclose.go.
 -/
 import CashFlux.Budgets
@@ -46,42 +49,44 @@ def SweepItem.eligible (b : SweepItem) : Bool :=
   b.participates && !b.alreadySwept && !b.isSaving && !b.trackingOnly &&
     !b.rollover && b.isMonthly && !b.isEnvelope
 
-/-- What one budget contributes to the sweep: `0` when ineligible or non-positive, else `trulyLeft`. -/
+/-- What one budget adds to the sweep: what it has left, negative when it is over, or `0` when it takes no part. -/
 def SweepItem.gives (b : SweepItem) : Int :=
-  if b.eligible && decide (0 < b.trulyLeft) then b.trulyLeft else 0
+  if b.eligible then b.trulyLeft else 0
 
-/-- Evaluate a leftover sweep across budgets when `enabled = true` and `pooled = false`.
+/-- What one budget adds to what the month hands on: a budget that saves up, only tracks, carries over or has no
+figures adds nothing. -/
+def SweepItem.handsOn (b : SweepItem) : Int :=
+  if b.isSaving || b.trackingOnly || b.rollover || b.isEnvelope || b.missingRate then 0 else b.trulyLeft
+
+/-- What was moved to a goal before, for another member. -/
+def SweepItem.moved (b : SweepItem) : Int :=
+  if b.alreadySwept then b.handsOn else 0
+
+/-- What the month hands on: all of it together, and never less than nothing (`Closing.Goes`). -/
+def handedOn (items : List SweepItem) : Int := max 0 (items.map SweepItem.handsOn).sum
+
+/-- Evaluate a leftover sweep across budgets when `enabled = true` and `pooled = false`: what the chosen budgets have
+left together, but not more than the month still hands on.
 Returns `none` if any eligible budget has a missing exchange rate (all-or-nothing guard).
-Mirrors `ComputeSweepWithRates` + `leftover.go`. -/
+Mirrors `ComputeSweepWithRates` + `canMove` in `leftover.go`. -/
 def sweepFound (enabled pooled : Bool) (items : List SweepItem) : Option Int :=
   if !enabled || pooled then some 0
   else if items.any (fun b => b.eligible && b.missingRate) then none
-  else some ((items.map SweepItem.gives).sum)
+  else some (max 0 (min (items.map SweepItem.gives).sum
+    (handedOn items - max 0 (items.map SweepItem.moved).sum)))
 
-/-- **Leftover is never more than what was really left**, and ineligible, overspent, or
-transfer-paid-exhausted budgets give nothing. -/
+/-- **Leftover is never more than what was really left**, and an ineligible budget gives nothing. -/
 theorem sweepItem_gives_bounds (b : SweepItem) :
-    0 ≤ b.gives ∧ b.gives ≤ max 0 b.trulyLeft ∧ b.gives ≤ max 0 (b.limit - b.spent) ∧
-    (b.eligible = false → b.gives = 0) ∧
-    (b.trulyLeft ≤ 0 → b.gives = 0) := by
+    b.gives ≤ max 0 b.trulyLeft ∧ b.gives ≤ max 0 (b.limit - b.spent) ∧
+    (b.eligible = false → b.gives = 0) := by
   have htr : b.trulyLeft ≤ b.limit - b.spent := by
     unfold SweepItem.trulyLeft Budgets.periodLeft Budgets.afterTransfer
     omega
   unfold SweepItem.gives
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · split
-    · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
-    · omega
-  · split
-    · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
-    · omega
-  · split
-    · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
-    · omega
+  refine ⟨?_, ?_, ?_⟩
+  · split <;> omega
+  · split <;> omega
   · intro he; simp [he]
-  · intro hr
-    have hdec : decide (0 < b.trulyLeft) = false := decide_eq_false (by omega)
-    simp [hdec]
 
 /-- **All-or-nothing rate guard.** If any eligible budget lacks an exchange rate while the
 sweep is active, `sweepFound` withholds the entire plan (`none`). -/
@@ -94,31 +99,143 @@ theorem sweepFound_fails_on_missing (items : List SweepItem) (b : SweepItem)
     exact ⟨b, hmem, by simp [helig, hmiss]⟩
   simp [hany]
 
-/-- **Found is non-negative and equals the exact sum of per-budget contributions.** -/
-theorem sweepFound_conserves (enabled pooled : Bool) (items : List SweepItem) (found : Int)
+/-- **A goal never gets more than the month hands on**, less what it got before, nor more than the chosen budgets
+have left together. -/
+theorem sweepFound_bounds (enabled pooled : Bool) (items : List SweepItem) (found : Int)
     (h : sweepFound enabled pooled items = some found) :
-    0 ≤ found ∧
-    (enabled = true → pooled = false → found = (items.map SweepItem.gives).sum) := by
-  have hsumNN : ∀ l : List SweepItem, 0 ≤ (l.map SweepItem.gives).sum := by
-    intro l
-    induction l with
+    0 ≤ found ∧ found ≤ handedOn items ∧
+    (0 < found → found ≤ (items.map SweepItem.gives).sum ∧
+      found + max 0 (items.map SweepItem.moved).sum ≤ handedOn items) := by
+  have hh : 0 ≤ handedOn items := by unfold handedOn; omega
+  unfold sweepFound at h
+  split at h
+  · cases h; exact ⟨by omega, hh, fun hp => by omega⟩
+  · split at h
+    · contradiction
+    · cases h
+      refine ⟨by omega, by omega, fun hp => ⟨by omega, by omega⟩⟩
+
+/-- **When all budgets take part, the goal gets exactly what the month hands on.** -/
+theorem sweepFound_all (items : List SweepItem)
+    (hall : ∀ b ∈ items, b.eligible = true ∧ b.missingRate = false) :
+    sweepFound true false items = some (handedOn items) := by
+  have hany : items.any (fun b => b.eligible && b.missingRate) = false := by
+    rw [List.any_eq_false]
+    intro b hb
+    simp [(hall b hb).2]
+  have hsame : (items.map SweepItem.gives).sum = (items.map SweepItem.handsOn).sum ∧
+      (items.map SweepItem.moved).sum = 0 := by
+    clear hany
+    induction items with
     | nil => simp
     | cons x xs ih =>
-      have hx := (sweepItem_gives_bounds x).1
+      have hx := hall x (by simp)
+      have hr := ih (fun b hb => hall b (by simp [hb]))
+      have he := hx.1
+      unfold SweepItem.eligible at he
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at he
+      have h1 : x.gives = x.handsOn := by
+        unfold SweepItem.gives SweepItem.handsOn
+        simp [hx.1, hx.2, he]
+      have h2 : x.moved = 0 := by
+        unfold SweepItem.moved
+        simp [he]
       simp only [List.map_cons, List.sum_cons]
       omega
-  unfold sweepFound at h
-  cases enabled <;> cases pooled
-  · simp only [Bool.not_false, Bool.true_or, ↓reduceIte] at h
-    cases h; exact ⟨by omega, fun he _ => by contradiction⟩
-  · simp only [Bool.not_false, Bool.true_or, ↓reduceIte] at h
-    cases h; exact ⟨by omega, fun he _ => by contradiction⟩
-  · simp only [Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte] at h
-    split at h
-    · contradiction
-    · cases h; exact ⟨hsumNN items, fun _ _ => rfl⟩
-  · simp only [Bool.not_true, Bool.false_or, ↓reduceIte] at h
-    cases h; exact ⟨by omega, fun _ hp => by contradiction⟩
+  unfold sweepFound
+  simp only [hany, Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hsame.1, hsame.2]
+  unfold handedOn
+  congr 1
+  omega
+
+/-- **A cover changes nothing in what the month hands on**: what one budget gives, another one gets. -/
+theorem handedOn_cover (a b : SweepItem) (rest : List SweepItem) (n : Int)
+    (ha : (a.isSaving || a.trackingOnly || a.rollover || a.isEnvelope || a.missingRate) = false)
+    (hb : (b.isSaving || b.trackingOnly || b.rollover || b.isEnvelope || b.missingRate) = false) :
+    handedOn ({ a with limit := a.limit - n } :: { b with limit := b.limit + n } :: rest) =
+      handedOn (a :: b :: rest) := by
+  unfold handedOn SweepItem.handsOn SweepItem.trulyLeft Budgets.periodLeft Budgets.afterTransfer
+  simp only [List.map_cons, List.sum_cons, ha, hb, Bool.false_eq_true, ↓reduceIte]
+  omega
+
+/-! ### What is left, what stays and what goes (`together.go`) -/
+
+/-- What one budget allowed in its periods that ended, and the part of it that came from nowhere. -/
+structure Allowed where
+  carries : Bool
+  limit : Int
+  topup : Nat
+  deriving DecidableEq, Repr
+
+/-- A purchase (or a bill) and whether a budget that carries over counts it, and one that does not. -/
+structure Purchase where
+  amount : Int
+  kept : Bool
+  given : Bool
+  deriving DecidableEq, Repr
+
+/-- What budgets allowed less what is gone of them, each purchase once (`picture.leftTogether`). -/
+def leftOnce (limits : List Int) (gone : List Int) : Int := limits.sum - gone.sum
+
+def leftAll (bs : List Allowed) (ps : List Purchase) : Int :=
+  leftOnce (bs.map (·.limit)) (ps.map fun p => if p.kept || p.given then p.amount else 0)
+
+/-- What stays in the budgets that carry over (`monthEnd.stays`). -/
+def leftStays (bs : List Allowed) (ps : List Purchase) : Int :=
+  leftOnce (bs.map fun b => if b.carries then b.limit else 0) (ps.map fun p => if p.kept then p.amount else 0)
+
+/-- What came from nowhere in the others, as far as it is still there (`monthEnd.added`). -/
+def leftAdded (bs : List Allowed) (ps : List Purchase) : Int :=
+  min (bs.map fun b => if b.carries then (0 : Int) else b.topup).sum (max 0 (leftAll bs ps - leftStays bs ps))
+
+/-- What the next month counts as income (`monthEnd.goes`). -/
+def leftGoes (bs : List Allowed) (ps : List Purchase) : Int :=
+  max 0 (leftAll bs ps - leftStays bs ps - leftAdded bs ps)
+
+/-- **The rest without the budgets that carry over is what the others allowed, less what only they count.** -/
+theorem leftRest_eq (bs : List Allowed) (ps : List Purchase) :
+    leftAll bs ps - leftStays bs ps =
+      leftOnce (bs.map fun b => if b.carries then 0 else b.limit)
+        (ps.map fun p => if p.given && !p.kept then p.amount else 0) := by
+  have hb : (bs.map (·.limit)).sum = (bs.map fun b => if b.carries then b.limit else 0).sum +
+      (bs.map fun b => if b.carries then 0 else b.limit).sum := by
+    induction bs with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.map_cons, List.sum_cons]
+      cases x.carries <;> simp <;> omega
+  have hp : (ps.map fun p => if p.kept || p.given then p.amount else 0).sum =
+      (ps.map fun p => if p.kept then p.amount else 0).sum +
+      (ps.map fun p => if p.given && !p.kept then p.amount else 0).sum := by
+    induction ps with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.map_cons, List.sum_cons]
+      cases x.kept <;> cases x.given <;> simp at ih ⊢ <;> omega
+  unfold leftAll leftStays leftOnce
+  omega
+
+/-- **What is left is what stays, what goes and what came from nowhere**, unless the budgets that do not carry over are
+over together: then nothing goes. -/
+theorem left_conserved (bs : List Allowed) (ps : List Purchase) :
+    0 ≤ leftGoes bs ps ∧
+    (leftStays bs ps ≤ leftAll bs ps → leftStays bs ps + leftGoes bs ps + leftAdded bs ps = leftAll bs ps) ∧
+    (leftAll bs ps ≤ leftStays bs ps → leftGoes bs ps = 0) := by
+  have ht : 0 ≤ (bs.map fun b => if b.carries then (0 : Int) else b.topup).sum := by
+    induction bs with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.map_cons, List.sum_cons]
+      cases x.carries <;> simp <;> omega
+  unfold leftGoes leftAdded
+  omega
+
+/-- **The two cases of round 8.** $40 over in one budget is gone for the other, and a purchase that two budgets track is
+gone once. -/
+theorem left_round8 :
+    leftGoes [⟨false, 146000, 0⟩, ⟨false, 6000, 0⟩] [⟨112416, false, true⟩, ⟨10000, false, true⟩] = 29584 ∧
+    leftGoes [⟨false, 40000, 0⟩, ⟨false, 9913, 0⟩] [⟨9037, false, true⟩] = 40876 := by
+  decide
 
 /-- Account earmark state before/after moving leftover money to a goal. -/
 structure EarmarkState where
@@ -181,7 +298,7 @@ structure ClosingBudget where
   periods : List ClosingPeriod
   deriving DecidableEq, Repr
 
-/-- Output of `Closing` partition across spending budgets. -/
+/-- The partition across spending budgets: what the periods that are over are over, and what the others have left. -/
 structure ClosingOut where
   overTotal : Int
   leftTotal : Int
@@ -334,6 +451,18 @@ theorem closingTotals_conserves (budgets : List ClosingBudget) :
         Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte, List.filter_cons]
       omega
 
+/-- What `Closing.Left` says: what all budgets have left together. What some are over is taken off, and it is never less
+than nothing. -/
+def closingLeft (budgets : List ClosingBudget) : Int :=
+  max 0 ((closingTotals budgets).leftTotal - (closingTotals budgets).overTotal)
+
+/-- **Left is the exact sum of what every period truly left, the ones that are over included.** -/
+theorem closingLeft_eq (budgets : List ClosingBudget) :
+    closingLeft budgets = max 0 ((evaluatedPeriods budgets).map ClosingPeriod.trulyLeft).sum := by
+  have h := (closingTotals_conserves budgets).2.2.2
+  unfold closingLeft
+  omega
+
 /-- **Leftover is never more than what was really left (nor plain remaining).** -/
 theorem closingTotals_left_le_plain_remaining (budgets : List ClosingBudget) :
     (closingTotals budgets).leftTotal ≤
@@ -396,14 +525,20 @@ theorem closingTotals_invalid_marks_missing (budgets : List ClosingBudget) (x : 
     · simp [ih htail]
 
 /-- **Regression theorem (R7-specialist-15-4):** A weekly $100 budget with $300 spent in Week 2
-(and $0 in Weeks 1, 3, 4) reports $200 over and $300 left — never "$100 left, $0 over". -/
+(and $0 in Weeks 1, 3, 4) reports $200 over, which the other weeks' $300 pays for: $100 is left. -/
 theorem closingTotals_catches_later_week_overage :
     closingTotals [⟨false, false, [
       ⟨true, 10000, 0, 0⟩,
       ⟨true, 10000, 30000, 0⟩,
       ⟨true, 10000, 0, 0⟩,
       ⟨true, 10000, 0, 0⟩
-    ]⟩] = ⟨20000, 30000, false⟩ := by
+    ]⟩] = ⟨20000, 30000, false⟩ ∧
+    closingLeft [⟨false, false, [
+      ⟨true, 10000, 0, 0⟩,
+      ⟨true, 10000, 30000, 0⟩,
+      ⟨true, 10000, 0, 0⟩,
+      ⟨true, 10000, 0, 0⟩
+    ]⟩] = 10000 := by
   decide
 
 /-! ### Copying raises (`monthclose.CopyBoosts` / `CopyRaises`) and Undo -/

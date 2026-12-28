@@ -9,6 +9,8 @@
 (*   - B ("utilities"): base 3 + top-up 1 = 4, spent 0, PaidByTransfer 0,  *)
 (*                      Required 2                                         *)
 (*   - C ("dining"):    limit 2, spent 0, PaidByTransfer 0, Required 0     *)
+(* A fourth one is over (limit 1, spent 2) and takes part in no cover: it  *)
+(* only counts when month 0 ends.                                          *)
 (*                                                                         *)
 (* Slice 2 settled semantics (internal/budgeting/committed.go,             *)
 (* sourcefunds.go, transfer.go):                                           *)
@@ -31,13 +33,14 @@
 (*     (ResolveUseServer), or "combine_local"/"combine_server"             *)
 (*     (MergeDatasets + keepWhole taking coupled batches as a whole).      *)
 (*                                                                         *)
-(* Thirteen boolean guard constants toggle each guard off one at a time in *)
+(* Fourteen boolean guard constants toggle each guard off one at a time in *)
 (* the corresponding Budgets.*.broken.cfg files:                           *)
 (*   CheckPaidByTransfer, CheckRequired, CheckPositiveFloor,               *)
 (*   CheckBalancedMove, CheckStamp, CheckRolloverNoStack,                  *)
 (*   CheckRolloverOnlyTopups, CheckUndoGuard, CheckAtomicSync,             *)
 (*   CheckCarryPaidByTransfer, CheckCarrySkipSaving,                       *)
-(*   CheckCarrySkipTracking, CheckCarryNoUnfundedTopups.                   *)
+(*   CheckCarrySkipTracking, CheckCarryNoUnfundedTopups,                   *)
+(*   CheckCarryNetsOver.                                                   *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -55,7 +58,8 @@ CONSTANTS
     CheckCarryPaidByTransfer,
     CheckCarrySkipSaving,
     CheckCarrySkipTracking,
-    CheckCarryNoUnfundedTopups
+    CheckCarryNoUnfundedTopups,
+    CheckCarryNetsOver
 
 Devices == {1, 2}
 A == "a"
@@ -72,10 +76,13 @@ PaidByTransfer == [b \in Budgets |-> IF b = A THEN 2 ELSE 0]
 InitTotal      == (BaseLimit[A] + InitTopup[A]) + (BaseLimit[B] + InitTopup[B]) + (BaseLimit[C] + InitTopup[C])
 SavingLimit    == 2
 TrackingLimit  == 2
+OverLimit      == 1
+OverSpent      == 2
 FundedCarryTotal ==
     (BaseLimit[A] + BaseLimit[B] + BaseLimit[C])
     - (Spent[A] + Spent[B] + Spent[C])
     - (PaidByTransfer[A] + PaidByTransfer[B] + PaidByTransfer[C])
+    + (OverLimit - OverSpent)
 
 ZeroBudgets == [b \in Budgets |-> 0]
 NoReceipt == [has |-> FALSE, src |-> A, dst |-> B, beforeMove |-> ZeroBudgets, afterRev |-> ZeroBudgets]
@@ -129,20 +136,23 @@ FreeMeter(d, b) ==
     LET afterTransfer == Remaining0(d, b) - PaidByTransfer[b]
     IN IF afterTransfer <= 0 THEN afterTransfer ELSE afterTransfer - CommittedSeg(d, b)
 
-\* Pooled leftover carried from ended month 0 into month 1 (internal/budgeting/view.go
-\* and internal/kernel/budgets/totals.go): subtracts PaidByTransfer for ended periods,
-\* skips saving and tracking-only budgets, and excludes unfunded PeriodTopups.
+\* Pooled leftover carried from ended month 0 into month 1 (picture.monthEnd in
+\* internal/kernel/budgets/together.go): subtracts PaidByTransfer for ended periods,
+\* skips saving and tracking-only budgets, and excludes unfunded PeriodTopups. What one
+\* budget is over is taken off the others, and together it is never less than nothing.
 CarriedBudget(d, b) ==
     LET funded == BaseLimit[b] + move[d][b] + IF CheckCarryNoUnfundedTopups THEN 0 ELSE InitTopup[b]
         rem == funded - Spent[b]
         left == IF CheckCarryPaidByTransfer THEN rem - PaidByTransfer[b] ELSE rem
-    IN Max(0, left)
+    IN left
 
 CarriedSaving == IF CheckCarrySkipSaving THEN 0 ELSE SavingLimit
 CarriedTracking == IF CheckCarrySkipTracking THEN 0 ELSE TrackingLimit
 
+CarriedOver == IF CheckCarryNetsOver THEN OverLimit - OverSpent ELSE Max(0, OverLimit - OverSpent)
+
 CarriedIn(d) ==
-    CarriedBudget(d, A) + CarriedBudget(d, B) + CarriedBudget(d, C) + CarriedSaving + CarriedTracking
+    Max(0, CarriedBudget(d, A) + CarriedBudget(d, B) + CarriedBudget(d, C) + CarriedOver + CarriedSaving + CarriedTracking)
 
 SrvChanged(d) == {b \in Budgets : srvRev[b] # baseRev[d][b]}
 
@@ -308,7 +318,7 @@ Resolve(d, choice) ==
           /\ UNCHANGED <<shown, receipt, carried, ops, staleCover, clobbered, stackedRollover, copiedMove>>
 
 \* Month 0 ends on device d and pooled leftover is carried into month 1
-\* (internal/budgeting/view.go and internal/kernel/budgets/totals.go):
+\* (picture.carriedIn in internal/kernel/budgets/totals.go):
 \* subtracts PaidByTransfer for ended periods, skips saving and tracking-only
 \* budgets, and leaves out unfunded PeriodTopups.
 CarryLeftover(d) ==
@@ -327,7 +337,7 @@ CarryLeftover(d) ==
                fromC   |-> fC,
                fromSav |-> fS,
                fromTrk |-> fT,
-               total   |-> fA + fB + fC + fS + fT,
+               total   |-> CarriedIn(d),
                moveA   |-> move[d][A],
                moveB   |-> move[d][B]
              ]]
@@ -409,7 +419,7 @@ CarryNoUnfundedTopups ==
             carried[d].fromB <= Max(0, BaseLimit[B] + carried[d].moveB - Spent[B])
 
 \* Total carried-in leftover across all budgets equals the exact funded leftover,
-\* conserved across moves, undo, rollover, and sync.
+\* what one is over included, conserved across moves, undo, rollover, and sync.
 CarryConserved ==
     \A d \in Devices : carried[d].done => carried[d].total = FundedCarryTotal
 ====

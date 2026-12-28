@@ -83,7 +83,7 @@ func TestLeftoverMovesOnce(t *testing.T) {
 		t.Errorf("offered to a member: %+v", other)
 	}
 	f.Clock.Set(kerneltest.Now.AddDate(0, 1, 0))
-	if next := leftover(t, api, ""); !next.Due || next.Found != usd(35000) {
+	if next := leftover(t, api, ""); !next.Due || next.Found != usd(29000) { // $350, less the $60 that dining is over
 		t.Errorf("the next month: %+v", next)
 	}
 }
@@ -320,15 +320,15 @@ func TestSavingAndTrackingOnlyBudgetsExcludedFromPooledLeftover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cl.Left.Amount != usd(10000) {
-		t.Fatalf("November Closing Left = %v, want $100", cl.Left.Amount)
+	if cl.Left.Amount != usd(7000) { // $100 of food, less the $30 that fun is over
+		t.Fatalf("November Closing Left = %v, want $70", cl.Left.Amount)
 	}
 	if p.CarriedIn.Amount != cl.Left.Amount {
 		t.Errorf("December CarriedIn = %v, want %v (must match Closing Left and exclude savings budget)", p.CarriedIn.Amount, cl.Left.Amount)
 	}
-	// 3,000 + 100 = 1,900 budgets + 500 savings + 700 to plan.
-	if p.Unassigned == nil || *p.Unassigned != usd(70000) {
-		t.Errorf("December Unassigned = %v, want $700", p.Unassigned)
+	// 3,000 + 70 = 1,900 budgets + 500 savings + 670 to plan.
+	if p.Unassigned == nil || *p.Unassigned != usd(67000) {
+		t.Errorf("December Unassigned = %v, want $670", p.Unassigned)
 	}
 
 	// An unrated tracking-only budget must not taint Closing, CarriedIn, or Sweep.
@@ -336,15 +336,15 @@ func TestSavingAndTrackingOnlyBudgetsExcludedFromPooledLeftover(t *testing.T) {
 		domain.Budget{ID: "b-gym-pln", Name: "Watch gym PLN", CategoryID: "gym", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, TrackingOnly: true, Limit: money.New(20000, "PLN")},
 	)
 	p2 := page(t, api, dec)
-	if !p2.CarriedIn.Complete() || p2.CarriedIn.Amount != usd(10000) {
-		t.Errorf("unrated tracking-only tainted CarriedIn = %+v, want complete $100", p2.CarriedIn)
+	if !p2.CarriedIn.Complete() || p2.CarriedIn.Amount != usd(7000) {
+		t.Errorf("unrated tracking-only tainted CarriedIn = %+v, want complete $70", p2.CarriedIn)
 	}
 	cl2, err := api.Closing(t.Context(), time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cl2.Left.Complete() || cl2.Left.Amount != usd(10000) {
-		t.Errorf("unrated tracking-only tainted Closing = %+v, want complete $100", cl2.Left)
+	if !cl2.Left.Complete() || cl2.Left.Amount != usd(7000) {
+		t.Errorf("unrated tracking-only tainted Closing = %+v, want complete $70", cl2.Left)
 	}
 }
 

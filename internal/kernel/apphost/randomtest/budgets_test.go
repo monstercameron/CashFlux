@@ -305,7 +305,7 @@ func (h *randomHome) ended(month string, p, next budgets.Page) {
 			}
 		}
 	}
-	h.same(month+"finishing it", []int64{closing.OverTotal.Amount.Amount, closing.Left.Amount.Amount}, []int64{over, left})
+	h.same(month+"finishing it", []int64{closing.OverTotal.Amount.Amount, closing.Left.Amount.Amount}, []int64{over, max(left-over, 0)}) // what one is over is gone for the others
 	said := p.Opening.Amount.Amount.Amount
 	if p.Opening.Case == budgets.PastOver {
 		said = -said

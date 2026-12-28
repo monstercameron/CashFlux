@@ -120,15 +120,15 @@ def savedMonthly (items : List BudgetItem) (accountsMonthly : List Int) : Int :=
   items.foldl (fun acc b =>
     if b.isSaving && !b.trackingOnly && b.valid then acc + b.monthlyBase else acc) 0
 
-/-- Pooled rollover carry-in from one budget: saving and tracking-only budgets never carry in. -/
+/-- What one budget adds to the carry-in, negative when it was over: saving and tracking-only budgets never carry in. -/
 def BudgetItem.carriesIn (b : BudgetItem) : Int :=
   if !b.isSaving && !b.trackingOnly then b.pooledRollover else 0
 
-/-- Pooled rollover carry-in total (`totals.go:savings`), excluding saving and tracking-only
-budgets and preserving missing-rate status from any spending budget whose prior-period pooled
-rollover could not be evaluated or converted. -/
+/-- What the month before handed on (`totals.go:carriedIn`, see `BudgetsClosing.handedOn`): what its budgets
+had left together, never less than nothing, without saving and tracking-only budgets. It is incomplete when one of
+the others has no figures for want of an exchange rate. -/
 def carriedInTotal (items : List BudgetItem) : Total :=
-  ⟨items.foldl (fun acc b => acc + b.carriesIn) 0,
+  ⟨max 0 (items.foldl (fun acc b => acc + b.carriesIn) 0),
    items.any (fun b => !b.isSaving && !b.trackingOnly && b.pooledRolloverMissing)⟩
 
 private theorem foldl_add_shift {α : Type} (l : List α) (f : α → Int) (init : Int) :

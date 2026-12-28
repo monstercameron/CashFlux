@@ -406,12 +406,13 @@ type Leftover struct {
 	// Due reports that there is something to move and that it has not been moved or skipped. There is
 	// nothing for a month that the records do not have from its first day on.
 	Due bool
-	// Found is what the budgets have left. Amount is the part that can be set aside; it is less
+	// Found is what the budgets of the rule have left together, but not more than Closing.Goes: what
+	// another budget is over is gone. Amount is the part that can be set aside; it is less
 	// when the goal's account does not hold enough, and zero when the goal can take nothing.
 	Found, Amount money.Money
 	// CarriedAsPool reports that the household already adds leftover to the next month's income.
 	CarriedAsPool bool
-	// Budgets and Goals are the choices for the rule. A budget's Amount is what it adds to Found.
+	// Budgets and Goals are the choices for the rule. A budget's Amount is what it has left by itself.
 	Budgets []LeftoverBudget
 	Goals   []Choice
 }

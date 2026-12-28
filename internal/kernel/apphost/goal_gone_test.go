@@ -36,6 +36,14 @@ func TestAGoalThatGoesAwayLeavesEveryRule(t *testing.T) {
 					TargetAmount: money.New(2000_00, "USD"), CurrentAmount: money.Zero("USD"), AccountID: "chk"}); err != nil {
 					return err
 				}
+				// What the other budgets are over is gone, and this one has enough left for it.
+				if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "spare", Name: "Spare", Kind: domain.KindExpense}); err != nil {
+					return err
+				}
+				if err := kernel.Put(tx, kernel.Budgets, domain.Budget{ID: "b-spare", Name: "Spare", CategoryID: "spare", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Period: domain.PeriodMonthly, Limit: money.New(9000_00, "USD")}); err != nil {
+					return err
+				}
 				// A rule may name the goal of a bill, because an earlier version offered it.
 				for key, rule := range map[string]map[string]any{
 					"cashflux:budgets:sweepconfig": {"enabled": true, "budgetIds": []string{"b-trans"}, "targetGoalId": c.goal},

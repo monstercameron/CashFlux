@@ -139,6 +139,9 @@ func TestLeftoverOfAFinishedMonthWithOtherWeeks(t *testing.T) {
 		for _, today := range []int{2, 6, 20} {
 			w := monthlyFood(t, budgets.Monthly, false, utcDay(2026, 4, today))
 			w.raise(utcDay(2026, 3, 15), 700_00)
+			food := w.app.Budgets()[0]
+			food.PeriodTopups = nil // The money came from another budget: what comes from nowhere goes to no goal.
+			must(t, w.app.PutBudget(food))
 			if period != budgets.Monthly {
 				w.setRhythm(period, 150_00)
 			}

@@ -42,15 +42,15 @@ func TestClosing(t *testing.T) {
 		Month: date(2, 1), Next: date(3, 1), Ended: true,
 		Over:      []budgets.BudgetAmount{{ID: "fun", Name: "fun", Amount: usd(700)}, {ID: "paris", Name: "paris", Amount: money.New(200, "EUR")}, {ID: "food", Name: "food", Amount: usd(200)}},
 		OverTotal: kernel.Total{Amount: usd(1300), Missing: []string{"PLN"}}, // $7 + $2 + EUR 2 (at 2:1 rate = $4)
-		Left:      kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
-		Stays: total(0), Goes: kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}},
+		Left:      kernel.Total{Amount: usd(3700), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
+		Stays: total(0), Goes: kernel.Total{Amount: usd(3600), Missing: []string{"PLN"}}, Added: total(100), // $50 of rent less the $13; the $1 for food came from nowhere.
 		Received: total(0), Income: total(0), // Nothing came in for Ben, and the plan for the income is everybody's.
 	}
 	if got := closing(date(2, 14), "ben"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	all := closing(date(2, 14), "")
-	if want := []budgets.BudgetAmount{{ID: "anas", Name: "anas", Amount: usd(50)}, {ID: "food", Name: "food", Amount: usd(100)}}; !slices.Equal(all.Raises, want) || all.Left.Amount != usd(15050) || all.Received.Amount != usd(300000) || all.Income.Amount != usd(300000) {
+	if want := []budgets.BudgetAmount{{ID: "anas", Name: "anas", Amount: usd(50)}, {ID: "food", Name: "food", Amount: usd(100)}}; !slices.Equal(all.Raises, want) || all.Left.Amount != usd(13750) || all.Received.Amount != usd(300000) || all.Income.Amount != usd(300000) {
 		t.Errorf("everyone: %+v", all)
 	}
 	if _, err := api.CopyRaises(t.Context(), date(2, 14), []string{"food"}); err != nil {
@@ -213,7 +213,8 @@ func TestEverydaySpendingStands(t *testing.T) {
 
 // Report R7-specialist-15-4: Closing a month must evaluate every period of a
 // weekly, biweekly, or semimonthly budget that ends in the month, using
-// StatusLeft so transfer-paid bills are deducted too.
+// StatusLeft so transfer-paid bills are deducted too. What one week is over is
+// taken off what the others have left.
 func TestClosingCountsEveryPeriodEndingInMonth(t *testing.T) {
 	runCase := func(t *testing.T, period domain.Period, payAnchor string, spendDay time.Time, closeDay time.Time, wantOver, wantLeft int64) {
 		t.Helper()
@@ -251,35 +252,35 @@ func TestClosingCountsEveryPeriodEndingInMonth(t *testing.T) {
 	t.Run("monthly Feb 27", func(t *testing.T) { runCase(t, domain.PeriodMonthly, "", date(time.February, 27), feb, 20000, 0) })
 
 	// Weekly (default Sunday start): 4 weeks end in Feb 2026 ([Feb 1..8), [8..15), [15..22), [22..Mar 1)).
-	t.Run("weekly Feb 3", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 3), feb, 20000, 30000) })
-	t.Run("weekly Feb 10", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 10), feb, 20000, 30000) })
-	t.Run("weekly Feb 27", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 27), feb, 20000, 30000) })
+	t.Run("weekly Feb 3", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 3), feb, 20000, 10000) })
+	t.Run("weekly Feb 10", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 10), feb, 20000, 10000) })
+	t.Run("weekly Feb 27", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 27), feb, 20000, 10000) })
 
 	// Biweekly (default Sunday grid: [Jan 25..Feb 8) and [Feb 8..Feb 22) end in Feb; [Feb 22..Mar 8) ends in Mar).
-	t.Run("biweekly default Feb 3", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 3), feb, 20000, 10000) })
-	t.Run("biweekly default Feb 10", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 10), feb, 20000, 10000) })
+	t.Run("biweekly default Feb 3", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 3), feb, 20000, 0) })
+	t.Run("biweekly default Feb 10", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 10), feb, 20000, 0) })
 	t.Run("biweekly default Feb 27 closes in March", func(t *testing.T) {
 		runCase(t, domain.PeriodBiweekly, "", date(time.February, 27), feb, 0, 20000)
-		runCase(t, domain.PeriodBiweekly, "", date(time.February, 27), mar, 20000, 10000)
+		runCase(t, domain.PeriodBiweekly, "", date(time.February, 27), mar, 20000, 0)
 	})
 
 	// Biweekly anchored on Feb 1: [Feb 1..15) and [Feb 15..Mar 1) both end in Feb.
 	t.Run("biweekly anchored Feb 3", func(t *testing.T) {
-		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 3), feb, 20000, 10000)
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 3), feb, 20000, 0)
 	})
 	t.Run("biweekly anchored Feb 10", func(t *testing.T) {
-		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 10), feb, 20000, 10000)
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 10), feb, 20000, 0)
 	})
 	t.Run("biweekly anchored Feb 27", func(t *testing.T) {
-		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 27), feb, 20000, 10000)
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 27), feb, 20000, 0)
 	})
 
 	// Semimonthly: [Feb 1..16) and [Feb 16..Mar 1) both end in Feb.
 	t.Run("semimonthly Feb 3", func(t *testing.T) {
-		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 3), feb, 20000, 10000)
+		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 3), feb, 20000, 0)
 	})
 	t.Run("semimonthly Feb 27", func(t *testing.T) {
-		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 27), feb, 20000, 10000)
+		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 27), feb, 20000, 0)
 	})
 
 	// Two overspent weeks in the same budget combine into one Over entry.
@@ -295,8 +296,8 @@ func TestClosingCountsEveryPeriodEndingInMonth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.OverTotal.Amount != usd(25000) || got.Left.Amount != usd(20000) {
-			t.Errorf("Over=%v Left=%v, want $250 / $200", got.OverTotal.Amount, got.Left.Amount)
+		if got.OverTotal.Amount != usd(25000) || got.Left.Amount != usd(0) {
+			t.Errorf("Over=%v Left=%v, want $250 / $0", got.OverTotal.Amount, got.Left.Amount)
 		}
 		if len(got.Over) != 1 || got.Over[0].Amount != usd(25000) {
 			t.Errorf("Over list = %+v, want single $250 entry", got.Over)

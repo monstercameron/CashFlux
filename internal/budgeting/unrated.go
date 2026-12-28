@@ -45,17 +45,6 @@ func (in ViewInput) Lacking(budgets []domain.Budget, until time.Time) []string {
 	return slices.Compact(codes)
 }
 
-// UnratedLeftover is Unrated for the periods whose leftover goes into the pool of the month in view, see
-// ViewBudget.PooledRollover.
-func (in ViewInput) UnratedLeftover(v ViewBudget) []string {
-	p, month := in.Period, dateutil.MonthStart(dateutil.DayStart(in.Period.Anchor))
-	from, _ := RangeOn(v.Budget, dateutil.AddMonths(month, -1), p.WeekStart, p.PayCycleAnchor)
-	if in.Carries(v.Budget) {
-		from, _ = carriedSince(v.Budget, from, p)
-	}
-	return in.UnratedBetween(v, from, month)
-}
-
 // UnratedBetween is Unrated for the days from one to before another.
 func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string {
 	b, codes := v.Budget.WithBaseCurrency(in.Base), map[string]bool{}
