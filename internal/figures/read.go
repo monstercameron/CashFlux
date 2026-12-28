@@ -38,8 +38,10 @@ type Records struct {
 	Own []Definition
 }
 
-// Window is the time figures are about. Balances are those at the end of Today. What was spent or
-// came in is counted from From to To, both included, and never after Today.
+// Window is the time figures are about. Balances are those at the end of Today, which is the last day of
+// a period that is over. What was spent or came in is counted from From to To, both included, and never
+// after Today. Which refunds are known does not depend on it: money that came back since then lowers what
+// was spent in the period, as on every page, from Data.Now of the Records on.
 type Window struct{ Today, From, To time.Time }
 
 // MonthOf returns the window of the calendar month of a day.
@@ -157,7 +159,7 @@ var mostExact = new(big.Int).Lsh(big.NewInt(1), 51)
 // flows returns what came in and was spent. They come from the same calculation as on every other page,
 // which takes refunds off and leaves out what somebody marked to leave out.
 func (s *Source) flows(w Window) (map[string]Value, error) {
-	book := s.book.AsOf(w.Today)
+	book := s.book.Through(w.Today)
 	period := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
 	flow, err := book.Flow(period)
 	if err != nil {

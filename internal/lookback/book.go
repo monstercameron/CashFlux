@@ -159,6 +159,14 @@ func (b *Book) AsOf(today time.Time) *Book {
 	return &out
 }
 
+// Through returns the same transactions without those after a day. What each counts for stays as it is
+// known today, so money that came back since then still lowers what was spent before.
+func (b *Book) Through(day time.Time) *Book {
+	out := *b
+	out.today = dateutil.CalendarDayUTC(day)
+	return &out
+}
+
 func (b *Book) recountLinked(day time.Time) []line {
 	counter := counted.NewAsOf(b.linkedTxns, b.refundLinks, b.rates, day)
 	entries := slices.Clone(b.entries)

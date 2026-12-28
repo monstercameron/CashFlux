@@ -47,7 +47,7 @@ func (s *Source) assistantFlowStats(w Window) map[string]Value {
 	paceP := lookback.Period{From: prevStart, To: paceTo}
 	topP := lookback.Period{From: today.AddDate(0, 0, -engineenv.AssistantMerchantWindowDays), To: today}
 
-	book := s.book.AsOf(today)
+	book := s.book.Through(today)
 	out := make(map[string]Value, 5)
 	mtd, errM := book.Flow(mtdP)
 	prev, errP := book.Flow(prevP)
@@ -95,7 +95,7 @@ func (s *Source) reportStats(w Window) map[string]Value {
 			"report_top_payee_spend": Money(0, s.decimals),
 		}
 	}
-	book := s.book.AsOf(w.Today)
+	book := s.book.Through(w.Today)
 	period := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
 	first := lookback.FirstDay(all, w.Today)
 	out := make(map[string]Value, 4)
