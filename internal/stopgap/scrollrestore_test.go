@@ -332,3 +332,28 @@ func TestScrollRestoreKeepsThePlaceWhenTheTitleGetsTheFocus(t *testing.T) {
 		t.Error("somebody who scrolls up is brought back down")
 	}
 }
+
+// A part of a design.Stage holds no room while it waits, so the page looks finished and is only too short. The
+// list in it draws its rows one by one as well, which shows once the part is there.
+func TestScrollRestoreDoesNotWaitForAPartWithoutRoom(t *testing.T) {
+	e := newFakeScrollEnv()
+	e.maxY = 200
+	hurries := 0
+	e.r.hurry = func() {
+		switch hurries++; hurries {
+		case 1:
+			e.maxY, e.filling = 900, true
+		case 2:
+			e.maxY, e.filling = 3200, false
+		}
+	}
+	e.r.onScrollTo(0, 700)
+	e.tick(16 * time.Millisecond)
+	if len(e.applied) != 0 {
+		t.Fatalf("applied=%v while the rows are missing", e.applied)
+	}
+	e.tick(16 * time.Millisecond)
+	if len(e.applied) != 1 || e.applied[0] != [2]float64{0, 700} {
+		t.Errorf("applied=%v after two frames, want [[0 700]]", e.applied)
+	}
+}

@@ -77,6 +77,7 @@ func NewStage(ctx context.Context, opts StageOptions) *Stage {
 	}
 	if enabled && ctx != nil {
 		context.AfterFunc(ctx, s.stop)
+		onReturn(ctx, func() { s.ExpandAll() })
 	}
 	return s
 }

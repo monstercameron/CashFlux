@@ -205,7 +205,12 @@ func (r *scrollRestorer) onFrame() {
 	r.mu.Unlock()
 
 	maxY, ok := r.readMaxY()
-	if ok && maxY+4 >= y {
+	if ok && maxY+4 < y && r.hurry != nil {
+		// What waits for its turn without holding room for itself, such as a part of a design.Stage.
+		r.hurry()
+		maxY, ok = r.readMaxY()
+	}
+	if ok && maxY+4 >= y && !r.filling() {
 		r.mu.Lock()
 		r.placedAt = now
 		r.mu.Unlock()
