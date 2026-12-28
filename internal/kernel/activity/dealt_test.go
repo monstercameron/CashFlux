@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
-	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -26,21 +26,33 @@ func TestAMarkSaysWhichBill(t *testing.T) {
 	}
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Student Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
 		OpeningBalance: money.New(-900_00, "USD"), MinPayment: money.New(30_00, "USD"), DueDayOfMonth: 1})
-	api, page := recurring.New(f.Kernel), activity.New(f.Kernel)
-	var last kernel.Receipt
-	do := func(receipt kernel.Receipt, err error) {
+	page := activity.New(f.Kernel)
+	// mark does what the commands of Bills do, which an area does not call.
+	mark := func(name string, with func(raw, billID string, due, at time.Time) (string, error), due time.Time, ids ...string) kernel.Receipt {
 		t.Helper()
+		receipt, err := f.Do(t.Context(), kernel.Command{Name: name, Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+			for _, id := range ids {
+				if err == nil {
+					raw, err = with(raw, id, due, tx.Now())
+				}
+			}
+			if err != nil {
+				return err
+			}
+			return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+		}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		last = receipt
+		return receipt
 	}
-	do(api.MarkPaid(t.Context(), "recurring:Gym", due))
-	first := last
-	do(api.MarkPaid(t.Context(), "loan", due))
-	do(api.MarkAllPaid(t.Context(), recurring.Bill{ID: "recurring:Phone", Due: due}, recurring.Bill{ID: "recurring:Water", Due: due}))
-	do(api.Skip(t.Context(), "Gym", due.AddDate(0, 1, 0)))
-	do(f.Undo(t.Context(), last))
+	first := mark("recurring.markPaid", bills.MarkPaid, due, "recurring:Gym")
+	mark("recurring.markPaid", bills.MarkPaid, due, "loan")
+	mark("recurring.markPaid", bills.MarkPaid, due, "recurring:Phone", "recurring:Water")
+	if _, err := f.Undo(t.Context(), mark("recurring.skip", bills.MarkSkipped, due.AddDate(0, 1, 0), "recurring:Gym")); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{"undid bill Gym 1", "changed bill Gym 1", "changed bill Phone 2", "changed bill Student Loan 1", "added bill Gym 1"}
 	list := func(words string) (got []string) {
 		read, err := page.Page(t.Context(), activity.View{Search: words})
