@@ -23,7 +23,13 @@ type Tx struct {
 	whole     bool                  // the command puts another household in place, or takes that back
 	undoes    []string              // the entries that an undo takes back
 	later     *Later                // what Since found
-	from      map[recordKey]*staged // while Follow runs reactions: what was staged before what they look at
+	from      map[recordKey]*staged // what was staged before what reactions look at, nil when they look at everything
+	followed  []Hook                // while the work of a Follow runs: the reactions that look at it
+	last      map[recordKey]*staged // what was staged when that work began, or when it settled last
+	following bool                  // the reactions of a Follow run
+	reacting  bool                  // the reactions of the household run
+	attempts  int                   // how many Attempts are running
+	journal   []restaged            // what was staged again since the first of them began, as it was
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice
@@ -31,6 +37,12 @@ type Tx struct {
 }
 
 type recordKey struct{ table, id string }
+
+// restaged is a staged record that was staged again.
+type restaged struct {
+	record *staged
+	was    json.RawMessage
+}
 
 type staged struct {
 	recordKey
@@ -96,6 +108,9 @@ func (tx *Tx) stage(table, id string, after json.RawMessage) error {
 	}
 	key := recordKey{table, id}
 	if s, ok := tx.byKey[key]; ok {
+		if tx.attempts > 0 {
+			tx.journal = append(tx.journal, restaged{s, s.after})
+		}
 		s.after = after
 		return nil
 	}

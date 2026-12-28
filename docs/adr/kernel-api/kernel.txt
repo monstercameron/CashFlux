@@ -57,6 +57,7 @@ func (t Touched) Any(tables ...string) bool
 func (t Touched) IDs(table string) []string
 func (t Touched) Now() time.Time
 func (tx *Tx) Actor() Actor
+func (tx *Tx) Attempt(do func() (keep bool, err error)) error
 func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
 func (tx *Tx) Exact(record RecordRef, table string) (bool, error)
@@ -66,6 +67,7 @@ func (tx *Tx) Now() time.Time
 func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
 func (tx *Tx) Refuse(found ...Breach) error
 func (tx *Tx) Restores(ref RecordRef) bool
+func (tx *Tx) Settle() error
 func (tx *Tx) Since() (Later, error)
 func (tx *Tx) TakesBack(table string) ([]string, error)
 func (tx *Tx) Today() time.Time
@@ -114,6 +116,7 @@ func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
 func RefOf[T any](c Collection[T], id string) RecordRef
+func Rehearse(r Reader, now time.Time, do func(*Tx) error) error
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
@@ -428,7 +431,13 @@ reversingbool// the command is an undo: reactions stay out of it
 wholebool// the command puts another household in place, or takes that back
 undoes[]string// the entries that an undo takes back
 later*Later// what Since found
-frommap[recordKey]*staged// while Follow runs reactions: what was staged before what they look at
+frommap[recordKey]*staged// what was staged before what reactions look at, nil when they look at everything
+followed[]Hook// while the work of a Follow runs: the reactions that look at it
+lastmap[recordKey]*staged// what was staged when that work began, or when it settled last
+followingbool// the reactions of a Follow run
+reactingbool// the reactions of the household run
+attemptsint// how many Attempts are running
+journal[]restaged// what was staged again since the first of them began, as it was
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice

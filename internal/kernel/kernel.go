@@ -331,6 +331,8 @@ func (k *Kernel) react(tx *Tx) error {
 	if tx.whole {
 		return nil
 	}
+	tx.reacting = true
+	defer func() { tx.reacting = false }()
 	for _, hook := range k.reactions {
 		if tx.reversing && !hook.Mends {
 			continue
@@ -347,7 +349,7 @@ func (k *Kernel) react(tx *Tx) error {
 
 // check runs the invariants on what tx has staged.
 func (k *Kernel) check(tx *Tx) error {
-	tx.sealed = true
+	tx.sealed, tx.from = true, nil
 	for _, hook := range k.invariants {
 		if err := k.runHook(tx, hook); err != nil {
 			return err
