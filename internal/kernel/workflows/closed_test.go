@@ -14,6 +14,72 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
+// booked is a bill that the app books for a day.
+func booked(id string, on time.Time, minor int64) domain.Transaction {
+	return domain.Transaction{ID: id, AccountID: "checking", Payee: id, Desc: id, CategoryID: "food", Date: on, Amount: usd(minor), Source: domain.TxnSourceRecurring}
+}
+
+// The app was closed over the end of a month. The bill of the 28th counts in its own month, and the workflow does what
+// it would have done on that day: also its transfer belongs to that month, and the to-do is about its budget.
+func TestABudgetThatWentOverWhileTheAppWasClosed(t *testing.T) {
+	for name, days := range map[string][]time.Time{
+		"open every day": {day(time.March, 28), day(time.April, 2)},
+		"closed":         {day(time.April, 2)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver}), move("checking", "savings", 700, "k:{period}")))
+			bills := []domain.Transaction{booked("gym", day(time.March, 28), -11000), booked("tea", day(time.March, 30), -100), booked("gas", day(time.April, 2), -12000)}
+			for _, on := range days {
+				f.Clock.Set(on.Add(9 * time.Hour))
+				var due []domain.Transaction
+				for len(bills) > 0 && !bills[0].Date.After(on) {
+					due, bills = append(due, bills[0]), bills[1:]
+				}
+				put(t, f, kernel.Transactions, due...)
+			}
+			if n := len(page(t, api).Runs); n != 2 {
+				t.Errorf("%d runs, want one for March and one for April", n)
+			}
+			moved := int64(0)
+			for _, txn := range kerneltest.All(t, f, kernel.Transactions) {
+				if txn.AccountID == "savings" {
+					moved += txn.Amount.Amount
+				}
+			}
+			if tasks := kerneltest.All(t, f, kernel.Tasks); moved != 1400 || len(tasks) != 1 || tasks[0].RelatedID != "food" {
+				t.Errorf("moved %d and added %+v", moved, tasks)
+			}
+		})
+	}
+}
+
+// What somebody enters or imports today for an earlier month is no news of that month.
+func TestAnOldPurchaseStartsNothing(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, todo("Slow down")))
+	old := booked("old", day(time.February, 3), -11000)
+	old.Source = domain.TxnSourceImported
+	put(t, f, kernel.Transactions, old)
+	if n := len(page(t, api).Runs); n != 0 {
+		t.Errorf("%d runs", n)
+	}
+}
+
+func TestEachGoalThatIsReachedCounts(t *testing.T) {
+	f, api := household(t, flow("party", workflow.TriggerGoalReached, move("checking", "savings", 700, "")))
+	goal := func(id string, saved int64) domain.Goal {
+		return domain.Goal{ID: id, Name: id, TargetAmount: usd(1000), CurrentAmount: usd(saved)}
+	}
+	kerneltest.Seed(t, f, kernel.Goals, goal("bike", 0), goal("sofa", 0), goal("trip", 0))
+	receipt := put(t, f, kernel.Goals, goal("bike", 1000), goal("sofa", 1000), goal("trip", 999))
+	runs := page(t, api).Runs
+	if len(runs) != 2 {
+		t.Fatalf("%d runs for two goals", len(runs))
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil || len(page(t, api).Runs) != 0 {
+		t.Errorf("one Undo leaves %d runs: %v", len(page(t, api).Runs), err)
+	}
+}
+
 // waits is a workflow that has waited for bills since a day.
 func waits(id string, since time.Time, options ...option) workflow.Workflow {
 	w := flow(id, workflow.TriggerBillDue, options...)
