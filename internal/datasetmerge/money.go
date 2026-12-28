@@ -37,10 +37,12 @@ func settleMoney(into, from *household) (string, error) {
 		own.BaseCurrency, own.FXRates, own.FXUpdatedAt, own.PastRates = theirs.BaseCurrency, theirs.FXRates, theirs.FXUpdatedAt, theirs.PastRates
 	}
 	to, base := mainOf(own.BaseCurrency), mainOf(theirs.BaseCurrency)
+	// A household that names no main currency counts in dollars, and store.Import then names none either.
+	spell(&into.ds, to)
+	spell(&from.ds, base)
 	if to == base {
 		return "", nil
 	}
-	spell(&from.ds, base)
 	return base, convert(&from.ds, base, to, own.RatesIn(to), theirs.RatesIn(base))
 }
 
