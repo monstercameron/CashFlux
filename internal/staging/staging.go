@@ -30,6 +30,7 @@
 package staging
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
@@ -202,115 +203,17 @@ type Input struct {
 // A line counts as already here when an earlier file had it, whatever became of its transaction, or
 // when the ledger has a transaction like it. Trails are what earlier imports left behind.
 func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, currency string, trails ...Trail) Batch {
-	occurrences := map[string]int{}
-	firstOccurrenceLine := map[string]int{}
-	ledgerAmbiguous := map[string]string{}
-	stmtAmbiguous := map[string]int{}
-	for _, tx := range existing {
-		ak := dedupe.AmbiguityKey(tx)
-		if _, exists := ledgerAmbiguous[ak]; !exists {
-			label := strings.TrimSpace(tx.Payee)
-			if label == "" {
-				label = strings.TrimSpace(tx.Desc)
-			}
-			if label == "" {
-				label = "existing entry"
-			}
-			ledgerAmbiguous[ak] = label
-		}
-	}
+	alike := newLikeness(existing)
 	b := Batch{Rows: make([]Row, 0, len(inputs))}
 	for i, in := range inputs {
-		r := Row{ID: in.ID, Line: in.Line, Index: i, RawDescription: in.Description,
-			RawDate: in.RawDate, RawAmount: in.RawAmount, RawCurrency: in.RawCurrency, RawAccount: in.RawAccount}
-		if r.Line == 0 {
-			r.Line = i + 1
-		}
-		if r.ID == "" {
-			r.ID = "row-" + strconv.Itoa(r.Line)
-		}
-
-		r.AccountID = in.AccountID
-		if r.AccountID == "" && in.Error == "" {
-			r.AccountID = fallbackAccountID
-		}
-		r.Currency = in.Currency
-		if r.Currency == "" {
-			r.Currency = currency
-		}
-		r.Date = in.Date
-		r.AmountMinor = in.AmountMinor
-		r.InflowSign = in.InflowSign
-		if r.InflowSign == 0 {
-			r.InflowSign = 1
-		}
-		r.Merchant = Normalize(in.Description)
-
-		switch {
-		case in.Error != "":
-			r.Verdict, r.Reason = Unusable, in.Error
-		case r.AccountID == "":
-			r.Verdict, r.Reason = Unusable, "no account"
-		case in.Date.IsZero():
-			r.Verdict, r.Reason = Unusable, "no date"
-		case !in.HasAmount:
-			r.Verdict, r.Reason = Unusable, "no amount"
-		}
-		if r.Verdict == Unusable {
-			b.Rows = append(b.Rows, r)
-			continue
-		}
-
-		candidate := domain.Transaction{
-			AccountID: r.AccountID, Date: r.Date, Desc: in.Description,
-			Amount: money.New(r.AmountMinor, r.Currency),
-		}
-		if in.Transaction != nil {
-			candidate = *in.Transaction
-			candidate.AccountID = r.AccountID
-		}
-		r.Transaction = candidate
-		r.Currency = candidate.Amount.Currency
-		r.Date, r.AmountMinor = candidate.Date, candidate.Amount.Amount
-		merchant := candidate.Payee
-		if strings.TrimSpace(merchant) == "" {
-			merchant = candidate.Desc
-		}
-		r.Merchant = Normalize(merchant)
-		r.Hash = HashTransaction(candidate)
-		key := dedupe.Key(candidate)
-		occurrences[key]++
-		r.Occurrence = occurrences[key]
-		if _, seen := firstOccurrenceLine[key]; !seen {
-			firstOccurrenceLine[key] = r.Line
-		}
-		ambKey := dedupe.AmbiguityKey(candidate)
-		stmtLine := 0
-		if r.Occurrence > 1 {
-			stmtLine = firstOccurrenceLine[key]
-		} else if prevLine := stmtAmbiguous[ambKey]; prevLine > 0 {
-			stmtLine = prevLine
-		}
-		ledgerDesc := ledgerAmbiguous[ambKey]
-		inStatement := stmtLine > 0
-		inLedger := ledgerDesc != ""
-		r.PossibleDuplicate = inStatement || inLedger
-		r.MatchedStatementLine = stmtLine
-		r.MatchedLedgerDesc = ledgerDesc
-		switch {
-		case inStatement && inLedger:
-			r.PossibleDuplicateSource = "both"
-		case inLedger:
-			r.PossibleDuplicateSource = "ledger"
-		case inStatement:
-			r.PossibleDuplicateSource = "statement"
-		}
-		if _, seen := stmtAmbiguous[ambKey]; !seen {
-			stmtAmbiguous[ambKey] = r.Line
-		}
-		r.Verdict = New
-		if r.Key = in.Key; r.Key == "" {
-			r.Key = key
+		r := rowOf(in, i, fallbackAccountID, currency)
+		if r.Verdict != Unusable {
+			r.Verdict = New
+			r.read(in)
+			alike.mark(&r)
+			if r.Key = in.Key; r.Key == "" {
+				r.Key = dedupe.Key(r.Transaction)
+			}
 		}
 		b.Rows = append(b.Rows, r)
 	}
@@ -337,6 +240,98 @@ func Stage(inputs []Input, existing []domain.Transaction, fallbackAccountID, cur
 
 	b.Counts = count(b.Rows)
 	return b
+}
+
+// rowOf fills in what a file left out, and says why a row cannot be used.
+func rowOf(in Input, index int, fallbackAccountID, currency string) Row {
+	r := Row{
+		ID: in.ID, Line: cmp.Or(in.Line, index+1), Index: index, RawDescription: in.Description,
+		RawDate: in.RawDate, RawAmount: in.RawAmount, RawCurrency: in.RawCurrency, RawAccount: in.RawAccount,
+		AccountID: in.AccountID, Currency: cmp.Or(in.Currency, currency), Date: in.Date, AmountMinor: in.AmountMinor,
+		InflowSign: cmp.Or(in.InflowSign, 1), Merchant: Normalize(in.Description),
+	}
+	if r.ID == "" {
+		r.ID = "row-" + strconv.Itoa(r.Line)
+	}
+	if r.AccountID == "" && in.Error == "" {
+		r.AccountID = fallbackAccountID
+	}
+	switch {
+	case in.Error != "":
+		r.Verdict, r.Reason = Unusable, in.Error
+	case r.AccountID == "":
+		r.Verdict, r.Reason = Unusable, "no account"
+	case in.Date.IsZero():
+		r.Verdict, r.Reason = Unusable, "no date"
+	case !in.HasAmount:
+		r.Verdict, r.Reason = Unusable, "no amount"
+	}
+	return r
+}
+
+// read gives the row its transaction: the one the importer made, or one of what the row says.
+func (r *Row) read(in Input) {
+	r.Transaction = domain.Transaction{Date: r.Date, Desc: in.Description, Amount: money.New(r.AmountMinor, r.Currency)}
+	if in.Transaction != nil {
+		r.Transaction = *in.Transaction
+	}
+	r.Transaction.AccountID = r.AccountID
+	r.Date, r.AmountMinor, r.Currency = r.Transaction.Date, r.Transaction.Amount.Amount, r.Transaction.Amount.Currency
+	r.Merchant = Normalize(nameOf(r.Transaction))
+	r.Hash = HashTransaction(r.Transaction)
+}
+
+// nameOf is what a transaction is called.
+func nameOf(tx domain.Transaction) string {
+	if strings.TrimSpace(tx.Payee) != "" {
+		return tx.Payee
+	}
+	return tx.Desc
+}
+
+// likeness knows the entries and the earlier rows of a file that a row could be a copy of.
+type likeness struct {
+	times     map[string]int    // how often a row was in the file, by dedupe.Key
+	firstLine map[string]int    // the line it was in first
+	similar   map[string]int    // the first line with a similar row, by dedupe.AmbiguityKey
+	entries   map[string]string // the name of a similar entry of the ledger, by the same
+}
+
+func newLikeness(existing []domain.Transaction) likeness {
+	l := likeness{times: map[string]int{}, firstLine: map[string]int{}, similar: map[string]int{}, entries: map[string]string{}}
+	for _, tx := range existing {
+		if key := dedupe.AmbiguityKey(tx); l.entries[key] == "" {
+			l.entries[key] = cmp.Or(strings.TrimSpace(nameOf(tx)), "existing entry")
+		}
+	}
+	return l
+}
+
+// mark says of a row what it could be a copy of.
+func (l likeness) mark(r *Row) {
+	same, similar := dedupe.Key(r.Transaction), dedupe.AmbiguityKey(r.Transaction)
+	l.times[same]++
+	r.Occurrence = l.times[same]
+	if r.Occurrence == 1 {
+		l.firstLine[same] = r.Line
+		r.MatchedStatementLine = l.similar[similar]
+	} else {
+		r.MatchedStatementLine = l.firstLine[same]
+	}
+	if _, seen := l.similar[similar]; !seen {
+		l.similar[similar] = r.Line
+	}
+	r.MatchedLedgerDesc = l.entries[similar]
+	inStatement, inLedger := r.MatchedStatementLine > 0, r.MatchedLedgerDesc != ""
+	r.PossibleDuplicate = inStatement || inLedger
+	switch {
+	case inStatement && inLedger:
+		r.PossibleDuplicateSource = "both"
+	case inLedger:
+		r.PossibleDuplicateSource = "ledger"
+	case inStatement:
+		r.PossibleDuplicateSource = "statement"
+	}
 }
 
 func count(rows []Row) Counts {
