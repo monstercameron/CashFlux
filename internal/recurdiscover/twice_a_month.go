@@ -3,6 +3,7 @@
 package recurdiscover
 
 import (
+	"iter"
 	"slices"
 	"time"
 
@@ -122,15 +123,19 @@ func fits(paid time.Time) (out [domain.LastDayOfMonth + 1]fit) {
 	return out
 }
 
-// onOneDay reports whether one day of the month explains every payment, the weekends considered.
-func onOneDay(ds []time.Time) bool {
-	var off [domain.LastDayOfMonth + 1]int
-	for _, day := range ds {
+// onOneDay reports whether one day of the month explains every payment, the weekends considered. It stops
+// at the first payment that leaves no day: most groups of payments are no bill, and some are long.
+func onOneDay(payments iter.Seq[time.Time]) bool {
+	var no [domain.LastDayOfMonth + 1]bool
+	for day := range payments {
 		for i, found := range fits(day) {
-			off[i] += found.off
+			no[i] = no[i] || found.off > 0
+		}
+		if !slices.Contains(no[1:], false) {
+			return false
 		}
 	}
-	return slices.Contains(off[1:], 0)
+	return true
 }
 
 func daysIn(day time.Time, months int) int {

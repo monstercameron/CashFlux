@@ -87,7 +87,7 @@ func disambiguateMonthlyFourWeekly(ds []time.Time, med, mad int) Cadence {
 	doms := domsOf(ds)
 	around := acrossMonthEnd(doms)
 	fourWeeks := med == 28 && mad == 0 && slices.Max(doms)-slices.Min(doms) > 3
-	if !fourWeeks && (around[len(around)-1]-around[0] <= 3 || onOneDay(ds)) {
+	if !fourWeeks && (around[len(around)-1]-around[0] <= 3 || onOneDay(slices.Values(ds))) {
 		return CadenceMonthly
 	}
 	if med <= 29 {
