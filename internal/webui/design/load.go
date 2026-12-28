@@ -137,6 +137,13 @@ func (r *rawData) ready(t *rx.Track) bool { return r.last.Get(t) != nil }
 func (r *rawData) reload()                { r.resource.Refetch() }
 func (r *rawData) err(t *rx.Track) error  { return r.resource.Err(t) }
 
+// reoffered loads what a control offers, and loads it again after every commit.
+func reoffered[T any](ctx context.Context, query func(context.Context) (T, error)) *rx.Resource[T] {
+	found := rx.NewResourceSource(ctx, Use(ctx).refresh.version.Get, func(ctx context.Context, _ uint64) (T, error) { return query(ctx) }, rx.WithKeepPrevious[T]())
+	Loading(ctx, found.IsLoading)
+	return found
+}
+
 // Read loads data with a query that takes no arguments.
 func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *Data[T] {
 	return &Data[T]{raw: newRawData(ctx, func(*rx.Track) any { return struct{}{} }, func(ctx context.Context, _ any) (any, error) {

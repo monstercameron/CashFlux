@@ -127,7 +127,7 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 						Label: kit.Fn(func(t *rx.Track) string {
 							return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
 						}),
-						Format: func(at int) string { return design.FullAmount(stopAt(now(rx.Untracked()), at).Extra) },
+						Format: func(t *rx.Track, at int) string { return design.FullAmount(stopAt(now(t), at).Extra) },
 						Says: func(t *rx.Track) []design.Sentence {
 							if p.invalid.Get(t) {
 								return nil

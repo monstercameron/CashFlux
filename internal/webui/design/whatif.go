@@ -24,8 +24,8 @@ type WhatIfOpts struct {
 	Stops int
 	// Marks name stops above the slider: "Today", "Good". Their Value is counted like Value.
 	Marks []kit.SliderMark
-	// Format writes a stop: "$150.00".
-	Format func(stop int) string
+	// Format writes a stop: "$150.00". It is written again when what it is made of changes.
+	Format func(t *rx.Track, stop int) string
 	// Says is what this stop comes to, in one sentence: "Debt free in March 2029, and $1,204.00
 	// less interest."
 	Says rx.Getter[[]Sentence]
@@ -83,11 +83,12 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 		lastText = text
 		heard.Set(text)
 	})
+	at := o.stands(ctx)
 	return h.Div(whatIfStyle.Sheet(),
 		h.Div(whatIfSlider.Sheet(), h.Key(language, func(ctx context.Context, _ string) h.Node {
 			return kit.Slider(ctx, kit.SliderOpts{
-				Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
-				Format: func(v float64) string { return o.Format(min(max(int(v), 0), o.Stops-1)) },
+				Common: kit.Common{ID: o.ID}, Label: o.Label, Value: at, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
+				Format: func(v float64) string { return o.Format(rx.Untracked(), o.stop(v)) },
 				OnChange: func(v float64) {
 					heard.Set(spoken(ctx, o.Says(rx.Untracked())))
 					if o.Settled != nil {
@@ -105,6 +106,25 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 		})),
 		// While it is dragged only the slider speaks. The sentence is read out when it rests.
 		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)))
+}
+
+func (o WhatIfOpts) stop(value float64) int { return min(max(int(value), 0), o.Stops-1) }
+
+// stands is Value for the slider, which writes a stop only when it moves. This one also moves, to where it
+// stands, when the words for the stop have changed.
+func (o WhatIfOpts) stands(ctx context.Context) *rx.Signal[float64] {
+	at := rx.NewEqual(o.Value.Peek(), nil)
+	last := o.Format(rx.Untracked(), o.stop(at.Peek()))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		value := o.Value.Get(t)
+		text := o.Format(t, o.stop(value))
+		if value != at.Peek() || text != last {
+			last = text
+			at.Set(value)
+		}
+	})
+	rx.WatchSync(ctx, func(t *rx.Track) { o.Value.Set(at.Get(t)) })
+	return at
 }
 
 // Tries is a choice of what to try out, such as which debt, with the WhatIf for it. On a wide sheet the

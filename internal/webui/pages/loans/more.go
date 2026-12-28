@@ -96,8 +96,8 @@ func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx
 		return design.WhatIf(ctx, design.WhatIfOpts{
 			ID: "extra", Label: kit.Msg("web.loans.more.slider", i18n.Str("payment", now.payment)),
 			Value: place, Stops: now.stops,
-			Format: func(at int) string {
-				extra := stopAt(loan(rx.Untracked()), at).Extra
+			Format: func(t *rx.Track, at int) string {
+				extra := stopAt(loan(t), at).Extra
 				return i18n.T(ctx, "web.loans.more.extra", i18n.Str("extra", design.FullAmount(extra)))
 			},
 			Says: func(t *rx.Track) []design.Sentence { return says(ctx, loan(t), shown(t)) },

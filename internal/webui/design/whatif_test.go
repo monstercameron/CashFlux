@@ -24,7 +24,7 @@ func TestWhatIfNamesItsStops(t *testing.T) {
 		return design.WhatIf(ctx, design.WhatIfOpts{
 			ID: "more", Label: kit.Lit("More each month"), Value: rx.New(0.0), Stops: 5,
 			Marks:  []kit.SliderMark{{Value: 0, Label: kit.Lit("Today")}, {Value: 3, Label: kit.Lit("Good")}},
-			Format: func(int) string { return "" },
+			Format: func(*rx.Track, int) string { return "" },
 			Says:   func(*rx.Track) []design.Sentence { return nil },
 		})
 	}, copyText)
@@ -45,7 +45,7 @@ func TestTriesReadInOrder(t *testing.T) {
 		return design.Tries(ctx, func(context.Context) h.Node { return h.P(h.T("the choice")) }, func(ctx context.Context) h.Node {
 			return design.WhatIf(ctx, design.WhatIfOpts{
 				ID: "more", Label: kit.Lit("More each month"), Value: rx.New(0.0), Stops: 5,
-				Format: func(int) string { return "the stop" },
+				Format: func(*rx.Track, int) string { return "the stop" },
 				Says:   func(*rx.Track) []design.Sentence { return []design.Sentence{design.Say("the sentence")} },
 			})
 		})
@@ -65,7 +65,7 @@ func TestWhatIfSliderPrecedesResult(t *testing.T) {
 	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
 		return design.WhatIf(ctx, design.WhatIfOpts{
 			ID: "more", Label: kit.Lit("Amount a month"), Value: rx.New(0.0), Stops: 5,
-			Format: func(int) string { return "$760" },
+			Format: func(*rx.Track, int) string { return "$760" },
 			Says:   func(*rx.Track) []design.Sentence { return []design.Sentence{design.Say("With $760 a month")} },
 		})
 	}, copyText)

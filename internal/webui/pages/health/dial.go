@@ -188,12 +188,12 @@ func (d *dial) slider(ctx context.Context, trial health.Trial) h.Node {
 	}
 	return design.WhatIf(ctx, design.WhatIfOpts{
 		ID: "try", Label: kit.Msg("web.health." + string(trial.Kind) + ".try"), Value: thumb, Stops: len(trial.Stops), Marks: marks,
-		Format: func(i int) string {
-			now := d.trial(rx.Untracked())
+		Format: func(t *rx.Track, i int) string {
+			now := d.trial(t)
 			if i = turn(i); i < 0 || i >= len(now.Stops) {
 				return ""
 			}
-			return d.value(ctx, d.page(rx.Untracked()), now.Kind, now.Stops[i])
+			return d.value(ctx, d.page(t), now.Kind, now.Stops[i])
 		},
 		Says: d.says,
 	})

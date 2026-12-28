@@ -39,8 +39,8 @@ func (tr *trial) control(ctx context.Context) h.Node {
 							due, _, _ := tr.loaded(t)
 							return i18n.T(ctx, "web.recurring.try.when", i18n.Str("name", due.Name))
 						}),
-						Format: func(i int) string {
-							_, now, _ := tr.loaded(rx.Untracked())
+						Format: func(t *rx.Track, i int) string {
+							_, now, _ := tr.loaded(t)
 							if i >= len(now.moves) {
 								return ""
 							}

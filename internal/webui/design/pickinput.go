@@ -48,10 +48,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		if isReading(ctx) {
 			return pickedText(ctx, b.Value.Peek(), func(ctx context.Context) ([]kit.Option, error) { return options(ctx, model.Peek()) })
 		}
-		found := rx.NewResource(ctx, func(ctx context.Context) ([]kit.Option, error) {
-			return options(ctx, model.Peek())
-		}, rx.WithKeepPrevious[[]kit.Option]())
-		Loading(ctx, found.IsLoading)
+		found := reoffered(ctx, func(ctx context.Context) ([]kit.Option, error) { return options(ctx, model.Peek()) })
 		again := rx.Debounce(ctx, restBeforeOptions, found.Refetch)
 		var selfDepth int
 		first := true
@@ -138,6 +135,7 @@ type picker struct {
 func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
 	p := &picker{ctx: ctx, b: b, found: found, free: free, selfDepth: selfDepth, typed: rx.New(""), shown: rx.New(""), wrong: rx.NewEqual(kit.Text{}, nil)}
 	p.fits = matching(ctx, found, p.typed)
+	searching(ctx, p.typed)
 	known := ""
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		value := b.Value.Get(t)

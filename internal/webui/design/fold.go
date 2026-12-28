@@ -39,6 +39,7 @@ func FoldOpen[T any](label kit.Text, from bool, fields ...widgets.FormField[T]) 
 	}
 	// Opened once, it stays open: it must not close under the person who corrects the last field.
 	heading := widgets.Field{Name: "fold." + fields[0].Name, Label: label, Span: -1, Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
+		foldIn(ctx, "fold."+fields[0].Name, open)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if refused(t) {
 				open.Set(true)

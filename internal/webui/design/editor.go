@@ -32,6 +32,9 @@ type EditorOpts[T any] struct {
 	Initial T
 	// Fields returns the fields for a form. Editor also calls it for drafts nobody sees.
 	Fields func(*validate.TypedForm[T]) []widgets.FormField[T]
+	// Shown is given the form that is drawn, once, with its fields. What follows the form from outside
+	// belongs here: from Fields it would follow the drafts too.
+	Shown func(*validate.TypedForm[T], []widgets.FormField[T])
 	// Equal says whether two drafts are the same, to know if there is anything to lose. Unset, they
 	// are compared with reflect.DeepEqual, which also works for slices, maps and pointers.
 	Equal func(a, b T) bool
@@ -40,7 +43,13 @@ type EditorOpts[T any] struct {
 	// Reload reads the newest draft and how to save on top of it. With it, the person who saves
 	// after somebody else sees what differs and chooses "Use mine" or "Use theirs". Without it a
 	// message says that the record changed.
-	Reload    func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)
+	Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)
+	// Stored says that Initial is a record that the books hold, for a form without Reload. When somebody
+	// else changed a field that was typed in here meanwhile, saving asks the same question.
+	Stored bool
+	// Suggested says that Initial is only a proposal and nobody's record. When another one is due while
+	// somebody fills in the form, it says so and asks nothing.
+	Suggested bool
 	SaveLabel kit.Text
 	Saved     kit.Text
 	// Remove deletes the open record. Leave it out for a new one.
@@ -77,15 +86,24 @@ type EditorOpts[T any] struct {
 }
 
 // Editor is the form for adding or changing a record, in a drawer or on a page. It keeps what was
-// typed when saving fails, and warns before unsaved changes are lost.
+// typed when saving fails, and warns before unsaved changes are lost. A form of a record that can change
+// while it is open belongs into Anew.
 func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	if o.Equal == nil {
 		o.Equal = func(a, b T) bool { return reflect.DeepEqual(a, b) }
 	}
 	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
-	versions := newConflict(ctx, o)
+	entered := typedIn(ctx, fmt.Sprintf("%T", o.Initial))
+	versions := newConflict(ctx, o, entered)
 	e := editor{
-		draft: draftFor(model, o.Equal), fields: func() []plainField { return plainFields(o.Fields(model)) },
+		entered: entered, record: func() []plainField { return plainFields(versions.draft(o.Initial)) },
+		draft: draftFor(model, o.Equal), fields: func() []plainField {
+			drawn := o.Fields(model)
+			if o.Shown != nil {
+				o.Shown(model, drawn)
+			}
+			return plainFields(drawn)
+		},
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, headingLevel: o.HeadingLevel,
 		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
@@ -102,7 +120,9 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 // those of EditorOpts.
 type editor struct {
 	draft
-	fields                              func() []plainField
+	entered *typedForm
+	// record are the fields as Initial has them, whatever somebody entered.
+	fields, record                      func() []plainField
 	save, remove                        func(context.Context) (kernel.Receipt, error)
 	says                                func(context.Context) ([]Sentence, error)
 	initialSays                         []Sentence
@@ -118,17 +138,28 @@ type editor struct {
 
 func (e editor) draw(ctx context.Context) h.Node {
 	saved, submitting, slowSave, formErr := rx.New(false), rx.New(false), rx.New(false), rx.New("")
+	area, fields := &h.ElRef{}, e.fields()
+	e.entered.fill(ctx, area, fields)
+	if e.entered.carries() {
+		e.initialSays = nil // it is about the record as it is
+	}
 	blocking := func(t *rx.Track) bool { return submitting.Get(t) && !slowSave.Get(t) }
 	holdDrawerClose(ctx, blocking)
 	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
+	drawn := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		e.changed(t)
 		formErr.Set("")
+		if drawn {
+			e.entered.refused(nil)
+		}
+		drawn = true
 		if !e.closes { // a form that stays has something to lose again
 			saved.Set(false)
 		}
 	})
+	e.refusedBefore(ctx, area, fields, formErr)
 	shut := drawerShut(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if shut(t) && e.question.open.Peek() {
@@ -144,6 +175,8 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}
 	}
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
+	keptIn(ctx).hold(ctx, func(t *rx.Track) bool { return submitting.Get(t) || leaving(t) || command.IsBusy(t) })
+	rx.AfterCommit(ctx, e.entered.refocus)
 	giveUp := e.giveUp
 	if giveUp != nil {
 		giveUp = func() {
@@ -154,7 +187,6 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}
 	}
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
-	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
 		Fields: fields, ErrorSummary: true, HeadingLevel: e.headingLevel, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		StickyActions: e.closes,
@@ -162,22 +194,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, undecidedText, done),
 	}
 	if e.says != nil {
-		invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
-		answer := askAboutWith(ctx, e.initialSays, len(e.initialSays) > 0, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
-			if invalid(rx.Untracked()) {
-				return nil, nil
-			}
-			return e.says(ctx)
-		})
-		opts.Fields = append(slices.Clone(fields), saysField(func(t *rx.Track) []Sentence {
-			if invalid(t) {
-				return nil
-			}
-			return answer.said.Get(t)
-		}))
-		if e.saysFirst {
-			opts.Busy = func(t *rx.Track) bool { return leaving(t) || !answer.settled.Get(t) }
-		}
+		e.saying(ctx, &opts, leaving)
 	}
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
@@ -193,6 +210,27 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
+}
+
+// saying puts what saving would do under the fields of a form.
+func (e editor) saying(ctx context.Context, opts *widgets.FormOpts[turn], leaving rx.Getter[bool]) {
+	fields := opts.Fields
+	invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
+	answer := askAboutWith(ctx, e.initialSays, len(e.initialSays) > 0, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
+		if invalid(rx.Untracked()) {
+			return nil, nil
+		}
+		return e.says(ctx)
+	})
+	opts.Fields = append(slices.Clone(fields), saysField(func(t *rx.Track) []Sentence {
+		if invalid(t) {
+			return nil
+		}
+		return answer.said.Get(t)
+	}))
+	if e.saysFirst {
+		opts.Busy = func(t *rx.Track) bool { return leaving(t) || !answer.settled.Get(t) }
+	}
 }
 
 var formErrStyle = ds.Lazy{Build: func() css.Sheet {
@@ -242,7 +280,7 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 			return nil
 		case errors.Is(refused, errUndecided):
 			formErr.Set(undecidedText(rx.Untracked()))
-			leadToProblem(ctx, area, fields, refused)
+			e.leadToProblem(ctx, area, fields, refused)
 			return nil
 		}
 		err := command.Submit(saveCtx, RunOpts{
@@ -256,14 +294,31 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 			command.tellLate(refused)
 			return err
 		}
+		if !errors.Is(refused, kernel.ErrConflict) { // which is settled when the form has the newer record
+			e.entered.refused(err)
+		}
 		e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
-		leadToProblem(ctx, area, fields, err)
+		e.leadToProblem(ctx, area, fields, err)
 		if !hasActiveFieldErrors(err, fields) {
 			// Render form-level errors reactively to bypass GoWebFrameWidgets#form.go:444 stale alert text.
 			formErr.Set(err.Error())
 			return nil
 		}
 		return err
+	}
+}
+
+// refusedBefore says again why the last save was refused, in a form that was drawn anew since. It stands
+// above the fields: widgets.Form shows at a field only what its own submit was told
+// (GoWebFrameWidgets#364), and the field may be gone.
+func (e editor) refusedBefore(ctx context.Context, area *h.ElRef, fields []plainField, formErr *rx.Signal[string]) {
+	why, tell := e.entered.refusedFor()
+	if why == nil {
+		return
+	}
+	formErr.Set(why.Error())
+	if tell {
+		e.leadToProblem(ctx, area, fields, why)
 	}
 }
 
@@ -301,6 +356,7 @@ func (e editor) above(ctx context.Context) []h.Item {
 	if e.answer != nil {
 		items = append(items, recordAnswer(ctx, e.answer))
 	}
+	items = append(items, e.entered.meanwhile(ctx, e.record))
 	if len(e.links) > 0 {
 		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const(e.links))))
 	}
@@ -368,13 +424,14 @@ func saysField(sentences rx.Getter[[]Sentence]) plainField {
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,
 // which loses the caret, so this waits until the form is open again.
-func leadToProblem(ctx context.Context, area *h.ElRef, fields []plainField, err error) {
+func (e editor) leadToProblem(ctx context.Context, area *h.ElRef, fields []plainField, err error) {
 	refused := map[string]string{}
 	var provider interface{ FieldErrors() map[string]string }
 	if errors.As(err, &provider) {
 		refused = provider.FieldErrors()
 	}
 	rx.After(ctx, untilUnlocked, func() {
+		e.entered.led()
 		for _, field := range fields {
 			if refused[field.Name] == "" {
 				continue

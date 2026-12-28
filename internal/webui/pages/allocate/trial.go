@@ -276,8 +276,8 @@ func (p *page) slider(ctx context.Context, id string, stops int) h.Node {
 	}
 	return design.WhatIf(ctx, design.WhatIfOpts{
 		ID: "part", Label: kit.Fn(func(t *rx.Track) string { return place(t).Name }), Value: p.trial.stop, Stops: stops,
-		Format: func(i int) string {
-			_, list, _ := p.stopList(rx.Untracked())
+		Format: func(t *rx.Track, i int) string {
+			_, list, _ := p.stopList(t)
 			if len(list) == 0 {
 				return ""
 			}
@@ -299,25 +299,29 @@ func (p *page) slider(ctx context.Context, id string, stops int) h.Node {
 
 // amountActions move the amount by one stop, for whoever does not drag, and lead away from it.
 func (p *page) amountActions(ctx context.Context, id string) h.Node {
-	name := p.data.Peek().find(id)
-	if name == nil {
-		return h.Fragment()
+	name := ""
+	named := func(key string) kit.Text {
+		return kit.Fn(func(t *rx.Track) string {
+			if now, _ := p.data.Get(t); now.find(id) != nil {
+				name = now.find(id).Name
+			}
+			return i18n.T(ctx, key, i18n.Str("place", name))
+		})
 	}
 	at := func(t *rx.Track) (stop, last int) {
 		_, list, _ := p.stopList(t)
 		return int(p.trial.stop.Get(t)), len(list) - 1
 	}
-	word := i18n.Str("place", name.Name)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "part-less", AriaLabel: kit.Msg("web.allocate.part.less", word), Disabled: func(t *rx.Track) bool { stop, _ := at(t); return stop <= 0 }},
+				Common: kit.Common{ID: "part-less", AriaLabel: named("web.allocate.part.less"), Disabled: func(t *rx.Track) bool { stop, _ := at(t); return stop <= 0 }},
 				Icon:   "−", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(-1) },
 			})
 		},
 		func(ctx context.Context) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "part-more", AriaLabel: kit.Msg("web.allocate.part.more", word), Disabled: func(t *rx.Track) bool { stop, last := at(t); return stop >= last }},
+				Common: kit.Common{ID: "part-more", AriaLabel: named("web.allocate.part.more"), Disabled: func(t *rx.Track) bool { stop, last := at(t); return stop >= last }},
 				Icon:   "+", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(1) },
 			})
 		},

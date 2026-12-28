@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 
@@ -29,6 +30,8 @@ type WorksheetOpts[T any] struct {
 	Start T
 	// Fields returns the fields of a draft.
 	Fields func(*validate.TypedForm[T]) []widgets.FormField[T]
+	// Shown is given the draft that is drawn, once. Fields is also asked for others.
+	Shown func(*validate.TypedForm[T])
 	// Result says what the draft comes to, above the fields. It is worked out at once and again
 	// when the fields have rested, and left out while it fails.
 	Result func(context.Context, T) ([]Sentence, error)
@@ -56,7 +59,7 @@ type tried struct {
 }
 
 // Worksheet is a form for trying something out: its result follows the fields, and nothing is
-// saved unless Save says how.
+// saved unless Save says how. What its fields offer can change while it is open: then it belongs into Anew.
 func Worksheet[T any](ctx context.Context, o WorksheetOpts[T]) h.Node {
 	if o.Save == nil {
 		return worksheet(ctx, o, o.Start, func() {})
@@ -77,12 +80,19 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 	command := NewCommand(ctx)
 	problems := rx.NewEqual(map[string]string{}, maps.Equal)
 	fields := o.Fields(model)
+	if o.Shown != nil {
+		o.Shown(model)
+	}
 	plain := plainFields(fields)
+	area, entered := &h.ElRef{}, typedIn(ctx, fmt.Sprintf("sheet %T", start))
+	entered.fill(ctx, area, plain)
+	rx.AfterCommit(ctx, entered.refocus)
+	keptIn(ctx).hold(ctx, command.IsBusy)
 	unread := func(t *rx.Track) bool { return unreadDraft(plain, t) }
 	answer := askAbout(ctx, func(t *rx.Track) { form.changed(t); unread(t) }, func(ctx context.Context) (tried, error) {
 		return evaluateWorksheet(ctx, o, model, command, problems, unread)
 	})
-	items := []h.Item{openingStyle.Sheet()}
+	items := []h.Item{openingStyle.Sheet(), h.Ref(area)}
 	if !o.Title.Zero() {
 		items = append(items, h.H2(sectionTitleStyle.Sheet(), o.Title.Node(ctx)))
 	}
@@ -103,7 +113,10 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 		}, func(note string) string { return note }, func(a, b string) bool { return a == b },
 			func(_ context.Context, note rx.Read[string], _ rx.Read[int]) h.Node {
 				return h.P(noteStyle.Sheet(), h.Text(note.Get))
-			}))
+			}),
+		entered.meanwhile(ctx, func() []plainField {
+			return plainFields(o.Fields(validate.NewTypedFormEqual(context.Background(), start, same)))
+		}))
 
 	for i, field := range fields {
 		name := field.Name

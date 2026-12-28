@@ -312,11 +312,11 @@ func (p *page) trialSlider(ctx context.Context, id string, goal rx.Getter[goals.
 		}
 	}), design.WhatIf(ctx, design.WhatIfOpts{
 		ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
-		Format: func(i int) string {
-			if now, ok := p.trial.loaded(rx.Untracked()); ok {
+		Format: func(t *rx.Track, i int) string {
+			if now, ok := p.trial.loaded(t); ok {
 				return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
 			}
-			rowStops := goal(rx.Untracked()).Stops
+			rowStops := goal(t).Stops
 			return design.AmountText(rowStops[min(i, len(rowStops)-1)])
 		},
 		Says: func(t *rx.Track) []design.Sentence {

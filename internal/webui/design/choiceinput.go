@@ -99,7 +99,8 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 // and tap without covering Save. Works around kit.MultiSelect lacking a click-to-open trigger.
 func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Field, chosen *rx.Signal[[]string],
 	options []kit.Option, placeholder kit.Text, invalid rx.Getter[bool], why kit.Text, choose func([]string)) h.Node {
-	picked := rx.New("")
+	picked, typed := rx.New(""), rx.New("")
+	searching(ctx, typed)
 	available := func(t *rx.Track) []kit.Option {
 		selected := chosen.Get(t)
 		var out []kit.Option
@@ -151,11 +152,13 @@ func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Fiel
 		ref = &h.ElRef{}
 		common.Attrs = append(common.Attrs, h.Ref(ref))
 	}
-	common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }))
+	common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }), h.OnBlur(func(h.Event) { typed.Set("") }))
 	box := kit.Combobox(ctx, kit.ComboboxOpts{
 		Common: common, Label: b.Label, Value: picked, OptionsFn: available, Placeholder: placeholder,
 		Required: field.Required, Invalid: invalid, Error: why,
+		OnInput: typed.Set,
 		OnChange: func(value string) {
+			typed.Set("")
 			if value != "" {
 				toggle(value, true)
 				picked.Set("")
