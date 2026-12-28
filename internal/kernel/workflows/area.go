@@ -401,6 +401,7 @@ func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	if len(newest) == 0 {
 		return nil, nil
 	}
+	w = v.home.asTyped(w)
 	facts := facts{r: v.r, now: v.now}
 	data, err := facts.data(w)
 	if err != nil {
@@ -443,7 +444,10 @@ func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		}
 		w = workflow.Begun(w, workflow.Workflow{}, tx.Today())
 		// A schedule moves on when it runs, so a second submit is told apart by everything else.
-		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) { w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind} })
+		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) {
+			*w = d.home.asTyped(*w)
+			w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind}
+		})
 	})
 }
 
@@ -492,7 +496,7 @@ func (a area) SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, er
 			if err != nil {
 				return err
 			}
-			only, _ := d.words.split(w.Condition)
+			only, _ := d.words.split(d.home.calls.Shown(w.Condition))
 			problems := inDraft(d.home.problems(w, d.known), only != nil)
 			if err := problems.Err(); err != nil {
 				return err

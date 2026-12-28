@@ -28,6 +28,8 @@ type names struct {
 	// fields are the custom fields of the source, and figuresOf those that a formula can use by the name there.
 	fields    []customfields.Def
 	figuresOf map[string]customfields.Def
+	// marks and marksThere know the records of the source and of the target by what formulas call them.
+	marks, marksThere figures.Calls
 }
 
 // call is a start of names, such as "account_checking_". word is its first part and slug what the record is called.
@@ -41,7 +43,8 @@ func (c call) numbered() bool { return c.start != c.word+"_"+c.slug+"_" }
 
 func (j *join) readNames() names {
 	out := names{taken: make(map[string][]string), calledThere: make(map[key]map[string]string),
-		fields: j.from.ds.CustomFields, figuresOf: make(map[string]customfields.Def)}
+		fields: j.from.ds.CustomFields, figuresOf: make(map[string]customfields.Def),
+		marks: j.from.named().calls(), marksThere: j.into.named().calls()}
 	out.calls = callsIn(j.from)
 	slices.SortStableFunc(out.calls, func(a, b call) int { return cmp.Compare(len(b.start), len(a.start)) })
 	for _, c := range callsIn(j.into) {
@@ -133,6 +136,13 @@ func (j *join) calledNow(name string, note func(key)) string {
 		field.Key = j.newKey(field)
 		return engineenv.CustomFieldVar(field)
 	}
+	record, field, ok := j.marks.Record(name)
+	if figures.Marked(name) {
+		if ok {
+			return j.markedNow(record, field, note)
+		}
+		return name // The source has no such record either.
+	}
 	for _, c := range j.calls {
 		rest, ok := strings.CutPrefix(name, c.start)
 		if !ok {
@@ -147,11 +157,15 @@ func (j *join) calledNow(name string, note func(key)) string {
 		}
 		return name
 	}
-	return name
+	if !ok {
+		return name
+	}
+	kept := j.markedNow(record, field, note)
+	if there, _, ok := j.marksThere.Record(name); ok && there.ID == j.now(tableOf[record.Word], record.ID) {
+		return name // It is about the same record in the target.
+	}
+	return kept
 }
-
-// formulaFields hold a formula, whatever record they are in, and texts can have one between double braces.
-var formulaFields = []string{"expr", "formula", "condition", "resolvecondition", "amountformula", "weightformula", "target"}
 
 // withFormulas are the kinds of records that can have one.
 var withFormulas = []string{kernel.Formulas.Table(), kernel.Molecules.Table(), kernel.Budgets.Table(), kernel.Tasks.Table(),
@@ -168,7 +182,7 @@ var customOf = map[string][]string{
 func (j *join) followNames(table string, record tree, note func(key)) {
 	if slices.Contains(withFormulas, table) {
 		change := func(name string) string { return j.calledNow(name, note) }
-		renameIn(record, change)
+		tiles.RenameIn(record, change)
 	}
 	for _, kind := range customOf[table] {
 		at := record
@@ -197,42 +211,4 @@ func (j *join) followFields(kind string, custom tree, note func(key)) {
 	for name, value := range moved {
 		custom[name] = value
 	}
-}
-
-func renameIn(value any, to func(string) string) {
-	switch v := value.(type) {
-	case []any:
-		for i, each := range v {
-			if s, ok := each.(string); ok {
-				v[i] = renameText(s, to)
-				continue
-			}
-			renameIn(each, to)
-		}
-	case tree:
-		for name, each := range v {
-			s, ok := each.(string)
-			switch {
-			case !ok:
-				renameIn(each, to)
-			case slices.Contains(formulaFields, strings.ToLower(name)):
-				v[name] = figures.Rename(s, to)
-			default:
-				v[name] = renameText(s, to)
-			}
-		}
-	}
-}
-
-func renameText(s string, to func(string) string) string {
-	if !strings.Contains(s, "{{") {
-		return s
-	}
-	pieces := tiles.Pieces(s)
-	for i, piece := range pieces {
-		if piece.Formula {
-			pieces[i].Text = figures.Rename(piece.Text, to)
-		}
-	}
-	return tiles.JoinPieces(pieces)
 }

@@ -193,10 +193,7 @@ func loadBoardMoment(r kernel.Reader, now time.Time, all *made.Household, board 
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
-	m.own = make(map[string]kernelread.OwnFigure, len(own))
-	for _, fig := range own {
-		m.own[fig.Name] = fig
-	}
+	m.know(own)
 	return m, nil
 }
 

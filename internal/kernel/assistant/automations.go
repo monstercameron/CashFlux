@@ -13,8 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -65,12 +67,16 @@ func (b *books) helpers() ([]helper, error) {
 	if err != nil {
 		return nil, err
 	}
+	calls, err := kernelread.Calls(b.r)
+	if err != nil {
+		return nil, err
+	}
 	all := slices.Clone(builtIn)
 	for _, w := range workflows {
 		var asks []string
 		for _, action := range w.Actions {
 			if action.Kind == workflow.ActionAgentRun && filled(action.Prompt) {
-				asks = append(asks, strings.TrimSpace(action.Prompt))
+				asks = append(asks, tiles.RenameText(strings.TrimSpace(action.Prompt), calls.Today))
 			}
 		}
 		if len(asks) > 0 {

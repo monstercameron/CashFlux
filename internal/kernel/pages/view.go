@@ -11,7 +11,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 func (s service) Page(ctx context.Context, slug string) (Page, error) {
@@ -97,10 +99,14 @@ func (s service) List(ctx context.Context) (List, error) {
 		if err != nil {
 			return List{}, err
 		}
+		calls, err := kernelread.Calls(r)
+		if err != nil {
+			return List{}, err
+		}
 		var out List
 		for i, page := range all.Pages {
 			row := Row{
-				Draft: Draft{ID: page.ID, Name: page.Name, Opening: page.Opening, Hidden: page.Hidden},
+				Draft: Draft{ID: page.ID, Name: page.Name, Opening: tiles.RenameText(page.Opening, calls.Today), Hidden: page.Hidden},
 				Slug:  page.Slug, Tiles: len(page.Tiles),
 			}
 			if row.Stamp, err = stampOf(page.CustomPage); err != nil {

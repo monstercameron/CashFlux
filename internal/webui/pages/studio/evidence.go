@@ -60,6 +60,9 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 		add(true, func(ctx context.Context) h.Node { return s.evidence(ctx, part) })
 	}
 	add(len(shown.Doubts) > 0, func(ctx context.Context) h.Node { return s.doubtLine(ctx, shown) })
+	for _, twin := range shown.Twins {
+		add(!s.short, quiet(twinText(ctx, twin, shown.Today)))
+	}
 	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More))))
 	add(len(shown.Missing) > 0, quiet(missingText(ctx, shown)))
 	key, href := linkOf(shown.Link)

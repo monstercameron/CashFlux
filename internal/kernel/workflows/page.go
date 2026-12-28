@@ -97,7 +97,7 @@ func (h household) row(r kernel.Reader, w workflow.Workflow, known names) (OldRo
 	if err != nil {
 		return OldRow{}, err
 	}
-	return OldRow{Draft: h.draft(w, stamp), NextRun: nextRun(w), Clause: clauseOf(w.Condition),
+	return OldRow{Draft: h.draft(w, stamp), NextRun: nextRun(w), Clause: clauseOf(h.calls.Shown(w.Condition)),
 		Problems: known.whyNot(h, w), Saving: workflow.IsPayYourselfFirst(w)}, nil
 }
 
@@ -140,7 +140,7 @@ func (s service) Check(ctx context.Context, draft OldDraft) (Check, error) {
 		w.Trigger = fromToday(w.Trigger, s.k.Today())
 		problems := h.problems(w, known)
 		h.amounts(draft, &problems)
-		return Check{Problems: listed(problems), Clause: clauseOf(w.Condition), FirstDay: nextRun(w)}, nil
+		return Check{Problems: listed(problems), Clause: clauseOf(h.calls.Shown(w.Condition)), FirstDay: nextRun(w)}, nil
 	})
 }
 

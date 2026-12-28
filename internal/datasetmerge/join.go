@@ -271,14 +271,14 @@ func (j *join) meets(n *node, group []*node) (meeting, error) {
 	if err != nil {
 		return another, err
 	}
-	own := essence(n.table, record)
+	own := essence(n.table, j.byMark(n.table, record))
 	if j.kept[k] == "" {
 		if n.table == kernel.History.Table() {
 			if there, err = older(there); err != nil {
 				return another, err
 			}
 		}
-		j.kept[k] = essence(n.table, there)
+		j.kept[k] = essence(n.table, j.byMark(n.table, there))
 	}
 	switch {
 	case own == j.kept[k]:
@@ -299,7 +299,7 @@ func (j *join) meets(n *node, group []*node) (meeting, error) {
 		}
 		return id
 	})
-	if essence(n.table, early) == own {
+	if essence(n.table, j.byMark(n.table, early)) == own {
 		return waits, nil
 	}
 	return another, nil

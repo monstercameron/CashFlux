@@ -5,16 +5,20 @@ package workflows
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -63,6 +67,8 @@ type household struct {
 	rates      currency.Rates
 	// roundsInGoals says that rounding up is on in Goals, so the monthly round-up rests.
 	roundsInGoals bool
+	// calls has what formulas call the records of the household.
+	calls figures.Calls
 }
 
 func readHousehold(r kernel.Reader) (household, error) {
@@ -78,14 +84,36 @@ func readHousehold(r kernel.Reader) (household, error) {
 	if h.categories, err = kernel.ByID(r, kernel.Categories); err != nil {
 		return h, err
 	}
+	if h.calls, err = kernelread.Calls(r); err != nil {
+		return h, err
+	}
 	on, err := rounding.On(r)
 	h.roundsInGoals = on.Goals
 	return h, err
 }
 
+// asTyped returns a stored workflow with the names of today in its formulas, which are the ones that have values.
+func (h household) asTyped(w workflow.Workflow) workflow.Workflow {
+	w.Condition, w.Actions = h.calls.Shown(w.Condition), slices.Clone(w.Actions)
+	for i, action := range w.Actions {
+		w.Actions[i] = h.read(action)
+	}
+	return w
+}
+
+// read returns a stored action with the names of today in its formulas, as people read and type them.
+func (h household) read(a workflow.Action) workflow.Action {
+	a.ResolveCondition = h.calls.Shown(a.ResolveCondition)
+	for _, text := range []*string{&a.Title, &a.Notes, &a.Message, &a.Prompt} {
+		*text = tiles.RenameText(*text, h.calls.Today)
+	}
+	return a
+}
+
 // problems returns what is wrong with a workflow: with the form itself, with the records it refers
 // to, and with the names its formulas use.
 func (h household) problems(w workflow.Workflow, known names) kernel.Problems {
+	w = h.asTyped(w)
 	var problems kernel.Problems
 	for _, issue := range workflow.Issues(w) {
 		p := issueProblems[issue.Code]
@@ -206,6 +234,7 @@ func (a OldAction) record() workflow.Action {
 
 // action shows a stored action.
 func (h household) action(a workflow.Action) OldAction {
+	a = h.read(a)
 	out := OldAction{Kind: a.Kind, Title: a.Title, Notes: a.Notes, ResolveCondition: a.ResolveCondition, Message: a.Message,
 		Tag: a.Tag, Question: a.Prompt, CategoryID: a.CategoryID, Category: h.categories[a.CategoryID].Name}
 	if a.Kind == workflow.ActionTransfer {
@@ -233,7 +262,7 @@ func (h household) amounts(d OldDraft, problems *kernel.Problems) {
 
 func (h household) draft(w workflow.Workflow, stamp kernel.Stamp) OldDraft {
 	d := OldDraft{ID: w.ID, Stamp: stamp, Name: w.Name, Enabled: w.Enabled, Trigger: w.Trigger.Kind,
-		Cadence: w.Trigger.Cadence, Condition: w.Condition}
+		Cadence: w.Trigger.Cadence, Condition: h.calls.Shown(w.Condition)}
 	if w.Trigger.Kind == workflow.TriggerScheduled {
 		d.FirstDay = nextRun(w)
 	}
@@ -269,6 +298,7 @@ type names struct {
 // whyNot returns why a workflow cannot run as it is: what is wrong with it, and the figures in its
 // condition and texts that have no value right now, for example because an exchange rate is missing.
 func (n names) whyNot(h household, w workflow.Workflow) []kernel.Problem {
+	w = h.asTyped(w)
 	problems := h.problems(w, n)
 	report := func(field string, part workflow.Workflow) {
 		for _, name := range workflow.Variables(part) {
@@ -326,7 +356,7 @@ func (n names) check(w workflow.Workflow, problems *kernel.Problems) {
 			case n.transaction[name]:
 				problems.Add(field, ProblemNeedsTransaction)
 			default:
-				problems.Add(field, ProblemUnknown, name)
+				problems.Add(field, ProblemUnknown, figures.Plain(name))
 			}
 		}
 	}

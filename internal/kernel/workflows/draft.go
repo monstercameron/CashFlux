@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -44,7 +45,7 @@ func readDesk(r kernel.Reader, now, today time.Time) (desk, error) {
 // draft shows a workflow in its form.
 func (d desk) draft(w workflow.Workflow) Draft {
 	out := Draft{ID: w.ID, Name: w.Name, On: w.Enabled, Start: startOf(w, d.today)}
-	out.Only, out.Formula = d.words.split(w.Condition)
+	out.Only, out.Formula = d.words.split(d.home.calls.Shown(w.Condition))
 	for _, a := range w.Actions {
 		out.Actions = append(out.Actions, d.home.shown(a))
 	}
@@ -74,6 +75,7 @@ func planOf(w workflow.Workflow, today time.Time) workflow.Trigger {
 
 // shown turns a stored action into one that a page shows.
 func (h household) shown(a workflow.Action) Action {
+	a = h.read(a)
 	out := Action{Kind: a.Kind}
 	switch a.Kind {
 	case workflow.ActionCreateTask:
@@ -197,7 +199,7 @@ func (d desk) doneWhen(field, condition string, problems *kernel.Problems) {
 		case d.known.transaction[name]:
 			problems.Add(field, ProblemNeedsTransaction)
 		default:
-			problems.Add(field, ProblemUnknown, name)
+			problems.Add(field, ProblemUnknown, figures.Plain(name))
 		}
 	}
 }

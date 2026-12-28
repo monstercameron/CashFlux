@@ -84,7 +84,7 @@ func problemOf(err error) (*kernel.Problem, int, int) {
 	}
 	out := &kernel.Problem{Field: "formula", Code: codes[p.Reason]}
 	if p.Reason == figures.Unknown {
-		out.Args = []any{p.Name}
+		out.Args = []any{figures.Plain(p.Name)}
 	}
 	return out, p.Start, p.End
 }
@@ -143,7 +143,7 @@ func (m *moment) label(source string) Label {
 	}
 	about, ok := m.builtIn[name]
 	if !ok {
-		return Label{Text: name}
+		return Label{Text: figures.Rename(name, figures.Plain)}
 	}
 	return builtInLabel(about, "")
 }

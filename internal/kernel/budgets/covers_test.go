@@ -9,6 +9,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
@@ -59,6 +61,24 @@ func TestCoverFormulasSeeABudgetAsItsPageDoes(t *testing.T) {
 			if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
 				t.Errorf("Undo is not exact: %v", err)
 			}
+		})
+	}
+}
+
+// A formula that names a budget for good works with whatever that budget is called today, and does nothing without it.
+func TestCoverFormulasStayWithTheirBudget(t *testing.T) {
+	for id, want := range map[string]int64{"fun-budget": 10000, "gone": 0} {
+		t.Run(id, func(t *testing.T) {
+			f, api := household(t)
+			b := stored(t, f, "dining-budget")
+			name := figures.RecordsOf(engineenv.Data{Budgets: []domain.Budget{{ID: id, Name: "Earlier"}}})[0].Kept("limit")
+			b.RecurringCover = &domain.RecurringCover{AmountFormula: name, Sources: []domain.CoverShare{{BudgetID: "groceries-budget", Weight: 1}}}
+			kerneltest.Seed(t, f, kernel.Budgets, b)
+			receipt, err := api.ApplyStandingCovers(t.Context())
+			if err != nil || (len(receipt.Notices) == 0) != (want > 0) {
+				t.Fatalf("got %+v, %v", receipt.Notices, err)
+			}
+			check(t, limits(t, f, time.February), map[string]int64{"groceries-budget": 40000 - want, "dining-budget": 20000 + want, "fun-budget": 10000})
 		})
 	}
 }

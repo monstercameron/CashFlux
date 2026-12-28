@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/taskresolve"
@@ -135,6 +136,7 @@ type happened struct {
 	tx    *kernel.Tx
 	added []domain.Transaction
 	data  *txncontext.Dataset
+	calls figures.Calls
 	known bool
 }
 
@@ -178,8 +180,12 @@ func (h *happened) holds(condition string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		if h.calls, err = kernelread.Calls(h.tx); err != nil {
+			return false, err
+		}
 		h.data = &data
 	}
+	condition = h.calls.Shown(condition)
 	if !aboutTransaction {
 		ok, err := workflow.Eval(condition, workflow.Context{Vars: h.data.Vars})
 		return ok && err == nil, nil

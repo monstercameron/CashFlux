@@ -36,6 +36,7 @@ type moment struct {
 	decimals int
 
 	source       *figures.Source // nil before somebody asks for a figure
+	calls        figures.Calls   // what formulas call the records of the household
 	worked       map[figures.Window]*figures.Household
 	used         map[string][]Use // filled in by uses
 	allLines     *lookback.Book
@@ -64,10 +65,7 @@ func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
-	m.own = make(map[string]kernelread.OwnFigure, len(own))
-	for _, figure := range own {
-		m.own[figure.Name] = figure
-	}
+	m.know(own)
 	return m, nil
 }
 
@@ -123,11 +121,18 @@ func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment,
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
+	m.know(own)
+	return m, nil
+}
+
+// know takes in the figures of the household's own and what formulas call its records, and reads the tiles with those names.
+func (m *moment) know(own []kernelread.OwnFigure) {
 	m.own = make(map[string]kernelread.OwnFigure, len(own))
 	for _, figure := range own {
 		m.own[figure.Name] = figure
 	}
-	return m, nil
+	m.calls = figures.NewCalls(figures.RecordsOf(m.records.Data))
+	m.made.ReadAs(m.calls.Shown)
 }
 
 // flowExprs returns all formula expressions evaluated by a Figure or OfFigure-chart tile, or nil

@@ -4,6 +4,7 @@ package engineenv
 
 import (
 	"cmp"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -22,13 +23,13 @@ type GoalVarBase struct {
 	Prefix string // e.g. "goal_emergency_"
 }
 
-// GoalVarBases returns one entry per named goal, in stable order, with same-name goals
+// GoalVarBases returns one entry per named goal, the oldest first, with same-name goals
 // disambiguated by a numeric suffix. Goals whose name yields no slug are skipped. An
 // explicit VarName wins over the display name (stable across renames).
 func GoalVarBases(goals []domain.Goal) []GoalVarBase {
 	named := names{}
 	out := make([]GoalVarBase, 0, len(goals))
-	for _, g := range goals {
+	for _, g := range byAge(goals, func(g domain.Goal) (time.Time, string) { return g.CreatedAt, g.ID }) {
 		slug := named.next(cmp.Or(g.VarName, g.Name))
 		if slug == "" {
 			continue

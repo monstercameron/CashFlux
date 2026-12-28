@@ -112,19 +112,22 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	if err := configured(r, &data, p.PayCycleAnchor); err != nil {
 		return out, nil, nil, err
 	}
-	for _, group := range groups {
-		data.Groups = append(data.Groups, engineenv.AccountGroupDef{Name: group.Name, VarName: group.VarName, AccountIDs: group.AccountIDs})
-	}
-	for _, event := range events {
-		data.Events = append(data.Events, engineenv.EventDef{Name: event.Name, TxnIDs: tagged(out.Links, event.ID)})
-	}
+	data.Groups = groupsOf(groups)
+	data.Events = eventsOf(events, func(id string) []string { return tagged(out.Links, id) })
 	data.Ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(data.Transactions, now, out.Links), data.Accounts)
 	out.Data = data
 	if err := kernel.Turn(r); err != nil {
 		return out, nil, nil, err
 	}
 	builtIn := figures.Described(data)
+	calls := figures.NewCalls(figures.RecordsOf(data))
+	for i, m := range data.Molecules {
+		out.Data.Molecules[i].Formula = calls.Shown(m.Formula)
+	}
 	own, err := OwnFigures(r, builtIn)
+	for i := range own {
+		own[i].Formula = calls.Shown(own[i].Formula)
+	}
 	for _, figure := range own {
 		out.Own = append(out.Own, figures.Definition{Name: figure.Name, Formula: figure.Formula})
 	}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
@@ -174,8 +175,41 @@ func (m *moment) tile(t tiles.Tile, view View) (Shown, error) {
 		out.Waiting = false
 		out.Trouble = &Trouble{Kind: BadFormula, ID: t.ID, Title: t.Title, Problem: &kernel.Problem{Code: ProblemChoose}}
 	}
-	out.Doubts = doubtsOf(t)
+	out.Doubts, out.Twins = doubtsOf(t), m.twins(usedIn(t))
 	return out, err
+}
+
+// twins returns the records that some formulas are about, also through figures of the household's own, and that another
+// one of their kind is called like.
+func (m *moment) twins(formulas []string) []Twin {
+	var out []Twin
+	seen := map[string]bool{}
+	var look func(formula string)
+	look = func(formula string) {
+		for _, name := range names(formula) {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if own, ok := m.own[name]; ok {
+				look(own.Formula)
+				continue
+			}
+			record, _, ok := m.calls.Record(name)
+			if whole := record.Word + " " + record.ID; ok && record.Alike > 1 && !seen[whole] {
+				seen[whole] = true
+				twin := Twin{Name: record.Name}
+				if !record.Made.IsZero() {
+					twin.Made = dateutil.CalendarDayUTC(record.Made.In(m.now.Location())) // moment: when it was added
+				}
+				out = append(out, twin)
+			}
+		}
+	}
+	for _, formula := range formulas {
+		look(formula)
+	}
+	return out
 }
 
 func doubtsOf(t tiles.Tile) []Doubt {

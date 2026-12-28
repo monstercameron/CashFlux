@@ -24,6 +24,7 @@ type PoolDef struct {
 // subtotal as group_<slug>_total. Same shape as PoolDef; separate type so the two
 // variable families stay independent.
 type AccountGroupDef struct {
+	ID         string
 	Name       string
 	VarName    string
 	AccountIDs []string

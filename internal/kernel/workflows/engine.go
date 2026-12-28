@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -291,6 +292,10 @@ func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error)
 	if err := e.settle(); err != nil {
 		return run, err
 	}
+	w, err := e.spoken(w)
+	if err != nil {
+		return run, unread(err)
+	}
 	txn, err := e.current(at.transaction)
 	if err != nil {
 		return run, unread(err)
@@ -325,6 +330,19 @@ func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error)
 		}
 	}
 	return run, nil
+}
+
+// spoken returns a workflow with the names that have values today. One without a name that belongs to a record does not
+// wait for the household.
+func (e *engine) spoken(w workflow.Workflow) (workflow.Workflow, error) {
+	if !slices.ContainsFunc(workflow.Variables(w), figures.Marked) {
+		return w, nil
+	}
+	h, err := e.household()
+	if err != nil {
+		return w, err
+	}
+	return h.asTyped(w), nil
 }
 
 // act does one action of a run. Its texts have the figures of this moment. moves are the marks of the transfers that

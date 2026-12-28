@@ -19,6 +19,8 @@ type Set struct {
 	// whole answers for the names in ofWhole, nil when there are none.
 	whole   *Set
 	ofWhole map[string]bool
+	// calls knows the names that belong to one record for good.
+	calls Calls
 }
 
 // unread are figures that are read from the records when somebody asks for a value, each together with
@@ -124,6 +126,7 @@ type gap struct {
 // Lacks returns the currencies without an exchange rate that a figure has no value for. It has none
 // when there is another reason.
 func (s *Set) Lacks(name string) []string {
+	name = s.calls.Today(name)
 	if s.ofWhole[name] {
 		return s.whole.Lacks(name)
 	}
@@ -132,6 +135,7 @@ func (s *Set) Lacks(name string) []string {
 
 // Unit returns what a figure counts.
 func (s *Set) Unit(name string) (Unit, error) {
+	name = s.calls.Today(name)
 	if s.ofWhole[name] {
 		return s.whole.Unit(name)
 	}
@@ -162,6 +166,7 @@ func (s *Set) Unit(name string) (Unit, error) {
 
 // Value returns a figure's value.
 func (s *Set) Value(name string) (Value, error) {
+	name = s.calls.Today(name)
 	if s.ofWhole[name] {
 		return s.whole.Value(name)
 	}
@@ -190,6 +195,7 @@ func (s *Set) Value(name string) (Value, error) {
 
 // Definition returns the formula of a figure, and false for one that is read from the records.
 func (s *Set) Definition(name string) (Formula, bool) {
+	name = s.calls.Today(name)
 	if s.ofWhole[name] {
 		return s.whole.Definition(name)
 	}

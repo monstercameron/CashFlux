@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
 )
 
@@ -26,7 +27,9 @@ import (
 // surface of names (kernelread.Conditions); each evaluation layers a budget's own context on
 // top of it (via engineenv.BudgetVars + Merge).
 type Context struct {
-	Base           map[string]float64
+	Base map[string]float64
+	// Calls turns the names in a saved formula, which belong to one record for good, into those of Base.
+	Calls          figures.Calls
 	Txns           budgeting.NettedLedger
 	Accounts       []domain.Account
 	Rates          currency.Rates
@@ -58,7 +61,7 @@ func (c Context) ViewInput() budgeting.ViewInput {
 // returns (0, nil). Errors from the budget evaluation or the formula are returned so
 // the caller can surface them.
 func (c Context) EvalInBudget(expr string, b domain.Budget) (float64, error) {
-	expr = strings.TrimSpace(expr)
+	expr = strings.TrimSpace(c.Calls.Shown(expr))
 	if expr == "" {
 		return 0, nil
 	}

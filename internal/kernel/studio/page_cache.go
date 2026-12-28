@@ -239,7 +239,7 @@ func cloneSteps(in []StepShown) []StepShown {
 func cloneShown(s Shown) Shown {
 	s.Missing = slices.Clone(s.Missing)
 	s.Trouble = cloneTrouble(s.Trouble)
-	s.Doubts = slices.Clone(s.Doubts)
+	s.Doubts, s.Twins = slices.Clone(s.Doubts), slices.Clone(s.Twins)
 	s.Lines = cloneLines(s.Lines)
 	s.Rows = cloneRows(s.Rows)
 	s.Points = clonePoints(s.Points)

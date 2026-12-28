@@ -191,7 +191,8 @@ func FlexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan,
 }
 
 // Conditions returns everything a condition may refer to at now, apart from a transaction's own
-// names, which txncontext.New adds. They are the names Figures knows, with the same values.
+// names, which txncontext.New adds. They are the names Figures knows, with the same values. A saved condition may have
+// names that belong to one record for good, which Calls turns into these.
 func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 	var none txncontext.Dataset
 	records, err := Records(r, now)

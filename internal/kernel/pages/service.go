@@ -11,9 +11,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
 	"github.com/monstercameron/CashFlux/internal/pages"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 // The longest name and first sentence, in characters.
@@ -51,7 +54,13 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err := check(tx, page, domain.CustomPage{}, stored); err != nil {
 			return err
 		}
-		return kernel.Create(tx, kernel.CustomPages, page, func(p *domain.CustomPage) { p.Slug, p.Order, p.CreatedAt = "", 0, time.Time{} })
+		calls, err := kernelread.Calls(tx)
+		if err != nil {
+			return err
+		}
+		return kernel.Create(tx, kernel.CustomPages, page, func(p *domain.CustomPage) {
+			p.Slug, p.Order, p.CreatedAt, p.Opening = "", 0, time.Time{}, tiles.RenameText(p.Opening, calls.Today)
+		})
 	})
 }
 
@@ -69,7 +78,14 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 			return fmt.Errorf("pages: page %q: %w", edit.ID, kernel.ErrConflict)
 		}
 		page, stored := before, records(all)
-		page.Name, page.Opening, page.Hidden = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.Opening), edit.Hidden
+		calls, err := kernelread.Calls(tx)
+		if err != nil {
+			return err
+		}
+		page.Name, page.Hidden = strings.TrimSpace(edit.Name), edit.Hidden
+		if typed := strings.TrimSpace(edit.Opening); typed != tiles.RenameText(before.Opening, calls.Today) {
+			page.Opening = typed
+		}
 		if err := check(tx, page, before, stored); err != nil {
 			return err
 		}
@@ -236,7 +252,7 @@ func check(tx *kernel.Tx, page, before domain.CustomPage, stored []domain.Custom
 			return err
 		}
 		for _, formula := range wrong {
-			problems.Add("opening", ProblemOpening, formula)
+			problems.Add("opening", ProblemOpening, figures.Rename(formula, figures.Plain))
 		}
 	}
 	return problems.Err()

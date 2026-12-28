@@ -8447,6 +8447,8 @@
 		"web.studio.time.page": "Como en la página",
 		"web.studio.time.year": "Este año",
 		"web.studio.title": "Estudio",
+		"web.studio.twin": "Hay más de un «{name}». Este recuadro trata solo de uno de ellos.",
+		"web.studio.twin.day": "Hay más de un «{name}». Este recuadro trata del que se añadió {day}.",
 		"web.studio.use.figure": "Una cifra",
 		"web.studio.use.page": "La primera frase de una página",
 		"web.studio.use.tile": "Un recuadro",

@@ -38,6 +38,8 @@ type Source struct {
 	// ofWhole their names.
 	whole   *Source
 	ofWhole map[string]bool
+	// calls has what formulas call the records of the whole household.
+	calls Calls
 }
 
 // Open makes records ready. A currency without an exchange rate is no error: what it has a part in names
@@ -47,7 +49,8 @@ func Open(r Records) (*Source, error) {
 		r.Data.Rates.Base = "USD"
 	}
 	r.Data.Molecules = nil
-	s := &Source{records: r, about: describe(r.Data), builtIn: map[string]About{}, defined: map[string]bool{}, decimals: r.Data.Rates.TwoDecimals.Decimals(r.Data.Rates.Base)}
+	s := &Source{records: r, about: describe(r.Data), builtIn: map[string]About{}, defined: map[string]bool{}, calls: NewCalls(RecordsOf(r.Data)),
+		decimals: r.Data.Rates.TwoDecimals.Decimals(r.Data.Rates.Base)}
 	for _, a := range s.about {
 		s.builtIn[a.Name] = a
 	}
@@ -71,7 +74,7 @@ func OpenFor(r Records, memberID string) (*Source, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.whole, s.ofWhole = whole, map[string]bool{}
+	s.whole, s.ofWhole, s.calls = whole, map[string]bool{}, whole.calls
 	for name, about := range whole.builtIn {
 		if (about.Of != "" && about.Subject != OfFields || everydayFigure(about, r.Data)) && !r.defines(name) {
 			s.builtIn[name], s.ofWhole[name] = about, true
@@ -96,6 +99,7 @@ func (s *Source) In(w Window) (*Household, error) {
 		return nil, err
 	}
 	out := &Household{Set: newSet(values, s.definitions), BuiltIn: s.builtIn, Decimals: s.decimals}
+	out.calls = s.calls
 	s.withoutBefore(w, out)
 	if s.whole != nil {
 		whole, err := s.whole.In(w)
@@ -126,7 +130,7 @@ func (s *Source) In(w Window) (*Household, error) {
 		others := s.groups.about[engineenv.Rest]
 		out.unread.read[engineenv.Rest] = func() {
 			out.take(others, s.reads(int(engineenv.Rest), w, at))
-			own := &Set{values: out.values, missing: out.missing, definitions: out.definitions, formulas: out.formulas, unread: out.unread}
+			own := &Set{values: out.values, missing: out.missing, definitions: out.definitions, formulas: out.formulas, unread: out.unread, calls: out.calls}
 			if interest, err := own.Value(interestTotal); err == nil {
 				out.values[interestTotal] = interest
 			}

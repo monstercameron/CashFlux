@@ -79,6 +79,9 @@ type Shown struct {
 	// Doubts are what a saved tile of an earlier version may show otherwise than before. They are for the
 	// household to look at: once somebody saves the tile, with or without a change, there are none.
 	Doubts []Doubt
+	// Twins are the records in its formulas that share their name with another one of their kind, so that it can say which
+	// of them it is about.
+	Twins []Twin
 
 	Lines  []LineShown
 	Rows   []Row
@@ -92,6 +95,12 @@ type Shown struct {
 	Parts  []Shown
 	// Steps says what came out of each step, in the order of the draft, for the form.
 	Steps []StepShown
+}
+
+// Twin is a record that is called the same as another one. Made is the day it was added, or zero when nobody knows.
+type Twin struct {
+	Name string
+	Made time.Time
 }
 
 // LineShown is one figure of a tile.

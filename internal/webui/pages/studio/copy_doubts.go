@@ -24,4 +24,6 @@ var doubtCopy = map[string]string{
 	"web.studio.doubt.account.was":   "It was only about “{was}”. It counts every account now.",
 	"web.studio.doubt.setting":       "It had a setting that tiles do not have. It does without it now.",
 	"web.studio.doubt.setting.was":   "It had the setting “{was}”, which tiles do not have. It does without it now.",
+	"web.studio.twin":                "There is more than one “{name}”. This tile is about only one of them.",
+	"web.studio.twin.day":            "There is more than one “{name}”. This tile is about the one that was added {day}.",
 }

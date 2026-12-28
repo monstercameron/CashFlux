@@ -4,6 +4,7 @@ package engineenv
 
 import (
 	"cmp"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -15,7 +16,9 @@ import (
 // expose each event as a set of named variables (TX10). TxnIDs are the ids of the
 // transactions mapped to the event.
 type EventDef struct {
+	ID      string
 	Name    string
+	Created time.Time
 	VarName string
 	TxnIDs  []string
 }
@@ -30,13 +33,13 @@ type EventVarBase struct {
 	Prefix string // e.g. "event_portugal_trip_"
 }
 
-// EventVarBases returns one entry per event, in stable order, with same-name
+// EventVarBases returns one entry per event, the oldest first, with same-name
 // events disambiguated by a numeric suffix. An explicit VarName wins over the
 // display name.
 func EventVarBases(events []EventDef) []EventVarBase {
 	named := names{}
 	out := make([]EventVarBase, 0, len(events))
-	for _, e := range events {
+	for _, e := range byAge(events, func(e EventDef) (time.Time, string) { return e.Created, e.ID }) {
 		slug := named.next(cmp.Or(e.VarName, e.Name))
 		if slug == "" {
 			continue

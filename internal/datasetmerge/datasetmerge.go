@@ -191,9 +191,14 @@ func (j *join) document(report *Report) ([]byte, error) {
 		for i, record := range all {
 			all[i] = j.there[key{k.table, idOf(k.table, record)}] // with its progress
 		}
-		count := counts[k.table]
-		count.TargetOnly = len(all) - count.Identical
-		all = append(all, added[k.table]...)
+		counts[k.table].TargetOnly = len(all) - counts[k.table].Identical
+		records[k.table] = append(all, added[k.table]...)
+	}
+	if err := j.settleNames(records); err != nil {
+		return nil, err
+	}
+	for _, k := range kinds {
+		all, count := records[k.table], counts[k.table]
 		if count.Total = len(all); count.Total == 0 {
 			continue
 		}

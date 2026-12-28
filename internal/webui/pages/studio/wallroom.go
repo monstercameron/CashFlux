@@ -22,7 +22,7 @@ const (
 // shownRoom is what a tile will take that is already known and is not drawn yet, for the kinds whose content says so.
 // The zero room is that of its kind. also says that it names the pages it stands on.
 func shownRoom(shown studio.Shown, also bool) design.TileRoom {
-	if shown.Trouble != nil || shown.Empty || len(shown.Parts) > 0 || shown.Button != nil || len(shown.Doubts) > 0 || len(shown.Missing) > 0 {
+	if shown.Trouble != nil || shown.Empty || len(shown.Parts) > 0 || shown.Button != nil || len(shown.Doubts) > 0 || len(shown.Twins) > 0 || len(shown.Missing) > 0 {
 		return design.TileRoom{}
 	}
 	var room design.TileRoom

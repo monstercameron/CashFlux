@@ -542,6 +542,9 @@ Trouble*Trouble
 // Doubts are what a saved tile of an earlier version may show otherwise than before. They are for the
 // household to look at: once somebody saves the tile, with or without a change, there are none.
 Doubts[]Doubt
+// Twins are the records in its formulas that share their name with another one of their kind, so that it can say which
+// of them it is about.
+Twins[]Twin
 
 Lines[]LineShown
 Rows[]Row
@@ -654,6 +657,10 @@ Currencies[]string
 Problem*kernel.Problem
 }
 type TroubleKind string
+type Twin struct {
+Namestring
+Madetime.Time
+}
 type Use struct {
 KindUseKind
 ID, Titlestring

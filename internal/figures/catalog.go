@@ -165,39 +165,16 @@ func describe(d engineenv.Data) []About {
 		}
 	}
 	flex := d.HouseholdMethod == budgeting.MethodFlex
-	record := func(subject Subject, kindOfRecord, prefix, of string, fields map[string]kind) {
-		for field, k := range fields {
-			idle := kindOfRecord == "budget" && flex || kindOfRecord == everyday && !flex
-			out = append(out, About{Name: prefix + field, Unit: k.unit, Shown: k.shown, Subject: subject, Meaning: kindOfRecord + "." + field, Of: of, Idle: idle})
+	for _, r := range RecordsOf(d) {
+		family := families[r.Word]
+		for field, k := range family.fields {
+			out = append(out, About{Name: r.Prefix + field, Unit: k.unit, Shown: k.shown, Subject: family.subject,
+				Meaning: r.Word + "." + field, Of: r.Title(), Idle: r.Word == "budget" && flex})
 		}
 	}
-	for _, base := range engineenv.AccountVarBases(d.Accounts) {
-		record(OfAccounts, "account", base.Prefix, base.Account.Name, accountFields)
-	}
-	for _, base := range engineenv.GroupVarBases(d.Groups) {
-		record(OfAccounts, "group", base.Prefix, base.Group.Name, groupFields)
-	}
-	for _, base := range engineenv.PoolVarBases(d.Pools) {
-		record(OfAccounts, "pool", base.Prefix, base.Pool.Name, poolFields)
-	}
-	for _, base := range engineenv.BudgetVarBases(d.Budgets) {
-		record(OfBudgets, "budget", base.Prefix, base.Budget.Name, budgetFields)
-	}
-	record(OfBudgets, everyday, engineenv.EverydayVarPrefix, "", budgetFields)
-	for _, base := range engineenv.GoalVarBases(d.Goals) {
-		record(OfGoals, "goal", base.Prefix, base.Goal.Name, goalFields)
-	}
-	for _, base := range engineenv.DebtVarBases(d.Accounts) {
-		record(OfDebts, "debt", base.Prefix, base.Account.Name, debtFields)
-	}
-	for _, base := range engineenv.EventVarBases(d.Events) {
-		record(OfEvents, "event", base.Prefix, base.Event.Name, eventFields)
-	}
-	for _, base := range engineenv.PlanVarBases(d.Plans) {
-		record(OfPlans, "plan", base.Prefix, base.Plan.Name, planFields)
-	}
-	for _, base := range engineenv.RecurringVarBases(d.Recurring) {
-		record(OfPayments, "recurring", base.Prefix, base.Recurring.Label, recurringFields)
+	for field, k := range budgetFields {
+		out = append(out, About{Name: engineenv.EverydayVarPrefix + field, Unit: k.unit, Shown: k.shown, Subject: OfBudgets,
+			Meaning: everyday + "." + field, Idle: !flex})
 	}
 	for _, def := range d.CustomDefs {
 		if name := engineenv.CustomFieldVar(def); name != "" {

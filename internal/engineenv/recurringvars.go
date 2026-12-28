@@ -4,6 +4,7 @@ package engineenv
 
 import (
 	"errors"
+	"time"
 
 	recurringview "github.com/monstercameron/CashFlux/internal/budgetview/recurring"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -31,12 +32,12 @@ type RecurringVarBase struct {
 	Prefix    string
 }
 
-// RecurringVarBases returns one entry per flow, in stable order, same-name flows
+// RecurringVarBases returns one entry per flow, the oldest first, same-name flows
 // disambiguated with a numeric suffix.
 func RecurringVarBases(recs []domain.Recurring) []RecurringVarBase {
 	named := names{}
 	out := make([]RecurringVarBase, 0, len(recs))
-	for _, r := range recs {
+	for _, r := range byAge(recs, func(r domain.Recurring) (time.Time, string) { return r.CreatedAt, r.ID }) {
 		slug := named.next(r.Label)
 		if slug == "" {
 			continue

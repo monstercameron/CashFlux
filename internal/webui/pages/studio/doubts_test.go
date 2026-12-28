@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
@@ -111,5 +112,27 @@ func TestAViewerIsNotSentToAddARate(t *testing.T) {
 		if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)) > 0; got != on.offered {
 			t.Errorf("%s: a link to the rates: %t, want %t", name, got, on.offered)
 		}
+	}
+}
+
+// twinned shows a tile about one of two goals with one name, and about one of two budgets of which nobody knows when it was
+// added.
+type twinned struct{ studio.API }
+
+func (u twinned) Preview(ctx context.Context, draft studio.Draft, view studio.View) (studio.Shown, error) {
+	out, err := u.API.Preview(ctx, draft, view)
+	out.Twins = []studio.Twin{{Name: "Trip", Made: time.Date(2020, 3, 4, 0, 0, 0, 0, time.UTC)}, {Name: "Food"}}
+	return out, err
+}
+
+// A tile about one of two records with one name says which one.
+func TestATileSaysWhichOfTwoItIsAbout(t *testing.T) {
+	const said = "There is more than one “Trip”. This tile is about the one that was added "
+	s := open(t, twinned{page.Example()}, "/studio?edit=large")
+	s.WaitFor("the note in the form", has(s, said))
+	text := s.Text()
+	_, after, _ := strings.Cut(text, said)
+	if !strings.Contains(after[:min(len(after), 40)], "2020") || !strings.Contains(text, "There is more than one “Food”. This tile is about only one of them.") {
+		t.Errorf("the page says %q", text)
 	}
 }
