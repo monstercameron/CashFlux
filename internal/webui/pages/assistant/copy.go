@@ -89,6 +89,7 @@ var pageText = map[string]string{
 	"web.assistant.needs.decide":   "Decide",
 	"web.assistant.unknown.ask":    "Ask {service}",
 	"web.assistant.setup":          "Set up an AI service",
+	"web.assistant.about.gone":     "What this link asks about is not here, or not any more. You can still ask anything.",
 	"web.assistant.offline":        "You are offline. I can still answer questions about balances, spending, bills, budgets and goals.",
 	"web.assistant.reason.setup":   "AI is off, or no AI service is set up. Nothing was sent.",
 	"web.assistant.reason.offline": "You are offline.",

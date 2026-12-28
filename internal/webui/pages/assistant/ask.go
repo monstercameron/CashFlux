@@ -69,7 +69,9 @@ func (p *page) ask(ctx context.Context, text string) bool {
 	if means := p.means.Peek(); means != nil && said(ctx, *means, p.start.Peek().Today) == text {
 		q.Means = means
 	}
-	q.About, q.AboutID, _ = strings.Cut(p.rc.PeekQuery(aboutKey), ":")
+	if p.starter == nil || p.starter.Err(rx.Untracked()) == nil { // else the page said that it is not here
+		q.About, q.AboutID, _ = strings.Cut(p.rc.PeekQuery(aboutKey), ":")
+	}
 	var asked assistant.Asked
 	p.asking.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {

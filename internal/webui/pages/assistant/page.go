@@ -11,6 +11,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"sync"
 
@@ -201,7 +202,11 @@ func (p *page) tabs(ctx context.Context) *widgets.TabsOpts {
 			{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: func(ctx context.Context) h.Node {
 				return h.Fragment(
 					h.If(starterError, func(ctx context.Context) h.Node {
-						return design.LoadFailed(ctx, p.starter.Err(rx.Untracked()), p.starter.Reload)
+						err := p.starter.Err(rx.Untracked())
+						if errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kernel.ErrInvalid) { // trying again changes nothing
+							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.assistant.about.gone")})
+						}
+						return design.LoadFailed(ctx, err, p.starter.Reload)
 					}),
 					h.If(findingsError, func(ctx context.Context) h.Node {
 						return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)

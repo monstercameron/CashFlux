@@ -1394,6 +1394,7 @@
 		"web.assistant.of.transactions": "Movimientos",
 		"web.assistant.of.worth": "Patrimonio",
 		"web.assistant.off": "Desactivado",
+		"web.assistant.about.gone": "Lo que pide este enlace no está aquí, o ya no está. Puedes preguntar cualquier otra cosa.",
 		"web.assistant.offline": "No tienes conexión. Aun así puedo responder preguntas sobre saldos, gastos, facturas, presupuestos y metas.",
 		"web.assistant.on": "{day}",
 		"web.assistant.often.daily": "Cada día",
