@@ -284,19 +284,23 @@ func (e *engine) keep(run workflow.Run) error {
 func isFailed(effect workflow.Effect) bool { return effect.State == workflow.EffectFailed }
 
 // perform does what a workflow does on an occasion, one action after the other, so that each sees what the ones before
-// it did. The condition is judged once, before the first. When one action cannot be done, none of them is. Trying a
-// workflow is the same work, rehearsed.
+// it did. The condition is judged once, before the first, and of a transaction that another workflow has changed by then
+// as that one left it. When one action cannot be done, none of them is. Trying a workflow is the same work, rehearsed.
 func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error) {
 	run := begin(w, at, e.now)
 	if err := e.settle(); err != nil {
 		return run, err
 	}
-	ctx, err := e.facts.context(w, at.transaction)
+	txn, err := e.current(at.transaction)
+	if err != nil {
+		return run, unread(err)
+	}
+	ctx, err := e.facts.context(w, txn)
 	if err != nil {
 		return run, unread(err)
 	}
 	if run.Effects, run.Matched, err = workflow.Plan(w, ctx); err != nil {
-		return run, whyBroken(w, at.transaction, ctx, err)
+		return run, whyBroken(w, txn, ctx, err)
 	}
 	if !run.Matched {
 		return run, nil

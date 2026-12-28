@@ -158,6 +158,7 @@ func (e *engine) changeTransaction(effect *workflow.Effect) error {
 		return nil
 	}
 	changed.MoneyBack = back
+	e.booked = true
 	return kernel.Put(e.tx, kernel.Transactions, changed)
 }
 
