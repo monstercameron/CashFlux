@@ -193,7 +193,7 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 		seen = milestones.Renew(seen, reached, goalNames(in.Goals))
 		var wins []Win
 		for _, m := range milestones.Detect(reached) {
-			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: !slices.Contains(seen, m.Key)}
+			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: milestones.IsNew(m, seen, in.Rates)}
 			if m.Kind == NetWorthReached {
 				win.Amount = money.New(m.Value, in.Rates.Base)
 			} else {

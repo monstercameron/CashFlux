@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 )
 
@@ -81,4 +82,25 @@ func TestEveryStreakIsAWinOfItsOwn(t *testing.T) {
 	u.wantNew("three days after it", kind, "unspent:2026-04-20:3")
 	on(27)
 	u.wantNew("a week after it", kind, "unspent:2026-04-20:7")
+}
+
+// A win of net worth is a step that was not reached before. A loss is none, and neither is another main currency. Who
+// starts with savings gets the highest step only.
+func TestALossIsNoWin(t *testing.T) {
+	u := newUndoing(t)
+	kind := string(notifications.NetWorthReached)
+	u.wantNew("with $5,000.00", kind)
+	u.account("s", "Savings", domain.TypeSavings, 21_000_00)
+	u.wantNew("with $26,000.00", kind, "worth:USD:2500000")
+	roof := u.spend("roof", "c-food", 11_000_00)
+	u.wantNew("after a loss", kind)
+	u.done(u.h.Kernel.Undo(u.ctx, roof))
+	u.wantNew("after its Undo", kind)
+	u.account("more", "More savings", domain.TypeSavings, 30_000_00)
+	u.wantNew("with $56,000.00", kind, "worth:USD:5000000")
+	draft := settings.BaseDraft{Code: "EUR", Worth: "1.25"}
+	seen, err := u.h.Settings.PreviewBase(u.ctx, draft)
+	u.ok(err)
+	u.done(u.h.Settings.SetBase(u.ctx, draft, seen.Stamp))
+	u.wantNew("in euros", kind)
 }
