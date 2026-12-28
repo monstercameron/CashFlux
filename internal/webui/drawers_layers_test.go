@@ -25,6 +25,8 @@ type layer struct {
 	with func(*store.Dataset)
 	// page says that it is a view of the page itself and lies over nothing.
 	page bool
+	// steady says that a line stays where it stands while somebody works through the list. Nothing else may differ.
+	steady bool
 }
 
 // statement fills in what a statement says, unless somebody has done that before.
@@ -57,7 +59,7 @@ var layers = map[string][]layer{
 	},
 	"accounts": {
 		{address: "/accounts?open=chk"}, {address: "/accounts?open=mc"}, {address: "/accounts?open=new"}, {address: "/accounts?edit=chk"}, {address: "/accounts?edit=car"}, {address: "/accounts?confirm=chk"},
-		{address: "/accounts?open=confirm"}, {address: "/accounts?confirm=mc"}, {address: "/accounts?attach=chk"}, {address: "/accounts?open=transfer"}, {address: "/accounts?open=transfer&account=chk&to=visa&amount=100"},
+		{address: "/accounts?open=confirm", steady: true}, {address: "/accounts?confirm=mc"}, {address: "/accounts?attach=chk"}, {address: "/accounts?open=transfer"}, {address: "/accounts?open=transfer&account=chk&to=visa&amount=100"},
 		{address: "/accounts?open=groups"}, {address: "/accounts?open=groups&group=new"}, {address: "/accounts?open=groups&group=ag1"}, {address: "/accounts?open=banks"}, {address: "/accounts?open=banks&bank=bank1"},
 		{address: "/accounts?open=spare"}, {address: "/accounts?open=spare&rule=new"}, {address: "/accounts?match=chk", alone: true},
 		{address: "/accounts?match=chk", alone: true, steps: []func(*livedScreen){statement("2026-03-18", "10,700.00")}},

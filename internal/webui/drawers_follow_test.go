@@ -391,7 +391,7 @@ func TestEveryDrawerSaysWhatTheBooksSayNow(t *testing.T) {
 					for _, one := range open {
 						one.screen.settle()
 						fresh := one.open(t, one.books)
-						if was, want := one.screen.said()+one.screen.holds(), fresh.said()+fresh.holds(); was != want {
+						if was, want := one.screen.said()+one.screen.holds(), fresh.said()+fresh.holds(); was != want && !(one.steady && sameSet(was, want)) {
 							t.Errorf("%s, open while %s changed:\n%s", one, what.name, differs(was, want))
 							one.screen = fresh
 						}
@@ -400,6 +400,11 @@ func TestEveryDrawerSaysWhatTheBooksSayNow(t *testing.T) {
 			})
 		}
 	}
+}
+
+// sameSet reports that two screens say the same lines, each as often, in whatever order.
+func sameSet(a, b string) bool {
+	return slices.Equal(slices.Sorted(strings.SplitSeq(a, "\n")), slices.Sorted(strings.SplitSeq(b, "\n")))
 }
 
 // typed is what a person enters in the test.
