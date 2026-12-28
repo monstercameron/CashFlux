@@ -503,12 +503,9 @@ func focusDrawerFallback(drawer *h.ElRef, stillLost func() bool) *h.ElRef {
 // arrow keys would start from another choice than the one that is made.
 func firstField(body *h.ElRef) *h.ElRef {
 	const radio = `input[type="radio"]`
-	first := body.Find("input, select, textarea")
-	if first == nil || !first.IsConnected() {
-		if btn := body.Find("button, a[href]"); btn != nil && btn.IsConnected() {
-			return btn
-		}
-		return first
+	first := firstEnabled(body, "input, select, textarea")
+	if first == nil {
+		return firstEnabled(body, "button, a[href]")
 	}
 	if group := first.Closest(radio).Closest("fieldset"); group != nil {
 		if chosen := chosenIn(group); chosen != nil {
@@ -516,6 +513,16 @@ func firstField(body *h.ElRef) *h.ElRef {
 		}
 	}
 	return first
+}
+
+// firstEnabled passes over what cannot take the focus, such as "Up" on the first line of an order.
+func firstEnabled(body *h.ElRef, selector string) *h.ElRef {
+	for _, el := range body.FindAll(selector) {
+		if el.IsConnected() && !el.Closest("[disabled]").IsConnected() {
+			return el
+		}
+	}
+	return nil
 }
 
 // Gone is shown in a drawer whose record no longer exists.
