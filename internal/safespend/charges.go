@@ -52,7 +52,7 @@ func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money
 // A card is charged by its bank, and what that comes to is known when it is entered.
 func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money, open int) error {
 	zero := money.Zero(g.TargetAmount.Currency)
-	g.Charged, g.Charge, g.Taxes = zero, zero, zero
+	g.Charged, g.Charge, g.Taxes, g.Ahead = zero, zero, zero, zero
 	if !debt.IsInstallment() {
 		return nil
 	}
@@ -71,14 +71,14 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 			}
 		}
 	}
-	coming, err := h.coming(g, debt, pay, open, had)
+	coming, ahead, err := h.coming(g, debt, pay, open, had)
 	if err != nil {
 		return err
 	}
 	for _, part := range []struct {
 		to   *money.Money
 		from money.Money
-	}{{&g.Charged, money.New(charged, debt.Currency)}, {&g.Charge, coming}, {&g.Taxes, money.New(repay.Includes(debt), debt.Currency)}} {
+	}{{&g.Charged, money.New(charged, debt.Currency)}, {&g.Charge, coming}, {&g.Ahead, ahead}, {&g.Taxes, money.New(repay.Includes(debt), debt.Currency)}} {
 		if *part.to, err = h.Rates.Convert(part.from, zero.Currency); err != nil {
 			return err
 		}
@@ -88,31 +88,38 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 
 // coming is what is booked with the payments that are still to come this month: with an amount, or else with the usual
 // payment or any other one. A payment that is late and larger than one due date pays the next one too, and brings the taxes of
-// a later month. Those are counted in that month, unless the goal ends in this one.
-func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money, open int, had bool) (money.Money, error) {
+// a later month. Those are counted in that month, unless the goal ends in this one: ahead are the ones that are booked already.
+func (h Household) coming(g *goalplan.Goal, debt domain.Account, pay money.Money, open int, had bool) (coming, ahead money.Money, err error) {
 	if h.Charges == nil {
-		return money.Zero(debt.Currency), nil
+		return money.Zero(debt.Currency), money.Zero(debt.Currency), nil
 	}
 	for _, other := range []money.Money{debt.MinPayment, money.New(1, debt.Currency)} {
 		if !pay.IsPositive() {
 			pay = other
 		}
 	}
-	interest, taxes, err := h.Charges(debt, pay)
+	books, err := h.Charges(debt, pay)
 	if err != nil {
-		return interest, err
+		return coming, ahead, err
 	}
+	ahead, taxes := money.Zero(debt.Currency), books.Taxes
 	if g.TargetDate.IsZero() || goalplan.MonthsLeft(dateutil.CalendarDayUTC(h.Today), g.TargetDate) > 1 {
 		if !had {
 			open = max(open, 1)
 		}
 		now, err := money.Mul(repay.Includes(debt), int64(open))
 		if err != nil {
-			return interest, err
+			return coming, ahead, err
 		}
 		taxes.Amount = min(taxes.Amount, now)
+		if !g.Paused {
+			ahead = books.Before
+		}
+	} else if taxes, err = taxes.Add(books.Ahead); err != nil {
+		return coming, ahead, err
 	}
-	return interest.Add(taxes)
+	coming, err = books.Interest.Add(taxes)
+	return coming, ahead, err
 }
 
 // applyDebtMonthly works out what a goal for a debt asks for in a month: what a person set, or the least amount that pays it
@@ -157,7 +164,7 @@ func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) er
 }
 
 // startOf returns the day from which a goal for a debt is paid, and what was owed and what the goal lacked when that month
-// began, both with what this month's payments are charged on top.
+// began, both with what this month's payments are charged on top, and without the taxes that are booked for later months.
 func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing int64, err error) {
 	if g.Paused {
 		return dateutil.CalendarDayUTC(g.PausedUntil), g.DebtBalance.Amount, g.ToGo.Amount, nil
@@ -177,7 +184,7 @@ func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing i
 		return from, 0, 0, err
 	}
 	owed = max(owed, 0)
-	for _, charge := range []int64{g.Charged.Amount, g.Charge.Amount} {
+	for _, charge := range []int64{g.Charged.Amount, g.Charge.Amount, -g.Ahead.Amount} {
 		if owed, err = money.Add(owed, charge); err == nil {
 			missing, err = money.Add(missing, charge)
 		}

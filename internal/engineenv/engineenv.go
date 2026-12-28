@@ -45,6 +45,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/planning"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -80,7 +81,7 @@ type Data struct {
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
 	// Charges knows what is booked on a debt with a payment, as in safespend.Household.
-	Charges func(debt domain.Account, amount money.Money) (interest, taxes money.Money, err error)
+	Charges func(debt domain.Account, amount money.Money) (repay.Charge, error)
 	// Behind knows the payments of debts that were due and are open. Without it there are none.
 	Behind bills.Behind
 	// Entered are the bills whose payment is entered for a later day; see safespend.Household.

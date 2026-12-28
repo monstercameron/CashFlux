@@ -74,6 +74,42 @@ func TestAGoalForALoanPaysItOffByItsDay(t *testing.T) {
 	}
 }
 
+// A payment on March 25 is late for March 15 and pays April 15 too, so $200.00 for taxes is booked twice. April brings none
+// then: the goal asks for the same in March, for nothing more once that is paid, and in April only for the $1.00 of interest
+// that the taxes of April cost, over five months. It asked for $33.75 more in March, before the payment and again after it.
+func TestALatePaymentForTwoDueDatesTakesNothingFromAGoal(t *testing.T) {
+	loan, taxes, target := carLoan("car", 6_000_00, 500_00, 6, 15), dollars(200_00), dollars(6_000_00)
+	loan.PaymentIncludes = &taxes
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), loan}, Recurring: []domain.Recurring{monthlyBill("a", 500_00, onDay(2026, 3, 15))}})
+	_, err := c.h.Goals.Add(t.Context(), goals.Draft{ID: "g", Name: "Car gone", Measure: goals.Money, Currency: "USD", Target: &target, AccountID: "car", Day: onDay(2026, 8, 31), OwnerID: goals.Shared})
+	c.must(err)
+	for i, want := range []int64{1_217_58, 1_217_78, 1_217_77, 1_217_77, 1_217_77, 1_217_77} {
+		day := onDay(2026, time.March+time.Month(i), 5)
+		if i == 0 {
+			day = onDay(2026, 3, 25)
+		}
+		goal := c.on(day).goal()
+		if goal.Part == nil || goal.Part.Amount != want {
+			t.Errorf("on %s it asks for %v, want %d", day.Format("01-02"), goal.Part, want)
+		}
+		c.send("chk", "car", *goal.Part, day)
+		if again := c.goal(); !again.Needs.IsZero() {
+			t.Errorf("on %s it still asks for %v once that is paid", day.Format("01-02"), again.Needs)
+		}
+	}
+	if owed := c.loan("car").Owed; !owed.IsZero() {
+		t.Errorf("%v is left after August:\n%s", owed, c.book("car"))
+	}
+}
+
+// goal is the first goal of the household as the pages read it.
+func (c *debtHome) goal() goalplan.Goal {
+	c.t.Helper()
+	book, err := kernel.Query(c.t.Context(), c.h.Kernel, func(r kernel.Reader) (saving.Book, error) { return saving.Read(r, c.now) })
+	c.must(err)
+	return book.Goals[0]
+}
+
 // The same for loans of any size, rate and length, with taxes or without, paid by a bill that is smaller or larger than what
 // the goal asks for, all at once or in parts, in dollars, yen and dinars. The plan of
 // the goal comes to the same months.
@@ -111,7 +147,7 @@ func TestWhatAGoalAsksForAlwaysPaysTheLoanOff(t *testing.T) {
 			return book.Goals[0]
 		}
 		for n := range months {
-			first := onDay(2026, time.Month(3+n), 1+r.IntN(12))
+			first := onDay(2026, time.Month(3+n), 1+r.IntN(27))
 			h.on(first)
 			if h.loan("car").Owed.IsZero() {
 				break
@@ -129,7 +165,7 @@ func TestWhatAGoalAsksForAlwaysPaysTheLoanOff(t *testing.T) {
 			}
 			h.send("chk", "car", in(part), first)
 			if part < asks { // the rest is what the bills and the goal still ask for, on the day of the second payment
-				second := first.AddDate(0, 0, 1+r.IntN(14))
+				second := first.AddDate(0, 0, 1+r.IntN(28-first.Day()))
 				h.on(second)
 				now := read(second)
 				rest := now.Needs.Amount + now.Due.Amount

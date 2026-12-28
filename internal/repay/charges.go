@@ -11,13 +11,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Charges returns the interest, taxes and insurance that the app would book on a loan when an amount is paid on it today:
-// what of that payment takes nothing off the debt. It is nothing for a debt that its bank charges, such as a card,
+// Charge is what the app books with a payment on a loan, in the currency of the loan: what of it takes nothing off the debt.
+type Charge struct {
+	Interest money.Money
+	// Taxes are those, and the insurance, that belong to this month, and Ahead those of a later due date next to them: a payment
+	// that comes when the days of the next one have begun can pay both.
+	Taxes, Ahead money.Money
+	// Before are such ones that are booked already. They are owed, and their months bring none.
+	Before money.Money
+}
+
+// Charges returns the interest, taxes and insurance that the app would book on a loan when an amount is paid on it today. It is nothing for a debt that its bank charges, such as a card,
 // and when this month has them already.
-func (h Household) Charges(debt domain.Account, amount money.Money) (interest, taxes money.Money, err error) {
-	interest, taxes = money.Zero(debt.Currency), money.Zero(debt.Currency)
+func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, error) {
+	zero := money.Zero(debt.Currency)
+	out := Charge{zero, zero, zero, zero}
 	if !debt.IsInstallment() || !amount.IsPositive() || amount.Currency != debt.Currency {
-		return interest, taxes, nil
+		return out, nil
 	}
 	today := dateutil.CalendarDayUTC(h.Today)
 	rows := slices.DeleteFunc(slices.Clone(h.Rows(debt.ID)), func(row domain.Transaction) bool {
@@ -25,7 +35,7 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (interest, t
 	})
 	after, _, err := h.paying(debt, rows, planned{day: today}, amount.Amount, 0)
 	if err != nil {
-		return interest, taxes, err
+		return Charge{}, err
 	}
 	book := NewBook(debt, nil, h.now())
 	for sign, list := range [][]domain.Transaction{rows, after} {
@@ -37,15 +47,39 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (interest, t
 			if sign == 1 {
 				charged = -charged
 			}
-			to := &interest.Amount
+			to := &out.Interest.Amount
 			if strings.HasPrefix(row.ID, IncludedPrefix) {
-				to = &taxes.Amount
+				to = &out.Taxes.Amount
 			}
 			if *to, err = money.Add(*to, charged); err != nil {
-				return interest, taxes, err
+				return Charge{}, err
 			}
 		}
 	}
-	interest.Amount, taxes.Amount = max(interest.Amount, 0), max(taxes.Amount, 0)
-	return interest, taxes, nil
+	if out.Before.Amount, err = h.taxesAhead(debt, rows); err != nil {
+		return Charge{}, err
+	}
+	all, err := h.taxesAhead(debt, after)
+	if err != nil {
+		return Charge{}, err
+	}
+	out.Ahead.Amount = max(all-out.Before.Amount, 0)
+	out.Interest.Amount, out.Taxes.Amount = max(out.Interest.Amount, 0), max(out.Taxes.Amount-out.Ahead.Amount, 0)
+	return out, nil
+}
+
+// taxesAhead are the taxes and insurance that are booked for due dates after this month, next to those of another due date. The
+// first one of a month is no such: when a due date is paid early each time, every month still has its own.
+func (h Household) taxesAhead(debt domain.Account, rows []domain.Transaction) (sum int64, err error) {
+	if !hasIncluded(debt) {
+		return 0, nil
+	}
+	book, month := NewBook(debt, rows, h.now()).AskedBy(&h), dateutil.MonthStart(dateutil.CalendarDayUTC(h.Today))
+	paid, err := book.paidDues()
+	for _, p := range paid {
+		if err == nil && p.nth > 0 && p.entry != "" && dateutil.MonthStart(p.due).After(month) {
+			sum, err = money.Sub(sum, book.Stated(book.Rows[book.Find(p.entry)]))
+		}
+	}
+	return sum, err
 }

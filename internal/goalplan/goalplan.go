@@ -70,8 +70,9 @@ type Goal struct {
 	Bills, Due, Others money.Money
 	// Charged is the interest, taxes and insurance that were booked with this month's payments on a loan, and other
 	// charges on it: what was paid is Aside and this. Charge is what the payments that are still to come this month bring
-	// of them, which is not owed yet. Taxes is the part for taxes and insurance in every later month.
-	Charged, Charge, Taxes money.Money
+	// of them, which is not owed yet. Taxes is the part for taxes and insurance in every later month, and Ahead what is
+	// booked and owed of it already.
+	Charged, Charge, Taxes, Ahead money.Money
 	// OthersDue is what the goals for the same debt that come before this one still set aside this month.
 	// Needs leaves it out already.
 	OthersDue money.Money
@@ -97,7 +98,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero, Ahead: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 
 	var err error
@@ -290,13 +291,14 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 		monthly = g.Later.Amount
 	}
 	// Taxes and insurance take nothing off the debt, so the bills pay that much less of it, and then the goal. What the
-	// payments of this month are still charged is owed from the start.
+	// payments of this month are still charged is owed from the start, and what is booked for later months is theirs.
 	own := StillAsks(StillAsks(monthly, g.Bills.Amount), StillAsks(g.Taxes.Amount, g.Bills.Amount))
-	have, err := money.Sub(g.Have.Amount, g.Charge.Amount)
+	more := g.Charge.Amount - g.Ahead.Amount // neither is below zero
+	have, err := money.Sub(g.Have.Amount, more)
 	if err != nil {
 		return Saver{}, err
 	}
-	owed, err := money.Add(g.DebtBalance.Amount, g.Charge.Amount)
+	owed, err := money.Add(g.DebtBalance.Amount, more)
 	if err != nil {
 		return Saver{}, err
 	}

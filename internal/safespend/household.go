@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
@@ -43,7 +44,7 @@ type Household struct {
 	Behind bills.Behind
 	// Charges knows the interest, taxes and insurance that are booked with an amount that is paid on a debt today. Without
 	// it a goal for a debt asks for what takes off the debt only.
-	Charges func(debt domain.Account, amount money.Money) (interest, taxes money.Money, err error)
+	Charges func(debt domain.Account, amount money.Money) (repay.Charge, error)
 	// Entered are the bills whose payment is entered for a day after today: they are settled, and the money is
 	// still in the cash.
 	Entered []bills.Bill
