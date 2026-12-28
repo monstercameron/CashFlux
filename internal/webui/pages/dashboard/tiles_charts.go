@@ -3,6 +3,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -79,8 +81,18 @@ func (p *home) showSlice(id string) {
 	}
 	parts := s.Tiles.Breakdown.Slices
 	if i := slices.IndexFunc(parts, func(slice dashboard.Slice) bool { return sliceID(slice) == id }); i >= 0 {
-		p.rc.Navigate(s.transactionsOf(url.Values{"flow": {"out"}, "category": parts[i].CategoryIDs}))
+		p.rc.Navigate(s.transactionsOf(url.Values{"flow": {"out"}, "category": {categoriesOf(parts[i])}}))
 	}
+}
+
+// categoriesOf writes the categories of a part as the filter of Transactions reads and names them:
+// all in one word, with a word of its own for what has no category.
+func categoriesOf(slice dashboard.Slice) string {
+	ids := make([]string, len(slice.CategoryIDs))
+	for i, id := range slice.CategoryIDs {
+		ids[i] = cmp.Or(id, transactions.None)
+	}
+	return strings.Join(ids, ",")
 }
 
 func (p *home) cashFlowTile(ctx context.Context) design.Tile {

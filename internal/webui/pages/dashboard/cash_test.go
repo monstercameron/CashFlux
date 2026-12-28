@@ -6,7 +6,9 @@ package dashboard_test
 
 import (
 	"context"
+	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -302,4 +304,33 @@ func TestLateBillLinkNamesItsDayWithoutBillNeeds(t *testing.T) {
 	s := h.open(t, "/")
 	s.WaitFor("sum", has(s, "How this adds up"))
 	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent&due=2026-03-10")
+}
+
+// A part of the spending opens all of it: the categories below it, and what has no category.
+func TestAPartOfTheSpendingOpensItsTransactions(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileBreakdown}, false); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{ID: "cash", AccountID: "checking", Date: on(3, 10), Payee: "Market", Amount: usd(-2000)})
+	for part, want := range map[string][]string{"Groceries": {"bread,food"}, "Without a category": {"none"}} {
+		var at *router.Context
+		s := h.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) node.Node {
+			at = rc
+			return page.Page(h.api)(ctx, rc)
+		}, page.Copy)
+		s.WaitFor("the parts", has(s, part))
+		for _, button := range s.QueryAll("button") {
+			if strings.HasPrefix(strings.TrimSpace(button.Text()), part) {
+				s.User.Click(button)
+				break
+			}
+		}
+		s.WaitFor("the transactions", func() bool { return at.Location(rx.Untracked()).Path == "/transactions" })
+		words, err := url.ParseQuery(at.Location(rx.Untracked()).RawQuery)
+		if err != nil || !slices.Equal(words["category"], want) {
+			t.Errorf("%s opens the categories %q, want %q", part, words["category"], want)
+		}
+	}
 }
