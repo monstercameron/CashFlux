@@ -137,4 +137,4 @@ func DownloadFile(ctx context.Context, file PickedFile) error {
 // Print opens the browser's print window, once everything that changed is on the page, and returns
 // when it has closed. GlobalCSS leaves out on paper what is only for the screen. It blocks, so call
 // it in app.Go and not in an event handler. Off the browser it returns device.ErrUnavailable.
-func Print(ctx context.Context) error { return stopgap.Print(ctx) }
+func Print(ctx context.Context) error { return device.Print(ctx) }
