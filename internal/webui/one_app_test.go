@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package webui
+
+import (
+	"iter"
+	"regexp"
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/gate"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/saving"
+	"github.com/monstercameron/CashFlux/internal/webui/shell"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
+
+// sentence is one text of the app and the page it stands on.
+type sentence struct{ page, key, text string }
+
+// allTexts are the English texts of the new app: those of the pages, of the parts they share, and of the kernel.
+func allTexts() iter.Seq[sentence] {
+	return func(yield func(sentence) bool) {
+		copies := map[string][]i18n.Catalog{"design": design.Texts(), "shell": {shell.Copy, gate.Copy, saving.Copy}}
+		for _, page := range pages(&apphost.Host{}, accounts.Device{}, settings.Device{}, false, false) {
+			copies[page.id] = append(copies[page.id], page.copy)
+		}
+		for id, catalogs := range copies {
+			for _, texts := range catalogs {
+				for key, text := range texts.Messages {
+					if !yield(sentence{id, key, text}) {
+						return
+					}
+				}
+				for key, forms := range texts.Plurals {
+					if !yield(sentence{id, key, forms.One}) || !yield(sentence{id, key, forms.Other}) {
+						return
+					}
+				}
+			}
+		}
+		for key, text := range kerneltext.All() {
+			if !yield(sentence{"kernel", key, text}) {
+				return
+			}
+		}
+	}
+}
+
+// oneWay are things that every page says in the same words. docs/port/CONSISTENCY.md has the reasons. A page whose
+// round has not come yet can be among those that differ.
+var oneWay = []struct {
+	never  *regexp.Regexp
+	say    string
+	differ []string
+}{
+	{regexp.MustCompile(`^\{count\} more$`), "Show {count} more", nil},
+}
+
+func TestTheSameThingHasTheSameWords(t *testing.T) {
+	for one := range allTexts() {
+		for _, way := range oneWay {
+			if way.never.MatchString(one.text) && !slices.Contains(way.differ, one.page) && !slices.Contains(way.differ, one.key) {
+				t.Errorf("%s says %q (%s). The app says %q", one.page, one.text, one.key, way.say)
+			}
+		}
+	}
+}

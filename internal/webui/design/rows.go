@@ -119,11 +119,11 @@ type RowsOpts struct {
 	// Keys are letters that do something to the record whose title has the focus.
 	Keys map[string]func(id string)
 	// Limit is how many rows the list and each group show at first. A button under them says how
-	// many more there are, "3 more", and opens them. Pass all rows: the list leaves out and counts.
+	// many more there are, "Show 3 more", and opens them. Pass all rows: the list leaves out and counts.
 	// 0 shows all, and so does a list with a single row too many.
 	Limit int
-	// MoreText words that button, such as "3 more late payments". group is the id of the group, or
-	// "" in a list without groups. An empty text is "3 more".
+	// MoreText words that button, such as "Show 3 more late payments". group is the id of the group, or
+	// "" in a list without groups. An empty text is "Show 3 more".
 	MoreText func(group string, count int) string
 	// Pointed is the part of the page's picture that is pointed at, or "". The list sets it while the
 	// pointer or the focus is on a row, and rows of that part stand out quietly. Give the picture

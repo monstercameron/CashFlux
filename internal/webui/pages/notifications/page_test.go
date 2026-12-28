@@ -215,9 +215,9 @@ func TestALongPileIsShortened(t *testing.T) {
 	}
 	s := open(t, app, api, "/notifications")
 	s.WaitFor("the answer to count all of them", has(s, "41 things need you now."))
-	s.WaitFor("the others to be counted", has(s, "35 more"))
+	s.WaitFor("the others to be counted", has(s, "Show 35 more"))
 	s.WaitFor("what is worth a look to stay in sight", has(s, "Checking is running low"))
-	s.Press("button", "35 more")
+	s.Press("button", "Show 35 more")
 	s.WaitFor("all of them", func() bool { return len(s.QueryAll(`[data-group="critical"] li`)) == 41 })
 }
 

@@ -23,7 +23,6 @@ var pageCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.budgets.picture.look":    {One: "{count} budget needs a look", Other: "{count} budgets need a look"},
 		"web.budgets.apart.corrected": {One: "{count} corrected balance", Other: "{count} corrected balances"},
-		"web.budgets.none.more":       {One: "Show {count} more", Other: "Show {count} more"},
 	},
 	Messages: map[string]string{
 		"web.budgets.title":             "Budgets",

@@ -259,7 +259,7 @@ func TestLatePayments(t *testing.T) {
 	s = h.open(t, "/")
 	s.WaitFor("how many there are", has(s, "5 payments are late"))
 	s.WaitFor("what they come to", has(s, "$1,270.50"))
-	s.Press("button", "2 more late payments")
+	s.Press("button", "Show 2 more late payments")
 	s.WaitFor("all of them", has(s, "school"))
 }
 

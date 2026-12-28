@@ -9862,10 +9862,6 @@
 			"one": "{month} está planificado, {count} presupuesto cambiado",
 			"other": "{month} está planificado, {count} presupuestos cambiados"
 		},
-		"web.budgets.none.more": {
-			"one": "Mostrar {count} más",
-			"other": "Mostrar {count} más"
-		},
 		"web.budgets.open.all": {
 			"one": "El movimiento",
 			"other": "Los {count} movimientos",
@@ -10061,8 +10057,8 @@
 			"other": "{count} pagos van con retraso"
 		},
 		"web.dashboard.late.more": {
-			"one": "{count} pago atrasado más",
-			"other": "{count} pagos atrasados más"
+			"one": "Mostrar {count} pago atrasado más",
+			"other": "Mostrar {count} pagos atrasados más"
 		},
 		"web.dashboard.look.more": {
 			"one": "{count} cosa más que mirar",
@@ -11173,8 +11169,8 @@
 			"other": "Sin {currencies}, que no tienen tipo de cambio"
 		},
 		"web.rows.more": {
-			"one": "{count} más",
-			"other": "{count} más"
+			"one": "Mostrar {count} más",
+			"other": "Mostrar {count} más"
 		},
 		"web.rules.answer.fillable": {
 			"one": "Tus reglas pueden clasificar ahora {fillable}.",

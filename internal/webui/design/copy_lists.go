@@ -57,7 +57,7 @@ var copyLists = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.select.count": {One: "{count} selected", Other: "{count} selected"},
-		"web.rows.more":    {One: "{count} more", Other: "{count} more"},
+		"web.rows.more":    {One: "Show {count} more", Other: "Show {count} more"},
 		"web.row.missing":  {One: "Without {currencies}, which has no exchange rate", Other: "Without {currencies}, which have no exchange rate"},
 	},
 }

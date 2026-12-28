@@ -429,7 +429,7 @@ func TestManySuggestions(t *testing.T) {
 	s := open(t, app, api, "/rules")
 	count := func() int { return starting(s, "data-row", "suggestion-") }
 	s.WaitFor("the first three", func() bool { return count() == 3 })
-	s.Press("button", "2 more")
+	s.Press("button", "Show 2 more")
 	s.WaitFor("all five", func() bool { return count() == 5 })
 }
 

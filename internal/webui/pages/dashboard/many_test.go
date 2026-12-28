@@ -30,7 +30,7 @@ func TestVeryManyRecords(t *testing.T) {
 		kerneltest.Seed(t, h.Fixture, kernel.Budgets, domain.Budget{ID: id, Name: "Budget " + id, CategoryID: id, Period: domain.PeriodMonthly, Limit: usd(100)})
 	}
 	s := h.open(t, "/")
-	s.WaitFor("the late bills", has(s, "57 more late payments"))
+	s.WaitFor("the late bills", has(s, "Show 57 more late payments"))
 	s.WaitFor("the budgets", has(s, "All 61 budgets"))
 	s.WaitFor("the to-dos", has(s, "61 late"))
 	text := s.Text()

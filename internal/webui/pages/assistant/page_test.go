@@ -133,7 +133,7 @@ func TestStart(t *testing.T) {
 	s.WaitFor("the worst finding", has(s, "7 things are worth a look. First: Netflix was charged 2 times, $15.49 each time."))
 	s.WaitFor("where a question goes", has(s, "Stays on this device"))
 	s.WaitFor("who can read along", has(s, "Everybody in the household can read these."))
-	s.Press("button", "6 more")
+	s.Press("button", "Show 6 more")
 	s.WaitFor("the oldest conversation", has(s, "School fees"))
 	if s.Title() != "Assistant" {
 		t.Errorf("title %q", s.Title())

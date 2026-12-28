@@ -175,7 +175,7 @@ var pagePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.sum.late":         {One: "{count} late bill", Other: "{count} late bills"},
 	"web.dashboard.sum.bills":        {One: "{count} bill still to come", Other: "{count} bills still to come"},
 	"web.dashboard.late":             {One: "{count} payment is late", Other: "{count} payments are late"},
-	"web.dashboard.late.more":        {One: "{count} more late payment", Other: "{count} more late payments"},
+	"web.dashboard.late.more":        {One: "Show {count} more late payment", Other: "Show {count} more late payments"},
 	"web.dashboard.missed":           {One: "{count} later one is late too", Other: "{count} later ones are late too"},
 	"web.dashboard.look.more":        {One: "{count} more thing to look at", Other: "{count} more things to look at"},
 	"web.dashboard.look.only":        {One: "{count} thing to look at", Other: "{count} things to look at"},
