@@ -258,7 +258,7 @@ func (l *Lock) UnlockWithDevice(ctx context.Context) error {
 	return nil
 }
 
-// prfVault matches internal/app/vaultfmt.go v1 so both apps read the same wrapped-passcode JSON.
+// prfVault is how the app before this one kept a wrapped passcode, version 1, so that both read the same JSON.
 // The keyring's storage-key wrap derives its own KEK from the PRF output via HKDF-SHA256 with label
 // "cfv2/passkey" (internal/keyring/wrap.go DerivePasskeyKEK), separate from this passcode vault key.
 type prfVault struct {
