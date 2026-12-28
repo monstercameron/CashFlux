@@ -46,68 +46,29 @@ import (
 // scales to the pay cycle. Any cadence, FX, or arithmetic failure makes the
 // result unavailable.
 func IncomePerPayday(flows []domain.Recurring, rates currency.Rates, frequency string) (int64, error) {
-	base := rates.Base
-	if base == "" {
-		base = "USD"
-	}
-	rates.Base = base
-	var yearlyTotal, monthlyTotal int64
-	allYearly := true
+	rates.Base = cmp.Or(rates.Base, "USD")
+	var total recurringview.Worth
 	for _, flow := range flows {
 		if !flow.Active() || flow.Amount.Amount <= 0 {
 			continue
 		}
-		var monthVal int64
-		if yearly, yErr := money.Mul(flow.Amount.Amount, flow.Cadence.TimesAYear()); yErr == nil {
-			convYear, err := rates.Convert(money.New(yearly, flow.Amount.Currency), base)
-			if err != nil {
-				return 0, fmt.Errorf("recurring income FX: %w", err)
-			}
-			month, err := money.MulDiv(convYear.Amount, 1, 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return 0, fmt.Errorf("recurring income cadence: %w", err)
-			}
-			monthVal = month
-			if allYearly {
-				yearlyTotal, err = money.Add(yearlyTotal, convYear.Amount)
-				if err != nil {
-					allYearly = false
-				}
-			}
-		} else {
-			allYearly = false
-			monthly, err := recurringview.MonthlyEquivalent(flow)
-			if err != nil {
-				return 0, fmt.Errorf("recurring income cadence: %w", err)
-			}
-			converted, err := rates.Convert(money.New(monthly, flow.Amount.Currency), base)
-			if err != nil {
-				return 0, fmt.Errorf("recurring income FX: %w", err)
-			}
-			monthVal = converted.Amount
-		}
-		var err error
-		monthlyTotal, err = money.Add(monthlyTotal, monthVal)
+		one, err := recurringview.WorthOf(flow, rates)
 		if err != nil {
+			return 0, fmt.Errorf("recurring income: %w", err)
+		}
+		if total, err = total.Add(one); err != nil {
 			return 0, fmt.Errorf("recurring income total: %w", err)
 		}
 	}
-	periods := int64(26)
 	switch frequency {
 	case "weekly":
-		periods = 52
+		return total.PerPeriod(52)
 	case "semimonthly":
-		periods = 24
+		return total.PerPeriod(24)
 	case "monthly":
-		periods = 12
+		return total.PerMonth(), nil
 	}
-	if allYearly {
-		if periods == 12 {
-			return money.MulDiv(yearlyTotal, 1, 12, money.RoundHalfAwayFromZero)
-		}
-		return money.MulDiv(yearlyTotal, 1, periods, money.RoundTowardZero)
-	}
-	return money.MulDiv(monthlyTotal, 12, periods, money.RoundTowardZero)
+	return total.PerPeriod(26)
 }
 
 // Prepare converts bill occurrences and spendable cash balances into
