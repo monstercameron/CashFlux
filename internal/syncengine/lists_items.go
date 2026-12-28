@@ -4,12 +4,14 @@ package syncengine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -525,16 +527,27 @@ func SavedListLostAnyItem(table, key, before, after string) (isList, lost bool) 
 // off theirs. Without the changes since both had the same, an item that only one side has could be new
 // there or gone here. The history of the other side tells when it is gone: the mark of a payment that
 // was undone goes together with the payment. Waiting changes that were sent again do not always tell:
-// they can begin at a server without a payment that another device brought back later.
+// they can begin at a server without a payment that another device brought back later. An undo whose values
+// were cleared still names the due dates whose bookings it took away.
 func takeOffRemoved(
 	ds *store.Dataset, other store.Dataset,
 	commands []auditlog.Entry, trans map[string]map[RecordKey][2]string,
 	choice map[RecordKey]MergePreference, side MergePreference, adjusted *map[RecordKey]bool,
 ) {
 	removed := map[RecordKey]map[string]bool{}
+	paid := RecordKey{Table: valueTable, ID: bills.PaidKey}
 	for _, e := range commands {
 		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != side {
 			continue
+		}
+		if _, known := trans[e.ID][paid]; !known && slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return c.Table == paid.Table && c.ID == paid.ID }) {
+			marks, _ := parseJSONObject(datasetValue(*ds, paid.Table, paid.ID))
+			for mark := range marksOfBookings(e, marks, auditlog.RecordChange.Removed) {
+				if removed[paid] == nil {
+					removed[paid] = map[string]bool{}
+				}
+				removed[paid][mark] = true
+			}
 		}
 		for rk, delta := range trans[e.ID] {
 			before, okB := parseJSONObject(delta[0])
@@ -580,12 +593,37 @@ func takeOffRemoved(
 	}
 }
 
+// leftByLosers returns, for takeBackFromBefore, what losing commands of this device leave in its lists: those
+// that another device's choice took away before, which stay away, and those that wait and undo each other.
+// None of that is a change of this device, also when its waiting list begins with what the server had. It
+// comes before the losing commands that are taken out of the lists.
+func leftByLosers(stale, waiting []auditlog.Entry, trans map[string]map[RecordKey][2]string, choice map[RecordKey]MergePreference) (steps []map[RecordKey][2]string) {
+	side := func(e auditlog.Entry) MergePreference { return choice[RecordKey{Table: auditLogTable, ID: e.ID}] }
+	inOrder := func(a, b auditlog.Entry) int { return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.ID, b.ID)) }
+	left := slices.DeleteFunc(slices.Clone(stale), func(e auditlog.Entry) bool { return side(e) == PreferLocal })
+	slices.SortFunc(left, inOrder)
+	lost := slices.DeleteFunc(slices.Clone(waiting), func(e auditlog.Entry) bool { return side(e) != PreferServer })
+	slices.SortFunc(lost, inOrder)
+	alone := map[string]bool{}
+	for _, e := range withoutUndonePairs(slices.Clone(lost)) {
+		alone[e.ID] = true
+	}
+	for _, e := range slices.Concat(left, slices.DeleteFunc(lost, func(e auditlog.Entry) bool { return alone[e.ID] })) {
+		again := map[RecordKey][2]string{}
+		for rk, delta := range trans[e.ID] {
+			again[rk] = [2]string{delta[1], delta[0]}
+		}
+		steps = append(steps, again)
+	}
+	return steps
+}
+
 // takenOffByBoth returns, for takeBackFromBefore, what the same command took off the lists on both
 // devices. That is over and done on both. When one of them put the item on its list again, such as the
 // mark of a bill that was undone twice and paid once more, it is new and not something the other removed.
 func takenOffByBoth(pairs []identicalPair, trans map[string]map[RecordKey][2]string) (steps []map[RecordKey][2]string) {
-	for _, p := range pairs {
-		for rk, delta := range trans[p.local.ID] {
+	add := func(e auditlog.Entry) {
+		for rk, delta := range trans[e.ID] {
 			before, okB := parseJSONObject(delta[0])
 			after, okA := parseJSONObject(delta[1])
 			if !okB || !okA {
@@ -597,6 +635,12 @@ func takenOffByBoth(pairs []identicalPair, trans map[string]map[RecordKey][2]str
 					break
 				}
 			}
+		}
+	}
+	for _, p := range pairs {
+		add(p.local)
+		if p.undo != nil {
+			add(p.undo[0])
 		}
 	}
 	return steps

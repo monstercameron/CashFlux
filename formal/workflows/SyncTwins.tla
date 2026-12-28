@@ -2,14 +2,21 @@
 (* What Combine both makes of the same command on both devices when it is     *)
 (* undone, put back and done anew on each of them (internal/syncengine:       *)
 (* droppedElsewhere, filterIdenticalCommands, adjustListsForLosingCommands,   *)
-(* reapplyWinningStaleLists).                                                  *)
+(* reapplyWinningLists, leftByLosers, takenOffByBoth).                         *)
 (*                                                                             *)
 (* There is one bill. A run is a payment of it with all its undos: it begins   *)
 (* with "do", "undo" takes the payment away and "back" is the undo of that.    *)
 (* A run is live when its payment is there. The first steps of the phone can   *)
 (* be some that it had sent and that the choice of another device dropped      *)
 (* ("old"). The others wait. The laptop's steps are on the server. The phone   *)
-(* combines, and its side is preferred, as in the app.                         *)
+(* combines, and its side is preferred, as in the app. It gives way when the   *)
+(* laptop's commands have lost their values, so both can win here.             *)
+(*                                                                             *)
+(* What waits on the phone was sent again when "base" is not "own": its list   *)
+(* of paid marks then begins with what the server had at that time.            *)
+(* "forgotten" is for old steps of more than a year ago. Whether the server    *)
+(* dropped them or only cleared them can no longer be told, so they never      *)
+(* return, and Activity can have an undo without its command.                  *)
 (*                                                                             *)
 (* SyncReturn.tla has other commands and accounts, and no command that both    *)
 (* devices did. TestSyncTwinsFollowsTheSpecification plays the same histories  *)
@@ -22,14 +29,21 @@
 (*   LiveTwinStandsForIt    droppedElsewhere: a payment that was put back is   *)
 (*                          there already when the server has the same one      *)
 (*   LostPairsStayOut       withoutUndonePairs in adjustListsForLosingCommands *)
-(*   ReturnedPairsStayOut   withoutUndonePairs in reapplyWinningStaleLists     *)
+(*   WaitingMarksAreDone    reapplyWinningLists: the marks of commands that    *)
+(*                          wait, when the waiting list does not say them      *)
+(*   OwnListDecides         asListedHere: a winning command adds or takes off  *)
+(*                          a mark only when the phone's list says so too      *)
+(*   LosersAreNoChange      leftByLosers and adjustListsForLosingCommands:     *)
+(*                          what losing commands of the phone did to its list  *)
+(*   BothUndidIsNoChange    takenOffByBoth: a mark that both devices took off  *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
-CONSTANTS UndoBringsItsCommand, LiveTwinStandsForIt, LostPairsStayOut, ReturnedPairsStayOut,
+CONSTANTS UndoBringsItsCommand, LiveTwinStandsForIt, LostPairsStayOut, OwnListDecides,
+          WaitingMarksAreDone, LosersAreNoChange, BothUndidIsNoChange,
           MaxPhone, MaxLaptop
 
-VARIABLES phone, old, laptop, stage, pairs, stale, kept
-vars == <<phone, old, laptop, stage, pairs, stale, kept>>
+VARIABLES phone, old, laptop, forgotten, base, stage, winner, pairs, stale, kept
+vars == <<phone, old, laptop, forgotten, base, stage, winner, pairs, stale, kept>>
 
 -----------------------------------------------------------------------------
 Last(s) == s[Len(s)]
@@ -42,18 +56,22 @@ StepsOfRun(s, r) == {i \in DOMAIN s : i >= r /\ \A q \in Runs(s) : q > r => i < 
 LiveRun(s, r) == LET all == StepsOfRun(s, r) IN s[CHOOSE i \in all : \A j \in all : j <= i] /= "undo"
 
 Init ==
-    /\ phone = <<>> /\ laptop = <<>> /\ old = 0
-    /\ stage = "working" /\ pairs = {} /\ stale = {} /\ kept = {}
+    /\ phone = <<>> /\ laptop = <<>> /\ old = 0 /\ base = "own" /\ forgotten = FALSE
+    /\ stage = "working" /\ winner = "phone" /\ pairs = {} /\ stale = {} /\ kept = {}
 
 PhoneWorks == /\ stage = "working" /\ Len(phone) < MaxPhone
     /\ \E e \in NextSteps(phone) : phone' = Append(phone, e)
-    /\ UNCHANGED <<old, laptop, stage, pairs, stale, kept>>
+    /\ UNCHANGED <<old, laptop, forgotten, base, stage, winner, pairs, stale, kept>>
 \* Everything up to now was sent, and another choice dropped it.
 Dropped == /\ stage = "working" /\ old = 0 /\ phone /= <<>> /\ laptop = <<>>
-    /\ old' = Len(phone) /\ UNCHANGED <<phone, laptop, stage, pairs, stale, kept>>
+    /\ old' = Len(phone) /\ forgotten' \in BOOLEAN
+    /\ UNCHANGED <<phone, laptop, base, stage, winner, pairs, stale, kept>>
 LaptopWorks == /\ stage = "working" /\ Len(laptop) < MaxLaptop
     /\ \E e \in NextSteps(laptop) : laptop' = Append(laptop, e)
-    /\ UNCHANGED <<phone, old, stage, pairs, stale, kept>>
+    /\ UNCHANGED <<phone, old, forgotten, base, stage, winner, pairs, stale, kept>>
+SendAgain == /\ stage = "working" /\ base = "own" /\ Len(phone) > old /\ laptop /= <<>>
+    /\ base' = (IF IsThere(laptop) THEN "marked" ELSE "not marked")
+    /\ UNCHANGED <<phone, old, laptop, forgotten, stage, winner, pairs, stale, kept>>
 
 -----------------------------------------------------------------------------
 \* The same run on both devices, one with one. Only what waits as a whole is compared here.
@@ -65,8 +83,8 @@ Pairings == {f \in SUBSET (WaitingRuns \X Runs(laptop)) :
 Fullest == {f \in Pairings : \A g \in Pairings : Cardinality(g) <= Cardinality(f)}
 
 Match == /\ stage = "working" /\ Len(phone) > old /\ laptop /= <<>>
-    /\ stage' = "matched" /\ pairs' \in Fullest
-    /\ UNCHANGED <<phone, old, laptop, stale, kept>>
+    /\ stage' = "matched" /\ pairs' \in Fullest /\ winner' \in {"phone", "laptop"}
+    /\ UNCHANGED <<phone, old, laptop, forgotten, base, stale, kept>>
 
 \* A run whose command was dropped elsewhere. When the server has the same, that one stands for it.
 SameThere(r) == \E l \in Runs(laptop) : LiveRun(laptop, l) = LiveRun(phone, r)
@@ -80,17 +98,18 @@ OldSteps(r) == LET all == {i \in StepsOfRun(phone, r) : i <= old} IN
     IF IsStale(r) THEN all ELSE IF LiveRun(phone, r) THEN all \ {r} ELSE {}
 
 Return == /\ stage = "matched" /\ stage' = "returned"
-    /\ stale' = UNION {OldSteps(r) : r \in OldRuns}
-    /\ UNCHANGED <<phone, old, laptop, pairs, kept>>
+    /\ stale' = (IF winner = "laptop" \/ forgotten THEN {} ELSE UNION {OldSteps(r) : r \in OldRuns})
+    /\ UNCHANGED <<phone, old, laptop, forgotten, base, winner, pairs, kept>>
 
-\* The phone's work stays, and of the laptop's what the phone has as well.
+\* The work of the winner stays, and of the laptop's what the phone has as well.
 Standing == {l \in Runs(laptop) : \E r \in OldRuns : LiveRun(laptop, l) = LiveRun(phone, r)}
 Finish == /\ stage = "returned" /\ stage' = "combined"
-    /\ kept' = {<<"p", i>> : i \in {j \in DOMAIN phone : j > old \/ j \in stale}}
-          \cup {<<"l", i>> : i \in UNION {StepsOfRun(laptop, l) : l \in {q \in Standing : \A x \in pairs : x[2] /= q}}}
-    /\ UNCHANGED <<phone, old, laptop, pairs, stale>>
+    /\ kept' = (IF winner = "laptop" THEN {<<"l", i>> : i \in DOMAIN laptop} ELSE
+                {<<"p", i>> : i \in {j \in DOMAIN phone : j > old \/ j \in stale}}
+          \cup {<<"l", i>> : i \in UNION {StepsOfRun(laptop, l) : l \in {q \in Standing : \A x \in pairs : x[2] /= q}}})
+    /\ UNCHANGED <<phone, old, laptop, forgotten, base, winner, pairs, stale>>
 
-Next == PhoneWorks \/ Dropped \/ LaptopWorks \/ Match \/ Return \/ Finish
+Next == PhoneWorks \/ Dropped \/ LaptopWorks \/ SendAgain \/ Match \/ Return \/ Finish
 Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
@@ -116,35 +135,56 @@ TakeOut(mark, s, order) == IF order = <<>> THEN mark ELSE ~Marked(s[order[1]])
 DoAgain(mark, s, order) == IF order = <<>> THEN mark ELSE Marked(s[Last(order)])
 
 LostSteps == {i \in DOMAIN laptop : <<"l", i>> \notin kept /\ \A x \in pairs : i \notin StepsOfRun(laptop, x[2])}
-ReturnedSteps == {i \in DOMAIN phone : i <= old /\ <<"p", i>> \in kept}
+DoneSteps == {i \in DOMAIN phone : <<"p", i>> \in kept
+    /\ (i <= old \/ (WaitingMarksAreDone /\ \A x \in pairs : i \notin StepsOfRun(phone, x[1])))}
 Lost == IF LostPairsStayOut THEN Effective(laptop, LostSteps) ELSE Listed(laptop, LostSteps)
-Returned == IF ReturnedPairsStayOut THEN Effective(phone, ReturnedSteps) ELSE Listed(phone, ReturnedSteps)
+\* What the phone did and that does not stay. A run that both devices did is on neither side.
+PhoneLost == {i \in (old + 1)..Len(phone) : <<"p", i>> \notin kept /\ \A x \in pairs : i \notin StepsOfRun(phone, x[1])}
+PhoneLostAlone == Effective(phone, PhoneLost)
+PhoneLeft == {i \in 1..old : <<"p", i>> \notin kept} \cup (PhoneLost \ {PhoneLostAlone[i] : i \in DOMAIN PhoneLostAlone})
 
 Mine == IsThere(phone)
-Before == IsThere(SubSeq(phone, 1, old))
-Changed == Mine /= IsThere(SubSeq(phone, 1, old))
-Theirs ==
-    LET left == DoAgain(TakeOut(IsThere(laptop), laptop, Lost), phone, Returned)
-        takenOff == ~Mine /\ \E x \in kept : x[1] = "p" /\ x[2] > old /\ StepAt(x) = "undo"
-    IN left /\ ~takenOff
-ResultMark == IF ~Changed THEN Theirs ELSE IF Before THEN Mine /\ Theirs ELSE Mine \/ Theirs
+Before == IF base = "own" THEN IsThere(SubSeq(phone, 1, old)) ELSE base = "marked"
+Changed == Mine /= Before
+
+MineLeft == TakeOut(Mine, phone, PhoneLostAlone)
+\* What both did is over first, then comes what the losing steps of the phone leave, then they go.
+BeforeLeft ==
+    LET both == Before /\ ~(BothUndidIsNoChange /\ \E x \in pairs : ~LiveRun(phone, x[1]))
+        ours == IF LosersAreNoChange THEN TakeOut(DoAgain(both, phone, Listed(phone, PhoneLeft)), phone, PhoneLostAlone) ELSE both
+    IN TakeOut(ours, laptop, Lost)
+TheirsLeft ==
+    LET left == TakeOut(IsThere(laptop), laptop, Lost)
+        does(mark) == \E i \in DoneSteps : Marked(phone[i]) = mark
+    IN IF OwnListDecides THEN IF MineLeft THEN left \/ does(TRUE) ELSE left /\ ~does(FALSE)
+       ELSE DoAgain(left, phone, Listed(phone, DoneSteps))
+
+\* A mark that an undo of one side took off, and that is not there again, goes on the other side too.
+\* An undo that both did is on neither side.
+BothDid(x) == \E y \in pairs : IF x[1] = "p" THEN x[2] \in StepsOfRun(phone, y[1]) ELSE x[2] \in StepsOfRun(laptop, y[2])
+UndoStays(side, after) == \E x \in kept : x[1] = side /\ x[2] > after /\ StepAt(x) = "undo" /\ ~BothDid(x)
+MineNow == MineLeft /\ ~(UndoStays("l", 0) /\ ~TheirsLeft)
+TheirsNow == TheirsLeft /\ ~(UndoStays("p", old) /\ ~MineLeft)
+ResultMark == IF ~Changed THEN TheirsNow ELSE IF BeforeLeft THEN MineNow /\ TheirsNow ELSE MineNow \/ TheirsNow
 
 -----------------------------------------------------------------------------
 TypeOK == /\ stage \in {"working", "matched", "returned", "combined"} /\ old \in 0..Len(phone)
-          /\ stale \subseteq 1..old /\ pairs \subseteq (WaitingRuns \X Runs(laptop))
+          /\ base \in {"own", "marked", "not marked"} /\ winner \in {"phone", "laptop"}
+          /\ forgotten \in BOOLEAN /\ stale \subseteq 1..old /\ pairs \subseteq (WaitingRuns \X Runs(laptop))
 Combined == stage = "combined"
+Paid == IF winner = "laptop" THEN IsThere(laptop) ELSE Mine
 
 RECURSIVE Sum(_)
 Sum(steps) == IF steps = {} THEN 0 ELSE
     LET x == CHOOSE y \in steps : TRUE IN (IF StepAt(x) = "undo" THEN -1 ELSE 1) + Sum(steps \ {x})
 
 \* The payment is there exactly as often as the commands in Activity make it.
-ActivityExplainsPayments == Combined => Sum(kept) = IF Mine THEN 1 ELSE 0
+ActivityExplainsPayments == Combined /\ ~forgotten => Sum(kept) = IF Paid THEN 1 ELSE 0
 
 \* The bill is marked as paid exactly when its payment is there.
-MarkMatchesPayment == Combined => ResultMark = Mine
+MarkMatchesPayment == Combined => ResultMark = Paid
 
 \* An undo that counts has its command in Activity.
-UndoHasItsCommand == Combined =>
-    \A r \in Runs(phone) : ~LiveRun(phone, r) /\ (\E i \in StepsOfRun(phone, r) : <<"p", i>> \in kept) => <<"p", r>> \in kept
+UndoHasItsCommand == Combined /\ ~forgotten =>
+    \A r \in Runs(phone) : winner = "phone" /\ ~LiveRun(phone, r) /\ (\E i \in StepsOfRun(phone, r) : <<"p", i>> \in kept) => <<"p", r>> \in kept
 =============================================================================

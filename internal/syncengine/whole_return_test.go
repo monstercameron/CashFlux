@@ -592,3 +592,118 @@ func TestWhatWasUndoneAndDoneAgainIsNotNamedAsLost(t *testing.T) {
 		t.Errorf("Activity %v, named as lost %v, want no undo and nothing lost", activityOf(got), dropped)
 	}
 }
+
+// Both devices paid the rent in the same way, and the server had the marks of the laptop when the phone
+// began to wait. So what waits on the phone says nothing of the marks. Then the laptop undid its payment.
+// The payment of the phone wins, and its paid mark is there with it.
+func TestAWaitingPaymentHasItsMarkWhenTheSamePaymentElsewhereWasUndone(t *testing.T) {
+	phone, laptop := paperPair(t)
+	waiting := phone.do("mine", "recurring.pay", paperDay, "", payRent(1200))
+	for i, c := range waiting {
+		if c.ID == bills.PaidKey {
+			waiting[i].Before = c.After
+		}
+	}
+	laptop.do("theirs", "recurring.pay", paperDay.Add(time.Hour), "", payRent(1200))
+	laptop.do("undo", "recurring.pay.undo", paperDay.Add(2*time.Hour), "theirs", takeRentBack)
+
+	got, dropped := phone.combine(laptop, waiting, paperDay, RecordKey{Table: transactionTable, ID: "rent-june"})
+	if len(got.Transactions) != 1 || !strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s, named as lost %v", amountsOf(got), got.KV[bills.PaidKey], dropped)
+	}
+}
+
+// The laptop paid the rent, and the values of that were cleared since, so the phone's own payment of it
+// gives way. The waiting list of the phone already begins with the marks of the server. The rent stays
+// marked as paid.
+func TestAMarkOfTheServerStaysWhenThePaymentHereGivesWay(t *testing.T) {
+	phone, laptop := paperPair(t)
+	laptop.do("theirs", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.ds.AuditEntries[0] = laptop.ds.AuditEntries[0].WithoutValues()
+	waiting := phone.do("mine", "recurring.pay", paperDay.Add(time.Hour), "", payRent(1300))
+	waiting = append(waiting, phone.do("other", "tasks.dismiss", paperDay.Add(2*time.Hour), "", func(ds *store.Dataset) {
+		ds.KV = maps.Clone(ds.KV)
+		ds.KV[bills.PaidKey] = `{"recurring:gas|2026-06-01":3,"recurring:old|2026-01-01":1,"recurring:rent|2026-06-01":2}`
+	})...)
+	for i, c := range waiting {
+		if c.ID == bills.PaidKey && i < 4 {
+			waiting[i].Before = c.After
+		}
+	}
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	if amountsOf(got)["rent-june"] != -1200 || !strings.Contains(got.KV[bills.PaidKey], rentMark) || !slices.Equal(dropped, []string{"mine"}) {
+		t.Errorf("payments %v with the marks %s, named as lost %v", amountsOf(got), got.KV[bills.PaidKey], dropped)
+	}
+}
+
+// The app of the phone booked two bills at once, the first paid marks it ever had, one of them on the very
+// day. Activity keeps no values of a first list. Since then the marks were joined with the ones of the
+// laptop, which booked the same bills an hour later, so the server had them when the phone began to wait.
+// The phone's booking stays, and both bills are marked as paid.
+func TestTheFirstMarksOfSeveralBillsStayWithTheirPayments(t *testing.T) {
+	phone, laptop := &paperDevice{t, household()}, &paperDevice{t, household()}
+	const old = `{"recurring:old|2026-01-01":1}`
+	today, before := time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC), time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
+	marks := func(raw string, at time.Time) string {
+		for id, due := range map[string]time.Time{"gas": before, "rent": today} {
+			var err error
+			if raw, err = bills.MarkPaid(raw, bills.RecurringBill(id), due, bills.PaidAt(at, due)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return raw
+	}
+	book := func(raw string, at time.Time, change func(ds *store.Dataset)) func(ds *store.Dataset) {
+		return func(ds *store.Dataset) {
+			ds.Transactions = append(ds.Transactions, paperPayment("gas-june", "checking", 300), paperPayment("rent-june", "checking", 1200))
+			ds.KV = map[string]string{bills.PaidKey: marks(raw, at)}
+			change(ds)
+		}
+	}
+	at := paperDay.Add(3 * time.Hour)
+	waiting := phone.do("mine", "recurring.postDue", at, "", book("", at, func(*store.Dataset) {}))
+	entry := &phone.ds.AuditEntries[0]
+	for i, c := range entry.Changes {
+		if c.ID == bills.PaidKey { // as the app writes it: a hash, and no values
+			raw, err := marshalKVString(phone.ds.KV[bills.PaidKey])
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry.Changes[i].After = plainRecordCheck(raw)
+		}
+	}
+	for id, due := range map[string]time.Time{"gas": before, "rent": today} {
+		entry.Changes = append(entry.Changes, auditlog.RecordChange{Table: valueTable, ID: bills.BookedKey(id, due), After: "booked"})
+	}
+	waiting = slices.DeleteFunc(waiting, func(c store.RecordChange) bool { return c.ID != "mine" })
+	waiting[0].After = phone.raw(*entry)
+	laptop.ds.KV = map[string]string{bills.PaidKey: old}
+	laptop.do("theirs", "recurring.postDue", at.Add(time.Hour), "", book(old, at.Add(time.Hour), func(ds *store.Dataset) { ds.Transactions[0].Note = "by the laptop" }))
+	phone.ds.KV = laptop.ds.KV
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	if paid := got.KV[bills.PaidKey]; len(got.Transactions) != 2 || !strings.Contains(paid, rentMark) || !strings.Contains(paid, "recurring:gas") {
+		t.Errorf("payments %v with the marks %s, named as lost %v", amountsOf(got), paid, dropped)
+	}
+}
+
+// Both devices had the payment of the rent. The phone undid it, and Activity has cleared the values of that
+// undo since. It still names the due date whose booking it took away, so the paid mark on the laptop goes
+// together with the payment.
+func TestAnUndoWithoutItsValuesTakesTheMarkOff(t *testing.T) {
+	phone, laptop := paperPair(t)
+	due := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
+	for _, device := range []*paperDevice{phone, laptop} {
+		device.do("pay", "recurring.pay", paperDay, "", payRent(1200))
+	}
+	phone.do("undo", "recurring.pay.undo", paperDay.Add(time.Hour), "pay", takeRentBack)
+	undo := &phone.ds.AuditEntries[1]
+	undo.Changes = append(undo.Changes, auditlog.RecordChange{Table: valueTable, ID: bills.BookedKey("rent", due), Before: "booked"})
+	*undo = undo.WithoutValues()
+
+	got, dropped := phone.combine(laptop, nil, paperDay.AddDate(0, 4, 0))
+	if len(got.Transactions) != 0 || strings.Contains(got.KV[bills.PaidKey], rentMark) || len(dropped) != 0 {
+		t.Errorf("payments %v with the marks %s, named as lost %v, want none of these", amountsOf(got), got.KV[bills.PaidKey], dropped)
+	}
+}

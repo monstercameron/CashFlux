@@ -12,12 +12,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/txntemplate"
@@ -203,10 +205,10 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 	return nil
 }
 
-// takeBackFromBefore takes the losing commands of the server out of the lists that the waiting changes
+// takeBackFromBefore takes the losing commands of both sides out of the lists that the waiting changes
 // start from. A waiting change that was sent again after a sync starts from the list of the server,
-// which has those commands. Without this, what was taken back would look like something the server
-// removed, and the same mark of this device would go with it.
+// which has the commands of the server and can have the same marks as this device. Without this, what was
+// taken back would look like something that one side removed, and the same mark of the other would go too.
 func takeBackFromBefore(before map[RecordKey]string, takenBack []map[RecordKey][2]string) {
 	for _, byKey := range takenBack {
 		for rk, delta := range byKey {
@@ -294,6 +296,9 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 				}
 			case c.Before == "" && c.After != "":
 				matched, remaining, ok := matchAddedSavedList(spec, cur[rk], c.After)
+				if !ok && spec.key == bills.PaidKey {
+					matched, remaining, ok = matchBookedMarks(e, cur[rk], c.After)
+				}
 				if !ok {
 					continue
 				}
@@ -441,6 +446,62 @@ func matchAddedObjectItem(current, wantHash string, hashOf func(string) string) 
 	return "", current, false
 }
 
+// matchBookedMarks recovers the first paid marks of a household when one command booked several bills. Each
+// booking is a record of its own in the same entry, so the entry says which due dates it marked. A bill
+// that was booked on its day has the time of the command as its mark, and the list can have the time of
+// another device for it since. The hash proves that these are exactly the marks that were written.
+func matchBookedMarks(e auditlog.Entry, current, wantHash string) (matched, remaining string, ok bool) {
+	marks, parsed := parseJSONObject(current)
+	if !parsed {
+		return "", current, false
+	}
+	rest := maps.Clone(marks)
+	asListed, asBooked := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	for key, due := range marksOfBookings(e, marks, auditlog.RecordChange.Added) {
+		delete(rest, key)
+		asListed[key], asBooked[key] = marks[key], marks[key]
+		if bills.PaidAt(e.At, due).Equal(e.At) {
+			asBooked[key] = json.RawMessage(strconv.FormatInt(e.At.Unix(), 10))
+		}
+	}
+	for _, own := range []map[string]json.RawMessage{asListed, asBooked} {
+		raw, err := json.Marshal(own)
+		if err != nil {
+			continue
+		}
+		if value, err := marshalKVString(string(raw)); err != nil || plainRecordCheck(value) != wantHash {
+			continue
+		}
+		if len(rest) == 0 {
+			return string(raw), "", true
+		}
+		restRaw, err := json.Marshal(rest)
+		return string(raw), string(restRaw), err == nil
+	}
+	return "", current, false
+}
+
+// marksOfBookings gives the paid marks, with their due dates, of the bookings that a command added or removed.
+// Each booking is a record of its own that names the bill and the due date, also when the values of the
+// command were cleared.
+func marksOfBookings(e auditlog.Entry, marks map[string]json.RawMessage, did func(auditlog.RecordChange) bool) map[string]time.Time {
+	booked := make(map[string]bool, len(e.Changes))
+	for _, c := range e.Changes {
+		if c.Table == valueTable && did(c) {
+			booked[c.ID] = true
+		}
+	}
+	out := map[string]time.Time{}
+	for key := range marks {
+		bill, day, _ := strings.Cut(key, "|")
+		item, repeats := bills.RecurringIDFromAccount(bill)
+		if due, err := time.Parse(dateutil.Layout, day); repeats && err == nil && booked[bills.BookedKey(item, due)] {
+			out[key] = due
+		}
+	}
+	return out
+}
+
 // adjustListsForLosingCommands rolls back saved-list additions, removals, and edits made by losing
 // commands on each side so no list item survives for a dropped record (or stays missing for a kept one).
 func adjustListsForLosingCommands(
@@ -504,8 +565,8 @@ func adjustListsForLosingCommands(
 		}
 		return back
 	}
-	rollbackSide(&adjLocal, losingLocal, localTrans)
-	takenBack = rollbackSide(&adjServer, losingServer, serverTrans)
+	takenBack = rollbackSide(&adjLocal, losingLocal, localTrans)
+	takenBack = append(takenBack, rollbackSide(&adjServer, losingServer, serverTrans)...)
 	return adjLocal, adjServer, adjusted, takenBack
 }
 

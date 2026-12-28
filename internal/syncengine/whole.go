@@ -151,8 +151,15 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	keepRepairsWithRecords(choice, localInfo.repairs, serverInfo.repairs, staleRepairs)
 
 	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
-	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
-	takenBack = append(takenBack, takenOffByBoth(identicalPairs, localTrans)...)
+	mine, mineTrans := stale, staleTrans
+	if len(localPending) > 0 {
+		mine, mineTrans = slices.Concat(stale, localInfo.coupled), map[string]map[RecordKey][2]string{}
+		maps.Copy(mineTrans, localTrans)
+		maps.Copy(mineTrans, staleTrans)
+	}
+	reapplyWinningLists(mine, mineTrans, choice, adjLocal, &adjServer, &adjustedLists)
+	// What both did is over first, then comes what the losing commands of this device leave, then they go.
+	takenBack = slices.Concat(takenOffByBoth(identicalPairs, localTrans), leftByLosers(stale, localInfo.coupled, mineTrans, choice), takenBack)
 	takeOffRemoved(&adjLocal, adjServer, serverInfo.coupled, serverTrans, choice, PreferServer, &adjustedLists)
 	takeOffRemoved(&adjServer, adjLocal, localInfo.coupled, localTrans, choice, PreferLocal, &adjustedLists)
 	plan := wholePlan{

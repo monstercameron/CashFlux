@@ -4,6 +4,7 @@ package syncengine
 
 import (
 	"cmp"
+	"encoding/json"
 	"maps"
 	"slices"
 	"time"
@@ -473,30 +474,76 @@ func returningWithAccounts(forced map[RecordKey]MergePreference, stale []auditlo
 	return out
 }
 
-// reapplyWinningStaleLists puts back into the lists of the server what the stale commands did that this
-// choice brings back. A later undo of them that waits takes it off again (takeOffRemoved).
-func reapplyWinningStaleLists(
-	stale []auditlog.Entry,
-	staleTrans map[string]map[RecordKey][2]string,
+// asListedHere is next, the list that a command makes of current, without the items that it adds and mine
+// does not have, and without the loss of items that mine has.
+func asListedHere(spec savedListSpec, current, next, mine string) string {
+	cur, okC := parseJSONObject(current)
+	out, okN := parseJSONObject(next)
+	own, okM := parseJSONObject(mine)
+	if spec.kind == listKindTemplates || !okC || !okN || !okM {
+		return next
+	}
+	out = maps.Clone(out)
+	for item := range out {
+		_, was := cur[item]
+		if _, here := own[item]; !was && !here {
+			delete(out, item)
+		}
+	}
+	for item, value := range cur {
+		_, stays := out[item]
+		if _, here := own[item]; !stays && here {
+			out[item] = value
+		}
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return current // values that were read as JSON can be written as JSON
+	}
+	return string(raw)
+}
+
+// reapplyWinningLists puts what the winning commands of this device did to saved lists into the lists of the
+// server: the commands that another device's choice took away and that come back, and those that wait. What
+// waits does not always say it: the server had the same paid marks from the same command of another device
+// when this device began to wait, and another choice has taken that command away since. An item is added or
+// taken off only when the list of this device says so too: a command can be undone, be put back, or be about
+// a bill that both devices have paid since.
+func reapplyWinningLists(
+	commands []auditlog.Entry,
+	trans map[string]map[RecordKey][2]string,
 	choice map[RecordKey]MergePreference,
+	adjLocal store.Dataset,
 	adjServer *store.Dataset,
 	adjustedLists *map[RecordKey]bool,
 ) {
 	var winning []auditlog.Entry
-	for _, e := range stale {
+	for _, e := range commands {
 		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && entryTouchesSavedList(e) {
 			winning = append(winning, e)
 		}
 	}
+	slices.SortStableFunc(winning, func(a, b auditlog.Entry) int {
+		if a.Later(b) {
+			return 1
+		}
+		if b.Later(a) {
+			return -1
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	clonedLists := false
-	for _, e := range withoutUndonePairs(winning) {
-		for rk, delta := range staleTrans[e.ID] {
+	for _, e := range winning {
+		for rk, delta := range trans[e.ID] {
 			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
 			if !okSpec {
 				continue
 			}
 			cur := datasetValue(*adjServer, rk.Table, rk.ID)
 			next, ok := reapplySavedListDelta(spec, cur, delta[0], delta[1])
+			if ok {
+				next = asListedHere(spec, cur, next, datasetValue(adjLocal, rk.Table, rk.ID))
+			}
 			if !ok || next == cur {
 				continue
 			}
