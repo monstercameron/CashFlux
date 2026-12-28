@@ -143,6 +143,8 @@ func moveRow(ctx context.Context, c planning.Cash, move planning.CashGroup) desi
 		fact := design.Fact{Text: design.DayAlone(ctx, due, c.Today)}
 		if move.Overdue && i == 0 {
 			fact = design.Fact{Text: msg(ctx, "cash.overdue", i18n.Str("day", fact.Text)), Tone: design.Bad}
+		} else if due.Before(c.Today) {
+			fact.Text = msg(ctx, "cash.since", i18n.Str("day", fact.Text))
 		}
 		row.Facts = append(row.Facts, fact)
 	}

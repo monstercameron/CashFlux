@@ -80,6 +80,7 @@ var nowCopy = map[string]string{
 	"web.planning.cash.moves":          "What moves it most",
 	"web.planning.cash.bills":          "All bills",
 	"web.planning.cash.overdue":        "Overdue since {day}",
+	"web.planning.cash.since":          "Due since {day}",
 	"web.planning.cash.start":          "In your accounts now",
 	"web.planning.cash.start.tonight":  "{amount} tonight, after what is due today",
 	"web.planning.cash.in":             "Comes in",

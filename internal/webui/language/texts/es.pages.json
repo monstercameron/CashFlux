@@ -5663,6 +5663,7 @@
 		"web.planning.cash.overdue": "Atrasado desde {day}",
 		"web.planning.cash.runsOut": "Tu efectivo se acaba {day}",
 		"web.planning.cash.set": "Fijar un importe que conservar",
+		"web.planning.cash.since": "Pendiente desde {day}",
 		"web.planning.cash.start": "En tus cuentas ahora",
 		"web.planning.cash.start.tonight": "{amount} esta noche, después de lo que vence hoy",
 		"web.planning.cash.tonight": "Al final de hoy",

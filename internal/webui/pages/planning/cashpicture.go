@@ -89,13 +89,16 @@ func cashMark(ctx context.Context, c planning.Cash) *design.LineMark {
 	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", design.OnDay(ctx, at.Day, c.Today)))}
 }
 
-// drops are what comes in and goes out. What is overdue counts today.
+// drops are what comes in and goes out. What is still open from before counts today.
 func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []design.LineDrop {
 	out := make([]design.LineDrop, len(moves))
 	for i, move := range moves {
 		out[i] = design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount, Comes: move.Amount.IsPositive()}
+		if move.Day.Before(today) {
+			out[i].Day = today
+		}
 		if move.Overdue {
-			out[i].Day, out[i].Name = today, msg(ctx, "cash.late", i18n.Str("name", move.Name))
+			out[i].Name = msg(ctx, "cash.late", i18n.Str("name", move.Name))
 		}
 	}
 	return out
@@ -105,7 +108,7 @@ func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []de
 // due on it, else zero.
 func dueOn(c planning.Cash, part string) time.Time {
 	i := slices.IndexFunc(c.Moves, func(move planning.CashMove) bool {
-		return move.ItemID != "" && !move.Overdue && move.Day.Format("20060102") == part
+		return move.ItemID != "" && !move.Day.Before(c.Today) && move.Day.Format("20060102") == part
 	})
 	if i < 0 {
 		return time.Time{}

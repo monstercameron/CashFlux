@@ -168,7 +168,8 @@ type CashMove struct {
 	// ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
 	// empty for a transaction entered for a later day.
 	ItemID, TransactionID, Name string
-	// Day is when it is due. Overdue means before today.
+	// Day is when it is due. It can have passed: Overdue means that the payment is late, by the rule of Bills, and
+	// without it the payment may still be booked.
 	Day     time.Time
 	Overdue bool
 	Amount  money.Money
@@ -181,7 +182,7 @@ type CashGroup struct {
 	// Amount is that of one payment, and Days are all days it is due on, in order.
 	Amount money.Money
 	Days   []time.Time
-	// Overdue means that the first of Days is before today.
+	// Overdue means that the first of Days is of a payment that is late, as in CashMove.
 	Overdue bool
 }
 

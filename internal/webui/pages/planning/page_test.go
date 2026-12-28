@@ -223,6 +223,25 @@ func TestCash(t *testing.T) {
 }
 
 // The periods stand in their order, whichever is the usual one.
+// A payment that may still be booked is not called late, and its day is not said as if it lay ahead.
+func TestADayThatHasPassed(t *testing.T) {
+	b := household(t)
+	b.cash = func(c *planning.Cash) {
+		c.Moves, c.Grouped = slices.Clone(c.Moves), slices.Clone(c.Grouped)
+		for i := range c.Moves {
+			c.Moves[i].Overdue = false
+		}
+		for i := range c.Grouped {
+			c.Grouped[i].Overdue = false
+		}
+	}
+	s := b.open(t, "/planning?days=30")
+	says(t, s, "Due since Dec 15")
+	if text := s.Text(); strings.Contains(text, "verdue since") || strings.Contains(text, ", late") {
+		t.Errorf("says that it is late: %s", text)
+	}
+}
+
 func TestPeriods(t *testing.T) {
 	s := household(t).open(t, "/planning")
 	says(t, s, "Property tax")

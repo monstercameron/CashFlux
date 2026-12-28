@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 )
 
@@ -71,5 +72,29 @@ func TestCreditKnowsWhichPaymentsAreLate(t *testing.T) {
 			t.Errorf("%s: Credit names %v and its rows %v", about, got, rows)
 		}
 		return sameLate(t, about, "Credit", got, lateWhere(bills, func(d recurring.Due) bool { return cards[paidDebt(d)] }))
+	})
+}
+
+// Planning marks the late ones among what moves the cash. What is paid from another account is no part of it.
+func TestPlanningKnowsWhichPaymentsAreLate(t *testing.T) {
+	someLate(t, 100, func(t *testing.T, about string, f *kerneltest.Fixture, bills map[late]recurring.Due) int {
+		page := answered(planning.New(f.Kernel).Cash(t.Context(), 60))(t)
+		if page.State == planning.CashNoAccount {
+			return 0
+		}
+		got := map[late]bool{}
+		for _, move := range page.Moves {
+			if move.Overdue {
+				got[lateOn(move.ItemID, move.Day, move.Amount)] = true
+			}
+		}
+		want := map[late]bool{}
+		for l, due := range bills {
+			if !due.OutsideCash {
+				l.bill = strings.TrimPrefix(l.bill, "recurring:")
+				want[l] = true
+			}
+		}
+		return sameLate(t, about, "Planning", got, want)
 	})
 }

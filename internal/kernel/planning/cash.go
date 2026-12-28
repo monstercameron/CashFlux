@@ -119,7 +119,7 @@ func moves(events []dues.Due, b saving.Book) []CashMove {
 		if d.Value == nil || d.Value.IsZero() {
 			continue
 		}
-		move := CashMove{ItemID: cmp.Or(d.ItemID, d.BillID), Name: d.Name, Day: d.Day, Overdue: d.Day.Before(b.Today), Amount: *d.Value}
+		move := CashMove{ItemID: cmp.Or(d.ItemID, d.BillID), Name: d.Name, Day: d.Day, Overdue: d.State == dues.Overdue, Amount: *d.Value}
 		if d.State == dues.Entered {
 			move.ItemID, move.TransactionID = "", d.TransactionID
 		}
