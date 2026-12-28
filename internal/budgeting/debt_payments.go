@@ -88,12 +88,12 @@ func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Accoun
 	return domain.Account{}, false
 }
 
-// paidTo adds up the transfers from start to before end that pay a bill of a debt, in one currency. Every
+// paidTo adds up the transfers from start to before end that pay a bill of a debt, in one currency. What given says of a
+// transfer counts: it knows the due dates outside of these days as well. Every other
 // transfer to the debt pays exactly one of its bills, so parts of a payment add up to the same as the whole,
 // and nothing is counted twice or lost. A transfer goes to the bill that it fits and that is not paid yet,
 // else to the largest one that something is missing for, and else, as more than was asked for, to the
-// largest. owed is what this bill asks for in these days: a card gets no more than that. What given says about a
-// transfer comes before all this: it knows the due dates outside of these days as well. See CashFlux.BillParts in
+// largest. owed is what this bill asks for in these days: a card gets no more than that. See CashFlux.BillParts in
 // formal/lean.
 func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64, posted []domain.Transaction, given map[string]repay.Given, start, end time.Time, code string, rates currency.Rates) (int64, error) {
 	told, err := givenTo(budget, bill, posted, given, start, end, code, rates)

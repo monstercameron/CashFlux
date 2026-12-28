@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -74,5 +75,57 @@ func TestEachBillOfALoanIsInItsOwnBudget(t *testing.T) {
 		if home, food, kept := paidFrom(t, h, utcOn(2026, 1, 1)); home != 900_00 || food != want || kept != 2 {
 			t.Errorf("the second bill in %q: home paid %d, food %d, and %d of 2 budgets hold, want 90000, %d and 2", second, home, food, kept, want)
 		}
+	}
+}
+
+// A loan has a bill for the house, due on 28 January, and a smaller one for food, due on 12 February. Both are paid on 13 February.
+// The late one is for the house all the same, whether the payment day of the loan is known or not.
+func TestALateBillOfALoanIsInItsOwnBudget(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		for _, smallFirst := range []bool{false, true} {
+			now := utcOn(2026, 1, 19).Add(9 * time.Hour)
+			h := loanWithBills(t, &now, 90_00, 40_00, domain.CadenceQuarterly, loanBill{"large", "home", 87_42, utcOn(2026, 1, 28)}, loanBill{"small", "food", 33_75, utcOn(2026, 2, 12)})
+			if known {
+				edited(t, h.Kernel, func(tx *kernel.Tx) error {
+					loan, _, err := kernel.Get(tx, kernel.Accounts, "loan")
+					if err != nil {
+						return err
+					}
+					loan.DueDayOfMonth, loan.MinPayment = 12, money.New(33_75, "USD")
+					return kernel.Put(tx, kernel.Accounts, loan)
+				})
+			}
+			now = utcOn(2026, 2, 13).Add(9 * time.Hour)
+			pays := []recurring.Payment{{ID: "large", Due: utcOn(2026, 1, 28)}, {ID: "small", Due: utcOn(2026, 2, 12)}}
+			if smallFirst {
+				pays[0], pays[1] = pays[1], pays[0]
+			}
+			for _, bill := range pays {
+				answered(h.Recurring.Pay(t.Context(), bill))(t)
+			}
+			if home, food, kept := paidFrom(t, h, utcOn(2026, 2, 1)); home != 87_42 || food != 33_75 || kept != 2 {
+				t.Errorf("payment day known %t, the small one first %t: home paid %d, food %d, and %d of 2 budgets hold, want 8742, 3375 and 2", known, smallFirst, home, food, kept)
+			}
+		}
+	}
+}
+
+// A loan asks for $500.00 itself, beside two bills of $100.00 and $50.00. All that is paid on it is for the bills, and what is beyond
+// them is more for the larger one: nothing that leaves the account for a loan is lost.
+func TestAllThatIsPaidOnALoanCounts(t *testing.T) {
+	now := utcOn(2026, 1, 3).Add(9 * time.Hour)
+	h := loanWithBills(t, &now, 900_00, 60_00, domain.CadenceMonthly, loanBill{"large", "home", 100_00, utcOn(2026, 1, 10)}, loanBill{"small", "food", 50_00, utcOn(2026, 1, 12)})
+	edited(t, h.Kernel, func(tx *kernel.Tx) error {
+		loan, _, err := kernel.Get(tx, kernel.Accounts, "loan")
+		if err != nil {
+			return err
+		}
+		loan.DueDayOfMonth, loan.MinPayment = 5, money.New(500_00, "USD")
+		return kernel.Put(tx, kernel.Accounts, loan)
+	})
+	now = utcOn(2026, 1, 20).Add(9 * time.Hour)
+	answered(h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: "all", FromAccountID: "checking", ToAccountID: "loan", Amount: money.New(700_00, "USD"), Day: utcOn(2026, 1, 20)}))(t)
+	if home, food, _ := paidFrom(t, h, utcOn(2026, 1, 1)); home != 650_00 || food != 50_00 {
+		t.Errorf("home paid %d and food %d, want 65000 and 5000", home, food)
 	}
 }

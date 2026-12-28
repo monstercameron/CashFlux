@@ -5,8 +5,8 @@ Which bill of a debt a transfer pays, and what a budget holds back for the bill.
 Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`), debt_interest.go (`debtInterest`),
 debt_waiting.go (`billCounter.waiting`) and internal/repay/given.go (`Household.Given`, `Payments.fill`).
 
-Several bills can pay one debt, and one bill can be paid in parts. Every transfer to the debt pays exactly one
-bill, whole. A bill is `(size, missing)`: one payment of it, and what is still missing for it in a period. They
+Several bills can pay one debt, and one bill can be paid in parts. Which due dates a transfer pays is said by `settle`. The
+rule before it is for transfers of which nobody knows that (`payer`): each pays exactly one bill, whole. A bill is `(size, missing)`: one payment of it, and what is still missing for it in a period. They
 are in order, the largest first.
 -/
 namespace CashFlux.BillParts
@@ -143,6 +143,12 @@ theorem bills_come_first (pay : Nat) (bills : List Nat) (h : 0 < (settle pay bil
     have := ih _ h
     have := settle_keeps (pay - min pay b) rest
     omega
+
+/-- **Every cent that is paid on a loan is for one of its bills**: what is beyond the due dates is more for the largest one
+(`Household.inflows`). -/
+theorem loan_counts_all (pay : Nat) (bills : List Nat) : forBills pay bills + (settle pay bills).2 = pay := by
+  have := settle_keeps pay bills
+  unfold forBills; omega
 
 /-- What happens on a card, in the order of the days: a bill of so much comes, or so much is paid. -/
 inductive CardDay where

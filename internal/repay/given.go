@@ -62,6 +62,8 @@ type inflow struct {
 	bills []billPart
 	// itself is what it paid of the payment of a card itself, and rest what is left beside all that.
 	itself, rest int64
+	// byDue says that the bills go by the due dates of the debt.
+	byDue bool
 	// left is the entry with which it left another account, when that is known.
 	left  domain.Transaction
 	known bool
@@ -73,11 +75,12 @@ type billPart struct {
 	amount int64
 }
 
-// Given returns what each transfer to a card did for bills, by the id of the entry with which it left its account, and
-// which transfers to any debt count later. It is what budgets count: every bill once, in the period in which it is paid.
+// Given returns what each transfer to a card, or to a loan with several bills, did for bills, by the id of the entry with
+// which it left its account, and which transfers to any debt count later. It is what budgets count: every bill once, in the
+// period in which it is paid.
 //
 // It goes by the due dates that the payments were given to (allocate), the oldest open ones first. What is beyond them is
-// for what was bought with the card. When a card with a bill of its own pays the bill of another debt, the bill has moved to
+// for what was bought with the card, and on a loan for its largest bill. When a card with a bill of its own pays the bill of another debt, the bill has moved to
 // that card, where it is the oldest open one: what is paid there beyond the card's own bills pays it. See
 // CashFlux.BillParts in formal/lean.
 func (h Household) Given() (map[string]Given, error) {
@@ -109,8 +112,8 @@ func (h Household) Given() (map[string]Given, error) {
 		left := x.left
 		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
 		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
-		if !later && (!x.debt.Type.IsRevolving() || !hasBill(x.debt)) {
-			continue // all of it counts for the bills of a loan, and nobody knows the due dates of the other
+		if !later && !x.byDue {
+			continue // all of it is for the only bill of a loan, or nobody knows the due dates
 		}
 		given := Given{Entry: x.entry, Bills: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
 		for _, part := range x.bills {
@@ -189,36 +192,49 @@ func (h Household) leaving(x inflow) (domain.Transaction, bool) {
 	return domain.Transaction{}, false
 }
 
-// inflows are the payments on a debt. All that is paid on a loan is for its bills.
+// inflows are the payments on a debt. All that is paid on a loan is for its bills: what is beyond their due dates is more
+// for the largest one.
 func (h Household) inflows(debt domain.Account, paying []domain.Recurring) ([]inflow, error) {
 	payments, err := h.Payments(debt)
 	if err != nil {
 		return nil, err
 	}
-	list := map[string]*inflow{}
+	card, list := debt.Type.IsRevolving(), map[string]*inflow{}
+	byDue := card && hasBill(debt) || !card && len(paying) > 1
 	for _, m := range payments.moves {
 		if m.pay <= 0 {
 			continue
 		}
-		list[m.id] = &inflow{debt: debt, entry: m.id, day: m.day, came: m.pay, rest: m.pay}
-		if len(paying) > 0 && !debt.Type.IsRevolving() {
-			list[m.id].bills, list[m.id].rest = []billPart{{paying[0].ID, m.pay}}, 0
-		}
+		list[m.id] = &inflow{debt: debt, entry: m.id, day: m.day, came: m.pay, rest: m.pay, byDue: byDue}
 	}
-	if debt.Type.IsRevolving() && hasBill(debt) {
-		if err := h.payCard(payments, paying, list); err != nil {
-			return nil, err
-		}
+	switch {
+	case byDue && hasBill(debt):
+		err = h.payCard(payments, paying, list)
+	case byDue:
+		err = h.payLoan(payments, paying, list)
+	}
+	if err != nil {
+		return nil, err
 	}
 	out := make([]inflow, 0, len(list))
 	for _, x := range list {
+		if over := x.rest + x.itself; !card && over > 0 && len(paying) > 0 {
+			x.bills, x.itself, x.rest = append(x.bills, billPart{largest(paying, x.day), over}), 0, 0
+		}
 		out = append(out, *x)
 	}
 	return out, nil
 }
 
-// cardBill is a due date of a bill of a card, with what it lacks. Without an item it is the payment of the card itself, which is in
-// no budget.
+// largest returns the bill that asks for the most on a day.
+func largest(paying []domain.Recurring, day time.Time) string {
+	return slices.MinFunc(paying, func(a, b domain.Recurring) int { // the amounts are below zero
+		return cmp.Or(cmp.Compare(a.AmountOn(day).Amount, b.AmountOn(day).Amount), cmp.Compare(a.ID, b.ID))
+	}).ID
+}
+
+// cardBill is a due date of a bill of a debt, with what it lacks. Without an item it is the payment of the debt itself, which is
+// in no budget.
 type cardBill struct {
 	item  string
 	lacks money.Money
@@ -226,7 +242,7 @@ type cardBill struct {
 	byHand bool
 }
 
-// payCard says what the payments on a card did for its bills, month by month. What is too much for the bills of a month
+// payCard says what the payments on a card, or on a loan with several bills, did for its bills, month by month. What is too much for the bills of a month
 // is for one of the month after it that somebody marked as paid by hand: that is how a payment ahead is said to be one.
 func (h Household) payCard(p *Payments, paying []domain.Recurring, list map[string]*inflow) error {
 	alloc, err := p.allocate()
