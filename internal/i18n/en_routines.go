@@ -11,6 +11,10 @@ var routinesKeys = Catalog{
 	// %s = name of the budget.
 	"routines.cover.text": "The repeating cover for “%s” could not be done. Check on Budgets whether the budgets it takes from have enough left.",
 	"routines.transfer":   "A monthly transfer did not run",
+	"routines.leftOut":    "Some round-ups were left out",
+	// %s = a month, such as "January 2026"; in the second text the first and the last one.
+	"routines.leftOut.one":  "The change of your payments in %s was not moved to savings, because a round-up only moves the change of last month. You can still move it yourself with a transfer.",
+	"routines.leftOut.many": "The change of your payments from %s to %s was not moved to savings, because a round-up only moves the change of last month. You can still move it yourself with a transfer.",
 	// %s = name of the workflow. The text is the reason that the workflow gives, or this one.
 	"routines.workflow":      "“%s” did not run",
 	"routines.workflow.text": "Look at its last runs under Workflows to see what went wrong.",

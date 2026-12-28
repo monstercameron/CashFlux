@@ -27,6 +27,8 @@ type someFlows struct {
 	did   noted[string]
 	added noted[workflows.Draft]
 	none  bool
+	// leftOut are the months that the round-up names.
+	leftOut []time.Time
 }
 
 var reminder = workflows.Draft{
@@ -51,6 +53,9 @@ func (s *someFlows) run(state workflows.State) workflows.Run {
 }
 
 func (s *someFlows) Workflow(_ context.Context, id string) (workflows.Details, error) {
+	if id == workflows.RoundUpID && s.leftOut != nil {
+		return workflows.Details{Row: workflows.Row{ID: id, On: true, NextDay: onDay(20)}, Today: onDay(14), LeftOut: s.leftOut}, nil
+	}
 	if id != "tidy" {
 		return workflows.Details{}, kernel.ErrNotFound
 	}
@@ -164,6 +169,21 @@ func TestWorkflows(t *testing.T) {
 	leadsTo(t, s, "/studio?open=round-up&view=workflows")
 	s.User.Click(switches[0])
 	s.WaitFor("the switch", func() bool { return slices.Equal(flows.did.list(), []string{"off tidy"}) })
+}
+
+// The round-up names the months whose change it did not move.
+func TestARoundUpNamesTheMonthsItLeftOut(t *testing.T) {
+	month := func(m time.Month) time.Time { return time.Date(2026, m, 1, 0, 0, 0, 0, time.UTC) }
+	for _, tc := range []struct {
+		months []time.Time
+		want   string
+	}{
+		{[]time.Time{month(1)}, "The change of January 2026 was not moved, because this only moves the change of last month."},
+		{[]time.Time{month(1), month(3)}, "The change from January 2026 to March 2026 was not moved, because this only moves the change of last month."},
+	} {
+		s := openFlows(t, &someFlows{leftOut: tc.months}, "/studio?view=workflows&open="+workflows.RoundUpID)
+		s.WaitFor(tc.want, has(s, tc.want))
+	}
 }
 
 // Somebody without a workflow sees a finished one, with what it would do on their own records.

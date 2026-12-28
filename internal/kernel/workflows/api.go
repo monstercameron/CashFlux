@@ -276,6 +276,9 @@ type Details struct {
 	// (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
 	// (txn_amount < -X) that a page can offer without changing saved data.
 	OnlyOutgoing *Clause
+	// LeftOut are the months, oldest first, whose change the round-up did not move and never will: it moves
+	// last month's only.
+	LeftOut []time.Time
 	// Now is what it would do at this moment.
 	Now  Run
 	Last []Run

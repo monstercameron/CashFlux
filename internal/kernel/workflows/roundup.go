@@ -67,9 +67,14 @@ func (d desk) roundUp(draft Draft, before prefs.Prefs) (map[string]any, kernel.P
 	if !ok {
 		problems.Add("start.firstDay", ProblemRoundUp)
 	}
+	left := before.RoundUpLeftOut
+	if last != before.RoundUpLastPeriod {
+		left = ""
+	}
 	return map[string]any{
 		"roundUpName": name, "roundUpEnabled": draft.On, "roundUpFromAccountId": action.FromAccountID, "roundUpToAccountId": action.ToAccountID,
 		"roundUpGranularityMinor": int64(action.Step) * sweep.Unit(d.home.accounts[action.FromAccountID].Currency, d.home.rates.TwoDecimals), "roundUpLastPeriod": last,
+		leftOutField: left,
 	}, problems
 }
 
@@ -109,6 +114,9 @@ func setMonthlyOn(tx *kernel.Tx, id string, on bool) error {
 			return refused(actionField(0, field), code)
 		}
 		changes[last] = savings.PeriodKey(tx.Today(), "monthly")
+		if id == RoundUpID {
+			changes[leftOutField] = "" // nothing is moved for the months it was off
+		}
 	}
 	return setPreferences(tx, changes)
 }
@@ -174,5 +182,5 @@ func removeRoundUp(tx *kernel.Tx) error {
 		return kernel.ErrNotFound
 	}
 	return setPreferences(tx, map[string]any{"roundUpName": "", "roundUpEnabled": false, "roundUpFromAccountId": "", "roundUpToAccountId": "",
-		"roundUpGranularityMinor": 0, "roundUpLastPeriod": ""})
+		"roundUpGranularityMinor": 0, "roundUpLastPeriod": "", leftOutField: ""})
 }

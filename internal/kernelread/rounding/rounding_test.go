@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/roundups"
 )
 
@@ -159,5 +160,42 @@ func TestTheWorkflowLeavesOutWhatGoalsHadItsTurnWith(t *testing.T) {
 				t.Errorf("moves %d, want %d", got, test.want)
 			}
 		})
+	}
+}
+
+func TestTheMonthsThatAreLeftOut(t *testing.T) {
+	bought := func(id string, month time.Month, minor int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", Date: day(month, 28), Amount: money.New(-minor, "USD")}
+	}
+	// February has no change.
+	all := []domain.Transaction{bought("jan", 1, 4_30), bought("feb", 2, 5_00), bought("mar", 3, 9_90), bought("apr", 4, 1_60), bought("may", 5, 2_50)}
+	for name, test := range map[string]struct {
+		last, wrote string
+		off         bool
+		rule        roundups.Rule
+		want        string
+	}{
+		"just turned on":                         {},
+		"it ran last month":                      {last: "2026-04"},
+		"it missed a month":                      {last: "2026-03", want: "2026-03"},
+		"it missed several":                      {last: "2026-01", want: "2026-01 2026-03"},
+		"it ran this month and wrote it down":    {last: "2026-05", wrote: "2026-01 2026-03", want: "2026-01 2026-03"},
+		"an earlier version ran this month":      {last: "2026-05"},
+		"what it wrote down is of another month": {last: "2026-04", wrote: "2026-01"},
+		"it is off":                              {last: "2026-01", off: true},
+		"Goals rounds up now":                    {last: "2026-01", rule: roundups.Rule{Enabled: true, TargetGoalID: "trip"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := kerneltest.New(t)
+			change(t, f, test.rule, "", true)
+			p := prefs.Prefs{RoundUpEnabled: !test.off, RoundUpFromAccountID: "checking", RoundUpLastPeriod: test.last, RoundUpLeftOut: test.wrote}
+			got := query(t, f, func(r kernel.Reader) ([]time.Time, error) { return rounding.LeftOut(r, all, p, 100, day(5, 9)) })
+			if rounding.Written(got) != test.want {
+				t.Errorf("left out %q, want %q", rounding.Written(got), test.want)
+			}
+		})
+	}
+	if got := rounding.Months("2026-01 nonsense 2026-03"); len(got) != 2 || !got[1].Equal(day(3, 1)) {
+		t.Errorf("read %v", got)
 	}
 }

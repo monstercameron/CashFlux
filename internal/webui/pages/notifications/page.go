@@ -7,6 +7,8 @@ package notifications
 
 import (
 	"context"
+	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -169,7 +171,22 @@ func say(ctx context.Context, text notifications.Text) string {
 	if text.Key == "" {
 		return text.String()
 	}
-	return design.Use(ctx).Notices([]kernel.Notice{{Code: text.Key, Args: text.Args}})
+	return design.Use(ctx).Notices([]kernel.Notice{{Code: text.Key, Args: inLanguage(text.Args)}})
+}
+
+// inLanguage writes the days and months among the values of a kept text in the language of the page. They
+// are kept in English.
+func inLanguage(args []any) []any {
+	out := slices.Clone(args)
+	for i, arg := range out {
+		word, _ := arg.(string)
+		for _, layout := range []string{design.DayFull, design.MonthFull} {
+			if day, err := time.Parse(layout, word); err == nil {
+				out[i] = design.DateText(day, layout)
+			}
+		}
+	}
+	return out
 }
 
 // members chooses whose alerts are shown. The history does not say whose an alert was.

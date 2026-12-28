@@ -33,6 +33,7 @@ func (r *Routines) works() []work {
 	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
 		return func(ctx context.Context) ([]kernel.Notice, error) {
 			moved, err := move(ctx, r.o.Translate(description))
+			r.leftOut(ctx, moved.LeftOut)
 			return moved.Notices, err
 		}
 	}
@@ -136,6 +137,20 @@ func (r *Routines) tell(ctx context.Context, month string, notice kernel.Notice)
 	case budgets.NoticeStandingCover: // the name
 		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), kernel.Notice{Code: "routines.cover"}, kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
 	}
+}
+
+// leftOut names the months whose change a round-up does not move, once.
+func (r *Routines) leftOut(ctx context.Context, months []time.Time) {
+	if len(months) == 0 {
+		return
+	}
+	const month = "January 2006" // the pages write it in their language
+	first, last := months[0].Format(month), months[len(months)-1].Format(month)
+	text := kernel.Notice{Code: "routines.leftOut.many", Args: []any{first, last}}
+	if len(months) == 1 {
+		text = kernel.Notice{Code: "routines.leftOut.one", Args: []any{first}}
+	}
+	r.post(ctx, notifications.Info, id("round-up", "left out", months[len(months)-1]), kernel.Notice{Code: "routines.leftOut"}, text)
 }
 
 // failed says why a workflow did nothing.

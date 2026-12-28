@@ -145,6 +145,11 @@ func (v view) details(w workflow.Workflow) (Details, error) {
 		out.CompareAs = &figure
 	}
 	out.OnlyOutgoing = outgoingAlternative(out.Draft)
+	if w.ID == RoundUpID {
+		if out.LeftOut, err = leftOut(v.r, w.Actions[0].Step, v.today); err != nil {
+			return out, err
+		}
+	}
 	out.Now, err = v.try(w, d.known)
 	return out, err
 }

@@ -248,6 +248,9 @@ kernel.Receipt
 Fromstring
 Tostring
 Amountmoney.Money
+// LeftOut are the months whose change a round-up does not move, because it moves last month's only.
+// They are here also when there was nothing to move.
+LeftOut[]time.Time
 }
 type Balance struct {
 AccountIDstring

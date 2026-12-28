@@ -80,7 +80,7 @@ var recorded = map[string]parts{
 var recordedValues = map[string]parts{
 	"cashflux:prefs": {
 		kept: "weekStart dateStyle backendDisabled aiDisabled aiProxyDisabled payCycleAnchor monthlyIncomeMinor budgetIncomeMode budgetPaycheckMinMinor budgetIncomeAvgMonths budgetIncomeCategoryIds budgetRolloverLeftover idleCashBenchmarkApr " +
-			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
+			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod roundUpLeftOut",
 		hidden: "serverMode serverUrl serverToken serverCsrf rememberAiKey",
 		// The look of earlier versions. Now all of it is in cashflux:look, and nothing here is written any more.
 		view: "theme accent compact scale motion connectionSegment",

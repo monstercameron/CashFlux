@@ -144,6 +144,13 @@ func flowAnswer(ctx context.Context, now workflows.Details) []design.Sentence {
 	if !now.NextDay.IsZero() {
 		out = append(out, design.Say("web.studio.flow.is.next", design.Figure("day", design.Day(ctx, now.NextDay, now.Today), design.Plain)))
 	}
+	switch left := now.LeftOut; len(left) {
+	case 0:
+	case 1:
+		out = append(out, design.Say("web.studio.flow.leftOut.one", design.Word("month", design.Month(left[0]))))
+	default:
+		out = append(out, design.Say("web.studio.flow.leftOut.many", design.Word("first", design.Month(left[0])), design.Word("last", design.Month(left[len(left)-1]))))
+	}
 	return out
 }
 

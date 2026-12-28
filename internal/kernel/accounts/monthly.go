@@ -4,8 +4,6 @@ package accounts
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -21,8 +19,9 @@ import (
 
 // The names of the preferences that say in which month each automatic transfer last ran.
 const (
-	sweepMonth   = "sweepLastPeriod"
-	roundUpMonth = "roundUpLastPeriod"
+	sweepMonth     = "sweepLastPeriod"
+	roundUpMonth   = "roundUpLastPeriod"
+	roundUpLeftOut = "roundUpLeftOut"
 )
 
 // AutomaticMove is what a monthly automatic transfer did. Amount is zero when there was nothing to
@@ -32,6 +31,9 @@ type AutomaticMove struct {
 	From   string
 	To     string
 	Amount money.Money
+	// LeftOut are the months whose change a round-up does not move, because it moves last month's only.
+	// They are here also when there was nothing to move.
+	LeftOut []time.Time
 }
 
 // automation is one monthly transfer as it is set up in the preferences.
@@ -44,6 +46,8 @@ type automation struct {
 	last        string
 	// amount works out what to move, and whether the month is done although that is nothing.
 	amount func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) (amount int64, done bool, err error)
+	// leftOut finds the months that are never moved. It is nil for a transfer that leaves none out.
+	leftOut func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) ([]time.Time, error)
 }
 
 func (s service) RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error) {
@@ -81,14 +85,21 @@ func (s service) RunMonthlyRoundUp(ctx context.Context, description string) (Aut
 					// It was only just turned on. The first full month is moved when it is over.
 					return 0, true, nil
 				}
-				step := p.RoundUpGranularityMinor
-				if step <= 0 {
-					step = sweep.Unit(from.Currency, h.rates.TwoDecimals)
-				}
-				amount, err := rounding.Monthly(tx, h.transactions, from.ID, step, now)
+				amount, err := rounding.Monthly(tx, h.transactions, from.ID, roundUpStep(p, h, from), now)
 				return amount, false, err
+			},
+			leftOut: func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) ([]time.Time, error) {
+				return rounding.LeftOut(tx, h.transactions, p, roundUpStep(p, h, from), now)
 			}}
 	})
+}
+
+// roundUpStep returns what a purchase is rounded up to a multiple of, in minor units.
+func roundUpStep(p prefs.Prefs, h holdings, from domain.Account) int64 {
+	if p.RoundUpGranularityMinor > 0 {
+		return p.RoundUpGranularityMinor
+	}
+	return sweep.Unit(from.Currency, h.rates.TwoDecimals)
 }
 
 func (s service) runMonthly(ctx context.Context, name string, configure func(prefs.Prefs) automation) (AutomaticMove, error) {
@@ -105,15 +116,22 @@ func (s service) runMonthly(ctx context.Context, name string, configure func(pre
 			return nil
 		}
 		move, done, err := a.run(tx, month)
-		if err != nil || !done {
+		if err != nil {
 			return err
 		}
 		out = move
+		if !done {
+			return nil
+		}
 		raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 		if err != nil {
 			return err
 		}
-		if raw, err = withField(raw, a.field, month); err != nil {
+		changes := map[string]any{a.field: month}
+		if left := rounding.Written(move.LeftOut); a.leftOut != nil && left != p.RoundUpLeftOut {
+			changes[roundUpLeftOut] = left
+		}
+		if raw, err = prefs.WithFields(raw, changes); err != nil {
 			return err
 		}
 		return kernel.SetValue(tx, kernel.SettingValues, prefs.StorageKey, raw)
@@ -136,21 +154,28 @@ func (a automation) run(tx *kernel.Tx, month string) (move AutomaticMove, done b
 	if from.ID == "" || to.ID == "" || from.ID == to.ID || !transfer.CanReceive(from) || !transfer.CanReceive(to) {
 		return move, false, automaticProblem(ProblemAutomaticAccount)
 	}
+	var left []time.Time
+	if a.leftOut != nil {
+		if left, err = a.leftOut(tx, h, from, today); err != nil {
+			return move, false, err
+		}
+	}
 	// The id is the same on every device, so the month is moved once however many of them start.
 	id := a.id + "|" + month
 	row := transfer.RowID(id, "out")
 	if _, found, err := kernel.Get(tx, kernel.Transactions, row); err != nil || found {
-		return move, found, err
+		return AutomaticMove{LeftOut: left}, found, err
 	}
 	// Somebody took it back. Nothing is written about that, so that they can still put it back in Activity.
 	if before, err := kernelread.WasAdded(tx, kernel.Transactions.Table(), row); err != nil || before[row] {
 		return move, false, err
 	}
+	move.LeftOut = left
 	amount, done, err := a.amount(tx, h, from, today)
 	if err != nil || amount == 0 {
 		return move, done, err
 	}
-	move = AutomaticMove{From: from.Name, To: to.Name, Amount: money.New(amount, from.Currency)}
+	move.From, move.To, move.Amount = from.Name, to.Name, money.New(amount, from.Currency)
 	return move, true, book(tx, Transfer{ID: id, FromAccountID: from.ID, ToAccountID: to.ID, Amount: move.Amount,
 		Description: a.description, Source: domain.TxnSourceRecurring}, today)
 }
@@ -159,19 +184,4 @@ func automaticProblem(code string, args ...any) error {
 	var problems kernel.Problems
 	problems.Add("automatic", code, args...)
 	return problems.Err()
-}
-
-// withField changes one field of a stored setting and keeps all the others as they are.
-func withField(raw, field string, value any) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
-		return "", fmt.Errorf("read preferences: %w", err)
-	}
-	text, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	fields[field] = text
-	out, err := json.Marshal(fields)
-	return string(out), err
 }

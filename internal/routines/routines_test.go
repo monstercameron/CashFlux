@@ -4,6 +4,7 @@ package routines_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -218,6 +220,38 @@ func TestANewDayBegins(t *testing.T) {
 	c.pass(4 * time.Minute)
 	if w.count("Rent") != 1 {
 		t.Error("nothing happens at midnight")
+	}
+}
+
+// The app was closed from March to June. It moves the change of May, and says once that April was left out.
+func TestItSaysWhichRoundUpsWereLeftOut(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	for i, bought := range []time.Time{date(5).AddDate(0, 1, 0), date(5).AddDate(0, 2, 0)} {
+		ok(t, w.app.PutTransaction(domain.Transaction{ID: fmt.Sprint("coffee", i), AccountID: "checking", Date: bought, Desc: "Coffee", Amount: usd(-325)}))
+	}
+	w.prefers(t, `{"roundUpEnabled":true,"roundUpFromAccountId":"checking","roundUpToAccountId":"savings","roundUpLastPeriod":"2026-04"}`)
+	w.pass(time.Minute)
+	told := func() (texts []string) {
+		page, err := w.host.Notifications.Page(t.Context(), notifications.Lens{Tab: notifications.Watching})
+		ok(t, err)
+		for _, entry := range page.Entries {
+			for _, a := range entry.Alerts {
+				if a.Title.Key == "routines.leftOut" {
+					texts = append(texts, a.Body.String())
+				}
+			}
+		}
+		return texts
+	}
+	for range 2 {
+		c.sleep(92 * day / 2)
+	}
+	c.sleep(day)
+	got := told()
+	if len(got) != 1 || !strings.Contains(got[0], "payments in April 2026 was not moved") || w.count("Round-up savings") != 2 {
+		t.Errorf("it says %q", got)
 	}
 }
 

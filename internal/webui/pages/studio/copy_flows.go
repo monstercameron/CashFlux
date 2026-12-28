@@ -141,6 +141,8 @@ var flowCopy = map[string]string{
 	"web.studio.flow.is.damaged":           "{name} cannot be read. The way it was saved is damaged, so it does nothing.",
 	"web.studio.flow.is.lost":              "You can only delete it.",
 	"web.studio.flow.is.next":              "Next: {day}.",
+	"web.studio.flow.leftOut.one":          "The change of {month} was not moved, because this only moves the change of last month.",
+	"web.studio.flow.leftOut.many":         "The change from {first} to {last} was not moved, because this only moves the change of last month.",
 	"web.studio.flow.ran":                  "{name}: {what}",
 
 	"web.studio.flow.new":    "Add a workflow",

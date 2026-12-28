@@ -8,13 +8,17 @@ package rounding
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/roundups"
+	"github.com/monstercameron/CashFlux/internal/savings"
 	"github.com/monstercameron/CashFlux/internal/sweep"
 )
 
@@ -106,9 +110,18 @@ func Save(tx *kernel.Tx, rule roundups.Rule) error {
 // multiple of step in minor units. What the rule on Goals had its turn with is not moved a second time, and
 // nothing is while that rule is on.
 func Monthly(r kernel.Reader, all []domain.Transaction, accountID string, step int64, today time.Time) (int64, error) {
+	left, err := untaken(r, all)
+	if err != nil {
+		return 0, err
+	}
+	return changeOf(left, accountID, step, lastMonth(today))
+}
+
+// untaken returns the transactions that the rule on Goals did not have its turn with, and none while it is on.
+func untaken(r kernel.Reader, all []domain.Transaction) ([]domain.Transaction, error) {
 	rule, err := readable(r)
 	if err != nil || rule.Enabled {
-		return 0, err
+		return nil, err
 	}
 	left := make([]domain.Transaction, 0, len(all))
 	for _, t := range all {
@@ -116,6 +129,66 @@ func Monthly(r kernel.Reader, all []domain.Transaction, accountID string, step i
 			left = append(left, t)
 		}
 	}
-	end := dateutil.MonthStart(today)
-	return sweep.RoundUps(left, accountID, step, end.AddDate(0, -1, 0), end)
+	return left, nil
+}
+
+// changeOf adds up the change of the month that begins on start.
+func changeOf(all []domain.Transaction, accountID string, step int64, start time.Time) (int64, error) {
+	return sweep.RoundUps(all, accountID, step, start, start.AddDate(0, 1, 0))
+}
+
+func lastMonth(today time.Time) time.Time { return dateutil.MonthStart(today).AddDate(0, -1, 0) }
+
+// mostLeftOut is how many months are looked at for change that was left out.
+const mostLeftOut = 36
+
+// LeftOut returns the months, oldest first, whose change the workflow never moves: a batch moves last month's
+// only, so when none ran for a while, for example because the app was closed, the months before that are left
+// out. Only months with change in them are named. p is how the workflow is set up. After this month's batch
+// they are the ones that it wrote down.
+func LeftOut(r kernel.Reader, all []domain.Transaction, p prefs.Prefs, step int64, today time.Time) ([]time.Time, error) {
+	if !p.RoundUpEnabled || p.RoundUpLastPeriod == "" {
+		return nil, nil
+	}
+	if p.RoundUpLastPeriod == savings.PeriodKey(today, "monthly") {
+		return Months(p.RoundUpLeftOut), nil
+	}
+	left, err := untaken(r, all)
+	if err != nil {
+		return nil, err
+	}
+	var out []time.Time
+	month := lastMonth(today)
+	for range mostLeftOut {
+		month = month.AddDate(0, -1, 0)
+		if savings.PeriodKey(month, "monthly") < p.RoundUpLastPeriod {
+			break
+		}
+		// Payments that are too large to add up are change that was not moved, too.
+		if change, err := changeOf(left, p.RoundUpFromAccountID, step, month); err != nil || change > 0 {
+			out = append(out, month)
+		}
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+// Written returns months as RoundUpLeftOut keeps them, and Months reads them.
+func Written(months []time.Time) string {
+	keys := make([]string, len(months))
+	for i, month := range months {
+		keys[i] = savings.PeriodKey(month, "monthly")
+	}
+	return strings.Join(keys, " ")
+}
+
+// Months returns the first days of the months that Written wrote.
+func Months(written string) []time.Time {
+	var out []time.Time
+	for key := range strings.FieldsSeq(written) {
+		if month, err := time.Parse("2006-01", key); err == nil {
+			out = append(out, month)
+		}
+	}
+	return out
 }

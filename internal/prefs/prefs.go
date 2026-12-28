@@ -229,6 +229,9 @@ type Prefs struct {
 	// once-per-month guard: RunDueRoundUps skips the batch when
 	// RoundUpLastPeriod equals the current month's period key. Format: "2006-01".
 	RoundUpLastPeriod string `json:"roundUpLastPeriod,omitempty"`
+	// RoundUpLeftOut names the months whose change the last batch left out, because it
+	// moves last month's only: period keys as in RoundUpLastPeriod, with spaces between.
+	RoundUpLeftOut string `json:"roundUpLeftOut,omitempty"`
 }
 
 // BackendActive reports whether the app should talk to the backend: a server URL

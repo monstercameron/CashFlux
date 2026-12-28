@@ -38,6 +38,9 @@ const (
 	spareMoneyDescription = "Surplus sweep"
 )
 
+// leftOutField is the preference with the months whose change the last round-up left out.
+const leftOutField = "roundUpLeftOut"
+
 // rememberedMonths is how far back the moves of the two are looked for.
 const rememberedMonths = 36
 
@@ -156,6 +159,12 @@ func (e *engine) monthly(effect *workflow.Effect) (step, error) {
 		skip(effect, ProblemNothingToMove)
 		return nil, nil
 	}
+	var left []time.Time
+	if effect.Kind == ActionRoundUp {
+		if left, err = leftOut(e.r, effect.Step, e.today); err != nil {
+			return nil, err
+		}
+	}
 	book, err := e.book(h, effect, effect.DedupeKey, description)
 	if err != nil || book == nil {
 		return nil, err
@@ -164,8 +173,25 @@ func (e *engine) monthly(effect *workflow.Effect) (step, error) {
 		if err := book(); err != nil {
 			return err
 		}
-		return setPreferences(e.tx, map[string]any{field: month})
+		changes := map[string]any{field: month}
+		if effect.Kind == ActionRoundUp {
+			changes[leftOutField] = rounding.Written(left)
+		}
+		return setPreferences(e.tx, changes)
 	}, nil
+}
+
+// leftOut returns the months whose change the round-up never moves.
+func leftOut(r kernel.Reader, step int64, today time.Time) ([]time.Time, error) {
+	p, err := kernelread.Preferences(r)
+	if err != nil {
+		return nil, err
+	}
+	all, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	return rounding.LeftOut(r, all, p, step, today)
 }
 
 // roundUps adds up what rounding the payments of last month comes to.

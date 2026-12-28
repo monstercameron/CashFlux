@@ -7856,6 +7856,8 @@
 		"web.studio.flow.is.first": "Su primer día sería: {day}.",
 		"web.studio.flow.is.lost": "Solo puedes eliminarla.",
 		"web.studio.flow.is.next": "La próxima vez: {day}.",
+		"web.studio.flow.leftOut.one": "La diferencia de {month} no se movió, porque esto solo mueve la del mes pasado.",
+		"web.studio.flow.leftOut.many": "La diferencia desde {first} hasta {last} no se movió, porque esto solo mueve la del mes pasado.",
 		"web.studio.flow.is.off": "{name} está desactivada.",
 		"web.studio.flow.is.on": "{name} está activada.",
 		"web.studio.flow.isDamaged": "Lo que se guardó está dañado, así que no hace nada.",
