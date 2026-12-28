@@ -31,6 +31,7 @@ type record struct {
 	group           accounts.GroupForm
 	banks           accounts.Institutions
 	spare           accounts.Sweeps
+	rule            accounts.SweepForm
 	papers          accounts.Documents
 	question        debtQuestion
 	// err says why there is nothing to show.
@@ -76,7 +77,7 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.banks, out.err = p.area.Institutions(ctx)
 	case at.id == spareID:
 		if out.spare, out.err = p.area.Sweeps(ctx); out.err == nil && at.sub != "" {
-			out.transfer, out.err = p.area.TransferForm(ctx, "", "")
+			out.rule, out.err = p.area.SweepForm(ctx)
 		}
 	default:
 		out.details, out.err = p.area.Details(ctx, at.id, want.days)
@@ -187,7 +188,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	case at.id == banksID:
 		return p.bankList(ctx)
 	case at.id == spareID && at.sub != "":
-		return p.ifCanEdit(ctx, open.spare.CanEdit, func() h.Node { return p.ruleForm(ctx, open.transfer) })
+		return p.ifCanEdit(ctx, open.rule.CanEdit, func() h.Node { return p.ruleForm(ctx, open.rule) })
 	case at.id == spareID:
 		return p.spareMoney(ctx)
 	}

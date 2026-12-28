@@ -70,6 +70,37 @@ type SweepDraft struct {
 	Cadence domain.SweepCadence
 }
 
+// SweepForm is what the form for a new rule offers: accounts that AddSweepRule accepts with at least one of
+// the other side. Both lists are empty while no two accounts fit together.
+type SweepForm struct {
+	From, To []TransferChoice
+	CanEdit  bool
+}
+
+func (s service) SweepForm(ctx context.Context) (SweepForm, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (SweepForm, error) {
+		b, err := readBooks(r, s.k.Now(), s.k.Today())
+		if err != nil {
+			return SweepForm{}, err
+		}
+		pairs := func(works func(one, other domain.Account) bool) func(domain.Account) bool {
+			return func(one domain.Account) bool {
+				for _, other := range b.accounts {
+					if works(one, other) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+		return SweepForm{
+			From:    b.choices(pairs(sweep.Fits)),
+			To:      b.choices(pairs(func(to, from domain.Account) bool { return sweep.Fits(from, to) })),
+			CanEdit: s.k.Allows(kernel.EditRecords),
+		}, nil
+	})
+}
+
 func (s service) Sweeps(ctx context.Context) (Sweeps, error) {
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Sweeps, error) { return readSweeps(r, s.k.Today()) })
 	out.CanEdit = s.k.Allows(kernel.EditRecords)

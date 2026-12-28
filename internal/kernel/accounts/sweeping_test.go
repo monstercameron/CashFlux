@@ -210,3 +210,45 @@ func TestSweepRuleIsChecked(t *testing.T) {
 		t.Errorf("rules %+v", rules)
 	}
 }
+
+// The form for a new rule offered mortgages, cards and houses, and refused every one of them when it was saved. What
+// it offers now is what a rule accepts, no more and no less.
+func TestTheSweepFormOffersWhatARuleAccepts(t *testing.T) {
+	f, api := wealthy(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("house", "House", domain.TypeProperty), 300_000_00))
+	form, err := api.SweepForm(t.Context())
+	if err != nil || !form.CanEdit {
+		t.Fatalf("got %+v, %v", form, err)
+	}
+	list := kerneltest.All(t, f, kernel.Accounts)
+	from, to := map[string]bool{}, map[string]bool{}
+	for _, a := range list {
+		for _, b := range list {
+			receipt, err := api.AddSweepRule(t.Context(), accounts.SweepDraft{ID: "try", FromAccountID: a.ID, ToAccountID: b.ID, Keep: money.Zero(a.Currency)})
+			if err != nil {
+				continue
+			}
+			from[a.ID], to[b.ID] = true, true
+			if _, err := f.Undo(t.Context(), receipt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	offered := func(choices []accounts.TransferChoice) map[string]bool {
+		out := map[string]bool{}
+		for _, choice := range choices {
+			out[choice.AccountID] = true
+		}
+		return out
+	}
+	if got := offered(form.From); !reflect.DeepEqual(got, from) || from["card"] || !from["checking"] {
+		t.Errorf("offers to move from %v, and accepts %v", got, from)
+	}
+	if got := offered(form.To); !reflect.DeepEqual(got, to) || to["house"] || !to["card"] {
+		t.Errorf("offers to move to %v, and accepts %v", got, to)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if form, err := api.SweepForm(t.Context()); err != nil || form.CanEdit {
+		t.Errorf("a viewer: %+v, %v", form, err)
+	}
+}

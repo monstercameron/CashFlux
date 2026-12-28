@@ -125,22 +125,27 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 // cadences are how often a rule can suggest a transfer.
 var cadences = []string{"weekly", "biweekly", "monthly", "quarterly"}
 
-func (p *page) ruleForm(ctx context.Context, form accounts.TransferForm) h.Node {
+func (p *page) ruleForm(ctx context.Context, form accounts.SweepForm) h.Node {
+	if len(form.From) == 0 {
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3, Title: kit.Msg("web.accounts.rule.alone"), Text: kit.Msg("web.accounts.rule.alone.text"),
+			Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}},
+		})
+	}
 	return design.Editor(ctx, design.EditorOpts[accounts.SweepDraft]{
 		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: "monthly"}, Close: p.back(spareID),
 		SaveLabel: kit.Msg("web.accounts.rule.add"), Saved: kit.Msg("web.accounts.rule.added"),
 		Save: p.area.AddSweepRule,
 		Fields: func(m *validate.TypedForm[accounts.SweepDraft]) []widgets.FormField[accounts.SweepDraft] {
-			return ruleFields(ctx, m, form.Accounts)
+			return ruleFields(ctx, m, form)
 		},
 	})
 }
 
-func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft], choices []accounts.TransferChoice) []widgets.FormField[accounts.SweepDraft] {
-	names := accountOptions(ctx, choices)
+func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft], form accounts.SweepForm) []widgets.FormField[accounts.SweepDraft] {
 	return []widgets.FormField[accounts.SweepDraft]{
 		design.ChoiceInput(m, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.rule.from"), Required: true},
-			func(d accounts.SweepDraft) string { return d.FromAccountID }, func(d *accounts.SweepDraft, v string) { d.FromAccountID = v }, names),
+			func(d accounts.SweepDraft) string { return d.FromAccountID }, func(d *accounts.SweepDraft, v string) { d.FromAccountID = v }, accountOptions(ctx, form.From)),
 		design.AccountAmountInput(m, widgets.Field{Name: "keep", Label: kit.Msg("web.accounts.rule.keep"), Required: true},
 			func(d accounts.SweepDraft) *money.Money {
 				if d.Keep == (money.Money{}) {
@@ -151,9 +156,9 @@ func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft],
 				if d.Keep = (money.Money{}); v != nil {
 					d.Keep = *v
 				}
-			}, func(d accounts.SweepDraft) string { return currencyIn(choices, d.FromAccountID) }),
+			}, func(d accounts.SweepDraft) string { return currencyIn(form.From, d.FromAccountID) }),
 		design.ChoiceInput(m, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.rule.to"), Required: true},
-			func(d accounts.SweepDraft) string { return d.ToAccountID }, func(d *accounts.SweepDraft, v string) { d.ToAccountID = v }, names),
+			func(d accounts.SweepDraft) string { return d.ToAccountID }, func(d *accounts.SweepDraft, v string) { d.ToAccountID = v }, accountOptions(ctx, form.To)),
 		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.accounts.rule.often")},
 			func(d accounts.SweepDraft) string { return string(d.Cadence) }, func(d *accounts.SweepDraft, v string) { setText(&d.Cadence, v) },
 			design.WordOptions("web.accounts.rule.", cadences...)),

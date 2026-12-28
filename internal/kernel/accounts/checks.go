@@ -157,16 +157,7 @@ func (s service) TransferForm(ctx context.Context, fromID, toID string) (Transfe
 			return TransferForm{}, err
 		}
 		out := TransferForm{Rated: true, CanEdit: s.k.Allows(kernel.EditRecords)}
-		rows := b.plainRows()
-		slices.SortStableFunc(rows, func(x, y Row) int {
-			return cmp.Compare(slices.Index(accountkind.All(), x.Kind), slices.Index(accountkind.All(), y.Kind))
-		})
-		for _, row := range rows {
-			choice := TransferChoice{AccountID: row.AccountID, Name: row.Name, Bank: row.Bank, Kind: row.Kind, Balance: row.Amount}
-			if account := b.accounts[row.AccountID]; transfer.CanReceive(account) {
-				out.Accounts = append(out.Accounts, choice)
-			}
-		}
+		out.Accounts = b.choices(transfer.CanReceive)
 		from, sends := b.accounts[fromID]
 		to, receives := b.accounts[toID]
 		if sends && receives && from.Currency != to.Currency {
@@ -178,6 +169,21 @@ func (s service) TransferForm(ctx context.Context, fromID, toID string) (Transfe
 		}
 		return out, err
 	})
+}
+
+// choices are the accounts in use that fit, by kind and then by size.
+func (b *books) choices(fits func(domain.Account) bool) []TransferChoice {
+	rows := b.plainRows()
+	slices.SortStableFunc(rows, func(x, y Row) int {
+		return cmp.Compare(slices.Index(accountkind.All(), x.Kind), slices.Index(accountkind.All(), y.Kind))
+	})
+	var out []TransferChoice
+	for _, row := range rows {
+		if fits(b.accounts[row.AccountID]) {
+			out = append(out, TransferChoice{AccountID: row.AccountID, Name: row.Name, Bank: row.Bank, Kind: row.Kind, Balance: row.Amount})
+		}
+	}
+	return out
 }
 
 // nextBill is the first bill of a debt within a month that nobody paid yet: its minimum payment, or the

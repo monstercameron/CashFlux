@@ -181,6 +181,8 @@ Transfer(ctx context.Context, t Transfer) (Transferred, error)
 // Sweeps returns the rules that keep an amount in an account and move the rest, with the
 // transfers they suggest today.
 Sweeps(ctx context.Context) (Sweeps, error)
+// SweepForm returns the accounts that a new rule can use.
+SweepForm(ctx context.Context) (SweepForm, error)
 // AddSweepRule creates a rule.
 AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
 // RemoveSweepRule deletes a rule. What it moved before stays.
@@ -843,6 +845,10 @@ ToAccountIDstring
 Keepmoney.Money
 // Cadence is monthly when it is left out.
 Cadencedomain.SweepCadence
+}
+type SweepForm struct {
+From, To[]TransferChoice
+CanEditbool
 }
 type SweepRule struct {
 IDstring

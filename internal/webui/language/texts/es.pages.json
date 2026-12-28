@@ -364,6 +364,8 @@
 		"web.accounts.rule.removeOf": "Quitar regla de {from} a {to}",
 		"web.accounts.rule.removed": "Regla quitada",
 		"web.accounts.rule.text": "Una regla deja un importe en una cuenta y propone mover el resto. No se mueve nada hasta que tú lo digas.",
+		"web.accounts.rule.alone": "Primero añade otra cuenta",
+		"web.accounts.rule.alone.text": "Una regla necesita una cuenta de efectivo y otra cuenta en la misma moneda a la que vaya el resto.",
 		"web.accounts.rule.to": "Mover el resto a",
 		"web.accounts.rule.weekly": "Cada semana",
 		"web.accounts.saved": "Cuenta guardada",

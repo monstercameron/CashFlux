@@ -91,6 +91,8 @@ type API interface {
 	// Sweeps returns the rules that keep an amount in an account and move the rest, with the
 	// transfers they suggest today.
 	Sweeps(ctx context.Context) (Sweeps, error)
+	// SweepForm returns the accounts that a new rule can use.
+	SweepForm(ctx context.Context) (SweepForm, error)
 	// AddSweepRule creates a rule.
 	AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Receipt, error)
 	// RemoveSweepRule deletes a rule. What it moved before stays.
