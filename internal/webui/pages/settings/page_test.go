@@ -301,6 +301,28 @@ func TestLookUpLeavesOutWhatIsFar(t *testing.T) {
 	s.WaitFor("the one that was not, as it was", has(s, "0.0064 USD"))
 }
 
+// noFields is a household that has no fields of its own yet.
+type noFields struct{ settings.API }
+
+func (noFields) Fields(context.Context) (settings.Fields, error) {
+	return settings.Fields{CanEdit: true}, nil
+}
+
+// On a phone the title of the section is the title of the page, and the next heading is the one below it.
+func TestTheFirstFieldIsOfferedRightBelowTheTitle(t *testing.T) {
+	for phone, want := range map[bool]string{true: "h2", false: "h3"} {
+		s, _ := openAt(t, phone, "/settings?view=fields", func(f *fake) { f.API = noFields{f.API} })
+		s.WaitFor("the offer", has(s, "Keep a note of what matters to you"))
+		var found bool
+		for _, heading := range s.QueryAll(want) {
+			found = found || strings.Contains(heading.Text(), "Keep a note")
+		}
+		if !found {
+			t.Errorf("on a phone %t the offer is no %s", phone, want)
+		}
+	}
+}
+
 func TestFields(t *testing.T) {
 	s, _ := open(t, "/settings?view=fields")
 	s.Press("button", "Add field")

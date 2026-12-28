@@ -43,13 +43,8 @@ var aiDrawers = map[string]string{
 func (p *page) service(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Service)
 	return h.Fragment(
-		h.Key(p.phone, func(ctx context.Context, phone bool) h.Node {
-			level := 3
-			if phone {
-				level = 2
-			}
-			bodyCtx := withHeadingLevel(ctx, level)
-			return h.WithContext(bodyCtx, design.Load(bodyCtx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts}))
+		p.belowTitle(func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts})
 		}),
 		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if name := aiDrawers[id]; name != "" {

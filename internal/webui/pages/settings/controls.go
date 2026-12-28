@@ -116,6 +116,19 @@ func topicHeadingLevel(ctx context.Context) int {
 	return 3
 }
 
+// belowTitle draws the body of a topic with the headings that follow its title. On a phone a topic is a page
+// of its own, and its title the one of the page.
+func (p *page) belowTitle(body func(context.Context) h.Node) h.Item {
+	return h.Key(p.phone, func(ctx context.Context, phone bool) h.Node {
+		level := 3
+		if phone {
+			level = 2
+		}
+		ctx = withHeadingLevel(ctx, level)
+		return h.WithContext(ctx, body(ctx))
+	})
+}
+
 // panel is a part of a section with controls.
 func panel(ctx context.Context, title kit.Text, parts ...func(context.Context) h.Node) h.Node {
 	return design.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: topicHeadingLevel(ctx), Body: func(ctx context.Context) h.Node {

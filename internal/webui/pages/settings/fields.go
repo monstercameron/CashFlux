@@ -27,14 +27,16 @@ func (p *page) fields(ctx context.Context) h.Node {
 		main:     &add, mainWhen: design.Field(data, func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) > 0 }),
 	}
 	return h.Fragment(
-		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Fields]{
-			Data: data, Lines: 4, Empty: func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) == 0 },
-			EmptyView: &widgets.EmptyOpts{
-				Title: kit.Msg("web.settings.field.empty"), Text: kit.Msg("web.settings.field.empty.text"), HeadingLevel: 3,
-				Actions: []widgets.Action{add},
-			},
-			View: fieldList,
-		})),
+		p.belowTitle(func(ctx context.Context) h.Node {
+			return top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Fields]{
+				Data: data, Lines: 4, Empty: func(f settings.Fields) bool { return f.CanEdit && len(f.Groups) == 0 },
+				EmptyView: &widgets.EmptyOpts{
+					Title: kit.Msg("web.settings.field.empty"), Text: kit.Msg("web.settings.field.empty.text"), HeadingLevel: topicHeadingLevel(ctx),
+					Actions: []widgets.Action{add},
+				},
+				View: fieldList,
+			}))
+		}),
 		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.field.add")

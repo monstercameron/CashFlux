@@ -47,13 +47,8 @@ func (p *page) cloud(ctx context.Context) h.Node {
 		return p.syncOpening(ctx, now)
 	}}
 	return h.Fragment(
-		h.Key(p.phone, func(ctx context.Context, phone bool) h.Node {
-			level := 3
-			if phone {
-				level = 2
-			}
-			bodyCtx := withHeadingLevel(ctx, level)
-			return h.WithContext(bodyCtx, top.draw(bodyCtx, design.Load(bodyCtx, design.LoadOpts[settings.SyncStatus]{Data: data, Lines: 4, View: p.syncParts})))
+		p.belowTitle(func(ctx context.Context) h.Node {
+			return top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.SyncStatus]{Data: data, Lines: 4, View: p.syncParts}))
 		}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
 			switch id {
