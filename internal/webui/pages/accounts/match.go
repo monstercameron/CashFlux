@@ -184,8 +184,11 @@ func (m *match) status(ctx context.Context, text func(context.Context, accounts.
 }
 
 // gap says how far the ticked transactions are from the statement. For a debt it says who owes more,
-// because "less" of a debt could mean either.
+// because "less" of a debt could mean either. With nothing to tick the difference is one to CashFlux.
 func (m *match) gap(ctx context.Context, now accounts.Reconciliation, what string) string {
+	if len(now.Ticked)+len(now.Open) == 0 {
+		what = "bare"
+	}
 	key := what + ".more"
 	if now.Difference.IsNegative() {
 		key = what + ".less"

@@ -174,6 +174,20 @@ func TestMatchWithACorrection(t *testing.T) {
 	}
 }
 
+// With nothing left to tick the form spoke of "what you ticked", and it offered no way to look for what is wrong.
+func TestMatchWithNothingToTick(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?match=checking")
+	enter(s, "Balance on that day", "2,400")
+	s.Press("button", "Next")
+	s.WaitFor("the difference", has(s, "The statement has $31.18 less than CashFlux.", "There is nothing left to tick up to this day."))
+	s.Press("button", "It does not add up")
+	s.WaitFor("the ways out", has(s, "Something in CashFlux is wrong, or there twice."))
+	if to, _ := s.QueryAll("#look")[0].Attr("href"); to != "/transactions?account=checking" {
+		t.Errorf("the transactions are at %q", to)
+	}
+}
+
 // For an earlier day the form said how far the amount was from what CashFlux had, and showed only what it has today.
 func TestAnEarlierBalanceSaysWhatCashFluxHad(t *testing.T) {
 	app, api := household(t, checking(), sapphire())

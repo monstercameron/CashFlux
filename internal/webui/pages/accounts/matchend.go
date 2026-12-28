@@ -18,7 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// ending finishes a match, or offers the three ways out when it does not add up.
+// ending finishes a match, or offers the ways out when it does not add up.
 func (m *match) ending(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -44,8 +44,8 @@ func (m *match) ending(ctx context.Context) h.Node {
 	}})
 }
 
-// waysOut are what can explain a difference: a missing transaction, a correction, or a note that it
-// stays unexplained.
+// waysOut are what can explain a difference: a missing transaction, one that is wrong, a correction, or a
+// note that it stays unexplained.
 func (m *match) waysOut(ctx context.Context) h.Node {
 	left := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference)) }
 	size := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference.Abs())) }
@@ -62,6 +62,8 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		way("add", kit.Msg("web.accounts.match.addText").Getter(ctx),
 			kit.ButtonOpts{Href: "/transactions?open=new&" + accountKey + "=" + escape(m.id)}),
+		way("look", kit.Msg("web.accounts.match.lookText").Getter(ctx),
+			kit.ButtonOpts{Href: pageOf("/transactions", accountKey, m.id)}),
 		way("correct", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.correctText", left(t)) },
 			kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
 		way("accept", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.acceptText", size(t)) },

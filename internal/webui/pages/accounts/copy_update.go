@@ -62,7 +62,7 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.next":    "Next",
 		"web.accounts.match.back":    "Back",
 		"web.accounts.match.list":    "Tick what is on the statement",
-		"web.accounts.match.nothing": "There is nothing to tick up to this day.",
+		"web.accounts.match.nothing": "There is nothing left to tick up to this day.",
 		"web.accounts.match.unnamed": "Transaction without a name",
 
 		"web.accounts.match.tick.more":      "{amount} still to explain. The statement has more than you ticked.",
@@ -73,6 +73,10 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.end.less":       "The statement has {amount} less than you ticked.",
 		"web.accounts.match.end.more.debt":  "On the statement you owe {amount} less than you ticked.",
 		"web.accounts.match.end.less.debt":  "On the statement you owe {amount} more than you ticked.",
+		"web.accounts.match.bare.more":      "The statement has {amount} more than CashFlux.",
+		"web.accounts.match.bare.less":      "The statement has {amount} less than CashFlux.",
+		"web.accounts.match.bare.more.debt": "On the statement you owe {amount} less than in CashFlux.",
+		"web.accounts.match.bare.less.debt": "On the statement you owe {amount} more than in CashFlux.",
 		"web.accounts.match.ok":             "{account} matches the statement of {day}.",
 		"web.accounts.match.all":            "Tick all {count}: that makes it match",
 
@@ -92,6 +96,8 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.reopened":    "Statement reopened",
 		"web.accounts.match.add":         "Add transaction",
 		"web.accounts.match.addText":     "Something on the statement is not in CashFlux.",
+		"web.accounts.match.look":        "Look through transactions",
+		"web.accounts.match.lookText":    "Something in CashFlux is wrong, or there twice.",
 		"web.accounts.match.correct":     "Add correction",
 		"web.accounts.match.correctText": "Book {amount} so that it matches.",
 		"web.accounts.match.corrected":   "Correction added",
