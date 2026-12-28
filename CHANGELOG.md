@@ -166,6 +166,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Goals, Planning, Health and Net worth: several card bills in one payment, and bills paid by way of a card, count in what a month costs, so no more is shown as left than the cash has.
+- Debt: paying what is open no longer moves the end of the plan. The plan goes by calendar months.
+- Bills: a card without a saved due day goes by the day of its bill.
+- Budgets: a card bill that is paid with another card counts once, when money leaves for that card, also when both happen on the same day.
+- Budgets: every bill of a card counts exactly once, in the month in which it is paid, also when two are paid at once or one is paid ahead.
 - A payment that is moved to another day keeps its amount when the price has changed since.
 - The alert of a late bill is back right after its payment is undone.
 - "Pay" on a card over its limit fills in what is over the limit, on Credit as on Home.

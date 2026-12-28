@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Bills that count once
+One source now says what a transfer paid (`repay.Household.Given`), and budgets, the usual month and goals ask it. The plan of Debt went by
+each debt's own payments; one open payment put that debt a month ahead of the others. It goes by calendar months now. A random year with a
+ledger by hand found what the fixed cases did not: the rule for a single payoff took three bills in one payment for a payoff, a loan paid with
+a card cost its amount twice, and two payments on one day were ordered by their ids. Decided: within a day, what a card pays for others comes
+before what is paid on it. Decided for the round of Debt: the money of a month stays the same until the last debt is gone, also when a real
+payment clears one, as `docs/port/pages/debt.md` says; the page says so and lets a person take that money out. The agent for taste has begun.
+
 ## 2026-12-28: An agent for taste
 The owner's addition to the page rounds. Whoever looks at one page cannot see that another one does the same thing in another way. One agent
 therefore stays through all rounds, looks at how the pages work together, and writes down what it settles in `docs/port/CONSISTENCY.md`.
