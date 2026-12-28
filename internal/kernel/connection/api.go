@@ -77,7 +77,9 @@ const (
 	ProblemRefused     = "connection.problem.refused"
 	ProblemTaken       = "connection.problem.taken"
 	ProblemPassword    = "connection.problem.password"
-	ProblemName        = "connection.problem.name"
+	// ProblemPasswordLong: a new password has more than 72 bytes.
+	ProblemPasswordLong = "connection.problem.passwordLong"
+	ProblemName         = "connection.problem.name"
 	// ProblemWay: the server does not offer this way to sign in.
 	ProblemWay = "connection.problem.way"
 	// ProblemBusy: there were too many tries, and the server takes the next one in a minute.

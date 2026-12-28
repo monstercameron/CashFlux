@@ -145,6 +145,7 @@ const ProblemPage
 const ProblemPasscode
 const ProblemPassphrase
 const ProblemPassword
+const ProblemPasswordLong
 const ProblemQuiet
 const ProblemRate
 const ProblemSample

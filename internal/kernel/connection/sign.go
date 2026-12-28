@@ -27,8 +27,8 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (State, er
 		return State{}, refuse("address", ProblemPlain)
 	case way.Kind.named() && !nameOK(way.Name):
 		return State{}, refuse("name", ProblemName)
-	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
-		return State{}, refuse("password", ProblemPassword)
+	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && passwordProblem(way.Password) != "":
+		return State{}, refuse("password", passwordProblem(way.Password))
 	}
 	if way.Kind == WithGoogle || way.Kind == WithGitHub {
 		// First of all: a browser lets a window open only at once after the press of a button.
@@ -133,6 +133,8 @@ func whyNot(ctx context.Context, err error, kind WayKind) error {
 	switch {
 	case errors.Is(err, ErrRefused):
 		return refuse(field, ProblemRefused)
+	case errors.Is(err, ErrPasswordLong):
+		return refuse("password", ProblemPasswordLong)
 	case errors.Is(err, ErrTaken):
 		return refuse("name", ProblemTaken)
 	case errors.Is(err, ErrBusy):

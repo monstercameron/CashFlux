@@ -90,7 +90,7 @@ func (p *page) accountForm(ctx context.Context, name *string, close, forgot func
 					func(d settings.SignInDraft) bool { return d.New }, func(d *settings.SignInDraft, v bool) { d.New = v }),
 				design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.settings.sync.account.name"), Required: true, Autocomplete: "username"},
 					func(d settings.SignInDraft) string { return d.Name }, func(d *settings.SignInDraft, v string) { d.Name, *name = v, v }),
-				secretInput(model, "password", "web.settings.sync.account.password", "", "current-password",
+				secretInput(model, "password", "web.settings.sync.account.password", "web.settings.sync.account.password.help", "current-password",
 					func(d settings.SignInDraft) string { return d.Password }, func(d *settings.SignInDraft, v string) { d.Password = v }),
 			}
 		},

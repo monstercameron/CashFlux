@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 // SetPassword gives the account a password, or another one.
@@ -24,8 +25,8 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (State, 
 		return State{}, refuse("", ProblemWay)
 	case !nameOK(draft.Name):
 		return State{}, refuse("name", ProblemName)
-	case len([]rune(draft.New)) < leastPassword:
-		return State{}, refuse("new", ProblemPassword)
+	case passwordProblem(draft.New) != "":
+		return State{}, refuse("new", passwordProblem(draft.New))
 	}
 	var asked atomic.Bool
 	state, err := s.within(ctx, func(ctx context.Context) (State, error) {
@@ -44,6 +45,8 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (State, 
 		return State{}, refuse("", ProblemUnreachable)
 	case errors.Is(err, ErrOld):
 		return State{}, refuse("old", ProblemRefused)
+	case errors.Is(err, ErrPasswordLong):
+		return State{}, refuse("new", ProblemPasswordLong)
 	case errors.Is(err, ErrTaken):
 		return State{}, refuse("name", ProblemTaken)
 	case errors.Is(err, ErrBusy):
@@ -52,6 +55,18 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (State, 
 		return State{}, refuse("", ProblemSuspended)
 	}
 	return state, err
+}
+
+// passwordProblem is what is wrong with a new password, or "". The least is counted in characters, as a person counts,
+// and the most in bytes, as the server does: a letter with an accent has two, and an emoji four or more.
+func passwordProblem(password string) string {
+	switch {
+	case utf8.RuneCountInString(password) < leastPassword:
+		return ProblemPassword
+	case len(password) > longestPassword:
+		return ProblemPasswordLong
+	}
+	return ""
 }
 
 // changePassword asks the server once. It calls asks before the server hears the passwords.

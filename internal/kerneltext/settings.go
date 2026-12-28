@@ -68,6 +68,7 @@ var settings = texts{
 	"settings.problem.signIn":           "The name or the password is wrong.",
 	"settings.problem.taken":            "This name is taken. Choose another one.",
 	"settings.problem.password":         "Use at least 12 characters.",
+	"settings.problem.passwordLong":     "This password is too long. There is room for 72 characters, and letters with accents, other alphabets and emoji take the room of two or more.",
 	"settings.problem.silentSignIn":     "The server has not answered yet. The sign-in may still have worked. Press Next to try again; it does no harm.",
 	"settings.problem.silentAccount":    "The server has not answered yet. Your account may still have been made. Press Next to try again with the same name and password; you will not get a second account.",
 	"settings.problem.silentDelete":     "The server has not answered yet. Its copy may already be gone. Everything on this device is still here. Press Delete copy to try again; it does no harm.",

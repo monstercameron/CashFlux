@@ -60,6 +60,8 @@ var (
 	ErrSuspended = errors.New("connection: the account is suspended")
 	// ErrNotServer: what answers at the address is no CashFlux server.
 	ErrNotServer = errors.New("connection: not a CashFlux server")
+	// ErrPasswordLong: the server does not take a new password of this length.
+	ErrPasswordLong = errors.New("connection: the password is too long")
 	// ErrLate: nobody finished in the window in time.
 	ErrLate = errors.New("connection: nobody finished in the window in time")
 )

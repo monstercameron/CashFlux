@@ -445,8 +445,8 @@ func (s *authServer) Register(ctx context.Context, req backendrpc.RegisterReques
 	if !s.registerLimiter.allow(deviceKey, now) || !s.registerGlobalLimiter.allow(registerGlobalLimiterKey, now) {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.ResourceExhausted, "too many registration attempts — try again in a minute")
 	}
-	if len(req.Password) < minLocalPasswordLength {
-		return backendrpc.TokenPairResponse{}, status.Errorf(codes.InvalidArgument, "password must be at least %d characters", minLocalPasswordLength)
+	if err := checkNewPassword(req.Password); err != nil {
+		return backendrpc.TokenPairResponse{}, err
 	}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
@@ -515,7 +515,7 @@ func (s *authServer) Login(ctx context.Context, req backendrpc.LoginRequest) (ba
 	if !ok {
 		compareHash = dummyLoginPasswordHash
 	}
-	passwordMatches := bcrypt.CompareHashAndPassword(compareHash, []byte(req.Password)) == nil
+	passwordMatches := passwordFits(compareHash, req.Password)
 	if !ok || !passwordMatches {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Unauthenticated, "username or password is incorrect")
 	}
@@ -597,8 +597,8 @@ func (s *authServer) ResetPassword(ctx context.Context, req backendrpc.ResetPass
 	if len(strings.TrimSpace(req.DeviceLabel)) > maxUsernameLength {
 		return backendrpc.TokenPairResponse{}, status.Errorf(codes.InvalidArgument, "device label must be at most %d characters", maxUsernameLength)
 	}
-	if len(req.NewPassword) < minLocalPasswordLength {
-		return backendrpc.TokenPairResponse{}, status.Errorf(codes.InvalidArgument, "password must be at least %d characters", minLocalPasswordLength)
+	if err := checkNewPassword(req.NewPassword); err != nil {
+		return backendrpc.TokenPairResponse{}, err
 	}
 	idempotencyKey := strings.TrimSpace(req.IdempotencyKey)
 	if len(idempotencyKey) > maxIdempotencyKeyLength {
@@ -906,8 +906,8 @@ func (s *authServer) SetPassword(ctx context.Context, req backendrpc.SetPassword
 	if len(username) > maxUsernameLength {
 		return backendrpc.SetPasswordResponse{}, status.Errorf(codes.InvalidArgument, "username must be at most %d characters", maxUsernameLength)
 	}
-	if len(req.Password) < minLocalPasswordLength {
-		return backendrpc.SetPasswordResponse{}, status.Errorf(codes.InvalidArgument, "password must be at least %d characters", minLocalPasswordLength)
+	if err := checkNewPassword(req.Password); err != nil {
+		return backendrpc.SetPasswordResponse{}, err
 	}
 	// Authenticated already (AuthUserFromContext above resolved a valid
 	// session), so no separate rate limiter — unlike Register/Login/
@@ -937,7 +937,7 @@ func (s *authServer) SetPassword(ctx context.Context, req backendrpc.SetPassword
 		if strings.TrimSpace(req.CurrentPassword) == "" {
 			return backendrpc.SetPasswordResponse{}, status.Error(codes.InvalidArgument, "current password is required to change an existing password")
 		}
-		if bcrypt.CompareHashAndPassword([]byte(existingHash), []byte(req.CurrentPassword)) != nil {
+		if !passwordFits([]byte(existingHash), req.CurrentPassword) {
 			return backendrpc.SetPasswordResponse{}, status.Error(codes.Unauthenticated, "current password is incorrect")
 		}
 	}
@@ -982,9 +982,6 @@ func (s *authServer) SetPassword(ctx context.Context, req backendrpc.SetPassword
 		DeviceID:         pair.DeviceID,
 	}, nil
 }
-
-// minLocalPasswordLength is the minimum password length Register accepts.
-const minLocalPasswordLength = 8
 
 // maxUsernameLength is the maximum username length Register accepts —
 // generous for any real login handle, but bounded so an unauthenticated

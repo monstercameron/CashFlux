@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/adminrpc"
+	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/GoWebFrameWerks/rpc"
 	"github.com/monstercameron/GoWebFrameWire/identity"
 	"github.com/monstercameron/GoWebFrameWire/wire"
@@ -119,6 +120,8 @@ func wireAdminError(e *adminOpError) error {
 	switch e.reason {
 	case ErrorReasonInvalidArgument:
 		return rpc.Error(http.StatusBadRequest, "invalid_argument", e.message)
+	case ErrorReasonPasswordTooLong:
+		return rpc.Error(http.StatusBadRequest, authrpc.CodePasswordTooLong, e.message)
 	case ErrorReasonUnauthenticated:
 		return rpc.Error(http.StatusUnauthorized, "unauthenticated", e.message)
 	case ErrorReasonPermissionDenied:

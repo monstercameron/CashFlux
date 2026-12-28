@@ -299,7 +299,7 @@ func (s *service) use(ctx context.Context, who Who, f func(ctx context.Context, 
 }
 
 // answers are the errors that a server has to be there for.
-var answers = []error{ErrOld, ErrTaken, ErrBusy, ErrSuspended, kernel.ErrNotFound}
+var answers = []error{ErrOld, ErrPasswordLong, ErrTaken, ErrBusy, ErrSuspended, kernel.ErrNotFound}
 
 // heardFrom notes whether the server answered at all.
 func (s *service) heardFrom(ctx context.Context, who Who, err error) error {

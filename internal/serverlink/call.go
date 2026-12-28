@@ -37,6 +37,9 @@ func (l *Link) call(ctx context.Context, server connection.Server, short connect
 	return understood(err)
 }
 
+// reasonPasswordTooLong is why the server does not take a new password.
+const reasonPasswordTooLong = "PASSWORD_TOO_LONG"
+
 // understood is what an error of a call means. Without a code of the server there was no answer.
 func understood(err error) error {
 	var said *rpcprotocol.Error
@@ -45,6 +48,9 @@ func understood(err error) error {
 		return nil
 	case !errors.As(err, &said):
 		return ErrNoAnswer
+	}
+	if said.Reason == reasonPasswordTooLong {
+		return connection.ErrPasswordLong
 	}
 	switch said.Code {
 	case "Unauthenticated":

@@ -5,6 +5,7 @@ package connection
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,5 +166,40 @@ func TestANewPasswordOpensNoOtherAccount(t *testing.T) {
 				t.Errorf("%d sign-ins of bo go on, and the password of ana is %q", n, server.password("ana"))
 			}
 		})
+	}
+}
+
+// A server looks at 72 bytes. A longer password is refused before it is sent, also when it has few letters, and one
+// that the server refuses for its length says so too.
+func TestALongPasswordIsRefused(t *testing.T) {
+	full := strings.Repeat("ñ", 36) // 36 letters, 72 bytes
+	w := newWorld(t, 1)
+	s := w.tabs[0]
+	for kind, field := range map[WayKind]string{WithNewAccount: "password", WithRecovery: "password"} {
+		if err := w.signIn(s, "one.example", Way{Kind: kind, Name: "cy", Code: "code", Password: full + "x"}); !problem(err, field, ProblemPasswordLong) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+	if err := w.signIn(s, "one.example", Way{Kind: WithPassword, Name: "ana", Password: full + "x"}); !problem(err, "password", ProblemRefused) {
+		t.Errorf("signing in with a long password: %v", err)
+	}
+	w.signedIn(s, "one.example", ana)
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: "right", New: full + "x"}); !problem(err, "new", ProblemPasswordLong) {
+		t.Errorf("a new password: %v", err)
+	}
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: "right", New: full}); err != nil {
+		t.Errorf("a new password of 72 bytes: %v", err)
+	}
+	w.between = func(what string) error {
+		if what == "asking" {
+			return ErrPasswordLong
+		}
+		return nil
+	}
+	if _, err := s.SetPassword(t.Context(), PasswordDraft{Old: full, New: "long enough for it"}); !problem(err, "new", ProblemPasswordLong) || s.Now().Kind != SignedIn {
+		t.Errorf("a server that takes less: %v", err)
+	}
+	if err := whyNot(t.Context(), ErrPasswordLong, WithRecovery); !problem(err, "password", ProblemPasswordLong) {
+		t.Errorf("a reset at a server that takes less: %v", err)
 	}
 }

@@ -444,6 +444,7 @@ const (
 	ProblemSignIn           = "settings.problem.signIn"
 	ProblemTaken            = "settings.problem.taken"
 	ProblemPassword         = "settings.problem.password"
+	ProblemPasswordLong     = "settings.problem.passwordLong" // more than 72 bytes, and an accent or an emoji takes several
 	ProblemNoLock           = "settings.problem.noLock"
 	ProblemSample           = "settings.problem.sample"
 	ProblemPasscode         = "settings.problem.passcode"

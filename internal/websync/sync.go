@@ -823,8 +823,6 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	switch {
 	case way.Name == "":
 		return invalid("name", settings.ProblemSignIn)
-	case draft.New && len(draft.Password) < 12:
-		return invalid("password", settings.ProblemPassword)
 	case draft.Password == "":
 		return invalid("password", settings.ProblemSignIn)
 	}
@@ -846,6 +844,8 @@ func (s *Sync) ResetPassword(ctx context.Context, draft settings.ResetDraft) err
 		return invalid("code", settings.ProblemCodeRefused)
 	case refusedWith(err, settings.ProblemPassword):
 		return invalid("new", settings.ProblemPassword)
+	case refusedWith(err, settings.ProblemPasswordLong):
+		return invalid("new", settings.ProblemPasswordLong)
 	}
 	return err
 }
@@ -1452,9 +1452,6 @@ func (s *Sync) SetPassword(ctx context.Context, draft settings.PasswordDraft) er
 	s.takeTurn()
 	defer s.turn.Unlock()
 
-	if len(draft.New) < 12 {
-		return invalid("new", settings.ProblemPassword)
-	}
 	if _, err := s.o.Tab.SetPassword(ctx, connection.PasswordDraft{
 		Old: draft.Old,
 		New: draft.New,
@@ -2815,6 +2812,8 @@ func mapConnectionError(err error, defaultField string) error {
 		return invalid("name", settings.ProblemTaken)
 	case connection.ProblemPassword:
 		return invalid("password", settings.ProblemPassword)
+	case connection.ProblemPasswordLong:
+		return invalid("password", settings.ProblemPasswordLong)
 	case connection.ProblemName:
 		return invalid("name", settings.ProblemSignIn)
 	case connection.ProblemWay:
@@ -2845,6 +2844,8 @@ func mapPasswordError(err error) error {
 		return invalid("old", settings.ProblemSignIn)
 	case connection.ProblemPassword:
 		return invalid("new", settings.ProblemPassword)
+	case connection.ProblemPasswordLong:
+		return invalid("new", settings.ProblemPasswordLong)
 	default:
 		return mapConnectionError(err, "")
 	}

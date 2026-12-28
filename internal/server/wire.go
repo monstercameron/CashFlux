@@ -496,6 +496,11 @@ func statusErrorForGRPC(ctx context.Context, err error) *rpc.StatusError {
 	case codes.PermissionDenied:
 		return &rpc.StatusError{Status: http.StatusForbidden, Code: "permission_denied", Message: "access denied"}
 	case codes.InvalidArgument:
+		for _, detail := range st.Details() {
+			if info, ok := detail.(*errdetails.ErrorInfo); ok && ErrorReason(info.Reason) == ErrorReasonPasswordTooLong {
+				return &rpc.StatusError{Status: http.StatusBadRequest, Code: authrpc.CodePasswordTooLong, Message: st.Message()}
+			}
+		}
 		return &rpc.StatusError{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "invalid request"}
 	case codes.ResourceExhausted:
 		return mapResourceExhausted(ctx, st)

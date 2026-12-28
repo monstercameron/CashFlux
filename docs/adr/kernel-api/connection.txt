@@ -11,6 +11,7 @@ const ProblemNotSaved
 const ProblemNotServer
 const ProblemOtherServer
 const ProblemPassword
+const ProblemPasswordLong
 const ProblemPlain
 const ProblemRefused
 const ProblemSignedIn
@@ -289,6 +290,7 @@ var ErrLate
 var ErrMoved
 var ErrNotServer
 var ErrOld
+var ErrPasswordLong
 var ErrPath
 var ErrRefused
 var ErrSuspended

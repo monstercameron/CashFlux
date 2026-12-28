@@ -27,8 +27,11 @@ const (
 	tellFor = 15 * time.Second
 	// lookFor is how long an address has to say what server is there.
 	lookFor = 15 * time.Second
-	// leastPassword is the least number of characters of a password.
+	// leastPassword is the least number of characters of a new password.
 	leastPassword = 12
+	// longestPassword is the most bytes of a password that a server looks at. It takes no longer one, because whatever
+	// follows would count for nothing.
+	longestPassword = 72
 	// longestName is the most bytes of a name that a server takes.
 	longestName = 128
 )
