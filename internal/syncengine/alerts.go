@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
@@ -311,10 +312,17 @@ func mergeAlertMaps(before, local, remote map[string]string) (map[string]string,
 		allFeedIDs[id] = struct{}{}
 	}
 
+	// noRoom is what was done with alerts that were in a list until now and for which there is no room.
+	noRoom, never := notifyfeed.Answers{}, time.Unix(0, 0)
 	mergedFeed := make([]notifyfeed.Item, 0, len(allFeedIDs))
 	feedRead := make(map[string]bool, len(allFeedIDs))
 	for id := range allFeedIDs {
 		if dismissedOn(id, lFeedMap, lDelivSet, lArchMap) || dismissedOn(id, rFeedMap, rDelivSet, rArchMap) {
+			for _, side := range []map[string]notifyfeed.Item{lFeedMap, rFeedMap} {
+				if item, listed := side[id]; listed {
+					noRoom.Leave(item, never)
+				}
+			}
 			continue
 		}
 		li, inL := lFeedMap[id]
@@ -336,7 +344,7 @@ func mergeAlertMaps(before, local, remote map[string]string) (map[string]string,
 	slices.SortStableFunc(mergedFeed, func(a, b notifyfeed.Item) int {
 		return cmp.Or(notifyfeed.NewestFirst(a, b), cmp.Compare(a.ID, b.ID))
 	})
-	mergedFeed = notifyfeed.Trim(mergedFeed)
+	mergedFeed = noRoom.Trim(mergedFeed, never)
 
 	// Union delivered IDs so dismissed rule findings never re-fire on either device.
 	delivUnion := make(map[string]struct{}, len(lDelivSet)+len(rDelivSet))
@@ -389,7 +397,7 @@ func mergeAlertMaps(before, local, remote map[string]string) (map[string]string,
 	}
 
 	out := make(map[string]string, len(alertKeys))
-	if ok, err := mergeAnswers(out, before, local, remote, feedIDSet(mergedFeed)); err != nil || !ok {
+	if ok, err := mergeAnswers(out, before, local, remote, feedIDSet(mergedFeed), noRoom); err != nil || !ok {
 		return nil, ok, err
 	}
 	if local[alertFeedKey] != "" || remote[alertFeedKey] != "" || len(mergedFeed) > 0 {

@@ -16,8 +16,9 @@ import (
 // long as a change can be undone from Activity.
 const answerDays = 90
 
-// Answer is what somebody did with an alert that is not in the list: they dismissed it, or its reason ended
-// after they read it or put it off. DueAt and Amount are what it was about at that time.
+// Answer is what somebody did with an alert that is not in the list: they dismissed it, or it left the list
+// after they read it or put it off, because its reason ended or there was no room for it. DueAt and Amount
+// are what it was about at that time.
 type Answer struct {
 	ID        string `json:"id"`
 	Dismissed bool   `json:"dismissed,omitempty"`
@@ -76,18 +77,50 @@ func answerTo(item Item) Answer {
 	}
 }
 
-// leave takes an alert off the list whose reason has ended.
-func (a Answers) leave(item Item, now time.Time) {
+// Leave remembers what was done with an alert that leaves the list without being dismissed: its reason has
+// ended, or there was no room for it.
+func (a Answers) Leave(item Item, now time.Time) {
 	if !item.Read && item.SnoozedUntil <= now.Unix() {
 		return
 	}
 	a[item.ID] = answerTo(item)
 }
 
-// follow keeps what a dismissed alert is about in step with its reason while that holds.
+// Trim keeps the most severe and then the newest alerts about things that happened when there are more
+// than Limit, and remembers what was done with the others. Those that say what is so now go by themselves,
+// so none of them may be missing. Which ones it keeps does not depend on the order they come in.
+func (a Answers) Trim(items []Item, now time.Time) []Item {
+	var happened []Item
+	for _, item := range items {
+		if rule := item.Rule(); !known(rule) || notify.Lasting(rule) {
+			happened = append(happened, item)
+		}
+	}
+	if len(happened) <= Limit {
+		return items
+	}
+	slices.SortFunc(happened, func(x, y Item) int {
+		return cmp.Or(cmp.Compare(Rank(y.Severity), Rank(x.Severity)), NewestFirst(x, y), cmp.Compare(x.ID, y.ID))
+	})
+	drop := make(map[string]bool, len(happened)-Limit)
+	for _, item := range happened[Limit:] {
+		drop[item.ID] = true
+		a.Leave(item, now)
+	}
+	return slices.DeleteFunc(slices.Clone(items), func(item Item) bool { return drop[item.ID] })
+}
+
+// follow keeps what an answer is about in step with the reason of its alert while that holds. The alert was
+// raised and is not in the list. One about something that is so now was dismissed then, also when an older
+// version of the app did it, which gave no answer. One about something that happened may have had no room:
+// see Trim.
 func (a Answers) follow(c notify.Candidate) {
-	answer := a[c.ID()]
-	answer.ID, answer.Dismissed, answer.Ended = c.ID(), true, 0
+	answer, given := a[c.ID()]
+	lasting := notify.Lasting(c.RuleID)
+	if lasting && !given {
+		return
+	}
+	answer.ID, answer.Dismissed, answer.Ended = c.ID(), answer.Dismissed || !lasting, 0
 	answer.DueAt, answer.Amount = seconds(c.Due), c.Amount
 	a[answer.ID] = answer
 }

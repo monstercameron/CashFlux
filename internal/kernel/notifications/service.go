@@ -310,7 +310,7 @@ func (s service) Restore(ctx context.Context, dismissed Dismissed) (kernel.Recei
 			}
 		}
 		slices.SortStableFunc(items, notifyfeed.NewestFirst)
-		return notifyfeed.Trim(items), nil
+		return items, nil
 	})
 }
 

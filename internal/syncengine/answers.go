@@ -12,9 +12,10 @@ import (
 )
 
 // mergeAnswers puts what was done with alerts that are no longer listed into out. What one device has
-// forgotten is forgotten, and an alert that is listed after all needs no answer.
-func mergeAnswers(out, before, local, remote map[string]string, listed map[string]bool) (bool, error) {
-	if local[alertAnswersKey] == "" && remote[alertAnswersKey] == "" {
+// forgotten is forgotten, and an alert that is listed after all needs no answer. noRoom holds what was done with
+// those that were listed until now, for which neither device has an answer.
+func mergeAnswers(out, before, local, remote map[string]string, listed map[string]bool, noRoom notifyfeed.Answers) (bool, error) {
+	if len(noRoom) == 0 && local[alertAnswersKey] == "" && remote[alertAnswersKey] == "" {
 		return true, nil
 	}
 	was, ok := parseAnswers(before[alertAnswersKey])
@@ -42,6 +43,11 @@ func mergeAnswers(out, before, local, remote map[string]string, listed map[strin
 			default:
 				merged[id] = answer
 			}
+		}
+	}
+	for id, answer := range noRoom {
+		if _, given := merged[id]; !given {
+			merged[id] = answer
 		}
 	}
 	raw, err := json.Marshal(merged.List())

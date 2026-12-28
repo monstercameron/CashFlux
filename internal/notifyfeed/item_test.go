@@ -275,7 +275,7 @@ func TestTrimKeepsWhatMatters(t *testing.T) {
 	for ; bills < Limit+11; bills++ {
 		items = append(items, Item{ID: fmt.Sprintf("%s@rent%d@2026-04-01", notify.RuleBillDue, bills), Severity: "critical", At: 2000})
 	}
-	kept := Trim(items)
+	kept := Answers{}.Trim(items, now)
 	if len(kept) != Limit+bills || !has(kept, "old but critical") || !has(kept, "info0") || has(kept, "info59") {
 		t.Errorf("kept %d: %+v", len(kept), kept)
 	}
@@ -463,5 +463,89 @@ func TestOneSummaryAtATime(t *testing.T) {
 	s.check(t, now, nil, week("2026-W12"))
 	if raised := s.check(t, now.AddDate(0, 0, 7), nil, week("2026-W13")); len(raised) != 1 || len(s.items) != 1 || s.items[0].ID != week("2026-W13").ID() {
 		t.Errorf("got %+v", s.items)
+	}
+}
+
+// large returns findings about n payments that happened, in any order.
+func large(n int) []notify.Candidate {
+	amount := usd(50000)
+	found := make([]notify.Candidate, n)
+	for i := range found {
+		found[i] = finding(notify.RuleLarge, fmt.Sprintf("txn:p%04d", i), "", notify.SeverityWarning)
+		found[i].Amount = &amount
+	}
+	return found
+}
+
+func sameKept(a, b state) bool {
+	return maps.EqualFunc(a.answers, b.answers, Answer.Same) && maps.Equal(a.delivered, b.delivered) &&
+		slices.EqualFunc(a.items, b.items, func(x, y Item) bool { return x.ID == y.ID && x.At == y.At && x.Read == y.Read })
+}
+
+// An alert for which there was no room was not dismissed. A check of the same data changes nothing.
+func TestWhatHadNoRoomIsNotDismissed(t *testing.T) {
+	found := large(3 * Limit)
+	ages := map[string]int{}
+	for i := range found {
+		ages[fmt.Sprintf("p%04d", i)] = 1
+	}
+	var s state
+	s.check(t, now, ages, found...)
+	if len(s.items) != Limit || len(s.answers) != 0 {
+		t.Fatalf("%d alerts and %d answers", len(s.items), len(s.answers))
+	}
+	for i := range 3 {
+		was := state{slices.Clone(s.items), maps.Clone(s.delivered), maps.Clone(s.answers)}
+		if raised := s.check(t, now.AddDate(0, 0, i), ages, found...); len(raised) != 0 || !sameKept(was, s) {
+			t.Fatalf("check %d changed something: %d answers, raised %+v", i, len(s.answers), raised)
+		}
+	}
+	// Another device that reads the payments in another order keeps the same ones.
+	slices.Reverse(found)
+	var other state
+	other.check(t, now, ages, found...)
+	for _, item := range s.items {
+		if !has(other.items, item.ID) {
+			t.Errorf("only one device keeps %s", item.ID)
+		}
+	}
+}
+
+// What was done with an alert is remembered when others take its room, also after an Undo.
+func TestNoRoomForgetsNothingThatWasDone(t *testing.T) {
+	early, late := large(Limit), large(3 * Limit)[Limit:]
+	ages := map[string]int{}
+	for i := range 3 * Limit {
+		ages[fmt.Sprintf("p%04d", i)] = 1
+	}
+	var s state
+	s.check(t, now, ages, early...)
+	month := now.AddDate(0, 1, 0).Unix()
+	dismissed, read, putOff := s.items[0], s.items[1].ID, s.items[2].ID
+	s.answers.Dismiss(dismissed)
+	s.items[1].Read, s.items[2].SnoozedUntil = true, month
+	s.items = s.items[1:]
+	later := now.Add(time.Hour)
+	s.check(t, later, ages, append(early, late...)...)
+	if has(s.items, read) || has(s.items, putOff) || len(s.items) != Limit {
+		t.Fatalf("the earlier ones still have room: %+v", s.items)
+	}
+	s.check(t, later, ages, append(early, late...)...)
+
+	s.check(t, later, map[string]int{})
+	if len(s.items) != 0 {
+		t.Fatalf("deleted and still there: %+v", s.items)
+	}
+	raised := s.check(t, later, ages, early...)
+	if len(raised) != Limit-3 {
+		t.Errorf("raised %d, want all but the three", len(raised))
+	}
+	if has(s.items, dismissed.ID) {
+		t.Error("the dismissed one came back")
+	}
+	for _, item := range s.items {
+		if item.Read != (item.ID == read) || (item.SnoozedUntil == month) != (item.ID == putOff) {
+			t.Errorf("%s: read %v, put off until %d", item.ID, item.Read, item.SnoozedUntil)
+		}
 	}
 }

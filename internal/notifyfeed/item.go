@@ -110,7 +110,7 @@ func Reconcile(kept Kept, found Found, enabled func(ruleID string) bool, now tim
 			if item.Subject != "" {
 				gone[rule+"@"+item.Subject] = item
 			}
-			out.Answers.leave(item, now)
+			out.Answers.Leave(item, now)
 			continue
 		}
 		out.Delivered.Mark(item.ID)
@@ -146,41 +146,7 @@ func Reconcile(kept Kept, found Found, enabled func(ruleID string) bool, now tim
 	}
 	out.Answers.age(current, now)
 	slices.SortStableFunc(out.Items, NewestFirst)
-	out.Items = Trim(out.Items)
-	return out
-}
-
-// Trim keeps the most severe and then the newest alerts about things that happened when there are more
-// than Limit. The others say what is so now and go by themselves, so none of them may be missing.
-func Trim(items []Item) []Item {
-	count := 0
-	for _, i := range items {
-		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
-			count++
-		}
-	}
-	if count <= Limit {
-		return items
-	}
-	ranked := make([]Item, 0, count)
-	for _, i := range items {
-		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
-			ranked = append(ranked, i)
-		}
-	}
-	slices.SortStableFunc(ranked, func(a, b Item) int {
-		return cmp.Or(cmp.Compare(Rank(b.Severity), Rank(a.Severity)), cmp.Compare(b.At, a.At))
-	})
-	drop := make(map[string]bool, len(ranked)-Limit)
-	for _, item := range ranked[Limit:] {
-		drop[item.ID] = true
-	}
-	out := make([]Item, 0, len(items)-len(drop))
-	for _, i := range items {
-		if !drop[i.ID] {
-			out = append(out, i)
-		}
-	}
+	out.Items = out.Answers.Trim(out.Items, now)
 	return out
 }
 

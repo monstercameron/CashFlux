@@ -234,11 +234,23 @@ func storedItems(r kernel.Reader) ([]notifyfeed.Item, error) {
 	return items, decodeInto(raw, ok, err, &items)
 }
 
+// saveItems stores the list as far as there is room for it, and what was done with the others.
 func saveItems(tx *kernel.Tx, items []notifyfeed.Item) error {
 	if items == nil {
 		items = []notifyfeed.Item{}
 	}
-	return saveJSON(tx, itemsKey, notifyfeed.Trim(items), len(items) == 0)
+	answers, err := loadAnswers(tx)
+	if err != nil {
+		return err
+	}
+	was := maps.Clone(answers)
+	items = answers.Trim(items, tx.Now())
+	if !maps.EqualFunc(was, answers, notifyfeed.Answer.Same) {
+		if err := saveAnswers(tx, answers); err != nil {
+			return err
+		}
+	}
+	return saveJSON(tx, itemsKey, items, len(items) == 0)
 }
 
 func loadDelivered(r kernel.Reader) (notify.DeliveredLog, error) {

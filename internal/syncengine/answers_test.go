@@ -3,9 +3,14 @@
 package syncengine
 
 import (
+	"fmt"
+	"maps"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
 
@@ -41,7 +46,7 @@ func TestAnswersToAlertsAreMerged(t *testing.T) {
 			}
 			for _, sides := range [][2][]notifyfeed.Answer{{tc.a, tc.b}, {tc.b, tc.a}} {
 				out := map[string]string{}
-				ok, err := mergeAnswers(out, value(tc.before), value(sides[0]), value(sides[1]), map[string]bool{rent: tc.listed})
+				ok, err := mergeAnswers(out, value(tc.before), value(sides[0]), value(sides[1]), map[string]bool{rent: tc.listed}, nil)
 				if err != nil || !ok || out[alertAnswersKey] != mustJSONString(t, tc.want) {
 					t.Errorf("got %s, %v, %v, want %s", out[alertAnswersKey], ok, err, mustJSONString(t, tc.want))
 				}
@@ -53,6 +58,65 @@ func TestAnswersToAlertsAreMerged(t *testing.T) {
 	for _, sides := range [][3]map[string]string{{damaged, fine, fine}, {fine, damaged, fine}, {fine, fine, damaged}} {
 		if _, ok, err := mergeAlertMaps(sides[0], sides[1], sides[2]); ok || err != nil {
 			t.Errorf("a damaged value was merged: %v, %v", ok, err)
+		}
+	}
+}
+
+// Two devices with more alerts than there is room for end with the same ones, whichever merges, and then a
+// check of the same payments changes nothing on either. What was dismissed on one stays away.
+func TestTwoDevicesWithTooManyAlertsSettle(t *testing.T) {
+	found := make([]notify.Candidate, 3*notifyfeed.Limit)
+	for i := range found {
+		amount := money.New(50000, "USD")
+		found[i] = notify.Candidate{RuleID: notify.RuleLarge, Occurrence: fmt.Sprintf("txn:p%04d", i), Severity: notify.SeverityWarning, Amount: &amount}
+	}
+	at := time.Date(2026, time.May, 1, 9, 0, 0, 0, time.UTC)
+	check := func(kept notifyfeed.Kept, found []notify.Candidate, at time.Time) notifyfeed.Kept {
+		return notifyfeed.Reconcile(kept, notifyfeed.Found{Candidates: found}, func(string) bool { return true }, at).Kept
+	}
+	stored := func(kept notifyfeed.Kept) map[string]string {
+		return map[string]string{
+			alertFeedKey:      mustJSONString(t, kept.Items),
+			alertDeliveredKey: mustJSONString(t, kept.Delivered.Keys()),
+			alertAnswersKey:   mustJSONString(t, kept.Answers.List()),
+		}
+	}
+
+	// Both have seen the first payments. One reads an alert and dismisses another, and the other one gets the rest.
+	start := check(notifyfeed.Kept{Answers: notifyfeed.Answers{}}, found[:notifyfeed.Limit], at)
+	here := check(start, found[:notifyfeed.Limit], at)
+	dismissed, read := here.Items[0].ID, here.Items[1].ID
+	here.Answers.Dismiss(here.Items[0])
+	here.Items = here.Items[1:]
+	here.Items[0].Read = true
+	backwards := slices.Clone(found)
+	slices.Reverse(backwards)
+	there := check(start, backwards, at.Add(time.Hour))
+
+	ours, ok, err := mergeAlertMaps(stored(start), stored(here), stored(there))
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	theirs, ok, err := mergeAlertMaps(stored(start), stored(there), stored(here))
+	if err != nil || !ok || !maps.Equal(ours, theirs) {
+		t.Fatalf("the devices differ: %v, %v\n%v\n%v", ok, err, ours, theirs)
+	}
+
+	merged := notifyfeed.Kept{Delivered: notify.NewDeliveredLog()}
+	if merged.Items, ok = parseFeed(ours[alertFeedKey]); !ok || len(merged.Items) != notifyfeed.Limit {
+		t.Fatalf("%d alerts, %v", len(merged.Items), ok)
+	}
+	if merged.Answers, ok = parseAnswers(ours[alertAnswersKey]); !ok || len(merged.Answers) != 2 || !merged.Answers[dismissed].Dismissed ||
+		!merged.Answers[read].Read || merged.Answers[read].Dismissed {
+		t.Fatalf("what was done: %+v, %v", merged.Answers, ok)
+	}
+	delivered, _ := parseStringList(ours[alertDeliveredKey])
+	for _, id := range delivered {
+		merged.Delivered.Mark(id)
+	}
+	for _, order := range [][]notify.Candidate{found, backwards} {
+		if after := stored(check(merged, order, at.AddDate(0, 0, 1))); !maps.Equal(after, ours) {
+			t.Errorf("a check of the same payments changed something:\n%v\n%v", after, ours)
 		}
 	}
 }
