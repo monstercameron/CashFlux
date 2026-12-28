@@ -123,7 +123,7 @@ func (r *report) findings(p *Page) error {
 			return err
 		}
 		if says(sum) {
-			p.Findings = append(p.Findings, Finding{Kind: Deductible, Amount: &sum.Amount, Missing: sum.Missing, Year: year})
+			p.Findings = append(p.Findings, Finding{Kind: Deductible, Amount: &sum.Amount, Missing: sum.Missing, Year: year, Household: len(r.view.MemberIDs) > 0})
 		}
 	}
 	p.Findings = p.Findings[:min(len(p.Findings), mostFindings)]

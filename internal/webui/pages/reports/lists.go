@@ -199,6 +199,9 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 		row.Title, row.Href = i18n.T(ctx, key), openAddress(reports.FeesID)
 	case reports.Deductible:
 		row.Title, row.Href = i18n.T(ctx, key, i18n.Int("year", f.Year)), taxAddress+"&"+yearKey+"="+strconv.Itoa(f.Year)
+		if f.Household {
+			row.Detail = i18n.T(ctx, "web.reports.tax.whole")
+		}
 	}
 	return row
 }

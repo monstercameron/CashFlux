@@ -522,12 +522,14 @@ type Finding struct {
 	Amount *money.Money
 	// Missing are the currencies without an exchange rate, sorted, of what is not in the Amount of Fees,
 	// Deductible and Event. Such a finding is there as well when nothing in it has a rate.
-	Missing       []string
-	Step          Step
-	Day           time.Time
-	Count         int
-	Percent       int
-	Year          int
+	Missing []string
+	Step    Step
+	Day     time.Time
+	Count   int
+	Percent int
+	Year    int
+	// Household is true for the Deductible of everyone, although the page is about somebody.
+	Household     bool
 	TransactionID string
 	EventID       string
 }

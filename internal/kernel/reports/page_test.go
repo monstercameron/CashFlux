@@ -402,6 +402,13 @@ func TestFindings(t *testing.T) {
 	if last.Kind != reports.Deductible || *last.Amount != usd(2500) || last.Year != 2026 {
 		t.Errorf("deductible: %+v", p.Findings)
 	}
+	// Taxes are those of the household, also on a page about Ann, which says so.
+	anns := view
+	anns.MemberIDs = []string{"ann"}
+	hers := page(t, api, anns)
+	if of := hers.Findings[len(hers.Findings)-1]; last.Household || of.Kind != reports.Deductible || !of.Household || *of.Amount != *last.Amount {
+		t.Errorf("deductible for Ann: %+v", hers.Findings)
+	}
 	view.Time = reports.Time{Kind: reports.Days, From: on(3, 1), To: on(3, 2)}
 	p = page(t, api, view)
 	if !slices.ContainsFunc(p.Findings, func(f reports.Finding) bool { return f.Kind == reports.BillShare && f.Percent == 100 }) {

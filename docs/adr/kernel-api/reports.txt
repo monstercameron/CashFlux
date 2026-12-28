@@ -273,6 +273,8 @@ Daytime.Time
 Countint
 Percentint
 Yearint
+// Household is true for the Deductible of everyone, although the page is about somebody.
+Householdbool
 TransactionIDstring
 EventIDstring
 }
