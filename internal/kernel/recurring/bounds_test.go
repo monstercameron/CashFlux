@@ -14,16 +14,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// A price beyond the largest amount closed every page that adds up what is due.
-func TestAPriceBeyondTheLargestAmountIsRefused(t *testing.T) {
+// A price beyond the largest amount closed every page that adds up what is due. So does an amount to keep.
+func TestAnAmountBeyondTheLargestIsRefused(t *testing.T) {
 	f, api := setup(t, bill("gym", day(3, 15)))
 	before := f.Store.Dump()
 	for _, over := range []int64{money.MaxMinor + 1, math.MaxInt64} {
 		_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(over)})
 		wantCode(t, err, ProblemTooLarge)
 	}
+	_, err := api.SetKeep(t.Context(), usd(money.MaxMinor+1))
+	wantCode(t, err, ProblemTooLarge)
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
-		t.Error("a refused price changed something")
+		t.Error("a refused amount changed something")
 	}
 }
 

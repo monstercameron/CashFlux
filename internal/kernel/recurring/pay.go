@@ -171,6 +171,9 @@ func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receip
 		if amount.IsNegative() {
 			return problem("amount", ProblemAmount)
 		}
+		if amount.ExceedsMax() {
+			return problem("amount", ProblemTooLarge)
+		}
 		// A change of the rate would change it, but without one it cannot be compared at all.
 		if _, err := kernelread.Rates(household).Convert(amount, household.BaseCurrency); err != nil {
 			return problem("amount", ProblemRate, amount.Currency)
