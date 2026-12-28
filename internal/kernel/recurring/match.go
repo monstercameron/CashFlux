@@ -38,18 +38,24 @@ func (s service) Match(ctx context.Context) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "recurring.match", Needs: kernel.Automatic, Plan: match})
 }
 
-// matchChanged matches when a payment that did not come from this area is new or has changed.
+// matchChanged matches when a payment that did not come from this area is new, has changed or is gone, and when a
+// bill is new or has changed. Another payment can be the one for a due date now: of two that somebody entered for
+// it, the second one pays it once the first is deleted. What a person takes apart is left as it is for the moment.
 func matchChanged(tx *kernel.Tx) error {
-	deltas, err := kernel.Deltas(tx, kernel.Transactions)
+	payments, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(deltas, func(d kernel.Delta[domain.Transaction]) bool {
-		return d.After != nil && (canPay(*d.After) || canPayFromTransfer(*d.After))
-	}) {
-		return nil
+	pays := func(t *domain.Transaction) bool { return t != nil && (canPay(*t) || canPayFromTransfer(*t)) }
+	bills, err := kernel.Deltas(tx, kernel.Recurring)
+	if err != nil {
+		return err
 	}
-	return match(tx)
+	if slices.ContainsFunc(payments, func(d kernel.Delta[domain.Transaction]) bool { return pays(d.Before) || pays(d.After) }) ||
+		slices.ContainsFunc(bills, func(d kernel.Delta[domain.Recurring]) bool { return d.After != nil }) {
+		return match(tx)
+	}
+	return nil
 }
 
 // canPay reports whether a transaction could be the payment of a bill. What the app booked itself

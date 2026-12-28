@@ -123,7 +123,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   however late, and when all before it are known to be paid, the next one, never one further ahead and at most a month early. For that it needs the name
   of the bill and about its amount: a shop of the same category is not enough. When the due date before it was marked by hand, was booked by the app or
   is from before the bill was kept, an early payment can be the one for that, and is left to a person, and so is one that fits two bills. A part of a
-  bill pays nothing. Money that goes to another account of the household pays a bill by `txnclassify.TransferPays`, for Bills and Budgets alike.
+  bill pays nothing. A due date that somebody skipped is paid after all by a payment within four days of it. The app looks for payments after every
+  change of a payment or a bill and when a day begins, so of two payments for one due date the second pays it once the first is deleted. Money that goes to another account of the household pays a bill by `txnclassify.TransferPays`, for Bills and Budgets alike.
 - **A bill whose payment is entered for a later day** is settled, because nobody has to act, but its money is still there: until that day it comes off
   "You can spend" with the open bills, on the day of the payment (`Debts.Entered`), and its budget holds it back.
 - **Which due date a payment of a debt is for** (`internal/repay`, `assigning`, the one function; `formal/recurring/Rest.tla` and `LoanPages.lean`): the

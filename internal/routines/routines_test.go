@@ -221,6 +221,33 @@ func TestANewDayBegins(t *testing.T) {
 	}
 }
 
+// The rent is late, and its payment is entered for tomorrow. Tomorrow it pays the rent, and the app does not book
+// the rent a second time when it books what is due.
+func TestAPaymentForTomorrowPaysTheRentTomorrow(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	today := w.host.Kernel.Today()
+	ok(t, w.app.PutRecurring(domain.Recurring{ID: "Rent", Label: "Rent", Amount: usd(-4000), Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, -10), AccountID: "checking"}))
+	ok(t, w.app.PutTransaction(domain.Transaction{ID: "paid", AccountID: "checking", Desc: "Rent", Payee: "Rent", Date: today.AddDate(0, 0, 1), Amount: usd(-4000)}))
+	w.pass(time.Minute)
+	matches := func() (n int) {
+		for _, link := range w.app.TxnLinks() {
+			if link.Primary() == "paid" {
+				n++
+			}
+		}
+		return n
+	}
+	if matches() != 0 {
+		t.Fatal("it pays before its day")
+	}
+	c.sleep(24 * time.Hour)
+	if matches() != 1 {
+		t.Error("nobody looks for payments when a day begins")
+	}
+}
+
 // While this window may not work, everything waits. It is done as soon as it may.
 func TestItWaits(t *testing.T) {
 	due := func(t *testing.T) (*computer, *window) {

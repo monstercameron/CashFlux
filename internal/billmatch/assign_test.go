@@ -31,6 +31,7 @@ func TestAssignPaysTheOldestOpenDueDate(t *testing.T) {
 		"two late ones, the later first":            {open, []Txn{pay("b", apr, 11), pay("a", apr, 10)}, nil, []string{"2026-01-25 a", "2026-02-25 b"}},
 		"on its day, and one is missing":            {open, []Txn{pay("a", apr, 24)}, nil, []string{"2026-04-25 a"}},
 		"twice around its day":                      {paid, []Txn{pay("a", mar, 24), pay("b", mar, 26)}, nil, []string{"2026-03-25 a", "2026-04-25 b"}},
+		"twice around one that was skipped":         {paid, []Txn{pay("a", feb, 24), pay("b", feb, 26)}, nil, []string{"2026-02-25 a", "2026-03-25 b"}},
 		"early, and all before it is paid":          {paid, []Txn{pay("a", mar, 2)}, nil, []string{"2026-03-25 a"}},
 		"never two ahead":                           {paid, []Txn{pay("a", mar, 2), pay("b", mar, 3)}, nil, []string{"2026-03-25 a"}},
 		"after what is matched":                     {paid, []Txn{pay("b", apr, 3)}, map[string]string{"rent|2026-03-25": "a"}, []string{"2026-04-25 b"}},

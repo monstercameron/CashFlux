@@ -105,7 +105,10 @@ func oldestOpen(bill []Occurrence, t Txn, paid map[string]bool) (Occurrence, boo
 		next = len(bill)
 	}
 	for _, o := range bill[:next] {
-		if o.State == Open && !paid[Key(o.RecurringID, o.DueDate)] {
+		// One that was skipped is paid after all by a payment close to it: of two such payments only the second is
+		// for the next one.
+		asks := o.State == Open || o.State == Skipped && absDaysBetween(t.Date, o.day()) <= DateWindowDays
+		if asks && !paid[Key(o.RecurringID, o.DueDate)] {
 			return o, named(o, t)
 		}
 	}

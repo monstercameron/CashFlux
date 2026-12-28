@@ -85,8 +85,11 @@ func (r *Routines) bills(ctx context.Context) ([]kernel.Notice, error) {
 		r.billsWaitUntil = time.Time{}
 		r.mu.Unlock()
 	}
+	// The days that have passed can have brought a payment that was entered for later, or a due date close to one.
+	// What is paid is not booked again. When no payment can be looked for, the bills are booked all the same.
+	_, unmatched := r.host.Recurring.Match(ctx)
 	posted, err := r.host.Recurring.PostDue(ctx)
-	return posted.Notices, err
+	return posted.Notices, errors.Join(err, unmatched)
 }
 
 // renewal is the wording of the task that reminds of a document that runs out.
