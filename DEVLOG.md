@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, calls to released functions
+
+"call to released function" came from callbacks that were released while the browser still held them: the timeout of
+`Painted`, the print window, and the answers of `share.go` and `leave.go`. A test page that wraps `_makeFuncWrapper` found
+them. Nothing was lost by it. A crash after five reloads could not be repeated in 20 reloads at two sizes: nothing is held
+from one load to the next, but the browser gives back old copies of the program late. Requests to servers have limits now.
+
 ## 2026-12-28: round 8, ease of use (second list) and order of a page
 
 One function now gives what a budget has left to Budgets, to Finish a month and to the income of the next month. A budget
