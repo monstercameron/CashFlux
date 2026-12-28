@@ -18,7 +18,7 @@ import (
 // copiesDeps are the tables that decide which entries may be there more than once.
 var copiesDeps = []string{
 	kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(), kernel.Recurring.Table(),
-	kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(),
+	kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(), kernel.Documents.Table(),
 }
 
 // KeptCopies is Copies, kept until something it depends on changes. Every page that mentions copies asks
@@ -48,7 +48,11 @@ func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	if err != nil {
 		return nil, err
 	}
-	transactions, err := copyCandidates(r)
+	twice, err := bookedTwice(r)
+	if err != nil {
+		return nil, err
+	}
+	transactions, err := copyCandidates(r, twice)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +71,9 @@ func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	if err != nil {
 		return nil, err
 	}
-	return CopiesFrom(r, transactions, accounts, links, recurring, Rates(household))
+	return copiesOf(r, dedupe.Books{
+		Transactions: transactions, Accounts: accounts, Links: links, Recurring: recurring, Rates: Rates(household), Twice: twice,
+	})
 }
 
 type copyKey struct {
@@ -98,10 +104,11 @@ func upperCurrency(s string) string {
 
 // copyCandidates streams kernel.Transactions via kernel.Each and returns only transfers plus
 // transactions that share (account, currency, amount) with another transaction within dedupe.Near
-// days. Any other transaction is dropped by dedupe.Find and cannot participate in a duplicate group.
+// days, and those that two files booked for one line. Any other transaction is dropped by dedupe.Find and
+// cannot participate in a duplicate group.
 // Uses intrusive per-key linked lists and one reusable scratch slice so multi-year ledgers do not
 // allocate a slice per repeating (account, currency, amount) key.
-func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
+func copyCandidates(r kernel.Reader, twice [][2]string) ([]domain.Transaction, error) {
 	first := make(map[copyKey]int, 256) // stores idx+1; 0 means empty
 	var next []int                      // stores next idx+1; 0 means end
 	var days []int64
@@ -127,10 +134,14 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 		return nil, err
 	}
 	keep, nearCount := markNearCopies(first, next, days, idx)
-	if nearCount == 0 && transferCount == 0 {
+	if nearCount == 0 && transferCount == 0 && len(twice) == 0 {
 		return nil, nil
 	}
-	candidates := make([]domain.Transaction, 0, transferCount+nearCount)
+	listed := make(map[string]bool, 2*len(twice))
+	for _, pair := range twice {
+		listed[pair[0]], listed[pair[1]] = true, true
+	}
+	candidates := make([]domain.Transaction, 0, transferCount+nearCount+len(listed))
 	i := 0
 	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		cur := i
@@ -138,7 +149,7 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 		if t.IsBalanceCheckpoint() {
 			return nil
 		}
-		if t.IsTransfer() || (cur < len(keep) && keep[cur]) {
+		if t.IsTransfer() || (cur < len(keep) && keep[cur]) || listed[t.ID] {
 			candidates = append(candidates, *t)
 		}
 		return nil
@@ -187,27 +198,30 @@ func markNearCopies(first map[copyKey]int, next []int, days []int64, total int) 
 
 // CopiesFrom is Copies using already-loaded slices so callers do not clone every table again.
 func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, links []domain.TxnLink, recurring []domain.Recurring, rates currency.Rates) ([]dedupe.Copies, error) {
+	twice, err := bookedTwice(r)
+	if err != nil {
+		return nil, err
+	}
+	return copiesOf(r, dedupe.Books{
+		Transactions: transactions, Accounts: accounts, Links: links, Recurring: recurring, Rates: rates, Twice: twice,
+	})
+}
+
+// copiesOf searches in books that say everything but the names and what somebody kept apart.
+func copiesOf(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
 	}
 	resolver := payeealias.NewResolver(aliases)
 	memo := make(map[string]string, 64)
-	resolve := func(payee string) string {
+	books.Name = func(payee string) string {
 		if got, ok := memo[payee]; ok {
 			return got
 		}
 		got := resolver.Resolve(payee)
 		memo[payee] = got
 		return got
-	}
-	books := dedupe.Books{
-		Transactions: transactions,
-		Accounts:     accounts,
-		Links:        links,
-		Recurring:    recurring,
-		Rates:        rates,
-		Name:         resolve,
 	}
 	return copiesReady(r, books)
 }

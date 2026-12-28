@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
-	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 // world is what the lines of an import are compared with, all as it is at one moment.
@@ -40,6 +39,7 @@ type world struct {
 	old     []domain.Document // imports from before their lines were kept
 	files   map[string]string // import id -> name of its file
 	memory  memory
+	said    map[string][]saying // transaction -> what files say of it, for the account that was judged last
 }
 
 // memory is what earlier imports made of their lines.
@@ -50,7 +50,7 @@ type memory struct {
 	lines   map[string]bool      // transactions that are known from a line of a bank's file
 	known   map[string]bool      // transactions that any line stands for
 	brought map[string]*purchase // import -> its one payment, or nil
-	trails  []staging.Trail      // of imports from before their lines were kept
+	files   []importtrail.File   // finished imports, as another file is compared with them
 	// What still waits for its payment, and the keys of it.
 	waiting []waiting
 	waits   map[string]bool
@@ -132,6 +132,9 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 		if err != nil {
 			return m, err
 		}
+		if h.Kind == Statement && !h.Old {
+			m.files = append(m.files, in.trace())
+		}
 		m.brought[h.ID] = in.brought()
 		for _, l := range in.lines {
 			done := l.Done
@@ -144,7 +147,7 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 				if h.live() {
 					m.left[done.Key] = true
 				}
-			case done.TransactionID == "" || !h.live() && done.State == StateNew && !done.Kept:
+			case !done.Stands(h.live(), done.State == StateNew):
 			default:
 				m.became[done.Key] = append(m.became[done.Key], done.TransactionID)
 				m.known[done.TransactionID] = true
@@ -208,7 +211,7 @@ func (w *world) became(key string, taken map[string]bool) (id string, deleted bo
 		return own, false, time.Time{}, nil
 	}
 	for _, was := range w.memory.became[key] {
-		now, when, ok, err := importtrail.Follow(was, exists, gone(w.r))
+		now, when, ok, err := importtrail.Follow(was, exists, kernelread.Gone(w.r))
 		switch {
 		case ok && now == was && taken[now]:
 			continue
@@ -220,18 +223,6 @@ func (w *world) became(key string, taken map[string]bool) (id string, deleted bo
 		}
 	}
 	return "", deleted, at, nil
-}
-
-// gone reads what is left of a transaction that no longer exists.
-func gone(r kernel.Reader) func(id string) (importtrail.Gone, bool, error) {
-	return func(id string) (importtrail.Gone, bool, error) {
-		text, ok, err := kernel.Value(r, kernel.Values, importtrail.Name(id))
-		if err != nil || !ok || text == "" {
-			return importtrail.Gone{}, false, err
-		}
-		g, err := importtrail.Read(text)
-		return g, err == nil, err
-	}
 }
 
 // fromFile reports whether a transaction is known from a line of a file of its own account. The other

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -64,7 +65,10 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 	for i := range c.verdicts {
 		v := &c.verdicts[i]
 		done := &outcome{
-			State: v.state, Key: v.key, BankID: v.said.BankID, Day: v.said.Day, Text: v.said.Text, Currency: v.said.Currency, TransactionID: v.id,
+			State: v.state,
+			Outcome: importtrail.Outcome{
+				Key: v.key, BankID: v.said.BankID, Day: v.said.Day, Text: v.said.Text, Currency: v.said.Currency, TransactionID: v.id, File: v.unedited(),
+			},
 		}
 		if v.said.HasAmount {
 			done.Amount = &v.said.Amount

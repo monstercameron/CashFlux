@@ -414,3 +414,46 @@ func BenchmarkFind(b *testing.B) {
 		}
 	}
 }
+
+// Two files booked one line of the bank, and one of the two has been moved and renamed since.
+func TestFindWhatTwoFilesBooked(t *testing.T) {
+	typed := entry("typed", "Landlord", 1, manual, "")
+	file := entry("file", "RENT MARKET ST", 28, imported, "ofx")
+	from, to := transfer("move", 3, imported, "csv")[0], transfer("move", 3, imported, "csv")[1]
+	other := entry("other", "TO SAVINGS", 20, imported, "ofx")
+	more := transfer("again", 22, imported, "ofx")
+	dearer := entry("dearer", "RENT", 28, imported, "ofx")
+	dearer.Amount = money.New(-13_00, "USD")
+	for name, c := range map[string]struct {
+		rows  []domain.Transaction
+		twice [2]string
+		want  []string
+	}{
+		"typed in and confirmed": {[]domain.Transaction{typed, file}, [2]string{"file", "typed"}, []string{"likely typedAndFile typed file"}},
+		"both from files":        {[]domain.Transaction{entry("csv", "Rent", 1, imported, "csv"), file}, [2]string{"csv", "file"}, []string{"likely twoFiles csv file"}},
+		"nobody noted how":       {[]domain.Transaction{entry("csv", "Rent", 1, "", ""), file}, [2]string{"csv", "file"}, []string{"likely twoFiles csv file"}},
+		"one is a transfer":      {[]domain.Transaction{from, to, other}, [2]string{"move-out", "other"}, []string{"transferAndFile move-out other"}},
+		"both are":               {append([]domain.Transaction{from, to}, more...), [2]string{"again-in", "move-in"}, []string{"transfers move-out again-out"}},
+		"the same transfer":      {[]domain.Transaction{from, to}, [2]string{"move-in", "move-out"}, []string{}},
+		"another amount":         {[]domain.Transaction{typed, dearer}, [2]string{"dearer", "typed"}, []string{}},
+		"gone":                   {[]domain.Transaction{typed}, [2]string{"file", "typed"}, []string{}},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Accounts: []domain.Account{{ID: "chk", Currency: "USD"}, {ID: "sav", Currency: "USD"}}, Twice: [][2]string{c.twice}})
+		if err != nil || !slices.Equal(told(got), c.want) {
+			t.Errorf("%s: got %q, %v, want %q", name, told(got), err, c.want)
+		}
+	}
+}
+
+func TestReadKey(t *testing.T) {
+	want := entry("a", "RENT | Market  St", 15, imported, "csv")
+	account, on, amount, text, ok := ReadKey(Key(want))
+	if !ok || account != "chk" || !on.Equal(want.Date) || amount != -12_00 || text != "rent | market st" {
+		t.Errorf("got %q %v %d %q %v", account, on, amount, text, ok)
+	}
+	for _, bad := range []string{"", "chk|2026-06-15|-1200|USD", "chk|June|-1200|USD|rent", "chk|2026-06-15|twelve|USD|rent"} {
+		if _, _, _, _, ok := ReadKey(bad); ok {
+			t.Errorf("%q was read", bad)
+		}
+	}
+}

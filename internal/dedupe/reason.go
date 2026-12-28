@@ -14,8 +14,8 @@ import (
 // Reason says how the entries of a group came to be there.
 type Reason string
 
-// The reasons of a group that is likely: two entries on one day that came in two ways. BillDays can be
-// likely as well.
+// The reasons of a group that is likely: two entries on one day that came in two ways, or two that files
+// booked for one line of the bank, on any days. BillDays can be likely as well.
 const (
 	TypedAndFile Reason = "typedAndFile"
 	TwoFiles     Reason = "twoFiles"

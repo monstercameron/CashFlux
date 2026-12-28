@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -223,4 +224,16 @@ func CountIncomingDuplicates(incoming []domain.Transaction, existing []domain.Tr
 		}
 	}
 	return dupes
+}
+
+// ReadKey takes a Key apart again. The text has no capitals and no extra spaces. ok is false for
+// anything that is no Key.
+func ReadKey(key string) (accountID string, day time.Time, amount int64, text string, ok bool) {
+	parts := strings.SplitN(key, "|", 5)
+	if len(parts) < 5 {
+		return "", time.Time{}, 0, "", false
+	}
+	day, dayErr := time.Parse(time.DateOnly, parts[1])
+	amount, amountErr := strconv.ParseInt(parts[2], 10, 64)
+	return parts[0], day, amount, parts[4], dayErr == nil && amountErr == nil
 }

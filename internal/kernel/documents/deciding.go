@@ -213,7 +213,7 @@ func (c compared) decide(v *verdict, d Decision) error {
 	case Separate:
 		// A line an earlier import had can be booked again only when its transaction is gone.
 		ok, answer.TransactionID, answer.AccountID = readable && !v.known, "", ""
-		answer.Beside = court.around(v)
+		answer.Beside = v.seen()
 	case Same:
 		if len(v.receipts) > 0 && (d.TransactionID == "" || d.TransactionID == v.receipts[0].importID) {
 			answer.TransactionID, answer.WaitingID = "", v.receipts[0].id()

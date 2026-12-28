@@ -23,6 +23,7 @@ const nearDays = 5
 type verdict struct {
 	line   *line
 	said   statement.Line
+	before statement.Line // what the file said before a person corrected it
 	key    string
 	booked int64 // the amount as the account books it
 
@@ -32,8 +33,9 @@ type verdict struct {
 	deleted time.Time
 	others  []domain.Transaction
 	id      string // the transaction it is
-	// known: an earlier import had this very line, so it can never be a payment of its own.
-	known bool
+	// known: an earlier import had this very line, so it can never be a payment of its own. was says that
+	// a person left it out of one.
+	known, was bool
 	// answer is the decision that holds, or nil.
 	answer *decided
 	// with is the transaction that becomes the other side of a transfer, and to the account where
@@ -63,6 +65,9 @@ type court struct {
 	account  domain.Account
 	verdicts []verdict
 	claimed  map[string]bool // transactions that are one of the lines already
+	from     time.Time       // the first day that the file covers
+	until    time.Time       // and the last one
+	format   string
 }
 
 // judge compares every line with what is there. What is certain goes first, for all lines, so that no
@@ -82,7 +87,7 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 		if saidLine.Flaw == "" && money.New(saidLine.Amount, c.account.Currency).ExceedsMax() {
 			saidLine.Flaw = statement.BadAmount
 		}
-		v := verdict{line: l, said: saidLine, key: keys[i], booked: saidLine.Amount * c.account.InflowSign()}
+		v := verdict{line: l, said: saidLine, before: s.before[i], key: keys[i], booked: saidLine.Amount * c.account.InflowSign()}
 		if d := l.Decided; d != nil && d.Said == signature(v.said) {
 			v.answer = d
 		}
@@ -97,11 +102,13 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	if err := c.recognize(); err != nil {
 		return nil, err
 	}
-	if err := c.recognizeEarlier(s); err != nil {
-		return nil, err
-	}
+	c.from, c.until = c.span()
+	c.format = in.format()
 	c.unreadable()
 	c.obey()
+	if err := c.remembered(s.reading.Turned); err != nil {
+		return nil, err
+	}
 	c.equal()
 	c.near()
 	c.rest()
@@ -194,9 +201,11 @@ func (c *court) obey() {
 	}
 }
 
-// fits reports whether a transaction can be the payment of a line.
+// fits reports whether a transaction can be the payment of a line: it has the amount, or a line of a file
+// that it is had it.
 func (c *court) fits(v *verdict, t domain.Transaction) bool {
-	return t.AccountID == c.account.ID && t.Amount == money.New(v.booked, c.account.Currency) && !t.IsBalanceCheckpoint()
+	return !t.IsBalanceCheckpoint() && (t.AccountID == c.account.ID && t.Amount == money.New(v.booked, c.account.Currency) ||
+		slices.ContainsFunc(c.saidOf(t), func(s saying) bool { return s.Amount == v.said.Amount }))
 }
 
 // beside reports whether a person said that a line is another payment than this one.
@@ -204,11 +213,15 @@ func (v *verdict) beside(t domain.Transaction) bool {
 	return v.answer != nil && slices.Contains(v.answer.Beside, t.ID)
 }
 
-// around returns the transactions that could be the payment of a line by their amount and day.
-func (c *court) around(v *verdict) []string {
+// seen returns the transactions that a person was asked about when they said that a line is a payment of
+// its own, now or before. Another one that could be it was not shown, so it is still a question.
+func (v *verdict) seen() []string {
 	var out []string
-	for _, t := range c.all {
-		if c.fits(v, t) && daysApart(v.said.Day, t.Date) <= nearDays {
+	if v.answer != nil {
+		out = slices.Clone(v.answer.Beside)
+	}
+	for _, t := range v.others {
+		if !slices.Contains(out, t.ID) {
 			out = append(out, t.ID)
 		}
 	}
@@ -241,7 +254,8 @@ func (c *court) anotherNumber(v *verdict, t domain.Transaction) bool {
 	return v.said.BankID != "" && len(numbers) > 0 && !slices.Contains(numbers, v.said.BankID)
 }
 
-// equal finds the lines that are there with the same day, amount and text. Of lines that look the same,
+// equal finds the lines that are there with the same day, amount and text. What a file has on another day
+// is another payment, although somebody moved it to this one. Of lines that look the same,
 // one whose transaction a person deleted comes last: it is asked about, and a new one would not be.
 func (c *court) equal() {
 	there := map[string][]domain.Transaction{}
@@ -259,7 +273,7 @@ func (c *court) equal() {
 				continue
 			}
 			for _, t := range there[day(v.said.Day)+"|"+words(v.said.Text)] {
-				if !c.claimed[t.ID] && c.fits(v, t) && !c.anotherNumber(v, t) && !v.beside(t) {
+				if !c.claimed[t.ID] && c.fits(v, t) && c.listed(v, t) && !c.anotherNumber(v, t) && !v.beside(t) {
 					c.here(v, t.ID)
 					break
 				}
@@ -268,9 +282,8 @@ func (c *court) equal() {
 	}
 }
 
-// near finds the transactions that may be the payment of a line: with the same amount and another
-// name on the same day or, when it did not come from a file, up to nearDays away. Each is offered
-// to one line at a time, the nearest.
+// near finds the transactions that may be the payment of a line, as apart says. Each is offered to one
+// line at a time, the nearest.
 func (c *court) near() {
 	type pair struct {
 		v     *verdict
@@ -279,18 +292,28 @@ func (c *court) near() {
 		named bool
 		at    int
 	}
-	byAmount := map[money.Money][]domain.Transaction{}
+	byAmount := map[int64][]domain.Transaction{} // of the account or, where a file said it, of the line
 	for _, t := range c.all {
-		if t.AccountID == c.account.ID && !c.claimed[t.ID] {
-			byAmount[t.Amount] = append(byAmount[t.Amount], t)
+		if c.claimed[t.ID] {
+			continue
+		}
+		var amounts []int64
+		if t.AccountID == c.account.ID && t.Amount.Currency == c.account.Currency {
+			amounts = append(amounts, t.Amount.Amount)
+		}
+		for _, s := range c.saidOf(t) {
+			amounts = append(amounts, s.Amount*c.account.InflowSign())
+		}
+		slices.Sort(amounts)
+		for _, amount := range slices.Compact(amounts) {
+			byAmount[amount] = append(byAmount[amount], t)
 		}
 	}
 	var pairs []pair
 	for v := range c.open {
-		for _, t := range byAmount[money.New(v.booked, c.account.Currency)] {
-			apart := daysApart(v.said.Day, t.Date)
-			if c.fits(v, t) && !v.beside(t) && (apart == 0 || apart <= nearDays && !c.fromFile(t)) {
-				pairs = append(pairs, pair{v, t, apart, slices.Contains(c.names(t), words(v.said.Text)), len(pairs)})
+		for _, t := range byAmount[v.booked] {
+			if days, ok := c.apart(v, t); ok && c.fits(v, t) && !v.beside(t) {
+				pairs = append(pairs, pair{v, t, days, slices.Contains(c.names(t), words(v.said.Text)), len(pairs)})
 			}
 		}
 	}
@@ -322,7 +345,7 @@ func (c *court) rest() {
 			v.state, v.doubt = StateNew, ""
 		case v.doubt == DoubtDeleted:
 			v.state = StateNeed
-		case c.memory.left[v.key]:
+		case c.memory.left[v.key] || v.was:
 			v.state = StateLeft
 		case v.line.FromID != "" || v.line.Number == 0:
 			v.state = StateNew

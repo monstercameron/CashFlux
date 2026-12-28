@@ -24,6 +24,7 @@ var (
 	twiceDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(),
 		kernel.Recurring.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(),
+		kernel.Documents.Table(),
 	}
 	paidDeps = []string{
 		kernel.Transactions.Table(), kernel.PayeeAliases.Table(),

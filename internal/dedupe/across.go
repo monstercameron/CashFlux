@@ -86,6 +86,67 @@ func nearestFirst(pairs []pair) []pair {
 	return pairs
 }
 
+// keepTwice marks the transactions of Twice, of those that still have one account and amount, and returns
+// how many it added.
+func (f *finder) keepTwice(keep []bool) int {
+	if len(f.Twice) == 0 {
+		return 0
+	}
+	at := make(map[string]int, len(f.Transactions))
+	for i := range f.Transactions {
+		at[f.Transactions[i].ID] = i
+	}
+	added := 0
+	for _, pair := range f.Twice {
+		a, first := at[pair[0]]
+		b, second := at[pair[1]]
+		if !first || !second || alikeOf(&f.Transactions[a]) != alikeOf(&f.Transactions[b]) {
+			continue
+		}
+		for _, i := range []int{a, b} {
+			if !keep[i] {
+				keep[i] = true
+				added++
+			}
+		}
+	}
+	return added
+}
+
+// twice pairs the entries that two files booked for one line of the bank.
+func (f *finder) twice() []pair {
+	if len(f.Twice) == 0 {
+		return nil
+	}
+	type place struct {
+		entry int
+		alike
+	}
+	of := map[string]place{}
+	for i, e := range f.entries {
+		of[e.ID()] = place{i, alikeOf(&e.From)}
+		if e.To != nil {
+			of[e.To.ID] = place{i, alikeOf(e.To)}
+		}
+	}
+	var out []pair
+	for _, ids := range f.Twice {
+		a, first := of[ids[0]]
+		b, second := of[ids[1]]
+		if !first || !second || a.entry == b.entry || a.alike != b.alike {
+			continue
+		}
+		reason := TwoFiles
+		if x, y := f.entries[a.entry], f.entries[b.entry]; x.To != nil && y.To != nil {
+			reason = Transfers
+		} else if x.To != nil || y.To != nil {
+			reason = TransferAndFile
+		}
+		out = append(out, pair{a: min(a.entry, b.entry), b: max(a.entry, b.entry), reason: reason})
+	}
+	return nearestFirst(out)
+}
+
 // payeeDays pairs entries of one payee that somebody wrote down with those only a file knows, on two
 // days. On one day they are a group already.
 func (f *finder) payeeDays() []pair {

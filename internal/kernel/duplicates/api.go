@@ -179,8 +179,8 @@ type Entry struct {
 // Why says what the page knows about how the entries came to be there.
 type Why string
 
-// The reasons for a group that is Likely. All its entries have the same day. WhyBillDays below can be
-// Likely too, and has two days.
+// The reasons for a group that is Likely. Its entries have the same day, or two files have one line of the
+// bank for them. WhyBillDays below can be Likely too, and has two days.
 const (
 	// WhyTypedAndFile is one typed in and one from File.
 	WhyTypedAndFile Why = "typedAndFile"

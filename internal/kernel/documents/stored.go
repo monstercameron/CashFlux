@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/statement"
@@ -152,32 +153,23 @@ type decided struct {
 	// IDs are the payments of a receipt or an order. WaitingID is the receipt a line pays.
 	IDs       []string `json:"payments,omitempty"`
 	WaitingID string   `json:"waiting,omitempty"`
-	// Beside are the transactions that were there when a person said that the line is a payment of its
-	// own. One that comes later is compared all the same.
+	// Beside are the transactions that a person was shown when they said that the line is a payment of its
+	// own. Any other one is compared all the same.
 	Beside []string `json:"beside,omitempty"`
 }
 
 // outcome is what became of a line when the import was added.
 type outcome struct {
 	State State `json:"state"`
-	// Key says which line it is, in any file of this account. BankID is the bank's own number.
-	Key    string `json:"key"`
-	BankID string `json:"bankId,omitempty"`
+	// Outcome says which line it is and which transaction it became.
+	importtrail.Outcome
+	Balance *int64 `json:"balance,omitempty"`
 
-	Day      time.Time `json:"day,omitzero"`
-	Text     string    `json:"text,omitempty"`
-	Amount   *int64    `json:"amount,omitempty"`
-	Currency string    `json:"currency,omitempty"`
-	Balance  *int64    `json:"balance,omitempty"`
-
-	TransactionID string `json:"transaction,omitempty"`
 	// Booked are the transactions this import added for it, and Print what they said then.
 	Booked []string          `json:"booked,omitempty"`
 	Print  map[string]string `json:"print,omitempty"`
 	// Joined is a transaction that was there and became the other side of a transfer.
 	Joined *joined `json:"joined,omitempty"`
-	// Kept: the import was taken back, but a person wanted to keep this transaction.
-	Kept bool `json:"kept,omitempty"`
 	// Waits: a receipt or an order without its payment.
 	Waits bool `json:"waits,omitempty"`
 	// Divided are payments that a receipt divided, and LinkID ties those of an order.

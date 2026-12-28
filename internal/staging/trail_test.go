@@ -136,3 +136,16 @@ func TestATrailIsKeptAsText(t *testing.T) {
 		t.Error("a broken trail was read")
 	}
 }
+
+func TestATrailIsComparedLikeAFile(t *testing.T) {
+	files := Trail{
+		{Key: "a|2026-06-15|-550|USD|cafe", ID: "1"}, {Key: "b|2026-06-16|-100|USD|bus", ID: "2"}, {Key: "a|2026-06-15|-550|USD|cafe", ID: "3"},
+		{Key: "damaged", ID: "4"}, {Key: "a|2026-06-15|-550|USD|cafe", ID: "5", LinkedBefore: &domain.Transaction{ID: "5"}},
+	}.Files("old")
+	if len(files) != 2 || files[0].AccountID != "a" || len(files[0].Lines) != 2 || files[1].Lines[0].ID != "2" || !files[0].Earlier || files[0].ID != "old" {
+		t.Fatalf("got %+v", files)
+	}
+	if said := files[0].Lines[1].Says[0]; said.Amount != -550 || said.Text != "cafe" || said.Day.Format(time.DateOnly) != "2026-06-15" {
+		t.Errorf("got %+v", said)
+	}
+}

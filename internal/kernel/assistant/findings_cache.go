@@ -26,6 +26,7 @@ var findingsDeps = []string{
 	kernel.Earmarks.Table(),
 	kernel.PayeeAliases.Table(),
 	kernel.History.Table(),
+	kernel.Documents.Table(),
 }
 
 func findingsCacheKey(now time.Time) string {

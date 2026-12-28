@@ -28,6 +28,9 @@ type Books struct {
 	// Name returns what the household calls a payee. Without it every payee is called as it is.
 	Name  func(payee string) string
 	Rates currency.Rates
+	// Twice are pairs of transactions that two files booked for one line of the bank, as
+	// importtrail.Twice returns them.
+	Twice [][2]string
 	// Apart reports whether a person said that two entries are different payments. The ids are those
 	// of Entry.ID. Without it nobody did.
 	Apart func(a, b string) (bool, error)
@@ -87,6 +90,9 @@ func (c Copies) Has(transactionID string) bool {
 // Entries belong together by the first of these rules that fits, and are in one group at most:
 //
 //   - The same account, day, amount and payee, as Key compares them.
+//   - Two that files booked for one line of the bank, with the same account and amount, whatever they are
+//     called and however far apart they are now: before the lines of files were compared, a payment that
+//     was moved to another day was booked again by a file of another format.
 //   - An entry from a file and one that is not, with the same account, amount and payee, up to Near days
 //     apart: a payment that was written down when it was made and booked by the bank later.
 //   - An entry that a bill added and one from a file, with the same account and amount, up to Near days
@@ -95,13 +101,13 @@ func (c Copies) Has(transactionID string) bool {
 //   - A transfer and an entry from a file with the account and amount of one of its sides, up to Near
 //     days apart.
 //
-// Where entries are compared across days, each goes with the nearest one, and two that both came from
-// files are left alone: a bank lists each payment once. An entry of which nobody noted how it was made is
+// Where entries are compared across days, each goes with the nearest one, and two others that both came
+// from files are left alone: a bank lists each payment once. An entry of which nobody noted how it was made is
 // only compared on its day. Balance corrections are never looked at. What was kept apart gives way to
 // what is still open, so that a new entry is compared with the old ones as well.
 //
-// A group on one day is likely when its entries came in two ways. One on two days is likely only when a
-// bill explains it, as ofOneBill says.
+// A group on one day is likely when its entries came in two ways, and one that files booked twice always.
+// Another one on two days is likely only when a bill explains it, as ofOneBill says.
 //
 // The result does not depend on the order of the transactions.
 func Find(b Books) ([]Copies, error) {
@@ -117,7 +123,7 @@ func Find(b Books) ([]Copies, error) {
 			f.take(group, "", false)
 		}
 	}
-	rules := [][]pair{f.payeeDays(), f.billDays(), f.transfers(), f.transferAndFile()}
+	rules := [][]pair{f.twice(), f.payeeDays(), f.billDays(), f.transfers(), f.transferAndFile()}
 	if err := f.takePairs(rules, false); err != nil {
 		return nil, err
 	}
@@ -248,6 +254,7 @@ func (f *finder) enter() {
 			}
 		}
 	}
+	kept += f.keepTwice(keep)
 	f.entries = make([]Entry, 0, kept)
 	var paired []bool
 	if len(moves) > 0 {
@@ -356,6 +363,11 @@ func (f *finder) take(group []int, reason Reason, apart bool) {
 		out.Reason = Bills
 	case reason == "":
 		out.Reason, out.Likely = came(out.Entries)
+	case reason == TwoFiles:
+		out.Likely = true
+		if why, sure := came(out.Entries); sure {
+			out.Reason = why
+		}
 	case reason == BillDays:
 		out.Likely = f.ofOneBill(group)
 	}

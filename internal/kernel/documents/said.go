@@ -30,8 +30,9 @@ type said struct {
 	source  statement.Source
 	reading statement.Reading
 	doubts  statement.Doubts
-	// file is what the file says, lines what counts after a person corrected it.
-	file, lines []statement.Line
+	// file is what the file says, lines what counts after a person corrected it. before is what each of
+	// lines was before that.
+	file, lines, before []statement.Line
 }
 
 // source returns the lines of the file as they were split.
@@ -95,6 +96,7 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 				read.Flaw = statement.BadAmount
 			}
 		}
+		out.before = append(out.before, read)
 		if l.Edit != nil {
 			read.Day, read.Text, read.Amount, read.HasAmount, read.Flaw = l.Edit.Day, l.Edit.Text, l.Edit.Amount, true, ""
 		}

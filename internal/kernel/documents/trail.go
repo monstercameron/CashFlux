@@ -3,21 +3,16 @@
 package documents
 
 import (
-	"math"
-	"slices"
-	"time"
-
-	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 // The page before this one kept no lines. Since #617 it leaves a staging.Trail for an import: which
 // line of the file became which transaction. A file that overlaps one of its imports is compared with
-// that, so that a payment is known although its name, day or amount was corrected since.
+// that like with any other import; see remembered.
 
 func readTrail(r kernel.Reader, importID string) (staging.Trail, error) {
 	text, _, err := kernel.Value(r, kernel.Values, staging.TrailPrefix+importID)
@@ -34,7 +29,7 @@ func (m *memory) follow(r kernel.Reader, heads []head, old []domain.Document) er
 		if err != nil || len(trail) == 0 {
 			return err
 		}
-		m.trails = append(m.trails, trail)
+		m.files = append(m.files, trail.Files(importID)...)
 		for _, e := range trail {
 			if e.LinkedBefore != nil {
 				continue
@@ -76,7 +71,7 @@ func forgetBooked(tx *kernel.Tx, importID string) error {
 		if e.LinkedBefore != nil {
 			continue
 		}
-		_, _, ok, err := importtrail.Follow(e.ID, exists, gone(tx))
+		_, _, ok, err := importtrail.Follow(e.ID, exists, kernelread.Gone(tx))
 		if err != nil {
 			return err
 		}
@@ -89,115 +84,4 @@ func forgetBooked(tx *kernel.Tx, importID string) error {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, staging.TrailPrefix+importID, text)
-}
-
-// earlierKeys names the lines as a trail does: with the sign that the file has, whatever a person said
-// about it since. A line that cannot be read or is not from the file has no name.
-func (in *imported) earlierKeys(s said, code string) []string {
-	out := make([]string, len(in.lines))
-	next := 0
-	for i, l := range in.lines {
-		if l.Number == 0 {
-			continue
-		}
-		read := s.file[next]
-		next++
-		if read.Flaw != "" || !read.HasAmount || read.Amount == math.MinInt64 {
-			continue
-		}
-		if s.reading.Turned {
-			read.Amount = -read.Amount
-		}
-		out[i] = dedupe.Key(domain.Transaction{AccountID: in.AccountID, Date: read.Day, Desc: read.Text, Amount: money.New(read.Amount, code)})
-	}
-	return out
-}
-
-// earlier is a transaction that a line of an earlier import stands for.
-type earlier struct {
-	id   string // the one that stands for it now, or "" when it was deleted
-	at   time.Time
-	used bool
-	// taken: nothing of its import is left, and nobody noted that it was deleted. Then the data from
-	// before the import was restored.
-	taken bool
-}
-
-// earlierLines returns what the trails know, by the name of the line. Each transaction is there once,
-// however many files had it.
-func (c *court) earlierLines() (map[string][]*earlier, error) {
-	exists := func(id string) bool { _, ok := c.byID[id]; return ok }
-	all, out := map[string]*earlier{}, map[string][]*earlier{}
-	for _, trail := range c.memory.trails {
-		var of []*earlier
-		for _, e := range trail {
-			found := all[e.ID]
-			if found == nil {
-				now, at, _, err := importtrail.Follow(e.ID, exists, gone(c.r))
-				if err != nil {
-					return nil, err
-				}
-				found = &earlier{id: now, at: at, taken: true}
-				all[e.ID] = found
-			}
-			if of = append(of, found); !slices.Contains(out[e.Key], found) {
-				out[e.Key] = append(out[e.Key], found)
-			}
-		}
-		if slices.ContainsFunc(of, func(e *earlier) bool { return e.id != "" }) {
-			for _, e := range of {
-				e.taken = false
-			}
-		}
-	}
-	return out, nil
-}
-
-// recognizeEarlier finds the lines that an import from before had. Equal lines are several payments, so
-// each line takes one of them. What is there comes before what was deleted.
-func (c *court) recognizeEarlier(s said) error {
-	if len(c.memory.trails) == 0 {
-		return nil
-	}
-	lines, err := c.earlierLines()
-	if err != nil {
-		return err
-	}
-	names := c.in.earlierKeys(s, c.account.Currency)
-	take := func(name string, fits func(*earlier) bool) *earlier {
-		for _, e := range lines[name] {
-			if !e.used && fits(e) {
-				e.used = true
-				return e
-			}
-		}
-		return nil
-	}
-	deleted := func(e *earlier) bool { return e.id == "" && (!e.taken || !e.at.IsZero()) }
-	for i, v := range c.verdicts {
-		if v.state == StateHere {
-			take(names[i], func(e *earlier) bool { return e.id == v.id })
-		}
-	}
-	for i := range c.verdicts {
-		if v := &c.verdicts[i]; v.state == "" {
-			if e := take(names[i], func(e *earlier) bool { return e.id != "" }); e != nil {
-				c.here(v, e.id)
-				v.known = true
-			}
-		}
-	}
-	for i, v := range c.verdicts {
-		if v.state == StateLeft { // What was left out is not one that is there.
-			take(names[i], deleted)
-		}
-	}
-	for i := range c.verdicts {
-		if v := &c.verdicts[i]; v.state == "" && v.doubt == "" {
-			if e := take(names[i], deleted); e != nil {
-				v.doubt, v.deleted = DoubtDeleted, e.at
-			}
-		}
-	}
-	return nil
 }
