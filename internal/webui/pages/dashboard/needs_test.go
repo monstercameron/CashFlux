@@ -166,3 +166,15 @@ func TestAShortAccountAndACardOverItsLimitLeadToMovingMoney(t *testing.T) {
 		}
 	}
 }
+
+// Home says in one line that pay did not come, and leads to the place that asks about each day.
+func TestPayThatDidNotComeIsOneNeed(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "side", Label: "Side job", Amount: usd(300_00), Cadence: domain.CadenceWeekly,
+		NextDue: app.Clock.Now().AddDate(0, 0, -20), AccountID: "checking"})
+	s := app.open(t, "/?open=look") // Three other things are more pressing in this household.
+	s.WaitFor("the line", has(s, "3 payments to you have not come in yet, $900 together."))
+	if links := s.QueryAll(`a[href="/recurring?open=check"]`); len(links) == 0 {
+		t.Error("no way to the question")
+	}
+}

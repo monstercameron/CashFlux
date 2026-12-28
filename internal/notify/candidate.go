@@ -19,6 +19,7 @@ const (
 	RuleLarge        = "default-large"
 	RuleLowBalance   = "default-low-balance"
 	RulePaycheck     = "default-paycheck"
+	RulePayAbsent    = "default-pay-absent"
 	RuleUnusual      = "default-unusual"
 	RuleTaskReminder = "default-task-reminder"
 	// RuleMissingRate cannot be switched off: it says that other alerts may be missing.

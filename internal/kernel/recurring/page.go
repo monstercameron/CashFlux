@@ -99,6 +99,9 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 			page.Overdue = append(page.Overdue, d)
 		}
 	}
+	if err := b.absent(page); err != nil {
+		return err
+	}
 	if page.Opening, err = b.opening(f); err != nil {
 		return err
 	}
@@ -109,6 +112,23 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.Needs, err = b.needs(r)
+	return err
+}
+
+// absent fills in the income that has not come in. Like Needs it is about the whole household, whatever the filters.
+func (b register) absent(page *Page) error {
+	gone, err := b.Absent()
+	if err != nil {
+		return err
+	}
+	for _, d := range gone {
+		row, err := b.row(d)
+		if err != nil {
+			return err
+		}
+		page.Absent = append(page.Absent, row)
+	}
+	page.AbsentTotal, _, err = b.Sums(gone)
 	return err
 }
 

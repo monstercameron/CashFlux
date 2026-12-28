@@ -17,6 +17,7 @@ const AlertLarge
 const AlertLow
 const AlertMissing
 const AlertPay
+const AlertPayLate
 const AlertSummary
 const AlertTasks
 const AlertUnusual

@@ -29,6 +29,7 @@ var Copy = i18n.Catalog{
 		"web.notifications.do.balance":        "Update balance",
 		"web.notifications.do.transaction":    "See transaction",
 		"web.notifications.do.show":           "Show them",
+		"web.notifications.do.review":         "Review",
 		"web.notifications.do.todo":           "Open to-do",
 		"web.notifications.do.done":           "Done",
 		"web.notifications.done.task":         "To-do done",

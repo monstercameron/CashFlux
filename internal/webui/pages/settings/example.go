@@ -117,7 +117,7 @@ func exampleAlerts() settings.Alerts {
 			{Kind: settings.AlertLarge, On: true, Asks: settings.AsksAmount, Limit: dollars(50000)},
 			{Kind: settings.AlertUnusual, On: true, Asks: settings.AsksAmount, Limit: dollars(5000), Doubt: dollars(500000)},
 			{Kind: settings.AlertPay, On: true, Asks: settings.AsksAmount, Limit: dollars(50000)},
-			{Kind: settings.AlertBalances, On: true}, {Kind: settings.AlertTasks},
+			{Kind: settings.AlertPayLate, On: true}, {Kind: settings.AlertBalances, On: true}, {Kind: settings.AlertTasks},
 			{Kind: settings.AlertSummary, On: true, Asks: settings.AsksRhythm, Rhythm: settings.Weekly},
 			{Kind: settings.AlertMissing, On: true, Fixed: true},
 		},

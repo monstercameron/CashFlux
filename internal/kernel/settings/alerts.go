@@ -38,7 +38,8 @@ var alertKinds = []struct {
 	asks Asks
 }{
 	{AlertBills, AsksDays}, {AlertBudgets, AsksNothing}, {AlertLow, AsksAmount}, {AlertLarge, AsksAmount},
-	{AlertUnusual, AsksAmount}, {AlertPay, AsksAmount}, {AlertBalances, AsksNothing}, {AlertTasks, AsksNothing},
+	{AlertUnusual, AsksAmount}, {AlertPay, AsksAmount}, {AlertPayLate, AsksNothing},
+	{AlertBalances, AsksNothing}, {AlertTasks, AsksNothing},
 	{AlertSummary, AsksRhythm}, {AlertBackup, AsksRhythm}, {AlertMissing, AsksNothing},
 }
 

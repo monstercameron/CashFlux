@@ -53,6 +53,13 @@ type Book struct {
 	// balances remembers BalancesThrough(Accounts, Transactions, Today), because every forecast starts
 	// with it.
 	balances *balancesToday
+	// came remembers arrivals.
+	came *cameIn
+}
+
+type cameIn struct {
+	known bool
+	of    map[string]string
 }
 
 type balancesToday struct {
@@ -90,7 +97,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	bal, balErr := debts.Balances()
 	b := Book{Today: dateutil.CalendarDayUTC(now), Rates: debts.Rates, r: r, payable: debts.Payable(), items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}, came: &cameIn{}}
 	var err error
 	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()
 	if b.Keep, err = Keep(r, b.Rates); err != nil {
@@ -377,11 +384,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.AmountOn(p.Scheduled).Abs(), DueDate: p.Day, Scheduled: movedFrom(p), Autopay: item.Autopay})
 				continue
 			}
-			state, err := b.state(bills.Bill{}, item, p)
-			if err != nil {
-				return nil, err
-			}
-			d, err := b.income(item, p, state)
+			d, err := b.incomeOn(item, p)
 			if err != nil {
 				return nil, err
 			}

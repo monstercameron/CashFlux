@@ -71,6 +71,7 @@ func TestWhatIsSetBeforeAnybodyChose(t *testing.T) {
 		"alert default-large true 50000 USD",
 		"alert default-unusual true 5000 USD",
 		"alert default-paycheck true 50000 USD",
+		"alert default-pay-absent true",
 		"alert default-stale true",
 		"alert default-task-reminder true",
 		"alert default-digest true weekly",

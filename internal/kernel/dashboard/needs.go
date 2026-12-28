@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -27,7 +29,7 @@ import (
 
 // needOrder is the order of needs of the same level.
 var needOrder = []NeedKind{
-	NeedOverdrawn, NeedShort, NeedBillLate, NeedOverLimit, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
+	NeedOverdrawn, NeedShort, NeedBillLate, NeedOverLimit, NeedOver, NeedTaskLate, NeedBill, NeedIncome, NeedNear, NeedTaskDue, NeedTask,
 	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview, NeedCopies,
 }
 
@@ -47,6 +49,7 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 		{true, f.overLimit},
 		{true, f.rateNeeds},
 		{o.Bills, func() ([]Need, error) { return f.billNeeds(o.BillDays) }},
+		{o.Bills, f.incomeNeed},
 		{o.Budgets, f.budgetNeeds},
 		{o.Tasks, f.taskNeeds},
 		{o.Balances, f.balanceNeeds},
@@ -195,6 +198,34 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 		out = append(out, need)
 	}
 	return out, nil
+}
+
+// incomeNeed is the income of the accounts in view that has not come in, as one need. Nothing went wrong that somebody
+// has to repair: it asks whether the money came.
+func (f *facts) incomeNeed() ([]Need, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	absent, err := book.Absent()
+	if err != nil {
+		return nil, err
+	}
+	view := bills.ViewOf(f.household, f.recurring, f.inView())
+	absent = slices.DeleteFunc(absent, func(d dues.Due) bool { return !view.Item(d.ItemID) })
+	switch len(absent) {
+	case 0:
+		return nil, nil
+	case 1:
+		d := absent[0]
+		return []Need{{Kind: NeedIncome, Level: Now, RecordID: d.ItemID, Name: d.Name, Amount: d.Amount, Day: d.Day, Count: 1}}, nil
+	}
+	need := Need{Kind: NeedIncome, Level: Now, Count: len(absent)}
+	total, _, err := book.Sums(absent)
+	if total.Complete() {
+		need.Amount = total.Amount
+	}
+	return []Need{need}, err
 }
 
 // budgetNeeds lists the spending budgets that are used up, or nearly.

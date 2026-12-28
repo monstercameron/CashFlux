@@ -64,6 +64,10 @@ type Page struct {
 	// Overdue are the bills nobody has paid, one line for each: an item that is behind shows its
 	// first open due date.
 	Overdue []Due
+	// Absent is the income that was due and has not come in, one line for each due date, the earliest first, and
+	// AbsentTotal what it comes to: see dues.Book.Absent. Skip says that one did not come.
+	Absent      []Due
+	AbsentTotal kernel.Total
 	// ToPost counts the due dates that PostDue would book.
 	ToPost   int
 	Forecast Forecast

@@ -128,7 +128,9 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if err := kernel.Turn(r); err != nil {
 		return out, err
 	}
-	out.Stopped = b.stopped(found.CycleMatches)
+	if out.Stopped, err = b.stopped(found.CycleMatches); err != nil {
+		return out, err
+	}
 	out.Prices, err = b.prices(r, household.Categories)
 	if err != nil {
 		return out, err
@@ -289,8 +291,12 @@ func picked(all []domain.Transaction, keep func(*domain.Transaction) bool) []dom
 
 // stopped lists items in use whose payments no longer come. Where somebody cancelled the item that
 // is what they wanted. Each commitment uses only its most recent cycle so an older historical cluster
-// cannot mark an active item as stopped.
-func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
+// cannot mark an active item as stopped. Pay that did not come is in Page.Absent already.
+func (b records) stopped(cycles []recurdiscover.CommitmentCycle) ([]Stopped, error) {
+	absent, err := b.Absent()
+	if err != nil {
+		return nil, err
+	}
 	latest := make(map[string]recurdiscover.CommitmentCycle, len(cycles))
 	var order []string
 	for _, cycle := range cycles {
@@ -308,14 +314,15 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 	for _, id := range order {
 		cycle := latest[id]
 		item, ok := b.Item(id)
-		if !ok || !item.Active() || txnclassify.PaysArchived(item, b.Accounts) {
+		if !ok || !item.Active() || txnclassify.PaysArchived(item, b.Accounts) ||
+			slices.ContainsFunc(absent, func(d dues.Due) bool { return d.ItemID == id }) {
 			continue
 		}
 		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence, b.now, lateDays); ok {
 			out = append(out, Stopped{ItemID: item.ID, Name: item.Label, Last: stop.LastSeen, Missed: stop.MissedCount})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // prices lists the items that became more expensive. Each is compared in its own currency, because

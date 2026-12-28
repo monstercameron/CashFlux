@@ -274,6 +274,10 @@ const (
 	NeedBillLate NeedKind = "billLate"
 	// NeedBill is a payment that is due soon, with the same fields but Missed.
 	NeedBill NeedKind = "bill"
+	// NeedIncome are the Count payments of an income that were due and have not come in: see dues.Book.Absent. They
+	// are one need, with the Amount that they come to, zero when an exchange rate is missing. A single one has
+	// RecordID, Name and Day too.
+	NeedIncome NeedKind = "income"
 	// NeedTaskLate is a to-do whose day has passed: RecordID, Day.
 	NeedTaskLate NeedKind = "taskLate"
 	// NeedTaskDue is a to-do for today or soon: RecordID, Day.

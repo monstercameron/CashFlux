@@ -80,6 +80,22 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 	})
 }
 
+// behindWith makes the first pay that did not come the due date to act on, with how many more did not since then.
+func (b register) behindWith(out *Detail) error {
+	gone, err := b.Absent()
+	if err != nil || out.Bill != nil {
+		return err
+	}
+	gone = slices.DeleteFunc(gone, func(d dues.Due) bool { return d.ItemID != out.ID })
+	if len(gone) == 0 {
+		return nil
+	}
+	gone[0].Missed = len(gone) - 1
+	row, err := b.row(gone[0])
+	out.Bill = &row
+	return err
+}
+
 // around fills in the due dates of an item: the one to act on, the next ones and the paid ones.
 func (b register) around(out *Detail) error {
 	is := func(d dues.Due) bool {
@@ -112,6 +128,9 @@ func (b register) around(out *Detail) error {
 			return err
 		}
 		out.Bill = &row
+	}
+	if err := b.behindWith(out); err != nil {
+		return err
 	}
 	for _, d := range slices.Backward(all) {
 		if !is(d) || d.State != Settled && d.State != Skipped {

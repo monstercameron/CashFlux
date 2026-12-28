@@ -97,8 +97,11 @@ func (p *page) check(ctx context.Context) h.Node {
 }
 
 func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, closed map[string]bool) []design.Group {
-	var charging, prices, cards, stopped, found, weak, hidden []design.Row
+	var absent, charging, prices, cards, stopped, found, weak, hidden []design.Row
 	day := func(when time.Time) string { return design.Day(ctx, when, s.Today) }
+	for _, due := range s.Absent {
+		absent = append(absent, p.absentRow(ctx, s, due))
+	}
 	for _, c := range rev.Charging {
 		charging = append(charging, p.still(ctx, s, c))
 	}
@@ -150,12 +153,25 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 	for _, part := range []struct {
 		id   string
 		rows []design.Row
-	}{{"charging", charging}, {"prices", prices}, {"cards", cards}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
+	}{{"absent", absent}, {"charging", charging}, {"prices", prices}, {"cards", cards}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
 		if len(part.rows) > 0 {
 			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows, Folded: closed[part.id]})
 		}
 	}
 	return out
+}
+
+// absentRow asks about one payment of an income that has not come in.
+func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
+	row := design.Row{ID: "absent-" + keyOf(due), Title: due.Name, Href: hrefOf(due), Facts: []design.Fact{{Text: i18n.T(ctx, "web.recurring.fact.late", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))}},
+		Total: &kernel.Total{Amount: due.Amount}, Signed: true}
+	if s.CanEdit {
+		came := p.payAction(ctx, due)
+		came.Variant = kit.Outline
+		row.Actions = []widgets.Action{came, {ID: "absent-no-" + keyOf(due), Label: kit.Msg("web.recurring.do.absent"), Variant: kit.Ghost, OnClick: func() { p.skip(ctx, due) }}}
+		row.ActionLabels = []kit.Text{p.payActionLabel(due), kit.Msg("web.recurring.do.absent.for", i18n.Str("name", due.Name))}
+	}
+	return row
 }
 
 func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {

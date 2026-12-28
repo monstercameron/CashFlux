@@ -42,6 +42,14 @@ var notificationsKeys = Catalog{
 	"why.unusualCharge":  "This charge was %s.",
 	"why.lowFloorAmount": "Your floor is %s.",
 	"why.lowNowAmount":   "The balance is %s.",
+
+	// %s = the name of an income; then its amount and how many days ago it was due.
+	"notify.payAbsentTitle": "%s has not come in yet",
+	"notify.payAbsentBody":  "You expected %s %d days ago.",
+	// %d = how many payments; then what they come to.
+	"notify.payAbsentSeveralTitle": "%d payments to you have not come in yet",
+	"notify.payAbsentSeveralBody":  "%s together.",
+	"notify.payAbsentAsk":          "Say in Bills whether they came.",
 }
 
 func init() {

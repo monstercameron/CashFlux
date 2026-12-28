@@ -29,7 +29,7 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		out.Links = append(out.Links, widgets.Action{ID: id, Label: label, Href: at.href()})
 	}
 	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
-	if n := rev.Count; n > 0 {
+	if n := rev.Count + len(s.Absent); n > 0 {
 		link("check", kit.Lit(plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
 	}
 	switch s.Opening.Case {
@@ -53,6 +53,9 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 			out.Attention = append(out.Attention, p.lateAttention(ctx, s, due))
 		}
 	}
+	if line, some := absentAttention(ctx, s); some {
+		out.Attention = append(out.Attention, line)
+	}
 	for _, need := range s.Needs {
 		if need.Kind != recurring.AccountOverdrawn && need.Kind != recurring.AccountShort {
 			out.Attention = append(out.Attention, attention(ctx, s, need))
@@ -62,6 +65,27 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		out.Attention = append(out.Attention, cardOfferAttention(offer))
 	}
 	return out
+}
+
+// absentAttention is one quiet line about income that has not come in, however many payments that are. The drawer
+// that it leads to asks about each.
+func absentAttention(ctx context.Context, s sheet) (design.Attention, bool) {
+	out := design.Attention{ID: "absent", Tone: design.Watch,
+		Action: widgets.Action{ID: "do-absent", Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()}}
+	sum := s.AbsentTotal
+	switch count := len(s.Absent); {
+	case count == 0:
+		return out, false
+	case count == 1:
+		due := s.Absent[0]
+		out.Text = design.Say("web.recurring.need.absent", design.Word("name", due.Name), design.Word("amount", size(due.Amount)),
+			design.Word("day", design.Day(ctx, due.Day, s.Today)))
+	case len(sum.Missing) > 0:
+		out.Text = design.SayCount("web.recurring.need.absentCount", count)
+	default:
+		out.Text = design.SayCount("web.recurring.need.absentSum", count, design.Word("amount", design.AmountText(sum.Amount)))
+	}
+	return out, true
 }
 
 func cardOfferAttention(offer recurring.CardOffer) design.Attention {

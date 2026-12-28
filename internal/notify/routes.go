@@ -32,6 +32,7 @@ func DefaultRoutes() []Route {
 		{"default-large", "/transactions"},
 		{"default-unusual", "/transactions"},
 		{"default-paycheck", "/transactions"},
+		{RulePayAbsent, "/recurring?open=check"},
 		{"default-digest", "/reports"},
 		{"default-task-reminder", "/todo"},
 		{RuleBackup, "/settings?view=data&open=backup"},

@@ -2522,6 +2522,7 @@
 		"web.dashboard.month.same.member": "{member} ha gastado {amount}, lo mismo que a estas alturas de {month}.",
 		"web.dashboard.month.title": "Lo que va de {month}",
 		"web.dashboard.need.bill": "{name} de {amount} vence {day}.",
+		"web.dashboard.need.income": "{name} de {amount} era para {day} y todavía no ha entrado.",
 		"web.dashboard.need.billLate": "{name} de {amount} venció {day}.",
 		"web.dashboard.need.over.last": "{name} se ha pasado en {amount}. Hoy es su último día.",
 		"web.dashboard.need.overLimit": "{name} supera su límite en {amount}.",
@@ -5414,6 +5415,7 @@
 		"web.notifications.do.rate": "Añadir tipo de cambio",
 		"web.notifications.do.report": "Abrir informe",
 		"web.notifications.do.show": "Ver",
+		"web.notifications.do.review": "Revisar",
 		"web.notifications.do.todo": "Abrir pendiente",
 		"web.notifications.do.transaction": "Ver movimiento",
 		"web.notifications.done.task": "Pendiente hecho",
@@ -5875,6 +5877,7 @@
 		"web.recurring.check.price": "{new} en vez de {old}",
 		"web.recurring.check.prices": "Cuesta más ahora",
 		"web.recurring.check.restored": "{name} se puede proponer otra vez",
+		"web.recurring.check.absent": "Todavía no ha entrado",
 		"web.recurring.check.stopped": "Parece que se ha parado",
 		"web.recurring.check.title": "Cosas por comprobar",
 		"web.recurring.check.todo": "Añadir un pendiente",
@@ -5918,6 +5921,8 @@
 		"web.recurring.do.record.for": "Anotar pago: {name}",
 		"web.recurring.do.remove": "Eliminar",
 		"web.recurring.do.resume": "Reanudar",
+		"web.recurring.do.absent": "No ha llegado",
+		"web.recurring.do.absent.for": "No ha llegado: {name}",
 		"web.recurring.do.skip": "Omitirlo esta vez",
 		"web.recurring.do.subscription": "Es una suscripción",
 		"web.recurring.do.transactions": "Movimientos",
@@ -6084,6 +6089,7 @@
 		"web.recurring.move.save": "Mover pago",
 		"web.recurring.move.saved": "{name}: se ha movido",
 		"web.recurring.move.says": "El próximo pago vence {day}.",
+		"web.recurring.need.absent": "{name} de {amount} era para {day} y todavía no ha entrado.",
 		"web.recurring.need.cardOffer": "{name} se pagó solo con {card}. Ponla en {card} para que no se reste de tu efectivo.",
 		"web.recurring.need.charging": "{name} ha cobrado {amount} desde que la cancelaste {day}.",
 		"web.recurring.need.late": "{name} de {amount} venció {day}.",
@@ -6839,6 +6845,7 @@
 		"web.settings.alert.default-paycheck": "Sueldo que ha entrado",
 		"web.settings.alert.default-paycheck.help": "Los importes menores no cuentan como sueldo.",
 		"web.settings.alert.default-paycheck.limit": "Desde {amount}",
+		"web.settings.alert.default-pay-absent": "Sueldo que no ha entrado",
 		"web.settings.alert.default-stale": "Saldos que envejecen",
 		"web.settings.alert.default-task-reminder": "Pendientes que vencen",
 		"web.settings.alert.default-unusual": "Cargos inusuales",
@@ -9918,6 +9925,14 @@
 			"one": "{count} movimiento importado espera que lo revises.",
 			"other": "{count} movimientos importados esperan que los revises."
 		},
+		"web.dashboard.need.incomeCount": {
+			"one": "{count} cobro que esperabas todavía no ha entrado.",
+			"other": "{count} cobros que esperabas todavía no han entrado."
+		},
+		"web.dashboard.need.incomeMany": {
+			"one": "{count} cobro que esperabas todavía no ha entrado, {amount}.",
+			"other": "{count} cobros que esperabas todavía no han entrado, {amount} en total."
+		},
 		"web.dashboard.need.lateCount": {
 			"one": "{count} pago está atrasado.",
 			"other": "{count} pagos están atrasados."
@@ -10757,6 +10772,14 @@
 		"web.recurring.answer.lateEnough": {
 			"one": "Tienes suficiente para ella y para todo lo que vence hasta {day}.",
 			"other": "Tienes suficiente para ellas y para todo lo que vence hasta {day}."
+		},
+		"web.recurring.need.absentCount": {
+			"one": "{count} cobro que esperabas todavía no ha entrado.",
+			"other": "{count} cobros que esperabas todavía no han entrado."
+		},
+		"web.recurring.need.absentSum": {
+			"one": "{count} cobro que esperabas todavía no ha entrado, {amount}.",
+			"other": "{count} cobros que esperabas todavía no han entrado, {amount} en total."
 		},
 		"web.recurring.answer.lateSum": {
 			"one": "{count} factura va con retraso: {amount}.",

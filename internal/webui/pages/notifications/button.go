@@ -29,6 +29,7 @@ var words = map[notifications.Kind]string{
 	notifications.LargeCharge:   "transaction",
 	notifications.UnusualCharge: "transaction",
 	notifications.Paycheck:      "transaction",
+	notifications.PayAbsent:     "transaction",
 	notifications.TaskDue:       "task",
 	notifications.Summary:       "report",
 	notifications.BackupDue:     "backup",
@@ -71,6 +72,8 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		if may && a.Severity == notifications.Critical && about != budgets.EverydayID {
 			word, href = "move", "/budgets?cover="+about
 		}
+	case notifications.PayAbsent:
+		word, href = "review", "/recurring?open=check"
 	case notifications.TaskDue:
 		word, href = "todo", "/todo?open="+about
 	case notifications.LargeCharge, notifications.UnusualCharge, notifications.Paycheck:

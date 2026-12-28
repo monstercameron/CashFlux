@@ -90,6 +90,7 @@ const (
 	LargeCharge   Kind = "largeCharge"
 	UnusualCharge Kind = "unusualCharge"
 	Paycheck      Kind = "paycheck"
+	PayAbsent     Kind = "payAbsent"
 	TaskDue       Kind = "taskDue"
 	Summary       Kind = "summary"
 	BackupDue     Kind = "backupDue"

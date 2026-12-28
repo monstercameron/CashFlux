@@ -23,7 +23,7 @@ func TestPage(t *testing.T) {
 	page := must(t, api.Page)
 	want := settings.Page{Today: today, CanEdit: true,
 		Alerts: []settings.Alert{{Kind: settings.AboutMissingRate, Currency: "JPY", Count: 1}, {Kind: settings.AboutBackup}},
-		Summary: settings.Summary{Currency: "USD", Rates: 2, WeekStart: settings.WeekSunday, Fields: 2, AlertsOn: 11, AlertsAll: 11,
+		Summary: settings.Summary{Currency: "USD", Rates: 2, WeekStart: settings.WeekSunday, Fields: 2, AlertsOn: 12, AlertsAll: 12,
 			AI: settings.AIKey, Locked: true, Workspaces: 2}}
 	if !reflect.DeepEqual(page, want) {
 		t.Errorf("got  %+v\nwant %+v", page, want)

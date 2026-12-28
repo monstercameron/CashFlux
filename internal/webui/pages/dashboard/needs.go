@@ -34,6 +34,7 @@ var ways = map[dashboard.NeedKind]way{
 	dashboard.NeedOver:      {"web.dashboard.act.move", "/budgets?cover=", "/budgets?open="},
 	dashboard.NeedBillLate:  {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
 	dashboard.NeedBill:      {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
+	dashboard.NeedIncome:    {"web.dashboard.act.review", "/recurring?open=check", "/recurring?open=check"},
 	dashboard.NeedNear:      {"web.dashboard.act.open", "/budgets?open=", "/budgets?open="},
 	dashboard.NeedTaskLate:  {read: readTodo},
 	dashboard.NeedTaskDue:   {read: readTodo},
@@ -67,6 +68,9 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 	}
 	if need.Kind == dashboard.NeedOverdrawn || need.Kind == dashboard.NeedShort || need.Kind == dashboard.NeedOverLimit {
 		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: transferHref(s, need.RecordID, need.Amount)}
+	}
+	if need.Kind == dashboard.NeedIncome {
+		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, "")} // All of it is there.
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
 }
@@ -158,6 +162,14 @@ func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence
 		return design.Say("web.dashboard.need.billLate", name, amount, day)
 	case dashboard.NeedBill:
 		return design.Say("web.dashboard.need.bill", name, amount, day)
+	case dashboard.NeedIncome:
+		switch {
+		case need.Count == 1:
+			return design.Say("web.dashboard.need.income", name, amount, day)
+		case need.Amount.IsZero():
+			return design.SayCount("web.dashboard.need.incomeCount", need.Count)
+		}
+		return design.SayCount("web.dashboard.need.incomeMany", need.Count, amount)
 	case dashboard.NeedTaskLate:
 		return design.Say("web.dashboard.need.taskLate", name, day)
 	case dashboard.NeedTaskDue:

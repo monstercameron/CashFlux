@@ -323,6 +323,30 @@ func TestAnOverdraftIsPartOfTheForecast(t *testing.T) {
 	}
 }
 
+// Two overdrawn accounts that pay a bill are both named, and the one that lacks more comes first.
+func TestTheLargerOverdraftIsNamedFirst(t *testing.T) {
+	second := bill("phone", day(3, 21))
+	second.AccountID = "sav"
+	f, api := setup(t, bill("gym", day(3, 20)), second)
+	savings := yen(usd(-500_00))
+	savings.ID, savings.Currency = "sav", "USD"
+	kerneltest.Seed(t, f, kernel.Accounts, savings)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("x", "Shop", day(3, 1), usd(-200_00)))
+	page, err := api.Page(t.Context(), View{SkipReview: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, need := range page.Needs {
+		if need.Kind == AccountOverdrawn {
+			named = append(named, need.ID)
+		}
+	}
+	if !slices.Equal(named, []string{"sav", "chk"}) {
+		t.Errorf("named %v", named)
+	}
+}
+
 // #574: what was cancelled still counted in the totals, the forecast and the list of what is late, and was
 // still booked.
 func TestWhatIsCancelledNoLongerCounts(t *testing.T) {

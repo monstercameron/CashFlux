@@ -362,6 +362,7 @@ var vSweepKeys = Catalog{
 	"why.lowBalance":     "An account dropped below your floor.",
 	"why.lowFloor":       "Floor %d.",
 	"why.lowNow":         "Balance %d.",
+	"why.payAbsent":      "Income that you expect was due, and nothing like it came in around that day.",
 	"why.task":           "A to-do reached its reminder time.",
 	"why.taskLead":       "Reminds you %d days before it is due.",
 	"why.taskDays":       "Due in %d days.",

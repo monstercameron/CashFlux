@@ -211,7 +211,7 @@ func TestIndexAndAttention(t *testing.T) {
 	s := onPhone(t, "/settings")
 	s.WaitFor("the missing rate", has(s, "There is no exchange rate for CHF, so 2 accounts are not counted."))
 	s.WaitFor("the old rate", has(s, "1 exchange rate is older than 30 days."))
-	for _, text := range []string{"How we count", "The app", "Your data", "USD, 3 rates", "10 of 11 are on", "2 workspaces"} {
+	for _, text := range []string{"How we count", "The app", "Your data", "USD, 3 rates", "11 of 12 are on", "2 workspaces"} {
 		if !has(s, text)() {
 			t.Errorf("%q is missing in:\n%s", text, s.Text())
 		}

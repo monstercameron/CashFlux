@@ -142,6 +142,7 @@ func DefaultRules() []Rule {
 		{ID: RuleLarge, Event: EventLargeTransaction, Enabled: true, Channels: inApp, Threshold: defaultLargeTxnMinor},
 		{ID: RuleLowBalance, Event: EventLowBalance, Enabled: true, Channels: inApp, Threshold: defaultLowBalanceMinor},
 		{ID: RulePaycheck, Event: EventPaycheckLanded, Enabled: true, Channels: inApp, Threshold: defaultPaycheckMinor},
+		{ID: RulePayAbsent, Event: EventPayAbsent, Enabled: true, Channels: inApp},
 		{ID: RuleUnusual, Event: EventUnusualCharge, Enabled: true, Channels: inApp, Threshold: defaultUnusualFloorMinor},
 		// C403: a to-do's own reminder offset had no delivery channel — it fed the
 		// attention digest and nothing else, so a task set to remind three days

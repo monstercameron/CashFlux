@@ -70,6 +70,10 @@ func TestRules(t *testing.T) {
 		}
 		return out
 	}
+	pay := func(due time.Time) Income {
+		amount := usd(215000)
+		return Income{Name: "Paycheck", Day: due, Amount: amount, Value: &amount}
+	}
 	budget := func(id string, period domain.Period, state budgeting.State, change ...func(*budgeting.ViewBudget)) budgeting.ViewBudget {
 		b := budgeting.ViewBudget{Valid: true, Budget: domain.Budget{ID: id, Name: id, Period: period, Limit: usd(1000)}, Start: day(time.March, 15),
 			Status: budgeting.Status{State: state, Limit: usd(1000), Spent: usd(950), Remaining: usd(50), Percent: 95}}
@@ -114,6 +118,13 @@ func TestRules(t *testing.T) {
 		{"a bill that the biller collects", notify.RuleBillDue, func(in *Input) {
 			in.Bills = []Bill{{ID: "recurring:tv", Name: "TV", Amount: usd(900), Day: day(time.March, 19), Collected: true}}
 		}, []string{"recurring:tv@2026-03-19: critical: TV will be collected / Due tomorrow."}},
+		{"pay that has not come in", notify.RulePayAbsent, func(in *Input) { in.Absent = []Income{pay(day(time.March, 6))} },
+			[]string{"pay@2026-03-06: warning: Paycheck has not come in yet / You expected $2,150.00 12 days ago."}},
+		{"the pay of two days", notify.RulePayAbsent, func(in *Input) { in.Absent = []Income{pay(day(time.February, 20)), pay(day(time.March, 6))} },
+			[]string{"pay@2026-03-06: warning: 2 payments to you have not come in yet / $4,300.00 together."}},
+		{"pay without an exchange rate", notify.RulePayAbsent, func(in *Input) {
+			in.Absent = []Income{pay(day(time.February, 20)), {Name: "Side job", Day: day(time.March, 6), Amount: money.New(100, "CHF")}}
+		}, []string{"pay@2026-03-06: warning: 2 payments to you have not come in yet / Say in Bills whether they came."}},
 		{"budgets near and over", notify.RuleBudget, func(in *Input) {
 			in.Budgets = []budgeting.ViewBudget{
 				budget("food", domain.PeriodMonthly, budgeting.StateNear), budget("fuel", domain.PeriodWeekly, budgeting.StateOver),

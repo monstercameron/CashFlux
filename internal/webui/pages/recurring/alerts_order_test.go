@@ -83,3 +83,36 @@ func TestTheDrawerOfALateBillBeginsWithTheLatePayment(t *testing.T) {
 		t.Errorf("the late payment does not come first: %s", coming)
 	}
 }
+
+// Pay was due on December 4 and 18 and nothing came in. Bills says so in one line, and asks about each day in the drawer
+// behind it. "Leave it out this time" is how a day without pay is settled.
+func TestPayThatDidNotComeIsOneLine(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(3_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "job", Label: "Paycheck", Amount: usd(2_150_00), Cadence: domain.CadenceBiweekly,
+		NextDue: time.Date(2026, time.December, 4, 0, 0, 0, 0, time.UTC), AccountID: "chk"})
+
+	s := open(t, app, "/recurring")
+	s.WaitFor("one line for both", has(s, "2 payments to you have not come in yet, $4,300 together."))
+	s.Press("button", "Review")
+	s.WaitFor("a question for each", has(s, "Has not come in yet", "Was due Dec 4", "Was due Dec 18", "It has arrived", "It did not come"))
+	s.User.Click(s.QueryAll("[role=dialog] [aria-label='It did not come: Paycheck']")[0])
+	s.WaitFor("the first is settled", lacks(s, "Was due Dec 4"))
+	s.WaitFor("the line names the other", has(s, "Paycheck of $2,150 was due Dec 18 and has not come in yet."))
+	s.User.Click(s.QueryAll("[role=dialog] [aria-label='It has arrived: Paycheck']")[0])
+	s.WaitFor("nothing is missing", lacks(s, "not come in yet"))
+}
+
+// The drawer of the income itself begins with the day that is missing and has both answers.
+func TestTheDrawerOfPayThatDidNotCome(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "job", Label: "Paycheck", Amount: usd(2_150_00), Cadence: domain.CadenceBiweekly,
+		NextDue: time.Date(2026, time.December, 4, 0, 0, 0, 0, time.UTC)})
+	s := open(t, app, "/recurring?open=job")
+	s.WaitFor("the day that is missing", has(s, "It was due on Dec 4.", "Was due Dec 4", "1 more since then"))
+	fromMenu(s, "It did not come")
+	s.WaitFor("the next one", has(s, "It was due on Dec 18."))
+}

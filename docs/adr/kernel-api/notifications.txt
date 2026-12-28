@@ -22,6 +22,7 @@ const NeedsYou
 const NetWorthReached
 const NoAction
 const Overdrawn
+const PayAbsent
 const PayBill
 const Paycheck
 const Posted

@@ -44,6 +44,7 @@ const (
 	EventBackupDue        Event = "backup-due"        // a periodic data-backup reminder is due
 	EventLowBalance       Event = "low-balance"       // an asset account's balance dropped below a floor
 	EventPaycheckLanded   Event = "paycheck-landed"   // an expected income/paycheck transaction just arrived
+	EventPayAbsent        Event = "pay-absent"        // an expected paycheck has not come in days after its day
 	EventUnusualCharge    Event = "unusual-charge"    // a charge is unusually large vs the same payee's own history
 	// EventTaskReminder is a to-do reaching its reminder lead time (C403). The
 	// task already carries its own per-task offset; this is the channel that

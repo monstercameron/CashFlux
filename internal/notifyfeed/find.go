@@ -45,6 +45,8 @@ type Input struct {
 	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
 	// and what is due up to BillLead days from today.
 	Bills []Bill
+	// Absent is the income that was due and has not come in, the earliest first, as on Bills and Home.
+	Absent []Income
 	// Missing holds the currencies without an exchange rate that the household is asked for, as on Home.
 	Missing    []string
 	Windows    freshness.Windows
@@ -67,6 +69,19 @@ type Bill struct {
 	MemberID string
 	// Collected means that the biller takes the money, so nobody has to pay it.
 	Collected bool
+}
+
+// Income is one due date of an income.
+type Income struct {
+	Name string
+	// Day is a plain day.
+	Day time.Time
+	// Amount is above zero, in the currency of the income. Value is the same in the household's, nil without an
+	// exchange rate.
+	Amount money.Money
+	Value  *money.Money
+	// MemberID is whose income it is. Empty means everyone's.
+	MemberID string
 }
 
 // BillLead returns how many days before the due day the household wants to hear about a bill.
@@ -147,7 +162,7 @@ func Find(in Input) Found {
 	f.age()
 	for _, rule := range []func(){
 		f.missingRates, f.staleBalances, f.billsDue, f.budgets, f.taskReminders, f.digest,
-		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.paychecks,
+		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.paychecks, f.payAbsent,
 	} {
 		rule()
 	}
@@ -271,6 +286,47 @@ func (f *finder) billsDue() {
 			},
 		})
 	}
+}
+
+// payAbsent reports the income that has not come in as one alert, however much of it there is. A dismissed one stays
+// away until the pay of another day is missing.
+func (f *finder) payAbsent() {
+	if len(f.Absent) == 0 {
+		return
+	}
+	first, last, count := f.Absent[0], f.Absent[len(f.Absent)-1], len(f.Absent)
+	c := notify.Candidate{
+		RuleID: notify.RulePayAbsent, Severity: notify.SeverityWarning, MemberID: first.MemberID,
+		Occurrence: "pay@" + last.Day.Format(time.DateOnly), Subject: "pay",
+		Title:  say("notify.payAbsentTitle", first.Name),
+		Body:   say("notify.payAbsentBody", f.amount(first.Amount), dateutil.DaysBetween(first.Day, f.today)),
+		Reason: notify.Reason{Trigger: say("why.payAbsent"), EntityHref: "/recurring?open=check"},
+	}
+	if count == 1 {
+		c.Amount = &first.Amount
+		c.Reason.EntityLabel = copytext.Plain(first.Name)
+		f.add(c)
+		return
+	}
+	c.Title, c.Body = say("notify.payAbsentSeveralTitle", count), say("notify.payAbsentAsk")
+	sum := money.Zero(f.Rates.Base)
+	for _, d := range f.Absent {
+		if d.MemberID != c.MemberID {
+			c.MemberID = "" // It is about several people.
+		}
+		var err error
+		if d.Value == nil {
+			err = currency.ErrUnknownRate
+		} else {
+			sum, err = sum.Add(*d.Value)
+		}
+		if err != nil {
+			f.add(c) // It says how many without a sum.
+			return
+		}
+	}
+	c.Amount, c.Body = &sum, say("notify.payAbsentSeveralBody", f.amount(sum))
+	f.add(c)
 }
 
 // budgets reports budgets the way the Budgets page shows them: a bill of the budget that was paid by

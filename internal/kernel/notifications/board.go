@@ -111,6 +111,8 @@ func kindOf(id string, severity Severity) Kind {
 		return UnusualCharge
 	case notify.RulePaycheck:
 		return Paycheck
+	case notify.RulePayAbsent:
+		return PayAbsent
 	case notify.RuleTaskReminder:
 		return TaskDue
 	case notify.RuleDigest:

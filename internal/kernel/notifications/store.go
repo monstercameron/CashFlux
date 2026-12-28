@@ -400,7 +400,7 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if in.Config, err = ruleConfig(r); err != nil {
 		return in, err
 	}
-	if in.Bills, err = billsAhead(r, now, view, notifyfeed.BillLead(in.Config)); err != nil {
+	if err = listDues(r, now, view, &in); err != nil {
 		return in, err
 	}
 	if in.Missing, err = neededrates.Of(r, now); err != nil {
@@ -409,33 +409,40 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	return in, backups(r, &in)
 }
 
-// billsAhead returns the bills that are behind and those due up to some days from today. It uses what
-// view has read, so that the ledger is not copied again.
-func billsAhead(r kernel.Reader, now time.Time, view budgeting.ViewInput, lead int) ([]notifyfeed.Bill, error) {
+// listDues fills in the bills that are behind and those due as many days from today as the household wants to hear
+// ahead, and the income that has not come in. It uses what view has read, so that the ledger is not copied again.
+func listDues(r kernel.Reader, now time.Time, view budgeting.ViewInput, in *notifyfeed.Input) error {
 	debts, err := kernelread.ReadDebtsShared(r, now, view.Accounts, view.Transactions, view.Recurring)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	book, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	ahead, err := book.Ahead(book.Today.AddDate(0, 0, max(lead, 0)))
+	ahead, err := book.Ahead(book.Today.AddDate(0, 0, max(notifyfeed.BillLead(in.Config), 0)))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out []notifyfeed.Bill
 	for _, d := range ahead {
 		if d.BillID != "" && d.State != dues.Waiting {
 			amount, err := d.Amount.AbsChecked()
 			if err != nil {
-				return nil, fmt.Errorf("bill %s amount: %w", d.BillID, err)
+				return fmt.Errorf("bill %s amount: %w", d.BillID, err)
 			}
 			of, _ := book.Account(d.Whose()) // nobody's without an account
-			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: amount, MemberID: of.SoloOwner(), Collected: d.PaidByBiller})
+			in.Bills = append(in.Bills, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: amount, MemberID: of.SoloOwner(), Collected: d.PaidByBiller})
 		}
 	}
-	return out, nil
+	absent, err := book.Absent()
+	if err != nil {
+		return err
+	}
+	for _, d := range absent {
+		of, _ := book.Account(d.AccountID)
+		in.Absent = append(in.Absent, notifyfeed.Income{Name: d.Name, Day: d.Day, Amount: d.Amount, Value: d.Value, MemberID: of.SoloOwner()})
+	}
+	return nil
 }
 
 func backups(r kernel.Reader, in *notifyfeed.Input) error {

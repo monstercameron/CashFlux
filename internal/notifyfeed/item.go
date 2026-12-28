@@ -215,6 +215,7 @@ func known(ruleID string) bool {
 		notify.RuleLarge,
 		notify.RuleLowBalance,
 		notify.RulePaycheck,
+		notify.RulePayAbsent,
 		notify.RuleUnusual,
 		notify.RuleTaskReminder:
 		return true

@@ -106,6 +106,7 @@ const (
 	AlertLarge    AlertKind = "default-large"
 	AlertUnusual  AlertKind = "default-unusual"
 	AlertPay      AlertKind = "default-paycheck"
+	AlertPayLate  AlertKind = "default-pay-absent"
 	AlertBalances AlertKind = "default-stale"
 	AlertTasks    AlertKind = "default-task-reminder"
 	AlertSummary  AlertKind = "default-digest"

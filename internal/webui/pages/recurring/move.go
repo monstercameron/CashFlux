@@ -41,6 +41,9 @@ func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.Men
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.recurring.do." + id), OnSelect: do}
 	}
+	if isIncome(due) && due.State == recurring.Overdue {
+		return []widgets.MenuEntry{entry("absent", func() { p.skip(ctx, due) })}
+	}
 	s := p.data.Peek()
 	next := s.isNext(due)
 	var out []widgets.MenuEntry
@@ -56,11 +59,14 @@ func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.Men
 	if !due.MovedFrom.IsZero() {
 		out = append(out, entry("back", func() { p.move(ctx, due, due.MovedFrom, "web.recurring.did.back", nil) }))
 	}
-	return append(out, entry("skip", func() {
-		p.run(ctx, "web.recurring.did.skipped", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
-			return p.area.Skip(ctx, due.ItemID, due.Day)
-		})
-	}))
+	return append(out, entry("skip", func() { p.skip(ctx, due) }))
+}
+
+// skip leaves a payment out: nothing is paid for it, or it never came.
+func (p *page) skip(ctx context.Context, due recurring.Due) {
+	p.run(ctx, "web.recurring.did.skipped", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.Skip(ctx, due.ItemID, due.Day)
+	})
 }
 
 // move puts a payment on another day and says so.

@@ -12,6 +12,7 @@ var alertCopy = i18n.Catalog{
 		"web.settings.alert.default-large":         "Large transactions",
 		"web.settings.alert.default-unusual":       "Unusual charges",
 		"web.settings.alert.default-paycheck":      "Pay that came in",
+		"web.settings.alert.default-pay-absent":    "Pay that has not come in",
 		"web.settings.alert.default-stale":         "Balances that are getting old",
 		"web.settings.alert.default-task-reminder": "To-dos that are due",
 		"web.settings.alert.default-digest":        "A summary of your money",
