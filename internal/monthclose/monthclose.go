@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -219,21 +220,28 @@ func Resolutions(s Summary) []string {
 // the same, because the anchor falls back to the window's start either way. The
 // step could not land usefully in the window it is offered (Cam, 2026-08-31).
 //
-// Carrying forward is the only direction that makes sense at a period's end, so
-// source is the reviewed period and target is the one after it. `end` from
-// PeriodRange is exclusive, so it is already a reference date inside the next
-// period — no calendar arithmetic here, which is what keeps weekly, biweekly,
-// monthly and quarterly budgets all correct through the same call.
+// Carrying forward is the only direction that makes sense at a period's end, so source is the last period that ended in
+// the month of ref, and target the one after it. It is not the period with the first day of the month: that is the first
+// of several weeks, or a quarter that goes on for months. Both are zero when no period ended in the month, and nothing is
+// carried then.
 func CarryTargets(p domain.Period, ref time.Time, weekStart time.Weekday) (source, target time.Time) {
 	return CarryTargetsAnchored(domain.Budget{Period: p}, ref, weekStart, time.Time{})
 }
 
-// CarryTargetsAnchored resolves the reviewed and following period of a budget on a grid
-// that includes the configured biweekly pay-cycle anchor.
+// CarryTargetsAnchored is CarryTargets for a budget on a grid that includes the configured biweekly pay-cycle anchor.
 func CarryTargetsAnchored(b domain.Budget, ref time.Time, weekStart time.Weekday, payAnchor time.Time) (source, target time.Time) {
-	thisStart, thisEnd := budgeting.RangeOn(b, ref, weekStart, payAnchor)
-	nextStart, _ := budgeting.RangeOn(b, thisEnd, weekStart, payAnchor)
-	return thisStart, nextStart
+	month := dateutil.MonthStart(ref)
+	last := budgeting.PeriodSpan{}
+	for _, span := range budgeting.EndedIn(b, month, dateutil.AddMonths(month, 1), weekStart, payAnchor) {
+		if span.End.After(last.End) {
+			last = span
+		}
+	}
+	if last.End.IsZero() {
+		return source, target
+	}
+	target, _ = budgeting.RangeOn(b, last.End, weekStart, payAnchor)
+	return last.Start, target
 }
 
 // CopyBoosts copies only explicitly recorded unfunded PeriodTopups. Covers,

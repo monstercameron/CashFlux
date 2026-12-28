@@ -68,8 +68,8 @@ type API interface {
 	Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 	// Release lowers a period's amount to what is already spent.
 	Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
-	// CopyRaises repeats this period's raises of some budgets in the next period. One that already
-	// has a raise there keeps it.
+	// CopyRaises repeats the raises of some budgets, those of the last period that ended in the month of a day, in the
+	// period after it. One that already has a raise there keeps it.
 	CopyRaises(ctx context.Context, day time.Time, ids []string) (kernel.Receipt, error)
 
 	// CoverOffer works out where the money for budgets that need some could come from. Its moves are

@@ -194,9 +194,30 @@ func TestCarryTargets(t *testing.T) {
 			want:   time.Date(2026, 8, 30, 0, 0, 0, 0, time.UTC),
 		},
 		{
-			name:   "quarterly advances by one quarter",
+			// It carried a raise out of a quarter that was still running, as if it had ended.
+			name:   "a quarter that goes on carries nothing",
 			period: domain.PeriodQuarterly,
 			ref:    time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			// The first day is in the week from July 26. A raise of the last week was never offered.
+			name:   "weekly reviewed from the first day of the month is about its last week",
+			period: domain.PeriodWeekly,
+			ref:    time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+			source: time.Date(2026, 8, 23, 0, 0, 0, 0, time.UTC),
+			want:   time.Date(2026, 8, 30, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			name:   "half a month reviewed from the first day of the month is its second half",
+			period: domain.PeriodSemimonthly,
+			ref:    time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+			source: time.Date(2026, 8, 16, 0, 0, 0, 0, time.UTC),
+			want:   time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			name:   "quarterly advances by one quarter",
+			period: domain.PeriodQuarterly,
+			ref:    time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
 			source: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
 			want:   time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 		},
@@ -209,7 +230,7 @@ func TestCarryTargets(t *testing.T) {
 		if !tgt.Equal(tc.want) {
 			t.Errorf("%s: target = %s, want %s", tc.name, tgt.Format("2006-01-02"), tc.want.Format("2006-01-02"))
 		}
-		if !tgt.After(src) {
+		if !tgt.After(src) && !src.IsZero() {
 			t.Errorf("%s: target %s must be after source %s — a carry never goes backwards",
 				tc.name, tgt.Format("2006-01-02"), src.Format("2006-01-02"))
 		}

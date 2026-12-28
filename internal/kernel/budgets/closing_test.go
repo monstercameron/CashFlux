@@ -64,6 +64,41 @@ func TestClosing(t *testing.T) {
 	}
 }
 
+// The end of February offered the raises of the weeks and halves with 1 February, and of a quarter that ran until April. It offers
+// those of the last week and of the second half, which the next ones can repeat, and none of the quarter.
+func TestClosingRepeatsTheRaisesOfTheLastPeriods(t *testing.T) {
+	var all []domain.Budget
+	for i, period := range []domain.Period{domain.PeriodWeekly, domain.PeriodSemimonthly, domain.PeriodQuarterly} {
+		b := limit([]string{"food", "fun", "rent"}[i], 10000)
+		b.Period = period
+		all = append(all, b)
+	}
+	_, api := small(t, all...)
+	for amount, day := range map[int64]time.Time{100: date(2, 1), 200: date(2, 22)} {
+		for id, stamp := range stamps(t, api) {
+			if id == "rent" && amount == 200 {
+				continue
+			}
+			if _, err := api.Raise(t.Context(), budgets.Raise{ID: id, Stamp: stamp, Day: day, Amount: usd(amount)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(200)}, {ID: "fun", Name: "fun", Amount: usd(200)}}
+	for _, left := range [][]budgets.BudgetAmount{want, nil} {
+		got, err := api.Closing(t.Context(), date(2, 1), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Raises, left) {
+			t.Errorf("raises %+v, want %+v", got.Raises, left)
+		}
+		if _, err := api.CopyRaises(t.Context(), date(2, 1), []string{"food", "fun", "rent"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // What a budget that carries over has left stays in it. Only the rest is for the income of the next month or for a
 // goal, and among envelopes there is no rest.
 func TestClosingKnowsWhatStaysInTheBudgets(t *testing.T) {

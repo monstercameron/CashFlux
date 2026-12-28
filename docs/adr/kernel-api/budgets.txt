@@ -192,8 +192,8 @@ AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted, error)
 Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 // Release lowers a period's amount to what is already spent.
 Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
-// CopyRaises repeats this period's raises of some budgets in the next period. One that already
-// has a raise there keeps it.
+// CopyRaises repeats the raises of some budgets, those of the last period that ended in the month of a day, in the
+// period after it. One that already has a raise there keeps it.
 CopyRaises(ctx context.Context, day time.Time, ids []string) (kernel.Receipt, error)
 
 // CoverOffer works out where the money for budgets that need some could come from. Its moves are
@@ -366,8 +366,8 @@ Leftkernel.Total
 // the next month or for a goal, and Added what is left only because the budgets were raised with
 // money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
 Stays, Goes, Addedkernel.Total
-// Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
-// period already is not among them.
+// Raises are the raises CopyRaises would repeat, by name: those of the last period of a budget that ended in the
+// month. A budget that has one in the period after it already is not among them.
 Raises[]BudgetAmount
 // Received is what came in, and Income what the plan counted on.
 Received, Incomekernel.Total

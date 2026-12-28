@@ -34,8 +34,8 @@ type Closing struct {
 	// the next month or for a goal, and Added what is left only because the budgets were raised with
 	// money from nowhere: nobody has it, so it goes nowhere. Goes and Added are never negative.
 	Stays, Goes, Added kernel.Total
-	// Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
-	// period already is not among them.
+	// Raises are the raises CopyRaises would repeat, by name: those of the last period of a budget that ended in the
+	// month. A budget that has one in the period after it already is not among them.
 	Raises []BudgetAmount
 	// Received is what came in, and Income what the plan counted on.
 	Received, Income kernel.Total
@@ -119,7 +119,8 @@ func notBelowZero(amount money.Money) money.Money {
 	return money.New(max(amount.Amount, 0), amount.Currency)
 }
 
-// raisePeriods returns the starts of a budget's own period and of the one after it.
+// raisePeriods returns the starts of the last period of a budget that ended in the month, and of the one after it. They are zero
+// when none did.
 func (c calendar) raisePeriods(b domain.Budget) (from, to time.Time) {
 	return monthclose.CarryTargetsAnchored(b, c.day, c.weekStart, c.payday)
 }
