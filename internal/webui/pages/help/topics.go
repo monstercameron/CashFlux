@@ -37,7 +37,7 @@ func (q question) words() string { return "web.help." + q.id + ".words" }
 var topics = []topic{
 	{topicStart, []question{
 		{"begin", []link{{"setup", "/setup"}, {"import", "/documents?open=new"}}},
-		{"spend", []link{{"sum", "/?open=sum"}}},
+		{"spend", []link{{"sum", "/"}}},
 		{"pages", []link{{"home", "/"}, {"budgets", "/budgets"}, {"reports", "/reports"}, {"networth", "/networth"}, {"planning", "/planning"}}},
 		{"sample", []link{{"setup", "/setup"}}},
 	}},
