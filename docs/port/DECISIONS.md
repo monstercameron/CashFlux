@@ -134,10 +134,15 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Which days of a bill count** (`kernelread.BillsDue`, for Budgets and Flex as for Bills): a bill asks for nothing before its first due date, and what
   the biller collects is not asked for once its day has passed. What Flex expects are the due dates that Bills lists, without those that were skipped, each
   with the amount of its time.
-- **Which due date a payment of a debt is for** (`internal/repay`, `assigning`, the one function; `formal/recurring/Rest.tla` and `LoanPages.lean`): the
-  oldest first. Once a due date is paid, what comes next belongs to the next one, never further ahead; what the payment that completed it is too much
-  is something extra on the debt. Of the payments of one day the largest counts first. A card waits until the next statement is closed.
-  Nothing moves on when nobody knows what a due date asks for, or when a card has no day for its statement: a month in which nothing came stays missed.
+- **Which due date a payment of a debt is for** (`internal/repay`, `Payments.allocate`, the one function for a debt with one bill, several or none, monthly,
+  weekly or every two weeks; `formal/recurring/Rest.tla` and `LoanPages.lean`): the oldest open ones of all its bills, in the order of their days, each with what it
+  lacks. It makes no difference whether somebody chose the bill, and none whether the bill stands for the payment or is something extra, so nobody
+  is asked for money twice. A due date that a bill lists stays open until somebody deals with it; the payment of a debt without a bill is only asked for until
+  the next one is due. The due dates of one calendar month are the payment of that month. Once they are paid, what comes next belongs to the month after it,
+  never further ahead; what is too much for its month is something extra on the debt and lowers no later payment. Of the payments of one day the
+  largest counts first. The days of a month end five days after its last due date, by the days of the bills and not by that of the loan. A card waits until the next
+  statement is closed. Nothing moves on when nobody knows what a due date asks for, or when a card has no day for its statement: a month in which
+  nothing came stays missed.
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
   held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are

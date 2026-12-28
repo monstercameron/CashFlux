@@ -12,28 +12,33 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// paymentShare is what was given to one due date.
-type paymentShare struct {
-	// own is in the currency of the debt, and paid in code, that of the bill of the household.
+// share is what was given to one due date.
+type share struct {
+	// own is in the currency of the debt, and paid in code, that of what the due date asks for.
 	own, paid int64
 	code      string
 	// noRate says that a payment in it was made when no exchange rate for code was known, and unknown that nobody
 	// knows what it is worth.
 	noRate, unknown bool
-
-	inDays int64 // the part of own that came in the days on which Payments.On counts it
-	paidOn time.Time
-	last   time.Time // the day of the last payment that was given to it
-	by     string    // the payment with which it got the whole payment that is saved for the debt
-	ids    []string  // all payments that were given to it
+	last            time.Time // the day of the last payment that was given to it
 }
 
 // in returns the amount in the currency of the bill, or else of the debt.
-func (s paymentShare) in(code string) int64 {
+func (s share) in(code string) int64 {
 	if s.code == code && code != "" {
 		return s.paid
 	}
 	return s.own
+}
+
+// monthShare is what was given to all due dates of a month.
+type monthShare struct {
+	own    int64
+	inDays int64 // the part of own that came in the days on which Payments.On counts it
+	paidOn time.Time
+	by     string   // the payment with which it got the whole payment that is saved for the debt
+	ids    []string // all payments that were given to it
+	parts  []share  // by the place of the due date in the month
 }
 
 // piece is a payment, or what is left of it.
@@ -49,55 +54,46 @@ type piece struct {
 type assigning struct {
 	p     *Payments
 	queue []piece // the payments that say nothing about their due date, by day
-	named map[time.Time][]move
-	got   map[time.Time]*paymentShare
+	named []piece // the others
+	got   map[time.Time]*monthShare
 	// passed has the due date of each payment that came in the days of the one before, which was paid.
 	passed map[string]time.Time
 	// moves are all of them by day, and after what they and those behind them did to the balance.
 	moves []move
 	after []int64
-	at    int
 }
 
-// allocate gives every payment to due dates and keeps the result.
+// allocate gives every payment to due dates and keeps the result. It is the one answer to the question which due date a
+// payment of a debt is for, whatever bills pay the debt:
 //
-// Between consecutive due dates d(k) and d(k+1), days partition into three disjoint bands:
-//  1. [d(k), d(k)+GraceDays]: for d(k), inside On(d(k)) (eligible for PaidOn).
-//  2. [d(k)+GraceDays+1, opens(d(k+1))-1]: exclusively for d(k), late (not eligible for PaidOn).
-//  3. [opens(d(k+1)), d(k+1)-1]: overlap zone — fills what is still missing for d(k) first (late,
-//     not eligible for PaidOn), and only the remainder goes to d(k+1) (eligible for PaidOn).
+//  1. A payment that the app booked for a due date is given to that one, whenever it was made.
+//  2. Money up to the payment with which somebody marked an older due date as paid makes up what is missing for that one.
+//  3. Older due dates come first that a bill still lists, however late, and each gets what it lacks. The payment of a
+//     debt that no bill stands for is only asked for until the next one is due, so it gets late money until then.
+//  4. The rest is for the month in whose days it came, for its due dates in the order of their days. When all of them are
+//     paid it is for the month after it, unless the statement of that one is not closed yet, or nobody knows what the
+//     due date asks for. No payment goes further ahead: what is too much for its month is something extra on the debt.
 //
-// Once a due date is paid, what comes next in its days is for the one after it, unless the statement of that one
-// is not closed yet, or nobody knows what the due date asks for. No payment goes further ahead. What the payment that completes a due date is too much stays
-// with it, and so does what comes when the one after it is paid as well: that is something extra on the debt. A
-// payment that the app booked for a due date is given to that one, whenever it was made.
-func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
+// The days of a month begin when those of the month before are over, GraceDays after its last due date, and never later
+// than its own first one (Payments.begins).
+func (p *Payments) allocate() (map[time.Time]monthShare, error) {
 	p.allocMu.Lock()
 	defer p.allocMu.Unlock()
 	if p.allocReady {
 		return p.alloc, nil
 	}
-	a := assigning{p: p, named: map[time.Time][]move{}, got: map[time.Time]*paymentShare{}, passed: map[string]time.Time{}}
+	a := assigning{p: p, got: map[time.Time]*monthShare{}, passed: map[string]time.Time{}}
 	if err := a.run(); err != nil {
 		return nil, err
 	}
-	p.alloc = make(map[time.Time]paymentShare, len(a.got))
-	for due, share := range a.got {
-		if share.own > 0 {
-			p.alloc[due] = *share
+	p.alloc = make(map[time.Time]monthShare, len(a.got))
+	for due, got := range a.got {
+		if got.own > 0 {
+			p.alloc[due] = *got
 		}
 	}
 	p.passed, p.allocReady = a.passed, true
 	return p.alloc, nil
-}
-
-// share is what a due date got until now.
-func (a *assigning) share(due time.Time) *paymentShare {
-	if a.got[due] == nil {
-		nothing := a.p.nothing(due)
-		a.got[due] = &nothing
-	}
-	return a.got[due]
 }
 
 func (a *assigning) run() error {
@@ -105,33 +101,36 @@ func (a *assigning) run() error {
 	if err != nil || first.IsZero() {
 		return err
 	}
-	p := a.p
-	for due, named := range a.named {
-		for _, m := range named {
-			inDays := !m.day.Before(p.opens(due)) && !m.day.After(due.AddDate(0, 0, GraceDays))
-			if err := a.give(due, a.share(due), piece{move: m, own: m.pay}, inDays); err != nil {
+	for _, x := range a.named {
+		if err := a.toNamed(x); err != nil {
+			return err
+		}
+	}
+	months, err := a.months(first, last)
+	if err != nil {
+		return err
+	}
+	at := 0
+	for _, x := range a.queue {
+		for ; at+1 < len(months); at++ {
+			if begins, err := a.p.begins(months[at+1]); err != nil {
 				return err
+			} else if x.day.Before(begins) {
+				break
 			}
 		}
-	}
-	day := dayOf(p.account)
-	d := previous(day, bills.NextDue(day, first))
-	for back, n := previous(day, d), 0; n < longBehind; back, n = previous(day, back), n+1 {
-		if on, err := p.paidLater(back); err != nil {
-			return err
-		} else if !on.IsZero() {
-			d = back
+		if x, err = a.older(months[:at], months[at], x); err == nil && x.own > 0 {
+			err = a.current(months[at], x)
 		}
-	}
-	for end := bills.NextDue(day, last); !d.After(end); d = p.next(d) {
-		if err := a.due(d); err != nil {
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// read sorts the payments, the largest of a day first because nobody knows their order, and returns the first and the last day of one, or of the due date it was booked for.
+// read sorts the payments, the largest of a day first because nobody knows their order, and returns the first and the
+// last day of one, or of the due date it was booked for.
 func (a *assigning) read() (first, last time.Time, err error) {
 	p := a.p
 	a.moves = slices.Clone(p.moves)
@@ -142,19 +141,16 @@ func (a *assigning) read() (first, last time.Time, err error) {
 		if m.pay <= 0 {
 			continue
 		}
-		day := m.day
-		if due, ok := p.names[m.id]; ok {
-			a.named[due] = append(a.named[due], m)
-			day = due
+		day, x := m.day, piece{move: m, own: m.pay}
+		if booked, ok := p.names[m.id]; ok {
+			a.named, day = append(a.named, x), ofDebt(p.account, booked.named)
 		} else {
-			a.queue = append(a.queue, piece{move: m, own: m.pay})
+			a.queue = append(a.queue, x)
 		}
 		if first.IsZero() || day.Before(first) {
 			first = day
 		}
-		if day.After(last) {
-			last = day
-		}
+		last = later(last, day)
 	}
 	a.after = make([]int64, len(a.moves)+1)
 	for i := len(a.moves) - 1; i >= 0; i-- {
@@ -165,81 +161,229 @@ func (a *assigning) read() (first, last time.Time, err error) {
 	return first, last, nil
 }
 
-// due gives the payments up to the next due date.
-func (a *assigning) due(d time.Time) error {
-	p, cur := a.p, a.share(d)
-	nextDue, graceEnd := p.next(d), d.AddDate(0, 0, GraceDays)
-	for opens := p.opens(nextDue); len(a.queue) > 0 && a.queue[0].day.Before(opens); a.queue = a.queue[1:] {
-		x := a.queue[0]
-		var err error
-		if x.day.After(graceEnd) {
-			err = a.give(d, cur, x, false)
-		} else {
-			err = a.inDays(d, x)
-		}
+// months returns the payment days from the first month that can get a payment to the one after the last.
+func (a *assigning) months(first, last time.Time) ([]time.Time, error) {
+	day := dayOf(a.p.account)
+	from := previous(day, previous(day, bills.NextDue(day, first))) // a bill can be due later in the month than the debt
+	for back, n := previous(day, from), 0; n < longBehind; back, n = previous(day, back), n+1 {
+		later, err := a.p.settledLater(back)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if later || !a.p.listedFrom.IsZero() && Months(a.p.listedFrom, back) >= 0 {
+			from = back
 		}
 	}
-	if len(a.queue) > 0 && a.queue[0].day.Before(nextDue) {
-		late, err := a.wantsLate(d, *cur)
-		if err != nil {
-			return err
-		}
-		for ; len(a.queue) > 0 && a.queue[0].day.Before(nextDue); a.queue = a.queue[1:] {
-			x := a.queue[0]
-			if late.wants && (late.until.IsZero() || !x.day.After(late.until)) {
-				if x, err = a.fill(d, cur, x, late.upTo); err != nil {
-					return err
-				}
-			}
-			if x.own > 0 {
-				if err := a.inDays(nextDue, x); err != nil {
-					return err
-				}
-			}
-		}
+	var out []time.Time
+	for end := a.p.next(bills.NextDue(day, last)); !from.After(end); from = a.p.next(from) {
+		out = append(out, from)
 	}
-	// Money of the day on which d was settled, when the next one was due already. Without this it would count
-	// for the due date in whose days it came, and one payment would settle two.
-	on, err := p.paidLater(d)
+	return out, nil
+}
+
+// share is what a month got until now.
+func (a *assigning) share(due time.Time) (month, *monthShare, error) {
+	m, err := a.p.month(due)
+	if err != nil {
+		return m, nil, err
+	}
+	if a.got[due] == nil {
+		got := &monthShare{parts: make([]share, len(m.asks))}
+		for i, asks := range m.asks {
+			got.parts[i].code = asks.upTo.Currency
+		}
+		a.got[due] = got
+	}
+	return m, a.got[due], nil
+}
+
+// toNamed gives a payment to the due date that the app booked it for.
+func (a *assigning) toNamed(x piece) error {
+	name := a.p.names[x.id]
+	due := ofDebt(a.p.account, name.named)
+	m, got, err := a.share(due)
 	if err != nil {
 		return err
 	}
-	for i := range a.queue {
-		if !on.IsZero() && a.queue[i].day.Equal(on) {
-			if a.queue[i], err = a.fill(d, cur, a.queue[i], p.comesTo(d)); err != nil {
-				return err
+	if i := m.find(a.p.account.ID, name.bill, name.named); i >= 0 {
+		if err := a.add(&got.parts[i], x); err != nil {
+			return err
+		}
+	}
+	inDays := !x.day.Before(a.p.opens(due)) && !x.day.After(due.AddDate(0, 0, GraceDays))
+	return a.count(due, got, x, inDays)
+}
+
+// older gives a payment to the months before the one in whose days it came, and returns what is left of it.
+func (a *assigning) older(months []time.Time, current time.Time, x piece) (piece, error) {
+	now, err := a.p.month(current)
+	if err != nil {
+		return x, err
+	}
+	for i, due := range months {
+		m, got, err := a.share(due)
+		if err != nil {
+			return x, err
+		}
+		after, err := a.p.month(a.p.next(due))
+		if err != nil {
+			return x, err
+		}
+		lately := false
+		if i == len(months)-1 && x.day.Before(now.first()) {
+			if lately, err = a.wantsLate(m, got, now, x); err != nil {
+				return x, err
+			}
+		}
+		for k := range m.asks {
+			if x.own <= 0 {
+				return x, nil
+			}
+			wants := m.asks[k].settledLater(x.day, a.p.account.ID, after) && a.p.paidOnDay(m.asks[k], m.asks[k].on) || lately && (len(m.asks) == 1 || a.takes(m, k, x.day))
+			if !wants {
+				if wants = m.asks[k].kept && !m.asks[k].itself; wants {
+					if wants, err = a.owedBefore(x.day); err != nil {
+						return x, err
+					}
+				}
+			}
+			if wants {
+				if x, err = a.fill(due, m, got, k, x); err != nil {
+					return x, err
+				}
 			}
 		}
 	}
-	a.queue = slices.DeleteFunc(a.queue, func(x piece) bool { return x.own <= 0 })
-	return nil
+	return x, nil
 }
 
-// inDays gives a payment that came in the days of a due date to that one, or to the next one when it was paid
-// before. For taxes and insurance only parts go there, and never so many that they pay it without a payment in its
-// own days: a whole payment on top is something extra for the lender.
-func (a *assigning) inDays(d time.Time, x piece) error {
-	if next := a.p.next(d); a.p.closed(next, x.day) {
-		full, err := a.full(d, *a.share(d), x.day)
+// takes reports whether a due date is open for a payment of a day, when a month has several. One that the app is going
+// to book gets no other payment. One that was marked as paid gets the money up to the payment that settled it, or
+// what was entered in its days when it was marked without one.
+func (a *assigning) takes(m month, k int, day time.Time) bool {
+	asks := m.asks[k]
+	switch {
+	case asks.itself || asks.marked && asks.on.IsZero():
+		return false
+	case !asks.marked:
+		return true
+	case a.p.paidOnDay(asks, asks.on):
+		return !day.After(asks.on)
+	default:
+		return !day.After(asks.day.AddDate(0, 0, GraceDays))
+	}
+}
+
+// owedBefore reports whether something was owed before the payments of a day, as far as that is known.
+func (a *assigning) owedBefore(day time.Time) (bool, error) {
+	if !a.p.known {
+		return true, nil
+	}
+	at, _ := slices.BinarySearchFunc(a.moves, day, func(m move, day time.Time) int {
+		if m.day.Before(day) {
+			return -1
+		}
+		return 1
+	})
+	owed, err := money.Add(a.p.owed, a.after[at])
+	return err == nil && owed > 0, err
+}
+
+// current gives a payment that came in the days of a month to that one, or to the next one when it was paid before.
+// For taxes and insurance only parts go there, and never so many that they pay it without a payment in its own days: a
+// whole payment on top is something extra for the lender.
+func (a *assigning) current(due time.Time, x piece) error {
+	m, got, err := a.share(due)
+	if err != nil {
+		return err
+	}
+	if x.day.After(m.last().AddDate(0, 0, GraceDays)) { // its statement is closed, and that of the next one is not
+		return a.give(due, m, got, x, false)
+	}
+	if next := a.p.next(due); a.p.closed(next, x.day) && a.full(m, got, x.day) {
+		after, ahead, err := a.share(next)
 		if err != nil {
 			return err
 		}
-		if full && a.p.onlyOwn {
-			full = a.share(next).own < a.p.least(next)-x.own
-		}
-		if full {
+		if !a.p.onlyOwn || ahead.own < a.p.least(next)-x.own {
 			a.passed[x.id] = next
-			d = next
+			due, m, got = next, after, ahead
 		}
 	}
-	return a.give(d, a.share(d), x, true)
+	return a.give(due, m, got, x, true)
 }
 
-// give adds a payment to what a due date got.
-func (a *assigning) give(d time.Time, s *paymentShare, x piece, inDays bool) error {
-	least := a.p.least(d)
+// give gives all of a payment to a month: to its due dates in the order of their days what each lacks, the one first
+// that was marked as paid with it. What is too much stays with the last of them.
+func (a *assigning) give(due time.Time, m month, got *monthShare, x piece, inDays bool) error {
+	if err := a.count(due, got, x, inDays); err != nil {
+		return err
+	}
+	if len(m.asks) == 1 {
+		return a.add(&got.parts[0], x)
+	}
+	last := -1
+	for _, chosen := range []bool{true, false} {
+		for k, asks := range m.asks {
+			if (asks.marked && asks.on.Equal(x.day)) != chosen || !a.takes(m, k, x.day) {
+				continue
+			}
+			last = max(last, k)
+			taken, rest, err := a.split(due, x, asks.amount, got.parts[k])
+			if err != nil {
+				return err
+			}
+			if taken.own > 0 {
+				if err := a.add(&got.parts[k], taken); err != nil {
+					return err
+				}
+			}
+			if x = rest; x.own <= 0 {
+				return nil
+			}
+		}
+	}
+	if last < 0 {
+		return nil
+	}
+	return a.add(&got.parts[last], x)
+}
+
+// fill gives a due date as much of a payment as it lacks, and returns the rest.
+func (a *assigning) fill(due time.Time, m month, got *monthShare, k int, x piece) (piece, error) {
+	taken, rest, err := a.split(due, x, m.asks[k].upTo, got.parts[k])
+	if err != nil || taken.own <= 0 {
+		return rest, err
+	}
+	if err := a.count(due, got, taken, false); err != nil {
+		return rest, err
+	}
+	return rest, a.add(&got.parts[k], taken)
+}
+
+// count adds a payment to what a month got in the currency of the debt.
+func (a *assigning) count(due time.Time, got *monthShare, x piece, inDays bool) (err error) {
+	least := a.p.least(due)
+	if got.own, err = money.Add(got.own, x.own); err != nil {
+		return err
+	}
+	if n := len(got.ids); n == 0 || got.ids[n-1] != x.id {
+		got.ids = append(got.ids, x.id)
+	}
+	if inDays {
+		got.inDays += x.own // not more than own
+		if got.paidOn.IsZero() && got.inDays >= least {
+			got.paidOn = x.day
+		}
+	}
+	if got.by == "" && got.own >= least {
+		got.by = x.id
+	}
+	return nil
+}
+
+// add adds a payment to what a due date got.
+func (a *assigning) add(s *share, x piece) error {
 	paid, err := a.p.worth(x, s.code)
 	if err != nil {
 		return err
@@ -251,151 +395,107 @@ func (a *assigning) give(d time.Time, s *paymentShare, x piece, inDays bool) err
 		return err
 	}
 	s.noRate, s.unknown = s.noRate || !paid.always, s.unknown || !paid.known
-	s.last, s.ids = later(s.last, x.day), append(s.ids, x.id)
-	if inDays {
-		s.inDays += x.own // not more than own
-		if s.paidOn.IsZero() && s.inDays >= least {
-			s.paidOn = x.day
-		}
-	}
-	if s.by == "" && s.own >= least {
-		s.by = x.id
-	}
+	s.last = later(s.last, x.day)
 	return nil
 }
 
-// fill gives a due date as much of a payment as it lacks up to an amount, and returns the rest. An amount of
-// zero is any payment at all.
-func (a *assigning) fill(d time.Time, s *paymentShare, x piece, upTo money.Money) (rest piece, err error) {
+// split takes as much of a payment as a due date lacks up to an amount, and returns the rest. An amount of zero is
+// any payment at all.
+func (a *assigning) split(due time.Time, x piece, upTo money.Money, got share) (taken, rest piece, err error) {
 	nothing := piece{move: x.move}
 	if upTo.Amount == 0 {
-		if s.own > 0 {
-			return x, nil
+		if got.own > 0 {
+			return nothing, x, nil
 		}
-		return nothing, a.give(d, s, x, false)
+		return x, nothing, nil
 	}
-	lacks := upTo.Amount - s.in(upTo.Currency)
+	lacks := upTo.Amount - got.in(upTo.Currency)
 	if lacks <= 0 {
-		return x, nil
+		return nothing, x, nil
 	}
 	value, err := a.p.worth(x, upTo.Currency)
 	if err != nil {
-		return x, err
+		return nothing, x, err
 	}
 	if !value.known { // only the smallest payment of the lender says when it is enough
-		return a.fill(d, s, x, money.New(a.p.least(d), a.p.account.Currency))
+		return a.split(due, x, money.New(a.p.least(due), a.p.account.Currency), got)
 	}
 	worth := value.amount
 	if worth <= lacks {
-		return nothing, a.give(d, s, x, false)
+		return x, nothing, nil
 	}
-	taken := piece{move: x.move, own: lacks}
-	rest = x
+	taken, rest = piece{move: x.move, own: lacks}, x
 	if upTo.Currency != a.p.account.Currency {
 		if taken.own, err = money.MulDiv(x.own, lacks, worth, money.RoundHalfAwayFromZero); err != nil {
-			return x, err
+			return nothing, x, err
 		}
 		taken.left, taken.code, rest.left, rest.code = lacks, upTo.Currency, worth-lacks, upTo.Currency
 	} else if x.code != "" {
 		if taken.left, err = money.MulDiv(x.left, lacks, x.own, money.RoundHalfAwayFromZero); err != nil {
-			return x, err
+			return nothing, x, err
 		}
 		taken.code, rest.left = x.code, x.left-taken.left
 	}
 	rest.own = x.own - taken.own
-	return rest, a.give(d, s, taken, false)
+	return taken, rest, nil
 }
 
-// full reports whether nothing is left to pay for a due date before a payment of a day in its days: it got what
-// it asks for, or somebody marked it as paid with an earlier payment.
-func (a *assigning) full(d time.Time, got paymentShare, day time.Time) (bool, error) {
-	p := a.p
-	asks := p.asks(d)
-	if p.unlisted(d) {
-		asks = p.comesTo(d)
+// full reports whether nothing is left to pay for a month before a payment of a day in its days: its due dates got what
+// they ask for, or somebody marked them as paid with an earlier payment.
+func (a *assigning) full(m month, got *monthShare, day time.Time) bool {
+	if len(m.asks) > 1 {
+		return !slices.ContainsFunc(m.asks, func(asks ask) bool {
+			k := slices.IndexFunc(m.asks, func(other ask) bool { return other.bill == asks.bill && other.named.Equal(asks.named) })
+			return a.takes(m, k, day) && !a.p.pays(m.due, got.parts[k], asks.amount)
+		})
 	}
-	if asks.Amount > 0 && p.pays(d, got, asks) { // without an amount nobody knows whether more is for the next one
-		return true, nil
+	asks := m.asks[0]
+	if asks.upTo.Amount > 0 && a.p.pays(m.due, got.parts[0], asks.upTo) { // without an amount nobody knows whether more is for the next one
+		return true
 	}
-	if got.own == 0 || p.settled == nil || p.dealtOn == nil {
-		return false, nil
-	}
-	marked, err := p.settled(d)
-	if err != nil || !marked {
-		return false, err
-	}
-	until, err := p.dealtOn(d)
-	return p.paidOnDay(d, until) && day.After(until), err
+	return got.own > 0 && asks.marked && a.p.paidOnDay(asks, asks.on) && day.After(asks.on)
 }
 
-// lateMoney is what a due date still wants of the money that comes in the days of the next one.
-type lateMoney struct {
-	wants bool
-	upTo  money.Money
-	until time.Time // zero without a limit
-}
-
-// wantsLate reports whether due still needs late money from the overlap zone before the next due
-// date, and up to which day when that is limited. Nothing is missing when it is already met, unjudged
+// wantsLate reports whether the month before the one in whose days a payment came still needs it, as long as nothing
+// of that one is due yet. Nothing is missing when it is already met, unjudged
 // because records start too late, or nothing was owed when its window opened. One that was marked as paid
 // with a payment, by the app or by a person on the day of one, gets the money up to that day, because that is
 // what paid it: without it a late payment paid its own due date and the next one, and so did the parts before
-// the last one. It asks for what the bill came to then, as far as that is known. When there was
-// no payment on that day it was paid otherwise. All money is free for the next due date then, so that marking one
-// ends a shift.
+// the last one. When there was no payment on that day it was paid otherwise. All money is free for the next due date
+// then, so that marking one ends a shift.
 //
 // One before the bill of the household begins, or that it passed over, is listed nowhere. A payment from before
 // the bill was added is for it when it got none and the next due date is not nearer: somebody who pays on the
 // 10th what is due on the 15th was not 26 days late. What is paid later is ahead for the next one.
 //
 // formal/recurring/Rest.tla specifies what is left of a bill that is paid in parts, late or ahead.
-func (a *assigning) wantsLate(due time.Time, given paymentShare) (late lateMoney, err error) {
-	p := a.p
-	from := p.opens(due)
-	marked := false
-	if p.settled != nil {
-		if marked, err = p.settled(due); err != nil {
-			return late, err
+func (a *assigning) wantsLate(m month, got *monthShare, next month, x piece) (bool, error) {
+	p, begins := a.p, time.Time{}
+	if m.marked() {
+		if !slices.ContainsFunc(m.asks, func(asks ask) bool { return p.paidOnDay(asks, asks.on) && !x.day.After(asks.on) }) {
+			return false, nil
 		}
-		if marked && p.dealtOn != nil {
-			if late.until, err = p.dealtOn(due); err != nil {
-				return late, err
-			}
+	} else if len(m.asks) == 1 && p.pays(m.due, got.parts[0], m.asks[0].amount) {
+		return false, nil
+	}
+	if m.before {
+		until := m.first().AddDate(0, 0, dateutil.DaysBetween(m.first(), next.first())/2)
+		if added := m.added.AddDate(0, 0, -1); !m.added.IsZero() && added.Before(until) {
+			until = added
 		}
-		if marked && !p.paidOnDay(due, late.until) {
-			return late, nil
-		}
-	}
-	unlisted := p.unlisted(due)
-	late.upTo = p.asks(due)
-	if unlisted && marked {
-		late.upTo = p.comesTo(due)
-	}
-	if p.pays(due, given, late.upTo) {
-		return late, nil
-	}
-	if unlisted = unlisted && !marked; unlisted {
-		late.upTo = p.comesTo(due)
-		late.until = due.AddDate(0, 0, dateutil.DaysBetween(due, p.next(due))/2)
-		if added := p.bill.added.AddDate(0, 0, -1); !p.bill.added.IsZero() && added.Before(late.until) {
-			late.until = added
+		if x.day.After(until) {
+			return false, nil
 		}
 	}
-	hasKnownDue := !p.knownFrom.IsZero() && !due.Before(p.knownFrom)
-	if given.own == 0 && !hasKnownDue && !marked && !unlisted && (p.first.IsZero() || !p.first.Before(from)) {
-		return late, nil
+	var err error
+	if begins, err = p.begins(m.due); err != nil {
+		return false, err
 	}
-	for a.at < len(a.moves) && a.moves[a.at].day.Before(from) {
-		a.at++
+	known := slices.ContainsFunc(m.asks, func(asks ask) bool { return asks.known || asks.marked })
+	if got.own == 0 && !known && !m.before && (p.first.IsZero() || !p.first.Before(begins)) {
+		return false, nil
 	}
-	if p.known {
-		owedThen, err := money.Add(p.owed, a.after[a.at])
-		if err != nil || owedThen <= 0 {
-			return late, err
-		}
-	}
-	late.wants = true
-	return late, nil
+	return a.owedBefore(begins)
 }
 
 func later(a, b time.Time) time.Time {

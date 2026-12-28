@@ -8,9 +8,11 @@
 (* those two days is for it. Money of days 4k+2 and 4k+3 makes up what is  *)
 (* missing for k first, and the rest is for k+1. Once a due date is paid,  *)
 (* what comes next in its days is for the one after it, and never for one  *)
-(* that is further ahead. Pay in Bills names its due date; a transfer does *)
-(* not, but the one that covers what is left of the bill in the form marks *)
-(* that bill as settled that day.                                          *)
+(* that is further ahead. A due date that nobody dealt with stays on the   *)
+(* list of the bill, and gets money first, however late it comes. Pay in   *)
+(* Bills names its due date; a transfer does not, but the one that covers  *)
+(* what is left of the bill in the form marks that bill as settled that    *)
+(* day.                                                                    *)
 (*                                                                         *)
 (* CheckSaved keeps the amount of the bill when only the rest was paid.    *)
 (* CheckArrives compares what arrives with what is left, and not what is   *)
@@ -20,13 +22,16 @@
 (* CheckLate also when the next bill was due by then: without them one     *)
 (* payment settles two. CheckNext gives what comes after a due date was    *)
 (* paid to the next one: without it a part of the next bill is lost for    *)
-(* it. internal/kernel/apphost/randomtest holds random households in two   *)
+(* it. CheckOldest gives late money to older due dates that are open also  *)
+(* when the next one was due by then: without it somebody who is two       *)
+(* months behind pays both and is still asked for the first.               *)
+(* internal/kernel/apphost/randomtest holds random households in two       *)
 (* currencies against the same rules, also when the amount changes.        *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS Dues, Most, Ask, Least, Interest, Sums,
-    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate, CheckNext
+    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate, CheckNext, CheckOldest
 
 VARIABLES
     day,
@@ -55,7 +60,7 @@ Lacks(given, k) == IF given[k] >= amount THEN 0 ELSE amount - given[k]
 LateFor(p, s, day0, k) ==
     IF day0 < 4 * (k + 1)
     THEN day0 >= 4 * k + 2 /\ (s[k] = 0 \/ (CheckDay /\ WithPayment(p, s, k) /\ day0 <= s[k]))
-    ELSE CheckLate /\ s[k] = day0 /\ WithPayment(p, s, k)
+    ELSE (CheckOldest /\ s[k] = 0) \/ (CheckLate /\ day0 <= s[k] /\ WithPayment(p, s, k))
 
 \* Gives the due dates before a day what they lack of the money of that day, the oldest first.
 RECURSIVE Late(_, _, _, _, _, _)
@@ -146,6 +151,13 @@ AllOfItIsAllOfIt == ~short
 SettledIsPaid ==
     Ask * Cardinality({k \in All \ onlyMarked : Done(pays, settled, k)})
         <= SumOf([i \in DOMAIN pays |-> pays[i].sum], Len(pays))
+
+\* What was sent once everything was due is never asked for again: what is still asked for is what is missing.
+NotAskedAgain ==
+    LET total == SumOf([i \in DOMAIN pays |-> pays[i].sum], Len(pays))
+        due == Dues * amount
+    IN (\A k \in All : settled[k] = 0) /\ (\A i \in DOMAIN pays : pays[i].for = 0 /\ pays[i].day >= 4 * Dues)
+        => SumOf([k \in All |-> Rest(k)], Dues) = IF total >= due THEN 0 ELSE due - total
 
 \* A paid due date keeps no more than what the payment that completed it was too much.
 NothingIsLost == Given(pays, settled)[1] < amount + (CHOOSE m \in Sums : \A n \in Sums : n <= m)

@@ -70,14 +70,18 @@ type Payments struct {
 	knownFrom time.Time // earliest due date known to be open (e.g. from a linked recurring item)
 	owed      int64     // below zero when more was paid than was owed
 	known     bool
-	settled   func(due time.Time) (bool, error)
-	// dealtOn is the day on which a due date that is settled was dealt with, or zero when no payment of
-	// this debt was meant.
-	dealtOn func(due time.Time) (time.Time, error)
+	// settled is for a debt of which no household is known: it says whether somebody dealt with a due date.
+	settled func(due time.Time) (bool, error)
+	// read returns the due dates of a month as the household is asked for them, and months has those that were read.
+	read    func(due time.Time) (month, error)
+	monthMu sync.Mutex
+	months  map[time.Time]month
+	// listedFrom is the first due date that a bill still lists, or zero.
+	listedFrom time.Time
 	// names has the due date that the app booked a payment for, by the id of its entry.
-	names map[string]time.Time
-	// bill is what the household pays each month when it has a bill for the debt.
-	bill *billed
+	names map[string]bookedFor
+	// worthOf returns what a payment on the debt is worth in another currency. Without it a payment is worth its own.
+	worthOf func(m move, code string) (worth, error)
 	// onlyOwn says that a whole payment in the days of a due date that is paid already is something extra, and regular
 	// has due dates that ask for less than what is saved for the debt. Both are for Book.paidDues.
 	onlyOwn bool
@@ -85,22 +89,14 @@ type Payments struct {
 
 	allocMu    sync.Mutex
 	allocReady bool
-	alloc      map[time.Time]paymentShare
+	alloc      map[time.Time]monthShare
 	passed     map[string]time.Time
 }
 
-// billed is the bill that a household has for the payments of a debt.
-type billed struct {
-	item domain.Recurring
-	// from is the first due date that it lists: the months before it ask for the payment that is saved for the debt.
-	from time.Time
-	// added is the day on which the household added the bill, or zero when that is not known.
-	added time.Time
-	// stands reports whether it is the payment of the debt in the month of a due date. One that comes to less than
-	// the lender asks for is something extra.
-	stands func(due time.Time) bool
-	// worth returns what a payment on the debt is worth in another currency.
-	worth func(m move, code string) (worth, error)
+// bookedFor names the due date of a bill.
+type bookedFor struct {
+	bill  string
+	named time.Time
 }
 
 // worth is what a payment comes to in a currency.
@@ -108,18 +104,6 @@ type worth struct {
 	amount int64
 	// known says that it could be worked out, and always that it could on all of the day of the payment.
 	known, always bool
-}
-
-// amount is what the bill comes to for a due date of the debt.
-func (b *billed) amount(due time.Time) money.Money {
-	size := b.item.Amount
-	if len(b.item.PastAmounts) > 0 {
-		size = b.item.AmountOn(inMonth(b.item, due))
-	}
-	if size.IsNegative() {
-		size.Amount = -size.Amount // Household.billed has checked it
-	}
-	return size
 }
 
 // least is the smallest payment of the lender, as it was on a due date.
@@ -130,41 +114,12 @@ func (p *Payments) least(due time.Time) int64 {
 	return leastOn(p.account, due)
 }
 
-// billed reports whether the bill of the household is what pays a due date.
-func (p *Payments) billed(due time.Time) bool { return p.bill != nil && p.bill.stands(due) }
-
-// unlisted reports whether a due date is from before the bill of the household begins.
-func (p *Payments) unlisted(due time.Time) bool { return p.billed(due) && Months(p.bill.from, due) < 0 }
-
-// asks is what a due date asks for: the bill of the household from the month on in which it is due next, and
-// before that the payment that is saved for the debt, because nobody knows whether there was a bill. Both are as
-// they were on that day: a new amount changes nothing about what was due before.
-func (p *Payments) asks(due time.Time) money.Money {
-	if p.unlisted(due) {
-		return money.New(p.least(due), p.account.Currency)
-	}
-	return p.comesTo(due)
-}
-
-// comesTo is asks, also of the bill for a due date from before it begins.
-func (p *Payments) comesTo(due time.Time) money.Money {
-	if p.billed(due) {
-		return p.bill.amount(due)
-	}
-	return money.New(p.least(due), p.account.Currency)
-}
-
-// nothing is a due date that got no payment yet.
-func (p *Payments) nothing(due time.Time) paymentShare {
-	return paymentShare{code: p.comesTo(due).Currency}
-}
-
 // worth returns what a piece of a payment comes to in a currency.
 func (p *Payments) worth(x piece, code string) (worth, error) {
-	if code == p.account.Currency || p.bill == nil {
+	if code == p.account.Currency || p.worthOf == nil {
 		return worth{x.own, true, true}, nil
 	}
-	whole, err := p.bill.worth(x.move, code)
+	whole, err := p.worthOf(x.move, code)
 	switch {
 	case err != nil:
 	case code == x.code:
@@ -177,7 +132,7 @@ func (p *Payments) worth(x piece, code string) (worth, error) {
 
 // pays reports whether what a due date got is all that it asks for. As long as nobody knew an exchange rate, the
 // smallest payment of the lender was what a bill in another currency asked for, and it still pays it.
-func (p *Payments) pays(due time.Time, got paymentShare, asks money.Money) bool {
+func (p *Payments) pays(due time.Time, got share, asks money.Money) bool {
 	return got.own > 0 && (got.in(asks.Currency) >= asks.Amount || got.noRate && got.own >= p.least(due))
 }
 
@@ -333,19 +288,16 @@ func (p *Payments) On(due time.Time) (Due, error) {
 			out.Booked = m.day
 		}
 	}
-	marked := false
-	if p.settled != nil {
-		var err error
-		if marked, err = p.settled(due); err != nil {
-			return Due{}, err
-		}
+	m, err := p.month(due)
+	if err != nil {
+		return Due{}, err
 	}
 	owedThen, err := money.Add(p.owed, later)
 	if err != nil {
 		return Due{}, err
 	}
 	switch {
-	case marked || out.Amount > 0:
+	case m.paidByHand() || out.Amount > 0:
 		out.Verdict = Paid
 	case p.first.IsZero() || !p.first.Before(out.From), !due.Before(p.today), p.known && owedThen <= 0:
 		// The records start later than this bill, there is still time, or nothing was owed.
@@ -379,8 +331,9 @@ func (p *Payments) Past(months int) ([]Due, error) {
 	return out, nil
 }
 
-// opens is the first day on which a payment counts for a due date: the day after the statement was
-// closed, or after the bill before it stopped waiting for a payment, whichever is later.
+// opens is the first day on which the lender counts a payment for a due date: the day after the statement was
+// closed, or after the one before it stopped waiting for a payment, whichever is later. begins is the same for what the
+// household is asked for.
 func (p *Payments) opens(due time.Time) time.Time {
 	from := previous(dayOf(p.account), due).AddDate(0, 0, GraceDays)
 	if p.account.StatementDay > 0 {
@@ -389,6 +342,27 @@ func (p *Payments) opens(due time.Time) time.Time {
 		}
 	}
 	return from.AddDate(0, 0, 1)
+}
+
+// begins is the first day on which a payment is for the due dates of a month: when the days of the month before are over,
+// but not after its own first due date, because a bill can be due on any day of the month.
+func (p *Payments) begins(due time.Time) (time.Time, error) {
+	before, err := p.month(previous(dayOf(p.account), due))
+	if err != nil {
+		return time.Time{}, err
+	}
+	m, err := p.month(due)
+	if err != nil {
+		return time.Time{}, err
+	}
+	from := before.last().AddDate(0, 0, GraceDays)
+	if p.account.StatementDay > 0 {
+		from = later(from, previous(p.account.StatementDay, due))
+	}
+	if from = from.AddDate(0, 0, 1); from.After(m.first()) {
+		from = m.first()
+	}
+	return from, nil
 }
 
 // previous is the last day before another one that falls on a day of the month.

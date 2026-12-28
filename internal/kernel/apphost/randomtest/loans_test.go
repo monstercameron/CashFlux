@@ -161,7 +161,7 @@ func (h *loanHome) must(err error) {
 }
 
 // left is what is still due on each day up to another one, worked out from the list of payments: a payment is for
-// the due date that it names, else for the one that is late when it comes before the next one, and what is
+// the due date that it names, else for the oldest ones that the bill still lists, however late, each with what it lacks, and what is
 // left of it for the due date in whose days it falls. Those begin when the days of grace after the one before end.
 // A due date that is dealt with takes late money up to the payment that did it, also when the next one was due by
 // then, and none without such a payment. One from before the bill began takes late money from before it was added
@@ -241,12 +241,23 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			}
 			takes = wants[dues[i-1]] && p.day.Before(in2026(time.March, 1)) && p.day.Sub(dues[i-1]) <= dues[i].Sub(p.day)
 		}
+		for j := unlisted; j < i; j++ { // nobody dealt with it, so it is asked for until it is paid
+			on, isDealt := h.marked[dues[j]]
+			settled := isDealt && !p.day.After(on) && !on.Before(dues[j+1]) && slices.ContainsFunc(list, func(q loanPaid) bool {
+				return q.day.Equal(on) && q.due.IsZero() || q.due.Equal(dues[j])
+			})
+			if !isDealt || settled { // or it was paid later, with this too
+				late := min(rest, max(0, h.asksOn(dues[j])-given[dues[j]]))
+				given[dues[j]] += late
+				rest -= late
+			}
+		}
 		if i > 0 && p.day.Before(dues[i]) && takes {
 			late := min(rest, max(0, h.asksOn(dues[i-1])-given[dues[i-1]]))
 			given[dues[i-1]] += late
 			rest -= late
 		}
-		if paidUp(dues[i], p.day) {
+		if rest > 0 && paidUp(dues[i], p.day) {
 			i++
 		}
 		given[dues[i]] += rest

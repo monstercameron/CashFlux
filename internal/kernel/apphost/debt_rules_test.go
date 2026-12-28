@@ -433,3 +433,71 @@ func TestABillStaysThePaymentThatItWasMeantToBe(t *testing.T) {
 		t.Errorf("$50.00 beside $500.00: Bills asks for %v", list)
 	}
 }
+
+// Every bill of the debt is paid by a transfer by hand, on its day and with its amount.
+func TestTransfersPayEveryBillOfADebt(t *testing.T) {
+	month := func(id string, amount int64, day int) domain.Recurring {
+		return debtBill(id, "Car "+id, amount, domain.CadenceMonthly, onDay(2026, 3, day), "car")
+	}
+	for name, bills := range map[string][]domain.Recurring{
+		"two halves":      {month("a", 500_00, 1), month("b", 500_00, 15)},
+		"payment, extra":  {month("extra", 50_00, 15)},
+		"every two weeks": {debtBill("two", "Car", 500_00, domain.CadenceBiweekly, onDay(2026, 3, 6), "car")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 1_000_00, 6, 15)}, Recurring: bills})
+			pay := map[int]int64{1: 500_00, 15: 500_00}
+			switch name {
+			case "payment, extra":
+				pay = map[int]int64{15: 1_050_00}
+			case "every two weeks":
+				pay = map[int]int64{6: 500_00, 20: 500_00}
+			}
+			for day := 1; day <= 20; day++ {
+				if amount := pay[day]; amount == 1_050_00 {
+					c.on(onDay(2026, 3, day)).send("chk", "car", dollars(1_000_00), onDay(2026, 3, day))
+					c.send("chk", "car", dollars(50_00), onDay(2026, 3, day))
+				} else if amount > 0 {
+					c.on(onDay(2026, 3, day)).send("chk", "car", dollars(amount), onDay(2026, 3, day))
+				}
+			}
+			c.on(onDay(2026, 3, 26))
+			if next := c.loan("car").Next; next.Day.Month() != time.April {
+				t.Errorf("Loans names %s", next.Day.Format("01-02"))
+			}
+			if list, sum := c.asked("car", onDay(2026, 3, 31)); sum != 0 {
+				t.Errorf("Loans says March is paid, and Bills still asks for %d: %v; Home counts %v as late", sum, list, c.home().Spendable.Late.Amount)
+			}
+		})
+	}
+}
+
+// A bill is due on the 1st and its loan on the 28th. The first payment comes on the day of the bill, and nothing is late.
+func TestABillOnAnotherDayThanItsLoanIsPaidOnItsDay(t *testing.T) {
+	for _, days := range []struct{ bill, loan int }{{1, 28}, {28, 1}, {3, 25}, {25, 3}} {
+		b := debtBill("a", "Car", 1_000_00, domain.CadenceMonthly, onDay(2026, 3, days.bill), "car")
+		b.CreatedAt = onDay(2026, 2, 10)
+		c := newDebtHome(t, onDay(2026, 2, 10), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 1_000_00, 6, days.loan)}, Recurring: []domain.Recurring{b}})
+		for _, m := range []time.Month{3, 4} {
+			day := onDay(2026, m, days.bill)
+			c.on(day).send("chk", "car", dollars(1_000_00), day)
+			if list, sum := c.asked("car", day.AddDate(0, 0, 20)); sum != 0 {
+				t.Errorf("bill on the %d, loan on the %d, paid on %s: Bills still asks for %v", days.bill, days.loan, day.Format("01-02"), list)
+			}
+		}
+	}
+}
+
+// Nothing was paid in March. On April 16 come $2,000.00, for March and April, and nobody is asked for them again; $1,000.00
+// are for March, so April is what is open.
+func TestWhoIsTwoMonthsBehindPaysTheOldestFirst(t *testing.T) {
+	for paid, want := range map[int64]string{2_000_00: "", 1_000_00: "04-15 100000", 1_400_00: "04-15 60000", 300_00: "03-15 70000"} {
+		c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 1_000_00, 6, 15)},
+			Recurring: []domain.Recurring{debtBill("a", "Car", 1_000_00, domain.CadenceMonthly, onDay(2026, 3, 15), "car")}})
+		c.on(onDay(2026, 4, 16)).send("chk", "car", dollars(paid), onDay(2026, 4, 16))
+		list, _ := c.on(onDay(2026, 4, 18)).asked("car", onDay(2026, 4, 30))
+		if got := strings.Join(list, ", "); got != want {
+			t.Errorf("after %d Bills asks for %q, want %q", paid, got, want)
+		}
+	}
+}

@@ -74,8 +74,17 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if p.known && p.owed <= 0 {
 		return 0, false, false, nil
 	}
-	if done, err := p.Done(due); err != nil || done {
+	m, err := p.month(due)
+	if err != nil {
 		return 0, false, false, err
+	}
+	paid, err := p.given(due)
+	if err != nil {
+		return 0, false, false, err
+	}
+	k := max(0, m.find(p.account.ID, p.account.ID, due))
+	if m.asks[k].marked || p.pays(due, paid.part(k), m.asks[k].amount) {
+		return 0, false, false, nil
 	}
 	found, err := p.On(due)
 	if err != nil || found.Verdict == Unjudged || found.Verdict == Unsure {
@@ -84,16 +93,12 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if slices.ContainsFunc(p.moves, func(m move) bool { return m.unsure != nil && m.day.After(found.To) }) {
 		return 0, false, false, nil
 	}
-	paid, err := p.given(due)
-	if err != nil {
-		return 0, false, false, err
-	}
 	if ever, err := p.ever(due); err != nil || !ever {
 		return 0, false, false, err
 	}
-	asks := p.asks(due)
-	rest = asks.Amount - paid.in(asks.Currency)
-	return rest, paid.own > 0, paid.own > 0 || !found.To.Before(p.today), nil
+	part = paid.part(k).own > 0
+	rest = m.asks[k].amount.Amount - paid.part(k).in(m.asks[k].amount.Currency)
+	return rest, part, part || !found.To.Before(p.today), nil
 }
 
 // ever reports whether the app has heard of any payment of the debt: one was entered, or somebody marked a
@@ -105,11 +110,8 @@ func (p *Payments) ever(due time.Time) (bool, error) {
 		}
 	}
 	for range yearOfPayments {
-		if p.settled == nil {
-			break
-		}
-		if marked, err := p.settled(due); err != nil || marked {
-			return marked, err
+		if m, err := p.month(due); err != nil || slices.ContainsFunc(m.asks, func(a ask) bool { return a.marked }) {
+			return err == nil, err
 		}
 		due = previous(p.account.DueDayOfMonth, due)
 	}
