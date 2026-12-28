@@ -10,12 +10,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// giveRest gives a row what the others leave of the income, or of the maximum when that is less. Without
-// knowing both the income and what the others get, it keeps its amount.
-func (p *planner) giveRest(row *planRow, income kernel.Total, others int64, known bool) error {
-	if !known || !p.incomeKnown() || !income.Complete() || !income.Amount.IsPositive() {
+// takesRest returns the row that gets what the others leave, or nil. Without knowing both the income and what every
+// other row needs there is no such amount, and then the row for it is like any other: it keeps what it has and
+// shrinks with the others under a maximum.
+func (p *planner) takesRest(income kernel.Total, missing []string) *planRow {
+	if len(missing) > 0 || !p.incomeKnown() || !income.Complete() || !income.Amount.IsPositive() {
 		return nil
 	}
+	for i := range p.rows {
+		if row := &p.rows[i]; row.ID == p.ask.RestID && row.CanTakeRest && row.free() {
+			return row
+		}
+	}
+	return nil
+}
+
+// giveRest gives a row what the others leave of the income, or of the maximum when that is less.
+func (p *planner) giveRest(row *planRow, income kernel.Total, others int64) error {
 	may := income.Amount.Amount
 	if p.ask.Max != nil {
 		may = min(may, p.ask.Max.Amount)
@@ -34,21 +45,19 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		return fail(err)
 	}
 	fixed, free := p.accounts.Amount.Amount, int64(0)
-	var last *planRow // It gets the rest.
 	missing := slices.Clone(p.accounts.Missing)
+	for _, row := range p.rows {
+		if row.Included {
+			missing = append(missing, row.Missing...)
+		}
+	}
+	missing = p.missing(missing)
+	last := p.takesRest(out.Income, missing)
 	var rows []*planRow
 	var weights []int64
 	for i := range p.rows {
 		row := &p.rows[i]
-		if !row.Included {
-			continue
-		}
-		if len(row.Missing) > 0 {
-			missing = append(missing, row.Missing...)
-			continue
-		}
-		if row.ID == p.ask.RestID && row.CanTakeRest && !row.Kept {
-			last = row
+		if !row.Included || len(row.Missing) > 0 || row == last {
 			continue
 		}
 		monthly, err := p.rowMonthly(*row)
@@ -76,9 +85,8 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 			return fail(err)
 		}
 	}
-	missing = p.missing(missing)
 	if last != nil {
-		if err := p.giveRest(last, out.Income, total, len(missing) == 0); err != nil {
+		if err := p.giveRest(last, out.Income, total); err != nil {
 			return fail(err)
 		}
 		lastMonthly, err := p.rowMonthly(*last)

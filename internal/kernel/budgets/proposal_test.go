@@ -248,6 +248,12 @@ func TestAProposalGivesTheRestAway(t *testing.T) {
 	if got := propose(t, api, budgets.PlanAsk{Day: april, RestID: "fun-budget"}); got.Rows[1].TakesRest || got.Total.Amount != usd(70000) || !got.Rows[1].CanTakeRest {
 		t.Errorf("without income: %+v", got)
 	}
+	// Then the row for it is like any other, so the maximum holds for it too, and all of them shrink alike.
+	most := usd(35000)
+	plain, rest := propose(t, api, budgets.PlanAsk{Day: april, Max: &most}), propose(t, api, budgets.PlanAsk{Day: april, Max: &most, RestID: "fun-budget"})
+	if rest.Total.Amount != most || rest.NoRoom || !reflect.DeepEqual(rest.Rows, plain.Rows) {
+		t.Errorf("without income and with a maximum of %v: %+v\nand without a budget for the rest: %+v", most, rest, plain)
+	}
 }
 
 // Report R7-squad-2-2: The plan drawer and Budgets page must count weekly,

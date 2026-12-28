@@ -64,24 +64,25 @@ def applyMaxStep (maxOpt : Option Nat) (fixed : Nat) (freeWeights : List Nat) :
     else
       (false, freeWeights, fixed + freeWeights.sum)
 
-/-- Assign the remainder to the `RestID` row if present and income/totals are complete.
+/-- Whether a row gets what the others leave: it is the `RestID` row, and income and totals are complete.
+Otherwise it is a row like any other. Mirrors `planner.takesRest`. -/
+def Row.takesRest (canGive : Bool) (r : Row) : Bool := r.isRest && canGive
+
+/-- Assign the remainder to the row that takes it, if there is one.
 Returns `(takesRest, restAmount, totalAfterRest)`. Mirrors `planner.giveRest`. -/
-def giveRestStep (restRows : List Row) (income : Int) (canGive : Bool)
+def giveRestStep (restRows : List Row) (income : Int)
     (maxOpt : Option Nat) (total1 : Nat) : Bool × Nat × Nat :=
   match restRows with
   | [] => (false, 0, total1)
-  | r :: _ =>
-    if canGive then
-      let may : Int := match maxOpt with
-        | none => income
-        | some lim => min income (lim : Int)
-      let given : Int := Budgets.rest may (total1 : Int)
-      (true, given.toNat, total1 + given.toNat)
-    else
-      (false, r.amount, total1 + r.amount)
+  | _ :: _ =>
+    let may : Int := match maxOpt with
+      | none => income
+      | some lim => min income (lim : Int)
+    let given : Int := Budgets.rest may (total1 : Int)
+    (true, given.toNat, total1 + given.toNat)
 
 /-- Compute the proposal totals and row allocations for exact flexible rows.
-Mirrors `planner.propose`, `planner.applyMax`, and `planner.giveRest`. -/
+Mirrors `planner.propose`, `planner.takesRest`, `planner.applyMax`, and `planner.giveRest`. -/
 def propose (income : Int) (incomeComplete incomeOK : Bool)
     (accounts : Nat) (accountsMissing : Bool)
     (maxOpt : Option Nat) (rows : List Row) : ProposalOut :=
@@ -89,14 +90,14 @@ def propose (income : Int) (incomeComplete incomeOK : Bool)
   let anyRowMissing := incRows.any Row.missing
   let totalMissing := accountsMissing || anyRowMissing
   let rated := incRows.filter (fun r => !r.missing)
-  let fixedRows := rated.filter (fun r => !r.isRest && !r.free)
-  let freeRows := rated.filter (fun r => !r.isRest && r.free)
-  let restRows := rated.filter Row.isRest
+  let canGive := !totalMissing && incomeComplete && incomeOK && decide (0 < income)
+  let fixedRows := rated.filter (fun r => !r.takesRest canGive && !r.free)
+  let freeRows := rated.filter (fun r => !r.takesRest canGive && r.free)
+  let restRows := rated.filter (Row.takesRest canGive)
   let fixed := accounts + (fixedRows.map Row.amount).sum
   let freeWeights := freeRows.map Row.amount
   let m := applyMaxStep maxOpt fixed freeWeights
-  let canGive := !totalMissing && incomeComplete && incomeOK && decide (0 < income)
-  let g := giveRestStep restRows income canGive maxOpt m.2.2
+  let g := giveRestStep restRows income maxOpt m.2.2
   let unass : Option Int :=
     if incomeOK && decide (0 < income) && incomeComplete && !totalMissing then
       some (income - (g.2.2 : Int))
@@ -136,28 +137,22 @@ private theorem applyMaxStep_respects_max (lim fixed : Nat) (ws : List Nat)
       dsimp only; omega
     · dsimp only; omega
 
-private theorem giveRestStep_sum (restRows : List Row) (income : Int) (canGive : Bool)
+private theorem giveRestStep_sum (restRows : List Row) (income : Int)
     (maxOpt : Option Nat) (total1 : Nat) :
-    (giveRestStep restRows income canGive maxOpt total1).2.2 =
-    total1 + (giveRestStep restRows income canGive maxOpt total1).2.1 := by
+    (giveRestStep restRows income maxOpt total1).2.2 =
+    total1 + (giveRestStep restRows income maxOpt total1).2.1 := by
   unfold giveRestStep
-  cases restRows with
-  | nil => simp
-  | cons r _ =>
-    dsimp only
-    split <;> rfl
+  cases restRows <;> rfl
 
-private theorem giveRestStep_le_max (restRows : List Row) (income : Int) (canGive : Bool)
-    (lim total1 : Nat) (ht1 : total1 ≤ lim) (hc : restRows = [] ∨ canGive = true) :
-    (giveRestStep restRows income canGive (some lim) total1).2.2 ≤ lim := by
+private theorem giveRestStep_le_max (restRows : List Row) (income : Int)
+    (lim total1 : Nat) (ht1 : total1 ≤ lim) :
+    (giveRestStep restRows income (some lim) total1).2.2 ≤ lim := by
   unfold giveRestStep
   cases restRows with
   | nil => exact ht1
-  | cons r _ =>
-    rcases hc with hempty | hcg
-    · contradiction
-    · simp only [hcg, ↓reduceIte, Budgets.rest]
-      omega
+  | cons _ _ =>
+    simp only [Budgets.rest]
+    omega
 
 /-- **Parts add up to `Total`.** The proposal's `total` is always the exact sum of savings
 accounts, fixed rows, proposed flexible rows, and (when present) the rest row. -/
@@ -202,19 +197,40 @@ theorem propose_unassigned_none (income : Int) (incomeComplete incomeOK : Bool)
   rfl
 
 /-- **Never proposes more than `Max` when room exists.**
-Whenever `maxOpt = some lim`, `fixed ≤ lim` (`noRoom = false`), and any `RestID` row is eligible
-for `giveRest` (no missing rates, known positive income) or absent, `out.total ≤ lim`. -/
+Whenever `maxOpt = some lim` and `fixed ≤ lim` (`noRoom = false`), `out.total ≤ lim`: also with a row
+that is to take the rest, whether the income and all rates are known or not. -/
 theorem propose_respects_max (income : Int) (incomeComplete incomeOK : Bool)
     (accounts : Nat) (accountsMissing : Bool) (lim : Nat) (rows : List Row)
-    (hroom : (propose income incomeComplete incomeOK accounts accountsMissing (some lim) rows).noRoom = false)
-    (hrest : (rows.filter Row.included |>.filter (fun r => !r.missing) |>.filter Row.isRest) = [] ∨
-      (!(accountsMissing || (rows.filter Row.included).any Row.missing) &&
-        incomeComplete && incomeOK && decide (0 < income)) = true) :
+    (hroom : (propose income incomeComplete incomeOK accounts accountsMissing (some lim) rows).noRoom = false) :
     (propose income incomeComplete incomeOK accounts accountsMissing (some lim) rows).total ≤ lim := by
   unfold propose at hroom ⊢
   dsimp only at hroom ⊢
   have ht1 := applyMaxStep_respects_max lim _ _ hroom
-  exact giveRestStep_le_max _ income _ lim _ ht1 hrest
+  exact giveRestStep_le_max _ income lim _ ht1
+
+/-- **Without a known positive income, or with a missing rate, no row takes the rest.** The row for it then
+counts among the flexible rows, which shrink to fit `Max`. -/
+theorem propose_without_rest (income : Int) (incomeComplete incomeOK : Bool)
+    (accounts : Nat) (accountsMissing : Bool) (maxOpt : Option Nat) (rows : List Row)
+    (h : incomeOK = false ∨ income ≤ 0 ∨ incomeComplete = false ∨
+      accountsMissing = true ∨ (rows.filter Row.included).any Row.missing = true) :
+    (propose income incomeComplete incomeOK accounts accountsMissing maxOpt rows).takesRest = false ∧
+    (propose income incomeComplete incomeOK accounts accountsMissing maxOpt rows).restAmount = 0 := by
+  have hgive : (!(accountsMissing || (rows.filter Row.included).any Row.missing) &&
+      incomeComplete && incomeOK && decide (0 < income)) = false := by
+    rcases h with h1 | h2 | h3 | h4 | h5
+    · simp [h1]
+    · have : decide (0 < income) = false := decide_eq_false (by omega)
+      simp [this]
+    · simp [h3]
+    · simp [h4]
+    · simp [h5]
+  have hnone : ∀ l : List Row, l.filter (Row.takesRest false) = [] := by
+    intro l; simp [Row.takesRest]
+  unfold propose
+  dsimp only
+  rw [hgive, hnone]
+  exact ⟨rfl, rfl⟩
 
 /-- **With `RestID`, every cent of income gets a job (zero unassigned)** when `Max` is unset,
 all rates are known, income is positive and known, and the other rows do not already exceed income. -/
@@ -229,12 +245,14 @@ theorem propose_rest_fills_exact (income : Int) (accounts : Nat) (rows : List Ro
   unfold propose
   dsimp only
   rw [hnoMiss]
-  simp only [applyMaxStep, Bool.or_self, Bool.not_false, Bool.true_and, decide_eq_true hpos, ↓reduceIte]
+  have hall : Row.takesRest true = Row.isRest := by funext r; simp [Row.takesRest]
+  simp only [applyMaxStep, Bool.or_self, Bool.not_false, Bool.and_true, decide_eq_true hpos, ↓reduceIte, hall,
+    show ∀ r : Row, r.takesRest true = r.isRest from fun r => congrFun hall r]
   unfold giveRestStep
   cases hrr : ((rows.filter Row.included).filter (fun r => !r.missing)).filter Row.isRest with
   | nil => exact absurd hrr hhasRest
   | cons r rs =>
-    simp only [↓reduceIte, Budgets.rest]
+    simp only [Budgets.rest]
     refine ⟨trivial, ?_, ?_⟩
     · omega
     · congr 1; omega

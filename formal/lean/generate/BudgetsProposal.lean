@@ -18,7 +18,7 @@ cur: 0 = USD (2 decimals), 1 = JPY (0 decimals), 2 = KWD (3 decimals).
 Format:
 0, income, incMiss, incGone, acct, hasMax, maxLim,
    b0Amt, b0Kept, b0Miss, b1Amt, b2Amt, restB2,
-   wantFixed, wantTotal, wantNoRoom, wantTakesRest, wantRestAmt, hasUnassigned, wantUnassigned, cur -/
+   wantFixed, wantTotal, wantNoRoom, wantTakesRest, wantB2 (0 unless restB2=1), hasUnassigned, wantUnassigned, cur -/
 def proposeEdgeInputs : List (Nat × Int × Bool × Bool × Nat × Option Nat × Nat × Bool × Bool × Nat × Nat × Bool) :=
   [ (0, 300000, false, false, 5000,  none,        100000, false, false, 50000, 20000, false),
     (1, 300000, false, false, 5000,  none,        100000, false, false, 50000, 20000, true),  -- JPY (0 decimals) with RestID
@@ -35,6 +35,10 @@ def proposeEdgeInputs : List (Nat × Int × Bool × Bool × Nat × Option Nat ×
     (0, 50000,  false, true,  5000,  none,        10000,  false, false, 10000, 10000, true),  -- carriedIn>0, gone cats & inc=0 -> unassigned=none!
     (0, 300000, true,  false, 5000,  none,        100000, false, false, 50000, 20000, true),  -- income missing rate
     (0, 300000, false, false, 5000,  none,        100000, false, true,  50000, 20000, true),  -- b0 missing rate
+    (0, 0,      false, false, 0,     some 60000,  40000,  true,  false, 10000, 50000, true),  -- no income: the row for the rest shrinks
+    (0, 0,      false, false, 5000,  some 60000,  50000,  false, false, 50000, 50000, true),  -- no income: all of them shrink
+    (1, 300000, true,  false, 5000,  some 60000,  50000,  false, false, 50000, 50000, true),  -- income missing a rate, with Max & RestID
+    (2, 300000, false, false, 5000,  some 60000,  50000,  false, true,  50000, 50000, true),  -- b0 missing a rate, with Max & RestID
     (0, 100000, false, false, 0,     some 100000, 50000,  false, false, 50000, 0,     false) ]
 
 def proposeRow (t : Nat × Int × Bool × Bool × Nat × Option Nat × Nat × Bool × Bool × Nat × Nat × Bool) : String :=
@@ -42,11 +46,13 @@ def proposeRow (t : Nat × Int × Bool × Bool × Nat × Option Nat × Nat × Bo
   let rows : List Row :=
     [ ⟨true, b0M, !b0K, false, true, b0⟩,
       ⟨true, false, true, false, true, b1⟩,
-      ⟨true, false, !rB2, rB2, true, b2⟩ ]
+      ⟨true, false, true, rB2, true, b2⟩ ]
   let out := propose inc (!incM) (!incGone) acct false maxO rows
   let (hasM, mVal) := match maxO with | none => (0, 0) | some m => (1, m)
   let (hasU, uVal) := match out.unassigned with | none => (0, (0 : Int)) | some u => (1, u)
-  s!"0\t{inc}\t{bool01 incM}\t{bool01 incGone}\t{acct}\t{hasM}\t{mVal}\t{b0}\t{bool01 b0K}\t{bool01 b0M}\t{b1}\t{b2}\t{bool01 rB2}\t{out.fixed}\t{out.total}\t{bool01 out.noRoom}\t{bool01 out.takesRest}\t{out.restAmount}\t{hasU}\t{uVal}\t{cur}"
+  -- The row for the rest is the last flexible one when nobody can say what the rest is.
+  let b2Gets := if !rB2 then 0 else if out.takesRest then out.restAmount else out.freeAmounts.getLastD 0
+  s!"0\t{inc}\t{bool01 incM}\t{bool01 incGone}\t{acct}\t{hasM}\t{mVal}\t{b0}\t{bool01 b0K}\t{bool01 b0M}\t{b1}\t{b2}\t{bool01 rB2}\t{out.fixed}\t{out.total}\t{bool01 out.noRoom}\t{bool01 out.takesRest}\t{b2Gets}\t{hasU}\t{uVal}\t{cur}"
 
 def proposeRandoms : List String :=
   (randoms 731 80).map fun s =>
