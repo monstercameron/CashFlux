@@ -146,117 +146,107 @@ func newCreepCharges(in Input) creepCharges {
 func (c creepCharges) detect(in Input) []Creep {
 	var out []Creep
 	for _, r := range in.Recurring {
-		if !r.Amount.IsNegative() {
-			continue // only expenses creep
-		}
-		expected, ok := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency)
-		if !ok || expected < priceCreepMinExpected {
-			continue
-		}
-		bounds := recentCycleBoundaries(r, in.Now, priceCreepLookback)
-		if len(bounds) < priceCreepCycles+1 {
-			continue
-		}
-		threshold := expected + expected*priceCreepTolBps/10000
-		if threshold <= expected {
-			threshold = expected + 1
-		}
-		known := map[string]bool{}
-		for _, idx := range c.posted[r.CategoryID] {
-			ct := &c.all[idx]
-			if ct.isLink && ct.linked != r.ID {
-				continue
-			}
-			if base, ok := c.worth(in, ct); ok && base <= threshold && expected-base <= threshold-expected {
-				known[ct.keyed()] = true
-			}
-		}
-		delete(known, "")
-		named := map[string]bool{} // whether a label has the name of the recurring in it
-
-		// Bucket matching charges across all lookback cycles in a single pass.
-		numCycles := len(bounds) - 1
-		oldest, newest := bounds[numCycles], bounds[0]
-		best := make([]int64, numCycles)
-		bestDist := make([]int64, numCycles)
-		bestByLabel := make([]bool, numCycles)
-		for i := range bestDist {
-			bestDist[i] = -1
-		}
-		for i := range c.all {
-			ct := &c.all[i]
-			t := ct.txn
-			if t.Date.Before(oldest) || !t.Date.Before(newest) {
-				continue
-			}
-			if ct.isLink && ct.linked != r.ID {
-				continue // it paid another bill
-			}
-			// Find cycle k in [1, numCycles] where bounds[k] <= t.Date < bounds[k-1].
-			k := 0
-			for cycle := 1; cycle <= numCycles; cycle++ {
-				if !t.Date.Before(bounds[cycle]) {
-					k = cycle
-					break
-				}
-			}
-			if k == 0 {
-				continue
-			}
-			byLabel := ct.isLink
-			if !byLabel {
-				label := ct.labelled()
-				names, asked := named[label]
-				if !asked {
-					names = textutil.Names(label, r.Label)
-					named[label] = names
-				}
-				byLabel = names
-			}
-			if !byLabel && (t.CategoryID != r.CategoryID || !known[ct.keyed()]) {
-				continue
-			}
-			base, ok := c.worth(in, ct)
-			if !ok {
-				continue
-			}
-			dist := base - expected
-			if dist < 0 {
-				dist = -dist
-			}
-			slot := k - 1
-			switch {
-			case bestDist[slot] < 0,
-				byLabel && !bestByLabel[slot],
-				byLabel == bestByLabel[slot] && dist < bestDist[slot]:
-				best[slot], bestDist[slot], bestByLabel[slot] = base, dist, byLabel
-			}
-		}
-
-		// Walk completed cycles most-recent-first.
-		consecutive := 0
-		var newestAmt int64
-		for slot := 0; slot < numCycles; slot++ {
-			if bestDist[slot] < 0 {
-				break // a cycle with no matched charge breaks the streak
-			}
-			actual := best[slot]
-			if actual <= threshold || actual > expected*priceCreepMaxRatio {
-				break // on-price, or implausibly high (a mis-match, not a creep)
-			}
-			if consecutive == 0 {
-				newestAmt = actual
-			}
-			consecutive++
-		}
-		if consecutive >= priceCreepCycles {
-			out = append(out, Creep{
-				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
-				NewMinor: newestAmt, Cycles: consecutive, CategoryID: r.CategoryID,
-			})
+		if creep, found := c.creepOf(in, r); found {
+			out = append(out, creep)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].RecurringID < out[j].RecurringID })
+	return out
+}
+
+// creepOf counts the last cycles in a row in which a recurring charged more than expected. Only
+// expenses creep.
+func (c creepCharges) creepOf(in Input, r domain.Recurring) (Creep, bool) {
+	expected, ok := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency)
+	if !ok || !r.Amount.IsNegative() || expected < priceCreepMinExpected {
+		return Creep{}, false
+	}
+	bounds := recentCycleBoundaries(r, in.Now, priceCreepLookback)
+	if len(bounds) < priceCreepCycles+1 {
+		return Creep{}, false
+	}
+	threshold := max(expected+expected*priceCreepTolBps/10000, expected+1)
+	creep := Creep{Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected, CategoryID: r.CategoryID}
+	for _, charged := range c.perCycle(in, r, expected, c.onPrice(in, r, expected, threshold), bounds) {
+		// Nothing charged, on-price, or implausibly high (a mis-match, not a creep).
+		if charged <= threshold || charged > expected*priceCreepMaxRatio {
+			break
+		}
+		if creep.Cycles == 0 {
+			creep.NewMinor = charged
+		}
+		creep.Cycles++
+	}
+	return creep, creep.Cycles >= priceCreepCycles
+}
+
+// onPrice returns who in the category of a recurring has charged its expected amount before. Such a payee may
+// be the one that bills it under another name, like "Internet" for what the bank calls by the name of the
+// provider.
+func (c creepCharges) onPrice(in Input, r domain.Recurring, expected, threshold int64) map[string]bool {
+	known := map[string]bool{}
+	for _, at := range c.posted[r.CategoryID] {
+		charge := &c.all[at]
+		if charge.isLink && charge.linked != r.ID {
+			continue
+		}
+		if base, ok := c.worth(in, charge); ok && base <= threshold && expected-base <= threshold-expected {
+			known[charge.keyed()] = true
+		}
+	}
+	delete(known, "")
+	return known
+}
+
+// perCycle returns what a recurring charged in each cycle between two bounds, the last cycle first, and 0
+// for one without a charge. A cycle has ONE charge, so candidates are never summed: a shared category (two
+// tax installments, several streaming services) must not read as one bill "charging" their total. Charges
+// that were linked to the recurring or name its label are trusted first. The fallback are those of its
+// category from a payee in known, because somebody else in the same category says nothing about its price.
+// Among candidates, the amount CLOSEST to the expected one wins: the bill's own charge, not a bigger
+// neighbor in the same category.
+func (c creepCharges) perCycle(in Input, r domain.Recurring, expected int64, known map[string]bool, bounds []time.Time) []int64 {
+	type match struct {
+		amount, away int64
+		found, named bool
+	}
+	cycles := make([]match, len(bounds)-1)
+	named := map[string]bool{} // whether a label has the name of the recurring in it
+	names := func(charge *creepCharge) bool {
+		label := charge.labelled()
+		has, asked := named[label]
+		if !asked {
+			has = textutil.Names(label, r.Label)
+			named[label] = has
+		}
+		return has
+	}
+	for i := range c.all {
+		charge := &c.all[i]
+		if charge.isLink && charge.linked != r.ID || !charge.txn.Date.Before(bounds[0]) {
+			continue // it paid another bill, or belongs to the cycle that is not over
+		}
+		at := slices.IndexFunc(bounds[1:], func(start time.Time) bool { return !charge.txn.Date.Before(start) })
+		if at < 0 {
+			continue
+		}
+		byName := charge.isLink || names(charge)
+		if !byName && (charge.txn.CategoryID != r.CategoryID || !known[charge.keyed()]) {
+			continue
+		}
+		base, ok := c.worth(in, charge)
+		if !ok {
+			continue
+		}
+		best, away := &cycles[at], abs64(base-expected)
+		if !best.found || byName && !best.named || byName == best.named && away < best.away {
+			*best = match{amount: base, away: away, found: true, named: byName}
+		}
+	}
+	out := make([]int64, len(cycles))
+	for i, cycle := range cycles {
+		out[i] = cycle.amount
+	}
 	return out
 }
 
@@ -313,55 +303,6 @@ func bl16PriceCreep(in Input) []smart.Insight {
 	return out
 }
 
-// matchedInWindow returns the magnitude (base minor) of the single debit that
-// best represents the recurring's charge within [from, to), and whether one
-// matched. A bill's cycle charge is ONE transaction, so candidates are never
-// summed — a shared category (two tax installments, several streaming services)
-// must not read as one bill "charging" their total. Charges that were linked to the
-// recurring or name its label are trusted first. The fallback are those of its category
-// from a payee in known, because somebody else in the same category says nothing about
-// its price. Among candidates, the amount CLOSEST to the expected amount
-// wins — the bill's own charge, not a bigger neighbor in the same category.
-func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, to time.Time) (int64, bool) {
-	expected, _ := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency) // DetectCreep asked for the rate
-	best, bestDist := int64(0), int64(-1)
-	bestByLabel := false
-	consider := func(mag int64, byLabel bool) {
-		dist := mag - expected
-		if dist < 0 {
-			dist = -dist
-		}
-		// A label match always beats a category-only match; within the same
-		// tier, nearest-to-expected wins.
-		switch {
-		case bestDist < 0,
-			byLabel && !bestByLabel,
-			byLabel == bestByLabel && dist < bestDist:
-			best, bestDist, bestByLabel = mag, dist, byLabel
-		}
-	}
-	for _, t := range in.Transactions {
-		if t.IsTransfer() || !t.Amount.IsNegative() {
-			continue
-		}
-		if t.Date.Before(from) || !t.Date.Before(to) {
-			continue
-		}
-		linked, isLinked := linkedItem(t)
-		if isLinked && linked != r.ID {
-			continue // it paid another bill
-		}
-		byLabel := isLinked || textutil.Names(txnLabel(t), r.Label)
-		if !byLabel && (t.CategoryID != r.CategoryID || !known[payeebase.Key(t)]) {
-			continue
-		}
-		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok {
-			consider(base, byLabel)
-		}
-	}
-	return best, bestDist >= 0
-}
-
 // postedTransactions returns the transactions dated on or before today. Entries dated for a later
 // day have not been charged yet and say nothing about a bill's price (#743).
 func postedTransactions(in Input) []domain.Transaction {
@@ -375,29 +316,6 @@ func postedTransactions(in Input) []domain.Transaction {
 			out = append(out, t)
 		}
 	}
-	return out
-}
-
-// oldPricePayees returns who in the recurring's category has charged its expected amount before. Such a
-// payee may be the one that bills it under another name, like "Internet" for what the bank calls by the
-// name of the provider.
-func oldPricePayees(in Input, r domain.Recurring, expected, threshold int64) map[string]bool {
-	out := map[string]bool{}
-	if r.CategoryID == "" {
-		return out
-	}
-	for _, t := range postedTransactions(in) {
-		if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID != r.CategoryID {
-			continue
-		}
-		if linked, isLinked := linkedItem(t); isLinked && linked != r.ID {
-			continue
-		}
-		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {
-			out[payeebase.Key(t)] = true
-		}
-	}
-	delete(out, "")
 	return out
 }
 
