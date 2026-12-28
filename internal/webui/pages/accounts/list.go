@@ -40,32 +40,42 @@ func (s sheet) found() found {
 	return something
 }
 
-// evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
+// evidence is the picture, the tools, the accounts below them, and at the end those that were put away. The
+// browser gets a turn before each list, so that a tap does not wait until all of them are drawn.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
 	list := []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
-		func(context.Context) h.Node { return p.inUse(s) },
+		func(context.Context) h.Node { return p.inUse(s, stage) },
 	}
-	return design.Stacked(ctx,
+	return h.Fragment(stage.Listeners(), design.Stacked(ctx,
 		func(context.Context) h.Node { return p.held(s) },
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: list})
 		},
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
-				return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
-					now := s(t)
-					out := make([]design.Row, len(now.Archived))
-					for i, row := range now.Archived {
-						out[i] = p.row(ctx, now, row)
-					}
-					return out
-				}})
-			})
+		func(ctx context.Context) h.Node {
+			return stage.Wrap(ctx, putAwayStep, 0, func(context.Context) h.Node { return p.putAway(s) })
 		},
-	)
+	))
+}
+
+// putAwayStep is the step of the archived accounts. What a person has and what they owe are the two before it.
+const putAwayStep = 3
+
+// putAway are the archived accounts.
+func (p *page) putAway(s rx.Getter[sheet]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
+			now := s(t)
+			out := make([]design.Row, len(now.Archived))
+			for i, row := range now.Archived {
+				out[i] = p.row(ctx, now, row)
+			}
+			return out
+		}})
+	})
 }
 
 // tools choose how the accounts are put together, and find one of many. On a phone the first is in
@@ -147,20 +157,21 @@ func (s sheet) shape() shape {
 
 // inUse lists the accounts, or says why there is nothing to list. What is owned and what is owed
 // stand next to each other where there is room, as in a ledger.
-func (p *page) inUse(s rx.Getter[sheet]) h.Node {
+func (p *page) inUse(s rx.Getter[sheet], stage *design.Stage) h.Node {
 	return h.Key(func(t *rx.Track) shape { return s(t).shape() }, func(ctx context.Context, now shape) h.Node {
 		if now.found != something {
 			return p.nothing(ctx, now)
 		}
 		items := make([]widgets.GridItem, now.sides)
 		for i := range items {
+			side := func(t *rx.Track) accounts.Side {
+				if sides := s(t).Sides; i < len(sides) {
+					return sides[i]
+				}
+				return accounts.Side{}
+			}
 			items[i] = widgets.GridItem{Body: func(ctx context.Context) h.Node {
-				return p.side(ctx, s, func(t *rx.Track) accounts.Side {
-					if sides := s(t).Sides; i < len(sides) {
-						return sides[i]
-					}
-					return accounts.Side{}
-				})
+				return stage.Wrap(ctx, i+1, 0, func(ctx context.Context) h.Node { return p.side(ctx, s, side) })
 			}}
 		}
 		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Gap: widgets.GapLG, Items: items})
