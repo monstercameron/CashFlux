@@ -62,6 +62,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- In Settings, the group with Look, Alerts and AI is called "The app".
 - The page tests share one copy of the app's texts, and the daily run for data races is repeated until it has passed.
 - The kernel adds the taxes to the next loan payment, and names the fast ways to open a page.
 - Money that comes in under a category for spending counts as money back, unless you switch that off.
@@ -146,6 +147,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Spanish says states as states: "Pendiente", not "Abrir".
+- On a phone, the first day of a month has a bar of its own, and values stay below each other.
+- The menu shows the page you are on when CashFlux opens, and nothing shows through beside its search.
+- The message after a large change is lower and leaves the buttons free.
+- An amount field drops the error of the old currency when the account changes.
+- A line typed into quick add is no longer lost when the form with more details is closed; CashFlux asks first.
 - Reports also know the Spanish words for interest.
 - Budgets says what was changed for one time only, next to a plan for all the income.
 - "Can we afford it?" and Goals count the interest of a card once when a goal pays the card off.

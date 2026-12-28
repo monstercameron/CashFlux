@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, clear pages, and gates that end
+
+42 addresses looked at in light and dark. The worst find was no picture: a form that starts with typed words did not
+know that they were unsaved. Three tests had pressed Escape where no drawer hears it and passed for the wrong reason.
+Press keys in a field, not on the document.
+
+The kernel gates ran every test in one job with the race detector, and the two largest packages took each other's
+processors until both ran into their limit. The tests of the interface run in four jobs of their own now, each test in
+exactly one of them, and a failure shows what the test said.
+
 ## 2026-12-28: round 8, days, directions and debt goals
 
 The month in which a debt goal ends was worked out in two places. `goalplan.Ahead` began with what is still asked for
