@@ -21,7 +21,7 @@ func (s *service) Check(ctx context.Context) (State, error) {
 	s.mu.Lock()
 	used := s.short
 	s.mu.Unlock()
-	err := s.renew(ctx, who, used)
+	err := s.again(ctx, who, used)
 	if errors.Is(err, ErrChanged) || errors.Is(err, ErrExpired) {
 		err = nil // Now says so
 	}
@@ -322,7 +322,8 @@ func (s *service) again(ctx context.Context, who Who, used Secret) error {
 	if errors.Is(err, errOld) {
 		err = s.renew(waits, who, used)
 	}
-	if err != nil && waits.Err() != nil && ctx.Err() == nil {
+	// The renewal can also have begun long before, or waited for another tab, until its own time was over.
+	if err != nil && ctx.Err() == nil && (waits.Err() != nil || errors.Is(err, context.DeadlineExceeded)) {
 		return s.silent(ctx, who, refuse("", ProblemUnreachable))
 	}
 	return err

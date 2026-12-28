@@ -20,7 +20,8 @@ import (
 type API interface {
 	// Now says where the sign-in stands. It never waits for the network.
 	Now() State
-	// Check asks the server whether the sign-in still counts.
+	// Check asks the server whether the sign-in still counts. After 15 seconds without an answer it is refused with
+	// ProblemUnreachable.
 	Check(ctx context.Context) (State, error)
 	// Find looks for a server. It sends nothing secret and remembers nothing. It is refused at
 	// "address" with ProblemAddress, ProblemPlain, ProblemUnreachable or ProblemNotServer.

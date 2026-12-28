@@ -30,6 +30,7 @@ type world struct {
 	ids     int
 	held    bool
 	locks   bool
+	turns   queue         // when there is one, a tab waits for its turn as in a browser
 	late    time.Duration // how long a tab still has its turn after it is done
 
 	// between is called whenever a tab talks to a server or to the disk.
@@ -140,6 +141,9 @@ func (w *world) step(ctx context.Context, what string) error {
 var errBusy = errors.New("another tab has its turn")
 
 func (w *world) Take(ctx context.Context) (func(), error) {
+	if w.turns != nil {
+		return w.turns.Take(ctx)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.locks {

@@ -225,6 +225,70 @@ func TestNobodyWaitsForAHangingRenewal(t *testing.T) {
 	}
 }
 
+// queue is a Turn as browsers have it: whoever comes later waits.
+type queue chan struct{}
+
+func (q queue) Take(ctx context.Context) (func(), error) {
+	select {
+	case q <- struct{}{}:
+		return func() { <-q }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// While a tab renews, another one waits for its turn, and nobody hears of that. Whoever waits hears after 15 seconds
+// that the server is silent, however long the renewal has been going on before.
+func TestWaitingForTheTurnOfARenewal(t *testing.T) {
+	asks := map[string]func(context.Context, Tab) error{
+		"a question": func(ctx context.Context, s Tab) error { _, err := s.Devices(ctx); return err },
+		"a check":    func(ctx context.Context, s Tab) error { _, err := s.Check(ctx); return err },
+	}
+	for name, c := range map[string]struct {
+		takes, later, waits time.Duration
+		same, silent        bool
+	}{
+		"another tab is soon done":                    {takes: 5 * time.Second, later: time.Second, waits: 9 * time.Second},
+		"another tab hangs":                           {takes: time.Hour, later: time.Second, waits: answerFor, silent: true},
+		"this tab hangs":                              {takes: time.Hour, later: time.Second, waits: answerFor, same: true, silent: true},
+		"this tab hangs and gives up in the meantime": {takes: time.Hour, later: 50 * time.Second, waits: 10 * time.Second, same: true, silent: true},
+	} {
+		for what, asked := range asks {
+			t.Run(name+", "+what, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					w := newWorld(t, 0)
+					w.turns = make(queue, 1)
+					renewing := w.tab()
+					w.signedIn(renewing, "one.example", ana)
+					asking := renewing
+					if !c.same {
+						asking = w.tab()
+					}
+					w.mu.Lock()
+					w.now = w.now.Add(time.Hour)
+					w.slow = map[string]time.Duration{"renewing": c.takes}
+					w.mu.Unlock()
+					go func() { _, _ = renewing.Devices(t.Context()) }()
+					time.Sleep(c.later)
+					began := time.Now()
+					err := asked(t.Context(), asking)
+					if took := time.Since(began); took != c.waits || c.silent != problem(err, "", ProblemUnreachable) || !c.silent && err != nil {
+						t.Errorf("after %s: %v", took, err)
+					}
+					want := SignedIn
+					if c.silent {
+						want = Unreachable
+					}
+					if got := asking.Now().Kind; got != want {
+						t.Errorf("it says %s, not %s", got, want)
+					}
+					time.Sleep(2 * time.Hour) // all is over
+				})
+			})
+		}
+	}
+}
+
 // Signing out does not wait for a renewal without an answer longer than for the server to hear of it.
 func TestSigningOutEndsARenewal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -280,6 +344,7 @@ func TestALostRenewalSignsNobodyOut(t *testing.T) {
 			if _, err := w.tab().Check(t.Context()); err == nil {
 				t.Fatalf("an answer after %s was waited for", lost.slow)
 			}
+			time.Sleep(renewFor) // the renewal is over too
 		}
 		w.mu.Lock()
 		w.slow = nil
