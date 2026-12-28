@@ -39,15 +39,16 @@ var linkTable = kernel.TxnLinks.Table()
 
 // again is what one command did to the records of replayTables, without what the app worked out.
 type again struct {
+	id      string
 	at      time.Time
-	undo    bool // or the undo of one
+	undoes  []string // the commands that it takes back, newest first, or the Undo that it takes back
 	changes []store.RecordChange
 }
 
 // broughtBack returns the months of which an Undo put a booked entry of a loan back.
 func (a again) broughtBack() (months []string, err error) {
 	for _, c := range a.changes {
-		if !a.undo || c.Table != transactionTable || !isLoanShare(c.ID) || c.After == nil {
+		if len(a.undoes) == 0 || c.Table != transactionTable || !isLoanShare(c.ID) || c.After == nil {
 			continue
 		}
 		var row domain.Transaction
@@ -69,7 +70,7 @@ func redoing(entries []auditlog.Entry, last store.Dataset, keep func(id string) 
 	defer reader.close()
 	var out []again
 	for _, e := range entries {
-		one, byApp := again{at: e.At, undo: len(e.Undoes) > 0}, workedOutChanges(e)
+		one, byApp := again{id: e.ID, at: e.At, undoes: e.Undoes}, workedOutChanges(e)
 		for _, c := range e.Changes {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if !replayTables[c.Table] {
@@ -196,14 +197,23 @@ func changedParts(c auditlog.RecordChange) (before, after json.RawMessage, err e
 
 // redo does commands again on what the other side has, and returns the records after it. At the end the accounts,
 // payments and links become those of merged: when both sides changed one, a command can have put back what it was
-// for its own side only.
+// for its own side only. An Undo is done again as an Undo, so that a purchase that comes back is none that somebody
+// just made, and nothing is left of a command that was taken back.
 func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Dataset, error) {
 	db, err := store.NewMemory()
 	if err != nil {
 		return ds, fmt.Errorf("syncengine: open a store to redo changes: %w", err)
 	}
 	defer db.Close()
-	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals}); err != nil {
+	earliest := goalDay(&store.Dataset{Goals: ds.Goals})
+	day := func(one again) time.Time {
+		if at := one.at.UTC().Add(-12 * time.Hour); at.After(earliest) {
+			return at
+		}
+		return earliest
+	}
+	past := takenBackLater(ds.AuditEntries, commands, day)
+	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals, AuditEntries: past}); err != nil {
 		return ds, fmt.Errorf("syncengine: load the household to redo changes: %w", err)
 	}
 	host := &upkeep{db: db}
@@ -212,8 +222,8 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		return ds, err
 	}
 	deleted := map[string]deletedGoal{}
-	do := func(changes []store.RecordChange) error {
-		_, err := k.Do(context.Background(), kernel.Command{Name: repairCommand, Needs: kernel.ManageMembers, Plan: func(tx *kernel.Tx) error {
+	do := func(changes []store.RecordChange) (string, error) {
+		receipt, err := k.Do(context.Background(), kernel.Command{Name: repairCommand, Needs: kernel.ManageMembers, Plan: func(tx *kernel.Tx) error {
 			for _, c := range changes {
 				if err := redoChange(tx, c, deleted); err != nil {
 					return fmt.Errorf("%s %s: %w", c.Table, c.ID, err)
@@ -222,19 +232,32 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 			return nil
 		}})
 		if err != nil {
-			return fmt.Errorf("syncengine: redo a change: %w", err)
+			return "", fmt.Errorf("syncengine: redo a change: %w", err)
 		}
-		return nil
+		return receipt.EntryID, nil
 	}
-	earliest := goalDay(&store.Dataset{Goals: ds.Goals})
 	host.at = earliest
+	here := map[string]string{} // the commands and their entries here, empty for one that changed nothing
+	for _, e := range past {
+		here[e.ID] = e.ID
+	}
+	var months []string
 	for _, one := range commands {
-		if host.at = one.at.UTC().Add(-12 * time.Hour); host.at.Before(earliest) {
-			host.at = earliest
+		host.at = day(one)
+		entry, undone, err := undoAgain(k, one, here)
+		if err == nil && !undone {
+			if entry, err = do(one.changes); err != nil {
+				return ds, err
+			}
+			// What an Undo puts back is of then, and no reaction ran that knows it (loans.bookShares does for a real one).
+			var back []string
+			back, err = one.broughtBack()
+			months = append(months, back...)
 		}
-		if err := do(one.changes); err != nil {
+		if err != nil {
 			return ds, err
 		}
+		here[one.id] = entry
 	}
 	done, err := db.Snapshot()
 	if err != nil {
@@ -245,23 +268,92 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		return ds, err
 	}
 	if len(left) > 0 {
-		if err := do(left); err != nil {
+		if _, err := do(left); err != nil {
 			return ds, err
 		}
 		if done, err = db.Snapshot(); err != nil {
 			return ds, err
 		}
 	}
-	// What an Undo puts back is of then, and no reaction runs that knows it (loans.bookShares does for a real one).
-	var months []string
-	for _, one := range commands {
-		back, err := one.broughtBack()
-		if err != nil {
-			return ds, err
-		}
-		months = append(months, back...)
-	}
 	return done, interestAnew(&done, host.at, months)
+}
+
+// takenBackLater returns the entries of a history from the oldest one on that an Undo in commands takes back
+// and that is none of commands. They get times before those of commands, for these are done after them.
+func takenBackLater(entries []auditlog.Entry, commands []again, day func(again) time.Time) []auditlog.Entry {
+	undone := map[string]bool{}
+	for _, one := range commands {
+		for _, id := range one.undoes {
+			undone[id] = true
+		}
+	}
+	for _, one := range commands {
+		delete(undone, one.id)
+	}
+	if len(undone) == 0 {
+		return nil
+	}
+	entries = slices.Clone(entries)
+	auditlog.Sort(entries) // newest first
+	last := -1
+	for i, e := range entries {
+		if undone[e.ID] {
+			last = i
+		}
+	}
+	entries = entries[:last+1]
+	before := day(commands[0])
+	for _, one := range commands {
+		if at := day(one); at.Before(before) {
+			before = at
+		}
+	}
+	for i := range entries {
+		if !entries[i].At.Before(before) {
+			entries[i].At = before.Add(-time.Millisecond)
+		}
+		before = entries[i].At
+	}
+	return entries
+}
+
+// errTakesMore means that an Undo takes back other commands here than on its own device.
+var errTakesMore = errors.New("syncengine: an undo takes back something else here")
+
+// undoAgain takes back what the Undo one took back, by the rules of the kernel for an Undo. It is false when it is
+// none, or when that is not possible here: the other side changed the same records later. here has the entries of
+// the commands that were done before.
+func undoAgain(k *kernel.Kernel, one again, here map[string]string) (entry string, undone bool, err error) {
+	if len(one.undoes) == 0 {
+		return "", false, nil
+	}
+	var ids []string
+	for _, id := range one.undoes {
+		at, known := here[id]
+		if !known {
+			return "", false, nil
+		}
+		if at != "" {
+			ids = append(ids, at)
+		}
+	}
+	if len(ids) == 0 {
+		return "", true, nil
+	}
+	receipt, err := k.Reverse(context.Background(), ids[len(ids)-1], func(_ *kernel.Tx, r kernel.Reversal) error {
+		if len(r.Entries) != len(ids) || slices.ContainsFunc(r.Entries, func(e auditlog.Entry) bool { return !slices.Contains(ids, e.ID) }) {
+			return errTakesMore
+		}
+		return nil
+	})
+	var refused *kernel.InvalidError
+	if errors.Is(err, errTakesMore) || errors.Is(err, kernel.ErrConflict) || errors.As(err, &refused) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("syncengine: undo a change again: %w", err)
+	}
+	return receipt.EntryID, true, nil
 }
 
 // unlike returns what makes the accounts, payments and links of is those of want. What the app books next to a
@@ -543,6 +635,7 @@ func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []au
 			return nil, both, err
 		}
 		// The rules can refuse it: somebody took out the money that a purchase of the other one needed.
+		order.base.AuditEntries = onlyIn(ds.AuditEntries, order.then)
 		done, err = redo(order.base, commands, ds)
 		found = err == nil
 	}

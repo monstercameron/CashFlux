@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+)
+
+// homeOrders are the orders in which two devices can sync, and in which the first two of three can.
+var homeOrders = [][]int{{0, 1}, {1, 0}, {0, 1, 2}, {1, 0, 2}, {2, 1, 0}}
+
+// A purchase that a goal paid for is undone at once. The goal is what it was before, with no line about it.
+func TestAnUndoThatMeetsLeavesNothing(t *testing.T) {
+	first := time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
+	for name, other := range map[string]homeDo{
+		"other buys": homeBuy("o1", "chk", "USD", "c5", 5_00, first.AddDate(0, 0, -1)),
+		"other plans": func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			return h.Goals.SetPlan(ctx, "f0", homeAmount(5_00, "USD"))
+		},
+	} {
+		for _, order := range homeOrders {
+			homeStory(t, fmt.Sprintf("%s %v", name, order), max(2, len(order)), func(r *homeRun) {
+				r.each = true
+				before := r.goalsOf(1)["goals/f0"]
+				r.undo(1, r.must(1, "buy", homeBuy("n1", "eur", "EUR", "c1", 36_55, first.AddDate(0, 0, -4))))
+				r.must(0, name, other)
+				r.meet(order...)
+				for i := range r.devs {
+					if got := r.goalsOf(i)["goals/f0"]; got != before {
+						r.t.Errorf("device %c after the sync\n  %s\nwas\n  %s", 'a'+i, got, before)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A purchase from before a goal began, which no goal paid for, goes or changes and comes back by an Undo. It is no new
+// one, and the goal does not pay for it, also when something else was done to it in between, or when both devices knew
+// of the change that is taken back.
+func TestAnOldPurchaseThatComesBackIsNotPaid(t *testing.T) {
+	const old = "x00004" // of c4
+	toCategory := func(id string) homeDo {
+		return homeEdit(old, func(d *transactions.Draft) { d.CategoryID = id })
+	}
+	for name, do := range map[string]func(r *homeRun, meet func()){
+		"removed": func(r *homeRun, _ func()) { r.undo(0, r.must(0, "remove", homeRemove(old))) },
+		"removed once": func(r *homeRun, meet func()) {
+			at := r.must(0, "remove", homeRemove(old))
+			meet()
+			r.undoOnActivity(0, at)
+		},
+		"moved": func(r *homeRun, _ func()) { r.undo(0, r.must(0, "of c5", toCategory("c5"))) },
+		"moved once": func(r *homeRun, meet func()) {
+			at := r.must(0, "of c5", toCategory("c5"))
+			meet()
+			r.undoOnActivity(0, at)
+		},
+		"twice": func(r *homeRun, _ func()) {
+			at := r.must(0, "remove", homeRemove(old))
+			r.undo(0, at)
+			r.undo(0, r.must(0, "of c5", toCategory("c5")))
+		},
+		"with another one between": func(r *homeRun, _ func()) {
+			at := r.must(0, "of c5", toCategory("c5"))
+			r.must(0, "sets more aside", homeAside("s2", "trip", "sav", "USD", 30_00))
+			r.undoOnActivity(0, at)
+		},
+	} {
+		for _, order := range homeOrders {
+			homeStory(t, fmt.Sprintf("%s %v", name, order), max(2, len(order)), func(r *homeRun) {
+				_, err := r.devs[0].host.Goals.Add(r.ctx, goals.Draft{ID: "trip", Name: "Trip", Measure: goals.Money, Currency: "USD", Target: homeAmount(500_00, "USD"),
+					Day: r.first.AddDate(0, 6, 0), AccountID: "sav", OwnerID: domain.GroupOwnerID, CategoryID: "c4"})
+				r.devs[0].must("add a goal", err)
+				r.must(0, "set aside", homeAside("s1", "trip", "sav", "USD", 200_00))
+				r.meet()
+				do(r, func() { r.meet() })
+				want := r.goalsOf(0)["goals of c4 has USD"]
+				r.must(1, "buys something else", homeBuy("o1", "chk", "USD", "c5", 5_00, r.first.AddDate(0, 0, -1)))
+				r.meet(order...)
+				for i := range r.devs {
+					if got := r.goalsOf(i); got["goals of c4 has USD"] != want || got["goals of c4 paid USD"] != "" {
+						r.t.Errorf("device %c: the goal has %s and paid %q, want %s and nothing", 'a'+i, got["goals of c4 has USD"], got["goals of c4 paid USD"], want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The interest and the taxes of a payment were deleted. Then one device undoes the payment on Activity, with the
+// deletion, and the other one pays in the same month: that payment has them again, whoever syncs first.
+func TestWhatALoanBooksComesBackWithTheUndoOfItsDeletion(t *testing.T) {
+	for _, entry := range []string{"loan-included-loan-2026-09", "loan-interest-loan-2026-09"} {
+		for _, onActivity := range []bool{true, false} {
+			for _, order := range homeOrders {
+				homeStory(t, fmt.Sprintf("%s %v %v", entry[5:10], onActivity, order), max(2, len(order)), func(r *homeRun) {
+					at := r.must(1, "pays the loan", homeMove("p1", "chk", "USD", "loan", 400_00, nil, r.first.AddDate(0, 0, -6)))
+					r.must(1, "deletes "+entry, homeRemove(entry))
+					r.meet()
+					paid := r.steps[at].entry
+					r.mark()
+					r.must(1, "pays again", homeMove("n11", "chk", "USD", "loan", 410_00, nil, r.first.AddDate(0, 0, -5)))
+					if onActivity {
+						r.must(0, "undoes p1 on Activity", homeActivity(paid))
+					} else {
+						r.must(0, "removes p1", homeRemove(transfer.RowID("p1", "in")))
+					}
+					r.likeOne(r.meet(order...))
+					if n := strings.Count(strings.Join(r.loanRows(0), ";"), "estimated"); onActivity && n != 2 {
+						r.t.Errorf("the loan has %v, want interest and taxes", r.loanRows(0))
+					}
+				})
+			}
+		}
+	}
+}
