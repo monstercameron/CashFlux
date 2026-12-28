@@ -4,10 +4,10 @@ package budgets_test
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -36,7 +36,7 @@ func TestThePageCopiesThePaymentsOnce(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	page(t, api, view)
 	runtime.ReadMemStats(&after)
-	one := many * uint64(unsafe.Sizeof(domain.Transaction{}))
+	one := many * uint64(reflect.TypeFor[domain.Transaction]().Size())
 	if copied := float64(after.TotalAlloc-before.TotalAlloc) / float64(one); copied > 1.9 {
 		t.Errorf("a visit takes %.1f times the room of all payments, want little more than one copy", copied)
 	}
