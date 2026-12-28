@@ -373,7 +373,7 @@ func TestEditingFeeEnterChangeAndEmpty(t *testing.T) {
 	app, api := household(t)
 	// Employee stock plan is unsorted with no fee/industry/region, so More starts closed.
 	s := app.Open(t, "/investments", "/investments?edit=plan", page.Page(api), page.Copy)
-	press(s, inDrawer, "More")
+	press(s, inDrawer, "More choices")
 	s.Fill("Yearly fee (%)", "0.015")
 	press(s, inDrawer, "Save changes")
 	sees(t, s, "Employee stock plan", "0.015%")

@@ -109,7 +109,7 @@ var laterCopy = map[string]string{
 	"web.planning.old.added":           "Added each year",
 	"web.planning.old.spent":           "Spent each year after that",
 	"web.planning.old.spentHelp":       "In today's money.",
-	"web.planning.old.more":            "More",
+	"web.planning.old.more":            "More choices",
 	"web.planning.old.return":          "Savings grow each year by",
 	"web.planning.old.returnHelp":      "An assumption, not a promise.",
 	"web.planning.old.kept":            "Add {amount} a year",

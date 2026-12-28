@@ -26,7 +26,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.group.whose":    "Whose",
 		"web.budgets.form.group.carry":    "Carrying over",
 		"web.budgets.form.group.target":   "Target",
-		"web.budgets.form.group.rest":     "More options",
+		"web.budgets.form.group.rest":     "Other",
 		"web.budgets.form.pickCategories": "Pick categories",
 		"web.budgets.form.pickTags":       "Pick tags",
 		"web.budgets.form.name":           "Name",

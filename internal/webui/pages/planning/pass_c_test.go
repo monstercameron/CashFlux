@@ -71,7 +71,7 @@ func TestRetirementInvalidYearMarksFieldAndClearsTriedResult(t *testing.T) {
 func TestRetirementMarksTheAmountThatIsTooLarge(t *testing.T) {
 	b := refusingBooks{household(t)}
 	s := b.app.Open(t, "/planning", "/planning?view=retirement", page.Page(b), page.Copy)
-	s.Press("button", "More")
+	s.Press("button", "More choices")
 	marked := func(label string) bool {
 		invalid, _ := s.Field(label).Attr("aria-invalid")
 		return invalid == "true"

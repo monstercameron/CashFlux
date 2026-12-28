@@ -95,7 +95,7 @@ func With(area debt.API, views Views) router.PageFunc // Page(area) is the plan 
 
 **One debt**, `?open=<id>`: `design.Drawer` with `design.Record` on `Detail`.
 1. Answer: "Sapphire Card is paid off in **December 2027** with your plan. Until then it costs **$386** in interest." Outside the plan: "Mortgage is not in your plan." and why. Paid off, in favor, never, details missing: as in Loans (`answer.done`, `.favor`, `.never`, `.needsRate`). Its own concerns.
-2. Main "Pay" (this debt's next payment). "Take out of plan" or "Add to plan" (`SetInPlan`), "Transactions" (`/transactions?account=<id>`). More: Edit details (`/accounts?edit=<id>`), Open account (`/accounts?open=<id>`), See bill (`/recurring?account=<id>`, with `HasBill`).
+2. Main "Pay" (this debt's next payment). "Take out of plan" or "Add to plan" (`SetInPlan`), "Transactions" (`/transactions?account=<id>`). More: Edit (`/accounts?edit=<id>`), Open account (`/accounts?open=<id>`), See bill (`/recurring?account=<id>`, with `HasBill`).
 3. "Next payment", `widgets.Descriptions`, `Inline`: You owe, Next payment, Minimum, Interest in it, Interest per year. Then a link: "By its own terms: May 2029. See this loan" → `/debt?view=loans&account=<id>`, or "See card use" → `/debt?view=credit`.
 4. "What it still takes", `design.Rows`, `Plain`, `Groups` by year, folded: each month what is paid, the interest and what is left (`Detail.Years`).
 

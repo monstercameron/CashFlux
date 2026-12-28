@@ -489,9 +489,9 @@ func TestRetirement(t *testing.T) {
 	if strings.Contains(before, "Added each year") {
 		t.Error("Retirement asks for more than the year at first")
 	}
-	s.Press("button", "More")
+	s.Press("button", "More choices")
 	says(t, s, "Added each year", "An assumption, not a promise.")
-	s.Press("button", "More")
+	s.Press("button", "More choices")
 	s.WaitFor("the fields to be folded again", func() bool { return s.Text() == before })
 	s.Fill("Stop working in", "2056")
 	says(t, s, "after you stop working in 2056")
@@ -650,7 +650,7 @@ func TestViewersOnlyLook(t *testing.T) {
 				switch control.Text() {
 				case "Change what you keep", "Add rate for CHF", "Save up for it", "Save as a plan", "Add plan", "Edit", "Save":
 					t.Errorf("a viewer is offered %q", control.Text())
-				case "More": // in Retirement it unfolds fields, and anybody can try
+				case "More choices": // in Retirement it unfolds fields, and anybody can try
 					if !strings.Contains(address, "retirement") {
 						t.Error("a viewer is offered the menu of a plan")
 					}

@@ -9,7 +9,7 @@ var formWords = map[string]string{
 	"web.investments.one.price":    "Update price",
 	"web.investments.one.buy":      "Buy",
 	"web.investments.one.sell":     "Sell",
-	"web.investments.one.edit":     "Edit details",
+	"web.investments.one.edit":     "Edit",
 	"web.investments.one.purchase": "Edit purchase",
 	"web.investments.bought.edit":  "Edit",
 
@@ -49,7 +49,7 @@ var formWords = map[string]string{
 	"web.investments.form.unknown":       "For all of them, with fees. Leave it empty if you do not know.",
 	"web.investments.form.price":         "Price of one",
 	"web.investments.form.priced":        "Price from",
-	"web.investments.form.more":          "More",
+	"web.investments.form.more":          "More choices",
 	"web.investments.form.fee":           "Yearly fee (%)",
 	"web.investments.form.fee.help":      "What the fund takes each year, such as 0.03.",
 	"web.investments.form.industry":      "Industry",
