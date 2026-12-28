@@ -83,7 +83,7 @@ func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset)
 		if dc.Kind == "" && dc.Name == "" {
 			continue
 		}
-		out = append(out, dc)
+		out = append(append(out, dc), droppedPayments(e, datasets...)...)
 	}
 	return out
 }
@@ -91,7 +91,7 @@ func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset)
 // droppedTransfers describes the transfers that a command made, each with its amount and its day: somebody may have made
 // it at the bank as well. all says that it added no other payments, apart from the interest of a loan that goes with them.
 func droppedTransfers(e auditlog.Entry, datasets ...store.Dataset) (out []settings.DroppedChange, all bool) {
-	if len(e.Undoes) > 0 || e.Command == "recurring.pay" || e.Command == "recurring.postDue" || e.Command == "documents.add" {
+	if len(e.Undoes) > 0 || e.Command == "recurring.pay" || e.Command == "recurring.postDue" || e.Command == importCommand {
 		return nil, false // these name a bill or a file
 	}
 	all = true
@@ -147,7 +147,7 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 			return settings.DroppedChange{Kind: "posted-bills", Name: first, Count: count}
 		}
 		return settings.DroppedChange{Kind: "bulk", Name: name, Count: max(nonKV, len(e.Changes))}
-	case e.Command == "documents.add":
+	case e.Command == importCommand:
 		if docName := findDocumentName(e, datasets...); docName != "" {
 			return settings.DroppedChange{Kind: "imported", Name: docName}
 		}

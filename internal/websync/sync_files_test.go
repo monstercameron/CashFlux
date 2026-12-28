@@ -556,6 +556,48 @@ func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
 	}
 }
 
+// Both devices add a file with some of the same days, and a payment of these is a transfer on one of them only. Nobody
+// can have both, so "Combine both" drops one of the files. Every payment that only this file had is named before the
+// choice and after it. The days that the other file has too are still there and are not named.
+func TestAFileThatCombiningDropsNamesItsPayments(t *testing.T) {
+	ctx := context.Background()
+	devs := reviewCluster(t, ctx, "files", homeWithRent(t))
+	a, b := devs[0], devs[1]
+	a.addFile(ctx, "long", "chk", bankCSV(append([]bankLine{{50, "Early", -11}, {49, "Wages", 70}}, statement...)...), nil)
+	b.addFile(ctx, "short", "chk", bankCSV(append([]bankLine{{2, "Late", -12}, {1, "Later", 13}}, statement...)...), map[string]string{"To savings": "sav"})
+	a.sync(ctx)
+	if st := b.sync(ctx); st != settings.SyncConflict {
+		t.Fatalf("the sync ends as %s", st)
+	}
+	c, err := b.syncer.Conflict(ctx)
+	b.must("conflict", err)
+	b.must("combine", b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine))
+	st, err := b.syncer.SyncStatus(ctx)
+	b.must("status", err)
+	meet(ctx, t, devs)
+	want := []settings.DroppedChange{{Kind: "imported", Name: "long"},
+		{Kind: "payment", Name: "Early", Amount: usd(-11_00), Day: reviewDay(50)}, {Kind: "payment", Name: "Wages", Amount: usd(70_00), Day: reviewDay(49)},
+		{Kind: "added", Name: "long"}}
+	for when, got := range map[string][]settings.DroppedChange{"before": c.CombineDrops, "after": st.Settled.Dropped} {
+		if !slices.EqualFunc(got, want, func(a, b settings.DroppedChange) bool {
+			return a.Kind == b.Kind && a.Name == b.Name && a.Amount == b.Amount && a.Day.Equal(b.Day)
+		}) {
+			t.Errorf("%s the choice the list is %+v, want %+v", when, got, want)
+		}
+	}
+	for _, d := range devs {
+		var sum int64
+		for _, x := range d.data().Transactions {
+			if x.SourceDocID != "" {
+				sum += x.Amount.Amount / 100
+			}
+		}
+		if want := int64(-12 + 13 - 900 - 4 - 4 - 80 - 25 + 30); sum != want { // the transfer has both of its sides
+			t.Errorf("%s: the files are worth %d, want %d", d.devID, sum, want)
+		}
+	}
+}
+
 // apartAt shows where two texts begin to differ.
 func apartAt(want, got string) string {
 	i := 0

@@ -7477,6 +7477,7 @@
 		"web.settings.sync.drop.kept-account": "No se eliminó la cuenta {name} (sigue en uso)",
 		"web.settings.sync.drop.moved": "Movimiento de presupuesto: {name}",
 		"web.settings.sync.drop.paid": "Factura pagada: {name}",
+		"web.settings.sync.drop.payment": "Del archivo: {name}, {amount} ({day})",
 		"web.settings.sync.drop.posted-bill": "Factura registrada: {name}",
 		"web.settings.sync.drop.posted-bills": "Facturas registradas: {name} y {count} más",
 		"web.settings.sync.drop.redone": "Rehecho: {name}",

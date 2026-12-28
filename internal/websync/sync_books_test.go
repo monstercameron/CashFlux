@@ -951,6 +951,7 @@ func (b *books) calls(line settings.DroppedChange, e auditlog.Entry) bool {
 // right name, and no line names a change that is still there.
 func (b *books) told(what, when string, must, may []auditlog.Entry, lines []settings.DroppedChange) {
 	b.t.Helper()
+	lines = b.ofImports(what, when, may, lines)
 	pair := func(n, m int, fits func(i, j int) bool) (alone int) {
 		of := map[int]int{}
 		var try func(i int, seen map[int]bool) bool
@@ -995,6 +996,31 @@ func (b *books) told(what, when string, must, may []auditlog.Entry, lines []sett
 	if i := pair(len(named), len(may), func(i, j int) bool { return b.calls(named[i], may[j]) }); i >= 0 {
 		b.fail("wrong name", "%s, %s: %s %q; gone %s, named %s", when, what, named[i].Kind, named[i].Name, formatAuditCmds(may), formatDroppedList(lines))
 	}
+}
+
+// ofImports checks the lines that name the payments of an import, and returns the others. Each has to name a payment of
+// its own that one of the imports had added.
+func (b *books) ofImports(what, when string, may []auditlog.Entry, lines []settings.DroppedChange) (others []settings.DroppedChange) {
+	b.t.Helper()
+	used := map[string]bool{}
+	for _, l := range lines {
+		if l.Kind != "payment" {
+			others = append(others, l)
+			continue
+		}
+		found := false
+		for _, e := range may {
+			for _, c := range e.Changes {
+				if !found && e.Command == "documents.add" && c.Table == "transactions" && c.Added() && !used[c.ID] && b.names[recordRef{c.Table, c.ID}][l.Name] {
+					used[c.ID], found = true, true
+				}
+			}
+		}
+		if !found || l.Amount.IsZero() || l.Day.IsZero() {
+			b.fail("wrong payment of an import", "%s, %s: %+v; gone %s", when, what, l, formatAuditCmds(may))
+		}
+	}
+	return others
 }
 
 func booksUSD(cents int64) *money.Money {

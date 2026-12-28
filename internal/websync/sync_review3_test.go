@@ -1675,13 +1675,19 @@ func TestS5DroppedImportAndPostedBillsCarryRealNames(t *testing.T) {
 		}
 		stB, err := b.syncer.SyncStatus(ctx)
 		b.must("status B", err)
-		foundImport := false
+		foundImport, payments := false, 0
 		if stB.Settled != nil {
 			for _, d := range stB.Settled.Dropped {
 				if d.Kind == "imported" && d.Name == "bank.csv" {
 					foundImport = true
 				}
+				if d.Kind == "payment" && strings.HasPrefix(d.Name, "SHOP bank ") && d.Amount.IsNegative() && !d.Day.IsZero() {
+					payments++
+				}
 			}
+		}
+		if payments != 8 {
+			t.Errorf("%d of the 8 payments of the dropped import are named: %+v", payments, stB.Settled)
 		}
 		if !foundImport {
 			t.Errorf("Settled.Dropped after dropping import = %+v, want {Kind:imported Name:bank.csv}", stB.Settled)

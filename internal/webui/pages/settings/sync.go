@@ -365,8 +365,8 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 	if genericDiffKinds[dc.Kind] {
 		return i18n.T(ctx, "web.settings.sync.differs.kind."+dc.Kind)
 	}
-	if dc.Kind == "transfer" {
-		return i18n.T(ctx, "web.settings.sync.drop.transfer", i18n.Str("amount", design.AmountText(dc.Amount)), i18n.Str("name", dc.Name),
+	if dc.Kind == "transfer" || dc.Kind == "payment" {
+		return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("amount", design.AmountText(dc.Amount)), i18n.Str("name", dc.Name),
 			i18n.Str("day", design.DayAlone(ctx, dc.Day, time.Time{})))
 	}
 	if dc.Kind == "bulk" && dc.Count > 0 {

@@ -414,6 +414,24 @@ func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 	}
 }
 
+// A file that goes names its payments, and not only itself.
+func TestADroppedFileNamesItsPayments(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{ID: "c-file", CombineDrops: []settings.DroppedChange{
+			{Kind: "imported", Name: "bank.csv"},
+			{Kind: "payment", Name: "Tea shop", Amount: money.New(-11_00, "USD"), Day: time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)},
+		}}
+	})
+	s.Find("button", "Choose").Click()
+	s.WaitFor("the payment", has(s, "From the file: Tea shop, −$11 ("))
+	got := i18n.T(inSpanish(t), "web.settings.sync.drop.payment", i18n.Str("amount", "-11 US$"), i18n.Str("name", "Tea shop"), i18n.Str("day", "12 dic"))
+	if got != "Del archivo: Tea shop, -11 US$ (12 dic)" {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
 func inSpanish(t *testing.T) context.Context {
 	t.Helper()
 	texts, err := language.Read("es")

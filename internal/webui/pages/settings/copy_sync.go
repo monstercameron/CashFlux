@@ -141,6 +141,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.drop.updated":             "Changed: {name}",
 		"web.settings.sync.drop.deleted":             "Deleted: {name}",
 		"web.settings.sync.drop.kept-account":        "Did not delete account {name} (still in use)",
+		"web.settings.sync.drop.payment":             "From the file: {name}, {amount} ({day})",
 		"web.settings.sync.drop.transfer":            "Transfer: {amount} to {name} ({day})",
 		"web.settings.sync.drop.undone":              "Undid: {name}",
 		"web.settings.sync.drop.redone":              "Redid: {name}",
