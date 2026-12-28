@@ -62,6 +62,8 @@ type ChangeBatch struct {
 	// TwoDecimals are the units that the sender counts the amounts of Changes in. Version 1 does not say
 	// so and kept every currency with two decimals that it did not know.
 	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+	// Choice says what went when somebody chose this whole copy.
+	Choice *Choice `json:"choice,omitempty"`
 }
 
 // units returns what the amounts of the changed records are counted in.

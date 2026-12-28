@@ -179,3 +179,61 @@ func TestTheOthersHearWhichTalkWentByAChoice(t *testing.T) {
 		})
 	}
 }
+
+// A copy says what went by the choice that made it. So the others hear of a tile that is elsewhere now, and nobody hears
+// that a choice took what the person who chose had removed or moved before.
+func TestTheOthersHearOnlyWhatWentByTheChoice(t *testing.T) {
+	cases := []struct {
+		name         string
+		how          settings.Resolution
+		do           func(*homeRun)
+		talk, layout bool
+	}{
+		{"both moved the tile", settings.ResolveHere, func(r *homeRun) {
+			r.must(0, "moves the tile", homeMovesTile("right"))
+			r.must(1, "moves the tile", homeMovesTile("top"))
+		}, false, true},
+		{"both moved the tile and combine", settings.ResolveCombine, func(r *homeRun) {
+			r.must(0, "moves the tile", homeMovesTile("right"))
+			r.must(1, "moves the tile", homeMovesTile("top"))
+		}, false, true},
+		{"only the others moved it", settings.ResolveHere, func(r *homeRun) {
+			r.must(0, "moves the tile", homeMovesTile("right"))
+		}, false, true},
+		{"only who chose moved it", settings.ResolveHere, func(r *homeRun) {
+			r.must(1, "moves the tile", homeMovesTile("top"))
+		}, false, false},
+		{"removed before the choice", settings.ResolveHere, func(r *homeRun) {
+			r.must(1, "removes the conversation", homeRemovesTalk)
+		}, false, false},
+		{"removed while it went on", settings.ResolveHere, func(r *homeRun) {
+			r.must(0, "asks", homeSays("n0"))
+			r.must(1, "removes the conversation", homeRemovesTalk)
+		}, true, false},
+	}
+	for _, c := range cases {
+		homeStory(t, c.name, 3, func(r *homeRun) {
+			r.choose = func() settings.Resolution { return c.how }
+			r.must(0, "asks", homeSays("m1"))
+			r.must(0, "buys", homeBuy("both", "chk", "USD", "c7", 12_00, r.first))
+			r.must(0, "puts a tile", homeMovesTile("left"))
+			r.meet()
+			r.differs(0, 1)
+			c.do(r)
+			if !r.meet(0, 2, 1) {
+				r.t.Error("nobody was asked")
+			}
+			for _, i := range []int{0, 2} {
+				st, err := r.devs[i].syncer.SyncStatus(r.ctx)
+				r.devs[i].must("status", err)
+				told := fmt.Sprintf("%+v", st.ReplacedNames)
+				if got := strings.Contains(told, "{Kind:conversation Name:Food in March"); got != c.talk {
+					r.t.Errorf("device %c hears of the conversation: %v, want %v: %s", 'a'+i, got, c.talk, told)
+				}
+				if got := strings.Contains(told, "{Kind:layout"); got != c.layout {
+					r.t.Errorf("device %c hears of the tile: %v, want %v: %s", 'a'+i, got, c.layout, told)
+				}
+			}
+		})
+	}
+}

@@ -125,9 +125,23 @@ func messagesByKey(messages []domain.ChatMessage) map[string]domain.ChatMessage 
 // LostTalks returns the names of the conversations in dropped of which kept does not have every message, when one of the two
 // copies was chosen whole. pending are the changes of this device: what it took out of a conversation itself is not lost.
 func LostTalks(dropped, kept store.Dataset, pending []store.RecordChange) ([]string, error) {
+	lost, err := lostTalks(dropped, kept, pending)
+	var out []string
+	for _, t := range lost {
+		out = append(out, t.talk.Title)
+	}
+	return out, err
+}
+
+type lostTalk struct {
+	talk     domain.Conversation
+	messages []domain.ChatMessage // those that are lost
+}
+
+func lostTalks(dropped, kept store.Dataset, pending []store.RecordChange) ([]lostTalk, error) {
 	left := talksByID(kept.Conversations)
 	changes := lastChanges(pending)
-	var out []string
+	var out []lostTalk
 	for _, c := range dropped.Conversations {
 		base, err := talkOf(changes[talkKey(c.ID)].Before)
 		if err != nil {
@@ -140,12 +154,16 @@ func LostTalks(dropped, kept store.Dataset, pending []store.RecordChange) ([]str
 		if k := left[c.ID]; k != nil {
 			there = messagesByKey(k.Messages)
 		}
-		if slices.ContainsFunc(c.Messages, func(m domain.ChatMessage) bool {
+		var lost []domain.ChatMessage
+		for _, m := range c.Messages {
 			_, stays := there[messageKey(m)]
 			_, known := old[messageKey(m)]
-			return !stays && !known
-		}) {
-			out = append(out, c.Title)
+			if !stays && !known {
+				lost = append(lost, m)
+			}
+		}
+		if len(lost) > 0 {
+			out = append(out, lostTalk{talk: c, messages: lost})
 		}
 	}
 	return out, nil

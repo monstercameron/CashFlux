@@ -149,6 +149,7 @@ type OutboxEntry struct {
 	// note it. TwoDecimals goes with it as in a ChangeBatch.
 	Version     int            `json:"v,omitempty"`
 	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+	Choice      *Choice        `json:"choice,omitempty"`
 }
 
 // MatchesScope reports whether the outbox entry belongs to the exact scope.
@@ -171,6 +172,7 @@ func (e OutboxEntry) ToBatch() ChangeBatch {
 		Changes:      e.Changes,
 		SnapshotJSON: e.SnapshotJSON,
 		CreatedAt:    e.QueuedAt,
+		Choice:       e.Choice,
 	}
 }
 

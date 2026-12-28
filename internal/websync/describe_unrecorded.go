@@ -4,7 +4,6 @@ package websync
 
 import (
 	"log/slog"
-	"reflect"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -36,10 +35,10 @@ func unrecordedDrops(how settings.Resolution, kept, dropped store.Dataset, confl
 			waits[c.ID] = true
 		}
 	}
-	if tilesDiffer(dropped, kept, func(id string) bool {
+	if len(syncengine.GoneTiles(dropped, kept, func(id string) bool {
 		both := slices.Contains(conflict.CollidingKeys, syncengine.RecordKey{Table: placementTable, ID: id})
 		return both || waits[id] == (how == settings.ResolveServer)
-	}) {
+	})) > 0 {
 		out = append(out, settings.DroppedChange{Kind: "layout"})
 	}
 	return out, nil
@@ -57,6 +56,23 @@ func lostTalks(dropped, kept store.Dataset, pending []store.RecordChange) ([]set
 	return out, nil
 }
 
+// unrecordedByOthers names the conversations and the places of tiles that this device had and that went by a choice on
+// another one. A copy that says what went is believed. One of an older version says nothing.
+func unrecordedByOthers(before, after store.Dataset, choice *syncengine.Choice, commands []auditlog.Entry) []settings.DroppedChange {
+	if choice == nil {
+		return talksThatWentToo(before, after, commands)
+	}
+	var out []settings.DroppedChange
+	lost := choice.Took(before, after)
+	for _, title := range lost.Talks {
+		out = append(out, settings.DroppedChange{Kind: "conversation", Name: title})
+	}
+	if lost.Tile {
+		out = append(out, settings.DroppedChange{Kind: "layout"})
+	}
+	return out
+}
+
 // talksThatWentToo names the conversations of which a whole copy from another device does not have every message, when
 // commands that were here went with it. Then somebody chose there. With no command gone, a conversation that is not in
 // the copy was removed by a person, and nobody has to be told.
@@ -71,29 +87,15 @@ func talksThatWentToo(before, after store.Dataset, commands []auditlog.Entry) []
 	return talks
 }
 
-// tilesDiffer reports whether a tile of dropped that moved asks for is in another place in kept, or not there.
-func tilesDiffer(dropped, kept store.Dataset, moved func(id string) bool) bool {
-	stays := make(map[string]domain.Placement, len(kept.Placements))
-	for _, p := range kept.Placements {
-		stays[tileKey(p)] = p
-	}
-	return slices.ContainsFunc(dropped.Placements, func(p domain.Placement) bool {
-		return moved(tileKey(p)) && !reflect.DeepEqual(p, stays[tileKey(p)])
-	})
-}
-
-// tileKey is the id under which the place of a tile is stored: two pages can have the same tile.
-func tileKey(p domain.Placement) string { return p.Surface + "/" + p.ID }
-
 // movedTileDrops tells of tiles that both devices moved when both copies are combined, for the place on this device stays.
 func movedTileDrops(conflict []syncengine.RecordKey, pending []store.RecordChange, local, server store.Dataset) []settings.DroppedChange {
 	whole := len(conflict) == 0 && len(pending) == 0
-	if tilesDiffer(server, local, func(id string) bool {
+	if len(syncengine.GoneTiles(server, local, func(id string) bool {
 		if whole {
-			return slices.ContainsFunc(local.Placements, func(p domain.Placement) bool { return tileKey(p) == id })
+			return slices.ContainsFunc(local.Placements, func(p domain.Placement) bool { return syncengine.TileKey(p) == id })
 		}
 		return slices.Contains(conflict, syncengine.RecordKey{Table: placementTable, ID: id})
-	}) {
+	})) > 0 {
 		return []settings.DroppedChange{{Kind: "layout"}}
 	}
 	return nil

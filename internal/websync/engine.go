@@ -622,6 +622,15 @@ type ReplacedSyncCopies interface {
 }
 
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	return l.applySnapshot(snapshotJSON, nil)
+}
+
+// ApplyChosenSnapshot implements syncengine.ChosenDataset.
+func (l localAdapter) ApplyChosenSnapshot(snapshotJSON []byte, choice syncengine.Choice) error {
+	return l.applySnapshot(snapshotJSON, &choice)
+}
+
+func (l localAdapter) applySnapshot(snapshotJSON []byte, choice *syncengine.Choice) error {
 	applyFn := func(base uint64) (uint64, error) {
 		return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
 	}
@@ -660,7 +669,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 			return err
 		}
 		if !resolving && len(beforeRaw) > 0 {
-			names, explained := l.s.arrived(beforeRaw, snapshotJSON)
+			names, explained := l.s.arrived(beforeRaw, snapshotJSON, choice)
 			if len(names) > 0 || (replaced > 0 && !explained) {
 				l.s.mu.Lock()
 				l.s.lastReplaced = max(replaced, len(names))
@@ -693,7 +702,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		return err
 	}
 	if len(localJSON) > 0 {
-		names, explained := l.s.arrived(localJSON, snapshotJSON)
+		names, explained := l.s.arrived(localJSON, snapshotJSON, choice)
 		if len(names) > 0 || (replaced > 0 && !explained) {
 			l.s.mu.Lock()
 			l.s.lastReplaced = max(replaced, len(names))

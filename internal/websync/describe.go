@@ -511,7 +511,7 @@ func firstWords(text string) string {
 }
 
 // arrived notes what a whole household from another device did here, and returns what droppedBySnapshot finds.
-func (s *Sync) arrived(beforeRaw, afterRaw []byte) (dropped []settings.DroppedChange, explainedByNewer bool) {
+func (s *Sync) arrived(beforeRaw, afterRaw []byte, choice *syncengine.Choice) (dropped []settings.DroppedChange, explainedByNewer bool) {
 	before, err := store.Import(beforeRaw)
 	if err != nil {
 		return nil, false
@@ -526,7 +526,7 @@ func (s *Sync) arrived(beforeRaw, afterRaw []byte) (dropped []settings.DroppedCh
 	}
 	news := slices.DeleteFunc(slices.Clone(after.AuditEntries), func(e auditlog.Entry) bool { return known[e.ID] })
 	s.notePaidTwice(append(syncengine.PaidTwiceIn(news, &after), syncengine.SpareTwiceIn(news, &after)...))
-	return droppedBySnapshot(before, after, s.o.Now())
+	return droppedBySnapshot(before, after, choice, s.o.Now())
 }
 
 // notePaidTwice keeps which bills were paid twice until the sync that found them is done.
@@ -549,11 +549,16 @@ func (s *Sync) notePaidTwice(found []syncengine.PaidTwice) {
 // survived under another device's identical entry ID. explainedByNewer is true when nothing was
 // dropped and afterDS contains newer audit entries that explain why records changed (so normal
 // later edits arriving via a snapshot never trigger a false "another choice replaced" warning).
-func droppedBySnapshot(beforeDS, afterDS store.Dataset, now time.Time) (dropped []settings.DroppedChange, explainedByNewer bool) {
+// choice is what the snapshot says about the choice that made it, and nil when it says nothing.
+func droppedBySnapshot(beforeDS, afterDS store.Dataset, choice *syncengine.Choice, now time.Time) (dropped []settings.DroppedChange, explainedByNewer bool) {
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
-	out = append(out, talksThatWentToo(beforeDS, afterDS, missing)...)
+	for _, x := range unrecordedByOthers(beforeDS, afterDS, choice, missing) {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
 	if len(out) > 0 {
 		return out, false
 	}

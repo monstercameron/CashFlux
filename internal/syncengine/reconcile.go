@@ -42,6 +42,8 @@ type ReconcileResult struct {
 	// ApplySnapshotJSON is non-empty when remote changes include a full
 	// snapshot replacement that can be fast-forwarded cleanly.
 	ApplySnapshotJSON json.RawMessage
+	// Choice says what went by the choices that made the whole copies of others, when each of them says so.
+	Choice *Choice
 	// ApplyRecords contains the ordered remote record transitions to replay
 	// live in place (after ApplySnapshotJSON, if any).
 	ApplyRecords []store.RecordChange
@@ -134,7 +136,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	// Fast-forward from the latest remote snapshot if one exists (local is clean).
 	startIdx := 0
 	if lastSnapIdx >= 0 {
-		res.ApplySnapshotJSON = remote[lastSnapIdx].SnapshotJSON
+		res.ApplySnapshotJSON, res.Choice = remote[lastSnapIdx].SnapshotJSON, choiceIn(remote)
 		startIdx = lastSnapIdx + 1
 	}
 

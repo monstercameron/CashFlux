@@ -173,7 +173,7 @@ func TestDroppedBySnapshotIgnoresTimestampOnlyPaidListDiff(t *testing.T) {
 	before := mkDS("pay-local", `{"recurring:r0|2026-12-28":1798374237}`, now)
 	after := mkDS("pay-server", `{"recurring:r0|2026-12-28":1798374238}`, now.Add(time.Second))
 
-	dropped, _ := droppedBySnapshot(before, after, now.Add(2*time.Second))
+	dropped, _ := droppedBySnapshot(before, after, nil, now.Add(2*time.Second))
 	if len(dropped) != 0 {
 		t.Fatalf("timestamp-only paid-list difference falsely reported as dropped: %+v", dropped)
 	}

@@ -88,6 +88,12 @@ type LocalDataset interface {
 	ApplyRemoteSnapshot(snapshotJSON []byte) error
 }
 
+// ChosenDataset is a LocalDataset that tells a person what a choice on another device took.
+type ChosenDataset interface {
+	// ApplyChosenSnapshot is ApplyRemoteSnapshot for a copy that says what went by the choice.
+	ApplyChosenSnapshot(snapshotJSON []byte, choice Choice) error
+}
+
 // StateStore persists per-workspace v2 cursors, the durable outbox, and
 // scope-isolated conflict checkpoints.
 type StateStore interface {
@@ -702,7 +708,8 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 	defer func() { e.resolvingClient = false }()
 	// Keep conflict.PendingChanges on the outbox snapshot so if another device overtakes this
 	// push and forces review, the next conflict still knows what this device had waiting.
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges,
+		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges))
 }
 
 // Preserve the last known pending count when protected sync state cannot be
@@ -953,7 +960,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 				}
 				return 0, e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, pending)
 			}
-			if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, head, headHash, snap.CoversSeq); err != nil {
+			if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, nil, head, headHash, snap.CoversSeq); err != nil {
 				return 0, err
 			}
 			return 0, nil
@@ -1089,7 +1096,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		if len(rec.ApplyRecords) == 0 {
 			serverJSON = rec.ApplySnapshotJSON
 		}
-		if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, head, headHash, cursor.SnapshotSeq); err != nil {
+		if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, rec.Choice, head, headHash, cursor.SnapshotSeq); err != nil {
 			return 0, err
 		}
 		return len(rec.ApplyRecords), nil
@@ -1428,7 +1435,7 @@ func (e *Engine) compareCurrentClient(ctx context.Context, server []byte) ([]byt
 	return local, matches, nil
 }
 
-func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, head int64, headHash string, snapshotSeq int64) error {
+func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, choice *Choice, head int64, headHash string, snapshotSeq int64) error {
 	if store.Newer(serverJSON) {
 		return ErrNewerApp
 	}
@@ -1444,7 +1451,11 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 			return e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, nil)
 		}
 	}
-	if err := e.local.ApplyRemoteSnapshot(serverJSON); err != nil {
+	apply := e.local.ApplyRemoteSnapshot
+	if local, tells := e.local.(ChosenDataset); tells && choice != nil {
+		apply = func(snapshotJSON []byte) error { return local.ApplyChosenSnapshot(snapshotJSON, *choice) }
+	}
+	if err := apply(serverJSON); err != nil {
 		if errors.Is(err, store.ErrNewer) {
 			return ErrNewerApp
 		}
@@ -2037,7 +2048,8 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if !hasUnexplained && !conflict.RequiresReview && cursor.AppliedSeq > 0 {
 		keepPending = mergePendingChanges(conflict.PendingChanges, resolvedPending)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending,
+		keptWhole(localJSON, conflict.ServerJSON, conflict.CollidingKeys, keepPending))
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy
@@ -2398,7 +2410,8 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
 		return summary, fmt.Errorf("apply merged dataset: %w", err)
 	}
-	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges); err != nil {
+	choice := combined(mergedJSON, conflict.ServerJSON, conflict.CollidingKeys, conflict.PendingChanges)
+	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges, choice); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -2412,7 +2425,7 @@ func sameJSONCopy(a, b []byte) bool {
 	return errA == nil && errB == nil && HashBytes(ca) == HashBytes(cb)
 }
 
-func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange) error {
+func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange, choice *Choice) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return err
@@ -2445,6 +2458,7 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 		Kind:            BatchKindSnapshot,
 		SnapshotJSON:    append(json.RawMessage(nil), resolvedJSON...),
 		ResolvedChanges: resolvedChanges,
+		Choice:          choice,
 		Version:         BatchFormatVersion,
 		QueuedAt:        e.cfg.Now(),
 	})
