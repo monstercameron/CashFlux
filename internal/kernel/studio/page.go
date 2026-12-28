@@ -278,6 +278,8 @@ func (s service) Check(ctx context.Context, formula string) (Checked, error) {
 		if v, err = work(formula, book); err == nil {
 			out.Missing = v.Missing
 			out.Value, err = m.value(v, m.shownAs(formula))
+		} else if p := figures.ProblemOf(err); p != nil && p.Reason == figures.NoValue {
+			out.Missing = book.Lacks(p.Name)
 		}
 		if out.Problem, out.Start, out.End = problemOf(err); out.Problem == nil {
 			return out, err

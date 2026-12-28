@@ -169,6 +169,8 @@ func (m *moment) parts(source string, book figures.Book) []FigurePart {
 		if v, err := book.Value(name); err == nil {
 			part.Value, _ = m.value(v, m.shownAs(name))
 			part.Missing = v.Missing
+		} else if with, ok := book.(*figures.Household); ok {
+			part.Missing = with.Lacks(name)
 		}
 		out = append(out, part)
 	}

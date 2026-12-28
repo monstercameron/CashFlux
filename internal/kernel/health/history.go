@@ -37,7 +37,7 @@ func (h *household) remember(page *Page) {
 			continue
 		}
 		for _, part := range parts {
-			h.add("", part.of(then).Missing)
+			h.add("", then.Of(part.key).Missing)
 		}
 		page.History = append(page.History, Reading{Day: then.Day, Points: result.Score})
 	}

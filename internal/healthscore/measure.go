@@ -151,6 +151,13 @@ type Measures struct {
 	Since       time.Time
 }
 
+// Of returns the measure behind a factor, by the key that the factor has in Evaluate.
+func (m Measures) Of(key string) Measure {
+	return map[string]Measure{
+		"savings": m.Kept, "emergency": m.Reserve, "debt": m.Payments, "budget": m.Budgets, "utilization": m.Cards, "nw-trend": m.Worth,
+	}[key]
+}
+
 const (
 	// averageMonths is how many whole months an average month is taken from.
 	averageMonths = 3

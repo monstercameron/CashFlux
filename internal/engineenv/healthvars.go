@@ -13,6 +13,8 @@ package engineenv
 // screen, the dashboard tile, and these variables, so they can never disagree.
 
 import (
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -110,10 +112,34 @@ func addTypical(out map[string]float64, typical cashflow.TypicalMonth, rates cur
 }
 
 // HealthAtoms returns the figures of HealthVarNames, and the measures they come from. A figure that cannot
-// be worked out is not in the map.
+// be worked out is not in the map. As on the Health page, a figure counts without the amounts that have no
+// exchange rate, and HealthMissing names their currencies. An average month is only whole or not known.
 func HealthAtoms(d Data) (map[string]float64, healthscore.Measures) {
-	out := make(map[string]float64, len(HealthVarNames))
-	return out, addHealthVars(out, d)
+	out, measured := make(map[string]float64, len(HealthVarNames)), HealthMeasures(d)
+	fillHealth(out, measured, measured.Inputs(true), d.Rates)
+	return out, measured
+}
+
+// HealthMissing returns the currencies, sorted, that the figures of HealthAtoms leave out because they have no
+// exchange rate, and all of them together for the score. The weights depend on which factors count, so
+// they leave out what the score does.
+func HealthMissing(measured healthscore.Measures) (byName map[string][]string, all []string) {
+	byName = map[string][]string{}
+	factors := healthscore.Evaluate(healthscore.Inputs{}).Factors
+	for _, f := range factors {
+		codes := measured.Of(f.Key).Missing
+		byName[healthFactorVar(f.Key)] = codes
+		all = append(all, codes...)
+	}
+	slices.Sort(all)
+	all = slices.Compact(all)
+	for _, f := range factors {
+		byName[healthFactorVar(f.Key)+"_weight"] = all
+	}
+	byName["health_penalty"] = measured.Kept.Missing
+	byName["health_emergency_months"] = measured.Reserve.Missing
+	byName["health_obligation_pct"] = measured.Payments.Missing
+	return byName, all
 }
 
 // addHealthVars runs the health model over the shared HealthInputs derivation
@@ -121,14 +147,17 @@ func HealthAtoms(d Data) (map[string]float64, healthscore.Measures) {
 // the not-enough-data case), the deficit penalty, and the two raw values. The
 // health_score molecule then reproduces healthscore.Evaluate's headline exactly
 // (guarded by healthscore.TestWeightFormulaIdentity and this package's tests).
-func addHealthVars(out map[string]float64, d Data) healthscore.Measures {
+func addHealthVars(out map[string]float64, d Data) {
+	measured := HealthMeasures(d)
+	fillHealth(out, measured, measured.Inputs(false), d.Rates)
+}
+
+func fillHealth(out map[string]float64, measured healthscore.Measures, in healthscore.Inputs, rates currency.Rates) {
 	for _, name := range HealthVarNames {
 		out[name] = 0
 	}
-	measured := HealthMeasures(d)
-	in := measured.Inputs(false)
 	r := healthscore.Evaluate(in)
-	addTypical(out, measured.Typical, d.Rates)
+	addTypical(out, measured.Typical, rates)
 	for _, f := range r.Factors {
 		name := healthFactorVar(f.Key)
 		out[name] = float64(f.Score)
@@ -152,5 +181,4 @@ func addHealthVars(out map[string]float64, d Data) healthscore.Measures {
 			delete(out, "health_obligation_pct")
 		}
 	}
-	return measured
 }

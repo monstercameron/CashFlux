@@ -41,8 +41,10 @@ var healthNames = func() map[string]bool {
 	return out
 }()
 
-// health returns the figures behind the health score, and the score by the function its own page uses.
-func health(d engineenv.Data) map[string]float64 {
+// health returns the figures behind the health score, and the score by the function its own page uses, from the
+// same measures and with the same currencies left out. So it needs no other rates to try: a household whose
+// only income has no exchange rate has no score, here as there.
+func health(d engineenv.Data) reading {
 	out, measured := engineenv.HealthAtoms(d)
 	if !measured.Typical.Known() {
 		// Without a finished month there is no average one. Nothing is not what it costs.
@@ -50,12 +52,12 @@ func health(d engineenv.Data) map[string]float64 {
 			delete(out, name)
 		}
 	}
-	if in := measured.Inputs(false); len(in.Unavailable) == 0 {
-		if score := healthscore.Evaluate(in); score.Band != healthscore.BandNoData {
-			out[healthScore] = float64(score.Score)
-		}
+	if score := healthscore.Evaluate(measured.Inputs(true)); score.Band != healthscore.BandNoData {
+		out[healthScore] = float64(score.Score)
 	}
-	return out
+	missing, all := engineenv.HealthMissing(measured)
+	missing[healthScore] = all
+	return reading{values: out, missing: missing}
 }
 
 // typical returns the figures of an average month. Without a finished month there is none.

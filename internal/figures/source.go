@@ -201,7 +201,7 @@ func (s *Source) reads(group int, w Window, at func() *versions) reading {
 	case inBalances:
 		return s.balances(w)
 	case inHealth:
-		return s.measure(w, health)
+		return health(s.given(w))
 	case inTypical:
 		return s.measure(w, typical)
 	case inBudgets:
@@ -281,7 +281,7 @@ func (h *Household) take(figures []About, from reading) {
 		if v, ok := h.value(a, from); ok {
 			h.values[a.Name] = v
 		} else {
-			h.Without(a.Name, a.Unit)
+			h.Without(a.Name, a.Unit, from.missing[a.Name]...)
 		}
 	}
 }
@@ -358,12 +358,22 @@ type versions struct {
 	high        map[string]*version
 }
 
+// given returns the records of a window with the rates that the household has.
+func (s *Source) given(w Window) engineenv.Data {
+	d := s.read().plain
+	d.Rates = s.records.Data.Rates
+	return w.of(d)
+}
+
+// of returns the records as they are seen in the window.
+func (w Window) of(d engineenv.Data) engineenv.Data {
+	d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
+	return d
+}
+
 func (s *Source) at(w Window) *versions {
 	from := s.read()
-	in := func(d engineenv.Data) *version {
-		d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
-		return &version{data: d}
-	}
+	in := func(d engineenv.Data) *version { return &version{data: w.of(d)} }
 	out := &versions{plain: in(from.plain)}
 	if len(from.high) > 0 {
 		out.rest, out.high = in(from.rest), make(map[string]*version, len(from.high))
