@@ -16,11 +16,12 @@ func TestADroppedUndoIsNamedAsAnUndo(t *testing.T) {
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
 		entry.Changes = append(entry.Changes, auditlog.RecordChange{Table: "transactions", ID: id, Name: "Rent", Before: "x"})
 	}
-	if got, want := describeDroppedEntry(entry), (settings.DroppedChange{Kind: "undone", Name: "Rent"}); got != want {
+	all := []string{"Rent", "Rent", "Rent", "Rent", "Rent"}
+	if got, want := describeDroppedEntry(entry), (settings.DroppedChange{Kind: "undone", Name: "Rent", Count: 5, Payments: all}); !sameDrop(got, want) {
 		t.Errorf("undo named %+v, want %+v", got, want)
 	}
 	entry.Action = auditlog.ActionRedone
-	if got, want := describeDroppedEntry(entry), (settings.DroppedChange{Kind: "redone", Name: "Rent"}); got != want {
+	if got, want := describeDroppedEntry(entry), (settings.DroppedChange{Kind: "redone", Name: "Rent", Count: 5, Payments: all}); !sameDrop(got, want) {
 		t.Errorf("redo named %+v, want %+v", got, want)
 	}
 }
@@ -33,7 +34,7 @@ func TestADroppedUndoOfASavedValueIsNamedByItsKind(t *testing.T) {
 	undo := change
 	undo.ID, undo.Command, undo.Action, undo.Undoes = "u", "budgets.setLeftoverRule.undo", auditlog.ActionUndone, []string{"c"}
 	want := describeDroppedEntry(change)
-	if got := describeDroppedEntry(undo); got != want || got.Name != "" || got.Kind == "" {
+	if got := describeDroppedEntry(undo); !sameDrop(got, want) || got.Name != "" || got.Kind == "" {
 		t.Errorf("undo named %+v, and the change itself %+v", got, want)
 	}
 }

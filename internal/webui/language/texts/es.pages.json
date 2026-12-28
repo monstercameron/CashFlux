@@ -11538,6 +11538,26 @@
 			"one": "Cambio en lote a {count} elemento",
 			"other": "Cambio en lote a {count} elementos"
 		},
+		"web.settings.sync.drop.payments.added": {
+			"one": "{count} pago añadido: {names}",
+			"other": "{count} pagos añadidos: {names}"
+		},
+		"web.settings.sync.drop.payments.deleted": {
+			"one": "{count} pago eliminado: {names}",
+			"other": "{count} pagos eliminados: {names}"
+		},
+		"web.settings.sync.drop.payments.redone": {
+			"one": "Se rehízo un cambio de {count} pago: {names}",
+			"other": "Se rehízo un cambio de {count} pagos: {names}"
+		},
+		"web.settings.sync.drop.payments.undone": {
+			"one": "Se deshizo un cambio de {count} pago: {names}",
+			"other": "Se deshizo un cambio de {count} pagos: {names}"
+		},
+		"web.settings.sync.drop.payments.updated": {
+			"one": "{count} pago cambiado: {names}",
+			"other": "{count} pagos cambiados: {names}"
+		},
 		"web.settings.sync.replaced": {
 			"one": "La elección de otro dispositivo sustituyó {count} registro. Hay una copia de seguridad en Copias y archivos.",
 			"other": "La elección de otro dispositivo sustituyó {count} registros. Hay una copia de seguridad en Copias y archivos."

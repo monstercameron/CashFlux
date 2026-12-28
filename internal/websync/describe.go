@@ -140,7 +140,7 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 	case allKV && len(e.Undoes) > 0: // a saved value has no name of its own to say that it was undone
 		return settings.DroppedChange{Kind: classifySavedKey(kvKey).record}
 	case len(e.Undoes) > 0:
-		return settings.DroppedChange{Kind: cmp.Or(e.Action, "undone"), Name: name}
+		return namingPayments(settings.DroppedChange{Kind: cmp.Or(e.Action, "undone"), Name: name}, e, datasets...)
 	case e.Command == "recurring.pay":
 		return settings.DroppedChange{Kind: "paid", Name: cmp.Or(findRecurringName(e, datasets...), name)}
 	case e.Command == "recurring.postDue":
@@ -155,6 +155,11 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 		return settings.DroppedChange{Kind: "bulk", Name: name, Count: max(nonKV, len(e.Changes))}
 	case e.Command == "budgets.cover" || e.Command == "budgets.move":
 		return settings.DroppedChange{Kind: "moved", Name: name}
+	}
+	if dc := namingPayments(settings.DroppedChange{Kind: cmp.Or(e.Action, "updated"), Name: name}, e, datasets...); len(dc.Payments) > 0 {
+		return dc
+	}
+	switch {
 	case strings.Contains(strings.ToLower(e.Command), "bulk") || nonKV > 3:
 		return settings.DroppedChange{Kind: "bulk", Name: name, Count: max(nonKV, len(e.Changes))}
 	case allKV && kvKey != "":
@@ -554,12 +559,7 @@ func droppedBySnapshot(beforeDS, afterDS store.Dataset, choice *syncengine.Choic
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
-	for _, x := range unrecordedByOthers(beforeDS, afterDS, choice, missing) {
-		if !slices.Contains(out, x) {
-			out = append(out, x)
-		}
-	}
-	if len(out) > 0 {
+	if out = withDrops(out, unrecordedByOthers(beforeDS, afterDS, choice, missing)); len(out) > 0 {
 		return out, false
 	}
 	beforeIDs := make(map[string]bool, len(beforeDS.AuditEntries))
@@ -723,7 +723,7 @@ func combinePreviewOfStored(stored syncengine.StoredConflict, now time.Time) (co
 
 func sameCombinePreviewState(a, b combinePreviewState) bool {
 	return a.blocked == b.blocked &&
-		slices.Equal(a.drops, b.drops) &&
+		slices.EqualFunc(a.drops, b.drops, sameDrop) &&
 		slices.Equal(a.entryIDs, b.entryIDs)
 }
 
@@ -780,14 +780,9 @@ func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []by
 	if err != nil {
 		slog.Warn("what goes with a choice could not all be named", "error", err)
 	}
-	for _, x := range unrecorded {
-		if !slices.Contains(dropped, x) {
-			dropped = append(dropped, x)
-		}
-	}
 	return &settings.SyncSettled{
 		How:     how,
 		Kept:    len(keptOnly) + len(identicalKeptIDs),
-		Dropped: dropped,
+		Dropped: withDrops(dropped, unrecorded),
 	}
 }

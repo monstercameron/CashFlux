@@ -423,6 +423,9 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 		}
 		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", i18n.Str("name", dc.Name))
 	}
+	if len(dc.Payments) > 1 {
+		return message(ctx, "sync.drop.payments."+dc.Kind, dc.Count, i18n.Str("names", shortList(ctx, dc.Payments)))
+	}
 	switch dc.Kind {
 	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account", "imported", "conversation":
 		if dc.Name != "" {

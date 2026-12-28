@@ -271,6 +271,8 @@ type DroppedChange struct {
 	Name string
 	// Count is how many records a bulk command touched when more than one.
 	Count int
+	// Payments are the names of all payments, oldest first, when one change was about several. Count is how many.
+	Payments []string
 	// Amount and Day are those of a transfer, Kind "transfer", or of a payment that goes with the import named
 	// before it, Kind "payment". The Name of a transfer is the account that got the money.
 	Amount money.Money

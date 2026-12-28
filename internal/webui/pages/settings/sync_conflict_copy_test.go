@@ -475,3 +475,23 @@ func inSpanish(t *testing.T) context.Context {
 	bundle.AddCatalog("es", texts.Catalog())
 	return i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
 }
+
+// Combine both drops changes that were about several payments. All of them are named, the first few by name.
+func TestADroppedChangeToSeveralPaymentsNamesThem(t *testing.T) {
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{ID: "c", CombineDrops: []settings.DroppedChange{
+			{Kind: "updated", Name: "Market", Count: 2, Payments: []string{"Market", "Bakery"}},
+			{Kind: "deleted", Name: "Market", Count: 5, Payments: []string{"Market", "Bakery", "Cinema", "Florist", "Museum"}},
+			{Kind: "undone", Name: "Market", Count: 2, Payments: []string{"Market", "Bakery"}},
+		}}
+	})
+	s.Find("button", "Choose").Click()
+	for _, want := range []string{
+		"Changed 2 payments: Market, Bakery",
+		"Deleted 5 payments: Market, Bakery, Cinema, and 2 more",
+		"Undid a change to 2 payments: Market, Bakery",
+	} {
+		s.WaitFor(want, has(s, want))
+	}
+}

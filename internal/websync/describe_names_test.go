@@ -44,7 +44,7 @@ func TestTheReportCallsALossWhatTheListBeforeCalledIt(t *testing.T) {
 	for _, lost := range []auditlog.Entry{mine, theirs} {
 		before := describeDroppedEntries([]auditlog.Entry{lost}, server, local)
 		after := settledSummaryCombine(syncengine.MergeSummary{Dropped: []auditlog.Entry{lost}}, stored, localJSON, serverJSON).Dropped
-		if !slices.Equal(before, after) {
+		if !slices.EqualFunc(before, after, sameDrop) {
 			t.Errorf("before the choice %+v, after it %+v", before, after)
 		}
 	}
@@ -81,7 +81,7 @@ func TestALostChangeToANamelessRecordIsToldByWhatItBelongsTo(t *testing.T) {
 		"money paid back":                 {added("settlements", "toId", `"m"`), "added", settings.DroppedChange{Kind: "updated", Name: "Robin"}},
 	} {
 		e := auditlog.Entry{ID: what, Action: test.action, EntityType: test.change.Table, EntityID: test.change.ID, Changes: auditlog.Changes{test.change}}
-		if got := describeDroppedEntry(e, ds); got != test.want {
+		if got := describeDroppedEntry(e, ds); !sameDrop(got, test.want) {
 			t.Errorf("%s is told as %+v, want %+v", what, got, test.want)
 		}
 	}
