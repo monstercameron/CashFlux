@@ -251,6 +251,14 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 		problems.Add("received", ProblemNoRate, from.Currency, to.Currency)
 		return transferPlan{}, problems.Err()
 	}
+	if errors.Is(err, money.ErrOverflow) {
+		return transferPlan{}, amountProblem(err)
+	}
+	if errors.Is(err, transfer.ErrAmount) { // the saved rate makes nothing of it, so only the person knows what arrived
+		var problems kernel.Problems
+		problems.Add("received", ProblemNotPositive)
+		return transferPlan{}, problems.Err()
+	}
 	if err != nil {
 		return transferPlan{}, err
 	}

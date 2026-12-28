@@ -128,6 +128,30 @@ func TestTransferBetweenCurrencies(t *testing.T) {
 	}
 }
 
+// Of a cent in dollars nothing is left in a strong currency. The form then asks for what arrived, as it does without a
+// rate, and does not fail.
+func TestATransferThatTheRateMakesNothingOfAsksForWhatArrives(t *testing.T) {
+	f, api := household(t)
+	euro := asset("euro", "Euro", domain.TypeSavings)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(0, "EUR")
+	kerneltest.Seed(t, f, kernel.Accounts, euro)
+	if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 4})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ask := accounts.Transfer{ID: "x", FromAccountID: "checking", ToAccountID: "euro", Amount: usd(1)}
+	_, err := api.PreviewTransfer(t.Context(), ask)
+	if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"received=accounts.problem.notPositive"}) {
+		t.Errorf("problems = %v", got)
+	}
+	arrived := money.New(1, "EUR")
+	ask.Received = &arrived
+	if _, err := api.Transfer(t.Context(), ask); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAPlannedTransferCountsWhatHappensUntilThen(t *testing.T) {
 	f, api := household(t)
 	later := kerneltest.Now.AddDate(0, 0, 10)
