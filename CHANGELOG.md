@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for changed weeks and paydays of budgets, days in bank files, typed days, the amount offered for a found payment, and the direction of money by the balances of a file.
 - Transactions says in one quiet line how many older transactions CashFlux sorted by itself, and lists them.
 - When the bank takes back a payment that is already in your books, the review of the import names it and offers to take it out. Undo brings it back with its bill, its parts and the other side of its transfer.
 - The review of an import says how much comes in and how much goes out.
@@ -140,6 +141,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A day typed with its month, such as "the 15th of april", is in that month. A day that the month does not have, such as "june 31st", is no longer taken for one of another month.
+- A loan's due date after the last confirmed balance stays open until it is paid, on every page and for its taxes. Confirming the balance settles the ones before it, and no longer makes the next one look paid.
 - A repeating cover is not done twice when the weeks and the rhythm of a budget change.
 - "Move money" says again why a cent stays, ticks the budget that gives, and takes nothing from one that is not ticked.
 - "All budgets" counts carried-in money as limits and moves do.

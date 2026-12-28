@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, missing proofs, and which months of a loan are open
+
+Five Lean models were added. The code agreed with four of them at once; the fifth, typed days, found "june 31st" and
+with it "the 15th of april". The costlier faults lie again in front of the formulas: which end a statement has, which
+line of a file came first, which rhythm the days have. The balances of a file cannot say which way its first payment
+went; that is proved now, and the review will ask about that one line.
+
+Pages and booking had two rules for the due dates of a loan after a confirmed balance; `Payments.judge` is the only one
+now. The random test showed that confirming again moved payments, so the account keeps the earlier days. A loan for
+which nobody ever recorded a payment shows nothing as late.
+
 ## 2026-12-28: round 8, Budgets, goals and planning
 
 Planning's own formula for goals is gone: `goalplan.Ahead` is the one source, proved month by month in Lean.
