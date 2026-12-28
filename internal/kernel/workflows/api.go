@@ -46,7 +46,7 @@ type API interface {
 	// period is not moved again in it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// SetOn turns a workflow on or off. A schedule that is turned on again goes on with its next
-	// day; the days while it was off are left out.
+	// day; the days while it was off are left out, and so are the bills that were due then.
 	SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error)
 	// Remove deletes a workflow. What it did stays, and so does the list of its runs. SpareMoneyID is
 	// refused with ProblemElsewhere.
@@ -61,10 +61,12 @@ type API interface {
 	// due. The app calls it when it opens, after recurring.API.PostDue, so that a bill that books
 	// itself counts as well. Calling it again does nothing, also in a second window.
 	//
-	// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
-	// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
-	// done again by itself for that day or that due date; Run still does it. A member who may only
-	// look gets kernel.ErrForbidden.
+	// Days that a schedule missed count as one turn. A workflow that waits for bills runs once for each
+	// due date from the day on which it was made or switched on, however often the app was opened since;
+	// NoticeOften says how often that was. A run that failed is no error: it is among Due.Runs with its
+	// reason, and the workflow waits for its next turn or bill. What somebody undoes is not done again
+	// by itself for that day or that due date; Run still does it. A member who may only look gets
+	// kernel.ErrForbidden.
 	//
 	// It leaves two things to the caller: the question that a run has for the assistant, and
 	// RoundUpID and SpareMoneyID, which accounts carries out.
@@ -347,7 +349,7 @@ type Effect struct {
 	Names map[string]string
 	// Arrives is what the other account gets when it has a different currency.
 	Arrives *money.Money
-	// Count is the number of records updated by the action when reported (e.g. ActionApplyRules).
+	// Count is how many payments ActionApplyRules changed or ActionPostRecurring booked, 0 for any other action.
 	Count int
 }
 
@@ -476,4 +478,7 @@ const (
 	// NoticeNotCompared says that a workflow left out what was added in a currency without an exchange
 	// rate. Its arguments are the name of the workflow and the currency.
 	NoticeNotCompared = "workflows.notice.notCompared"
+	// NoticeOften says that several due dates had come since the app was opened last, so that a workflow that waits for
+	// bills ran more than once. Its arguments are the name of the workflow and how often it ran.
+	NoticeOften = "workflows.notice.often"
 )

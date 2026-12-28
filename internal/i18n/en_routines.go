@@ -18,8 +18,11 @@ var routinesKeys = Catalog{
 	// %s = name of the workflow. The text is the reason that the workflow gives, or this one.
 	"routines.workflow":      "“%s” did not run",
 	"routines.workflow.text": "Look at its last runs under Workflows to see what went wrong.",
-	"routines.debts":         "Some debts were not corrected",
-	"routines.debts.text":    "A copy of your data could not be saved first, so nothing was changed, and the balances of these debts can still be wrong. Free up some space on this device. CashFlux tries again later.",
+	// %s = name of the workflow, %d = how often it ran, 2 at least.
+	"routines.often":      "“%s” ran %d times",
+	"routines.often.text": "It runs once for every bill that comes due, also for those that came while CashFlux was closed. Its last runs are under Workflows.",
+	"routines.debts":      "Some debts were not corrected",
+	"routines.debts.text": "A copy of your data could not be saved first, so nothing was changed, and the balances of these debts can still be wrong. Free up some space on this device. CashFlux tries again later.",
 	// %s = name of the debt.
 	"routines.debt":      "“%s” was not corrected",
 	"routines.debt.text": "Its balance can still be wrong. CashFlux tries again when you open it the next time.",

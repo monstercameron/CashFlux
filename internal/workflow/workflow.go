@@ -47,6 +47,9 @@ type Trigger struct {
 	// Day is the day of the month a schedule keeps when NextRun had to move to the end of a
 	// shorter month: 31 while NextRun is February 28. Zero means the day of NextRun.
 	Day int `json:"day,omitempty"`
+	// Since is the day from which the due dates of bills count for a workflow that waits for them: see Begun. The zero
+	// time means that an earlier version saved it.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // ActionKind is one effect a workflow can perform. The set is write-safe (no

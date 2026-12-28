@@ -148,11 +148,12 @@ func TestABillThatWasTakenBackDoesNotCountAgain(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Recurring, bill("power", day(time.March, 18)))
 	put(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "checking", Date: day(time.March, 18), Payee: "Work", Desc: "Work", Amount: usd(500000)})
 	next := open(t, api)
-	names := map[string]bool{}
+	ran := map[string]int{}
 	for _, run := range next.Runs {
-		names[run.WorkflowID] = true
+		ran[run.WorkflowID]++
 	}
-	if len(next.Runs) != 2 || !names["bill"] || !names["not yet"] {
+	// Each due date is a run of its own: power for both, and rent for the one that waited for the money.
+	if len(next.Runs) != 3 || ran["bill"] != 1 || ran["not yet"] != 2 {
 		t.Errorf("got %+v", next.Runs)
 	}
 }

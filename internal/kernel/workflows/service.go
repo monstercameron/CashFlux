@@ -49,6 +49,7 @@ func (s service) AddPreset(ctx context.Context, preset NewPreset) (kernel.Receip
 // create checks a new workflow, plans its first run and stores it.
 func create(tx *kernel.Tx, w workflow.Workflow, draft OldDraft) error {
 	w.Trigger = fromToday(w.Trigger, tx.Today())
+	w = workflow.Begun(w, workflow.Workflow{}, tx.Today())
 	if err := verify(tx, w, draft); err != nil {
 		return err
 	}
@@ -90,6 +91,7 @@ func (s service) Edit(ctx context.Context, draft OldDraft) (kernel.Receipt, erro
 		}
 		w := draft.workflow(before)
 		w.Trigger = fromToday(w.Trigger, tx.Today())
+		w = workflow.Begun(w, before, tx.Today())
 		if err := verify(tx, w, draft); err != nil {
 			return err
 		}
@@ -107,7 +109,9 @@ func (s service) SetEnabled(ctx context.Context, workflowID string, enabled bool
 		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == enabled {
 			return err
 		}
-		if w.Enabled = enabled; enabled {
+		before := w
+		w.Enabled = enabled
+		if w = workflow.Begun(w, before, tx.Today()); enabled {
 			w.Trigger = fromToday(w.Trigger, tx.Today())
 			if err := verify(tx, w, OldDraft{}); err != nil {
 				return err

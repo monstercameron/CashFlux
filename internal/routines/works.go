@@ -128,12 +128,14 @@ func (r *Routines) everything(ctx context.Context) {
 	}
 }
 
-// tell says what a command could not do and what the person can do about it. A command may have other
-// notices, which are not about that.
+// tell says what a command could not do and what the person can do about it, and how often a workflow ran. A command
+// may have other notices, which are not about that.
 func (r *Routines) tell(ctx context.Context, month string, notice kernel.Notice) {
 	switch notice.Code {
 	case recurring.NoticeNotPosted: // the name and the due date
 		r.say(ctx, id(append([]any{"bill"}, notice.Args...)...), kernel.Notice{Code: "routines.bill"}, kernel.Notice{Code: "routines.bill.text", Args: notice.Args})
+	case workflows.NoticeOften: // the name and how often
+		r.post(ctx, notifications.Info, id(append([]any{"often", r.today()}, notice.Args...)...), kernel.Notice{Code: "routines.often", Args: notice.Args}, kernel.Notice{Code: "routines.often.text"})
 	case budgets.NoticeStandingCover: // the name
 		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), kernel.Notice{Code: "routines.cover"}, kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
 	}

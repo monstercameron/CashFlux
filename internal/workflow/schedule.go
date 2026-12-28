@@ -41,6 +41,21 @@ func (t Trigger) DueOn(today time.Time) bool {
 		!dateutil.CalendarDayUTC(t.NextRun).After(dateutil.DayStart(today))
 }
 
+// Begun returns a workflow that is about to be saved with the day from which the due dates of bills count for it. That is
+// the day on which it was made or switched on, that day included, whenever the app is opened next. before is what was
+// saved so far, or the zero value: one that waited for bills already goes on with the day it has.
+func Begun(w, before Workflow, today time.Time) Workflow {
+	switch waits := func(w Workflow) bool { return w.Enabled && w.Trigger.Kind == TriggerBillDue }; {
+	case !waits(w):
+		w.Trigger.Since = time.Time{}
+	case waits(before):
+		w.Trigger.Since = before.Trigger.Since
+	default:
+		w.Trigger.Since = dateutil.CalendarDayUTC(today)
+	}
+	return w
+}
+
 // PeriodPlaceholder is the part of a transfer's key that stands for the period it happens in.
 const PeriodPlaceholder = "{period}"
 

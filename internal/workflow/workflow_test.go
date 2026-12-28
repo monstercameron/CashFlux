@@ -5,6 +5,7 @@ package workflow
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMatch(t *testing.T) {
@@ -217,5 +218,32 @@ func TestAnAgentRunWithAQuestionValidates(t *testing.T) {
 	})
 	if len(errs) != 0 {
 		t.Fatalf("errors = %v, want none", errs)
+	}
+}
+
+// The due dates of bills count from the day on which a workflow that waits for them was made or switched on.
+func TestBegun(t *testing.T) {
+	today := time.Date(2026, time.March, 9, 18, 0, 0, 0, time.FixedZone("UTC-5", -5*60*60))
+	first, earlier := time.Date(2026, time.March, 9, 0, 0, 0, 0, time.UTC), time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC)
+	flow := func(on bool, kind TriggerKind, since time.Time) Workflow {
+		return Workflow{ID: "w", Enabled: on, Trigger: Trigger{Kind: kind, Since: since}}
+	}
+	for name, tc := range map[string]struct {
+		now, before Workflow
+		want        time.Time
+	}{
+		"new":                       {flow(true, TriggerBillDue, time.Time{}), Workflow{}, first},
+		"new and off":               {flow(false, TriggerBillDue, time.Time{}), Workflow{}, time.Time{}},
+		"a copy with an old day":    {flow(true, TriggerBillDue, earlier), Workflow{}, first},
+		"switched on":               {flow(true, TriggerBillDue, time.Time{}), flow(false, TriggerBillDue, time.Time{}), first},
+		"switched off":              {flow(false, TriggerBillDue, earlier), flow(true, TriggerBillDue, earlier), time.Time{}},
+		"renamed":                   {flow(true, TriggerBillDue, time.Time{}), flow(true, TriggerBillDue, earlier), earlier},
+		"of an earlier version":     {flow(true, TriggerBillDue, time.Time{}), flow(true, TriggerBillDue, time.Time{}), time.Time{}},
+		"with another start before": {flow(true, TriggerBillDue, time.Time{}), flow(true, TriggerScheduled, time.Time{}), first},
+		"with another start now":    {flow(true, TriggerScheduled, earlier), flow(true, TriggerBillDue, earlier), time.Time{}},
+	} {
+		if got := Begun(tc.now, tc.before, today).Trigger.Since; !got.Equal(tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }

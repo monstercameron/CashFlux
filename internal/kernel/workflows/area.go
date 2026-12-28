@@ -430,6 +430,7 @@ func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err := problems.Err(); err != nil {
 			return err
 		}
+		w = workflow.Begun(w, workflow.Workflow{}, tx.Today())
 		// A schedule moves on when it runs, so a second submit is told apart by everything else.
 		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) { w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind} })
 	})
@@ -455,7 +456,7 @@ func (a area) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Workflows, w)
+		return kernel.Put(tx, kernel.Workflows, workflow.Begun(w, before, tx.Today()))
 	})
 }
 
@@ -472,7 +473,9 @@ func (a area) SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, er
 		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == on {
 			return err
 		}
-		if w.Enabled = on; on {
+		before := w
+		w.Enabled = on
+		if w = workflow.Begun(w, before, tx.Today()); on {
 			w.Trigger = fromToday(w.Trigger, tx.Today())
 			d, err := readDesk(tx, tx.Now(), tx.Today())
 			if err != nil {

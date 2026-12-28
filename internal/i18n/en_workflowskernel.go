@@ -61,7 +61,9 @@ func init() {
 		"workflows.problem.errandFailed":     "It didn't work. Try running the workflow again.",
 		"workflows.problem.noAssistant":      "The assistant isn't set up on this device.",
 
-		"workflows.notice.message":     "%s",
+		"workflows.notice.message": "%s",
+		// %s = name of the workflow, %d = how often it ran, 2 at least.
+		"workflows.notice.often":       "“%s” ran %d times, once for every bill that came due.",
 		"workflows.notice.failed":      "The workflow “%s” failed and changed nothing. See its latest run on the Workflows page.",
 		"workflows.notice.notCompared": "The workflow “%s” did not look at what was added in %s, because the exchange rate is missing.",
 
