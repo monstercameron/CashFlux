@@ -290,12 +290,13 @@ func (g *gauge) measureEveryday(view budgeting.ViewInput, missing map[string]boo
 	}
 }
 
-// measureCards: the share of the limits of the cards that is in use.
+// measureCards: the share of the limits of the cards that is in use. A line of credit is no card, as on the
+// Credit page.
 func (g *gauge) measureCards(held []holding) {
 	out, missing := &g.Cards, map[string]bool{}
 	cards := 0
 	for _, h := range held {
-		if accountkind.OfType(h.account.Type) != accountkind.Cards {
+		if h.account.Type != domain.TypeCreditCard {
 			continue
 		}
 		cards++
