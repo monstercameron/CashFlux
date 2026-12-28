@@ -68,6 +68,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Audit rounds look at one page at a time, and stay on it until a whole pass by new agents finds nothing.
 - Workflows opens at once when nothing changed since the last visit.
 - Accounts, To-do, Allocate, Budgets, Bills and Transactions answer a tap while they are still being drawn.
 - Home, Accounts, Budgets, Goals, Debt, Allocate, Planning, the Assistant and the alerts need about half the work they needed this morning in a household with many payments.

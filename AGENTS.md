@@ -97,6 +97,31 @@ four squads, each with a group of pages, and fourteen specialists, each with one
 all 18 do their part, but **never more than five agents run at a time, fixers included** (the owner's laptop crashed when 18 started at
 once): start five, and the next one when a place becomes free, and say which ones are waiting. Never replace the team with a few general agents.
 
+**One page per round (the owner's rule since 28 December 2026).** After round 8 a round is about one page and stays on it until nothing
+is left. Only then the next page begins. The order and the state of every page are in
+[`docs/port/PAGE_ROUNDS.md`](./docs/port/PAGE_ROUNDS.md).
+
+The dimensions of the table below all stay. Five agents carry them for the page of the round, so that all of them can work at once:
+
+| Role | Dimensions | Repairs in |
+|---|---|---|
+| Numbers | The page's squad, 15 and 16: every amount against an own calculation, against every page that shows the same, Undo, currencies, proofs | the kernel and logic packages |
+| Garbage and rights | 18, and of 10 two devices, viewers and members, damaged data | commands, reading and saving |
+| Use | 8, 9 and 14: whole journeys, every link and Back, what stands first, the page against `SPEC.md` and its file in `docs/port/pages` | what the page offers and in which order |
+| Look and language | 5, 6, 7, 12 and 13, in a real browser: phone and desktop, light and dark, keyboard, English and Spanish, nothing jumps | drawing and texts |
+| Code and speed | 17, 11, and of 10 logic and interface apart, tests that cannot fail | tidying without a change of behaviour, last |
+
+1. **Look and repair in one go.** Whoever finds a fault repairs it at once, with a test that fails without it. No list goes from one agent to
+   another, unless the cause lies in the part of another role.
+2. **Again, with new eyes.** When all five are done, five agents who have not worked on this page look at all of it anew. That repeats
+   until a whole pass finds nothing. "Nothing" means no fault of any size; wishes and matters of taste go to a list for the owner.
+3. **Close the page.** Nobody pushes while the full tests, `kernelgate`, proofs, page speed and page races run once on the last commit. All
+   green: the page is closed in `PAGE_ROUNDS.md`, with the commit.
+4. **Stay on the page.** A fault that only another page has is written on the list of that page. The exception is wrong money or lost
+   data: that is repaired at once, wherever it is.
+5. **Closed stays closed.** A page leaves behind the tests that compare its numbers with the other pages. Whoever changes something that a closed
+   page uses runs them, and opens the page again if one fails.
+
 | Agent | Dimension | What it covers |
 |---|---|---|
 | Squad 1 | Daily money | Home, Transactions, Accounts, Bills, To-do, Household |
