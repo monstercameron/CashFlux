@@ -34,6 +34,18 @@ type books struct {
 
 func newBooks(t *testing.T) *books {
 	t.Helper()
+	e := emptyBooks(t)
+	_, err := e.h.Household.AddPerson(e.ctx, household.PersonDraft{ID: "m1", Name: "Alice", Role: domain.RoleOwner})
+	e.ok(err)
+	_ = e.dev.Choose("m1")
+	e.category("c-food", "Food", categories.Spending)
+	e.category("c-pay", "Salary", categories.Income)
+	return e
+}
+
+// emptyBooks are books of nobody yet.
+func emptyBooks(t *testing.T) *books {
+	t.Helper()
 	app, err := appstate.New(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
@@ -42,11 +54,6 @@ func newBooks(t *testing.T) *books {
 	app.SetClock(func() time.Time { return e.now })
 	e.h, err = New(app, Options{Device: e.dev, Settings: device.New(app, device.Options{})})
 	e.ok(err)
-	_, err = e.h.Household.AddPerson(e.ctx, household.PersonDraft{ID: "m1", Name: "Alice", Role: domain.RoleOwner})
-	e.ok(err)
-	_ = e.dev.Choose("m1")
-	e.category("c-food", "Food", categories.Spending)
-	e.category("c-pay", "Salary", categories.Income)
 	return e
 }
 

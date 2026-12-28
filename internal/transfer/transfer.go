@@ -146,6 +146,14 @@ func CanReceive(account domain.Account) bool {
 	return !account.Archived && account.Type != domain.TypeProperty && account.Type != domain.TypeVehicle
 }
 
+// MonthlySweep and MonthlyRoundUp, a "|" and a month as in "2026-04" are the Details.ID of the transfers that a household makes
+// once a month, so that a month is moved once however many devices start. They are the same in every household, so whoever
+// joins two of them has to tell theirs apart (package datasetmerge).
+const (
+	MonthlySweep   = "monthly-sweep"
+	MonthlyRoundUp = "monthly-round-up"
+)
+
 // RowPrefix starts the id of every row that is made here.
 const RowPrefix = "transfer-"
 

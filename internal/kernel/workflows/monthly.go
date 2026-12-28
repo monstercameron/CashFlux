@@ -28,8 +28,8 @@ import (
 // them out when the app starts. Here they are read as workflows. The transactions of a month have ids
 // that follow from the month alone, so whoever comes second finds that the money has moved.
 const (
-	roundUpKey    = "monthly-round-up"
-	spareMoneyKey = "monthly-sweep"
+	roundUpKey    = transfer.MonthlyRoundUp
+	spareMoneyKey = transfer.MonthlySweep
 )
 
 // The texts of the transactions, as Accounts writes them.

@@ -6,6 +6,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,9 +36,9 @@ func TestMergeKeepsBothSidesRecords(t *testing.T) {
 	store := openTestStore(t)
 	migrateTestUsers(t, store, "src", "dst")
 	seedWorkspace(t, store, "src", "ws-src", "New browser",
-		[]byte(`{"transactions":[{"id":"t2","amount":20},{"id":"t3","amount":30}]}`))
+		[]byte(`{"transactions":[{"id":"t2","amount":{"Amount":20,"Currency":"USD"}},{"id":"t3","amount":{"Amount":30,"Currency":"USD"}}]}`))
 	seedWorkspace(t, store, "dst", "ws-dst", "Original",
-		[]byte(`{"transactions":[{"id":"t1","amount":10},{"id":"t2","amount":20}]}`))
+		[]byte(`{"transactions":[{"id":"t1","amount":{"Amount":10,"Currency":"USD"}},{"id":"t2","amount":{"Amount":20,"Currency":"USD"}}]}`))
 	now := time.Now().UTC()
 
 	res, report, err := store.MergeWorkspaceSnapshot("src", "ws-src", "dst", "ws-dst", datasetmerge.PreferTarget, now, false)
@@ -100,9 +101,9 @@ func TestPreviewMergeComputesRatherThanEstimates(t *testing.T) {
 	store := openTestStore(t)
 	migrateTestUsers(t, store, "src", "dst")
 	seedWorkspace(t, store, "src", "ws-src", "Source",
-		[]byte(`{"transactions":[{"id":"t1","amount":11},{"id":"t9","amount":90}]}`))
+		[]byte(`{"transactions":[{"id":"t1","amount":{"Amount":11,"Currency":"USD"}},{"id":"t9","amount":{"Amount":90,"Currency":"USD"}}]}`))
 	seedWorkspace(t, store, "dst", "ws-dst", "Target",
-		[]byte(`{"transactions":[{"id":"t1","amount":10}]}`))
+		[]byte(`{"transactions":[{"id":"t1","amount":{"Amount":10,"Currency":"USD"}}]}`))
 
 	p, err := store.PreviewMerge("src", "ws-src", "dst", "ws-dst", datasetmerge.PreferSource)
 	if err != nil {
@@ -117,8 +118,8 @@ func TestPreviewMergeComputesRatherThanEstimates(t *testing.T) {
 	if p.Merge.TotalAdded != 1 || p.Merge.Conflicts != 1 {
 		t.Errorf("preview = %+v, want 1 added and 1 conflict", p.Merge)
 	}
-	if len(p.Warnings) == 0 {
-		t.Error("a merge with conflicts must warn before it is confirmed")
+	if !strings.Contains(strings.Join(p.Warnings, "\n"), "both are kept") {
+		t.Errorf("the preview does not say what happens to the two: %q", p.Warnings)
 	}
 	// The preview must not have changed anything.
 	snap, _, _ := store.GetSnapshotForUser("dst", "ws-dst")

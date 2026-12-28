@@ -63,16 +63,16 @@ func (s *Store) previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targ
 	out.Merge = &report
 	if report.Conflicts > 0 {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"%d record(s) exist on both sides with different content; the %q policy decides each one",
-			report.Conflicts, string(report.Policy)))
+			"%d record(s) of the source have an id that something else has in the target; both are kept, and those of the source get a new id",
+			report.Conflicts))
 	}
 	if len(report.KeptFromTarget) > 0 {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"settings and app state are NOT merged — the target keeps its own (%s)", strings.Join(report.KeptFromTarget, ", ")))
+			"settings, preferences and saved views are NOT merged — the target keeps its own (%s)", strings.Join(report.KeptFromTarget, ", ")))
 	}
 	for _, name := range report.UnmergeableCollections {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"%q could not be matched record by record, so the target's copy is kept whole", name))
+			"this version does not know %q, so what the source has there is not merged", name))
 	}
 	return out, nil
 }

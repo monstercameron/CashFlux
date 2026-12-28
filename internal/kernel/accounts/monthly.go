@@ -48,7 +48,7 @@ type automation struct {
 
 func (s service) RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error) {
 	return s.runMonthly(ctx, "accounts.monthly-sweep", func(p prefs.Prefs) automation {
-		return automation{id: "monthly-sweep", field: sweepMonth, description: description, enabled: p.SweepEnabled,
+		return automation{id: transfer.MonthlySweep, field: sweepMonth, description: description, enabled: p.SweepEnabled,
 			from: p.SweepFromAccountID, to: p.SweepToAccountID, last: p.SweepLastPeriod,
 			amount: func(_ *kernel.Tx, h holdings, from domain.Account, _ time.Time) (int64, bool, error) {
 				if !transfer.CanSend(from) {
@@ -71,7 +71,7 @@ func (s service) RunMonthlySweep(ctx context.Context, description string) (Autom
 
 func (s service) RunMonthlyRoundUp(ctx context.Context, description string) (AutomaticMove, error) {
 	return s.runMonthly(ctx, "accounts.monthly-round-up", func(p prefs.Prefs) automation {
-		return automation{id: "monthly-round-up", field: roundUpMonth, description: description, enabled: p.RoundUpEnabled,
+		return automation{id: transfer.MonthlyRoundUp, field: roundUpMonth, description: description, enabled: p.RoundUpEnabled,
 			from: p.RoundUpFromAccountID, to: p.RoundUpToAccountID, last: p.RoundUpLastPeriod,
 			amount: func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) (int64, bool, error) {
 				if on, err := rounding.On(tx); err != nil || on.Rests() {

@@ -17,6 +17,7 @@ const NoValues
 const ProblemUndo
 const SettingsTable
 const TooOld
+const TransferGroups
 func (a Actor) Refusal() error
 func (c Collection[T]) ID(value T) string
 func (c Collection[T]) Table() string
@@ -85,6 +86,7 @@ func Describe(changes []Change) auditlog.Changes
 func EachRef[T any](r Reader, c Collection[T], fn func(*T) error) error
 func Each[T any](r Reader, c Collection[T], fn func(T) error) error
 func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err error)
+func Follow(fields []Pointer, record any, become func(table, id string) string)
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
 func HeirKey(personID string) string
@@ -92,6 +94,7 @@ func InHistory(table, id string) bool
 func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepsNames(table, name string) bool
+func KindTable(word string) string
 func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func Names(r Reader, space Keyspace) ([]string, error)
@@ -103,6 +106,8 @@ func NewSummer(r Reader) (*Summer, error)
 func NewSummerIn(rates currency.Rates) *Summer
 func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
 func Passed(space Keyspace, name, raw, table, from, to string) (string, error)
+func Pointers(table string) []Pointer
+func PointersIn(line string) []Pointer
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
@@ -316,6 +321,15 @@ type Observer interface {
 Committed(ctx context.Context, receipt Receipt)
 }
 type Obstacle string
+type Pointer struct {
+// Path leads to the field through objects and lists. A "*" stands for any depth.
+Path[]string
+// To is the table of what it names. When that depends on the record, By is the field beside it that says so, in
+// the words of kindTables.
+To, Bystring
+// Names says that the ids are the names of the fields of an object, and not values.
+Namesbool
+}
 type Problem struct {
 Fieldstring
 Codestring
