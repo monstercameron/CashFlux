@@ -127,19 +127,21 @@ type numberField struct {
 	unit   rx.Getter[string]
 	suffix kit.Text
 	unseen bool
-	// ofAccount empties the field when the unit changes. emptied then says why, until something is typed.
+	// ofAccount empties the field when the unit changes.
 	ofAccount bool
-	emptied   *rx.Signal[kit.Text]
+	// wrong is what the field says about its text by itself, until something is typed or the unit changes: why
+	// the number cannot be read, or why the field is empty again.
+	wrong *rx.Signal[kit.Text]
 }
 
 func (n numberField) complete() widgets.Field {
 	field, reread := n.Field, func(context.Context, widgets.FieldBinding) {}
-	n.emptied = rx.NewEqual(kit.Text{}, nil)
+	n.wrong = rx.NewEqual(kit.Text{}, nil)
 	switch {
 	case n.unit != nil && n.ofAccount:
 		reread = n.emptyWith(n.unit)
 	case n.unit != nil:
-		reread = rereadWith(n.unit) // from now on, not only while the field is on screen
+		reread = n.rereadWith(n.unit) // from now on, not only while the field is on screen
 	}
 	field.Validate = func(text string, values func(string) string) kit.Text {
 		if _, wrong := n.tidy(text); !wrong.Zero() || n.Validate == nil {
@@ -164,7 +166,6 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 	if isReading(ctx) {
 		return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
 	}
-	wrong := rx.NewEqual(kit.Text{}, nil)
 	common, label := controlOf(b), b.Label
 	if n.unseen {
 		common.AriaLabel, label = label, kit.Text{}
@@ -172,12 +173,12 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 	return kit.TextField(ctx, kit.TextFieldOpts{
 		Common: common, Label: label, Placeholder: n.Placeholder, Required: n.Required,
 		Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
-		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() || !n.emptied.Get(t).Zero() },
-		Error:   kit.Fn(func(t *rx.Track) string { return n.shownError(ctx, t, b, wrong).Getter(ctx)(t) }),
-		OnInput: func(text string) { wrong.Set(kit.Text{}); n.emptied.Set(kit.Text{}); b.Set(text) },
+		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !n.wrong.Get(t).Zero() },
+		Error:   kit.Fn(func(t *rx.Track) string { return n.shownError(ctx, t, b).Getter(ctx)(t) }),
+		OnInput: func(text string) { n.wrong.Set(kit.Text{}); b.Set(text) },
 		OnChange: func(text string) {
 			tidied, why := n.tidy(text)
-			if wrong.Set(why); why.Zero() {
+			if n.wrong.Set(why); why.Zero() {
 				b.Set(tidied)
 			}
 		},
@@ -185,11 +186,8 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 }
 
 // shownError hides the internal errUnread sentinel behind the field's localized message.
-func (n numberField) shownError(ctx context.Context, t *rx.Track, b widgets.FieldBinding, wrong *rx.Signal[kit.Text]) kit.Text {
-	if w := wrong.Get(t); !w.Zero() {
-		return w
-	}
-	if why := n.emptied.Get(t); !why.Zero() {
+func (n numberField) shownError(ctx context.Context, t *rx.Track, b widgets.FieldBinding) kit.Text {
+	if why := n.wrong.Get(t); !why.Zero() {
 		return why
 	}
 	errText := b.Error(t)
@@ -208,7 +206,7 @@ func (n numberField) shownError(ctx context.Context, t *rx.Track, b widgets.Fiel
 // rereadWith reads a field again when its unit changes, because "12.50" is an amount in dollars but
 // not in yen. Zeros after the point go, so that changing the currency of $20.00 just works. The
 // unit may also change while the field is not on screen.
-func rereadWith(unit rx.Getter[string]) func(context.Context, widgets.FieldBinding) {
+func (n numberField) rereadWith(unit rx.Getter[string]) func(context.Context, widgets.FieldBinding) {
 	before := unit(rx.Untracked())
 	return func(ctx context.Context, b widgets.FieldBinding) {
 		rx.WatchSync(ctx, func(t *rx.Track) {
@@ -221,6 +219,7 @@ func rereadWith(unit rx.Getter[string]) func(context.Context, widgets.FieldBindi
 			if whole, fraction, _ := strings.Cut(text, "."); strings.Trim(fraction, "0") == "" {
 				text = whole
 			}
+			n.wrong.Set(kit.Text{})
 			b.Set(text)
 		})
 	}
@@ -241,7 +240,7 @@ func (n numberField) emptyWith(unit rx.Getter[string]) func(context.Context, wid
 				return
 			}
 			b.Set("")
-			n.emptied.Set(kit.Msg("web.form.otherMoney", i18n.Str("currency", after)))
+			n.wrong.Set(kit.Msg("web.form.otherMoney", i18n.Str("currency", after)))
 		})
 	}
 }

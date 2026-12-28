@@ -197,6 +197,20 @@ func TestAmountFollowsItsCurrency(t *testing.T) {
 	s.Fill("Amount", "13")
 	s.Press("button", "Save")
 	s.WaitFor("the form to close", store.done)
+	store = &saver{}
+	s = edit(t, store, record{Currency: "JPY"})
+	s.Fill("Amount", "12.50")
+	s.Field("Amount").Change("12.50") // the field is left
+	s.WaitFor("what is wrong with it in yen", func() bool { return strings.Contains(s.Text(), "Use a whole number") })
+	s.Fill("Currency", "USD")
+	if strings.Contains(s.Text(), "Use a whole number") {
+		t.Error("an amount that is right in dollars keeps the error it had in yen")
+	}
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Amount; *got != money.New(1250, "USD") {
+		t.Errorf("$12.50 became %v", got)
+	}
 }
 
 // An amount that was typed for one account is not one of the same number in the money of another account.
@@ -206,7 +220,7 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 		Amount  *money.Money
 	}
 	var saved []entry
-	codes := map[string]string{"checking": "USD", "savings": "USD", "berlin": "EUR"}
+	codes := map[string]string{"checking": "USD", "savings": "USD", "berlin": "EUR", "tokyo": "JPY"}
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[entry]{
 			Close: func() {}, Save: func(_ context.Context, e entry) (kernel.Receipt, error) {
@@ -222,7 +236,7 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 			},
 		})
 	})
-	const why = "This account keeps its money in €."
+	const why, whole = "This account keeps its money in €.", "Use a whole number"
 	s.Fill("Account", "checking")
 	s.Fill("Amount", "57.01")
 	s.Fill("Account", "savings")
@@ -234,6 +248,12 @@ func TestAnAmountIsNotRelabelledForAnotherAccount(t *testing.T) {
 	if got := s.Field("Amount").Value(); got != "" {
 		t.Errorf("$57.01 became €%s", got)
 	}
+	s.Fill("Account", "tokyo")
+	s.Fill("Amount", "10.50")
+	s.Field("Amount").Change("10.50") // the field is left
+	s.WaitFor("what is wrong with it in yen", func() bool { return strings.Contains(s.Text(), whole) })
+	s.Fill("Account", "berlin")
+	s.WaitFor("the reason instead", func() bool { return strings.Contains(s.Text(), why) && !strings.Contains(s.Text(), whole) })
 	s.Press("button", "Submit")
 	s.Fill("Amount", "52.60")
 	if strings.Contains(s.Text(), why) {
