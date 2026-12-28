@@ -4,6 +4,7 @@ package billmatch
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -39,7 +40,31 @@ const earliestDays = 31
 // the app or is from before the bill was kept, a payment that comes after it can be the one for it, and is left
 // to a person. A payment that fits two bills is left as well. today bounds the payments: one that is planned
 // for a later day pays nothing yet unless it is close to its due date.
+//
+// A payment that has found its occurrence can leave no doubt about another one, so Assign looks until it finds
+// nothing more. Another call with what it returned would add nothing.
 func Assign(occs []Occurrence, txns []Txn, alreadyMatched map[string]string, today time.Time) []Match {
+	matched := make(map[string]string, len(alreadyMatched))
+	maps.Copy(matched, alreadyMatched)
+	var out []Match
+	for {
+		found := look(occs, txns, matched, today)
+		if len(found) == 0 {
+			break
+		}
+		for _, m := range found {
+			matched[Key(m.RecurringID, m.DueDate)] = m.TxnID
+		}
+		out = append(out, found...)
+	}
+	slices.SortStableFunc(out, func(a, b Match) int {
+		return cmp.Or(a.DueDate.Compare(b.DueDate), cmp.Compare(a.RecurringID, b.RecurringID))
+	})
+	return out
+}
+
+// look goes over the payments once for Assign.
+func look(occs []Occurrence, txns []Txn, alreadyMatched map[string]string, today time.Time) []Match {
 	near := make([]Occurrence, 0, len(occs))
 	for _, o := range occs {
 		if o.State != Booked {
@@ -75,9 +100,6 @@ func Assign(occs []Occurrence, txns []Txn, alreadyMatched map[string]string, tod
 		paid[Key(o.RecurringID, o.DueDate)] = true
 		out = append(out, pair(o, t))
 	}
-	slices.SortStableFunc(out, func(a, b Match) int {
-		return cmp.Or(a.DueDate.Compare(b.DueDate), cmp.Compare(a.RecurringID, b.RecurringID))
-	})
 	return out
 }
 
