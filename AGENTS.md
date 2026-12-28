@@ -92,9 +92,9 @@ release commit stays a release condition. Never weaken, skip or work around a ga
 
 ## Audit rounds: the agents and their dimensions
 
-A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 17 agents below**:
-four squads, each with a group of pages, and thirteen specialists, each with one dimension across every page. "Start a round" means
-start all 17, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
+A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 18 agents below**:
+four squads, each with a group of pages, and fourteen specialists, each with one dimension across every page. "Start a round" means
+start all 18, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
 say which ones are waiting. Never replace the team with a few general agents.
 
 | Agent | Dimension | What it covers |
@@ -116,6 +116,7 @@ say which ones are waiting. Never replace the team with a few general agents.
 | Specialist 15 | Existing proofs | Are the Lean and TLA+ proofs true, useful and tied to the function that the page calls |
 | Specialist 16 | Missing proofs | Which amount, rate, share, date or order on a page has no Lean proof |
 | Specialist 17 | Code of magazine quality | Every package of the new app read as if it were going to print (see below) |
+| Specialist 18 | Garbage in | Wrong, extreme and hostile input at every place that takes any: is it refused, and is everything as it was before (see below) |
 
 **Code of magazine quality (Specialist 17).** The owner's bar: a page of this code could be printed in a magazine as an example of
 good Go. The specialist reads whole packages, not only what changed, and asks of each:
@@ -130,6 +131,27 @@ good Go. The specialist reads whole packages, not only what changed, and asks of
 
 Its fixes change no behaviour: tests stay as they are and pass before and after, one package at a time, and never a package that a
 fixer is working on. What it finds wrong on the way goes to the squad of that page.
+
+**Garbage in (Specialist 18).** Its job is to break the app. It goes through a list of every place that takes something from outside and
+reports which ones it tried with what, so that the next round sees what is left:
+
+- **Fields:** nothing, spaces, zero, minus, "1,5" beside "1.5", "1e9", "$$5", more decimals than the currency has, the largest amount and
+  one more, letters for numbers, 31 February, the years 0001 and 9999, a thousand and a million letters, emoji, text from right to left,
+  invisible characters, HTML, script and formulas (`=1+1` in a CSV that somebody opens in a spreadsheet).
+- **Files:** empty, cut off, the wrong kind under the right name, wrong encoding, a million lines, repeated or missing columns, backups
+  and workbooks changed by hand, from a newer version, or with a record that names one that is not there.
+- **Addresses, stored values and messages:** unknown IDs and filters in a link, changed or damaged storage, answers of the bank, the AI
+  service and the sync server that are late, twice, incomplete or made up.
+- **Order:** pressing twice, saving while it saves, Undo in the middle, closing the page halfway, two windows, a full disk, no network,
+  the clock turned back, a day with 23 hours.
+- **Commands without the page:** every command of `internal/kernel` directly with values that no form would send. A check that only the
+  form makes is a fault.
+
+What is right is always the same: the app refuses it with a sentence that says what to do, or accepts it and shows exactly what it
+stored; it never crashes, hangs, guesses or changes the value silently, and after a refusal the whole store is as it was before. Every
+fault becomes a test, and readers of text and files get a Go fuzz test whose finds are kept as cases. It works only on its own local
+copy and its own local server, never on the live site or somebody else's service. A hole in security goes to the coordinator and not
+into a public issue.
 
 **Business logic and interface code never mix.** This binds every agent, not only Specialists 10 and 17. What an amount, a date, a
 state, an order, a right or a warning *is* is decided in `internal/kernel` or a plain logic package and tested there without a page. A
