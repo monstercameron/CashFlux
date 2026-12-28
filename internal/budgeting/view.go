@@ -3,19 +3,16 @@
 package budgeting
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/periodage"
 )
 
 // ViewPeriod holds the resolved dates shared by all steps of a budget view.
@@ -181,212 +178,6 @@ func (v *ViewBudget) fail(operation string, err error) {
 	v.Status.State = StateUnavailable
 	v.issue(operation, v.Error)
 	v.Status.Issues = DeduplicateViewIssues(v.Issues)
-}
-
-// EvaluateViewBudget resolves carry, boosts, spending, smoothing, commitments and prior-period figures.
-// The stored budget is never modified; Status.Limit carries the effective cap
-// while Status.Budget retains the standing plan for editing and annual totals.
-func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
-	var ledger NettedLedger
-	if in.Ledger != nil {
-		ledger = *in.Ledger
-	} else {
-		ledger = NewNettedLedger(in.Transactions)
-	}
-	ledger = WithAccountOwners(ledger, in.Accounts)
-	in.Ledger = &ledger
-	in.Transactions = ledger
-	b = b.WithBaseCurrency(in.Base)
-	p := in.Period
-	p.Now = dateutil.WallClockUTC(p.Now)
-	in.Period = p
-	start, end := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
-	calendar := periodStatus(start, end, p.Now, periodage.Of(start, end, p.Now).Early())
-	v := ViewBudget{Budget: b, Start: start, End: end, PeriodStatus: calendar, Status: Status{Budget: b, Start: start, End: end, Base: b.Limit, Limit: b.Limit, PeriodStatus: calendar}, Covers: categorytree.DescendantsOfAll(in.Categories, b.TrackedCategoryIDs())}
-	v.Covered = !b.CoveredAt.IsZero() && !b.CoveredAt.Before(start) && b.CoveredAt.Before(end)
-	eval := v.effectiveBudget(in)
-	if v.Error != nil {
-		return v
-	}
-	if _, err := in.Rates.Convert(eval.Limit, in.Base); err != nil {
-		v.fail("convert budget limit", err)
-		return v
-	}
-	// Spent and the observed pace count what is posted through today (#144). A payment dated after today is not
-	// spent yet, so it has not paid its bill either: until its day the bill is still to be paid.
-	spendStart, active := ActiveRange(b, start, end)
-	spendEnd := CountedUntil(start, end, p.Now)
-	// All current-period checks only read transactions in [spendStart, spendEnd).
-	var periodTxns []domain.Transaction
-	if active {
-		periodTxns = in.periodTxns(start, end)
-		if spendStart.After(start) {
-			periodTxns = transactionsInPeriod(periodTxns, spendStart, end)
-		}
-	}
-	periodLedger := NettedLedger(periodTxns)
-	st, err := evaluateWith(eval, periodLedger, spendStart, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
-	if err != nil {
-		v.fail("evaluate budget", err)
-		return v
-	}
-	st.Start, st.End = start, end
-	smoothingBudget := b
-	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, in.Rates)
-	if err != nil {
-		v.fail("calculate smoothed budget spend", err)
-		return v
-	}
-	if offset > 0 {
-		st, err = ApplySmoothingOffsetChecked(st, offset, DefaultNearThreshold)
-		if err != nil {
-			v.fail("offset smoothed budget spend", err)
-			return v
-		}
-	}
-	st.Base = v.Status.Base
-	v.Status, v.Valid, v.LandingItems = st, true, items
-	// Preserve the standing configuration for editing and annual planning; the
-	// evaluated cap lives only in Status.Limit.
-	v.Status.Budget = b
-	commitBudget := b
-	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	if !b.IsSaving() && !b.TrackingOnly {
-		ended := !p.Now.IsZero() && !p.Now.Before(end)
-		switch {
-		case !active:
-			cur := st.Remaining.Currency
-			v.Committed = CommittedResult{Required: money.Zero(cur), PaidByTransfer: money.Zero(cur), Committed: money.Zero(cur), Free: st.Remaining}
-			v.FreeAfterCommitted = st.Remaining
-		case ended:
-			// An ended period has no bills still to come, only what was already paid by transfer and what
-			// it put aside for later ones.
-			var paid money.Money
-			var transferItems []CommittedItem
-			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.known(), spendStart, end, st.Remaining.Currency, in.Rates)
-			var later money.Money
-			if err == nil {
-				later, err = SetAsideForLater(commitBudget, in.Recurring, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
-			}
-			if err == nil {
-				var free money.Money
-				if free, err = PeriodLeft(st.Remaining, paid); err == nil {
-					free, err = free.Sub(later)
-				}
-				if err == nil {
-					cur := st.Remaining.Currency
-					v.Committed = CommittedResult{
-						Required:            money.Zero(cur),
-						PaidByTransfer:      paid,
-						PaidByTransferItems: transferItems,
-						SetAside:            later,
-						Committed:           money.Zero(cur),
-						Free:                free,
-					}
-					v.FreeAfterCommitted = free
-				}
-			}
-		default:
-			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.known(), st.Remaining, spendStart, end, in.Rates, in.StillDue)
-			if err == nil {
-				var afterTransfer money.Money
-				afterTransfer, err = PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
-				if err == nil {
-					v.FreeAfterCommitted, err = afterTransfer.Sub(v.Committed.Required)
-				}
-			}
-		}
-		if noRate := (*NoRateError)(nil); errors.As(err, &noRate) {
-			v.fail("calculate committed budget", err)
-			return v
-		}
-		if err != nil {
-			v.CommitmentError = &BudgetEvaluationError{BudgetID: b.ID, Operation: "calculate committed budget", Err: err}
-			v.issue(v.CommitmentError.Operation, v.CommitmentError)
-			v.FreeAfterCommitted = money.Money{}
-		}
-	}
-	v.Early = periodage.Of(spendStart, end, p.Now).Early()
-	v.PeriodStatus = periodStatus(start, end, p.Now, v.Early)
-	if v.PeriodStatus != PeriodEarly {
-		v.Early = false
-	}
-	if in.ShowPrior || v.Early {
-		v.previousPeriod(in)
-	}
-	postedRecurring := money.Zero(st.Spent.Currency)
-	var matchErr error
-	days := 0
-	if !b.IsSaving() && !b.TrackingOnly && active {
-		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, spendStart, end, st.Spent.Currency, in.Rates)
-		if matchErr == nil {
-			days, matchErr = SpendingDays(commitBudget, in.Recurring, periodTxns, spendStart, spendEnd, in.Rates)
-		}
-		if matchErr != nil {
-			v.issue("match posted recurring spending", matchErr)
-		}
-	}
-	scheduledRecurring := v.Committed.Required
-	if scheduledRecurring.Currency == "" {
-		scheduledRecurring = money.Zero(st.Spent.Currency)
-	}
-	var pacePrepErr error
-	if !b.IsSaving() && !b.TrackingOnly && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
-		scheduledRecurring, pacePrepErr = scheduledRecurring.Add(v.Committed.PaidByTransfer)
-	}
-	var pace Pace
-	switch {
-	case b.TrackingOnly:
-		// Tracking-only budgets have no cap, so they have no pace projection or overage.
-	case matchErr != nil:
-		pace = Pace{Error: matchErr}
-	case v.CommitmentError != nil:
-		pace = Pace{Error: v.CommitmentError}
-	case pacePrepErr != nil:
-		pace = Pace{Error: pacePrepErr}
-	default:
-		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, days, spendStart, end, p.Now)
-	}
-	v.Projection = pace
-	if pace.Error != nil {
-		v.issue("project budget pace", pace.Error)
-	}
-	if !b.IsSaving() && !b.TrackingOnly && !pace.PeriodEnded && !pace.OnTrack && pace.Elapsed > 0 && pace.Elapsed < 1 && st.State != StateOver {
-		v.PaceOver = pace.OverBy
-	}
-	remainingForDaily := st.Remaining.Amount
-	if !b.IsSaving() && v.CommitmentError == nil {
-		afterTransfer, subErr := PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
-		if subErr != nil {
-			v.issue("calculate remaining budget per day", subErr)
-			remainingForDaily = 0
-		} else {
-			remainingForDaily = afterTransfer.Amount
-		}
-	}
-	if remainingForDaily > 0 {
-		from := p.Now
-		if from.Before(spendStart) {
-			from = spendStart // a period that has not begun is spread over its active days
-		}
-		left := int((end.Sub(from) + 23*time.Hour) / (24 * time.Hour))
-		if left > 0 {
-			v.RestPerDay, err = money.MulDiv(remainingForDaily, 1, int64(left), money.RoundTowardZero)
-			if err != nil {
-				v.issue("calculate remaining budget per day", err)
-			}
-		}
-	}
-	v.Status.CommitmentError = v.CommitmentError
-	v.Status.FreeAfterCommitted = v.FreeAfterCommitted
-	v.Status.PeriodStatus = v.PeriodStatus
-	v.Status.Projection = v.Projection
-	v.Status.Committed = v.Committed
-	v.Status.Rollover = v.Rollover
-	v.Issues = DeduplicateViewIssues(v.Issues)
-	v.Status.Issues = v.Issues
-	return v
 }
 
 // PostedRecurring adds up what posted transactions paid for the recurring charges a budget tracks, from
