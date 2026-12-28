@@ -175,16 +175,21 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	return c, nil
 }
 
+// movedOn is from how many months before this one a due date can have been moved to a day that is to come.
+const movedOn = 3
+
 // due fills in what is to be paid next. A balance that is not known may still be owed.
 func (c *card) due(debts *kernelread.Debts) error {
 	if c.account.DueDayOfMonth <= 0 {
 		return nil
 	}
-	next := bills.NextDue(c.account.DueDayOfMonth, dateutil.MonthStart(debts.Today))
+	month := dateutil.MonthStart(debts.Today)
+	next := bills.NextDue(c.account.DueDayOfMonth, dateutil.AddMonths(month, -movedOn))
 	var day time.Time
 	var left money.Money
 	done := true
-	// The next one that is still to come, or that a bill of this month has open.
+	// The next one that is still to come, or that a bill of this month has open. One of an earlier month can be to come as
+	// well, when somebody moved it.
 	for ; ; next = bills.NextDue(c.account.DueDayOfMonth, next.AddDate(0, 0, 1)) {
 		var kept bool
 		var err error
@@ -195,7 +200,7 @@ func (c *card) due(debts *kernelread.Debts) error {
 			return err
 		}
 		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
-		if !day.Before(debts.Today) || kept && !done {
+		if toCome := !day.Before(debts.Today); next.Before(month) && toCome && !done || !next.Before(month) && (toCome || kept && !done) {
 			break
 		}
 	}

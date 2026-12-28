@@ -135,6 +135,24 @@ func TestCreditNamesTheHalfThatIsOpen(t *testing.T) {
 	}
 }
 
+// The bill of a card was due on March 28 and is moved to April 15. In April that is the next payment, with $50.00 left, as on
+// Bills and Loans. Credit named April 28.
+func TestCreditNamesADueDateThatWasMovedToTheNextMonth(t *testing.T) {
+	card := carLoan("car", 2_000_00, 50_00, 18, 28)
+	card.Type, card.CreditLimit = domain.TypeCreditCard, dollars(5_000_00)
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), card}, Recurring: []domain.Recurring{monthlyBill("a", 50_00, onDay(2026, 3, 28))}})
+	_, err := c.h.Recurring.Move(t.Context(), "a", onDay(2026, 3, 28), onDay(2026, 4, 15))
+	c.must(err)
+	for day, due := range map[int]int{1: 15, 15: 15, 16: 28} {
+		c.on(onDay(2026, 4, day))
+		page, err := c.h.Credit.Page(t.Context(), credit.View{})
+		c.must(err)
+		if got := page.Cards[0]; got.DuePaid || !got.Due.Equal(onDay(2026, 4, due)) || got.DueLeast == nil || *got.DueLeast != dollars(50_00) {
+			t.Errorf("on April %d: Credit has %s, paid %v, %v; want April %d with $50.00", day, got.Due.Format("01-02"), got.DuePaid, got.DueLeast, due)
+		}
+	}
+}
+
 // taxed is a loan of $20,000.00 at 6 % that asks for so much on the 14th, $200.00 of it for taxes, and a bill of so much.
 func taxed(t *testing.T, payment, bill int64, itself bool) *debtHome {
 	t.Helper()
