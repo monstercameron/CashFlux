@@ -183,6 +183,47 @@ theorem card_once (bills : List Nat) (days : List CardDay) :
 /-- $800.00 pay the late bill of last month and that of this one, and nothing is left for purchases. -/
 example : cardDays [] [.bill 40000, .bill 40000, .paid 80000] = (80000, [0, 0]) := by decide
 
+/-- What is asked for on a card, in the order of the days: a bill (`true`), or the payment of the card itself when the bills beside it
+are extra (`false`, `paidMonth.itself`). -/
+abbrev CardAsk := Bool × Nat
+
+/-- A payment on such a card: what is still asked for, what it paid of the bills, and what is left for purchases. -/
+def settleAsks : Nat → List CardAsk → List CardAsk × Nat × Nat
+  | pay, [] => ([], 0, pay)
+  | pay, (isBill, amount) :: rest =>
+    let after := settleAsks (pay - min pay amount) rest
+    ((isBill, amount - min pay amount) :: after.1, (if isBill then min pay amount else 0) + after.2.1, after.2.2)
+
+/-- What is asked for by bills. -/
+def openBills : List CardAsk → Nat
+  | [] => 0
+  | (isBill, amount) :: rest => (if isBill then amount else 0) + openBills rest
+
+/-- **An extra bill counts once beside the payment of the card itself**: what the budget counts as paid and what it still holds
+back are together the bill, whatever was paid for the card. -/
+theorem extra_once (pay : Nat) (asks : List CardAsk) :
+    (settleAsks pay asks).2.1 + openBills (settleAsks pay asks).1 = openBills asks := by
+  induction asks generalizing pay with
+  | nil => simp [settleAsks, openBills]
+  | cons ask rest ih =>
+    obtain ⟨isBill, amount⟩ := ask
+    have := ih (pay - min pay amount)
+    cases isBill <;> simp only [settleAsks, openBills, ite_true, ite_false, Bool.false_eq_true] at this ⊢ <;> omega
+
+/-- **What only pays the card itself pays no bill** that is due after it. -/
+theorem itself_is_no_bill (pay itself : Nat) (rest : List CardAsk) (h : pay ≤ itself) :
+    (settleAsks pay ((false, itself) :: rest)).2.1 = 0 := by
+  have nothing (asks : List CardAsk) : (settleAsks 0 asks).2.1 = 0 := by
+    induction asks with
+    | nil => rfl
+    | cons ask rest ih => obtain ⟨isBill, amount⟩ := ask; cases isBill <;> simp [settleAsks, ih]
+  have : pay - min pay itself = 0 := by omega
+  simp [settleAsks, this, nothing]
+
+/-- The card asks for $400.00 on the 5th, and a bill for $100.00 on the 20th. $400.00 leave the bill open, and $500.00 pay both. -/
+example : settleAsks 40000 [(false, 40000), (true, 10000)] = ([(false, 0), (true, 10000)], 0, 0) ∧
+    (settleAsks 50000 [(false, 40000), (true, 10000)]).2 = (10000, 0) := by decide
+
 /-- What happens on two cards when the second one has bills of its own (`Household.Given`): a bill comes on one of them, one gets
 money of the household, or the first is paid with the second. -/
 inductive TwoCards where

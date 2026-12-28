@@ -316,8 +316,9 @@ func everyPageOpens(t *testing.T, onlyMoved bool) {
 		}
 		// It has the dollar and the euro bills. What went to the euro loan pays the dollar one: 50 dollars, 50 euros,
 		// and 50 francs of which 50 euros arrived. What went to the franc loan pays the euro one: 50 dollars and
-		// 50 euros. The two bills for cards are 50 dollars and 50 euros, and more than that went to each card.
-		if want := money.New(50_00+2*55_00+50_00+55_00+50_00+55_00, "USD"); onlyMoved && line.ID == "debts USD" && line.PaidByTransfer != want {
+		// 50 euros. The euro bill is all that is known of what the franc card asks for, and more than that went to it. The euro
+		// card asks for 250 euros itself, beside the bill of 50 dollars, and got less than that, so nothing paid the bill.
+		if want := money.New(50_00+2*55_00+50_00+55_00+55_00, "USD"); onlyMoved && line.ID == "debts USD" && line.PaidByTransfer != want {
 			t.Errorf("the dollar budget for debts has %v of paid bills, want %v", line.PaidByTransfer, want)
 		}
 	}

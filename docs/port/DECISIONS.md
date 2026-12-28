@@ -204,6 +204,9 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   knows how many payments are left), or they did with the exchange rate and the payment of the day on which they were saved. So neither a rate that
   moves nor a lender who asks for more makes something extra of them, and the debt is never asked for beside its own bill. A payment that more than
   doubled since is another one. A clearly smaller bill, such as $50 beside $500, is something extra.
+- **A small bill beside the payment of a card is extra, on whatever day and in whatever currency:** the month asks for both, and what only pays the card itself pays
+  no bill (`repay.Payments.payRest`; `extra_once` in `BillParts.lean`). Whoever means a part of the payment marks the bill as paid, and that much of the payment is the
+  bill then. A bill that is charged to the card, or that pays "No loan or card", is spending, and no payment on the card pays it.
 - **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): what the bills that stand for its payment come to, and else the
   payment, also when it follows from the term because nobody saved one. Without either a bill of any size is what is paid.
 - **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes

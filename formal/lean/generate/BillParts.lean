@@ -3,7 +3,9 @@ SPDX-License-Identifier: MIT
 
 Writes test numbers for `BillParts.after`: three bills of a month, the largest first, how many payments (at most
 five), the payments, zeros up to five, and what is missing for each bill then. And for `BillParts.settle`: what a card asks
-for each month, how many months are open, three payments, and what each of them pays of the bills.
+for each month, how many months are open, three payments, and what each of them pays of the bills. And for
+`BillParts.settleAsks`: what a card asks for itself, an extra bill, whether that comes first, three payments, and what each of them
+pays of the bill.
 Go: internal/budgeting/debt_payments_test.go and internal/repay/given_test.go.
 -/
 import CashFlux.BillParts
@@ -49,6 +51,26 @@ def cardDrawn : List String :=
       | 0 => bill | 1 => 2 * bill | _ => 1 + draw (next (s + 13 * i)) 17
     cardRow bill (1 + s / 8 % 4) [pay 1, pay 2, pay 3]
 
+def extraRow (itself extra : Nat) (first : Bool) (pays : List Nat) : String :=
+  let asks := if first then [(true, extra), (false, itself)] else [(false, itself), (true, extra)]
+  let paid := pays.foldl (init := (asks, [])) fun (asks, out) pay =>
+    let after := settleAsks pay asks
+    (after.1, out ++ [after.2.1])
+  "\t".intercalate (([itself, extra, if first then 1 else 0] ++ pays ++ paid.2).map toString)
+
+def extraCases : List String :=
+  [ extraRow 40000 10000 false [40000, 10000, 1], extraRow 40000 10000 false [25000, 20000, 90000], extraRow 40000 10000 true [40000, 10000, 1],
+    extraRow 40000 39599 false [40000, 100, 39499], extraRow 40000 100 true [50, 100, 40000] ]
+
+def extraDrawn : List String :=
+  (randoms 2612 200).map fun s =>
+    let itself := 1000 + draw (next s) 16
+    let extra := 1 + next (s + 1) / 16 % (itself * 98 / 100)
+    let pay := fun i => match next (s + 7 * i) / 16 % 4 with
+      | 0 => itself | 1 => extra | 2 => itself + extra | _ => 1 + draw (next (s + 13 * i)) 16
+    extraRow itself extra (s / 8 % 2 == 0) [pay 1, pay 2, pay 3]
+
 def main (args : List String) : IO Unit := do
   write args "bill-parts.tsv" (cases ++ drawn)
   write args "card-bills.tsv" (cardCases ++ cardDrawn)
+  write args "card-extra.tsv" (extraCases ++ extraDrawn)

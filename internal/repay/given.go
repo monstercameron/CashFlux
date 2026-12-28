@@ -213,7 +213,8 @@ func (h Household) inflows(debt domain.Account, paying []domain.Recurring) ([]in
 	return out, nil
 }
 
-// cardBill is a due date of a bill of a card, with what it lacks.
+// cardBill is a due date of a bill of a card, with what it lacks. Without an item it is the payment of the card itself, which is in
+// no budget.
 type cardBill struct {
 	item  string
 	lacks money.Money
@@ -238,56 +239,112 @@ func (h Household) payCard(p *Payments, paying []domain.Recurring, list map[stri
 		if err != nil {
 			return err
 		}
-		open, over, err := h.payMonth(p, m, alloc[due], paying, list)
+		got, err := h.payMonth(p, m, alloc[due], paying, list)
 		if err != nil {
 			return err
 		}
-		for i := range open {
-			if open[i].byHand {
-				if err := p.fill(&open[i], ahead, list); err != nil {
-					return err
-				}
-			}
-			if err := p.fill(&open[i], over, list); err != nil {
-				return err
-			}
+		if ahead, err = p.payRest(got, ahead, list); err != nil {
+			return err
 		}
-		ahead = over
 	}
 	return nil
 }
 
-// payMonth gives the due dates of a month what the payments gave them. It returns the bills of the month that lack
-// something, and what was paid beyond them, or for the payment of the card itself when no bill was there for it yet.
-func (h Household) payMonth(p *Payments, m month, got monthShare, paying []domain.Recurring, list map[string]*inflow) (open []cardBill, over []piece, err error) {
-	for k, asks := range m.asks {
-		item, isBill := bills.RecurringIDFromAccount(asks.bill)
-		bill := cardBill{item: item, lacks: asks.amount}
-		var pieces, beside []piece
-		for _, x := range got.part(k).pieces {
-			if isBill && !asks.passedOver(x.day) {
-				pieces = append(pieces, x)
-			} else {
-				beside = append(beside, x)
+// paidMonth is what is left once the due dates of a month have what the payments gave them.
+type paidMonth struct {
+	// open are the bills that nobody asks for any more and that lack something. One that is still asked for has what its due
+	// date got and no more, or a budget would count the rest as paid and as still to pay.
+	open []cardBill
+	// itself is what the payment of the card itself asks for, beside bills that are extra, and own what was paid for it.
+	itself cardBill
+	own    []piece
+	// over is what was paid beyond all that.
+	over []piece
+}
+
+// payRest gives the open bills of a month what was paid beyond the others, and returns what is still left. A bill that somebody
+// marked as paid by hand also gets something from the month before, or else a part of the payment of the card itself: money
+// was paid for it, and there is no other.
+func (p *Payments) payRest(m paidMonth, ahead []piece, list map[string]*inflow) ([]piece, error) {
+	for i := range m.open {
+		if !m.open[i].byHand {
+			continue
+		}
+		for _, from := range [][]piece{ahead, m.over, m.own} {
+			if err := p.fill(&m.open[i], from, list); err != nil {
+				return nil, err
 			}
 		}
-		if err := p.fill(&bill, pieces, list); err != nil {
-			return nil, nil, err
-		}
-		over = slices.Concat(over, pieces, beside)
-		if isBill && !asks.skipped && bill.lacks.IsPositive() {
-			bill.byHand = asks.marked && h.ByHand != nil && h.ByHand(asks.bill, asks.named)
-			open = append(open, bill)
+	}
+	if err := p.fill(&m.itself, m.own, list); err != nil {
+		return nil, err
+	}
+	over := slices.Concat(m.over, m.own)
+	for i := range m.open {
+		if err := p.fill(&m.open[i], over, list); err != nil {
+			return nil, err
 		}
 	}
+	return over, nil
+}
+
+// payMonth gives the due dates of a month what the payments gave them. When the bills that stand for the payment of the card
+// begin later, what was paid for it was for them.
+func (h Household) payMonth(p *Payments, m month, got monthShare, paying []domain.Recurring, list map[string]*inflow) (out paidMonth, err error) {
+	standing, extra := beforeListed(m, paying)
+	for k, asks := range m.asks {
+		var pieces []piece
+		for _, x := range got.part(k).pieces {
+			if asks.passedOver(x.day) {
+				out.over = append(out.over, x)
+			} else {
+				pieces = append(pieces, x)
+			}
+		}
+		item, isBill := bills.RecurringIDFromAccount(asks.bill)
+		switch {
+		case !isBill && !m.before:
+			out.itself, out.own = cardBill{lacks: asks.amount}, pieces
+			continue
+		case !isBill:
+			for i := range standing {
+				if err := p.fill(&standing[i], pieces, list); err != nil {
+					return out, err
+				}
+			}
+		default:
+			bill := cardBill{item: item, lacks: asks.amount}
+			if err := p.fill(&bill, pieces, list); err != nil {
+				return out, err
+			}
+			if asks.marked && !asks.skipped && bill.lacks.IsPositive() {
+				bill.byHand = h.ByHand != nil && h.ByHand(asks.bill, asks.named)
+				out.open = append(out.open, bill)
+			}
+		}
+		out.over = append(out.over, pieces...)
+	}
+	out.open = slices.Concat(out.open, standing, extra)
+	return out, nil
+}
+
+// beforeListed are the payments of a month that bills ask for from before they were listed: of those that stand for the payment
+// of the card, and of the others.
+func beforeListed(m month, paying []domain.Recurring) (standing, extra []cardBill) {
 	for _, item := range paying {
 		for _, named := range inMonthOf(item, m.due) {
-			if !slices.ContainsFunc(m.asks, func(a ask) bool { return a.bill == bills.RecurringBill(item.ID) && a.named.Equal(named) }) {
-				open = append(open, cardBill{item: item.ID, lacks: item.AmountOn(named).Abs()}) // from before it was listed
+			if slices.ContainsFunc(m.asks, func(a ask) bool { return a.bill == bills.RecurringBill(item.ID) && a.named.Equal(named) }) {
+				continue
+			}
+			bill := cardBill{item: item.ID, lacks: item.AmountOn(named).Abs()}
+			if slices.Contains(m.stand, item.ID) {
+				standing = append(standing, bill)
+			} else {
+				extra = append(extra, bill)
 			}
 		}
 	}
-	return open, over, nil
+	return standing, extra
 }
 
 // fill pays what a bill lacks from payments, by their day, and leaves in them what is too much. Those of which nobody knows
@@ -324,7 +381,9 @@ func pay(bill *cardBill, x *piece, value worth, list map[string]*inflow) error {
 		bill.lacks.Amount = 0
 	}
 	x.own, x.code = x.own-paid, ""
-	list[x.id].bills = append(list[x.id].bills, billPart{bill.item, paid})
+	if bill.item != "" {
+		list[x.id].bills = append(list[x.id].bills, billPart{bill.item, paid})
+	}
 	list[x.id].rest -= paid
 	return nil
 }

@@ -54,6 +54,8 @@ func (a ask) passedOver(day time.Time) bool {
 type month struct {
 	due  time.Time // the payment day of the debt in it, which names it
 	asks []ask     // at least one
+	// stand are the ids of the bills that stand for the payment.
+	stand []string
 	// before says that the bills that stand for the payment begin later. added is the day on which the household added
 	// the last of them, or zero when that is not known.
 	before bool
@@ -209,6 +211,7 @@ func (h Household) monthOf(account domain.Account, due time.Time, paying []domai
 		return out, nil
 	}
 	stand := h.standing(account, due, paying)
+	out.stand = stand
 	var standing, extra []ask
 	for _, item := range paying {
 		stands := slices.Contains(stand, item.ID)
