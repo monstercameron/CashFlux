@@ -207,11 +207,10 @@ func (u *Updates) store(ctx context.Context, build string) {
 		u.asked, u.worker = build, worker
 	}
 	u.mu.Unlock()
+	u.RefreshStored(ctx)
 	if err != nil {
-		u.RefreshStored(ctx)
 		return
 	}
-	u.RefreshStored(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if worker.IsUpdateAvailable(t) {
 			app.Go(ctx, u.refresh)
