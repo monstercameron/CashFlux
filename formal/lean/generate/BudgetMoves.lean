@@ -49,8 +49,8 @@ def fromBaseRatio (c : Cur) : Nat × Nat :=
 /-- Kind 0 (17 fields): single-currency CoverOffer + Cover + Undo. -/
 def coverSingleRow (curId : Nat) (few : Bool) (n0 n1 f0 : Nat) (e0 : Bool) (f1 : Nat) (e1 : Bool) : String :=
   -- Offer sources arrive sorted descending by free room (matching offer.go:167)
-  let s0 : OfferSource := ⟨f0, f0, e0⟩
-  let s1 : OfferSource := ⟨f1, f1, e1⟩
+  let s0 : OfferSource := ⟨f0, f0, f0, e0⟩
+  let s1 : OfferSource := ⟨f1, f1, f1, e1⟩
   let out := coverOfferCurrency [n0, n1] [s0, s1] few
   -- Map chosen gives back to source slots 0 and 1
   let sel0 := e0 && decide (0 < f0) && (!few || decide (0 < n0 + n1))
@@ -69,8 +69,8 @@ def coverSingleRow (curId : Nat) (few : Bool) (n0 n1 f0 : Nat) (e0 : Bool) (f1 :
 
 /-- Kind 1 (12 fields): multi-currency CoverOffer totals (`sumOwn`). -/
 def coverMultiRow (c0 n0 f0 c1 n1 f1 : Nat) : String :=
-  let o0 := coverOfferCurrency [n0] [⟨f0, f0, true⟩] true
-  let o1 := coverOfferCurrency [n1] [⟨f1, f1, true⟩] true
+  let o0 := coverOfferCurrency [n0] [⟨f0, f0, f0, true⟩] true
+  let o1 := coverOfferCurrency [n1] [⟨f1, f1, f1, true⟩] true
   let k0 := curOf c0
   let k1 := curOf c1
   let (p0, q0) := toBaseRatio k0

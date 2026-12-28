@@ -96,18 +96,18 @@ func TestCoverOffer(t *testing.T) {
 		lacking int64
 	}{
 		{name: "one, chosen by the kernel", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}}},
-			sources: []string{"clothes true 8000 kept 0 gives 3800 after 4200", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"},
+			sources: []string{"clothes true 8000 kept 0 gives 3800 after 4201", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:3800 USD] 0"}, total: 3800},
 		{name: "chosen by a person, by what each has", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(1300)}, FromIDs: []string{"kids", "clothes"}},
-			sources: []string{"clothes true 8000 kept 0 gives 800 after 7200", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 500 after 4500", "tight false 501 kept 0 gives 0 after 501"},
+			sources: []string{"clothes true 8000 kept 0 gives 800 after 7201", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 500 after 5501", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:800 USD kids:500 USD] 0"}, total: 1300, lacking: 2500},
 		{name: "not enough", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{"tight"}},
-			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight true 501 kept 0 gives 501 after 0"},
+			sources: []string{"clothes false 8000 kept 0 gives 0 after 8001", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight true 501 kept 0 gives 501 after 0"},
 			moves:   []string{"food map[tight:501 USD] 0"}, total: 501, short: 199, lacking: 3299},
 		{name: "nobody chosen", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": usd(700)}, FromIDs: []string{}},
-			sources: []string{"clothes false 8000 kept 0 gives 0 after 8000", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 5000", "tight false 501 kept 0 gives 0 after 501"}, short: 700, lacking: 3800},
+			sources: []string{"clothes false 8000 kept 0 gives 0 after 8001", "rent false 8000 kept 0 gives 0 after 8000", "kids false 5000 kept 1000 gives 0 after 6001", "tight false 501 kept 0 gives 0 after 501"}, short: 700, lacking: 3800},
 		{name: "everything that is over", ask: budgets.CoverAsk{MemberID: "ben", FromIDs: []string{"clothes", "kids"}},
-			sources: []string{"clothes true 8000 kept 0 gives 2461 after 5539", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 1539 after 3461", "tight false 501 kept 0 gives 0 after 501"},
+			sources: []string{"clothes true 8000 kept 0 gives 2461 after 5540", "rent false 8000 kept 0 gives 0 after 8000", "kids true 5000 kept 1000 gives 1539 after 4462", "tight false 501 kept 0 gives 0 after 501"},
 			moves:   []string{"food map[clothes:2461 USD kids:1339 USD] 0", "fun map[kids:200 USD] 0"}, total: 4000},
 		{name: "from next month", ask: budgets.CoverAsk{MemberID: "ben", To: map[string]money.Money{"food": {}, "fun": usd(6000)}, FromNext: true},
 			moves: []string{"food map[] 3800", "fun map[] 4999"}, total: 8799, short: 1001, lacking: 1001},
@@ -215,8 +215,8 @@ func TestCoverOffersCanBeDone(t *testing.T) {
 			short++
 		}
 		for _, s := range got.Sources {
-			if l := line(t, after, s.ID); s.Free.Amount-s.Gives.Amount != s.After.Amount || s.After.IsNegative() || s.Gives.Amount > 0 && min(l.Free.Amount, l.Limit.Amount-1) != s.After.Amount {
-				t.Errorf("round %d: %s has %v left, the offer said %+v", round, s.ID, l.Free, s)
+			if l := line(t, after, s.ID); s.After != l.LeftAfterTransfer() || s.Gives.Amount > s.Free.Amount || s.Gives.Amount > 0 && min(l.Free.Amount, l.Limit.Amount-1) != s.Free.Amount-s.Gives.Amount {
+				t.Errorf("round %d: %s has %v left, the offer said %+v", round, s.ID, l.LeftAfterTransfer(), s)
 			}
 		}
 	}

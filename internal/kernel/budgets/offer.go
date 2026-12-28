@@ -166,7 +166,7 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 		line := p.figuresOf(v)
 		p.stand(&line)
 		out.Sources = append(out.Sources, Source{
-			ID: b.ID, Name: b.Name, Free: funds.Free, Kept: funds.Committed,
+			ID: b.ID, Name: b.Name, Free: funds.Free, Kept: funds.Committed, After: funds.Remaining,
 			// Until the choice below, Chosen says that the kernel may take from it.
 			Chosen: slices.Contains(fromIDs, b.ID) || fromIDs == nil && !slices.Contains(needLook, line.Standing),
 		})
@@ -223,7 +223,7 @@ func share(out *CoverOffer, needs []need, code string, few bool) error {
 		s := &out.Sources[i]
 		if s.Free.Currency == code {
 			s.Gives = money.New(split[s.ID], code)
-			s.After = money.New(s.Free.Amount-split[s.ID], code)
+			s.After = money.New(s.After.Amount-split[s.ID], code)
 		}
 	}
 	for i, parts := range budgeting.Deliver(wanted, gives) {

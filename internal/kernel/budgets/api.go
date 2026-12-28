@@ -364,7 +364,9 @@ type CoverOffer struct {
 type Source struct {
 	ID, Name string
 	Chosen   bool
-	// Free is what it can give and Kept what it holds back for its bills. After is Free less Gives.
+	// Free is the most it can give, and Kept what it holds back for its bills. After is what it has left once it gave,
+	// with what it keeps for its bills, as Page says it. That is more than Free less Gives when it keeps something for
+	// bills, or the smallest unit without which it would have no limit.
 	Free, Kept, Gives, After money.Money
 }
 

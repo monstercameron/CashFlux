@@ -41,10 +41,11 @@ theorem convNat_zero (p q : Nat) (hq : 0 < q) : convNat p q 0 = 0 := by
   exact Nat.div_eq_of_lt (by omega)
 
 /-- Input source entering `share` (`internal/kernel/budgets/offer.go:180`).
-`free` is `CoverSourceFunds.Free`, `weight` is its positive weight (`coverWeight`),
+`free` is `CoverSourceFunds.Free`, `left` is `Remaining`, what the budget has left as the page says it, `weight` is its positive weight (`coverWeight`),
 and `eligible` is `s.Chosen` before the `few` trim. -/
 structure OfferSource where
   free : Nat
+  left : Nat
   weight : Nat
   eligible : Bool
   deriving DecidableEq, Repr
@@ -78,7 +79,7 @@ def coverOfferCurrency (needs : List Nat) (sources : List OfferSource) (few : Bo
   let splitSources := Budgets.rounds (initSources.length + 1) needTotal initSources
   let gives := splitSources.map Budgets.Source.given
   let caps := chosen.map OfferSource.free
-  let afters := List.zipWith (· - ·) caps gives
+  let afters := List.zipWith (· - ·) (chosen.map OfferSource.left) gives
   let moves := Budgets.deliver needs gives
   let total := gives.sum
   let short := needTotal - total
@@ -175,13 +176,27 @@ theorem coverOfferCurrency_conserves (needs : List Nat) (sources : List OfferSou
   · rw [htot]; omega
   · rw [htot]; omega
 
-/-- **No source ever gives more than its free room**, and for every chosen source
-`gives[i] + afters[i] = chosenCaps[i]`. -/
-theorem coverOfferCurrency_within_free (needs : List Nat) (sources : List OfferSource) (few : Bool) :
+private theorem selectSources_mem (few : Bool) (s : OfferSource) (l : List OfferSource) :
+    ∀ missing, s ∈ selectSources few missing l → s ∈ l := by
+  induction l with
+  | nil => intro _ h; simp [selectSources] at h
+  | cons o rest ih =>
+    intro missing h
+    unfold selectSources at h
+    split at h
+    · rcases List.mem_cons.mp h with h | h
+      · exact h ▸ List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih _ h)
+    · exact List.mem_cons_of_mem _ (ih _ h)
+
+/-- **No source ever gives more than its free room**, and what it has afterwards is what it had left less what it
+gives: `gives[i] + afters[i] = left[i]`. What it holds back for bills, or to keep a limit, is still there. -/
+theorem coverOfferCurrency_within_free (needs : List Nat) (sources : List OfferSource) (few : Bool)
+    (hleft : ∀ s ∈ sources, s.free ≤ s.left) :
     let out := coverOfferCurrency needs sources few
     out.gives.length = out.chosenCaps.length ∧
     (∀ (i g c : Nat), out.gives[i]? = some g → out.chosenCaps[i]? = some c → g ≤ c) ∧
-    List.zipWith (· + ·) out.gives out.afters = out.chosenCaps := by
+    List.zipWith (· + ·) out.gives out.afters = (selectSources few needs.sum sources).map OfferSource.left := by
   unfold coverOfferCurrency
   dsimp only
   let chosen := selectSources few needs.sum sources
@@ -227,7 +242,21 @@ theorem coverOfferCurrency_within_free (needs : List Nat) (sources : List OfferS
           (fun i x y hx hy => hbound (i + 1) x y (by simpa using hx) (by simpa using hy))
         simp only [List.zipWith_cons_cons, htail]
         congr 1; omega
-  exact ⟨hlen, hle, hzip _ _ hlen hle⟩
+  have hlen' : (splitSources.map Budgets.Source.given).length = (chosen.map OfferSource.left).length := by
+    rw [hlen, List.length_map, List.length_map]
+  have hle' : ∀ (i g c : Nat),
+      (splitSources.map Budgets.Source.given)[i]? = some g →
+      (chosen.map OfferSource.left)[i]? = some c → g ≤ c := by
+    intro i g c hg hc
+    rw [List.getElem?_map] at hc
+    cases hs : chosen[i]? with
+    | none => simp [hs] at hc
+    | some s =>
+      simp only [hs, Option.map_some, Option.some.injEq] at hc
+      subst hc
+      have hfree : g ≤ s.free := hle i g s.free hg (by simp [List.getElem?_map, hs])
+      exact Nat.le_trans hfree (hleft s (selectSources_mem few s sources _ (List.mem_of_getElem? hs)))
+  exact ⟨hlen, hle, hzip _ _ hlen' hle'⟩
 
 /-- **No destination ever receives more than it is missing.** -/
 theorem coverOfferCurrency_within_need (needs : List Nat) (sources : List OfferSource) (few : Bool) :
