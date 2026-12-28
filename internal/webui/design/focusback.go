@@ -19,7 +19,9 @@ type spot struct {
 	el *h.ElRef
 	// within is the open drawer, or else the page, in which its place is taken by another control.
 	within *h.ElRef
-	at     h.Rect
+	// title is the heading of the page, which stays for as long as that page does. A drawer has none.
+	title *h.ElRef
+	at    h.Rect
 }
 
 const (
@@ -33,7 +35,12 @@ const (
 )
 
 func spotOf(el *h.ElRef) spot {
-	return spot{el: el, within: el.Closest(`[role="dialog"], [role="alertdialog"], main`), at: el.BoundingRect()}
+	within := el.Closest(`[role="dialog"], [role="alertdialog"], main`)
+	out := spot{el: el, within: within, at: el.BoundingRect()}
+	if title := within.Find("h1"); title.IsConnected() {
+		out.title = title
+	}
+	return out
 }
 
 // pressed notes where the control stands now: the page may have scrolled since the focus came.
@@ -44,11 +51,15 @@ func (m *Toaster) pressed(h.Event) {
 }
 
 // heir is the control that takes the place: the same one drawn anew, or else one of the same name, or else the
-// nearest. The focus goes into a field only when it came from one.
+// nearest. The focus goes into a field only when it came from one. On another page the focus is at the top, as after
+// every link: the nearest button there could do something that nobody has read about yet.
 func (s spot) heir() *h.ElRef {
 	id, name := identity(s.el)
 	if again := s.again(id); again != nil {
 		return again
+	}
+	if s.title != nil && !s.title.IsConnected() {
+		return s.within
 	}
 	typed := s.el.Closest(typedIntoSelector) != nil
 	var best *h.ElRef

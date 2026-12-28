@@ -21,9 +21,11 @@ import (
 func TestTheFocusStaysWhenItsControlIsDrawnAnew(t *testing.T) {
 	for _, c := range []struct {
 		name, elsewhere, want string
+		another               bool // the page that comes is another one
 	}{
 		{name: "nothing else took it", want: "pay"},
 		{name: "something else took it", elsewhere: "other", want: "other"},
+		{name: "another page came", another: true, want: "main"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var says *Toaster
@@ -33,8 +35,14 @@ func TestTheFocusStaysWhenItsControlIsDrawnAnew(t *testing.T) {
 			mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
 				says = Use(ctx).Toasts
 				return h.Div(h.Body(h.Ref(page),
-					h.Main(
-						h.Key(turn.Get, func(context.Context, int) h.Node { return h.Button(h.ID("pay"), h.Type("button"), h.T("Pay")) }),
+					h.Main(h.ID("main"), h.TabIndex(-1),
+						h.Key(turn.Get, func(_ context.Context, turn int) h.Node {
+							if c.another && turn > 0 {
+								return h.Fragment(h.H1(h.T("Review")), h.Button(h.ID("add"), h.Type("button"), h.T("Add 7 transactions")))
+							}
+							return h.Button(h.ID("pay"), h.Type("button"), h.T("Pay"))
+						}),
+						h.If(func(t *rx.Track) bool { return !c.another || turn.Get(t) == 0 }, func(context.Context) h.Node { return h.H1(h.T("Bills")) }),
 						h.Button(h.ID("other"), h.Type("button"), h.T("Other"))),
 					h.Div(h.ID("modal-root")),
 					h.If(started.Get, func(ctx context.Context) h.Node { return says.Node(ctx) }),
@@ -64,6 +72,9 @@ func TestTheFocusStaysWhenItsControlIsDrawnAnew(t *testing.T) {
 				t.Errorf("the focus is on %q, want %q", got, c.want)
 			}
 
+			if c.another {
+				return
+			}
 			// A list that folds takes its controls out of reach, though they are still in the page.
 			at := spot{el: pay, within: page}
 			if at.again("pay") == nil {
