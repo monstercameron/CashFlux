@@ -18,6 +18,9 @@ func TestStoredNames(t *testing.T) {
 	if got := RecurringBill("r1"); got != "recurring:r1" {
 		t.Errorf("bill = %s", got)
 	}
+	if OfDebt(RecurringBill("r1")) || !OfDebt("visa") {
+		t.Error("a repeating payment is taken for what a debt asks for, or the other way round")
+	}
 }
 
 func TestPaidReadsWhatMarkPaidWrote(t *testing.T) {

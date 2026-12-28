@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -369,6 +370,7 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain
 	}
 	if settle := notify.ResolutionFor(item.ID); settle.Resolvable() {
 		alert.Action = Action{Kind: settle.Kind, ID: settle.EntityID, Day: settle.Occurrence}
+		alert.Action.ToDebt = alert.Kind == BillDue && bills.OfDebt(settle.EntityID)
 	}
 	return alert, nil
 }

@@ -20,6 +20,8 @@ import (
 type Late struct {
 	// BillID names the bill as in bills.Bill: "recurring:" and the id of an item, or the id of a debt.
 	BillID string
+	// ToDebt means that BillID is the debt, and a transfer to it pays the bill.
+	ToDebt bool
 	// DebtID is the debt that it pays, and empty when it pays none.
 	DebtID, Name string
 	Day          time.Time
@@ -50,7 +52,7 @@ func LateOf(payable repay.Household, accounts []domain.Account, items []domain.R
 	var out []Late
 	for _, bill := range unpaid {
 		if bill.DueDate.Before(today) && !bill.Waiting {
-			out = append(out, Late{BillID: bill.AccountID, DebtID: debtOf(bill, payable, items), Name: bill.Name, Day: bill.DueDate, Amount: bill.Amount})
+			out = append(out, Late{BillID: bill.AccountID, ToDebt: bills.OfDebt(bill.AccountID), DebtID: debtOf(bill, payable, items), Name: bill.Name, Day: bill.DueDate, Amount: bill.Amount})
 		}
 	}
 	return out, nil

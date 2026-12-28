@@ -259,6 +259,8 @@ type Action struct {
 	ID   string
 	// Day is the due day of the payment.
 	Day time.Time
+	// ToDebt means that ID is a debt, and a transfer to it pays the bill.
+	ToDebt bool
 }
 
 // What an alert can be settled by.

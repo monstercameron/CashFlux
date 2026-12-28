@@ -21,7 +21,7 @@ func TestWhatCannotWaitComesFirst(t *testing.T) {
 	december := func(day int) time.Time { return time.Date(2026, time.December, day, 0, 0, 0, 0, time.UTC) }
 	joint := fixplan.Overdrawn{AccountID: "joint", Name: "Joint Checking", By: usd(1_820_00)}
 	gym := fixplan.Late{BillID: "recurring:gym", Name: "Gym", Day: december(3), Amount: usd(45_00)}
-	loan := fixplan.Late{BillID: "loan", DebtID: "loan", Name: "Car loan", Day: december(5), Amount: usd(320_50)}
+	loan := fixplan.Late{BillID: "loan", ToDebt: true, DebtID: "loan", Name: "Car loan", Day: december(5), Amount: usd(320_50)}
 	car := fixplan.Late{BillID: "recurring:car", Name: "Car insurance", Day: december(20), Amount: usd(460_00)}
 	page := func(canEdit bool, total kernel.Total, overdrawn []fixplan.Overdrawn, late ...fixplan.Late) fixplan.API {
 		return with(func(p *fixplan.Page) {

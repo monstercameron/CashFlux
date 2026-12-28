@@ -50,7 +50,7 @@ func urgent(ctx context.Context, p fixplan.Page) (lines []design.Attention, more
 		late = append(late, lateTogether(ctx, p))
 	} else {
 		for _, l := range p.Late {
-			late = append(late, design.LateAttention(ctx, design.LatePayment{BillID: l.BillID, Name: l.Name, Day: l.Day, Amount: l.Amount}, p.Today, p.CanEdit, ""))
+			late = append(late, design.LateAttention(ctx, design.LatePayment{BillID: l.BillID, ToDebt: l.ToDebt, Name: l.Name, Day: l.Day, Amount: l.Amount}, p.Today, p.CanEdit, ""))
 		}
 	}
 	shown := min(len(p.Overdrawn), mostUrgent-len(late))

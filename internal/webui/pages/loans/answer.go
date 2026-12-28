@@ -54,7 +54,7 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 }
 
 func latePayment(late loans.Late) design.LatePayment {
-	return design.LatePayment{BillID: late.BillID, Name: late.Name, Day: late.Day, Amount: late.Amount}
+	return design.LatePayment{BillID: late.BillID, ToDebt: late.ToDebt, Name: late.Name, Day: late.Day, Amount: late.Amount}
 }
 
 // concerned are the concerns of one kind.

@@ -84,6 +84,13 @@ func RecurringIDFromAccount(accountID string) (string, bool) {
 	return strings.CutPrefix(accountID, recurringAccountPrefix)
 }
 
+// OfDebt reports whether a bill is what a debt asks for and no recurring item: its id is that of the debt, and a
+// transfer to it pays it.
+func OfDebt(billID string) bool {
+	_, repeats := RecurringIDFromAccount(billID)
+	return !repeats
+}
+
 // RecurringBill is what a recurring item is called among bills.
 func RecurringBill(recurringID string) string { return recurringAccountPrefix + recurringID }
 

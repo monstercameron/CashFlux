@@ -23,7 +23,7 @@ func (b behind) Page(ctx context.Context, view loans.View) (loans.Page, error) {
 	p, err := b.API.Page(ctx, view)
 	p.CanEdit = b.canEdit
 	row := &p.Loans[0]
-	late := loans.Late{BillID: row.AccountID, DebtID: row.AccountID, Name: row.Name, Day: p.Today.AddDate(0, 0, -9), Amount: money.New(320_00, "USD")}
+	late := loans.Late{BillID: row.AccountID, ToDebt: true, DebtID: row.AccountID, Name: row.Name, Day: p.Today.AddDate(0, 0, -9), Amount: money.New(320_00, "USD")}
 	row.Late, p.Late = []loans.Late{late}, []loans.Late{late}
 	if p.Loan != nil && p.Loan.Next != nil {
 		p.Loan.Next.Day = late.Day

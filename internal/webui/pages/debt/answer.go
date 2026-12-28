@@ -33,7 +33,7 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 }
 
 func latePayment(late debt.Late) design.LatePayment {
-	return design.LatePayment{BillID: late.BillID, Name: late.Name, Day: late.Day, Amount: late.Amount}
+	return design.LatePayment{BillID: late.BillID, ToDebt: late.ToDebt, Name: late.Name, Day: late.Day, Amount: late.Amount}
 }
 
 func answer(ctx context.Context, page debt.Page) []design.Sentence {

@@ -4,7 +4,6 @@ package notifications
 
 import (
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -50,10 +49,10 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		switch {
 		case !may:
 			href = "/recurring?open=" + settles
-		case strings.HasPrefix(a.Action.ID, "recurring:"):
-			word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
-		default:
+		case a.Action.ToDebt:
 			word, href = "move", transferTo(settles, a.Amount)
+		default:
+			word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
 		}
 	case notifications.BalanceOld:
 		href = "/accounts?open=" + settles

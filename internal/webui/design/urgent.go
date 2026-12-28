@@ -5,7 +5,6 @@ package design
 import (
 	"context"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,15 +16,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// billOfItem begins the id of a bill that stands on the list of what repeats.
-const billOfItem = "recurring:"
-
 // LatePayment is a payment whose day has passed, as the kernel names it.
 type LatePayment struct {
-	// BillID is "recurring:" and the id of an item, or the id of a debt.
 	BillID, Name string
-	Day          time.Time
-	Amount       money.Money
+	// ToDebt means that BillID is a debt, and a transfer to it pays the bill.
+	ToDebt bool
+	Day    time.Time
+	Amount money.Money
 }
 
 // MoveTo is the form that moves money to an account, with the amount filled in when there is one.
@@ -39,7 +36,7 @@ func MoveTo(accountID string, amount money.Money) string {
 
 // PayLate is the form that pays it: the one of its bill, or a transfer to the debt when no bill stands for that.
 func PayLate(late LatePayment) string {
-	if !strings.HasPrefix(late.BillID, billOfItem) {
+	if late.ToDebt {
 		return MoveTo(late.BillID, late.Amount)
 	}
 	return "/recurring?pay=" + url.QueryEscape(late.BillID) + "&due=" + late.Day.Format(time.DateOnly)
@@ -49,13 +46,13 @@ func PayLate(late LatePayment) string {
 // prefix keeps the ids of a drawer apart from those of the page below it.
 func LateAttention(ctx context.Context, late LatePayment, today time.Time, canEdit bool, prefix string) Attention {
 	id, said := prefix+"late-"+late.BillID, "web.late.debt"
-	if strings.HasPrefix(late.BillID, billOfItem) {
+	if !late.ToDebt {
 		said = "web.late.payment"
 	}
 	out := Attention{ID: id, Tone: Bad,
 		Text:   Say(said, Word("name", late.Name), Word("amount", AmountText(late.Amount)), Word("day", Day(ctx, late.Day, today))),
 		Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.late.pay"), Href: PayLate(late)}}
-	if strings.HasPrefix(late.BillID, billOfItem) {
+	if !late.ToDebt {
 		out.Action.Label = kit.Msg("web.late.record")
 	}
 	if !canEdit {

@@ -142,7 +142,7 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 	var out []Need
 	listed := map[string]bool{}
 	for _, bill := range due {
-		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due, ToDebt: toDebt(bill.ID)}
+		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due, ToDebt: bills.OfDebt(bill.ID)}
 		switch {
 		case listed[bill.ID], bill.waiting: // Nobody has to act yet, and its money is held back.
 			continue
@@ -155,12 +155,6 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 		out = append(out, need)
 	}
 	return out, nil
-}
-
-// toDebt reports whether a bill is what a debt asks for, and no repeating payment.
-func toDebt(billID string) bool {
-	_, repeats := bills.RecurringIDFromAccount(billID)
-	return !repeats
 }
 
 // incomeNeed is the income of the accounts in view that has not come in, as one need. Nothing went wrong that somebody
