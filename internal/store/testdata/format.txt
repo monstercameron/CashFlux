@@ -674,6 +674,7 @@
 3 realizedSales[].securityType string
 2 realizedSales[].shares float64
 2 realizedSales[].shortTermGainMinor int64
+3 realizedSales[].split bool
 2 realizedSales[].ticker string
 3 realizedSales[].undatedGainMinor int64
 3 realizedSales[].used[].basisMinor int64
@@ -970,3 +971,4 @@
 3 workflows[].trigger.day int
 2 workflows[].trigger.kind string
 2 workflows[].trigger.nextRun time.Time
+3 workflows[].trigger.since time.Time
