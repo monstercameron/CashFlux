@@ -150,6 +150,7 @@ func (u *undoing) undo(entryID string) string {
 	_, err = u.h.Activity.Undo(u.ctx, entryID, plan.Stamp)
 	if plan.Blocked == activity.NotBlocked {
 		u.ok(err)
+		u.kept(plan)
 		return ""
 	}
 	var invalid *kernel.InvalidError
@@ -157,6 +158,22 @@ func (u *undoing) undo(entryID string) string {
 		u.t.Fatalf("the page says %q %+v, and undoing gives %v", plan.Blocked, plan.Broken, err)
 	}
 	return plan.Broken.Code
+}
+
+// kept checks that the accounts hold what the page promised before the undo.
+func (u *undoing) kept(plan activity.Plan) {
+	u.t.Helper()
+	for _, promised := range plan.Balances {
+		balance, err := u.h.Accounts.Balance(u.ctx, promised.AccountID)
+		u.ok(err)
+		after := promised.After
+		if promised.Owed {
+			after = after.Neg()
+		}
+		if after != balance.Now {
+			u.t.Errorf("the page promised %v for %s, and it is %v", after, promised.Account, balance.Now)
+		}
+	}
 }
 
 // refused checks that an entry can't be undone because of a rule.

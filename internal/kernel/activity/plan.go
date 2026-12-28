@@ -55,7 +55,7 @@ func (s service) plan(r kernel.Reader, now time.Time, changeID string, known *ke
 		}
 	}
 	if out.Blocked == NotBlocked {
-		if err := h.settle(&out, s.k, reversal); err != nil {
+		if err := h.settle(&out, s.k, e, reversal); err != nil {
 			var invalid *kernel.InvalidError
 			if !errors.As(err, &invalid) {
 				return Plan{}, err
@@ -93,9 +93,8 @@ func (h *household) fill(out *Plan, e entry, reversal kernel.Reversal) error {
 	}
 	if reversal.Obstacle != kernel.NoObstacle {
 		h.blocked(out, reversal)
-		return nil
 	}
-	return h.balances(out, e, reversal)
+	return nil
 }
 
 func opposite(action Action) Action {
@@ -208,9 +207,10 @@ func (h *household) presentName(table, id string) string {
 	return ""
 }
 
-// settle carries out what follows from the reversal, says which statements have to be matched again, and
-// returns why it is refused: for a rule between records, or because the books would no longer add up.
-func (h *household) settle(out *Plan, k *kernel.Kernel, reversal kernel.Reversal) error {
+// settle carries out what follows from the reversal, such as other interest in later payments of a loan. Only
+// then it says which balances change and which statements have to be matched again. It returns why the reversal
+// is refused: for a rule between records, or because the books would no longer add up.
+func (h *household) settle(out *Plan, k *kernel.Kernel, e entry, reversal kernel.Reversal) error {
 	before, err := kernel.List(reversal.After(), kernel.Accounts)
 	if err != nil {
 		return err
@@ -226,7 +226,7 @@ func (h *household) settle(out *Plan, k *kernel.Kernel, reversal kernel.Reversal
 		return err
 	}
 	h.reopens(out, before, after)
-	return nil
+	return h.balances(out, e, reversal)
 }
 
 // reopens adds the statements that no longer count as matched.
