@@ -70,6 +70,8 @@ type assigning struct {
 //
 //  1. A payment that the app booked for a due date is given to that one, whenever it was made.
 //  2. Money up to the payment with which somebody marked an older due date as paid makes up what is missing for that one.
+//     The mark itself does not say which payment it is about: whoever pays for March and marks April as paid the same day
+//     did not pay April twice.
 //  3. Older due dates come first that a bill still lists, however late, and each gets what it lacks. The payment of a
 //     debt that no bill stands for is only asked for until the next one is due, so it gets late money until then.
 //  4. The rest is for the month in whose days it came, for its due dates in the order of their days. When all of them are
@@ -241,7 +243,7 @@ func (a *assigning) older(months []time.Time, current time.Time, x piece) (piece
 			if x.own <= 0 {
 				return x, nil
 			}
-			wants := m.asks[k].settledLater(x.day, a.p.account.ID, after) && a.p.paidOnDay(m.asks[k], m.asks[k].on) || lately && (len(m.asks) == 1 || a.takes(m, k, x.day))
+			wants := m.asks[k].settledLater(x.day, a.p.account.ID, after) && a.p.paidOnDay(m.asks[k], m.asks[k].on) || lately && !m.asks[k].itself && (len(m.asks) == 1 || a.takes(m.asks[k], false, x.day))
 			if !wants {
 				if wants = m.asks[k].kept && !m.asks[k].itself; wants {
 					if wants, err = a.owedBefore(x.day); err != nil {
@@ -261,16 +263,18 @@ func (a *assigning) older(months []time.Time, current time.Time, x piece) (piece
 
 // takes reports whether a due date is open for a payment of a day, when a month has several. One that the app is going
 // to book gets no other payment. One that was marked as paid gets the money up to the payment that settled it, or
-// what was entered in its days when it was marked without one.
-func (a *assigning) takes(m month, k int, day time.Time) bool {
-	asks := m.asks[k]
+// what was entered in its days when it was marked without one. nothing says that it got none at all: then that payment was
+// needed for an older one, and the next money is for it.
+func (a *assigning) takes(asks ask, nothing bool, day time.Time) bool {
 	switch {
+	case asks.skipped:
+		return !asks.passedOver(day)
 	case asks.itself || asks.marked && asks.on.IsZero():
 		return false
 	case !asks.marked:
 		return true
 	case a.p.paidOnDay(asks, asks.on):
-		return !day.After(asks.on)
+		return nothing || !day.After(asks.on)
 	default:
 		return !day.After(asks.day.AddDate(0, 0, GraceDays))
 	}
@@ -307,7 +311,8 @@ func (a *assigning) current(due time.Time, x piece) error {
 		if err != nil {
 			return err
 		}
-		if !a.p.onlyOwn || ahead.own < a.p.least(next)-x.own {
+		passedOver := !slices.ContainsFunc(after.asks, func(asks ask) bool { return !asks.passedOver(x.day) })
+		if !passedOver && (!a.p.onlyOwn || ahead.own < a.p.least(next)-x.own) {
 			a.passed[x.id] = next
 			due, m, got = next, after, ahead
 		}
@@ -332,7 +337,7 @@ func (a *assigning) pour(due time.Time, m month, got *monthShare, x piece) error
 	last := -1
 	for _, chosen := range []bool{true, false} {
 		for k, asks := range m.asks {
-			if (asks.marked && asks.on.Equal(x.day)) != chosen || !a.takes(m, k, x.day) {
+			if (asks.marked && asks.on.Equal(x.day)) != chosen || !a.takes(asks, got.parts[k].own <= 0, x.day) {
 				continue
 			}
 			last = max(last, k)
@@ -468,13 +473,21 @@ func (a *assigning) split(due time.Time, x piece, upTo money.Money, got share) (
 // full reports whether nothing is left to pay for a month before a payment of a day in its days: its due dates got what
 // they ask for, or somebody marked them as paid with an earlier payment.
 func (a *assigning) full(m month, got *monthShare, day time.Time) bool {
+	if !slices.ContainsFunc(m.asks, func(asks ask) bool { return !asks.itself }) {
+		return false // the app is still going to pay it, so this is something extra
+	}
 	if len(m.asks) > 1 {
-		return !slices.ContainsFunc(m.asks, func(asks ask) bool {
-			k := slices.IndexFunc(m.asks, func(other ask) bool { return other.bill == asks.bill && other.named.Equal(asks.named) })
-			return a.takes(m, k, day) && !a.p.pays(m.due, got.parts[k], asks.amount)
-		})
+		for k, asks := range m.asks {
+			if a.takes(asks, got.parts[k].own <= 0, day) && !a.p.pays(m.due, got.parts[k], asks.amount) {
+				return false
+			}
+		}
+		return true
 	}
 	asks := m.asks[0]
+	if asks.passedOver(day) {
+		return true
+	}
 	if asks.upTo.Amount > 0 && a.p.pays(m.due, got.parts[0], asks.upTo) { // without an amount nobody knows whether more is for the next one
 		return true
 	}

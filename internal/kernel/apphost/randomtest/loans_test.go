@@ -204,25 +204,11 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	plain := func(day time.Time) bool {
 		return slices.ContainsFunc(list, func(p loanPaid) bool { return p.due.IsZero() && p.day.Equal(day) })
 	}
-	finished := 0
 	for at := range list {
 		p := list[at]
 		if !p.due.IsZero() {
 			continue
 		}
-		// A due date that was settled after the next one was due takes the money of that day.
-		for ; finished+1 < len(dues) && !p.day.Before(dues[finished+1]); finished++ {
-			due := dues[finished]
-			on := h.marked[due]
-			for i := at; i < len(list) && !on.Before(dues[finished+1]); i++ {
-				if list[i].due.IsZero() && list[i].day.Equal(on) {
-					part := min(list[i].counts, max(0, h.asksOn(due)-given[due]))
-					given[due] += part
-					list[i].counts -= part
-				}
-			}
-		}
-		p = list[at]
 		i := 0
 		for i+1 < len(dues) && p.day.After(dues[i].AddDate(0, 0, repay.GraceDays)) {
 			i++

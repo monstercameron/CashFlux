@@ -233,10 +233,28 @@ func (h Household) settledApart(billID string, due time.Time) (bool, error) {
 		return done, err
 	}
 	at, found, err := h.at(billID, due)
-	if err != nil || !found {
+	if err != nil {
 		return false, err
 	}
+	if !found {
+		return h.onlyBills(billID, due)
+	}
 	return at.asks.marked || !at.asks.itself && (at.payments.known && at.payments.owed <= 0 || at.payments.pays(at.due, at.got, at.asks.amount)), nil
+}
+
+// onlyBills reports whether a line is that of a debt in a month in which several due dates of bills stand for its payment.
+// They ask for it then, and not the debt, also when all of them were paid before its own day.
+func (h Household) onlyBills(billID string, due time.Time) (bool, error) {
+	account, ok := h.owing(billID)
+	if !ok || account.ID != billID || !hasBill(account) {
+		return false, nil
+	}
+	payments, err := h.Payments(account)
+	if err != nil {
+		return false, err
+	}
+	m, err := payments.month(ofDebt(account, dateutil.CalendarDayUTC(due)))
+	return err == nil && len(m.asks) > 1 && !slices.ContainsFunc(m.asks, func(a ask) bool { return a.bill == account.ID }), err
 }
 
 // place is a due date of a bill of a debt, with what was given to it.
@@ -272,8 +290,8 @@ func (h Household) at(billID string, named time.Time) (place, bool, error) {
 	return out, err == nil, err
 }
 
-// PaymentIn returns the day on which the payment of a debt is due in the month of one of its payment days, and what is left
-// of it: what Bills lists there, of the bills that stand for it or of the debt itself. kept says that it is a bill, which
+// PaymentIn returns the day on which the payment of a debt is due in the month of one of its payment days, the first one that
+// is open, and what is left of it: what Bills lists there, of the bills that stand for it or of the debt itself. kept says that it is a bill, which
 // is open until somebody deals with it.
 func (h Household) PaymentIn(account domain.Account, due time.Time) (day time.Time, rest money.Money, kept bool, err error) {
 	rest = money.Zero(account.Currency)
@@ -289,7 +307,10 @@ func (h Household) PaymentIn(account domain.Account, due time.Time) (day time.Ti
 		if asks.extra {
 			continue
 		}
-		day, kept = later(day, asks.day), kept || asks.bill != account.ID
+		kept = kept || asks.bill != account.ID
+		if !rest.IsPositive() {
+			day = asks.day
+		}
 		bill := bills.Bill{AccountID: asks.bill, Amount: asks.amount, DueDate: asks.day, Scheduled: asks.named}
 		if done, err := h.Settled(asks.bill, asks.named); err != nil {
 			return day, rest, kept, err

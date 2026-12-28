@@ -315,23 +315,33 @@ func (h Household) couldPayOff(account domain.Account, list []bills.Bill) (bool,
 	return sum >= payments.owed, nil
 }
 
-// noMore is paying for an amount that is lowered to what pays the debt off. How many taxes and insurance are booked
-// depends on what is paid, so what is left over or missing is taken off or added until nothing is.
+// noMore is paying for an amount that is lowered to what pays the debt off. How much interest, taxes and insurance are booked
+// depends on what is paid, so what is left over or missing is taken off or added until nothing is. That can overshoot: a
+// payment on a day that has passed can pay the debt off before the interest of a later month was charged. So the
+// answer is looked for between the most that was not enough and the least that was.
 func (h Household) noMore(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, paid, left int64, err error) {
 	after, left, err = h.paying(account, rows, day, amount, n)
 	paid = amount
-	try, off := amount, left
-	for range 6 {
-		if try += off; err != nil || left >= 0 || off == 0 || try <= 0 || try >= amount {
-			break
+	short, try, off := int64(0), amount, left
+	for tries := 0; err == nil && left < 0 && paid-short > 1; tries++ {
+		if try += off; tries >= byDifference || try <= short || try >= paid {
+			try = short + (paid-short)/2
 		}
 		var with []domain.Transaction
-		if with, off, err = h.paying(account, rows, day, try, n); err == nil && off <= 0 && try < paid {
+		if with, off, err = h.paying(account, rows, day, try, n); err != nil {
+			break
+		}
+		if off <= 0 {
 			after, paid, left = with, try, off
+		} else {
+			short = try
 		}
 	}
 	return after, paid, left, err
 }
+
+// byDifference is how often noMore tries what was left over before it halves what lies between.
+const byDifference = 6
 
 // paying returns the entries of a debt as they are once an amount is paid on a day, and what is owed then. That is
 // below zero when it is more than what pays the debt off.

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -36,9 +37,17 @@ type ask struct {
 	// marked says that somebody dealt with it, on a day, or on a zero one when it was skipped.
 	marked bool
 	on     time.Time
+	// skipped says that nobody is going to pay it. A payment close to it pays it after all, as for every bill.
+	skipped bool
 }
 
-// month are the due dates of a debt in one calendar month, by day, the payment of the debt first. A lender asks for one
+// passedOver reports whether a due date was skipped and a payment of a day is not close to it.
+func (a ask) passedOver(day time.Time) bool {
+	apart := dateutil.DaysBetween(a.day, day)
+	return a.skipped && max(apart, -apart) > billmatch.DateWindowDays
+}
+
+// month are the due dates of a debt in one calendar month, in the order in which Bills lists them. A lender asks for one
 // payment a month, so together they are what Loans and Credit call the payment of that month.
 type month struct {
 	due  time.Time // the payment day of the debt in it, which names it
@@ -146,7 +155,7 @@ func (h Household) monthOf(account domain.Account, due time.Time, paying []domai
 	out := month{due: due}
 	own := ask{bill: account.ID, named: due, day: due, amount: least, upTo: least}
 	var err error
-	if own.marked, own.on, err = h.markedOn(account.ID, due); err != nil {
+	if err = h.mark(&own); err != nil {
 		return out, err
 	}
 	if !hasBill(account) {
@@ -174,27 +183,19 @@ func (h Household) monthOf(account domain.Account, due time.Time, paying []domai
 	case len(stand) == 0:
 		out.asks = append(out.asks, own)
 	case len(standing) == 0:
-		own = h.beforeBills(own, due, paying, stand)
+		own = beforeBills(own, paying, stand)
 		out.before, out.added, out.asks = true, addedOn(paying, stand), append(out.asks, own)
 	default:
 		for i := range standing {
 			if own.marked && !standing[i].marked { // the debt and its bills are one
-				standing[i].marked, standing[i].on = true, own.on
+				standing[i].marked, standing[i].on, standing[i].skipped = true, own.on, own.skipped
 				standing[i].kept, standing[i].itself = false, false
 			}
 		}
 		out.asks = standing
 	}
 	out.asks = append(out.asks, extra...)
-	rank := func(a ask) int {
-		if a.bill == account.ID {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(out.asks, func(a, b ask) int {
-		return cmp.Or(a.day.Compare(b.day), rank(a)-rank(b), cmp.Compare(b.amount.Amount, a.amount.Amount), cmp.Compare(a.bill, b.bill))
-	})
+	slices.SortStableFunc(out.asks, func(a, b ask) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.bill, b.bill)) }) // as in every list of bills
 	return out, nil
 }
 
@@ -222,7 +223,7 @@ func (h Household) asksOf(item domain.Recurring, due time.Time) ([]ask, error) {
 			return nil, err
 		}
 		a := ask{bill: billID, named: named, day: dateutil.CalendarDayUTC(item.DayOf(named)), amount: amount, upTo: amount}
-		if a.marked, a.on, err = h.markedOn(billID, named); err != nil {
+		if err = h.mark(&a); err != nil {
 			return nil, err
 		}
 		if a.kept = !named.Before(item.NextDue); !a.kept && !a.marked {
@@ -250,15 +251,22 @@ func inMonthOf(item domain.Recurring, day time.Time) []time.Time {
 }
 
 // beforeBills is the payment of a debt in a month before the bills begin that stand for it later. It asks for what the
-// lender does, on the day on which the bills would have come, and got what they come to.
-func (h Household) beforeBills(own ask, due time.Time, paying []domain.Recurring, stand []string) ask {
-	if len(stand) != 1 {
-		return own
+// lender does, on the last day on which the bills would have come, and got what a single one comes to.
+func beforeBills(own ask, paying []domain.Recurring, stand []string) ask {
+	last := time.Time{}
+	for _, item := range paying {
+		if !slices.Contains(stand, item.ID) {
+			continue
+		}
+		if days := inMonthOf(item, own.named); len(days) > 0 {
+			last = later(last, days[len(days)-1])
+			if len(stand) == 1 {
+				own.upTo = item.AmountOn(days[0]).Abs()
+			}
+		}
 	}
-	i := slices.IndexFunc(paying, func(item domain.Recurring) bool { return item.ID == stand[0] })
-	if days := inMonthOf(paying[i], due); len(days) > 0 {
-		own.day = days[len(days)-1]
-		own.upTo = paying[i].AmountOn(days[0]).Abs()
+	if !last.IsZero() {
+		own.day = last
 	}
 	return own
 }
@@ -273,13 +281,14 @@ func addedOn(paying []domain.Recurring, stand []string) time.Time {
 	return added
 }
 
-// markedOn reports whether somebody dealt with a due date of a bill, and on which day it was paid (DealtOn).
-func (h Household) markedOn(billID string, named time.Time) (marked bool, on time.Time, err error) {
+// mark says whether somebody dealt with a due date, and on which day it was paid (DealtOn).
+func (h Household) mark(a *ask) (err error) {
 	if h.Dealt == nil {
-		return false, on, nil
+		return nil
 	}
-	if marked, err = h.Dealt(billID, named); err == nil && marked && h.DealtOn != nil {
-		on, err = h.DealtOn(billID, named)
+	if a.marked, err = h.Dealt(a.bill, a.named); err == nil && a.marked && h.DealtOn != nil {
+		a.on, err = h.DealtOn(a.bill, a.named)
+		a.skipped = a.on.IsZero()
 	}
-	return marked, on, err
+	return err
 }

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -17,6 +19,105 @@ import (
 
 func monthlyBill(id string, amount int64, first time.Time) domain.Recurring {
 	return debtBill(id, "Bill "+id, amount, domain.CadenceMonthly, first, "car")
+}
+
+func (c *debtHome) wantAsked(why string, to time.Time, want string) {
+	c.t.Helper()
+	if list, _ := c.asked("car", to); strings.Join(list, ", ") != want {
+		c.t.Errorf("%s: Bills asks for %v, want %s", why, list, want)
+	}
+}
+
+// The payment for March 28 was skipped. $500.00 two days before that day pay it after all, and April asks for its own. The
+// same money on March 10 is not close to it, so it is for April.
+func TestOnlyMoneyCloseToASkippedDueDatePaysIt(t *testing.T) {
+	bill := monthlyBill("a", 500_00, onDay(2026, 3, 28))
+	bill.CreatedAt = onDay(2026, 3, 1)
+	for day, want := range map[int]string{26: "04-28 50000", 10: ""} {
+		c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 500_00, 0, 28)},
+			Recurring: []domain.Recurring{bill}})
+		_, err := c.h.Recurring.Skip(t.Context(), "a", onDay(2026, 3, 28))
+		c.must(err)
+		c.on(onDay(2026, 3, day)).send("chk", "car", dollars(500_00), onDay(2026, 3, day))
+		c.wantAsked("paid on March "+onDay(2026, 3, day).Format("2"), onDay(2026, 4, 30), want)
+	}
+}
+
+// Money came for April already when somebody skips April: it pays that one no more, and is no reason to ask for less in May
+// when another payment comes close to the skipped day.
+func TestMoneyBeforeASkippedDueDateIsNotCountedForIt(t *testing.T) {
+	bill := monthlyBill("a", 500_00, onDay(2026, 3, 28))
+	bill.CreatedAt = onDay(2026, 3, 1)
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 500_00, 0, 28)},
+		Recurring: []domain.Recurring{bill}})
+	c.send("chk", "car", dollars(500_00), onDay(2026, 3, 1))
+	_, err := c.h.Recurring.Skip(t.Context(), "a", onDay(2026, 4, 28))
+	c.must(err)
+	c.on(onDay(2026, 3, 29)).send("chk", "car", dollars(500_00), onDay(2026, 3, 29))
+	c.on(onDay(2026, 4, 26)).send("chk", "car", dollars(100_00), onDay(2026, 4, 26))
+	c.wantAsked("$100.00 near the skipped day", onDay(2026, 5, 31), "05-28 50000")
+}
+
+// Both bills of a loan are paid before its own payment day. Nothing is due on that day on top of them.
+func TestALoanAsksForNothingOnTopOfTwoPaidBills(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 500_00, 0, 28)},
+		Recurring: []domain.Recurring{monthlyBill("a", 250_00, onDay(2026, 3, 3)), monthlyBill("b", 250_00, onDay(2026, 3, 5))}})
+	for id, day := range map[string]int{"a": 3, "b": 5} {
+		_, err := c.h.Recurring.Pay(t.Context(), recurring.Payment{ID: id, Due: onDay(2026, 3, day)})
+		c.must(err)
+	}
+	c.on(onDay(2026, 3, 6)).wantAsked("both are paid", onDay(2026, 3, 31), "")
+}
+
+// The app still has to book August by itself, and somebody took its booking of September back. What is sent by hand in
+// September is for September: a part of it used to go to August, which the app books in full all the same.
+func TestMoneyByHandIsNotForWhatTheAppBooks(t *testing.T) {
+	bill := monthlyBill("a", 500_00, onDay(2026, 8, 20))
+	bill.Autopost = true
+	c := newDebtHome(t, onDay(2026, 8, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 500_00, 0, 20)},
+		Recurring: []domain.Recurring{bill}})
+	paid, err := c.h.Recurring.Pay(t.Context(), recurring.Payment{ID: "a", Due: onDay(2026, 9, 20)})
+	c.must(err)
+	c.undoLater(paid.Receipt)
+	c.on(onDay(2026, 8, 25)).send("chk", "car", dollars(300_00), onDay(2026, 8, 25))
+	c.on(onDay(2026, 9, 11)).send("chk", "car", dollars(500_00), onDay(2026, 9, 11))
+	c.wantAsked("August is booked by the app", onDay(2026, 9, 30), "08-20 50000")
+}
+
+// $1.53 of interest is left, and the app has one payment of August to book. On that day it changes the interest of September,
+// and the first guess of what is enough was below zero: the app asked for all $200.00 and paid $198.49 too much.
+func TestTheLastPaymentIsNoMoreThanWhatIsOwed(t *testing.T) {
+	bill := monthlyBill("a", 200_00, onDay(2026, 8, 27))
+	bill.Autopost = true
+	c := newDebtHome(t, onDay(2026, 8, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 250_00, 200_00, 12, 27)},
+		Recurring: []domain.Recurring{bill}})
+	c.on(onDay(2026, 8, 31)).send("chk", "car", dollars(100_00), onDay(2026, 8, 31))
+	c.on(onDay(2026, 9, 9)).send("chk", "car", dollars(152_50), onDay(2026, 9, 9))
+	c.wantAsked("$1.53 is owed", onDay(2026, 9, 9), "08-27 151")
+	_, err := c.h.Recurring.PostDue(t.Context())
+	c.must(err)
+	if l := c.loan("car"); !l.Favor.IsZero() || !l.Owed.IsZero() {
+		t.Errorf("%v is owed and %v paid too much:\n%s", l.Owed, l.Favor, c.book("car"))
+	}
+}
+
+// A card is paid in two halves. Credit names the first one that is open, and says "paid" only when both are.
+func TestCreditNamesTheHalfThatIsOpen(t *testing.T) {
+	card := carLoan("car", 2_000_00, 100_00, 18, 15)
+	card.Type, card.CreditLimit = domain.TypeCreditCard, dollars(5_000_00)
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), card},
+		Recurring: []domain.Recurring{monthlyBill("a", 50_00, onDay(2026, 3, 3)), monthlyBill("b", 50_00, onDay(2026, 3, 17))}})
+	for _, step := range []struct {
+		day, due int
+		rest     int64
+	}{{1, 3, 80_00}, {2, 17, 50_00}} {
+		c.on(onDay(2026, 3, step.day)).send("chk", "car", dollars([]int64{20_00, 30_00}[step.day-1]), onDay(2026, 3, step.day))
+		page, err := c.h.Credit.Page(t.Context(), credit.View{})
+		c.must(err)
+		if got := page.Cards[0]; got.DuePaid || !got.Due.Equal(onDay(2026, 3, step.due)) || got.DueLeast == nil || *got.DueLeast != dollars(step.rest) {
+			t.Errorf("on March %d: Credit has %s, paid %v, %v; want March %d with %d", step.day, got.Due.Format("01-02"), got.DuePaid, got.DueLeast, step.due, step.rest)
+		}
+	}
 }
 
 // taxed is a loan of $20,000.00 at 6 % that asks for so much on the 14th, $200.00 of it for taxes, and a bill of so much.

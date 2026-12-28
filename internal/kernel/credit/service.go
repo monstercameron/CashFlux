@@ -194,6 +194,7 @@ func (c *card) due(debts *kernelread.Debts) error {
 		if done, err = debts.Done(c.account, next); err != nil {
 			return err
 		}
+		done = done && !left.IsPositive() // a debt that is gone with the first of two bills has nothing left for the second
 		if !day.Before(debts.Today) || kept && !done {
 			break
 		}

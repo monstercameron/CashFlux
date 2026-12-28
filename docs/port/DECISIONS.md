@@ -143,7 +143,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   never further ahead; what is too much for its month is something extra on the debt and lowers no later payment. Of the payments of one day the
   largest counts first. The days of a month end five days after its last due date, by the days of the bills and not by that of the loan. A card waits until the next
   statement is closed. Nothing moves on when nobody knows what a due date asks for, or when a card has no day for its statement: a month in which
-  nothing came stays missed.
+  nothing came stays missed. A due date that was skipped is paid after all by a payment within four days of it, as for every bill, and any other money is
+  for the next open one.
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
   held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are
