@@ -190,46 +190,25 @@ func (c Counter) countSlow(t domain.Transaction) (Entry, error) {
 
 func (c Counter) countSplits(t domain.Transaction, entry Entry, lines []domain.CategorySplit) (Entry, error) {
 	entry.Lines = make([]Line, len(lines))
-	var total, before money.Money
-	entry.Value = money.Zero(c.rates.Base)
+	parts := make([]money.Money, len(lines))
 	for i, line := range lines {
-		own := money.New(line.Amount.Amount, entry.Own.Currency)
-		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: own}
-		if i == 0 {
-			total = own
-		} else {
-			var err error
-			if total, err = total.Add(own); err != nil {
-				return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
-			}
-		}
-		now, err := c.convert(total)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-			for j := i + 1; j < len(lines); j++ {
-				jOwn := money.New(lines[j].Amount.Amount, entry.Own.Currency)
-				entry.Lines[j] = Line{CategoryID: lines[j].CategoryID, Split: t.Splits[j], Own: jOwn}
-			}
-			for j := range i {
-				entry.Lines[j].Value = money.Money{}
-			}
-			entry.Value = money.Money{}
-			entry.NoRate = true
-			return entry, nil
-		}
-		if err != nil {
-			return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
-		}
-		share := now
-		if i > 0 {
-			if share, err = now.Sub(before); err != nil {
-				return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
-			}
-		}
-		entry.Lines[i].Value = share
-		if entry.Value, err = entry.Value.Add(share); err != nil {
+		parts[i] = money.New(line.Amount.Amount, entry.Own.Currency)
+		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: parts[i]}
+	}
+	values, err := shares(parts, c.convert)
+	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		entry.NoRate = true
+		return entry, nil
+	}
+	if err != nil {
+		return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
+	}
+	entry.Value = money.Zero(c.rates.Base)
+	for i, value := range values {
+		entry.Lines[i].Value = value
+		if entry.Value, err = entry.Value.Add(value); err != nil {
 			return Entry{}, fmt.Errorf("counted: add up %s: %w", t.ID, err)
 		}
-		before = now
 	}
 	return entry, nil
 }
