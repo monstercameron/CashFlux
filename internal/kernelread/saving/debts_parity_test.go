@@ -19,7 +19,7 @@ func refSumUsually(b Book, counts func(domain.Transaction) bool) (money.Money, e
 	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
 	for _, t := range b.netted {
 		day := dateutil.CalendarDayUTC(t.Date)
-		if !t.Amount.IsNegative() || day.Before(from) || day.After(to) || !counts(t) {
+		if day.Before(from) || day.After(to) || !counts(t) {
 			continue
 		}
 		amount, err := b.Rates.Convert(t.Amount, total.Currency)
@@ -55,7 +55,8 @@ func TestSumUsuallyFromParity(t *testing.T) {
 	b.Month.Flows = []cashflow.MonthFlow{{From: from, To: to}}
 	rows := b.usuallyRows()
 	for name, pred := range map[string]func(domain.Transaction) bool{
-		"transfers to loan": func(tx domain.Transaction) bool { return tx.TransferAccountID == "loan" },
+		"transfers to loan": func(tx domain.Transaction) bool { return tx.TransferAccountID == "loan" && tx.Amount.IsNegative() },
+		"both ways":         func(tx domain.Transaction) bool { return tx.TransferAccountID == "loan" },
 		"loan interest":     func(tx domain.Transaction) bool { return tx.AccountID == "loan" && !tx.IsTransfer() },
 	} {
 		got, err := b.sumUsuallyFrom(rows, pred)
