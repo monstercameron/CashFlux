@@ -4,6 +4,7 @@ package device_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/saved"
 )
 
 func TestWorkspaces(t *testing.T) {
@@ -248,5 +250,24 @@ func TestErase(t *testing.T) {
 	}
 	if _, there := f.app.GetSettingKV("cashflux:websearch-key"); there {
 		t.Error("a key is left")
+	}
+}
+
+// A workspace whose records are gone does not open as an empty one, which would then be saved in its place.
+func TestABlankWorkspaceDoesNotOpen(t *testing.T) {
+	for _, blank := range []string{"{}", "null", `{"schemaVersion":3}`} {
+		f := home(t)
+		ok(t, f.AddBook(t.Context(), "boat", "Boat"))
+		ok(t, f.OpenBook(t.Context(), saved.DefaultWorkspace))
+		bundle := map[string]string{"cashflux:dataset": blank}
+		raw, err := json.Marshal(bundle)
+		ok(t, err)
+		f.drawer.values["cashflux:ws-data:boat"] = string(raw)
+		if err := f.OpenBook(t.Context(), "boat"); err == nil {
+			t.Errorf("%s opens", blank)
+		}
+		if got := f.drawer.values["cashflux:ws-data:boat"]; got != string(raw) {
+			t.Errorf("%s was written over with %.80s", blank, got)
+		}
 	}
 }

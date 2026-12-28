@@ -64,6 +64,9 @@ func (d *Device) dataset(bookID string, open bool) (store.Dataset, error) {
 	if err != nil {
 		return store.Dataset{}, err
 	}
+	if !store.HasTables([]byte(raw)) {
+		return store.Dataset{}, fmt.Errorf("workspace %s: its records are damaged", bookID)
+	}
 	return store.Import([]byte(raw))
 }
 

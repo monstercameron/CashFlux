@@ -53,6 +53,9 @@ func (s Snapshot) checkpoint(raw string) ([]byte, *appstate.ParsedDataset, error
 	if err != nil {
 		return nil, nil, fmt.Errorf("validate saved checkpoint: %w", err)
 	}
+	if !store.HasTables(data) { // or an empty household would take the place of the one that was here
+		return nil, nil, errors.New("validate saved checkpoint: it has no tables")
+	}
 	return data, parsed, nil
 }
 
