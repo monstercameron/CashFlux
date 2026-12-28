@@ -4,6 +4,7 @@ package loans
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -30,7 +31,7 @@ func (v *view) course(ctx context.Context, page rx.Getter[loans.Page], loan rx.G
 		Title:   kit.Fn(func(t *rx.Track) string { return message(ctx, loan(t), shown(t)) }),
 		Control: func(ctx context.Context) h.Node { return v.more(ctx, page, loan, place, shown) },
 		Picture: design.BandsPicture(design.BandsOpts{
-			Today: page(rx.Untracked()).Today, LineName: kit.Msg("web.loans.course.left"), OtherName: kit.Msg("web.loans.course.now"),
+			Today: func(t *rx.Track) time.Time { return page(t).Today }, LineName: kit.Msg("web.loans.course.left"), OtherName: kit.Msg("web.loans.course.now"),
 			Line: func(t *rx.Track) []design.DayAmount { return drawn(line(t)) },
 			Other: func(t *rx.Track) []design.DayAmount {
 				if shown(t).Extra.IsZero() {

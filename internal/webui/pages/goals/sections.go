@@ -273,7 +273,10 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 }
 
 func details(now rx.Getter[goals.Goal]) h.Node {
-	return h.Key(func(t *rx.Track) string { g := now(t); return string(g.Form.Stamp) + g.Owner + g.Account + g.Category }, func(ctx context.Context, _ string) h.Node {
+	return h.Key(func(t *rx.Track) string {
+		g := now(t)
+		return string(g.Form.Stamp) + g.Owner + g.Account + g.Category + g.Today.Format(time.DateOnly)
+	}, func(ctx context.Context, _ string) h.Node {
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: detailsOf(ctx, now(rx.Untracked())), Inline: true})
 	})
 }

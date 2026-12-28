@@ -26,7 +26,7 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 	if len(lists) == 0 {
 		return h.Fragment()
 	}
-	today, id := p.data.Peek().Today, kernel.NewID()
+	today, id := design.Today(ctx), kernel.NewID()
 	chosen := rx.New(lists[0].Key)
 	picked := func(t *rx.Track) tasks.Checklist {
 		for _, list := range lists {

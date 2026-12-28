@@ -73,7 +73,7 @@ func cashLine(ctx context.Context, get rx.Getter[sheet]) design.LineOpts {
 		Keep:  func(t *rx.Track) money.Money { return line(t).Keep },
 		Mark:  mark,
 		Drops: drops,
-		Today: get(rx.Untracked()).Today,
+		Today: func(t *rx.Track) time.Time { return get(t).Today },
 	}
 }
 

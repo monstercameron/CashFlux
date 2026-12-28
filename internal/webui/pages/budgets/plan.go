@@ -167,7 +167,7 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 	}
 	for _, passed := range spending.PassedOver {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.none."+string(passed.Why), i18n.Str("budget", passed.Name),
-			i18n.Str("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.kernel.Today())))})
+			i18n.Str("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.today(rx.Untracked()))))})
 	}
 	if p.canEdit() {
 		action := p.settles(spending)

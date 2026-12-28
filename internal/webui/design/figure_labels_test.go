@@ -162,7 +162,7 @@ func TestBandsRestOnTodayAndEndAfterTheLastDebt(t *testing.T) {
 		{"long after", line[7].Day, "20270301"},
 		{"no day given", time.Time{}, "20270301"},
 	} {
-		b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), Today: c.today}}
+		b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), Today: rx.Const(c.today)}}
 		if got := b.resting(rx.Untracked()); got != c.want {
 			t.Errorf("%s: it rests on %s, not %s", c.name, got, c.want)
 		}
@@ -215,7 +215,7 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 		"cash that comes back": {[]int64{52000, 50000, 45641, 45641, 51000, 51000, 51000}, LineOpts{Start: usd(52000)}},
 		"low at the end":       {[]int64{52000, 51000, 50000, 49000, 48000, 47000, 45641}, LineOpts{}},
 		"low at the start":     {[]int64{45641, 47000, 48000, 49000, 50000, 51000, 52000}, LineOpts{}},
-		"high at the end":      {[]int64{45641, 47000, 48000, 49000, 50000, 51000, 52000}, LineOpts{Today: owedOver(1, 1, 1, 1, 1, 1, 1)[6].Day}},
+		"high at the end":      {[]int64{45641, 47000, 48000, 49000, 50000, 51000, 52000}, LineOpts{Today: rx.Const(owedOver(1, 1, 1, 1, 1, 1, 1)[6].Day)}},
 		"a dip":                {[]int64{52000, 50000, 48000, 45641, 48000, 50000, 52000}, LineOpts{}},
 		"above what to keep":   {[]int64{3100, 3000, 3000, 2600, 700, 637, 637}, LineOpts{Start: usd(3100), Keep: usd(500)}},
 	} {
@@ -227,7 +227,7 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 				low = i
 			}
 		}
-		if !c.opts.Today.IsZero() {
+		if c.opts.Today != nil {
 			low = len(line) - 1
 		}
 		l.Line, l.Mark = rx.Const(line), rx.Const(&LineMark{Day: line[low].Day, Text: "Lowest: $45,641.38"})

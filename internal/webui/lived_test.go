@@ -54,25 +54,16 @@ func mustNotSay(t *testing.T, where, text, wrong string) {
 	}
 }
 
-// overnight opens a page on March 18, lets the app's own work notice a later day, and compares with a new page.
-func overnight(t *testing.T, address string, next time.Time, commit bool) (open, fresh string) {
-	c := newLived(t, livedBooks(), dayOf(2026, 3, 18).Add(22*time.Hour))
-	wheel := &handTimer{}
-	c.own = routines.New(routines.Options{Saving: neverSaves{}, After: wheel.after, Translate: func(key string, args ...any) string { return words.DefaultBundle().T(words.English, key, args...) }})
+// start lets the app do its own work, with a timer that the test turns.
+func (c *lived) start() *handTimer {
+	timer := &handTimer{}
+	c.own = routines.New(routines.Options{Saving: neverSaves{}, After: timer.after, NewDay: c.commits.NewDay,
+		Translate: func(key string, args ...any) string { return words.DefaultBundle().T(words.English, key, args...) }})
 	c.own.Start(c.host)
 	for range 5 {
-		wheel.turn()
+		timer.turn()
 	}
-	s := c.open(t, address, "en")
-	c.now = next
-	for range 5 {
-		wheel.turn()
-	}
-	if commit {
-		c.commits.Committed(t.Context(), kernel.Receipt{Command: "x", Whole: true})
-	}
-	s.settle()
-	return oneLine(s.said()), c.says(t, address)
+	return timer
 }
 
 // lived is a whole app on the household of the check.
@@ -304,9 +295,10 @@ func ptr[T any](v T) *T { return &v }
 
 func newLived(tb testing.TB, ds store.Dataset, now time.Time) *lived {
 	tb.Helper()
-	zone := time.Local
+	// One thread as in the browser, for the reasons that webuitest gives.
+	zone, threads := time.Local, runtime.GOMAXPROCS(1)
 	time.Local = time.UTC
-	tb.Cleanup(func() { time.Local = zone })
+	tb.Cleanup(func() { time.Local = zone; runtime.GOMAXPROCS(threads) })
 	c := &lived{tb: tb, now: now, commits: design.NewCommits()}
 	state, err := appstate.New(io.Discard, false)
 	if err != nil {

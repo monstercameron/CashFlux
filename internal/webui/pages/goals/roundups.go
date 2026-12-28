@@ -61,7 +61,7 @@ func (r *rounding) choices(ctx context.Context) h.Node {
 		},
 		said(ctx, kit.Fn(func(t *rx.Track) string {
 			jar := r.now(t)
-			return i18n.T(ctx, "web.goals.round.jar", with("amount", design.AmountText(jar.Amount.Amount)), with("day", design.Day(ctx, jar.Since, r.page.data.Peek().Today)))
+			return i18n.T(ctx, "web.goals.round.jar", with("amount", design.AmountText(jar.Amount.Amount)), with("day", design.Day(ctx, jar.Since, design.Today(ctx))))
 		})))
 }
 

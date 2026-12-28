@@ -72,5 +72,5 @@ func (p *todo) reads(ctx context.Context, line string) (string, error) {
 	if read.Fields.Repeat != "" {
 		key = "web.todo.add.repeats." + string(read.Fields.Repeat)
 	}
-	return i18n.T(ctx, key, i18n.Str("title", read.Fields.Title), i18n.Str("day", design.Day(ctx, read.Fields.Due, p.data.Peek().Today))), nil
+	return i18n.T(ctx, key, i18n.Str("title", read.Fields.Title), i18n.Str("day", design.Day(ctx, read.Fields.Due, design.Today(ctx)))), nil
 }

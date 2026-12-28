@@ -144,7 +144,7 @@ func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 		out = append(out, design.SayCount("web.budgets.open.days", line.DaysLeft, figure))
 	}
 	if line.PerDay.IsPositive() && line.DaysLeft > 0 {
-		out = append(out, design.Say("web.budgets.open.perDay", design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.kernel.Today()))))
+		out = append(out, design.Say("web.budgets.open.perDay", design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
 	}
 	return append(out, p.cause(ctx, why)...)
 }
@@ -162,7 +162,7 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 	case budgets.Pricier:
 		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.Average)), design.Word("before", design.AmountText(why.PreviousAverage)))}
 	case budgets.TooFast:
-		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.By)), design.Word("day", design.Day(ctx, why.Line.To, p.kernel.Today())))}
+		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.By)), design.Word("day", design.Day(ctx, why.Line.To, p.today(rx.Untracked()))))}
 	case budgets.NoSingleCause:
 		return []design.Sentence{design.SayCount(key, why.Payments)}
 	case budgets.SetAsideForLater:
@@ -297,9 +297,9 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				if name == "" {
 					name = i18n.T(ctx, "web.budgets.open.nameless")
 				}
-				factText := i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.kernel.Today())))
+				factText := i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.today(rx.Untracked()))))
 				if asTable {
-					factText = design.DayAlone(ctx, shop.Last, p.kernel.Today())
+					factText = design.DayAlone(ctx, shop.Last, p.today(rx.Untracked()))
 				}
 				row := design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
 					Facts: []design.Fact{{Text: factText}}}
@@ -337,12 +337,12 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 			for i, bill := range now(t).Line.Bills {
 				row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount}}
 				if asTable {
-					row.Facts = []design.Fact{{Text: design.DayAlone(ctx, bill.Due, p.kernel.Today())}}
+					row.Facts = []design.Fact{{Text: design.DayAlone(ctx, bill.Due, p.today(rx.Untracked()))}}
 					if bill.SetAside {
 						row.Note = i18n.T(ctx, "web.budgets.open.setAside")
 					}
 				} else {
-					row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.kernel.Today())))}}
+					row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
 					if bill.SetAside {
 						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
 					}
@@ -428,6 +428,6 @@ func (p *plan) span(ctx context.Context, period budgets.Period, past budgets.Pas
 	if period == budgets.Monthly {
 		return design.Month(past.From)
 	}
-	today := p.kernel.Today()
+	today := p.today(rx.Untracked())
 	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.DayAlone(ctx, past.From, today)), i18n.Str("to", design.DayAlone(ctx, past.To, today)))
 }

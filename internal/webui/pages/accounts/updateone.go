@@ -79,7 +79,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 		}
 		return nil
 	}
-	start := reading{Way: owedWord(check), Day: p.checks.Peek().Today}
+	start := reading{Way: owedWord(check), Day: design.Today(ctx)}
 	return design.Editor(ctx, design.EditorOpts[reading]{
 		Initial: start, Close: p.close,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
@@ -134,7 +134,7 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 		if !ok {
 			live = check
 		}
-		return had(ctx, live, p.checks.Peek().Today)
+		return had(ctx, live, design.Today(ctx))
 	})
 	out := []widgets.FormField[reading]{design.AmountInput(m, widgets.Field{Name: "balance", Label: label, Help: now},
 		func(r reading) *money.Money { return r.Amount }, func(r *reading, v *money.Money) { r.Amount = v }, func(reading) string { return check.Shown.Currency })}

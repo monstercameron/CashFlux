@@ -49,7 +49,7 @@ type Way struct {
 
 // WaysOpts parameterises WaysPicture.
 type WaysOpts struct {
-	Today time.Time
+	Today rx.Getter[time.Time]
 	Ways  rx.Getter[[]Way]
 	// Under stands below the chosen way, such as a WhatIf that moves its end. Nil: nothing does.
 	Under func(ctx context.Context, id string) h.Node
@@ -90,7 +90,8 @@ func (c calendarLine) place(day time.Time) float64 {
 // nothing but its own knob.
 func (o WaysOpts) line(t *rx.Track) calendarLine {
 	const day = 24 * time.Hour
-	first := o.Today
+	today := o.Today(t)
+	first := today
 	var ahead []time.Duration
 	for _, w := range o.Ways(t) {
 		if !w.From.IsZero() && w.From.Before(first) {
@@ -101,8 +102,8 @@ func (o WaysOpts) line(t *rx.Track) calendarLine {
 			end = w.Was
 		}
 		for _, to := range []time.Time{w.Day, end} {
-			if to.After(o.Today) {
-				ahead = append(ahead, to.Sub(o.Today))
+			if to.After(today) {
+				ahead = append(ahead, to.Sub(today))
 			}
 		}
 	}
@@ -116,10 +117,10 @@ func (o WaysOpts) line(t *rx.Track) calendarLine {
 			}
 		}
 	}
-	if earliest := o.Today.Add(-span / 2); first.Before(earliest) {
+	if earliest := today.Add(-span / 2); first.Before(earliest) {
 		first = earliest
 	}
-	return calendarLine{first.Add(-span / 40), o.Today.Add(span + span/8)}
+	return calendarLine{first.Add(-span / 40), today.Add(span + span/8)}
 }
 
 // drawnWay is a way with its places from left to right, from 0 to 1.
@@ -136,11 +137,11 @@ type drawnWay struct {
 
 // laid finds the places of all ways.
 func (o WaysOpts) laid(t *rx.Track) []drawnWay {
-	line := o.line(t)
+	line, today := o.line(t), o.Today(t)
 	ways := o.Ways(t)
 	out := make([]drawnWay, len(ways))
 	for i, w := range ways {
-		d := drawnWay{Way: w, today: line.place(o.Today), flagged: !w.Day.IsZero(), from: line.place(o.Today), end: 1, was: -1}
+		d := drawnWay{Way: w, today: line.place(today), flagged: !w.Day.IsZero(), from: line.place(today), end: 1, was: -1}
 		if !w.From.IsZero() {
 			d.from = line.place(w.From)
 		}
@@ -307,7 +308,7 @@ func (o WaysOpts) draw(ctx context.Context, s *stage) h.Node {
 // head names the line of today.
 func (o WaysOpts) head(ctx context.Context) h.Node {
 	return h.Div(wayHead.Sheet(), wayTodayRow.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
-		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), kit.Msg("web.picture.today").Node(ctx))))
+		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today(t))) }), kit.Msg("web.picture.today").Node(ctx))))
 }
 
 // slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,

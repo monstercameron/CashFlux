@@ -46,7 +46,7 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 				}
 				return ""
 			},
-			Today: cash(rx.Untracked()).Today,
+			Today: func(t *rx.Track) time.Time { return cash(t).Today },
 		}),
 		ChooseLabel: kit.Msg("web.planning.cash.open"),
 		CanChoose:   func(id string) bool { return !dueOn(cash(rx.Untracked()), id).IsZero() },

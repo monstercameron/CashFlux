@@ -18,7 +18,7 @@ const visitMoment = "cashflux:visit:"
 // Commits tells the pages that the data changed. Add it to the observers of the kernel, or loaded
 // data will not refresh.
 type Commits struct {
-	version, alerts *rx.Signal[uint64]
+	version, alerts, days *rx.Signal[uint64]
 }
 
 // alertValues are the named values that hold only alerts and what somebody did with them. The app looks for
@@ -36,7 +36,9 @@ func onlyAlerts(changes []kernel.Change) bool {
 }
 
 // NewCommits returns a Commits that has seen nothing yet.
-func NewCommits() *Commits { return &Commits{version: rx.New(uint64(0)), alerts: rx.New(uint64(0))} }
+func NewCommits() *Commits {
+	return &Commits{version: rx.New(uint64(0)), alerts: rx.New(uint64(0)), days: rx.New(uint64(0))}
+}
 
 // Committed implements kernel.Observer.
 func (c *Commits) Committed(_ context.Context, receipt kernel.Receipt) {
@@ -53,6 +55,13 @@ func (c *Commits) Committed(_ context.Context, receipt kernel.Receipt) {
 	}
 	c.version.Update(func(n uint64) uint64 { return n + 1 })
 }
+
+// NewDay tells the pages that a new day may have begun. Everything that is open is then worked out again
+// once, and nothing is when it is still the same day. Whoever watches the clock calls it.
+func (c *Commits) NewDay() { c.days.Update(func(n uint64) uint64 { return n + 1 }) }
+
+// Days changes with every call of NewDay.
+func (c *Commits) Days() *rx.Signal[uint64] { return c.days }
 
 // Version changes with every commit that a page can show something of, except those of Alerts.
 func (c *Commits) Version() *rx.Signal[uint64] { return c.version }

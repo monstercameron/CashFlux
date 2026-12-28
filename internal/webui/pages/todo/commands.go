@@ -57,7 +57,7 @@ func (p *todo) tick(ctx context.Context, id string, done bool) {
 func (p *todo) completed(ctx context.Context) func(tasks.Outcome) string {
 	return func(out tasks.Outcome) string {
 		if !out.Next.IsZero() {
-			return i18n.T(ctx, "web.todo.did.doneNext", i18n.Str("day", design.Day(ctx, out.Next, p.data.Peek().Today)))
+			return i18n.T(ctx, "web.todo.did.doneNext", i18n.Str("day", design.Day(ctx, out.Next, design.Today(ctx))))
 		}
 		return plural(ctx, "web.todo.did.done", out.Tasks)
 	}

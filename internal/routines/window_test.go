@@ -5,6 +5,7 @@ package routines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -161,6 +162,7 @@ type window struct {
 	locked bool
 	alone  error // when the browser does not say whether another window is at work
 	raised []notifications.Raised
+	days   []string // on which the pages were told of a new day, with how many payments there were
 	// unsynced and wait are what sync says.
 	unsynced bool
 	asked    int // how often
@@ -229,6 +231,7 @@ func (c *computer) closed(t *testing.T) *window {
 		},
 		Copies:   w.copies,
 		Unsynced: func() (bool, time.Duration) { w.asked++; return w.unsynced, w.wait },
+		NewDay:   func() { w.days = append(w.days, fmt.Sprint(c.now.Format("Jan 2"), ", ", len(w.rows()))) },
 		Raised:   func(_ context.Context, raised notifications.Raised) { w.raised = append(w.raised, raised) },
 		After:    func(wait time.Duration, do func()) { c.after(wait, do) },
 	})

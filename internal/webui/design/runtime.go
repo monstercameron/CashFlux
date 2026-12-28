@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/storage"
@@ -21,6 +22,9 @@ type Runtime struct {
 	// Alerts goes up instead of Commits when a commit changed only alerts. ReadAlertsBy follows both. Nil
 	// when there are none.
 	Alerts *rx.Signal[uint64]
+	// Days goes up when a new day may have begun. Nil when nobody watches the clock: Today then follows
+	// the commits only.
+	Days *rx.Signal[uint64]
 	// Toasts shows what came of a command. Provide makes it.
 	Toasts *Toaster
 	// Problem returns the wording for an error from the kernel.
@@ -61,7 +65,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
-	r.refresh = newRefresh(ctx, r.Commits, r.Alerts)
+	r.refresh = newRefresh(ctx, r)
 	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
 	r.keys = &keyHold{}
@@ -69,6 +73,16 @@ func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.app = ctx
 	return ctx
 }
+
+// Today is the household's day, the one that everything on the page was worked out on. It is the only way for
+// a page to ask what day it is: whoever reads it with its track follows when a new day begins, together with
+// the data, so that no title says March over figures of April.
+func (r *Runtime) Today(t *rx.Track) time.Time { return r.refresh.day.Get(t) }
+
+// Today is Runtime.Today for a part that is drawn again whenever its data comes, such as a row or a sentence
+// about a record. The day is there before the data of a new day, so such a part never needs the day from
+// other data, which can come later.
+func Today(ctx context.Context) time.Time { return Use(ctx).Today(rx.Untracked()) }
 
 // Use returns the Runtime. It panics when the shell did not provide one, which a test of any
 // page would show.

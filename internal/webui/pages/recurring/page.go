@@ -54,7 +54,7 @@ func Page(area recurring.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		always := func(_, _ map[string]bool) bool { return false }
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
-		p.look = rx.NewMemo(ctx, lookAt(rc, design.Use(ctx).Kernel.Today)).Get
+		p.look = rx.NewMemo(ctx, lookAt(rc, design.Use(ctx).Today)).Get
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			view := asked.view()
 			view.SkipReview = true

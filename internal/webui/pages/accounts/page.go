@@ -7,6 +7,7 @@ package accounts
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -23,6 +24,8 @@ import (
 
 // page is the page while it is open.
 type page struct {
+	// day is the day everything on the page was worked out on.
+	day    rx.Getter[time.Time]
 	area   accounts.API
 	device Device
 	rc     *router.Context
@@ -60,7 +63,7 @@ func Page(area accounts.API) router.PageFunc { return New(area, Device{}) }
 // New returns the page on the accounts area and the device.
 func New(area accounts.API, device Device) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, device: device, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folds: design.NewCommand(ctx),
+		p := &page{day: design.Use(ctx).Today, area: area, device: device, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folds: design.NewCommand(ctx),
 			pointed: rx.New(""), settledID: rx.New(""), around: &h.ElRef{}, phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			out, err := area.Page(ctx, asked.view())

@@ -58,7 +58,7 @@ type ledger struct {
 	// wide says that the list has room for a table.
 	wide rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
-	first time.Time
+	first rx.Getter[time.Time]
 	// currency is the household's, once the kernel has said it. The first read runs beside the building
 	// of the page, before data is there to ask.
 	currency atomic.Value
@@ -108,7 +108,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
 		opener, _ := area.(fastOpener)
-		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.choices = p.filterChoices(ctx)
@@ -214,7 +214,7 @@ func (p *ledger) today(t *rx.Track) time.Time {
 	if s, ok := p.data.Get(t); ok {
 		return s.Today
 	}
-	return p.first
+	return p.first(t)
 }
 
 func (p *ledger) adding() *widgets.Action {

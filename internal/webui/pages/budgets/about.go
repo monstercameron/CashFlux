@@ -23,7 +23,7 @@ func (p *plan) about(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
 }
 
 func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactItem {
-	form, today := why.Form, p.kernel.Today()
+	form, today := why.Form, p.today(rx.Untracked())
 	var out []design.FactItem
 	add := func(key, value string) {
 		if value != "" {

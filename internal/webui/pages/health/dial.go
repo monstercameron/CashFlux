@@ -35,11 +35,18 @@ type place struct {
 	stop int
 }
 
-func newDial(page rx.Getter[health.Page], pointed *rx.Signal[string]) *dial {
+func newDial(ctx context.Context, page rx.Getter[health.Page], pointed *rx.Signal[string]) *dial {
 	d := &dial{page: page, chosen: rx.New(""), pointed: pointed, at: rx.New(place{})}
-	if all := page(rx.Untracked()).Factors; len(all) > 0 {
-		d.chosen.Set(string(all[0].Kind))
-	}
+	given := ""
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		all := page(t).Factors
+		// The first part is there to begin with. Another one can come first on another day, and what somebody
+		// chose or tries stays.
+		if len(all) > 0 && d.chosen.Peek() == given && d.at.Peek().stop == 0 {
+			given = string(all[0].Kind)
+			d.chosen.Set(given)
+		}
+	})
 	return d
 }
 

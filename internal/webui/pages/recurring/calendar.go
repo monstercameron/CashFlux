@@ -81,7 +81,7 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
 		month := shown.Get(t)[:len(monthLayout)]
 		day := p.rc.PeekQuery(dayKey)
-		if month == s(rx.Untracked()).Today.Format(monthLayout) && (day == "" || strings.HasPrefix(day, month)) {
+		if month == design.Use(ctx).Today(rx.Untracked()).Format(monthLayout) && (day == "" || strings.HasPrefix(day, month)) {
 			month = ""
 		}
 		if month != p.rc.PeekQuery(monthKey) && p.rc.PeekQuery(viewKey) == calendarView {
@@ -109,14 +109,28 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		out, err := p.area.Page(ctx, v)
 		return out.Agenda, err
 	})
-	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
+	return design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
+		return p.monthOn(ctx, s, monthState{today: today, weekStart: ws, shown: shown, chosen: chosen, grid: grid})
+	})
+}
+
+// monthState is what the calendar keeps when a new day begins and it is drawn anew.
+type monthState struct {
+	today         time.Time
+	weekStart     time.Weekday
+	shown, chosen *rx.Signal[string]
+	grid          *design.Data[recurring.Agenda]
+}
+
+func (p *page) monthOn(ctx context.Context, s rx.Getter[sheet], m monthState) h.Node {
+	today, _ := a11y.ParseISO(m.today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: chosen, Month: shown, Today: &today, WeekStart: &ws,
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: m.chosen, Month: m.shown, Today: &today, WeekStart: &m.weekStart,
 		OnChange: func(day string) {
 			month := ""
 			if len(day) >= len(monthLayout) {
 				month = day[:len(monthLayout)]
-				if month == now.Today.Format(monthLayout) {
+				if month == m.today.Format(monthLayout) {
 					month = ""
 				}
 			}
@@ -124,17 +138,17 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		},
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			if day.Equal(now.Today) {
+			if day.Equal(m.today) {
 				return kit.Lit(design.DaySaid(day, design.DayFull))
 			}
-			return kit.Lit(design.DayAlone(ctx, day, now.Today))
+			return kit.Lit(design.DayAlone(ctx, day, m.today))
 		},
 		// DayMeta would put the number into the name of the day as well, but it is read only once:
 		// monstercameron/GoWebFrameWidgets#214.
 		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
 			count := func(t *rx.Track) int {
 				day, _ := time.Parse(time.DateOnly, date.ISO())
-				if g, ok := grid.Get(t); ok && len(g.ByDay) > 0 {
+				if g, ok := m.grid.Get(t); ok && len(g.ByDay) > 0 {
 					return len(agendaDuesOn(g, day))
 				}
 				return len(duesOn(s(t), day))

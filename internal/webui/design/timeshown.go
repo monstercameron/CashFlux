@@ -21,7 +21,7 @@ import (
 
 // RangeOpts parameterises TimeShown.
 type RangeOpts struct {
-	// Today is the household's day, usually Kernel.Today.
+	// Today is the household's day, usually Runtime.Today, so that the name follows when a new day begins.
 	Today rx.Getter[time.Time]
 	// First is the day of the first record, for the list of months. Leave it out for two years.
 	First rx.Getter[time.Time]

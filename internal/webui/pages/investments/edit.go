@@ -300,7 +300,7 @@ func (p *page) index(ctx context.Context) h.Node {
 			if err != nil {
 				return nil, err
 			}
-			return understood(ctx, read, p.data.Peek().Today), nil
+			return understood(ctx, read, design.Today(ctx)), nil
 		},
 		Fields: func(m *validate.TypedForm[indexing]) []widgets.FormField[indexing] {
 			return []widgets.FormField[indexing]{

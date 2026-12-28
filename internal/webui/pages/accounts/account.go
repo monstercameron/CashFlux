@@ -158,7 +158,7 @@ func written(ctx context.Context, sentences []design.Sentence) string {
 }
 
 // today is the household's day.
-func (p *page) today() time.Time { return p.data.Peek().Today }
+func (p *page) today() time.Time { return p.day(rx.Untracked()) }
 
 // standingOf says what is in an account. An amount on the unusual side of zero has a sentence of its
 // own, so that nobody has to read a minus.

@@ -4,6 +4,7 @@ package goals
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -43,7 +44,7 @@ func (p *page) picture(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "goals", Title: kit.Fn(func(t *rx.Track) string { return message(ctx, s(t).drawn()) }),
 		Picture: design.WaysPicture(design.WaysOpts{
-			Today: s(rx.Untracked()).Today, Under: p.amounts, Photo: p.read,
+			Today: func(t *rx.Track) time.Time { return s(t).Today }, Under: p.amounts, Photo: p.read,
 			Ways: func(t *rx.Track) []design.Way { return p.ways(ctx, t, s(t)) },
 		}),
 		Choose: func(id string) {

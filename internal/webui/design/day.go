@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
 
 // wholeDate replaces ordinary spaces with non-breaking spaces so a date stays on one line.
@@ -34,6 +36,15 @@ func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, 
 		return wholeDate(write(day, DayShort))
 	}
 	return wholeDate(write(day, DayFull))
+}
+
+// ByDay draws a part anew when a new day begins, for one that is told the day only once, such as the calendar
+// of Widgets. today is followed; what draw keeps between two days has to be made outside of it.
+func ByDay(today rx.Getter[time.Time], draw func(ctx context.Context, today time.Time) h.Node) h.Node {
+	return h.Key(func(t *rx.Track) string { return today(t).Format(time.DateOnly) }, func(ctx context.Context, day string) h.Node {
+		at, _ := time.Parse(time.DateOnly, day) // it was written a line above
+		return draw(ctx, at)
+	})
 }
 
 // Month writes a month: "March 2026".

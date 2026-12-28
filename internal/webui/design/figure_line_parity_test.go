@@ -172,7 +172,7 @@ func TestLinePictureParity(t *testing.T) {
 		Drops: rx.Const(drops),
 		Keep:  rx.Const(usd(50_000)),
 		Mark:  rx.Const(mark),
-		Today: base,
+		Today: rx.Const(base),
 	}}
 	tr := rx.Untracked()
 

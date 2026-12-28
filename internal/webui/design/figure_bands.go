@@ -56,8 +56,8 @@ type BandsOpts struct {
 	// the last day has its word first, and then the others in this order. Pointing at the day says it
 	// in any case.
 	Marks rx.Getter[[]LineMark]
-	// Today is the day read out while nobody points. Zero: the last one.
-	Today time.Time
+	// Today is the day read out while nobody points. Nil: the last one.
+	Today rx.Getter[time.Time]
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch
 }
@@ -80,7 +80,7 @@ type SidesOpts struct {
 	Points                     rx.Getter[[]SidesPoint]
 	UpName, DownName, LineName kit.Text
 	Marks                      rx.Getter[[]LineMark]
-	Today                      time.Time
+	Today                      rx.Getter[time.Time]
 	Stretch                    *Stretch
 }
 
@@ -143,10 +143,11 @@ func (b *bandsPicture) resting(t *rx.Track) string {
 	if len(line) == 0 {
 		return ""
 	}
-	if b.Today.IsZero() {
+	today := todayOf(b.Today, t)
+	if today.IsZero() {
 		return dayID(line[len(line)-1].Day)
 	}
-	i := slices.IndexFunc(line, func(p DayAmount) bool { return p.Day.After(b.Today) })
+	i := slices.IndexFunc(line, func(p DayAmount) bool { return p.Day.After(today) })
 	switch {
 	case i < 0:
 		i = len(line)

@@ -4,6 +4,7 @@ package credit
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -35,7 +36,7 @@ func course(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p credit.Point) money.Money { return p.Owed }), Name: kit.Msg("web.credit.course.owed"),
 			Other: line(func(p credit.Point) money.Money { return p.Target }), OtherName: kit.Msg("web.credit.course.target"),
-			Today: page(rx.Untracked()).Today,
+			Today: func(t *rx.Track) time.Time { return page(t).Today },
 		}),
 		Note: func(t *rx.Track) []design.Sentence {
 			if n := page(t).History.LeftOut; n > 0 {

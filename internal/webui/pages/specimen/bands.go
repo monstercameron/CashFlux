@@ -102,7 +102,7 @@ func bandsPart(ctx context.Context, _ *router.Context) h.Node {
 			Picture: design.BandsPicture(design.BandsOpts{
 				Line:  func(t *rx.Track) []design.DayAmount { line, _, _ := melt(t); return line },
 				Bands: func(t *rx.Track) []design.TimeBand { _, bands, _ := melt(t); return bands },
-				Marks: func(t *rx.Track) []design.LineMark { _, _, ends := melt(t); return ends }, Today: december,
+				Marks: func(t *rx.Track) []design.LineMark { _, _, ends := melt(t); return ends }, Today: rx.Const(december),
 			})})
 	})
 }

@@ -43,7 +43,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return column(ctx, purchaseAhead(buy, func(ctx context.Context) h.Node { return p.wish(ctx, buy(rx.Untracked())) }),
+			return column(ctx, purchaseAhead(buy, func(context.Context) h.Node { return p.wished(buy) }),
 				func(context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, purchaseSum(buy))
 				})
@@ -51,6 +51,17 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
 		return paceSections(ctx, "basis.debts.spent", func(t *rx.Track) *planning.Pace { b, _ := data.Get(t); return b.Pace })
 	}))
+}
+
+// wished draws the form anew when another month is the first to choose. What was typed is in the address.
+func (p *planner) wished(buy rx.Getter[planning.Purchase]) h.Node {
+	first := func(t *rx.Track) string {
+		if months := buy(t).Months; len(months) > 0 {
+			return writeMonth(months[0])
+		}
+		return ""
+	}
+	return h.Key(first, func(ctx context.Context, _ string) h.Node { return p.wish(ctx, buy(rx.Untracked())) })
 }
 
 // wish asks for the price and the month. Both go into the address, which asks the kernel.

@@ -228,6 +228,7 @@ func run() error {
 			Alone:     browserdisk.OneWindow,
 			Copies:    copies{&here},
 			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
+			NewDay:    commits.NewDay,
 			Raised:    notifyOutside(&here, &passcode, web.Translate),
 			TendFiles: func(ctx context.Context) (bool, error) { return here.TendFiles(ctx) },
 			SealOlder: sealOlder,
@@ -290,6 +291,7 @@ func run() error {
 		errands = apphost.Automations(state, host).DoErrands
 		bg.SetStartRoutines(func() { own.Start(host) })
 		attachSaveOpenListeners(bg)
+		attachWakeListeners(own.Wake)
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
@@ -442,6 +444,23 @@ func attachSaveOpenListeners(bg *startupWork) {
 		}
 		return nil
 	}))
+}
+
+// attachWakeListeners looks at the clock when somebody comes back to the window. The timers of a hidden window
+// and of a computer that slept can be late, and the page would still say yesterday.
+func attachWakeListeners(wake func()) {
+	win := js.Global()
+	hear := js.FuncOf(func(js.Value, []js.Value) any {
+		if doc := win.Get("document"); !doc.Truthy() || doc.Get("visibilityState").String() == "visible" {
+			go wake() // it can read saved data, which a callback must not wait for
+		}
+		return nil
+	})
+	win.Call("addEventListener", "focus", hear)
+	win.Call("addEventListener", "pageshow", hear)
+	if doc := win.Get("document"); doc.Truthy() {
+		doc.Call("addEventListener", "visibilitychange", hear)
+	}
 }
 
 // attachSyncListeners tells the syncer when the connection or the window comes and goes. Its answers read

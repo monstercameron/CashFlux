@@ -73,7 +73,7 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				Keep:  func(t *rx.Track) money.Money { return s(t).Opening.Keep },
 				Mark:  func(t *rx.Track) *design.LineMark { return p.lowest(ctx, t, s(t)) },
 				Drops: func(t *rx.Track) []design.LineDrop { return p.drops(t, s(t)) },
-				Today: s(rx.Untracked()).Today,
+				Today: func(t *rx.Track) time.Time { return s(t).Today },
 			}),
 		})
 	})

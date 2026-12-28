@@ -55,7 +55,7 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 
 // standing says when the to-do is due and how far its steps are.
 func (p *todo) standing(ctx context.Context, now record) []design.Sentence {
-	day := design.Day(ctx, now.Due, p.data.Peek().Today)
+	day := design.Day(ctx, now.Due, design.Today(ctx))
 	var out []design.Sentence
 	switch {
 	case now.Done:

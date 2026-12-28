@@ -30,7 +30,11 @@ func (r *review) settled(ctx context.Context, now documents.Review, line documen
 
 // ask puts the question about a line. Every answer leads to the next question.
 func (r *review) ask(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
-	o := design.RecordOpts{Answer: rx.Const([]design.Sentence{question(ctx, now, line)})}
+	o := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence {
+		on := now // a review can be open for days
+		on.Today = design.Use(ctx).Today(t)
+		return []design.Sentence{question(ctx, on, line)}
+	}}
 	if line.Problem == "" {
 		o.Sections = append(o.Sections, lineRows(now, line))
 	}
@@ -67,12 +71,12 @@ func question(ctx context.Context, now documents.Review, line documents.Line) de
 
 // others are the transactions the line was compared with. With more than one, each has its button.
 func (r *review) others(ctx context.Context, now documents.Review, line documents.Line) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.ask.here"), Plain: true, Rows: func(*rx.Track) []design.Row {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.ask.here"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 		out := make([]design.Row, len(line.Others))
 		for i, other := range line.Others {
 			out[i] = design.Row{
 				ID: other.TransactionID, Title: other.Name, Total: &kernel.Total{Amount: other.Amount}, Signed: true,
-				Facts: plainFacts(design.DayAlone(ctx, other.Day, now.Today), other.Account, other.Category, source(ctx, other)),
+				Facts: plainFacts(design.DayAlone(ctx, other.Day, design.Use(ctx).Today(t)), other.Account, other.Category, source(ctx, other)),
 			}
 			if len(line.Others) > 1 && now.CanEdit {
 				out[i].Actions = []widgets.Action{{ID: "this", Label: kit.Msg("web.documents.do.this"), Variant: kit.Secondary, OnClick: func() {

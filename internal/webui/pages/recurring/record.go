@@ -30,7 +30,7 @@ func (p *page) subject(ctx context.Context, at panel) h.Node {
 		// While another drawer loads, this one stays as it is.
 		if now, ok := p.opened.Get(t); ok && now.panel == at {
 			text, _ := json.Marshal(now.detail)
-			return fmt.Sprint(now.err != nil, p.now(t).CanEdit, string(text))
+			return fmt.Sprint(now.err != nil, p.now(t).CanEdit, p.now(t).Today.Format(time.DateOnly), string(text))
 		}
 		return ""
 	}, func(ctx context.Context, _ string) h.Node {

@@ -66,8 +66,8 @@ type look struct {
 	account, budget, search string
 }
 
-func lookAt(rc *router.Context, today func() time.Time) rx.Getter[look] {
-	month := design.PeriodDays(rc, periodOf(today))
+func lookAt(rc *router.Context, today rx.Getter[time.Time]) rx.Getter[look] {
+	month := design.PeriodDays(rc, design.PeriodOpts{Today: today})
 	return func(t *rx.Track) look {
 		out := look{layout: aheadView, account: rc.Query(t, accountKey), budget: rc.Query(t, budgetKey), search: rc.Query(t, design.SearchKey)}
 		switch rc.Query(t, viewKey) {
@@ -89,10 +89,6 @@ func lookAt(rc *router.Context, today func() time.Time) rx.Getter[look] {
 		}
 		return out
 	}
-}
-
-func periodOf(today func() time.Time) design.PeriodOpts {
-	return design.PeriodOpts{Today: func(*rx.Track) time.Time { return today() }}
 }
 
 // view asks the kernel for it.

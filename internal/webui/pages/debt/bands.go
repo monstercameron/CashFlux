@@ -5,6 +5,7 @@ package debt
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -27,7 +28,7 @@ func (p *plan) bands(ctx context.Context, now rx.Getter[debt.Plan], shown rx.Get
 		inks[planned.AccountID] = design.Ink(i%colours + 1)
 	}
 	return design.BandsPicture(design.BandsOpts{
-		Today: p.data.Peek().Today, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
+		Today: func(t *rx.Track) time.Time { page, _ := p.data.Get(t); return page.Today }, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
 		OtherName: kit.Msg("web.debt.road.without"),
 		Other: func(t *rx.Track) []design.DayAmount {
 			if stops := now(t).Stops; len(stops) > 0 && !shown(t).Extra.IsZero() {

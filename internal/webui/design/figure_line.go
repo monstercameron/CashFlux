@@ -56,7 +56,8 @@ type LineOpts struct {
 	Mark rx.Getter[*LineMark]
 	// Drops hang on the line on their days: the bills that make it fall.
 	Drops rx.Getter[[]LineDrop]
-	Today time.Time
+	// Today names its day under the line. It is followed: the picture can be open over midnight. Nil: none.
+	Today rx.Getter[time.Time]
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
 	// Stretch lets people choose a stretch of time. Nil: they cannot.

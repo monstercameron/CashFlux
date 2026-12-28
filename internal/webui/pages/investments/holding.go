@@ -112,7 +112,7 @@ func worthOf(ctx context.Context, r investments.Row, today time.Time) design.Sen
 }
 
 func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
-	return h.Key(func(t *rx.Track) string { return string(now(t).Stamp) }, func(ctx context.Context, _ string) h.Node {
+	return h.Key(func(t *rx.Track) string { return string(now(t).Stamp) + now(t).Today.Format(time.DateOnly) }, func(ctx context.Context, _ string) h.Node {
 		held := now(rx.Untracked())
 		var items []widgets.Description
 		add := func(key, value string) {

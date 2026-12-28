@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -108,8 +109,9 @@ func (p *plan) year(ctx context.Context) h.Node {
 func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node {
 	rows := rx.NewEqual([]widgets.MatrixRow(nil), nil)
 	rx.WatchSync(ctx, func(t *rx.Track) { rows.Set(yearRows(ctx, year(t))) })
-	return h.Key(func(t *rx.Track) int { return year(t).Year }, func(ctx context.Context, _ int) h.Node {
-		now, today := year(rx.Untracked()), p.kernel.Today()
+	// The months are drawn once for a year, with a mark on this one, so another month draws them anew.
+	return h.Key(func(t *rx.Track) string { return strconv.Itoa(year(t).Year) + p.today(t).Format(monthLayout) }, func(ctx context.Context, _ string) h.Node {
+		now, today := year(rx.Untracked()), p.today(rx.Untracked())
 		months := make([]widgets.MatrixPeriod, len(now.Months))
 		shown := monthOf(now, 0)
 		for i := range months {

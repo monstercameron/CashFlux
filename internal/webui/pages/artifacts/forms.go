@@ -73,7 +73,7 @@ func (f *files) targets(ctx context.Context, fileID string, kind artifacts.UseKi
 	if err != nil {
 		return nil, err
 	}
-	choices, today := targets.Transactions, f.page.Peek().Today
+	choices, today := targets.Transactions, design.Today(ctx)
 	if kind == artifacts.ForAccount {
 		choices = targets.Accounts
 	}

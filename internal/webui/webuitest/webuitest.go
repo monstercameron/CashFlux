@@ -63,6 +63,9 @@ func (a *App) Tell(ctx context.Context, command string) {
 	a.commits.Committed(ctx, kernel.Receipt{Command: command})
 }
 
+// NewDay tells the open pages that a new day may have begun, as the app does when it looks at the clock.
+func (a *App) NewDay() { a.commits.NewDay() }
+
 // rest waits until answers that were on their way have ended, so that none is still drawn when the
 // test is over. before is how much ran before the page was opened.
 func rest(before int) {
@@ -125,7 +128,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),
 		app.WithSetup(func(ctx context.Context) context.Context {
 			return design.Provide(ctx, &design.Runtime{
-				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(),
+				Kernel: a.Kernel, Commits: a.commits.Version(), Alerts: a.commits.Alerts(), Days: a.commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
 				Visit:   a.Visit,

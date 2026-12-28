@@ -70,18 +70,15 @@ func (p *ledger) follow(ctx context.Context, s rx.Getter[sheet], sel *daySelecti
 // month is the calendar.
 func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelection) h.Node {
 	shown, chosen := p.follow(ctx, s, sel)
-	now := s(rx.Untracked())
-	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	count := func(t *rx.Track, date a11y.CalendarDate) int { return sumOn(s(t).calendar.Days, date.ISO()).Count }
 	isChosen := func(t *rx.Track, date a11y.CalendarDate) bool { return daySet(p.look(t).days())[date.ISO()] }
 	// Capture runs before the gridcell's own Enter/Space handler calls OnChange.
 	note := func(e h.Event) {
 		sel.setModifiers(pressModifiers{ctrl: e.CtrlKey() || e.MetaKey(), shift: e.ShiftKey()})
 	}
-	ws := now.calendar.WeekStart
-	cal := widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown, Today: &today,
-		WeekStart: &ws,
+	o := widgets.CalendarOpts{
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown,
+		WeekStart: new(s(rx.Untracked()).calendar.WeekStart),
 		OnChange: func(iso string) {
 			day, err := time.Parse(time.DateOnly, iso)
 			if err != nil {
@@ -138,6 +135,12 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 				return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
 			})
 		},
+	}
+	cal := design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
+		o := o
+		date, _ := a11y.ParseISO(today.Format(time.DateOnly))
+		o.Today = &date
+		return widgets.Calendar(ctx, o)
 	})
 	return h.Div(
 		h.Data(design.CalendarDaysAttr, "true"),

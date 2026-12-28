@@ -77,7 +77,7 @@ func (p *page) costSays(ctx context.Context, cost household.CostDetails) []desig
 	}
 	return []design.Sentence{design.Say("web.household.cost.says",
 		design.Word("name", name(ctx, cost.From)), design.Figure("amount", design.AmountText(cost.Amount), design.Plain),
-		design.Word("day", design.Day(ctx, cost.Day, p.data.Peek().Today)))}
+		design.Word("day", design.Day(ctx, cost.Day, design.Today(ctx))))}
 }
 
 // again draws a part anew whenever what it shows has changed.
@@ -109,7 +109,7 @@ func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) 
 		paid := now(t)
 		return []design.Sentence{design.Say("web.household.payment.says",
 			design.Word("from", name(ctx, paid.From)), design.Word("to", name(ctx, paid.To)),
-			design.Figure("amount", design.AmountText(paid.Amount), design.Plain), design.Word("day", design.Day(ctx, paid.Day, p.data.Peek().Today)))}
+			design.Figure("amount", design.AmountText(paid.Amount), design.Plain), design.Word("day", design.Day(ctx, paid.Day, design.Today(ctx))))}
 	}}
 	if p.data.Peek().CanEdit {
 		o.Actions = []widgets.Action{p.removeAction(func() household.Entry { return now(rx.Untracked()) })}

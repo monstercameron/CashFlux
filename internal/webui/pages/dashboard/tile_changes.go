@@ -31,7 +31,7 @@ func (p *home) changesTile(ctx context.Context) design.Tile {
 	changes := func(t *rx.Track) dashboard.Changes { c, _ := p.changes.Get(t); return c }
 	return design.Tile{
 		Title: kit.Fn(func(t *rx.Track) string {
-			today := p.data.Peek().Today
+			today := design.Today(ctx)
 			return i18n.T(ctx, "web.dashboard.changes.title", i18n.Str("day", design.Day(ctx, dayOf(changes(t).Since, today), today)))
 		}),
 		Link: &widgets.Action{ID: "caught-up", Label: kit.Msg("web.dashboard.changes.gotIt"), OnClick: func() {

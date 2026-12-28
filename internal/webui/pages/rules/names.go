@@ -128,7 +128,7 @@ func (p *page) earlier(ctx context.Context, names []rules.EarlierName) h.Node {
 	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Msg("web.rules.names.old"), Body: func(ctx context.Context) h.Node {
 		items := make([]widgets.Description, len(names))
 		for i, name := range names {
-			until := design.Day(ctx, name.Until, p.data.Peek().Today)
+			until := design.Day(ctx, name.Until, design.Today(ctx))
 			items[i] = widgets.Description{Term: kit.Lit(name.Name), Value: kit.Msg("web.rules.names.until", i18n.Str("day", until))}
 		}
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})

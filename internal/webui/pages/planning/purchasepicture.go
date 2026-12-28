@@ -4,6 +4,7 @@ package planning
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -36,7 +37,7 @@ func purchaseAhead(buy rx.Getter[planning.Purchase], control func(context.Contex
 				Name:  kit.Msg("web.planning.ahead.with"), OtherName: kit.Msg("web.planning.ahead.without"),
 				Mark:  func(t *rx.Track) *design.LineMark { return aheadMark(ctx, buy(t)) },
 				Drops: func(t *rx.Track) []design.LineDrop { return aheadDrops(ctx, buy(t)) },
-				Today: buy(rx.Untracked()).Today,
+				Today: func(t *rx.Track) time.Time { return buy(t).Today },
 			}),
 			Note:    rx.Const([]design.Sentence{say("ahead.counts")}),
 			Empty:   &widgets.EmptyOpts{Title: kit.Fn(func(t *rx.Track) string { return aheadEmpty(ctx, buy(t)) }), HeadingLevel: 3},

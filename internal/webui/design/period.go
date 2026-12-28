@@ -25,7 +25,7 @@ const (
 
 // PeriodOpts parameterises Period and PeriodDays.
 type PeriodOpts struct {
-	// Today is the household's day, usually Kernel.Today.
+	// Today is the household's day, usually Runtime.Today, so that the name follows when a new day begins.
 	Today rx.Getter[time.Time]
 	// Years steps through years instead of months.
 	Years bool

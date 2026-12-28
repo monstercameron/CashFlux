@@ -81,7 +81,7 @@ func (p *page) payment(ctx context.Context, loaded record) h.Node {
 
 func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.Node {
 	accounts := loaded.choices.Accounts
-	start := payment{on: p.data.Peek().Today, books: true}
+	start := payment{on: design.Today(ctx), books: true}
 	if expected, err := due.Amount.AbsChecked(); err == nil {
 		start.amount = &expected
 	}
@@ -92,7 +92,7 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 	if isIncome(due) {
 		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", i18n.Str("name", due.Name)))
 	}
-	today := p.data.Peek().Today
+	today := design.Today(ctx)
 	when := design.Day(ctx, due.Day, today)
 	saysKey := "web.recurring.pay.says"
 	if !due.Day.Before(today) {

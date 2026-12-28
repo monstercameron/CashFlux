@@ -113,7 +113,7 @@ func (l *timeline) draw(ctx context.Context) h.Node {
 			return amounts(course.Days, func(events.CourseDay) money.Money { return *course.Planned })
 		},
 		Says:  func(t *rx.Track, day time.Time) string { return says(ctx, l.course(t).Days, day) },
-		Today: l.page(rx.Untracked()).Today,
+		Today: func(t *rx.Track) time.Time { return l.page(t).Today },
 	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "course", Title: kit.Fn(func(t *rx.Track) string { return courseTitle(ctx, l.event(t)) }),

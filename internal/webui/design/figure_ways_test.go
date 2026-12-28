@@ -23,7 +23,7 @@ func onMonth(year int, month time.Month) time.Time {
 
 // ways draws ways on a day halfway between January and December 2026.
 func ways(t *testing.T, choose func(string), get rx.Getter[[]design.Way]) *webuitest.Screen {
-	return showpiece(t, design.ShowpieceOpts{Picture: design.WaysPicture(design.WaysOpts{Today: onMonth(2026, time.July), Ways: get}), Choose: choose})
+	return showpiece(t, design.ShowpieceOpts{Picture: design.WaysPicture(design.WaysOpts{Today: rx.Const(onMonth(2026, time.July)), Ways: get}), Choose: choose})
 }
 
 // share reads a share out of the style of a part of a way.

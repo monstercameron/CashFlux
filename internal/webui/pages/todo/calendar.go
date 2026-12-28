@@ -63,8 +63,6 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			p.put(monthKey, month)
 		}
 	})
-	now := s(rx.Untracked())
-	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	countsByDay := rx.NewMemo(ctx, func(t *rx.Track) *map[string]int {
 		days := s(t).Days
 		out := make(map[string]int, len(days))
@@ -76,15 +74,29 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	count := func(t *rx.Track, date a11y.CalendarDate) int {
 		return (*countsByDay.Get(t))[date.ISO()]
 	}
-	ws := now.WeekStart
+	return design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
+		return p.monthOn(ctx, monthState{today: today, weekStart: s(rx.Untracked()).WeekStart, shown: shown, chosen: chosen, count: count})
+	})
+}
+
+// monthState is what the calendar keeps when a new day begins and it is drawn anew.
+type monthState struct {
+	today         time.Time
+	weekStart     time.Weekday
+	shown, chosen *rx.Signal[string]
+	count         func(t *rx.Track, date a11y.CalendarDate) int
+}
+
+func (p *todo) monthOn(ctx context.Context, m monthState) h.Node {
+	today, _ := a11y.ParseISO(m.today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,
-		WeekStart: &ws,
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: m.chosen, Month: m.shown, Today: &today,
+		WeekStart: &m.weekStart,
 		OnChange: func(day string) {
 			month := ""
 			if len(day) >= len(monthLayout) {
 				month = day[:len(monthLayout)]
-				if month == now.Today.Format(monthLayout) {
+				if month == m.today.Format(monthLayout) {
 					month = ""
 				}
 			}
@@ -92,20 +104,20 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		},
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			if day.Equal(now.Today) {
+			if day.Equal(m.today) {
 				return kit.Lit(design.DaySaid(day, design.DayFull))
 			}
-			return kit.Lit(design.DayAlone(ctx, day, now.Today))
+			return kit.Lit(design.DayAlone(ctx, day, m.today))
 		},
 		// Only the words: with a Count, the calendar would speak of events.
 		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
-			if n := count(t, date); n > 0 {
+			if n := m.count(t, date); n > 0 {
 				return widgets.CalendarDayMeta{Label: kit.Lit(plural(ctx, "web.todo.calendar.count", n))}
 			}
 			return widgets.CalendarDayMeta{}
 		},
 		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
-			due := func(t *rx.Track) int { return count(t, date) }
+			due := func(t *rx.Track) int { return m.count(t, date) }
 			return h.If(func(t *rx.Track) bool { return due(t) > 0 }, func(ctx context.Context) h.Node {
 				// On a line of its own: beside the day, 1 and 1 would read as 11.
 				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: due}))

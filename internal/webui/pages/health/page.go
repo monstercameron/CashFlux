@@ -55,7 +55,7 @@ func body(ctx context.Context, page rx.Getter[health.Page]) h.Node {
 		pointed := rx.New("")
 		var items []func(context.Context) h.Node
 		if c.scored {
-			items = append(items, newDial(page, pointed).draw)
+			items = append(items, newDial(ctx, page, pointed).draw)
 		}
 		lists := func(ctx context.Context) h.Node { return factors(ctx, page, pointed) }
 		if c.shocks {

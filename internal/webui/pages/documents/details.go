@@ -49,7 +49,7 @@ func (l *list) details(ctx context.Context, id string, close func()) h.Node {
 }
 
 func (l *list) became(ctx context.Context, d documents.Details) []design.Sentence {
-	today := l.data.Peek().Today
+	today := design.Today(ctx)
 	out := []design.Sentence{design.SayCount("web.documents.was.added", d.Counts.New, design.Word("day", design.Day(ctx, d.At, today)))}
 	if d.Counts.Here > 0 {
 		out = append(out, design.SayCount("web.documents.was.here", d.Counts.Here))
@@ -126,7 +126,7 @@ func (l *list) statement(check *documents.Check) design.Section {
 		if check.Start == nil || check.End == nil {
 			return says
 		}
-		today := l.data.Peek().Today
+		today := design.Today(ctx)
 		return h.Fragment(says, widgets.Descriptions(ctx, widgets.DescriptionsOpts{Columns: 2, Items: []widgets.Description{
 			{Term: kit.Msg("web.documents.check.start.on", i18n.Str("day", design.Day(ctx, check.From, today))), Value: kit.Lit(design.AmountText(*check.Start))},
 			{Term: kit.Msg("web.documents.check.end.on", i18n.Str("day", design.Day(ctx, check.To, today))), Value: kit.Lit(design.AmountText(*check.End))},
@@ -146,7 +146,7 @@ func (l *list) outcomes(ctx context.Context, d documents.Details) []design.Group
 		}
 		group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.documents.lines."+part.id), Count: len(part.lines)}
 		for _, line := range part.lines {
-			row := lineRow(ctx, line, l.data.Peek().Today)
+			row := lineRow(ctx, line, design.Today(ctx))
 			if line.TransactionID != "" && !d.TakenBack {
 				row.Href = "/transactions?open=" + url.QueryEscape(line.TransactionID)
 			}

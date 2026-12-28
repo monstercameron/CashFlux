@@ -51,7 +51,7 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 		if past := l.before(t); len(past) > 0 {
 			out = append(out, dayLabel{day: past[0].Day, text: DateText(past[0].Day, DayShort), at: place(past[0].Day, -len(past)), rank: 0.75})
 		}
-		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, l.Today, today), at: place(line[0].Day, 0), rank: math.Inf(1)})
+		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, todayOf(l.Today, t), today), at: place(line[0].Day, 0), rank: math.Inf(1)})
 		falls := l.fallsOf(t)
 		for i, p := range line[1:] {
 			id := dayID(p.Day)
@@ -69,6 +69,14 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 		return out
 	}
 	return calendar(line[0].Day, line[len(line)-1].Day, func(day time.Time) float64 { return place(day, 0) })
+}
+
+// todayOf is the day of a picture, and zero for one without.
+func todayOf(today rx.Getter[time.Time], t *rx.Track) time.Time {
+	if today == nil {
+		return time.Time{}
+	}
+	return today(t)
 }
 
 func dayText(day, today time.Time, word string) string {

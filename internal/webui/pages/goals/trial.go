@@ -42,6 +42,9 @@ type trial struct {
 	draggedAmount  money.Money
 	draggedSettled bool
 	hadFocus       bool
+	// known and usual are the amounts and the one of today that the slider was last placed on.
+	known []money.Money
+	usual int
 }
 
 func (p *page) tries(ctx context.Context) *trial {
@@ -98,6 +101,7 @@ func (p *page) syncTrialStop(tr *trial, t *rx.Track) {
 	if loaded {
 		activeStops, defaultIdx = stopAmounts(now.Stops), now.Now
 	}
+	defer func() { tr.known, tr.usual = activeStops, defaultIdx }()
 	if tr.forGoal != id {
 		tr.forGoal, tr.withSeen, tr.hasTrial, tr.draggedGoal, tr.draggedAmount, tr.draggedSettled = id, with, loaded, "", money.Money{}, false
 		at := indexOfAmount(activeStops, with)
@@ -127,6 +131,18 @@ func (p *page) syncTrialStop(tr *trial, t *rx.Track) {
 		}
 		setStop(at)
 		tr.withSeen = with
+		return
+	}
+	if tr.withSeen == with && (tr.usual != defaultIdx || !slices.Equal(tr.known, activeStops)) {
+		// The amounts are others now, on a new day or after a change. The slider stays on today's, or on the one
+		// that is being tried.
+		at := defaultIdx
+		if stood := int(tr.stop.Peek()); stood != tr.usual && stood >= 0 && stood < len(tr.known) {
+			if same := slices.Index(activeStops, tr.known[stood]); same >= 0 {
+				at = same
+			}
+		}
+		setStop(at)
 		return
 	}
 	if tr.withSeen != with {

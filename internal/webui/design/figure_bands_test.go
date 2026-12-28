@@ -149,7 +149,7 @@ func TestBandsBesideAnotherWay(t *testing.T) {
 		return out
 	}
 	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
-		Line: rx.Const(way(9000, 4000, 0)), Other: rx.Const(way(9000, 7000, 5000, 3000, 0)), OtherName: kit.Lit("As now"), Today: way(0, 0)[1].Day,
+		Line: rx.Const(way(9000, 4000, 0)), Other: rx.Const(way(9000, 7000, 5000, 3000, 0)), OtherName: kit.Lit("As now"), Today: rx.Const(way(0, 0)[1].Day),
 		Bands: rx.Const([]design.TimeBand{{ID: "car", Name: "Car loan", Amounts: []money.Money{money.New(9000, "USD"), money.New(4000, "USD"), money.New(0, "USD")}}}),
 	})})
 	says, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext")

@@ -247,7 +247,7 @@ func (l *line) form(ctx context.Context) h.Node {
 	}
 	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), l.round.page.checks.Peek().Today) }), l.do.IsBusy)
+			return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) }), l.do.IsBusy)
 		},
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter, JustifyContent: widgets.JustifyEnd, Items: controls})

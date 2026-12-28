@@ -11,6 +11,7 @@ package budgets
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -30,6 +31,8 @@ type plan struct {
 	area   budgets.API
 	rc     *router.Context
 	kernel *kernel.Kernel
+	// today is the day everything on the page was worked out on.
+	today  rx.Getter[time.Time]
 	data   *design.Data[budgets.Page]
 	opened *design.Data[record]
 	whole  *design.Data[budgets.Year]
@@ -40,7 +43,7 @@ type plan struct {
 // Page returns the page on the budgets area.
 func Page(area budgets.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, do: design.NewCommand(ctx), wide: design.WideSplit(ctx)}
+		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, today: design.Use(ctx).Today, do: design.NewCommand(ctx), wide: design.WideSplit(ctx)}
 		p.data = design.ReadBy(ctx, p.view, area.Page)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)

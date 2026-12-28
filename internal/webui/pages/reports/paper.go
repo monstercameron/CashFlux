@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -59,7 +60,15 @@ const paperColumns = 6
 
 // halves are the table in pieces that stand below each other, because paper cannot be scrolled.
 func (r *report) halves(ctx context.Context, table rx.Getter[reports.Table]) h.Node {
-	return h.Key(func(t *rx.Track) int { return len(table(t).Columns) }, func(ctx context.Context, columns int) h.Node {
+	names := func(t *rx.Track) string {
+		var ids strings.Builder
+		for _, column := range table(t).Columns {
+			ids.WriteString(column.ID + " ")
+		}
+		return ids.String()
+	}
+	return h.Key(names, func(ctx context.Context, _ string) h.Node { // a table is told its columns once
+		columns := len(table(rx.Untracked()).Columns)
 		var parts []func(context.Context) h.Node
 		for from := 0; from < columns; from += paperColumns {
 			parts = append(parts, func(ctx context.Context) h.Node {

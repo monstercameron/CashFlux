@@ -103,7 +103,7 @@ func panelIn(word func(string) string) panel {
 }
 
 func (p *plan) period() design.PeriodOpts {
-	return design.PeriodOpts{Today: func(*rx.Track) time.Time { return p.kernel.Today() }}
+	return design.PeriodOpts{Today: p.today}
 }
 
 // view is what the address asks the kernel for.
@@ -122,7 +122,7 @@ type asked struct {
 
 func (p *plan) asked(t *rx.Track) asked {
 	view := p.view(t)
-	day, today := view.From, p.kernel.Today()
+	day, today := view.From, p.today(t)
 	if !today.Before(view.From) && !today.After(view.To) {
 		day = today
 	}

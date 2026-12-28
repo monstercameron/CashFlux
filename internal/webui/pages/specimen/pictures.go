@@ -82,7 +82,7 @@ func cashPart(ctx context.Context, _ *router.Context) h.Node {
 							}
 							return dollarsOf(3120.5)
 						},
-						Keep: rx.Const(dollarsOf(500)), Today: december,
+						Keep: rx.Const(dollarsOf(500)), Today: rx.Const(december),
 						Mark: func(t *rx.Track) *design.LineMark {
 							days, _ := line(t)
 							last := days[len(days)-1]

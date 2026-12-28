@@ -205,7 +205,7 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 			fromDay = start
 		}
 	}
-	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.kernel.Today())))
+	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.today(rx.Untracked()))))
 	return append(out, design.ChoiceInput(m, label("for"), func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
 }
 

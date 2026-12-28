@@ -68,6 +68,10 @@ type Options struct {
 	// for it. Whoever sets it calls Look when everything has come in, also when that changed nothing. Nil means
 	// that there is no sync.
 	Unsynced func() (yes bool, wait time.Duration)
+	// NewDay is called when a new day has begun, once the app's own work of that day is done or has to wait, so
+	// that the pages are worked out again once and not after every step. It is also called when the app starts
+	// and when Wake finds the same day; whoever listens compares. It may be nil.
+	NewDay func()
 	// Raised hears of new alerts once they are saved. It may be nil.
 	Raised func(ctx context.Context, raised notifications.Raised)
 	// After runs f later, and never inside the call. Nil means time.AfterFunc.
@@ -94,6 +98,9 @@ type Routines struct {
 	waiting        bool      // there is a timer for the debts that wait for sync
 	billsWaitUntil time.Time // deadline for waiting on opening sync before posting due bills
 	day            string    // on which it last looked for everything
+	told           string    // the day that NewDay was last called for
+	turning        string    // the day that NewDay is to be called for once the work is done
+	turned         time.Time // when that was noticed
 	cleared        string    // the day on which the history was last cleared up
 	filesTidied    string    // the day on which unused stored files were last tidied up
 	asking         bool
@@ -124,6 +131,9 @@ func New(o Options) *Routines {
 	if o.Unsynced == nil {
 		o.Unsynced = func() (bool, time.Duration) { return false, 0 }
 	}
+	if o.NewDay == nil {
+		o.NewDay = func() {}
+	}
 	if o.After == nil {
 		o.After = func(wait time.Duration, f func()) { time.AfterFunc(wait, f) }
 	}
@@ -137,7 +147,9 @@ func New(o Options) *Routines {
 func (r *Routines) Start(host *apphost.Host) {
 	r.mu.Lock()
 	r.host = host
+	r.told = r.today()
 	r.mu.Unlock()
+	r.o.NewDay() // the pages may have been opened before midnight
 	r.Look()
 	r.lookAtHelpers()
 	r.watch()
@@ -249,31 +261,71 @@ func (r *Routines) runPlanned(gen uint64) {
 // watch notices a new day and tries again what could not run.
 func (r *Routines) watch() {
 	r.o.After(between, func() {
-		r.mu.Lock()
-		host := r.host
-		today := r.today()
-		filesPending := host != nil && r.filesTidied != today
-		waits := r.wanted != wanted{} || r.cleared != today
-		fresh := r.day != today
-		r.mu.Unlock()
-		if !waits && filesPending && host.Kernel.Files() != nil && host.Kernel.Allows(kernel.Automatic) {
-			waits = true
-		}
-		switch {
-		case fresh:
-			r.Look()
-		case waits:
-			r.run()
-		}
-		r.lookAtHelpers()
+		r.notice()
 		r.watch()
 	})
+}
+
+// Wake looks at the clock at once, for when somebody comes back to the window or the computer slept: the next
+// look of watch can be a minute away then.
+func (r *Routines) Wake() {
+	r.mu.Lock()
+	begun := r.host != nil && r.told != r.today() && r.turning != r.today()
+	r.mu.Unlock()
+	if begun {
+		r.notice()
+	}
+}
+
+// notice does what is waiting, and everything when a new day has begun.
+func (r *Routines) notice() {
+	r.mu.Lock()
+	host := r.host
+	today := r.today()
+	filesPending := host != nil && r.filesTidied != today
+	waits := r.wanted != wanted{} || r.cleared != today
+	fresh := r.day != today
+	// The pages hear of the day when its work has ended, but no later than a look afterwards, whatever that
+	// work waits for.
+	now := r.host.Kernel.Now()
+	if r.told != today && r.turning != today {
+		r.turning, r.turned = today, now
+	}
+	tell := r.turning == today && (!fresh || now.Sub(r.turned) >= between)
+	r.mu.Unlock()
+	if tell {
+		r.tellDay()
+	}
+	if !waits && filesPending && host.Kernel.Files() != nil && host.Kernel.Allows(kernel.Automatic) {
+		waits = true
+	}
+	switch {
+	case fresh:
+		r.Look()
+	case waits:
+		r.run()
+	}
+	r.lookAtHelpers()
+}
+
+// tellDay tells whoever shows something that a new day has begun, once for each.
+func (r *Routines) tellDay() {
+	r.mu.Lock()
+	turning := r.turning != ""
+	if turning {
+		r.told, r.turning = r.turning, ""
+	}
+	r.mu.Unlock()
+	if turning {
+		r.o.NewDay()
+	}
 }
 
 func (r *Routines) today() string { return r.host.Kernel.Now().Format(time.DateOnly) }
 
 // run does what is wanted, if this window may. Otherwise it stays wanted.
 func (r *Routines) run() {
+	defer r.tellDay()
 	r.turn.Lock()
 	defer r.turn.Unlock()
 	r.mu.Lock()

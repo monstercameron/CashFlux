@@ -127,6 +127,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 				Kernel:  host.Kernel,
 				Commits: commits.Version(),
 				Alerts:  commits.Alerts(),
+				Days:    commits.Days(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
 				Visit:   o.Visit,

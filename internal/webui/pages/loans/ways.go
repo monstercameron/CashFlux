@@ -4,6 +4,7 @@ package loans
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,7 +34,7 @@ func drawable(p loans.Page) []loans.Row {
 func (v *view) ways(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "loans", Title: kit.Fn(func(t *rx.Track) string { return first(ctx, drawable(page(t))) }),
-		Picture: design.WaysPicture(design.WaysOpts{Today: page(rx.Untracked()).Today, Ways: func(t *rx.Track) []design.Way {
+		Picture: design.WaysPicture(design.WaysOpts{Today: func(t *rx.Track) time.Time { return page(t).Today }, Ways: func(t *rx.Track) []design.Way {
 			rows := drawable(page(t))
 			rows = rows[:min(mostWays, len(rows))]
 			out := make([]design.Way, len(rows))

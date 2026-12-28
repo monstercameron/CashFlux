@@ -67,7 +67,7 @@ func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.Men
 func (p *page) move(ctx context.Context, due recurring.Due, to time.Time, done string, then func(kernel.Receipt)) {
 	p.do.Queue(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Move(ctx, due.ItemID, due.Day, to) },
-		Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, to, p.data.Peek().Today)))),
+		Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, to, design.Today(ctx))))),
 		Then: then,
 	})
 }
@@ -78,7 +78,7 @@ func (p *page) moving(ctx context.Context, d recurring.Detail) h.Node {
 	if days == nil {
 		return p.subject(ctx, panel{moveVerb, d.ID})
 	}
-	today := p.data.Peek().Today
+	today := design.Today(ctx)
 	word := func(name string, day time.Time) design.Part { return design.Word(name, design.Day(ctx, day, today)) }
 	type choice struct{ day time.Time }
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{

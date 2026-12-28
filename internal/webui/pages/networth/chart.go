@@ -65,7 +65,7 @@ func (w *worth) history(ctx context.Context, page rx.Getter[networth.Page]) h.No
 			Bands:    band("own", design.OwnedInk, func(p networth.Point) money.Money { return p.Own }),
 			Below:    band("owe", design.OwedInk, func(p networth.Point) money.Money { return p.Owe }),
 			Marks:    func(t *rx.Track) []design.LineMark { return marks(ctx, page(t).Marks) },
-			Today:    page(rx.Untracked()).Today,
+			Today:    func(t *rx.Track) time.Time { return page(t).Today },
 			Stretch: &design.Stretch{
 				From:   func(t *rx.Track) time.Time { return w.stretch(t).From },
 				To:     func(t *rx.Track) time.Time { return w.stretch(t).To },

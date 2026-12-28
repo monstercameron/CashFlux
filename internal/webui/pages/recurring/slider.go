@@ -44,7 +44,7 @@ func (tr *trial) control(ctx context.Context) h.Node {
 							if i >= len(now.moves) {
 								return ""
 							}
-							return design.DayAlone(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
+							return design.DayAlone(ctx, now.moves[i].Day, design.Today(ctx))
 						},
 						Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
 						Settled: func(int) {
@@ -163,7 +163,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 					if due.PaidByBiller {
 						key = "web.recurring.todo.day"
 					}
-					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, moved.Day, tr.page.data.Peek().Today)))))
+					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, moved.Day, design.Today(ctx))))))
 				}})
 			})
 		},
