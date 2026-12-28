@@ -216,6 +216,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   day on which it is made, on what is owed then, rounded once for all of them. On $9,000.00 at 0 % until March and 6 % since April, a payment on April 15
   after none in March is charged $45.00. Loans, Debt, goals and a payment that is worked out from the term say so before. Interest that was booked before this
   rule stays until something changes an earlier payment, charge or rate of that loan.
+- **The lender's own charge takes the place of the interest of its month** (`repay.Book.charge`, `lender`; `formal/loans/LoanInterest.tla`,
+  `CheckOwnMonth`), whether it is entered before the payment or after it: a payment after a month without one still gets the estimate for that month. A
+  charge that is nearer to the whole interest of the payment than to that of one month stands for all of it. On $16,200.00 at 7.4 % with nothing paid in
+  May, a charge of $99.90 in June leaves about as much for May; one of $199.80 leaves nothing. Whoever takes the charge back gets the interest back.
 - **A figure in the currency of an account is never turned into the main currency and back** (`payoff.Debt.Worth`, `DebtPages.lean`): the plan of Debt
   charges and pays each debt in its own currency, so that Debt shows the payments, the interest and the end that Loans shows. Only money that several
   debts share is in the main currency: the extra, what a debt that is gone leaves for the others, and sums. What such money pays of a debt in another

@@ -88,11 +88,11 @@ func (m *loanModel) gap(month int) []int {
 		}
 	}
 	if last == 0 {
-		return []int{month}
+		last = month - 1
 	}
 	var out []int
 	for k := last + 1; k <= month; k++ {
-		if k == month || m.charged[k] == 0 {
+		if m.charged[k] == 0 {
 			out = append(out, k)
 		}
 	}
@@ -113,6 +113,34 @@ func (m *loanModel) cost(owed int64, month int) int64 {
 	return (2*owed*m.tenths(month) + 12_000) / 24_000
 }
 
+// lenderCharge is what the lender charges for one month, a fifth less than the app would. It looks like the charge of one
+// month, and not of several, also when payments that come or leave later change what is owed.
+func (m *loanModel) lenderCharge(owed int64, month int) int64 {
+	return owed * int64(m.rateOf[month]*10+0.5) / 15_000
+}
+
+// owedBefore is what is owed before a month.
+func (m *loanModel) owedBefore(t *testing.T, month int) int64 {
+	t.Helper()
+	owed, amounts := m.opening, m.trueAmounts(t)
+	for _, k := range m.months {
+		if k < month {
+			_, paid := m.inMonth(k)
+			owed += m.charged[k] + amounts[k] - paid
+		}
+	}
+	return owed
+}
+
+// left takes away the entries of which the lender charged every month, as Left in the specification does.
+func (m *loanModel) left() {
+	for _, month := range m.months {
+		if _, isCorr := m.corrected[month]; !isCorr && len(m.gap(month)) == 0 {
+			delete(m.booked, month)
+		}
+	}
+}
+
 // trueAmounts computes TrueAmounts from LoanInterest.tla, preserving person-corrected months and feeding their amounts into later months.
 func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 	t.Helper()
@@ -127,7 +155,7 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 			if corr, ok := m.corrected[month]; ok {
 				out[month] = corr
 				cost += corr
-			} else if _, hasCharge := m.charged[month]; !hasCharge {
+			} else {
 				amt := m.cost(owed, month)
 				out[month] = amt
 				cost += amt
@@ -140,11 +168,11 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 }
 
 // free books what Free in the specification does after a change: the payments from a month on that were charged nothing
-// before it, and are charged something now. It returns those that were charged nothing, and book does the rest.
+// before it, and are charged something now. book, which it returns, does that, and left after it.
 func (m *loanModel) free(from int) (book func()) {
 	var had []int
 	for _, month := range m.months {
-		if count, _ := m.inMonth(month); count > 0 && month >= from && !m.booked[month] && m.tenths(month) == 0 && m.charged[month] == 0 {
+		if count, _ := m.inMonth(month); count > 0 && month >= from && !m.booked[month] && m.tenths(month) == 0 {
 			had = append(had, month)
 		}
 	}
@@ -154,6 +182,7 @@ func (m *loanModel) free(from int) (book func()) {
 				m.booked[month] = true
 			}
 		}
+		m.left()
 	}
 }
 
@@ -171,7 +200,6 @@ func (m *loanModel) check(t *testing.T, step string) {
 		id := m.shareID(month)
 		val, hasEntry := got[id]
 		count, _ := m.inMonth(month)
-		_, isCharged := m.charged[month]
 		corrAmt, isCorrected := m.corrected[month]
 
 		// OnlyWithAPayment
@@ -179,8 +207,8 @@ func (m *loanModel) check(t *testing.T, step string) {
 			t.Fatalf("%s: month %d has interest %d with no payment", step, month, val)
 		}
 		// NeverBesideTheCharge
-		if hasEntry && !isCorrected && isCharged {
-			t.Fatalf("%s: month %d has both interest %d and lender charge", step, month, val)
+		if hasEntry && !isCorrected && len(m.gap(month)) == 0 {
+			t.Fatalf("%s: month %d has interest %d, and the lender charged all that it is for", step, month, val)
 		}
 		// SavedStayAsTheyAre / NothingLost / OncePerMonth
 		if hasEntry != m.booked[month] {
@@ -222,7 +250,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				m.paidAmt[p] = amt
 				book := m.free(month + 1)
 				change(t, m.f, pays(p, "car", on(time.Month(month), 5), amt))
-				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 && m.tenths(month) > 0 {
+				if !m.booked[month] && !m.others(p, month) && m.tenths(month) > 0 {
 					m.booked[month] = true
 				}
 				m.at[p] = month
@@ -268,7 +296,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					delete(m.booked, from)
 				}
 				m.at[p] = to
-				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 && m.tenths(to) > 0 {
+				if had && !m.booked[to] && !m.others(p, to) && m.tenths(to) > 0 {
 					m.booked[to] = true
 					if free {
 						seen["moveFree"]++
@@ -289,35 +317,8 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if _, isCorr := m.corrected[month]; isCorr {
 					continue
 				}
-				// Pick a realistic lender charge within half-to-double of the month's estimate across all rates.
-				est := m.trueAmounts(t)[month]
-				if est == 0 {
-					// Estimate what the month would cost if booked so Charged matches if a payment arrives.
-					owed := m.opening
-					for _, k := range m.months {
-						if k >= month {
-							break
-						}
-						var cost int64
-						if ch, ok := m.charged[k]; ok {
-							cost = ch
-						} else if m.booked[k] {
-							cost = m.trueAmounts(t)[k]
-						}
-						_, paid := m.inMonth(k)
-						owed = owed - paid + cost
-					}
-					est = m.cost(owed, month)
-				}
-				// Choose a charge distinct from est that stays inside repay.Book.Charged's [est/2, 2*est]
-				// window whether an earlier month's payment is later added or removed (gap 1 <-> 2).
-				var chargeAmt int64
-				if len(m.gap(month)) == 1 {
-					chargeAmt = est + est/4
-				} else {
-					chargeAmt = est - est/4
-				}
-				if chargeAmt <= 0 || chargeAmt == est {
+				chargeAmt := m.lenderCharge(m.owedBefore(t, month), month)
+				if chargeAmt <= 0 {
 					continue
 				}
 				m.chargeSeq++
@@ -327,7 +328,9 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					Desc: "Interest charged", Amount: usd(-chargeAmt),
 				}})
 				m.charged[month] = chargeAmt
-				delete(m.booked, month)
+				if m.left(); m.booked[month] {
+					seen["chargeOfOneMonth"]++
+				}
 				seen["charge"]++
 				m.check(t, fmt.Sprintf("charge(m%d, %d)", month, chargeAmt))
 
@@ -354,25 +357,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				var chargeAmt int64
 				if withCharge {
-					owed := m.opening
-					cur := m.trueAmounts(t)
-					for _, k := range m.months {
-						if k >= month {
-							break
-						}
-						cost := cur[k]
-						if ch, ok := m.charged[k]; ok {
-							cost = ch
-						}
-						_, paid := m.inMonth(k)
-						owed = owed - paid + cost
-					}
-					est := m.cost(owed, month)
-					if len(m.gap(month)) == 1 {
-						chargeAmt = est + est/4
-					} else {
-						chargeAmt = est - est/4
-					}
+					chargeAmt = m.lenderCharge(m.owedBefore(t, month), month)
 					m.chargeSeq++
 					rows = append(rows, domain.Transaction{
 						ID: fmt.Sprintf("bank-%d", m.chargeSeq), AccountID: "car",
@@ -387,10 +372,8 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				if withCharge {
 					m.charged[month] = chargeAmt
-					if _, isCorr := m.corrected[month]; !isCorr {
-						delete(m.booked, month)
-					}
-				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 && m.tenths(month) > 0 {
+				}
+				if !m.booked[month] && hadOthers == 0 && m.tenths(month) > 0 {
 					m.booked[month] = true
 				}
 				book()
@@ -522,7 +505,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					t.Fatal(err)
 				}
 				delete(m.corrected, month)
-				if count, _ := m.inMonth(month); count == 0 || m.charged[month] != 0 {
+				if count, _ := m.inMonth(month); count == 0 || len(m.gap(month)) == 0 {
 					delete(m.booked, month)
 				}
 				seen["useEstimate"]++
@@ -565,7 +548,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	if seen["moveFree"] == 0 {
 		t.Error("no payment moved from a month at a rate of zero to one with another")
 	}
-	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "fixRate", "changeRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
+	for _, action := range []string{"pay", "remove", "move", "charge", "chargeOfOneMonth", "import", "edit", "fixRate", "changeRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
 		if seen[action] < 10 {
 			t.Errorf("%q happened %d times, which says little: %v", action, seen[action], seen)
 		}

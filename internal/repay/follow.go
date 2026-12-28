@@ -206,10 +206,10 @@ func changesOf(done []Booked) []Change {
 }
 
 // owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
-// something with the changes: somebody removed or moved a payment before them, or the loan had a rate of zero then, or
-// none, and has another one since a day before them. So it is for a payment that comes from a day on which it had none
-// because of that. Another month without an entry is from before interest was booked,
-// or somebody deleted it. So is every month of a loan that never had one, when its terms change for all of its time.
+// something with the changes: somebody removed or moved a payment before them, or a charge of the lender, or the loan had
+// a rate of zero then, or none, and has another one since a day before them. So it is for a payment that comes from a day
+// on which it had none because of that. Another month without an entry is from before interest was booked, or somebody
+// deleted it. So is every month of a loan that never had one, when its terms change for all of its time.
 func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[string]domain.Transaction, error) {
 	first := map[string]domain.Transaction{}
 	if scope.All {
@@ -287,17 +287,19 @@ func (b *Book) lower(payment string) {
 	b.lowered[payment] = true
 }
 
-// Release takes back the entry of a month in which nothing is paid any more, or for which the
-// lender's own charge is on record. One that was matched with a statement, corrected by a person, or
-// turned into a transfer stays.
+// Release takes back the entry of a month in which nothing is paid any more, or when the lender charged every month that
+// it is for. One that was matched with a statement, corrected by a person, or turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
 	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
 	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
 	entry := b.Rows[i]
-	if b.paysIn(month, nil) && !b.Charged(entry.Date, b.Stated(entry)) {
-		return nil
+	if payment, paid := b.Anchor(month); paid {
+		// Restate tells of an error.
+		if now, err := b.charge(dateutil.CalendarDayUTC(payment.Date)); err != nil || len(now.rates) > 0 {
+			return nil
+		}
 	}
 	b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
 	return []Booked{{Change: Change{Before: &entry}}}
@@ -326,15 +328,15 @@ func Protected(entry domain.Transaction) bool {
 	return entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson
 }
 
-// bookFor books the interest of a payment. It books nothing when the month has an earlier saved payment
-// or the charge itself, when the debt was confirmed later than the payment, or when it was left out. A split that the
-// entry had in another month stays.
+// bookFor books the interest of a payment. It books nothing when the month has an earlier saved payment, when the lender
+// charged every month that it is for, when the debt was confirmed later than the payment, or when it was left out. A split
+// that the entry had in another month stays.
 func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Transaction, split []domain.CategorySplit) (*domain.Transaction, error) {
 	if b.left.interest[MonthOf(payment.Date)] || b.confirmedAfter(payment) || b.paysIn(MonthOf(payment.Date), fresh) {
 		return nil, nil
 	}
 	amount, err := b.Interest(payment)
-	if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
+	if err != nil || amount <= 0 {
 		return nil, err
 	}
 	entry, err := txnlinks.WithAmount(domain.Transaction{ID: ShareID(part.Prefix, b.Account.ID, payment.Date), AccountID: b.Account.ID,

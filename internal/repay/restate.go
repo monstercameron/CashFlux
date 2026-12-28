@@ -79,15 +79,15 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	}
 	without := *b
 	without.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-	amount, err := without.Interest(payment)
+	now, err := without.charge(dateutil.CalendarDayUTC(payment.Date))
 	if err != nil {
 		return nil, nil, err
 	}
-	if amount > 0 && without.Charged(payment.Date, -amount) {
+	if len(now.rates) == 0 {
 		b.Rows = without.Rows
 		return &entry, nil, nil
 	}
-	updated, err := txnlinks.WithAmount(entry, b.Stored(-amount))
+	updated, err := txnlinks.WithAmount(entry, b.Stored(-now.amount))
 	if err != nil {
 		return nil, nil, err
 	}

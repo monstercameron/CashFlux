@@ -110,24 +110,40 @@ func (b *Book) IsCharge(row domain.Transaction) bool {
 // stated is below zero.
 func (b *Book) Charged(day time.Time, stated int64) bool {
 	return slices.ContainsFunc(b.Rows, func(row domain.Transaction) bool {
-		is := b.Stated(row)
-		return MonthOf(row.Date) == MonthOf(day) && b.IsCharge(row) && is <= stated-is && is-stated >= stated
+		return MonthOf(row.Date) == MonthOf(day) && b.IsCharge(row) && fits(b.Stated(row), stated)
 	})
 }
 
+// fits reports whether a charge is of about a size: half of it to double. Both are below zero.
+func fits(is, stated int64) bool { return is <= stated-is && is-stated >= stated }
+
+// lender reports what the lender's own charge in the month of a payment stands for: the interest of that month, or that
+// of all months that the payment is charged for, when it is nearer to it. Both are below zero.
+func (b *Book) lender(day time.Time, month, all int64) (own, every bool) {
+	for _, row := range b.Rows {
+		if MonthOf(row.Date) != MonthOf(day) || !b.IsCharge(row) {
+			continue
+		}
+		is := b.Stated(row)
+		one := fits(is, month)
+		if fits(is, all) && (!one || all < month && is-all < month-is) {
+			return true, true
+		}
+		own = own || one
+	}
+	return own, false
+}
+
 // Interest is what was owed before a payment for the whole months since the one before it, or since
-// the debt was confirmed, and for one month at least. An unknown rate gives none.
+// the debt was confirmed, and for one month at least, without the months that the lender charged. An unknown rate gives none.
 func (b *Book) Interest(payment domain.Transaction) (int64, error) {
 	return b.interestOn(payment.Date)
 }
 
 // interestOn is what the interest of a payment on a day comes to, which is zero when all of its rates are.
 func (b *Book) interestOn(day time.Time) (int64, error) {
-	owed, rates, err := b.charge(dateutil.CalendarDayUTC(day))
-	if err != nil {
-		return 0, err
-	}
-	return InterestAt(owed, rates)
+	c, err := b.charge(dateutil.CalendarDayUTC(day))
+	return c.amount, err
 }
 
 // FreeWith reports whether a payment on a day costs no interest with the terms of another state of the loan.
@@ -138,17 +154,52 @@ func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
 	return amount <= 0, err
 }
 
-// charge returns what the interest of a payment on a day is worked out from: what was owed, and the yearly rate of each
-// month that it is charged for, with its own as the last. A month in which nothing was paid has the rate of the loan's due
-// date, whatever bill pays it, so that a changed bill changes no interest.
-func (b *Book) charge(day time.Time) (owed int64, rates []float64, err error) { // float: the rates as the account stores them
+// charge is what a payment has to be charged.
+type charge struct {
+	amount int64
+	// rates are the yearly rates of the months that it is charged for, with its own as the last. The lender's own charge
+	// takes the place of a month, so there are none when it stands for all of them.
+	rates []float64 // float: as the account stores them
+}
+
+// charge returns what a payment on a day is charged on what was owed. A month in which nothing was paid has the rate of
+// the loan's due date, whatever bill pays it, so that a changed bill changes no interest.
+func (b *Book) charge(day time.Time) (charge, error) {
 	before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
 	if err != nil {
-		return 0, nil, err
+		return charge{}, err
 	}
-	if owed, err = money.Neg(reconcile.Stated(before.Amount, b.convention)); err != nil {
-		return 0, nil, err
+	owed, err := money.Neg(reconcile.Stated(before.Amount, b.convention))
+	if err != nil {
+		return charge{}, err
 	}
+	rates, err := b.missedRates(owed, day)
+	if err != nil {
+		return charge{}, err
+	}
+	apr := b.Account.RateAPROnOrZero(day)
+	month, err := Interest(owed, apr, 1)
+	if err != nil {
+		return charge{}, err
+	}
+	all, err := InterestAt(owed, append(slices.Clone(rates), apr))
+	if err != nil {
+		return charge{}, err
+	}
+	own, every := b.lender(day, -month, -all)
+	switch {
+	case every:
+		return charge{}, nil
+	case own:
+		rest, err := InterestAt(owed, rates)
+		return charge{rest, rates}, err
+	}
+	return charge{all, append(rates, apr)}, nil
+}
+
+// missedRates returns the yearly rate of each month before that of a payment in which nothing was paid, and that the
+// lender did not charge.
+func (b *Book) missedRates(owed int64, day time.Time) (rates []float64, err error) { // float: the rates as the account stores them
 	missed := 0
 	if since := b.since(day); !since.IsZero() {
 		missed = max(0, Months(since, day)-1)
@@ -158,13 +209,13 @@ func (b *Book) charge(day time.Time) (owed int64, rates []float64, err error) { 
 		apr := b.Account.RateAPROnOrZero(due)
 		month, err := Interest(owed, apr, 1)
 		if err != nil {
-			return 0, nil, err
+			return nil, err
 		}
 		if !b.Charged(due, -month) { // the lender's own charge is owed already
 			rates = append(rates, apr)
 		}
 	}
-	return owed, append(rates, b.Account.RateAPROnOrZero(day)), nil
+	return rates, nil
 }
 
 // dueIn is the due date of the loan itself in a month, or the day of the month of a payment when nobody said which it is.
@@ -273,7 +324,7 @@ func (b *Book) Missing(today time.Time) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if amount <= 0 || b.Charged(payment.Date, -amount) {
+		if amount <= 0 {
 			continue
 		}
 		if total, err = money.Add(total, amount); err != nil {

@@ -10,7 +10,8 @@
 (*                                                                         *)
 (* CheckShown has the pages count the months from the payments, and not    *)
 (* from the booked entry of the month in which was paid. CheckCharged      *)
-(* leaves out months with the lender's own charge.                         *)
+(* leaves out months with the lender's own charge, one by one: also that   *)
+(* of the payment itself.                                                  *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -20,11 +21,10 @@ VARIABLES
     now,     \* half months since the beginning; month m is the halves 2m and 2m + 1
     pays,    \* the halves of the payments, in order
     times,   \* month -> how often its interest was booked
-    lender,  \* whether the lender's charges are entered as well, each in the second half of its month
-    charged, \* the months with such a charge
+    charged, \* the months with the lender's own charge, which is entered in the second half of a month or not
     booking  \* month -> the months that the entry of this month is for
 
-vars == <<now, pays, times, lender, charged, booking>>
+vars == <<now, pays, times, charged, booking>>
 
 All == 1..Months
 MonthOf(half) == half \div 2
@@ -36,39 +36,37 @@ Own(half) == MonthOf(half) + (half % 2)
 
 \* The months that a first payment in month m is charged for.
 For(p, ch, m) ==
-    IF Paid(p) = {} THEN {m}
-    ELSE {k \in All : k > Max(Paid(p)) /\ k <= m /\ (k = m \/ ~CheckCharged \/ k \notin ch)}
+    (IF Paid(p) = {} THEN {m} ELSE {k \in All : k > Max(Paid(p)) /\ k <= m}) \ (IF CheckCharged THEN ch ELSE {})
 
 Init ==
     /\ now = 2
     /\ pays = <<>>
     /\ times = [m \in All |-> 0]
     /\ booking = [m \in All |-> {}]
-    /\ lender \in BOOLEAN
     /\ charged = {}
 
-\* The charge of the lender takes the place of the entry of its month.
-Tick ==
+\* The charge of the lender takes the place of its month, and leaves the months before it in the entry.
+Tick(lender) ==
     /\ now < 2 * Months + 1
     /\ now' = now + 1
     /\ LET m == MonthOf(now + 1)
        IN IF lender /\ now % 2 = 0
           THEN /\ charged' = charged \cup {m}
-               /\ times' = [k \in All |-> times[k] + (IF k = m THEN 1 ELSE 0) - (IF k \in booking[m] THEN 1 ELSE 0)]
-               /\ booking' = [booking EXCEPT ![m] = {}]
+               /\ times' = [times EXCEPT ![m] = @ + 1 - (IF m \in booking[m] THEN 1 ELSE 0)]
+               /\ booking' = [booking EXCEPT ![m] = @ \ {m}]
           ELSE UNCHANGED <<charged, times, booking>>
-    /\ UNCHANGED <<pays, lender>>
+    /\ UNCHANGED pays
 
 Pay ==
     /\ Len(pays) < Most
     /\ pays' = Append(pays, now)
     /\ LET m == MonthOf(now)
-           new == IF m \in Paid(pays) \/ m \in charged THEN {} ELSE For(pays, charged, m)
+           new == IF m \in Paid(pays) THEN {} ELSE For(pays, charged, m)
        IN /\ times' = [k \in All |-> times[k] + (IF k \in new THEN 1 ELSE 0)]
           /\ booking' = [booking EXCEPT ![m] = IF new = {} THEN @ ELSE new]
-    /\ UNCHANGED <<now, lender, charged>>
+    /\ UNCHANGED <<now, charged>>
 
-Next == Tick \/ Pay
+Next == Pay \/ \E lender \in BOOLEAN : Tick(lender)
 Spec == Init /\ [][Next]_vars
 
 ----

@@ -171,7 +171,7 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			return nil
 		}
 		amount, err := b.Interest(payment)
-		if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
+		if err != nil || amount <= 0 {
 			return err
 		}
 		created := domain.Transaction{

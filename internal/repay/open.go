@@ -141,19 +141,12 @@ func (b *Book) paidOutside(rows []domain.Transaction) bool {
 }
 
 // ratesOn returns the yearly rate of each month of interest that a payment is charged for which is made on a day after
-// all others: none when its month has a payment, its interest or the lender's own charge already.
+// all others: none when its month has a payment or its interest already, or when the lender charged every month.
 func (b *Book) ratesOn(day time.Time) ([]float64, error) { // float: the rates as the account stores them
 	day = dateutil.CalendarDayUTC(day)
 	if day.Before(b.Confirmed) || b.paysIn(MonthOf(day), nil) || b.Find(ShareID(InterestPrefix, b.Account.ID, day)) >= 0 {
 		return nil, nil
 	}
-	owed, rates, err := b.charge(day)
-	if err != nil {
-		return nil, err
-	}
-	amount, err := InterestAt(owed, rates)
-	if err == nil && amount > 0 && b.Charged(day, -amount) {
-		return nil, nil
-	}
-	return rates, err
+	c, err := b.charge(day)
+	return c.rates, err
 }
