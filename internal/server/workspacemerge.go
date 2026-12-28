@@ -70,6 +70,15 @@ func (s *Store) previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targ
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
 			"settings, preferences and saved views are NOT merged — the target keeps its own (%s)", strings.Join(report.KeptFromTarget, ", ")))
 	}
+	if report.MainCurrency != "" {
+		out.Warnings = append(out.Warnings, fmt.Sprintf(
+			"the source counts in %s and the target does not: every amount keeps its currency, plans and goals are converted, "+
+				"and numbers in formulas and conditions of the source stay as they are, so somebody should look at them", report.MainCurrency))
+	}
+	if len(report.WithoutRate) > 0 {
+		out.Warnings = append(out.Warnings, fmt.Sprintf(
+			"the target has no exchange rate for %s, so its totals leave out what is in there until it has one", strings.Join(report.WithoutRate, ", ")))
+	}
 	for _, name := range report.UnmergeableCollections {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
 			"this version does not know %q, so what the source has there is not merged", name))

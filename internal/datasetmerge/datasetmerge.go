@@ -6,7 +6,7 @@
 // id and other contents it is two: that of the target stays as it is, and that of the source gets another id, which everything
 // that names it then says. That holds as well for ids that the app works out from a month, a due date or a record, see made.go.
 //
-// Settings, preferences and the state of the app stay those of the target.
+// Settings, preferences and the state of the app stay those of the target. An amount never changes its currency, see money.go.
 //
 // Joining the same source again adds nothing.
 package datasetmerge
@@ -57,6 +57,12 @@ type Report struct {
 	KeptFromTarget []string `json:"keptFromTarget,omitempty"`
 	// UnmergeableCollections names the parts of the source that this version does not know. They are not taken.
 	UnmergeableCollections []string `json:"unmergeableCollections,omitempty"`
+	// MainCurrency is that of the source, when the target counts in another one. Amounts keep their currency, but a number in a
+	// formula or a condition has none, so somebody has to look at those.
+	MainCurrency string `json:"mainCurrency,omitempty"`
+	// WithoutRate are the currencies of the source for which the target has no exchange rate. Until it has one, no total can
+	// count what is in them.
+	WithoutRate []string `json:"withoutRate,omitempty"`
 }
 
 // Merge joins source into target and returns the new snapshot of the target.
@@ -78,10 +84,14 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 	}
 	report.KeptFromTarget = kept(into, from)
 	report.UnmergeableCollections = from.unknown()
+	if report.MainCurrency, err = settleMoney(into, from); err != nil {
+		return fail("join the amounts", err)
+	}
 	j, err := newJoin(into, from)
 	if err != nil {
 		return fail("read the records", err)
 	}
+	report.WithoutRate = j.withoutRate()
 	if err := j.settle(); err != nil {
 		return fail("compare the records", err)
 	}
