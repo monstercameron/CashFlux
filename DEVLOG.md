@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what is shown is what is booked
+
+What a page shows of the next payment of a loan and what is booked now come from one function
+(`repay.Household.Opening`). The random households pay what is shown and compare; that found six more faults that no
+written case had. Old exchange rates are kept with the change that replaced them, not with each payment, so no entry is
+written that nobody touched. The proved model of the credit estimate caught a wrong allocation in the app: the model
+stayed and the app changed.
+
 ## 2026-12-27: an Undo keeps the rules of the forms
 
 The forms kept many rules that the Undo from Activity did not know. Each is now one function that the form and an
