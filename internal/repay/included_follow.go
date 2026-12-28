@@ -272,6 +272,39 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 	return done, nil
 }
 
+// LostIncluded reports whether changes take away the taxes and insurance of a due date that is paid all the same.
+// Whoever booked them did not know of the payment that is left, or its own entry would be there.
+func (b *Book) LostIncluded(changes []Change) (bool, error) {
+	were, err := b.Before(changes).paidDues()
+	if err != nil {
+		return false, err
+	}
+	gone := map[dueKey]bool{}
+	for _, paid := range were {
+		if paid.entry != "" && b.Find(paid.entry) < 0 {
+			gone[paid.dueKey] = true
+		}
+	}
+	if len(gone) == 0 {
+		return false, nil
+	}
+	are, err := b.paidDues()
+	if err != nil {
+		return false, err
+	}
+	try := *b
+	try.Rows = slices.Clone(b.Rows)
+	for _, paid := range are {
+		if paid.entry != "" || !gone[paid.dueKey] {
+			continue
+		}
+		if booked, err := try.bookIncluded(paid, b.includedOn(paid.due), nil); err != nil || len(booked) > 0 {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
 // Before is the book as it was before some changes to its entries.
 func (b *Book) Before(changes []Change) *Book {
 	out := *b

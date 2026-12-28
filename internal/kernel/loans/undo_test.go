@@ -169,3 +169,77 @@ func TestAnUndoBringsTaxesBackAsTheyWere(t *testing.T) {
 		t.Errorf("the taxes came back as %q, %v", row.Desc, row.Amount)
 	}
 }
+
+// A sync brings what another device entered earlier, after what this one did by its clock. An Undo of the latest
+// change then finds a payment that nobody counted, and ends with what somebody has who entered it all in order.
+func TestAnUndoCountsWhatASyncBrought(t *testing.T) {
+	loan := carLoan()
+	loan.Type, loan.PaymentIncludes = domain.TypeMortgage, ptr(usd(120_00))
+	for name, c := range map[string]struct {
+		before  []domain.Transaction // known to both
+		does    func(f *kerneltest.Fixture) kernel.Receipt
+		brought []domain.Transaction // by the sync
+		left    []domain.Transaction // of what this device did, after the Undo
+	}{
+		"an older payment": {
+			does: func(f *kerneltest.Fixture) kernel.Receipt {
+				change(t, f, pays("own", "car", on(5, 28), 620_00))
+				return change(t, f, nil, "own", "own-out")
+			}, brought: pays("other", "car", on(4, 14), 620_00), left: pays("own", "car", on(5, 28), 620_00),
+		},
+		"a payment of the same month": {
+			does: func(f *kerneltest.Fixture) kernel.Receipt {
+				return change(t, f, pays("own", "car", on(5, 9), 620_00))
+			}, brought: pays("other", "car", on(5, 14), 620_00),
+		},
+		"the second part": {
+			before: pays("part", "car", on(5, 3), 310_00),
+			does: func(f *kerneltest.Fixture) kernel.Receipt {
+				return change(t, f, pays("own", "car", on(5, 17), 620_00))
+			}, brought: pays("other", "car", on(5, 17), 620_00),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := household(t, loan)
+			for _, rows := range [][]domain.Transaction{c.before, c.brought, c.left} {
+				if len(rows) > 0 {
+					change(t, want, rows)
+				}
+			}
+			f, other := household(t, loan), household(t, loan)
+			if len(c.before) > 0 {
+				change(t, f, c.before)
+				change(t, other, c.before)
+			}
+			change(t, other, c.brought)
+			did := c.does(f)
+			for _, row := range kerneltest.All(t, other, kernel.Transactions) {
+				if !slices.ContainsFunc(kerneltest.All(t, f, kernel.Transactions), func(own domain.Transaction) bool { return own.ID == row.ID }) {
+					kerneltest.Seed(t, f, kernel.Transactions, row) // sync starts no reaction
+				}
+			}
+			if _, err := f.Reverse(t.Context(), did.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := extras(t, f, "car"), extras(t, want, "car"); !reflect.DeepEqual(got, want) {
+				t.Errorf("booked are %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// The interest of an earlier version can be another one than this app works out. An Undo right after a change
+// brings it back as it was.
+func TestAnUndoRightAfterAChangeKeepsOldInterest(t *testing.T) {
+	f := household(t, carLoan())
+	kerneltest.Seed(t, f, kernel.Transactions, append(pays("old", "car", on(5, 5), 620_00),
+		domain.Transaction{ID: may, AccountID: "car", Date: on(5, 5), Desc: "Interest, estimated", Amount: usd(-77_00)})...)
+	did := change(t, f, pays("older", "car", on(4, 5), 620_00))
+	if got := extras(t, f, "car"); got[may] == -77_00 {
+		t.Fatal("the older payment did not change the interest after it, so this shows nothing")
+	}
+	if _, err := f.Reverse(t.Context(), did.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "after the Undo", map[string]int64{may: -77_00})
+}

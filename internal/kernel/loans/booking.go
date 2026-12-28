@@ -4,10 +4,13 @@ package loans
 
 import (
 	"cmp"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -108,10 +111,15 @@ func bookShares(tx *kernel.Tx) error {
 
 // mend brings the shares up to date after an Undo of an older change. What it takes back or puts back comes with
 // the shares of then: where one is missing it is booked, where nothing is paid it goes, and the interest of what
-// came later is worked out anew. An Undo right after a change is exact and needs none of it.
+// came later is worked out anew. An Undo right after a change is exact and needs none of it, unless what another
+// device did came in between.
 func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) error {
-	if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, b.Account.ID), kernel.Transactions.Table()); err != nil || exact {
+	if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, b.Account.ID), kernel.Transactions.Table()); err != nil {
 		return err
+	} else if exact {
+		if joined, err := b.joined(tx, changes); err != nil || !joined {
+			return err
+		}
 	}
 	m, err := b.back(tx, changes)
 	if err != nil {
@@ -150,6 +158,63 @@ func (b book) withoutNothing(done []repay.Booked) []repay.Booked {
 		}
 	}
 	return done
+}
+
+// joined reports whether an Undo that takes back the latest change still does not find what was there before it: a
+// payment that another device had entered earlier came with a sync after it. No time tells that, because each device
+// writes down its own. What is booked does: when interest, taxes or insurance go and leave a payment behind that
+// they belong to, they were booked without knowing of it, and when interest comes back and is not what this app
+// works out now, there is a payment that it did not count. Interest that is not in the history is from an earlier
+// version, and stays as it was.
+func (b book) joined(tx *kernel.Tx, changes []repay.Change) (bool, error) {
+	try := book{&repay.Book{}}
+	*try.Book = *b.Book
+	try.Rows = slices.Clone(b.Rows)
+	paid := slices.ContainsFunc(changes, func(c repay.Change) bool { return !repay.IsShare(b.Account.ID, cmp.Or(c.After, c.Before).ID) })
+	for _, c := range changes {
+		if !paid || c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
+			continue
+		}
+		if booked, err := try.RepairInterest(repay.MonthOf(c.Before.Date)); err != nil || len(booked) > 0 {
+			return true, err
+		}
+	}
+	if paid {
+		if lost, err := b.LostIncluded(changes); err != nil || lost {
+			return true, err
+		}
+	}
+	entries, err := kernel.List(tx, kernel.History)
+	if err != nil {
+		return false, err
+	}
+	for _, month := range try.PartMonths(repay.InterestPart, "", true) {
+		row := try.Rows[try.Find(interestShare.Prefix+b.Account.ID+"-"+month)]
+		if known, err := workedOut(entries, row); err != nil {
+			return false, err
+		} else if !known {
+			continue
+		}
+		if before, _, err := try.Restate(repay.InterestPart, month); err != nil || before != nil {
+			return true, err
+		}
+	}
+	return false, nil
+}
+
+// workedOut reports whether the history has the command that booked an entry as it is, or gave it its amount.
+func workedOut(entries []auditlog.Entry, row domain.Transaction) (bool, error) {
+	raw, err := json.Marshal(row)
+	if err != nil {
+		return false, fmt.Errorf("loans: write entry %s: %w", row.ID, err)
+	}
+	now := kernel.Describe([]kernel.Change{{Table: kernel.Transactions.Table(), ID: row.ID, After: raw}})
+	return len(now) == 1 && slices.ContainsFunc(entries, func(e auditlog.Entry) bool {
+		return !e.IsUndo() && slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool {
+			return c.Table == now[0].Table && c.ID == row.ID && c.After == now[0].After &&
+				(c.Added() || slices.ContainsFunc(c.Fields, func(f auditlog.FieldValues) bool { return f.Key == "amount" }))
+		})
+	}), nil
 }
 
 // mendIncluded gives the taxes and insurance that somebody would have who made the change of an Undo with the
