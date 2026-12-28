@@ -72,6 +72,9 @@ func TestFindTiles(t *testing.T) {
 	})
 	s = open(t, page.Example(), "/studio?q=zzz")
 	s.WaitFor("that there is none", has(s, "No tile matches this."))
+	if said := s.QueryAll(`p[role="status"]`); len(said) != 1 {
+		t.Errorf("a screen reader is told %d times that nothing matches, want once", len(said))
+	}
 }
 
 // wide has a table of many columns and a list of thousands of transactions.

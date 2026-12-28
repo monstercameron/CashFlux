@@ -232,12 +232,12 @@ func (s sheet) shown() int {
 
 // nothingMatches is the view when the filters leave nothing.
 func (p *page) nothingMatches(ctx context.Context) h.Node {
-	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{
+	return design.NothingFound(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.recurring.none.title"), HeadingLevel: 2, Compact: true,
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.recurring.none.clear"), Variant: kit.Outline, OnClick: func() {
 			p.show(map[string]string{kindKey: "", accountKey: "", budgetKey: "", design.SearchKey: ""})
 		}}},
-	}))
+	})
 }
 
 // views switches between the three ways to look at the same bills.

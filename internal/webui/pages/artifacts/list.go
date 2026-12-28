@@ -70,7 +70,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 }
 
 func (f *files) noMatch(ctx context.Context) h.Node {
-	return design.EmptyState(ctx, widgets.EmptyOpts{
+	return design.NothingFound(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.artifacts.none.title"),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.artifacts.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(f.rc, filters()) }}},
 	})

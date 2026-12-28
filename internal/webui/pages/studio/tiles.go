@@ -107,7 +107,9 @@ func (p *page) tileList(ctx context.Context) h.Node {
 func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpened rx.Getter[bool], found *design.Data[tileResult]) h.Node {
 	bodyOf := func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
 		none := func(t *rx.Track) bool { return all(t).Count == 0 }
-		return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
+		return h.IfElse(none, func(ctx context.Context) h.Node {
+			return h.P(ds.Muted, h.Role("status"), kit.Msg("web.studio.tiles.none").Node(ctx))
+		},
 			func(ctx context.Context) h.Node {
 				return h.IfElse(func(t *rx.Track) bool { return way.Get(t) == asList },
 					func(ctx context.Context) h.Node { return p.tileRows(ctx, all) },

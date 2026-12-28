@@ -131,7 +131,7 @@ func (p *todo) nothing(ctx context.Context, search string) h.Node {
 			ID: "add", Label: kit.Msg("web.todo.none.add", i18n.Str("text", search)), Variant: kit.Ghost, OnClick: func() { p.add(search) },
 		})
 	}
-	return design.EmptyState(ctx, o)
+	return design.NothingFound(ctx, o)
 }
 
 // baseGroups builds the sections with their rows once per sheet so folding or unfolding a group

@@ -64,7 +64,7 @@ func (p *page) figureList(ctx context.Context) h.Node {
 					}
 					return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 },
 						func(ctx context.Context) h.Node {
-							return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true})
+							return design.NothingFound(ctx, widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true})
 						},
 						func(ctx context.Context) h.Node {
 							return design.Rows(ctx, design.RowsOpts{

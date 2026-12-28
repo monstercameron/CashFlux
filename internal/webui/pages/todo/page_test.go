@@ -7,9 +7,12 @@ package todo_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -203,6 +206,9 @@ func TestNothingMatches(t *testing.T) {
 	app, api := household(t, task("Buy filters"))
 	s := open(t, app, api, "/todo?q=insurance&priority=high")
 	s.WaitFor("the explanation", has(s, "No to-do matches"))
+	if said := s.QueryAll(`[role="status"][aria-live="polite"]`); !slices.ContainsFunc(said, func(el *testkit.TestEl) bool { return strings.Contains(el.Text(), "No to-do matches") }) {
+		t.Error("a screen reader is not told that nothing matches")
+	}
 	s.Press("button", "Clear filters")
 	s.WaitFor("the list", has(s, "Buy filters"))
 }

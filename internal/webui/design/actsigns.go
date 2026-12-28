@@ -301,6 +301,12 @@ func EmptyState(ctx context.Context, o widgets.EmptyOpts) h.Node {
 	return widgets.EmptyState(ctx, o)
 }
 
+// NothingFound is the EmptyState of a search or a filter that leaves nothing. It comes while somebody types, so a
+// screen reader says it.
+func NothingFound(ctx context.Context, o widgets.EmptyOpts) h.Node {
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), EmptyState(ctx, o))
+}
+
 // Conversation is widgets.Conversation with a sign on its send and stop buttons.
 func Conversation(ctx context.Context, o widgets.ConversationOpts) h.Node {
 	if o.SendLeading == nil && !o.SendLabel.Zero() {

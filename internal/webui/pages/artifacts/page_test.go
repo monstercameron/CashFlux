@@ -6,6 +6,7 @@ package artifacts_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,6 +181,9 @@ func TestFiltersInTheAddress(t *testing.T) {
 	s.WaitFor("the order as heading", has(s, "Largest first"))
 	s = open(t, examples(), "/artifacts?q=nowhere")
 	s.WaitFor("no match", has(s, "No file matches"))
+	if said := s.QueryAll(`[role="status"][aria-live="polite"]`); !slices.ContainsFunc(said, func(el *testkit.TestEl) bool { return strings.Contains(el.Text(), "No file matches") }) {
+		t.Error("a screen reader is not told that nothing matches")
+	}
 	s.Press("button", "Clear filters")
 	s.WaitFor("all files", has(s, "Home insurance"))
 }
