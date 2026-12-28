@@ -50,13 +50,19 @@ func (h Household) NothingLeft(billID string, due time.Time) (bool, error) {
 	return found && left.Amount == 0, nil
 }
 
-// of returns what an open bill asks for, and false when it is not one of those that lists have.
+// of returns what an open bill asks for, and false when it is not one of those that lists have. The debt itself and
+// the bill that stands for it are one, by the month of the due date, because each can have a day of its own. Any
+// other bill has only its own due dates: a weekly one has several in a month, each with its own amount.
 func (a asked) of(bill bills.Bill) (money.Money, bool) {
 	due, id := dateutil.CalendarDayUTC(bill.Named()), cmp.Or(bill.AnchorAccountID, bill.AccountID)
 	i := slices.IndexFunc(a.bills, func(other bills.Bill) bool {
-		return other.AccountID == bill.AccountID && dateutil.CalendarDayUTC(other.Named()).Equal(due) ||
-			(other.AccountID == id || other.AnchorAccountID == id) && Months(other.Named(), due) == 0
+		return other.AccountID == bill.AccountID && dateutil.CalendarDayUTC(other.Named()).Equal(due)
 	})
+	if i < 0 {
+		i = slices.IndexFunc(a.bills, func(other bills.Bill) bool {
+			return other.AccountID != bill.AccountID && (other.AccountID == id || other.AnchorAccountID == id) && Months(other.Named(), due) == 0
+		})
+	}
 	if i < 0 {
 		return money.Money{}, false
 	}
