@@ -551,3 +551,33 @@ func TestInterestThatAnUndoBringsBackCountsBothSides(t *testing.T) {
 		t.Errorf("interest %s, want %s", got, want)
 	}
 }
+
+// An earlier sync booked the interest of a payment, for that is only known with what both sides had. When a choice then
+// takes away a command from before that, the interest is worked out again and does not go with it.
+func TestWhatASyncBookedIsWorkedOutAgain(t *testing.T) {
+	d := newWorkDevice(t, workLoan()).run(paysLoan("jan", 400, 1, 1), buysFor("lost", 10, 3, 3))
+	paid, booked := d.did[0], auditlog.Entry{ID: "sync", At: inMay(4), Command: repairCommand}
+	for _, c := range paid.Changes {
+		if isLoanShare(c.ID) {
+			booked.Changes = append(booked.Changes, c)
+		}
+	}
+	paid.Changes = slices.DeleteFunc(slices.Clone(paid.Changes), func(c auditlog.RecordChange) bool { return isLoanShare(c.ID) })
+	if len(booked.Changes) != 1 {
+		t.Fatalf("the payment booked %d entries, want its interest", len(booked.Changes))
+	}
+	both := d.has()
+	both.Transactions = slices.DeleteFunc(slices.Clone(both.Transactions), func(row domain.Transaction) bool { return row.ID == "lost" })
+	stays := func(id string) bool { return id != "lost" }
+	order := doneFirst{base: d.has(), last: workLoan(), first: []auditlog.Entry{paid, d.did[1], booked}}
+	if err := order.findLost(&both, stays); err != nil {
+		t.Fatal(err)
+	}
+	done, err := order.run(&both, stays)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := interestOf(done), interestOf(d.has()); got != want || want == "" {
+		t.Errorf("interest %q, want %q", got, want)
+	}
+}

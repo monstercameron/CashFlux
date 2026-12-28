@@ -703,6 +703,12 @@ func (o *doneFirst) findLost(ds *store.Dataset, stays func(id string) bool) erro
 			}
 		}
 	}
+	// What an earlier sync worked out is taken back with the rest and comes from the commands before it, so these are done
+	// again too.
+	repaired := func(c auditlog.RecordChange) bool { return replayTables[c.Table] }
+	if slices.ContainsFunc(o.again, func(e auditlog.Entry) bool { return IsUpkeep(e.Command) && slices.ContainsFunc(e.Changes, repaired) }) {
+		o.again = o.first
+	}
 	return nil
 }
 
