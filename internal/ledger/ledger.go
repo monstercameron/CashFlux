@@ -44,29 +44,7 @@ func Balance(account domain.Account, all []domain.Transaction) (money.Money, err
 // dated on or before through (by UTC calendar day). A zero through includes all
 // transactions (#62).
 func BalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
-	bal, err := openingBalance(account)
-	if err != nil {
-		return money.Money{}, err
-	}
-	hasCutoff := !through.IsZero()
-	var cutoff time.Time
-	if hasCutoff {
-		cutoff = dateutil.CalendarDayUTC(through)
-	}
-	for _, t := range all {
-		if t.AccountID != account.ID {
-			continue
-		}
-		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
-			continue
-		}
-		next, err := bal.Add(t.Amount)
-		if err != nil {
-			return money.Money{}, fmt.Errorf("ledger: account %s: %w", account.ID, err)
-		}
-		bal = next
-	}
-	return bal, nil
+	return balance(account, all, false, through)
 }
 
 // ClearedBalance returns an account's opening balance plus only its cleared
@@ -80,6 +58,10 @@ func ClearedBalance(account domain.Account, all []domain.Transaction) (money.Mon
 // transactions dated on or before through (by UTC calendar day). A zero through
 // includes all cleared transactions (#60, #62).
 func ClearedBalanceThrough(account domain.Account, all []domain.Transaction, through time.Time) (money.Money, error) {
+	return balance(account, all, true, through)
+}
+
+func balance(account domain.Account, all []domain.Transaction, clearedOnly bool, through time.Time) (money.Money, error) {
 	bal, err := openingBalance(account)
 	if err != nil {
 		return money.Money{}, err
@@ -90,7 +72,7 @@ func ClearedBalanceThrough(account domain.Account, all []domain.Transaction, thr
 		cutoff = dateutil.CalendarDayUTC(through)
 	}
 	for _, t := range all {
-		if t.AccountID != account.ID || !t.Cleared {
+		if t.AccountID != account.ID || clearedOnly && !t.Cleared {
 			continue
 		}
 		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
