@@ -48,7 +48,7 @@ func workedOutChanges(e auditlog.Entry) map[RecordKey]workedOut {
 		if c.Table == transactionTable && isLoanShare(c.ID) && shareFollows(c, alone) {
 			how = followed
 		} else if c.Table == goalTable {
-			how = goalFollows(c)
+			how = goalFollows(c, e)
 		}
 		if how != 0 {
 			if out == nil {
@@ -86,13 +86,16 @@ func shareFollows(c auditlog.RecordChange, alone bool) bool {
 
 // goalFollows says how a goal only followed the purchases that it pays for: what it holds in every place
 // changed by what purchases took there and gave back, and nobody moved
-// money. It is zero when somebody did.
-func goalFollows(c auditlog.RecordChange) workedOut {
+// money. It is zero when somebody did. After 90 days the history does not have the values any more. Then the
+// command says it: only a purchase makes a goal remember something else.
+func goalFollows(c auditlog.RecordChange, e auditlog.Entry) workedOut {
 	if c.Added() || c.Removed() || len(c.Fields) == 0 || len(c.Hidden) > 0 {
 		return 0
 	}
 	before, after := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	remembers := false
 	for _, f := range c.Fields {
+		remembers = remembers || f.Key == "spent"
 		switch f.Key {
 		case "spent", "moves", "currentAmount", "allocations", "contributions":
 		default:
@@ -104,6 +107,14 @@ func goalFollows(c auditlog.RecordChange) workedOut {
 		if f.After != nil {
 			after[f.Key] = f.After
 		}
+	}
+	if len(before) == 0 && len(after) == 0 {
+		byHand := strings.HasPrefix(e.Command, "goals.") || strings.HasPrefix(e.Command, "accounts.") ||
+			slices.ContainsFunc(c.Fields, func(f auditlog.FieldValues) bool { return f.Key == "contributions" })
+		if remembers && !byHand {
+			return followed
+		}
+		return 0
 	}
 	was, okW := goalMoneyOf(before)
 	is, okI := goalMoneyOf(after)

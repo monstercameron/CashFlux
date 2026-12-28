@@ -91,6 +91,30 @@ func TestWhatTheAppWorkedOut(t *testing.T) {
 	}
 }
 
+// After 90 days the history has no values any more. What somebody did to a goal does not become work of the app.
+func TestWhatTheAppWorkedOutLongAgo(t *testing.T) {
+	out := []domain.GoalMove{{ID: "o", Kind: domain.GoalMoveOut, AccountID: "sav", Amount: money.New(100_00, "USD")}}
+	saved := workedGoal(600_00, nil)
+	saved.Contributions = []domain.GoalContribution{{ID: "s", Amount: money.New(100_00, "USD")}}
+	for name, c := range map[string]struct {
+		command string
+		after   domain.Goal
+		want    workedOut
+	}{
+		"a purchase took":                      {"transactions.add", workedGoal(400_00, nil, workedSpent("p", 100_00, 0)), followed},
+		"somebody took money out":              {"goals.take-out", workedGoal(400_00, out), 0},
+		"and a purchase took as well":          {"goals.take-out", workedGoal(300_00, out, workedSpent("p", 100_00, 0)), 0},
+		"somebody saved":                       {"goals.set-aside", saved, 0},
+		"money for it came with another thing": {"budgets.close", saved, 0},
+		"its account was removed":              {"accounts.remove", workedGoal(0, nil), 0},
+	} {
+		e := entryOf("e", c.command, kernel.Change{Table: goalTable, ID: "g", Before: workedJSON(t, workedGoal(500_00, nil)), After: workedJSON(t, c.after)})
+		if got := workedOutChanges(e.WithoutValues())[RecordKey{Table: goalTable, ID: "g"}]; got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+}
+
 // Nobody has to choose between two records that the app worked out. The side whose command did something to it
 // has more to say than the one where only a day came, and what a person did stays before both.
 func TestWhoGivesWay(t *testing.T) {
