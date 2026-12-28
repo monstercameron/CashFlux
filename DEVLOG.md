@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, decisions belong in the kernel
+
+A failed conversion is not zero: `TrailingMonthly` names what is missing, and whoever uses it says nothing rather than
+something wrong. Pages word what the kernel says. Small methods on the answers (`Whole.Over`, `Stop.GoneFirst`,
+`Forecast.KnownDays`) were enough, and no page needed a new query. Text keys that are put together from a value need
+words for every value of its type.
+
 ## 2026-12-28: round 8, one amount that is both spending and part of a payment
 
 The interest of a month is one function now (`repay.Household.BankCharge`), and budgets by the week carry interest to the
