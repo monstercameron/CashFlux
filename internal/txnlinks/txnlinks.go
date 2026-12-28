@@ -171,8 +171,9 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 // The map only contains transactions that are actually adjusted. Callers apply
 // it via NetTransactionsAsOf (or read it directly for explainability).
 //
-// It is evaluated on a calendar day: a linked refund dated after today does not
-// lower its purchase until the refund's own day. The zero day counts all of them.
+// It is evaluated on a calendar day: a linked refund lowers its purchase once the
+// day of both has come. Until then the one that is there counts by itself, so that
+// its money is not missing everywhere. The zero day counts all of them.
 func NetAdjustmentsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) map[string]money.Money {
 	byID := make(map[string]domain.Transaction, len(txns))
 	for _, t := range txns {
@@ -225,14 +226,14 @@ func NetAdjustmentsAsOf(txns []domain.Transaction, links []domain.TxnLink, today
 }
 
 // refundPairCounts reports whether a refund link takes effect on todayDay.
-// Neither side may be excluded from reports or a balance checkpoint, and a
-// refund dated after todayDay does not lower its purchase yet.
+// Neither side may be excluded from reports or a balance checkpoint, and none
+// may be dated after todayDay.
 func refundPairCounts(original, refund domain.Transaction, todayDay time.Time) bool {
 	if !original.CountsInReports() || original.IsBalanceCheckpoint() ||
 		!refund.CountsInReports() || refund.IsBalanceCheckpoint() {
 		return false
 	}
-	return todayDay.IsZero() || !dateutil.CalendarDayUTC(refund.Date).After(todayDay)
+	return todayDay.IsZero() || !dateutil.CalendarDayUTC(refund.Date).After(todayDay) && !dateutil.CalendarDayUTC(original.Date).After(todayDay)
 }
 
 // RefundHolds reports whether two linked entries go opposite ways, as a purchase and the money back for it do.

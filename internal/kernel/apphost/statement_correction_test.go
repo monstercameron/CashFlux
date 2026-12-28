@@ -3,7 +3,9 @@
 package apphost_test
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -52,10 +54,13 @@ func (e *c52Env) spentAndCame() (spent, came map[string]int64) {
 	return spent, came
 }
 
-func (e *c52Env) everyPageSays(when string, wantSpent, wantCame int64) {
+func (e *c52Env) everyPageSays(when string, wantSpent, wantCame int64, but ...string) {
 	e.t.Helper()
 	spent, came := e.spentAndCame()
 	for page := range spent {
+		if slices.Contains(but, page) {
+			continue
+		}
 		if spent[page] != wantSpent || came[page] != wantCame {
 			e.t.Errorf("%s: %s says %d was spent and %d came in, want %d and %d", when, page, spent[page], came[page], wantSpent, wantCame)
 		}
@@ -103,5 +108,22 @@ func TestTheCorrectionOfAStatementIsNoSpending(t *testing.T) {
 				t.Errorf("with a category the account holds %d", got)
 			}
 		})
+	}
+}
+
+// Money can come back before its purchase is due, as for a journey that was booked for later. Nothing counts a purchase
+// before its day, so until then the money counts by itself, and from that day on it lowers the purchase. It was on no
+// page in between. What went in and out of one account is not set off against each other.
+func TestARefundBeforeItsPurchaseIsNeverMissing(t *testing.T) {
+	e := joinHome(t)
+	e.pay("trip", 20, -100_00, "food")
+	e.pay("back", 5, 30_00, "pay")
+	e.done(e.host.Transactions.Link(e.ctx, transactions.Link{Transaction: e.refOf("back"), Kind: transactions.LinkRefund, RecordID: "trip"}))
+	for _, c := range []struct {
+		today       int
+		spent, came int64
+	}{{4, 0, 0}, {5, 0, 30_00}, {19, 0, 30_00}, {20, 70_00, 0}, {30, 70_00, 0}} {
+		e.now = sept(c.today).Add(12 * time.Hour)
+		e.everyPageSays(e.now.Format("on Jan 2"), c.spent, c.came, "Accounts", "Transactions of the account")
 	}
 }

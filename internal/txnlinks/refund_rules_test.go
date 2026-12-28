@@ -42,3 +42,17 @@ func TestNetAdjustmentsAsOf_FutureAndExcludedRefund(t *testing.T) {
 		t.Fatalf("excluded purchase: got %v, want empty", adj)
 	}
 }
+
+func TestARefundCountsByItselfUntilItsPurchase(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 7, d, 0, 0, 0, 0, time.UTC) }
+	rows := []domain.Transaction{
+		{ID: "buy", Date: day(20), Amount: money.New(-100_00, "USD")},
+		{ID: "ref", Date: day(5), Amount: money.New(30_00, "USD")},
+	}
+	links := []domain.TxnLink{domain.RefundLink("buy", "ref", day(5))}
+	for today, adjusted := range map[int]int{5: 0, 19: 0, 20: 2, 25: 2} {
+		if got := NetAdjustmentsAsOf(rows, links, day(today)); len(got) != adjusted {
+			t.Errorf("on day %d: %v", today, got)
+		}
+	}
+}
