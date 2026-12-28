@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// answerFor is how long a person waits for the answer to a sign-in or a new password.
+	// answerFor is how long a person waits for the answer to a sign-in, a new password or a renewal.
 	answerFor = 15 * time.Second
 	// lateFor is how long after its beginning such an answer still counts.
 	lateFor = 2 * time.Minute

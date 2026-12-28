@@ -183,7 +183,7 @@ func TestARenewalOutlivesWhoeverAsked(t *testing.T) {
 		w.signedIn(w.tabs[0], "one.example", ana)
 		w.now = w.now.Add(time.Hour)
 		w.slow = map[string]time.Duration{"renewed": 40 * time.Second}
-		waits, enough := context.WithTimeout(t.Context(), answerFor)
+		waits, enough := context.WithTimeout(t.Context(), answerFor-time.Second)
 		defer enough()
 		if _, err := w.tabs[0].Devices(waits); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("without an answer: %v", err)
@@ -194,6 +194,40 @@ func TestARenewalOutlivesWhoeverAsked(t *testing.T) {
 		}
 		w.kinds(SignedIn)
 	})
+}
+
+// A renewal that hangs holds nobody up. While the short credential still counts nobody waits at all, and after that
+// for 15 seconds. The renewal goes on, and its late answer counts.
+func TestNobodyWaitsForAHangingRenewal(t *testing.T) {
+	for what, c := range map[string]struct {
+		later, waits time.Duration
+		kind         Kind
+	}{
+		"the credential still counts": {13 * time.Minute, 0, SignedIn},
+		"the credential ran out":      {time.Hour, answerFor, Unreachable},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWorld(t, 1)
+			s := w.tabs[0]
+			w.signedIn(s, "one.example", ana)
+			w.now = w.now.Add(c.later)
+			w.slow = map[string]time.Duration{"renewing": 50 * time.Second}
+			for range 2 { // the second one finds the renewal on its way
+				began := time.Now()
+				_, err := s.Devices(t.Context())
+				if took := time.Since(began); took != c.waits || (err != nil) != (c.waits > 0) || err != nil && !problem(err, "", ProblemUnreachable) {
+					t.Errorf("%s: after %s: %v", what, took, err)
+				}
+			}
+			w.kinds(c.kind)
+			time.Sleep(time.Minute)
+			began := time.Now()
+			if _, err := s.Devices(t.Context()); err != nil || time.Since(began) != 0 {
+				t.Errorf("%s: after the late answer: after %s: %v", what, time.Since(began), err)
+			}
+			w.kinds(SignedIn)
+		})
+	}
 }
 
 // Signing out does not wait for a renewal without an answer longer than for the server to hear of it.

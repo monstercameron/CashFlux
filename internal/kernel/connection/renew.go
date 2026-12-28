@@ -267,12 +267,19 @@ func (s *service) use(ctx context.Context, who Who, f func(ctx context.Context, 
 		if now != who {
 			return ErrChanged
 		}
-		if short.Empty() || !renewed && !ends.IsZero() && s.ports.Clock().Add(early).After(ends) {
+		left := ends.Sub(s.ports.Clock())
+		if short.Empty() || !renewed && !ends.IsZero() && left <= 0 {
 			if err := s.again(ctx, who, short); err != nil {
 				return err
 			}
 			renewed = true
 			continue
+		}
+		if !renewed && !ends.IsZero() && left < early {
+			// It still counts, so nobody waits for the new one.
+			if _, err := s.renewal(ctx, who, short); err != nil {
+				return err
+			}
 		}
 		err := f(ctx, server, short)
 		if s.Who() != who {
@@ -307,10 +314,16 @@ func (s *service) heardFrom(ctx context.Context, who Who, err error) error {
 	return err
 }
 
+// again renews used for somebody who waits for it, which is not for longer than answerFor. The renewal then goes on.
 func (s *service) again(ctx context.Context, who Who, used Secret) error {
-	err := s.renew(ctx, who, used)
+	waits, enough := context.WithTimeout(ctx, answerFor)
+	defer enough()
+	err := s.renew(waits, who, used)
 	if errors.Is(err, errOld) {
-		err = s.renew(ctx, who, used)
+		err = s.renew(waits, who, used)
+	}
+	if err != nil && waits.Err() != nil && ctx.Err() == nil {
+		return s.silent(ctx, who, refuse("", ProblemUnreachable))
 	}
 	return err
 }
