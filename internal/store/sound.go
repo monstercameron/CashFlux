@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -23,7 +24,7 @@ const largestKept = 100 * money.MaxMinor
 
 // Sound refuses a dataset from a file with an error that is an ErrContradiction: an account without a
 // currency or with an opening balance in another one, a budget for a time that there is not, an amount that
-// cannot be added up, and a record that has no id or the id of another one of its kind. What is only unusual
+// cannot be added up, a saved value that nothing can read, and a record that has no id or the id of another one of its kind. What is only unusual
 // passes, and the app points it out.
 func (ds Dataset) Sound() error {
 	for _, account := range ds.Accounts {
@@ -38,6 +39,13 @@ func (ds Dataset) Sound() error {
 		for day := range budget.LimitHistory {
 			if _, err := time.Parse(time.DateOnly, day); err != nil {
 				return fmt.Errorf("%w: budget %q has an amount from %q on", ErrContradiction, budget.ID, day)
+			}
+		}
+	}
+	for _, values := range []map[string]string{ds.KV, ds.SettingsKV} {
+		for name, value := range values {
+			if jsondepth.Exceeds(value) {
+				return fmt.Errorf("%w: %q is nested too deep", ErrContradiction, name)
 			}
 		}
 	}

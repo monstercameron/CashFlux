@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -113,6 +114,9 @@ func Export(ds Dataset) ([]byte, error) {
 // Import parses a dataset from JSON and migrates it to the current schema.
 func Import(data []byte) (Dataset, error) {
 	var ds Dataset
+	if jsondepth.Exceeds(data) {
+		return Dataset{}, errors.New("store: import: nested too deep")
+	}
 	if err := json.Unmarshal(data, &ds); err != nil {
 		if Newer(data) {
 			err = errors.Join(ErrNewer, err)

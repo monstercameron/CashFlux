@@ -371,6 +371,8 @@ func TestWhatAFileIs(t *testing.T) {
 		"a bank's file":                {"OFXHEADER:100\n", settings.IncomingTransactions, ""},
 		"a QIF":                        {"!Type:Bank\nD1/2", settings.IncomingTransactions, ""},
 		"half a JSON":                  {`{"accounts":[`, "", damaged},
+		"nothing but brackets":         {`{"accounts":` + strings.Repeat("[", 20_000), "", damaged},
+		"a backup of brackets":         {`{"datasets":["{\"accounts\":` + strings.Repeat("[", 20_000) + `"]}`, "", damaged},
 		"another JSON":                 {`{"hello":1}`, "", unknown},
 		"an empty JSON":                {`{}`, "", unknown},
 		"a newer household":            {`{"schemaVersion":99,"accounts":[],"transactions":[]}`, "", tooNew},

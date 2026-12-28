@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/docx"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/pdftext"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
@@ -195,7 +196,7 @@ func jsonKind(text string) error {
 		Accounts     []json.RawMessage `json:"accounts"`
 		Transactions []json.RawMessage `json:"transactions"`
 	}
-	if json.Unmarshal([]byte(text), &backup) == nil && (backup.Accounts != nil || backup.Transactions != nil) {
+	if !jsondepth.Exceeds(text) && json.Unmarshal([]byte(text), &backup) == nil && (backup.Accounts != nil || backup.Transactions != nil) {
 		return ErrBackup
 	}
 	return ErrKind

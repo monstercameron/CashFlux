@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/docfile"
+	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -219,7 +220,7 @@ func payments(text []byte) bool {
 
 func readJSON(text []byte) (incoming, error) {
 	var parts map[string]json.RawMessage
-	if json.Unmarshal(text, &parts) != nil {
+	if jsondepth.Exceeds(text) || json.Unmarshal(text, &parts) != nil {
 		return incoming{}, invalid("", settings.ProblemDamaged)
 	}
 	has := func(name string) bool { _, ok := parts[name]; return ok }
