@@ -228,3 +228,70 @@ func TestAnotherMonthNeverShowsTheFiguresOfTheLastOne(t *testing.T) {
 	close(api.hold)
 	sees(t, s, "NovemberCategory")
 }
+
+// wayAPI holds back the sections that are listed in another way than by category and size.
+type wayAPI struct {
+	reports.API
+	hold        chan struct{}
+	first, next reports.Page
+}
+
+func (a *wayAPI) of(v reports.View) reports.Page {
+	if v.MostChanged || v.By == reports.ByShop {
+		return a.next
+	}
+	return a.first
+}
+
+func (a *wayAPI) Summary(_ context.Context, v reports.View) (reports.Page, error) {
+	out := a.of(v)
+	out.Went, out.Came, out.Findings, out.Steps = reports.List{}, reports.List{}, nil, nil
+	return out, nil
+}
+
+func (a *wayAPI) Section(ctx context.Context, v reports.View, _ kernel.Version, _ reports.Section) (reports.Page, error) {
+	if v.MostChanged || v.By == reports.ByShop {
+		select {
+		case <-a.hold:
+		case <-ctx.Done():
+			return reports.Page{}, ctx.Err()
+		}
+	}
+	return a.of(v), nil
+}
+
+// Another order, or another way to list, adds up the same payments. The lists and the chart stay until
+// the next ones are there: without them the page lost half its height for a moment, and shook.
+func TestAnotherOrderDoesNotTakeTheListsAway(t *testing.T) {
+	for _, press := range []struct{ key, word string }{{"sort", "change"}, {"by", string(reports.ByShop)}} {
+		t.Run(press.key, func(t *testing.T) {
+			first := december()
+			first.Version, first.StepKind, first.Finished, first.KeptIn = 1, reports.Monthly, 2, 1
+			first.Steps = []reports.Step{{ID: "2026-11", In: usd(300000), Out: usd(200000)}, {ID: "2026-12", In: usd(420000), Out: usd(214000)}}
+			first.Went = reports.List{Total: total(214000), Lines: []reports.Line{{ID: "a", Name: "FirstLine", Amount: usd(214000)}}}
+			next := first
+			next.Went = reports.List{Total: total(214000), Lines: []reports.Line{{ID: "b", Name: "NextLine", Amount: usd(214000)}}}
+
+			api := &wayAPI{hold: make(chan struct{}), first: first, next: next}
+			var address *router.Context
+			s := webuitest.New(t).Open(t, "/reports", "/reports?month=2026-12", func(ctx context.Context, rc *router.Context) h.Node {
+				address = rc
+				return page.Page(api)(ctx, rc)
+			}, page.Copy)
+			sees(t, s, "FirstLine", "Table")
+			table := s.Find("button", "Table")
+			address.SetQuery(press.key, press.word)
+			s.Flush()
+			sees(t, s, "FirstLine")
+			if !table.Exists() {
+				t.Error("the chart went away while the lists were put in another order")
+			}
+			close(api.hold)
+			sees(t, s, "NextLine")
+			lacks(t, s, "FirstLine")
+			if !table.Exists() {
+				t.Error("the chart was drawn anew")
+			}
+		})
+	}
+}

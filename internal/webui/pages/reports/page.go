@@ -59,8 +59,9 @@ type report struct {
 	// moved says that the person went to another picture of the flow.
 	moved bool
 	// lastReasons and lastChart are the sections loaded last. They stay in place while a newer version of
-	// the same address loads, so that the focus and what is open are not lost. For another address only
-	// the ways to list are kept: its figures must never stand under the heading of this one.
+	// the same address loads, or the same payments listed in another way, so that the focus and what is
+	// open are not lost. For another time or other accounts only the ways to list are kept: those figures
+	// must never stand under the heading of this one.
 	lastReasons, lastChart loadedSection
 	// change saves and forgets views. remember keeps the time shown for the next visit.
 	change, remember *design.Command
@@ -195,15 +196,22 @@ func (r *report) sectionReady(data *design.Data[loadedSection], t *rx.Track) (re
 	return sec.page, true
 }
 
-// section returns a section for the address that is open. While a newer version of it loads, that is the
-// one loaded last. last keeps it.
+// samePayments says that two addresses add up the same payments, and only list them in another way.
+func (a asked) samePayments(b asked) bool {
+	a.by, a.sort, b.by, b.sort = "", "", "", ""
+	return a == b
+}
+
+// section returns a section for the address that is open. While a newer version of it loads, or the same
+// payments in another order or by something else, that is the one loaded last: the page would lose half
+// its height for a moment, and what was just pressed would jump. last keeps it.
 func (r *report) section(data *design.Data[loadedSection], last *loadedSection, t *rx.Track) (reports.Page, bool) {
 	ask := r.asked(t)
 	if part, ok := r.sectionReady(data, t); ok {
 		*last = loadedSection{ask: ask, page: part, ok: true}
 		return part, true
 	}
-	if last.ok && last.ask == ask {
+	if last.ok && last.ask.samePayments(ask) {
 		return last.page, true
 	}
 	return reports.Page{}, false
@@ -224,6 +232,14 @@ func (r *report) merged(t *rx.Track) reports.Page {
 func (r *report) reasonsReady(t *rx.Track) bool {
 	_, ok := r.section(r.reasonsData, &r.lastReasons, t)
 	return ok
+}
+
+// listedBy is how the lines in sight are listed, which is the way before while those of another way load.
+func (r *report) listedBy(t *rx.Track, ways []reports.Way) reports.By {
+	if r.reasonsReady(t) && r.lastReasons.ok {
+		return oneOf(ways, reports.By(r.lastReasons.ask.by))
+	}
+	return byIn(t, r, ways)
 }
 
 // reasonsLoaded keeps the reasons and their controls in place once they were there, also while those of

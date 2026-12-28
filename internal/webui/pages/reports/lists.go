@@ -54,7 +54,7 @@ func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 				}}),
 				// Another way to list starts a list of its own, so that it is short again.
 				h.IfElse(r.reasonsReady, func(ctx context.Context) h.Node {
-					return h.Key(by, func(ctx context.Context, by reports.By) h.Node {
+					return h.Key(func(t *rx.Track) reports.By { return r.listedBy(t, page(t).Ways) }, func(ctx context.Context, by reports.By) h.Node {
 						return shortList(ctx, kit.Msg("web.reports.went"), fewLines, func(t *rx.Track) []design.Row { return lineRows(ctx, page(t), page(t).Went, by) })
 					})
 				}, func(ctx context.Context) h.Node {

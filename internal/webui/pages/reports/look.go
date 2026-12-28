@@ -51,7 +51,10 @@ var lookKeys = append([]string{againstKey, design.MemberKey, bankKey, kindKey, a
 // byIn is the way to list in an address. The kernel offers those that there are, and any other word means
 // categories, as it does there.
 func byIn(t *rx.Track, r *report, ways []reports.Way) reports.By {
-	asked := reports.By(r.rc.Query(t, byKey))
+	return oneOf(ways, reports.By(r.rc.Query(t, byKey)))
+}
+
+func oneOf(ways []reports.Way, asked reports.By) reports.By {
 	if slices.ContainsFunc(ways, func(way reports.Way) bool { return way.By == asked }) {
 		return asked
 	}
