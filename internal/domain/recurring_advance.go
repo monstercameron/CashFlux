@@ -41,7 +41,18 @@ func (c RecurringCadence) Months() int {
 
 // Days returns how many days lie between two due dates, or zero for a cadence that follows the months.
 func (c RecurringCadence) Days() int {
-	return map[RecurringCadence]int{CadenceDaily: 1, CadenceWeekly: 7, CadenceBiweekly: 14, CadenceFourWeeks: 28}[c]
+	switch c {
+	case CadenceDaily:
+		return 1
+	case CadenceWeekly:
+		return 7
+	case CadenceBiweekly:
+		return 14
+	case CadenceFourWeeks:
+		return 28
+	default:
+		return 0
+	}
 }
 
 // Next returns the date one cadence step after from. Month-based cadences
@@ -165,18 +176,40 @@ func (r Recurring) DueDates(from, until time.Time) []time.Time {
 		until = r.lastDay()
 	}
 	var out []time.Time
-	for i, due := 0, r.DueBefore(r.NextDue); i < maxDueDates && !due.Before(from); i, due = i+1, r.DueBefore(due) {
+	for i, due := r.skip(-1, r.DueBefore(r.NextDue), until); i < maxDueDates && !due.Before(from); i, due = i+1, r.DueBefore(due) {
 		if !due.After(until) {
 			out = append(out, due)
 		}
 	}
 	slices.Reverse(out)
-	for i, due := 0, r.NextDue; i < maxDueDates && !due.After(until); i, due = i+1, r.DueAfter(due) {
+	for i, due := r.skip(1, r.NextDue, from); i < maxDueDates && !due.After(until); i, due = i+1, r.DueAfter(due) {
 		if !due.Before(from) {
 			out = append(out, due)
 		}
 	}
 	return out
+}
+
+// skip goes from a due date to one shortly before a day is reached, later (way is 1) or earlier (-1), and returns how many
+// steps that are and where it is then. It takes one calculation however far the day is. Outside UTC a clock can be put
+// forward on one of the days between, and two payments a month have no equal steps, so there it stays where it is.
+func (r Recurring) skip(way int, due, day time.Time) (int, time.Time) {
+	days, months := r.Cadence.Days(), r.Cadence.Months()
+	steps := 0
+	switch {
+	case due.Location() != time.UTC:
+	case days > 0:
+		steps = way * int(day.Sub(due)/(24*time.Hour)) / days
+	case months > 0:
+		steps = way * (12*(day.Year()-due.Year()) + int(day.Month()) - int(due.Month())) / months
+	}
+	if steps -= 2; steps <= 0 {
+		return 0, due
+	}
+	if days > 0 {
+		return steps, due.AddDate(0, 0, way*steps*days)
+	}
+	return steps, r.step(due, time.Date(due.Year(), due.Month()+time.Month(way*steps*months), 1, 0, 0, 0, 0, time.UTC))
 }
 
 // Ended reports whether the item was cancelled before a day, so that nothing is due on it any more.
