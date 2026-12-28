@@ -70,6 +70,8 @@ type Toaster struct {
 	left *h.ElRef
 	// leftPlace finds that place again when its row was drawn anew in the meantime.
 	leftPlace place
+	// spot is the last control outside of the messages that had the focus.
+	spot spot
 }
 
 // messageClock is the time a message stays.
@@ -89,10 +91,11 @@ func newToaster(ctx context.Context) *Toaster {
 			rx.AfterCommit(m.app, m.leaveToast)
 		},
 		Common: kit.Common{Attrs: []h.Item{
-			h.OnMount(m.measure), h.Ref(m.region),
+			h.OnMount(m.measure), h.OnMount(m.watchFocus), h.Ref(m.region),
 			h.BindAttr("data-flow", said(m.flow.Get)),
 			h.OnDocument("keydown", m.tab, h.Capture()),
 			h.OnDocument("focusin", m.noteFocus, h.Capture()),
+			h.OnDocument("click", m.pressed, h.Capture()),
 			h.OnDocument("pointermove", m.notePointer, h.Capture()),
 			h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
 			h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),

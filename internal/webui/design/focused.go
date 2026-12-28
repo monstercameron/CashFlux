@@ -13,6 +13,8 @@ import (
 // focusProbe answers the questions about the focus.
 type focusProbe struct {
 	holds, has, lost func(*h.ElRef) bool
+	// identity is optional.
+	identity func(*h.ElRef) (id, name string)
 }
 
 // focusProbed is what answers outside of a browser, nil for "no" to everything. Nothing can be asked for
@@ -33,6 +35,13 @@ func hasFocus(el *h.ElRef) bool {
 func focusLost(root *h.ElRef) bool {
 	p := focusProbed.Load()
 	return p != nil && p.lost(root)
+}
+
+func identity(el *h.ElRef) (id, name string) {
+	if p := focusProbed.Load(); p != nil && p.identity != nil {
+		return p.identity(el)
+	}
+	return "", ""
 }
 
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"][checked]`) }

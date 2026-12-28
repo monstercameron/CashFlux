@@ -342,6 +342,28 @@ if (!onlyArg || pages.includes("/accounts")) {
   await page.close();
 }
 
+// A press that takes its own button along leaves the focus on something, and in the drawer when that was open.
+for (const [address, name, inDrawer] of [["/recurring", /^Mark as paid/, false], ["/accounts?open=confirm", /is still right$/, true], ["/debt?view=loans", /^See the first one/, false]]) {
+  if (onlyArg && !pages.includes(address.split("?open")[0])) continue;
+  const page = await context.newPage();
+  let wrong = "";
+  try {
+    await visit(page, address);
+    const button = page.locator(inDrawer ? "[role=dialog]" : "main").getByRole("button", { name }).first();
+    await button.focus();
+    await button.evaluate((e) => { window.pressed = e; });
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !window.pressed.isConnected, null, { timeout: 20000 });
+    await page.waitForFunction((inDrawer) => {
+      const e = document.activeElement;
+      return e && e !== document.body && (!inDrawer || e.closest("[role=dialog]"));
+    }, inDrawer, { timeout: 5000 }).catch(() => { wrong = "the focus is on nothing after the button was pressed and went"; });
+  } catch (e) { wrong = String(e).split("\n")[0]; }
+  if (wrong) failed++;
+  console.log(`${wrong ? "FAIL" : "ok  "} ${address}, ${name.source}${wrong ? `: ${wrong}` : ""}`);
+  await page.close();
+}
+
 await context.close();
 await browser.close();
 process.exit(failed ? 1 : 0);

@@ -25,6 +25,7 @@ func (m *Toaster) noteFocus(h.Event) {
 	if body := m.region.Closest("body"); body.IsConnected() {
 		if el := body.Find(":focus"); el.IsConnected() && !el.Closest("[data-toast-width]").IsConnected() && !focusLost(body) {
 			m.setLeft(el)
+			m.spot = spotOf(el)
 		}
 	}
 }
