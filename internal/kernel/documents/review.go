@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
@@ -41,11 +42,7 @@ func (w *world) compare(in *imported) (compared, error) {
 		return c, nil
 	}
 	c.said = in.say(c.account, c.known, w.base, w.units)
-	code := c.said.code
-	if c.known {
-		code = c.account.Currency
-	}
-	c.questions = in.questions(c.said, code, w.usable())
+	c.questions = in.questions(c.said, w.usable())
 	var err error
 	if c.verdicts, err = w.judge(in, c.said); err != nil {
 		return c, err
@@ -119,7 +116,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 	out := Review{
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
 		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(), MoneyBackIn: c.world.moneyBackIn(c.account),
-		Check: c.balances(in).check(c.account), Columns: c.columns(),
+		Check: c.check(in), Columns: c.columns(),
 		NotCompared: in.unchecked(c.account), LeftOut: in.leftOut(), ReadsAgain: in.readsAgain(),
 	}
 	if in.ReadBy != "" {
@@ -158,7 +155,7 @@ func (c compared) row(in *imported) Row {
 	out := in.row(c.account)
 	out.Counts, out.Asks = c.counts(), c.asks() > 0
 	out.From, out.To = c.period(in)
-	if check := c.balances(in).check(c.account); check != nil && check.Off != nil && !check.Off.IsZero() {
+	if check := c.check(in); check != nil && check.Off != nil && !check.Off.IsZero() {
 		out.Off = check.Off
 	}
 	return out
@@ -239,14 +236,14 @@ func (c compared) line(v verdict) Line {
 		TookBack: v.back.show(c.world),
 	}
 	if v.said.HasAmount {
-		amount := money.New(v.said.Amount, cmp.Or(v.bought.Currency, c.said.code))
+		amount := money.New(v.said.Amount, v.said.Currency)
 		out.Amount = &amount
 	}
 	switch v.said.Flaw {
 	case badCurrency:
 		out.Currency = v.said.Currency
 	case statement.Undirected:
-		if likely := money.New(v.said.Amount, c.said.code); !likely.IsZero() && !likely.ExceedsMax() {
+		if likely := money.New(v.said.Amount, v.said.Currency); !likely.IsZero() && !likely.ExceedsMax() {
 			out.Likely = &likely
 		}
 	}
@@ -330,6 +327,10 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
+	units, err := kernelread.Units(r)
+	if err != nil {
+		return Details{}, err
+	}
 	since, err := in.since(r)
 	if err != nil {
 		return Details{}, err
@@ -352,10 +353,7 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		}
 		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID, CalledOff: done.CalledOff}
 		shown.TookBack = done.TakenOut.show(&world{account: accounts, category: categories})
-		if done.Amount != nil {
-			amount := money.New(*done.Amount, in.currencyOf(done, account))
-			shown.Amount = &amount
-		}
+		shown.Amount = in.amount(l, account, units)
 		if done.TransactionID != "" {
 			t, there, err := kernel.Get(r, kernel.Transactions, done.TransactionID)
 			if err != nil {
@@ -376,12 +374,4 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		}
 	}
 	return out, nil
-}
-
-// currencyOf is the currency of a line: that of the account, or of the receipt or order.
-func (in *imported) currencyOf(done *outcome, account domain.Account) string {
-	if in.Kind == Statement {
-		return account.Currency
-	}
-	return cmp.Or(done.Currency, account.Currency)
 }

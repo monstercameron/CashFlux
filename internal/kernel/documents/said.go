@@ -23,15 +23,16 @@ import (
 const badCurrency statement.Flaw = "currency"
 
 // said is what the lines of an import say, one for each line. Amounts are money into the account in
-// its minor units, whatever sign the account books them with.
+// minor units, whatever sign the account books them with.
 type said struct {
-	code    string // the currency of the amounts
+	code    string // the currency of the account, or of the file while that is not known
 	units   currency.Units
 	source  statement.Source
 	reading statement.Reading
 	doubts  statement.Doubts
-	// file is what the file says, lines what counts after a person corrected it. before is what each of
-	// lines was before that.
+	// file is what the file says, with every amount in the decimals of code: the keys of lines are made of it, and
+	// they never change. lines is what counts, each amount in the currency of its line and corrected by a person.
+	// before is what each of lines was before that.
 	file, lines, before []statement.Line
 }
 
@@ -48,18 +49,27 @@ func (in *imported) source(whole bool) statement.Source {
 }
 
 // say reads the lines for an account. Without one, the currency of the file or that of the household
-// serves to show them.
+// serves for what the lines do not say.
 func (in *imported) say(account domain.Account, known bool, base string, units currency.Units) said {
-	if in.Kind != Statement {
+	switch {
+	case in.Kind != Statement:
 		return in.sayPurchases()
+	case known:
+		return in.sayIn(account.Currency, account, true, units)
 	}
-	code := cmp.Or(in.Currency, base)
-	if known {
-		code = account.Currency
+	out := in.sayIn(cmp.Or(in.Currency, base), account, false, units)
+	if only := onlyCurrency(out.file, out.code); in.Currency == "" && only != "" && only != out.code {
+		return in.sayIn(only, account, false, units)
 	}
+	return out
+}
+
+// sayIn reads the lines of a statement in the decimals of a currency, and those that say another one in its own.
+func (in *imported) sayIn(code string, account domain.Account, known bool, units currency.Units) said {
 	decimals := units.Decimals(code)
 	turned := in.Answers[QuestionSign] == SignPlus
 	out := said{code: code, units: units}
+	var read func(decimals int) []statement.Line
 	if in.Bank {
 		statementOf := ofx.Statement{Currency: in.Currency}
 		for _, l := range in.lines {
@@ -68,33 +78,37 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 			}
 		}
 		out.reading.Turned = turned
-		out.file = statement.ReadAccount(statementOf, turned, decimals)
+		read = func(decimals int) []statement.Line { return statement.ReadAccount(statementOf, turned, decimals) }
+		out.file = read(decimals)
 	} else {
 		out.source = in.source(currency.Valid(code) && decimals == 0)
+		out.source.DecimalsOf = func(own, mark string) int { return units.Decimals(currencyOf(own, mark, code)) }
 		out.reading, out.doubts, out.file = in.table(out.source, decimals, account, known)
+		read = func(decimals int) []statement.Line { return out.source.Read(out.reading, decimals) }
 	}
+	own := out.inOwn(read)
 	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" && !out.doubts.Said {
-		out.doubts.Sign.Example = out.contrary(account, out.file, code, in.Bank || out.reading.Layout.Amount >= 0)
+		out.doubts.Sign.Example = out.contrary(account, slices.DeleteFunc(slices.Clone(own), out.foreign), code, in.Bank || out.reading.Layout.Amount >= 0)
 	}
 	next := 0
 	for _, l := range in.lines {
 		var read statement.Line
-		if l.Number > 0 && next < len(out.file) {
+		if l.Number > 0 && next < len(own) {
+			read = own[next]
 			if l.Number == in.CutLine {
 				// Half a day or half an amount can look like another one.
-				out.file[next].Flaw = statement.TooShort
+				out.file[next].Flaw, read.Flaw = statement.TooShort, statement.TooShort
 			}
-			read = out.file[next]
 			next++
 			read.Raw = l.Raw
+			// That it is in another currency also explains why its amount cannot be read.
+			foreign := out.foreign(read) && (known || !currency.Valid(read.Currency))
 			switch {
-			case read.Flaw != "" || read.CalledOff != "" && read.Amount == 0:
+			case read.Flaw != "" && !(foreign && read.Flaw == statement.BadAmount) || read.CalledOff != "" && read.Amount == 0:
 			case l.Bad != "":
 				read.Flaw = l.Bad
-			case known && currency.Valid(read.Currency) && read.Currency != account.Currency:
+			case foreign:
 				read.Flaw = badCurrency
-			case known && read.Mark != "" && !currency.Fits(read.Mark, account.Currency):
-				read.Currency, read.Flaw = cmp.Or(currency.Named(read.Mark), read.Mark), badCurrency
 			case read.Amount == 0:
 				read.Flaw = statement.BadAmount
 			}
@@ -102,6 +116,7 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 		out.before = append(out.before, read)
 		if l.Edit != nil {
 			read.Day, read.Text, read.Amount, read.HasAmount, read.Flaw = l.Edit.Day, l.Edit.Text, l.Edit.Amount, true, ""
+			read.Currency = code // whatever the file says: it is what the account was charged
 		}
 		out.lines = append(out.lines, read)
 	}
@@ -222,11 +237,21 @@ func signature(l statement.Line) string {
 	return hash(day(l.Day), strconv.FormatInt(l.Amount, 10), words(l.Text), string(l.Flaw))
 }
 
-// plain writes an amount for a choice, in the decimals of its currency.
-func (s said) plain(minor int64, code string) string { return s.units.Plain(money.New(minor, code)) }
+// means reads the example for the decimal mark with one, as a choice shows it.
+func (s said) means(mark rune) (choice string, ok bool) {
+	example, decimals := s.doubts.Decimal.Example, s.units.Decimals(s.code)
+	at := slices.IndexFunc(s.source.Lines, func(l statement.SourceLine) bool {
+		return slices.ContainsFunc(l.Cells, func(cell string) bool { return strings.TrimSpace(cell) == example })
+	})
+	if at >= 0 { // It has the decimals of its line.
+		decimals = s.source.DecimalsOf(s.file[at].Currency, s.file[at].Mark)
+	}
+	minor, ok := s.source.Amount(example, mark, decimals)
+	return money.FormatMinor(minor, decimals), ok
+}
 
 // questions returns what can be settled about the whole file.
-func (in *imported) questions(s said, code string, accounts []Choice) []Question {
+func (in *imported) questions(s said, accounts []Choice) []Question {
 	receipt := Question{Kind: QuestionReceipt, Options: []Choice{{ID: Yes}, {ID: No}}, Chosen: No}
 	if in.Kind == Receipt {
 		receipt.Chosen = Yes
@@ -262,10 +287,10 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 	if d := s.doubts.Decimal; d.Example != "" {
 		q := Question{Kind: QuestionDecimal, Example: d.Example, Open: d.Open()}
 		for _, mark := range []rune{'.', ','} {
-			if minor, ok := s.source.Amount(d.Example, mark, s.units.Decimals(code)); ok {
-				q.Options = append(q.Options, Choice{ID: s.plain(minor, code)})
+			if choice, ok := s.means(mark); ok {
+				q.Options = append(q.Options, Choice{ID: choice})
 				if mark == s.reading.Decimal && !q.Open {
-					q.Chosen = s.plain(minor, code)
+					q.Chosen = choice
 				}
 			}
 		}

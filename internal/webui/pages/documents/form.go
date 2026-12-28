@@ -21,8 +21,12 @@ import (
 
 // form changes a line or adds one. Leaving a line out is its way to go away.
 func (r *review) form(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
+	charged := line.Amount
+	if charged != nil && charged.Currency != now.Currency {
+		charged = nil // The file does not say what it was in the currency of the account, so nothing is proposed.
+	}
 	o := design.EditorOpts[documents.LineEdit]{
-		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: line.Amount, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID, AsIncome: asIncome(now, line)}, Stored: true,
+		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: charged, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID, AsIncome: asIncome(now, line)}, Stored: true,
 		Fields: func(model *validate.TypedForm[documents.LineEdit]) []widgets.FormField[documents.LineEdit] {
 			return fields(model, now)
 		},

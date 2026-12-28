@@ -11,6 +11,7 @@ var reviewCopy = i18n.Catalog{
 		"web.documents.review.adds":       "Its lines add up to the statement.",
 		"web.documents.review.none":       "Everything in {file} is already here.",
 		"web.documents.review.flows":      "That is {in} in and {out} out.",
+		"web.documents.sep":               " + ",
 		"web.documents.review.receipt":    "{shop}, {amount}, {day}.",
 		"web.documents.review.next":       "Next question",
 		"web.documents.review.addReceipt": "Add receipt",

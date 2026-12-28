@@ -78,6 +78,9 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 		if v.said.HasAmount {
 			done.Amount = &v.said.Amount
 		}
+		if in.Kind == Statement && c.said.foreign(v.said) {
+			done.Foreign = v.said.Currency
+		}
 		if v.said.HasBalance {
 			done.Balance = &v.said.Balance
 		}

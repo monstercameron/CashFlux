@@ -92,6 +92,9 @@ func (in *imported) brought() *purchase {
 			return nil
 		}
 		out = &purchase{Shop: l.Done.Text, Day: l.Done.Day, Total: -*l.Done.Amount, Currency: l.Done.Currency}
+		if in.Kind == Statement { // It is in the currency of the account, whatever else the file said.
+			out.Currency = l.Done.Foreign
+		}
 	}
 	return out
 }

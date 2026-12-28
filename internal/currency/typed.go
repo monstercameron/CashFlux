@@ -27,7 +27,7 @@ var shared = map[string][]string{
 var signs = map[string][]string{
 	"¥": {"JPY", "CNY"}, "￥": {"JPY", "CNY"}, "円": {"JPY"}, "元": {"CNY"}, "jp¥": {"JPY"}, "₽": {"RUB"}, "₡": {"CRC", "SVC"}, "₲": {"PYG"},
 	"₵": {"GHS"}, "₸": {"KZT"}, "₼": {"AZN"}, "₾": {"GEL"}, "₭": {"LAK"}, "₮": {"MNT"}, "₨": {"INR", "PKR", "LKR", "NPR", "MUR", "SCR"},
-	"₩": {"KRW", "KPW"}, "zł": {"PLN"}, "kč": {"CZK"}, "ft": {"HUF"}, "lei": {"RON", "MDL"}, "fr.": {"CHF"}, "sfr": {"CHF"}, "sfr.": {"CHF"}, "c$": {"CAD"},
+	"₩": {"KRW", "KPW"}, "zł": {"PLN"}, "kč": {"CZK"}, "ft": {"HUF"}, "lei": {"RON", "MDL"}, "fr.": {"CHF"}, "sfr": {"CHF"}, "sfr.": {"CHF"}, "c$": {"CAD"}, "rmb": {"CNY"}, "nis": {"ILS"},
 }
 
 // nouns are the words for money, with the word that ends the names of the currencies they mean. Words

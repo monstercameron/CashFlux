@@ -18,6 +18,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -277,13 +278,30 @@ func (r *review) sums(context.Context) h.Node {
 			}
 			return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
 				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Columns: 3, Items: []widgets.Description{
-					{Term: kit.Msg("web.documents.sum.in"), Value: value(func(now documents.Review) string { return design.AmountText(now.Sums.In) })},
-					{Term: kit.Msg("web.documents.sum.out"), Value: value(func(now documents.Review) string { return design.AmountText(now.Sums.Out) })},
+					{Term: kit.Msg("web.documents.sum.in"), Value: value(func(now documents.Review) string { return flow(ctx, now.Sums, moneyIn) })},
+					{Term: kit.Msg("web.documents.sum.out"), Value: value(func(now documents.Review) string { return flow(ctx, now.Sums, moneyOut) })},
 					{Term: kit.Msg("web.documents.sum.balance"), Value: value(func(now documents.Review) string { return balance(ctx, now.Sums) })},
 				}})
 			}, r.check)
 		}})
 	})
+}
+
+func moneyIn(f documents.Flow) money.Money  { return f.In }
+func moneyOut(f documents.Flow) money.Money { return f.Out }
+
+// flow writes what comes in or goes out, each currency by itself.
+func flow(ctx context.Context, sums documents.Sums, of func(documents.Flow) money.Money) string {
+	var parts []string
+	for _, one := range append([]documents.Flow{sums.Flow}, sums.Others...) {
+		if amount := of(one); !amount.IsZero() {
+			parts = append(parts, design.AmountText(amount))
+		}
+	}
+	if len(parts) == 0 {
+		return design.AmountText(of(sums.Flow))
+	}
+	return strings.Join(parts, i18n.T(ctx, "web.documents.sep"))
 }
 
 func balance(ctx context.Context, sums documents.Sums) string {

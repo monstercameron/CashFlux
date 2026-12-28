@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -49,11 +50,11 @@ func firstBreak(steps []step) (number, breaks int) {
 // running finds the balances a file writes beside its lines. A file may begin with its newest line,
 // and one of a debt may write what is owed without a minus, so of the ways to read it the one that
 // adds up best is taken.
-func running(verdicts []verdict, debt bool) (steps []step, line int) {
+func (c compared) running() (steps []step, line int) {
 	var plain []step
-	for _, v := range verdicts {
-		if v.line.Number > 0 && v.said.HasAmount && v.said.HasBalance {
-			plain = append(plain, step{v.line.Number, statement.Step{Amount: v.said.Amount, Balance: v.said.Balance}})
+	for _, v := range c.verdicts {
+		if amount, ok := c.effect(v); ok && v.line.Number > 0 && v.said.HasBalance {
+			plain = append(plain, step{v.line.Number, statement.Step{Amount: amount, Balance: v.said.Balance}})
 		}
 	}
 	if len(plain) == 0 {
@@ -62,7 +63,7 @@ func running(verdicts []verdict, debt bool) (steps []step, line int) {
 	reversed := slices.Clone(plain)
 	slices.Reverse(reversed)
 	ways := [][]step{plain, reversed}
-	if debt {
+	if c.account.IsLiability() {
 		if neg, ok := owed(plain); ok {
 			ways = append(ways, neg)
 		}
@@ -104,7 +105,7 @@ func (c compared) balances(in *imported) *balances {
 		return in.written(raw, c.account, c.said.reading.Decimal, c.world.units.Decimals(c.account.Currency))
 	}
 	out := balances{Start: in.stated(cmp.Or(in.Start, read(in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, read(in.EndRaw)), c.account)}
-	steps, line := running(c.verdicts, c.account.IsLiability())
+	steps, line := c.running()
 	out.Line = line
 	if len(steps) > 0 {
 		if start, err := money.Sub(steps[0].Balance, steps[0].Amount); err == nil && out.Start == nil {
@@ -121,8 +122,8 @@ func (c compared) balances(in *imported) *balances {
 	if out.Start != nil && out.End != nil {
 		var amounts []int64
 		for _, v := range c.verdicts {
-			if v.state == StateNew || v.state == StateHere {
-				amounts = append(amounts, v.said.Amount)
+			if amount, ok := c.effect(v); ok && (v.state == StateNew || v.state == StateHere) {
+				amounts = append(amounts, amount)
 			}
 		}
 		if miss, err := statement.Off(*out.Start, *out.End, amounts); err == nil {
@@ -132,24 +133,36 @@ func (c compared) balances(in *imported) *balances {
 	return &out
 }
 
-// foreign reports whether a statement is in another currency than its account. It says nothing about the
-// balance of the account then.
-func (h head) foreign(account domain.Account) bool {
-	return account.ID != "" && h.Currency != "" && h.Currency != account.Currency
+// statedIn returns the currency of the balances that a statement gives, when it is another one than that of its
+// account. They say nothing about the balance of the account then.
+func (h head) statedIn(account domain.Account) string {
+	if account.ID == "" {
+		return ""
+	}
+	if h.Currency != "" && h.Currency != account.Currency {
+		return h.Currency
+	}
+	for _, mark := range currency.Marks(h.StartRaw + "\n" + h.EndRaw) {
+		if !currency.Fits(mark, account.Currency) {
+			return cmp.Or(currency.Named(mark), mark)
+		}
+	}
+	return ""
 }
 
 // unchecked says that the balances of a statement were not compared, when it gives some and that is why.
 func (h head) unchecked(account domain.Account) *kernel.Notice {
-	if h.Kind != Statement || h.StartRaw == "" && h.EndRaw == "" || !h.foreign(account) {
+	stated := h.statedIn(account)
+	if h.Kind != Statement || h.StartRaw == "" && h.EndRaw == "" || stated == "" {
 		return nil
 	}
-	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{h.Currency, account.Currency}}
+	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{stated, account.Currency}}
 }
 
 // written reads a balance as the file writes it. How many decimals it has is known once there is an account. A
 // printed statement writes it like its amounts, and any other file in one way only.
 func (in *imported) written(raw string, account domain.Account, mark rune, decimals int) *int64 {
-	if raw == "" || in.foreign(account) {
+	if raw == "" || in.statedIn(account) != "" {
 		return nil
 	}
 	if !in.Bank && in.ReadBy == "" {
@@ -175,6 +188,13 @@ func (in *imported) stated(minor *int64, account domain.Account) *int64 {
 		return nil
 	}
 	return &owed
+}
+
+// check is balances for a page, also while the account is not known.
+func (c compared) check(in *imported) *Check {
+	account := c.account
+	account.Currency = c.said.code
+	return c.balances(in).check(account)
 }
 
 // check returns the check for a page. For a debt the balances are what is owed.
@@ -225,23 +245,21 @@ func (c compared) period(in *imported) (from, to time.Time) {
 // sums says what adding would do to the account.
 func (c compared) sums() Sums {
 	code := cmp.Or(c.account.Currency, c.said.code, c.world.base)
-	out := Sums{In: money.Zero(code), Out: money.Zero(code)}
+	out := Sums{Flow: Flow{In: money.Zero(code), Out: money.Zero(code)}}
 	rows := slices.Clone(c.world.all)
-	var amounts []int64
 	for _, v := range c.verdicts {
 		if v.state == StateNew {
-			amounts = append(amounts, v.said.Amount)
 			rows = append(rows, v.plan)
 		}
 		if v.back != nil && v.back.answer == TakeOut {
 			rows = slices.DeleteFunc(rows, func(t domain.Transaction) bool { return t.ID == v.back.payment.ID })
 		}
 	}
-	in, spent, err := statement.Flows(amounts)
+	own, others, err := c.flows(code)
 	if err != nil {
 		return out
 	}
-	out.In, out.Out = money.New(in, code), money.New(spent, code)
+	out.Flow, out.Others = own, others
 	if !c.known {
 		return out
 	}

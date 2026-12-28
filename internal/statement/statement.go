@@ -527,7 +527,8 @@ func detectNumberFormat(records [][]string, columns Columns, override NumberForm
 }
 
 // numberFormatClue returns the format a number proves, or whether it could be read in two ways. Only a
-// single separator before three digits can: 1,234 is a thousand or, with three decimals, a fraction.
+// single separator before three digits can: 1,234 is a thousand or, with three decimals, a fraction. 12345,678 is
+// no thousand, because nobody writes only one of its separators.
 func numberFormatClue(raw string, decimals int) (NumberFormat, bool) {
 	const blanks = " \u00a0\u2009\u202f'\u2019"
 	t := strings.TrimSpace(strings.NewReplacer("\u2212", "-", "\u2060", "").Replace(raw))
@@ -560,7 +561,7 @@ func numberFormatClue(raw string, decimals int) (NumberFormat, bool) {
 		if !hasBlank && digits == 3 && decimals == 0 {
 			return thousands, false // There are no fractions in this currency.
 		}
-		if !hasBlank && digits == 3 && strings.Trim(parts[0], "0") != "" {
+		if !hasBlank && digits == 3 && len(parts[0]) <= 3 && strings.Trim(parts[0], "0") != "" {
 			return NumberFormat{}, true
 		}
 		if digits > 0 && digits <= 3 && (!hasBlank || decimals > 0 || digits != 3) {

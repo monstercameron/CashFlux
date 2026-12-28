@@ -76,7 +76,7 @@ func (c compared) reads(question QuestionKind, choice string) string {
 		}
 	case QuestionDecimal:
 		for _, mark := range []rune{'.', ','} {
-			if minor, ok := c.said.source.Amount(c.said.doubts.Decimal.Example, mark, c.said.units.Decimals(c.said.code)); ok && c.said.plain(minor, c.said.code) == choice {
+			if means, ok := c.said.means(mark); ok && means == choice {
 				return string(mark)
 			}
 		}

@@ -276,6 +276,7 @@ Namestring
 // Is is what it is read as, or empty.
 IsColumn
 }
+type Flow struct{ In, Out money.Money }
 type Kind string
 type Limits struct {
 Bytesint64
@@ -288,7 +289,8 @@ IDstring
 Numberint
 // Raw is what the file says.
 Rawstring
-// Day is zero and Amount nil while they cannot be read.
+// Day is zero and Amount nil while they cannot be read. The amount is in the currency of the line, which is not
+// that of the account for UnreadableCurrency.
 Daytime.Time
 Textstring
 Amount*money.Money
@@ -510,7 +512,10 @@ TakenBackbool
 }
 type State string
 type Sums struct {
-In, Outmoney.Money
+// Flow is in the currency of the account, or of the file while the account is not known. Then new lines can be
+// in Others as well, which has every other currency by itself, by code: they are never made one sum.
+Flow
+Others[]Flow
 // Before and After are the balance of the account, After also without what is taken out. For a debt they are
 // what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
 Before, After*money.Money

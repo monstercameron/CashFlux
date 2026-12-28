@@ -3080,6 +3080,7 @@
 		"web.documents.send.what.picture": "Esta imagen, {size}, y los nombres de tus categorías",
 		"web.documents.send.why": "{file} solo lo puede leer un servicio de IA.",
 		"web.documents.send.whyLocked": "{file} está protegido y no se puede leer aquí. Smart+ puede leerlo si se abre sin contraseña.",
+		"web.documents.sep": " + ",
 		"web.documents.settled.calledOff": "Tu banco dice «{word}» en esta línea, así que no se añadirá.",
 		"web.documents.settled.here": "Esta línea es un movimiento que ya está aquí. No se añadirá otra vez.",
 		"web.documents.settled.left": "Esta línea se excluyó. No se añadirá.",

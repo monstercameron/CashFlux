@@ -35,6 +35,8 @@ type Outcome struct {
 	Text     string    `json:"text,omitempty"`
 	Amount   *int64    `json:"amount,omitempty"`
 	Currency string    `json:"currency,omitempty"`
+	// Foreign is the currency of the amount when it is not that of the account. No other file can be compared with it.
+	Foreign string `json:"foreign,omitempty"`
 	// File is what the file says when a person corrected the line. The other fields are what they made of it.
 	File *Said `json:"file,omitempty"`
 
@@ -57,7 +59,7 @@ func (o Outcome) Says() []Said {
 	if o.File != nil {
 		out = append(out, *o.File)
 	}
-	if o.Amount != nil && !o.Day.IsZero() {
+	if o.Amount != nil && o.Foreign == "" && !o.Day.IsZero() {
 		out = append(out, Said{Day: o.Day, Text: o.Text, Amount: *o.Amount, BankID: o.BankID})
 	}
 	return out

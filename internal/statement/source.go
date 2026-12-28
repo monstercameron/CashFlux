@@ -56,6 +56,10 @@ type Source struct {
 	// Whole says that the statement is in a currency without cents for this household, so
 	// printed lines without columns may end in whole-number amounts.
 	Whole bool
+	// DecimalsOf returns how many decimals the amounts of a line have that names a currency, as Line.Currency and
+	// Line.Mark do. Nil: all lines have those of the statement. It counts for what the lines show about the whole
+	// file, such as its decimal mark: 3,200 is a thousand in yen and can be a fraction in dinars.
+	DecimalsOf func(code, mark string) int
 	// CutOff says that the file ends too early, like a download that broke off. Of an OFX file it is the
 	// last account that ends there, of a table the last line, which is not whole.
 	CutOff bool

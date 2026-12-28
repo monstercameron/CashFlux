@@ -120,11 +120,13 @@ func (r reader) entries() []entry {
 func (r reader) entry(line SourceLine) entry {
 	e := entry{number: line.Number, cells: line.Cells}
 	e.day, _ = readDay(at(line.Cells, r.Layout.Day), r.Order, r.day)
+	own := r
+	own.decimals = r.decimalsOf(line, r.Layout, r.decimals)
 	if r.Layout.Amount >= 0 {
-		e.size, e.readable = r.value(at(line.Cells, r.Layout.Amount))
+		e.size, e.readable = own.value(at(line.Cells, r.Layout.Amount))
 	} else {
-		_, okOut := r.value(at(line.Cells, r.Layout.Out))
-		_, okIn := r.value(at(line.Cells, r.Layout.In))
+		_, okOut := own.value(at(line.Cells, r.Layout.Out))
+		_, okIn := own.value(at(line.Cells, r.Layout.In))
 		e.readable = okOut || okIn
 	}
 	e.word, e.way = r.wordOf(line)

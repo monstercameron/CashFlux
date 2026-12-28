@@ -28,7 +28,7 @@ func (w *world) plan(in *imported, verdicts []verdict) {
 		}
 		v.plan = domain.Transaction{
 			ID: bookedID(v.key), AccountID: account.ID, Date: v.said.Day, Desc: v.said.Text,
-			Amount: money.New(v.booked, account.Currency), Source: domain.TxnSourceImported, SourceDocID: in.ID,
+			Amount: money.New(v.booked, v.said.Currency), Source: domain.TxnSourceImported, SourceDocID: in.ID,
 		}
 		if v.line.Number == 0 {
 			v.plan.Source = domain.TxnSourceManual

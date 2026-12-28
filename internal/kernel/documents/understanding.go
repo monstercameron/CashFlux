@@ -182,7 +182,11 @@ func (c compared) miss(in *imported) int64 {
 		if v.said.Flaw != "" && v.state != StateLeft {
 			return 0 // It is asked about first.
 		}
-		amounts[i] = v.said.Amount
+		amount, ok := c.effect(v)
+		if !ok {
+			return 0 // It was left out, and nobody knows what it was in the currency of the account.
+		}
+		amounts[i] = amount
 	}
 	off, err := statement.Off(*stated.Start, *stated.End, amounts)
 	if err != nil {

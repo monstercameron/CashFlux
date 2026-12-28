@@ -155,7 +155,7 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 				if first, known := m.calledOff[done.Key]; !known || h.Added.Before(first) {
 					m.calledOff[done.Key] = h.Added
 				}
-				if h.live() && done.Amount != nil {
+				if h.live() && done.Amount != nil && done.Foreign == "" {
 					said := importtrail.Said{Day: done.Day, Text: done.Text, Amount: *done.Amount}
 					m.denied = append(m.denied, denied{Said: said, account: h.AccountID, key: done.Key, format: in.format(), word: done.CalledOff, file: h.File})
 				}

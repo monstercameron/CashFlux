@@ -129,6 +129,7 @@ func (s Source) Doubts(r Reading, decimals int) (Reading, Doubts) {
 	}
 	dots, commas := 0, 0
 	for _, line := range s.Lines {
+		decimals := s.decimalsOf(line, r.Layout, decimals)
 		for _, i := range []int{r.Layout.Amount, r.Layout.Out, r.Layout.In, r.Layout.Balance} {
 			clue, open := numberFormatClue(at(line.Cells, i), decimals)
 			switch {
@@ -194,6 +195,26 @@ func (s Source) order(column int) (example string, monthFirst, dayFirst int) {
 	return example, monthFirst, dayFirst
 }
 
+// decimalsOf returns how many decimals the amounts of a line have. usual are those of the statement.
+func (s Source) decimalsOf(line SourceLine, l Layout, usual int) int {
+	if s.DecimalsOf == nil {
+		return usual
+	}
+	return s.DecimalsOf(l.currencyOf(line.Cells))
+}
+
+// currencyOf returns what a line says about its currency: the code in the column for it, and the sign or code that
+// is written on the amount itself. Both can be empty.
+func (l Layout) currencyOf(cells []string) (code, mark string) {
+	for _, column := range []int{l.Amount, l.Out, l.In} {
+		if marks := currency.Marks(at(cells, column)); len(marks) > 0 {
+			mark = marks[0]
+			break
+		}
+	}
+	return strings.ToUpper(at(cells, l.Currency)), mark
+}
+
 func at(cells []string, i int) string {
 	if i < 0 || i >= len(cells) {
 		return ""
@@ -232,11 +253,12 @@ func (s Source) reader(r Reading, decimals int) reader {
 	return out
 }
 
-// Read reads every line of a table. The result has as many lines as the source.
+// Read reads every line of a table, all with the same decimals. The result has as many lines as the source.
 func (s Source) Read(r Reading, decimals int) []Line {
 	if r.ways == nil {
 		r, _ = s.Directions(r, Doubts{}, decimals)
 	}
+	s.DecimalsOf = nil
 	in := s.reader(r, decimals)
 	out := make([]Line, 0, len(s.Lines))
 	for _, line := range s.Lines {
@@ -278,7 +300,7 @@ func (r reader) line(source SourceLine) Line {
 	l, cells := r.Layout, source.Cells
 	line := Line{
 		Number: source.Number, Raw: source.Raw, Text: strings.Join(strings.Fields(at(cells, l.Text)), " "),
-		Currency: strings.ToUpper(at(cells, l.Currency)), Category: at(cells, l.Category), CalledOff: calledOff(at(cells, l.State)), WentThrough: says(at(cells, l.State), wentThroughWords),
+		Category: at(cells, l.Category), CalledOff: calledOff(at(cells, l.State)), WentThrough: says(at(cells, l.State), wentThroughWords),
 	}
 	var dayErr error
 	line.Day, dayErr = readDay(at(cells, l.Day), r.Order, r.day)
@@ -290,11 +312,7 @@ func (r reader) line(source SourceLine) Line {
 			line.Fee, _ = r.fee(cells)
 		}
 	}
-	for _, column := range []int{l.Amount, l.Out, l.In} {
-		if marks := currency.Marks(at(cells, column)); line.Mark == "" && len(marks) > 0 {
-			line.Mark = marks[0]
-		}
-	}
+	line.Currency, line.Mark = l.currencyOf(cells)
 	line.Balance, line.HasBalance = e.balance, e.balanced
 	switch {
 	case len(cells) <= l.Day || len(cells) <= max(l.Amount, min(l.Out, l.In)):

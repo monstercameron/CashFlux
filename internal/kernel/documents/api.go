@@ -19,9 +19,9 @@
 // are kept. Its file is kept only while a service can still read it, which ends when the import is added or
 // thrown away, or when a copy in Files was asked for.
 //
-// Amounts are negative when money leaves an account. They are in the currency of the account and
-// never converted, so no exchange rate can be missing. A line in another currency is a line that
-// cannot be read. Days are midnight UTC, and included at both ends of a period.
+// Amounts are negative when money leaves an account. They are never converted, so no exchange rate can be
+// missing: a line is in the currency that the file says, and what is booked in that of the account. A line in
+// another currency than the account cannot be booked before a person types what the account was charged. Days are midnight UTC, and included at both ends of a period.
 //
 // A command needs a member who may edit and is refused with kernel.ErrForbidden otherwise. It fails
 // with kernel.ErrNotFound when the import, a line or an account is gone, and commands of a review
@@ -337,9 +337,15 @@ type Review struct {
 // the order to ask.
 type Lines struct{ Need, New, Here, Left []Line }
 
-// Sums are what adding would do, from the new lines alone. Both sums are zero or above.
+// Flow is what comes in and what goes out in one currency. Both are zero or above.
+type Flow struct{ In, Out money.Money }
+
+// Sums are what adding would do, from the new lines alone.
 type Sums struct {
-	In, Out money.Money
+	// Flow is in the currency of the account, or of the file while the account is not known. Then new lines can be
+	// in Others as well, which has every other currency by itself, by code: they are never made one sum.
+	Flow
+	Others []Flow
 	// Before and After are the balance of the account, After also without what is taken out. For a debt they are
 	// what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
 	Before, After *money.Money
@@ -406,7 +412,8 @@ type Line struct {
 	Number int
 	// Raw is what the file says.
 	Raw string
-	// Day is zero and Amount nil while they cannot be read.
+	// Day is zero and Amount nil while they cannot be read. The amount is in the currency of the line, which is not
+	// that of the account for UnreadableCurrency.
 	Day      time.Time
 	Text     string
 	Amount   *money.Money
