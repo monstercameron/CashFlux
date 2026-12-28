@@ -5008,6 +5008,7 @@
 		"web.kind.utilities": "Factura",
 		"web.kind.vehicle": "Vehículo",
 		"web.language.failed": "No se pudieron cargar los textos para {language}. Se muestra inglés por ahora.",
+		"web.late.debt": "{amount} de {name} venció {day}.",
 		"web.late.fact": "Atrasado: {amount}, vencía {day}",
 		"web.late.for": "{action}: {name}",
 		"web.late.move": "Mover dinero",

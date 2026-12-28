@@ -35,7 +35,7 @@ From `Page.Answer`. Drawn with `design.OpeningPart`, under the switch.
 
 | Kind | Text | Action |
 | --- | --- | --- |
-| `Page.Late`, red, before all others and for view-only members too: a payment that Bills calls late | Student loan payment of $320 was due Dec 5. On its row: Late: $320 was due Dec 5. | Record payment, or Pay without a bill, as on Debt; view-only: Open |
+| `Page.Late`, red, before all others and for view-only members too: a payment that Bills calls late | Student loan payment of $320 was due Dec 5; without a bill, $320 on Student loan was due Dec 5. On its row: Late: $320 was due Dec 5. | Record payment, or Pay without a bill, as on Debt; view-only: Open |
 | `StaysOpen`, red, in the list | At $140 a month, Student loan is never paid off. | See loan: `account=<id>` |
 | `LeftAtTerm`, amber | Car loan ends in March 2029, with about $971 still to pay. Ask your lender what happens then. | See details: `edit=<id>` |
 | `EndsEarly`, amber: a mortgage ends over a year before its term and nobody said what the payment includes | Mortgage seems to end 6 years early. If the $1,480 includes taxes or insurance, enter how much. | Check payment: `edit=<id>` |

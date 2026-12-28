@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var copyWords = i18n.Catalog{
 	Messages: map[string]string{
 		"web.late.payment":        "{name} of {amount} was due {day}.",
+		"web.late.debt":           "{amount} on {name} was due {day}.",
 		"web.late.overdrawn":      "{name} is {amount} overdrawn.",
 		"web.late.fact":           "Late: {amount} was due {day}",
 		"web.late.pay":            "Pay",

@@ -24,7 +24,7 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 
 | Kind | Text | Action |
 | --- | --- | --- |
-| `Page.Late`, red: a payment that Bills calls late (`kernelread.LateOf`), also on a debt outside the plan. At the top, on the row and in the drawer | Student loan payment of $320 was due Dec 5. On the row: Late: $320 was due Dec 5. What can still be booked, or came in partly, is not late and only says "due since". | Record payment: `/recurring?pay=<bill>&due=<day>`, or Pay: a transfer to the debt, without a bill; view-only: Open, on Bills |
+| `Page.Late`, red: a payment that Bills calls late (`kernelread.LateOf`), also on a debt outside the plan. At the top, on the row and in the drawer | Student loan payment of $320 was due Dec 5; without a bill, $320 on Student loan was due Dec 5. On the row: Late: $320 was due Dec 5. What can still be booked, or came in partly, is not late and only says "due since". | Record payment: `/recurring?pay=<bill>&due=<day>`, or Pay: a transfer to the debt, without a bill; view-only: Open, on Bills |
 | `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. In its drawer it goes on with `Row.More`: "Gets more from February 2031, when Car loan is gone." At the top it does not, because the line would come and go with the slider and move the picture. | Change minimum: `/accounts?edit=<id>` |
 | `WrongBalance`, on its row, amber | You owe about $166 more than this | Update balance: `/accounts?confirm=<id>` |
 | `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |

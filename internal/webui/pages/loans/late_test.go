@@ -39,13 +39,13 @@ func TestALatePayment(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := open(t, area, "")
-		says(t, s, list.Loans[0].Name+" of $320 was due ", "Late: $320 was due ")
+		says(t, s, "$320 on "+list.Loans[0].Name+" was due ", "Late: $320 was due ")
 		var ends string
 		for _, l := range list.Loans {
 			if l.State == loans.Ends {
 				ends = l.AccountID
 			}
 		}
-		says(t, open(t, area, "&account="+ends), " of $320 was due ", ", due since ")
+		says(t, open(t, area, "&account="+ends), "$320 on ", " was due ", ", due since ")
 	}
 }

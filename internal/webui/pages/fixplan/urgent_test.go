@@ -34,7 +34,7 @@ func TestWhatCannotWaitComesFirst(t *testing.T) {
 	s.WaitFor("each by itself", has(s, "First settle what cannot wait. After that, step 3 is next: Pay off expensive debt."))
 	s.WaitFor("the amounts", has(s, "Joint Checking is $1,820 overdrawn."))
 	s.WaitFor("a bill", has(s, "Gym of $45 was due Dec 3."))
-	s.WaitFor("a debt", has(s, "Car loan of $320.50 was due Dec 5."))
+	s.WaitFor("a debt", has(s, "$320.50 on Car loan was due Dec 5."))
 	link(t, s, "Move money: Joint Checking", "/accounts?open=transfer&to=joint&amount=1820.00")
 	link(t, s, "Record payment: Gym", "/recurring?pay=recurring%3Agym&due=2026-12-03")
 	link(t, s, "Pay: Car loan", "/accounts?open=transfer&to=loan&amount=320.50")

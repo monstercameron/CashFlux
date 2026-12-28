@@ -48,9 +48,12 @@ func PayLate(late LatePayment) string {
 // LateAttention says that a payment is late and leads to where it is paid. Whoever may not pay it sees it on Bills.
 // prefix keeps the ids of a drawer apart from those of the page below it.
 func LateAttention(ctx context.Context, late LatePayment, today time.Time, canEdit bool, prefix string) Attention {
-	id := prefix + "late-" + late.BillID
+	id, said := prefix+"late-"+late.BillID, "web.late.debt"
+	if strings.HasPrefix(late.BillID, billOfItem) {
+		said = "web.late.payment"
+	}
 	out := Attention{ID: id, Tone: Bad,
-		Text:   Say("web.late.payment", Word("name", late.Name), Word("amount", AmountText(late.Amount)), Word("day", Day(ctx, late.Day, today))),
+		Text:   Say(said, Word("name", late.Name), Word("amount", AmountText(late.Amount)), Word("day", Day(ctx, late.Day, today))),
 		Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.late.pay"), Href: PayLate(late)}}
 	if strings.HasPrefix(late.BillID, billOfItem) {
 		out.Action.Label = kit.Msg("web.late.record")
