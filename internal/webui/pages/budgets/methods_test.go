@@ -124,7 +124,7 @@ func TestOneAmountDoesNotMindTheBudgets(t *testing.T) {
 	}
 	s = open(t, app, api, "/budgets")
 	s.WaitFor("the method with one amount", has(s, "Set an amount for everyday spending to see what is left.", "Everyday spending"))
-	for _, other := range []string{"Move money", "Add budget", "Change the amount"} {
+	for _, other := range []string{"Move money", "Add budget", "Change the amount", "Year"} {
 		if strings.Contains(s.Text(), other) {
 			t.Errorf("the page offers %q", other)
 		}
@@ -133,4 +133,16 @@ func TestOneAmountDoesNotMindTheBudgets(t *testing.T) {
 	s.Fill("Amount", "2000")
 	s.Press("button", "Save amount")
 	s.WaitFor("what is left", has(s, "left for everyday spending until", "Change the amount"))
+	s.Press("button", "More")
+	s.WaitFor("the menu", has(s, "How you budget"))
+	for _, other := range []string{"Plan April 2026", "Finish March 2026", "Change all amounts"} {
+		if strings.Contains(s.Text(), other) {
+			t.Errorf("the menu offers %q", other)
+		}
+	}
+	s = open(t, app, api, "/budgets?view=year&year=2026")
+	s.WaitFor("no year of budgets that do not count", has(s, "left for everyday spending until"))
+	if strings.Contains(s.Text(), "Your budgets allow") {
+		t.Error("the year counts budgets that this method leaves out")
+	}
 }

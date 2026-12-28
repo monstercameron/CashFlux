@@ -49,7 +49,7 @@ func Page(area budgets.API) router.PageFunc {
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
 		add := panel{verb: openVerb, id: design.OpenNew}
 		// With one amount for everything there is nothing to add: the page has the way to change it.
-		adds := func(t *rx.Track) bool { page, _ := p.data.Get(t); return p.canEdit() && page.Pool == nil }
+		adds := func(t *rx.Track) bool { return p.canEdit() && !p.oneAmount(t) }
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -74,6 +74,9 @@ func Page(area budgets.API) router.PageFunc {
 
 func (p *plan) canEdit() bool { return p.kernel.Allows(kernel.EditRecords) }
 
+// oneAmount reports that one amount for all everyday spending is the budget. The others are then on no page.
+func (p *plan) oneAmount(t *rx.Track) bool { page, _ := p.data.Get(t); return page.Pool != nil }
+
 // monthly is what people do once a month or less.
 func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 	if !p.canEdit() {
@@ -84,11 +87,15 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 	entry := func(id string, label kit.Text) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: label, OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }}
 	}
+	rules := entry(rulesID, kit.Msg("web.budgets.more.rules"))
+	if p.oneAmount(t) {
+		return []widgets.MenuEntry{rules}
+	}
 	planning := entry(planID, kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))))
 	planning.OnSelect = func() { p.planFor(next) }
 	return []widgets.MenuEntry{
 		planning, entry(closeID, kit.Msg("web.budgets.more.close", i18n.Str("month", design.Month(from)))),
-		entry(adjustID, kit.Msg("web.budgets.more.all")), entry(rulesID, kit.Msg("web.budgets.more.rules")),
+		entry(adjustID, kit.Msg("web.budgets.more.all")), rules,
 	}
 }
 
@@ -128,7 +135,9 @@ func (p *plan) scopes(ctx context.Context) h.Node {
 			return h.IfElse(p.yearly, func(ctx context.Context) h.Node { return design.Period(ctx, p.rc, p.years()) },
 				func(ctx context.Context) h.Node { return design.Period(ctx, p.rc, p.period()) })
 		},
-		p.views,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return !p.oneAmount(t) }, p.views)
+		},
 		func(ctx context.Context) h.Node { return design.MemberFilter(ctx, p.rc, design.Field(p.data, members)) },
 	}})
 }

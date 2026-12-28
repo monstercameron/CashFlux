@@ -96,8 +96,8 @@ func (p *plan) methodSection(ctx context.Context, now rx.Getter[budgets.Rules]) 
 				OnClick: func() { p.open(panel{verb: openVerb, id: classesID}) },
 			}))
 		}),
-		// An envelope keeps what is left, so nothing of it can be added to the income.
-		h.If(func(t *rx.Track) bool { return now(t).Method != budgets.Envelope }, func(ctx context.Context) h.Node { return p.pooling(ctx, now) }),
+		// An envelope keeps what is left, and with one amount no plan shares out the income.
+		h.If(func(t *rx.Track) bool { return now(t).Method == budgets.Simple || now(t).Method == budgets.ZeroBased }, func(ctx context.Context) h.Node { return p.pooling(ctx, now) }),
 	)
 }
 

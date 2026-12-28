@@ -33,7 +33,11 @@ const (
 
 const monthLayout = "2006-01"
 
-func (p *plan) yearly(t *rx.Track) bool { return p.rc.Query(t, viewKey) == yearView }
+// yearly reports that the page shows a year. A year has the budgets month by month, so with one amount for
+// everything there is none.
+func (p *plan) yearly(t *rx.Track) bool {
+	return p.rc.Query(t, viewKey) == yearView && !p.oneAmount(t)
+}
 
 func (p *plan) years() design.PeriodOpts {
 	opts := p.period()
