@@ -176,6 +176,20 @@ func TestAPaymentThatIsGoneFromTheNextFile(t *testing.T) {
 	h.asks("written in another way", r)
 }
 
+// Who takes the metro every day has the same shop in every file, and the last day of a file is not over yet.
+func TestTheSameShopOnTheNextDayIsAnotherPayment(t *testing.T) {
+	for _, amount := range []string{"-2.75", "-3.50"} {
+		h := newHome(t)
+		h.read("one", "checking", "2026-06-09,METRO,-2.75\n2026-06-10,METRO,-2.75\n")
+		h.add("one")
+		r := h.read("two", "checking", "2026-06-10,METRO,-2.75\n2026-06-10,METRO,"+amount+"\n2026-06-11,METRO,"+amount+"\n")
+		h.asks(amount, r)
+		if r.Counts.New != 2 || r.Counts.Here != 1 {
+			t.Errorf("%s: %+v", amount, r.Counts)
+		}
+	}
+}
+
 // The newer file came first. The older one still has the payment as pending, and the amount that is there stays.
 func TestAnOlderFileDoesNotChangeTheFinalAmount(t *testing.T) {
 	h := newHome(t)

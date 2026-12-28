@@ -104,7 +104,8 @@ func (c *court) asked() map[string]bool {
 
 // replaced reports whether a line can be the payment of a transaction that another file has with another amount: the
 // same shop a few days around, money that goes the same way, and one of the two files covers the day of the other one
-// without having it. That says something when the payment was pending, or when both files are written the same way.
+// without having it. That says something when the payment was pending, or when both files are written the same way and
+// the one goes on after that day: on its last day more can have come in later.
 // The newest file has the last word about the amount, and keeps says that it is not this one.
 func (c *court) replaced(v *verdict, t domain.Transaction) (days int, keeps, ok bool) {
 	if t.AccountID != c.account.ID || t.Amount.Currency != c.account.Currency || t.IsTransfer() || t.IsBalanceCheckpoint() ||
@@ -113,8 +114,11 @@ func (c *court) replaced(v *verdict, t domain.Transaction) (days int, keeps, ok 
 	}
 	for _, s := range c.saidOf(t) {
 		n, alike := daysApart(v.said.Day, s.Day), s.format == c.format
-		gone := c.covers(s.Day) && (s.Pending || alike)
-		early := s.covers(v.said.Day) && (v.said.Pending || alike)
+		if s.Amount == v.said.Amount {
+			return 0, false, false // It has the amount already, so near has asked about it, or knows better.
+		}
+		gone := c.covers(s.Day) && (s.Pending || alike && s.Day.Before(c.until))
+		early := s.covers(v.said.Day) && (v.said.Pending || alike && v.said.Day.Before(s.to))
 		if n > nearDays || !gone && !early {
 			continue
 		}
