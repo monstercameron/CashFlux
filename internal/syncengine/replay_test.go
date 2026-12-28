@@ -192,6 +192,17 @@ func TestTheWorkOfOneSideIsDoneAgain(t *testing.T) {
 			own: []workStep{buysFor("gone", 400, 5, 5), buysFor("mine", 50, 6, 6)}, others: []workStep{buysFor("theirs", 300, 4, 4)}, left: []string{"gone"},
 			order: []workStep{buysFor("theirs", 300, 4, 4), buysFor("mine", 50, 6, 6)}, want: "150, mine 50, theirs 300",
 		},
+		// What came after the one that is gone is done once more, for the goal had more then.
+		"each side leaves one out": {
+			own: []workStep{buysFor("gone", 400, 3, 3), buysFor("mine", 300, 5, 5)}, others: []workStep{buysFor("lost", 400, 3, 3), buysFor("theirs", 300, 4, 4)},
+			left: []string{"gone", "lost"}, order: []workStep{buysFor("theirs", 300, 4, 4), buysFor("mine", 300, 5, 5)}, want: "0, mine 200, theirs 300",
+		},
+		// Of two bookings of the same bill one always goes, and yet nothing is lost.
+		"both booked the same": {
+			own:    []workStep{buysFor("bill", 100, 3, 3), buysFor("gone", 50, 4, 4), buysFor("mine", 400, 5, 5)},
+			others: []workStep{{"their bill", 3, buysFor("bill", 100, 3, 3).do}, buysFor("theirs", 300, 4, 4)}, left: []string{"gone", "their bill"},
+			order: []workStep{buysFor("bill", 100, 3, 3), buysFor("theirs", 300, 4, 4), buysFor("mine", 400, 5, 5)}, want: "0, bill 100, mine 100, theirs 300",
+		},
 		"a purchase from before goes": {
 			before: []workStep{early}, own: []workStep{deletesPurchase("early", 5)}, others: []workStep{buysFor("theirs", 450, 4, 4)},
 			order: []workStep{early, buysFor("theirs", 450, 4, 4), deletesPurchase("early", 5)}, want: "100, theirs 400",

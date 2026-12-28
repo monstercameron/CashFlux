@@ -3,6 +3,7 @@
 package syncengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,10 @@ import (
 
 // errNotRecorded means that the history does not hold what a command did.
 var errNotRecorded = errors.New("syncengine: the values of a command are gone")
+
+// errRefused means that the rules do not allow the commands in an order: somebody took out the money that a purchase of
+// the other one needed.
+var errRefused = errors.New("syncengine: the commands cannot be done in this order")
 
 // replayTables are those whose records decide what is worked out.
 var replayTables = map[string]bool{accountTable: true, transactionTable: true, goalTable: true, linkTable: true}
@@ -607,7 +612,7 @@ func sharesOf(rows []domain.Transaction) map[string]domain.Transaction {
 }
 
 // workOutAgain gives ds what one device would have worked out that did the commands of both sides: first those of the
-// others, and then those of this device, or the other way round when that is refused. It returns what each side is to be compared with after it: one that has
+// others, and then those of this device, or the other way round when that is refused or a choice took one of the first away. It returns what each side is to be compared with after it: one that has
 // everything, or both when the history does not say enough. here and there are what the sides had, own and others
 // what only they did, and stays says which of these are still there.
 func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []auditlog.Entry, stays func(id string) bool) (changes []store.RecordChange, sides []store.Dataset, err error) {
@@ -615,29 +620,23 @@ func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []au
 	if !matters(own) || !matters(others) || !slices.ContainsFunc(ds.Goals, goalmath.Follows) && len(installmentAccountSet(ds.Accounts)) == 0 {
 		return nil, both, nil
 	}
-	all := func(entries []auditlog.Entry) bool {
-		return !slices.ContainsFunc(entries, func(e auditlog.Entry) bool { return !stays(e.ID) })
-	}
-	var done store.Dataset
-	found := false
-	for _, order := range []struct {
-		base, last store.Dataset
-		first      []auditlog.Entry // all of them have to stay
-		then       []auditlog.Entry
-	}{{there, here, others, own}, {here, there, own, others}} {
-		if found || !all(order.first) {
-			continue
-		}
-		commands, err := redoing(order.then, order.last, stays)
-		if errors.Is(err, errNotRecorded) {
-			continue
-		} else if err != nil {
+	orders := []doneFirst{{base: there, last: here, first: others, then: own}, {base: here, last: there, first: own, then: others}}
+	for i := range orders {
+		if err := orders[i].findLost(ds, stays); err != nil {
 			return nil, both, err
 		}
-		// The rules can refuse it: somebody took out the money that a purchase of the other one needed.
-		order.base.AuditEntries = onlyIn(ds.AuditEntries, order.then)
-		done, err = redo(order.base, commands, ds)
-		found = err == nil
+	}
+	// With nothing to take back there is less that the history has to know.
+	slices.SortStableFunc(orders, func(a, b doneFirst) int { return cmp.Compare(len(a.again), len(b.again)) })
+	var done store.Dataset
+	found := false
+	for _, order := range orders {
+		if done, err = order.run(ds, stays); err == nil {
+			found = true
+			break
+		} else if !errors.Is(err, errRefused) && !errors.Is(err, errNotRecorded) {
+			return nil, both, err
+		}
 	}
 	if !found {
 		return nil, both, nil
@@ -648,6 +647,99 @@ func workOutAgain(ds *store.Dataset, here, there store.Dataset, own, others []au
 	newest := maxAuditEntryTime(ds.AuditEntries)
 	changes, err = addRepairEntries(ds, changes, func(RecordKey) time.Time { return newest })
 	return changes, []store.Dataset{done}, err
+}
+
+// doneFirst is an order in which one device can do the commands of both sides: first is what base has, and then comes
+// what the other side did, which has last after it.
+type doneFirst struct {
+	base, last  store.Dataset
+	first, then []auditlog.Entry
+	again       []auditlog.Entry // those of first from the oldest one on that a choice took away
+}
+
+// findLost looks for commands of first that are gone from ds. One is not lost when everything is there as it left
+// it: the other side did the same, such as booking a bill on its day, and that stays.
+func (o *doneFirst) findLost(ds *store.Dataset, stays func(id string) bool) error {
+	o.first = slices.Clone(o.first)
+	auditlog.Sort(o.first) // newest first
+	reader := &recordReader{ds: *ds}
+	defer reader.close()
+	for i, e := range o.first {
+		if stays(e.ID) {
+			continue
+		}
+		byApp := workedOutChanges(e)
+		for _, c := range e.Changes {
+			k := RecordKey{Table: c.Table, ID: c.ID}
+			if !replayTables[c.Table] || byApp[k] != 0 {
+				continue
+			}
+			now, err := reader.get(k)
+			if err != nil {
+				return err
+			}
+			if !is(c, now) {
+				o.again = o.first[:i+1]
+			}
+		}
+	}
+	return nil
+}
+
+// run returns what the records are when all commands that stay are done in this order. What a choice took away from
+// first never happened then, so base goes back to before it, and what came after it is done again as well.
+func (o doneFirst) run(ds *store.Dataset, stays func(id string) bool) (store.Dataset, error) {
+	kept, err := redoing(o.again, o.base, stays)
+	if err != nil {
+		return o.base, err
+	}
+	commands, err := redoing(o.then, o.last, stays)
+	if err != nil {
+		return o.base, err
+	}
+	if err := takeBack(&o.base, o.again); err != nil {
+		return o.base, err
+	}
+	o.base.AuditEntries = onlyIn(onlyIn(ds.AuditEntries, o.then), o.again)
+	done, err := redo(o.base, append(kept, commands...), ds)
+	if err != nil {
+		return done, fmt.Errorf("%w: %w", errRefused, err)
+	}
+	return done, nil
+}
+
+// takeBack gives a side the accounts, payments, links and goals that it had before entries, its last ones, which are
+// given newest first.
+func takeBack(ds *store.Dataset, entries []auditlog.Entry) error {
+	before := map[RecordKey]json.RawMessage{}
+	reader := &recordReader{ds: *ds}
+	defer reader.close()
+	for _, e := range entries {
+		for _, c := range e.Changes {
+			if !replayTables[c.Table] {
+				continue
+			}
+			k := RecordKey{Table: c.Table, ID: c.ID}
+			after, read := before[k]
+			var err error
+			if !read {
+				if after, err = reader.get(k); err != nil {
+					return err
+				}
+			}
+			if before[k], err = beforeChange(c, after, e.Dropped); err != nil {
+				return fmt.Errorf("%w: %s in %s", err, k, e.ID)
+			}
+		}
+	}
+	// putRecord writes into these.
+	ds.Accounts, ds.Transactions, ds.TxnLinks, ds.Goals = slices.Clone(ds.Accounts), slices.Clone(ds.Transactions), slices.Clone(ds.TxnLinks), slices.Clone(ds.Goals)
+	for _, k := range sortedKeys(before) {
+		if err := putRecord(ds, k, before[k]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // matters reports whether commands changed something that the app works things out from.

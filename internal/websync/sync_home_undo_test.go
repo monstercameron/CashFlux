@@ -16,12 +16,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // homeOrders are the orders in which two devices can sync, and in which the first two of three can.
 var homeOrders = [][]int{{0, 1}, {1, 0}, {0, 1, 2}, {1, 0, 2}, {2, 1, 0}}
+
+func homeDeletesGoal(id string) homeDo {
+	return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+		out, err := h.Goals.Remove(ctx, id)
+		return out.Receipt, err
+	}
+}
 
 // A purchase that a goal paid for is undone at once. The goal is what it was before, with no line about it.
 func TestAnUndoThatMeetsLeavesNothing(t *testing.T) {
@@ -159,4 +167,81 @@ func TestWhatALoanBooksComesBackWithTheUndoOfItsDeletion(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Both open the app on the day of a bill, so that each has booked it, and one booking always gives way. One of them
+// deletes a goal that has just paid for a purchase, and the other one sets money aside for it. When the goal stays,
+// it has paid for the purchase.
+func TestAGoalThatStaysHasPaidWhenBothOpenedTheApp(t *testing.T) {
+	for _, how := range []settings.Resolution{settings.ResolveCombine, settings.ResolveHere, settings.ResolveServer} {
+		for _, open := range []bool{true, false} {
+			for _, order := range homeOrders {
+				skew := make([]time.Duration, max(2, len(order)))
+				skew[1] = -5 * time.Hour
+				homeStoryAt(t, fmt.Sprintf("%s %v %v", how, open, order), skew, func(r *homeRun) {
+					r.choose = func() settings.Resolution { return how }
+					r.must(1, "uses up f0 and 21.16 of f1", homeBuy("n1", "chk", "USD", "c1", 121_16, r.first))
+					r.meet()
+					r.mark()
+					before := r.goalsOf(0)
+					r.day = 2
+					r.must(1, "buys for 20.00", homeBuy("n7", "chk", "USD", "c1", 20_00, r.first.AddDate(0, 0, 2)))
+					r.must(0, "sets 233.92 aside for f1", homeAside("n10", "f1", "sav", "USD", 233_92))
+					r.must(1, "deletes f1", homeDeletesGoal("f1"))
+					if open {
+						for i := range r.devs {
+							r.open(i)
+						}
+					}
+					asked := r.meet(order...)
+					has, paid := cents(r.t, r.goalsOf(0)["goals of c1 has USD"]), cents(r.t, r.goalsOf(0)["goals of c1 paid USD"])
+					had, was := cents(r.t, before["goals of c1 has USD"]), cents(r.t, before["goals of c1 paid USD"])
+					buys, saves := int64(0), int64(0) // unless the choice took them away
+					if hasPayment(r.devs[0].data(), "n7") {
+						buys = 20_00
+					}
+					for _, g := range r.devs[0].data().Goals {
+						if slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.ID == "n10" }) {
+							saves = 233_92
+						}
+					}
+					if _, stays := r.goalsOf(0)["goals/f1"]; stays && (has != had+saves-buys || paid != was+buys) {
+						r.t.Errorf("asked %v, told %v: the goals have %d and paid %d, want %d and %d", asked, r.drops, has, paid, had+saves-buys, was+buys)
+					}
+				})
+			}
+		}
+	}
+}
+
+// "Combine both" gives up the deletion of a goal. What its device bought after the deletion is paid like any purchase,
+// for the goal was never gone.
+func TestAPurchaseAfterAGivenUpDeletionIsPaid(t *testing.T) {
+	for _, order := range [][]int{{0, 1}, {1, 0}} {
+		homeStory(t, fmt.Sprintf("%v", order), 2, func(r *homeRun) {
+			r.must(1, "deletes f0", homeDeletesGoal("f0"))
+			r.meet()
+			r.mark()
+			r.must(0, "deletes f1", homeDeletesGoal("f1"))
+			r.must(0, "buys for 3.33", homeBuy("n1", "chk", "USD", "c1", 3_33, r.first))
+			r.must(1, "sets 270.47 aside for f1", homeAside("n2", "f1", "sav", "USD", 270_47))
+			r.must(1, "buys something else", homeBuy("n3", "eur", "EUR", "c2", 5_00, r.first))
+			r.meet(order...)
+			got := r.goalsOf(0)
+			if _, stays := got["goals/f1"]; stays && (got["goals of c1 has USD"] != fmt.Sprint(60_00+270_47-3_33) || got["goals of c1 paid USD"] != "333") {
+				r.t.Errorf("told %v: the goal has %s and paid %s, want 32714 and 333", r.drops, got["goals of c1 has USD"], got["goals of c1 paid USD"])
+			}
+		})
+	}
+}
+
+func cents(t *testing.T, text string) (n int64) {
+	t.Helper()
+	if text == "" {
+		return 0
+	}
+	if _, err := fmt.Sscan(text, &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
