@@ -373,3 +373,15 @@ func TestDebtBillAlertLinksToTransferForm(t *testing.T) {
 	s.WaitFor("loan due alert", has(s, "Pay Loan from Priya's parents"))
 	leadsTo(t, s, "Move money: Pay Loan from Priya's parents", "/accounts?open=transfer&to=acct-familyloan&amount=200.00")
 }
+
+// TestAMissingRateIsAdded pins that the alert about a currency without an exchange rate offers to add it.
+func TestAMissingRateIsAdded(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "madrid", Name: "Madrid", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(500000, "EUR"), BalanceAsOf: app.Today()})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the button", has(s, "Add rate"))
+	if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)); got != 1 {
+		t.Errorf("%d buttons lead to the rates, want 1", got)
+	}
+}
