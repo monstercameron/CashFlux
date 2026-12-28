@@ -114,9 +114,6 @@ func (l *linePicture) fallsOf(t *rx.Track) []fall {
 // dayIDLayout is how the id of a day is written.
 const dayIDLayout = "20060102"
 
-// DayPart is the id a day has in a picture over time, for ShowpieceOpts.Pointed and Row.Part.
-func DayPart(day time.Time) string { return dayID(day) }
-
 type dayKey struct {
 	y int
 	m time.Month
@@ -274,15 +271,6 @@ func (l *linePicture) written(m money.Money) string {
 		return Whole(m)
 	}
 	return FullAmount(m)
-}
-
-func (l *linePicture) rangeOn(t *rx.Track, day time.Time) *DayRange {
-	for _, p := range l.Range(t) {
-		if dayID(p.Day) == dayID(day) {
-			return &p
-		}
-	}
-	return nil
 }
 
 // dayName is a day of the week for the coming days, and a month when there is a point for each.

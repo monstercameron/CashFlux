@@ -92,9 +92,6 @@ func drawsInSteps(ctx context.Context) bool {
 	return ok && rt.InSteps
 }
 
-// Enabled reports whether this stage defers items past Initial.
-func (s *Stage) Enabled() bool { return s.enabled }
-
 // MountFolded is when the body of a closed disclosure is mounted: in a browser once somebody opens it, so that
 // opening the page does not wait for what nobody sees.
 func MountFolded(ctx context.Context) kit.DisclosureMount {

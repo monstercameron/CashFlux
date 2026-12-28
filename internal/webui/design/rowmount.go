@@ -247,25 +247,11 @@ func (m *rowMount) rows(t *rx.Track) []Row {
 	return m.rowsMemo.Get(t).value
 }
 
-func (m *rowMount) rowsRev(t *rx.Track) uint64 {
-	if m.rowsMemo == nil {
-		return 0
-	}
-	return m.rowsMemo.Get(t).rev
-}
-
 func (m *rowMount) groups(t *rx.Track) []Group {
 	if m.groupsMemo == nil {
 		return nil
 	}
 	return m.groupsMemo.Get(t).value
-}
-
-func (m *rowMount) groupsRev(t *rx.Track) uint64 {
-	if m.groupsMemo == nil {
-		return 0
-	}
-	return m.groupsMemo.Get(t).rev
 }
 
 func (m *rowMount) selecting(t *rx.Track) bool {

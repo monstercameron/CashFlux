@@ -222,7 +222,6 @@ func ScorePicture(o ScoreOpts) Picture // a score taken apart into its parts, an
 func Tries(ctx context.Context, choice, try func(context.Context) h.Node) h.Node // a choice of what to try before its WhatIf: beside the sentence, over a slider of the full width
 func StripPicture(o StripOpts) Picture // a day beside the other with its amount or its count as ink: a Month, or From and To, up to five weeks
 func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up; Whole leaves out the cents
-func DayPart(day time.Time) string // the id of a day in a picture, for ShowpieceOpts.Pointed and Row.Part
 type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.Time) } // a stretch of time to choose in a picture
 func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
 func Stamp(ctx context.Context, event string, text kit.Text) h.Node // an ink stamp, once for each event
