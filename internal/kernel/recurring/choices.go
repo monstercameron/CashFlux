@@ -3,10 +3,8 @@
 package recurring
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"strings"
@@ -119,18 +117,14 @@ func (s service) Export(ctx context.Context, view View) ([]byte, error) {
 
 // table writes dues as CSV, each amount in its own currency. A name that a spreadsheet would run as a
 // formula is made text.
-func table(rows []Due, units currency.Units) ([]byte, error) {
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.Write([]string{"day", "name", "amount", "currency"}); err != nil {
+func table(dues []Due, units currency.Units) ([]byte, error) {
+	rows := [][]string{{"day", "name", "amount", "currency"}}
+	for _, d := range dues {
+		rows = append(rows, []string{d.Day.Format(time.DateOnly), csvsafe.Guard(d.Name), units.Plain(d.Amount), csvsafe.Guard(d.Amount.Currency)})
+	}
+	data, err := csvsafe.File(rows)
+	if err != nil {
 		return nil, fmt.Errorf("recurring: write the table: %w", err)
 	}
-	for _, d := range rows {
-		if err := w.Write([]string{d.Day.Format(time.DateOnly), csvsafe.Guard(d.Name),
-			units.Plain(d.Amount), csvsafe.Guard(d.Amount.Currency)}); err != nil {
-			return nil, fmt.Errorf("recurring: write the table: %w", err)
-		}
-	}
-	w.Flush()
-	return out.Bytes(), w.Error()
+	return data, nil
 }

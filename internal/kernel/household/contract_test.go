@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -50,7 +51,7 @@ func TestEmptyHouseholdQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "empty export", string(file.Data), "Day,Kind,What for,Paid by,For,Amount,Currency\n")
+	same(t, "empty export", string(file.Data), csvsafe.Mark+"Day,Kind,What for,Paid by,For,Amount,Currency\n")
 	pf, err := api.PersonForm(ctx, "")
 	if err != nil {
 		t.Fatal(err)

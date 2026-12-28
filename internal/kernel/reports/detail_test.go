@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -214,7 +215,11 @@ func file(t *testing.T, api reports.API, view reports.View, request reports.File
 	if out.MIME != "text/csv" || !strings.HasPrefix(out.Name, string(request.Kind)+"-2026-") || !strings.HasSuffix(out.Name, ".csv") {
 		t.Errorf("file: %s, %s", out.Name, out.MIME)
 	}
-	return string(out.Data)
+	table, marked := strings.CutPrefix(string(out.Data), csvsafe.Mark)
+	if !marked {
+		t.Errorf("%s does not say which letters it has", out.Name)
+	}
+	return table
 }
 
 func TestFiles(t *testing.T) {

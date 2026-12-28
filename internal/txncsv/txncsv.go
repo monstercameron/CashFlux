@@ -5,8 +5,6 @@
 package txncsv
 
 import (
-	"bytes"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -61,11 +59,7 @@ func Write(txns []domain.Transaction, names Names, units currency.Units) ([]byte
 	if named {
 		header = append(append([]string(nil), columns...), nameColumns...)
 	}
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.Write(header); err != nil {
-		return nil, err
-	}
+	rows := [][]string{header}
 	for _, t := range txns {
 		row, err := rowOf(t, units)
 		if err != nil {
@@ -80,12 +74,9 @@ func Write(txns []domain.Transaction, names Names, units currency.Units) ([]byte
 				row[i] = csvsafe.Guard(row[i])
 			}
 		}
-		if err := w.Write(row); err != nil {
-			return nil, err
-		}
+		rows = append(rows, row)
 	}
-	w.Flush()
-	return out.Bytes(), w.Error()
+	return csvsafe.File(rows)
 }
 
 // rowOf returns what stands in the columns for a transaction.

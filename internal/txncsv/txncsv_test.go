@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -21,7 +22,11 @@ func read(t *testing.T, names Names, txns ...domain.Transaction) []map[string]st
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+	table, marked := bytes.CutPrefix(data, []byte(csvsafe.Mark))
+	if !marked {
+		t.Error("the file does not say which letters it has")
+	}
+	rows, err := csv.NewReader(bytes.NewReader(table)).ReadAll()
 	if err != nil {
 		t.Fatal(err)
 	}

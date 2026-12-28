@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -492,11 +493,11 @@ func TestChoicesAndExport(t *testing.T) {
 		t.Errorf("one can pay from %v", names)
 	}
 	ahead, err := api.Export(t.Context(), View{Search: "hyper"})
-	if want := "day,name,amount,currency\n2026-03-18,'=HYPERLINK(1),-45.50,USD\n2026-04-18,'=HYPERLINK(1),-45.50,USD\n"; err != nil || string(ahead) != want {
+	if want := csvsafe.Mark + "day,name,amount,currency\n2026-03-18,'=HYPERLINK(1),-45.50,USD\n2026-04-18,'=HYPERLINK(1),-45.50,USD\n"; err != nil || string(ahead) != want {
 		t.Errorf("%q, %v", ahead, err)
 	}
 	month, err := api.Export(t.Context(), View{From: day(5, 1), To: day(5, 31), Search: "cloud"})
-	if want := "day,name,amount,currency\n2026-05-22,Tokyo Cloud,-1200,JPY\n"; err != nil || string(month) != want {
+	if want := csvsafe.Mark + "day,name,amount,currency\n2026-05-22,Tokyo Cloud,-1200,JPY\n"; err != nil || string(month) != want {
 		t.Errorf("%q, %v", month, err)
 	}
 	if _, err := api.Export(t.Context(), View{From: day(5, 2), To: day(5, 1)}); err == nil {

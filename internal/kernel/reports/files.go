@@ -3,9 +3,7 @@
 package reports
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"strings"
@@ -96,12 +94,11 @@ func (s *sheet) label(l Line) string {
 }
 
 func (s *sheet) file() (File, error) {
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
-	if err := w.WriteAll(s.rows); err != nil {
+	data, err := csvsafe.File(s.rows)
+	if err != nil {
 		return File{}, fmt.Errorf("reports: write a file: %w", err)
 	}
-	return File{Name: s.name + ".csv", MIME: "text/csv", Data: out.Bytes()}, nil
+	return File{Name: s.name + ".csv", MIME: "text/csv", Data: data}, nil
 }
 
 func (f *facts) file(view View, request FileRequest) (File, error) {

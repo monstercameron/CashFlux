@@ -3,9 +3,7 @@
 package household
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"time"
@@ -31,8 +29,6 @@ func (f *facts) export() (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	var out bytes.Buffer
-	w := csv.NewWriter(&out)
 	rows := [][]string{{"Day", "Kind", "What for", "Paid by", "For", "Amount", "Currency"}}
 	for _, d := range slices.Backward(f.deals) {
 		line := func(to string, amount money.Money) {
@@ -57,10 +53,11 @@ func (f *facts) export() (File, error) {
 			line(part.Who.ID, part.Amount)
 		}
 	}
-	if err := w.WriteAll(rows); err != nil {
+	data, err := csvsafe.File(rows)
+	if err != nil {
 		return File{}, fmt.Errorf("household: write the file: %w", err)
 	}
-	return File{Name: "shared-costs.csv", MIME: "text/csv", Data: out.Bytes()}, nil
+	return File{Name: "shared-costs.csv", MIME: "text/csv", Data: data}, nil
 }
 
 // called is the name of somebody, or the id of a person whose name nobody kept.

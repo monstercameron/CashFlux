@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -38,7 +39,7 @@ func TestTransactionsCSVRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("to csv: %v", err)
 	}
-	if !strings.HasPrefix(string(data), "id,date,account_id") {
+	if !strings.HasPrefix(string(data), csvsafe.Mark+"id,date,account_id") {
 		t.Errorf("missing/wrong header: %q", string(data)[:40])
 	}
 
@@ -97,7 +98,7 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatalf("export: %v", err)
 				}
-				reader := csv.NewReader(strings.NewReader(string(data)))
+				reader := csvReader(data)
 				records, err := reader.ReadAll()
 				if err != nil {
 					t.Fatalf("read exported CSV: %v", err)
@@ -269,7 +270,7 @@ func TestTransactionsCSVGuardDoesNotChangeNonTextColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	reader := csv.NewReader(strings.NewReader(string(data)))
+	reader := csvReader(data)
 	records, err := reader.ReadAll()
 	if err != nil {
 		t.Fatalf("read exported CSV: %v", err)
