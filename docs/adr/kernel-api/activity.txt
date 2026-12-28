@@ -9,7 +9,6 @@ const App
 const Assistant
 const Bill
 const Bills
-const Books
 const BreaksRule
 const Budget
 const Budgets
@@ -88,6 +87,7 @@ const Quiet
 const Removed
 const Reversal
 const Rule
+const RuleBooks
 const Rules
 const Setting
 const Tile

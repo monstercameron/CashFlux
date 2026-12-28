@@ -898,17 +898,41 @@ func TestAccountsThatAreGone(t *testing.T) {
 	}
 }
 
-// Undoing never leaves books that do not add up: here a transfer would lose one of its sides.
+// Undoing never leaves books that do not add up: here a transfer would lose one of its sides. When that side stood
+// alone before the change, and nothing touched it since, it may do so again.
 func TestBooks(t *testing.T) {
-	f := newFixture(t)
 	from := domain.Transaction{ID: "from", AccountID: "checking", TransferAccountID: "savings", Amount: usd(-1000), Date: on(18), Desc: "Set aside"}
 	to := domain.Transaction{ID: "to", AccountID: "savings", TransferAccountID: "checking", Amount: usd(1000), Date: on(18), Desc: "Set aside"}
-	kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), OwnerID: domain.GroupOwnerID})
+	household := func() fixture {
+		f := newFixture(t)
+		kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), OwnerID: domain.GroupOwnerID})
+		return f
+	}
+	refused := func(f fixture, id string) {
+		t.Helper()
+		plan := f.plan(id)
+		if plan.Blocked != activity.BreaksRule || plan.Broken.Code != activity.RuleBooks+string(integrity.CheckTransferOrphan) || !slices.Equal(plan.Broken.Args, []any{"Set aside"}) {
+			t.Errorf("got %q, %+v", plan.Blocked, plan.Broken)
+		}
+		if _, err := f.area.Undo(t.Context(), id, plan.Stamp); code(err) != plan.Broken.Code {
+			t.Errorf("undoing it gives %v", err)
+		}
+	}
+	f := household()
+	first := write(f, "transactions.add", kernel.Transactions, from)
+	write(f, "transactions.add", kernel.Transactions, to)
+	refused(f, first)
+
+	f = household()
 	kerneltest.Seed(t, f.Fixture, kernel.Transactions, to)
-	id := write(f, "transactions.add", kernel.Transactions, from)
-	plan := f.plan(id)
-	if plan.Blocked != activity.Books || plan.BlockedBy == "" {
-		t.Errorf("got %q by %q", plan.Blocked, plan.BlockedBy)
+	second := write(f, "transactions.add", kernel.Transactions, from)
+	if plan := f.plan(second); plan.Blocked != activity.NotBlocked {
+		t.Errorf("got %q, %+v", plan.Blocked, plan.Broken)
+	}
+	to.Desc = "For the holidays"
+	write(f, "transactions.edit", kernel.Transactions, to)
+	if plan := f.plan(second); plan.Blocked != activity.BreaksRule {
+		t.Errorf("somebody has worked on the other side since, and still %q", plan.Blocked)
 	}
 }
 

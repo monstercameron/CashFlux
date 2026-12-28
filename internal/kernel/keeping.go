@@ -65,8 +65,8 @@ func (tx *Tx) touched() Touched {
 // asks. The error is an InvalidError.
 //
 // Books that break a rule already stay usable: a command is refused only for a breach that was not there
-// before it. An Undo that puts back what stood together once is not refused either, so that the Undo right
-// after a change always works. A command that puts another household in place is never refused.
+// before it. An Undo that puts back what stood together before the change, and that nothing touched since, is
+// not refused either, so that the Undo right after a change always works. A command that puts another household in place is never refused.
 func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook {
 	return keeping(name, tables, func(tx *Tx) bool { return !tx.whole }, rules)
 }
@@ -92,20 +92,100 @@ func keeping(name string, tables []string, concerns func(*Tx) bool, rules []func
 	}}
 }
 
+// keep is the one function that decides whether a breach is in the way: not when it is there already, and not
+// when an Undo only puts back what stood before the change that it takes back and nothing touched since.
 func keep(tx *Tx, touched Touched, rule func(Reader, Touched) ([]Breach, error)) error {
 	found, err := rule(tx, touched)
 	if err != nil || len(found) == 0 {
 		return err
 	}
-	before, err := rule(tx.view, touched)
+	found, _, err = apart(found, tx.view, touched, rule)
+	if err != nil || len(found) == 0 {
+		return err
+	}
+	if !tx.reversing {
+		return Breaks(found[0].Problem)
+	}
+	stood, err := tx.stood()
 	if err != nil {
 		return err
+	}
+	added, back, err := apart(found, stood, touched, rule)
+	if err != nil {
+		return err
+	}
+	if len(added) > 0 {
+		return Breaks(added[0].Problem)
+	}
+	return tx.Refuse(back...)
+}
+
+// apart splits breaches into those that a dataset does not have and those that it has.
+func apart(found []Breach, r Reader, touched Touched, rule func(Reader, Touched) ([]Breach, error)) (added, there []Breach, err error) {
+	before, err := rule(r, touched)
+	if err != nil {
+		return nil, nil, err
 	}
 	known := make(map[string]bool, len(before))
 	for _, breach := range before {
 		known[breach.key()] = true
 	}
-	return tx.Refuse(slices.DeleteFunc(found, func(b Breach) bool { return known[b.key()] })...)
+	for _, breach := range found {
+		if known[breach.key()] {
+			there = append(there, breach)
+		} else {
+			added = append(added, breach)
+		}
+	}
+	return added, there, nil
+}
+
+// stood returns the dataset as it was just before the oldest change that an Undo takes back: what the Undo
+// leaves, without what other changes did since. A record whose earlier values nobody knows stays as it is.
+func (tx *Tx) stood() (*Tx, error) {
+	since, err := tx.Since()
+	if err != nil || len(since.records) == 0 {
+		return tx, err
+	}
+	entries, err := List(tx, History)
+	if err != nil {
+		return nil, err
+	}
+	out := newTx(tx.view, tx.actor, tx.now)
+	for _, s := range tx.order {
+		if err := out.stage(s.table, s.id, s.after); err != nil {
+			return nil, err
+		}
+	}
+	oldest, _ := oldestOf(entries, tx.undoes)
+	entries = slices.Clone(entries)
+	auditlog.Sort(entries) // newest first
+	lost := make(map[recordKey]bool)
+	for _, e := range entries {
+		if !e.Later(oldest) || slices.Contains(tx.undoes, e.ID) {
+			continue
+		}
+		for _, change := range e.Changes {
+			key := recordKey{change.Table, change.ID}
+			if _, reversed := tx.byKey[key]; reversed || lost[key] || !since.records[key] {
+				continue
+			}
+			raw, err := out.record(key.table, key.id)
+			if err != nil {
+				return nil, err
+			}
+			known := !e.Dropped && restorable([]auditlog.RecordChange{change})
+			if known {
+				raw, known = before(change, raw)
+			}
+			if lost[key] = !known; known {
+				if err := out.stage(key.table, key.id, raw); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // Twins is a rule for Keep: no two records of a collection are the same in what somebody or a formula tells
@@ -340,6 +420,15 @@ func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err e
 	}
 	value, err = decode[T](c.table, id, raw)
 	return value, err == nil, err
+}
+
+// Keep returns why the reversal is refused by a rule that is only asked before an Undo from the history, as an
+// invariant made with KeepOnUndo decides it. Call it after Settle.
+func (r Reversal) Keep(rule func(r Reader, touched Touched) ([]Breach, error)) error {
+	if r.after == nil {
+		return nil
+	}
+	return keep(r.after, r.after.touched(), rule)
 }
 
 // Settle adds what the reactions with Mends write to what a reversal leaves (After), and returns why the

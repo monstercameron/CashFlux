@@ -16,9 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -56,7 +54,7 @@ func (s service) plan(r kernel.Reader, now time.Time, changeID string, known *ke
 			return Plan{}, err
 		}
 	}
-	if out.Blocked == NotBlocked || out.Blocked == Books { // a rule says more than that the books do not add up
+	if out.Blocked == NotBlocked {
 		if err := h.settle(&out, s.k, reversal); err != nil {
 			var invalid *kernel.InvalidError
 			if !errors.As(err, &invalid) {
@@ -97,7 +95,7 @@ func (h *household) fill(out *Plan, e entry, reversal kernel.Reversal) error {
 		h.blocked(out, reversal)
 		return nil
 	}
-	return h.books(out, e, reversal)
+	return h.balances(out, e, reversal)
 }
 
 func opposite(action Action) Action {
@@ -210,41 +208,17 @@ func (h *household) presentName(table, id string) string {
 	return ""
 }
 
-// books compares the books of today with those after the reversal.
-func (h *household) books(out *Plan, e entry, reversal kernel.Reversal) error {
-	before, err := kernelread.Books(h.r, h.today)
-	if err != nil {
-		return err
-	}
-	after, err := kernelread.Books(reversal.After(), h.today)
-	if err != nil {
-		return err
-	}
-	known := make(map[string]bool)
-	for _, finding := range integrity.Run(before) {
-		known[findingKey(finding)] = true
-	}
-	for _, finding := range integrity.Run(after) {
-		// A statement that has to be matched again is said below, and is no reason to refuse.
-		if finding.Severity == integrity.SevWarning && finding.Check != integrity.CheckReconcileDrift && !known[findingKey(finding)] {
-			out.Blocked, out.BlockedBy = Books, finding.Name
-			break
-		}
-	}
-	if err := h.balances(out, e, reversal, before, after); err != nil {
-		return err
-	}
-	return nil
-}
-
 // settle carries out what follows from the reversal, says which statements have to be matched again, and
-// returns why it is refused.
+// returns why it is refused: for a rule between records, or because the books would no longer add up.
 func (h *household) settle(out *Plan, k *kernel.Kernel, reversal kernel.Reversal) error {
 	before, err := kernel.List(reversal.After(), kernel.Accounts)
 	if err != nil {
 		return err
 	}
 	if err := k.Settle(reversal); err != nil {
+		return err
+	}
+	if err := reversal.Keep(tiesOut(h.today)); err != nil {
 		return err
 	}
 	after, err := kernel.ByID(reversal.After(), kernel.Accounts)
@@ -271,11 +245,6 @@ func (h *household) reopens(out *Plan, before []domain.Account, after map[string
 	}
 }
 
-// findingKey says which finding it is, whatever its amounts are.
-func findingKey(f integrity.Finding) string {
-	return fmt.Sprintf("%s %s %s %v", f.Check, f.EntityType, f.EntityID, f.Records)
-}
-
 // inOrder returns accounts as the Accounts page lists them: by name, archived ones last.
 func inOrder(accounts []domain.Account) []domain.Account {
 	out := slices.Clone(accounts)
@@ -293,16 +262,21 @@ func inOrder(accounts []domain.Account) []domain.Account {
 
 // balances adds the accounts whose balance of today becomes another one. An account that comes or
 // goes has none on one side, and is a record of the change itself.
-func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, before, after integrity.Input) error {
-	// Both leave out the accounts whose balance cannot be worked out.
-	now, _ := ledger.BalancesThrough(before.Accounts, before.Transactions, h.today)
-	then, _ := ledger.BalancesThrough(after.Accounts, after.Transactions, h.today)
-	accounts := make(map[string]domain.Account, len(before.Accounts))
-	for _, account := range before.Accounts {
+func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal) error {
+	before, now, err := h.balancesOf(h.r)
+	if err != nil {
+		return err
+	}
+	after, then, err := h.balancesOf(reversal.After())
+	if err != nil {
+		return err
+	}
+	accounts := make(map[string]domain.Account, len(before))
+	for _, account := range before {
 		accounts[account.ID] = account
 	}
 	moved := movedAccounts(reversal.Changes)
-	for _, account := range inOrder(after.Accounts) {
+	for _, account := range inOrder(after) {
 		present, exists := accounts[account.ID]
 		if !exists {
 			continue
@@ -339,6 +313,20 @@ func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, befor
 		out.Balances = append(out.Balances, b)
 	}
 	return nil
+}
+
+// balancesOf returns the accounts and what is in them today, without those where it cannot be worked out.
+func (h *household) balancesOf(r kernel.Reader) ([]domain.Account, map[string]money.Money, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, nil, err
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, nil, err
+	}
+	balances, _ := ledger.BalancesThrough(accounts, transactions, h.today)
+	return accounts, balances, nil
 }
 
 func stated(account domain.Account, stored money.Money) money.Money {

@@ -454,8 +454,6 @@
 		"web.activity.back": "Devolver",
 		"web.activity.back.title": "Devuelto: {name}",
 		"web.activity.back.with": "También devuelto",
-		"web.activity.blocked.books": "No se puede deshacer, porque {name} dejaría de cuadrar.",
-		"web.activity.blocked.books.unnamed": "No se puede deshacer, porque las cuentas dejarían de cuadrar.",
 		"web.activity.blocked.changedSince": "No se puede deshacer, porque {name} ha cambiado desde entonces y ese cambio ya no se puede deshacer.",
 		"web.activity.blocked.changedSince.unnamed": "No se puede deshacer, porque ha cambiado desde entonces y ese cambio ya no se puede deshacer.",
 		"web.activity.blocked.inUse": "No se puede deshacer, porque {name} todavía lo usa.",

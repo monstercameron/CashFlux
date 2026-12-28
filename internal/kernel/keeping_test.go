@@ -120,6 +120,52 @@ func TestOnlyWhatStoodTogetherComesBack(t *testing.T) {
 	}
 }
 
+// "Left" and "Right" belong together. The rule names only the one that is alone, so nothing touched its record when
+// the other one goes, and still they never stood like that before.
+func TestOnlyWhatStoodBeforeComesBack(t *testing.T) {
+	pair := func(r kernel.Reader, _ kernel.Touched) ([]kernel.Breach, error) {
+		all, err := kernel.ByID(r, kernel.Categories)
+		if _, left := all["left"]; err != nil || !left {
+			return nil, err
+		}
+		if _, right := all["right"]; right {
+			return nil, nil
+		}
+		return []kernel.Breach{{Problem: kernel.Problem{Code: "test.same"}, Records: []kernel.RecordRef{kernel.RefOf(kernel.Categories, "left")}}}, nil
+	}
+	remove := func(id string) kernel.Command {
+		return kernel.Command{Name: "test.remove", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			_, err := kernel.Delete(tx, kernel.Categories, id)
+			return err
+		}}
+	}
+	for _, alone := range []bool{false, true} {
+		f := kerneltest.New(t, func(c *kernel.Config) {
+			c.Invariants = []kernel.Hook{kernel.Keep("test.pair", []string{kernel.Categories.Table()}, pair)}
+		})
+		kerneltest.Seed(t, f, kernel.Categories, category("right", "Right"), category("c", "Fun"), category("left", "Left"))
+		if alone { // books of an earlier version, which an import put in place
+			do(t, f, kernel.Command{Name: "test.old", Needs: kernel.EditRecords, Whole: true, Plan: remove("right").Plan})
+		}
+		gone := do(t, f, remove("left"))
+		do(t, f, rename("c", to("Games")))
+		if !alone {
+			do(t, f, remove("right"))
+		}
+		if err := refusal(t, f, gone.EntryID); broken(err) == alone {
+			t.Errorf("alone before %v: %v", alone, err)
+		}
+		// A rule that only the page asks is decided in the same way.
+		_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
+			back, err := kernel.ReversalOf(r, f.Now(), gone.EntryID)
+			return struct{}{}, errors.Join(err, back.Keep(pair))
+		})
+		if (err == nil) != alone || (kernel.Reversal{}).Keep(pair) != nil {
+			t.Errorf("alone before %v, asked by the page: %v", alone, err)
+		}
+	}
+}
+
 func TestARuleForUndoOnly(t *testing.T) {
 	f := keeper(t, kernel.KeepOnUndo)
 	kerneltest.Seed(t, f, kernel.Categories, category("a", "Food"), category("b", "Fun"))

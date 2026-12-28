@@ -441,9 +441,8 @@ const (
 	// ChangedSince means that a record changed in a way that is not in the history, or by a change
 	// that can no longer be undone.
 	ChangedSince Reason = "changedSince"
-	// Books means that an account, a transfer or a split would no longer add up.
-	Books Reason = "books"
-	// BreaksRule means that records would no longer go together in a way that a form would refuse as well.
+	// BreaksRule means that records would no longer go together in a way that a form would refuse as well, or that
+	// an account, a transfer or a split would no longer add up.
 	BreaksRule Reason = "rule"
 )
 

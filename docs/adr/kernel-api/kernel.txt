@@ -47,6 +47,7 @@ func (p *Problems) Err() error
 func (r Receipt) Changed() bool
 func (r Receipt) MayFollowUp() bool
 func (r Reversal) After() Reader
+func (r Reversal) Keep(rule func(r Reader, touched Touched) ([]Breach, error)) error
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
 func (s Keyspace) Ref(name string) RecordRef
