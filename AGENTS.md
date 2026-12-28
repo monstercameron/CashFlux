@@ -92,9 +92,9 @@ release commit stays a release condition. Never weaken, skip or work around a ga
 
 ## Audit rounds: the agents and their dimensions
 
-A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 16 agents below**:
-four squads, each with a group of pages, and twelve specialists, each with one dimension across every page. "Start a round" means
-start all 16, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
+A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 17 agents below**:
+four squads, each with a group of pages, and thirteen specialists, each with one dimension across every page. "Start a round" means
+start all 17, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
 say which ones are waiting. Never replace the team with a few general agents.
 
 | Agent | Dimension | What it covers |
@@ -115,6 +115,27 @@ say which ones are waiting. Never replace the team with a few general agents.
 | Specialist 14 | Order of a page | The most urgent thing first, also with a household in trouble, on phone and desktop |
 | Specialist 15 | Existing proofs | Are the Lean and TLA+ proofs true, useful and tied to the function that the page calls |
 | Specialist 16 | Missing proofs | Which amount, rate, share, date or order on a page has no Lean proof |
+| Specialist 17 | Code of magazine quality | Every package of the new app read as if it were going to print (see below) |
+
+**Code of magazine quality (Specialist 17).** The owner's bar: a page of this code could be printed in a magazine as an example of
+good Go. The specialist reads whole packages, not only what changed, and asks of each:
+
+- **Does it read from top to bottom?** The important thing comes first, one function does one thing, and names say what something is
+  for. Whoever does not know the app understands a file at the first reading.
+- **Is there one way to do it?** No rule or helper twice, no second pattern beside the one of the reference area
+  (`internal/kernel/events`), no option, layer or parameter that nobody uses, no dead code and no traces of earlier attempts.
+- **Is it as small as it can be?** Shorter and simpler wins over clever. Splitting a function only to pass a limit is no improvement.
+- **Do comments say why?** They give the reason and the rule, in plain words, and never repeat the line below or tell its history.
+- **Are the tests as good as the code?** They read as the description of a rule, and fail when the rule is broken.
+
+Its fixes change no behaviour: tests stay as they are and pass before and after, one package at a time, and never a package that a
+fixer is working on. What it finds wrong on the way goes to the squad of that page.
+
+**Business logic and interface code never mix.** This binds every agent, not only Specialists 10 and 17. What an amount, a date, a
+state, an order, a right or a warning *is* is decided in `internal/kernel` or a plain logic package and tested there without a page. A
+page asks, draws the answer and passes on what a person did: no sums, no comparison of amounts or days to decide something, no rule
+in a handler or a text. The other way round, logic knows no widgets, colours, addresses of controls or wording: it returns values and
+codes. Both directions are faults of the first rank, and a mixture found in passing is moved, not noted.
 
 **How a round runs**
 
