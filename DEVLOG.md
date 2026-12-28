@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: A number of cents of a currency nobody wrote down
+
+An older amount without a currency cannot be repaired by naming one: it has to be read again with the right number of decimals. 100000 stored as dollars is $1,000.00, but ¥1,000 when it was meant as yen, or ¥100,000 when the books counted in yen even before that. No book can tell these apart, so Investments and Settings show the numbers and let the person recognise them. The rule is `currency.Units.Reread`, proved in `formal/lean/CashFlux/Reread.lean`. One answer covers a whole account, or all budgets, bills, transfers and templates together; single exceptions are corrected by hand.
+
 ## 2026-12-27: The same payment in two files of the bank
 
 Imports named a line by the bank's number in OFX and by its text in CSV, so two formats never met. Lines are now compared by what the files say: account, day, amount and a text that does not contradict (`importtrail.Match`), one line with one line. When the day or the text differs, the review asks. Between two files written the same way another day is asked about only when the new file covers the first day and has nothing on it, or a daily bus fare would be asked about every month.
