@@ -3,7 +3,6 @@
 package recurring
 
 import (
-	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -346,45 +345,6 @@ type Forecast struct {
 	Tight Tightness
 	// NextIncome is the first income in reach, zero when there is none.
 	NextIncome time.Time
-}
-
-// StopsAt is the first payment without an exchange rate. From its day on nobody knows the balance. It is nil when
-// there is none.
-func (f Forecast) StopsAt() *Due {
-	return f.first(func(d Due) bool { return d.Value == nil })
-}
-
-// Income is the first income in reach, or nil.
-func (f Forecast) Income() *Due {
-	return f.first(func(d Due) bool { return d.Amount.IsPositive() && d.Day.Equal(f.NextIncome) })
-}
-
-func (f Forecast) first(is func(Due) bool) *Due {
-	if i := slices.IndexFunc(f.Events, is); i >= 0 {
-		return &f.Events[i]
-	}
-	return nil
-}
-
-// KnownDays are the Days whose balance counts everything.
-func (f Forecast) KnownDays() []Balance {
-	stop := f.StopsAt()
-	if stop == nil {
-		return f.Days
-	}
-	if i := slices.IndexFunc(f.Days, func(b Balance) bool { return !b.Day.Before(stop.Day) }); i >= 0 {
-		return f.Days[:i]
-	}
-	return f.Days
-}
-
-// Opens is the height at which a line of the days starts. Start leaves out what is overdrawn, so with an overdrawn
-// account it is the end of today.
-func (f Forecast) Opens() money.Money {
-	if days := f.KnownDays(); len(days) > 0 && !f.Overdrawn.Amount.IsZero() {
-		return days[0].Amount
-	}
-	return f.Start.Amount
 }
 
 // Balance is the cash at the end of a day.
