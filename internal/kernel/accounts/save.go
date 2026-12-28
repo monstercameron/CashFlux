@@ -130,6 +130,9 @@ func (e Edit) prepare(r kernel.Reader, prior domain.Account, _ []domain.Transact
 		if needChoice {
 			problems.Add("rateKind", ProblemRateKind)
 		}
+		if e.RateKind == RateChanged {
+			problems.CheckDay("rateFrom", e.RateFrom)
+		}
 		if needRate {
 			problems.Add(string(accountedit.FieldAPR), ProblemMissing)
 		}
@@ -210,6 +213,9 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	}
 	if account.MinPayment.ExceedsMax() {
 		problems.Add(string(accountedit.FieldMinPayment), ProblemTooLarge)
+	}
+	if !account.LockUntil.Equal(base.LockUntil) {
+		problems.CheckDay(string(accountedit.FieldLockUntil), account.LockUntil)
 	}
 	if err := d.checkHandle(r, base, &problems); err != nil {
 		return domain.Account{}, kernel.Problems{}, false, err

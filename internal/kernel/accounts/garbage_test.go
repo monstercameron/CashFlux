@@ -254,3 +254,33 @@ func TestATransferPaysOnlyABillOfItsDebt(t *testing.T) {
 		t.Errorf("a bill of which nobody said what it pays: %v", err)
 	}
 }
+
+// "Check the year of this date" was said about the whole form, which has several days, some of them folded away.
+func TestAMistypedYearIsSaidAtItsField(t *testing.T) {
+	loan := domain.Account{
+		ID: "loan", Name: "Car loan", OwnerID: domain.GroupOwnerID, Type: domain.TypeLoan, Class: domain.ClassLiability,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-10_000_00), MinPayment: usd(300_00),
+	}.WithRateAPR(6)
+	f, api := seedLoanWithInterest(t, loan)
+	mistyped := day(1).AddDate(800, 0, 0)
+	change := edit(t, api, "loan")
+	change.APR, change.RateKind, change.RateFrom = aprPtr(9), accounts.RateChanged, mistyped
+	refuses(t, f, "the first day of a rate", []string{"rateFrom=" + kernel.ProblemDay}, func() error { return dropRec(api.Edit(t.Context(), change)) })
+
+	f, api = household(t)
+	change = edit(t, api, "savings")
+	change.LockUntil = mistyped
+	refuses(t, f, "locked until", []string{"lock-until=" + kernel.ProblemDay}, func() error { return dropRec(api.Edit(t.Context(), change)) })
+	ask := payCard()
+	ask.Day = mistyped
+	refuses(t, f, "the day of a transfer", []string{"day=" + kernel.ProblemDay}, func() error { _, err := api.Transfer(t.Context(), ask); return err })
+
+	old := record(t, f, kernel.Accounts, "savings")
+	old.LockUntil = mistyped
+	f.Store.Write(t, "accounts", "savings", old)
+	change = edit(t, api, "savings")
+	change.Name = "Rainy days"
+	if _, err := api.Edit(t.Context(), change); err != nil {
+		t.Errorf("a day that an earlier version let through stops another change: %v", err)
+	}
+}

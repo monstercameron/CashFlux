@@ -397,5 +397,6 @@ func (t Transfer) check(from, to domain.Account) error {
 	if t.Fee != nil {
 		amount("fee", *t.Fee, from.Currency, 0)
 	}
+	problems.CheckDay("day", t.Day)
 	return problems.Err()
 }
