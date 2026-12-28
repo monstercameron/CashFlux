@@ -121,3 +121,35 @@ func TestOtherAsksWhetherItIsOwed(t *testing.T) {
 	s.Press("switch", "I owe this money")
 	s.WaitFor("the question about a debt", has(s, "How much do you owe now?"))
 }
+
+// A house was asked how much is in it, which bank it is at, what interest it earns and until when it is locked.
+func TestAHouseIsAskedWhatItIsWorth(t *testing.T) {
+	app, api := household(t, asset("house", "Lake House", domain.TypeProperty, 300_000_00))
+	s := open(t, app, api, "/accounts?open=new")
+	s.WaitFor("the form", has(s, "How much is in it now?"))
+	s.Press("button", "More choices")
+	s.WaitFor("the rare fields", has(s, "Interest earned per year (%)", "Locked until", "Pick one or type a new name."))
+	s.Field("Kind").Change("property")
+	s.WaitFor("the question about a house", has(s, "What is it worth now?", "Expected growth per year (%)"))
+	for _, not := range []string{"How much is in it", "Interest earned", "Locked until", "Pick one or type a new name."} {
+		if !lacks(s, not)() {
+			t.Errorf("a house is asked %q", not)
+		}
+	}
+	s = open(t, app, api, "/accounts?open=house")
+	s.WaitFor("what it is worth", has(s, "Lake House is worth $300,000."))
+}
+
+// The details showed the growth of a checking account that the form had no field for, so nobody could change it.
+func TestWhatIsFilledInCanBeChanged(t *testing.T) {
+	grows := checking()
+	grows.ExpectedReturnAPR = 0.1
+	app, api := household(t, grows, savings())
+	for id, want := range map[string]bool{"checking": true, "savings": false} {
+		s := open(t, app, api, "/accounts?edit="+id)
+		s.WaitFor("the form", has(s, "Interest earned per year (%)"))
+		if has(s, "Expected growth per year (%)")() != want {
+			t.Errorf("%s: asks for the expected growth, want %v", id, want)
+		}
+	}
+}

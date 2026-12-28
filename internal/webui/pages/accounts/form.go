@@ -189,13 +189,17 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 	}
 	if f.adds {
 		out = append(out, amountIn(m, widgets.Field{Name: "opening", Required: true, Label: kit.Fn(func(t *rx.Track) string {
-			if m.Value(t).owed() {
+			switch d := m.Value(t); {
+			case d.owed():
 				return i18n.T(ctx, "web.accounts.form.owe")
+			case property(d):
+				return i18n.T(ctx, "web.accounts.form.worth")
 			}
 			return i18n.T(ctx, "web.accounts.form.have")
 		})}))
 	}
-	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp")},
+	banked := func(d draft) bool { return !property(d) || f.bank() != "" }
+	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp"), Hidden: only(m, banked)},
 		func(d draft) string { return d.Bank }, func(d *draft, v string) { d.Bank = v }, f.banks, design.Free))
 	if len(f.Owners) > 2 { // the household and one person need no choice
 		ownerField := widgets.Field{Name: "owner", Label: kit.Msg("web.accounts.form.whose")}

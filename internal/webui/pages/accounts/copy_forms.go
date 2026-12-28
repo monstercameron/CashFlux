@@ -10,6 +10,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.kind":          "Kind",
 		"web.accounts.form.kindFixed":     "It has transactions, so it stays something you own or something you owe.",
 		"web.accounts.form.have":          "How much is in it now?",
+		"web.accounts.form.worth":         "What is it worth now?",
 		"web.accounts.form.owe":           "How much do you owe now?",
 		"web.accounts.form.bank":          "Bank",
 		"web.accounts.form.bankHelp":      "Pick one or type a new name.",

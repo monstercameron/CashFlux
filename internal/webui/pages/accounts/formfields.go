@@ -85,6 +85,9 @@ func only(m *validate.TypedForm[draft], when func(draft) bool) func(*rx.Track, f
 
 func owned(d draft) bool { return !d.owed() }
 
+// property is a house or a car: it is worth something, and holds no money that earns interest or is locked.
+func property(d draft) bool { return ofKind("property")(d) }
+
 // ofKind reports whether the type of an account belongs to one of the kinds.
 func ofKind(names ...string) func(draft) bool {
 	return func(d draft) bool {
@@ -248,14 +251,17 @@ func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []w
 		}
 		return out
 	}
-	growing := func(d draft) bool { return owned(d) && !ofKind("cash")(d) }
+	// What was filled in once is always there to be changed, also where nobody would be asked for it.
+	growing := func(d draft) bool { return owned(d) && (!ofKind("cash")(d) || f.ExpectedReturn != 0) }
+	earning := func(d draft) bool { return owned(d) && (!property(d) || f.APY != 0) }
+	locked := func(d draft) bool { return owned(d) && (!property(d) || !f.LockUntil.IsZero()) }
 	out := []widgets.FormField[draft]{
 		f.currency(m),
 		count(m, field("statement-day", "closes", draft.owed), func(d *draft) *int { return &d.StatementDay }),
 		design.TextInput(m, field("lender", "lender", draft.owed), func(d draft) string { return d.Lender }, func(d *draft, v string) { d.Lender = v }),
-		growth(m, field("apy", "yield", owned), func(d *draft) *float64 { return &d.APY }),
+		growth(m, field("apy", "yield", earning), func(d *draft) *float64 { return &d.APY }),
 		growth(m, field("expected-return", "growth", growing), func(d *draft) *float64 { return &d.ExpectedReturn }),
-		design.DayInput(m, field("lock-until", "locked", owned), func(d draft) time.Time { return d.LockUntil }, func(d *draft, v time.Time) { d.LockUntil = v }),
+		design.DayInput(m, field("lock-until", "locked", locked), func(d draft) time.Time { return d.LockUntil }, func(d *draft, v time.Time) { d.LockUntil = v }),
 	}
 	if !f.adds {
 		start := field("opening", "start", nil)

@@ -167,6 +167,8 @@ func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sent
 		key, amount, tone = "answer.overdrawn", negOf(amount), design.Bad
 	case d.Debt:
 		key = "owes"
+	case string(d.Kind) == "property":
+		key = "worth"
 	}
 	out := []design.Sentence{design.Say("web.accounts."+key, account, design.Figure("amount", design.AmountText(amount), tone))}
 	if d.Archived {
