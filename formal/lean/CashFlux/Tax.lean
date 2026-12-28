@@ -164,11 +164,20 @@ theorem CalendarDay.After_trans {a b c : CalendarDay} (hab : a.After b) (hbc : b
         · exact h2
       exact Or.inr ⟨hma, by omega⟩
 
+/-- Whether a year has a February 29. -/
+def isLeapYear (y : Nat) : Bool :=
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+
+/-- The last day of February. In every other month it is the same each year. -/
+def lastOfFebruary (y : Nat) : Nat := if isLeapYear y then 29 else 28
+
 /-- The one-year anniversary of `bought` (the last day that is still short-term).
-For February 29, the anniversary in the next year is February 28, so March 1 is long-term. -/
+Shares bought on the last day of a month are held for more than a year from the first day of the
+thirteenth month after (Revenue Ruling 66-7), so for the last day of February it is the last day of the
+next February, whether that is the 28th or the 29th. -/
 def anniversary (bought : CalendarDay) : CalendarDay :=
-  if bought.month = 2 ∧ bought.day = 29 then
-    ⟨bought.year + 1, 2, 28⟩
+  if bought.month = 2 ∧ bought.day = lastOfFebruary bought.year then
+    ⟨bought.year + 1, 2, lastOfFebruary (bought.year + 1)⟩
   else
     ⟨bought.year + 1, bought.month, bought.day⟩
 
@@ -211,20 +220,42 @@ theorem heldLong_day_after_anniversary (bought : CalendarDay) :
   rw [heldLong_iff]
   exact Or.inr ⟨rfl, Or.inr ⟨rfl, Nat.lt_succ_self _⟩⟩
 
-/-- **Leap-day rule.** Shares bought on February 29 are short-term on February 28 of the next year
-and long-term starting on March 1 of the next year. -/
-theorem heldLong_feb29_boundary (y : Nat) :
-    heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = false ∧ heldLong ⟨y, 2, 29⟩ ⟨y + 1, 3, 1⟩ = true := by
-  have hann : anniversary ⟨y, 2, 29⟩ = ⟨y + 1, 2, 28⟩ := rfl
+/-- **End-of-February rule.** Shares bought on the last day of February are short-term on the last day
+of the next February and long-term from March 1. -/
+theorem heldLong_end_of_february (y : Nat) :
+    heldLong ⟨y, 2, lastOfFebruary y⟩ ⟨y + 1, 2, lastOfFebruary (y + 1)⟩ = false ∧
+    heldLong ⟨y, 2, lastOfFebruary y⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hann : anniversary ⟨y, 2, lastOfFebruary y⟩ = ⟨y + 1, 2, lastOfFebruary (y + 1)⟩ := by
+    simp [anniversary]
   constructor
-  · rw [show heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = heldLong ⟨y, 2, 29⟩ (anniversary ⟨y, 2, 29⟩) by rw [hann]]
-    exact heldLong_anniversary_short ⟨y, 2, 29⟩
+  · rw [← hann]
+    exact heldLong_anniversary_short ⟨y, 2, lastOfFebruary y⟩
   · rw [heldLong_iff, hann]
     exact Or.inr ⟨rfl, Or.inl (by show 2 < 3; omega)⟩
 
-/-- **Regular anniversary boundary.** For any date other than February 29, selling on `(y + 1, m, d)`
-is short-term and selling on `(y + 1, m, d + 1)` is long-term. -/
-theorem heldLong_regular_boundary (y m d : Nat) (h : ¬ (m = 2 ∧ d = 29)) :
+/-- **Leap-day rule.** Shares bought on February 29 are short-term on February 28 of the next year
+and long-term starting on March 1 of the next year. -/
+theorem heldLong_feb29_boundary (y : Nat) (hleap : isLeapYear y = true) :
+    heldLong ⟨y, 2, 29⟩ ⟨y + 1, 2, 28⟩ = false ∧ heldLong ⟨y, 2, 29⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hnext : isLeapYear (y + 1) = false := by
+    simp [isLeapYear] at hleap ⊢
+    omega
+  have h := heldLong_end_of_february y
+  simpa [lastOfFebruary, hleap, hnext] using h
+
+/-- **February 28 before a leap year.** Shares bought on February 28, the last of the month, are still
+short-term on February 29 of the next year. -/
+theorem heldLong_feb28_before_leap (y : Nat) (hleap : isLeapYear (y + 1) = true) :
+    heldLong ⟨y, 2, 28⟩ ⟨y + 1, 2, 29⟩ = false ∧ heldLong ⟨y, 2, 28⟩ ⟨y + 1, 3, 1⟩ = true := by
+  have hthis : isLeapYear y = false := by
+    simp [isLeapYear] at hleap ⊢
+    omega
+  have h := heldLong_end_of_february y
+  simpa [lastOfFebruary, hleap, hthis] using h
+
+/-- **Regular anniversary boundary.** For any date other than the last of February, selling on
+`(y + 1, m, d)` is short-term and selling on `(y + 1, m, d + 1)` is long-term. -/
+theorem heldLong_regular_boundary (y m d : Nat) (h : ¬ (m = 2 ∧ d = lastOfFebruary y)) :
     heldLong ⟨y, m, d⟩ ⟨y + 1, m, d⟩ = false ∧ heldLong ⟨y, m, d⟩ ⟨y + 1, m, d + 1⟩ = true := by
   have hann : anniversary ⟨y, m, d⟩ = ⟨y + 1, m, d⟩ := by
     simp only [anniversary]

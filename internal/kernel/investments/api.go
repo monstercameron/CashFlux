@@ -425,7 +425,7 @@ type Bought struct {
 	// CostUnknown says that nobody has said what it cost. Paid is zero then and means nothing.
 	CostUnknown bool
 	// Long says that the shares are held for more than a year: today is after the same day of the next
-	// year. For Feb 29 that is Mar 1 or later.
+	// year. From the last day of February it is Mar 1 or later.
 	Long  bool
 	Stamp kernel.Stamp
 }

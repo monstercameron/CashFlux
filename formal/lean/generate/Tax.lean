@@ -41,12 +41,9 @@ def estimates : List String :=
     formatEstimate net days passed num last percent k sent known
   edge ++ random
 
-def isLeapYear (y : Nat) : Bool :=
-  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
-
 def daysInMonth (y m : Nat) : Nat :=
   match m with
-  | 2 => if isLeapYear y then 29 else 28
+  | 2 => Tax.lastOfFebruary y
   | 4 | 6 | 9 | 11 => 30
   | _ => 31
 
@@ -70,6 +67,11 @@ def holdingPeriod : List String :=
     (⟨2023, 2, 28⟩, ⟨2024, 2, 29⟩),
     (⟨2023, 2, 28⟩, ⟨2024, 3, 1⟩),
     (⟨2024, 2, 28⟩, ⟨2025, 2, 28⟩),
+    (⟨1999, 2, 28⟩, ⟨2000, 2, 29⟩),
+    (⟨1999, 2, 28⟩, ⟨2000, 3, 1⟩),
+    (⟨2099, 2, 28⟩, ⟨2100, 2, 28⟩),
+    (⟨2099, 2, 28⟩, ⟨2100, 3, 1⟩),
+    (⟨2022, 2, 28⟩, ⟨2023, 3, 1⟩),
     (⟨2024, 2, 28⟩, ⟨2025, 3, 1⟩),
     (⟨2023, 12, 31⟩, ⟨2024, 12, 31⟩),
     (⟨2023, 12, 31⟩, ⟨2025, 1, 1⟩),

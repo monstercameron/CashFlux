@@ -106,7 +106,10 @@ func TestHeldLong(t *testing.T) {
 		{day(2024, 2, 29), day(2025, 2, 28), false},
 		{day(2024, 2, 29), day(2025, 3, 1), true},
 		{day(2023, 2, 28), day(2024, 2, 28), false},
-		{day(2023, 2, 28), day(2024, 2, 29), true},
+		{day(2023, 2, 28), day(2024, 2, 29), false}, // the last day of February, by Revenue Ruling 66-7
+		{day(2023, 2, 28), day(2024, 3, 1), true},
+		{day(2024, 2, 28), day(2025, 2, 28), false},
+		{day(2024, 2, 28), day(2025, 3, 1), true},
 		{day(2023, 12, 31), day(2024, 12, 31), false},
 		{day(2023, 12, 31), day(2025, 1, 1), true},
 		{day(2025, 5, 15), day(2025, 5, 15), false},
