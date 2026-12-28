@@ -4,10 +4,12 @@ package transactions
 
 import (
 	"context"
+	"errors"
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 )
 
@@ -24,6 +26,9 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 		memberID = members[0]
 	}
 	answers, err := p.area.SavedAnswers(ctx, []string{id}, memberID)
+	if memberID != "" && errors.Is(err, kernel.ErrNotFound) { // the member left the household; the view is still there
+		answers, err = p.area.SavedAnswers(ctx, []string{id}, "")
+	}
 	if err != nil {
 		return transactions.View{}, without(lookKeys...), err
 	}
