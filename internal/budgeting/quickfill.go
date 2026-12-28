@@ -70,10 +70,12 @@ type QuickFillInput struct {
 	// have to count it too; without it a parent-category budget whose spend all
 	// sits in sub-categories was offered ~$0 of history beside a card reading
 	// four figures (C667).
-	Covers         map[string]bool
-	Recurring      []domain.Recurring
-	Accounts       []domain.Account
-	Categories     []domain.Category
+	Covers     map[string]bool
+	Recurring  []domain.Recurring
+	Accounts   []domain.Account
+	Categories []domain.Category
+	// Given says what every transfer to a debt paid, as Bills has it.
+	Given          Given
 	Underfunded    money.Money
 	HasUnderfunded bool
 }

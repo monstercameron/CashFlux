@@ -105,7 +105,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 		return out, nil, nil, err
 	}
 	data.Settled, data.Rest, data.Behind, data.Charges, data.Entered = payable.Settled, payable.Rest, payable.Behind, payable.Charges, debts.Entered()
-	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
+	data.Dealt, data.Refunds, data.Given = payable.Dealt, payable.Refunds, debts.Given
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
 		return out, nil, nil, err
 	}

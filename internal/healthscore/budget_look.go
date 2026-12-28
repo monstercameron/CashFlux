@@ -68,6 +68,9 @@ func (l budgetLook) judge(plan budgetPlan) {
 		rows = l.window(from, to)
 	}
 	in.Categories, in.Transactions, in.Ledger, in.Recurring = plan.cats, rows, &rows, plan.smoothed
+	in.Earlier = func(start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction {
+		return budgeting.EarlierIn(l.records.Between(start, end))(start, end, keep)
+	}
 	if plan.hasBills && l.shared.transferredOut(from, to, rows) {
 		in.Recurring = plan.recurring
 	}

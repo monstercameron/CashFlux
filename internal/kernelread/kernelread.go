@@ -152,6 +152,7 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	}
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, now, links), in.Accounts)
 	in.Ledger = &ledger
+	in.Given = ReadBillsDue(r, now, in.Accounts, in.Transactions, in.Recurring).Given
 	return in, kernel.Turn(r)
 }
 

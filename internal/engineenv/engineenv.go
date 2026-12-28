@@ -86,7 +86,9 @@ type Data struct {
 	PoolRollover    bool
 	HouseholdMethod budgeting.Methodology
 	// Everyday is what the flex method allows month by month.
-	Everyday   budgeting.FlexPlan
+	Everyday budgeting.FlexPlan
+	// Given says what every transfer to a debt paid, so that budgets here count each bill once, as on their page.
+	Given      budgeting.Given
 	CustomDefs []customfields.Def
 	Molecules  []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a

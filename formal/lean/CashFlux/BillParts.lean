@@ -2,8 +2,8 @@
 SPDX-License-Identifier: MIT
 
 Which bill of a debt a transfer pays, and what a budget holds back for the bill.
-Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`), debt_interest.go (`debtInterest`)
-and debt_waiting.go (`billCounter.waiting`).
+Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`), debt_interest.go (`debtInterest`),
+debt_waiting.go (`billCounter.waiting`) and internal/repay/given.go (`Household.Given`, `Payments.fill`).
 
 Several bills can pay one debt, and one bill can be paid in parts. Every transfer to the debt pays exactly one
 bill, whole. A bill is `(size, missing)`: one payment of it, and what is still missing for it in a period. They
@@ -106,13 +106,82 @@ theorem free_never_grows (left owed paid more : Int) (h : 0 ≤ more) :
 /-- What a period has left when it is over does not depend on how its bills were paid. -/
 theorem left_over (left owed a b : Int) (h : a + b = owed) : left - a - b = left - owed := by omega
 
-/-- What of the payments to a card counts for its bill: the rest is for what was bought with the card. -/
+/-- What of the payments to a card counts for its bill when nobody knows its due dates outside of a period: the rest is for what was bought with the card. -/
 def toCard (owed paid : Int) : Int := min paid owed
 
 /-- **A card gets no more than its bill, and a part of it counts as a part.** -/
 theorem card (owed paid : Int) (h : 0 ≤ paid) (ho : 0 ≤ owed) :
     0 ≤ toCard owed paid ∧ toCard owed paid ≤ owed ∧ (paid ≤ owed → toCard owed paid = paid) := by
   unfold toCard; omega
+
+/-- A payment on a card, with what its bills lack, the oldest first: what they lack then, and what is left of the payment for
+purchases (`repay.Household.Given`). -/
+def settle : Nat → List Nat → List Nat × Nat
+  | pay, [] => ([], pay)
+  | pay, bill :: rest =>
+    let after := settle (pay - min pay bill) rest
+    ((bill - min pay bill) :: after.1, after.2)
+
+/-- What a payment pays of the bills is what the budget of its period counts. -/
+def forBills (pay : Nat) (bills : List Nat) : Nat := pay - (settle pay bills).2
+
+theorem settle_keeps (pay : Nat) (bills : List Nat) :
+    (settle pay bills).1.sum + pay = bills.sum + (settle pay bills).2 ∧ (settle pay bills).2 ≤ pay := by
+  induction bills generalizing pay with
+  | nil => simp [settle]
+  | cons b rest ih =>
+    have := ih (pay - min pay b)
+    simp only [settle, List.sum_cons]
+    omega
+
+/-- **Nothing of a payment is for purchases while a bill is open**, however old it is. -/
+theorem bills_come_first (pay : Nat) (bills : List Nat) (h : 0 < (settle pay bills).2) : (settle pay bills).1.sum = 0 := by
+  induction bills generalizing pay with
+  | nil => simp [settle]
+  | cons b rest ih =>
+    simp only [settle, List.sum_cons] at h ⊢
+    have := ih _ h
+    have := settle_keeps (pay - min pay b) rest
+    omega
+
+/-- What happens on a card, in the order of the days: a bill of so much comes, or so much is paid. -/
+inductive CardDay where
+  | bill (amount : Nat)
+  | paid (amount : Nat)
+
+/-- What the budget counts of some days, whatever its periods are, and which bills are open after them. -/
+def cardDays : List Nat → List CardDay → Nat × List Nat
+  | bills, [] => (0, bills)
+  | bills, .bill amount :: rest => cardDays (bills ++ [amount]) rest
+  | bills, .paid amount :: rest =>
+    let after := cardDays (settle amount bills).1 rest
+    (forBills amount bills + after.1, after.2)
+
+def billed : List CardDay → Nat
+  | [] => 0
+  | .bill amount :: rest => amount + billed rest
+  | .paid _ :: rest => billed rest
+
+/-- **Every bill of a card counts once.** What the payments count and what is still open are together what was asked for, so that
+no bill counts twice and none is lost, whether it is paid late, ahead of another one, in parts or with others at once. -/
+theorem card_once (bills : List Nat) (days : List CardDay) :
+    (cardDays bills days).1 + (cardDays bills days).2.sum = bills.sum + billed days := by
+  induction days generalizing bills with
+  | nil => simp [cardDays, billed]
+  | cons day rest ih =>
+    cases day with
+    | bill amount =>
+      have := ih (bills ++ [amount])
+      simp only [cardDays, billed, List.sum_append, List.sum_cons, List.sum_nil] at this ⊢
+      omega
+    | paid amount =>
+      have := ih (settle amount bills).1
+      have := settle_keeps amount bills
+      simp only [cardDays, billed, forBills] at this ⊢
+      omega
+
+/-- $800.00 pay the late bill of last month and that of this one, and nothing is left for purchases. -/
+example : cardDays [] [.bill 40000, .bill 40000, .paid 80000] = (80000, [0, 0]) := by decide
 
 /-- Interest that a budget has in what was spent already comes off what the bills of that debt count, one after the other:
 first what was paid for them, then what is still open (`debtInterest`). -/
@@ -153,7 +222,8 @@ theorem withInterest_nonneg (interest : Int) (bills : List Int) : ∀ b ∈ with
     · exact ih _ x hx
 
 /-- Interest that still waits for a bill after some periods, each with what was charged and what was paid for the bills
-(`billCounter.waiting`). A budget by the week can have the interest in one week and the bill in a later one. -/
+(`billCounter.waiting`). A budget by the week can have the interest in one week and the bill in a later one. What is paid
+beyond all bills (`beyondBills`) is one bill more: it covers the interest that was more than them, and the rest is for purchases. -/
 def waiting : Int → List (Int × Int) → Int
   | waits, [] => waits
   | waits, (charged, bill) :: rest => waiting (waits + charged - min (waits + charged) bill) rest

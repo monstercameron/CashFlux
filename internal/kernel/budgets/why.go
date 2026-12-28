@@ -428,7 +428,7 @@ func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []d
 // because of a payment by transfer, with the currencies that they miss.
 func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) (unknown map[string][]string, err error) {
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return c.rated(bill.Amount.Currency) })
-	known := budgeting.Known{Accounts: figures.Accounts, Categories: figures.Categories}
+	known := figures.Known()
 	var scopes []domain.Budget
 	rows := make(map[string]*budgeting.AnnualGridRow)
 	for i, b := range budgets {

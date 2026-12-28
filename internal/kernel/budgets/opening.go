@@ -241,7 +241,7 @@ func (p picture) goneInView(spent money.Money) (money.Money, error) {
 	}
 	bills, _ := split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
 	_, counted, booked := p.asOne(plans, money.Zero(p.base))
-	also, err := budgeting.AlsoGoneTogether(p.spendingScopes(), bills, booked, counted, p.known(), p.from, p.to, p.now, p.base, p.rates)
+	also, err := budgeting.AlsoGoneTogether(p.spendingScopes(), bills, booked, counted, p.figures.Known(), p.from, p.to, p.now, p.base, p.rates)
 	if codes := noRateIn(err); codes != nil {
 		return spent, nil // The budget that paid it has no figures, and its currency is named.
 	}

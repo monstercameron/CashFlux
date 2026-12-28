@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -20,15 +21,57 @@ type Known struct {
 	Accounts []domain.Account
 	// Categories have the names that tell the interest and fees of a card from what was bought with it.
 	Categories []domain.Category
-	// Earlier returns what counts from one day to before another in the periods before the one that is asked about, for a
-	// budget whose interest on a debt can wait there for the bill. Without it nothing waits.
-	Earlier func(start, end time.Time) []domain.Transaction
+	// Earlier has the periods before the one that is asked about, for a budget whose interest on a debt can wait there for the
+	// bill. Without it nothing waits.
+	Earlier Earlier
+	// Given says what every transfer to a debt paid. Without it only the entries of a period are known, so a card gets no
+	// more than what its bill asks for in that time.
+	Given Given
 }
 
-func (in ViewInput) known() Known { return Known{in.Accounts, in.Categories, in.periodTxns} }
-func (in FlexInput) known() Known { return Known{Accounts: in.Accounts, Categories: in.Categories} }
+// Earlier returns what counts from start to before end, and only what keep says yes to when it is not nil.
+type Earlier func(start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction
+
+// EarlierIn is Earlier for a list.
+func EarlierIn(all []domain.Transaction) Earlier {
+	return func(start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction {
+		return keptInPeriod(all, start, end, keep)
+	}
+}
+
+// Given returns what each transfer to a debt did for bills, by the id of its entry: see repay.Household.Given.
+type Given func() (map[string]repay.Given, error)
+
+// told is what Given says, and nothing without it.
+func (k Known) told() (map[string]repay.Given, error) {
+	if k.Given == nil {
+		return nil, nil
+	}
+	return k.Given()
+}
+
+// Known returns what the sums over several budgets have to know besides the entries of their days.
+func (in ViewInput) Known() Known {
+	if in.Ledger != nil {
+		in.Transactions, in.PeriodIndex = *in.Ledger, nil
+	}
+	return in.known()
+}
+
+func (in ViewInput) known() Known {
+	earlier := in.Earlier
+	if earlier == nil {
+		earlier = func(start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction {
+			return keptInPeriod(in.Transactions, start, CountedUntil(start, end, in.Period.Now), keep)
+		}
+	}
+	return Known{in.Accounts, in.Categories, earlier, in.Given}
+}
+func (in FlexInput) known() Known {
+	return Known{in.Accounts, in.Categories, in.Earlier, in.Given}
+}
 func (in QuickFillInput) known() Known {
-	return Known{Accounts: in.Accounts, Categories: in.Categories}
+	return Known{Accounts: in.Accounts, Categories: in.Categories, Given: in.Given}
 }
 
 // countedBill is a bill that a budget counts, with what was paid for it. Nothing is worked out for one that is spread over

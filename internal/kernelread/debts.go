@@ -46,6 +46,7 @@ type Debts struct {
 	transactions []domain.Transaction
 	accounts     []domain.Account
 	items        []domain.Recurring
+	given        func() (map[string]repay.Given, error)
 }
 
 // ReadDebts loads them. now is the kernel's clock.
@@ -126,12 +127,20 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.bills.Dealt = d.dueDates.Settled
 	d.bills.DealtOn = func(billID string, due time.Time) (time.Time, error) { return d.dueDates.SettledOn(billID, due, now) }
+	d.bills.ByHand = func(billID string, due time.Time) bool {
+		at, marked := d.dueDates.Marked[domain.OccurrenceKey(billID, due)]
+		return marked && !bills.Skipped(at)
+	}
 	d.bills = d.bills.Remembering()
+	d.given = sync.OnceValues(d.bills.Given)
 	return d, kernel.Turn(r)
 }
 
 // Payable returns the household bill tracker built during ReadDebts.
 func (d *Debts) Payable() repay.Household { return d.bills }
+
+// Given returns what each transfer to a debt did for the bills of the household, for budgets: see repay.Household.Given.
+func (d *Debts) Given() (map[string]repay.Given, error) { return d.given() }
 
 // SharedLists returns the already-loaded accounts, recurring items, transactions, and due dates so
 // callers such as dues.Read do not clone every table a second time.

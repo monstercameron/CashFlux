@@ -54,11 +54,6 @@ type picture struct {
 	inPlan, all []domain.Budget
 }
 
-// known is what the sums of bills have to know besides the entries.
-func (p picture) known() budgeting.Known {
-	return budgeting.Known{Accounts: p.figures.Accounts, Categories: p.figures.Categories}
-}
-
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		p, err := s.picture(r, view)

@@ -92,11 +92,13 @@ func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Accoun
 // transfer to the debt pays exactly one of its bills, so parts of a payment add up to the same as the whole,
 // and nothing is counted twice or lost. A transfer goes to the bill that it fits and that is not paid yet,
 // else to the largest one that something is missing for, and else, as more than was asked for, to the
-// largest. owed is what this bill asks for in these days: a card gets no more than that. See
-// CashFlux.BillParts in formal/lean.
-func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64, posted []domain.Transaction, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	if len(smoothing.OccurrencesIn(bill, start.AddDate(0, -1, 0), end.AddDate(0, 1, 0))) == 0 {
-		return 0, nil // the bill is not paid at this time
+// largest. owed is what this bill asks for in these days: a card gets no more than that. What given says about a
+// transfer comes before all this: it knows the due dates outside of these days as well. See CashFlux.BillParts in
+// formal/lean.
+func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64, posted []domain.Transaction, given map[string]repay.Given, start, end time.Time, code string, rates currency.Rates) (int64, error) {
+	told, err := givenTo(budget, bill, posted, given, start, end, code, rates)
+	if err != nil || len(smoothing.OccurrencesIn(bill, start.AddDate(0, -1, 0), end.AddDate(0, 1, 0))) == 0 {
+		return told, err // any other transfer is for a bill that is paid at this time
 	}
 	missing := make([]int64, len(d.payers))
 	for i, payer := range d.payers {
@@ -112,7 +114,7 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 	}
 	var transfers []domain.Transaction
 	for _, t := range posted {
-		if t.IsTransfer() && t.TransferAccountID == d.id && t.Amount.IsNegative() && t.CountsInReports() && dateutil.InRange(t.Date, start, end) {
+		if _, told := given[t.ID]; !told && t.IsTransfer() && t.TransferAccountID == d.id && t.Amount.IsNegative() && t.CountsInReports() && dateutil.InRange(t.Date, start, end) {
 			transfers = append(transfers, t)
 		}
 	}
@@ -139,7 +141,40 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 		}
 	}
 	if d.card {
-		total = min(total, owed)
+		total = min(total, max(owed-told, 0))
+	}
+	return money.Add(total, told)
+}
+
+// partOf is a part of what arrived with an outgoing transfer, as what left for it in the currency code.
+func partOf(t domain.Transaction, part, came int64, posted []domain.Transaction, code string, rates currency.Rates) (int64, error) {
+	full, err := transferWorth(t, posted, code, rates)
+	if err == nil {
+		full, err = rates.Convert(full, code)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return money.MulDiv(full.Amount, part, came, money.RoundHalfAwayFromZero)
+}
+
+// givenTo adds up what the transfers from start to before end paid of a bill, in one currency, as far as given says it:
+// each due date once, in the period in which it is paid, whichever period it was due in.
+func givenTo(budget domain.Budget, bill domain.Recurring, posted []domain.Transaction, given map[string]repay.Given, start, end time.Time, code string, rates currency.Rates) (int64, error) {
+	total := int64(0)
+	for _, t := range posted {
+		paid := given[t.ID]
+		part := paid.Bills[bill.ID]
+		if part <= 0 || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) || !ownsTransactionScope(budget, t) {
+			continue
+		}
+		part, err := partOf(t, part, paid.Came, posted, code, rates)
+		if err == nil {
+			total, err = money.Add(total, part)
+		}
+		if err != nil {
+			return 0, fmt.Errorf("transfer-paid recurring %q: %w", bill.ID, err)
+		}
 	}
 	return total, nil
 }
@@ -228,8 +263,8 @@ func withOtherMonths(r domain.Recurring, times []billTime, start, end time.Time)
 
 // payBill finds what was paid for a bill from start to before end, in the currency code.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
-func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
-	out := billPaid{debt: payingDebt(r, bills, accounts, start, end, rates), times: byAmount(r, start, end), start: start, end: end}
+func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, known Known, byID map[string]domain.Account, r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
+	out := billPaid{debt: payingDebt(r, bills, known.Accounts, start, end, rates), times: byAmount(r, start, end), start: start, end: end}
 	if end.After(start) {
 		out.payments = r.Payments(start, end.Add(-1))
 	}
@@ -248,15 +283,17 @@ func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Tra
 	if out.debt.id == "" {
 		return out, nil
 	}
+	given, err := known.told()
+	if err != nil {
+		return out, err
+	}
 	owed := int64(0)
 	if out.debt.card {
-		var err error
 		if owed, _, err = out.unpaid(code, rates); err != nil {
 			return out, err
 		}
 	}
-	var err error
-	if out.towards, err = out.debt.paidTo(budget, r, owed, posted, start, end, code, rates); err != nil {
+	if out.towards, err = out.debt.paidTo(budget, r, owed, posted, given, start, end, code, rates); err != nil {
 		return out, err
 	}
 	if out.byTransfer, err = money.Add(out.byTransfer, out.towards); err != nil {

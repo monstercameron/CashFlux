@@ -21,6 +21,7 @@ type share struct {
 	// knows what it is worth.
 	noRate, unknown bool
 	last            time.Time // the day of the last payment that was given to it
+	pieces          []piece   // the payments that were given to it
 }
 
 // in returns the amount in the currency of the bill, or else of the debt.
@@ -456,7 +457,7 @@ func (a *assigning) add(s *share, x piece) error {
 		return err
 	}
 	s.noRate, s.unknown = s.noRate || !paid.always, s.unknown || !paid.known
-	s.last = later(s.last, x.day)
+	s.last, s.pieces = later(s.last, x.day), append(s.pieces, x)
 	return nil
 }
 

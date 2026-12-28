@@ -42,6 +42,8 @@ type Household struct {
 	// when it was skipped. Money that came in on that day belongs to it, also when it is late. Without it
 	// nothing that came in late belongs to a due date that was marked.
 	DealtOn func(billID string, due time.Time) (time.Time, error)
+	// ByHand says whether somebody marked a due date as paid without naming a payment. Without it nobody did.
+	ByHand func(billID string, due time.Time) bool
 	// Rates compare a debt with a bill in another currency. Without a rate the smallest payment of the lender
 	// is what the bill asks for.
 	Rates currency.Rates

@@ -80,6 +80,8 @@ type facts struct {
 	noRate     []string
 	// everyday is what the flex method allows.
 	everyday budgeting.FlexPlan
+	// given says what every transfer to a debt paid.
+	given budgeting.Given
 }
 
 // began returns the day of the oldest transaction that book is about, also when that lies before the
@@ -283,6 +285,7 @@ func (f *facts) records() (err error) {
 	if f.goals, err = goalbook.All(f.r, f.today); err != nil {
 		return err
 	}
+	f.given = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.recurring).Given
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)
 	return err
 }

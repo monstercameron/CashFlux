@@ -41,13 +41,15 @@ type Context struct {
 	HouseholdMethod budgeting.Methodology
 	// StillDue says what is still to be paid of a bill, as everything that covers a budget has it.
 	StillDue budgeting.StillDue
+	// Given says what every transfer to a debt paid, for the same.
+	Given budgeting.Given
 }
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
 	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns, Accounts: c.Accounts,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
-		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod, StillDue: c.StillDue,
+		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod, StillDue: c.StillDue, Given: c.Given,
 		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
 }
 

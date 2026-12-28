@@ -143,6 +143,6 @@ func (c calendar) figuresWithBills(r kernel.Reader) (budgeting.ViewInput, *kerne
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
-		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks,
+		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks, Given: due.Given,
 	}, due, nil
 }

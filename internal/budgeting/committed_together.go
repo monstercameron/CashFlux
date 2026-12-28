@@ -62,6 +62,9 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 			at, billsOf = len(out), append(billsOf, ids)
 			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }, spends}, first})
 		}
+		if whose.EffectiveFrom.Before(out[at].budget.EffectiveFrom) {
+			out[at].budget.EffectiveFrom = whose.EffectiveFrom
+		}
 		billsOf[at][r.ID] = true
 		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, r.CategoryID)
 	}
@@ -84,10 +87,13 @@ func firstActiveDay(budgets []domain.Budget, bill domain.Recurring, accounts []d
 			first = day
 		}
 		if !counted {
-			whose = domain.Budget{Scope: b.Scope, OwnerID: b.OwnerID}
+			whose = domain.Budget{Scope: b.Scope, OwnerID: b.OwnerID, EffectiveFrom: b.EffectiveFrom}
 		}
 		if counted = true; b.Scope != domain.ScopeIndividual {
-			whose = domain.Budget{Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
+			whose.Scope, whose.OwnerID = domain.ScopeShared, domain.GroupOwnerID
+		}
+		if b.EffectiveFrom.Before(whose.EffectiveFrom) { // without a day it counts from ever
+			whose.EffectiveFrom = b.EffectiveFrom
 		}
 	}
 	return first, whose, counted

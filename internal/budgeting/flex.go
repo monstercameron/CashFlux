@@ -138,6 +138,10 @@ type FlexInput struct {
 	// StillDue says what is still to be paid of a bill, so that one that was paid early or late counts for its
 	// due date. Without it the bills of a category are paid when enough was spent there in these days.
 	StillDue StillDue
+	// Given says what every transfer to a debt paid, as Bills has it.
+	Given Given
+	// Earlier has the entries of other days than those of Ledger, as in Known.
+	Earlier Earlier
 	// Asks says which payments of a bill are expected. Without it all days of its rhythm are.
 	Asks Asks
 }

@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -12,39 +13,63 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// waitsFor is how many days before a period the interest on a debt is still looked for. The bill of a month pays for it
-// within that time. With fewer days a bill gives back less, and never too much: see short_memory in CashFlux.BillParts.
-const waitsFor = 8 * 7
+// waitsFor is how many days before a period the interest on a debt is still looked for: half a year of bills can be late.
+// With fewer days a bill gives back less, and never too much: see short_memory in CashFlux.BillParts.
+const waitsFor = 26 * 7
 
-// periodDays are the days of the periods in which the interest on a debt and the bill that pays it can lie apart. A month
-// and everything longer has a bill of its own for the interest in it.
-func periodDays(p domain.Period) int {
+// before returns the first day of the period of a budget before the one that begins on a day.
+func before(p domain.Period, start time.Time) time.Time {
 	switch p {
 	case domain.PeriodWeekly:
-		return 7
+		return start.AddDate(0, 0, -7)
 	case domain.PeriodBiweekly:
-		return 14
+		return start.AddDate(0, 0, -14)
+	case domain.PeriodSemimonthly:
+		if start.Day() > 15 {
+			return dateutil.MonthStart(start)
+		}
+		return dateutil.AddMonths(dateutil.MonthStart(start), -1).AddDate(0, 0, 15)
+	case domain.PeriodQuarterly:
+		return dateutil.AddMonths(start, -3)
+	case domain.PeriodYearly:
+		return dateutil.AddMonths(start, -12)
 	}
-	return 0
+	return dateutil.AddMonths(start, -1)
+}
+
+// shorterThanAMonth says of a budget that the interest of a month, its bill and the payment can lie in different periods.
+func shorterThanAMonth(p domain.Period) bool {
+	return p == domain.PeriodWeekly || p == domain.PeriodBiweekly || p == domain.PeriodSemimonthly
 }
 
 // waiting is the interest and fees on a debt that the periods of a budget before start had in what was spent, and that no
-// payment in them gave back. The next bill covers them, or a week with the interest and a later one with the bill would
-// both count it. See waiting in CashFlux.BillParts.
+// payment in them gave back: a week without the bill, or a month whose bill is late. The next payment covers them, or both
+// periods would count them. See waiting in CashFlux.BillParts.
 func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurring, known Known, byID map[string]domain.Account, start time.Time, code string, rates currency.Rates) (int64, error) {
-	days := periodDays(one.budget.Period)
-	if days == 0 || known.Earlier == nil {
+	if known.Earlier == nil {
 		return 0, nil
 	}
-	known = known.near(start.AddDate(0, 0, -waitsFor), start)
+	starts, oldest := []time.Time{before(one.budget.Period, start)}, start.AddDate(0, 0, -waitsFor)
+	for next := before(one.budget.Period, starts[0]); !next.Before(oldest); next = before(one.budget.Period, next) {
+		starts = append(starts, next)
+	}
+	slices.Reverse(starts)
+	booked := known.Earlier(starts[0], start, func(t *domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
+	if whole, err := one.interestOf(debt, booked, known.Categories, starts[0], start, code, rates); err != nil || whole == 0 {
+		return 0, err
+	}
+	known = known.near(starts[0], start)
 	left := int64(0)
-	for ago := waitsFor; ago > 0; ago -= days {
-		from, active := ActiveRange(one.budget, start.AddDate(0, 0, -ago), start.AddDate(0, 0, days-ago))
+	for i, first := range starts {
+		until := start
+		if i+1 < len(starts) {
+			until = starts[i+1]
+		}
+		from, active := ActiveRange(one.budget, first, until)
 		if !active {
 			continue
 		}
-		until := start.AddDate(0, 0, days-ago)
-		posted := transactionsInPeriod(known.Earlier(start.AddDate(0, 0, -ago), until), from, until)
+		posted := WithWorth(known.Earlier(from, until, nil), code, rates)
 		charged, err := one.interestOf(debt, posted, known.Categories, from, until, code, rates)
 		if err == nil {
 			left, err = money.Add(left, charged)
@@ -68,14 +93,47 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 				left = max(left-bill.towards, 0)
 			}
 		}
+		beyond, err := beyondBills(one.budget, debt.ID, posted, known, code, rates)
+		if err != nil {
+			return 0, err
+		}
+		left = max(left-beyond, 0)
 	}
 	return left, nil
 }
 
+// beyondBills adds up what the transfers to a debt paid beyond its bills. No bill is open then, so it pays the interest first
+// that was more than them.
+func beyondBills(budget domain.Budget, debtID string, posted []domain.Transaction, known Known, code string, rates currency.Rates) (int64, error) {
+	given, err := known.told()
+	if err != nil {
+		return 0, err
+	}
+	total := int64(0)
+	for _, t := range posted {
+		paid, told := given[t.ID]
+		if !told || t.TransferAccountID != debtID || !t.CountsInReports() || !ownsTransactionScope(budget, t) {
+			continue
+		}
+		rest := paid.Came
+		for _, part := range paid.Bills {
+			rest -= part // together no more than what came
+		}
+		part, err := partOf(t, rest, paid.Came, posted, code, rates)
+		if err == nil {
+			total, err = money.Add(total, part)
+		}
+		if err != nil {
+			return 0, fmt.Errorf("what was paid on debt %q beyond its bills: %w", debtID, err)
+		}
+	}
+	return total, nil
+}
+
 // near returns the same with only the entries of the months from start to before end, so that they are looked for once.
 func (k Known) near(start, end time.Time) Known {
-	rows := k.Earlier(dateutil.MonthStart(start), end)
-	k.Earlier = func(start, end time.Time) []domain.Transaction { return transactionsInPeriod(rows, start, end) }
+	rows := k.Earlier(dateutil.MonthStart(start), end, nil)
+	k.Earlier = EarlierIn(rows)
 	return k
 }
 
@@ -83,8 +141,8 @@ func (k Known) near(start, end time.Time) Known {
 // and the due date of the bill can lie in two periods: neither would count it. So the payments of a month count there against
 // what the month asks for, as in a budget by the month, each on its day.
 func (one billCounter) paidIn(r domain.Recurring, recurrings []domain.Recurring, posted []domain.Transaction, claimed []bool, known Known, byID map[string]domain.Account, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
-	out, err := payBill(one.budget, recurrings, posted, claimed, known.Accounts, byID, r, start, end, code, rates)
-	if err != nil || !out.debt.card || known.Earlier == nil || periodDays(one.budget.Period) == 0 {
+	out, err := payBill(one.budget, recurrings, posted, claimed, known, byID, r, start, end, code, rates)
+	if err != nil || !out.debt.card || known.Given != nil || known.Earlier == nil || !shorterThanAMonth(one.budget.Period) {
 		return out, err
 	}
 	known = known.near(start, end)
@@ -99,8 +157,8 @@ func (one billCounter) paidIn(r domain.Recurring, recurrings []domain.Recurring,
 			if !day.After(from) {
 				return 0, nil
 			}
-			rows := transactionsInPeriod(known.Earlier(from, day), from, day)
-			got, err := payBill(one.budget, recurrings, rows, make([]bool, len(rows)), known.Accounts, byID, r, from, next, code, rates)
+			rows := known.Earlier(from, day, nil)
+			got, err := payBill(one.budget, recurrings, rows, make([]bool, len(rows)), known, byID, r, from, next, code, rates)
 			return got.towards, err
 		}
 		before, err := upTo(start)

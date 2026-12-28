@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Asked reports whether somebody is asked for a payment of a bill that is not dealt with: from the first due date
@@ -95,6 +96,14 @@ func (b *BillsDue) StillDue(bill domain.Recurring, from, until time.Time) ([]bud
 	}
 	slices.SortStableFunc(out, func(a, b budgeting.OpenPayment) int { return a.Day.Compare(b.Day) })
 	return out, nil
+}
+
+// Given is a budgeting.Given.
+func (b *BillsDue) Given() (map[string]repay.Given, error) {
+	if err := b.read(); err != nil {
+		return nil, err
+	}
+	return b.debts.Given()
 }
 
 // Asks is a budgeting.Asks: what was skipped is no payment, and neither is a day before the bill began.

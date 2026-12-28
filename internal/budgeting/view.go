@@ -94,6 +94,10 @@ type ViewInput struct {
 	// StillDue says what is still to be paid of a bill, as Bills and Home have it. Without it only the
 	// payments inside a period are known, so a bill that was paid early counts as open.
 	StillDue StillDue
+	// Given says what every transfer to a debt paid, as Bills has it.
+	Given Given
+	// Earlier has the entries of other days, for a caller whose Ledger has only those of the period. Nil asks the Ledger.
+	Earlier Earlier
 	// Asks says which payments of a bill there are, as Bills lists them. Without it all days of its rhythm count.
 	Asks Asks
 	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
@@ -486,9 +490,17 @@ func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categor
 }
 
 func transactionsInPeriod(txns []domain.Transaction, start, end time.Time) []domain.Transaction {
+	return keptInPeriod(txns, start, end, nil)
+}
+
+// keptInPeriod is transactionsInPeriod for those that keep says yes to, or for all without it.
+func keptInPeriod(txns []domain.Transaction, start, end time.Time, keep func(*domain.Transaction) bool) []domain.Transaction {
+	kept := func(t *domain.Transaction) bool {
+		return dateutil.InRange(t.Date, start, end) && (keep == nil || keep(t))
+	}
 	count := 0
 	for i := range txns {
-		if dateutil.InRange(txns[i].Date, start, end) {
+		if kept(&txns[i]) {
 			count++
 		}
 	}
@@ -500,7 +512,7 @@ func transactionsInPeriod(txns []domain.Transaction, start, end time.Time) []dom
 	}
 	out := make([]domain.Transaction, 0, count)
 	for i := range txns {
-		if dateutil.InRange(txns[i].Date, start, end) {
+		if kept(&txns[i]) {
 			out = append(out, txns[i])
 		}
 	}

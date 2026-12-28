@@ -14,7 +14,7 @@ import (
 // sweep, avoiding repeated category-tree builds and full-window transaction scans across months.
 type budgetPlan struct {
 	budget domain.Budget
-	// cats holds only descendant categories of budget (nil for leaf or tag-only budgets).
+	// cats holds only the categories of budget and those below them (nil for tag-only budgets).
 	cats []domain.Category
 	// smoothed holds only active negative smoothing bills tracked by budget.
 	smoothed []domain.Recurring
@@ -93,6 +93,9 @@ func buildSeriesBudgets(records Records) *seriesBudgets {
 		covers := categorytree.DescendantsOfAll(records.View.Categories, b.TrackedCategoryIDs())
 		for _, id := range b.TrackedCategoryIDs() {
 			byCategory[id] = append(byCategory[id], n)
+			if c, ok := byID[id]; ok && !covers[id] {
+				plan.cats = append(plan.cats, c)
+			}
 		}
 		for id := range covers {
 			byCategory[id] = append(byCategory[id], n)

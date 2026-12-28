@@ -2,8 +2,9 @@
 SPDX-License-Identifier: MIT
 
 Writes test numbers for `BillParts.after`: three bills of a month, the largest first, how many payments (at most
-five), the payments, zeros up to five, and what is missing for each bill then.
-Go: internal/budgeting/debt_payments_test.go.
+five), the payments, zeros up to five, and what is missing for each bill then. And for `BillParts.settle`: what a card asks
+for each month, how many months are open, three payments, and what each of them pays of the bills.
+Go: internal/budgeting/debt_payments_test.go and internal/repay/given_test.go.
 -/
 import CashFlux.BillParts
 import CashFlux.Testing
@@ -33,4 +34,21 @@ def drawn : List String :=
       | 0 => a | 1 => b | 2 => c + r / 128 % 3 | 3 => a / 2 | _ => 1 + draw r 16
     row a b c pays
 
-def main (args : List String) : IO Unit := write args "bill-parts.tsv" (cases ++ drawn)
+def cardRow (bill months : Nat) (pays : List Nat) : String :=
+  let paid := pays.foldl (init := (List.replicate months bill, [])) fun (bills, out) pay =>
+    ((settle pay bills).1, out ++ [forBills pay bills])
+  "\t".intercalate (([bill, months] ++ pays ++ paid.2).map toString)
+
+def cardCases : List String :=
+  [ cardRow 40000 2 [80000, 1, 1], cardRow 40000 2 [30000, 50000, 100], cardRow 40000 1 [100000, 40000, 5], cardRow 40000 3 [40000, 40000, 40000] ]
+
+def cardDrawn : List String :=
+  (randoms 2611 200).map fun s =>
+    let bill := 100 + draw (next s) 16
+    let pay := fun i => match next (s + 7 * i) / 16 % 4 with
+      | 0 => bill | 1 => 2 * bill | _ => 1 + draw (next (s + 13 * i)) 17
+    cardRow bill (1 + s / 8 % 4) [pay 1, pay 2, pay 3]
+
+def main (args : List String) : IO Unit := do
+  write args "bill-parts.tsv" (cases ++ drawn)
+  write args "card-bills.tsv" (cardCases ++ cardDrawn)
