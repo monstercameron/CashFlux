@@ -339,6 +339,9 @@ Endedbool
 Over[]BudgetAmount
 OverTotalkernel.Total
 Leftkernel.Total
+// Stays is the part of Left in budgets that carry over, which keep it for their next period. Goes is the
+// other part, for the income of the next month or for a goal.
+Stays, Goeskernel.Total
 // Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 // period already is not among them.
 Raises[]BudgetAmount
@@ -381,6 +384,9 @@ Total, Shortkernel.Total
 // Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
 // they stay over or short for their bills.
 Lackingkernel.Total
+// NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
+// while the income of a month gets what the one before left, because the next period then has it anyway.
+NextGivesbool
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -766,7 +772,8 @@ Keptbool
 Runningbool
 // CanTakeRest reports that PlanAsk.RestID can name the row, and TakesRest that it got what is left.
 CanTakeRest, TakesRestbool
-// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate. Current is the
+// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate, or when the records do not
+// have that month from its first day on. Current is the
 // amount as it is, zero for a new budget, and Amount the proposed one, both for one period.
 Spent*money.Money
 Current, Amountmoney.Money
