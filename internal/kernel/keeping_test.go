@@ -25,9 +25,22 @@ func TestAFormFindsTheTwinOfARecord(t *testing.T) {
 		if id == "b" || id == "new" {
 			one.Name = "Fun " + id
 		}
-		if twin, ok := kernel.Twin(kernel.Categories, one, all, sameName); twin.ID != want || ok != (want != "") {
+		if twin, ok := kernel.Twin(kernel.Categories, domain.Category{}, one, all, sameName); twin.ID != want || ok != (want != "") {
 			t.Errorf("the twin of %s is %q, not %q", id, twin.ID, want)
 		}
+	}
+}
+
+// Two are the same since an earlier version. Everything else about them can change, also into what a third one has not.
+func TestAFormLeavesAnOldTwinAlone(t *testing.T) {
+	alike := func(a, b domain.Category) bool { return a.Color == b.Color }
+	record := func(id, name, color string) domain.Category { return domain.Category{ID: id, Name: name, Color: color} }
+	all := []domain.Category{record("a", "Food", "red"), record("b", "Fun", "red"), record("c", "Car", "blue")}
+	if twin, ok := kernel.Twin(kernel.Categories, all[0], record("a", "Meals", "red"), all, alike); ok {
+		t.Errorf("a new name is refused because of %s, which was the same before", twin.ID)
+	}
+	if twin, ok := kernel.Twin(kernel.Categories, all[0], record("a", "Food", "blue"), all, alike); !ok || twin.ID != "c" {
+		t.Errorf("it became the same as a third one, and the form says %q", twin.ID)
 	}
 }
 

@@ -129,14 +129,14 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		problems.Add("period", ProblemPeriod)
 	}
 	b.Period = domain.Period(d.Period)
-	_, dupConflict := kernel.Twin(kernel.Budgets, b, in.budgets, budgeting.SameScope)
+	_, dupConflict := kernel.Twin(kernel.Budgets, before, b, in.budgets, budgeting.SameScope)
 	if before.ID != "" || b.CategoryID == "" {
 		dupConflict = false
 	}
 	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
 		problems.Add("name", ProblemName)
 	} else if b.Name != "" && !dupConflict {
-		if other, taken := kernel.Twin(kernel.Budgets, b, in.budgets, sameFormulaName); taken && !in.lenient && (before.ID == "" || !sameFormulaName(before, b)) {
+		if other, taken := kernel.Twin(kernel.Budgets, before, b, in.budgets, sameFormulaName); taken && !in.lenient {
 			problems.Add("formulaName", ProblemFormulaName, other.Name)
 		}
 	}

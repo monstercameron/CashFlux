@@ -58,7 +58,7 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	}
 	b.Period = domain.Period(draft.Period)
 	if b.CategoryID != "" {
-		if other, ok := kernel.Twin(kernel.Budgets, b, in.budgets, budgeting.SameScope); ok {
+		if other, ok := kernel.Twin(kernel.Budgets, domain.Budget{}, b, in.budgets, budgeting.SameScope); ok {
 			if !other.EffectiveFrom.IsZero() && dateutil.DayStart(other.EffectiveFrom).After(in.day) {
 				problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom))
 			} else {

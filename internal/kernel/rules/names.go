@@ -128,7 +128,7 @@ func (s service) SaveName(ctx context.Context, draft NameDraft) (kernel.Receipt,
 			problems.Add("raw", ProblemRaw)
 		}
 		name := domain.PayeeAlias{ID: draft.ID, RawPayee: raw, Display: shown, CreatedAt: tx.Now()}
-		if other, taken := kernel.Twin(kernel.PayeeAliases, name, saved, sameRaw); taken {
+		if other, taken := kernel.Twin(kernel.PayeeAliases, domain.PayeeAlias{}, name, saved, sameRaw); taken {
 			problems.Add("raw", ProblemNameTaken, other.Display)
 		}
 		if err := problems.Err(); err != nil {

@@ -240,9 +240,13 @@ func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) 
 	}
 }
 
-// Twin returns the first other record that is the same as one, for a form that keeps the rule of Twins.
-func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool) {
-	i := slices.IndexFunc(all, func(other T) bool { return c.id(other) != c.id(one) && same(one, other) })
+// Twin returns the first other record that is the same as next, for a form that keeps the rule of Twins. was
+// is the record as it is stored, and empty for a new one: one that it is the same as already, in old books, is
+// left out, so that everything else about it can be changed.
+func Twin[T any](c Collection[T], was, next T, all []T, same func(a, b T) bool) (T, bool) {
+	i := slices.IndexFunc(all, func(other T) bool {
+		return c.id(other) != c.id(next) && same(next, other) && (c.id(was) == "" || !same(was, other))
+	})
 	if i < 0 {
 		var none T
 		return none, false

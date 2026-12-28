@@ -167,8 +167,9 @@ func sameLabel(a, b customfields.Def) bool {
 
 func sameKey(a, b customfields.Def) bool { return strings.EqualFold(a.Key, b.Key) }
 
-// check turns a draft into a field. Others are the fields of the same kind of record without it.
-func (d FieldDraft) check(others []customfields.Def) (customfields.Def, error) {
+// check turns a draft into a field. was is the field as it is stored, and empty for a new one. Others are the
+// fields of the same kind of record without it.
+func (d FieldDraft) check(was customfields.Def, others []customfields.Def) (customfields.Def, error) {
 	out := customfields.Def{ID: d.ID, EntityType: d.For, Key: strings.TrimSpace(d.Key), Label: strings.TrimSpace(d.Name), Type: d.Kind, Required: d.Required}
 	var problems kernel.Problems
 	if holders[d.For] == nil {
@@ -177,11 +178,12 @@ func (d FieldDraft) check(others []customfields.Def) (customfields.Def, error) {
 	if !d.Kind.Valid() {
 		problems.Add("kind", ProblemChoice)
 	}
-	if out.Label == "" || slices.ContainsFunc(others, func(o customfields.Def) bool { return sameLabel(o, out) }) {
+	if _, twin := kernel.Twin(kernel.CustomFields, was, out, others, sameLabel); twin || out.Label == "" {
 		problems.Add("name", ProblemName)
 	}
 	taken := func(key string) bool {
-		return customfields.ReservedKey(key) || slices.ContainsFunc(others, func(o customfields.Def) bool { return sameKey(o, customfields.Def{Key: key}) })
+		_, twin := kernel.Twin(kernel.CustomFields, was, customfields.Def{ID: d.ID, Key: key}, others, sameKey)
+		return twin || customfields.ReservedKey(key)
 	}
 	if out.Key == "" {
 		out.Key = keyFrom(out.Label, taken)
@@ -232,7 +234,7 @@ func (s service) AddField(ctx context.Context, draft FieldDraft) (kernel.Receipt
 		if err != nil {
 			return err
 		}
-		def, err := draft.check(others)
+		def, err := draft.check(customfields.Def{}, others)
 		if err != nil {
 			return err
 		}
@@ -254,7 +256,7 @@ func (s service) EditField(ctx context.Context, edit FieldEdit) (kernel.Receipt,
 		if err != nil {
 			return err
 		}
-		after, err := edit.check(others)
+		after, err := edit.check(before, others)
 		if err != nil {
 			return err
 		}

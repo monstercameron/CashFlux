@@ -222,7 +222,7 @@ func check(tx *kernel.Tx, page, before domain.CustomPage, stored []domain.Custom
 	case utf8.RuneCountInString(page.Name) > longestName:
 		problems.Add("name", ProblemNameLong)
 	default:
-		if _, taken := kernel.Twin(kernel.CustomPages, page, stored, sameName); taken {
+		if _, taken := kernel.Twin(kernel.CustomPages, before, page, stored, sameName); taken {
 			problems.Add("name", ProblemNameTaken)
 		}
 	}

@@ -76,10 +76,12 @@ func (f *facts) savePerson(tx *kernel.Tx, draft PersonDraft, before *domain.Memb
 	if next.Name == "" {
 		problems.Add("name", ProblemName)
 	}
-	if before == nil || !sameName(*before, next) { // Two devices may have added the same name. Everything else of them can change.
-		if other, taken := kernel.Twin(kernel.Members, next, f.people, sameName); taken {
-			problems.Add("name", ProblemNameTaken, other.Name)
-		}
+	var was domain.Member
+	if before != nil {
+		was = *before
+	}
+	if other, taken := kernel.Twin(kernel.Members, was, next, f.people, sameName); taken { // two devices may have added the same name
+		problems.Add("name", ProblemNameTaken, other.Name)
 	}
 	switch {
 	case !memberrole.Valid(draft.Role):

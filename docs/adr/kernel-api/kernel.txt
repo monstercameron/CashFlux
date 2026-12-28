@@ -123,7 +123,7 @@ func Stored(r Reader, space Keyspace, name string) (string, bool, error)
 func Successor(r Reader, table, id string) (string, error)
 func Through(ctx context.Context, cause Cause) context.Context
 func Turn(r Reader) error
-func Twin[T any](c Collection[T], one T, all []T, same func(a, b T) bool) (T, bool)
+func Twin[T any](c Collection[T], was, next T, all []T, same func(a, b T) bool) (T, bool)
 func Twins[T any](c Collection[T], same func(a, b T) bool, problem func(a, b T) Problem) func(Reader, Touched) ([]Breach, error)
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 func Was[T any](t Touched, c Collection[T]) ([]T, error)
