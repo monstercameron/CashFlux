@@ -53,6 +53,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Adding all payments of a long trip or purchase to one event, and undoing that, is about ten times faster.
 - An exchange rate takes a point before its decimals, like every amount. "1,08" and "1 234.5" are refused.
 - Choosing an account in another currency empties the amount and says why.
 - A link from one person's figures to a page about the whole household says so.

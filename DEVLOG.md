@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Links are only compared with links that could clash
+Every change of links is checked for two payments on one due date and for one payment in two purchases. The check
+compared every changed link with every other link, and looked each of them up in a list, so a command that changed
+thousands of links took seconds. A link now names what only it may have (`TxnLink.Claims`), and `kernel.Rivals`
+compares links that share a claim. A test with random links shows that this finds exactly what comparing all of them
+finds, and it fails when a claim is left out. The slow test went from 6.7 to 0.7 seconds. The tests with the race
+detector on GitHub hit their limit of 20 minutes for one package; six slow tests now run side by side, and the limit
+is 40 minutes.
+
 ## 2026-12-28: What the app works out itself is not merged
 
 Two devices that both booked what was due, settled a goal or added interest used to bring two versions of the app's own work, and a person had to choose between them. Sync now redoes the commands of one side after those of the other and lets the app work out its part once. When the history has too few values for that, it falls back to a repair. `Meeting.tla` and `SyncWorkedOut.tla` specify the sequences, with 11 broken configurations, and two Go tests walk both small worlds through the real code. 1,000 random households with two to four devices had no failure after the last change.
