@@ -197,42 +197,56 @@ def kind3Rows : List String :=
     s!"3\t{esc txt}\t{d}\t{optIntFields (ofxParseAmount txt d)}"
   curatedRows ++ randRows
 
-/-! ### Kind 4: statement reader.amount / reader.outAndIn / reader.value -/
+/-! ### Kind 4: statement reader.effect / reader.outAndIn / reader.fee / reader.value -/
 
 def kind4Rows : List String :=
-  -- (hasAmt, directed, card, outNeg, turned, amtCell, outCell, inCell, dirWord, decimals, decMark)
-  let cases : List (Bool × Bool × Bool × Bool × Bool × String × String × String × String × Nat × Option Char) :=
-    [ (true, false, false, false, false, "-45.10", "", "", "", 2, some '.'),
-      (true, false, false, false, true,  "45.10", "", "", "", 2, some '.'),
-      (true, false, false, false, false, "-1 234,500", "", "", "", 3, none),
-      (true, false, false, false, false, "-1'234,500", "", "", "", 3, none),
-      (true, false, false, false, false, "-1\u202f234,500", "", "", "", 3, some ','),
-      (true, false, false, false, false, "\u2212\u20601,250", "", "", "", 3, some ','),
-      (true, false, false, false, false, "1\u202f234,56\u00a0€ dr", "", "", "", 2, some ','),
-      (true, false, false, false, false, "-1.250", "", "", "", 2, some ','),
-      (true, false, false, false, false, "-1,200", "", "", "", 0, some '.'),
-      (true, false, false, false, false, "-92233720368547758.08", "", "", "", 2, some '.'), -- MinInt64 refused
-      (true, false, false, false, false, "-92233720368547758.07", "", "", "", 2, some '.'),
-      (true, true,  false, false, false, "45.10", "", "", "debit", 2, some '.'),
-      (true, true,  false, false, false, "45.10", "", "", "credit", 2, some '.'),
-      (true, true,  false, false, false, "45.10", "", "", "Payment", 2, some '.'),
-      (true, true,  true,  false, false, "45.10", "", "", "Payment", 2, some '.'),
-      (true, true,  false, false, true,  "45.10", "", "", "debit", 2, some '.'),
-      (true, true,  false, false, false, "1 234,500", "", "", "DR", 3, some ','),
+  -- (hasAmt, directed, card, outNeg, inNeg, turned, amtCell, outCell, inCell, feeCell, dirWord, decimals, decMark)
+  let cases : List (Bool × Bool × Bool × Bool × Bool × Bool × String × String × String × String × String × Nat × Option Char) :=
+    [ (true, false, false, false, false, false, "-45.10", "", "", "", "", 2, some '.'),
+      (true, false, false, false, false, true, "45.10", "", "", "", "", 2, some '.'),
+      (true, false, false, false, false, false, "-1 234,500", "", "", "", "", 3, none),
+      (true, false, false, false, false, false, "-1'234,500", "", "", "", "", 3, none),
+      (true, false, false, false, false, false, "-1\u202f234,500", "", "", "", "", 3, some ','),
+      (true, false, false, false, false, false, "\u2212\u20601,250", "", "", "", "", 3, some ','),
+      (true, false, false, false, false, false, "1\u202f234,56\u00a0€ dr", "", "", "", "", 2, some ','),
+      (true, false, false, false, false, false, "-1.250", "", "", "", "", 2, some ','),
+      (true, false, false, false, false, false, "-1,200", "", "", "", "", 0, some '.'),
+      (true, false, false, false, false, false, "-92233720368547758.08", "", "", "", "", 2, some '.'), -- MinInt64 refused
+      (true, false, false, false, false, false, "-92233720368547758.07", "", "", "", "", 2, some '.'),
+      (true, true, false, false, false, false, "45.10", "", "", "", "debit", 2, some '.'),
+      (true, true, false, false, false, false, "45.10", "", "", "", "credit", 2, some '.'),
+      (true, true, false, false, false, false, "45.10", "", "", "", "Payment", 2, some '.'),
+      (true, true, true, false, false, false, "45.10", "", "", "", "Payment", 2, some '.'),
+      (true, true, false, false, false, true, "45.10", "", "", "", "debit", 2, some '.'),
+      (true, true, false, false, false, false, "1 234,500", "", "", "", "DR", 3, some ','),
+      (false, false, false, false, true,  false, "", "", "-82.15", "", "", 2, some '.'), -- a payment to the card at Citi
+      (false, false, false, true,  true,  false, "", "-30.00", "", "", "", 2, some '.'),
+      (true,  true,  false, false, false, false, "54,10", "", "", "", "Af", 2, some ','),
+      (true,  true,  false, false, false, false, "1200,00", "", "", "", "Bij", 2, some ','),
+      (true,  true,  false, false, false, false, "7.00", "", "", "", "-", 2, some '.'),
+      (true,  true,  false, false, false, false, "7.00", "", "", "", "Cr.", 2, some '.'),
+      (true,  true,  false, false, false, false, "7.00", "", "", "", "HAVERY", 2, some '.'),
+      (true,  false, false, false, false, false, "-100.00", "", "", "1.50", "", 2, some '.'), -- a fee leaves as well
+      (true,  false, false, false, false, false, "100.00", "", "", "1.50", "", 2, some '.'),
+      (true,  false, false, false, false, true,  "100.00", "", "", "1.50", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "20.00", "", "0.35", "", 2, some '.'),
+      (true,  false, false, false, false, false, "0.00", "", "", "8.00", "", 2, some '.'),
+      (true,  false, false, false, false, false, "5.00", "", "", "free", "", 2, some '.'),
+      (true,  false, false, false, false, false, "-92233720368547758.07", "", "", "0.02", "", 2, some '.'),
       -- Two-column outAndIn
-      (false, false, false, false, false, "", "45.10", "", "", 2, some '.'),
-      (false, false, false, false, false, "", "", "9.00", "", 2, some '.'),
-      (false, false, false, false, false, "", "-5.00", "", "", 2, some '.'),
-      (false, false, false, true,  false, "", "-45.10", "0.00", "", 2, some '.'),
-      (false, false, false, true,  false, "", "0.00", "9.00", "", 2, some '.'),
-      (false, false, false, false, false, "", "1.00", "2.00", "", 2, some '.'),
-      (false, false, false, false, false, "", "", "", "", 2, some '.'),
-      (false, false, false, false, false, "", "1 234,500", "", "", 3, some ','),
-      (false, false, false, false, false, "", "", "1'234,500", "", 3, some ','),
-      (false, false, false, false, true,  "", "1 234,500", "", "", 3, some ',') ]
-  let curatedRows := cases.map fun (ha, dir, card, on, turn, ac, oc, ic, dw, d, dm) =>
-    let res := statementAmount ha dir card on turn ac.toList oc.toList ic.toList dw d dm
-    s!"4\t{b01 ha}\t{b01 dir}\t{b01 card}\t{b01 on}\t{b01 turn}\t{esc ac}\t{esc oc}\t{esc ic}\t{esc dw}\t{d}\t{optCharStr dm}\t{optIntFields res}"
+      (false, false, false, false, false, false, "", "45.10", "", "", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "", "9.00", "", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "-5.00", "", "", "", 2, some '.'),
+      (false, false, false, true, false, false, "", "-45.10", "0.00", "", "", 2, some '.'),
+      (false, false, false, true, false, false, "", "0.00", "9.00", "", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "1.00", "2.00", "", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "", "", "", "", 2, some '.'),
+      (false, false, false, false, false, false, "", "1 234,500", "", "", "", 3, some ','),
+      (false, false, false, false, false, false, "", "", "1'234,500", "", "", 3, some ','),
+      (false, false, false, false, false, true, "", "1 234,500", "", "", "", 3, some ',') ]
+  let curatedRows := cases.map fun (ha, dir, card, on, inn, turn, ac, oc, ic, fc, dw, d, dm) =>
+    let res := statementAmount ha dir card on inn turn ac.toList oc.toList ic.toList fc.toList dw d dm
+    s!"4\t{b01 ha}\t{b01 dir}\t{b01 card}\t{b01 on}\t{b01 inn}\t{b01 turn}\t{esc ac}\t{esc oc}\t{esc ic}\t{esc fc}\t{esc dw}\t{d}\t{optCharStr dm}\t{optIntFields res}"
   let randRows := (randoms 1604 80).map fun s =>
     let d := match s % 3 with | 0 => 0 | 1 => 2 | _ => 3
     let mag : Int := Int.ofNat (draw (next s) 46 + 1)
@@ -248,6 +262,8 @@ def kind4Rows : List String :=
     let dir := ha && (s / 11) % 2 == 0
     let card := (s / 13) % 2 == 0
     let on := !ha && (s / 17) % 2 == 0
+    let inn := !ha && (s / 29) % 2 == 0
+    let fc := if (s / 31) % 3 == 0 then (if dm == some ',' then "1,5" else "1.5") else ""
     let turn := (s / 19) % 2 == 0
     let (ac, oc, ic, dw) :=
       if ha then
@@ -255,9 +271,9 @@ def kind4Rows : List String :=
         else (if (s / 23) % 2 == 0 then "\u2212\u2060" ++ cell else cell, "", "", "")
       else
         if (s / 23) % 2 == 0 then ("", if on then "-" ++ cell else cell, "", "")
-        else ("", "", cell, "")
-    let res := statementAmount ha dir card on turn ac.toList oc.toList ic.toList dw d dm
-    s!"4\t{b01 ha}\t{b01 dir}\t{b01 card}\t{b01 on}\t{b01 turn}\t{esc ac}\t{esc oc}\t{esc ic}\t{esc dw}\t{d}\t{optCharStr dm}\t{optIntFields res}"
+        else ("", "", if inn then "-" ++ cell else cell, "")
+    let res := statementAmount ha dir card on inn turn ac.toList oc.toList ic.toList fc.toList dw d dm
+    s!"4\t{b01 ha}\t{b01 dir}\t{b01 card}\t{b01 on}\t{b01 inn}\t{b01 turn}\t{esc ac}\t{esc oc}\t{esc ic}\t{esc fc}\t{esc dw}\t{d}\t{optCharStr dm}\t{optIntFields res}"
   curatedRows ++ randRows
 
 /-! ### Kind 5: webui/design readAmount / writeAmount -/

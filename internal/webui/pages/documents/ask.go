@@ -20,7 +20,16 @@ import (
 // settled is a line that has its answer, with the way to take that back.
 func (r *review) settled(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
 	o := design.RecordOpts{Sections: []design.Section{lineRows(now, line), inFile(line)}, Answer: rx.Const([]design.Sentence{design.Say("web.documents.settled." + string(line.State))})}
-	if now.CanEdit {
+	calledOff := line.State == documents.StateLeft && line.CalledOff != ""
+	if calledOff {
+		o.Answer = rx.Const([]design.Sentence{design.Say("web.documents.settled.calledOff", design.Word("word", line.CalledOff))})
+	}
+	switch {
+	case now.CanEdit && calledOff:
+		o.Actions = []widgets.Action{{ID: "anyway", Label: kit.Msg("web.documents.do.anyway"), OnClick: func() {
+			r.decide(ctx, documents.Decision{Kind: documents.Separate}, close, line.ID)
+		}}}
+	case now.CanEdit:
 		o.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.documents.do.ask"), OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, close, line.ID)
 		}}}

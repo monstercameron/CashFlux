@@ -48,6 +48,8 @@ type Source struct {
 	// Spreadsheet says that days may be written as the number of a day, and From1904 that such numbers
 	// count from January 1, 1904.
 	Spreadsheet, From1904 bool
+	// Start and End are the balances that a printed statement says it begins and ends with, or empty.
+	Start, End string
 	// Whole says that the statement is in a currency without cents for this household, so
 	// printed lines without columns may end in whole-number amounts.
 	Whole bool
@@ -68,6 +70,8 @@ type SourceLine struct {
 	Number int
 	Raw    string
 	Cells  []string
+	// Section is the heading above a line of a printed statement, when that says the direction of the line.
+	Section string
 }
 
 // Open splits a file into lines. It recognizes OFX and QFX, tables of text with commas, semicolons,

@@ -71,7 +71,7 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 	for i := range c.verdicts {
 		v := &c.verdicts[i]
 		done := &outcome{
-			State: v.state,
+			State: v.state, CalledOff: v.said.CalledOff,
 			Outcome: importtrail.Outcome{
 				Key: v.key, BankID: v.said.BankID, Day: v.said.Day, Text: v.said.Text, Currency: v.said.Currency, TransactionID: v.id, File: v.unedited(),
 			},

@@ -2,7 +2,10 @@
 
 package statement
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Layout says which column holds what. A column that is not there is -1.
 type Layout struct {
@@ -11,69 +14,48 @@ type Layout struct {
 	Direction int
 	// Currency, Category and Account hold what the file says about each line.
 	Currency, Category, Account int
+	// State says what became of a payment, and Fee what it cost beside its amount. They are always found by
+	// their names and never kept with the columns that a person chose: Beside adds them.
+	State int `json:"-"`
+	Fee   int `json:"-"`
 }
 
 // NoLayout is a layout without any column.
 func NoLayout() Layout {
-	return Layout{Day: -1, Text: -1, Amount: -1, Out: -1, In: -1, Balance: -1, Direction: -1, Currency: -1, Category: -1, Account: -1}
+	return Layout{Day: -1, Text: -1, Amount: -1, Out: -1, In: -1, Balance: -1, Direction: -1, Currency: -1, Category: -1, Account: -1, State: -1, Fee: -1}
 }
 
 // Usable reports whether lines can be read with it.
 func (l Layout) Usable() bool { return l.Day >= 0 && (l.Amount >= 0 || l.Out >= 0 || l.In >= 0) }
 
-// textColumns are names for what a payment is about, best first. A reference is a number that only
-// helps when there is nothing else.
-var textColumns = []string{
-	"description", "original description", "payee", "merchant", "narrative", "buchungstext", "verwendungszweck", "omschrijving",
-	"libelle", "concepto", "motif", "details", "name", "memo", "transaction", "reference",
+// Beside returns the layout with the columns for the state and the fee that a header names, unless they are used
+// for something else.
+func (l Layout) Beside(header []string) Layout {
+	named := LayoutOf(header)
+	used := []int{l.Day, l.Text, l.Amount, l.Out, l.In, l.Balance, l.Direction, l.Currency, l.Category, l.Account}
+	if l.State = named.State; slices.Contains(used, l.State) {
+		l.State = -1
+	}
+	if l.Fee = named.Fee; slices.Contains(used, l.Fee) {
+		l.Fee = -1
+	}
+	return l
 }
 
-// LayoutOf finds the columns by their names.
+// LayoutOf finds the columns by their names. Of two for the same thing the first one counts.
 func LayoutOf(header []string) Layout {
-	l := NoLayout()
-	take := func(column *int, i int) {
-		if *column < 0 {
-			*column = i
-		}
+	l, both := NoLayout(), -1 // both is a column for debit and credit together
+	columns := map[string]*int{
+		"both": &both, "direction": &l.Direction, "state": &l.State, "fee": &l.Fee, "account": &l.Account, "currency": &l.Currency,
+		"category": &l.Category, "date": &l.Day, "amount": &l.Amount, "debit": &l.Out, "credit": &l.In, "balance": &l.Balance,
 	}
-	best, both := len(textColumns), -1 // both is a column for debit and credit together
+	best := len(textColumns)
 	for i, raw := range header {
 		name := normalizeHeader(raw)
-		switch name {
-		case "buchungstag", "wertstellung", "day", "boekdatum":
-			take(&l.Day, i)
-			continue
-		case "account", "account name", "account number", "account id":
-			take(&l.Account, i)
-			continue
-		case "currency", "currency code", "ccy", "wahrung", "devise":
-			take(&l.Currency, i)
-			continue
-		case "category", "kategorie", "categorie":
-			take(&l.Category, i)
-			continue
-		case "type", "transaction type", "txn type", "direction", "dr cr", "cr dr", "credit debit indicator", "debit credit indicator", "af bij":
-			take(&l.Direction, i)
-			continue
-		case "debit credit", "credit debit":
-			take(&both, i)
-			continue
-		}
-		switch headerRole(name) {
-		case "date":
-			take(&l.Day, i)
-			continue
-		case "amount":
-			take(&l.Amount, i)
-			continue
-		case "debit":
-			take(&l.Out, i)
-			continue
-		case "credit":
-			take(&l.In, i)
-			continue
-		case "balance":
-			take(&l.Balance, i)
+		if column := columns[columnRole(name)]; column != nil {
+			if *column < 0 {
+				*column = i
+			}
 			continue
 		}
 		for rank, term := range textColumns[:best] {

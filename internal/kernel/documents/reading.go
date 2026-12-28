@@ -318,7 +318,7 @@ func byAccount(base head, source statement.Source) []*imported {
 		if part != "" {
 			raw = strings.Replace(raw, part, called(part), 1)
 		}
-		in.lines = append(in.lines, line{ID: strconv.Itoa(l.Number), Number: l.Number, Raw: raw})
+		in.lines = append(in.lines, line{ID: strconv.Itoa(l.Number), Number: l.Number, Raw: raw, Section: l.Section})
 		if cut {
 			in.CutLine = l.Number
 		}
@@ -330,6 +330,9 @@ func byAccount(base head, source statement.Source) []*imported {
 		out[i].Cut = source.CutOff && (i == len(order)-1 || changes >= len(order))
 	}
 	out[0].Omitted = named(source.Omitted)
+	if len(out) == 1 && source.Start+source.End != "" {
+		out[0].StartRaw, out[0].EndRaw, out[0].Printed = source.Start, source.End, true
+	}
 	return out
 }
 

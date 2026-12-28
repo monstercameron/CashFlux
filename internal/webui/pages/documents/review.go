@@ -225,6 +225,11 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	default:
 		out.Answer = []design.Sentence{design.SayCount("web.documents.review.new", now.Counts.New, file, design.Word("account", now.Account))}
 	}
+	if now.Kind == documents.Statement && now.Counts.New > 0 {
+		// A file that was read the wrong way round shows here, before anything is added.
+		out.Answer = append(out.Answer, design.Say("web.documents.review.flows",
+			design.Figure("in", design.AmountText(now.Sums.In), design.Plain), design.Figure("out", design.AmountText(now.Sums.Out), design.Plain)))
+	}
 	if now.Counts.Here > 0 && now.Counts.New > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.here", now.Counts.Here))
 	}

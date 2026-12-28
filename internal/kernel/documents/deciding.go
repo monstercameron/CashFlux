@@ -39,8 +39,10 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 		if err != nil {
 			return err
 		}
-		at := slices.IndexFunc(c.questions, func(q Question) bool { return q.Kind == question })
-		if at < 0 || !slices.ContainsFunc(c.questions[at].Options, func(o Choice) bool { return o.ID == choice }) {
+		at := slices.IndexFunc(c.questions, func(q Question) bool {
+			return q.Kind == question && slices.ContainsFunc(q.Options, func(o Choice) bool { return o.ID == choice })
+		})
+		if at < 0 {
 			return refuse(string(question), ProblemChoice)
 		}
 		switch question {
@@ -51,6 +53,9 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 			return in.readAs(tx, choice == Yes, cmp.Or(c.account.Currency, in.Currency, c.world.base), c.world.units)
 		case QuestionSums:
 			choice = strconv.FormatInt(c.miss(in), 10)
+		case QuestionWord:
+			means, word, _ := strings.Cut(choice, ":")
+			question, choice = question+QuestionKind(":"+word), means
 		}
 		if in.Answers == nil {
 			in.Answers = map[QuestionKind]string{}

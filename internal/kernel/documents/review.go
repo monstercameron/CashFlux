@@ -222,7 +222,7 @@ func (c compared) columns() []FileColumn {
 func (c compared) line(v verdict) Line {
 	out := Line{
 		ID: v.line.ID, Number: v.line.Number, Raw: v.line.Raw, Day: v.said.Day, Text: v.said.Text, State: v.state, Doubt: v.doubt,
-		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID,
+		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID, CalledOff: v.said.CalledOff,
 	}
 	if v.said.HasAmount {
 		amount := money.New(v.said.Amount, cmp.Or(v.bought.Currency, c.said.code))
@@ -327,7 +327,7 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		if done == nil {
 			continue
 		}
-		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID}
+		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID, CalledOff: done.CalledOff}
 		if done.Amount != nil {
 			amount := money.New(*done.Amount, in.currencyOf(done, account))
 			shown.Amount = &amount

@@ -33,6 +33,8 @@ func (in *imported) trace() importtrail.File {
 		}
 		kept := importtrail.Line{Says: done.Says()}
 		switch {
+		case done.State == StateLeft && done.CalledOff != "":
+			continue // It never happened, so the same amount in the next file is another payment.
 		case done.State == StateLeft:
 			kept.Left = in.live()
 		case done.Stands(in.live(), done.State == StateNew):

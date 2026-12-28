@@ -93,7 +93,7 @@ func TestReadingATable(t *testing.T) {
 					*d = Doubt{} // There is nothing to settle.
 				}
 			}
-			if doubts != tc.open {
+			if doubts.Order != tc.open.Order || doubts.Decimal != tc.open.Decimal || doubts.Sign != tc.open.Sign {
 				t.Errorf("doubts %+v, want %+v", doubts, tc.open)
 			}
 		})

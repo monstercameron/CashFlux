@@ -73,19 +73,17 @@ func checkStatementAmountRow(t *testing.T, line int, f []string) {
 	hasAmt := f[1] == "1"
 	dir := f[2] == "1"
 	card := f[3] == "1"
-	outNeg := f[4] == "1"
-	turned := f[5] == "1"
-	amtCell := unescapeReadVector(f[6])
-	outCell := unescapeReadVector(f[7])
-	inCell := unescapeReadVector(f[8])
-	dirWord := unescapeReadVector(f[9])
-	dec, err := strconv.Atoi(f[10])
+	outNeg, inNeg := f[4] == "1", f[5] == "1"
+	turned := f[6] == "1"
+	amtCell, outCell, inCell := unescapeReadVector(f[7]), unescapeReadVector(f[8]), unescapeReadVector(f[9])
+	feeCell, dirWord := unescapeReadVector(f[10]), unescapeReadVector(f[11])
+	dec, err := strconv.Atoi(f[12])
 	if err != nil {
 		t.Fatalf("line %d: %v", line, err)
 	}
-	decMark := firstRune(f[11])
-	wantOK := f[12] == "1"
-	wantVal, err := strconv.ParseInt(f[13], 10, 64)
+	decMark := firstRune(f[13])
+	wantOK := f[14] == "1"
+	wantVal, err := strconv.ParseInt(f[15], 10, 64)
 	if err != nil {
 		t.Fatalf("line %d: %v", line, err)
 	}
@@ -99,15 +97,26 @@ func checkStatementAmountRow(t *testing.T, line int, f []string) {
 		layout.Out = 1
 		layout.In = 2
 	}
-	r := reader{
-		Reading:     Reading{Layout: layout, Decimal: decMark, Turned: turned, Card: card},
-		decimals:    dec,
-		directed:    dir,
-		outNegative: outNeg,
+	layout.Fee = 4
+	r := reader{Reading: Reading{Layout: layout, Decimal: decMark, Card: card}, decimals: dec}
+	w := ways{sign: 1, byWord: dir, outMinus: outNeg, inMinus: inNeg}
+	if turned && hasAmt {
+		w.sign = -1
 	}
-	got, ok := r.amount([]string{amtCell, outCell, inCell, dirWord})
+	e := r.entry(SourceLine{Cells: []string{amtCell, outCell, inCell, dirWord, feeCell}})
+	if e.readable && dir && e.way == 0 {
+		// A word that nobody knows moves nothing in the model, and is asked about in Go.
+		if _, known := r.effect(e, w); known {
+			t.Fatalf("line %d: %q has a direction", line, dirWord)
+		}
+		return
+	}
+	got, ok := int64(0), false
+	if e.readable {
+		got, ok = r.effect(e, w)
+	}
 	if ok != wantOK || (wantOK && got != wantVal) {
-		t.Fatalf("line %d: reader.amount(%q,%q,%q,%q) = %d, %v; want %d, %v",
-			line, amtCell, outCell, inCell, dirWord, got, ok, wantVal, wantOK)
+		t.Fatalf("line %d: the effect of %q,%q,%q,%q with a fee of %q is %d, %v; want %d, %v",
+			line, amtCell, outCell, inCell, dirWord, feeCell, got, ok, wantVal, wantOK)
 	}
 }

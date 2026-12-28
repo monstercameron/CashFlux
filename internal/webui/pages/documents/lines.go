@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -91,7 +92,8 @@ func (r *review) bulk(ctx context.Context) []design.BulkAction {
 	}
 }
 
-// rest lists what was there already and what was left out, folded until somebody wants to see it.
+// rest lists what was there already and what was left out. It is folded until somebody wants to see it, unless
+// the bank called something off.
 func (r *review) rest(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { lines := r.now(t).Lines; return len(lines.Here)+len(lines.Left) > 0 }, func(ctx context.Context) h.Node {
 		return h.Div(h.Ref(r.places["rest"]), design.Rows(ctx, design.RowsOpts{
@@ -113,7 +115,9 @@ func (r *review) rest(context.Context) h.Node {
 					}
 					group := r.group(ctx, now, part.id, part.lines, r.shown.Get(t))
 					folded, chosen := r.folded.Get(t)[part.id]
-					group.Folded = folded || !chosen
+					// What the bank itself called off is no choice of a person, so it is shown with the reason.
+					unseen := slices.ContainsFunc(part.lines, func(l documents.Line) bool { return l.State == documents.StateLeft && l.CalledOff != "" })
+					group.Folded = folded || !chosen && !unseen
 					out = append(out, group)
 				}
 				return out
@@ -142,6 +146,11 @@ func (r *review) lineRow(ctx context.Context, now documents.Review, line documen
 	out := lineRow(ctx, line, now.Today)
 	out.Href = "?" + lineKey + "=" + url.QueryEscape(line.ID)
 	switch {
+	case line.State == documents.StateLeft && line.CalledOff != "" && now.CanEdit:
+		out.Actions = []widgets.Action{{ID: "anyway", Label: kit.Msg("web.documents.do.anyway"), Variant: kit.Ghost, OnClick: func() {
+			r.decide(ctx, documents.Decision{Kind: documents.Separate}, nil, line.ID)
+		}}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.anyway.of", i18n.Str("name", out.Title))}
 	case line.State == documents.StateLeft && now.CanEdit:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.documents.do.again"), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, nil, line.ID)

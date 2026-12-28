@@ -225,7 +225,13 @@ const (
 	QuestionAccount QuestionKind = "account" // options are accounts
 	QuestionOrder   QuestionKind = "order"   // options are the days Example could be: "2006-01-02"
 	QuestionDecimal QuestionKind = "decimal" // options are the amounts Example could be
-	QuestionSign    QuestionKind = "sign"    // options are "minus" and "plus", the sign of a purchase
+	// QuestionWord is there for each word that says the direction of lines, which is Example, such as "Af". It
+	// is open while neither the app nor the balances of the file explain it. The options begin with "in:",
+	// "out:" and "either:": lines with a word that can be both are asked about one by one.
+	QuestionWord QuestionKind = "word"
+	// QuestionSign is there when nothing else in the file says the direction. The options are "minus" and
+	// "plus", the sign of a purchase.
+	QuestionSign    QuestionKind = "sign"
 	QuestionReceipt QuestionKind = "receipt" // options are "yes" and "no": is this text one receipt
 	// QuestionEnd is there for a file that ends too early, so that payments may be missing. The only
 	// option is "accept". Example is the last whole day before the end as "2006-01-02", empty while no
@@ -349,7 +355,7 @@ const (
 	StateNeed State = "need"
 	StateNew  State = "new"  // it will be booked, or was
 	StateHere State = "here" // it is a transaction that was there before
-	StateLeft State = "left" // a person left it out
+	StateLeft State = "left" // a person left it out, or the bank says that it did not happen: Line.CalledOff
 )
 
 // Doubt is the question a line has.
@@ -376,7 +382,9 @@ const (
 	UnreadableText     Unreadable = "text"
 	UnreadableCurrency Unreadable = "currency" // Line.Currency is not that of the account
 	UnreadableShort    Unreadable = "short"    // it has fewer columns than the others
-	UnreadableStrange  Unreadable = "strange"  // a service read a day that does not fit the statement
+	// UnreadableDirection: the file does not say whether money came or went.
+	UnreadableDirection Unreadable = "direction"
+	UnreadableStrange   Unreadable = "strange" // a service read a day that does not fit the statement
 )
 
 // Line is one line of a file, or one that a person added.
@@ -391,6 +399,9 @@ type Line struct {
 	Text     string
 	Amount   *money.Money
 	Currency string // only for UnreadableCurrency
+	// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
+	// out as left out. Separate adds it all the same.
+	CalledOff string
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
 	// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has

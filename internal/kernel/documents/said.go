@@ -40,7 +40,7 @@ func (in *imported) source(whole bool) statement.Source {
 	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, From1904: in.From1904, Last: in.Last, Whole: whole}
 	for _, l := range in.lines {
 		if l.Number > 0 {
-			s.Lines = append(s.Lines, statement.SourceLine{Number: l.Number, Raw: l.Raw, Cells: s.Cut(l.Raw)})
+			s.Lines = append(s.Lines, statement.SourceLine{Number: l.Number, Raw: l.Raw, Cells: s.Cut(l.Raw), Section: l.Section})
 		}
 	}
 	return s
@@ -70,9 +70,9 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 		out.file = statement.ReadAccount(statementOf, turned, decimals)
 	} else {
 		out.source = in.source(currency.Valid(code) && decimals == 0)
-		out.reading, out.doubts, out.file = in.table(out.source, decimals, turned, known && account.Type == domain.TypeCreditCard)
+		out.reading, out.doubts, out.file = in.table(out.source, decimals, account, known)
 	}
-	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" {
+	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" && !out.doubts.Said {
 		out.doubts.Sign.Example = out.contrary(account, out.file, code, in.Bank || out.reading.Layout.Amount >= 0)
 	}
 	next := 0
@@ -87,7 +87,7 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 			next++
 			read.Raw = l.Raw
 			switch {
-			case read.Flaw != "":
+			case read.Flaw != "" || read.CalledOff != "" && read.Amount == 0:
 			case l.Bad != "":
 				read.Flaw = l.Bad
 			case known && currency.Valid(read.Currency) && read.Currency != account.Currency:
@@ -114,17 +114,16 @@ func (s said) contrary(account domain.Account, lines []statement.Line, code stri
 }
 
 // table reads the lines of a file with columns, as the file and the answers say.
-func (in *imported) table(source statement.Source, decimals int, turned, card bool) (statement.Reading, statement.Doubts, []statement.Line) {
+func (in *imported) table(source statement.Source, decimals int, account domain.Account, known bool) (statement.Reading, statement.Doubts, []statement.Line) {
 	whole := source
 	if in.CutLine > 0 && len(source.Lines) > 1 { // Half a value says nothing about the others.
 		whole.Lines = slices.DeleteFunc(slices.Clone(source.Lines), func(l statement.SourceLine) bool { return l.Number == in.CutLine })
 	}
 	reading, doubts := whole.Settle(decimals)
 	if in.Columns != nil {
-		reading.Layout = *in.Columns
+		reading.Layout = in.Columns.Beside(whole.Header)
 		reading, doubts = whole.Doubts(reading, decimals)
 	}
-	reading.Turned, reading.Card = turned, card
 	// An answer stands as a choice between the two ways the example can be read.
 	if choice := in.Answers[QuestionOrder]; choice != "" {
 		reading.Order, doubts.Order.Settled = statement.DateOrder(choice), true
@@ -132,13 +131,34 @@ func (in *imported) table(source statement.Source, decimals int, turned, card bo
 	if choice := in.Answers[QuestionDecimal]; choice != "" {
 		reading.Decimal, doubts.Decimal.Settled = rune(choice[0]), true
 	}
+	reading.Turned, reading.Answered = in.Answers[QuestionSign] == SignPlus, in.Answers[QuestionSign] != ""
+	if known {
+		reading.Card, reading.Debt = account.Type == domain.TypeCreditCard, account.IsLiability()
+	}
+	if known && in.ReadBy == "" { // What a service took for the wrong sign is asked about, also when the balances show it.
+		read := func(raw string) *int64 { return in.written(raw, account, reading.Decimal, decimals) }
+		reading.Opening, reading.Closing = in.stated(cmp.Or(in.Start, read(in.StartRaw)), account), in.stated(cmp.Or(in.End, read(in.EndRaw)), account)
+	}
+	reading.Words = in.words()
+	reading, doubts = whole.Directions(reading, doubts, decimals)
 	if in.Answers[QuestionSign] != "" {
 		doubts.Sign.Settled = true
 	}
 	if in.ReadBy != "" {
-		doubts.Sign = statement.Doubt{} // It was told which sign to give. What looks contrary is still asked.
+		doubts.Sign, doubts.Said, doubts.Words = statement.Doubt{}, false, nil // It was told which sign to give. What looks contrary is still asked.
 	}
 	return reading, doubts, source.Read(reading, decimals)
+}
+
+// words are the meanings that a person gave to words in the column of directions.
+func (in *imported) words() map[string]statement.Meaning {
+	out := map[string]statement.Meaning{}
+	for kind, choice := range in.Answers {
+		if word, ok := strings.CutPrefix(string(kind), string(QuestionWord)+":"); ok {
+			out[word] = statement.Meaning(choice)
+		}
+	}
+	return out
 }
 
 // keys names every line so that the same line of another file gets the same name: by the account, the
@@ -159,6 +179,7 @@ func (in *imported) keys(s said) []string {
 		default:
 			read := s.file[next]
 			next++
+			read.Amount += read.Fee // An earlier version left the fee out, and its lines are the same ones.
 			switch {
 			case read.Flaw != "" && read.Flaw != statement.NoText:
 				parts = append(parts, "raw", words(l.Raw))
@@ -166,6 +187,9 @@ func (in *imported) keys(s said) []string {
 				parts = append(parts, "id", read.BankID, day(read.Day), strconv.FormatInt(read.Amount, 10))
 			default:
 				parts = append(parts, "line", day(read.Day), strconv.FormatInt(read.Amount, 10), words(read.Text))
+			}
+			if read.CalledOff != "" { // A card is declined, and the same payment goes through a minute later.
+				parts = append(parts, "called off")
 			}
 		}
 		key := strings.Join(parts, "\x1f")
@@ -235,6 +259,7 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 		}
 		out = append(out, q)
 	}
+	out = append(out, s.wordQuestions()...)
 	sign := Question{Kind: QuestionSign, Example: s.doubts.Sign.Example, Options: []Choice{{ID: SignMinus}, {ID: SignPlus}}, Open: s.doubts.Sign.Open()}
 	if !sign.Open {
 		sign.Chosen = SignMinus
@@ -242,8 +267,9 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 			sign.Chosen = SignPlus
 		}
 	}
-	// A service is told which sign to give, so there is nothing to show unless the lines look contrary.
-	if in.ReadBy == "" || sign.Example != "" || in.Answers[QuestionSign] != "" {
+	// A service is told which sign to give, so there is nothing to show unless the lines look contrary. Where the
+	// file says the direction itself, both answers would contradict it.
+	if !s.doubts.Said && (in.ReadBy == "" || sign.Example != "" || in.Answers[QuestionSign] != "") {
 		out = append(out, sign)
 	}
 	if in.Text != "" {
@@ -251,6 +277,23 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 	}
 	if in.Cut {
 		out = append(out, in.end(s))
+	}
+	return out
+}
+
+// wordQuestions asks what each word stands for that says the direction of lines. One that the app knows, or that
+// the balances of the file explain, is not open, and a person can still say otherwise.
+func (s said) wordQuestions() []Question {
+	var out []Question
+	for _, word := range s.doubts.Words {
+		q := Question{Kind: QuestionWord, Example: word.Text, Open: word.Means == ""}
+		for _, means := range []statement.Meaning{statement.MeansIn, statement.MeansOut, statement.MeansEither} {
+			q.Options = append(q.Options, Choice{ID: string(means) + ":" + statement.WordKey(word.Text)})
+			if means == word.Means {
+				q.Chosen = q.Options[len(q.Options)-1].ID
+			}
+		}
+		out = append(out, q)
 	}
 	return out
 }

@@ -87,6 +87,7 @@ const QuestionOrder
 const QuestionReceipt
 const QuestionSign
 const QuestionSums
+const QuestionWord
 const Receipt
 const Receipts
 const Same
@@ -104,6 +105,7 @@ const Unknown
 const UnreadableAmount
 const UnreadableCurrency
 const UnreadableDay
+const UnreadableDirection
 const UnreadableShort
 const UnreadableStrange
 const UnreadableText
@@ -283,6 +285,9 @@ Daytime.Time
 Textstring
 Amount*money.Money
 Currencystring// only for UnreadableCurrency
+// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
+// out as left out. Separate adds it all the same.
+CalledOffstring
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
 // ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has

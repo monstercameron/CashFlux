@@ -80,7 +80,7 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 	chosen := rx.New(question.Chosen)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		for _, newest := range r.now(t).Questions {
-			if newest.Kind == question.Kind {
+			if newest.Kind == question.Kind && (question.Kind != documents.QuestionWord || newest.Example == question.Example) {
 				chosen.Set(newest.Chosen)
 			}
 		}
@@ -92,6 +92,9 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 		}, nil)
 	}
 	common := kit.Common{ID: "question-" + string(question.Kind), Disabled: rx.Const(!now.CanEdit)}
+	if question.Kind == documents.QuestionWord { // There is one for each word.
+		common.ID += "-" + strconv.Itoa(slices.IndexFunc(now.Questions, func(q documents.Question) bool { return q.Kind == question.Kind && q.Example == question.Example }))
+	}
 	if question.Kind == documents.QuestionAccount {
 		return kit.Select(ctx, kit.SelectOpts{Common: common, Label: label, Value: chosen, Placeholder: kit.Msg("web.documents.read.choose"), Options: choices(question.Options), OnChange: answer})
 	}
@@ -194,6 +197,9 @@ func optionText(ctx context.Context, kind documents.QuestionKind, option documen
 		}
 	case documents.QuestionSign, documents.QuestionReceipt:
 		return kit.Msg("web.documents.read.is." + option.ID)
+	case documents.QuestionWord:
+		means, _, _ := strings.Cut(option.ID, ":")
+		return kit.Msg("web.documents.read.word." + means)
 	}
 	return kit.Lit(option.Name)
 }

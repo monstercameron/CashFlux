@@ -102,6 +102,7 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	if err := c.recognize(); err != nil {
 		return nil, err
 	}
+	c.calledOff()
 	c.from, c.until = c.span()
 	c.format = in.format()
 	c.unreadable()
@@ -150,6 +151,16 @@ func (c *court) recognize() error {
 		}
 	}
 	return nil
+}
+
+// calledOff leaves out what the bank itself says did not happen, such as a declined payment, unless a person
+// says that it did.
+func (c *court) calledOff() {
+	for v := range c.open {
+		if v.said.CalledOff != "" && v.answer == nil && v.line.Edit == nil {
+			v.state, v.doubt = StateLeft, ""
+		}
+	}
 }
 
 // unreadable asks about the lines that cannot be read, unless a person dealt with them before.

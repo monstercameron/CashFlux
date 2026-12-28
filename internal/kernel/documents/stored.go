@@ -128,6 +128,8 @@ type line struct {
 	Number int              `json:"n,omitempty"`
 	Raw    string           `json:"raw,omitempty"`
 	Bank   *ofx.Transaction `json:"bank,omitempty"`
+	// Section is the heading above the line in a printed statement, when it says the direction of the line.
+	Section string `json:"section,omitempty"`
 	// Purchase is what a line of a receipt or a list of orders stands for. Bad says why there is none.
 	Purchase *purchase      `json:"purchase,omitempty"`
 	Bad      statement.Flaw `json:"bad,omitempty"`
@@ -168,6 +170,8 @@ type outcome struct {
 	// Outcome says which line it is and which transaction it became.
 	importtrail.Outcome
 	Balance *int64 `json:"balance,omitempty"`
+	// CalledOff is the word of the bank for a payment that did not happen.
+	CalledOff string `json:"calledOff,omitempty"`
 
 	// Booked are the transactions this import added for it, and Print what they said then.
 	Booked []string          `json:"booked,omitempty"`

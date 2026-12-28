@@ -5,6 +5,7 @@ package statement
 import (
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -78,33 +79,80 @@ func listed(raw string, whole bool) []string {
 	return []string{parts[1], strings.TrimSpace(parts[2]), "", ""}
 }
 
+// onlyDays reports whether a line of a printed statement holds nothing but days, such as the period, or a
+// word with a number that looks like a day, such as "Page 1 of 3". Neither is a payment.
+func onlyDays(raw string, cells []string) bool {
+	if cells[0] == "" || cells[2] != "" {
+		return false
+	}
+	if !isDay(cells[0]) && !yearless(cells[0]) {
+		return true
+	}
+	rest := regexpDays.ReplaceAllString(" "+raw+" ", " ")
+	return strings.Trim(strings.NewReplacer(" to ", " ", " through ", " ", " until ", " ", " bis ", " ", " t/m ", " ", " au ", " ", " al ", " ").Replace(strings.ToLower(rest)), " \t-\u2013\u2014.,:") == ""
+}
+
+var regexpDays = regexp.MustCompile(printedDay + `|\b(?:19|20)\d{2}\b`)
+
+// yearless reports whether a text is a day without its year.
+func yearless(text string) bool {
+	o := dayOptions{last: time.Date(2000, 12, 31, 0, 0, 0, 0, time.UTC)}
+	_, monthFirst := readDay(text, MonthDay, o)
+	_, dayFirst := readDay(text, DayMonth, o)
+	return monthFirst == nil || dayFirst == nil
+}
+
 // listing reads a text without columns: the lines that begin with a day. Everything else on a printed
-// statement is headings, addresses and sums; what ends with an amount is noted as left out, since some
-// banks print the day of several payments only once. When no more of those lines have an amount than have
-// none, the text was not kept in lines, and it is refused.
+// statement is headings, addresses and sums. A heading can say the direction of the lines below it, and the
+// first and the last balance are kept to check them; what else ends with an amount is noted as left out,
+// since some banks print the day of several payments only once. When no more of those lines have an amount
+// than have none, the text was not kept in lines, and it is refused.
 func listing(lines []textLine, whole bool) (Source, error) {
 	s := Source{Whole: whole}
 	priced := 0
+	section := ""
+	var start, end statedOnce
 	for _, line := range lines {
 		for _, day := range fullDay.FindAllString(line.text, -1) {
 			if t, err := readDay(day, MonthDay, dayOptions{}); err == nil && t.After(s.Last) {
 				s.Last = t
 			}
 		}
+		if amount, first, last := stated(line.text); first || last {
+			if first {
+				start.add(amount)
+			} else {
+				end.add(amount)
+			}
+			section = ""
+			s.omit(OmittedUndated, strings.Join(strings.Fields(line.text), " "))
+			continue
+		}
 		cells := listed(line.text, whole)
 		if cells[0] == "" {
-			if endsWithAmount.MatchString(" "+line.text) || whole && endsMarked(line.text) {
+			priced := endsWithAmount.MatchString(" "+line.text) || whole && endsMarked(line.text)
+			if priced {
 				s.omit(OmittedUndated, strings.Join(strings.Fields(line.text), " "))
 			}
+			// A heading with an amount is a line of a summary.
+			if found, ends := sectionOf(line.text); ends || priced {
+				section = ""
+			} else if found != "" {
+				section = found
+			}
+			continue
+		}
+		if onlyDays(line.text, cells) {
 			continue
 		}
 		if cells[2] != "" {
 			priced++
 		}
-		s.Lines = append(s.Lines, SourceLine{Number: line.number, Raw: line.text, Cells: cells})
+		s.Lines = append(s.Lines, SourceLine{Number: line.number, Raw: line.text, Cells: cells, Section: section})
 	}
 	if priced*2 <= len(s.Lines) {
 		return Source{}, ErrKind
 	}
+	s.Start, s.End = start.value(), end.value()
 	return s, nil
 }

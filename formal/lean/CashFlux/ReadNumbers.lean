@@ -5,7 +5,7 @@ Reading and writing amounts across CashFlux:
 - `money`: FormatMinorChecked, Group, FormatAccountingChecked, ParseMinor (internal/money/format.go)
 - `amountmath`: Read, Unsigned, Plain, decimalMark, ungroup (internal/amountmath/written.go)
 - `ofx`: ParseAmount (internal/ofx/ofx.go)
-- `statement`: reader.amount, reader.outAndIn, reader.value (internal/statement/lines.go)
+- `statement`: reader.effect, reader.outAndIn, reader.fee, reader.value (internal/statement/direction.go, lines.go)
 - `webui/design`: readDecimal, readTerm, readAmount, writeAmount (internal/webui/design/numbers.go)
 - `quantity`: Parse, Nearest, Decimal.String, Decimal.Minor (internal/quantity/quantity.go)
 - `currency`: ParseQuote (internal/currency/quote.go)
@@ -2341,7 +2341,7 @@ def ofxParseAmountChars (cs : List Char) (decimals : Nat) : Option Int :=
 def ofxParseAmount (s : String) (decimals : Nat) : Option Int :=
   ofxParseAmountChars s.toList decimals
 
-/-! ### 4. `statement`: reader.amount, reader.outAndIn, reader.value -/
+/-! ### 4. `statement`: reader.effect, reader.outAndIn, reader.fee, reader.value -/
 
 /-- Exact mirror of `statement.reader.value` (non-spreadsheet, `internal/statement/lines.go:288`).
 Rejects `MinInt64` so that negation (`direction`, `outAndIn`, `Turned`) can never overflow. -/
@@ -2360,19 +2360,37 @@ private def normalizeDirWord (cs : List Char) : List Char :=
       else c :: collapse false rest
   trimSpaceChars (collapse true low)
 
-/-- Exact mirror of `statement.direction` + `amountmath.DirectionOf` (`lines.go:191`). -/
+/-- Exact mirror of `statement.Reading.direction` without the meanings a person gave, with
+`amountmath.DirectionOf`. Words with accents are folded in Go before that, which the model leaves out. -/
 def statementDirectionChars (word : List Char) (card : Bool) : Int :=
-  let norm := normalizeDirWord word
+  let norm := if word == ['-'] then word else (dropWhileRight (· == '.') (normalizeDirWord word))
   let norm' :=
     if norm == "payment".toList then
       (if card then "credit".toList else "debit".toList)
     else norm
   let outWords :=
-    ["debit", "dr", "db", "dbit", "d", "out", "money out", "outflow",
-     "withdrawal", "expense", "charge", "purchase", "sale", "fee"].map String.toList
+    ["debit", "debits", "dr", "db", "dbit", "d", "rc", "out", "money out", "paid out", "outflow", "outgoing",
+     "withdrawal", "expense", "charge", "purchase", "sale", "fee", "spent", "-",
+     "af", "afschrijving", "debet", "uitgaand",
+     "soll", "s", "lastschrift", "belastung", "abbuchung", "auszahlung", "ausgang", "ausgabe", "abgang",
+     "debiteur", "sortie", "retrait", "depense",
+     "debito", "cargo", "debe", "gasto", "egreso", "retiro", "salida", "adeudo",
+     "addebito", "dare", "uscita", "prelievo",
+     "saida", "levantamento", "saque", "despesa",
+     "uttag", "utgift", "ut", "haevet", "udgift", "ud", "uttak", "belastet",
+     "otto", "veloitus", "obciazenie", "wydatek", "wyplata", "wychodzace",
+     "vydaj", "odchozi", "odchozi platba", "terheles", "borc"].map String.toList
   let inWords :=
-    ["credit", "cr", "crdt", "c", "in", "money in", "inflow",
-     "deposit", "refund", "return", "income"].map String.toList
+    ["credit", "credits", "kredit", "k", "cr", "crdt", "c", "rd", "in", "money in", "paid in", "inflow", "incoming",
+     "deposit", "refund", "return", "income", "received", "+",
+     "bij", "bijschrijving", "inkomend",
+     "haben", "h", "gutschrift", "einzahlung", "eingang", "einnahme", "zugang",
+     "crediteur", "entree", "depot", "versement", "recette",
+     "credito", "abono", "haber", "ingreso", "deposito", "entrada",
+     "accredito", "avere", "entrata", "versamento", "receita",
+     "insattning", "inkomst", "indsat", "indtaegt", "ind", "innskudd", "inntekt", "inn", "godskrevet",
+     "pano", "hyvitys", "uznanie", "wplyw", "wplata", "przychodzace",
+     "prijem", "prichozi", "prichozi platba", "jovairas", "alacak"].map String.toList
   if outWords.contains norm' then -1
   else if inWords.contains norm' then 1
   else 0
@@ -2382,7 +2400,7 @@ def statementDirection (word : String) (card : Bool) : Int :=
 
 /-- Exact mirror of `statement.reader.outAndIn` (`internal/statement/lines.go:274`). -/
 def statementOutAndIn (outText inText : List Char) (decimals : Nat) (decMark : Option Char)
-    (outNegative : Bool) : Option Int :=
+    (outNegative inNegative : Bool) : Option Int :=
   let outRes := statementReadCell outText decimals decMark
   let inRes := statementReadCell inText decimals decMark
   let outVal := outRes.getD 0
@@ -2391,24 +2409,40 @@ def statementOutAndIn (outText inText : List Char) (decimals : Nat) (decMark : O
       (outRes.isNone && inRes.isNone) || (outVal != 0 && inVal != 0) then
     none
   else if outVal == 0 then
-    some inVal
+    some (if inNegative then -inVal else inVal)
   else if outNegative then
     some outVal
   else
     some (-outVal)
 
-/-- Exact mirror of `statement.reader.amount` (`internal/statement/lines.go:261`). -/
-def statementAmount (hasAmountCol directed card outNegative turned : Bool)
+/-- What a line moves beside its fee: the first part of `statement.reader.effect`
+(`internal/statement/direction.go`). `directed` is a file whose words say the direction. -/
+def statementBase (hasAmountCol directed card outNegative inNegative turned : Bool)
     (amtCell outCell inCell : List Char) (dirWord : String)
     (decimals : Nat) (decMark : Option Char) : Option Int :=
-  let base :=
-    if hasAmountCol then
-      match statementReadCell amtCell decimals decMark with
-      | none => none
-      | some v => some (if directed then v * statementDirection dirWord card else v)
-    else
-      statementOutAndIn outCell inCell decimals decMark outNegative
-  base.map (fun v => if turned then -v else v)
+  if hasAmountCol then
+    match statementReadCell amtCell decimals decMark with
+    | none => none
+    | some v =>
+      let way := if directed then v * statementDirection dirWord card else v
+      some (if turned then -way else way)
+  else
+    statementOutAndIn outCell inCell decimals decMark outNegative inNegative
+
+/-- Exact mirror of `statement.reader.fee`: a blank cell is no fee, and in a column that writes all of them
+with a minus the minus says nothing. -/
+def statementFee (feeCell : List Char) (decimals : Nat) (decMark : Option Char) (feeNegative : Bool) : Option Int :=
+  if feeCell.isEmpty then some 0
+  else (statementReadCell feeCell decimals decMark).map fun fee => if feeNegative then -fee else fee
+
+/-- Exact mirror of `statement.reader.effect`: a fee leaves the account beside the amount. -/
+def statementAmount (hasAmountCol directed card outNegative inNegative turned : Bool)
+    (amtCell outCell inCell feeCell : List Char) (dirWord : String)
+    (decimals : Nat) (decMark : Option Char) : Option Int :=
+  match statementBase hasAmountCol directed card outNegative inNegative turned amtCell outCell inCell dirWord decimals decMark,
+      statementFee feeCell decimals decMark false with
+  | some base, some fee => if fits64 (base - fee) then some (base - fee) else none
+  | _, _ => none
 
 /-- **`statementReadCell` never returns `MinInt64`, so negation never overflows or swaps sign.** -/
 theorem statementReadCell_bounds {cell : List Char} {d : Nat} {decMark : Option Char} {v : Int}
@@ -2435,39 +2469,55 @@ theorem statementReadCell_bounds {cell : List Char} {d : Nat} {decMark : Option 
       simp only [fits64, decide_eq_true_eq, h1, h2] at hfit hne' ⊢
       omega
 
-/-- **Statement `Turned` flag is exact negation.** -/
-theorem statementAmount_turned (hasAmountCol directed card outNegative : Bool)
+/-- **Turning the signs of a statement is exact negation** of what its lines move beside their fees. -/
+theorem statementBase_turned (directed card outNegative inNegative : Bool)
     (amtCell outCell inCell : List Char) (dirWord : String)
     (d : Nat) (decMark : Option Char) :
-    statementAmount hasAmountCol directed card outNegative true amtCell outCell inCell dirWord d decMark =
-    (statementAmount hasAmountCol directed card outNegative false amtCell outCell inCell dirWord d decMark).map (- ·) := by
-  simp [statementAmount]
+    statementBase true directed card outNegative inNegative true amtCell outCell inCell dirWord d decMark =
+    (statementBase true directed card outNegative inNegative false amtCell outCell inCell dirWord d decMark).map (- ·) := by
+  simp only [statementBase, ↓reduceIte]
+  cases statementReadCell amtCell d decMark <;> simp
+
+/-- **A fee is part of what left the account**, whichever way the rest of the line went. -/
+theorem statementAmount_fee {ha dir card on inn turn : Bool} {ac oc ic fc : List Char} {dw : String}
+    {d : Nat} {m : Option Char} {v : Int} (h : statementAmount ha dir card on inn turn ac oc ic fc dw d m = some v) :
+    ∃ base fee, statementBase ha dir card on inn turn ac oc ic dw d m = some base ∧
+      statementFee fc d m false = some fee ∧ v = base - fee := by
+  simp only [statementAmount] at h
+  split at h
+  · rename_i base fee hb hf
+    split at h
+    · injection h with h
+      exact ⟨base, fee, hb, hf, h.symm⟩
+    · contradiction
+  · contradiction
 
 /-- **Two-column statement refuses a row that fills both Out and In with non-zero amounts.** -/
 theorem statementOutAndIn_refuses_both (outText inText : List Char) (d : Nat) (decMark : Option Char)
-    (outNegative : Bool) {vo vi : Int}
+    (outNegative inNegative : Bool) {vo vi : Int}
     (ho : statementReadCell outText d decMark = some vo)
     (hi : statementReadCell inText d decMark = some vi)
     (hvo : vo ≠ 0) (hvi : vi ≠ 0) :
-    statementOutAndIn outText inText d decMark outNegative = none := by
+    statementOutAndIn outText inText d decMark outNegative inNegative = none := by
   simp [statementOutAndIn, ho, hi, hvo, hvi]
+
+private theorem statementReadCell_nil (d : Nat) (decMark : Option Char) : statementReadCell [] d decMark = none := by
+  have hp : plainChars [] d decMark none = none := by
+    simp only [plainChars]
+    split; · rfl
+    · cases decMark <;> simp [decimalMarkChars, lastIndexOf, lastIndexOfGo, splitFirst]
+  simp [statementReadCell, readWrittenChars, unsignedChars, utf8Len, maxAmountBytes,
+    replaceMinusChars, trimSpaceChars, trimChars, dropWhileLeft, dropWhileRight,
+    stripSuffixCaseInsensitive, hp]
 
 /-- **Two-column statement preserves direction: positive debit becomes money out (`< 0`),
 and already-negative debit stays money out (`< 0`).** -/
 theorem statementOutAndIn_debit_out (outText : List Char) (d : Nat) (decMark : Option Char)
-    (outNegative : Bool) {vo : Int}
+    (outNegative inNegative : Bool) {vo : Int}
     (ho : statementReadCell outText d decMark = some vo)
     (hsgn : if outNegative then vo < 0 else 0 < vo) :
-    ∃ v, statementOutAndIn outText [] d decMark outNegative = some v ∧ v < 0 := by
-  have hi : statementReadCell [] d decMark = none := by
-    have hp : plainChars [] d decMark none = none := by
-      simp only [plainChars]
-      split; · rfl
-      · cases decMark <;> simp [decimalMarkChars, lastIndexOf, lastIndexOfGo, splitFirst]
-    simp [statementReadCell, readWrittenChars, unsignedChars, utf8Len, maxAmountBytes,
-      replaceMinusChars, trimSpaceChars, trimChars, dropWhileLeft, dropWhileRight,
-      stripSuffixCaseInsensitive, hp]
-  simp only [statementOutAndIn, ho, hi, Option.isNone_some, Bool.and_false, List.isEmpty_nil,
+    ∃ v, statementOutAndIn outText [] d decMark outNegative inNegative = some v ∧ v < 0 := by
+  simp only [statementOutAndIn, ho, statementReadCell_nil, Option.isNone_some, Bool.and_false, List.isEmpty_nil,
     Bool.not_true, Bool.false_and, Option.getD_some, Option.getD_none, bne_self_eq_false,
     Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   cases outNegative
@@ -2480,9 +2530,28 @@ theorem statementOutAndIn_debit_out (outText : List Char) (d : Nat) (decMark : O
     simp only [hne0, Bool.false_eq_true, ↓reduceIte]
     exact ⟨vo, rfl, hsgn⟩
 
+/-- **The column for money in is money in**, also at a bank that writes everything in it with a minus. -/
+theorem statementOutAndIn_credit_in (inText : List Char) (d : Nat) (decMark : Option Char)
+    (outNegative inNegative : Bool) {vi : Int}
+    (hi : statementReadCell inText d decMark = some vi)
+    (hsgn : if inNegative then vi < 0 else 0 < vi) :
+    ∃ v, statementOutAndIn [] inText d decMark outNegative inNegative = some v ∧ 0 < v := by
+  simp only [statementOutAndIn, hi, statementReadCell_nil, Option.isNone_some, Bool.and_false, List.isEmpty_nil,
+    Bool.not_true, Bool.false_and, Option.getD_some, Option.getD_none, bne_self_eq_false,
+    Bool.or_self, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
+  cases inNegative
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hsgn ⊢
+    exact ⟨vi, rfl, hsgn⟩
+  · simp only [↓reduceIte] at hsgn ⊢
+    exact ⟨-vi, rfl, by omega⟩
+
 /-- **Directed statement signs: `"payment"` is money in on a card and money out on a checking account.** -/
 theorem statementDirection_payment :
     statementDirection "Payment" true = 1 ∧ statementDirection "Payment" false = -1 := by
+  decide
+
+/-- **"Af" and "Bij" of a Dutch bank are money out and money in.** -/
+theorem statementDirection_dutch : statementDirection "Af" false = -1 ∧ statementDirection "Bij" false = 1 := by
   decide
 
 /-! ### 5. `webui/design`: readDecimal, readTerm, readAmount, writeAmount -/

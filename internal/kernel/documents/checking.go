@@ -97,7 +97,13 @@ func (c compared) balances(in *imported) *balances {
 	if in.Kind != Statement {
 		return nil
 	}
-	out := balances{Start: in.stated(cmp.Or(in.Start, c.written(in, in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, c.written(in, in.EndRaw)), c.account)}
+	read := func(raw string) *int64 {
+		if !c.known {
+			return nil
+		}
+		return in.written(raw, c.account, c.said.reading.Decimal, c.world.units.Decimals(c.account.Currency))
+	}
+	out := balances{Start: in.stated(cmp.Or(in.Start, read(in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, read(in.EndRaw)), c.account)}
 	steps, line := running(c.verdicts, c.account.IsLiability())
 	out.Line = line
 	if len(steps) > 0 {
@@ -140,12 +146,19 @@ func (h head) unchecked(account domain.Account) *kernel.Notice {
 	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{h.Currency, account.Currency}}
 }
 
-// written reads a balance as the file writes it. How many decimals it has is known once there is an account.
-func (c compared) written(in *imported, raw string) *int64 {
-	if raw == "" || !c.known || in.foreign(c.account) {
+// written reads a balance as the file writes it. How many decimals it has is known once there is an account. A
+// printed statement writes it like its amounts, and any other file in one way only.
+func (in *imported) written(raw string, account domain.Account, mark rune, decimals int) *int64 {
+	if raw == "" || in.foreign(account) {
 		return nil
 	}
-	minor, err := ofx.ParseAmount(raw, c.world.units.Decimals(c.account.Currency))
+	if !in.Bank && in.ReadBy == "" {
+		if minor, ok := (statement.Source{}).Amount(raw, mark, decimals); ok {
+			return &minor
+		}
+		return nil
+	}
+	minor, err := ofx.ParseAmount(raw, decimals)
 	if err != nil {
 		return nil
 	}

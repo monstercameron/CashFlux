@@ -171,14 +171,7 @@ func MapColumns(header []string) Columns {
 // normalizeHeader folds common Latin accents and punctuation so bank-specific
 // labels can be matched without depending on a locale or external package.
 func normalizeHeader(raw string) string {
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	raw = strings.NewReplacer(
-		"á", "a", "à", "a", "â", "a", "ä", "a", "ã", "a", "å", "a",
-		"é", "e", "è", "e", "ê", "e", "ë", "e",
-		"í", "i", "ì", "i", "î", "i", "ï", "i", "ı", "i",
-		"ó", "o", "ò", "o", "ô", "o", "ö", "o", "õ", "o", "ø", "o", "œ", "oe",
-		"ú", "u", "ù", "u", "û", "u", "ü", "u", "ý", "y", "ÿ", "y", "ç", "c", "ñ", "n", "ß", "ss",
-	).Replace(raw)
+	raw = amountmath.Unaccented(raw)
 	var b strings.Builder
 	space := true
 	for _, r := range raw {

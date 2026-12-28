@@ -144,7 +144,7 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 				m.waits[done.Key] = true
 				m.waiting = append(m.waiting, waiting{importID: h.ID, file: h.File, lineID: l.ID, bought: in.bought(l)})
 			case done.State == StateLeft:
-				if h.live() {
+				if h.live() && done.CalledOff == "" {
 					m.left[done.Key] = true
 				}
 			case !done.Stands(h.live(), done.State == StateNew):
