@@ -42,7 +42,7 @@ const (
 	// movedMonths is with how many months before the change of a balance is compared. It is unusual from
 	// movedTimes of the largest of them on.
 	movedMonths, movedTimes = 3, 3
-	// movedLeast is the change below which nobody looks, in the smallest unit.
+	// movedLeast is the change below which nobody looks, by its worth in the smallest unit of the main currency.
 	movedLeast = 100_00
 )
 
@@ -262,7 +262,7 @@ func (b *books) largeWith(get func() (smartengine.Input, error)) ([]Finding, err
 	since := b.Today.AddDate(0, 0, -recentDays)
 	findings, unmeasured := smartengine.DetectRecentUnusualFindings(in, since)
 	if unmeasured {
-		b.unmeasured = []string{unusual.LimitCurrency}
+		b.unmeasured = append(b.unmeasured, unusual.LimitCurrency)
 	}
 	for _, f := range findings {
 		t, ok := b.Payment(f.TxnID)
@@ -397,7 +397,17 @@ func (b *books) moved() ([]Finding, error) {
 		if err != nil {
 			return nil, err
 		}
-		if now < movedLeast || usual == 0 || now/movedTimes < usual {
+		if now == 0 || usual == 0 || now/movedTimes < usual {
+			continue
+		}
+		worth, err := b.Value(money.New(now, account.Currency))
+		switch {
+		case err != nil:
+			return nil, err
+		case worth == nil:
+			b.unmeasured = append(b.unmeasured, account.Currency) // Nobody can say whether it is worth a look.
+			continue
+		case worth.Amount < movedLeast:
 			continue
 		}
 		out = append(out, Finding{ID: string(FoundMoved) + ":" + account.ID + ":" + first.Format("2006-01"), RecordID: account.ID,

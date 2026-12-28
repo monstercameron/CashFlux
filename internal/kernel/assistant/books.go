@@ -53,7 +53,7 @@ type books struct {
 	spentFrom   time.Time
 	spentTo     time.Time
 	troubles    *[]dues.Trouble // read once by troubled
-	unmeasured  []string        // the currency of the limits, when largeWith left a payment out for want of a rate
+	unmeasured  []string        // the currencies for whose want of a rate largeWith or moved left something out
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {

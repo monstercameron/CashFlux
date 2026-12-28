@@ -5,11 +5,14 @@ package assistant
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func (h *home) found(t *testing.T) []Finding {
@@ -101,6 +104,49 @@ func TestFindings(t *testing.T) {
 			must(h.Dismiss(t.Context(), all[at].ID))(t)
 			if left := h.found(t); len(left) != len(all)-1 || slices.ContainsFunc(left, func(f Finding) bool { return f.ID == all[at].ID }) {
 				t.Errorf("%+v is still there", left)
+			}
+		})
+	}
+}
+
+// Whether the change of a balance is worth a look goes by its worth in the main currency: 100 dollars are, and 10,000 yen
+// for 67 dollars are not. 10 dinars have as many of their smallest unit. Without a rate the currency is named instead.
+func TestABalanceIsJudgedByItsWorth(t *testing.T) {
+	for name, c := range map[string]struct {
+		change money.Money
+		rate   float64
+		moved  bool
+		asks   bool
+	}{
+		"100 dollars":        {usd(100_00), 0, true, false},
+		"99.99 dollars":      {usd(99_99), 0, false, false},
+		"10,000 yen":         {money.New(10_000, "JPY"), 0.0067, false, false},
+		"20,000 yen":         {money.New(20_000, "JPY"), 0.0067, true, false},
+		"10 dinars":          {money.New(10_000, "KWD"), 3.25, false, false},
+		"40 dinars":          {money.New(40_000, "KWD"), 3.25, true, false},
+		"yen without a rate": {money.New(20_000, "JPY"), 0, false, true},
+		"a usual sum of yen": {money.New(500, "JPY"), 0, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := household(t)
+			code := c.change.Currency
+			if c.rate != 0 {
+				h.set(t, func(s *settings.Settings) { s.FXRates[code] = currency.Quotes(map[string]float64{code: c.rate})[code] })
+			}
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("far", "Far", domain.TypeSavings, money.New(0, code)))
+			moves := func(id string, on time.Time, amount int64) domain.Transaction {
+				in := pay(id, on, "Gift", "pay", 0)
+				in.AccountID, in.Amount = "far", money.New(amount, code)
+				return in
+			}
+			kerneltest.Seed(t, h.Fixture, kernel.Transactions, moves("first", day(3, 1).AddDate(0, -5, 0), 200), moves("usual", day(1, 9), 200), moves("now", day(3, 11), c.change.Amount))
+			insights := must(h.Insights(t.Context()))(t)
+			moved := slices.ContainsFunc(insights.Findings, func(f Finding) bool { return f.Says.Kind == FoundMoved && f.RecordID == "far" })
+			if moved != c.moved {
+				t.Errorf("worth a look: %v, want %v", moved, c.moved)
+			}
+			if c.asks && !slices.Contains(insights.Unchecked, code) {
+				t.Errorf("the rate for %s is not asked for: %v", code, insights.Unchecked)
 			}
 		})
 	}
