@@ -182,7 +182,8 @@ Calendar(ctx context.Context, view View) (Calendar, error)
 // that a split fits only in part, that part counts. Ids that do not match are left out.
 Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 // Export returns the chosen transactions as a CSV file, or all matches of the view when there
-// are no ids. Amounts are as booked, with their currency.
+// are no ids. Amounts are as booked, with their currency. A transfer is there with both sides, unless
+// the view is about accounts that have only one of them.
 Export(ctx context.Context, view View, transactionIDs []string) (File, error)
 
 // Transaction returns everything about one transaction. Either side of a transfer can be asked

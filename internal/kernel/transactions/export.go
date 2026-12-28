@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -26,10 +27,12 @@ func (s service) Export(ctx context.Context, view View, transactionIDs []string)
 	})
 }
 
-// chosen returns the transactions with these ids, without those that are gone, or all matches.
+// chosen returns the transactions with these ids, without those that are gone, or all matches. A list shows a transfer
+// in one row, but each account has its own side of it, so both are there.
 func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
-	var rows []domain.Transaction
+	accounts, everyDay := set(view.AccountIDs), func(time.Time) bool { return true }
 	if len(ids) > 0 {
+		var rows []domain.Transaction
 		for _, id := range ids {
 			t, ok, err := b.txnByID(id)
 			if err != nil {
@@ -39,7 +42,7 @@ func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
 				rows = append(rows, t)
 			}
 		}
-		return rows, nil
+		return b.bothSides(rows, accounts, everyDay)
 	}
 	f, err := b.filterOf(view)
 	if err != nil {
@@ -53,15 +56,37 @@ func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
+	var rows []domain.Transaction
 	for _, bunch := range groups {
 		for _, h := range bunch.hits {
 			rows = append(rows, h.Transaction)
 		}
 	}
-	return unique(rows), nil
+	return b.bothSides(rows, accounts, f.days.has)
 }
 
-// unique leaves out what is in rows already: a split stands in the group of each of its parts.
+// bothSides adds the other side behind each side of a transfer, unless the view is about other accounts or other days:
+// the lines of an account are what changed its balance in these days. Without accounts it is about all of them.
+func (b *books) bothSides(rows []domain.Transaction, accounts map[string]bool, within func(time.Time) bool) ([]domain.Transaction, error) {
+	out := make([]domain.Transaction, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, t)
+		if !t.IsTransfer() {
+			continue
+		}
+		other, ok, err := b.otherSide(t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok && (accounts == nil || accounts[other.AccountID]) && within(other.Date) {
+			out = append(out, other)
+		}
+	}
+	return unique(out), nil
+}
+
+// unique leaves out what is in rows already: a split stands in the group of each of its parts, and a person can choose
+// both sides of a transfer.
 func unique(rows []domain.Transaction) []domain.Transaction {
 	seen, out := map[string]bool{}, rows[:0]
 	for _, t := range rows {
