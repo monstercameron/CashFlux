@@ -42,6 +42,12 @@
 (* CheckMoved also books it when such a payment moves to a month with      *)
 (* another rate: without it whoever moves a payment to a day before the    *)
 (* rate began, and back again, loses its interest.                         *)
+(*                                                                         *)
+(* A payment is charged for each month since the one before it. A month in *)
+(* which nothing was paid counts with its own rate (CheckOwnRate), not     *)
+(* with that of the month of the payment. So a payment in a month at a     *)
+(* rate of zero can cost something, and gets its interest also when an     *)
+(* earlier payment comes or leaves and it has to pay for those months.     *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -49,7 +55,7 @@ CONSTANTS
     New, Saved, Months,
     Opening, Payment, ChargeAmt, CorrectedAmt, Rates, RateDen,
     CheckOthers, CheckLeft, CheckCharge, CheckHad, CheckBatch, CheckRecalc,
-    CheckCorrected, CheckRateDay, CheckZero, CheckFree, CheckMoved
+    CheckCorrected, CheckRateDay, CheckZero, CheckFree, CheckMoved, CheckOwnRate
 
 Payments == New \cup Saved
 Nowhere == 0
@@ -80,12 +86,17 @@ Before(a, m) == {k \in Months : k < m /\ InMonth(a, k) # {}}
 \* The months that a payment in month m is charged for: since the payment before, without those that the
 \* lender charged. What payments ahead of their due date do with it is in PaidAhead.tla.
 Gap(a, ch, m) ==
-    IF Before(a, m) = {} THEN 1
-    ELSE Cardinality({k \in Months : k > Max(Before(a, m)) /\ k <= m /\ (k = m \/ k \notin ch)})
+    IF Before(a, m) = {} THEN {m}
+    ELSE {k \in Months : k > Max(Before(a, m)) /\ k <= m /\ (k = m \/ k \notin ch)}
+
+RECURSIVE Sum(_, _)
+Sum(rOf, ks) == IF ks = {} THEN 0 ELSE LET k == Max(ks) IN rOf[k] + Sum(rOf, ks \ {k})
+\* The rates of those months together: what the payment in month m has to be charged, and what is charged.
+TrueRate(a, ch, rOf, m) == Sum(rOf, Gap(a, ch, m))
+Rate(a, ch, rOf, m) == IF CheckOwnRate THEN TrueRate(a, ch, rOf, m) ELSE Cardinality(Gap(a, ch, m)) * rOf[m]
 
 RoundHalfUp(num, den) == IF num <= 0 THEN 0 ELSE (2 * num + den) \div (2 * den)
-Interest(owed, months, r) ==
-    IF owed <= 0 \/ months <= 0 \/ r <= 0 THEN 0 ELSE RoundHalfUp(owed * r * months, RateDen)
+Interest(owed, r) == IF owed <= 0 \/ r <= 0 THEN 0 ELSE RoundHalfUp(owed * r, RateDen)
 
 \* Net balance change before month m: payments lower owed, charges and booked interest raise it.
 RECURSIVE DeltaBefore(_, _, _, _)
@@ -106,7 +117,7 @@ RecalcFrom(a, b, ch, rOf, corr, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF CheckCorrected /\ corr[m] THEN amt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, ch, m), rOf[m])
+                    ELSE Interest(OwedBefore(a, ch, amt, m), Rate(a, ch, rOf, m))
              next == [amt EXCEPT ![m] = val]
          IN RecalcFrom(a, b, ch, rOf, corr, next, m + 1)
 
@@ -116,7 +127,7 @@ TrueFrom(a, b, ch, rOf, corr, pAmt, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF corr[m] THEN pAmt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, ch, m), rOf[m])
+                    ELSE Interest(OwedBefore(a, ch, amt, m), TrueRate(a, ch, rOf, m))
              next == [amt EXCEPT ![m] = val]
          IN TrueFrom(a, b, ch, rOf, corr, pAmt, next, m + 1)
 
@@ -140,15 +151,23 @@ Init ==
 
 \* A new payment gets no entry while there is no interest at all, as on a loan from the family.
 \* What a month has after p came to it, and after p left it.
-With(p, m, was) ==
-    IF (CheckCorrected /\ corrected[m]) \/ (CheckOthers /\ Others(p, m) # {}) \/ (CheckCharge /\ m \in charged) \/ rateOf[m] = 0 THEN was ELSE was + 1
+With(p, m, a, was) ==
+    IF (CheckCorrected /\ corrected[m]) \/ (CheckOthers /\ Others(p, m) # {}) \/ (CheckCharge /\ m \in charged) \/ Rate(a, charged, rateOf, m) = 0 THEN was ELSE was + 1
 Without(p, m, was) ==
     IF (CheckCorrected /\ corrected[m]) \/ (CheckLeft /\ Others(p, m) # {}) THEN was ELSE 0
+
+\* The months from one on that have a payment, and no entry because it was charged nothing, and that it is charged for now.
+Free(a, ch, rOf, from) ==
+    {m \in Months : m >= from /\ booked[m] = 0 /\ m \notin ch /\ InMonth(at, m) # {} /\ InMonth(a, m) # {}
+                    /\ Rate(at, charged, rateOf, m) = 0 /\ Rate(a, ch, rOf, m) > 0}
+\* What the months ms get besides b.
+WithFree(b, ms) == [m \in Months |-> IF m \in ms THEN 1 ELSE b[m]]
 
 Pay(p, m) ==
     /\ at[p] = Nowhere
     /\ LET aNext == [at EXCEPT ![p] = m]
-           bNext == [booked EXCEPT ![m] = With(p, m, @)]
+           ms == Free(aNext, charged, rateOf, m + 1)
+           bNext == WithFree([booked EXCEPT ![m] = With(p, m, aNext, @)], IF CheckFree THEN ms ELSE {})
        IN /\ at' = aNext
           /\ booked' = bNext
           /\ bookedAmt' =
@@ -156,16 +175,18 @@ Pay(p, m) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, charged, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Rate(aNext, charged, rateOf, m))
                        ELSE @]
+          /\ uncharged' = (uncharged \/ \E k \in ms : bNext[k] = 0)
     /\ counted' = counted \cup {p}
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten, forgotten, uncharged>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten, forgotten>>
 
 Remove(p) ==
     /\ at[p] # Nowhere
     /\ LET from == at[p]
            aNext == [at EXCEPT ![p] = Nowhere]
-           bNext == [booked EXCEPT ![from] = Without(p, from, @)]
+           ms == Free(aNext, charged, rateOf, from + 1)
+           bNext == WithFree([booked EXCEPT ![from] = Without(p, from, @)], IF CheckFree THEN ms ELSE {})
        IN /\ at' = aNext
           /\ booked' = bNext
           /\ bookedAmt' =
@@ -173,17 +194,20 @@ Remove(p) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, from)
                ELSE [bookedAmt EXCEPT ![from] = IF bNext[from] = 0 THEN 0 ELSE @]
           /\ lost' = (lost \/ (booked[from] > 0 /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, counted, invented, pastRewritten, forgotten, uncharged>>
+          /\ uncharged' = (uncharged \/ \E k \in ms : bNext[k] = 0)
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, counted, invented, pastRewritten, forgotten>>
 
 Move(p, m) ==
     /\ at[p] \notin {Nowhere, m}
     /\ LET from == at[p]
            had == booked[from] > 0
-           free == ~had /\ rateOf[from] = 0
+           free == ~had /\ Rate(at, charged, rateOf, from) = 0
            goes == ~CheckHad \/ had \/ (CheckMoved /\ free)
            aNext == [at EXCEPT ![p] = m]
-           bNext == [booked EXCEPT ![from] = Without(p, from, @), ![m] = IF goes THEN With(p, m, @) ELSE @]
            earliest == IF from < m THEN from ELSE m
+           ms == Free(aNext, charged, rateOf, earliest) \ {m}
+           bNext == WithFree([booked EXCEPT ![from] = Without(p, from, @), ![m] = IF goes THEN With(p, m, aNext, @) ELSE @],
+                             IF CheckFree THEN ms ELSE {})
            cleared == [bookedAmt EXCEPT ![from] = IF bNext[from] = 0 THEN 0 ELSE @]
        IN /\ at' = aNext
           /\ booked' = bNext
@@ -192,12 +216,13 @@ Move(p, m) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, earliest)
                ELSE [cleared EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, charged, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Rate(aNext, charged, rateOf, m))
                        ELSE @]
           /\ counted' = IF had \/ free THEN counted \cup {p} ELSE counted
           /\ invented' = (invented \/ (bNext[m] > booked[m] /\ p \notin counted'))
           /\ lost' = (lost \/ (had /\ bNext[from] = 0 /\ Others(p, from) # {}))
-          /\ uncharged' = (uncharged \/ (free /\ rateOf[m] > 0 /\ m \notin charged /\ Others(p, m) = {} /\ bNext[m] = 0))
+          /\ uncharged' = (uncharged \/ (\E k \in ms : bNext[k] = 0) \/
+                         (free /\ TrueRate(aNext, charged, rateOf, m) > 0 /\ m \notin charged /\ Others(p, m) = {} /\ bNext[m] = 0))
     /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten, forgotten>>
 
 Charge(m) ==
@@ -221,8 +246,10 @@ Import(ps, m, charge) ==
            keep == CheckCorrected /\ corrected[m]
            was == IF charge /\ CheckCharge /\ ~keep THEN 0 ELSE booked[m]
            aNext == [p \in Payments |-> IF p \in ps THEN m ELSE at[p]]
-           bNext == [booked EXCEPT ![m] =
-                       IF keep \/ (CheckOthers /\ had # {}) \/ (CheckCharge /\ m \in there) \/ rateOf[m] = 0 THEN was ELSE was + new]
+           ms == Free(aNext, there, rateOf, m + 1)
+           bNext == WithFree([booked EXCEPT ![m] =
+                       IF keep \/ (CheckOthers /\ had # {}) \/ (CheckCharge /\ m \in there) \/ Rate(aNext, there, rateOf, m) = 0 THEN was ELSE was + new],
+                       IF CheckFree THEN ms ELSE {})
        IN /\ at' = aNext
           /\ charged' = there
           /\ booked' = bNext
@@ -232,10 +259,11 @@ Import(ps, m, charge) ==
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] = 0 THEN 0
                        ELSE IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, there, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Rate(aNext, there, rateOf, m))
                        ELSE @]
+          /\ uncharged' = (uncharged \/ \E k \in ms : bNext[k] = 0)
     /\ counted' = counted \cup ps
-    /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten, forgotten, uncharged>>
+    /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten, forgotten>>
 
 \* A person corrects a booked interest entry to the statement amount; later months follow from it.
 Correct(m) ==
@@ -268,7 +296,7 @@ UseEstimate(m) ==
                THEN RecalcFrom(at, bNext, charged, rateOf, cNext, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF stays
-                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, charged, m), rateOf[m])
+                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Rate(at, charged, rateOf, m))
                        ELSE 0]
     /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten, forgotten, uncharged>>
 
@@ -292,17 +320,12 @@ DeleteCorrected(m) ==
 \* The months that keep their entry when the amounts become amt.
 Kept(b, amt) == [m \in Months |-> IF CheckZero \/ corrected[m] \/ amt[m] > 0 THEN b[m] ELSE 0]
 
-\* The months from one on with a payment that was made at a rate of zero and is charged r now.
-Free(r, from) ==
-    {m \in Months : m >= from /\ rateOf[m] = 0 /\ r > 0 /\ booked[m] = 0 /\ m \notin charged /\ InMonth(at, m) # {}}
-WithFree(ms) == [m \in Months |-> IF m \in ms THEN 1 ELSE booked[m]]
-
 \* The old rate was typed wrong: replace the rate everywhere and recalculate un-corrected months.
 FixRate(r, all) ==
     /\ r \in Rates
     /\ \E m \in Months : rateOf[m] # r
     /\ LET rNext == [m \in Months |-> r]
-           bNext == WithFree(IF CheckFree /\ all THEN Free(r, 1) ELSE {})
+           bNext == WithFree(booked, IF CheckFree /\ all THEN Free(at, charged, rNext, 1) ELSE {})
            amtNext == IF CheckRecalc
                       THEN RecalcFrom(at, bNext, charged, rNext, corrected, bookedAmt, 1)
                       ELSE bookedAmt
@@ -319,7 +342,7 @@ ChangeRate(r, from) ==
     /\ \E m \in Months : m >= from /\ rateOf[m] # r
     /\ LET rNext == [m \in Months |-> IF m >= from THEN r ELSE rateOf[m]]
            wrongRates == [m \in Months |-> r]
-           bNext == WithFree(IF CheckFree THEN Free(r, from) ELSE {})
+           bNext == WithFree(booked, IF CheckFree THEN Free(at, charged, rNext, from) ELSE {})
            amtNext ==
              IF CheckRateDay
              THEN IF CheckRecalc
@@ -332,7 +355,7 @@ ChangeRate(r, from) ==
           /\ bookedAmt' = amtNext
           /\ booked' = Kept(bNext, amtNext)
           /\ forgotten' = (forgotten \/ Kept(bNext, amtNext) # bNext)
-          /\ uncharged' = (uncharged \/ \E m \in Free(r, from) : bNext[m] = 0)
+          /\ uncharged' = (uncharged \/ \E m \in Free(at, charged, rNext, from) : bNext[m] = 0)
           /\ pastRewritten' =
                (pastRewritten \/ (\E m \in Months : m < from /\ booked[m] > 0 /\ amtNext[m] # bookedAmt[m]))
     /\ UNCHANGED <<at, corrected, personAmt, charged, counted, invented, lost>>

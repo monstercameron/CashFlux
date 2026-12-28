@@ -211,6 +211,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   interest that they would have had, and the form says how many months change. A loan that was at 0 % from its start asks since when the new rate counts;
   without a day in the past nothing that is booked changes. An Undo from Activity leaves no entries of 0.00 for a rate that is taken back, and books what
   a taken back zero rate left out.
+- **A month in which nothing was paid costs its own rate** (`repay.Book.Interest`; `formal/lean/CashFlux/Loans.lean`, `ratesSince`;
+  `formal/loans/LoanInterest.tla`, `CheckOwnRate`): the next payment is charged the rate of the loan's own due date in each missed month, whatever bill pays it, and, for its own month, that of the
+  day on which it is made, on what is owed then, rounded once for all of them. On $9,000.00 at 0 % until March and 6 % since April, a payment on April 15
+  after none in March is charged $45.00. Loans, Debt, goals and a payment that is worked out from the term say so before. Interest that was booked before this
+  rule stays until something changes an earlier payment, charge or rate of that loan.
 - **A figure in the currency of an account is never turned into the main currency and back** (`payoff.Debt.Worth`, `DebtPages.lean`): the plan of Debt
   charges and pays each debt in its own currency, so that Debt shows the payments, the interest and the end that Loans shows. Only money that several
   debts share is in the main currency: the extra, what a debt that is gone leaves for the others, and sums. What such money pays of a debt in another

@@ -72,19 +72,20 @@ func TestInterestMatchesTheProvedModel(t *testing.T) {
 }
 
 func TestRatedRecalcMatchesTheProvedModel(t *testing.T) {
-	vectors(t, "loan-rated-recalc.tsv", 17, func(v []int64) {
+	vectors(t, "loan-rated-recalc.tsv", 19, func(v []int64) {
 		opening := v[0]
 		type step struct {
 			month         int
 			paid, rate    int64
 			corr, wantInt int64
+			since         int // the month with which the rate begins
 		}
 		steps := []step{
-			{int(v[1]), v[2], v[3], v[4], v[13]},
-			{int(v[5]), v[6], v[7], v[8], v[14]},
-			{int(v[9]), v[10], v[11], v[12], v[15]},
+			{int(v[1]), v[2], v[3], v[4], v[15], 0},
+			{int(v[5]), v[6], v[7], v[8], v[16], int(v[13])},
+			{int(v[9]), v[10], v[11], v[12], v[17], int(v[14])},
 		}
-		wantBal := v[16]
+		wantBal := v[18]
 
 		firstAPR := float64(steps[0].rate) / 100
 		acct := domain.Account{
@@ -94,8 +95,8 @@ func TestRatedRecalcMatchesTheProvedModel(t *testing.T) {
 		}
 		for _, s := range steps[1:] {
 			apr := float64(s.rate) / 100
-			if prev, _ := acct.RateAPROn(day(2026, time.Month(s.month), 1)); prev != apr {
-				acct = acct.WithRateChange(apr, day(2026, time.Month(s.month), 1))
+			if prev, _ := acct.RateAPROn(day(2026, time.Month(s.since), 1)); prev != apr {
+				acct = acct.WithRateChange(apr, day(2026, time.Month(s.since), 1))
 			}
 		}
 

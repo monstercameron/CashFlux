@@ -259,15 +259,6 @@ func (b *Book) cameFrom(before *Book, month string) (domain.Transaction, bool) {
 	return before.Rows[i], true
 }
 
-// interestOn is what the interest of a payment on a day comes to, which is zero when the rate is.
-func (b *Book) interestOn(day time.Time) (int64, error) {
-	owed, apr, months, err := b.charge(dateutil.CalendarDayUTC(day))
-	if err != nil {
-		return 0, err
-	}
-	return Interest(owed, apr, months)
-}
-
 func idOf(row *domain.Transaction) string {
 	if row == nil {
 		return ""

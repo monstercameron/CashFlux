@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // loanModel mirrors formal/loans/LoanInterest.tla alongside the real loans reaction.
@@ -77,7 +76,9 @@ func (m *loanModel) inMonth(month int) (count int, total int64) {
 	return count, total
 }
 
-func (m *loanModel) gap(month int) int {
+// gap are the months that a payment in a month is charged for: its own, and those before it without one that the lender
+// did not charge.
+func (m *loanModel) gap(month int) []int {
 	last := 0
 	for _, k := range m.months {
 		if k < month {
@@ -87,19 +88,32 @@ func (m *loanModel) gap(month int) int {
 		}
 	}
 	if last == 0 {
-		return 1
+		return []int{month}
 	}
-	out := month - last
-	for k := last + 1; k < month; k++ {
-		if m.charged[k] != 0 {
-			out-- // the lender charged that month already
+	var out []int
+	for k := last + 1; k <= month; k++ {
+		if k == month || m.charged[k] == 0 {
+			out = append(out, k)
 		}
 	}
 	return out
 }
 
-// trueAmounts computes TrueAmounts from LoanInterest.tla using exact repay.Interest math,
-// preserving person-corrected months and feeding their amounts into later months.
+// tenths are the yearly rates of those months together, in tenths of a percent.
+func (m *loanModel) tenths(month int) int64 {
+	out := int64(0)
+	for _, k := range m.gap(month) {
+		out += int64(m.rateOf[k]*10 + 0.5)
+	}
+	return out
+}
+
+// cost is what a payment in a month is charged on what is owed, worked out without the code under test.
+func (m *loanModel) cost(owed int64, month int) int64 {
+	return (2*owed*m.tenths(month) + 12_000) / 24_000
+}
+
+// trueAmounts computes TrueAmounts from LoanInterest.tla, preserving person-corrected months and feeding their amounts into later months.
 func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 	t.Helper()
 	out := map[int]int64{}
@@ -114,10 +128,7 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 				out[month] = corr
 				cost += corr
 			} else if _, hasCharge := m.charged[month]; !hasCharge {
-				amt, err := repay.Interest(owed, m.rateOf[month], m.gap(month))
-				if err != nil {
-					t.Fatal(err)
-				}
+				amt := m.cost(owed, month)
 				out[month] = amt
 				cost += amt
 			}
@@ -128,12 +139,20 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 	return out
 }
 
-// free books what Free in the specification does: the payments from a month on that were made at a rate of zero, now
-// that another one counts.
-func (m *loanModel) free(next float64, from int) {
+// free books what Free in the specification does after a change: the payments from a month on that were charged nothing
+// before it, and are charged something now. It returns those that were charged nothing, and book does the rest.
+func (m *loanModel) free(from int) (book func()) {
+	var had []int
 	for _, month := range m.months {
-		if count, _ := m.inMonth(month); count > 0 && month >= from && m.rateOf[month] == 0 && next > 0 && m.charged[month] == 0 {
-			m.booked[month] = true
+		if count, _ := m.inMonth(month); count > 0 && month >= from && !m.booked[month] && m.tenths(month) == 0 && m.charged[month] == 0 {
+			had = append(had, month)
+		}
+	}
+	return func() {
+		for _, month := range had {
+			if count, _ := m.inMonth(month); count > 0 && m.tenths(month) > 0 {
+				m.booked[month] = true
+			}
 		}
 	}
 }
@@ -187,7 +206,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	rates := []float64{7.4, 6.0, 9.5, 0}
 	payAmounts := []int64{400_00, 620_00, 1200_00}
 
-	for home := range 400 {
+	for home := range 800 {
 		quiet := home%2 == 0 // the lender charges nothing, so the rate can go on changing
 		m := newLoanModel(t)
 		m.check(t, "init")
@@ -201,12 +220,14 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				month := m.months[r.IntN(len(m.months))]
 				amt := payAmounts[r.IntN(len(payAmounts))]
 				m.paidAmt[p] = amt
+				book := m.free(month + 1)
 				change(t, m.f, pays(p, "car", on(time.Month(month), 5), amt))
-				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 && m.rateOf[month] > 0 {
+				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 && m.tenths(month) > 0 {
 					m.booked[month] = true
 				}
 				m.at[p] = month
 				m.counted[p] = true
+				book()
 				seen["pay"]++
 				m.check(t, fmt.Sprintf("pay(%s, m%d, %d)", p, month, amt))
 
@@ -216,11 +237,16 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					continue
 				}
 				from := m.at[p]
+				book := m.free(from + 1)
 				change(t, m.f, nil, p, p+"-out")
 				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
 				m.at[p] = 0
+				before := len(m.booked)
+				if book(); len(m.booked) > before {
+					seen["removeFree"]++
+				}
 				seen["remove"]++
 				m.check(t, fmt.Sprintf("remove(%s from m%d)", p, from))
 
@@ -234,13 +260,15 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if to == from {
 					continue
 				}
-				free := !m.booked[from] && m.rateOf[from] == 0
+				free := !m.booked[from] && m.tenths(from) == 0
 				had := m.booked[from] || free
+				book := m.free(min(from, to))
 				change(t, m.f, pays(p, "car", on(time.Month(to), 5), m.paidAmt[p]))
 				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
-				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 && m.rateOf[to] > 0 {
+				m.at[p] = to
+				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 && m.tenths(to) > 0 {
 					m.booked[to] = true
 					if free {
 						seen["moveFree"]++
@@ -249,7 +277,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if had {
 					m.counted[p] = true
 				}
-				m.at[p] = to
+				book()
 				seen["move"]++
 				m.check(t, fmt.Sprintf("move(%s m%d->m%d)", p, from, to))
 
@@ -279,16 +307,12 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						_, paid := m.inMonth(k)
 						owed = owed - paid + cost
 					}
-					var err error
-					est, err = repay.Interest(owed, m.rateOf[month], m.gap(month))
-					if err != nil {
-						t.Fatal(err)
-					}
+					est = m.cost(owed, month)
 				}
 				// Choose a charge distinct from est that stays inside repay.Book.Charged's [est/2, 2*est]
 				// window whether an earlier month's payment is later added or removed (gap 1 <-> 2).
 				var chargeAmt int64
-				if m.gap(month) == 1 {
+				if len(m.gap(month)) == 1 {
 					chargeAmt = est + est/4
 				} else {
 					chargeAmt = est - est/4
@@ -343,11 +367,8 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						_, paid := m.inMonth(k)
 						owed = owed - paid + cost
 					}
-					est, err := repay.Interest(owed, m.rateOf[month], m.gap(month))
-					if err != nil {
-						t.Fatal(err)
-					}
-					if m.gap(month) == 1 {
+					est := m.cost(owed, month)
+					if len(m.gap(month)) == 1 {
 						chargeAmt = est + est/4
 					} else {
 						chargeAmt = est - est/4
@@ -358,6 +379,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						Date: on(time.Month(month), 28), Desc: "Interest charged", Amount: usd(-chargeAmt),
 					})
 				}
+				book := m.free(month + 1)
 				change(t, m.f, rows)
 				for _, p := range chosen {
 					m.at[p] = month
@@ -368,9 +390,10 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					if _, isCorr := m.corrected[month]; !isCorr {
 						delete(m.booked, month)
 					}
-				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 && m.rateOf[month] > 0 {
+				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 && m.tenths(month) > 0 {
 					m.booked[month] = true
 				}
+				book()
 				seen["import"]++
 				m.check(t, fmt.Sprintf("import(%v, m%d, charge=%v)", chosen, month, withCharge))
 
@@ -411,13 +434,15 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if _, err := m.api.SetTerms(t.Context(), form.Edit); err != nil {
 					t.Fatal(err)
 				}
+				book := func() {}
 				if len(m.booked) > 0 || next == m.start {
-					m.free(next, 0)
+					book = m.free(0)
 				}
 				m.start = next
 				for _, month := range m.months {
 					m.rateOf[month] = next
 				}
+				book()
 				seen["fixRate"]++
 				m.check(t, fmt.Sprintf("fixRate(%.1f)", next))
 
@@ -431,7 +456,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				fromMonth := m.months[r.IntN(len(m.months))]
 				before := extras(t, m.f, "car")
-				m.free(next, fromMonth)
+				book := m.free(fromMonth)
 				form, err := m.api.Form(t.Context(), "car")
 				if err != nil {
 					t.Fatal(err)
@@ -458,6 +483,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						m.rateOf[month] = next
 					}
 				}
+				book()
 				seen["changeRate"]++
 				m.check(t, fmt.Sprintf("changeRate(%.1f, from m%d)", next, fromMonth))
 
@@ -532,6 +558,9 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				m.check(t, fmt.Sprintf("noopEdit(%s)", p))
 			}
 		}
+	}
+	if seen["removeFree"] == 0 {
+		t.Error("no payment at a rate of zero had to pay for months before it after another one was removed")
 	}
 	if seen["moveFree"] == 0 {
 		t.Error("no payment moved from a month at a rate of zero to one with another")

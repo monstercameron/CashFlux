@@ -171,29 +171,48 @@ theorem car_loan_may_removed :
     (recalc 740 120000 1620000 none [⟨4, 62000⟩, ⟨6, 62000⟩]).map BookedMonth.interest =
       [9990, 19339] := by decide
 
-/-- One month in which payments were made on a loan, with the yearly rate numerator in effect on
-its payment day (over the common denominator `q`) and an optional person-corrected interest amount. -/
+/-- One month in which payments were made on a loan, with an optional person-corrected interest amount. -/
 structure RatedMonth where
   month : Nat
   paid : Nat
-  rate : Nat
   corrected : Option Nat := none
   deriving DecidableEq, Repr
 
+/-- The yearly rates of the months that a payment is charged for, added up: that of its own month and of each one before
+it since the previous payment. `rateIn` is the rate of a month as a numerator over the common denominator `q`: that of
+the payment's day, or of the due date in a month in which nothing was paid (`repay.Book.charge`). -/
+def ratesSince (rateIn : Nat → Nat) (prev : Option Nat) (month : Nat) : Nat :=
+  ((List.range (gap prev month)).map fun back => rateIn (month - back)).sum
+
 /-- The interest booked for one month: the person's corrected amount when set, otherwise the
-estimated interest on `owed` at `e.rate / q` over the elapsed months. -/
-def monthInterest (q owed : Nat) (prev : Option Nat) (e : RatedMonth) : Nat :=
+estimated interest on `owed` for the elapsed months, each at its own rate, rounded once. -/
+def monthInterest (q : Nat) (rateIn : Nat → Nat) (owed : Nat) (prev : Option Nat) (e : RatedMonth) : Nat :=
   match e.corrected with
   | some c => c
-  | none => since e.rate q (gap prev e.month) owed
+  | none => since (ratesSince rateIn prev e.month) q 1 owed
 
-/-- Recalculates booked interest forward when each month carries its own rate (for dated rate
+/-- **Months at one rate cost what so many months at it do.** -/
+theorem ratesSince_uniform (p : Nat) (prev : Option Nat) (month : Nat) :
+    ratesSince (fun _ => p) prev month = p * gap prev month := by
+  unfold ratesSince
+  generalize gap prev month = n
+  induction n with
+  | zero => simp
+  | succ n ih => rw [List.range_succ, List.map_append, List.sum_append, ih]; simp [Nat.mul_succ]
+
+/-- **Only rates up to the month of a payment count for it.** -/
+theorem ratesSince_agree {f g : Nat → Nat} (prev : Option Nat) (month : Nat) (h : ∀ k ≤ month, f k = g k) :
+    ratesSince f prev month = ratesSince g prev month := by
+  unfold ratesSince
+  exact congrArg List.sum (List.map_congr_left fun back _ => h _ (Nat.sub_le month back))
+
+/-- Recalculates booked interest forward when each month has its own rate (for dated rate
 changes) and an optional person-corrected amount (which is never overwritten). -/
-def recalcRated (q : Nat) : Nat → Option Nat → List RatedMonth → List BookedMonth
+def recalcRated (q : Nat) (r : Nat → Nat) : Nat → Option Nat → List RatedMonth → List BookedMonth
   | _, _, [] => []
   | owed, prev, e :: rest =>
-    let i := monthInterest q owed prev e
-    ⟨e.month, i, owed + i - e.paid⟩ :: recalcRated q (owed + i - e.paid) (some e.month) rest
+    let i := monthInterest q r owed prev e
+    ⟨e.month, i, owed + i - e.paid⟩ :: recalcRated q r (owed + i - e.paid) (some e.month) rest
 
 /-- The latest payment month in a rated sequence, or `prev` when empty. -/
 def lastRatedMonth (prev : Option Nat) : List RatedMonth → Option Nat
@@ -203,67 +222,82 @@ def lastRatedMonth (prev : Option Nat) : List RatedMonth → Option Nat
 /-- **Uniform rate without corrections agrees with `recalc`.** -/
 theorem recalcRated_uniform (p q : Nat) :
     ∀ (entries : List PaymentMonth) (owed : Nat) (prev : Option Nat),
-      recalcRated q owed prev (entries.map fun e => ⟨e.month, e.paid, p, none⟩) =
+      recalcRated q (fun _ => p) owed prev (entries.map fun e => ⟨e.month, e.paid, none⟩) =
         recalc p q owed prev entries
   | [], _, _ => by simp [recalcRated, recalc]
   | e :: rest, owed, prev => by
-    simp only [List.map_cons, recalcRated, monthInterest, recalc]
+    have hone : since (p * gap prev e.month) q 1 owed = since p q (gap prev e.month) owed := by
+      simp [since, Nat.mul_assoc]
+    simp only [List.map_cons, recalcRated, monthInterest, recalc, ratesSince_uniform, hone]
     exact congrArg (List.cons _) (recalcRated_uniform p q rest _ (some e.month))
 
-/-- **History stays under dated rate changes.** Changing rates or payments in a suffix `suf`
-leaves every booked month in the prefix `pre` untouched and starts `suf` from the balance left
-after `pre`. -/
-theorem recalcRated_append (q : Nat) :
+/-- **History stays under dated rate changes.** Rates that differ only after a month leave what is booked up to it as it
+is, also when a payment after it covers months before the change. -/
+theorem recalcRated_history (q : Nat) {f g : Nat → Nat} (last : Nat) (h : ∀ k ≤ last, f k = g k) :
+    ∀ (entries : List RatedMonth) (owed : Nat) (prev : Option Nat), (∀ e ∈ entries, e.month ≤ last) →
+      recalcRated q f owed prev entries = recalcRated q g owed prev entries
+  | [], _, _, _ => by simp [recalcRated]
+  | e :: rest, owed, prev, hm => by
+    have he : e.month ≤ last := hm e (by simp)
+    have hi : monthInterest q f owed prev e = monthInterest q g owed prev e := by
+      unfold monthInterest
+      rw [ratesSince_agree prev e.month fun k hk => h k (Nat.le_trans hk he)]
+    simp only [recalcRated, hi]
+    exact congrArg (List.cons _) (recalcRated_history q last h rest _ _ fun x hx => hm x (by simp [hx]))
+
+/-- Changing payments in a suffix `suf` leaves every booked month in the prefix `pre` untouched and starts `suf` from
+the balance left after `pre`. -/
+theorem recalcRated_append (q : Nat) (r : Nat → Nat) :
     ∀ (pre suf : List RatedMonth) (owed : Nat) (prev : Option Nat),
-      recalcRated q owed prev (pre ++ suf) =
-        recalcRated q owed prev pre ++
-          recalcRated q (endBalance owed (recalcRated q owed prev pre)) (lastRatedMonth prev pre) suf
+      recalcRated q r owed prev (pre ++ suf) =
+        recalcRated q r owed prev pre ++
+          recalcRated q r (endBalance owed (recalcRated q r owed prev pre)) (lastRatedMonth prev pre) suf
   | [], suf, owed, prev => by simp [recalcRated, endBalance, lastRatedMonth]
   | e :: pre, suf, owed, prev => by
     simp only [List.cons_append, recalcRated, endBalance, lastRatedMonth]
-    exact congrArg (List.cons _) (recalcRated_append q pre suf _ (some e.month))
+    exact congrArg (List.cons _) (recalcRated_append q r pre suf _ (some e.month))
 
 /-- **A person's corrected interest is never overwritten**, regardless of the running balance,
 elapsed months or current rate. -/
-theorem recalcRated_corrected_stays (q owed : Nat) (prev : Option Nat) (m paid r c : Nat)
+theorem recalcRated_corrected_stays (q : Nat) (r : Nat → Nat) (owed : Nat) (prev : Option Nat) (m paid c : Nat)
     (rest : List RatedMonth) :
-    (recalcRated q owed prev (⟨m, paid, r, some c⟩ :: rest)).head?.map BookedMonth.interest = some c := by
+    (recalcRated q r owed prev (⟨m, paid, some c⟩ :: rest)).head?.map BookedMonth.interest = some c := by
   simp [recalcRated, monthInterest]
 
 /-- **One entry per payment month.** -/
-theorem recalcRated_length (q : Nat) :
+theorem recalcRated_length (q : Nat) (r : Nat → Nat) :
     ∀ (entries : List RatedMonth) (owed : Nat) (prev : Option Nat),
-      (recalcRated q owed prev entries).length = entries.length
+      (recalcRated q r owed prev entries).length = entries.length
   | [], _, _ => by simp [recalcRated]
   | e :: rest, owed, prev => by
     simp only [recalcRated, List.length_cons]
-    exact congrArg Nat.succ (recalcRated_length q rest _ (some e.month))
+    exact congrArg Nat.succ (recalcRated_length q r rest _ (some e.month))
 
 /-- No payment in a rated sequence exceeds what is owed with its month's interest. -/
-def noOverpayRated (q : Nat) : Nat → Option Nat → List RatedMonth → Prop
+def noOverpayRated (q : Nat) (r : Nat → Nat) : Nat → Option Nat → List RatedMonth → Prop
   | _, _, [] => True
   | owed, prev, e :: rest =>
-    let i := monthInterest q owed prev e
-    e.paid ≤ owed + i ∧ noOverpayRated q (owed + i - e.paid) (some e.month) rest
+    let i := monthInterest q r owed prev e
+    e.paid ≤ owed + i ∧ noOverpayRated q r (owed + i - e.paid) (some e.month) rest
 
 /-- **The rated and corrected books tie out.** Opening balance plus every month's interest
 (estimated at that month's rate or corrected by a person) equals every month's payments plus the
 closing balance. -/
-theorem recalcRated_ties_out (q : Nat) :
+theorem recalcRated_ties_out (q : Nat) (r : Nat → Nat) :
     ∀ (entries : List RatedMonth) (owed : Nat) (prev : Option Nat),
-      noOverpayRated q owed prev entries →
-      endBalance owed (recalcRated q owed prev entries) + (entries.map RatedMonth.paid).sum =
-        owed + ((recalcRated q owed prev entries).map BookedMonth.interest).sum
+      noOverpayRated q r owed prev entries →
+      endBalance owed (recalcRated q r owed prev entries) + (entries.map RatedMonth.paid).sum =
+        owed + ((recalcRated q r owed prev entries).map BookedMonth.interest).sum
   | [], owed, _, _ => by simp [recalcRated, endBalance]
   | e :: rest, owed, prev, ⟨hle, hrest⟩ => by
-    have ih := recalcRated_ties_out q rest (owed + monthInterest q owed prev e - e.paid) (some e.month) hrest
+    have ih := recalcRated_ties_out q r rest (owed + monthInterest q r owed prev e - e.paid) (some e.month) hrest
     simp only [recalcRated, endBalance, List.map_cons, List.sum_cons]
     omega
 
 /-- **Corrected May feeds June.** On the $16,200 car loan at 7.4% ($620/month), correcting May to
 $98.00 keeps May at $98.00 and leaves June on $15,678.00, booking $96.68. -/
 theorem car_loan_corrected_may_feeds_june :
-    (recalcRated 120000 1620000 none [⟨5, 62000, 740, some 9800⟩, ⟨6, 62000, 740, none⟩]).map BookedMonth.interest =
+    (recalcRated 120000 (fun _ => 740) 1620000 none [⟨5, 62000, some 9800⟩, ⟨6, 62000, none⟩]).map BookedMonth.interest =
       [9800, 9668] := by decide
 
 /-- **A rate rise in December leaves January to November untouched.** On a $300,000 loan at 6%
@@ -271,15 +305,21 @@ with $1,800 paid January to November, raising the rate to 7% from December keeps
 November at $296,616.25 and books $1,730.26 in December, avoiding the $2,817.41 jump ($299,433.66)
 that rewriting all eleven months at 7% would cause. -/
 theorem home_loan_rate_rise_december :
-    let janToNov (r : Nat) : List RatedMonth :=
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map fun m => ⟨m, 180000, r, none⟩
-    let atSix := recalcRated 120000 30000000 none (janToNov 600)
-    let withRise := recalcRated 120000 30000000 none (janToNov 600 ++ [⟨12, 180000, 700, none⟩])
-    let rewritten := recalcRated 120000 30000000 none (janToNov 700)
+    let janToNov : List RatedMonth :=
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map fun m => ⟨m, 180000, none⟩
+    let atSix := recalcRated 120000 (fun _ => 600) 30000000 none janToNov
+    let withRise := recalcRated 120000 (fun m => if m < 12 then 600 else 700) 30000000 none (janToNov ++ [⟨12, 180000, none⟩])
+    let rewritten := recalcRated 120000 (fun _ => 700) 30000000 none janToNov
     withRise.take 11 = atSix ∧
       endBalance 30000000 atSix = 29661625 ∧
       endBalance 30000000 rewritten - endBalance 30000000 atSix = 281741 ∧
       (withRise.drop 11).map BookedMonth.interest = [173026] := by decide
+
+/-- **A missed month costs its own rate.** A loan is at 0% until March and at 6% from April. With $9,000 owed after
+February and nothing paid in March, April books $45.00, and not the $90.00 of two months at 6%. -/
+theorem missed_month_at_its_own_rate :
+    (recalcRated 120000 (fun m => if m < 4 then 0 else 600) 940000 none [⟨2, 40000, none⟩, ⟨4, 40000, none⟩]).map
+      BookedMonth.interest = [0, 4500] := by decide
 
 /-- Half a payment, rounded up, so that two halves are never less than the payment. -/
 def half (payment : Nat) : Nat := (payment + 1) / 2

@@ -45,7 +45,7 @@ type Loan struct {
 	MoreMonths int
 	Ahead      int64
 	// Restated is what the interest that is booked with the first payment differs from that of those months, because
-	// the payment moves an older charge. It can be more than all of it, so that the interest is below zero.
+	// they had other rates or the payment moves an older charge. It can be more than all of it, so that the interest is below zero.
 	Restated int64
 	// First is the date of the first payment, which is one month after the interest starts to run.
 	First time.Time
@@ -151,7 +151,11 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 	}
 	out := Schedule{Payment: l.Payment}
 	if l.Payment == 0 && l.Term > 0 {
-		if out.Payment, err = LevelPaymentAfter(l.Balance, l.APRPercent, l.Term, l.MoreMonths); err != nil {
+		first, err := forMonths(rate, l.MoreMonths)
+		if err != nil {
+			return Schedule{}, Summary{}, err
+		}
+		if out.Payment, err = LevelPaymentAfter(l.Balance, l.APRPercent, l.Term, first); err != nil {
 			return Schedule{}, Summary{}, err
 		}
 	}
@@ -255,12 +259,16 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 // is always more than the first month's interest. Without interest it is the balance in equal parts,
 // rounded up.
 func LevelPayment(balance int64, aprPercent float64, months int) (int64, error) {
-	return LevelPaymentAfter(balance, aprPercent, months, 0)
+	rate, err := monthlyRate(aprPercent)
+	if err != nil {
+		return 0, err
+	}
+	return LevelPaymentAfter(balance, aprPercent, months, rate)
 }
 
-// LevelPaymentAfter is LevelPayment when the first payment is charged the interest of moreMonths besides that of
-// its own month, or of one less. What is owed after the first payment then falls to zero with the others.
-func LevelPaymentAfter(balance int64, aprPercent float64, months, moreMonths int) (int64, error) {
+// LevelPaymentAfter is LevelPayment when first is charged with the first payment (MonthsAt), and not the interest of one
+// month. What is owed after that payment then falls to zero with the others.
+func LevelPaymentAfter(balance int64, aprPercent float64, months int, first money.Rate) (int64, error) {
 	if balance <= 0 || months <= 0 {
 		return 0, nil
 	}
@@ -268,10 +276,15 @@ func LevelPaymentAfter(balance int64, aprPercent float64, months, moreMonths int
 	if err != nil {
 		return 0, err
 	}
-	if rate.Sign() == 0 {
-		return money.CeilDiv(balance, int64(months))
-	}
 	one, _ := money.NewRate(1, 1)
+	// It is as if this much of the balance were owed and only its own month charged.
+	as, err := first.Add(one).Div(rate.Add(one))
+	if err != nil {
+		return 0, err
+	}
+	if rate.Sign() == 0 {
+		return equalParts(balance, as, months)
+	}
 	minusOne, _ := money.NewRate(-1, 1)
 	growth, err := rate.Add(one).Pow(months)
 	if err != nil {
@@ -281,28 +294,38 @@ func LevelPaymentAfter(balance int64, aprPercent float64, months, moreMonths int
 	if err != nil {
 		return 0, err
 	}
-	owing := balance
-	if moreMonths != 0 {
-		// It is as if this were owed and only its own month charged.
-		first, err := forMonths(rate, moreMonths)
-		if err != nil {
-			return 0, err
-		}
-		as, err := first.Add(one).Div(rate.Add(one))
-		if err != nil {
-			return 0, err
-		}
-		share = share.Mul(as)
-		if owing, err = as.Of(balance, money.RoundHalfAwayFromZero); err != nil {
-			return 0, fmt.Errorf("payoff: level payment: %w", err)
-		}
+	owing, err := as.Of(balance, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, fmt.Errorf("payoff: level payment: %w", err)
 	}
-	payment, err := share.Of(balance, money.RoundHalfAwayFromZero)
+	payment, err := share.Mul(as).Of(balance, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return 0, fmt.Errorf("payoff: level payment: %w", err)
 	}
 	least, err := MinimumPayment(owing, aprPercent)
 	return max(payment, least), err
+}
+
+// equalParts is a part of a balance in equal payments, rounded up.
+func equalParts(balance int64, part money.Rate, months int) (int64, error) {
+	one, err := money.NewRate(1, int64(months))
+	if err != nil {
+		return 0, err
+	}
+	return part.Mul(one).Of(balance, money.RoundCeiling)
+}
+
+// MonthsAt is what is charged for months together that have a yearly rate in percent each. A negative one counts as zero.
+func MonthsAt(aprPercents []float64) (money.Rate, error) { // float: the rates as the account stores them, read as decimal numbers
+	var sum money.Rate
+	for _, apr := range aprPercents {
+		rate, err := monthlyRate(apr)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		sum = sum.Add(rate)
+	}
+	return sum, nil
 }
 
 // forMonths is the rate that a payment is charged for its own month and some more, or for one less.

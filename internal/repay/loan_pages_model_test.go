@@ -129,16 +129,27 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 
 		case strings.HasPrefix(line, "1\t"):
 			kind1++
-			f := parseInt64Fields(t, line, 15)
+			f := parseInt64Fields(t, line, 16)
 			cur := testCurrency(f[1])
 			owed, aprBps, recordedPay := f[2], f[3], f[4]
 			workedOut := f[5] == 1
 			leftTerm, dueDay, moreMonths := int(f[6]), int(f[7]), int(f[8])
-			f = f[1:]
+			missed := float64(f[9]) / 100
+			f = f[2:]
 			wantPayment, wantMonths, wantInt, wantPaid := f[8], int(f[9]), f[10], f[11]
 			wantClears, wantAtBal := f[12] == 1, f[13]
 
 			apr := float64(aprBps) / 100
+			var rates []float64 // the same rate for every month needs none
+			if missed != apr {
+				rates = make([]float64, 1+moreMonths)
+				for i := range rates {
+					rates[i] = missed
+				}
+				if moreMonths >= 0 {
+					rates[moreMonths] = apr
+				}
+			}
 			first := bills.NextDue(dueDay, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 			acct := domain.Account{
 				ID:              "loan-later",
@@ -156,7 +167,7 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 				acct.MinPayment = money.New(recordedPay, cur)
 			}
 			next := bills.NextDue(dueDay, first.AddDate(0, 0, 1))
-			open := repay.Open{Due: next, Day: dueDay, MoreMonths: moreMonths}
+			open := repay.Open{Due: next, Day: dueDay, MoreMonths: moreMonths, Rates: rates}
 			planTerms, plan, err := repay.OfPlan(acct, -owed, 0, open)
 			if err != nil {
 				t.Fatalf("line %d: OfPlan: %v", idx+1, err)

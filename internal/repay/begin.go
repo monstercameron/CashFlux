@@ -141,11 +141,11 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	book := NewBook(account, rows, h.now())
 	outside := book.paidOutside(rows)
 	if !outside {
-		months, err := book.MonthsOn(open.At)
-		if err != nil {
+		var err error
+		if open.Rates, err = book.ratesOn(open.At); err != nil {
 			return err
 		}
-		open.MoreMonths = months - 1
+		open.MoreMonths = len(open.Rates) - 1
 	}
 	if !hasIncluded(account) && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
 		return nil

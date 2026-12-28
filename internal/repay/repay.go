@@ -119,16 +119,13 @@ func of(account domain.Account, stated, includes int64, open Open, keepRows bool
 		out.Standing = NeedsRate
 		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	}
-	if open.Interest != nil {
-		interest, err := Interest(out.Owed, out.APR, 1+out.MoreMonths)
-		if err != nil {
-			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
-		}
-		out.Restated, out.booked = *open.Interest-interest, true
+	if out.Restated, err = open.restated(out); err != nil {
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
+	out.booked = open.Interest != nil
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
-		if out.Payment, err = payoff.LevelPaymentAfter(out.Owed, out.APR, out.Term(), out.MoreMonths); err != nil {
+		if out.Payment, err = open.levelPayment(out); err != nil {
 			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 		}
 	}
@@ -292,18 +289,16 @@ func WorkOut(owed int64, apr float64, months int) (int64, error) { // float: the
 // Interest is what a debt costs in a number of whole months in which nothing was paid, to the nearest
 // minor unit. For one month it is what a schedule charges.
 func Interest(owed int64, apr float64, months int) (int64, error) { // float: the rate as the account stores it, read as a decimal number
-	yearly, err := money.Percent(apr)
-	if err != nil {
+	return InterestAt(owed, slices.Repeat([]float64{apr}, max(0, months)))
+}
+
+// InterestAt is Interest for months that have a yearly rate each. It is rounded once, for all of them together.
+func InterestAt(owed int64, rates []float64) (int64, error) { // float: the rates as the account stores them, read as decimal numbers
+	rate, err := payoff.MonthsAt(rates)
+	if err != nil || owed <= 0 {
 		return 0, err
 	}
-	if owed <= 0 || months <= 0 || yearly.Sign() <= 0 {
-		return 0, nil
-	}
-	part, err := money.NewRate(int64(months), 12)
-	if err != nil {
-		return 0, err
-	}
-	return yearly.Mul(part).Of(owed, money.RoundHalfAwayFromZero)
+	return rate.Of(owed, money.RoundHalfAwayFromZero)
 }
 
 // Next returns the first payment day after today and the day of the month to count the ones after it

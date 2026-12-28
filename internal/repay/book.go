@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -117,43 +118,54 @@ func (b *Book) Charged(day time.Time, stated int64) bool {
 // Interest is what was owed before a payment for the whole months since the one before it, or since
 // the debt was confirmed, and for one month at least. An unknown rate gives none.
 func (b *Book) Interest(payment domain.Transaction) (int64, error) {
-	owed, apr, months, err := b.charge(dateutil.CalendarDayUTC(payment.Date))
-	if err != nil || apr <= 0 {
-		return 0, err
-	}
-	return Interest(owed, apr, months)
+	return b.interestOn(payment.Date)
 }
 
-// charge returns what the interest of a payment on a day is worked out from. The rate is zero when nobody knows it.
-func (b *Book) charge(day time.Time) (owed int64, apr float64, months int, err error) { // float: the rate as the account stores it
-	apr, known := b.Account.RateAPROn(day)
-	if !known || apr <= 0 {
-		return 0, 0, 0, nil
+// interestOn is what the interest of a payment on a day comes to, which is zero when all of its rates are.
+func (b *Book) interestOn(day time.Time) (int64, error) {
+	owed, rates, err := b.charge(dateutil.CalendarDayUTC(day))
+	if err != nil {
+		return 0, err
 	}
+	return InterestAt(owed, rates)
+}
+
+// charge returns what the interest of a payment on a day is worked out from: what was owed, and the yearly rate of each
+// month that it is charged for, with its own as the last. A month in which nothing was paid has the rate of the loan's due
+// date, whatever bill pays it, so that a changed bill changes no interest.
+func (b *Book) charge(day time.Time) (owed int64, rates []float64, err error) { // float: the rates as the account stores them
 	before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, nil, err
 	}
 	if owed, err = money.Neg(reconcile.Stated(before.Amount, b.convention)); err != nil {
-		return 0, 0, 0, err
+		return 0, nil, err
 	}
-	months = 1
+	missed := 0
 	if since := b.since(day); !since.IsZero() {
-		months = max(1, Months(since, day))
+		missed = max(0, Months(since, day)-1)
 	}
-	// The lender's own charge of a month between is owed already.
-	if months > 1 {
+	for back := missed; back > 0; back-- {
+		due := b.dueIn(dateutil.AddMonths(dateutil.MonthStart(day), -back), day)
+		apr := b.Account.RateAPROnOrZero(due)
 		month, err := Interest(owed, apr, 1)
 		if err != nil {
-			return 0, 0, 0, err
+			return 0, nil, err
 		}
-		for first, back := monthBefore(day), months-1; back > 0; first, back = monthBefore(first), back-1 {
-			if b.Charged(first, -month) {
-				months--
-			}
+		if !b.Charged(due, -month) { // the lender's own charge is owed already
+			rates = append(rates, apr)
 		}
 	}
-	return owed, apr, months, nil
+	return owed, append(rates, b.Account.RateAPROnOrZero(day)), nil
+}
+
+// dueIn is the due date of the loan itself in a month, or the day of the month of a payment when nobody said which it is.
+func (b *Book) dueIn(month, payment time.Time) time.Time {
+	day := dayOf(b.Account)
+	if day == 0 {
+		day = payment.Day()
+	}
+	return bills.NextDue(day, month)
 }
 
 // since is the day of the last payment before a day, or the one on which the debt was confirmed when that
@@ -166,11 +178,6 @@ func (b *Book) since(day time.Time) time.Time {
 		}
 	}
 	return since
-}
-
-// monthBefore is the first day of the month before that of a day.
-func monthBefore(day time.Time) time.Time {
-	return time.Date(day.Year(), day.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // isLast reports whether a payment pays off the loan and what is included on top. others is how many due dates other

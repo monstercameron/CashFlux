@@ -172,7 +172,7 @@ func newDebtLife(t *testing.T, seed int, seen map[string]int) *debtLife {
 	if h.code != "USD" {
 		months = max(months, 40)
 	}
-	h.base = pencil{manual: map[string]bool{}, owed: least*months + int64(h.r.IntN(900))*10, least: least, card: h.card, day: day, worth: func(v int64) int64 { return v },
+	h.base = pencil{manual: map[string]bool{}, owed: least*months + int64(h.r.IntN(900))*10, least: least, card: h.card, day: day, own: day, worth: func(v int64) int64 { return v },
 		rates: []truthRate{{time.Time{}, []int64{0, 300, 600, 725}[h.r.IntN(4)]}}}
 	if !h.hasOwn {
 		h.base.worth = h.converted

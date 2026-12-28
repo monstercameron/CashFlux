@@ -54,7 +54,8 @@ type truthRate struct {
 type pencil struct {
 	owed, least int64
 	card        bool
-	day         int
+	day         int // of the bill that stands for the payment
+	own         int // of the debt itself
 	bills       []truthBill
 	rates       []truthRate
 	paid        []truthPaid
@@ -142,7 +143,7 @@ func rounded(num, den int64) int64 {
 }
 
 // books are the interest that is booked in each month with a payment, and what is owed after each day of one: interest is
-// charged once in a month, on what was owed the evening before, for the months since the last payment.
+// charged once in a month, on what was owed the evening before, for the months since the last payment, each at its own rate.
 func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64, before func(day time.Time) int64) {
 	list := slices.Clone(paid)
 	slices.SortStableFunc(list, func(a, b truthPaid) int { return a.day.Compare(b.day) })
@@ -156,12 +157,15 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 	for i := 0; i < len(list); {
 		day := list[i].day
 		if !t.card && (last.IsZero() || monthsFrom(last, day) > 0) {
-			months := int64(1)
+			bps := t.rateOn(day)
 			if !last.IsZero() {
-				months = monthsFrom(last, day)
+				for back := monthsFrom(last, day) - 1; back > 0; back-- { // a missed month has the rate of the due date of the loan itself
+					missed := monthStart(day).AddDate(0, -int(back), 0)
+					bps += t.rateOn(dueIn(missed.Year(), missed.Month(), t.own))
+				}
 			}
-			if bps := t.rateOn(day); bps > 0 && owed > 0 {
-				if cost := rounded(owed*bps*months, 120000); cost > 0 {
+			if bps > 0 && owed > 0 {
+				if cost := rounded(owed*bps, 120000); cost > 0 {
 					interest[day.Format("2006-01")] = cost
 					owed += cost
 				}

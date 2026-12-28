@@ -295,17 +295,18 @@ theorem termsWith_regular (p q owed want : Nat) (settle : Bool) (n : Nat) (hcov 
       rw [List.cons.injEq, TermRow.mk.injEq]
       exact ⟨⟨by omega, rfl, by omega, rfl⟩, rfl⟩
 
-/-- Exact model of `payoff.LevelPaymentAfter`: the level payment when the first one is charged `m` months of interest
-at once. It is that of the balance on which one month comes to the same after the first payment. -/
-def levelAfter (p q months m balance : Nat) : Nat :=
-  if p = 0 then (balance + months - 1) / months
-  else max (Amortize.interest p q (roundNat (balance * (q + p * m)) (q + p)) + 1)
-    (roundNat (balance * p * (q + p) ^ months * (q + p * m)) (q * ((q + p) ^ months - q ^ months) * (q + p)))
+/-- Exact model of `payoff.LevelPaymentAfter`: the level payment when the first one is charged `c / q` of the balance, as
+for some months at once that have a rate each (`payoff.MonthsAt`). It is that of the balance on which one month comes to
+the same after the first payment. -/
+def levelAfter (p q months c balance : Nat) : Nat :=
+  if p = 0 then (balance * (q + c) + q * months - 1) / (q * months)
+  else max (Amortize.interest p q (roundNat (balance * (q + c)) (q + p)) + 1)
+    (roundNat (balance * p * (q + p) ^ months * (q + c)) (q * ((q + p) ^ months - q ^ months) * (q + p)))
 
 /-- **The balance that stands in for it owes the same after the first payment**, so with `Amortize.level_formula`
 nothing is owed after the last one, before rounding. -/
-theorem levelAfter_same_after_first (p q b as want m : Int) (h : as * (q + p) = b * (q + p * m)) :
-    Amortize.exact p q as want 1 = b * (q + p * m) - want * q := by
+theorem levelAfter_same_after_first (p q b as want c : Int) (h : as * (q + p) = b * (q + c)) :
+    Amortize.exact p q as want 1 = b * (q + c) - want * q := by
   unfold Amortize.exact Amortize.exact
   rw [← h]
   simp [Int.pow_succ]
