@@ -27,6 +27,7 @@ import (
 const (
 	itemsKey     = "cashflux:notify:feed"
 	deliveredKey = "cashflux:notify:delivered"
+	answersKey   = "cashflux:notify:answers"
 	archiveKey   = "cashflux:notifhistory"
 	visitKey     = "cashflux:notify:lastSeen"
 	winsKey      = "cashflux:wins-seen"
@@ -250,6 +251,22 @@ func loadDelivered(r kernel.Reader) (notify.DeliveredLog, error) {
 		log.Mark(id)
 	}
 	return log, nil
+}
+
+func loadAnswers(r kernel.Reader) (notifyfeed.Answers, error) {
+	var list []notifyfeed.Answer
+	if err := loadJSON(r, answersKey, &list); err != nil {
+		return nil, err
+	}
+	answers := make(notifyfeed.Answers, len(list))
+	for _, answer := range list {
+		answers[answer.ID] = answer
+	}
+	return answers, nil
+}
+
+func saveAnswers(tx *kernel.Tx, answers notifyfeed.Answers) error {
+	return saveJSON(tx, answersKey, answers.List(), len(answers) == 0)
 }
 
 func loadArchive(r kernel.Reader) (notifyhistory.Archive, error) {

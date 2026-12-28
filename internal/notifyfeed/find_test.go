@@ -217,8 +217,7 @@ func TestMissingRate(t *testing.T) {
 		t.Errorf("low balances: %q", got)
 	}
 	// An alert that cannot be worked out now is kept until it can.
-	kept := Reconcile([]Item{{ID: "default-low-balance@lowbal:swiss@2026-W12", At: 1}, {ID: "default-stale@swiss@2026-W12", At: 1}},
-		notify.NewDeliveredLog(), found, everyRule, now)
+	kept := Reconcile(Kept{Items: []Item{{ID: "default-low-balance@lowbal:swiss@2026-W12", At: 1}, {ID: "default-stale@swiss@2026-W12", At: 1}}}, found, everyRule, now)
 	if !has(kept.Items, "default-low-balance@lowbal:swiss@2026-W12") || has(kept.Items, "default-stale@swiss@2026-W12") {
 		t.Errorf("kept %+v", kept.Items)
 	}
@@ -441,7 +440,7 @@ func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
 		items = append(items, Item{ID: notify.DedupeKey(notify.RuleBudget, budgetAlert(id, budgeting.StateOver, "2026-03")), At: 1, Subject: id})
 	}
 	var kept []string
-	for _, item := range Reconcile(items, notify.NewDeliveredLog(), found, everyRule, now).Items {
+	for _, item := range Reconcile(Kept{Items: items}, found, everyRule, now).Items {
 		if item.Rule() == notify.RuleBudget {
 			kept = append(kept, item.Subject)
 		}

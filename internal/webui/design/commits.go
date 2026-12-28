@@ -25,7 +25,7 @@ type Commits struct {
 // alerts a moment after every save, so a page that shows none must not load again for them.
 var alertValues = map[string]bool{
 	"cashflux:notify:feed": true, "cashflux:notify:delivered": true, "cashflux:notify:lastSeen": true,
-	"cashflux:notifhistory": true, "cashflux:wins-seen": true,
+	"cashflux:notify:answers": true, "cashflux:notifhistory": true, "cashflux:wins-seen": true,
 }
 
 // onlyAlerts reports whether a command changed alerts and nothing else.

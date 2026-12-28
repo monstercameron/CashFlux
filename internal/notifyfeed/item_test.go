@@ -31,13 +31,14 @@ func finding(rule, occurrence, subject string, severity notify.Severity) notify.
 type state struct {
 	items     []Item
 	delivered notify.DeliveredLog
+	answers   Answers
 }
 
 // check reconciles with what a check found. ages is how many days ago each payment there is happened.
 func (s *state) check(t *testing.T, at time.Time, ages map[string]int, found ...notify.Candidate) []Item {
 	t.Helper()
-	out := Reconcile(s.items, s.delivered, Found{Candidates: found, ages: ages}, everyRule, at)
-	s.items, s.delivered = out.Items, out.Delivered
+	out := Reconcile(Kept{Items: s.items, Delivered: s.delivered, Answers: s.answers}, Found{Candidates: found, ages: ages}, everyRule, at)
+	s.items, s.delivered, s.answers = out.Items, out.Delivered, out.Answers
 	return out.Raised
 }
 
@@ -112,7 +113,7 @@ func TestAnAlertFollowsARecentPayment(t *testing.T) {
 			in.Activity[0].Amount = usd(-80000 + minor)
 		}
 	}
-	first := Reconcile(nil, notify.NewDeliveredLog(), sofa(nil, now), everyRule, now)
+	first := Reconcile(Kept{}, sofa(nil, now), everyRule, now)
 	late := now.AddDate(0, 0, 40)
 	for _, tc := range []struct {
 		name   string
@@ -143,7 +144,7 @@ func TestAnAlertFollowsARecentPayment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := map[string]int64{}
-			for _, item := range Reconcile(first.Items, first.Delivered, sofa(tc.change, tc.at), everyRule, tc.at).Items {
+			for _, item := range Reconcile(first.Kept, sofa(tc.change, tc.at), everyRule, tc.at).Items {
 				if notify.Lasting(item.Rule()) {
 					got[notify.ParseTarget(item.ID).ID] = item.Amount.Amount
 				}
@@ -169,11 +170,11 @@ func TestAnOverdraftEndsWithoutARate(t *testing.T) {
 		}
 		return n
 	}
-	first := Reconcile(nil, notify.NewDeliveredLog(), found(-5000), everyRule, now)
+	first := Reconcile(Kept{}, found(-5000), everyRule, now)
 	if low(first) != 1 {
 		t.Fatalf("got %+v", first.Items)
 	}
-	if after := Reconcile(first.Items, first.Delivered, found(5000), everyRule, now); low(after) != 0 {
+	if after := Reconcile(first.Kept, found(5000), everyRule, now); low(after) != 0 {
 		t.Errorf("still told to be overdrawn: %+v", after.Items)
 	}
 }
@@ -191,7 +192,7 @@ func TestAnUnusualChargeStaysToldToItsLastDay(t *testing.T) {
 		}))
 	}
 	start := day(time.March, 2)
-	first := Reconcile(nil, notify.NewDeliveredLog(), found(start, -40000, "USD"), everyRule, start)
+	first := Reconcile(Kept{}, found(start, -40000, "USD"), everyRule, start)
 	for _, tc := range []struct {
 		name  string
 		at    time.Time
@@ -209,7 +210,7 @@ func TestAnUnusualChargeStaysToldToItsLastDay(t *testing.T) {
 	} {
 		for _, zone := range []*time.Location{time.UTC, time.FixedZone("west", -8*3600), time.FixedZone("east", 9*3600)} {
 			at := time.Date(tc.at.Year(), tc.at.Month(), tc.at.Day(), 12, 0, 0, 0, zone)
-			got := has(Reconcile(first.Items, first.Delivered, found(at, tc.minor, tc.code), everyRule, at).Items, notify.RuleUnusual+"@unusual:high")
+			got := has(Reconcile(first.Kept, found(at, tc.minor, tc.code), everyRule, at).Items, notify.RuleUnusual+"@unusual:high")
 			if got != tc.want {
 				t.Errorf("%s, %s: told %v, want %v", tc.name, zone, got, tc.want)
 			}
@@ -255,11 +256,11 @@ func TestSnoozeOutlivesTheWeek(t *testing.T) {
 func TestDisabledRuleRaisesNothing(t *testing.T) {
 	low := finding(notify.RuleLowBalance, "lowbal:a@2026-W12", "a", notify.SeverityWarning)
 	off := func(string) bool { return false }
-	out := Reconcile(nil, nil, Found{Candidates: []notify.Candidate{low}}, off, now)
+	out := Reconcile(Kept{}, Found{Candidates: []notify.Candidate{low}}, off, now)
 	if len(out.Items)+len(out.Raised)+len(out.Delivered) != 0 {
 		t.Errorf("got %+v", out)
 	}
-	if out := Reconcile(nil, out.Delivered, Found{Candidates: []notify.Candidate{low}}, everyRule, now); len(out.Raised) != 1 {
+	if out := Reconcile(out.Kept, Found{Candidates: []notify.Candidate{low}}, everyRule, now); len(out.Raised) != 1 {
 		t.Error("switched on, the rule stays silent")
 	}
 }
@@ -291,8 +292,94 @@ func TestStoredForm(t *testing.T) {
 	}
 }
 
+// What was done with an alert still counts when its reason ends and comes back the same, as an Undo does it.
+// With another due date or another amount it is a new alert.
+func TestAnUndoKeepsWhatWasDoneWithAnAlert(t *testing.T) {
+	bill := func(minor int64, severity notify.Severity) notify.Candidate {
+		amount := usd(minor)
+		c := finding(notify.RuleBillDue, "rent@2026-04-01", "", severity)
+		c.Due, c.Amount = day(time.April, 1), &amount
+		return c
+	}
+	warning, critical := notify.SeverityWarning, notify.SeverityCritical
+	month := now.AddDate(0, 1, 0).Unix()
+	dismiss := func(s *state) { s.items = nil }
+	for _, tc := range []struct {
+		name   string
+		do     func(*state)
+		away   int // days until the reason is back
+		back   notify.Candidate
+		raised int
+		want   []Item // what stands afterwards: Read and SnoozedUntil count
+	}{
+		{"dismissed", dismiss, 0, bill(900, warning), 0, nil},
+		{"dismissed, and urgent by now", dismiss, 3, bill(900, critical), 0, nil},
+		{"dismissed, another amount", dismiss, 0, bill(950, warning), 1, []Item{{}}},
+		{"dismissed, long ago", dismiss, 91, bill(900, warning), 1, []Item{{}}},
+		{"read", func(s *state) { s.items[0].Read = true }, 0, bill(900, warning), 0, []Item{{Read: true}}},
+		{"read, and urgent by now", func(s *state) { s.items[0].Read = true }, 3, bill(900, critical), 1, []Item{{}}},
+		{"read, another amount", func(s *state) { s.items[0].Read = true }, 0, bill(950, warning), 1, []Item{{}}},
+		{"put off", func(s *state) { s.items[0].SnoozedUntil = month }, 0, bill(900, warning), 0, []Item{{SnoozedUntil: month}}},
+		{"put off until a day that has passed", func(s *state) { s.items[0].SnoozedUntil = month }, 40, bill(900, warning), 1, []Item{{}}},
+		{"put off, another amount", func(s *state) { s.items[0].SnoozedUntil = month }, 0, bill(950, warning), 1, []Item{{}}},
+		{"nothing was done", func(*state) {}, 0, bill(900, warning), 1, []Item{{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s state
+			s.check(t, now, nil, bill(900, warning))
+			tc.do(&s)
+			s.check(t, now, nil, bill(900, warning))
+			s.check(t, now, nil)
+			s.check(t, now, nil)
+			if len(s.items) != 0 {
+				t.Fatalf("paid and still there: %+v", s.items)
+			}
+			later := now.AddDate(0, 0, tc.away)
+			s.check(t, later, nil)
+			raised := s.check(t, later, nil, tc.back)
+			if len(raised) != tc.raised || len(s.items) != len(tc.want) {
+				t.Fatalf("raised %+v, standing %+v", raised, s.items)
+			}
+			for i, want := range tc.want {
+				if got := s.items[i]; got.Read != want.Read || got.SnoozedUntil != want.SnoozedUntil {
+					t.Errorf("read %v and put off until %d, want %+v", got.Read, got.SnoozedUntil, want)
+				}
+			}
+			if again := s.check(t, later, nil, tc.back); len(again) != 0 || len(s.items) != len(tc.want) {
+				t.Errorf("the next check raised %+v, standing %+v", again, s.items)
+			}
+		})
+	}
+}
+
+// The amount may change while a dismissed alert still holds. It is dismissed for the amount it ended with.
+func TestADismissedAlertFollowsItsAmount(t *testing.T) {
+	low := func(minor int64) notify.Candidate {
+		amount := usd(minor)
+		c := finding(notify.RuleLowBalance, "lowbal:a@2026-W12", "a", notify.SeverityWarning)
+		c.Amount = &amount
+		return c
+	}
+	for _, tc := range []struct {
+		back   int64
+		raised int
+	}{{4000, 0}, {5000, 1}} {
+		var s state
+		s.check(t, now, nil, low(5000))
+		s.items = nil
+		s.check(t, now, nil, low(5000))
+		if raised := s.check(t, now, nil, low(4000)); len(raised) != 0 {
+			t.Fatalf("raised %+v", raised)
+		}
+		s.check(t, now, nil)
+		if raised := s.check(t, now, nil, low(tc.back)); len(raised) != tc.raised {
+			t.Errorf("back at %d: raised %+v", tc.back, raised)
+		}
+	}
+}
+
 // Whatever happens in whatever order: an alert stands once, a dismissed one stays away while it
-// holds, one that is over goes, and one that is new is told about.
+// holds and when it comes back the same, one that is over goes, and one that is new is told about.
 func TestReconcileAlongRandomPaths(t *testing.T) {
 	random := uint32(1)
 	next := func(n int) int {
@@ -300,29 +387,31 @@ func TestReconcileAlongRandomPaths(t *testing.T) {
 		return int(random>>16) % n
 	}
 	ids := []string{"a", "b", "c"}
-	holds, dismissed := map[string]bool{}, map[string]bool{}
+	holds, dismissed := map[string]int64{}, map[string]int64{}
 	var s state
 	for step := range 20000 {
 		id := ids[next(len(ids))]
-		c := finding(notify.RuleBudget, id+":near@2026-03", id, notify.SeverityWarning)
 		switch next(4) {
 		case 0:
-			holds[id] = !holds[id]
-			if !holds[id] {
-				// It has to be over at a check for the dismissal to be forgotten.
-				s.check(t, now, nil, current(holds, ids)...)
+			// It has to be over at a check to be another alert with another amount.
+			s.check(t, now, nil, current(holds, ids)...)
+			if holds[id] != 0 {
+				holds[id] = 0
+			} else if holds[id] = int64(1 + next(2)); dismissed[id] != holds[id] {
 				delete(dismissed, id)
 			}
+			s.check(t, now, nil, current(holds, ids)...)
 		case 1:
-			if has(s.items, c.ID()) {
-				s.items = slices.DeleteFunc(s.items, func(i Item) bool { return i.ID == c.ID() })
-				dismissed[id] = true
+			alert := notify.DedupeKey(notify.RuleBudget, id+":near@2026-03")
+			if has(s.items, alert) {
+				s.items = slices.DeleteFunc(s.items, func(i Item) bool { return i.ID == alert })
+				dismissed[id] = holds[id]
 			}
 		default:
 			s.check(t, now, nil, current(holds, ids)...)
 			for _, other := range ids {
 				standing := has(s.items, notify.DedupeKey(notify.RuleBudget, other+":near@2026-03"))
-				if want := holds[other] && !dismissed[other]; standing != want {
+				if want := holds[other] != 0 && dismissed[other] == 0; standing != want {
 					t.Fatalf("step %d: alert %s stands: %v, want %v", step, other, standing, want)
 				}
 			}
@@ -333,12 +422,17 @@ func TestReconcileAlongRandomPaths(t *testing.T) {
 	}
 }
 
-func current(holds map[string]bool, ids []string) []notify.Candidate {
+// current returns a finding for each id with an amount.
+func current(amounts map[string]int64, ids []string) []notify.Candidate {
 	var out []notify.Candidate
 	for _, id := range ids {
-		if holds[id] {
-			out = append(out, finding(notify.RuleBudget, id+":near@2026-03", id, notify.SeverityWarning))
+		if amounts[id] == 0 {
+			continue
 		}
+		amount := usd(amounts[id])
+		c := finding(notify.RuleBudget, id+":near@2026-03", id, notify.SeverityWarning)
+		c.Amount = &amount
+		out = append(out, c)
 	}
 	return out
 }

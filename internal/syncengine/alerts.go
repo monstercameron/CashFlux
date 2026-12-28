@@ -19,13 +19,14 @@ import (
 const (
 	alertFeedKey      = "cashflux:notify:feed"
 	alertDeliveredKey = "cashflux:notify:delivered"
+	alertAnswersKey   = "cashflux:notify:answers"
 	alertArchiveKey   = "cashflux:notifhistory"
 	alertWinsKey      = "cashflux:wins-seen"
 
 	alertArchiveCap = 500
 )
 
-var alertKeys = []string{alertFeedKey, alertDeliveredKey, alertArchiveKey, alertWinsKey}
+var alertKeys = []string{alertFeedKey, alertDeliveredKey, alertAnswersKey, alertArchiveKey, alertWinsKey}
 
 func isAlertKey(table, id string) bool {
 	if table != valueTable {
@@ -233,7 +234,7 @@ func marshalKVString(s string) (json.RawMessage, error) {
 	return raw, nil
 }
 
-// mergeAlertMaps merges the four alert KV entries together so both devices' alerts are kept and
+// mergeAlertMaps merges the alert KV entries together so both devices' alerts are kept and
 // whatever was seen, snoozed, or dismissed on one device is so on both.
 func mergeAlertMaps(before, local, remote map[string]string) (map[string]string, bool, error) {
 	bFeed, ok := parseFeed(before[alertFeedKey])
@@ -388,6 +389,9 @@ func mergeAlertMaps(before, local, remote map[string]string) (map[string]string,
 	}
 
 	out := make(map[string]string, len(alertKeys))
+	if ok, err := mergeAnswers(out, before, local, remote, feedIDSet(mergedFeed)); err != nil || !ok {
+		return nil, ok, err
+	}
 	if local[alertFeedKey] != "" || remote[alertFeedKey] != "" || len(mergedFeed) > 0 {
 		raw, err := json.Marshal(mergedFeed)
 		if err != nil {

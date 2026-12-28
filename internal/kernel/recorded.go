@@ -178,6 +178,7 @@ var recordedValues = map[string]parts{
 	"cashflux:networth-view":        allView,
 	"cashflux:notify:feed":          allView,
 	"cashflux:notify:delivered":     allView,
+	"cashflux:notify:answers":       allView,
 	"cashflux:notify:lastSeen":      allView,
 	"cashflux:notifhistory":         allView,
 	"cashflux:wins-seen":            allView,
