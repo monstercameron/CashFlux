@@ -195,7 +195,7 @@ func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.D
 // saves works out goals about money in this household.
 func (b Book) saves(goals []domain.Goal) ([]goalplan.Goal, error) {
 	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Earmarks: b.decided,
-		Charges: b.Payable().Charges, Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
+		Charges: b.Payable().Charges, Categories: b.categories, Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
 }
 
 // EnteredBills are the bills whose payment is entered for a later day, each on that day.

@@ -63,13 +63,15 @@ type Goal struct {
 	// the goals for the same debt that come before this one ask for in a month. All of it is part of Part, and
 	// nobody has to find it again. Empty and zero for a goal that pays off no debt. Of does not know them; see
 	// safespend.Household.Saving.
-	DebtID             string
-	DebtAPR            float64
-	DebtLater          []DebtRate
-	DebtBalance        money.Money
+	DebtID      string
+	DebtAPR     float64
+	DebtLater   []DebtRate
+	DebtBalance money.Money
+	// Above is by how much the debt is above what it was when the goal began: Have is zero then. ToGo has it. See Owes.
+	Above              money.Money
 	Bills, Due, Others money.Money
 	// Charged is the interest, taxes and insurance that were booked with this month's payments on a loan, and other
-	// charges on it: what was paid is Aside and this. Charge is what the payments that are still to come this month bring
+	// charges on it, or the interest that the bank of a card charged this month: what was paid is Aside and this. Charge is what the payments that are still to come this month bring
 	// of them, which is not owed yet. Taxes is the part for taxes and insurance in every later month, and Ahead what is
 	// booked and owed of it already.
 	Charged, Charge, Taxes, Ahead money.Money
@@ -104,7 +106,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero, Ahead: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Above: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero, Ahead: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 	if g.Paused {
 		g.Wait = dateutil.MonthsBetween(today, dateutil.CalendarDayUTC(goal.PausedUntil))
@@ -268,7 +270,7 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 	// payments of this month are still charged is owed from the start, and what is booked for later months is theirs.
 	own := StillAsks(StillAsks(monthly, g.Bills.Amount), StillAsks(g.Taxes.Amount, g.Bills.Amount))
 	more := g.Charge.Amount - g.Ahead.Amount // neither is below zero
-	have, err := money.Sub(g.Have.Amount, more)
+	have, err := money.Sub(g.Have.Amount-g.Above.Amount, more)
 	if err != nil {
 		return Saver{}, err
 	}

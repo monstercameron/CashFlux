@@ -155,7 +155,9 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **What a goal asks for to pay off a debt by a day** (`safespend.Household.Saving`, `goalplan.LeastDebt`): the least equal amount that pays it off by
   that day when exactly that is paid. On a loan the interest, taxes and insurance that the app books with the payments are part of it, also those of
   this month, and `repay.Household.Charges` says what they come to by asking the booking itself. What was paid this month counts in full, with the part that
-  went to them. A card is charged by its bank, so interest counts from the next month on until it is entered.
+  went to them. A card is charged by its bank, so interest counts from the next month on until it is entered. Then it is a part of the amount, as on a
+  loan: of $500.00 a month with $110.00 of interest, $390.00 lower the debt, whichever came first (`Household.charge`, `charge_is_part_of_the_payment` in
+  `DebtGoal.lean`). What a debt has grown above what it was when the goal began is still to be paid too (`Goal.Owes`).
   What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
   spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
   So is the interest that somebody enters on a card with a known rate (`cardInterest`, by the words of `lookback.ChargeOf`).

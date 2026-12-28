@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -43,20 +44,20 @@ func (h Household) askFor(g *goalplan.Goal, debt domain.Account, due money.Money
 // charge adds to a goal what the payments on its debt do not take off it: the interest, taxes and insurance that the app
 // books with them (repay). A payment of $1,017.58 on $6,000.00 at 6 % leaves $5,012.42. So a goal that is to pay that off in
 // six months asks for the $30.00 as well, and does not take them for a part of the payment that is missing afterwards.
-// A card is charged by its bank, and what that comes to is known when it is entered. sure says that pay is what is still to come,
+// A card is charged by its bank, and what that comes to is known when it is entered. It is a part of the amount then as on a
+// loan: of $500.00 a month with $110.00 of interest, $390.00 lower the debt. sure says that pay is what is still to come,
 // also when that is nothing. It is so from the start in a month that has its taxes, or a cent that is left would ask for
 // another payment with taxes.
 func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money, sure bool) error {
 	zero := money.Zero(g.TargetAmount.Currency)
 	g.Charged, g.Charge, g.Taxes, g.Ahead = zero, zero, zero, zero
 	if !debt.IsInstallment() {
-		return nil
+		return h.bankCharge(g, debt)
 	}
-	today := dateutil.CalendarDayUTC(h.Today)
 	book := repay.NewBook(debt, h.Transactions, h.Today)
 	charged := int64(0)
 	for _, row := range book.Rows {
-		if day := dateutil.CalendarDayUTC(row.Date); day.After(today) || day.Before(dateutil.MonthStart(today)) || !goalplan.CountsFor(g.Goal, row) {
+		if !h.thisMonthFor(g, row) {
 			continue
 		}
 		if repay.IsShare(debt.ID, row.ID) || book.IsCharge(row) {
@@ -80,6 +81,33 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 		}
 	}
 	return nil
+}
+
+// bankCharge adds to a goal the interest that the bank charged on its card this month, less what it gave back.
+func (h Household) bankCharge(g *goalplan.Goal, debt domain.Account) error {
+	charged := money.Zero(debt.Currency)
+	for _, row := range h.Transactions {
+		if row.AccountID != debt.ID || !h.thisMonthFor(g, row) || !lookback.IsInterest(row, h.Categories[row.CategoryID]) {
+			continue
+		}
+		owes, err := row.Amount.Mul(-debt.InflowSign())
+		if err == nil {
+			charged, err = charged.Add(owes)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	charged.Amount = max(charged.Amount, 0)
+	var err error
+	g.Charged, err = h.Rates.Convert(charged, g.TargetAmount.Currency)
+	return err
+}
+
+// thisMonthFor reports whether an entry of a debt is one of this month up to today that counts for a goal.
+func (h Household) thisMonthFor(g *goalplan.Goal, row domain.Transaction) bool {
+	today, day := dateutil.CalendarDayUTC(h.Today), dateutil.CalendarDayUTC(row.Date)
+	return !day.After(today) && !day.Before(dateutil.MonthStart(today)) && goalplan.CountsFor(g.Goal, row)
 }
 
 // coming is what is booked with the payments that are still to come this month: with an amount, or else with the usual
@@ -168,6 +196,9 @@ func startOf(g *goalplan.Goal, today time.Time) (from time.Time, owed, missing i
 	start, err := g.Have.Sub(g.Aside)
 	if err == nil {
 		start, err = start.Add(g.Used)
+	}
+	if err == nil {
+		start, err = start.Sub(g.Above)
 	}
 	if err != nil {
 		return from, 0, 0, err

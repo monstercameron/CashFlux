@@ -45,6 +45,8 @@ type Household struct {
 	// Charges knows the interest, taxes and insurance that are booked with an amount that is paid on a debt today. Without
 	// it a goal for a debt asks for what takes off the debt only.
 	Charges func(debt domain.Account, amount money.Money) (repay.Charge, error)
+	// Categories are the names of the categories by id. With the words of an entry they say what is interest on a card.
+	Categories map[string]string
 	// Entered are the bills whose payment is entered for a day after today: they are settled, and the money is
 	// still in the cash.
 	Entered []bills.Bill

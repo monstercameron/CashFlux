@@ -45,7 +45,7 @@ func TestWhatAGoalsCardCostsCountsOnce(t *testing.T) {
 					set.Transactions = append(set.Transactions,
 						domain.Transaction{ID: "buy" + m.String(), AccountID: "card", CategoryID: "shop", Date: onDay(2026, m, 3), Amount: dollars(-c.bought), Payee: "Shop"})
 				}
-				if (c.apr > 0 || c.beside > 0) && m < time.April {
+				if c.apr > 0 || c.beside > 0 {
 					set.Transactions = append(set.Transactions,
 						domain.Transaction{ID: "interest" + m.String(), AccountID: "card", CategoryID: "shop", Date: onDay(2026, m, 4), Amount: dollars(-120_00), Payee: "Interest"})
 				}

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 // Charge is a cost of having money somewhere, or of not having it.
@@ -33,11 +35,18 @@ func ChargeOf(names ...string) Charge {
 	among := func(list []string) bool {
 		return slices.ContainsFunc(words, func(word string) bool { return slices.Contains(list, word) })
 	}
+	finance := slices.Index(words, "finance") // "Finance charge" is what many banks call interest.
 	switch {
-	case among(interestWords):
+	case among(interestWords), finance >= 0 && finance+1 < len(words) && strings.HasPrefix(words[finance+1], "charge"):
 		return Interest
 	case among(feeWords):
 		return Fee
 	}
 	return NoCharge
+}
+
+// IsInterest reports whether an entry on an account is interest that its bank charged there, or gave back. category is
+// the name of its category. A payment is never interest, and neither is a balance that somebody confirmed.
+func IsInterest(t domain.Transaction, category string) bool {
+	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && ChargeOf(t.Payee, t.Desc, category) == Interest
 }

@@ -4,7 +4,7 @@ SPDX-License-Identifier: MIT
 A goal that pays off a debt. What it has is worked out from the debt, so that no payment counts for the
 goal and for the debt again (#734). Monthly interest is charged on the full remaining debt balance,
 not only on a part-balance goal's target, and a payment that does not cover that interest never reaches the goal.
-Go: paidOff and StillAsks in internal/goalplan/debt.go, LeastDebt and Paths in internal/goalplan/path.go,
+Go: paidOff, StillAsks, course.above and Goal.Owes in internal/goalplan/debt.go, Household.charge in internal/safespend/charges.go, LeastDebt and Paths in internal/goalplan/path.go,
 Household.Saving in internal/safespend/debts.go. The second half has a rate that changes in a month to come.
 -/
 import CashFlux.GoalAsk
@@ -40,6 +40,36 @@ theorem payment_counts (target base owed payment : Int) (hb : owed ≤ base) (h 
 /-- A new charge never makes a goal have more. -/
 theorem charge_never_helps (target base owed charge : Int) (h : 0 ≤ charge) :
     paid target base (owed + charge) ≤ paid target base owed := by unfold paid; omega
+
+/-- What the debt is above what it began with, as when interest was charged before anything was paid. -/
+def above (base owed : Int) : Int := max (owed - base) 0
+
+/-- What is still to be paid until the goal is reached. -/
+def toGo (target base owed : Int) : Int := lacks target base owed + above base owed
+
+/-- **Whoever pays what is still to be paid reaches the goal, and not before**, also when more is owed than at its beginning. -/
+theorem toGo_is_the_way (target base owed : Int) (h : 0 ≤ target) (hl : base - target ≤ owed) :
+    toGo target base owed = owed - (base - target) := by unfold toGo lacks paid above; omega
+
+/-- What came off the debt in a month that began with an amount owed. It is below zero when the debt grew. -/
+def cameOff (target base began owed : Int) : Int :=
+  (paid target base owed - above base owed) - (paid target base began - above base began)
+
+/-- **The interest of a card is a part of what a goal pays a month**, as on a loan. What came off the debt and what was charged
+are together what was paid, whichever of the two came first and whatever the debt was then. -/
+theorem charge_is_part_of_the_payment (target base began charge payment : Int) (h : 0 ≤ target)
+    (hb : base - target ≤ began) (hl : base - target ≤ began + charge - payment) :
+    cameOff target base began (began + charge - payment) + charge = payment := by
+  unfold cameOff paid above; omega
+
+/-- What a goal still asks for in a month is its amount less what was paid, with interest or without. -/
+theorem still_asks_the_rest (target base began charge payment amount : Int) (h : 0 ≤ target)
+    (hb : base - target ≤ began) (hl : base - target ≤ began + charge - payment) :
+    max (amount - (cameOff target base began (began + charge - payment) + charge)) 0 = max (amount - payment) 0 := by
+  rw [charge_is_part_of_the_payment target base began charge payment h hb hl]
+
+/-- Of $500.00 a month with $110.00 of interest, $390.00 lower a debt of $5,500.00. -/
+example : cameOff 550000 550000 550000 (550000 + 11000 - 50000) = 39000 := by decide
 
 /-- What the entries of a goal say: from each amount owed to the next, what it had more. -/
 def entries (target base : Int) : Int → List Int → List Int

@@ -60,12 +60,9 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if err != nil {
 			return nil, fmt.Errorf("safespend: owed on debt %s: %w", debt.ID, err)
 		}
-		debtInGoal, err := h.Rates.Convert(debtOwed, g.TargetAmount.Currency)
-		if err != nil {
+		if *g, err = g.Owes(debt, debtOwed, h.Transactions, h.Rates, h.Today); err != nil {
 			return nil, fmt.Errorf("safespend: balance of debt %s: %w", debt.ID, err)
 		}
-		g.DebtID = debt.ID
-		g.DebtBalance = money.New(max(debtInGoal.Amount, 0), g.TargetAmount.Currency)
 		if now, later, known := goalplan.DebtRates(debt, h.Today); known && (now.APR > 0 || len(later) > 0) {
 			g.DebtAPR, g.DebtLater = now.APR, later
 		}

@@ -102,7 +102,11 @@ func (r *Reading) major(amount int64) float64 { return r.rates.TwoDecimals.Major
 func (r *Reading) household() safespend.Household {
 	d := r.data
 	balances, _ := r.balances()
-	return safespend.Household{
+	categories := make(map[string]string, len(d.Categories))
+	for _, c := range d.Categories {
+		categories[c.ID] = c.Name
+	}
+	return safespend.Household{Categories: categories,
 		Accounts: d.Accounts, AllAccounts: d.AllAccounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest, Behind: d.Behind, Charges: d.Charges, Entered: d.Entered,
 		Goals: d.Goals, Earmarks: d.Earmarks, Keep: d.Keep, Rates: r.rates, Today: d.Now, Balances: balances,
 	}
