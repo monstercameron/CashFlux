@@ -343,12 +343,13 @@ From, Totime.Time
 Countint
 // Spent is what was spent less the money that came back for it, In what came in, Moved what was
 // moved between own accounts, each transfer once, and Back by how much more came back than was
-// spent. None is negative. Transfers count in Moved alone.
+// spent. None is negative, but for a budget. Transfers count in Moved alone.
 //
 // For OneAccount, In and Out are everything that entered and left the account, transfers and
 // what is left out of reports included and balance corrections not, in the account's currency.
 //
-// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days.
+// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days. That of a budget is
+// negative when more came back than was spent.
 Spent, In, Out, Moved, Backkernel.Total
 // Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
 // It is above zero for a debt too; Owed then says that it is owed.

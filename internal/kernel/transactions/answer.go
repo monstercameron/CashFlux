@@ -259,10 +259,10 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, erro
 	}
 	sum, missing := money.Zero(to), map[string]bool{}
 	for _, t := range scope.ledger {
-		if !scope.rows[t.ID] || !within.has(t.Date) {
+		if !scope.rows[t.ID] || !within.has(t.Date) || b.later(t) {
 			continue
 		}
-		amount, ok, err := budgeting.ContributionChecked(scope.Budget, t, scope.tracks)
+		amount, ok, err := budgeting.ContributionChecked(scope.Budget, budgeting.WholeIn(t, b.rates, to), scope.tracks)
 		if err != nil {
 			return kernel.Total{}, err
 		}
