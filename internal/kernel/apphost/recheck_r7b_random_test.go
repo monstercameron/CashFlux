@@ -1236,10 +1236,14 @@ func TestTypedQuotesGoalsBulkCreditAndDashboardRandom(t *testing.T) {
 			if r, err := currency.ParseQuote(ambig); !errors.Is(err, currency.ErrNotAQuote) || r.Sign() != 0 {
 				t.Fatalf("case %d: ParseQuote(%q) = (%s, %v), want ErrNotAQuote", i, ambig, r, err)
 			}
-			// 3. Regular space-grouped whole + comma + 3 digits (e.g. "1 234,567") must be accepted with exact value.
+			// 3. A rate is read as every amount field reads: "1,234.567" exactly, and "1 234,567" not at all.
 			g1 := rng.IntN(999) + 1
 			g2 := rng.IntN(1000)
-			good := fmt.Sprintf("%d%s%03d,%d%d%d", g1, sp, g2, d1, d2, d3)
+			spaced := fmt.Sprintf("%d%s%03d,%d%d%d", g1, sp, g2, d1, d2, d3)
+			if r, err := currency.ParseQuote(spaced); !errors.Is(err, currency.ErrNotAQuote) || r.Sign() != 0 {
+				t.Fatalf("case %d: ParseQuote(%q) = (%s, %v), want ErrNotAQuote", i, spaced, r, err)
+			}
+			good := fmt.Sprintf("%d,%03d.%d%d%d", g1, g2, d1, d2, d3)
 			wantNum := int64(g1*1000+g2)*1000 + int64(d1*100+d2*10+d3)
 			got, err := currency.ParseQuote(good)
 			if err != nil {
