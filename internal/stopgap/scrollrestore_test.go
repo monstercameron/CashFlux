@@ -3,6 +3,7 @@
 package stopgap
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -254,5 +255,39 @@ func TestScrollRestoreReplaysOnceTallEnough(t *testing.T) {
 	e.r.trackRoute()
 	if e.reads != readsAfter {
 		t.Fatalf("reads increased after replay: %d -> %d", readsAfter, e.reads)
+	}
+}
+
+// Back opened Activity at its top and jumped down 2.8 seconds later, because the rows came one by one before the
+// place was looked for. What waits for its turn is drawn in the frame in which the place is found.
+func TestScrollRestoreDoesNotWaitForWhatComesOneByOne(t *testing.T) {
+	e := newFakeScrollEnv()
+	e.maxY, e.filling = 3200, true
+	e.r.hurry = func() { e.filling = false }
+	e.r.onScrollTo(0, 700)
+	e.tick(16 * time.Millisecond)
+	if len(e.applied) != 1 || e.applied[0] != [2]float64{0, 700} {
+		t.Errorf("applied=%v after one frame, want [[0 700]]", e.applied)
+	}
+}
+
+func TestOnlyWhatIsOnThePageIsDrawnForAReturn(t *testing.T) {
+	here, end := context.WithCancel(t.Context())
+	gone, leave := context.WithCancel(t.Context())
+	defer end()
+	drawn := map[string]int{}
+	OnReturn(here, func() { drawn["here"]++ })
+	OnReturn(gone, func() { drawn["gone"]++ })
+	leave()
+	left := func() int { returns.mu.Lock(); defer returns.mu.Unlock(); return len(returns.parts) }
+	for range 1000 {
+		if left() == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	drawForReturn()
+	if drawn["here"] != 1 || drawn["gone"] != 0 {
+		t.Errorf("drawn %v, want only what is on the page", drawn)
 	}
 }

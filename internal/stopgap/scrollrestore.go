@@ -3,6 +3,9 @@
 package stopgap
 
 import (
+	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -24,6 +27,7 @@ type scrollRestorer struct {
 	currentKey    func() string
 	readMaxY      func() (float64, bool)
 	isFilling     func() bool
+	hurry         func() // draws at once what still waits for its turn, or nil
 	applyScroll   func(x, y float64)
 	scheduleFrame func(func())
 	cancelFrame   func()
@@ -40,6 +44,52 @@ type scrollRestorer struct {
 
 func (r *scrollRestorer) filling() bool {
 	return r.isFilling != nil && r.isFilling()
+}
+
+// stillFilling is filling after what waits for its turn was drawn. What is still being read stays.
+func (r *scrollRestorer) stillFilling() bool {
+	if !r.filling() {
+		return false
+	}
+	if r.hurry != nil {
+		r.hurry()
+	}
+	return r.filling()
+}
+
+// returns are the parts of the page that draw themselves later, see OnReturn.
+var returns struct {
+	mu    sync.Mutex
+	last  int
+	parts map[int]func()
+}
+
+// OnReturn calls draw, until ctx ends, when somebody goes back to a place further down and the page is not
+// drawn that far. A list whose rows would come one by one draws all of them, in the frame in which the
+// place is found: otherwise the page stands at its top until then and jumps.
+func OnReturn(ctx context.Context, draw func()) {
+	returns.mu.Lock()
+	defer returns.mu.Unlock()
+	if returns.parts == nil {
+		returns.parts = map[int]func(){}
+	}
+	returns.last++
+	id := returns.last
+	returns.parts[id] = draw
+	context.AfterFunc(ctx, func() {
+		returns.mu.Lock()
+		defer returns.mu.Unlock()
+		delete(returns.parts, id)
+	})
+}
+
+func drawForReturn() {
+	returns.mu.Lock()
+	parts := slices.Collect(maps.Values(returns.parts))
+	returns.mu.Unlock()
+	for _, draw := range parts {
+		draw()
+	}
 }
 
 func (r *scrollRestorer) onScrollTo(x, y float64) bool {
@@ -120,7 +170,7 @@ func (r *scrollRestorer) onFrame() {
 		return
 	}
 
-	if r.filling() {
+	if r.stillFilling() {
 		r.mu.Lock()
 		if !r.active {
 			r.mu.Unlock()

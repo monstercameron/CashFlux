@@ -130,6 +130,7 @@ func initScrollRestore() {
 			currentKey:    locationKey,
 			readMaxY:      readMaxScrollY,
 			isFilling:     isPageFilling,
+			hurry:         drawForReturn,
 			applyScroll:   func(x, y float64) { origScrollTo.Invoke(x, y) },
 			scheduleFrame: scheduleScrollFrame,
 			cancelFrame:   cancelScrollFrame,

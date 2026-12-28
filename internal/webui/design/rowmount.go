@@ -129,6 +129,7 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		return m
 	}
 	recordLastRowMount(m)
+	onReturn(ctx, func() { m.expandAll() })
 	if m.pace.delay == 0 {
 		rx.AfterCommit(ctx, m.measure)
 		return m

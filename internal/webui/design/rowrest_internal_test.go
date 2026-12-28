@@ -42,6 +42,18 @@ func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 		})
 	}
 
+	t.Run("somebody goes back to a place below", func(t *testing.T) {
+		var draw func()
+		browser := onReturn
+		defer func() { onReturn = browser }()
+		onReturn = func(_ context.Context, now func()) { draw = now }
+		list(t, func(m *rowMount, mounted func() int) {
+			draw()
+			if got := mounted(); got != len(rows) {
+				t.Errorf("%d of %d rows are there for the place to go back to", got, len(rows))
+			}
+		})
+	})
 	t.Run("nobody touches anything", func(t *testing.T) {
 		list(t, func(m *rowMount, mounted func() int) {
 			time.Sleep(1499 * time.Millisecond)
