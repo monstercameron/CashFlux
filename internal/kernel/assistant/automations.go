@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -446,7 +447,7 @@ func (s service) tell(ctx context.Context) error {
 		if len(fresh) == 0 {
 			return nil
 		}
-		id = "findings:" + tx.Actor().MemberID + ":" + fresh[0].ID
+		id = notify.FindingsNote + tx.Actor().MemberID + ":" + fresh[0].ID
 		return setDigest(tx, func(d *smart.Digest) { d.LastRun, d.Told = tx.Now().Unix(), now })
 	})
 	if err != nil || len(fresh) == 0 {

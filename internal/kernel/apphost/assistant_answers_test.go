@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/notify"
 )
 
 // plansThatSay answers every question about a price with the same words.
@@ -153,10 +154,10 @@ func TestAChangeThatNoLongerFitsIsRefused(t *testing.T) {
 	}
 }
 
-// What a helper finds is told in the notifications by its number alone.
+// What a helper finds is told in the notifications by its number alone, so the note leads to the findings.
 func TestWhatAHelperFindsIsTold(t *testing.T) {
 	_, h := assistedHost(t, false, &aiService{state: assistant.Ready})
-	for id, count := range map[string]int{"first": 1, "second": 3} {
+	for id, count := range map[string]int{notify.FindingsNote + "first": 1, notify.FindingsNote + "second": 3} {
 		if err := assistantOutside(h.Kernel, nil).Tell(t.Context(), id, count, assistant.Fact{}); err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +169,7 @@ func TestWhatAHelperFindsIsTold(t *testing.T) {
 	told := map[string]bool{}
 	for _, entry := range page.Entries {
 		for _, alert := range entry.Alerts {
-			told[alert.Title.String()] = true
+			told[alert.Title.String()] = alert.Link == "/assistant?view=insights"
 		}
 	}
 	if !told["Something new looks unusual"] || !told["3 new things look unusual"] {

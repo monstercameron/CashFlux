@@ -17,6 +17,10 @@ type Route struct {
 // RoutesKey is the name a household's own routes are stored under.
 const RoutesKey = "cashflux:notify:routes"
 
+// FindingsNote starts the id of the note that says how many new things look unusual. The note names none of
+// them, so its link is the only way to them.
+const FindingsNote = "findings:"
+
 // DefaultRoutes returns the links used until a household stores its own.
 func DefaultRoutes() []Route {
 	return []Route{
@@ -32,6 +36,7 @@ func DefaultRoutes() []Route {
 		{"default-task-reminder", "/todo"},
 		{RuleBackup, "/settings?view=data&open=backup"},
 		{RuleMissingRate, "/settings/household"},
+		{FindingsNote, "/assistant?view=insights"},
 	}
 }
 
