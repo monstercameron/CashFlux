@@ -30,6 +30,7 @@ type world struct {
 	ids     int
 	held    bool
 	locks   bool
+	late    time.Duration // how long a tab still has its turn after it is done
 
 	// between is called whenever a tab talks to a server or to the disk.
 	between func(what string) error
@@ -149,10 +150,25 @@ func (w *world) Take(ctx context.Context) (func(), error) {
 	}
 	w.held = true
 	return func() {
+		if w.late > 0 {
+			time.Sleep(w.late)
+		}
 		w.mu.Lock()
 		w.held = false
 		w.mu.Unlock()
 	}, nil
+}
+
+// rested waits until the renewal that s has begun is over. It goes on when whoever asked for it is gone, and in a
+// browser the other tabs wait for its turn.
+func rested(s Tab) {
+	tab := s.(*service)
+	tab.mu.Lock()
+	call := tab.inflight
+	tab.mu.Unlock()
+	if call != nil {
+		<-call.done
+	}
 }
 
 func (w *world) Read(ctx context.Context) (Record, error) {

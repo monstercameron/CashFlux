@@ -414,6 +414,9 @@ func TestTabsInAnyOrder(t *testing.T) {
 			rnd := &dice{uint64(seed)}
 			w := newWorld(t, 3)
 			w.locks = seed%2 == 0
+			if seed%16 == 0 {
+				w.late = 100 * time.Microsecond
+			}
 			lossy := seed%4 > 1
 			w.serve("https://one.example", "srv-1", []Credential{Saved, Cookie}[seed/4%2])
 			w.serve("https://two.example", "srv-2", Cookie)
@@ -446,6 +449,7 @@ func TestTabsInAnyOrder(t *testing.T) {
 				busy[i] = true
 				defer func() { busy[i] = false }()
 				s := w.tabs[i]
+				defer rested(s)
 				var err error
 				what := ""
 				sides := 9
