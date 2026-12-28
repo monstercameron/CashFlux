@@ -249,7 +249,7 @@ func shop(t domain.Transaction) string {
 // engine is what the detectors of the app read.
 func (b *books) engine() (smartengine.Input, error) {
 	aliases, err := kernel.List(b.r, kernel.PayeeAliases)
-	return smartengine.Input{Now: b.now, Base: b.Rates.Base, Rates: b.Rates, Accounts: b.Accounts, Transactions: b.Transactions,
+	return smartengine.Input{Now: dateutil.WallClockUTC(b.now), Base: b.Rates.Base, Rates: b.Rates, Accounts: b.Accounts, Transactions: b.Transactions,
 		Categories: b.categories, Budgets: b.budgets, Goals: b.All, Recurring: b.Items, Aliases: aliases}, err
 }
 

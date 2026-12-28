@@ -16,8 +16,11 @@ import (
 
 // calendar says which period of each budget is looked at.
 type calendar struct {
-	day       time.Time
-	now       time.Time
+	day time.Time
+	// now is what the clock on the wall shows, written in UTC as days are, to compare with them. East of Greenwich the
+	// moment itself is still on the day before. That one is for what was recorded at a moment.
+	now, moment time.Time
+
 	weekStart time.Weekday
 	payday    time.Time
 	base      string
@@ -47,7 +50,7 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 		return calendar{}, err
 	}
 	return calendar{
-		day: dateutil.DayStart(day), now: now, weekStart: p.WeekStartWeekday(), payday: p.PayAnchor(),
+		day: dateutil.DayStart(day), now: dateutil.WallClockUTC(now), moment: now, weekStart: p.WeekStartWeekday(), payday: p.PayAnchor(),
 		base: household.BaseCurrency, rates: household.RatesIn(household.BaseCurrency),
 		pooled: p.BudgetRolloverLeftover, method: budgeting.ParseMethodology(household.BudgetMethodology),
 	}, nil
@@ -139,7 +142,7 @@ func (c calendar) figuresWithBills(r kernel.Reader) (budgeting.ViewInput, *kerne
 		return budgeting.ViewInput{}, nil, err
 	}
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(transactions, c.now, links), accounts)
-	due := kernelread.ReadBillsDue(r, c.now, accounts, transactions, recurring)
+	due := kernelread.ReadBillsDue(r, c.moment, accounts, transactions, recurring)
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,

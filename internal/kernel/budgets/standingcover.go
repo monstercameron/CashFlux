@@ -59,10 +59,9 @@ func (s service) standingCover(tx *kernel.Tx, id string, history func() ([]audit
 		return err
 	}
 	today := in
-	in.now = dateutil.WallClockUTC(in.now)
 	if strings.TrimSpace(b.RecurringCover.AmountFormula) != "" {
 		in.now = in.start(b).Add(-time.Nanosecond)
-		in.day = dateutil.DayStart(in.now)
+		in.day, in.moment = dateutil.DayStart(in.now), in.now
 	}
 	key := in.start(b).Format(time.DateOnly)
 	if b.RecurringCover.LastAppliedPeriod == key {
@@ -120,10 +119,10 @@ func (c calendar) coverTakenBack(entries []auditlog.Entry, b domain.Budget) bool
 	trail := auditlog.NewTrail(entries)
 	from := budgeting.RunsSince(b, c.day, c.weekStart, c.payday)
 	for _, e := range entries {
-		if e.At.After(c.now.AddDate(0, 0, 1)) {
+		if e.At.After(c.moment.AddDate(0, 0, 1)) {
 			continue // the clock was wrong then, and this must not stop the cover until that day
 		}
-		day := dateutil.RecordedDay(e.At, c.now)
+		day := dateutil.RecordedDay(e.At, c.moment)
 		if day.Before(from) {
 			return false
 		}

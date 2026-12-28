@@ -336,7 +336,7 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
-		book, err := saving.ReadFrom(r, in.now, debts)
+		book, err := saving.ReadFrom(r, in.moment, debts)
 		if err != nil {
 			return Year{}, err
 		}
@@ -387,7 +387,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		if row.Error != nil {
 			line = YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving}
 			covers := budgeting.ViewBudget{Budget: budgets[i], Covers: built.Covers[row.BudgetID]}
-			line.Missing = figures.UnratedBetween(covers, first, budgeting.CountedUntil(first, first.AddDate(1, 0, 0), dateutil.WallClockUTC(c.now)))
+			line.Missing = figures.UnratedBetween(covers, first, budgeting.CountedUntil(first, first.AddDate(1, 0, 0), c.now))
 			out.LeftOut = append(out.LeftOut, row.Name)
 			out.Budgets = append(out.Budgets, line)
 			continue

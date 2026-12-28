@@ -243,7 +243,7 @@ func (b records) asCharged(f Found) (Found, error) {
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.
 func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
 	var out []StillCharging
-	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.expensesAfter(cancelled), b.now)) {
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.expensesAfter(cancelled), dateutil.WallClockUTC(b.now))) {
 		sum := total{sum: money.Zero(b.base())}
 		for _, charge := range c.Charges {
 			value, err := b.Value(charge)
@@ -339,7 +339,7 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 	}
 	var out []PriceRise
 	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) })
-	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: b.now, Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
+	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: dateutil.WallClockUTC(b.now), Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
 		if counting := budgeting.BudgetsOfBill(item, b.Accounts, categories, budgets); len(counting) > 0 {

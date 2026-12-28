@@ -15,7 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// ViewPeriod holds the resolved dates shared by all steps of a budget view.
+// ViewPeriod holds the resolved dates shared by all steps of a budget view. Anchor and Now are compared with days, so
+// they are what the clock on the wall shows, written in UTC: see dateutil.WallClockUTC.
 type ViewPeriod struct {
 	Anchor, Now, PayCycleAnchor time.Time
 	WeekStart                   time.Weekday

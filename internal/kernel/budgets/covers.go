@@ -185,7 +185,7 @@ func (c calendar) formulas(r kernel.Reader, cover domain.RecurringCover) (coverf
 	if out.Defs, err = kernel.List(r, kernel.CustomFields); err != nil {
 		return coverformula.Context{}, err
 	}
-	names, err := kernelread.Conditions(r, c.now)
+	names, err := kernelread.Conditions(r, c.moment)
 	if err != nil {
 		return coverformula.Context{}, err
 	}

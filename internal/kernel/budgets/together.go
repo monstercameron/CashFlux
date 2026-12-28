@@ -85,7 +85,7 @@ func (p picture) spentTogether(parts []part) (money.Money, error) {
 		}
 		spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
 			Ledger: p.ratedIn(start, end), Categories: p.figures.Categories, Statuses: counting,
-			Start: start, End: end, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
+			Start: start, End: end, Now: p.now, Rates: p.rates, Base: p.base,
 		})
 		if !spent.Known {
 			return total, issueErr(spent.Issues, "sum what budgets spent together")

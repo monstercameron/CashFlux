@@ -92,7 +92,7 @@ func (p picture) spending(page *Page) error {
 	}
 	spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
 		Ledger: p.ratedMonth, Categories: p.figures.Categories, Statuses: plans,
-		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
+		Start: p.from, End: p.to, Now: p.now, Rates: p.rates, Base: p.base,
 	})
 	if !spent.Known {
 		return issueErr(spent.Issues, "sum selected-period budget spending")
@@ -261,7 +261,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	book, err := saving.ReadFrom(r, p.now, debts)
+	book, err := saving.ReadFrom(r, p.moment, debts)
 	if err != nil {
 		return err
 	}

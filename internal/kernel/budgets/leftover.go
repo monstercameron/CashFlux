@@ -117,7 +117,7 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if err != nil {
 		return fail(err)
 	}
-	allGoals, err := goalbook.All(r, in.now)
+	allGoals, err := goalbook.All(r, in.moment)
 	if err != nil {
 		return fail(err)
 	}
@@ -279,7 +279,7 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 	if i < 0 {
 		return earmarking{}, none, nil
 	}
-	book, err := saving.Read(r, in.now)
+	book, err := saving.Read(r, in.moment)
 	if err != nil {
 		return earmarking{}, none, err
 	}

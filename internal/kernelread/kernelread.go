@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/duedate"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -116,7 +117,8 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	if err != nil {
 		return in, err
 	}
-	in.Period = budgeting.ViewPeriod{Anchor: now, Now: now, WeekStart: p.WeekStartWeekday()}
+	wall := dateutil.WallClockUTC(now)
+	in.Period = budgeting.ViewPeriod{Anchor: wall, Now: wall, WeekStart: p.WeekStartWeekday()}
 	if p.PayCycleAnchor != "" {
 		if in.Period.PayCycleAnchor, err = time.Parse(time.DateOnly, p.PayCycleAnchor); err != nil {
 			return in, fmt.Errorf("read pay cycle: %w", err)

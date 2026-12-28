@@ -342,8 +342,7 @@ func (p picture) runsOutAfter(whole Whole, pace budgeting.Pace, open []budgeting
 				}
 			}
 		}
-		now := dateutil.WallClockUTC(p.now)
-		other, err := rest.MulDiv(int64(next.Sub(now)), int64(p.to.Sub(now)), money.RoundHalfAwayFromZero)
+		other, err := rest.MulDiv(int64(next.Sub(p.now)), int64(p.to.Sub(p.now)), money.RoundHalfAwayFromZero)
 		if err == nil {
 			other, err = other.Add(bills)
 		}

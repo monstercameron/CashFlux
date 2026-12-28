@@ -221,7 +221,8 @@ func newlyOver(tx *kernel.Tx) ([]crossing, error) {
 
 // asOf returns what budgets come to at a moment with other transactions.
 func asOf(in budgeting.ViewInput, rows []domain.Transaction, links []domain.TxnLink, at time.Time) budgeting.ViewInput {
-	in.Period.Anchor, in.Period.Now, in.Transactions = at, at, rows
+	wall := dateutil.WallClockUTC(at)
+	in.Period.Anchor, in.Period.Now, in.Transactions = wall, wall, rows
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(rows, at, links), in.Accounts)
 	in.Ledger = &ledger
 	return in
