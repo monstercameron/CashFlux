@@ -1,7 +1,7 @@
 ---- MODULE PaidAhead ----
 (***************************************************************************)
 (* What interest a loan is charged when its payments do not fall in the    *)
-(* months they are for (internal/repay, book.go and passed.go).            *)
+(* months they are for (internal/repay, charge in book.go).                *)
 (*                                                                         *)
 (* Payment m is due in the first half of month m. A payment in the second  *)
 (* half may be late for month m or ahead for m + 1. Interest is booked     *)

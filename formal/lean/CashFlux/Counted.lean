@@ -72,7 +72,7 @@ inductive Kind where
   deriving DecidableEq, Repr
 
 /-- Inputs to `Counter.kindOf` and `Counter.Count` netting.
-`backAdj` is the refund-pair adjustment from `txnlinks.NetAdjustments`:
+`backAdj` is the refund-pair adjustment from `txnlinks.NetAdjustmentsAsOf`:
 positive on a purchase (lowering its negative magnitude), negative on a linked refund
 (lowering its positive amount), and zero when unlinked. -/
 structure TxnInput where

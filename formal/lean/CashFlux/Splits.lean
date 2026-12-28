@@ -3,7 +3,7 @@ SPDX-License-Identifier: MIT
 
 Transaction splits and linked refund netting in exact integer minor units.
 Go: internal/split (ByWeights, ByPercents, Reconcile), internal/txnlinks (RefundNet,
-NetAdjustments, NetTransactions, ScaleSplits, RemainingRefundable).
+NetAdjustmentsAsOf, NetTransactionsAsOf, ScaleSplits, RemainingRefundable).
 -/
 import CashFlux.Allocation
 
@@ -293,7 +293,7 @@ def refundNet (original refund explicit : Int) : Int :=
   else 0
 
 /-- Cumulative refunded minor units applied to one original transaction across a sequence of
-`(refundAmount, explicitCap)` links (`txnlinks.NetAdjustments` / `txnlinks.RemainingRefundable`). -/
+`(refundAmount, explicitCap)` links (`txnlinks.NetAdjustmentsAsOf` / `txnlinks.RemainingRefundable`). -/
 def refundedFrom (original used : Int) : List (Int × Int) → Int
   | [] => used
   | (refund, explicit) :: rest =>
@@ -310,7 +310,7 @@ def totalRefunded (original : Int) (links : List (Int × Int)) : Int :=
 def netSpend (original : Int) (links : List (Int × Int)) : Int :=
   if original < 0 then -original - totalRefunded original links else 0
 
-/-- Signed transaction amount after linked refunds are folded in (`txnlinks.NetTransactions`). -/
+/-- Signed transaction amount after linked refunds are folded in (`txnlinks.NetTransactionsAsOf`). -/
 def netOriginal (original : Int) (links : List (Int × Int)) : Int :=
   original + totalRefunded original links
 
