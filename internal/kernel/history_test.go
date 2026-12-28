@@ -714,11 +714,16 @@ func clockAhead(t *testing.T, f *kerneltest.Fixture, by time.Duration) *kernelte
 }
 
 // An entry with a later time that was here already is not in the way of undoing from the message: it
-// comes from a device whose clock is ahead, or from before this one's was set back.
+// comes from a device whose clock is ahead, or from before this one's was set back. Earlier versions gave what they
+// did after it their own time all the same.
 func TestUndoFromTheMessageAfterAnEntryFromAClockThatIsAhead(t *testing.T) {
 	to := func(name string) kernel.Command { return rename("a", func(string) string { return name }) }
-	for name, mine := range map[string][]string{"something else": {"C"}, "back": {"A"}, "back and there again": {"A", "B"}} {
+	for name, mine := range map[string][]string{
+		"something else": {"C"}, "back": {"A"}, "back and there again": {"A", "B"},
+		"something else, earlier": {"C"}, "back, earlier": {"A"}, "back and there again, earlier": {"A", "B"},
+	} {
 		t.Run(name, func(t *testing.T) {
+			earlier := strings.HasSuffix(name, "earlier")
 			f := kerneltest.New(t)
 			do(t, f, put("test.add", category("a", "A")))
 			do(t, clockAhead(t, f, 3*time.Hour), to("B"))
@@ -728,6 +733,11 @@ func TestUndoFromTheMessageAfterAnEntryFromAClockThatIsAhead(t *testing.T) {
 					before = mine[i-1]
 				}
 				last = do(t, f, to(value))
+				if earlier {
+					e, _ := auditlog.NewTrail(entries(t, f)).Entry(last.EntryID)
+					e.At = f.Now().Add(time.Duration(i+1) * time.Second)
+					f.Store.Write(t, kernel.History.Table(), e.ID, e)
+				}
 			}
 			after := mine[len(mine)-1]
 			for _, want := range []string{before, after, before, after} { // undone, put back, and both again
@@ -926,12 +936,17 @@ func (d *dice) roll(sides int) int {
 }
 
 // Whatever is done and undone in whatever order, the data is what the changes in force make of it:
-// ExactlyWhatIsInForce and NoLooseEnds of formal/activity/History.tla.
+// ExactlyWhatIsInForce and NoLooseEnds of formal/activity/History.tla. In half of the runs three devices do it
+// whose clocks differ.
 func TestAnyOrderOfCommandsAndUndos(t *testing.T) {
 	names := []string{"a", "b", "c", "d"}
 	for seed := range uint64(60) {
 		f := kerneltest.New(t)
 		random := dice(seed)
+		devices := []*kerneltest.Fixture{f}
+		if seed%2 == 1 {
+			devices = append(devices, clockAhead(t, f, 3*time.Hour), clockAhead(t, f, -3*time.Hour))
+		}
 		written := make(map[string]map[string]*domain.Category) // by entry
 		var order []string
 		put := func(entry, id string, to *domain.Category) {
@@ -943,6 +958,7 @@ func TestAnyOrderOfCommandsAndUndos(t *testing.T) {
 		}
 		var receipts []kernel.Receipt
 		for step := range 40 {
+			f := devices[random.roll(len(devices))]
 			switch random.roll(5) {
 			case 0, 1, 2:
 				change := make(map[string]*domain.Category)
@@ -986,7 +1002,7 @@ func TestAnyOrderOfCommandsAndUndos(t *testing.T) {
 					}
 					continue
 				}
-				if e := entries(t, f)[0]; receipt.Changed() && !e.IsUndo() {
+				if receipt.Changed() && !isUndo(t, f, receipt) {
 					putBack(t, receipt, put)
 				}
 			default:
@@ -999,7 +1015,7 @@ func TestAnyOrderOfCommandsAndUndos(t *testing.T) {
 				}
 				if err == nil {
 					receipts = append(receipts, receipt)
-					if e := entries(t, f)[0]; !e.IsUndo() {
+					if !isUndo(t, f, receipt) {
 						putBack(t, receipt, put)
 					}
 				}
@@ -1026,6 +1042,12 @@ func TestAnyOrderOfCommandsAndUndos(t *testing.T) {
 			}
 		}
 	}
+}
+
+func isUndo(t *testing.T, f *kerneltest.Fixture, receipt kernel.Receipt) bool {
+	t.Helper()
+	e, _ := auditlog.NewTrail(entries(t, f)).Entry(receipt.EntryID)
+	return e.IsUndo()
 }
 
 func putBack(t *testing.T, receipt kernel.Receipt, put func(entry, id string, to *domain.Category)) {

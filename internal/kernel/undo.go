@@ -135,11 +135,11 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, []Change, error) {
 }
 
 // touchedSince says of each record of own whether something may have changed it after own. The times do
-// not say it alone: another device whose clock is ahead has entries that are later than now, and so has
-// this one when its clock was set back. But whatever came after own began with the record as own left it,
-// and left it like that, or Undo stops because it is different. So the later entries were all there
-// before when none of them began with it, or when the last of them left something else.
-// formal/activity/HistoryClocks.tla shows that this is enough.
+// not say it alone when earlier versions made the entries, see Tx.after: another device whose clock was
+// ahead has entries that are later than now, and so has this one when its clock was set back. But whatever
+// came after own began with the record as own left it, and left it like that, or Undo stops because it is
+// different. So the later entries were all there before when none of them began with it, or when the last of
+// them left something else. formal/activity/HistoryClocks.tla shows that this is enough.
 func touchedSince(entries []auditlog.Entry, own auditlog.Entry) map[recordKey]bool {
 	touching := make(map[recordKey][]auditlog.Entry)
 	for _, e := range entries {

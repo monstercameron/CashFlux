@@ -141,8 +141,8 @@ type Kernel struct {
 	// contents are deleted. It is taken before commands.
 	filesMu  sync.Mutex
 	commands sync.Mutex
-	// entryAt is the time of the last entry. Two commands never have the same, so that the history
-	// is in the order things happened.
+	// entryAt is the time of the last command that has an entry. Two never have the same, so that the
+	// history is in the order things happened. An entry can be later than that, see Tx.after.
 	entryAt time.Time
 
 	notifyMu  sync.Mutex
@@ -294,6 +294,9 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	if ok {
+		if entry.At, err = tx.after(entry, entry.At); err != nil {
+			return Receipt{}, err
+		}
 		raw, err := json.Marshal(entry)
 		if err != nil {
 			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
@@ -306,7 +309,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	if ok {
-		k.entryAt = entry.At
+		k.entryAt = draft.at
 	}
 	k.cache.advance(view.base, next, stored)
 	if cmd.Whole {

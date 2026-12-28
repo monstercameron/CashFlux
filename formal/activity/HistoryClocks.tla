@@ -1,7 +1,9 @@
 ---- MODULE HistoryClocks ----
 (***************************************************************************)
 (* Undoing from the message right after a change (Undo and touchedSince in *)
-(* internal/kernel/undo.go), when the clocks of two devices differ.        *)
+(* internal/kernel/undo.go), and the order in which an undo from the list  *)
+(* finds the entries (Tx.after in internal/kernel/order.go), when the      *)
+(* clocks of two devices differ.                                           *)
 (* HistoryDevices.tla says that both devices come to the same history, and *)
 (* History.tla what an undo from the list does.                            *)
 (*                                                                         *)
@@ -10,26 +12,33 @@
 (* By the times alone, it then looks as if somebody had changed the record *)
 (* after device 1 did, and its message could not undo anything (Ahead      *)
 (* stands for any reason: this device's clock that was set back gives      *)
-(* entries like that too).                                                 *)
+(* entries like that too). And an undo from the list, which goes by the    *)
+(* times, could not say what the record goes back to.                      *)
 (*                                                                         *)
-(* The entries say more than the times. Each one says what the record was  *)
-(* before and after it. Whatever came after the message began with the     *)
-(* record as it is now, and left it like that, or the undo stops because   *)
-(* the record is different. When none of the later entries began with it,  *)
-(* or the last of them left something else, they were all there before.    *)
+(* So an entry is always later than those on the same record that its      *)
+(* device knows (CheckAfter). Earlier versions of the app did not do that, *)
+(* and their entries are still there. HistoryClocks.earlier.cfg has them.  *)
+(*                                                                         *)
+(* With those, the entries say more than the times. Each one says what the *)
+(* record was before and after it. Whatever came after the message began   *)
+(* with the record as it is now, and left it like that, or the undo stops  *)
+(* because the record is different. When none of the later entries began   *)
+(* with it, or the last of them left something else, they were all there   *)
+(* before.                                                                 *)
 (*                                                                         *)
 (* One record is enough. A device changes it only when it has heard        *)
 (* everything: that two devices change it at once is a question that       *)
 (* SyncMerge.tla covers. The number of an entry is the order in which they *)
 (* were made, which the program does not know. It sees at.                 *)
 (*                                                                         *)
-(* Not covered, and not new: what a device with a clock that is behind did *)
-(* after the message, there and back, looks older than the message. The    *)
-(* record is as the message left it then, and the undo goes through.       *)
+(* Not covered: what an earlier version on a device with a clock that is   *)
+(* behind did after the message, there and back, looks older than the      *)
+(* message. The record is as the message left it then, and the undo goes   *)
+(* through.                                                                *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
-CONSTANTS MaxEntries, Vals, Ahead, CheckLater, CheckBegan, CheckLeft
+CONSTANTS MaxEntries, Vals, Ahead, CheckAfter, CheckLater, CheckBegan, CheckLeft
 
 Devices == {1, 2}
 
@@ -69,11 +78,18 @@ Allowed(d) ==
     /\ Standing(d)
     /\ CheckLater => ~(TouchedSince(d) /\ \E e \in InForce(d) : e.id # message[d] /\ LaterThan(e, Entry(message[d])))
 
+\* The time of the next entry of a device: that of its clock, or just after the newest one it knows.
+Stamp(d, id) ==
+    LET clock == id + (IF d = 2 THEN Ahead ELSE 0)
+        known == {e.at : e \in On(d)}
+        after == IF known = {} THEN 0 ELSE 1 + CHOOSE t \in known : \A u \in known : u <= t
+    IN IF CheckAfter /\ after > clock THEN after ELSE clock
+
 Write(d, new, undoes, puts) ==
     LET id == Cardinality(entries) + 1
     IN /\ id <= MaxEntries
        /\ wrote \subseteq {d}
-       /\ entries' = entries \cup {[id |-> id, by |-> d, at |-> id + (IF d = 2 THEN Ahead ELSE 0),
+       /\ entries' = entries \cup {[id |-> id, by |-> d, at |-> Stamp(d, id),
                                     before |-> value[d], after |-> new, undoes |-> undoes, puts |-> puts, knew |-> here[d]]}
        /\ here' = [here EXCEPT ![d] = @ \cup {id}]
        /\ value' = [value EXCEPT ![d] = new]
@@ -96,9 +112,13 @@ Spec == Init /\ [][Next]_vars
 \* What is in force here and came after the message, whatever its time says.
 Since(d) == {e \in InForce(d) : e.id # message[d] /\ e.id \notin Entry(message[d]).knew}
 
-\* A message never takes back what somebody did after it (#594). Device 2 is the one that sees a clock
-\* that is behind its own.
-NothingElse == Allowed(1) => Since(1) = {}
+\* A message never takes back what somebody did after it (#594). Without CheckAfter that is only true of
+\* device 1: device 2 sees a clock that is behind its own.
+NothingElse == \A d \in Devices : Allowed(d) /\ (CheckAfter \/ d = 1) => Since(d) = {}
+
+\* The times say in which order the changes were made. By that order an undo from the list takes along what
+\* came after a change, and knows what the record goes back to.
+InOrder == \A d \in Devices : \A e, f \in On(d) : e.id > f.id => LaterThan(e, f)
 
 \* A message can be undone, and that undone in turn, as long as nothing came after it, whatever the clocks
 \* say. The only exception is that the other device had changed the record from what it is now and back to
