@@ -148,10 +148,11 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety, t *rx.Track)
 			Actions: []widgets.Action{button("bring-in", "web.settings.restore.choose", p.open(restoreDrawer))},
 		})
 	}
-	return append(rows, design.Row{
-		ID: "reminder", Title: i18n.T(ctx, "web.settings.backup.reminder"), Detail: i18n.T(ctx, "web.settings.backup.reminder.text"),
-		Href: at(alerts, reminderDrawer),
-	})
+	reminder := design.Row{ID: "reminder", Title: i18n.T(ctx, "web.settings.backup.reminder"), Detail: i18n.T(ctx, "web.settings.backup.reminder.text")}
+	if now.CanEdit {
+		reminder.Href = at(alerts, reminderDrawer)
+	}
+	return append(rows, reminder)
 }
 
 // lastingRow says in one plain sentence whether the browser has promised lasting storage and whether

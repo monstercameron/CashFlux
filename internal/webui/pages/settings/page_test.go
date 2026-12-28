@@ -778,6 +778,9 @@ func TestViewOnly(t *testing.T) {
 	if has(s, "Bring in a file")() || has(s, "Go back")() {
 		t.Error("something can be replaced")
 	}
+	if links := s.QueryAll(`a[href="/settings?view=alerts&open=backup"]`); len(links) > 0 {
+		t.Error("the form of the reminder is offered")
+	}
 	for _, addr := range []string{
 		"/settings?view=currencies&open=new",
 		"/settings?view=currencies&open=base",
