@@ -14,7 +14,8 @@ import (
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 )
 
-// A line of which the file does not say whether money came or went has a button for each, the likelier one first.
+// A line of which the file does not say whether money came or went has a button for each, and neither stands out: the other
+// lines of this file went out, and this one is the only deposit.
 func TestALineWithoutADirectionIsAnsweredWithAButton(t *testing.T) {
 	f := household(t)
 	s := f.Open(t, "/documents", "/documents?open=new&account=checking", page.Page(documents.New(f.Kernel)), page.Copy)
@@ -23,6 +24,10 @@ func TestALineWithoutADirectionIsAnsweredWithAButton(t *testing.T) {
 	s.Press("button", "Read this text")
 	s.Press("button", "Next question")
 	shows(s, "The file does not say whether $2,000 came in or went out. Which was it?", "It went out")
+	in, _ := s.Find("button", "It came in").Attr("class")
+	if out, _ := s.Find("button", "It went out").Attr("class"); in == "" || in != out {
+		t.Errorf("the buttons are drawn as %q and %q, want them alike", in, out)
+	}
 	s.Press("button", "It came in")
 	s.Press("button", "Add 3 transactions")
 	s.WaitFor("three more payments", func() bool { return booked(t, f) == 4 })

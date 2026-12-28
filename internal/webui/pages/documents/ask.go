@@ -132,11 +132,9 @@ func (r *review) answers(ctx context.Context, o *design.RecordOpts, now document
 	switch line.Doubt {
 	case documents.DoubtUnreadable:
 		if line.Likely != nil {
-			likely, other := action("cameIn", documents.Decision{Kind: documents.CameIn}), action("wentOut", documents.Decision{Kind: documents.WentOut})
-			if !line.Likely.IsPositive() {
-				likely, other = other, likely
-			}
-			o.Main, o.Actions = &likely, []widgets.Action{other, leave}
+			// None of them is the main button: the way that the other lines went says little about this one. The one
+			// deposit in a file of payments is just such a line.
+			o.Actions = []widgets.Action{action("cameIn", documents.Decision{Kind: documents.CameIn}), action("wentOut", documents.Decision{Kind: documents.WentOut}), leave}
 		} else {
 			o.Main = &widgets.Action{ID: "correct", Label: kit.Msg("web.documents.do.correct"), OnClick: func() { r.open(lineKey, correct+line.ID) }}
 			o.Actions = []widgets.Action{leave}
