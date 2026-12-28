@@ -445,6 +445,9 @@ musync.Mutex
 loadedmap[string]*tableData
 recordsmap[recordKey]json.RawMessage
 readTrackers[]map[string]struct{}
+
+// lost is why a part could not be read that has to be read for any answer: see tell.
+lostatomic.Pointer[error]
 }
 var AccountGroups
 var Accounts

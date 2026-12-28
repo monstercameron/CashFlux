@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 // maxAttempts bounds how often a read or a plan starts over because the data moved under it.
@@ -25,6 +26,27 @@ type View struct {
 	loaded       map[string]*tableData
 	records      map[recordKey]json.RawMessage
 	readTrackers []map[string]struct{}
+
+	// lost is why a part could not be read that has to be read for any answer: see tell.
+	lost atomic.Pointer[error]
+}
+
+// tell notes that a read failed because the data moved on or the reader left, and returns err. Whoever asked
+// for the part may take it for one that nobody knows, and answer all the same. With a hole in it such an answer
+// is wrong, so Query, Cached and the commands ask outcome and not only the code that read.
+func (v *View) tell(err error) error {
+	if errors.Is(err, ErrStale) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		v.lost.CompareAndSwap(nil, &err)
+	}
+	return err
+}
+
+// outcome is the error of code that read from v and returned err: what tell noted comes first.
+func (v *View) outcome(err error) error {
+	if lost := v.lost.Load(); lost != nil {
+		return *lost
+	}
+	return err
 }
 
 func (v *View) pushReadTracker(t map[string]struct{}) {
@@ -88,7 +110,7 @@ func Turn(r Reader) error {
 	return nil
 }
 
-func (v *View) yield(ctx context.Context) error { return yieldChunk(ctx, v.k.giveTurn) }
+func (v *View) yield(ctx context.Context) error { return v.tell(yieldChunk(ctx, v.k.giveTurn)) }
 
 // SnapshotVersion returns the dataset version that r reads from. Callers that load a page in
 // stages compare this value so sections loaded later can never mix figures from two versions.
@@ -113,7 +135,7 @@ func (v *View) table(name string) (*tableData, error) {
 	}
 	data, err := v.load(name)
 	if err != nil {
-		return nil, err
+		return nil, v.tell(err)
 	}
 	v.loaded[name] = data
 	return data, nil
@@ -225,7 +247,7 @@ func (v *View) record(table, id string) (json.RawMessage, error) {
 	v.mu.Unlock()
 	if smallRecordTables[table] {
 		if rawMap, hit, err := v.loadRawMap(table); err != nil {
-			return nil, err
+			return nil, v.tell(err)
 		} else if hit {
 			raw := rawMap[id]
 			v.rememberRecord(key, raw)
@@ -241,7 +263,7 @@ func (v *View) record(table, id string) (json.RawMessage, error) {
 	}
 	raw, err := v.k.storage.Get(v.ctx, v.base, table, id)
 	if err != nil {
-		return nil, err
+		return nil, v.tell(err)
 	}
 	v.rememberRecord(key, raw)
 	return raw, nil
@@ -277,7 +299,7 @@ func (v *View) prefetchRecords(table string, ids []string) error {
 	v.mu.Unlock()
 	if smallRecordTables[table] {
 		if rawMap, hit, err := v.loadRawMap(table); err != nil {
-			return err
+			return v.tell(err)
 		} else if hit {
 			for _, id := range ids {
 				v.rememberRecord(recordKey{table: table, id: id}, rawMap[id])
@@ -317,7 +339,7 @@ func (v *View) prefetchRecords(table string, ids []string) error {
 	}
 	fetched, err := br.GetMany(v.ctx, v.base, table, missing)
 	if err != nil {
-		return err
+		return v.tell(err)
 	}
 	v.mu.Lock()
 	if v.records == nil {
@@ -403,7 +425,7 @@ func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) 
 			view.noChunk = true
 		}
 		result, err := guard(k, "query", func() (T, error) { return read(view) })
-		if errors.Is(err, ErrStale) {
+		if err = view.outcome(err); errors.Is(err, ErrStale) {
 			continue
 		}
 		if err == nil {

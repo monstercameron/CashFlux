@@ -266,7 +266,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	tx := newTx(view, actor, now)
-	if err := k.plan(tx, cmd); err != nil {
+	if err := view.outcome(k.plan(tx, cmd)); err != nil {
 		return Receipt{}, err
 	}
 	if err := view.checkUnchanged(); err != nil {

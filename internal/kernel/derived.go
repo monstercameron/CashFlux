@@ -105,8 +105,8 @@ func CheckCachedDeps[T any](ctx context.Context, k *Kernel, read func(Reader) (T
 //     So build must not ask for its own name and key again.
 //   - An answer whose build ran while a commit, drop, actor change, or storage version change
 //     occurred is returned to its caller for that View snapshot, but is never kept in the cache.
-//   - When the reader leaves while build runs, Cached returns the error of its context and keeps nothing,
-//     also when build says that all went well.
+//   - When the reader leaves or the data moves on while build runs, Cached returns that error and keeps
+//     nothing, also when build says that all went well.
 //   - Every package calling Cached must have a test using CheckCachedDeps (enforced by
 //     TestEveryCachedCallerHasDepsCheck).
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error) {
@@ -159,7 +159,7 @@ func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T,
 		v.noteReads(readList)
 	}
 	if err == nil {
-		err = v.ctx.Err() // a part that was not read because the reader left may be taken for one that is not there
+		err = v.outcome(v.ctx.Err()) // build may have taken a part that was not read for one that is not there
 	}
 	if err != nil {
 		return val, err

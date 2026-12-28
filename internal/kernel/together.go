@@ -104,7 +104,7 @@ func querySeries[T any](s *series, read func(Reader) (T, error)) (T, error) {
 		return zero, fmt.Errorf("%w: query was started inside another command", ErrInternal)
 	}
 	result, err := guard(s.k, "query", func() (T, error) { return read(s.tx) })
-	if errors.Is(err, ErrStale) {
+	if err = s.tx.view.outcome(err); errors.Is(err, ErrStale) {
 		return zero, s.fail(err)
 	}
 	return result, err
