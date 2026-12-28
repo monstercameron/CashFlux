@@ -89,7 +89,6 @@ func (p *history) run(ctx context.Context, plan activity.Plan) {
 // outcome says what will happen to the record, what goes with it and what to look at afterwards, or
 // why it cannot be done.
 func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) []design.Sentence {
-	name := design.Word("name", subject(ctx, plan.Change))
 	if plan.Blocked != activity.NotBlocked {
 		return refusal(ctx, plan)
 	}
@@ -101,7 +100,7 @@ func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) 
 	if plan.PutsBack && plan.Effect == activity.Removed {
 		effectKey = "web.activity.back.effect.removed"
 	}
-	out = append(out, design.SayCount(effectKey, plan.Change.Records, name))
+	out = append(out, design.SayCount(effectKey, plan.Change.Records, design.Word("name", subject(ctx, plan.Change))))
 	if also := len(plan.Also); also > 0 {
 		out = append(out, design.SayCount("web.activity."+direction(plan)+".also", also))
 	}
