@@ -45,7 +45,7 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 
 Headings come in three steps, and a page skips none: the title of the page (`--fw-text-xl`), the title of a panel, a list, a tile or a topic (`--fw-text-lg`), and a part inside one (`--fw-text-base`, `design.SectionTitle` in a drawer). The answer is larger than all of them.
 
-Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
+Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. While somebody types an amount with a comma, the field says how it reads it ("Read as 12.50"), and it holds that number when it is left. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
 
 ## The page
 

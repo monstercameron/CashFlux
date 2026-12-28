@@ -31,6 +31,7 @@ Four choices between readings that both make sense. The coordinator made them on
     Example: three due dates, one with $50.00 from Checking, one with $50.00 back from a shop where the card had paid $80.00, and one with $50.00 from a name the card never paid. That is 1 of 2 due dates with a payment, and one we can't tell. It is not 3 of 3, and not 1 of 3.
 16. **What is left out of an answer is named in it, with what it needs.** This is rule 6 for sentences: "all on track" about the goals that could be worked out sounds like all of them.
     Example: one goal in dollars is on track and one in yen has no exchange rate. The review says "1 of 1 goals on track. Not counted: Trip to Kyoto, which needs an exchange rate for JPY."
+17. **A comma is read by one rule in every language** (`money.PointDecimals`). A comma that cannot stand between thousands stands before the decimals: "12,50", "1.234,56", "0,5". "1,250" is one thousand two hundred and fifty where a number has at most two decimals. Where more are possible, as with shares and dinars, "1,234" can be two numbers: English reads the thousand and says so before anything is saved, Spanish refuses it, and an exchange rate written that way is refused in every language. "1,2,3" and "12.34,56" are refused with a reason. No number is ever read as another one without a word.
 
 ## Evidence
 
