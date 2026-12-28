@@ -51,12 +51,24 @@ func readAsTheModel(t *testing.T, f []string) (got, want []string) {
 	case "sheet":
 		return []string{modelDay(readDay(f[1], DayMonth, dayOptions{serial: true, from1904: f[2] == "1"}))}, f[3:]
 	case "file":
-		s := Source{Header: []string{"Date", "Description", "Amount"}, Separator: ',', Last: modelEnd(t, f[2])}
-		for i, day := range strings.Fields(f[1]) {
-			s.Lines = append(s.Lines, SourceLine{Number: i + 2, Cells: []string{day, "Shop", "-1.00"}})
+		text := "Statement " + f[1] + "\n"
+		for day := range strings.FieldsSeq(f[2]) {
+			text += day + " SHOP 1.00\n"
+		}
+		s, err := OpenText(text)
+		if err != nil {
+			t.Fatal(err)
 		}
 		r, d := s.Settle(2)
-		return []string{modelBit(r.Order == MonthDay), modelBit(d.Order.Settled), modelBit(d.Order.Open())}, f[3:]
+		got = []string{modelBit(r.Order == MonthDay), modelBit(d.Order.Settled), modelBit(d.Order.Open())}
+		for _, order := range []DateOrder{MonthDay, DayMonth} {
+			var days []string
+			for _, line := range s.Lines {
+				days = append(days, modelDay(s.Day(line.Cells[0], order)))
+			}
+			got = append(got, strings.Join(days, " "))
+		}
+		return got, f[3:]
 	}
 	t.Fatalf("a line of an unknown kind %q", f[0])
 	return nil, nil
@@ -74,7 +86,7 @@ func TestTheDaysOfABankMatchTheProvedModel(t *testing.T) {
 		}
 		kinds[f[0]]++
 	}
-	if kinds["day"] < 700 || kinds["digits"] < 60 || kinds["sheet"] < 120 || kinds["file"] < 160 {
+	if kinds["day"] < 700 || kinds["digits"] < 60 || kinds["sheet"] < 120 || kinds["file"] < 200 {
 		t.Errorf("too few lines: %v", kinds)
 	}
 }

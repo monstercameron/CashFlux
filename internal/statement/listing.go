@@ -113,11 +113,6 @@ func listing(lines []textLine, whole bool) (Source, error) {
 	section := ""
 	var start, end statedOnce
 	for _, line := range lines {
-		for _, day := range fullDay.FindAllString(line.text, -1) {
-			if t, err := readDay(day, MonthDay, dayOptions{}); err == nil && t.After(s.Last) {
-				s.Last = t
-			}
-		}
 		if amount, first, last := stated(line.text); first || last {
 			if first {
 				start.add(amount)
@@ -154,5 +149,39 @@ func listing(lines []textLine, whole bool) (Source, error) {
 		return Source{}, ErrKind
 	}
 	s.Start, s.End = start.value(), end.value()
+	s.readEnd(lines)
 	return s, nil
+}
+
+// readEnd finds the latest day of a printed statement in either order. The headings also show the order when
+// one of their days can be read in it only, such as 31/12/2026. The text of a payment shows none: a trip can
+// be booked in the words of another country.
+func (s *Source) readEnd(lines []textLine) {
+	monthFirst, dayFirst, next := false, false, 0
+	for _, line := range lines {
+		payment := next < len(s.Lines) && s.Lines[next].Number == line.number
+		if payment {
+			next++
+		}
+		for _, day := range fullDay.FindAllString(line.text, -1) {
+			month, errMonth := readDay(day, MonthDay, dayOptions{})
+			other, errOther := readDay(day, DayMonth, dayOptions{})
+			if month.After(s.Last) {
+				s.Last = month
+			}
+			if other.After(s.LastDayFirst) {
+				s.LastDayFirst = other
+			}
+			if !payment {
+				monthFirst = monthFirst || errMonth == nil && errOther != nil
+				dayFirst = dayFirst || errMonth != nil && errOther == nil
+			}
+		}
+	}
+	switch {
+	case monthFirst && !dayFirst:
+		s.Shown = MonthDay
+	case dayFirst && !monthFirst:
+		s.Shown = DayMonth
+	}
 }

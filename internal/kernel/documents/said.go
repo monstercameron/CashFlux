@@ -37,7 +37,8 @@ type said struct {
 
 // source returns the lines of the file as they were split.
 func (in *imported) source(whole bool) statement.Source {
-	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, From1904: in.From1904, Last: in.Last, Whole: whole}
+	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, From1904: in.From1904, Whole: whole,
+		Last: in.Last, LastDayFirst: in.LastDayFirst, Shown: in.Shown}
 	for _, l := range in.lines {
 		if l.Number > 0 {
 			s.Lines = append(s.Lines, statement.SourceLine{Number: l.Number, Raw: l.Raw, Cells: s.Cut(l.Raw), Section: l.Section})

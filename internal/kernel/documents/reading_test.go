@@ -56,6 +56,20 @@ func TestWhatTheFileLeavesOpenIsAskedOnce(t *testing.T) {
 	}
 }
 
+// The headings of a printed statement are not kept, so what they say about its days has to be.
+func TestAPrintedStatementWithTheDayFirst(t *testing.T) {
+	h := newHome(t)
+	const file = "Statement period 01/05/2026 - 31/05/2026\n05/05 GROCER -45.00\n06/05 RENT -900.00\n"
+	if r := h.receipt("may", file, File{Name: "may.txt", AccountID: "checking"}); r.Counts.New != 2 || slices.ContainsFunc(r.Questions, func(q Question) bool { return q.Open }) {
+		t.Fatalf("got %+v", r)
+	}
+	h.add("may")
+	h.want("checking 05-05 GROCER -45.00", "checking 05-06 RENT -900.00")
+	if x := kerneltest.All(t, h.Fixture, kernel.Transactions)[0]; x.Date.Year() != 2026 {
+		t.Errorf("booked on %v", x.Date)
+	}
+}
+
 func TestPurchasesWithAPlus(t *testing.T) {
 	h := newHome(t)
 	r := h.read("card", "card", "06/13/2026,SHOP,45.99\n06/14/2026,CAFE,3.00\n06/20/2026,PAYMENT THANK YOU,-20.00\n")

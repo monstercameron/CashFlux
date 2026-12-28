@@ -87,12 +87,15 @@ func (h head) live() bool { return h.finished() && h.Taken.IsZero() }
 
 // layout is how the lines of a file are read.
 type layout struct {
-	Bank        bool      `json:"bank,omitempty"` // OFX, which has no columns
-	Header      []string  `json:"header,omitempty"`
-	Separator   rune      `json:"separator,omitempty"`
-	Spreadsheet bool      `json:"spreadsheet,omitempty"`
-	From1904    bool      `json:"from1904,omitempty"` // the numbers of its days count from January 1, 1904
-	Last        time.Time `json:"last,omitzero"`
+	Bank        bool     `json:"bank,omitempty"` // OFX, which has no columns
+	Header      []string `json:"header,omitempty"`
+	Separator   rune     `json:"separator,omitempty"`
+	Spreadsheet bool     `json:"spreadsheet,omitempty"`
+	From1904    bool     `json:"from1904,omitempty"` // the numbers of its days count from January 1, 1904
+	// The end of a printed statement in either order, and the order that its headings show: see statement.Source.
+	Last         time.Time           `json:"last,omitzero"`
+	LastDayFirst time.Time           `json:"lastDayFirst,omitzero"`
+	Shown        statement.DateOrder `json:"shown,omitempty"`
 	// Cut: the file ends too early. CutLine is the number of the line that is not whole, if one is.
 	Cut      bool              `json:"cut,omitempty"`
 	CutLine  int               `json:"cutLine,omitempty"`

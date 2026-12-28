@@ -162,15 +162,12 @@ func (s Source) Directions(r Reading, d Doubts, decimals int) (Reading, Doubts) 
 	return r, d
 }
 
-// order returns a day that can be read in two ways, and how many can be read in one order only.
+// order returns a day that can be read in two ways, and how many can be read in one order only. A day without
+// its year has two meanings also when only the end of the statement has them.
 func (s Source) order(column int) (example string, monthFirst, dayFirst int) {
 	o := s.dayOptions()
 	for _, line := range s.Lines {
 		day := at(line.Cells, column)
-		parts, separator := numbers(withoutTime(day))
-		if parts == nil || len(parts[0]) == 4 || separator == '.' {
-			continue
-		}
 		_, month := readDay(day, MonthDay, o)
 		_, other := readDay(day, DayMonth, o)
 		switch {
@@ -183,6 +180,12 @@ func (s Source) order(column int) (example string, monthFirst, dayFirst int) {
 		case other == nil:
 			dayFirst++
 		}
+	}
+	switch s.Shown {
+	case MonthDay:
+		monthFirst++
+	case DayMonth:
+		dayFirst++
 	}
 	return example, monthFirst, dayFirst
 }
@@ -201,7 +204,7 @@ func signed(amount string) bool {
 }
 
 func (s Source) dayOptions() dayOptions {
-	return dayOptions{serial: s.Spreadsheet, from1904: s.From1904, last: s.Last}
+	return dayOptions{serial: s.Spreadsheet, from1904: s.From1904, last: s.Last, lastDayFirst: s.LastDayFirst}
 }
 
 // reader holds what is the same for every line of a file.

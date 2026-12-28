@@ -7,11 +7,12 @@ The days in the files of banks:
 - a day has two meanings exactly when both numbers can be a month and differ, and a person is asked unless
   the file shows by other lines how it is meant;
 - a day without its year is the last one of that name up to the end of the statement;
+- that end is the latest full day in the text, read in the same order of day and month as the lines;
 - the number of a day in a spreadsheet goes up by one from day to day.
 
-How the end of a statement is found in its text, and days with the name of the month, are not part of this.
+Days with the name of the month are not part of this.
 
-Go: internal/statement/{day,lines}.go (readDay, numericDay, latest, Source.order, Source.Doubts), internal/ofx (ParseDay).
+Go: internal/statement/{day,lines,listing}.go (readDay, numericDay, latest, readEnd, Source.order, Source.Doubts), internal/ofx (ParseDay).
 -/
 import CashFlux.NetWorthChange
 
@@ -209,40 +210,120 @@ theorem read_write (monthFirst dots fullYear : Bool) (last : Option CalDate) (c 
     | false => have := short rfl; simp; omega
   cases monthFirst <;> cases dots <;> simp [read, write, monthAndDay, hy, hd]
 
+/-! ### The end of a printed statement -/
+
+/-- A day that a text shows with all of its year (`fullDay`). -/
+def full (w : Written) : Bool := w.yearFirst || (w.third.isSome && w.fullYear && !w.dots)
+
+/-- The latest of some days in an order (`readEnd`). -/
+def endOf (monthFirst : Bool) : List Written → Option CalDate
+  | [] => none
+  | w :: rest =>
+    match read monthFirst none w, endOf monthFirst rest with
+    | some c, some e => if e.lt c then some c else some e
+    | some c, none => some c
+    | none, e => e
+
+/-- The end of a statement for each order (`dayOptions.end`). `days` are those of its headings and its lines. -/
+def ends (days : List Written) (monthFirst : Bool) : Option CalDate :=
+  if monthFirst then endOf true (days.filter full)
+  else (endOf false (days.filter full)).or (endOf true (days.filter full))
+
+/-- **The end is the latest day of the text in the order in which it is read**: one of its days, and none is later. -/
+theorem endOf_is_last {monthFirst : Bool} : ∀ {days : List Written} {e : CalDate}, endOf monthFirst days = some e →
+    (∃ w ∈ days, read monthFirst none w = some e) ∧ ∀ w ∈ days, ∀ c, read monthFirst none w = some c → ¬e.lt c
+  | [], _, h => by simp [endOf] at h
+  | w :: rest, e, h => by
+    have irrefl : ∀ c : CalDate, ¬c.lt c := by intro c; unfold CalDate.lt; omega
+    have after : ∀ a b c : CalDate, a.lt b → ¬a.lt c → ¬b.lt c := by intro a b c; unfold CalDate.lt; omega
+    have none_rest : endOf monthFirst rest = none → ∀ x ∈ rest, read monthFirst none x = none := by
+      clear h
+      induction rest with
+      | nil => simp
+      | cons y ys ih =>
+        intro h x hx
+        rw [endOf] at h
+        split at h
+        · split at h <;> simp at h
+        · simp at h
+        · rename_i hy
+          rcases List.mem_cons.1 hx with hx | hx
+          · exact hx ▸ hy
+          · exact ih h x hx
+    rw [endOf] at h
+    split at h
+    · rename_i c x hc hx
+      obtain ⟨⟨w', m', r'⟩, l⟩ := endOf_is_last hx
+      split at h
+      · rename_i lt
+        have := Option.some.inj h; subst this
+        refine ⟨⟨w, by simp, hc⟩, fun y hy d hd => ?_⟩
+        rcases List.mem_cons.1 hy with hy | hy
+        · subst hy; rw [hc] at hd; exact Option.some.inj hd ▸ irrefl _
+        · exact after _ _ _ lt (l y hy d hd)
+      · rename_i lt
+        have := Option.some.inj h; subst this
+        refine ⟨⟨w', List.mem_cons_of_mem _ m', r'⟩, fun y hy d hd => ?_⟩
+        rcases List.mem_cons.1 hy with hy | hy
+        · subst hy; rw [hc] at hd; exact Option.some.inj hd ▸ lt
+        · exact l y hy d hd
+    · rename_i c hc hx
+      have := Option.some.inj h; subst this
+      refine ⟨⟨w, by simp, hc⟩, fun y hy d hd => ?_⟩
+      rcases List.mem_cons.1 hy with hy | hy
+      · subst hy; rw [hc] at hd; exact Option.some.inj hd ▸ irrefl _
+      · rw [none_rest hx y hy] at hd; simp at hd
+    · rename_i hc
+      obtain ⟨⟨w', m', r'⟩, l⟩ := endOf_is_last h
+      refine ⟨⟨w', List.mem_cons_of_mem _ m', r'⟩, fun y hy d hd => ?_⟩
+      rcases List.mem_cons.1 hy with hy | hy
+      · subst hy; rw [hc] at hd; simp at hd
+      · exact l y hy d hd
+
 /-! ### Which order a file is in -/
 
-/-- A day that is another one when day and month change places (`readsBothWays`). -/
-def ambiguous (last : Option CalDate) (w : Written) : Bool :=
-  match read true last w, read false last w with
+/-- A day that is another one when day and month change places (`readsBothWays`). `last` is the end for each order. -/
+def ambiguous (last : Bool → Option CalDate) (w : Written) : Bool :=
+  match read true (last true) w, read false (last false) w with
   | some a, some b => a != b
   | _, _ => false
 
 /-- A day that can be read in one order only. -/
-def onlyIn (monthFirst : Bool) (last : Option CalDate) (w : Written) : Bool :=
-  (read monthFirst last w).isSome && (read (!monthFirst) last w).isNone
+def onlyIn (monthFirst : Bool) (last : Bool → Option CalDate) (w : Written) : Bool :=
+  (read monthFirst (last monthFirst) w).isSome && (read (!monthFirst) (last (!monthFirst)) w).isNone
+
+/-- The order that the full days of the headings show, if they show one (`Source.Shown`). -/
+def shownBy (heads : List Written) : Option Bool :=
+  let month := (heads.filter full).any (onlyIn true fun _ => none)
+  let other := (heads.filter full).any (onlyIn false fun _ => none)
+  if month && !other then some true else if other && !month then some false else none
+
+/-- How much the file shows for an order: its lines, and its headings as one more. -/
+def shows (monthFirst : Bool) (last : Bool → Option CalDate) (shown : Option Bool) (lines : List Written) : Nat :=
+  lines.countP (onlyIn monthFirst last) + if shown = some monthFirst then 1 else 0
 
 structure Order where
   /-- The lines are read with the month first. -/
   monthFirst : Bool
-  /-- Other lines show the order. -/
+  /-- Other lines or the headings show the order. -/
   settled : Bool
   /-- A person has to say how a day is meant. -/
   asks : Bool
   deriving DecidableEq, Repr
 
-/-- What the days of a file show about their order (`Source.order`, `Source.Doubts`). -/
-def order (last : Option CalDate) (lines : List Written) : Order :=
-  let month := lines.countP (onlyIn true last)
-  let other := lines.countP (onlyIn false last)
+/-- What a file shows about the order of its days (`Source.order`, `Source.Doubts`). -/
+def order (last : Bool → Option CalDate) (shown : Option Bool) (lines : List Written) : Order :=
+  let month := shows true last shown lines
+  let other := shows false last shown lines
   let settled := decide (month ≠ other ∧ min month other = 0)
   ⟨!decide (month < other), settled, lines.any (ambiguous last) && !settled⟩
 
 /-- **When a person is asked.** A day with its year has two meanings exactly when both numbers can be a month and they
 are not the same one. So 13/02/2026 never raises a question, and 02/03/2026 does when nothing else shows the order. -/
-theorem ambiguous_iff (w : Written) (t : Nat) (last : Option CalDate) (ht : w.third = some t) (hy : w.yearFirst = false)
+theorem ambiguous_iff (w : Written) (t : Nat) (last : Bool → Option CalDate) (ht : w.third = some t) (hy : w.yearFirst = false)
     (hd : w.dots = false) (year : 1950 ≤ (if w.fullYear then t else 2000 + t) ∧ (if w.fullYear then t else 2000 + t) ≤ 2150) :
     ambiguous last w = true ↔ 1 ≤ w.first ∧ w.first ≤ 12 ∧ 1 ≤ w.second ∧ w.second ≤ 12 ∧ w.first ≠ w.second := by
-  have r : ∀ mf, read mf last w = if mf then day (if w.fullYear then t else 2000 + t) w.first w.second
+  have r : ∀ mf, read mf (last mf) w = if mf then day (if w.fullYear then t else 2000 + t) w.first w.second
       else day (if w.fullYear then t else 2000 + t) w.second w.first := by
     intro mf; cases mf <;> simp [read, ht, hy, hd, monthAndDay]
   generalize (if w.fullYear then t else 2000 + t) = y at *
@@ -266,53 +347,91 @@ theorem ambiguous_iff (w : Written) (t : Nat) (last : Option CalDate) (ht : w.th
     dsimp only at h1
     omega
 
-/-- **Nothing is guessed.** When a file has a day with two meanings and nobody is asked, another line of it can be read
-in the chosen order only, and no line in the other order only. -/
-theorem quiet_is_shown (last : Option CalDate) (lines : List Written) (w : Written) (hw : w ∈ lines)
-    (two : ambiguous last w = true) (quiet : (order last lines).asks = false) :
-    (∃ x ∈ lines, onlyIn (order last lines).monthFirst last x = true) ∧
-    ∀ x ∈ lines, onlyIn (!(order last lines).monthFirst) last x = false := by
+theorem shows_none {mf : Bool} {last : Bool → Option CalDate} {shown : Option Bool} {lines : List Written}
+    (h : shows mf last shown lines = 0) : shown ≠ some mf ∧ ∀ x ∈ lines, onlyIn mf last x = false := by
+  unfold shows at h
+  refine ⟨fun e => ?_, fun x hx => ?_⟩
+  · rw [ite_eq_left e] at h; omega
+  · have := List.countP_eq_zero.1 (show lines.countP (onlyIn mf last) = 0 by omega) x hx
+    simpa using this
+
+theorem shows_some {mf : Bool} {last : Bool → Option CalDate} {shown : Option Bool} {lines : List Written}
+    (h : 0 < shows mf last shown lines) : shown = some mf ∨ ∃ x ∈ lines, onlyIn mf last x = true := by
+  unfold shows at h
+  by_cases e : shown = some mf
+  · exact Or.inl e
+  · rw [ite_eq_right e] at h
+    exact Or.inr (List.countP_pos_iff.1 (by omega))
+
+/-- What settles the order speaks for the chosen one only. -/
+theorem settled_shows {last : Bool → Option CalDate} {shown : Option Bool} {lines : List Written}
+    (h : (order last shown lines).settled = true) :
+    0 < shows (order last shown lines).monthFirst last shown lines ∧
+    shows (!(order last shown lines).monthFirst) last shown lines = 0 := by
+  have h : shows true last shown lines ≠ shows false last shown lines ∧
+      min (shows true last shown lines) (shows false last shown lines) = 0 := of_decide_eq_true h
+  by_cases lt : shows true last shown lines < shows false last shown lines
+  · have e : (order last shown lines).monthFirst = false := by simp [order, lt]
+    rw [e, Bool.not_false]
+    omega
+  · have e : (order last shown lines).monthFirst = true := by simp [order, lt]
+    rw [e, Bool.not_true]
+    omega
+
+/-- **Nothing is guessed.** When a file has a day with two meanings and nobody is asked, its headings or another line
+can be read in the chosen order only, and none of them in the other order only. -/
+theorem quiet_is_shown (last : Bool → Option CalDate) (shown : Option Bool) (lines : List Written) (w : Written) (hw : w ∈ lines)
+    (two : ambiguous last w = true) (quiet : (order last shown lines).asks = false) :
+    (shown = some (order last shown lines).monthFirst ∨ ∃ x ∈ lines, onlyIn (order last shown lines).monthFirst last x = true) ∧
+    shown ≠ some (!(order last shown lines).monthFirst) ∧
+    ∀ x ∈ lines, onlyIn (!(order last shown lines).monthFirst) last x = false := by
   have any : lines.any (ambiguous last) = true := List.any_eq_true.2 ⟨w, hw, two⟩
-  have settled : lines.countP (onlyIn true last) ≠ lines.countP (onlyIn false last) ∧
-      min (lines.countP (onlyIn true last)) (lines.countP (onlyIn false last)) = 0 := by
-    unfold order at quiet
-    dsimp only at quiet
-    rw [any, Bool.true_and, Bool.not_eq_false'] at quiet
-    exact of_decide_eq_true quiet
-  have none : ∀ mf, lines.countP (onlyIn mf last) = 0 → ∀ x ∈ lines, onlyIn mf last x = false := by
-    intro mf h x hx
-    simpa using List.countP_eq_zero.1 h x hx
-  by_cases h : lines.countP (onlyIn true last) < lines.countP (onlyIn false last)
-  · have e : (order last lines).monthFirst = false := by simp [order, h]
-    rw [e]
-    exact ⟨List.countP_pos_iff.1 (by omega), none true (by omega)⟩
-  · have e : (order last lines).monthFirst = true := by simp [order, h]
-    rw [e]
-    exact ⟨List.countP_pos_iff.1 (by omega), none false (by omega)⟩
+  have settled : (order last shown lines).settled = true := by
+    have quiet : (lines.any (ambiguous last) && !(order last shown lines).settled) = false := quiet
+    rw [any, Bool.true_and] at quiet
+    simpa using quiet
+  obtain ⟨a, b⟩ := settled_shows settled
+  exact ⟨shows_some a, shows_none b⟩
+
+/-- The headings show an order only when one of their days has no other one, and none speaks against it. -/
+theorem shownBy_shows {heads : List Written} {mf : Bool} (h : shownBy heads = some mf) :
+    (∃ w ∈ heads, onlyIn mf (fun _ => none) w = true) ∧ ∀ w ∈ heads, full w = true → onlyIn (!mf) (fun _ => none) w = false := by
+  have key : ∀ m, (heads.filter full).any (onlyIn m fun _ => none) = true → ∃ w ∈ heads, onlyIn m (fun _ => none) w = true := by
+    intro m hm
+    obtain ⟨w, hw, r⟩ := List.any_eq_true.1 hm
+    exact ⟨w, (List.mem_filter.1 hw).1, r⟩
+  have no : ∀ m, (heads.filter full).any (onlyIn m fun _ => none) = false → ∀ w ∈ heads, full w = true → onlyIn m (fun _ => none) w = false := by
+    intro m hm w hw f
+    have := List.any_eq_false.1 hm w (List.mem_filter.2 ⟨hw, f⟩)
+    simpa using this
+  unfold shownBy at h
+  dsimp only at h
+  split at h
+  · rename_i c
+    rw [Bool.and_eq_true, Bool.not_eq_true'] at c
+    have := Option.some.inj h; subst this
+    exact ⟨key _ c.1, no _ c.2⟩
+  · split at h
+    · rename_i c
+      rw [Bool.and_eq_true, Bool.not_eq_true'] at c
+      have := Option.some.inj h; subst this
+      exact ⟨key _ c.1, no _ c.2⟩
+    · simp at h
 
 /-- **The order that a file shows reads each day of it** that can be read at all. -/
-theorem shown_reads_all (last : Option CalDate) (lines : List Written) (settled : (order last lines).settled = true)
-    (w : Written) (hw : w ∈ lines) (some : ∃ mf, (read mf last w).isSome) :
-    (read (order last lines).monthFirst last w).isSome := by
-  have settled : lines.countP (onlyIn true last) ≠ lines.countP (onlyIn false last) ∧
-      min (lines.countP (onlyIn true last)) (lines.countP (onlyIn false last)) = 0 := by
-    exact of_decide_eq_true settled
-  have none : ∀ mf, lines.countP (onlyIn mf last) = 0 → onlyIn mf last w = false := by
-    intro mf h; simpa using List.countP_eq_zero.1 h w hw
+theorem shown_reads_all (last : Bool → Option CalDate) (shown : Option Bool) (lines : List Written)
+    (settled : (order last shown lines).settled = true) (w : Written) (hw : w ∈ lines) (some : ∃ mf, (read mf (last mf) w).isSome) :
+    (read (order last shown lines).monthFirst (last (order last shown lines).monthFirst) w).isSome := by
+  have none := (shows_none (settled_shows settled).2).2 w hw
+  generalize (order last shown lines).monthFirst = chosen at none ⊢
   obtain ⟨mf, hm⟩ := some
-  by_cases h : lines.countP (onlyIn true last) < lines.countP (onlyIn false last)
-  · have e : (order last lines).monthFirst = false := by simp [order, h]
-    have := none true (by omega)
-    rw [e]
-    cases mf with
-    | false => exact hm
-    | true => simpa [onlyIn, hm] using this
-  · have e : (order last lines).monthFirst = true := by simp [order, h]
-    have := none false (by omega)
-    rw [e]
-    cases mf with
-    | true => exact hm
-    | false => simpa [onlyIn, hm] using this
+  by_cases e : mf = chosen
+  · exact e ▸ hm
+  · have e : mf = !chosen := by cases mf <;> cases chosen <;> first | rfl | exact absurd rfl e
+    subst e
+    unfold onlyIn at none
+    rw [hm, Bool.true_and, Bool.not_not] at none
+    simpa using none
 
 /-! ### Days as one number -/
 

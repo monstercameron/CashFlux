@@ -309,7 +309,8 @@ func byAccount(base head, source statement.Source) []*imported {
 		in := parts[part]
 		if in == nil {
 			in = &imported{head: base}
-			in.Part, in.Header, in.Separator, in.Spreadsheet, in.Last = part, source.Header, source.Separator, source.Spreadsheet, source.Last
+			in.Part, in.Header, in.Separator, in.Spreadsheet = part, source.Header, source.Separator, source.Spreadsheet
+			in.Last, in.LastDayFirst, in.Shown = source.Last, source.LastDayFirst, source.Shown
 			in.From1904, in.Sheet = source.From1904, source.Sheet
 			parts[part] = in
 			order = append(order, part)

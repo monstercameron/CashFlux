@@ -43,8 +43,10 @@ type Source struct {
 	// Separator is the character between the cells. It is 0 for a text without columns, whose lines
 	// begin with a day and end with an amount.
 	Separator rune
-	// Last is the latest day written with its year in a text without columns, or zero.
-	Last time.Time
+	// Last is the latest day written with its year in a text without columns, or zero. LastDayFirst is that
+	// day with the day first, and Shown the order that such a day in the headings can only have, or empty.
+	Last, LastDayFirst time.Time
+	Shown              DateOrder
 	// Spreadsheet says that days may be written as the number of a day, and From1904 that such numbers
 	// count from January 1, 1904.
 	Spreadsheet, From1904 bool
