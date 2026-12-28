@@ -211,3 +211,36 @@ func TestAChangeHoldsFromItsPageOn(t *testing.T) {
 		}
 	}
 }
+
+// $70 a week come to $303.33 in April. Somebody tries every other rhythm on April 8 and takes the week back: the page
+// says the same again, and the budget is the same record.
+func TestAnotherRhythmAndBackChangesNothing(t *testing.T) {
+	ctx, h := t.Context(), firstMonth(t, utcOn(2026, 1, 1), utcOn(2026, 4, 8))
+	change := func(period budgets.Period, minor int64) {
+		form := answered(h.Budgets.Form(ctx, "food", time.Time{}))(t)
+		form.Draft.Period, form.Draft.Amount = period, money.New(minor, "USD")
+		answered(h.Budgets.Edit(ctx, budgets.Edit{Draft: form.Draft, Stamp: form.Stamp}))(t)
+	}
+	page := func() budgets.Page {
+		return answered(h.Budgets.Page(ctx, budgets.View{From: utcOn(2026, 4, 1), To: utcOn(2026, 4, 30)}))(t)
+	}
+	edited(t, h.Kernel, func(tx *kernel.Tx) error {
+		b, err := kernel.Require(tx, kernel.Budgets, "food")
+		if err != nil {
+			return err
+		}
+		b.Period, b.Limit, b.LimitHistory = domain.PeriodWeekly, money.New(70_00, "USD"), map[string]int64{"2026-01-01": 70_00}
+		return kernel.Put(tx, kernel.Budgets, b)
+	})
+	was, planned := fmt.Sprint(storedFood(t, h)), page().Planned.Amount
+	if planned != money.New(303_33, "USD") {
+		t.Fatalf("April has %v", planned)
+	}
+	for _, to := range []budgets.Period{budgets.EveryTwoWeeks, budgets.TwiceAMonth, budgets.Monthly, budgets.Quarterly, budgets.Yearly} {
+		change(to, 300_00)
+		change(budgets.Weekly, 70_00)
+		if is := page().Planned.Amount; is != planned || fmt.Sprint(storedFood(t, h)) != was {
+			t.Errorf("after %s and back April has %v:\n%+v\nand it was\n%s", to, is, storedFood(t, h), was)
+		}
+	}
+}

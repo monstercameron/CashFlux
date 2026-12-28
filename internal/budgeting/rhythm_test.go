@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -97,6 +98,40 @@ func TestAnotherRhythmKeepsWhatWasAdded(t *testing.T) {
 	}
 }
 
+// Another rhythm and back on one day leaves a budget as it was, also after several changes: nothing was cut. One that
+// was there before the month is so later in the month too. With another amount the budget is as if only that had been
+// changed.
+func TestThereAndBackCutsNothing(t *testing.T) {
+	periods := []domain.Period{domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly, domain.PeriodMonthly, domain.PeriodQuarterly, domain.PeriodYearly}
+	for _, began := range []time.Time{in2026(1, 1), in2026(3, 25), in2026(4, 8)} {
+		for _, was := range periods {
+			for _, to := range periods {
+				for _, days := range []int{0, 5, 20} {
+					if days > 0 && began.Month() == time.April {
+						continue // What was added this month gets the rhythm of a later day as any other does.
+					}
+					b := groceries(was, 70_00, began)
+					b.PeriodBoosts = map[string]int64{KeyOn(b, in2026(4, 8), time.Monday, time.Time{}): 5_00}
+					if was == to || days > 0 && RhythmStart(was, in2026(4, 8+days), time.Monday, time.Time{}) != RhythmStart(was, in2026(4, 8), time.Monday, time.Time{}) {
+						b.PeriodBoosts = nil // It belongs to the period that runs, which is another one then.
+					}
+					there := changed(t, b, to, 300_00, in2026(4, 8))
+					for name, middle := range map[string]domain.Budget{"at once": there, "over a second one": changed(t, there, periods[(slices.Index(periods, to)+1)%6], 90_00, in2026(4, 8+days/2))} {
+						if back := changed(t, middle, was, 70_00, in2026(4, 8+days)); was != to && middle.Period != was && !reflect.DeepEqual(back, b) {
+							t.Errorf("%s from %s, %s, and back after %d days %s:\n%+v\n%+v", was, began.Format(time.DateOnly), to, days, name, back, b)
+						}
+					}
+				}
+			}
+		}
+	}
+	week := groceries(domain.PeriodWeekly, 70_00, in2026(1, 1))
+	want, err := NewAmount(week, 80_00, in2026(4, 8), in2026(4, 8), time.Monday, time.Time{})
+	if back := changed(t, changed(t, week, domain.PeriodMonthly, 300_00, in2026(4, 8)), domain.PeriodWeekly, 80_00, in2026(4, 8)); err != nil || !reflect.DeepEqual(back, want) {
+		t.Errorf("with another amount:\n%+v\n%+v, %v", back, want, err)
+	}
+}
+
 // Another amount for a day before a rhythm that was planned for later replaces that too, like a later amount.
 func TestAnAmountReplacesALaterRhythm(t *testing.T) {
 	b := changed(t, groceries(domain.PeriodMonthly, 310_00, in2026(1, 1)), domain.PeriodWeekly, 70_00, in2026(4, 1))
@@ -182,10 +217,15 @@ func added(b domain.Budget) (sum int64) {
 	return sum
 }
 
-// sameBefore checks that the months before one have the plan and the periods they had.
+// sameBefore checks that the months before one have the plan and the periods they had. A budget that began in this month
+// has none before it: a year for all of its days begins in January, and another rhythm takes those months away again.
 func sameBefore(t *testing.T, story string, before, after domain.Budget, month time.Time, weekStart time.Weekday, payday time.Time, rates currency.Rates) {
 	t.Helper()
-	for from := in2025(10); from.Before(month); from = dateutil.AddMonths(from, 1) {
+	first := in2025(10)
+	if began := dateutil.MonthStart(firstBegan(before, weekStart, payday)); !before.EffectiveFrom.IsZero() && began.After(first) {
+		first = began
+	}
+	for from := first; from.Before(month); from = dateutil.AddMonths(from, 1) {
 		until := dateutil.AddMonths(from, 1)
 		if !ActiveOn(before, until.AddDate(0, 0, -1)) {
 			continue
@@ -196,7 +236,7 @@ func sameBefore(t *testing.T, story string, before, after domain.Budget, month t
 			t.Fatalf("%s\n%s allowed %v (%v), and now %v (%v)\n%+v\n%+v", story, from.Format("January 2006"), was, errA, is, errB, before, after)
 		}
 	}
-	for day := in2025(10); day.Before(month); day = day.AddDate(0, 0, 1) {
+	for day := first; day.Before(month); day = day.AddDate(0, 0, 1) {
 		if !ActiveOn(before, day) {
 			continue
 		}
