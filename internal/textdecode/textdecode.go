@@ -7,18 +7,20 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 )
 
-// Decode converts UTF-8, UTF-16, or Windows-1252 bytes to UTF-8 text.
+// Decode converts UTF-8, UTF-16, or Windows-1252 bytes to UTF-8 text. What says that it is UTF-8 and is
+// not, as a file that was cut off, has the sign for an unknown letter where one cannot be read.
 // UTF-16 byte order is detected from a BOM or, for BOM-less ASCII-heavy files,
 // from the position of NUL bytes. Invalid UTF-8 without a UTF-16 signature is
 // interpreted as Windows-1252, as commonly exported by spreadsheet software.
 func Decode(data []byte) (string, error) {
 	switch {
 	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
-		return string(data[3:]), nil
+		return strings.ToValidUTF8(string(data[3:]), "\uFFFD"), nil
 	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}):
 		return decodeUTF16(data[2:], binary.LittleEndian)
 	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
