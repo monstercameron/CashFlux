@@ -62,9 +62,9 @@ func TestRefusedMonthPlanShowsFieldErrorAndClearsSummary(t *testing.T) {
 		plan:  &plan{area: api},
 		asked: asked{day: day},
 		base:  "USD",
-		last:  first,
 		typed: rx.NewEqual(map[string]*money.Money{}, func(a, b map[string]*money.Money) bool { return reflect.DeepEqual(a, b) }),
 	}
+	v.last.Store(&first)
 
 	// 1. Oversized row amount: propose returns NO load error, clears comesTo, and attaches Bad note at the row.
 	over := money.New(money.MaxMinor+1, "USD")
@@ -96,6 +96,36 @@ func TestRefusedMonthPlanShowsFieldErrorAndClearsSummary(t *testing.T) {
 	}
 	if sentences := comesToProposed(ctx, gotMax); len(sentences) != 0 {
 		t.Errorf("comesToProposed above refused max = %v, want empty", sentences)
+	}
+}
+
+// An answer to an older question can come after the one to a newer question. What a refused amount leaves
+// on the page is then still the newer one.
+func TestALateAnswerIsNotWhatTheRefusedPlanShows(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(50000, "USD")},
+	)
+	ask := func(amount int64) *budgets.PlanAsk {
+		return &budgets.PlanAsk{Day: f.Clock.Now(), Start: budgets.StartNow, Kept: map[string]money.Money{"food": money.New(amount, "USD")}}
+	}
+	older, newer, refused := ask(10000), ask(20000), ask(money.MaxMinor+1)
+	v := &planner{plan: &plan{area: budgets.New(f.Kernel)}, ask: rx.New(older)}
+	v.last.Store(&budgets.Proposal{})
+
+	v.ask.Set(newer)
+	for _, q := range []*budgets.PlanAsk{newer, older} {
+		if _, err := v.propose(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := v.propose(t.Context(), refused)
+	if err != nil || len(got.problems) == 0 {
+		t.Fatalf("the amount is not refused: %v, %v", got.problems, err)
+	}
+	if len(got.Rows) != 1 || got.Rows[0].Amount != money.New(20000, "USD") {
+		t.Errorf("the page shows %+v, want the plan with 200.00", got.Rows)
 	}
 }
 

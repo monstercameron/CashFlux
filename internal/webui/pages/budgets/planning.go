@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -61,7 +62,8 @@ type planner struct {
 	// parts are Need/Want overrides toggled right in the plan's rows, by row ID.
 	parts *rx.Signal[map[string]budgets.PlanPart]
 	ask   *rx.Signal[*budgets.PlanAsk]
-	last  budgets.Proposal
+	// last is what the kernel proposed for the newest question that it did not refuse.
+	last  atomic.Pointer[budgets.Proposal]
 	shown *design.Data[proposed]
 	do    *design.Command
 }
@@ -101,7 +103,7 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 		return !v.saved.Get(t) && (len(v.typed.Get(t)) > 0 || len(v.parts.Get(t)) > 0 || !reflect.DeepEqual(v.draftSig.Get(t), v.startDraft))
 	})
 	v.ask = rx.New(v.wanted(nil))
-	v.last = first
+	v.last.Store(&first)
 	v.shown = design.ReadBy(ctx, v.ask.Get, v.propose)
 	return design.Load(ctx, design.LoadOpts[proposed]{Data: v.shown, Lines: 8, View: v.sheet})
 }
@@ -146,10 +148,10 @@ func (v *planner) propose(ctx context.Context, ask *budgets.PlanAsk) (proposed, 
 	found, err := v.plan.area.Proposal(ctx, *ask)
 	var invalid *kernel.InvalidError
 	if errors.As(err, &invalid) {
-		return proposed{Proposal: v.last, of: ask, problems: invalid.Problems}, nil
+		return proposed{Proposal: *v.last.Load(), of: ask, problems: invalid.Problems}, nil
 	}
-	if err == nil {
-		v.last = found
+	if err == nil && v.ask.Peek() == ask { // an answer that comes late is no longer what the page shows
+		v.last.Store(&found)
 	}
 	return proposed{Proposal: found, of: ask}, err
 }
@@ -232,7 +234,7 @@ func (v *planner) togglePart(id string) {
 	parts := maps.Clone(v.parts.Peek())
 	cur, ok := parts[id]
 	if !ok {
-		for _, row := range v.last.Rows {
+		for _, row := range v.last.Load().Rows {
 			if row.ID == id {
 				cur = row.Part
 				break
