@@ -52,9 +52,6 @@ type Details struct {
 	LockUntil      time.Time
 }
 
-// DetailsOf returns what the form for an account starts with.
-func DetailsOf(a domain.Account) Details { return DetailsOfOn(a, time.Time{}) }
-
 // DetailsOfOn returns what the form for an account starts with on today, reading the effective
 // interest rate on today rather than a future dated rate change.
 func DetailsOfOn(a domain.Account, today time.Time) Details {
