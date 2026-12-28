@@ -50,9 +50,9 @@ const (
 
 var concernOrder = []ConcernKind{Overdrawn, OverLimit, WillRunShort, NoRate, Overbooked, Unfinished, Spare}
 
-// aboutBalance reports whether a concern puts the balance of its account in question, so that the
-// row of the account mentions it.
-func (k ConcernKind) aboutBalance() bool {
+// NeedsMoney reports that money moved to the account settles the concern. It puts the balance in question, so the row
+// of the account mentions it.
+func (k ConcernKind) NeedsMoney() bool {
 	return k == Overdrawn || k == OverLimit || k == WillRunShort
 }
 

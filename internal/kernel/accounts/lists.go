@@ -106,7 +106,7 @@ func (b *books) row(account domain.Account, concerns []Concern) Row {
 		}
 	}
 	for _, c := range concerns {
-		if c.AccountID == account.ID && c.Kind.aboutBalance() {
+		if c.AccountID == account.ID && c.Kind.NeedsMoney() {
 			row.Worst = c.Kind
 			break
 		}
