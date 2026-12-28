@@ -124,7 +124,7 @@ func TestAnswers(t *testing.T) {
 		"one likely":    {only(duplicates.Likely, func(p duplicates.Page) duplicates.Group { return p.Likely[3] }, duplicates.TooLow), "DoorDash Wingstop was probably entered twice."},
 		"too high":      {several(duplicates.TooHigh), "4 probable duplicates make your balances $12,518.49 too high."},
 		"even":          {several(duplicates.Even), "4 payments were probably entered more than once. Back to transactions"},
-		"no rate":       {several(duplicates.Unknown, "JPY"), "4 payments were probably entered more than once. How much that changes your balances is not known, because JPY has no exchange rate."},
+		"no rate":       {several(duplicates.Unknown, "JPY"), "4 payments were probably entered more than once. How much that changes your balances is not known, because there is no exchange rate for JPY."},
 		"twice":         {only(duplicates.Unclear, unclear(1), ""), "Blue Bottle Coffee may have been entered twice."},
 		"three times":   {only(duplicates.Unclear, unclear(3), ""), "Corner Market may have been entered 3 times."},
 		"only settled":  {only(duplicates.Settled, nil, ""), "Nothing looks entered twice."},

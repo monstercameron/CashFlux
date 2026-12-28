@@ -97,7 +97,7 @@ var pageWords = map[string]string{
 	"web.recurring.answer.short":       "You will be {amount} short {on}.",
 	"web.recurring.answer.short.after": "You will be {amount} short {on}, after {bill}.",
 	"web.recurring.answer.worse":       "It gets down to {amount} below zero {on}.",
-	"web.recurring.answer.noRate":      "Your cash is in {currencies}, which has no exchange rate. Add one to see whether there is enough.",
+	"web.recurring.answer.noRate":      "Your cash is in {currencies}, and there is no exchange rate. Add one to see whether there is enough.",
 	"web.recurring.answer.noCash":      "Add a checking, savings or cash account to see whether there is enough.",
 	"web.recurring.answer.none":        "Nothing is due until {day}.",
 	"web.recurring.answer.missing":     "That leaves out amounts in {currencies}, which have no exchange rate.",

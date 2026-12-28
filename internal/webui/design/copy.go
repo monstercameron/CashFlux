@@ -27,7 +27,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.gone.close":        "Close",
 	"web.load.failed":       "This could not be loaded",
 	"web.load.retry":        "Try again",
-	"web.total.missing":     "without {currencies}, which has no exchange rate",
+	"web.total.missing":     "without {currencies}, because there is no exchange rate",
 	"web.day.yesterday":     "yesterday",
 	"web.day.today":         "today",
 	"web.day.tomorrow":      "tomorrow",

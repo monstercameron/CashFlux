@@ -123,7 +123,7 @@ func TestValueText(t *testing.T) {
 			{nil, "empty"}, {"", "empty"}, {"Rent", "Rent"}, {true, "Yes"}, {false, "No"}, {1204, "1,204"}, {int64(-3), "\u22123"},
 			{money.New(-120400, "USD"), "\u2212\u2060$1,204.00"}, {rate(t, 74, 1000), "7.4%"},
 			{kernel.Total{Amount: money.New(500, "USD")}, "$5.00"},
-			{kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF"}}, "$5.00 without CHF, which has no exchange rate"},
+			{kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF"}}, "$5.00 without CHF, because there is no exchange rate"},
 			{time.Date(2026, time.April, 3, 0, 0, 0, 0, time.UTC), "Apr\u00a03,\u00a02026"}, {[]string{"home", "tax"}, "home, tax"}, {[]string{}, "empty"}, {uint8(7), "7"},
 		} {
 			expect(t, design.ValueText(ctx, c.value), c.want)

@@ -61,7 +61,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.answer.short.overdrawn":            "You are {amount} short until {day}. Overdrawn accounts are {overdrawn}, bills come to {bills} and you have {cash}.",
 	"web.dashboard.answer.short.onlyOverdrawn":        "You are {amount} short until {day}. Overdrawn accounts come to {overdrawn} and you have {cash}.",
 	"web.dashboard.answer.archived":                   "Every account is archived.",
-	"web.dashboard.answer.noRate":                     "Your cash is in {currencies}, which has no exchange rate. Add one to see what you can spend.",
+	"web.dashboard.answer.noRate":                     "Your cash is in {currencies}, and there is no exchange rate. Add one to see what you can spend.",
 	"web.dashboard.forecast.noRate":                   "Your cash accounts have no exchange rate. Add one to see what lies ahead.",
 	"web.dashboard.answer.unknown":                    "Add a checking, savings or cash account to see what you can spend.",
 	"web.dashboard.answer.oldOne":                     "{account} was last confirmed {day}, so this may be off.",

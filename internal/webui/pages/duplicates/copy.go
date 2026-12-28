@@ -15,7 +15,7 @@ var Copy = i18n.Catalog{
 		"web.duplicates.link.imports":      "Back to Imports",
 		"web.duplicates.link.all":          "Show all duplicates",
 
-		"web.duplicates.answer.noRate":  "How much that changes your balances is not known, because {currencies} has no exchange rate.",
+		"web.duplicates.answer.noRate":  "How much that changes your balances is not known, because there is no exchange rate for {currencies}.",
 		"web.duplicates.answer.settled": "Nothing looks entered twice.",
 		"web.duplicates.answer.file":    "This is about {file} only.",
 

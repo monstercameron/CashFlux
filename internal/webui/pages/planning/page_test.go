@@ -280,7 +280,7 @@ func TestCashAnswers(t *testing.T) {
 		"Set an amount to keep":             func(c *planning.Cash) { c.State, c.Keep = planning.CashLasts, nil },
 		"See how long your cash lasts":      func(c *planning.Cash) { c.State = planning.CashNothingDue },
 		"Try a decision before you make it": func(c *planning.Cash) { c.State, c.Missing = planning.CashNoAccount, nil },
-		"Your accounts are in CHF, which has": func(c *planning.Cash) {
+		"Your accounts are in CHF, and there is no exchange rate": func(c *planning.Cash) {
 			*c = planning.Cash{State: planning.CashNoAccount, CanEdit: true, Missing: []string{"CHF"}}
 		},
 	} {
@@ -397,7 +397,7 @@ func TestYearAnswers(t *testing.T) {
 		"You have one on Feb 1, 2027.": func(y *planning.Year) {
 			*y = planning.Year{Today: y.Today, State: planning.YearNoPace, Now: y.Now, Past: y.Past, Ready: day(2027, time.February, 1)}
 		},
-		"which has no exchange rate. Add one to see what lies ahead.": func(y *planning.Year) {
+		"and there is no exchange rate. Add one to see what lies ahead.": func(y *planning.Year) {
 			*y = planning.Year{State: planning.YearNoAccount, Missing: []string{"CHF"}, Plans: y.Plans}
 		},
 	} {
@@ -553,7 +553,7 @@ func TestRetirementAnswers(t *testing.T) {
 			v.State, v.Used.Year, v.Years = planning.RetirementNoYear, nil, nil
 		},
 		"See if your savings last":            func(v *planning.Retirement) { *v = planning.Retirement{State: planning.RetirementNoAccount} },
-		"Your accounts are in CHF, which has": func(v *planning.Retirement) { v.State, v.Now.Missing = planning.RetirementNoRate, []string{"CHF"} },
+		"Your accounts are in CHF, and there is no exchange rate": func(v *planning.Retirement) { v.State, v.Now.Missing = planning.RetirementNoRate, []string{"CHF"} },
 		"would last about 9 to 14 years after": func(v *planning.Retirement) {
 			v.State, v.LastsYears, v.Lower.LastsYears = planning.RetirementShort, 14, 9
 		},

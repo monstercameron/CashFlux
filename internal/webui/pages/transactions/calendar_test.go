@@ -347,7 +347,7 @@ func TestCalendarMissingRatesShown(t *testing.T) {
 	s := openCal(t, "/transactions?view=calendar")
 	cell := cellOf(t, s, "2026-12-19")
 	label, _ := cell.Attr("aria-label")
-	if !strings.Contains(label, "without CHF, which has no exchange rate") {
+	if !strings.Contains(label, "without CHF, because there is no exchange rate") {
 		t.Errorf("day aria-label hid missing currency: %q", label)
 	}
 	if !strings.Contains(s.Text(), "without CHF") {

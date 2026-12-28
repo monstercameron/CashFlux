@@ -27,7 +27,7 @@ var Copy = i18n.Catalog{
 		"web.loans.answer.some.costs":   "Until then they cost {interest} in interest.",
 		"web.loans.answer.none":         "Add what is missing to see when your loans are paid off.",
 		"web.loans.answer.allDone":      "Your loans are {done}.",
-		"web.loans.answer.partial":      "That leaves out interest in {currencies}, which has no exchange rate.",
+		"web.loans.answer.partial":      "That leaves out interest in {currencies}, because there is no exchange rate.",
 		"web.loans.all":                 "All loans",
 		"web.loans.add":                 "Add details",
 

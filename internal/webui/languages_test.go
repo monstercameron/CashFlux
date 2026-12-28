@@ -113,6 +113,29 @@ func TestLanguagesSayEverything(t *testing.T) {
 	}
 }
 
+// TestSeveralCurrenciesAreNoSingular: a text with one form is said of one currency and of several, so it
+// may not go on with "which has": "without CHF, JPY, which has no exchange rate" was on Home, in Loans, in
+// Planning and under every sum.
+func TestSeveralCurrenciesAreNoSingular(t *testing.T) {
+	singular := regexp.MustCompile(`\{currencies\},? (which |que )?(has|no tiene) `)
+	for key, text := range written(t).Messages {
+		if singular.MatchString(text) {
+			t.Errorf("%s speaks of one currency: %q", key, text)
+		}
+	}
+	for _, tag := range language.Tags() {
+		texts, err := language.Read(tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, text := range texts.Messages {
+			if singular.MatchString(text) {
+				t.Errorf("%s: %s speaks of one currency: %q", tag, key, text)
+			}
+		}
+	}
+}
+
 // said are the codes of the kernel that have words, from its source. They are the keys of internal/i18n.
 func said(t *testing.T) []string {
 	t.Helper()
