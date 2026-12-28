@@ -18,6 +18,7 @@ var tasksKeys = Catalog{
 	"tasks.problem.viewName": "Give the view a name of up to %d characters.",
 	// %d = the most views a household can save.
 	"tasks.problem.viewsFull": "You already have %d saved views. Delete one to make room.",
+	"tasks.rule.circle": "The to-do “%s” would be a step of itself.",
 	// %s = the to-do's title.
 	"tasks.notice.doneForYou": "Done for you: %s",
 	"tasks.notice.nextKept":   "The next \"%s\" stays on your list because you changed it.",

@@ -79,6 +79,7 @@ const RateChanged
 const RateUnchosen
 const RateWasWrong
 const RuleCurrency
+const RuleHandle
 const RuleKind
 const RuleTaxKind
 const Spare

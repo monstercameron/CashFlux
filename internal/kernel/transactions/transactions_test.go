@@ -46,6 +46,7 @@ func household(t testing.TB, options ...func(*kernel.Config)) (*kerneltest.Fixtu
 	t.Helper()
 	f := kerneltest.New(t, append([]func(*kernel.Config){func(c *kernel.Config) {
 		c.Reactions = append(c.Reactions, transactions.Reactions()...)
+		c.Invariants = append(c.Invariants, transactions.Invariants()...)
 	}}, options...)...)
 	_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1})})

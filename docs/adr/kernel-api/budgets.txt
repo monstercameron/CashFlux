@@ -105,6 +105,8 @@ const Quarterly
 const RateMissing
 const Reached
 const RefillTo
+const RuleDuplicate
+const RuleFormulaName
 const SavesUp
 const Saving
 const SavingUp

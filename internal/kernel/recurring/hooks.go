@@ -18,5 +18,5 @@ func Reactions() []kernel.Hook {
 
 // Invariants returns the rules every command must leave intact.
 func Invariants() []kernel.Hook {
-	return []kernel.Hook{{Name: "recurring.oneMatch", Tables: []string{kernel.TxnLinks.Table()}, Run: oneMatch}}
+	return []kernel.Hook{kernel.Keep("recurring.oneMatch", []string{kernel.TxnLinks.Table()}, oneMatch)}
 }

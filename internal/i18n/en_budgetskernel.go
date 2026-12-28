@@ -43,6 +43,8 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.leftoverRate":     "The leftover cannot be added up because an exchange rate is missing. Add it in Settings.",
 	"budgets.problem.income":           "Choose what income your budgets count on.",
 	"budgets.problem.months":           "Choose between 1 and 12 months.",
+	"budgets.rule.formulaName": "Formulas would use one name for the budgets “%s” and “%s”.",
+	"budgets.rule.duplicate": "The budgets “%s” and “%s” would count the same spending.",
 	"budgets.notice.leftoverSaving":    "This budget is for saving, so it has no leftover.",
 	"budgets.notice.leftoverCarryOver": "This budget already carries what is left into the next month.",
 	"budgets.notice.leftoverPeriod":    "Only monthly budgets can give their leftover.",

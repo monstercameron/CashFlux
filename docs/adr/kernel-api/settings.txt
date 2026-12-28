@@ -152,6 +152,10 @@ const ProblemWrongPassphrase
 const ResolveCombine
 const ResolveHere
 const ResolveServer
+const RuleChoice
+const RuleField
+const RuleFieldFilled
+const RuleFieldUsed
 const SavingFails
 const SavingQuiet
 const SavingStopped

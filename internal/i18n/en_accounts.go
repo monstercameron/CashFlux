@@ -76,6 +76,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.renewalUnnamed":           "Renew a document",
 	"accounts.renewalNotes":             "This document runs out soon. The task completes itself when you file a newer one with the same name.",
 	"accounts.problem.automaticRate":    "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
+	"accounts.rule.handle": "Formulas would use one name for the accounts “%s” and “%s”.",
 }
 
 func init() {

@@ -60,4 +60,6 @@ func Reactions() []kernel.Hook {
 }
 
 // Invariants returns the rules every command must leave intact.
-func Invariants() []kernel.Hook { return nil }
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{{Name: "studio.keepFigures", Tables: []string{kernel.Molecules.Table()}, Run: keepFigures}}
+}

@@ -42,6 +42,7 @@ var recurringKernelKeys = Catalog{
 	"recurring.paymentFor": "Payment for %s",
 	// Read from the form before the kernel is asked.
 	"recurring.problem.date": "Choose a date from the calendar.",
+	"recurring.rule.match": "A bill would have two payments for one due date, or one payment would pay two. Unlink one of them first.",
 	// %s = name, %s = date.
 	"recurring.notice.notPosted": "Could not post “%s”, due %s. It is still due.",
 	// %s = name.

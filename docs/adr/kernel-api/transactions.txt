@@ -114,6 +114,7 @@ const ProblemTemplateTransfer
 const ProblemTooLarge
 const ProblemTransferCategory
 const ProblemViewName
+const RuleGroup
 const SoFar
 const SortAccount
 const SortAmount

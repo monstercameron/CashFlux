@@ -111,6 +111,8 @@ const Quote
 const Records
 const Rose
 const Rows
+const RuleFigure
+const RuleUsed
 const Same
 const Shares
 const Show

@@ -22,6 +22,7 @@ var rulesKernelKeys = Catalog{
 	"rules.problem.shown":    "Type the name you want to read.",
 	// %s = name as it stands on the statement.
 	"rules.problem.nameTaken": "“%s” has a name already. Change that one.",
+	"rules.rule.name": "“%s” on statements would have two names: “%s” and “%s”.",
 }
 
 func init() {

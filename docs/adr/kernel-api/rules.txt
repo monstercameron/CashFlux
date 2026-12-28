@@ -42,6 +42,7 @@ const ProblemOrder
 const ProblemPays
 const ProblemRaw
 const ProblemShown
+const RuleName
 const Some
 const ThisYear
 const Unreadable

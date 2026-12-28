@@ -48,6 +48,7 @@ const ProblemWhen
 const PushWeek
 const Quarterly
 const ReviewWaiting
+const RuleCircle
 const SectionDone
 const SectionLate
 const SectionLater

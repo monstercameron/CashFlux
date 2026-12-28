@@ -50,6 +50,7 @@ const ProblemPaused
 const ProblemRange
 const ProblemRate
 const ProblemTooLarge
+const RuleMatch
 const RunsOut
 const Settled
 const Skipped

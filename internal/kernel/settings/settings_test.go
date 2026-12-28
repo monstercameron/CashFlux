@@ -84,7 +84,7 @@ func (h *host) Ask(_ context.Context, question string) (string, error) {
 // account in francs.
 func household(t *testing.T) (*kerneltest.Fixture, settings.API, *host) {
 	t.Helper()
-	f := kerneltest.New(t)
+	f := kerneltest.New(t, func(c *kernel.Config) { c.Invariants = settings.Invariants() })
 	account := func(id, currency string, opening int64) domain.Account {
 		return domain.Account{ID: id, Name: id, Currency: currency, Class: domain.ClassAsset, Type: domain.TypeChecking, OpeningBalance: money.New(opening, currency)}
 	}
@@ -376,7 +376,7 @@ func TestWithoutAHostThereIsNoArea(t *testing.T) {
 	if settings.NewWithHost(f.Kernel, nil) != nil || settings.New(f.Kernel) != nil {
 		t.Error("the page would take this for real answers")
 	}
-	if len(settings.Reactions())+len(settings.Invariants()) != 0 {
+	if len(settings.Reactions()) != 0 {
 		t.Error("hooks are not tested here")
 	}
 }

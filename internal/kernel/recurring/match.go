@@ -319,33 +319,10 @@ func dropMatches(tx *kernel.Tx, gone map[string]bool) error {
 	return nil
 }
 
-// oneMatch makes sure that a new match is the only one of its due date and of its transaction.
-func oneMatch(tx *kernel.Tx) error {
-	deltas, err := kernel.Deltas(tx, kernel.TxnLinks)
-	if err != nil {
-		return err
-	}
-	links, err := kernel.List(tx, kernel.TxnLinks)
-	if err != nil {
-		return err
-	}
-	for _, d := range deltas {
-		if d.After == nil {
-			continue
-		}
-		item, due, ok := d.After.OccurrenceRef()
-		if !ok {
-			continue
-		}
-		for _, other := range links {
-			otherItem, otherDue, ok := other.OccurrenceRef()
-			if !ok || other.ID == d.ID {
-				continue
-			}
-			if other.HasTxn(d.After.Primary()) || billmatch.Key(otherItem, otherDue) == billmatch.Key(item, due) {
-				return fmt.Errorf("%w: match %q competes with %q", kernel.ErrConflict, d.ID, other.ID)
-			}
-		}
-	}
-	return nil
-}
+// RuleMatch says that a due date would have two payments, or a payment two due dates.
+const RuleMatch = "recurring.rule.match"
+
+// oneMatch makes sure that a match is the only one of its due date and of its transaction.
+var oneMatch = kernel.Twins(kernel.TxnLinks, domain.TxnLink.Rivals, func(_, _ domain.TxnLink) kernel.Problem {
+	return kernel.Problem{Field: "transaction", Code: RuleMatch}
+})

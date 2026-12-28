@@ -191,6 +191,9 @@ func (h *happened) holds(condition string) (bool, error) {
 	return false, nil
 }
 
+// RuleCircle says that a to-do, whose title it has, would be a step of itself.
+const RuleCircle = "tasks.rule.circle"
+
 // tree makes sure that every step keeps its task and that no task ends up below itself, where no
 // list would show it. Undoing a command that created a task conflicts with steps added since.
 func tree(tx *kernel.Tx) error {
@@ -219,7 +222,7 @@ func tree(tx *kernel.Tx) error {
 		seen := map[string]bool{}
 		for id := delta.After.ParentID; id != "" && !seen[id]; {
 			if id == delta.ID {
-				return fmt.Errorf("%w: task %q would be a step of itself", kernel.ErrInternal, id)
+				return kernel.Breaks(kernel.Problem{Field: "parent", Code: RuleCircle, Args: []any{delta.After.Title}})
 			}
 			seen[id] = true
 			id = tasks[id].ParentID

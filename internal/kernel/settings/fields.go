@@ -27,7 +27,7 @@ var fieldRecords = []string{"account", "transaction", "budget", "cover", "goal",
 // holder is where one kind of record keeps the values of its fields.
 type holder interface {
 	// each calls visit with the values of every record.
-	each(r kernel.Reader, visit func(values map[string]any)) error
+	each(r kernel.Reader, visit func(record kernel.RecordRef, values map[string]any)) error
 	// change replaces the values of every record for which next returns others.
 	change(tx *kernel.Tx, next func(values map[string]any) (map[string]any, bool)) error
 }
@@ -38,10 +38,10 @@ type holderOf[T any] struct {
 	with    func(T, map[string]any) T
 }
 
-func (h holderOf[T]) each(r kernel.Reader, visit func(map[string]any)) error {
+func (h holderOf[T]) each(r kernel.Reader, visit func(kernel.RecordRef, map[string]any)) error {
 	records, err := kernel.List(r, h.records)
 	for _, record := range records {
-		visit(h.values(record))
+		visit(kernel.RefOf(h.records, h.records.ID(record)), h.values(record))
 	}
 	return err
 }
@@ -135,7 +135,7 @@ func (s service) Fields(ctx context.Context) (Fields, error) {
 				if field.Stamp, err = kernel.StampOf(r, kernel.CustomFields, def.ID); err != nil {
 					return Fields{}, err
 				}
-				if err := holders[record].each(r, func(values map[string]any) {
+				if err := holders[record].each(r, func(_ kernel.RecordRef, values map[string]any) {
 					if values[def.Key] != nil {
 						field.Used++
 					}
@@ -161,6 +161,12 @@ func fieldsFor(defs []customfields.Def, record string) []customfields.Def {
 	return slices.DeleteFunc(customfields.Sorted(defs), func(d customfields.Def) bool { return d.EntityType != record })
 }
 
+func sameLabel(a, b customfields.Def) bool {
+	return strings.EqualFold(strings.TrimSpace(a.Label), strings.TrimSpace(b.Label))
+}
+
+func sameKey(a, b customfields.Def) bool { return strings.EqualFold(a.Key, b.Key) }
+
 // check turns a draft into a field. Others are the fields of the same kind of record without it.
 func (d FieldDraft) check(others []customfields.Def) (customfields.Def, error) {
 	out := customfields.Def{ID: d.ID, EntityType: d.For, Key: strings.TrimSpace(d.Key), Label: strings.TrimSpace(d.Name), Type: d.Kind, Required: d.Required}
@@ -171,11 +177,11 @@ func (d FieldDraft) check(others []customfields.Def) (customfields.Def, error) {
 	if !d.Kind.Valid() {
 		problems.Add("kind", ProblemChoice)
 	}
-	if out.Label == "" || slices.ContainsFunc(others, func(o customfields.Def) bool { return strings.EqualFold(strings.TrimSpace(o.Label), out.Label) }) {
+	if out.Label == "" || slices.ContainsFunc(others, func(o customfields.Def) bool { return sameLabel(o, out) }) {
 		problems.Add("name", ProblemName)
 	}
 	taken := func(key string) bool {
-		return customfields.ReservedKey(key) || slices.ContainsFunc(others, func(o customfields.Def) bool { return strings.EqualFold(o.Key, key) })
+		return customfields.ReservedKey(key) || slices.ContainsFunc(others, func(o customfields.Def) bool { return sameKey(o, customfields.Def{Key: key}) })
 	}
 	if out.Key == "" {
 		out.Key = keyFrom(out.Label, taken)
@@ -278,6 +284,15 @@ func sharesKey(others []customfields.Def, key string) bool {
 	return slices.ContainsFunc(others, func(o customfields.Def) bool { return o.Key == key })
 }
 
+// unlisted returns the choice that a record has although the field no longer offers it, or nothing.
+func unlisted(before, after customfields.Def, values map[string]any) string {
+	choice, _ := values[before.Key].(string)
+	if before.Type != FieldChoice || slices.Contains(after.Options, choice) {
+		return ""
+	}
+	return choice
+}
+
 // checkMove refuses a change that something else in the household would not survive.
 func checkMove(r kernel.Reader, before, after customfields.Def, shared bool) error {
 	var problems kernel.Problems
@@ -291,9 +306,8 @@ func checkMove(r kernel.Reader, before, after customfields.Def, shared bool) err
 		}
 	}
 	gone := make(map[string]bool)
-	if err := holders[before.EntityType].each(r, func(values map[string]any) {
-		choice, _ := values[before.Key].(string)
-		if before.Type == FieldChoice && choice != "" && !slices.Contains(after.Options, choice) {
+	if err := holders[before.EntityType].each(r, func(_ kernel.RecordRef, values map[string]any) {
+		if choice := unlisted(before, after, values); choice != "" {
 			gone[choice] = true
 		}
 	}); err != nil {
@@ -393,6 +407,12 @@ const (
 	cardsKey = "cashflux:wb-cards"
 	boardKey = "cashflux:board"
 )
+
+// formulaTables are the tables that usedNames looks through, without the named values.
+var formulaTables = []string{
+	kernel.Formulas.Table(), kernel.Molecules.Table(), kernel.Placements.Table(), kernel.CustomPages.Table(),
+	kernel.Workflows.Table(), kernel.Tasks.Table(), kernel.Budgets.Table(), kernel.Rules.Table(),
+}
 
 // usedNames looks through everything that can hold a formula, a condition or a chart. A name that is
 // only in a text for people counts too: the person can take it out there, while a formula that lost

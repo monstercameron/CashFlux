@@ -146,6 +146,11 @@ func TestDeletedRecordsAreUnlinked(t *testing.T) {
 	}
 }
 
+func circles(err error) bool {
+	var invalid *kernel.InvalidError
+	return errors.As(err, &invalid) && invalid.Problems[0].Code == tasks.RuleCircle
+}
+
 func TestNoTaskBecomesAStepOfItself(t *testing.T) {
 	f, _ := household(t, task("loose"))
 	put := func(task domain.Task) error {
@@ -154,10 +159,10 @@ func TestNoTaskBecomesAStepOfItself(t *testing.T) {
 		}})
 		return err
 	}
-	if err := put(task("move", under("fuel"))); !errors.Is(err, kernel.ErrInternal) {
+	if err := put(task("move", under("fuel"))); !circles(err) {
 		t.Errorf("a loop of three was accepted: %v", err)
 	}
-	if err := put(task("move", under("move"))); !errors.Is(err, kernel.ErrInternal) {
+	if err := put(task("move", under("move"))); !circles(err) {
 		t.Errorf("a loop of one was accepted: %v", err)
 	}
 	if err := put(task("move", under("loose"))); err != nil {

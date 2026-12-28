@@ -221,10 +221,10 @@ func check(tx *kernel.Tx, page, before domain.CustomPage, stored []domain.Custom
 	case page.Name == strings.TrimSpace(before.Name):
 	case utf8.RuneCountInString(page.Name) > longestName:
 		problems.Add("name", ProblemNameLong)
-	case slices.ContainsFunc(stored, func(other domain.CustomPage) bool {
-		return other.ID != page.ID && strings.EqualFold(strings.TrimSpace(other.Name), page.Name)
-	}):
-		problems.Add("name", ProblemNameTaken)
+	default:
+		if _, taken := kernel.Twin(kernel.CustomPages, page, stored, sameName); taken {
+			problems.Add("name", ProblemNameTaken)
+		}
 	}
 	switch {
 	case page.Opening == before.Opening:

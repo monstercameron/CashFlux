@@ -35,7 +35,10 @@ type home struct {
 
 func household(t *testing.T) *home {
 	h := &home{}
-	h.Fixture = kerneltest.New(t, func(c *kernel.Config) { c.Reactions = append(c.Reactions, studio.Reactions()...) })
+	h.Fixture = kerneltest.New(t, func(c *kernel.Config) {
+		c.Reactions = append(c.Reactions, studio.Reactions()...)
+		c.Invariants = append(c.Invariants, studio.Invariants()...)
+	})
 	press := func(what string) (kernel.Receipt, error) {
 		h.pressed = append(h.pressed, what)
 		return kernel.Receipt{Command: what}, nil

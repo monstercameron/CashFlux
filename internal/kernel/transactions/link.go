@@ -48,13 +48,12 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	if !t.IsExpense() || t.IsBalanceCheckpoint() {
 		return problem("transaction", ProblemLinkWay)
 	}
-	key := billmatch.Key(itemID, due)
+	next := domain.BillLink(itemID, due, t.ID, tx.Now())
 	for _, link := range b.links {
-		other, on, ok := link.OccurrenceRef()
-		if !ok || !link.HasTxn(t.ID) && billmatch.Key(other, on) != key {
+		if !next.Rivals(link) {
 			continue
 		}
-		if link.HasTxn(t.ID) && billmatch.Key(other, on) == key {
+		if other, on, _ := link.OccurrenceRef(); link.HasTxn(t.ID) && domain.OccurrenceKey(other, on) == domain.OccurrenceKey(itemID, due) {
 			return nil
 		}
 		return problem("bill", ProblemLinkTaken)
@@ -64,8 +63,22 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	} else if booked {
 		return problem("bill", ProblemLinkTaken)
 	}
-	return kernel.Put(tx, kernel.TxnLinks, domain.BillLink(itemID, due, t.ID, tx.Now()))
+	return kernel.Put(tx, kernel.TxnLinks, next)
 }
+
+// RuleGroup says that a payment would be part of two purchases.
+const RuleGroup = "transactions.rule.group"
+
+// oneGroup finds two purchases that share a payment. Money back needs no such rule: the id
+// of its link is made of the payment, so there is never a second one.
+var oneGroup = kernel.Twins(kernel.TxnLinks, func(a, b domain.TxnLink) bool {
+	return a.Kind == domain.TxnLinkOrderGroup && slices.ContainsFunc(a.TxnIDs, func(id string) bool {
+		_, grouped := txnlinks.GroupOf(id, []domain.TxnLink{b})
+		return grouped
+	})
+}, func(_, _ domain.TxnLink) kernel.Problem {
+	return kernel.Problem{Field: "transactions", Code: RuleGroup}
+})
 
 func (b *books) linkRefund(tx *kernel.Tx, t domain.Transaction, otherID string) error {
 	other, err := kernel.Require(tx, kernel.Transactions, otherID)

@@ -16,7 +16,13 @@ const (
 	RuleCurrency = "accounts.rule.currency"
 	RuleKind     = "accounts.rule.kind"
 	RuleTaxKind  = "accounts.rule.taxKind"
+	RuleHandle   = "accounts.rule.handle" // two accounts that have one name in formulas
 )
+
+// handles finds two accounts that formulas cannot tell apart.
+var handles = kernel.Twins(kernel.Accounts, sameHandle, func(a, b domain.Account) kernel.Problem {
+	return kernel.Problem{Field: string(accountedit.FieldVarName), Code: RuleHandle, Args: []any{a.Name, b.Name}}
+})
 
 // turns reports what changes about an account that its records rely on: the currency of amounts, the sign
 // of transactions, and how sales are taxed.

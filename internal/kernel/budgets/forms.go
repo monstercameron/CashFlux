@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -130,15 +129,15 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		problems.Add("period", ProblemPeriod)
 	}
 	b.Period = domain.Period(d.Period)
-	_, dupConflict := in.duplicateBudget(b)
+	_, dupConflict := kernel.Twin(kernel.Budgets, b, in.budgets, budgeting.SameScope)
 	if before.ID != "" || b.CategoryID == "" {
 		dupConflict = false
 	}
 	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
 		problems.Add("name", ProblemName)
 	} else if b.Name != "" && !dupConflict {
-		if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
-			problems.Add("formulaName", ProblemFormulaName, other)
+		if other, taken := kernel.Twin(kernel.Budgets, b, in.budgets, sameFormulaName); taken && !in.lenient && (before.ID == "" || !sameFormulaName(before, b)) {
+			problems.Add("formulaName", ProblemFormulaName, other.Name)
 		}
 	}
 	if string(d.Method) != before.Methodology && d.Method != "" && (d.Method == Flex || !budgeting.Methodology(d.Method).Valid()) {
@@ -171,34 +170,6 @@ func (in saved) categoryName(id string, created *domain.Category) string {
 		}
 	}
 	return ""
-}
-
-func (in saved) duplicateBudget(b domain.Budget) (domain.Budget, bool) {
-	for _, other := range in.budgets {
-		if other.ID == b.ID {
-			continue
-		}
-		if budgeting.IsDuplicateBudget([]domain.Budget{other}, b.CategoryID, string(b.Period), b.OwnerID, b.ID) {
-			return other, true
-		}
-	}
-	return domain.Budget{}, false
-}
-
-func (in saved) formulaNameTaken(b domain.Budget) (string, bool) {
-	slug := func(b domain.Budget) string {
-		if b.VarName != "" {
-			return engineenv.BudgetVarSlug(b.VarName)
-		}
-		return engineenv.BudgetVarSlug(b.Name)
-	}
-	own := slug(b)
-	for _, other := range in.budgets {
-		if own != "" && other.ID != b.ID && slug(other) == own {
-			return other.Name, true
-		}
-	}
-	return "", false
 }
 
 func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner string) error {

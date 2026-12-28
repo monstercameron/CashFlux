@@ -323,7 +323,8 @@ func TestOneMatchPerDueDateAndPayment(t *testing.T) {
 		_, err := f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 			return kernel.Put(tx, kernel.TxnLinks, link)
 		}})
-		if !errors.Is(err, kernel.ErrConflict) {
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || invalid.Problems[0].Code != RuleMatch {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

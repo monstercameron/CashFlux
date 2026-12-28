@@ -13,6 +13,14 @@ func BillLink(recurringID string, due time.Time, transactionID string, now time.
 		TxnIDs: []string{transactionID}, RecurringID: recurringID, OccurrenceDate: due, CreatedAt: now}
 }
 
+// Rivals reports whether two links cannot stand together: a due date has one payment, and a payment is the
+// one of a single due date.
+func (l TxnLink) Rivals(other TxnLink) bool {
+	bill, due, ok := l.OccurrenceRef()
+	theirs, on, also := other.OccurrenceRef()
+	return ok && also && (l.Primary() == other.Primary() || OccurrenceKey(bill, due) == OccurrenceKey(theirs, on))
+}
+
 // EventLink says that a transaction belongs to an event.
 func EventLink(eventID, transactionID string, now time.Time) TxnLink {
 	return TxnLink{ID: "event-" + eventID + "-" + transactionID, Kind: TxnLinkEventTxn,

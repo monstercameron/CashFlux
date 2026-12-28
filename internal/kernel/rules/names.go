@@ -17,6 +17,11 @@ import (
 // rawKey is what a name on statements is compared by.
 func rawKey(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
 
+// sameRaw reports whether two names are for the same text on statements.
+func sameRaw(a, b domain.PayeeAlias) bool {
+	return rawKey(a.RawPayee) != "" && rawKey(a.RawPayee) == rawKey(b.RawPayee)
+}
+
 func (s service) Names(ctx context.Context, search string) (Names, error) {
 	canEdit := s.k.Allows(kernel.EditRecords)
 	search = strings.ToLower(strings.TrimSpace(search))
@@ -122,15 +127,13 @@ func (s service) SaveName(ctx context.Context, draft NameDraft) (kernel.Receipt,
 		if raw == "" {
 			problems.Add("raw", ProblemRaw)
 		}
-		for _, n := range saved {
-			if n.ID != draft.ID && rawKey(n.RawPayee) == rawKey(raw) && raw != "" {
-				problems.Add("raw", ProblemNameTaken, n.Display)
-			}
+		name := domain.PayeeAlias{ID: draft.ID, RawPayee: raw, Display: shown, CreatedAt: tx.Now()}
+		if other, taken := kernel.Twin(kernel.PayeeAliases, name, saved, sameRaw); taken {
+			problems.Add("raw", ProblemNameTaken, other.Display)
 		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		name := domain.PayeeAlias{ID: draft.ID, RawPayee: raw, Display: shown, CreatedAt: tx.Now()}
 		return kernel.Create(tx, kernel.PayeeAliases, name, func(n *domain.PayeeAlias) { n.CreatedAt = time.Time{} })
 	})
 }

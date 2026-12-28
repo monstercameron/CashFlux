@@ -34,6 +34,7 @@ type undoing struct {
 	ctx context.Context
 	app *appstate.App
 	h   *Host
+	who *household.Memory
 	now time.Time
 }
 
@@ -46,6 +47,7 @@ func newUndoing(t *testing.T) *undoing {
 	u := &undoing{t: t, ctx: t.Context(), app: app, now: time.Date(2026, time.April, 15, 18, 0, 0, 0, time.FixedZone("EDT", -4*3600))}
 	app.SetClock(func() time.Time { return u.now })
 	who := new(household.Memory)
+	u.who = who
 	u.h, err = New(app, Options{Device: who, Settings: device.New(app, device.Options{})})
 	u.ok(err)
 	_, err = u.h.Household.AddPerson(u.ctx, household.PersonDraft{ID: "m1", Name: "Alice", Role: domain.RoleOwner})
@@ -85,13 +87,13 @@ func (u *undoing) editCategory(id string, change func(*categories.Draft)) (kerne
 	return u.h.Categories.Edit(u.ctx, f.Draft)
 }
 
-func (u *undoing) account(id, name string, kind domain.AccountType, opening int64) {
+func (u *undoing) account(id, name string, kind domain.AccountType, opening int64) kernel.Receipt {
 	u.t.Helper()
 	d := accounts.Draft{ID: id, Details: accountedit.Details{Name: name, Type: kind, Currency: "USD", OwnerID: domain.GroupOwnerID}}
 	if opening != 0 {
 		d.Start = &accounts.Start{Amount: dollars(opening), Owed: kind.IsLiability()}
 	}
-	u.done(u.h.Accounts.Add(u.ctx, d))
+	return u.done(u.h.Accounts.Add(u.ctx, d))
 }
 
 func (u *undoing) editAccount(id string, change func(*accounts.Edit)) (kernel.Receipt, error) {
@@ -114,6 +116,13 @@ func (u *undoing) budget(id, name, categoryID string) kernel.Receipt {
 	u.t.Helper()
 	added, err := u.h.Budgets.Add(u.ctx, budgets.Draft{ID: id, Name: name, OwnerID: domain.GroupOwnerID, CategoryIDs: []string{categoryID}, Period: budgets.Monthly, Amount: dollars(500_00), Day: aprilDay(15)})
 	return u.done(added.Receipt, err)
+}
+
+func (u *undoing) removeBudget(id string) kernel.Receipt {
+	u.t.Helper()
+	f, err := u.h.Budgets.Form(u.ctx, id, u.now)
+	u.ok(err)
+	return u.done(u.h.Budgets.Remove(u.ctx, id, f.Stamp))
 }
 
 func (u *undoing) goal(id, accountID string) (kernel.Receipt, error) {

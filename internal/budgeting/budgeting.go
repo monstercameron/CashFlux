@@ -440,11 +440,16 @@ func IsDuplicateBudget(existing []domain.Budget, categoryID, period, ownerID, ex
 		if b.ID == excludeID {
 			continue
 		}
-		if b.CategoryID == categoryID && string(b.Period) == period && b.OwnerID == ownerID {
+		if SameScope(b, domain.Budget{CategoryID: categoryID, Period: domain.Period(period), OwnerID: ownerID}) {
 			return true
 		}
 	}
 	return false
+}
+
+// SameScope reports whether two budgets count the same spending: one category, period and owner.
+func SameScope(a, b domain.Budget) bool {
+	return a.CategoryID == b.CategoryID && a.Period == b.Period && a.OwnerID == b.OwnerID
 }
 
 // ─── R-LEAK: the rollup summary, out of view code ────────────────────────────

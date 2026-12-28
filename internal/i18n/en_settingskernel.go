@@ -69,6 +69,10 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.deviceUnlock": "This device could not be used to unlock CashFlux.",
 	"settings.problem.notHere":          "This version of CashFlux cannot do this yet. Nothing was changed.",
 	"settings.problem.workspaceDeleted": "This household was deleted on the server. Your copy on this device is safe.",
+	"settings.rule.choice": "“%s” in the field “%s” is in use, so it has to stay in the list.",
+	"settings.rule.fieldFilled": "Something was saved with the field “%s” since, and that would be lost.",
+	"settings.rule.fieldUsed": "A formula or a card uses the field “%s” by now. Take it out there first.",
+	"settings.rule.field": "The fields “%s” and “%s” would have the same name.",
 }
 
 func init() {

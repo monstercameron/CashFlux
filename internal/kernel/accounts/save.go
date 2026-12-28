@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -293,29 +294,24 @@ func reject(problems *kernel.Problems, issue accountedit.Issue) {
 // checkHandle refuses a name that formulas could not tell from another account's. A name the
 // account already had is left alone.
 func (d Draft) checkHandle(r kernel.Reader, base domain.Account, problems *kernel.Problems) error {
-	name, handle := strings.TrimSpace(d.Name), strings.TrimSpace(d.VarName)
-	if name == strings.TrimSpace(base.Name) && handle == strings.TrimSpace(base.VarName) {
+	next := domain.Account{ID: d.ID, Name: strings.TrimSpace(d.Name), VarName: strings.TrimSpace(d.VarName)}
+	if next.Name == strings.TrimSpace(base.Name) && next.VarName == strings.TrimSpace(base.VarName) {
 		return nil
-	}
-	if handle == "" {
-		handle = name
 	}
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return err
 	}
-	slug := engineenv.AccountVarSlug(handle)
-	for _, other := range accounts {
-		theirs := other.VarName
-		if theirs == "" {
-			theirs = other.Name
-		}
-		if slug != "" && other.ID != d.ID && engineenv.AccountVarSlug(theirs) == slug {
-			problems.Add(string(accountedit.FieldVarName), ProblemHandleTaken, other.Name)
-			return nil
-		}
+	if other, taken := kernel.Twin(kernel.Accounts, next, accounts, sameHandle); taken {
+		problems.Add(string(accountedit.FieldVarName), ProblemHandleTaken, other.Name)
 	}
 	return nil
+}
+
+// sameHandle reports whether formulas cannot tell two accounts apart.
+func sameHandle(a, b domain.Account) bool {
+	name := engineenv.AccountVarSlug(cmp.Or(strings.TrimSpace(a.VarName), a.Name))
+	return name != "" && name == engineenv.AccountVarSlug(cmp.Or(strings.TrimSpace(b.VarName), b.Name))
 }
 
 // checkCustom checks the values of the household's own fields.
