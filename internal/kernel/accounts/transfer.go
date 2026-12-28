@@ -121,6 +121,9 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if t.Shown != nil && *t.Shown != plan.TransferPreview {
 			return kernel.ErrConflict
 		}
+		if err := t.Bill.check(tx, t.ToAccountID); err != nil {
+			return err
+		}
 		part, err := t.paysPart(tx, plan.Arrives)
 		if err != nil {
 			return err
@@ -151,6 +154,27 @@ func createRows(tx *kernel.Tx, rows transfer.Rows) error {
 		if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// check refuses a bill that is gone or belongs to another debt, as when it was changed while the form was open.
+func (due *BillDue) check(tx *kernel.Tx, toID string) error {
+	if due == nil {
+		return nil
+	}
+	pays := due.ID
+	if itemID, repeats := bills.RecurringIDFromAccount(due.ID); repeats {
+		item, there, err := kernel.Get(tx, kernel.Recurring, itemID)
+		if err != nil {
+			return err
+		}
+		if pays = item.PaysAccountID; there && pays == "" {
+			pays = toID // Nobody has said yet which debt it pays: see linkBill.
+		}
+	}
+	if pays != toID || due.Day.IsZero() || dateutil.Mistyped(due.Day) {
+		return kernel.ErrConflict
 	}
 	return nil
 }

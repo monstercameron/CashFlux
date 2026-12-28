@@ -227,3 +227,30 @@ func TestAMatchThatCannotBeReadKeepsThePageOpen(t *testing.T) {
 		}
 	}
 }
+
+// The money was moved, and a bill that was gone or paid another debt was marked as paid with it.
+func TestATransferPaysOnlyABillOfItsDebt(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, debt("loan", "Loan", domain.TypeLoan, domain.LiabilityNegativeOwed))
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rate", Label: "Loan payment", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(9), PaysAccountID: "loan"},
+		domain.Recurring{ID: "free", Label: "Payment", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(9)})
+	before := f.Store.Dump()
+	for name, bill := range map[string]accounts.BillDue{
+		"no bill": {}, "a bill that never was": {ID: "gone", Day: day(9)}, "an item that is gone": {ID: "recurring:gone", Day: day(9)},
+		"an item without a name": {ID: "recurring:", Day: day(9)}, "another debt": {ID: "loan", Day: day(9)},
+		"an item that pays another debt": {ID: "recurring:rate", Day: day(9)}, "no day": {ID: "card"},
+		"a mistyped year": {ID: "card", Day: day(9).AddDate(18000, 0, 0)},
+	} {
+		ask := payCard()
+		ask.Bill = &bill
+		if _, err := api.Transfer(t.Context(), ask); !errors.Is(err, kernel.ErrConflict) || !reflect.DeepEqual(before, f.Store.Dump()) {
+			t.Errorf("%s: %v, want it refused and nothing changed", name, err)
+		}
+	}
+	ask := payCard()
+	ask.Bill = &accounts.BillDue{ID: "recurring:free", Day: day(9)}
+	if _, err := api.Transfer(t.Context(), ask); err != nil {
+		t.Errorf("a bill of which nobody said what it pays: %v", err)
+	}
+}
