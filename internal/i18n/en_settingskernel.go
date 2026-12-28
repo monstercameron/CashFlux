@@ -66,6 +66,7 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.silentSignIn":     "The server has not answered yet. The sign-in may still have worked. Press Next to try again; it does no harm.",
 	"settings.problem.silentAccount":    "The server has not answered yet. Your account may still have been made. Press Next to try again with the same name and password; you will not get a second account.",
 	"settings.problem.silentPassword":   "The server has not answered yet. Your password may already be the new one. Press Save password to try again; it does no harm.",
+	"settings.problem.silentStart":      "The server has not answered yet. It may already have your household. Press Start sync to try again; it will not be there twice.",
 	"settings.problem.signInAgain":      "The server has signed this device out. Sign in again. If your old password is refused, the new one already counts.",
 	"settings.problem.noLock":           "Set a passcode first. It protects what is saved.",
 	"settings.problem.sample":           "The sample household is not sent to a server. Start your own first.",

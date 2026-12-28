@@ -652,6 +652,7 @@
 		"settings.problem.silentAccount": "El servidor todavía no ha respondido. Puede que la cuenta ya se haya creado. Pulsa Siguiente para intentarlo de nuevo con el mismo nombre y la misma contraseña; no tendrás una segunda cuenta.",
 		"settings.problem.silentPassword": "El servidor todavía no ha respondido. Puede que ya valga la contraseña nueva. Pulsa Guardar contraseña para intentarlo de nuevo; no pasa nada.",
 		"settings.problem.silentSignIn": "El servidor todavía no ha respondido. Puede que ya hayas iniciado sesión. Pulsa Siguiente para intentarlo de nuevo; no pasa nada.",
+		"settings.problem.silentStart": "El servidor todavía no ha respondido. Puede que ya tenga tu hogar. Pulsa Empezar a sincronizar para intentarlo de nuevo; no estará dos veces.",
 		"settings.problem.taken": "Este nombre ya está en uso. Elige otro.",
 		"settings.problem.tooLarge": "El archivo es demasiado grande. El máximo es %d MB.",
 		"settings.problem.tooLong": "Es demasiado largo. El máximo es %d caracteres.",

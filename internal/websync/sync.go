@@ -41,17 +41,21 @@ import (
 )
 
 const (
-	statePrefix           = "cashflux:websync-state:"
-	cursorPrefix          = "cashflux:websync-cursor:"
-	outboxKey             = "cashflux:websync-outbox"
-	conflictPrefix        = "cashflux:websync-conflict:"
-	settledPrefix         = "cashflux:websync-settled:"
-	unsentPrefix          = "cashflux:websync-unsent:"
-	booksKey              = "cashflux:workspaces"
-	sampleKey             = "cashflux:sampleActive"
-	defaultBookID         = "default"
-	unsyncedWait          = 5 * time.Second
-	syncSettleDelay       = time.Second
+	statePrefix     = "cashflux:websync-state:"
+	cursorPrefix    = "cashflux:websync-cursor:"
+	outboxKey       = "cashflux:websync-outbox"
+	conflictPrefix  = "cashflux:websync-conflict:"
+	settledPrefix   = "cashflux:websync-settled:"
+	unsentPrefix    = "cashflux:websync-unsent:"
+	booksKey        = "cashflux:workspaces"
+	sampleKey       = "cashflux:sampleActive"
+	defaultBookID   = "default"
+	unsyncedWait    = 5 * time.Second
+	syncSettleDelay = time.Second
+	// answerFor is how long a server may take to answer a question that carries no household.
+	answerFor = 15 * time.Second
+	// carryFor is how long it may take for one that carries the household, which can be large and the line slow.
+	carryFor              = 10 * time.Minute
 	defaultPollInterval   = 60 * time.Second
 	statusRefreshInterval = 30 * time.Second
 	statusRetryInterval   = 2 * time.Second
@@ -141,13 +145,15 @@ type persistedState struct {
 	Enabled         bool              `json:"enabled,omitempty"`
 	LastSyncedAt    time.Time         `json:"lastSyncedAt,omitempty"`
 	AgreedLabelName string            `json:"agreedLabelName,omitempty"`
+	Begun           begunHousehold    `json:"begun,omitzero"`
 }
 
-type pendingCreate struct {
-	serverID    string
-	accountID   string
-	localBookID string
-	workspaceID string
+// begunHousehold is one that this device has told a server to make. It is written down before the server hears of
+// it, because an answer can be lost: starting again, also after a reload, is then about the same one.
+type begunHousehold struct {
+	ServerID    string `json:"serverId,omitempty"`
+	AccountID   string `json:"accountId,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
 // Sync implements settings.Sync and kernel.Observer.
@@ -169,7 +175,6 @@ type Sync struct {
 	stateKnown           bool
 	persisted            persistedState
 	starting             *persistedState
-	pendingNew           pendingCreate
 	signInLate           bool   // SignIn has said that there is no answer yet, and one can still come
 	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
 	wrongPasscode        bool
@@ -793,7 +798,6 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastReplacedNames = nil
 		s.lastSettled = nil
 		s.foundPaidTwice, s.lastPaidTwice = nil, nil
-		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
 		s.mu.Unlock()
@@ -918,7 +922,6 @@ func (s *Sync) signedInTo(ctx context.Context, server connection.Server) error {
 		s.lastReplacedNames = nil
 		s.lastSettled = nil
 		s.foundPaidTwice, s.lastPaidTwice = nil, nil
-		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
 		s.mu.Unlock()
@@ -962,7 +965,6 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	s.mu.Lock()
 	bookID := s.activeBook
 	prev := s.persisted
-	p := s.pendingNew
 	s.mu.Unlock()
 
 	prevScope := conflictcheckpoint.Scope{
@@ -973,6 +975,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	if !creating {
 		list, err := s.listServerHouseholds(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return invalid("", settings.ProblemUnreachable)
+		}
 		if err != nil {
 			return err
 		}
@@ -980,11 +985,11 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 			return kernel.ErrNotFound
 		}
 	} else {
-		if p.workspaceID != "" && p.serverID == tabState.Server.ID && p.accountID == tabState.Account.ID && p.localBookID == bookID {
-			wsID = p.workspaceID
-		} else {
-			wsID = s.o.NewID()
+		begun, err := s.begin(prev, tabState)
+		if err != nil {
+			return err
 		}
+		prev, wsID = begun, begun.Begun.WorkspaceID
 	}
 
 	devID := s.deviceID()
@@ -995,6 +1000,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	next.WorkspaceID = wsID
 	next.DeviceID = devID
 	next.Enabled = true
+	next.Begun = begunHousehold{}
 
 	nextScope := conflictcheckpoint.Scope{
 		ServerID:    next.Server.ID,
@@ -1042,20 +1048,14 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		_ = s.clearScopeQueue(nextScope)
 	}
 
-	if creating && (p.workspaceID != wsID || p.serverID != tabState.Server.ID || p.accountID != tabState.Account.ID || p.localBookID != bookID) {
+	if creating { // again for one that was begun, which changes nothing there
 		localName := s.activeHouseholdName()
 		if err := s.putSealedWorkspace(ctx, wsID, devID, localName); err != nil {
 			rollbackStart()
-			return err
+			return s.startFailed(err)
 		}
 		next.AgreedLabelName = strings.TrimSpace(localName)
 		s.mu.Lock()
-		s.pendingNew = pendingCreate{
-			serverID:    tabState.Server.ID,
-			accountID:   tabState.Account.ID,
-			localBookID: bookID,
-			workspaceID: wsID,
-		}
 		s.persisted.AgreedLabelName = next.AgreedLabelName
 		s.labelChecked = true
 		s.labelScope = nextScope
@@ -1083,7 +1083,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	if joiningSample {
 		if err := s.joinServerFromSample(ctx, eng, scope, next); err != nil {
 			rollbackStart()
-			return s.classifySyncError(err)
+			return s.startFailed(err)
 		}
 		return nil
 	}
@@ -1110,7 +1110,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
 		rollbackStart()
-		return s.classifySyncError(err)
+		return s.startFailed(err)
 	}
 	if snap := eng.Status(); snap.Phase == syncstate.PhaseSynced && !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt
@@ -1121,9 +1121,6 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	s.mu.Lock()
 	s.starting = nil
-	if creating {
-		s.pendingNew = pendingCreate{}
-	}
 	s.mu.Unlock()
 
 	// S1(c): if a local change was made or saved while the first StartSync was in flight,
@@ -1141,6 +1138,32 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	s.syncLabelIfNeeded(ctx, scope, devID, true)
 	s.begun(ctx)
 	return nil
+}
+
+// begin writes down which household the server is about to make: the one of an earlier try that never got an answer,
+// or a new one. Caller holds s.turn.
+func (s *Sync) begin(now persistedState, tab connection.State) (persistedState, error) {
+	if b := now.Begun; b.WorkspaceID != "" && b.ServerID == tab.Server.ID && b.AccountID == tab.Account.ID {
+		return now, nil
+	}
+	now.Begun = begunHousehold{ServerID: tab.Server.ID, AccountID: tab.Account.ID, WorkspaceID: s.o.NewID()}
+	return now, s.savePersisted(now)
+}
+
+// startFailed says why sync could not be started. Without an answer nobody knows how far the server got.
+func (s *Sync) startFailed(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return invalid("", settings.ProblemSilentStart)
+	}
+	err = s.classifySyncError(err)
+	if errors.Is(err, syncengine.ErrWorkspaceDeleted) { // somewhere else, so the next try is about a new one
+		s.mu.Lock()
+		next := s.persisted
+		s.mu.Unlock()
+		next.Begun = begunHousehold{}
+		return errors.Join(err, s.savePersisted(next))
+	}
+	return err
 }
 
 // begun keeps this device up to date from now on, however sync was started.
@@ -1360,7 +1383,6 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -1452,7 +1474,6 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -1521,7 +1542,6 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
-	s.pendingNew = pendingCreate{}
 	s.householdsAt = time.Time{}
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
@@ -2601,14 +2621,20 @@ func (s *Sync) openAmounts() settings.Amounts {
 	}
 }
 
+// question asks the server something that carries no household, and fails with context.DeadlineExceeded after answerFor.
+func (s *Sync) question(ctx context.Context, who connection.Who, method string, in, out any) error {
+	ctx, enough := context.WithTimeout(ctx, answerFor)
+	defer enough()
+	return serverlink.Calls{Door: s.o.Tab}.Invoke(ctx, who, method, in, out)
+}
+
 func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHousehold, error) {
 	who := s.o.Tab.Who()
 	if who == (connection.Who{}) {
 		return nil, invalid("", settings.ProblemNoServer)
 	}
 	var resp backendrpc.ListSealedWorkspacesResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		return nil, err
 	}
 	out := make([]settings.ServerHousehold, 0, len(resp.Workspaces))

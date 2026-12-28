@@ -60,7 +60,9 @@ type Sync interface {
 	// new household on the server; this is refused with ProblemSample for the sample household. With an
 	// existing householdID and the sample open, it fetches the server's household in place of the sample
 	// and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
-	// ProblemNoLock without a passcode.
+	// ProblemNoLock without a passcode. Without an answer it is refused with ProblemUnreachable when nothing was
+	// sent, and with ProblemSilentStart when the server may have got the household. Starting again is then about
+	// the same household on the server.
 	StartSync(ctx context.Context, householdID string) error
 	// Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
 	// "passcode".
@@ -426,6 +428,7 @@ const (
 	ProblemSilentSignIn   = "settings.problem.silentSignIn"
 	ProblemSilentAccount  = "settings.problem.silentAccount"
 	ProblemSilentPassword = "settings.problem.silentPassword"
+	ProblemSilentStart    = "settings.problem.silentStart"
 	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.
 	ProblemSignInAgain = "settings.problem.signInAgain"
 )

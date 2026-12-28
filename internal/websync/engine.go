@@ -306,6 +306,12 @@ func (s *Sync) exportForScope(scope conflictcheckpoint.Scope) ([]byte, error) {
 // before sync runs; viewers cannot make new edits and PutSnapshot remains editor-only.
 type rpcTransport struct{ s *Sync }
 
+// calls makes calls that can carry the household, and end after carryFor.
+func (t rpcTransport) calls(ctx context.Context) (context.Context, context.CancelFunc, serverlink.Calls) {
+	ctx, enough := context.WithTimeout(ctx, carryFor)
+	return ctx, enough, serverlink.Calls{Door: t.s.o.Tab}
+}
+
 func (t rpcTransport) who(ctx context.Context) (connection.Who, error) {
 	who := t.s.o.Tab.Who()
 	if who == (connection.Who{}) {
@@ -320,7 +326,9 @@ func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendCh
 		return backendrpc.AppendChangesResponse{}, err
 	}
 	var resp backendrpc.AppendChangesResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
 	return resp, err
 }
 
@@ -330,7 +338,9 @@ func (t rpcTransport) ListChanges(ctx context.Context, req backendrpc.ListChange
 		return backendrpc.ListChangesResponse{}, err
 	}
 	var resp backendrpc.ListChangesResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncListChanges, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListChanges, req, &resp)
 	return resp, err
 }
 
@@ -350,7 +360,9 @@ func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapsho
 		CoversSeq: req.CoversSeq,
 	}
 	var resp backendrpc.PutSnapshotResponse
-	err = (serverlink.Calls{Door: t.s.o.Tab}).SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, meta, req.Blob, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, meta, req.Blob, &resp)
 	return resp, err
 }
 
@@ -360,7 +372,9 @@ func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapsho
 		return backendrpc.GetSnapshotResponse{}, err
 	}
 	var resp backendrpc.GetSnapshotResponse
-	blob, err := (serverlink.Calls{Door: t.s.o.Tab}).GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	blob, err := calls.GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, err
 	}

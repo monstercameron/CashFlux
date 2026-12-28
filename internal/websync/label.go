@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
-	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 )
 
@@ -107,8 +106,7 @@ func (s *Sync) putSealedWorkspace(ctx context.Context, wsID, devID, name string)
 		return err
 	}
 	var out backendrpc.PutSealedWorkspaceResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	return calls.Invoke(ctx, who, backendrpc.MethodBlobSyncPutWorkspace, backendrpc.PutSealedWorkspaceRequest{
+	return s.question(ctx, who, backendrpc.MethodBlobSyncPutWorkspace, backendrpc.PutSealedWorkspaceRequest{
 		ID:       wsID,
 		DeviceID: devID,
 		Label:    label,
@@ -167,8 +165,7 @@ func (s *Sync) syncLabelIfNeeded(ctx context.Context, scope conflictcheckpoint.S
 		return
 	}
 	var resp backendrpc.ListSealedWorkspacesResponse
-	calls := serverlink.Calls{Door: s.o.Tab}
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		return
 	}
 
