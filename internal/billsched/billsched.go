@@ -26,6 +26,7 @@
 package billsched
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -343,122 +344,138 @@ func dedupe(ts []time.Time) []time.Time {
 // after their due date or before `from`. With no paydays the raw schedule is
 // returned unchanged (nothing to align to).
 func Optimize(startLiquid int64, items []Item, paydays []time.Time, incomePerPayday int64, from time.Time, horizonDays int, minKeep int64) Result {
-	from = midnight(from)
-	paydays = canonDays(paydays)
-	assign := map[string]time.Time{}
-	for _, it := range items {
-		assign[it.ID] = clampToWindow(it.Due, from, horizonDays)
-	}
-	raw := simulate(startLiquid, items, assign, paydays, incomePerPayday, from, horizonDays)
-
-	res := Result{Raw: raw, Smart: raw, PayOnByID: assign}
-	if len(paydays) == 0 || len(items) == 0 {
-		res.Suggestions = Suggest(startLiquid, items, paydays, incomePerPayday, from, horizonDays)
-		return res
+	h := newHorizon(startLiquid, items, paydays, incomePerPayday, from, horizonDays)
+	payOn := h.dueDates()
+	raw := h.measure(payOn)
+	if len(h.paydays) == 0 || len(items) == 0 {
+		return Result{Raw: raw, Smart: raw, PayOnByID: payOn}
 	}
 
 	// The plan may never make the low point worse than the raw schedule already
 	// is, nor dip below the keep floor when the raw schedule respects it.
 	floor := raw.Low
-	if minKeep > 0 && minKeep < floor {
-		floor = minKeep
+	if minKeep > 0 {
+		floor = min(floor, minKeep)
 	}
+	h.consolidate(payOn, floor)
 
+	res := Result{Raw: raw, Smart: h.measure(payOn), PayOnByID: payOn, Suggestions: h.suggest()}
+	res.EvenGainMinor = max(0, maxLoad(raw.Loads)-maxLoad(res.Smart.Loads))
+	res.Moves, res.AheadByID = h.moves(payOn)
+	return res
+}
+
+// horizon is what every schedule of one question has in common: the cash to
+// start with, the bills, the paydays, and the days that are looked at.
+type horizon struct {
+	start   int64
+	items   []Item
+	paydays []time.Time // midnights
+	income  int64       // what lands on each payday
+	from    time.Time   // midnight
+	days    int
+}
+
+func newHorizon(start int64, items []Item, paydays []time.Time, income int64, from time.Time, days int) horizon {
+	return horizon{start: start, items: items, paydays: canonDays(paydays), income: income, from: midnight(from), days: days}
+}
+
+// clamp keeps a date inside the horizon (a bill that was due before it is
+// treated as payable today).
+func (h horizon) clamp(t time.Time) time.Time { return clampToWindow(t, h.from, h.days) }
+
+// dueDates pays every bill on the day it is due.
+func (h horizon) dueDates() map[string]time.Time {
+	payOn := make(map[string]time.Time, len(h.items))
+	for _, it := range h.items {
+		payOn[it.ID] = h.clamp(it.Due)
+	}
+	return payOn
+}
+
+// period is the paycheck a date belongs to: the latest payday on or before it.
+// Dates before the first payday belong to a leading period that starts at from.
+func (h horizon) period(t time.Time) time.Time {
+	start := h.from
+	for _, p := range h.paydays {
+		if !p.Before(start) && !p.After(t) {
+			start = p
+		}
+	}
+	return start
+}
+
+// measureWith measures the schedule as it would be with one bill paid on another day.
+func (h horizon) measureWith(payOn map[string]time.Time, id string, day time.Time) Metrics {
+	before := payOn[id]
+	payOn[id] = day
+	m := h.measure(payOn)
+	payOn[id] = before
+	return m
+}
+
+// consolidate puts every movable item ON a payday (never after its due date;
+// paying ON a payday is safe because income credits before same-day bills) and
+// balances the buckets: two greedy passes, each item taking the payday that
+// most evens the pay-period loads, subject to the low-point floor. The plan's
+// output is "pay these on the 1st, these on the 15th" — scattered due dates
+// become per-paycheck buckets. An item keeps its due date only when no payday
+// precedes it or when every payday would push the balance below the floor (cash
+// too tight to front anything).
+func (h horizon) consolidate(payOn map[string]time.Time, floor int64) {
+	movable := slices.DeleteFunc(slices.Clone(h.items), func(it Item) bool { return !it.Movable })
 	// Largest bills first — they dominate the loads, so placing them first gives
 	// the greedy pass the most leverage. Ties break by ID for determinism.
-	movable := make([]Item, 0, len(items))
-	for _, it := range items {
-		if it.Movable {
-			movable = append(movable, it)
-		}
-	}
-	sort.SliceStable(movable, func(i, j int) bool {
-		if movable[i].Amount != movable[j].Amount {
-			return movable[i].Amount > movable[j].Amount
-		}
-		return movable[i].ID < movable[j].ID
+	slices.SortStableFunc(movable, func(a, b Item) int {
+		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.ID, b.ID))
 	})
-
-	// CONSOLIDATION: every movable item lands ON a payday (never after its due
-	// date; paying ON a payday is safe because income credits before same-day
-	// bills), and the buckets are balanced — two greedy passes, heaviest items
-	// first, each taking the eligible payday that most evens the pay-period
-	// loads (staying as late as possible on ties), subject to the low-point
-	// floor. The plan's output is "pay these on the 1st, these on the 15th" —
-	// scattered due dates become per-paycheck buckets. An item keeps its due
-	// date only when no payday precedes it (due before the first payday) or
-	// when every payday placement would push the balance below the floor (cash
-	// too tight to front anything).
-	for pass := 0; pass < 2; pass++ {
+	for range 2 {
 		for _, it := range movable {
-			due := clampToWindow(it.Due, from, horizonDays)
-			var candidates []time.Time
-			for _, p := range paydays {
-				if !p.After(due) && !p.Before(from) {
-					candidates = append(candidates, p)
-				}
-			}
-			if len(candidates) == 0 {
-				continue
-			}
-			bestSet := false
-			var best time.Time
-			var bestM Metrics
-			for _, c := range candidates {
-				prev := assign[it.ID]
-				assign[it.ID] = c
-				m := simulate(startLiquid, items, assign, paydays, incomePerPayday, from, horizonDays)
-				assign[it.ID] = prev
-				if m.Low < floor {
-					continue
-				}
-				if !bestSet || evener(m, bestM, c, best) {
-					best, bestM, bestSet = c, m, true
-				}
-			}
-			if bestSet {
-				assign[it.ID] = best
+			if day, ok := h.evenest(payOn, it, floor); ok {
+				payOn[it.ID] = day
 			}
 		}
 	}
+}
 
-	res.Smart = simulate(startLiquid, items, assign, paydays, incomePerPayday, from, horizonDays)
-	res.PayOnByID = assign
-	res.AheadByID = map[string]bool{}
-	if g := maxLoad(raw.Loads) - maxLoad(res.Smart.Loads); g > 0 {
-		res.EvenGainMinor = g
-	}
-	// periodOf: the latest payday on-or-before a date — the paycheck a date
-	// "belongs" to. A move is CycleAhead when it pays from an EARLIER paycheck
-	// than the due date's own (fronted money), as opposed to consolidating onto
-	// the due date's own period's payday.
-	periodOf := func(t time.Time) time.Time {
-		anchor := from
-		for _, p := range paydays {
-			if !p.After(t) && !p.Before(from) && p.After(anchor) {
-				anchor = p
-			}
+// evenest is the payday until the item is due that evens the loads the most
+// without a balance below the floor; ok is false when there is none.
+func (h horizon) evenest(payOn map[string]time.Time, it Item, floor int64) (best time.Time, ok bool) {
+	due := h.clamp(it.Due)
+	var bestM Metrics
+	for _, p := range h.paydays {
+		if p.Before(h.from) || p.After(due) {
+			continue
 		}
-		return anchor
-	}
-	for _, it := range items {
-		due := clampToWindow(it.Due, from, horizonDays)
-		if p := res.PayOnByID[it.ID]; it.Movable && p.Before(due) {
-			ahead := p.Before(periodOf(due))
-			res.Moves = append(res.Moves, Move{Item: it, PayOn: p, CycleAhead: ahead})
-			if ahead {
-				res.AheadByID[it.ID] = true
-			}
+		m := h.measureWith(payOn, it.ID, p)
+		if m.Low >= floor && (!ok || evener(m, bestM, p, best)) {
+			best, bestM, ok = p, m, true
 		}
 	}
-	sort.SliceStable(res.Moves, func(i, j int) bool {
-		if !res.Moves[i].PayOn.Equal(res.Moves[j].PayOn) {
-			return res.Moves[i].PayOn.Before(res.Moves[j].PayOn)
+	return best, ok
+}
+
+// moves lists the items that are paid before they are due, the earliest first,
+// and marks those that are paid from an EARLIER paycheck than the due date's
+// own (fronted money), as opposed to consolidated onto that paycheck's payday.
+func (h horizon) moves(payOn map[string]time.Time) ([]Move, map[string]bool) {
+	var moves []Move
+	ahead := map[string]bool{}
+	for _, it := range h.items {
+		due, day := h.clamp(it.Due), payOn[it.ID]
+		if !it.Movable || !day.Before(due) {
+			continue
 		}
-		return res.Moves[i].Item.ID < res.Moves[j].Item.ID
+		move := Move{Item: it, PayOn: day, CycleAhead: day.Before(h.period(due))}
+		moves = append(moves, move)
+		if move.CycleAhead {
+			ahead[it.ID] = true
+		}
+	}
+	slices.SortStableFunc(moves, func(a, b Move) int {
+		return cmp.Or(a.PayOn.Compare(b.PayOn), cmp.Compare(a.Item.ID, b.Item.ID))
 	})
-	res.Suggestions = Suggest(startLiquid, items, paydays, incomePerPayday, from, horizonDays)
-	return res
+	return moves, ahead
 }
 
 // OptimizeChecked runs the same scheduler as Optimize after proving a
@@ -565,52 +582,36 @@ func vectorsEqual(a, b []int64) bool {
 // returned, best gain first (capped at five so the list stays actionable).
 // This is the only lever that helps autopay bills.
 func Suggest(startLiquid int64, items []Item, paydays []time.Time, incomePerPayday int64, from time.Time, horizonDays int) []Suggestion {
-	if len(paydays) == 0 || len(items) == 0 {
-		return nil
-	}
-	from = midnight(from)
-	paydays = canonDays(paydays)
-	assign := map[string]time.Time{}
-	for _, it := range items {
-		assign[it.ID] = clampToWindow(it.Due, from, horizonDays)
-	}
-	raw := simulate(startLiquid, items, assign, paydays, incomePerPayday, from, horizonDays)
+	return newHorizon(startLiquid, items, paydays, incomePerPayday, from, horizonDays).suggest()
+}
+
+func (h horizon) suggest() []Suggestion {
+	payOn := h.dueDates()
+	raw := h.measure(payOn)
+	end := h.from.AddDate(0, 0, h.days)
 
 	var out []Suggestion
-	for _, it := range items {
-		due := clampToWindow(it.Due, from, horizonDays)
-		var best *Suggestion
-		for _, p := range paydays {
-			gap := int(p.Sub(due).Hours() / 24)
-			if gap <= 0 || gap > 7 {
-				continue // only bills due shortly BEFORE a payday benefit
-			}
+	for _, it := range h.items {
+		due := h.clamp(it.Due)
+		best := Suggestion{Item: it}
+		for _, p := range h.paydays {
 			shifted := p.AddDate(0, 0, 1)
-			if shifted.After(from.AddDate(0, 0, horizonDays)) {
+			// Only bills due shortly BEFORE a payday benefit.
+			if gap := int(p.Sub(due).Hours() / 24); gap <= 0 || gap > 7 || shifted.After(end) {
 				continue
 			}
-			prev := assign[it.ID]
-			assign[it.ID] = shifted
-			m := simulate(startLiquid, items, assign, paydays, incomePerPayday, from, horizonDays)
-			assign[it.ID] = prev
-			if gain := m.Low - raw.Low; gain > 0 && (best == nil || gain > best.LowGainMinor) {
-				best = &Suggestion{Item: it, NewDue: shifted, LowGainMinor: gain}
+			if gain := h.measureWith(payOn, it.ID, shifted).Low - raw.Low; gain > best.LowGainMinor {
+				best.NewDue, best.LowGainMinor = shifted, gain
 			}
 		}
-		if best != nil {
-			out = append(out, *best)
+		if best.LowGainMinor > 0 {
+			out = append(out, best)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].LowGainMinor != out[j].LowGainMinor {
-			return out[i].LowGainMinor > out[j].LowGainMinor
-		}
-		return out[i].Item.ID < out[j].Item.ID
+	slices.SortStableFunc(out, func(a, b Suggestion) int {
+		return cmp.Or(cmp.Compare(b.LowGainMinor, a.LowGainMinor), cmp.Compare(a.Item.ID, b.Item.ID))
 	})
-	if len(out) > 5 {
-		out = out[:5]
-	}
-	return out
+	return out[:min(len(out), 5)]
 }
 
 func maxLoad(loads []PeriodLoad) int64 {
@@ -636,61 +637,23 @@ func clampToWindow(t time.Time, from time.Time, horizonDays int) time.Time {
 	return t
 }
 
-// simulate walks the daily balance over the horizon: income lands on paydays
-// first, then that day's scheduled bills debit. Returns the curve's minimum (and
-// its date) plus the billed load per pay period.
-func simulate(start int64, items []Item, assign map[string]time.Time, paydays []time.Time, incomePerPayday int64, from time.Time, horizonDays int) Metrics {
-	end := from.AddDate(0, 0, horizonDays)
-	dayKey := func(t time.Time) string { return t.Format("2006-01-02") }
-
-	income := map[string]int64{}
-	for _, p := range paydays {
-		if !p.Before(from) && !p.After(end) {
-			income[dayKey(p)] += incomePerPayday
-		}
-	}
-	debits := map[string]int64{}
-	for _, it := range items {
-		debits[dayKey(clampToWindow(assign[it.ID], from, horizonDays))] += it.Amount
-	}
-
-	curve := walk(start, income, debits, from, horizonDays)
-	m := Metrics{Low: start, LowDate: from}
-	for _, d := range curve {
+// measure walks the daily balance of one schedule and returns the curve's
+// minimum (and its date) plus the billed load per pay period.
+func (h horizon) measure(payOn map[string]time.Time) Metrics {
+	m := Metrics{Low: h.start, LowDate: h.from, Loads: []PeriodLoad{}}
+	for _, d := range h.walk(payOn) {
 		if d.ClosingMinor < m.Low {
 			m.Low, m.LowDate = d.ClosingMinor, d.Date
 		}
 	}
-
-	// Load per pay period: each bill belongs to the latest payday on-or-before its
-	// pay date (bills before the first payday belong to a leading pseudo-period
-	// anchored at `from`).
-	sorted := append([]time.Time(nil), paydays...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
-	loads := []PeriodLoad{}
-	periodFor := func(t time.Time) time.Time {
-		anchor := from
-		for _, p := range sorted {
-			if !p.Before(from) && !p.After(t) {
-				anchor = p
-			}
+	for _, it := range h.items {
+		payday := h.period(h.clamp(payOn[it.ID]))
+		i, found := slices.BinarySearchFunc(m.Loads, payday, func(l PeriodLoad, t time.Time) int { return l.Payday.Compare(t) })
+		if !found {
+			m.Loads = slices.Insert(m.Loads, i, PeriodLoad{Payday: payday})
 		}
-		return anchor
+		m.Loads[i].Total += it.Amount
 	}
-	byPeriod := map[string]*PeriodLoad{}
-	for _, it := range items {
-		p := periodFor(clampToWindow(assign[it.ID], from, horizonDays))
-		k := dayKey(p)
-		if byPeriod[k] == nil {
-			byPeriod[k] = &PeriodLoad{Payday: p}
-		}
-		byPeriod[k].Total += it.Amount
-	}
-	for _, l := range byPeriod {
-		loads = append(loads, *l)
-	}
-	sort.Slice(loads, func(i, j int) bool { return loads[i].Payday.Before(loads[j].Payday) })
-	m.Loads = loads
 	return m
 }
 
@@ -743,24 +706,9 @@ func Project(startMinor int64, items []Item, assign map[string]time.Time,
 	if horizonDays <= 0 || from.IsZero() {
 		return Projection{}, false
 	}
-	from = midnight(from)
-	paydays = canonDays(paydays)
-	dayKey := func(t time.Time) string { return t.Format("2006-01-02") }
-	end := from.AddDate(0, 0, horizonDays)
+	h := newHorizon(startMinor, items, paydays, incomePerPayday, from, horizonDays)
 
-	income := map[string]int64{}
-	for _, p := range paydays {
-		if !p.Before(from) && !p.After(end) {
-			income[dayKey(p)] += incomePerPayday
-		}
-	}
-	debits := map[string]int64{}
-	for _, it := range items {
-		debits[dayKey(clampToWindow(assign[it.ID], from, horizonDays))] += it.Amount
-	}
-
-	pr := Projection{Days: walk(startMinor, income, debits, from, horizonDays)}
-	pr.LowMinor, pr.LowDate = startMinor, from
+	pr := Projection{Days: h.walk(assign), LowMinor: h.start, LowDate: h.from}
 	for _, d := range pr.Days {
 		if d.ClosingMinor < pr.LowMinor {
 			pr.LowMinor, pr.LowDate = d.ClosingMinor, d.Date
@@ -775,17 +723,29 @@ func Project(startMinor int64, items []Item, assign map[string]time.Time,
 	return pr, true
 }
 
-// walk is the shared day-by-day fold.
-func walk(start int64, income, debits map[string]int64, from time.Time, horizonDays int) []Day {
-	out := make([]Day, 0, horizonDays+1)
-	bal := start
-	for d := 0; d <= horizonDays; d++ {
-		day := from.AddDate(0, 0, d)
-		k := day.Format("2006-01-02")
-		in, outAmt := income[k], debits[k]
-		bal += in
-		bal -= outAmt
-		out = append(out, Day{Date: day, InMinor: in, OutMinor: outAmt, ClosingMinor: bal})
+// walk is the shared day-by-day fold: income lands on paydays first, then that
+// day's scheduled bills debit.
+func (h horizon) walk(payOn map[string]time.Time) []Day {
+	dayKey := func(t time.Time) string { return t.Format("2006-01-02") }
+	end := h.from.AddDate(0, 0, h.days)
+	in, out := map[string]int64{}, map[string]int64{}
+	for _, p := range h.paydays {
+		if !p.Before(h.from) && !p.After(end) {
+			in[dayKey(p)] += h.income
+		}
 	}
-	return out
+	for _, it := range h.items {
+		out[dayKey(h.clamp(payOn[it.ID]))] += it.Amount
+	}
+
+	days := make([]Day, 0, h.days+1)
+	balance := h.start
+	for i := 0; i <= h.days; i++ {
+		date := h.from.AddDate(0, 0, i)
+		day := Day{Date: date, InMinor: in[dayKey(date)], OutMinor: out[dayKey(date)]}
+		balance += day.InMinor - day.OutMinor
+		day.ClosingMinor = balance
+		days = append(days, day)
+	}
+	return days
 }
