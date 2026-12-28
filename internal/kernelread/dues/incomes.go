@@ -41,17 +41,14 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 
 // entered lists the transactions that are entered for a day after today, up to a day.
 func (b Book) entered(to time.Time) ([]Due, error) {
-	if len(b.future) == 0 {
-		return nil, nil
-	}
 	var out []Due
-	for _, idx := range b.future {
-		t := &b.Transactions[idx]
+	for _, at := range b.future {
+		t := &b.Transactions[at]
 		if _, known := b.accounts[t.AccountID]; !known || t.Amount.IsZero() {
 			continue
 		}
 		day := dateutil.CalendarDayUTC(t.Date)
-		if !day.After(b.Today) || day.After(to) {
+		if day.After(to) {
 			continue
 		}
 		amount := t.Amount

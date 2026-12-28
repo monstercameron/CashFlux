@@ -89,11 +89,9 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 // ReadFromDebts builds a Book from an already-loaded kernelread.Debts snapshot.
 func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	bal, balErr := debts.Balances()
-	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
+	b := Book{Today: dateutil.CalendarDayUTC(now), Rates: debts.Rates, r: r, payable: debts.Payable(), items: map[string]domain.Recurring{},
 		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
 	var err error
-	b.Rates = debts.Rates
-	b.payable = debts.Payable()
 	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()
 	if b.Keep, err = Keep(r, b.Rates); err != nil {
 		return b, err
@@ -274,10 +272,8 @@ func (b Book) complete(d Due) (Due, error) {
 			d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, dateutil.CalendarDayUTC(t.Date)
 		}
 	}
-	if a, known := b.accounts[d.AccountID]; known && !a.Archived {
+	if _, known := b.accounts[d.AccountID]; known {
 		d.OutsideCash = !b.cash[d.AccountID]
-	} else if known && a.Archived {
-		d.OutsideCash = true
 	} else {
 		d.AccountID = ""
 	}

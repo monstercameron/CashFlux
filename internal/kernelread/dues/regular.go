@@ -47,16 +47,16 @@ func (b Book) Regular() (in, out Regular, err error) {
 	if in.Year, out.Year, err = b.Sums(years); err != nil {
 		return in, out, err
 	}
-	if in.Month, err = monthlyOf(in.Year); err != nil {
+	if in, err = regular(in.Year); err != nil {
 		return in, out, err
 	}
-	out.Month, err = monthlyOf(out.Year)
+	out, err = regular(out.Year)
 	return in, out, err
 }
 
-func monthlyOf(yearly kernel.Total) (kernel.Total, error) {
-	month, err := recurringview.Monthly(yearly.Amount)
-	return kernel.Total{Amount: month, Missing: yearly.Missing}, err
+func regular(year kernel.Total) (Regular, error) {
+	month, err := recurringview.Monthly(year.Amount)
+	return Regular{Month: kernel.Total{Amount: month, Missing: year.Missing}, Year: year}, err
 }
 
 // Worth returns what an amount that comes back comes to by month and by year in the household's

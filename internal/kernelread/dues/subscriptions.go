@@ -81,12 +81,5 @@ func (b Book) SubscriptionTotal(items []domain.Recurring) (Regular, error) {
 	if err != nil {
 		return Regular{}, err
 	}
-	month, err := monthlyOf(yearly)
-	if err != nil {
-		return Regular{}, err
-	}
-	return Regular{
-		Month: month,
-		Year:  yearly,
-	}, nil
+	return regular(yearly)
 }
