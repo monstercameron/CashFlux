@@ -204,7 +204,7 @@ func (p *planner) add(e auditlog.Entry) {
 }
 
 // addLater adds every change in force that came after one of the entries on the same record. Putting
-// back takes nothing along.
+// back takes nothing along. What the app worked out ties no two changes together: it works it out again.
 func (p *planner) addLater() {
 	if p.out.PutsBack {
 		return
@@ -213,8 +213,12 @@ func (p *planner) addLater() {
 		e := todo[0]
 		todo = todo[1:]
 		for _, change := range e.Changes {
-			for _, other := range p.touching[recordKey{change.Table, change.ID}] {
-				if !p.taken[other.ID] && p.trail.InForce(other) && other.Later(e) {
+			if change.WorkedOut {
+				continue
+			}
+			key := recordKey{change.Table, change.ID}
+			for _, other := range p.touching[key] {
+				if !p.taken[other.ID] && p.trail.InForce(other) && other.Later(e) && !changeOf(other, key).WorkedOut {
 					p.add(other)
 					todo = append(todo, other) // which can have changed other records too
 				}
@@ -395,7 +399,7 @@ func (p *planner) disturbed() (obstacle, error) {
 	for _, e := range p.out.Entries { // newest first
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
-			if seen[key] {
+			if seen[key] || change.WorkedOut {
 				continue
 			}
 			seen[key] = true
@@ -502,6 +506,9 @@ func (p *planner) apply() (*Tx, obstacle, error) {
 			current, err := tx.record(change.Table, change.ID)
 			if err != nil {
 				return nil, obstacle{}, err
+			}
+			if change.WorkedOut && check(current, recordedOf(change.Table, change.ID), change.Table) != change.After {
+				continue // it follows others by now, and a reaction with Mends works it out again
 			}
 			raw, ok := before(change, current)
 			if !ok {

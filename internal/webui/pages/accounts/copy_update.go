@@ -35,6 +35,7 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.less.debt": "You owe {amount} less than CashFlux had. It adds a correction.",
 		"web.accounts.check.preview":   "What changes",
 		"web.accounts.check.same":      "Nothing changes.",
+		"web.accounts.check.until":     "From {day} on, the balance stays as it was.",
 		"web.accounts.check.entry":     "Balance correction",
 		"web.accounts.check.meanwhile": "This changed meanwhile and is now {amount}. Save again to use yours.",
 		"web.accounts.check.saved":     "{account} updated",

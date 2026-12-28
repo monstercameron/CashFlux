@@ -246,6 +246,10 @@ type Account struct {
 	// existing rows round-trip with no migration needed.
 	Reconciliations []Reconciliation `json:"reconciliations,omitempty"`
 
+	// SaidBalances are the days for which somebody said what was in the account, oldest first and each once.
+	// Balance corrections make the books say the same, see internal/provisional.
+	SaidBalances []SaidBalance `json:"saidBalances,omitempty"`
+
 	// StatementSince is when the present form for a statement began: when the last one was finished or
 	// a finished one was reopened. The forms are kept apart from the account and out of the history, so
 	// this is what an Undo brings back to show the form of that time again. Zero is the first form.
@@ -420,6 +424,18 @@ func (r Reconciliation) Through() time.Time {
 // Is reports whether two values are the same match with a statement.
 func (r Reconciliation) Is(other Reconciliation) bool {
 	return r.At.Equal(other.At) && r.Through().Equal(other.Through())
+}
+
+// SaidBalance is what somebody said that an account held at the end of a day.
+type SaidBalance struct {
+	Day time.Time `json:"day"`
+	// Minor is in the currency of the account and as a person reads it: money owed is negative.
+	Minor int64 `json:"minor"`
+	// Entered is there when it was said on the day itself. It is what the entries that were typed for that day came
+	// to by then: what somebody types for the day later happened after they looked, and comes on top.
+	Entered *int64 `json:"entered,omitempty"`
+	// Text is what the correction is called in the ledger.
+	Text string `json:"text,omitempty"`
 }
 
 // Category classifies transactions as income or expense; categories may nest.

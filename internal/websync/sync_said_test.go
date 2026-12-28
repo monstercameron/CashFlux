@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func homeSaysHeld(account string, minor int64, day time.Time) homeDo {
+	return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+		return h.Accounts.SetBalance(ctx, account, accounts.BalanceUpdate{EntryID: kernel.NewID(), Target: money.New(minor, "USD"), Day: day, Description: "Balance"})
+	}
+}
+
+func (r *homeRun) saidHolds(where, account string, minor int64, day time.Time) {
+	r.t.Helper()
+	for i, d := range r.devs {
+		ds := d.data()
+		a, _ := domain.AccountByID(ds.Accounts, account)
+		if held, err := ledger.BalanceThrough(a, ds.Transactions, day); err != nil || held.Amount != minor {
+			r.t.Errorf("%s: %s held %v on device %c, want %d, %v", where, account, held, 'a'+i, minor, err)
+		}
+	}
+}
+
+// Two devices each enter something for days before one of which the balance was said. Both made the correction smaller by
+// their own entry only. Nobody is asked, both entries stay, and the balance of the day is still the one that was said, also
+// after one of the entries is taken back, and in a household whose account does not know of it.
+func TestTwoDevicesKeepABalanceThatWasSaid(t *testing.T) {
+	for _, order := range homeOrders {
+		for _, old := range []bool{false, true} {
+			homeStory(t, fmt.Sprint(order, old), max(2, len(order)), func(r *homeRun) {
+				said := r.first
+				r.must(0, "says the balance", homeSaysHeld("spare", 300_00, said))
+				if old {
+					r.must(0, "an earlier version", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+						return h.Kernel.Do(ctx, kernel.Command{Name: "test.forget", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+							a, err := kernel.Require(tx, kernel.Accounts, "spare")
+							a.SaidBalances = nil
+							if err != nil {
+								return err
+							}
+							return kernel.Put(tx, kernel.Accounts, a)
+						}})
+					})
+				}
+				r.meet(order...)
+				r.meet(order...)
+				r.day = 2
+				tea := r.must(0, "tea", homeBuy("tea", "spare", "USD", "c3", 4_00, said.AddDate(0, 0, -2)))
+				r.must(1, "cake", homeBuy("cake", "spare", "USD", "c3", 6_00, said.AddDate(0, 0, -1)))
+				if r.meet(order...) {
+					r.t.Error("somebody was asked")
+				}
+				r.meet(order...)
+				r.saidHolds("both", "spare", 300_00, said)
+				r.saidHolds("both", "spare", 496_00, said.AddDate(0, 0, -2))
+				r.saidHolds("both", "spare", 490_00, said.AddDate(0, 0, -1))
+				r.day = 3
+				r.undoOnActivity(0, tea)
+				r.meet(order...)
+				r.meet(order...)
+				r.saidHolds("without tea", "spare", 300_00, said)
+				r.saidHolds("without tea", "spare", 494_00, said.AddDate(0, 0, -1))
+			})
+		}
+	}
+}

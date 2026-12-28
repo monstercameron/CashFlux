@@ -1209,7 +1209,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err != nil {
 		return nil, err
 	}
-	repaired = slices.Concat(repaired, workedOut, loanCh)
+	saidCh, err := repairSaid(&ds, here, there)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, workedOut, loanCh, saidCh)
 	if changesTouchBillDebts(applied) {
 		billCh, err := repairBillDebts(&ds)
 		if err != nil {

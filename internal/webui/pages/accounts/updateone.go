@@ -179,6 +179,9 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 				return ""
 			case change.Difference.IsZero():
 				return i18n.T(ctx, "web.accounts.check.same")
+			case !change.Until.IsZero():
+				return differs(ctx, change.Difference, check.Debt) + " " +
+					i18n.T(ctx, "web.accounts.check.until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
 			}
 			return differs(ctx, change.Difference, check.Debt)
 		}))

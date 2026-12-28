@@ -31,7 +31,7 @@ var allView = parts{view: "*"}
 // recorded holds the parts of every kind of record, by table. The names are those of the stored form.
 var recorded = map[string]parts{
 	"members":            {name: "name", kept: "id color isDefault role prefs custom order"},
-	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf knownSince pastConfirmed varName creditLimit interestRateApr rateHistory minPayment paymentIncludes pastPayments dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations statementSince freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
+	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf knownSince pastConfirmed varName creditLimit interestRateApr rateHistory minPayment paymentIncludes pastPayments dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations saidBalances statementSince freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
 	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
 	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},

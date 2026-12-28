@@ -124,6 +124,7 @@
 		"web.accounts.check.right": "Sigue bien",
 		"web.accounts.check.rightOf": "{account} sigue bien",
 		"web.accounts.check.same": "No cambia nada.",
+		"web.accounts.check.until": "Desde {day}, el saldo queda como estaba.",
 		"web.accounts.check.save": "Guardar",
 		"web.accounts.check.saveOf": "Guardar {account}",
 		"web.accounts.check.saved": "{account} al día",

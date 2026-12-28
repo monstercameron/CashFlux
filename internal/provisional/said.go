@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MIT
+
+package provisional
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+)
+
+// IDPrefix starts the id of a correction that nobody asked for: the balance of its day was right without one until
+// other entries came. The account and the day follow, so that two devices make the same one.
+const IDPrefix = "said-balance-"
+
+// Said returns what the books say that an account held at the end of a day, as if somebody had said it. onTheDay says
+// that they said it on the day itself.
+func Said(account domain.Account, rows []domain.Transaction, day time.Time, onTheDay bool) (domain.SaidBalance, error) {
+	day = dateutil.CalendarDayUTC(day)
+	booked, err := ledger.BalanceThrough(account, rows, day)
+	if err != nil {
+		return domain.SaidBalance{}, err
+	}
+	out := domain.SaidBalance{Day: day, Minor: reconcile.Stated(booked.Amount, reconcile.ConventionFor(account))}
+	if onTheDay {
+		entered, err := enteredOn(account, rows, day)
+		if err != nil {
+			return domain.SaidBalance{}, err
+		}
+		out.Entered = &entered
+	}
+	return out, nil
+}
+
+// Days returns everything that was said about the balance of an account, oldest first. An earlier version of the app
+// kept only the correction. Its day then had the balance that rows give, on the day itself: that is when most say it.
+func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalance, error) {
+	out := slices.Clone(account.SaidBalances)
+	for _, row := range Of(account.ID, rows) {
+		if _, named := On(out, row.Date); named {
+			continue
+		}
+		said, err := Said(account, rows, row.Date, true)
+		if err != nil {
+			return nil, err
+		}
+		said.Text = row.Desc
+		out = append(out, said)
+	}
+	slices.SortStableFunc(out, func(a, b domain.SaidBalance) int { return a.Day.Compare(b.Day) })
+	return out, nil
+}
+
+// On returns what was said for a day.
+func On(said []domain.SaidBalance, day time.Time) (domain.SaidBalance, bool) {
+	i := slices.IndexFunc(said, func(s domain.SaidBalance) bool { return sameDay(s.Day, day) })
+	if i < 0 {
+		return domain.SaidBalance{}, false
+	}
+	return said[i], true
+}
+
+// With returns the list with something said for a day in place of what was said for it before.
+func With(said []domain.SaidBalance, now domain.SaidBalance) []domain.SaidBalance {
+	out := append(Without(said, now.Day), now)
+	slices.SortStableFunc(out, func(a, b domain.SaidBalance) int { return a.Day.Compare(b.Day) })
+	return out
+}
+
+// Without returns the list without a day, and nil when no other is left.
+func Without(said []domain.SaidBalance, day time.Time) []domain.SaidBalance {
+	return only(said, func(s domain.SaidBalance) bool { return !sameDay(s.Day, day) })
+}
+
+// After returns what was said for later days than one, and nil when there is nothing. A statement that the account
+// matches says the rest.
+func After(said []domain.SaidBalance, day time.Time) []domain.SaidBalance {
+	return only(said, func(s domain.SaidBalance) bool { return s.Day.After(dateutil.CalendarDayUTC(day)) })
+}
+
+func only(said []domain.SaidBalance, stays func(domain.SaidBalance) bool) []domain.SaidBalance {
+	var out []domain.SaidBalance
+	for _, s := range said {
+		if stays(s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Correction is what has to become of a correction. Before is nil when it is a new one, After when none is needed any more.
+type Correction struct {
+	Before, After *domain.Transaction
+}
+
+// Hold returns what has to change about the corrections of an account so that every day has the balance that was said
+// for it. The correction of a day is the difference between that balance and what the entries up to the day and the
+// earlier corrections give. So an entry that arrives later for an earlier day makes the correction
+// that stood in for it smaller by the same amount, and a balance that is said for one day moves no other that was
+// named. formal/lean/CashFlux/AccountPages.lean has the proof.
+func Hold(account domain.Account, said []domain.SaidBalance, rows []domain.Transaction) ([]Correction, error) {
+	var plain []domain.Transaction
+	for _, row := range rows {
+		if row.AccountID == account.ID && !row.IsBalanceCheckpoint() {
+			plain = append(plain, row)
+		}
+	}
+	corrections := map[time.Time][]domain.Transaction{}
+	for _, row := range Of(account.ID, rows) {
+		day := dateutil.CalendarDayUTC(row.Date)
+		corrections[day] = append(corrections[day], row)
+	}
+	convention, booked := reconcile.ConventionFor(account), int64(0)
+	var out []Correction
+	for _, s := range said {
+		day := dateutil.CalendarDayUTC(s.Day)
+		amount, err := missing(account, plain, s, convention, booked)
+		if err == nil {
+			booked, err = money.Add(booked, amount)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("provisional: hold the balance of %s on %s: %w", account.ID, day.Format(time.DateOnly), err)
+		}
+		if change := settled(account, s, corrections[day], amount); change != (Correction{}) {
+			out = append(out, change)
+		}
+		for i := 1; i < len(corrections[day]); i++ { // two devices with an earlier version could leave several
+			out = append(out, Correction{Before: &corrections[day][i]})
+		}
+	}
+	return out, nil
+}
+
+// missing is what the correction of a day has to be. booked is what the earlier ones come to.
+func missing(account domain.Account, plain []domain.Transaction, s domain.SaidBalance, convention reconcile.Convention, booked int64) (int64, error) {
+	recorded, err := ledger.BalanceThrough(account, plain, s.Day)
+	if err != nil {
+		return 0, err
+	}
+	amount, err := reconcile.Correction(recorded.Amount, s.Minor, convention)
+	if err == nil {
+		amount, err = money.Sub(amount, booked)
+	}
+	if err != nil || s.Entered == nil {
+		return amount, err
+	}
+	entered, err := enteredOn(account, plain, s.Day)
+	if err == nil {
+		entered, err = money.Sub(entered, *s.Entered)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return money.SumMinor(amount, entered)
+}
+
+// settled says what becomes of the first correction of a day.
+func settled(account domain.Account, s domain.SaidBalance, there []domain.Transaction, amount int64) Correction {
+	switch {
+	case len(there) == 0:
+		day := dateutil.CalendarDayUTC(s.Day)
+		entry, needed := New(IDPrefix+account.ID+"-"+day.Format(time.DateOnly), account.ID, s.Text, 0, amount, account.Currency, day, day)
+		if !needed {
+			return Correction{}
+		}
+		return Correction{After: &entry}
+	case amount == 0:
+		return Correction{Before: &there[0]}
+	case there[0].Amount == money.New(amount, account.Currency):
+		return Correction{}
+	}
+	now := there[0]
+	now.Amount = money.New(amount, account.Currency)
+	return Correction{Before: &there[0], After: &now}
+}
+
+// enteredOn is what the entries for a day come to that somebody typed or the app booked. What a file brought is the
+// bank's, which knew it when it said the balance.
+func enteredOn(account domain.Account, rows []domain.Transaction, day time.Time) (int64, error) {
+	var amounts []int64
+	for _, row := range rows {
+		arrived := row.Source == domain.TxnSourceImported || row.Source == domain.TxnSourceScanned
+		if row.AccountID == account.ID && !arrived && !row.IsBalanceCheckpoint() && sameDay(row.Date, day) && ledger.Countable(account, row.Amount) {
+			amounts = append(amounts, row.Amount.Amount)
+		}
+	}
+	return money.SumMinor(amounts...)
+}
+
+func sameDay(a, b time.Time) bool {
+	return dateutil.CalendarDayUTC(a).Equal(dateutil.CalendarDayUTC(b))
+}
+
+// Kept returns rows with corrections put in place.
+func Kept(rows []domain.Transaction, changes []Correction) []domain.Transaction {
+	if len(changes) == 0 {
+		return rows
+	}
+	out := slices.Clone(rows)
+	for _, c := range changes {
+		if c.Before != nil {
+			id := c.Before.ID
+			out = slices.DeleteFunc(out, func(t domain.Transaction) bool { return t.ID == id })
+		}
+		if c.After != nil {
+			out = append(out, *c.After)
+		}
+	}
+	return out
+}

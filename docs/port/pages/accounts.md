@@ -35,7 +35,7 @@ A **row** shows icon, name, type, owner, institution, balance, how old the balan
 | --- | --- |
 | Add | Name, type, currency, opening balance, owner, institution. Debts add credit limit, rate, minimum payment, due day, statement day. Savings and investments add yield, lock date, minimum balance. Custom fields and notes. |
 | Edit | As add. The currency is fixed once anything is recorded in it. The type cannot turn an asset into a debt once a debt payment names it. |
-| Set the balance | Type today's balance. The difference is booked as a correction on that day; earlier days stay as they were. Setting it again the same day replaces the correction. |
+| Set the balance | Type today's balance, or the one of an earlier day. The difference is booked as a correction on that day; earlier and later days that somebody named stay as they were said, also when what a correction stood in for is entered or imported later. Setting it again the same day replaces the correction. What is typed for today afterwards comes on top. The balance of an earlier day does not count as checked today. |
 | Mark updated, mark all updated | "The balance is still right." Only the date changes. Undo restores the dates. |
 | Reconcile | Statement date and balance, tick what the statement shows, see what is left to explain. Can be left and continued. Finish when nothing is left, or book the rest as an adjustment, or finish anyway with the difference recorded. |
 | Undo the last reconciliation | Reopens it. The last 36 are kept as a history. |

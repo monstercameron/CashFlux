@@ -27,6 +27,9 @@ type RecordChange struct {
 	Record json.RawMessage `json:"r,omitempty"`
 	// Hidden names parts that changed and whose values are never recorded, such as a password.
 	Hidden []string `json:"h,omitempty"`
+	// WorkedOut says that the app worked the record out from others that the command changed. Nobody decided it,
+	// so an Undo of another change is not about it, and two devices may each have worked it out.
+	WorkedOut bool `json:"w,omitempty"`
 }
 
 // FieldValues are the stored values of one part of a record. Nil means it was not there.

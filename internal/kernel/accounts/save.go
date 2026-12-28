@@ -339,6 +339,7 @@ func changeCurrency(tx *kernel.Tx, prior domain.Account, next *domain.Account) e
 	if !switched {
 		return nil
 	}
+	next.SaidBalances = nil // they were in the other currency
 	if err := nextForm(tx, next); err != nil {
 		return err
 	}

@@ -96,6 +96,7 @@ func (k ConcernKind) NeedsMoney() bool
 func Forget(tx *kernel.Tx, accountID string) error
 func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
 func Invariants() []kernel.Hook
+func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
@@ -128,8 +129,11 @@ SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, 
 Balance(ctx context.Context, accountID string) (Balance, error)
 // PreviewBalance says what SetBalance would do.
 PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
-// SetBalance makes the balance of an account on one day what the person says it was. The
-// difference is booked as a correction, which replaces the previous one.
+// SetBalance makes the balance of an account on one day what the person says it was. The difference is booked as a
+// correction on that day, which replaces one of the same day. Earlier and later days that somebody named keep the
+// balance that was said, also when entries for days before them arrive later: a correction only stood in
+// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
+// today marks the account as checked today.
 SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
 
 // SetArchived puts an account away or brings it back. Its history and any default that names
@@ -263,14 +267,17 @@ Nowmoney.Money
 // They repeat Now and zero when nothing is asked for.
 Targetmoney.Money
 Differencemoney.Money
-// Corrections is how many earlier corrections a new one replaces, and Entry is the new one. It
-// differs from Difference when it stands in for earlier ones, and is zero when the
-// transactions alone give the balance.
+// Corrections is how many corrections the day has, which a new one replaces, and Entry is the new one. It
+// differs from Difference when it stands in for another, and is zero when the
+// transactions and the corrections of earlier days give the balance.
 Correctionsint
 Entrymoney.Money
+// Until is the next day of which somebody said the balance. From there on nothing changes. It is zero when
+// there is none.
+Untiltime.Time
 }
 type BalanceUpdate struct {
-// EntryID is the id of the correction, from kernel.NewID when the form opens.
+// EntryID is the id of the correction, from kernel.NewID when the form opens. It says that a second submit is one.
 EntryIDstring
 Targetmoney.Money
 // Owed says that Target is what is owed, typed without a sign.

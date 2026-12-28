@@ -661,6 +661,10 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
+	saidRepairs, err := repairSaid(mergedDS, localDS, serverDS)
+	if err != nil {
+		return nil, nil, err
+	}
 	billRepairs, err := repairBillDebts(mergedDS)
 	if err != nil {
 		return nil, nil, err
@@ -687,5 +691,5 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten), append(way.twice, twice...), nil
+	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten), append(way.twice, twice...), nil
 }

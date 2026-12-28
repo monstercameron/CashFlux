@@ -101,6 +101,9 @@ func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) 
 	if len(described) == 0 {
 		return auditlog.Entry{}, false, nil
 	}
+	for i, change := range described {
+		described[i].WorkedOut = tx.workedOut[recordKey{change.Table, change.ID}]
+	}
 	e := auditlog.Entry{
 		ID: draft.id, At: draft.at.UTC(), Actor: "user", Action: draft.action, Undoes: draft.undoes,
 		EntityType: earlierName(described[0].Table), EntityID: described[0].ID, Summary: described[0].Name,

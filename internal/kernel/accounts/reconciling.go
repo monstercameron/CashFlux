@@ -216,6 +216,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 			}
 			out.Replaced++
 		}
+		account.SaidBalances = provisional.After(account.SaidBalances, now.Statement.Day)
 		if !recorded(account.Reconciliations, event) {
 			account.Reconciliations = reconcile.Record(account.Reconciliations, event)
 		} else if out.Replaced == 0 && !started {
@@ -236,8 +237,8 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 // confirm says that the balance was right on the last day of a statement it matches. What was confirmed for a
 // later day stays, and a difference that nobody could explain confirms nothing.
 func confirm(tx *kernel.Tx, account *domain.Account, event domain.Reconciliation) (err error) {
-	if !event.Forced && !dateutil.RecordedDay(account.BalanceAsOf, tx.Now()).After(event.StatementDate) {
-		*account, err = confirmed(tx, *account, event.StatementDate, tx.Now())
+	if !event.Forced {
+		*account, err = confirmedOn(tx, *account, event.StatementDate, tx.Now())
 	}
 	return err
 }

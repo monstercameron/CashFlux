@@ -45,10 +45,11 @@ private def statementRow (cur kind : Nat) (opening day first stated : Int) (rows
 private def setRow (cur kind : Nat) (opening day target : Int) (rows : List Row) : String :=
   let o := owedOf kind
   let now := balance o opening (isBooked day) rows
-  let after := CashFlux.AccountPages.set o opening day target rows
+  let after := books o opening rows (say ⟨day, target⟩ (heard o opening rows))
+  let entry := ((after.filter fun r => r.check && r.day == day).map (·.amount)).sum
   s!"1\t{cur}\t{kind}\t{opening}\t{day}\t{target}\t{show' rows}\t" ++ line [
-    now, target - now, CashFlux.Accounts.flip o (entry o opening day target rows),
-    ((rows.filter fun r => r.check).length : Int), balance o opening (isBooked 0) after]
+    now, target - now, CashFlux.Accounts.flip o entry,
+    ((rows.filter fun r => r.check && r.day == day).length : Int), balance o opening (isBooked 0) after]
 
 /-- `received` is 0 when nobody said what arrives. Between two currencies that is refused here,
 because the household has no exchange rate. -/

@@ -23,10 +23,10 @@
 // stand-in, because the error compounds with every month someone checks their
 // balance.
 //
-// So a checkpoint is superseded two ways: a newer checkpoint on the same account
-// replaces it (there is only ever one open guess per account), and reconciling
-// the account through a date at or after the checkpoint's retires it — the
-// statement has now said what the balance was, and a guess is no longer needed.
+// So what a person said is kept on the account (domain.SaidBalance), and a checkpoint is only what is missing to it: Hold
+// works all of them out again whenever an entry comes, changes or goes. Each day that somebody named has the balance that
+// they said, whatever is said for other days. A checkpoint is superseded in two ways: another balance is said for the
+// same day, or the account is reconciled through its day or a later one. The statement has then said what the balance was.
 package provisional
 
 import (
@@ -62,29 +62,6 @@ func Of(accountID string, txns []domain.Transaction) []domain.Transaction {
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-// Open returns the account's current checkpoint — the newest one — and whether
-// it has any.
-//
-// There is only ever meant to be one. If several exist (an older build, an
-// import, a sync merge), the newest is the live one and the rest are stale;
-// Stale names them so a caller can clear them out.
-func Open(accountID string, txns []domain.Transaction) (domain.Transaction, bool) {
-	all := Of(accountID, txns)
-	if len(all) == 0 {
-		return domain.Transaction{}, false
-	}
-	return all[len(all)-1], true
-}
-
-// Stale returns every checkpoint on the account except the newest.
-func Stale(accountID string, txns []domain.Transaction) []domain.Transaction {
-	all := Of(accountID, txns)
-	if len(all) < 2 {
-		return nil
-	}
-	return all[:len(all)-1]
 }
 
 // New builds the checkpoint row that moves an account from currentMinor to

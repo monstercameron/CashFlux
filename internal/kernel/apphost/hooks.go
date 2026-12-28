@@ -60,6 +60,7 @@ func reactions() []kernel.Hook {
 		goals.Reactions(),
 		debt.Reactions(),
 		loans.Reactions(),
+		accounts.LateReactions(),
 		credit.Reactions(),
 		budgets.Reactions(),
 		allocation.Reactions(),

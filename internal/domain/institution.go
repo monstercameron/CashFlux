@@ -61,7 +61,7 @@ func (i Institution) TrimmedName() string { return i.DisplayName(UntitledInstitu
 // the accounts that changed (with InstitutionID cleared) so the caller can persist
 // exactly those, leaving the rest untouched. Accounts that did not reference delID
 // are not included in the result. The returned accounts own their DocRefs,
-// OwnershipShares, Reconciliations and Custom, so editing a result never reaches
+// OwnershipShares, Reconciliations, SaidBalances and Custom, so editing a result never reaches
 // the originals.
 func ReassignAccountsOnInstitutionDelete(accounts []Account, delID string) []Account {
 	if delID == "" {
@@ -74,6 +74,7 @@ func ReassignAccountsOnInstitutionDelete(accounts []Account, delID string) []Acc
 			a.DocRefs = slices.Clone(a.DocRefs)
 			a.OwnershipShares = maps.Clone(a.OwnershipShares)
 			a.Reconciliations = slices.Clone(a.Reconciliations)
+			a.SaidBalances = slices.Clone(a.SaidBalances)
 			a.Custom = maps.Clone(a.Custom)
 			changed = append(changed, a)
 		}

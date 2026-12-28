@@ -244,12 +244,9 @@ func checkBalanceLine(t *testing.T, c *cells) {
 	if entry.IsZero() {
 		left = 0
 	}
-	if now.Corrections != left {
-		t.Errorf("%d corrections are left, want %d", now.Corrections, left)
-	}
 	again := update
 	again.EntryID = "again"
-	if repeat, err := api.PreviewBalance(ctx, "main", again); err != nil || !repeat.Difference.IsZero() || repeat.Entry != entry || repeat.Now != update.Target {
+	if repeat, err := api.PreviewBalance(ctx, "main", again); err != nil || !repeat.Difference.IsZero() || repeat.Entry != entry || repeat.Now != update.Target || repeat.Corrections != left {
 		t.Errorf("setting it again would do %+v, %v", repeat, err)
 	}
 }

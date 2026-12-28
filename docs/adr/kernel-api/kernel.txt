@@ -78,6 +78,7 @@ func (tx *Tx) TakesBack(table string) ([]string, error)
 func (tx *Tx) Today() time.Time
 func (tx *Tx) Undoing() bool
 func (tx *Tx) Version() Version
+func (tx *Tx) WorkedOut(ref RecordRef)
 func (tx *Tx) Writes(ref RecordRef) bool
 func AccessOf(entry auditlog.Entry, who Actor) Access
 func AfterEdit(observer Observer) Observer
@@ -456,6 +457,7 @@ journal[]restaged// what was staged again since the first of them began, as it w
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice
+workedOutmap[recordKey]bool// what WorkedOut named
 needsAccess// the strictest of the commands of a Together, unset without one
 }
 type Version uint64

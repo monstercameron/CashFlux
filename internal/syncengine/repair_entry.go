@@ -50,12 +50,19 @@ func recordTimes(entries []auditlog.Entry) map[RecordKey]time.Time {
 // together later, and undoing the change that made a repair necessary takes the repair along. An entry depends only on the change, how often the history has it already, and since,
 // so that devices that repair the same thing by themselves write the same entry.
 func addRepairEntries(ds *store.Dataset, changes []store.RecordChange, since func(RecordKey) time.Time) ([]store.RecordChange, error) {
+	return addRepairs(ds, changes, since, false)
+}
+
+// addRepairs is addRepairEntries, and workedOut says that every command works these records out again, see
+// auditlog.RecordChange.
+func addRepairs(ds *store.Dataset, changes []store.RecordChange, since func(RecordKey) time.Time, workedOut bool) ([]store.RecordChange, error) {
 	out := slices.Clone(changes)
 	for _, change := range changes {
 		described := kernel.Describe([]kernel.Change{{Table: change.Table, ID: change.ID, Before: change.Before, After: change.After}})
 		if len(described) == 0 {
 			continue
 		}
+		described[0].WorkedOut = workedOut
 		c := described[0]
 		action := "updated"
 		switch {

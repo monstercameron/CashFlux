@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -29,16 +30,19 @@ type Balance struct {
 	// They repeat Now and zero when nothing is asked for.
 	Target     money.Money
 	Difference money.Money
-	// Corrections is how many earlier corrections a new one replaces, and Entry is the new one. It
-	// differs from Difference when it stands in for earlier ones, and is zero when the
-	// transactions alone give the balance.
+	// Corrections is how many corrections the day has, which a new one replaces, and Entry is the new one. It
+	// differs from Difference when it stands in for another, and is zero when the
+	// transactions and the corrections of earlier days give the balance.
 	Corrections int
 	Entry       money.Money
+	// Until is the next day of which somebody said the balance. From there on nothing changes. It is zero when
+	// there is none.
+	Until time.Time
 }
 
 // BalanceUpdate says what the balance of an account was at the end of a day.
 type BalanceUpdate struct {
-	// EntryID is the id of the correction, from kernel.NewID when the form opens.
+	// EntryID is the id of the correction, from kernel.NewID when the form opens. It says that a second submit is one.
 	EntryID string
 	Target  money.Money
 	// Owed says that Target is what is owed, typed without a sign.
@@ -80,14 +84,16 @@ func (s service) SetBalance(ctx context.Context, accountID string, update Balanc
 // correction is a balance with what has to be booked to change it.
 type correction struct {
 	Balance
-	// amount is in the convention of the account.
-	amount int64
-	// replaced are the corrections already on the account.
+	// said is everything that is said about the balance then, and changes what the corrections need for it.
+	said    []domain.SaidBalance
+	changes []provisional.Correction
+	// entry is the new correction, or nil when none is needed. replaced are those of the same day.
+	entry    *domain.Transaction
 	replaced []domain.Transaction
 }
 
 // readCorrection works out the balance of an account on a day and what an update changes about it.
-// The corrections already on the account are left out of the new one, which replaces them.
+// The corrections that the day has already are left out of the new one, which replaces them.
 func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, today time.Time) (correction, error) {
 	account, err := kernel.Require(r, kernel.Accounts, accountID)
 	if err != nil {
@@ -129,26 +135,19 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 	}
 	out.Now = money.New(reconcile.Stated(booked.Amount, convention), account.Currency)
 	out.Target, out.Difference, out.Entry = out.Now, money.Zero(account.Currency), money.Zero(account.Currency)
-	out.replaced = provisional.Of(account.ID, transactions)
+	for _, t := range provisional.Of(account.ID, transactions) {
+		if dateutil.CalendarDayUTC(t.Date).Equal(out.Day) {
+			out.replaced = append(out.replaced, t)
+			out.changes = append(out.changes, provisional.Correction{Before: &t})
+		}
+	}
 	out.Corrections = len(out.replaced)
 	if update == nil {
 		return out, nil
 	}
-
 	out.Target = money.New(update.Target.Amount, account.Currency)
-	plain := make([]domain.Transaction, 0, len(transactions))
-	for _, t := range transactions {
-		if t.AccountID == account.ID && !t.IsBalanceCheckpoint() {
-			plain = append(plain, t)
-		}
-	}
-	recorded, err := ledger.BalanceThrough(account, plain, out.Day)
-	if err != nil {
-		return correction{}, err
-	}
-	out.amount, err = reconcile.Correction(recorded.Amount, out.Target.Amount, convention)
-	if err == nil {
-		out.Difference, err = out.Target.Sub(out.Now)
+	if out.Difference, err = out.Target.Sub(out.Now); err == nil {
+		err = out.plan(account, transactions, *update, out.Day.Equal(dateutil.DayStart(today)))
 	}
 	if err != nil {
 		var problems kernel.Problems
@@ -159,8 +158,38 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 		}
 		return correction{}, problems.Err()
 	}
-	out.Entry = money.New(reconcile.Stated(out.amount, convention), account.Currency)
 	return out, nil
+}
+
+// plan works out the corrections of the account when the target is said for the day. onTheDay says that it is
+// said on the day itself.
+func (c *correction) plan(account domain.Account, transactions []domain.Transaction, update BalanceUpdate, onTheDay bool) error {
+	said, err := provisional.Days(account, transactions)
+	if err != nil {
+		return err
+	}
+	now, err := provisional.Said(account, transactions, c.Day, onTheDay)
+	if err != nil {
+		return err
+	}
+	now.Minor, now.Text = c.Target.Amount, update.Description
+	c.said = provisional.With(said, now)
+	if next := slices.IndexFunc(c.said, func(s domain.SaidBalance) bool { return s.Day.After(now.Day) }); next >= 0 {
+		c.Until = c.said[next].Day
+	}
+	held, err := provisional.Hold(account, c.said, provisional.Kept(transactions, c.changes))
+	if err != nil {
+		return err
+	}
+	for _, change := range held {
+		if change.After != nil && change.After.Date.Equal(now.Day) {
+			c.entry = change.After
+			c.entry.ID = cmp.Or(update.EntryID, c.entry.ID)
+			c.Entry.Amount = reconcile.Stated(c.entry.Amount.Amount, reconcile.ConventionFor(account))
+		}
+	}
+	c.changes = append(c.changes, held...)
+	return nil
 }
 
 // simulateCorrection returns the account and transaction list that correct would leave in place
@@ -173,44 +202,29 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 	if update.repeats(plan) {
 		return account, all, false, nil
 	}
-	entry, needed, err := plan.entry(r, account, update)
-	if err != nil {
+	if err := plan.file(r, update.CategoryID); err != nil {
 		return account, all, false, err
 	}
-	sim := all
-	if len(plan.replaced) > 0 || needed {
-		sim = make([]domain.Transaction, 0, len(all)+1)
-		for _, t := range all {
-			if slices.ContainsFunc(plan.replaced, func(old domain.Transaction) bool { return old.ID == t.ID }) {
-				continue
-			}
-			sim = append(sim, t)
-		}
-		if needed {
-			sim = append(sim, entry)
-		}
-	}
-	account, err = confirmed(r, account, now, now)
-	return account, sim, len(plan.replaced) > 0 || needed, err
+	account, err = plan.confirmed(r, account, now)
+	return account, provisional.Kept(all, plan.changes), len(plan.changes) > 0, err
 }
 
-// entry is the correction to book. needed is false when the transactions alone give the balance.
-func (c correction) entry(r kernel.Reader, account domain.Account, update BalanceUpdate) (entry domain.Transaction, needed bool, err error) {
-	entry, needed = provisional.New(update.EntryID, account.ID, update.Description, 0, c.amount, account.Currency, c.Day, c.Day)
-	if !needed || update.CategoryID == "" {
-		return entry, needed, nil
+// file puts the new correction into a category.
+func (c correction) file(r kernel.Reader, categoryID string) error {
+	if c.entry == nil || categoryID == "" {
+		return nil
 	}
-	category, err := kernel.Require(r, kernel.Categories, update.CategoryID)
+	category, err := kernel.Require(r, kernel.Categories, categoryID)
 	if err != nil {
-		return entry, false, err
+		return err
 	}
-	if !entry.CategoryFits(category.Kind) {
+	if !c.entry.CategoryFits(category.Kind) {
 		var problems kernel.Problems
 		problems.Add("category", ProblemUnusable)
-		return entry, false, problems.Err()
+		return problems.Err()
 	}
-	entry.CategoryID = update.CategoryID
-	return entry, true, nil
+	c.entry.CategoryID = categoryID
+	return nil
 }
 
 // check refuses an update that cannot be meant.
@@ -230,8 +244,8 @@ func (u BalanceUpdate) check(account domain.Account, today time.Time) error {
 	return problems.Err()
 }
 
-// correct books the difference between the balance on record and the one the person read, and marks
-// the balance as fresh. account is the one as it is being saved.
+// correct makes the balance of a day the one that the person read. The other days that somebody named keep theirs.
+// account is the one as it is being saved.
 func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error {
 	plan, err := readCorrection(tx, account.ID, &update, tx.Today())
 	if err != nil {
@@ -243,21 +257,45 @@ func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error 
 	if update.Shown != nil && *update.Shown != plan.Now {
 		return kernel.ErrConflict
 	}
-	for _, old := range plan.replaced {
-		if _, err := kernel.Delete(tx, kernel.Transactions, old.ID); err != nil {
-			return err
-		}
-	}
-	entry, needed, err := plan.entry(tx, account, update)
-	if err != nil {
+	if err := plan.file(tx, update.CategoryID); err != nil {
 		return err
 	}
-	if needed {
-		if err := kernel.Create(tx, kernel.Transactions, entry); err != nil {
+	if err := putCorrections(tx, plan.changes); err != nil {
+		return err
+	}
+	if account, err = plan.confirmed(tx, account, tx.Now()); err != nil {
+		return err
+	}
+	return kernel.Put(tx, kernel.Accounts, account)
+}
+
+// putCorrections writes what has to become of corrections.
+func putCorrections(tx *kernel.Tx, changes []provisional.Correction) error {
+	for _, change := range changes {
+		var err error
+		switch {
+		case change.After == nil:
+			_, err = kernel.Delete(tx, kernel.Transactions, change.Before.ID)
+		case change.Before == nil:
+			err = kernel.Create(tx, kernel.Transactions, *change.After)
+		default:
+			err = kernel.Put(tx, kernel.Transactions, *change.After)
+		}
+		if err != nil {
 			return err
 		}
 	}
-	return putConfirmed(tx, account)
+	return nil
+}
+
+// confirmed is the account with what is said about it then. What was read today is confirmed now, and the balance of an
+// earlier day as of that day.
+func (c correction) confirmed(r kernel.Reader, account domain.Account, now time.Time) (domain.Account, error) {
+	account.SaidBalances = c.said
+	if c.Day.Equal(dateutil.CalendarDayUTC(now)) {
+		return confirmed(r, account, now, now)
+	}
+	return confirmedOn(r, account, c.Day, now)
 }
 
 // putConfirmed saves an account with its balance confirmed now.
@@ -275,9 +313,21 @@ func confirmed(r kernel.Reader, account domain.Account, at, now time.Time) (doma
 	return account.ConfirmedAt(at, now), err
 }
 
+// confirmedOn says that the balance was right at the end of a day. What was confirmed for a later one stays.
+func confirmedOn(r kernel.Reader, account domain.Account, day, now time.Time) (domain.Account, error) {
+	if !dateutil.RecordedDay(account.BalanceAsOf, now).After(day) {
+		return confirmed(r, account, day, now)
+	}
+	account, err := kernelread.KnownSince(r, account)
+	if day.Before(account.KnownFrom()) {
+		account.KnownSince = day
+	}
+	return account, err
+}
+
 // repeats reports whether the update was already made: its correction is there and is the one the
 // account needs.
 func (u BalanceUpdate) repeats(plan correction) bool {
-	return len(plan.replaced) == 1 && plan.replaced[0].ID == u.EntryID &&
-		plan.replaced[0].Amount.Amount == plan.amount && plan.replaced[0].Date.Equal(plan.Day)
+	return len(plan.replaced) == 1 && plan.replaced[0].ID == u.EntryID && plan.Difference.IsZero() &&
+		plan.entry != nil && plan.entry.Amount == plan.replaced[0].Amount
 }

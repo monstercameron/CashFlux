@@ -8,11 +8,13 @@ count, up to which day, which corrections are left out or replaced, and what a t
    rows after the day are left out, and a row counts once: ticked, open, or later.
 2. Booking the difference and finishing (`AdjustToStatement`, `FinishReconciliation`): the
    corrections up to the day are taken away.
-3. Setting a balance (`planCorrection`, `correct`): every earlier correction is replaced.
+3. Setting a balance (`planCorrection`, `correct`, `provisional.Hold`): each day of which somebody said the
+   balance has it, whatever is set for other days and whatever entries come later.
 4. A transfer (`planTransfer`, `transferSide`): both sides are shown on the day of the transfer, or
    today when that is later.
 
-Go: internal/kernel/accounts/statement.go, reconciling.go, balance.go, transfer.go.
+Go: internal/kernel/accounts/statement.go, reconciling.go, balance.go, holding.go,
+transfer.go, internal/provisional/said.go.
 -/
 import CashFlux.Accounts
 
@@ -248,73 +250,205 @@ theorem finished_shows_the_statement (owed : Bool) (opening day stated : Int) (r
 
 /-! ### 3. Setting a balance -/
 
-/-- What `correct` books: the difference to the balance without any correction. -/
-def entry (owed : Bool) (opening day target : Int) (rows : List Row) : Int :=
-  correction owed (opening + total (isPlain day) rows) target
+/-- Somebody said that the balance was `stated` at the end of `day`. -/
+structure Said where
+  day : Int
+  stated : Int
+  deriving DecidableEq, Repr
 
-/-- The rows after setting a balance: no earlier correction is left, and the new one is there when
-there is something to correct. -/
-def set (owed : Bool) (opening day target : Int) (rows : List Row) : List Row :=
-  let plain := rows.filter fun r => !r.check
-  let amount := entry owed opening day target rows
-  if amount = 0 then plain else plain ++ [⟨day, amount, false, true, false⟩]
+/-- The correction of a day is what is missing to the balance that was said for it. `booked` is what the corrections
+of earlier days come to. -/
+def missing (owed : Bool) (opening : Int) (rows : List Row) (booked : Int) (s : Said) : Int :=
+  correction owed (opening + total (isPlain s.day) rows) s.stated - booked
 
-theorem total_set (owed : Bool) (opening day target on : Int) (rows : List Row) (h : day ≤ on) :
-    total (isBooked on) (set owed opening day target rows)
-      = total (isPlain on) rows + entry owed opening day target rows := by
-  have hp : total (isBooked on) (rows.filter fun r => !r.check) = total (isPlain on) rows := by
-    rw [total_filter_not]
-    congr 1
-    funext r
-    unfold isBooked isPlain
-    cases r.check <;> cases decide (r.day ≤ on) <;> rfl
-  unfold set
-  dsimp only
-  split
-  · rename_i h0; rw [hp, h0]; omega
-  · rw [total_append, hp, total_cons]; simp [isBooked, h, total]
+/-- The corrections of an account (`provisional.Hold`): one for each day of which somebody said the balance, oldest
+first, and none where nothing is missing. -/
+def hold (owed : Bool) (opening : Int) (rows : List Row) : Int → List Said → List Row
+  | _, [] => []
+  | booked, s :: rest =>
+    let amount := missing owed opening rows booked s
+    let later := hold owed opening rows (booked + amount) rest
+    if amount = 0 then later else ⟨s.day, amount, false, true, false⟩ :: later
 
-/-- **After setting a balance the account shows it on that day**, whatever corrections were there
-before, earlier or later ones. -/
-theorem set_shows_the_target (owed : Bool) (opening day target : Int) (rows : List Row) :
-    balance owed opening (isBooked day) (set owed opening day target rows) = target := by
+/-- What is said for a day takes the place of what was said for it before (`provisional.With`). -/
+def say (now : Said) : List Said → List Said
+  | [] => [now]
+  | s :: rest =>
+    if s.day < now.day then s :: say now rest
+    else if s.day = now.day then now :: rest
+    else now :: s :: rest
+
+/-- The rows of an account of which these balances were said. -/
+def books (owed : Bool) (opening : Int) (rows : List Row) (said : List Said) : List Row :=
+  (rows.filter fun r => !r.check) ++ hold owed opening rows 0 said
+
+/-- Oldest first, and each day once. -/
+def Sorted (said : List Said) : Prop := said.Pairwise fun a b => a.day < b.day
+
+theorem hold_later (owed : Bool) (opening on : Int) (rows : List Row) (said : List Said) (booked : Int)
+    (h : ∀ s ∈ said, on < s.day) : total (isBooked on) (hold owed opening rows booked said) = 0 := by
+  induction said generalizing booked with
+  | nil => simp [hold, total]
+  | cons s rest ih =>
+    have hs := h s (List.mem_cons_self ..)
+    have hr := ih (booked + missing owed opening rows booked s) fun x hx => h x (List.mem_cons_of_mem _ hx)
+    simp only [hold]
+    split
+    · exact hr
+    · rw [total_cons, hr]; simp [isBooked]; omega
+
+/-- The corrections up to a day come to what is missing on the last day before it that somebody named. -/
+theorem hold_through (owed : Bool) (opening on : Int) (rows : List Row) (said : List Said) (booked : Int) (s : Said)
+    (ho : Sorted said) (hs : s ∈ said) (hd : s.day ≤ on) (hl : ∀ x ∈ said, x.day ≤ on → x.day ≤ s.day) :
+    total (isBooked on) (hold owed opening rows booked said) = missing owed opening rows booked s := by
+  induction said generalizing booked with
+  | nil => cases hs
+  | cons first rest ih =>
+    obtain ⟨hf, hr⟩ := List.pairwise_cons.mp ho
+    have hsum : total (isBooked on) (hold owed opening rows booked (first :: rest))
+        = (if first.day ≤ on then missing owed opening rows booked first else 0)
+          + total (isBooked on) (hold owed opening rows (booked + missing owed opening rows booked first) rest) := by
+      simp only [hold]
+      split
+      · rename_i h0; rw [h0]; simp
+      · rw [total_cons]; simp [isBooked]
+    rw [hsum]
+    rcases List.mem_cons.mp hs with rfl | hin
+    · rw [ite_eq_left hd, hold_later _ _ _ _ _ _ fun x hx => ?_]
+      · omega
+      · have h1 := hf x hx
+        by_cases h2 : x.day ≤ on
+        · have := hl x (List.mem_cons_of_mem _ hx) h2; omega
+        · omega
+    · have h1 := hf s hin
+      rw [ite_eq_left (by omega), ih _ hr hin fun x hx => hl x (List.mem_cons_of_mem _ hx)]
+      unfold missing; omega
+
+theorem total_books (owed : Bool) (opening on : Int) (rows : List Row) (said : List Said) :
+    total (isBooked on) (books owed opening rows said)
+      = total (isPlain on) rows + total (isBooked on) (hold owed opening rows 0 said) := by
+  unfold books
+  rw [total_append, total_filter_not]
+  congr 2
+  funext r
+  unfold isBooked isPlain
+  cases r.check <;> cases decide (r.day ≤ on) <;> rfl
+
+/-- **After a day of which the balance was said, the account shows that balance and what was recorded since**, up to
+the next day that somebody named. -/
+theorem goes_on (owed : Bool) (opening on : Int) (rows : List Row) (said : List Said) (s : Said)
+    (ho : Sorted said) (hs : s ∈ said) (hd : s.day ≤ on) (hl : ∀ x ∈ said, x.day ≤ on → x.day ≤ s.day) :
+    balance owed opening (isBooked on) (books owed opening rows said)
+      = s.stated + flip owed (total (isPlain on) rows - total (isPlain s.day) rows) := by
   unfold balance
-  rw [total_set _ _ _ _ _ _ (Int.le_refl day)]
-  unfold entry
-  rw [show opening + (total (isPlain day) rows + correction owed (opening + total (isPlain day) rows) target)
-      = (opening + total (isPlain day) rows) + correction owed (opening + total (isPlain day) rows) target by omega]
-  exact correction_reaches _ _ _
+  rw [total_books, hold_through owed opening on rows said 0 s ho hs hd hl]
+  unfold missing correction
+  cases owed <;> simp [Accounts.flip] <;> omega
 
-/-- **On a later day it shows that balance and what was recorded since.** -/
-theorem set_then_goes_on (owed : Bool) (opening day target on : Int) (rows : List Row)
-    (h : day ≤ on) :
-    balance owed opening (isBooked on) (set owed opening day target rows)
-      = target + flip owed (total (isPlain on) rows - total (isPlain day) rows) := by
-  have hd := set_shows_the_target owed opening day target rows
-  unfold balance at hd ⊢
-  rw [total_set _ _ _ _ _ _ (Int.le_refl day)] at hd
-  rw [total_set _ _ _ _ _ _ h]
-  cases owed <;> simp [Accounts.flip] at hd ⊢ <;> omega
+/-- **Each day of which somebody said the balance has exactly that balance.** It holds for whatever rows, so also when
+entries arrive later that a correction stood in for. -/
+theorem said_holds (owed : Bool) (opening : Int) (rows : List Row) (said : List Said) (s : Said)
+    (ho : Sorted said) (hs : s ∈ said) :
+    balance owed opening (isBooked s.day) (books owed opening rows said) = s.stated := by
+  rw [goes_on owed opening s.day rows said s ho hs (Int.le_refl _) fun _ _ h => h]
+  simp [flip_zero]
 
-/-- Setting the same balance again changes nothing. -/
-theorem set_twice (owed : Bool) (opening day target : Int) (rows : List Row) :
-    set owed opening day target (set owed opening day target rows) = set owed opening day target rows := by
-  have hf : (set owed opening day target rows).filter (fun r => !r.check) = rows.filter fun r => !r.check := by
-    unfold set
-    dsimp only
-    split <;> simp [List.filter_append, List.filter_filter]
-  have ht : total (isPlain day) (set owed opening day target rows) = total (isPlain day) rows := by
-    have hq (l : List Row) : total (isPlain day) l = total (isBooked day) (l.filter fun r => !r.check) := by
-      rw [total_filter_not]
-      congr 1
-      funext r
-      unfold isBooked isPlain
-      cases r.check <;> cases decide (r.day ≤ day) <;> rfl
-    rw [hq, hf, ← hq]
-  have he : entry owed opening day target (set owed opening day target rows) = entry owed opening day target rows := by
-    unfold entry; rw [ht]
-  rw [set.eq_1 owed opening day target (set owed opening day target rows), hf, he]
-  rfl
+theorem mem_say (now s : Said) (said : List Said) (h : s ∈ say now said) : s = now ∨ s ∈ said := by
+  induction said with
+  | nil => simp [say] at h; exact Or.inl h
+  | cons first rest ih =>
+    simp only [say] at h
+    split at h
+    · rcases List.mem_cons.mp h with rfl | h
+      · simp
+      · rcases ih h with h | h <;> simp [h]
+    · split at h
+      · rcases List.mem_cons.mp h with rfl | h <;> simp_all
+      · rcases List.mem_cons.mp h with rfl | h
+        · simp
+        · exact Or.inr h
+
+theorem say_sorted (now : Said) (said : List Said) (ho : Sorted said) : Sorted (say now said) := by
+  induction said with
+  | nil => simp [say, Sorted]
+  | cons first rest ih =>
+    obtain ⟨hf, hr⟩ := List.pairwise_cons.mp ho
+    simp only [say]
+    split
+    · refine List.pairwise_cons.mpr ⟨fun x hx => ?_, ih hr⟩
+      rcases mem_say now x rest hx with rfl | hx
+      · assumption
+      · exact hf x hx
+    · split
+      · refine List.pairwise_cons.mpr ⟨fun x hx => ?_, hr⟩
+        have := hf x hx; omega
+      · refine List.pairwise_cons.mpr ⟨fun x hx => ?_, ho⟩
+        rcases List.mem_cons.mp hx with rfl | hx
+        · omega
+        · have := hf x hx; omega
+
+theorem now_said (now : Said) (said : List Said) : now ∈ say now said := by
+  induction said with
+  | nil => simp [say]
+  | cons first rest ih =>
+    simp only [say]
+    split
+    · simp [ih]
+    · split <;> simp
+
+theorem others_said (now s : Said) (said : List Said) (hs : s ∈ said) (hd : s.day ≠ now.day) : s ∈ say now said := by
+  induction said with
+  | nil => cases hs
+  | cons first rest ih =>
+    simp only [say]
+    rcases List.mem_cons.mp hs with rfl | hin
+    · split <;> simp
+    · split
+      · exact List.mem_cons_of_mem _ (ih hin)
+      · split <;> simp [hin]
+
+/-- **After setting a balance the account shows it on that day.** -/
+theorem set_shows_the_target (owed : Bool) (opening : Int) (rows : List Row) (said : List Said) (now : Said)
+    (ho : Sorted said) :
+    balance owed opening (isBooked now.day) (books owed opening rows (say now said)) = now.stated :=
+  said_holds owed opening rows _ now (say_sorted now said ho) (now_said now said)
+
+/-- **Every other day of which somebody said the balance keeps it**, earlier and later ones. -/
+theorem set_keeps_the_others (owed : Bool) (opening : Int) (rows : List Row) (said : List Said) (now s : Said)
+    (ho : Sorted said) (hs : s ∈ said) (hd : s.day ≠ now.day) :
+    balance owed opening (isBooked s.day) (books owed opening rows (say now said)) = s.stated :=
+  said_holds owed opening rows _ s (say_sorted now said ho) (others_said now s said hs hd)
+
+/-- **From the next day on that somebody named nothing changes**: `s` is the last one up to `on`, and later than the
+day that is set. -/
+theorem set_ends_at_the_next (owed : Bool) (opening on : Int) (rows : List Row) (said : List Said) (now s : Said)
+    (ho : Sorted said) (hs : s ∈ said) (hn : now.day < s.day) (hd : s.day ≤ on)
+    (hl : ∀ x ∈ said, x.day ≤ on → x.day ≤ s.day) :
+    balance owed opening (isBooked on) (books owed opening rows (say now said))
+      = balance owed opening (isBooked on) (books owed opening rows said) := by
+  rw [goes_on owed opening on rows said s ho hs hd hl,
+    goes_on owed opening on rows (say now said) s (say_sorted now said ho) (others_said now s said hs (by omega)) hd]
+  intro x hx hon
+  rcases mem_say now x said hx with rfl | hx
+  · omega
+  · exact hl x hx hon
+
+/-- **Setting a day again takes the place of what was said for it**, so the first time leaves nothing behind. -/
+theorem set_again (now again : Said) (said : List Said) (hd : now.day = again.day) :
+    say again (say now said) = say again said := by
+  induction said with
+  | nil => simp [say, hd]
+  | cons first rest ih =>
+    by_cases h1 : first.day < now.day
+    · simp [say, h1, ← hd, ih]
+    · by_cases h2 : first.day = now.day
+      · simp [say, ← hd, h2]
+      · simp [say, ← hd, h1, h2]
+
+/-- What an earlier version of the app kept: only the corrections. The day of each had the balance that the rows gave. -/
+def heard (owed : Bool) (opening : Int) (rows : List Row) : List Said :=
+  (rows.filter fun r => r.check).foldl
+    (fun said r => say ⟨r.day, balance owed opening (isBooked r.day) rows⟩ said) []
 
 /-! ### 4. A transfer -/
 

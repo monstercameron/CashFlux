@@ -33,7 +33,8 @@ type Tx struct {
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice
-	needs     Access // the strictest of the commands of a Together, unset without one
+	workedOut map[recordKey]bool // what WorkedOut named
+	needs     Access             // the strictest of the commands of a Together, unset without one
 }
 
 type recordKey struct{ table, id string }
@@ -74,6 +75,15 @@ func (tx *Tx) Actor() Actor { return tx.actor }
 
 // Context returns the context the command was called with.
 func (tx *Tx) Context() context.Context { return tx.view.ctx }
+
+// WorkedOut says that a record is as it is only because a reaction worked it out from others, see
+// auditlog.RecordChange. The reaction needs Mends, because an Undo leaves the record to it.
+func (tx *Tx) WorkedOut(ref RecordRef) {
+	if tx.workedOut == nil {
+		tx.workedOut = make(map[recordKey]bool)
+	}
+	tx.workedOut[recordKey{ref.Table, ref.ID}] = true
+}
 
 // Notify adds a notice to the command's receipt.
 func (tx *Tx) Notify(code string, args ...any) {

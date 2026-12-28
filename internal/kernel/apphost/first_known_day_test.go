@@ -219,8 +219,8 @@ func confirmAtRandom(t *testing.T, seed uint64) {
 		id, was := ids[random.IntN(len(ids))], e.past(ids...)
 		if random.IntN(3) == 0 {
 			value := int64(1+random.IntN(900)) * 10_00
-			changes = slices.DeleteFunc(changes, func(c change) bool { // a correction takes the place of the one before
-				if c.id == id && c.gain {
+			changes = slices.DeleteFunc(changes, func(c change) bool { // a correction takes the place of one for the same day
+				if c.id == id && c.gain && c.day.Equal(dateutil.CalendarDayUTC(e.now)) {
 					holds[id] -= c.amount
 					return true
 				}

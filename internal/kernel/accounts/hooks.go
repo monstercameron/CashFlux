@@ -8,10 +8,16 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "accounts.markEntries", Tables: []string{kernel.Transactions.Table(), kernel.BalanceSnapshots.Table()}, Run: markEntries},
+		{Name: "accounts.hearSaid", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: hearSaid},
+		holdsSaid("accounts.holdSaid"),
 		{Name: "accounts.keepPayments", Tables: []string{kernel.Accounts.Table()}, Run: keepPayments},
 		{Name: "accounts.reopen", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: reopen, Mends: true},
 	}
 }
+
+// LateReactions returns those that come after the interest of loans was booked, which can lie before a day of which
+// somebody said the balance.
+func LateReactions() []kernel.Hook { return []kernel.Hook{holdsSaid("accounts.holdSaidAgain")} }
 
 // Invariants returns the rules every command must leave intact.
 func Invariants() []kernel.Hook {

@@ -17,10 +17,11 @@ import (
 )
 
 // A command of a person can change records that the app works out by itself: the interest, taxes and insurance
-// next to a loan payment, what goals gave for a purchase, and which payment paid a due date of a bill. Two devices
+// next to a loan payment, what goals gave for a purchase, which payment paid a due date of a bill, and what a balance
+// correction has to be for the balance that somebody said. Two devices
 // that each enter a payment both write them, and differently. Nobody has to choose between these, and no payment goes with them. They give way to
 // what a person did to the same record, and after both sides are together they are worked out again from all
-// payments (repairLoans, repairGoals). formal/workflows/SyncWorkedOut.tla has the rule.
+// payments (repairLoans, repairSaid, repairGoals). formal/workflows/SyncWorkedOut.tla has the rule.
 
 // workedOut says what the app did to a record in a command.
 type workedOut int
@@ -49,6 +50,8 @@ func workedOutChanges(e auditlog.Entry) map[RecordKey]workedOut {
 			how = followed
 		} else if c.Table == goalTable {
 			how = goalFollows(c, e)
+		} else if c.WorkedOut {
+			how = followed
 		} else if isBillMatch(RecordKey{Table: c.Table, ID: c.ID}) && c.Added() && e.Command != linkCommand && len(e.Undoes) == 0 {
 			how = followed
 		}
@@ -232,7 +235,7 @@ func givingWay(changes []store.RecordChange, booked map[RecordKey]bool) map[Reco
 		keys := givesWay(e, booked)
 		for _, c := range e.Changes {
 			k := RecordKey{Table: c.Table, ID: c.ID}
-			if e.Command == repairCommand && (k.Table == goalTable || k.Table == transactionTable && isLoanShare(k.ID)) {
+			if e.Command == repairCommand && (k.Table == goalTable || c.WorkedOut || k.Table == transactionTable && isLoanShare(k.ID)) {
 				out[k] = followed
 			} else if keys[k] != 0 {
 				out[k] = max(out[k], keys[k])
@@ -257,7 +260,7 @@ func settleWorkedOut(local, remote []store.RecordChange, colliding map[RecordKey
 		booked = bookedInChanges(local, remote)
 	}
 	for _, k := range sortedRecordKeys(colliding) {
-		if k.Table != goalTable && !isBillMatch(k) && !isRunValue(k) && !booked.mine[k] && !booked.theirs[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
+		if k.Table != goalTable && !isBillMatch(k) && !isRunValue(k) && !booked.mine[k] && !booked.theirs[k] && k.Table != transactionTable {
 			continue
 		}
 		if mine == nil {

@@ -42,8 +42,11 @@ type API interface {
 	Balance(ctx context.Context, accountID string) (Balance, error)
 	// PreviewBalance says what SetBalance would do.
 	PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error)
-	// SetBalance makes the balance of an account on one day what the person says it was. The
-	// difference is booked as a correction, which replaces the previous one.
+	// SetBalance makes the balance of an account on one day what the person says it was. The difference is booked as a
+	// correction on that day, which replaces one of the same day. Earlier and later days that somebody named keep the
+	// balance that was said, also when entries for days before them arrive later: a correction only stood in
+	// for those. What is typed for the day itself after its balance was read comes on top. Only the balance of
+	// today marks the account as checked today.
 	SetBalance(ctx context.Context, accountID string, update BalanceUpdate) (kernel.Receipt, error)
 
 	// SetArchived puts an account away or brings it back. Its history and any default that names
