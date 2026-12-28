@@ -60,7 +60,7 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		way("add", func(*rx.Track) string { return i18n.T(ctx, "web.accounts.match.addText") },
+		way("add", kit.Msg("web.accounts.match.addText").Getter(ctx),
 			kit.ButtonOpts{Href: "/transactions?open=new&" + accountKey + "=" + escape(m.id)}),
 		way("correct", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.correctText", left(t)) },
 			kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),

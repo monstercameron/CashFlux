@@ -30,10 +30,12 @@ func stepAt(p fixplan.Page, word string) (int, bool) {
 // drawer opens on what the address names: a step of the plan, or the plans to choose from.
 func (p *plan) drawer(ctx context.Context) h.Node {
 	page := design.Field(p.data, func(page fixplan.Page) fixplan.Page { return page })
+	tongue := design.Tongue(ctx)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: rx.At(p.rc.Query, design.OpenKey), Ready: p.data.Ready, Close: p.close,
 		Title: func(word string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
+				tongue(t)
 				if word == openPlans {
 					return i18n.T(ctx, "web.fixplan.plan")
 				}

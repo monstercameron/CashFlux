@@ -49,9 +49,11 @@ func (r *report) files(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 	days := kit.Fn(func(t *rx.Track) string {
 		return i18n.T(ctx, "web.reports.file.covers", i18n.Str("when", when(ctx, page(t))))
 	})
+	tongue := design.Tongue(ctx)
 	return h.Fragment(
 		h.P(ds.Muted, days.Node(ctx)),
-		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.files"), Plain: true, Rows: func(*rx.Track) []design.Row {
+		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.files"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+			tongue(t)
 			var rows []design.Row
 			for _, kind := range []reports.FileKind{reports.MonthsFile, reports.CategoriesFile, reports.ShopsFile, reports.MembersFile, reports.IncomeFile, reports.PaymentsFile} {
 				title := i18n.T(ctx, "web.reports.file."+string(kind))

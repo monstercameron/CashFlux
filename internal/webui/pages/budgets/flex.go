@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -137,8 +138,7 @@ func (p *plan) everydayForm(ctx context.Context, page budgets.Page) h.Node {
 			draft.For = once
 		}
 	}
-	month := i18n.Str("month", design.Month(page.From))
-	length := []kit.Option{{Value: once, Label: kit.Msg("web.budgets.all.once", month)}, {Value: always, Label: kit.Msg("web.budgets.all.always", month)}}
+	length := []kit.Option{{Value: once, Label: during(ctx, "web.budgets.all.once", page.From)}, {Value: always, Label: during(ctx, "web.budgets.all.always", page.From)}}
 	return design.Editor(ctx, design.EditorOpts[everydayDraft]{
 		Initial: draft, Stored: page.Pool != nil, Close: p.close,
 		Fields: func(model *validate.TypedForm[everydayDraft]) []widgets.FormField[everydayDraft] {
@@ -158,4 +158,9 @@ func (p *plan) everydayForm(ctx context.Context, page budgets.Page) h.Node {
 			return p.area.SetFlexAmount(ctx, amount)
 		},
 	})
+}
+
+// during is a text about the month of a day.
+func during(ctx context.Context, key string, day time.Time) kit.Text {
+	return design.LiveText(ctx, func() string { return i18n.T(ctx, key, i18n.Str("month", design.Month(day))) })
 }

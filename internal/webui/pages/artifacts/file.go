@@ -238,15 +238,15 @@ func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
 	if file.Kind != "" {
 		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details.kind"), Value: kit.Msg("web.artifacts.kind." + string(file.Kind))})
 	}
-	add := func(key, value string) {
-		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: kit.Lit(value)})
+	add := func(key string, value kit.Text) {
+		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: value})
 	}
 	if !isBroken(file.State) && !isAway(file.State) {
-		add("size", design.Bytes(ctx, file.Bytes))
+		add("size", design.LiveText(ctx, func() string { return design.Bytes(ctx, file.Bytes) }))
 	}
 	if !file.Added.IsZero() {
-		add("added", design.DayAlone(ctx, file.Added, design.Today(ctx)))
+		add("added", design.LiveText(ctx, func() string { return design.DayAlone(ctx, file.Added, design.Today(ctx)) }))
 	}
-	add("file", file.FileName)
+	add("file", kit.Lit(file.FileName))
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
 }

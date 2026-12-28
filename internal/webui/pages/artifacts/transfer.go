@@ -30,7 +30,7 @@ func upload(file design.PickedFile) artifacts.Upload {
 // others wait at the top with the same button.
 func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
-		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes/1_000_000)))),
+		h.P(ds.Prose, kit.Msg("web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes/1_000_000)).Node(ctx)),
 		design.PickFiles(ctx, f.adding("web.artifacts.new.drop")),
 		design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
 }

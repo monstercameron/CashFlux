@@ -42,7 +42,10 @@ func basisRecord(ctx context.Context, sections []design.Section, close func()) h
 func told(title string, text rx.Getter[string]) design.Section {
 	return design.Section{
 		Title: kit.Msg("web.planning." + title), When: func(t *rx.Track) bool { return text(t) != "" },
-		Body: func(context.Context) h.Node { return h.P(ds.Prose, h.Text(text)) },
+		Body: func(ctx context.Context) h.Node {
+			tongue := design.Tongue(ctx)
+			return h.P(ds.Prose, h.Text(func(t *rx.Track) string { tongue(t); return text(t) }))
+		},
 	}
 }
 

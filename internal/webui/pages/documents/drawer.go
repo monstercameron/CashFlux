@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -71,9 +70,9 @@ func (l *list) drawerTitle(key string) kit.Text {
 	case key == design.OpenNew, strings.HasPrefix(key, keyFile):
 		return kit.Fn(func(t *rx.Track) string {
 			if l.isSmart(t) {
-				return i18n.T(l.ctx, "web.documents.smart.title")
+				return kit.Msg("web.documents.smart.title").Getter(l.ctx)(t)
 			}
-			return i18n.T(l.ctx, "web.documents.new")
+			return kit.Msg("web.documents.new").Getter(l.ctx)(t)
 		})
 	case strings.HasPrefix(key, keySend):
 		return kit.Msg("web.documents.send")

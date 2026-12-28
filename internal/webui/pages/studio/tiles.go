@@ -309,14 +309,18 @@ func (p *page) starts(ctx context.Context, asked address) h.Node {
 				}})
 			}},
 			{Title: kit.Msg("web.studio.new.start"), Body: func(ctx context.Context) h.Node {
-				var rows []design.Row
-				for _, kind := range kinds {
-					rows = append(rows, design.Row{
-						ID: string(kind), Title: i18n.T(ctx, "web.studio.kind."+string(kind)), Href: leads(string(kind)),
-						Detail: i18n.T(ctx, "web.studio.kind."+string(kind)+".text"),
-					})
-				}
-				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.start"), Plain: true, Rows: rx.Const(rows)})
+				tongue := design.Tongue(ctx)
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.start"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+					tongue(t)
+					var rows []design.Row
+					for _, kind := range kinds {
+						rows = append(rows, design.Row{
+							ID: string(kind), Title: i18n.T(ctx, "web.studio.kind."+string(kind)), Href: leads(string(kind)),
+							Detail: i18n.T(ctx, "web.studio.kind."+string(kind)+".text"),
+						})
+					}
+					return rows
+				}})
 			}},
 			{Title: kit.Msg("web.studio.new.home"), Body: func(ctx context.Context) h.Node {
 				return h.P(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.studio.new.toHome"), Href: "/?open=tiles"}))

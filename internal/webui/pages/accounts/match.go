@@ -44,11 +44,14 @@ func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.No
 	open := p.follow(ctx)
 	check, _ := p.check(rx.Untracked(), start.AccountID)
 	m := &match{
-		page: p, id: start.AccountID, debt: check.Debt, do: design.NewCommand(ctx), step: rx.New(stepStatement),
+		page: p, id: start.AccountID, debt: check.Debt, do: design.NewCommand(ctx),
 		now: func(t *rx.Track) accounts.Reconciliation { return open(t).match },
-	}
-	if start.Resumed && start.Compared {
-		m.step.Set(stepTick)
+		step: design.Remembered(ctx, "step", func() *rx.Signal[int] {
+			if start.Resumed && start.Compared {
+				return rx.New(stepTick)
+			}
+			return rx.New(stepStatement)
+		}),
 	}
 	return design.Stepper(ctx, widgets.StepperOpts{
 		Common: kit.Common{ID: "match"}, Label: kit.Msg("web.accounts.match"), Value: m.step, NoActions: true, Compact: widgets.StepperCompactNarrow, Steps: []widgets.Step{

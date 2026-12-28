@@ -202,14 +202,15 @@ func howItWorks(ctx context.Context, more ...string) h.Node {
 
 // syncEnd has the two ways to stop: one keeps both copies, the other deletes the server's.
 func (p *page) syncEnd(ctx context.Context, now rx.Getter[settings.SyncStatus]) h.Node {
-	asked := rx.New(false)
+	asked, tongue := rx.New(false), design.Tongue(ctx)
 	household := func(t *rx.Track) string { return now(t).Household }
 	return h.Fragment(design.ConfirmName(ctx, design.ConfirmNameOpts{
 		Open: asked, Title: kit.Msg("web.settings.sync.delete.title"), Text: kit.Msg("web.settings.sync.delete.text"), Button: kit.Msg("web.settings.sync.delete.do"), Name: household,
 		Do: func() {
 			p.act(kit.Msg("web.settings.sync.delete.done"), func(ctx context.Context) error { return p.area.DeleteServerCopy(ctx, household(rx.Untracked())) }, nil)
 		},
-	}), design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.end"), Title: kit.Msg("web.settings.sync.end"), Rows: func(*rx.Track) []design.Row {
+	}), design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.end"), Title: kit.Msg("web.settings.sync.end"), Rows: func(t *rx.Track) []design.Row {
+		tongue(t)
 		return []design.Row{
 			{ID: "stop", Title: i18n.T(ctx, "web.settings.sync.stop"), Detail: i18n.T(ctx, "web.settings.sync.stop.text"), Actions: []widgets.Action{
 				button("stop-sync", "web.settings.sync.stop.do", func() { p.act(kit.Msg("web.settings.sync.stopped"), p.area.StopSync, nil) }),

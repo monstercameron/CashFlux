@@ -111,7 +111,7 @@ func factor(ctx context.Context, page rx.Getter[health.Page], kind health.Factor
 		}})
 	}
 	sections = append(sections, design.Section{Title: kit.Msg("web.health.part.rule"), Body: func(ctx context.Context) h.Node {
-		return notes(rx.Const([]string{i18n.T(ctx, "web.health."+string(kind)+".rule")}))
+		return rules(ctx, "web.health."+string(kind)+".rule")
 	}})
 	return design.Record(ctx, design.RecordOpts{
 		Answer:  func(t *rx.Track) []design.Sentence { return []design.Sentence{part.says(ctx, page(t))} },
@@ -151,8 +151,8 @@ func score(ctx context.Context, page rx.Getter[health.Page], close func()) h.Nod
 					return out
 				})
 			}},
-			{Title: kit.Msg("web.health.score.more"), Body: func(context.Context) h.Node {
-				return notes(rx.Const([]string{i18n.T(ctx, "web.health.score.over"), i18n.T(ctx, "web.health.score.past"), i18n.T(ctx, "web.health.score.private")}))
+			{Title: kit.Msg("web.health.score.more"), Body: func(ctx context.Context) h.Node {
+				return rules(ctx, "web.health.score.over", "web.health.score.past", "web.health.score.private")
 			}},
 		},
 	})

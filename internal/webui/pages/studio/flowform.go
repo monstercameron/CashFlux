@@ -44,9 +44,11 @@ func (p *page) flowStarts(ctx context.Context) h.Node {
 
 // flowOffers are the ready workflows, and one of one's own.
 func (p *page) flowOffers(ctx context.Context, now rx.Getter[workflows.Form]) h.Node {
+	tongue := design.Tongue(ctx)
 	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{
 		{Title: kit.Msg("web.studio.new.ready"), When: func(t *rx.Track) bool { return len(now(t).Ready) > 0 }, Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.ready"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				tongue(t)
 				ids := now(t).Ready
 				rows := make([]design.Row, len(ids))
 				for i, id := range ids {
@@ -57,10 +59,13 @@ func (p *page) flowOffers(ctx context.Context, now rx.Getter[workflows.Form]) h.
 			}})
 		}},
 		{Title: kit.Msg("web.studio.flow.start.own"), Body: func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.start.own"), Plain: true, Rows: rx.Const([]design.Row{
-				{ID: fromNothing, Title: i18n.T(ctx, "web.studio.flow.empty.start"), Detail: i18n.T(ctx, "web.studio.flow.empty.start.text"), Href: newFlow(fromNothing).href()},
-				{ID: "transfer", Title: i18n.T(ctx, "web.studio.flow.transfer"), Detail: i18n.T(ctx, "web.studio.flow.transfer.text"), Href: "/accounts?open=transfer"},
-			})})
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.start.own"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				tongue(t)
+				return []design.Row{
+					{ID: fromNothing, Title: i18n.T(ctx, "web.studio.flow.empty.start"), Detail: i18n.T(ctx, "web.studio.flow.empty.start.text"), Href: newFlow(fromNothing).href()},
+					{ID: "transfer", Title: i18n.T(ctx, "web.studio.flow.transfer"), Detail: i18n.T(ctx, "web.studio.flow.transfer.text"), Href: "/accounts?open=transfer"},
+				}
+			}})
 		}},
 	}})
 }

@@ -74,8 +74,7 @@ func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
 	for _, tile := range a.Off(t) {
 		off.Rows = append(off.Rows, Row{ID: tile.ID, Title: tile.Title, compact: true, Actions: []widgets.Action{{
 			ID: "add", Label: kit.Msg("web.board.add"), Variant: kit.Outline, OnClick: func() { a.Add(tile.ID) },
-			Attrs: []h.Item{kit.Msg("web.board.addTile", i18n.Str("tile", tile.Title)).Attr(ctx, "aria-label")},
-		}}})
+		}}, ActionLabels: []kit.Text{kit.Msg("web.board.addTile", i18n.Str("tile", tile.Title))}})
 	}
 	if len(off.Rows) == 0 {
 		return []Group{on}

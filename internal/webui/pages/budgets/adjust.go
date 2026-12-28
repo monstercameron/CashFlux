@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -52,7 +51,8 @@ func (p *plan) adjusting(ctx context.Context, open asked) h.Node {
 		Close:     p.close,
 		SaveLabel: kit.Msg("web.budgets.all.save"),
 		Saved:     kit.Msg("web.budgets.all.done"),
-		Fields:    a.fields, Says: a.says, SaysFirst: true, Save: a.save,
+		Fields:    func(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] { return a.fields(ctx, m) },
+		Says:      a.says, SaysFirst: true, Save: a.save,
 		Reload: func(context.Context) (adjustDraft, func(context.Context, adjustDraft) (kernel.Receipt, error), error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()
@@ -88,10 +88,10 @@ func (a *adjuster) opening(t *rx.Track) []design.Sentence {
 	return []design.Sentence{design.SayCount("web.budgets.all.nowMixed", count)}
 }
 
-func (a *adjuster) fields(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] {
+func (a *adjuster) fields(ctx context.Context, m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] {
 	how := options("all.", once, always)
 	for i := range how {
-		how[i].Label = kit.Msg("web.budgets.all."+how[i].Value, i18n.Str("month", design.Month(a.asked.day)))
+		how[i].Label = during(ctx, "web.budgets.all."+how[i].Value, a.asked.day)
 	}
 	return []widgets.FormField[adjustDraft]{
 		design.PercentInput(m, widgets.Field{Name: "percent", Label: kit.Msg("web.budgets.all.percent"), Help: kit.Msg("web.budgets.all.help"), Required: true},

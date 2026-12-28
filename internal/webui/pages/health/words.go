@@ -76,6 +76,15 @@ func lines(get rx.Getter[[]line]) h.Node {
 	})
 }
 
+// rules are texts that say the same whatever the figures are.
+func rules(ctx context.Context, keys ...string) h.Node {
+	var out []h.Item
+	for _, key := range keys {
+		out = append(out, h.P(ds.Muted, kit.Msg(key).Node(ctx)))
+	}
+	return h.Fragment(out...)
+}
+
 // notes are quiet sentences, each on a line of its own.
 func notes(get rx.Getter[[]string]) h.Node {
 	return h.Key(func(t *rx.Track) string { return strings.Join(get(t), "\n") }, func(_ context.Context, _ string) h.Node {
