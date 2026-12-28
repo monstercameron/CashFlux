@@ -265,7 +265,8 @@ type takenBack struct {
 }
 
 // back sorts what an Undo does to a loan. A payment that comes back to a month which never had a share is one
-// from before shares were booked, and gets none. A share that goes on its own is one that a person deletes again.
+// from before shares were booked, and gets none. A share that goes on its own is one that a person deletes again, and
+// one that comes back on its own goes when its payment is gone by then.
 func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 	out := takenBack{months: map[string]bool{}}
 	since, err := tx.Since()
@@ -288,7 +289,7 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 			if out.from == "" || month < out.from {
 				out.from = month
 			}
-			if share(row.ID) && !alone {
+			if _, paid := b.Anchor(month); share(row.ID) && (!alone || c.After != nil && !paid) {
 				shared[month], out.months[month] = true, true
 			}
 		}

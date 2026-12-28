@@ -134,7 +134,8 @@ func samePurchase(a, b *domain.Transaction) bool {
 // nothing else is to be done, nothing changes. The goals of f are not changed.
 //
 // sides are what both devices had. The goals of f can come from either, so a purchase whose part in them is
-// not whole gives everything back and is paid anew.
+// not whole gives everything back and is paid anew. A single side is what one device gave that did everything, so
+// there only such a purchase changes.
 func (f Funds) Mend(transactions []domain.Transaction, booked Booked, sides ...Side) (Spending, error) {
 	var again []*domain.Transaction
 	if len(sides) > 0 {
@@ -185,7 +186,7 @@ func (f Funds) Mend(transactions []domain.Transaction, booked Booked, sides ...S
 	}
 	for _, g := range f.Goals {
 		for _, e := range g.Spent {
-			if e.Pending || seen[e.TransactionID] {
+			if e.Pending || seen[e.TransactionID] || len(sides) == 1 {
 				continue
 			}
 			seen[e.TransactionID] = true

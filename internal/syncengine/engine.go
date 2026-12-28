@@ -1200,7 +1200,7 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	}
 	repaired = append(repaired, moneyBack...)
 	if changesTouchGoals(applied) || len(repaired) > 0 {
-		goalCh, err := repairGoals(&ds, sides...)
+		goalCh, err := repairGoals(&ds, goalSides(sides, did, theyDid)...)
 		if err != nil {
 			return nil, err
 		}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -19,6 +20,18 @@ func changesTouchGoals(changes []store.RecordChange) bool {
 	return slices.ContainsFunc(changes, func(c store.RecordChange) bool {
 		return c.Table == transactionTable || c.Table == kernel.TxnLinks.Table() || c.Table == kernel.Goals.Table()
 	})
+}
+
+// goalSides is what goals are compared with. When only one of the two sides did something that goals follow, all of
+// it is as that device left it, also where a goal could not give everything back because another one is gone.
+func goalSides(sides []store.Dataset, own, others []auditlog.Entry) []store.Dataset {
+	switch {
+	case len(sides) < 2 || matters(own) == matters(others):
+		return sides
+	case matters(own):
+		return sides[:1]
+	}
+	return sides[1:]
 }
 
 // goalDay is a moment on the day up to which goals of ds count what has fallen due: that of the latest change,

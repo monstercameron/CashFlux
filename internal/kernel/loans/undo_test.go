@@ -243,3 +243,17 @@ func TestAnUndoRightAfterAChangeKeepsOldInterest(t *testing.T) {
 	}
 	expect(t, f, "after the Undo", map[string]int64{may: -77_00})
 }
+
+// Somebody deletes the interest of a month and then its payment. The Undo in the
+// message of the first finds no payment that the interest belongs to. (The one in Activity brings both back.)
+func TestAnUndoBringsNoInterestBackWithoutAPayment(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("may", "car", on(5, 5), 620_00))
+	deleted := change(t, f, nil, may)
+	f.Clock.Set(time.Date(2026, 6, 20, 13, 0, 0, 0, time.UTC))
+	change(t, f, nil, "may", "may-out")
+	if _, err := f.Undo(t.Context(), deleted); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "after the Undo", map[string]int64{})
+}

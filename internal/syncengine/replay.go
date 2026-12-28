@@ -44,21 +44,19 @@ type again struct {
 	changes []store.RecordChange
 }
 
-// broughtBack returns the first month of which an Undo put a booked entry of a loan back, or nothing.
-func (a again) broughtBack() (first string, err error) {
+// broughtBack returns the months of which an Undo put a booked entry of a loan back.
+func (a again) broughtBack() (months []string, err error) {
 	for _, c := range a.changes {
 		if !a.undo || c.Table != transactionTable || !isLoanShare(c.ID) || c.After == nil {
 			continue
 		}
 		var row domain.Transaction
 		if err := json.Unmarshal(c.After, &row); err != nil {
-			return "", fmt.Errorf("syncengine: read a booked entry of the history: %w", err)
+			return nil, fmt.Errorf("syncengine: read a booked entry of the history: %w", err)
 		}
-		if month := repay.MonthOf(row.Date); first == "" || month < first {
-			first = month
-		}
+		months = append(months, repay.MonthOf(row.Date))
 	}
-	return first, nil
+	return months, nil
 }
 
 // redoing reads from the history what each of these commands did, which is given in any order. last is what the
@@ -254,15 +252,15 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		}
 	}
 	// What an Undo puts back is of then, and no reaction runs that knows it (loans.bookShares does for a real one).
-	first := ""
+	var months []string
 	for _, one := range commands {
-		if month, err := one.broughtBack(); err != nil {
+		back, err := one.broughtBack()
+		if err != nil {
 			return ds, err
-		} else if month != "" && (first == "" || month < first) {
-			first = month
 		}
+		months = append(months, back...)
 	}
-	return done, interestAnew(&done, host.at, first)
+	return done, interestAnew(&done, host.at, months)
 }
 
 // unlike returns what makes the accounts, payments and links of is those of want. What the app books next to a

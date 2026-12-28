@@ -192,16 +192,23 @@ func repairOneLoan(b *repay.Book, sides []loanSide, touched map[string]bool, com
 	return nil
 }
 
-// interestAnew works out the booked interest of every loan from a month on, or nothing without one.
-func interestAnew(ds *store.Dataset, now time.Time, from string) error {
-	if from == "" {
+// interestAnew works out the booked interest of every loan from the first of these months on. In the months
+// themselves it goes when nothing is paid there any more.
+func interestAnew(ds *store.Dataset, now time.Time, months []string) error {
+	if len(months) == 0 {
 		return nil
 	}
 	loans := installmentAccountSet(ds.Accounts)
 	for _, id := range slices.Sorted(maps.Keys(loans)) {
 		b := repay.NewBook(loans[id], ds.Transactions, now)
-		booked, err := b.Follow(repay.InterestPart, nil, repay.Scope{From: from})
-		for _, one := range booked {
+		var booked []repay.Booked
+		for _, month := range slices.Compact(slices.Sorted(slices.Values(months))) {
+			if _, paid := b.Anchor(month); !paid {
+				booked = append(booked, b.Release(repay.InterestPart, month)...)
+			}
+		}
+		followed, err := b.Follow(repay.InterestPart, nil, repay.Scope{From: slices.Min(months)})
+		for _, one := range append(booked, followed...) {
 			if err == nil {
 				_, err = saveLoanShare(ds, b, loans[id], repay.InterestPrefix, one)
 			}

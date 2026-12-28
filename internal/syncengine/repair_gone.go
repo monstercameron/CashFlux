@@ -644,7 +644,8 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 		stays[e.ID] = true
 	}
 	own, others := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
-	workedOut, sides, err := workOutAgain(mergedDS, localDS, serverDS, onlyIn(own, serverDS.AuditEntries), onlyIn(others, localDS.AuditEntries), func(id string) bool { return stays[id] })
+	own, others = onlyIn(own, serverDS.AuditEntries), onlyIn(others, localDS.AuditEntries)
+	workedOut, sides, err := workOutAgain(mergedDS, localDS, serverDS, own, others, func(id string) bool { return stays[id] })
 	if err != nil {
 		return nil, err
 	}
@@ -660,7 +661,7 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	goalRepairs, err := repairGoals(mergedDS, sides...)
+	goalRepairs, err := repairGoals(mergedDS, goalSides(sides, own, others)...)
 	if err != nil {
 		return nil, err
 	}
