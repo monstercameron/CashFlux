@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/duedate"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // number is a word that can be an amount.
@@ -108,6 +109,7 @@ func (l *line) numberAt(i int, word string) (number, bool) {
 		if rest, negative := strings.CutPrefix(plain, "-"); negative && !n.sum && n.way == Unsaid { // "$-5"
 			n.way, plain = Out, rest
 		}
+		plain = l.pointed(plain)
 		if !digits.MatchString(plain) || mark != "" && !l.isMoney(mark) {
 			return number{}, false
 		}
@@ -117,9 +119,20 @@ func (l *line) numberAt(i int, word string) (number, bool) {
 		n.text = plain
 	}
 	if n.sum {
-		n.text = text
+		n.text = l.pointed(text)
 	}
 	return n, true
+}
+
+// pointed writes a number with a point before its decimals when the person types a comma there.
+func (l *line) pointed(number string) string {
+	if !l.home.DecimalComma {
+		return number
+	}
+	if pointed, err := money.PointDecimals(number, 2); err == nil {
+		return pointed
+	}
+	return number
 }
 
 // isMoney reports whether what is written on a number is a currency, and not a unit such as kg.

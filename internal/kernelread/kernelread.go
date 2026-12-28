@@ -64,6 +64,21 @@ func DateStyle(r kernel.Reader, member string) (prefs.DateStyle, error) {
 // LanguageKey is the name the language of the app is stored under in SettingValues. Nothing is there for English.
 const LanguageKey = "cashflux:active-lang"
 
+func language(r kernel.Reader) (string, error) {
+	tag, _, err := kernel.Value(r, kernel.SettingValues, LanguageKey)
+	if err != nil {
+		return "", fmt.Errorf("read the language: %w", err)
+	}
+	return tag, nil
+}
+
+// DecimalComma reports whether people type a comma before the decimals of a number, as they do in Spanish.
+// Such a number goes through money.PointDecimals before it is read.
+func DecimalComma(r kernel.Reader) (bool, error) {
+	tag, err := language(r)
+	return strings.HasPrefix(tag, "es"), err
+}
+
 // TypedDays returns how member writes a day in one line of text: with Spanish words when the app is in Spanish, and so that 3/4 is the day that the app itself
 // would write that way. A style with the name of the month does not say it. English then puts the month
 // first, as it always has here. In another language nobody knows, and 3/4 is left for the person to say.
@@ -72,9 +87,9 @@ func TypedDays(r kernel.Reader, member string) (duedate.How, error) {
 	if err != nil {
 		return duedate.How{}, err
 	}
-	language, _, err := kernel.Value(r, kernel.SettingValues, LanguageKey)
+	language, err := language(r)
 	if err != nil {
-		return duedate.How{}, fmt.Errorf("read the language: %w", err)
+		return duedate.How{}, err
 	}
 	how := duedate.How{Spanish: strings.HasPrefix(language, "es")}
 	switch {

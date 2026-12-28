@@ -118,3 +118,43 @@ func FuzzReadAmount(f *testing.F) {
 		}
 	})
 }
+
+// In Spanish a comma can stand before the decimals. What only one amount can be is that amount, in both ways of
+// writing, and the rest is refused as in English.
+func TestReadAmountInSpanish(t *testing.T) {
+	SetLanguage("es")
+	t.Cleanup(func() { SetLanguage("en") })
+	for text, want := range map[string]int64{
+		"12,50": 1250, "12,5": 1250, "1234,56": 123456, "1.234,56": 123456, "$1.234,56": 123456, "\u221212,50": -1250, "12,50+3,20": 1570, "0,125 + 1": -1,
+		"1,234.56": 123456, "12.50": 1250, "1,234": 123400, "1,234,567": 123456700, "1.234": -1, "12.34,56": -1, "1,2,3": -1, "12,": -1,
+	} {
+		got, wrong := readAmount(text, "USD")
+		if want == -1 && !wrong.Zero() || wrong.Zero() && got == want {
+			continue
+		}
+		t.Errorf("%q: %d, %+v, want %d", text, got, wrong, want)
+	}
+	if got, wrong := readPercent("4,25 %"); !wrong.Zero() || got != 425 {
+		t.Errorf("a percentage: %d, %+v", got, wrong)
+	}
+	// A share has eight decimals, so 1,234 can be one and a bit or a thousand.
+	if _, wrong := readDecimal("1,234", 8); wrong.Zero() {
+		t.Error("1,234 shares were guessed at")
+	}
+	if got, wrong := readDecimal("1,25", 8); !wrong.Zero() || got != 125_000_000 {
+		t.Errorf("1,25 shares: %d, %+v", got, wrong)
+	}
+	// What a field writes it can read again.
+	for _, places := range []int{0, 2, 8} {
+		for _, value := range []int64{0, 5, 1234, 123400, 123_400_000_000, 123_456_789_012} {
+			if got, wrong := readDecimal(writeDecimal(value, places), places); !wrong.Zero() || got != value {
+				t.Errorf("%q with %d decimals is read as %d, %+v", writeDecimal(value, places), places, got, wrong)
+			}
+		}
+	}
+	for _, code := range []string{"USD", "JPY", "KWD"} {
+		if got, wrong := readAmount(writeAmount(1_234_000, code), code); !wrong.Zero() || got != 1_234_000 {
+			t.Errorf("%q is read as %d, %+v", writeAmount(1_234_000, code), got, wrong)
+		}
+	}
+}

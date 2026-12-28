@@ -57,6 +57,8 @@ type Household struct {
 	Shop func(name string) bool
 	// Days is how the person who types writes a day.
 	Days duedate.How
+	// DecimalComma says that this person types a comma before the decimals: "12,50" is 12.50.
+	DecimalComma bool
 }
 
 // Reading is what a line says. With a Doubt there is no Number, and what else is there is what was clear all

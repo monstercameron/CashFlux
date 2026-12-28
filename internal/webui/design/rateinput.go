@@ -65,13 +65,7 @@ func decimals(places int, suffix kit.Text) notation[int64] {
 			value, wrong := readDecimal(text, places)
 			return &value, wrong
 		},
-		write: func(value int64) string {
-			text := money.Group(money.FormatMinor(value, places))
-			if places > 0 {
-				text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
-			}
-			return text
-		},
+		write:  func(value int64) string { return writeDecimal(value, places) },
 		keypad: "decimal", suffix: suffix,
 	}
 }

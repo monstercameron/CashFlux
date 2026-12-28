@@ -60,6 +60,7 @@ type known struct {
 	weekStart time.Weekday
 	base      string
 	units     currency.Units
+	comma     bool // see kernelread.DecimalComma
 	// called says what in the household has these words as its name. Nil knows no names.
 	called func(words []string) things
 }
@@ -477,7 +478,13 @@ func (k known) parsePriceAt(words []string, requireMark bool) (money.Money, int,
 	if requireMark && mark == "" {
 		return money.Money{}, 0, false
 	}
-	minor, err := k.units.ReadTyped(words[0], k.base)
+	number := words[0]
+	if k.comma {
+		if pointed, err := money.PointDecimals(number, 2); err == nil {
+			number = pointed
+		}
+	}
+	minor, err := k.units.ReadTyped(number, k.base)
 	if err != nil {
 		return money.Money{}, 0, false
 	}

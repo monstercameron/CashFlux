@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // things are kinds of records that have a name.
@@ -209,8 +210,9 @@ func (b *books) called(members []domain.Member) func(words []string) things {
 
 // asked is what a question asks, read with the names of the household.
 func (b *books) asked(q Question) (asks, error) {
+	k := b.known()
 	if q.Means != nil {
-		if out := means(*q.Means, b.known()); out.topic != "" {
+		if out := means(*q.Means, k); out.topic != "" {
 			return out, nil
 		}
 	}
@@ -218,7 +220,9 @@ func (b *books) asked(q Question) (asks, error) {
 	if err != nil {
 		return asks{}, err
 	}
-	k := b.known()
+	if k.comma, err = kernelread.DecimalComma(b.r); err != nil {
+		return asks{}, err
+	}
 	k.called = b.called(members)
 	return understand(q.Text, k), nil
 }

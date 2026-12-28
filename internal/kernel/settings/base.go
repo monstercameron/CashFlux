@@ -92,7 +92,7 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 	worth := b.rate(move.code)
 	move.day = b.day(move.code)
 	if worth == nil {
-		typed, err := currency.ParseQuote(draft.Worth)
+		typed, err := b.quote(draft.Worth)
 		if err != nil {
 			return baseMove{}, invalid("worth", ProblemRate)
 		}

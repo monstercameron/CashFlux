@@ -320,3 +320,24 @@ func TestALineReadsTheDayAsTheAppWritesIt(t *testing.T) {
 		}
 	}
 }
+
+// In Spanish "12,50" is the amount that is booked and found. In English it stays refused, and finds nothing.
+func TestAnAmountWithACommaInSpanish(t *testing.T) {
+	for _, c := range []struct{ language, line, booked, search string }{
+		{"es", "12,50 Fresh Market", "checking -1250 USD", "12,50"},
+		{"es", "1.234,56 Fresh Market", "checking -123456 USD", "1234,56"},
+		{"es", "1,234 Fresh Market", "checking -123400 USD", "1,234"},
+		{"es", "1.234 Fresh Market", "problem.decimals 2 USD", ""},
+		{"en", "12,50 Fresh Market", "problem.commas", ""},
+	} {
+		f, api := travellers(t)
+		f.Store.Write(t, "settingskv", kernelread.LanguageKey, c.language)
+		_, err := api.AddLine(t.Context(), "new", c.line, false)
+		if got := outcome(t, f, err); got != c.booked {
+			t.Errorf("%+v: %s", c, got)
+		}
+		if c.search != "" {
+			same(t, c.search, rowIDs(page(t, api, transactions.View{Search: c.search})), []string{"new"})
+		}
+	}
+}

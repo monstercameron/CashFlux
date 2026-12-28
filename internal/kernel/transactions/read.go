@@ -64,10 +64,14 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, *
 	if err != nil {
 		return Draft{}, nil, err
 	}
+	comma, err := kernelread.DecimalComma(b.r)
+	if err != nil {
+		return Draft{}, nil, err
+	}
 	home := quickline.Household{Usual: b.account[places[""]].Currency, Codes: slices.DeleteFunc(slices.Collect(maps.Keys(places)), func(code string) bool { return code == "" }), Shop: func(name string) bool {
 		_, known := b.known(name, "")
 		return known
-	}, Days: days}
+	}, Days: days, DecimalComma: comma}
 	said := quickline.Read(line, b.now, asTyped, home)
 	draft := Draft{Day: b.today, ComesIn: said.Way == quickline.In, Payee: said.Payee}
 	if asTyped {

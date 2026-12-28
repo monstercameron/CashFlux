@@ -180,3 +180,17 @@ func TestReadSpanish(t *testing.T) {
 		}
 	}
 }
+
+// With a comma before the decimals "12,50" is an amount, and what is read as one without it stays the same.
+func TestReadDecimalComma(t *testing.T) {
+	home := known
+	home.DecimalComma = true
+	for line, want := range map[string]string{
+		"12,50 Cafe": "12.50 | Cafe", "€12,50 Cafe": "12.50EUR | Cafe", "1.234,56 Cafe": "1234.56 | Cafe", "Cafe 12,50.": "12.50. | Cafe", "12,50 + 3,20 Cafe": "12.50+3.20 | Cafe",
+		"12.50 Cafe": "12.50 | Cafe", "1,200 rent": "1,200 | Rent", "7 Eleven 12,50": "12.50 | 7 Eleven", "coffee 4,50, gas 3,80": "? amounts", "12,50 Cafe on 4.3.": "? dayOrAmount 4.3.",
+	} {
+		if got := said(Read(line, now, false, home)); got != want {
+			t.Errorf("%q\n got  %s\n want %s", line, got, want)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
@@ -42,6 +43,7 @@ type book struct {
 	base     string
 	rates    map[string]money.Rate // only those that say something
 	now      time.Time
+	comma    bool // see kernelread.DecimalComma
 }
 
 func openBook(r kernel.Reader, now time.Time) (book, error) {
@@ -49,7 +51,11 @@ func openBook(r kernel.Reader, now time.Time) (book, error) {
 	if err != nil {
 		return book{}, err
 	}
-	b := book{settings: stored, base: normalCode(stored.BaseCurrency), rates: make(map[string]money.Rate), now: now}
+	comma, err := kernelread.DecimalComma(r)
+	if err != nil {
+		return book{}, err
+	}
+	b := book{settings: stored, base: normalCode(stored.BaseCurrency), rates: make(map[string]money.Rate), now: now, comma: comma}
 	for code, rate := range stored.FXRates {
 		if rate.Sign() > 0 && normalCode(code) != b.base {
 			b.rates[normalCode(code)] = rate
@@ -212,6 +218,18 @@ func rank(r Rate) int {
 	return 1
 }
 
+// quote reads a rate as it was typed. "1,234" stays refused in every language.
+func (b book) quote(text string) (money.Rate, error) {
+	if b.comma {
+		pointed, err := money.PointDecimals(text, storedDigits)
+		if err != nil {
+			return money.Rate{}, err
+		}
+		text = pointed
+	}
+	return currency.ParseQuote(text)
+}
+
 // check reads a typed rate.
 func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string, money.Rate, error) {
 	var problems kernel.Problems
@@ -219,7 +237,7 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 	if !b.known(code, inUse) || code == b.base {
 		problems.Add("code", ProblemCurrency)
 	}
-	worth, err := currency.ParseQuote(draft.Worth)
+	worth, err := b.quote(draft.Worth)
 	if err != nil {
 		problems.Add("worth", ProblemRate)
 	}

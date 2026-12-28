@@ -18,8 +18,35 @@ import (
 // one: "1,234.5", "$1234.50", "−12" or a sum such as "12+8.50". What could mean two amounts is refused
 // with a reason, never guessed at.
 func readAmount(text, code string) (int64, kit.Text) {
+	text, err := typed(text, currency.Decimals(code))
+	if err != nil {
+		return 0, refused(err, currency.Decimals(code))
+	}
 	amount, err := currency.Shown().ReadTyped(text, code)
 	return amount, refused(err, currency.Decimals(code))
+}
+
+// typed writes what a person typed the way it is read. In Spanish people type a comma before the decimals,
+// and the keypad of a phone may have nothing else: "12,50" and "1.234,56" can mean only one amount there.
+// The field then shows it as the app writes it.
+func typed(text string, decimals int) (string, error) {
+	if Language() != "es" {
+		return text, nil
+	}
+	return money.PointDecimals(text, decimals)
+}
+
+// writeDecimal writes a number that can have places decimals as readDecimal reads it: without the zeros at
+// its end. "1,234" would be unclear in Spanish when it can have more than two, so it is written as 1234.
+func writeDecimal(value int64, places int) string {
+	text := money.FormatMinor(value, places)
+	if places <= 2 || Language() != "es" {
+		text = money.Group(text)
+	}
+	if places > 0 {
+		text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+	}
+	return text
 }
 
 func writeAmount(amount int64, code string) string {
@@ -27,8 +54,12 @@ func writeAmount(amount int64, code string) string {
 }
 
 // readDecimal reads a number with a point before its decimals and commas, if any, between
-// thousands. "1,5", "0,125" and "1.234,50" are refused: elsewhere the two signs trade places.
+// thousands. "1,5", "0,125" and "1.234,50" are refused, except in Spanish: elsewhere the two signs trade places.
 func readDecimal(text string, decimals int) (int64, kit.Text) {
+	text, err := typed(text, decimals)
+	if err != nil {
+		return 0, refused(err, decimals)
+	}
 	value, err := money.ReadTyped(text, decimals)
 	return value, refused(err, decimals)
 }
