@@ -25,3 +25,22 @@ func TestEditIsAQuietButtonInAList(t *testing.T) {
 		}
 	}
 }
+
+// One suggestion to move money is the main thing in the drawer. Of several none is.
+func TestSeveralMovesHaveNoMainButton(t *testing.T) {
+	cash := savings()
+	cash.ID, cash.Name = "cash", "Cash box"
+	looks := map[int]string{}
+	for _, count := range []int{1, 2} {
+		app, api := household(t, checking(), savings(), cash)
+		for _, from := range []string{"checking", "savings"}[:count] {
+			kerneltest.Seed(t, app.Fixture, kernel.SweepRules, domain.SweepRule{ID: from, SourceAccountID: from, DestAccountID: "cash", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true})
+		}
+		s := open(t, app, api, "/accounts?open=spare")
+		s.WaitFor("the suggestions", func() bool { return len(s.QueryAll(`[role="dialog"] [data-control="action-move"]`)) == count })
+		looks[count], _ = s.QueryAll(`[role="dialog"] [data-control="action-move"]`)[0].Attr("class")
+	}
+	if looks[1] == looks[2] {
+		t.Error("with two suggestions both have the look of the main button")
+	}
+}

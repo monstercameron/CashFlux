@@ -38,6 +38,9 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 			out := make([]design.Row, len(s.Suggestions))
 			for i, suggestion := range s.Suggestions {
 				out[i] = p.suggestion(ctx, suggestion, s.CanEdit)
+				if len(out) > 1 && s.CanEdit { // no one of them is the main one
+					out[i].Actions[0].Variant = kit.Outline
+				}
 			}
 			return out
 		}),
