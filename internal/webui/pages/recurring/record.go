@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -289,15 +288,4 @@ func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 		}
 	}
 	return design.Record(ctx, o)
-}
-
-// transferTo is the form that moves money to a debt, with an optional prefilled amount.
-func transferTo(debtID string, amount ...money.Money) string {
-	values := url.Values{design.OpenKey: {"transfer"}, "to": {debtID}}
-	if len(amount) > 0 {
-		if abs := amount[0].Abs(); abs.IsPositive() {
-			values.Set("amount", money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
-		}
-	}
-	return "/accounts?" + values.Encode()
 }

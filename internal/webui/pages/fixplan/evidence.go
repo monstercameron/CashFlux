@@ -114,10 +114,11 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 
 func debtRow(ctx context.Context, debt fixplan.Debt, canEdit bool) design.Row {
 	row := design.Row{ID: debt.AccountID, Title: debt.Name, Href: "/debt?open=" + escape(debt.AccountID), Total: &kernel.Total{Amount: debt.Owed}}
-	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: accounts("to", debt.AccountID) + "&open=transfer"}
+	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: design.MoveTo(debt.AccountID, money.Money{})}
 	actLabel := kit.Msg("web.fixplan.debts.pay.for", i18n.Str("account", debt.Name))
 	switch {
 	case debt.Overdrawn:
+		act.Href = design.MoveTo(debt.AccountID, debt.Owed)
 		row.Href, row.Facts = accounts("open", debt.AccountID), []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.overdrawn"), Tone: design.Bad}}
 	case debt.Rate == nil:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.noRate"), Tone: design.Watch}}

@@ -53,7 +53,7 @@ func TestThePlan(t *testing.T) {
 	for name, want := range map[string]string{
 		"Add rate for Travel Card":                  "/accounts?edit=travel",
 		"Add exchange rate for Loan in Switzerland": "/settings?view=currencies",
-		"Move money for Joint checking":             "/accounts?open=transfer&to=checking",
+		"Move money for Joint checking":             "/accounts?open=transfer&to=checking&amount=64.10",
 		"Sapphire Card":                             "/debt?open=sapphire",
 	} {
 		if href, _ := s.Find("link", name).Attr("href"); href != want {

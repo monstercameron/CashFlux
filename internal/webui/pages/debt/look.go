@@ -59,12 +59,7 @@ func decimal(m money.Money) string {
 
 // payHref is the form of Accounts that records a payment.
 func payHref(next debt.Next) string {
-	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {next.AccountID}, "amount": {decimal(next.ToPay())}}.Encode()
-}
-
-// moveHref is the same form for an account that needs money, with the amount left open.
-func moveHref(accountID string) string {
-	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {accountID}}.Encode()
+	return design.MoveTo(next.AccountID, next.ToPay())
 }
 
 // editHref is the form of Accounts with the rate and the minimum payment.

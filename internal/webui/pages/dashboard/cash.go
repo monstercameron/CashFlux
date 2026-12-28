@@ -197,7 +197,7 @@ func lateBillHref(s sheet) string {
 		return s.address("/recurring", "")
 	}
 	late := *s.Cash.OnlyLate
-	return payHref(s, late.ToDebt, late.RecordID, late.Due, late.Amount)
+	return design.ForMember(design.PayLate(design.LatePayment{BillID: late.RecordID, ToDebt: late.ToDebt, Day: late.Due, Amount: late.Amount}), s.member)
 }
 
 func sumRows(ctx context.Context, s sheet) []design.Row {

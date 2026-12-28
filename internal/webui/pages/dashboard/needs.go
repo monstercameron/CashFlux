@@ -4,8 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"net/url"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -13,10 +11,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -24,15 +20,19 @@ import (
 // it. read is where somebody who may not settle it can look. The id of the record follows both.
 type way struct{ label, settle, read string }
 
-const readTodo = "/todo?open="
+const (
+	readTodo = "/todo?open="
+	// byForm stands for a form with the amount filled in, whose address design has.
+	byForm = "form"
+)
 
 var ways = map[dashboard.NeedKind]way{
-	dashboard.NeedOverdrawn: {"web.dashboard.act.move", "/accounts?open=transfer&to=", "/accounts?open="},
-	dashboard.NeedShort:     {"web.dashboard.act.move", "/accounts?open=transfer&to=", "/accounts?open="},
-	dashboard.NeedOverLimit: {"web.dashboard.act.payDebt", "/accounts?open=transfer&to=", "/accounts?open="},
+	dashboard.NeedOverdrawn: {"web.dashboard.act.move", byForm, "/accounts?open="},
+	dashboard.NeedShort:     {"web.dashboard.act.move", byForm, "/accounts?open="},
+	dashboard.NeedOverLimit: {"web.dashboard.act.payDebt", byForm, "/accounts?open="},
 	dashboard.NeedOver:      {"web.dashboard.act.move", "/budgets?cover=", "/budgets?open="},
-	dashboard.NeedBillLate:  {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
-	dashboard.NeedBill:      {"web.dashboard.act.pay", "/recurring?pay=", "/recurring?open="},
+	dashboard.NeedBillLate:  {"web.dashboard.act.pay", byForm, "/recurring?open="},
+	dashboard.NeedBill:      {"web.dashboard.act.pay", byForm, "/recurring?open="},
 	dashboard.NeedIncome:    {"web.dashboard.act.review", "/recurring?open=check", "/recurring?open=check"},
 	dashboard.NeedNear:      {"web.dashboard.act.open", "/budgets?open=", "/budgets?open="},
 	dashboard.NeedTaskLate:  {read: readTodo},
@@ -60,39 +60,19 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 		if need.ToDebt {
 			label = "web.dashboard.act.payDebt"
 		}
-		return widgets.Action{ID: "settle", Label: kit.Msg(label), Href: payHref(s, need.ToDebt, need.RecordID, need.Day, need.Amount)}
+		return widgets.Action{ID: "settle", Label: kit.Msg(label), Href: design.ForMember(design.PayLate(paymentOf(need)), s.member)}
 	}
 	if need.Kind == dashboard.NeedOver && need.RecordID == budgets.EverydayID {
 		// No other budget has money for the everyday amount: it is looked at, or changed.
 		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.open"), Href: s.address(way.read, need.RecordID)}
 	}
 	if need.Kind == dashboard.NeedOverdrawn || need.Kind == dashboard.NeedShort || need.Kind == dashboard.NeedOverLimit {
-		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: transferHref(s, need.RecordID, need.Amount)}
+		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: design.ForMember(design.MoveTo(need.RecordID, need.Amount), s.member)}
 	}
 	if need.Kind == dashboard.NeedIncome {
 		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, "")} // All of it is there.
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
-}
-
-// payHref leads to where a bill is paid: a transfer to a debt, or the form for the payment of a day.
-func payHref(s sheet, toDebt bool, id string, due time.Time, amount money.Money) string {
-	if toDebt {
-		return transferHref(s, id, amount)
-	}
-	to := "/recurring?pay=" + url.QueryEscape(id)
-	if !due.IsZero() {
-		to += "&due=" + due.Format(isoDay)
-	}
-	return s.address(to, "")
-}
-
-func transferHref(s sheet, to string, amount money.Money) string {
-	href := s.address("/accounts?open=transfer&to=", to)
-	if abs := amount.Abs(); abs.IsPositive() {
-		href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
-	}
-	return href
 }
 
 func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) design.Attention {

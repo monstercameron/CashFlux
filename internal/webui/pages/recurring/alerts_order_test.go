@@ -61,7 +61,7 @@ func TestOverdrawnPayingAccountShownFirstWithMoveMoney(t *testing.T) {
 		t.Fatalf("overdrawn alert (pos %d) should come before late bill (pos %d)", overPos, latePos)
 	}
 	move := s.Find("link", "Move money")
-	if href, _ := move.Attr("href"); href != "/accounts?amount=1820.00&open=transfer&to=acct-checking" {
+	if href, _ := move.Attr("href"); href != "/accounts?open=transfer&to=acct-checking&amount=1820.00" {
 		t.Errorf("Move money href = %q", href)
 	}
 }

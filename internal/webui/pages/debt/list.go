@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -123,7 +124,11 @@ func (p *plan) outside(ctx context.Context, page debt.Page, r debt.Row) design.R
 	case debt.ExchangeMissing:
 		action.Href = ratesHref
 	case debt.Overdrawn:
-		action.Href = moveHref(r.AccountID)
+		var owed money.Money
+		if r.Owed != nil {
+			owed = *r.Owed
+		}
+		action.Href = design.MoveTo(r.AccountID, owed)
 	case debt.LeftOut, debt.Damaged:
 		fact.Tone, action.ID = design.Plain, ""
 	}

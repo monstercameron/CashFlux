@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
@@ -44,15 +43,20 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 	about, settles := url.QueryEscape(a.About.ID), url.QueryEscape(a.Action.ID)
 	word, href := "open", a.Link
 	may := p.kernel.Allows(kernel.EditRecords)
+	var amount money.Money
+	if a.Amount != nil {
+		amount = *a.Amount
+	}
 	switch a.Kind {
 	case notifications.BillDue:
 		switch {
 		case !may:
 			href = "/recurring?open=" + settles
-		case a.Action.ToDebt:
-			word, href = "move", transferTo(settles, a.Amount)
 		default:
-			word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
+			if word = "pay"; a.Action.ToDebt {
+				word = "move"
+			}
+			href = design.PayLate(design.LatePayment{BillID: a.Action.ID, ToDebt: a.Action.ToDebt, Day: a.Action.Day, Amount: amount})
 		}
 	case notifications.BalanceOld:
 		href = "/accounts?open=" + settles
@@ -62,16 +66,15 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 	case notifications.BalanceLow, notifications.Overdrawn:
 		href = "/accounts?open=" + about
 		if may {
-			var lacks *money.Money
-			if a.Amount != nil && a.Amount.IsNegative() {
-				lacks = a.Amount
+			if !amount.IsNegative() {
+				amount = money.Money{} // it is only low, and nobody knows what it needs
 			}
-			word, href = "move", transferTo(about, lacks)
+			word, href = "move", design.MoveTo(a.About.ID, amount)
 		}
 	case notifications.RunsShort, notifications.OverLimit:
 		href = "/accounts?open=" + about
 		if may {
-			word, href = "move", transferTo(about, a.Amount)
+			word, href = "move", design.MoveTo(a.About.ID, amount)
 		}
 	case notifications.BudgetOver, notifications.BudgetNear:
 		word, href = "budget", "/budgets?open="+about
@@ -101,16 +104,6 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		}
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg("web.notifications.do." + word), Variant: kit.Secondary, Href: href}, href != ""
-}
-
-// transferTo opens the form that moves money to an account, with the amount filled in when there is one.
-func transferTo(account string, amount *money.Money) string {
-	href := "/accounts?open=transfer&to=" + account
-	if amount != nil && !amount.IsZero() {
-		abs := amount.Abs()
-		href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
-	}
-	return href
 }
 
 func (p *page) doneButton(a notifications.Alert, then func()) (widgets.Action, bool) {

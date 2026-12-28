@@ -4,7 +4,6 @@ package goals
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -139,7 +139,7 @@ func owed(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 
 // payHref is the form of Accounts that records a payment to a debt.
 func payHref(accountID string) string {
-	return "/accounts?" + url.Values{design.OpenKey: {"transfer"}, "to": {accountID}}.Encode()
+	return design.MoveTo(accountID, money.Money{})
 }
 
 // wording picks the words for a goal that pays off a debt, or those for any other.

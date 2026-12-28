@@ -4,7 +4,6 @@ package loans
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -167,7 +166,7 @@ func payExtra(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		if l.Chosen == nil {
 			return ""
 		}
-		return "/accounts?" + url.Values{design.OpenKey: {"transfer"}, "to": {l.AccountID}, "amount": {addressAmount(l.Chosen.Extra)}}.Encode()
+		return design.MoveTo(l.AccountID, l.Chosen.Extra)
 	}
 	return h.Key(address, func(ctx context.Context, address string) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{func(ctx context.Context) h.Node {

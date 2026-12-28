@@ -220,7 +220,7 @@ func TestPayingMore(t *testing.T) {
 	s.WaitFor("the amount in the address", at(s, "account=car&extra=100.00&view=loans"))
 	says(t, s, "Interest by year, with $100 more a month", "$1,294.19", "$8,501.16 left at the end")
 	link := s.Find("link", "Pay extra")
-	if href, _ := link.Attr("href"); href != "/accounts?amount=100.00&open=transfer&to=car" {
+	if href, _ := link.Attr("href"); href != "/accounts?open=transfer&to=car&amount=100.00" {
 		t.Errorf("Pay extra leads to %q", href)
 	}
 

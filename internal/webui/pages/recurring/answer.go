@@ -122,13 +122,13 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 	case recurring.AccountOverdrawn:
 		out := design.Attention{ID: id, Tone: design.Bad, Text: design.Say("web.recurring.need.overdrawn", name, amount)}
 		if s.CanEdit {
-			out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
+			out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(need.ID, need.Amount.Amount)}
 		}
 		return out
 	}
 	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {
-		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
+		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: design.MoveTo(need.ID, need.Amount.Amount)}
 	}
 	return out
 }
