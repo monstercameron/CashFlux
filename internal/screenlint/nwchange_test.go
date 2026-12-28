@@ -266,7 +266,7 @@ func TestNoSurfaceProjectsRawBillOccurrences(t *testing.T) {
 	if !ok {
 		t.Fatal("bills/bills.go not found")
 	}
-	if !strings.Contains(bl, "out = DedupeObligations(out, recurring)") {
+	if !strings.Contains(bl, "return Sorted(DedupeObligations(out, recurring))") {
 		t.Error("UpcomingAll no longer routes through DedupeObligations — two merge rules " +
 			"with opposite survivors is what C340 was about")
 	}
