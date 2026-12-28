@@ -146,6 +146,9 @@ func TestANewPasswordWithoutAnAnswer(t *testing.T) {
 				w.mu.Lock()
 				w.slow = nil
 				w.mu.Unlock()
+				if c.silent == "renewing" { // until then nobody asks anew, because the answer can still come
+					time.Sleep(renewFor)
+				}
 				_, err := s.SetPassword(t.Context(), newPassword)
 				server := w.servers["https://one.example"]
 				if got := server.password("ana"); got != newPassword.New {
@@ -169,6 +172,45 @@ func TestANewPasswordWithoutAnAnswer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The server has replaced the credential, and only its answer is late. Whoever asked does not wait for it, and it
+// counts: the old credential would be refused by now, and this device signed out.
+func TestARenewalOutlivesWhoeverAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.signedIn(w.tabs[0], "one.example", ana)
+		w.now = w.now.Add(time.Hour)
+		w.slow = map[string]time.Duration{"renewed": 40 * time.Second}
+		waits, enough := context.WithTimeout(t.Context(), answerFor)
+		defer enough()
+		if _, err := w.tabs[0].Devices(waits); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("without an answer: %v", err)
+		}
+		time.Sleep(30 * time.Second)
+		if got, err := ask(t, w.tabs[0], "/x"); err != nil || got != "200 for ana" {
+			t.Errorf("after the late answer: %q, %v", got, err)
+		}
+		w.kinds(SignedIn)
+	})
+}
+
+// Signing out does not wait for a renewal without an answer longer than for the server to hear of it.
+func TestSigningOutEndsARenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		s := w.tabs[0]
+		w.signedIn(s, "one.example", ana)
+		w.now = w.now.Add(time.Hour)
+		w.slow = map[string]time.Duration{"renewing": time.Hour}
+		go func() { _, _ = s.Devices(t.Context()) }()
+		synctest.Wait()
+		began := time.Now()
+		if _, err := s.SignOut(t.Context()); err != nil || time.Since(began) != tellFor {
+			t.Errorf("after %s: %v", time.Since(began), err)
+		}
+		w.kinds(SignedOut)
+	})
 }
 
 // A person who leaves while a new password waits does not wait for it.

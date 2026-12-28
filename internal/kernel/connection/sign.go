@@ -198,6 +198,7 @@ func (s *service) SignOut(ctx context.Context) (Exit, error) {
 	if waits := s.giveUp(); waits != nil {
 		<-waits.over // it has the turn
 	}
+	s.endRenewal() // so has this
 
 	ctx = context.WithoutCancel(ctx) // half of it is worse than waiting
 	release, err := s.ports.Turn.Take(ctx)

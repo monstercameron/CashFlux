@@ -305,6 +305,14 @@ func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
 	if err := w.step(ctx, "renewing"); err != nil {
 		return Grant{}, err
 	}
+	grant, err := w.renew(rec)
+	if err == nil {
+		err = w.step(ctx, "renewed")
+	}
+	return grant, err
+}
+
+func (w *world) renew(rec Record) (Grant, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s, err := w.mineLocked(rec.Server, "renewing")

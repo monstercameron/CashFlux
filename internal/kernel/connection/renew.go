@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -27,35 +28,56 @@ func (s *service) Check(ctx context.Context) (State, error) {
 	return s.Now(), err
 }
 
-// beginRenew joins an in-flight renewal for the same (who, used) or registers
-// a new one. A nil call with nil error means another caller already renewed it.
-func (s *service) beginRenew(ctx context.Context, who Who, used Secret) (*renewal, error) {
+// renew gets a new short credential for who in the place of used, unless there is another one already. A server
+// that has renewed a sign-in soon refuses its old credential, so the renewal goes on when nobody waits any more:
+// stopping it could sign this device out. Only signing out ends it.
+func (s *service) renew(ctx context.Context, who Who, used Secret) error {
+	call, err := s.renewal(ctx, who, used)
+	if err != nil || call == nil {
+		return err
+	}
+	select {
+	case <-call.done:
+		return call.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// renewal returns the renewal of the same (who, used) that is on its way, or begins one, so that one tab never sends
+// a credential that the server replaces twice at once. No renewal and no error mean that used is not the present
+// credential any more.
+func (s *service) renewal(ctx context.Context, who Who, used Secret) (*renewal, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for s.inflight != nil {
 		call := s.inflight
-		same := call.who == who && call.used == used
+		if call.who == who && call.used == used {
+			return call, nil
+		}
 		s.mu.Unlock()
 		select {
 		case <-call.done:
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if same && ((!errors.Is(call.err, context.Canceled) && !errors.Is(call.err, context.DeadlineExceeded)) || ctx.Err() != nil) {
-			return nil, call.err
 		}
 		s.mu.Lock()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 	}
 	if s.who() != who {
-		s.mu.Unlock()
 		return nil, ErrChanged
 	}
 	if s.short != used {
-		s.mu.Unlock()
 		return nil, nil
 	}
-	call := &renewal{who: who, used: used, done: make(chan struct{})}
+	work, stop := context.WithTimeout(context.WithoutCancel(ctx), renewFor)
+	call := &renewal{who: who, used: used, done: make(chan struct{}), stop: stop}
 	s.inflight = call
-	s.mu.Unlock()
+	go func() {
+		defer stop()
+		s.finishRenew(call, s.renewNow(work, who, used))
+	}()
 	return call, nil
 }
 
@@ -67,16 +89,21 @@ func (s *service) finishRenew(call *renewal, err error) {
 	s.mu.Unlock()
 }
 
-// renew gets a new short credential for who in the place of used, unless there is another one already.
-// Within one tab, concurrent renewals for the same (who, used) wait for the first one's result so a
-// rotating refresh token is never sent twice at once.
-func (s *service) renew(ctx context.Context, who Who, used Secret) (err error) {
-	call, err := s.beginRenew(ctx, who, used)
-	if err != nil || call == nil {
-		return err
+// endRenewal returns when no renewal is on its way. One that takes longer than tellFor is stopped.
+func (s *service) endRenewal() {
+	s.mu.Lock()
+	call := s.inflight
+	s.mu.Unlock()
+	if call == nil {
+		return
 	}
-	defer func() { s.finishRenew(call, err) }()
+	enough := time.AfterFunc(tellFor, call.stop)
+	defer enough.Stop()
+	<-call.done
+}
 
+// renewNow does what renew promises.
+func (s *service) renewNow(ctx context.Context, who Who, used Secret) error {
 	if s.ports.Turn != nil {
 		release, takeErr := s.ports.Turn.Take(ctx)
 		if takeErr != nil {

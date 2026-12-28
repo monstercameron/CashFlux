@@ -18,6 +18,9 @@ import (
 const (
 	// early is how long before its end a short credential is renewed.
 	early = 3 * time.Minute
+	// renewFor is how long a renewal can go on. It is much longer than anybody waits, because the server may have
+	// replaced the credential already, and short enough that a lost question is soon asked again.
+	renewFor = time.Minute
 	// tellFor is how long signing out waits for the server.
 	tellFor = 15 * time.Second
 	// lookFor is how long an address has to say what server is there.
@@ -45,6 +48,7 @@ type renewal struct {
 	who  Who
 	used Secret
 	done chan struct{}
+	stop context.CancelFunc
 	err  error
 }
 
