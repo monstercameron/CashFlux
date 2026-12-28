@@ -45,7 +45,9 @@ func TestOpeningOnTwoDevicesDoesNotConflict(t *testing.T) {
 					t.Fatal(err)
 				}
 				a.signInAndStart(ctx, srv, "open"+tc.name, true, "")
-				b := bootR2Device(t, ctx, srv, "open-b", r2BootOpts{setPasscode: true})
+				// Visits and alerts are stamped in whole seconds, and the second device opens the app later.
+				later := func() time.Time { return testNow().Add(2 * time.Second) }
+				b := bootR2Device(t, ctx, srv, "open-b", r2BootOpts{setPasscode: true, now: later})
 				b.signInAndStart(ctx, srv, "open"+tc.name, false, r2ServerWorkspaceID(t, ctx, a))
 
 				syncAndExpectDone := func(when string, d *r2Device) {
@@ -84,7 +86,6 @@ func TestOpeningOnTwoDevicesDoesNotConflict(t *testing.T) {
 					}
 				}
 				open(a)
-				time.Sleep(1100 * time.Millisecond) // visits and alerts are timestamped in seconds
 				open(b)
 
 				syncAndExpectDone("opened-1", a)

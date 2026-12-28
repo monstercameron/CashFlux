@@ -42,10 +42,11 @@ const (
 	r2Passcode = "amber river 9"
 )
 
-// r2WithTimeout runs fn with a hard wall-clock deadline so any lock-up fails the test
-// instead of hanging the CI runner.
-func r2WithTimeout(t *testing.T, limit time.Duration, fn func(ctx context.Context)) {
+// r2WithTimeout fails a test that is locked up, instead of letting it hang. usual is how long fn takes at most when nothing
+// else runs. The limit is far above that: on a busy computer a test is slow, and that is no fault of the app.
+func r2WithTimeout(t *testing.T, usual time.Duration, fn func(ctx context.Context)) {
 	t.Helper()
+	limit := max(4*usual, 3*time.Minute)
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	done := make(chan struct{})
