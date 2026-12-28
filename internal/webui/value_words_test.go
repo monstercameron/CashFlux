@@ -28,7 +28,7 @@ import (
 // value, or the kernel never answers with it at that place. A * stands for any part.
 var neverAsked = map[string][]string{
 	"the page says something else for it": {
-		"web.accounts.all", "web.activity.state.possible", "web.activity.state.undone", "web.activity.blocked.unavailable", "web.activity.blocked.unavailable.unnamed", "web.activity.blocked.rule.unnamed",
+		"web.activity.state.possible", "web.activity.state.undone", "web.activity.blocked.unavailable", "web.activity.blocked.unavailable.unnamed", "web.activity.blocked.rule.unnamed",
 		"web.artifacts.is.here", "web.budgets.every.monthly", "web.budgets.picture.current", "web.debt.act.chosen", "web.debt.act.damaged", "web.debt.act.leftOut", "web.debt.act.mortgage",
 		"web.debt.answer.minimums", "web.debt.answer.needsDetails", "web.debt.answer.needsMinimum", "web.debt.answer.needsRate", "web.debt.answer.nonePlanned", "web.documents.read.sums",
 		"web.goals.row.money", "web.goals.row.once", "web.goals.row.open", "web.goals.open.money", "web.goals.open.once", "web.investments.answer.noHoldings", "web.investments.answer.noRates", "web.investments.answer.noneCounted", "web.reports.know.dearest", "web.reports.know.event",
