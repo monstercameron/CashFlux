@@ -75,6 +75,9 @@ func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Ins
 	if len(f.Each) > 0 {
 		return row // what is below it has the buttons
 	}
+	if !v.CanEdit {
+		f = toLookAt(f)
+	}
 	if fix, known := fixes[f.Fix]; known {
 		row.Actions = append(row.Actions, widgets.Action{ID: "fix", Label: kit.Msg(fix.label), Variant: kit.Outline, Href: fixHref(f)})
 		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.assistant.look.action.for", i18n.Str("action", i18n.T(ctx, fix.label)), i18n.Str("finding", row.Title)))

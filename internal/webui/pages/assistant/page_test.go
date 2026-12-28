@@ -440,6 +440,19 @@ func TestInsights(t *testing.T) {
 	s.WaitFor("one of three", has(s, "The balance of Cash at home was last confirmed Oct 11."))
 }
 
+func TestInsightsOfferNoChangeToSomebodyWhoMayOnlyLook(t *testing.T) {
+	s := open(t, &watched{API: page.Example(), month: func(v *assistant.Insights) { v.CanEdit = false }}, "/assistant?view=insights")
+	s.WaitFor("the bill", has(s, "See the bill"))
+	if links := s.QueryAll(`a[href="/recurring?open=rent"]`); len(links) != 1 {
+		t.Errorf("%d links to the rent, want 1", len(links))
+	}
+	for _, change := range []string{"Mark as paid", "Confirm balance", "Choose categories"} {
+		if has(s, change)() {
+			t.Errorf("%q is offered", change)
+		}
+	}
+}
+
 // The picture has the categories that have a usual amount, and choosing one leads to its payments.
 func TestThisMonthAndTheUsual(t *testing.T) {
 	api := &watched{API: page.Example(), month: func(v *assistant.Insights) {

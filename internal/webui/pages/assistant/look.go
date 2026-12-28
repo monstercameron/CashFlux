@@ -99,6 +99,18 @@ var fixes = map[assistant.Fix]struct{ label, path, word string }{
 	assistant.FixSort:    {"web.assistant.look.sort", "/transactions", "category"},
 }
 
+// toLookAt returns a finding for somebody who may only look: a bill to pay is a bill to see, and what else
+// only a change settles has no button.
+func toLookAt(f assistant.Finding) assistant.Finding {
+	switch f.Fix {
+	case assistant.FixPay:
+		f.Fix = assistant.FixBill
+	case assistant.FixConfirm, assistant.FixSort:
+		f.Fix = assistant.FixNothing
+	}
+	return f
+}
+
 // fixHref leads to where a finding is settled, or nowhere.
 func fixHref(f assistant.Finding) string {
 	fix, known := fixes[f.Fix]
