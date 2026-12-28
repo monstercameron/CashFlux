@@ -346,7 +346,7 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 	}
 	var codes []string
 	for _, bill := range p.unratedBills {
-		if !bill.Active() || !bill.Amount.IsNegative() || !v.Covers[bill.CategoryID] || txnclassify.PaysArchived(bill, p.figures.Accounts) {
+		if !bill.Active() || !budgeting.CountsBill(v.Budget, bill, p.figures.Accounts, v.Covers) || txnclassify.PaysArchived(bill, p.figures.Accounts) {
 			continue
 		}
 		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)

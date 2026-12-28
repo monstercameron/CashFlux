@@ -2,6 +2,7 @@
 package budgetview
 
 import (
+	"cmp"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetplan"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -10,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -70,21 +72,55 @@ type AnnualProjection struct {
 	Err       error
 }
 
-// ProjectAnnual maps recurring bills and goals onto rows and unique column totals.
-func ProjectAnnual(grid budgeting.AnnualGrid, covers map[string]map[string]bool, recurrings []domain.Recurring, goals []goalplan.Goal, now time.Time, rates currency.Rates) AnnualProjection {
+// ProjectAnnual maps recurring bills and goals onto rows and unique column totals. budgets are those of the grid. A
+// budget of one person counts only bills and goals that are theirs, see budgeting.CountsBill, and the totals count
+// what at least one of the budgets counts.
+func ProjectAnnual(grid budgeting.AnnualGrid, budgets []domain.Budget, accounts []domain.Account, covers map[string]map[string]bool, recurrings []domain.Recurring, goals []goalplan.Goal, now time.Time, rates currency.Rates) AnnualProjection {
 	out := AnnualProjection{FromMonth: FutureMonth(grid, now)}
-	var all, spending []string
+	out.PerBudget = make(map[string]budgetplan.MonthAmounts, len(budgets))
+	project := func(count budgetplan.Counting) budgetplan.Projection {
+		return budgetplan.Project(recurrings, goals, count, grid.Year, out.FromMonth, grid.Currency, rates, now)
+	}
+	summed := map[string]bool{}
 	for _, r := range grid.Rows {
-		all = append(all, r.BudgetID)
-		if !r.Saving && r.Error == nil {
-			spending = append(spending, r.BudgetID)
+		summed[r.BudgetID] = !r.Saving && r.Error == nil
+	}
+	var spending []domain.Budget
+	var ids []string
+	byPerson := map[string]budgetplan.Projection{} // the empty one is that of all shared budgets
+	for _, b := range budgets {
+		whose := ""
+		if b.Scope == domain.ScopeIndividual {
+			whose = "of " + b.OwnerID
+		}
+		projection, known := byPerson[whose]
+		if !known {
+			projection = project(budgetplan.Counting{
+				Bill: func(bill domain.Recurring) bool { return budgeting.OwnsBill(b, bill, accounts) },
+				Goal: func(goal domain.Goal) bool { return budgeting.OwnsGoal(b, goal) },
+			})
+			byPerson[whose] = projection
+		}
+		// What is not known is in neither, so the sum is that of the rows also then.
+		row, err := projection.PerBudget([]string{b.ID}, covers)
+		if out.Err = cmp.Or(out.Err, err); row == nil {
+			return AnnualProjection{FromMonth: out.FromMonth, Err: err}
+		}
+		out.PerBudget[b.ID] = row[b.ID]
+		if summed[b.ID] {
+			spending, ids = append(spending, b), append(ids, b.ID)
 		}
 	}
-	projection := budgetplan.Project(recurrings, goals, grid.Year, out.FromMonth, grid.Currency, rates, now)
-	// What is not known is in neither, so the sum is that of the rows also then.
-	if out.PerBudget, out.Err = projection.PerBudget(all, covers); out.PerBudget != nil {
-		out.Totals, out.Err = projection.TotalUnique(spending, covers)
+	together := budgetplan.Counting{
+		Bill: func(bill domain.Recurring) bool {
+			return slices.ContainsFunc(spending, func(b domain.Budget) bool { return budgeting.CountsBill(b, bill, accounts, covers[b.ID]) })
+		},
+		Goal: func(goal domain.Goal) bool {
+			return slices.ContainsFunc(spending, func(b domain.Budget) bool { return covers[b.ID][goal.CategoryID] && budgeting.OwnsGoal(b, goal) })
+		},
 	}
+	totals, err := project(together).TotalUnique(ids, covers)
+	out.Totals, out.Err = totals, cmp.Or(out.Err, err)
 	return out
 }
 

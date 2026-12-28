@@ -89,7 +89,7 @@ func TestApplySmoothingOffsetUsesBudgetDirection(t *testing.T) {
 }
 func checkedSmoothingLandingItems(t *testing.T, budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time) (int64, []CommittedItem) {
 	t.Helper()
-	offset, items, err := SmoothingLandingItemsWithRates(budget, recurrings, posted, start, end, currency.Rates{Base: budget.Limit.Currency})
+	offset, items, err := SmoothingLandingItemsWithRates(budget, recurrings, posted, nil, start, end, currency.Rates{Base: budget.Limit.Currency})
 	if err != nil {
 		t.Fatalf("SmoothingLandingItemsWithRates: %v", err)
 	}

@@ -127,7 +127,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		}
 		smoothingBudget := b
 		smoothingBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], win.ActiveStart, end, in.Rates)
+		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], in.Accounts, win.ActiveStart, end, in.Rates)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}
@@ -147,7 +147,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			}
 			// What was put aside for later bills has left the budget as well: the period in which such a bill is
 			// paid does not count it as spent.
-			later, err := SetAsideForLater(commitBudget, in.Recurring, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			later, err := SetAsideForLater(commitBudget, in.Recurring, in.Accounts, win.ActiveStart, end, b.Limit.Currency, in.Rates)
 			if err == nil {
 				paidByTransfer, err = paidByTransfer.Add(later)
 			}

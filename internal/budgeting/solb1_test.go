@@ -286,7 +286,7 @@ func TestSOLB1SmoothingUsesCheckedFXAmounts(t *testing.T) {
 			if tc.rate > 0 {
 				rates.Rates = currency.Quotes(map[string]float64{"EUR": tc.rate})
 			}
-			got, items, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{txn}, mustDate("2026-06-01"), mustDate("2026-07-01"), rates)
+			got, items, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{txn}, nil, mustDate("2026-06-01"), mustDate("2026-07-01"), rates)
 			if (err != nil) != tc.fail || got != tc.want {
 				t.Fatalf("offset=%d items=%v err=%v", got, items, err)
 			}

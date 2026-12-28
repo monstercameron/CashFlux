@@ -70,5 +70,5 @@ func projectedOn(t *testing.T, recs []domain.Recurring, goals []domain.Goal, yea
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Project(recs, worked, year, fromMonth, "USD", rates, today)
+	return Project(recs, worked, Counting{}, year, fromMonth, "USD", rates, today)
 }

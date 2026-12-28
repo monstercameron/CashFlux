@@ -22,7 +22,7 @@ func TestAnnualBuildAndProjection(t *testing.T) {
 		t.Fatal(build)
 	}
 	rec := domain.Recurring{ID: "r", CategoryID: "c", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 11, 1)}
-	projection := ProjectAnnual(build.Grid, build.Covers, []domain.Recurring{rec}, nil, now, usd())
+	projection := ProjectAnnual(build.Grid, []domain.Budget{b}, nil, build.Covers, []domain.Recurring{rec}, nil, now, usd())
 	if projection.Err != nil || projection.FromMonth != 10 || projection.PerBudget["b"][10] != 100 || projection.Totals[10] != 100 || projection.Totals[9] != 0 {
 		t.Fatal(projection)
 	}
@@ -30,14 +30,15 @@ func TestAnnualBuildAndProjection(t *testing.T) {
 	grid := build.Grid
 	copyRow := grid.Rows[0]
 	copyRow.BudgetID = "other"
+	both := []domain.Budget{b, budget("other", 1200)}
 	grid.Rows = append(grid.Rows, copyRow)
 	covers := map[string]map[string]bool{"b": {"c": true}, "other": {"c": true}}
-	projection = ProjectAnnual(grid, covers, []domain.Recurring{rec}, nil, now, usd())
+	projection = ProjectAnnual(grid, both, nil, covers, []domain.Recurring{rec}, nil, now, usd())
 	if projection.Err != nil || projection.Totals[10] != 100 || projection.PerBudget["other"][10] != 100 {
 		t.Fatal(projection)
 	}
 	rec.Amount = money.New(math.MinInt64, "USD")
-	if got := ProjectAnnual(grid, covers, []domain.Recurring{rec}, nil, now, usd()); got.Err == nil {
+	if got := ProjectAnnual(grid, both, nil, covers, []domain.Recurring{rec}, nil, now, usd()); got.Err == nil {
 		t.Fatal("projection overflow")
 	}
 	for _, year := range []int{2025, 2026, 2027} {
@@ -211,15 +212,16 @@ func TestAnnualMixedCurrenciesAndFailures(t *testing.T) {
 	}
 	grid := budgeting.AnnualGrid{Year: 2027, CurrentMonth: -1, Currency: "USD", Rows: []budgeting.AnnualGridRow{{BudgetID: "a"}, {BudgetID: "b"}}}
 	covers := map[string]map[string]bool{"a": {"a": true}, "b": {"b": true}}
+	both := []domain.Budget{{ID: "a", CategoryID: "a"}, {ID: "b", CategoryID: "b"}}
 	recs := []domain.Recurring{}
 	for _, id := range []string{"a", "b"} {
 		recs = append(recs, domain.Recurring{ID: id, CategoryID: id, Amount: money.New(-math.MaxInt64/2-1, "USD"), Cadence: domain.CadenceYearly, NextDue: day(2027, 1, 1)})
 	}
-	if got := ProjectAnnual(grid, covers, recs, nil, now, usd()); !errors.Is(got.Err, money.ErrOverflow) {
+	if got := ProjectAnnual(grid, both, nil, covers, recs, nil, now, usd()); !errors.Is(got.Err, money.ErrOverflow) {
 		t.Fatal(got)
 	}
 	recs[0].Amount = money.New(-100, "EUR")
-	if got := ProjectAnnual(grid, covers, recs[:1], nil, now, usd()); got.Err != nil || got.Totals[0] != 0 {
+	if got := ProjectAnnual(grid, both, nil, covers, recs[:1], nil, now, usd()); got.Err != nil || got.Totals[0] != 0 {
 		t.Fatal(got)
 	}
 }

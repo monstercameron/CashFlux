@@ -52,7 +52,7 @@ func AlsoGone(budget domain.Budget, recurrings []domain.Recurring, posted []doma
 	if err != nil {
 		return money.Money{}, err
 	}
-	return throughSpread(gone, budget, recurrings, posted, start, end, now, rates)
+	return counterOf(budget, accounts).throughSpread(gone, recurrings, posted, start, end, now, rates)
 }
 
 // AlsoGoneTogether is AlsoGone for several spending budgets looked at as one, as in CommittedTogether. counted are
@@ -63,8 +63,8 @@ func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, po
 		return money.Money{}, err
 	}
 	gone := bills.PaidByTransfer
-	for _, part := range asOneFrom(budgets, recurrings, start, end) {
-		if gone, err = throughSpread(gone, part.budget, recurrings, counted, part.first, end, now, rates); err != nil {
+	for _, part := range asOneFrom(budgets, recurrings, accounts, start, end) {
+		if gone, err = part.throughSpread(gone, recurrings, counted, part.first, end, now, rates); err != nil {
 			return money.Money{}, err
 		}
 	}
@@ -73,18 +73,18 @@ func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, po
 
 // throughSpread adds to an amount what days that are over put aside for bills that are spread over months, and
 // takes off what the budget counted of such bills in them.
-func throughSpread(gone money.Money, budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end, now time.Time, rates currency.Rates) (money.Money, error) {
+func (one billCounter) throughSpread(gone money.Money, recurrings []domain.Recurring, posted []domain.Transaction, start, end, now time.Time, rates currency.Rates) (money.Money, error) {
 	if now.IsZero() || !now.Before(end) {
-		later, err := SetAsideForLater(budget, recurrings, start, end, gone.Currency, rates)
+		later, err := one.setAsideForLater(recurrings, start, end, gone.Currency, rates)
 		if err == nil {
 			gone, err = gone.Add(later)
 		}
 		if err != nil {
-			return money.Money{}, fmt.Errorf("budget %q set-aside: %w", budget.ID, err)
+			return money.Money{}, fmt.Errorf("budget %q set-aside: %w", one.budget.ID, err)
 		}
 	}
-	budget.Limit = money.Zero(gone.Currency) // the bills are added up in the currency of the limit
-	landed, _, err := SmoothingLandingItemsWithRates(budget, recurrings, posted, start, end, rates)
+	one.budget.Limit = money.Zero(gone.Currency) // the bills are added up in the currency of the limit
+	landed, _, err := one.landing(recurrings, posted, start, end, rates)
 	if err != nil {
 		return money.Money{}, err
 	}

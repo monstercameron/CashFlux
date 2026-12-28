@@ -221,8 +221,10 @@ func TestSOLB2CompositionEqualsSpent(t *testing.T) {
 	}
 }
 
+var alices = []domain.Account{{ID: "alices", OwnerID: "alice", Scope: domain.ScopeIndividual}}
+
 func TestSOLB2SmoothingContributionScope(t *testing.T) {
-	for _, mode := range []string{"excluded", "owner", "tag", "overflow"} {
+	for _, mode := range []string{"counted", "excluded", "owner", "tag", "overflow"} {
 		t.Run(mode, func(t *testing.T) {
 			b := cmtBudget(domain.PeriodMonthly, 10000)
 			b.Scope = domain.ScopeIndividual
@@ -230,22 +232,22 @@ func TestSOLB2SmoothingContributionScope(t *testing.T) {
 			tx := cmtTxn(-60000, mustDate("2026-06-15"))
 			tx.MemberID = "alice"
 			r := cmtRec("bill", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)
-			r.SmoothIntoBudgets = true
-			want := int64(0)
+			r.AccountID = "alices"
+			want := int64(60000)
 			switch mode {
 			case "excluded":
-				tx.ExcludeFromReports = true
+				tx.ExcludeFromReports, want = true, 0
 			case "owner":
-				tx.MemberID = "bob"
+				tx.MemberID, want = "bob", 0
 			case "tag":
 				b.CategoryID = "other"
 				b.TrackedTags = []string{"trip"}
 				tx.Tags = []string{"trip"}
-				want = 60000
+				want = 0 // The budget puts nothing aside for a bill in another category, so all of it is spent.
 			case "overflow":
 				tx.Amount = usd(math.MinInt64)
 			}
-			got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
+			got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, alices, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
 			if mode == "overflow" {
 				if err == nil {
 					t.Fatal("overflow hidden")
@@ -306,6 +308,7 @@ func TestSOLB2SmoothingOffsetsActualScopedContribution(t *testing.T) {
 	b.Scope = domain.ScopeIndividual
 	b.OwnerID = "alice"
 	r := cmtRec("bill", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)
+	r.AccountID = "alices"
 	for _, split := range []bool{false, true} {
 		tx := cmtTxn(-59999, mustDate("2026-06-15"))
 		tx.MemberID = "alice"
@@ -315,7 +318,7 @@ func TestSOLB2SmoothingOffsetsActualScopedContribution(t *testing.T) {
 			tx.Splits = []domain.CategorySplit{{CategoryID: "cat1", MemberID: "alice", Amount: usd(-20000)}, {CategoryID: "cat1", MemberID: "bob", Amount: usd(-40000)}}
 			want = 20000
 		}
-		got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
+		got, _, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{tx}, alices, mustDate("2026-06-01"), mustDate("2026-07-01"), currency.Rates{Base: "USD"})
 		if err != nil || got != want {
 			t.Errorf("split=%v offset=%d err=%v want=%d", split, got, err, want)
 		}

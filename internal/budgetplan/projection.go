@@ -50,31 +50,39 @@ const projectionSteps = 2000
 // A goal adds what it still has to find itself in a month, see goalplan.Ahead: never what a bill brings that
 // is projected already. It is keyed by its CategoryID when set, otherwise by each of its BudgetIDs. One
 // whose amounts are not known adds nothing and sets Error, so nobody shows a false zero.
-func Project(recs []domain.Recurring, gs []goalplan.Goal, year, fromMonth int, base string, rates currency.Rates, today time.Time) Projection {
-	p, projected := projectBills(recs, year, max(fromMonth, 0), base, rates)
+//
+// recs and gs are all of the household's, because a goal can wait for another one or for a bill. count says which of
+// them are added up.
+func Project(recs []domain.Recurring, gs []goalplan.Goal, count Counting, year, fromMonth int, base string, rates currency.Rates, today time.Time) Projection {
+	p, projected := projectBills(recs, count, year, max(fromMonth, 0), base, rates)
 	if p.FromMonth < 12 {
-		p.addGoals(gs, projected, base, rates, today)
+		p.addGoals(gs, count, projected, base, rates, today)
 	}
 	return p
 }
 
-// addSpread adds what each month of a year from fromMonth on puts aside for a bill that is spread over months.
-func addSpread(to *MonthAmounts, amount money.Money, cadence domain.RecurringCadence, year, fromMonth int) error {
+// Counting says which bills and goals a projection adds up, such as those that a budget of one person counts. Without
+// a function it is all of them.
+type Counting struct {
+	Bill func(domain.Recurring) bool
+	Goal func(domain.Goal) bool
+}
+
+// spread returns what each month of a year from fromMonth on puts aside for a bill that is spread over months.
+func spread(amount money.Money, cadence domain.RecurringCadence, year, fromMonth int) (out MonthAmounts, err error) {
 	for m := fromMonth; m < 12; m++ {
 		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
 		part, err := smoothing.SetAside(amount, cadence, start, start.AddDate(0, 1, 0))
-		if err == nil {
-			to[m], err = checkedAdd(to[m], part.Amount, amount.Currency)
-		}
 		if err != nil {
-			return err
+			return out, err
 		}
+		out[m] = part.Amount
 	}
-	return nil
+	return out, nil
 }
 
-// projectBills projects the bills, and tells which of them are in the projection.
-func projectBills(recs []domain.Recurring, year, fromMonth int, base string, rates currency.Rates) (Projection, map[string]bool) {
+// projectBills projects the bills that count, and tells which of all of them are paid or saved for in these months.
+func projectBills(recs []domain.Recurring, count Counting, year, fromMonth int, base string, rates currency.Rates) (Projection, map[string]bool) {
 	p := Projection{
 		Year:            year,
 		FromMonth:       fromMonth,
@@ -85,73 +93,72 @@ func projectBills(recs []domain.Recurring, year, fromMonth int, base string, rat
 	if fromMonth > 11 {
 		return p, nil // whole year is in the past — nothing to project
 	}
-	yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
-	yearEnd := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC) // exclusive
-	projectedRecurring := make(map[string]bool, len(recs))
-
+	projected := make(map[string]bool, len(recs))
 	for _, r := range recs {
-		if !r.Active() || !r.Amount.IsNegative() { // only active bills / money-out are projected spend
+		if !r.Active() || !r.Amount.IsNegative() || r.NextDue.IsZero() { // only active bills / money-out are projected spend
 			continue
 		}
-		absolute, err := r.Amount.AbsChecked()
+		months, falls, err := billMonths(r, year, fromMonth, base, rates)
+		projected[r.ID] = falls
+		if count.Bill != nil && !count.Bill(r) {
+			continue
+		}
+		if err == nil {
+			sum := p.Recurring[r.CategoryID]
+			err = mergeMonths(&sum, months)
+			p.Recurring[r.CategoryID] = sum
+		}
 		if err != nil {
-			p.Error = fmt.Errorf("recurring %q amount: %w", r.ID, err)
-			continue
-		}
-		minor, err := currency.ConvertBetween(absolute.Amount, r.Amount.Currency, base, rates)
-		if err != nil || minor == 0 {
-			continue
-		}
-		if r.NextDue.IsZero() {
-			continue
-		}
-		amt := p.Recurring[r.CategoryID]
-		if r.Smooths() {
-			// Every month puts its part aside, as the page of the month does, also the one in which the bill is paid.
-			if err := addSpread(&amt, money.New(minor, base), r.Cadence, year, fromMonth); err != nil {
-				p.Error = fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
-			}
-			p.Recurring[r.CategoryID], projectedRecurring[r.ID] = amt, true
-			continue
-		}
-		d := r.NextDue.UTC()
-		projected := false
-		add := func(day time.Time) {
-			if mi := int(day.Month()) - 1; mi >= fromMonth {
-				projected = true
-				v, err := checkedAdd(amt[mi], minor, base)
-				if err != nil {
-					p.Error = fmt.Errorf("recurring category %q: %w", r.CategoryID, err)
-				} else {
-					amt[mi] = v
-				}
-			}
-		}
-		for _, moved := range r.MovedIn(yearStart, yearEnd.Add(-1)) {
-			add(moved.Day)
-		}
-		for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
-			if !d.Before(yearStart) && !r.MovedAway(d) {
-				add(d)
-			}
-			next := r.DueAfter(d)
-			if !next.After(d) { // guard: a cadence that fails to advance would loop
-				break
-			}
-			d = next
-		}
-		p.Recurring[r.CategoryID] = amt
-		if projected {
-			projectedRecurring[r.ID] = true
+			p.Error = fmt.Errorf("recurring %q: %w", r.ID, err)
 		}
 	}
+	return p, projected
+}
 
-	return p, projectedRecurring
+// billMonths returns what a bill comes to in each month of a year from fromMonth on, and whether it falls in one of
+// them. One without an exchange rate falls in none.
+func billMonths(r domain.Recurring, year, fromMonth int, base string, rates currency.Rates) (out MonthAmounts, falls bool, err error) {
+	absolute, err := r.Amount.AbsChecked()
+	if err != nil {
+		return out, false, err
+	}
+	minor, err := currency.ConvertBetween(absolute.Amount, r.Amount.Currency, base, rates)
+	if err != nil || minor == 0 {
+		return out, false, nil
+	}
+	if r.Smooths() {
+		// Every month puts its part aside, as the page of the month does, also the one in which the bill is paid.
+		out, err = spread(money.New(minor, base), r.Cadence, year, fromMonth)
+		return out, true, err
+	}
+	yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	yearEnd := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC) // exclusive
+	add := func(day time.Time) {
+		if m := int(day.Month()) - 1; m >= fromMonth && err == nil {
+			falls = true
+			out[m], err = money.Add(out[m], minor)
+		}
+	}
+	for _, moved := range r.MovedIn(yearStart, yearEnd.Add(-1)) {
+		add(moved.Day)
+	}
+	d := r.NextDue.UTC()
+	for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
+		if !d.Before(yearStart) && !r.MovedAway(d) {
+			add(d)
+		}
+		next := r.DueAfter(d)
+		if !next.After(d) { // guard: a cadence that fails to advance would loop
+			break
+		}
+		d = next
+	}
+	return out, falls, err
 }
 
 // addGoals adds what goals ask for. A goal that saves for a bill which is projected already asks for the same
 // money, so it adds nothing.
-func (p *Projection) addGoals(gs []goalplan.Goal, projected map[string]bool, base string, rates currency.Rates, today time.Time) {
+func (p *Projection) addGoals(gs []goalplan.Goal, count Counting, projected map[string]bool, base string, rates currency.Rates, today time.Time) {
 	first := dateutil.MonthsBetween(today, time.Date(p.Year, time.January, 1, 0, 0, 0, 0, time.UTC))
 	asks, err := goalplan.Ahead(gs, rates, today, max(first+12, 0))
 	if err != nil {
@@ -159,8 +166,8 @@ func (p *Projection) addGoals(gs []goalplan.Goal, projected map[string]bool, bas
 		return
 	}
 	for _, g := range gs {
-		if g.Archived {
-			continue
+		if g.Archived || g.CategoryID != "" && count.Goal != nil && !count.Goal(g.Goal) {
+			continue // a goal without a category is for the budgets that it names
 		}
 		if billID := smoothing.SmoothingRecurringID(g.Goal); billID != "" && projected[billID] {
 			continue
@@ -190,7 +197,7 @@ func (p *Projection) addGoals(gs []goalplan.Goal, projected map[string]bool, bas
 
 func (p *Projection) merge(to map[string]MonthAmounts, id string, months MonthAmounts, base string) {
 	sum := to[id]
-	if err := mergeMonths(&sum, months, base); err != nil {
+	if err := mergeMonths(&sum, months); err != nil {
 		p.Error = fmt.Errorf("goals for %q: %w", id, err)
 	}
 	to[id] = sum
@@ -236,11 +243,6 @@ func splitGoalMonths(amounts MonthAmounts, budgetIDs []string) map[string]MonthA
 	return out
 }
 
-func checkedAdd(a, b int64, cur string) (int64, error) {
-	_ = cur // retained for contextual call-site symmetry; amounts are already base minor units.
-	return money.Add(a, b)
-}
-
 // ScaleMonthlyIncome returns a monthly income estimate for a half-open date
 // window. Partial calendar months are prorated by their actual day count.
 func ScaleMonthlyIncome(monthly money.Money, start, end time.Time) (money.Money, error) {
@@ -282,18 +284,18 @@ func (p Projection) PerBudget(budgetIDs []string, covers map[string]map[string]b
 		var row MonthAmounts
 		for cat := range covers[bID] {
 			if ra, ok := p.Recurring[cat]; ok {
-				if err := mergeMonths(&row, ra, "USD"); err != nil {
+				if err := mergeMonths(&row, ra); err != nil {
 					return nil, err
 				}
 			}
 			if ga, ok := p.GoalsByCategory[cat]; ok {
-				if err := mergeMonths(&row, ga, "USD"); err != nil {
+				if err := mergeMonths(&row, ga); err != nil {
 					return nil, err
 				}
 			}
 		}
 		if gb, ok := p.GoalsByBudget[bID]; ok {
-			if err := mergeMonths(&row, gb, "USD"); err != nil {
+			if err := mergeMonths(&row, gb); err != nil {
 				return nil, err
 			}
 		}
@@ -314,23 +316,23 @@ func (p Projection) TotalUnique(budgetIDs []string, covers map[string]map[string
 				continue
 			}
 			seen[categoryID] = true
-			if err := mergeMonths(&total, p.Recurring[categoryID], "USD"); err != nil {
+			if err := mergeMonths(&total, p.Recurring[categoryID]); err != nil {
 				return MonthAmounts{}, err
 			}
-			if err := mergeMonths(&total, p.GoalsByCategory[categoryID], "USD"); err != nil {
+			if err := mergeMonths(&total, p.GoalsByCategory[categoryID]); err != nil {
 				return MonthAmounts{}, err
 			}
 		}
-		if err := mergeMonths(&total, p.GoalsByBudget[id], "USD"); err != nil {
+		if err := mergeMonths(&total, p.GoalsByBudget[id]); err != nil {
 			return MonthAmounts{}, err
 		}
 	}
 	return total, p.Error
 }
 
-func mergeMonths(dst *MonthAmounts, src MonthAmounts, base string) error {
+func mergeMonths(dst *MonthAmounts, src MonthAmounts) error {
 	for month, amount := range src {
-		value, err := checkedAdd(dst[month], amount, base)
+		value, err := money.Add(dst[month], amount)
 		if err != nil {
 			return err
 		}

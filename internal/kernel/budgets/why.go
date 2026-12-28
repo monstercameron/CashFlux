@@ -127,7 +127,7 @@ func (p picture) hasRecurringBill(v budgeting.ViewBudget) bool {
 		return false
 	}
 	for _, r := range p.figures.Recurring {
-		if r.Active() && r.Amount.IsNegative() && r.CategoryID != "" && (v.Budget.TracksCategory(r.CategoryID) || v.Covers[r.CategoryID]) {
+		if r.Active() && budgeting.CountsBill(v.Budget, r, p.figures.Accounts, v.Covers) {
 			return true
 		}
 	}
@@ -347,7 +347,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	grid := built.Grid
 	// An archived debt is asked for nothing. What went to it before stays in the months that are over.
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return !txnclassify.PaysArchived(bill, figures.Accounts) })
-	ahead := budgetview.ProjectAnnual(grid, built.Covers, bills, goals, c.now, c.rates)
+	ahead := budgetview.ProjectAnnual(grid, budgets, figures.Accounts, built.Covers, bills, goals, c.now, c.rates)
 	unknown, err := c.addAlsoGone(&grid, budgets, built.Covers, figures)
 	if err != nil {
 		return Year{}, err
@@ -357,7 +357,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
 	if ahead.FromMonth < 12 {
-		out.Missing = c.unratedAhead(bills, goals)
+		out.Missing = c.unratedAhead(budgets, built.Covers, figures.Accounts, bills, goals)
 	}
 	if ahead.Err != nil && !errors.Is(ahead.Err, currency.ErrUnknownRate) && !errors.Is(ahead.Err, currency.ErrInvalidRate) {
 		return Year{}, ahead.Err
@@ -423,7 +423,7 @@ func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budge
 			continue
 		}
 		b.CategoryIDs = budgeting.ScopeOf(b, covers[b.ID]).CategoryIDs
-		if slices.ContainsFunc(bills, func(bill domain.Recurring) bool { return bill.CategoryID != "" && b.TracksCategory(bill.CategoryID) }) {
+		if slices.ContainsFunc(bills, func(bill domain.Recurring) bool { return budgeting.CountsBill(b, bill, figures.Accounts, nil) }) {
 			scopes, rows[b.ID] = append(scopes, b), &grid.Rows[i]
 		}
 	}
@@ -490,16 +490,18 @@ func (c calendar) byMonth(all []domain.Transaction, year int) (out [12][]domain.
 	return out
 }
 
-// unratedAhead lists the currencies without a rate among bills and goals still to be paid.
-func (c calendar) unratedAhead(bills []domain.Recurring, goals []goalplan.Goal) []string {
+// unratedAhead lists the currencies without a rate among the bills and goals still to be paid that budgets count.
+func (c calendar) unratedAhead(budgets []domain.Budget, covers map[string]map[string]bool, accounts []domain.Account, bills []domain.Recurring, goals []goalplan.Goal) []string {
 	var codes []string
 	for _, bill := range bills {
-		if bill.Active() && bill.Amount.IsNegative() && !bill.NextDue.IsZero() {
+		if bill.Active() && !bill.NextDue.IsZero() && slices.ContainsFunc(budgets, func(b domain.Budget) bool { return budgeting.CountsBill(b, bill, accounts, covers[b.ID]) }) {
 			codes = append(codes, bill.Amount.Currency)
 		}
 	}
 	for _, goal := range goals {
-		if !goal.Archived {
+		if !goal.Archived && slices.ContainsFunc(budgets, func(b domain.Budget) bool {
+			return slices.Contains(goal.BudgetIDs, b.ID) || covers[b.ID][goal.CategoryID] && budgeting.OwnsGoal(b, goal.Goal)
+		}) {
 			codes = append(codes, goal.Missing...)
 		}
 	}

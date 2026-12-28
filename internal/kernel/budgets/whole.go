@@ -235,7 +235,7 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 		return none, budgeting.CommittedResult{}, err
 	}
 	spent := spentRes.Amount
-	landed, _, err := budgeting.SmoothingLandingItemsWithRates(all, p.figures.Recurring, posted, p.from, p.to, p.rates)
+	landed, err := budgeting.SmoothingLandingTogether(p.spendingScopes(), p.figures.Recurring, posted, p.figures.Accounts, p.from, p.to, p.base, p.rates)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}

@@ -215,7 +215,8 @@ func SpendingDays(budget domain.Budget, recurrings []domain.Recurring, posted []
 	return len(days), nil
 }
 
-// PaysBill reports whether a transaction pays one of the repeating bills that a budget tracks.
+// PaysBill reports whether a transaction pays one of the repeating bills that a budget tracks. It is about the
+// payment and not about the bill: what one person paid of a bill of the household is no pace of theirs either.
 func PaysBill(budget domain.Budget, recurrings []domain.Recurring, t domain.Transaction, rates currency.Rates) (bool, error) {
 	one, after := []domain.Transaction{t}, t.Date.AddDate(0, 0, 1)
 	for _, r := range recurrings {

@@ -95,7 +95,7 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 	}
 	if len(codes) == 0 && slices.ContainsFunc(errs, isRateErr) { // a bill that nobody paid yet
 		for _, bill := range in.Recurring {
-			if bill.Active() && (b.TracksCategory(bill.CategoryID) || v.Covers[bill.CategoryID]) {
+			if bill.Active() && CountsBill(b, bill, in.Accounts, v.Covers) {
 				add(bill.Amount.Currency)
 			}
 		}

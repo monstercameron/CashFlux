@@ -47,7 +47,11 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 // payments of these days are known.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
-	cur := remaining.Currency
+	return counterOf(budget, accounts).committed(recurrings, posted, accounts, remaining, start, end, rates, ask)
+}
+
+func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
+	budget, cur := one.budget, remaining.Currency
 	var committedRaw int64
 	var paidByTransferRaw int64
 	var items []CommittedItem
@@ -72,7 +76,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		return converted.Amount, nil
 	}
 	for _, r := range recurrings {
-		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) || txnclassify.PaysArchived(r, accounts) {
+		if !one.counts(r) || txnclassify.PaysArchived(r, accounts) {
 			continue
 		}
 		mag, err := money.Abs(r.Amount.Amount)
@@ -186,10 +190,14 @@ func StatusLeft(s Status) (money.Money, error) {
 // SetAsideForLater adds up what a budget put aside from start to before end for its bills that are spread
 // over months, in one currency. A period that is over does not have it left: the period in which such a bill
 // is paid does not count it as spent, because it is paid from this.
-func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, accounts []domain.Account, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	return counterOf(budget, accounts).setAsideForLater(recurrings, start, end, code, rates)
+}
+
+func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(code)
 	for _, r := range recurrings {
-		if !r.Active() || !r.Amount.IsNegative() || !r.Smooths() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
+		if !r.Smooths() || !one.counts(r) {
 			continue
 		}
 		whole, err := r.Amount.AbsChecked()
@@ -224,6 +232,7 @@ func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurr
 func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, []CommittedItem, error) {
 	var paidRaw int64
 	var items []CommittedItem
+	one := counterOf(budget, accounts)
 	claimed := make([]bool, len(posted))
 	var acctByID map[string]domain.Account
 	if len(accounts) > 0 {
@@ -233,7 +242,7 @@ func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurr
 		}
 	}
 	for _, r := range recurrings {
-		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) || r.Smooths() {
+		if r.Smooths() || !one.counts(r) {
 			continue
 		}
 		mag, err := money.Abs(r.Amount.Amount)

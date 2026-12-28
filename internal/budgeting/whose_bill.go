@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+
+package budgeting
+
+import (
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
+)
+
+// CountsBill reports whether a budget counts a bill: the bill is money out in a category of the budget, and it is
+// somebody's whose payments the budget counts. A shared budget counts the bills of everybody, from any account. A
+// budget of one person counts only bills that are theirs, as it counts only payments that are theirs: see
+// bills.Whose. covers are the categories below those of the budget, and can be nil when its CategoryIDs are all it
+// tracks. It says nothing about whether the bill still runs. It is the one answer for every page.
+func CountsBill(b domain.Budget, bill domain.Recurring, accounts []domain.Account, covers map[string]bool) bool {
+	return bill.Amount.IsNegative() && bill.CategoryID != "" && (b.TracksCategory(bill.CategoryID) || covers[bill.CategoryID]) &&
+		OwnsBill(b, bill, accounts)
+}
+
+// OwnsBill is the part of CountsBill about people, whatever the category of the bill is.
+func OwnsBill(b domain.Budget, bill domain.Recurring, accounts []domain.Account) bool {
+	return b.Scope != domain.ScopeIndividual || ownsScope(b, billOwner(bill, accounts))
+}
+
+// OwnsGoal is OwnsBill for what a goal asks for in its category: a budget of one person counts only that of goals
+// which are theirs.
+func OwnsGoal(b domain.Budget, goal domain.Goal) bool { return ownsScope(b, goal.OwnerID) }
+
+// billOwner returns the member whose bill it is, or empty for a bill of the household.
+func billOwner(bill domain.Recurring, accounts []domain.Account) string {
+	from, debtID := "", ""
+	if account, ok := domain.AccountByID(accounts, bill.AccountID); ok {
+		from = account.ID // one that is gone says as little as none
+	} else if debt, ok := txnclassify.DebtPaidBy(bill, accounts); ok {
+		debtID = debt.ID
+	}
+	account, _ := domain.AccountByID(accounts, bills.Whose(from, debtID))
+	return account.SoloOwner()
+}
+
+// billCounter is a budget, or several looked at as one, with the bills that it counts.
+type billCounter struct {
+	budget domain.Budget
+	counts func(domain.Recurring) bool
+}
+
+// counterOf returns a budget with its bills. The CategoryIDs of the budget are all it tracks.
+func counterOf(b domain.Budget, accounts []domain.Account) billCounter {
+	return billCounter{b, func(bill domain.Recurring) bool { return bill.Active() && CountsBill(b, bill, accounts, nil) }}
+}
+
+// counterOfAny returns budgets as one with the bills that at least one of them counts, in one currency.
+func counterOfAny(budgets []domain.Budget, accounts []domain.Account, code string) billCounter {
+	one := domain.Budget{Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.Zero(code)}
+	for _, b := range budgets {
+		one.CategoryIDs = append(one.CategoryIDs, b.TrackedCategoryIDs()...)
+	}
+	return billCounter{one, func(bill domain.Recurring) bool {
+		return bill.Active() && slices.ContainsFunc(budgets, func(b domain.Budget) bool { return CountsBill(b, bill, accounts, nil) })
+	}}
+}

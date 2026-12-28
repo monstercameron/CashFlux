@@ -3,6 +3,7 @@
 package budgets_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -169,13 +170,15 @@ func TestYearListsUnratedAheadCurrencies(t *testing.T) {
 	f, api := small(t, limit("food", 10000))
 	kerneltest.Seed(t, f, kernel.Recurring,
 		domain.Recurring{
-			ID: "b-pln", Label: "Warsaw", AccountID: "checking",
+			ID: "b-pln", Label: "Warsaw", AccountID: "checking", CategoryID: "food",
 			Amount: money.New(-5000, "PLN"), Cadence: domain.CadenceMonthly, NextDue: date(4, 1),
 		},
+		// No budget counts this one, so the year needs no rate for it.
+		domain.Recurring{ID: "b-huf", Label: "Budapest", AccountID: "checking", Amount: money.New(-5000, "HUF"), Cadence: domain.CadenceMonthly, NextDue: date(4, 1)},
 	)
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{
-			ID: "g-chf", Name: "Alps", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			ID: "g-chf", Name: "Alps", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
 			TargetAmount: money.New(20000, "CHF"), TargetDate: date(10, 1),
 		},
 	)
@@ -183,7 +186,7 @@ func TestYearListsUnratedAheadCurrencies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Year: %v", err)
 	}
-	if len(got.Missing) != 2 {
+	if !slices.Equal(got.Missing, []string{"CHF", "PLN"}) {
 		t.Fatalf("Year.Missing = %v, want [CHF PLN]", got.Missing)
 	}
 }

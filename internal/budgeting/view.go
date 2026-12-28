@@ -231,7 +231,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	st.Start, st.End = start, end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, spendStart, end, in.Rates)
+	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
 		return v
@@ -265,7 +265,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
 			var later money.Money
 			if err == nil {
-				later, err = SetAsideForLater(commitBudget, in.Recurring, spendStart, end, st.Remaining.Currency, in.Rates)
+				later, err = SetAsideForLater(commitBudget, in.Recurring, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
 			}
 			if err == nil {
 				var free money.Money
@@ -526,7 +526,7 @@ func (v *ViewBudget) pooledPeriodLeftover(in ViewInput, start, end time.Time) (m
 	}
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(commitBudget, in.Recurring, prevTxns, prevWin.ActiveStart, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, in.Rates)
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -547,7 +547,7 @@ func (s *Status) addGone(budget domain.Budget, in ViewInput, posted []domain.Tra
 	}
 	code := s.Remaining.Currency
 	if s.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(budget, in.Recurring, posted, in.Accounts, start, end, code, in.Rates); err == nil {
-		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, start, end, code, in.Rates)
+		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, in.Accounts, start, end, code, in.Rates)
 	}
 	return err
 }
@@ -585,7 +585,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	prev.Start, prev.End = start, end
 	smoothingBudget := eval
 	smoothingBudget.CategoryIDs = ScopeOf(eval, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, prevWin.ActiveStart, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, in.Rates)
 	if err == nil {
 		prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold)
 	}

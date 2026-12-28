@@ -19,9 +19,9 @@ import (
 func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
 	none := money.Zero(remaining.Currency)
 	out := CommittedResult{Required: none, PaidByTransfer: none}
-	for _, one := range asOneFrom(budgets, recurrings, start, end) {
+	for _, one := range asOneFrom(budgets, recurrings, accounts, start, end) {
 		// It gets all bills, also those that no budget tracks: one of them can be what a transfer to a debt paid.
-		part, err := CommittedWithAccounts(one.budget, recurrings, posted, accounts, remaining, one.first, end, rates, ask)
+		part, err := one.committed(recurrings, posted, accounts, remaining, one.first, end, rates, ask)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -39,40 +39,55 @@ func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, p
 	return out, err
 }
 
-// asOne is a budget that stands for all that track some bills, from the day on which the first of them begins.
+// asOne is a budget that stands for all that count some bills, from the day on which the first of them begins. When
+// only budgets of one person count them, it is one of that person.
 type asOne struct {
-	first  time.Time
-	budget domain.Budget
+	billCounter
+	first time.Time
 }
 
 // asOneFrom returns the budgets as one for every day on which they begin to count a bill, the earliest first.
-func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, start, end time.Time) []asOne {
+func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts []domain.Account, start, end time.Time) []asOne {
 	var out []asOne
+	var billsOf []map[string]bool
 	for _, r := range recurrings {
-		first, tracked := firstActiveDay(budgets, r.CategoryID, start, end)
-		if !tracked {
+		first, whose, counted := firstActiveDay(budgets, r, accounts, start, end)
+		if !counted {
 			continue
 		}
-		at := slices.IndexFunc(out, func(one asOne) bool { return one.first.Equal(first) })
+		at := slices.IndexFunc(out, func(one asOne) bool { return one.first.Equal(first) && one.budget.OwnerID == whose.OwnerID })
 		if at < 0 {
-			at = len(out)
-			out = append(out, asOne{first, domain.Budget{Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}})
+			ids := map[string]bool{}
+			at, billsOf = len(out), append(billsOf, ids)
+			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }}, first})
 		}
+		billsOf[at][r.ID] = true
 		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, r.CategoryID)
 	}
-	slices.SortFunc(out, func(a, b asOne) int { return a.first.Compare(b.first) })
+	slices.SortStableFunc(out, func(a, b asOne) int { return a.first.Compare(b.first) })
 	return out
 }
 
-// firstActiveDay returns the first day in [start, end) on which a budget that tracks the category is active.
-func firstActiveDay(budgets []domain.Budget, categoryID string, start, end time.Time) (first time.Time, tracked bool) {
+// firstActiveDay returns the first day in [start, end) on which a budget that counts the bill is active, and whose
+// payments count for it: those of one person when only their own budgets do.
+func firstActiveDay(budgets []domain.Budget, bill domain.Recurring, accounts []domain.Account, start, end time.Time) (first time.Time, whose domain.Budget, counted bool) {
 	for _, b := range budgets {
-		if categoryID == "" || !b.TracksCategory(categoryID) {
+		if !bill.Active() || !CountsBill(b, bill, accounts, nil) {
 			continue
 		}
-		if day, active := ActiveRange(b, start, end); active && (!tracked || day.Before(first)) {
-			first, tracked = day, true
+		day, active := ActiveRange(b, start, end)
+		if !active {
+			continue
+		}
+		if !counted || day.Before(first) {
+			first = day
+		}
+		if !counted {
+			whose = domain.Budget{Scope: b.Scope, OwnerID: b.OwnerID}
+		}
+		if counted = true; b.Scope != domain.ScopeIndividual {
+			whose = domain.Budget{Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
 		}
 	}
-	return first, tracked
+	return first, whose, counted
 }
