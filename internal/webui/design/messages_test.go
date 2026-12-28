@@ -215,6 +215,8 @@ func TestRound3DesignCSSRules(t *testing.T) {
 	for _, want := range []string{
 		`[data-bar-room="md"][data-chart="bar"][id$="-plot"]>svg`,
 		`[data-bar-room="sm"][data-chart="bar"][id$="-plot"]>svg`,
+		// Until it knows its width it is a picture of 640 by 256, which is too high in a wide tile.
+		`max-block-size:var(--fw-chart-height-md)`, `max-block-size:var(--fw-chart-height-sm)`,
 	} {
 		if !strings.Contains(chartCSS, want) {
 			t.Errorf("chartRoomRules missing %s in:\n%s", want, chartCSS)
