@@ -165,7 +165,7 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 // tileTools finds one of many tiles, and changes between the two ways to look at them.
 func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], way *rx.Signal[string], remember func(string)) h.Node {
 	many := func(t *rx.Track) bool { return all(t).Total >= manyTiles }
-	locale := i18n.Locale(ctx)
+	locale := design.Tongue(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(many, func(ctx context.Context) h.Node {

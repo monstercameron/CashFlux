@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -78,7 +77,7 @@ func (p *plan) goBack() {
 
 func (d *debts) plan(ctx context.Context) h.Node {
 	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false)}
-	language, say, next := i18n.Locale(ctx), d.planOpening.From(ctx), d.next.From(ctx)
+	language, say, next := design.Tongue(ctx), d.planOpening.From(ctx), d.next.From(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		_ = language(t)
 		// While another plan is tried, keeping it is the one thing to press.

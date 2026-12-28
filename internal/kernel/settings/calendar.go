@@ -37,8 +37,11 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 			return Calendar{}, err
 		}
 		out := Calendar{Today: today, WeekStart: p.WeekStart, Payday: kernelread.Payday(p), DateStyle: p.DateStyle}
-		for _, style := range []DateStyle{prefs.DateLong, prefs.DateUS, prefs.DateEU, prefs.DateISO} {
-			out.DateStyles = append(out.DateStyles, DateExample{Style: style, Example: prefs.Prefs{DateStyle: style}.FormatDate(today)})
+		for _, style := range prefs.DateStyles() {
+			out.DateStyles = append(out.DateStyles, DateExample{Style: style, Example: style.Write(today)})
+		}
+		if out.Dates, err = kernelread.DateStyle(r, s.k.Actor().MemberID); err != nil {
+			return Calendar{}, err
 		}
 		if out.Languages, err = languages(r); err != nil {
 			return Calendar{}, err
@@ -130,7 +133,7 @@ func setGrid(tx *kernel.Tx, name string, value any, change func(*prefs.Prefs)) e
 
 func (s service) SetDateStyle(ctx context.Context, style DateStyle) (kernel.Receipt, error) {
 	return s.change(ctx, "setDateStyle", func(tx *kernel.Tx) error {
-		if !slices.Contains([]DateStyle{prefs.DateISO, prefs.DateUS, prefs.DateEU, prefs.DateLong}, style) {
+		if !style.Valid() {
 			return invalid("dateStyle", ProblemChoice)
 		}
 		p, err := kernelread.Preferences(tx)

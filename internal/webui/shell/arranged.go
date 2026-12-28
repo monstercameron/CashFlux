@@ -329,7 +329,7 @@ func (a *arranged) drawer(ctx context.Context) h.Node {
 	if a == nil {
 		return h.Fragment()
 	}
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	return h.If(a.mounted.Get, func(ctx context.Context) h.Node {
 		return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall, SurfaceOpts: widgets.SurfaceOpts{
 			Common: kit.Common{ID: "menu-drawer"}, Open: a.open, Dismissible: true, CloseOnOutside: true,
@@ -356,7 +356,7 @@ func (a *arranged) drawer(ctx context.Context) h.Node {
 }
 
 func (a *arranged) parts(ctx context.Context) rx.Getter[[]design.MenuPart] {
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	return func(t *rx.Track) []design.MenuPart {
 		language(t)
 		m, _ := a.now(t)

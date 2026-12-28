@@ -90,7 +90,7 @@ func (p *page) samples(ctx context.Context) h.Node {
 }
 
 func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	chosen := rx.New(shownSamples[0])
 	chips := make([]kit.Option, len(shownSamples))
 	for i, id := range shownSamples {

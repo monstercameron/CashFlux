@@ -216,7 +216,7 @@ func whyKey(why budgets.Why) string {
 // facts draws a list of facts anew when one of them changes.
 func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []design.FactItem) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return whyKey(now(t)) }, func(ctx context.Context, _ string) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return whyKey(now(t)) }, func(ctx context.Context) h.Node {
 			return design.Facts(ctx, of(ctx, now(rx.Untracked())))
 		})
 	}

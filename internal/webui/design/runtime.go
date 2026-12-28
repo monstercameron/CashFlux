@@ -64,6 +64,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
+	ctx = withTongue(ctx)
 	r.refresh = newRefresh(ctx, r)
 	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)

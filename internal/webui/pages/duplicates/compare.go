@@ -147,7 +147,7 @@ func dayOrNone(ctx context.Context, day, today time.Time) string {
 // value can stay, pressing one says which. A phone has no room for a column of names, so each name
 // stands above its values there.
 func (d *deck) sideBySide(ctx context.Context, now rx.Getter[duplicates.Comparison], c *choice) h.Node {
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	shape := func(t *rx.Track) string {
 		return language(t) + "\x00" + comparisonKey(d.phone(t), now(t))
 	}

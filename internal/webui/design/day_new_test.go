@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -76,4 +77,20 @@ func TestANewDayIsReadOnce(t *testing.T) {
 	s.WaitFor("the third day, which a change noticed", says(day.AddDate(0, 0, 2)))
 	a.NewDay()
 	quiet("the third day", 2)
+}
+
+// A browser may break a line after the dash of 2026-03-14, and does not after a word joiner.
+func TestADayInAnyStyleStaysOnOneLine(t *testing.T) {
+	t.Cleanup(func() { design.SetDates(prefs.DateLong) })
+	today := time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC)
+	design.SetDates(prefs.DateISO)
+	var alone, tomorrow string
+	draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		alone, tomorrow = design.DayAlone(ctx, day, today), design.DayAlone(ctx, today.AddDate(0, 0, 1), today)
+		return h.Div()
+	})
+	if alone != "2026-\u206003-\u206014" || tomorrow != "tomorrow" {
+		t.Errorf("got %q and %q", alone, tomorrow)
+	}
 }

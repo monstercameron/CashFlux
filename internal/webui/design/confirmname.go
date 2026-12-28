@@ -38,7 +38,7 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node {
 			typed.Set("")
 		}
 	})
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	name := func(t *rx.Track) string {
 		language(t)
 		if name := strings.TrimSpace(o.Name(t)); name != "" {

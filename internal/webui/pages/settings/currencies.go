@@ -75,7 +75,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 // namedText is named as a reactive text that follows live language changes.
 func namedText(ctx context.Context, code string) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
-		i18n.Locale(ctx)(t)
+		design.Tongue(ctx)(t)
 		return named(ctx, code)
 	})
 }

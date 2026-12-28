@@ -166,7 +166,7 @@ func (b *bell) fresh(t *rx.Track) int {
 
 // name says how many alerts are new, because the number on the bell is only for the eye.
 func (b *bell) name(ctx context.Context) kit.Text {
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	return kit.Fn(func(t *rx.Track) string {
 		language(t)
 		if fresh := b.fresh(t); fresh > 0 {

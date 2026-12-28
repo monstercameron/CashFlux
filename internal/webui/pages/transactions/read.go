@@ -46,9 +46,9 @@ func (p *ledger) following(ctx context.Context, first record) h.Node {
 	shown := func(t *rx.Track) transactions.Details { return now.Get(t).Details }
 	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node {
 		// What can be done depends on what it is: a transfer has other buttons than a payment.
-		return h.Key(func(t *rx.Track) string {
+		return design.Rewritten(ctx, func(t *rx.Track) string {
 			return detailsKey(shown(t))
-		}, func(ctx context.Context, _ string) h.Node { return p.reading(ctx, shown) })
+		}, func(ctx context.Context) h.Node { return p.reading(ctx, shown) })
 	})
 }
 

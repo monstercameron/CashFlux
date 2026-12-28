@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
@@ -55,7 +54,7 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 			}
 		}, h.SkipEditable())
 	}
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	name := func(t *rx.Track) string { language(t); return o.Shown(t).name(ctx, o.Today(t)) }
 	title := kit.Msg("web.time")
 	return h.Div(key("[", -1), key("]", 1),
@@ -108,7 +107,7 @@ func (o RangeOpts) form(ctx context.Context, show func(Range)) h.Node {
 }
 
 func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDraft], now Range, today time.Time) []widgets.FormField[timeDraft] {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	options := choicesOf("web.time.", thisMonth, lastMonth, lastTwelve, thisYear, lastYear, everything, oneMonth, otherDays)
 	options[2].Label = kit.Fn(func(t *rx.Track) string { language(t); return Range{Months: 12}.name(ctx, today) })
 	options[6].Label = kit.Msg("web.time.oneMonth")
@@ -154,7 +153,7 @@ func choicesOf(prefix string, values ...string) []kit.Option {
 // months lists the months from today back to the first record, newest first, and chosen if it is
 // not among them.
 func (o RangeOpts) months(ctx context.Context, chosen string, today time.Time) []kit.Option {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	first := today.AddDate(-2, 0, 0)
 	if o.First != nil {
 		if day := o.First(rx.Untracked()); !day.IsZero() {

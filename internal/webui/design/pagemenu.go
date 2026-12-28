@@ -99,7 +99,7 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		list,
 		h.On("pointerleave", func(h.Event) { m.point("") }),
 		h.P(menuNoneStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string {
-			i18n.Locale(ctx)(t)
+			Tongue(ctx)(t)
 			if m.sought(t) == "" || m.firstVal.Get(t) != "" {
 				return ""
 			}

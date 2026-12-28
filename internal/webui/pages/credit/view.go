@@ -42,7 +42,7 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 		})
 	lift := onOpening != nil
 	if lift {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			_ = language(t)
 			p, ok := data.Get(t)

@@ -34,7 +34,7 @@ func (p *page) flow(ctx context.Context, id string) h.Node {
 		return flowShown{Details: found}, err
 	})
 	return design.Load(ctx, design.LoadOpts[flowShown]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[flowShown]) h.Node {
-		return h.Key(func(t *rx.Track) string { return shape(now(t).Details) }, func(ctx context.Context, _ string) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return shape(now(t).Details) }, func(ctx context.Context) h.Node {
 			shown := now(rx.Untracked())
 			if shown.missing {
 				return design.Gone(ctx, p.close)

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/memberprefs"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/revalue"
@@ -40,6 +41,23 @@ func Preferences(r kernel.Reader) (prefs.Prefs, error) {
 		}
 	}
 	return p.Normalize(), nil
+}
+
+// DateStyle returns how days are written for member: the style they chose for themselves, else the household's.
+// An empty member is somebody the household does not know, who sees days as the household does.
+func DateStyle(r kernel.Reader, member string) (prefs.DateStyle, error) {
+	p, err := Preferences(r)
+	if err != nil || member == "" {
+		return p.DateStyle, err
+	}
+	who, _, err := kernel.Get(r, kernel.Members, member)
+	if err != nil {
+		return p.DateStyle, err
+	}
+	if own := prefs.DateStyle(memberprefs.Resolve(who, string(p.DateStyle)).DateStyle); own.Valid() {
+		return own, nil
+	}
+	return p.DateStyle, nil
 }
 
 // Rates returns the household's exchange rates and base currency.

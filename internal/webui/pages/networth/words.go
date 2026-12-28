@@ -70,7 +70,7 @@ func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string
 // says is a paragraph in a panel or a drawer, drawn again when its words or the language change.
 func says(sentences rx.Getter[[]design.Sentence]) h.Node {
 	return h.If(rx.Const(true), func(ctx context.Context) h.Node {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		return h.Key(func(t *rx.Track) string {
 			list := sentences(t)
 			if len(list) == 0 {

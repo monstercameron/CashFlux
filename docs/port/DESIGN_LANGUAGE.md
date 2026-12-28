@@ -164,7 +164,7 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 
 Every text stands in the `copy.go` of its page, in English. The other languages are in `internal/webui/language/texts`, by the same keys, and a test there names each text that is missing or that puts in other values. Write no word in code outside `copy.go`, and do not put a sentence together from parts: another language has another order.
 
-A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. Leave a third more room than the English words need.
+A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. They also write it in the style of days that the person chose, such as 2026-04-03; only the days along a chart stay in words (`design.DateWords`). A part that keeps a text it has written follows `design.Tongue`, or is drawn with `design.Rewritten`. Leave a third more room than the English words need.
 
 ## Which component
 

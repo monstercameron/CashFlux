@@ -129,8 +129,8 @@ func refusal(ctx context.Context, plan activity.Plan) []design.Sentence {
 }
 
 func plannedFields(plan rx.Getter[activity.Plan]) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return fmt.Sprint(plan(t).Fields) }, func(ctx context.Context, _ string) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(plan(t).Fields) }, func(ctx context.Context) h.Node {
 			shown := plan(rx.Untracked())
 			write := func(now, before string) string {
 				return i18n.T(ctx, "web.activity.undo.now", i18n.Str("value", before), i18n.Str("now", now))

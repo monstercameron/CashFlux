@@ -6,6 +6,7 @@ package shell_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -18,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -83,4 +85,28 @@ func TestALanguageThatWasTakenBackDoesNotComeLater(t *testing.T) {
 func TestTheBrowserKeepsTheLanguageOfTheHousehold(t *testing.T) {
 	_, s, _ := speaking(t, "es", nil)
 	s.WaitFor("the copy to follow", has(s, "keeps en."))
+}
+
+// Days need nothing from the network: they are in the chosen style while the language is still on its way, also
+// when it never comes.
+func TestDaysDoNotWaitForTheLanguage(t *testing.T) {
+	t.Cleanup(func() { design.SetDates(prefs.DateLong) })
+	asked, there := make(chan struct{}, 9), make(chan struct{})
+	_, s, area := speaking(t, "", func(context.Context, string) error {
+		asked <- struct{}{}
+		<-there
+		return errors.New("offline")
+	})
+	if _, err := area.SetLanguage(t.Context(), "es"); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the app to ask for Spanish", func() bool { return len(asked) > 0 })
+	if _, err := area.SetDateStyle(t.Context(), prefs.DateEU); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the days to change", func() bool { return design.Dates() == prefs.DateEU })
+	if design.Language() != "en" {
+		t.Errorf("the app speaks %q before the words are there", design.Language())
+	}
+	close(there)
 }

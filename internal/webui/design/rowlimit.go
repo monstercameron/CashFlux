@@ -63,7 +63,7 @@ func (l *rowLimit) button(group string, rows rx.Getter[[]Row]) h.Node {
 }
 
 func (l *rowLimit) label(ctx context.Context, t *rx.Track, group string, rows []Row) string {
-	i18n.Locale(ctx)(t)
+	Tongue(ctx)(t)
 	if l.whole.Get(t)[group] {
 		return i18n.T(ctx, "web.rows.fewer")
 	}

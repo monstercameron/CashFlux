@@ -49,7 +49,7 @@ var orderNames = map[categories.By]string{categories.ByAmount: "web.categories.b
 // are in the menu of the page, so that the search has the whole line.
 func (p *page) order(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		return design.Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.orders(), Placement: a11y.BottomEnd,
 			Label: kit.Fn(func(t *rx.Track) string { language(t); return i18n.T(ctx, orderNames[viewAt(p.rc)(t).By]) }),

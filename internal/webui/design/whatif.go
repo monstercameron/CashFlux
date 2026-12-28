@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -59,7 +58,7 @@ var (
 // WhatIf is a slider to try something out with, and the sentence that says what it comes to. It is
 // the Control of a Showpiece, whose drawing follows the slider. Nothing is saved.
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	heard := rx.New("")
 	first := true
 	lastLocale, lastText := "", ""

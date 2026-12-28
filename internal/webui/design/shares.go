@@ -47,7 +47,7 @@ func (s Share) ink() string {
 
 // shareBar draws the shares of a row. It is drawn again when one of them or the language changes.
 func shareBar(ctx context.Context, item rx.Read[Row]) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Shares) }, func(ctx context.Context, _ string) h.Node {
 		var names []string
 		bar := []h.Item{meterStyle.Sheet(), sharesStyle.Sheet(), h.Role("img")}

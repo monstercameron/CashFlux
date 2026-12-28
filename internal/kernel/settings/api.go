@@ -322,6 +322,9 @@ type WeekStart = prefs.WeekStart
 // DateStyle is how days are written.
 type DateStyle = prefs.DateStyle
 
+// DateLong is the style with the name of the month, which applies until somebody chooses.
+const DateLong = prefs.DateLong
+
 // The first days there are, in the order to offer them.
 const (
 	WeekSunday   = prefs.WeekSunday
@@ -337,6 +340,8 @@ type Calendar struct {
 	Payday     time.Time
 	DateStyle  DateStyle
 	DateStyles []DateExample
+	// Dates is how days are written for whoever uses the app: their own choice, else DateStyle.
+	Dates DateStyle
 	// Language is the tag in use, such as "en", and Languages those there are texts for.
 	Language  string
 	Languages []Language

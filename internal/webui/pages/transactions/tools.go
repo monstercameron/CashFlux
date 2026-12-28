@@ -119,7 +119,7 @@ func (p *ledger) order(ctx context.Context) h.Node {
 		return h.Key(p.wide, func(ctx context.Context, wide bool) h.Node {
 			return design.Menu(ctx, widgets.MenuOpts{
 				Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(wide), Placement: a11y.BottomEnd,
-				Label: kit.Fn(func(t *rx.Track) string { i18n.Locale(ctx)(t); return i18n.T(ctx, name(p.look(t))) }),
+				Label: kit.Fn(func(t *rx.Track) string { design.Tongue(ctx)(t); return i18n.T(ctx, name(p.look(t))) }),
 			})
 		})
 	})

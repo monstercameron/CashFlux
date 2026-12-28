@@ -52,7 +52,7 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 		}
 		return out
 	}
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], idx rx.Read[int]) h.Node {
 		place := item.Peek()
 		title := kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) })
@@ -299,7 +299,7 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 			return stacked(ctx,
 				content,
 				func(ctx context.Context) h.Node {
-					language := i18n.Locale(ctx)
+					language := design.Tongue(ctx)
 					also := func(t *rx.Track) string { language(t); return alsoText(ctx, row(t).Places) }
 					return h.If(func(t *rx.Track) bool { return also(t) != "" }, func(context.Context) h.Node { return h.P(ds.Muted, h.Text(also)) })
 				})
@@ -320,7 +320,7 @@ func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown]) h.Node {
 }
 
 func (p *page) smallKeyed(ctx context.Context, now rx.Getter[studio.Shown], key rx.Getter[string]) h.Node {
-	language := i18n.Locale(ctx)
+	language := design.Tongue(ctx)
 	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + key(t) }, func(ctx context.Context, _ string) h.Node {
 		shown := now(rx.Untracked())
 		// What fails says why in its own place.

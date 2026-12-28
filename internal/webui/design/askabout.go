@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -81,7 +80,7 @@ var saysStyle = ds.Lazy{Build: func() css.Sheet {
 
 // says draws sentences that follow a draft, each on a line, and reads them out as they change.
 func says(ctx context.Context, style css.Sheet, sentences rx.Getter[[]Sentence]) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
 		var lines []h.Item
 		for _, sentence := range sentences(rx.Untracked()) {

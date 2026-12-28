@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -174,7 +173,7 @@ func openingAttention(ctx context.Context, now rx.Getter[Opening]) h.Node {
 // memoOpening caches the Opening value across the parts that read it (lead, pending, links,
 // attention) so a page's Opening getter runs once per change instead of once per sub-binding.
 func memoOpening(ctx context.Context, get rx.Getter[*Opening]) rx.Getter[*Opening] {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return rx.NewMemoEqual(ctx, func(a, b *Opening) bool { return a == b }, func(t *rx.Track) *Opening {
 		language(t)
 		return get(t)
@@ -199,7 +198,7 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 // answer is read out when it changes. The first one is not: the person has just come to the page
 // and is reading it.
 func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
-	live, language := rx.New("off"), i18n.Locale(ctx)
+	live, language := rx.New("off"), Tongue(ctx)
 	rx.AfterCommit(ctx, func() { live.Set("polite") })
 	return h.Div(answerStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "answer")), h.TabIndex(-1), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
 		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
@@ -295,7 +294,7 @@ func (s Sentence) linked(ctx context.Context) h.Item {
 
 // attention is one line: what is the matter, and at its end the button that settles it, if there is one.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
-	first, language := item.Peek(), i18n.Locale(ctx)
+	first, language := item.Peek(), Tongue(ctx)
 	line := []h.Item{attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
 		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
 		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {

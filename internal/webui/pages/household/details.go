@@ -82,8 +82,8 @@ func (p *page) costSays(ctx context.Context, cost household.CostDetails) []desig
 
 // again draws a part anew whenever what it shows has changed.
 func again[T any](now rx.Getter[T], draw func(context.Context, T) h.Node) func(context.Context) h.Node {
-	return func(context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return fmt.Sprintf("%+v", now(t)) }, func(ctx context.Context, _ string) h.Node {
+	return func(ctx context.Context) h.Node {
+		return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprintf("%+v", now(t)) }, func(ctx context.Context) h.Node {
 			return draw(ctx, now(rx.Untracked()))
 		})
 	}
@@ -130,9 +130,9 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 				return p.debtRows(ctx, func(t *rx.Track) []household.Debt { return now(t).Debts }, page.CanEdit)
 			}},
 			{Title: kit.Msg("web.household.money"), When: func(t *rx.Track) bool { return len(money(t)) > 0 }, Body: func(ctx context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string {
+				return design.Rewritten(ctx, func(t *rx.Track) string {
 					return month(ctx, now(t).Month) + month(ctx, now(t).LastMonth) + now(t).LastFrom.String()
-				}, func(ctx context.Context, _ string) h.Node {
+				}, func(ctx context.Context) h.Node {
 					return pairs(ctx, money(rx.Untracked()))
 				})
 			}},

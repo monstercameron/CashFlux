@@ -12,8 +12,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
 
-// wholeDate replaces ordinary spaces with non-breaking spaces so a date stays on one line.
-func wholeDate(s string) string { return strings.ReplaceAll(s, " ", "\u00a0") }
+// whole keeps a date on one line: a browser may break it at a space, and after the dash of 2026-04-03.
+var whole = strings.NewReplacer(" ", "\u00a0", "-", "-\u2060")
+
+func wholeDate(s string) string { return whole.Replace(s) }
 
 // Day writes a day the way a person would say it: "today", "Friday" within a week of today,
 // "Apr 3" this year, "Apr 3, 2027" otherwise. Both days come from the kernel. It is for a day in a sentence,

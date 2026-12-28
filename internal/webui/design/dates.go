@@ -3,10 +3,17 @@
 package design
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
 
 // tongue is how a language writes days. The words of a layout are those of time.Format, so that a page says
@@ -22,17 +29,19 @@ type tongue struct {
 
 // The layouts of all days the app writes.
 const (
-	DayShort     = "Jan 2"
-	DayFull      = "Jan 2, 2006"
-	DayLong      = "January 2, 2006"
-	DayWeekday   = "Mon, Jan 2"
-	DayInWeek    = "Monday"
-	DayAndWeek   = "Monday, January 2"
-	MonthFull    = "January 2006"
-	MonthName    = "January"
-	MonthShort   = "Jan"
-	MonthAndYear = "Jan 2006"
-	TimeOfDay    = "3:04 PM"
+	DayShort   = "Jan 2"
+	DayFull    = "Jan 2, 2006"
+	DayLong    = "January 2, 2006"
+	DayWeekday = "Mon, Jan 2"
+	DayInWeek  = "Monday"
+	// dayInWeekShort is the weekday before a day that is written in the style of the person.
+	dayInWeekShort = "Mon"
+	DayAndWeek     = "Monday, January 2"
+	MonthFull      = "January 2006"
+	MonthName      = "January"
+	MonthShort     = "Jan"
+	MonthAndYear   = "Jan 2006"
+	TimeOfDay      = "3:04 PM"
 )
 
 var tongues = map[string]*tongue{
@@ -43,7 +52,7 @@ var tongues = map[string]*tongue{
 		days:        strings.Fields("domingo lunes martes miércoles jueves viernes sábado"),
 		shortDays:   strings.Fields("dom lun mar mié jue vie sáb"),
 		layouts: map[string]string{
-			DayShort: "D mon", DayFull: "D mon Y", DayLong: "D de month de Y", DayWeekday: "wd, D mon", DayInWeek: "week",
+			DayShort: "D mon", DayFull: "D mon Y", DayLong: "D de month de Y", DayWeekday: "wd, D mon", DayInWeek: "week", dayInWeekShort: "wd",
 			DayAndWeek: "week, D de month", MonthFull: "month de Y", MonthName: "month", MonthShort: "mon", MonthAndYear: "mon Y",
 			TimeOfDay: "H:M",
 		},
@@ -52,6 +61,48 @@ var tongues = map[string]*tongue{
 
 // tongueNow is the language of the app. There is one for the whole program: a window has one reader.
 var tongueNow atomic.Value
+
+// styleNow is how the person who uses the app wants a day of the month written.
+var styleNow atomic.Value
+
+// SetDates sets the style days of the month are written in from now on.
+func SetDates(style settings.DateStyle) { styleNow.Store(style) }
+
+// Dates is the style SetDates was given last, or the one with the name of the month.
+func Dates() settings.DateStyle {
+	if style, ok := styleNow.Load().(settings.DateStyle); ok {
+		return style
+	}
+	return settings.DateLong
+}
+
+// Tongue is what the texts of the app are written in: the language and the style of days. A part that keeps a
+// text it has written follows it, and writes the text again when either changes.
+func Tongue(ctx context.Context) rx.Getter[string] {
+	language := i18n.Locale(ctx)
+	return func(t *rx.Track) string { return language(t) + " " + string(Dates()) }
+}
+
+// Rewritten draws a part that keeps what it has written, such as an open record. It is drawn anew when what
+// changes, and when the app writes in another language or another style of days.
+func Rewritten(ctx context.Context, what rx.Getter[string], draw func(ctx context.Context) h.Node) h.Node {
+	tongue := Tongue(ctx)
+	return h.Key(func(t *rx.Track) string { return tongue(t) + "\x00" + what(t) }, func(ctx context.Context, _ string) h.Node { return draw(ctx) })
+}
+
+// ChangeTongue changes what the texts of the app are written in, and tells every part that follows it.
+func ChangeTongue(ctx context.Context, tag string, dates settings.DateStyle) {
+	SetLanguage(tag)
+	SetDates(dates)
+	i18n.SetLocale(ctx, tag)
+}
+
+// withTongue makes the language of ctx tell its followers also when only the style of days changed. Most texts
+// follow the language without saying so, and all of them can have a day in them.
+func withTongue(ctx context.Context) context.Context {
+	always := func(string, string) bool { return false }
+	return i18n.WithLocaleSignal(ctx, rx.NewEqual(i18n.Locale(ctx)(rx.Untracked()), always))
+}
 
 // SetLanguage sets the language days are written in, and what the kernel says.
 func SetLanguage(tag string) { tongueNow.Store(tag) }
@@ -139,9 +190,25 @@ func writeEnglish(day time.Time, layout string) string {
 	return string(b)
 }
 
-// DateText writes a day in the language of the app. layout is one of the above, in English. A language without
-// names of its own has the English ones.
+// DateText writes a day in the language of the app, and a day of the month in the style of the person. layout is
+// one of the above, in English. A language without names of its own has the English ones.
 func DateText(day time.Time, layout string) string {
+	if style := Dates(); style != settings.DateLong {
+		switch layout {
+		case DayShort, DayFull, DayLong:
+			return style.Write(day)
+		case DayWeekday:
+			return DateWords(day, dayInWeekShort) + ", " + style.Write(day)
+		case DayAndWeek:
+			return DateWords(day, DayInWeek) + ", " + style.Write(day)
+		}
+	}
+	return DateWords(day, layout)
+}
+
+// DateWords writes a day with the name of its month, whatever the style of the person. It is for the days along
+// a chart, where a date in full has no room, and for the example of that style. Every other place has DateText.
+func DateWords(day time.Time, layout string) string {
 	now := tongues[Language()]
 	if now == nil {
 		return writeEnglish(day, layout)
@@ -152,9 +219,9 @@ func DateText(day time.Time, layout string) string {
 // DaySaid is DateText for a day in a sentence: "el 3 abr" in Spanish, "Apr 3" in English.
 func DaySaid(day time.Time, layout string) string {
 	if now := tongues[Language()]; now != nil {
-		return now.article + now.write(day, layout)
+		return now.article + DateText(day, layout)
 	}
-	return writeEnglish(day, layout)
+	return DateText(day, layout)
 }
 
 func (l *tongue) write(day time.Time, layout string) string {
@@ -189,6 +256,8 @@ func (l *tongue) write(day time.Time, layout string) string {
 		b = append(b, l.shortMonths[month]...)
 	case DayInWeek:
 		return l.days[week]
+	case dayInWeekShort:
+		return l.shortDays[week]
 	case DayAndWeek:
 		b = append(b, l.days[week]...)
 		b = append(b, ',', ' ')

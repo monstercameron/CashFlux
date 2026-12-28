@@ -178,7 +178,7 @@ func (p *picker) noResults(ctx context.Context) kit.Text {
 	if !p.free {
 		return kit.Msg("web.form.noMatch")
 	}
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return kit.Fn(func(t *rx.Track) string {
 		language(t)
 		if text := strings.TrimSpace(p.typed.Get(t)); text != "" {

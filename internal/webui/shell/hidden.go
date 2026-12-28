@@ -57,7 +57,7 @@ func pageAt(path string) string {
 // hiddenNote says above a page that the menu does not have it, and puts it back. The address keeps
 // working, so that a saved link still leads somewhere.
 func hiddenNote(ctx context.Context, look *design.Data[chosen], area settings.API) h.Node {
-	rc, command, language := router.From(ctx), design.NewCommand(ctx), i18n.Locale(ctx)
+	rc, command, language := router.From(ctx), design.NewCommand(ctx), design.Tongue(ctx)
 	here := func(t *rx.Track) string {
 		lang := language(t)
 		c, _ := look.Get(t)

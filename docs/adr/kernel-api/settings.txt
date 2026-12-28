@@ -45,6 +45,7 @@ const CopySync
 const CornersRound
 const CornersSoft
 const CornersSquare
+const DateLong
 const ExportEmergency
 const ExportJSON
 const ExportLog
@@ -519,6 +520,8 @@ WeekStartWeekStart
 Paydaytime.Time
 DateStyleDateStyle
 DateStyles[]DateExample
+// Dates is how days are written for whoever uses the app: their own choice, else DateStyle.
+DatesDateStyle
 // Language is the tag in use, such as "en", and Languages those there are texts for.
 Languagestring
 Languages[]Language

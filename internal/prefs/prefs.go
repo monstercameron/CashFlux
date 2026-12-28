@@ -9,6 +9,7 @@ package prefs
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -263,9 +264,7 @@ func (p Prefs) Normalize() Prefs {
 	default:
 		p.WeekStart = WeekSunday
 	}
-	switch p.DateStyle {
-	case DateISO, DateUS, DateEU, DateLong:
-	default:
+	if !p.DateStyle.Valid() {
 		p.DateStyle = DateLong // friendly default (matches Default()); see C155
 	}
 	switch p.Theme {
@@ -327,24 +326,28 @@ func isHexColor(s string) bool {
 	return true
 }
 
-// dateLayout maps a date style to its Go reference layout.
-func dateLayout(s DateStyle) string {
+// DateStyles returns the styles to choose from, the one the app starts with first.
+func DateStyles() []DateStyle { return []DateStyle{DateLong, DateUS, DateEU, DateISO} }
+
+// Valid reports whether s is a style the app knows.
+func (s DateStyle) Valid() bool { return slices.Contains(DateStyles(), s) }
+
+// Write renders a day in this style. DateLong is in English; the app writes it in the language of the person.
+func (s DateStyle) Write(day time.Time) string {
 	switch s {
 	case DateUS:
-		return "01/02/2006"
+		return day.Format("01/02/2006")
 	case DateEU:
-		return "02/01/2006"
+		return day.Format("02/01/2006")
 	case DateLong:
-		return "Jan 2, 2006"
+		return day.Format("Jan 2, 2006")
 	default:
-		return "2006-01-02"
+		return day.Format(time.DateOnly)
 	}
 }
 
 // FormatDate renders a time using the preferred date style.
-func (p Prefs) FormatDate(t time.Time) string {
-	return t.Format(dateLayout(p.Normalize().DateStyle))
-}
+func (p Prefs) FormatDate(t time.Time) string { return p.Normalize().DateStyle.Write(t) }
 
 // FormatMonthYear renders a month+year label honoring the user's DateStyle.
 // For DateISO it returns the compact numeric form ("2006-01"); for all other

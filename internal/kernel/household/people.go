@@ -16,7 +16,11 @@ import (
 )
 
 func dateStyles() []string {
-	return []string{string(prefs.DateLong), string(prefs.DateUS), string(prefs.DateEU), string(prefs.DateISO)}
+	var out []string
+	for _, style := range prefs.DateStyles() {
+		out = append(out, string(style))
+	}
+	return out
 }
 
 // ownFields returns the household's own fields for people.

@@ -25,7 +25,7 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 		Answer: func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.todo.details"), When: func(t *rx.Track) bool { return len(p.details(ctx, now(t))) > 0 }, Body: func(context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return rowKey(now(t).Row) }, func(ctx context.Context, _ string) h.Node {
+				return design.Rewritten(ctx, func(t *rx.Track) string { return rowKey(now(t).Row) }, func(ctx context.Context) h.Node {
 					return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: p.details(ctx, now(rx.Untracked()))})
 				})
 			}},

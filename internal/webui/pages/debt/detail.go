@@ -187,7 +187,7 @@ func figures(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 		add(!d.Own.IsZero(), "own", func() string { return design.Month(d.Own) })
 		return out
 	}
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(facts(t)) }, func(ctx context.Context, _ string) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(facts(t)) }, func(ctx context.Context) h.Node {
 		var items []widgets.Description
 		for _, f := range facts(rx.Untracked()) {
 			items = append(items, widgets.Description{Term: kit.Msg("web.debt.one." + f.key), Value: kit.Lit(f.value)})

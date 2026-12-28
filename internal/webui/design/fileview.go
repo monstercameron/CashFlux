@@ -112,7 +112,7 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 }
 
 func fileTrigger(ctx context.Context, viewer *widgets.Lightbox, name kit.Text, picture h.PreviewURL, onError func(h.Event)) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	open := func(t *rx.Track) string {
 		language(t)
 		if label := strings.TrimSpace(name.Getter(ctx)(t)); label != "" {

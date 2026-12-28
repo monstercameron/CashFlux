@@ -23,7 +23,13 @@ type speakCache struct {
 	mu      sync.Mutex
 	has     bool
 	version uint64
-	lang    string
+	now     tongue
+}
+
+// tongue is what the app writes its texts in: the language, and how it writes days.
+type tongue struct {
+	lang  string
+	dates settings.DateStyle
 }
 
 var speakCaches sync.Map // map[any]*speakCache, keyed by *kernel.Kernel (or *design.Runtime)
@@ -40,37 +46,39 @@ func speakCacheFor(rt *design.Runtime) *speakCache {
 	return v.(*speakCache)
 }
 
-// chosen returns the language of the household at a version of its records, reading it once for each version.
-func (c *speakCache) chosen(ctx context.Context, area settings.API, version func() uint64) (string, error) {
+// chosen returns the language of the household and the style of days of whoever uses the app at a version of its
+// records, reading them once for each version.
+func (c *speakCache) chosen(ctx context.Context, area settings.API, version func() uint64) (tongue, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return tongue{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return tongue{}, err
 	}
 	now := version()
 	if c.has && c.version == now {
-		return c.lang, nil
+		return c.now, nil
 	}
 	calendar, err := area.Calendar(ctx)
 	if err != nil {
-		return "", err
+		return tongue{}, err
 	}
-	c.has, c.version, c.lang = true, now, calendar.Language
-	return calendar.Language, nil
+	c.has, c.version, c.now = true, now, tongue{lang: calendar.Language, dates: calendar.Dates}
+	return c.now, nil
 }
 
-// speak lets the app follow the language the household chose. Labels change by themselves. What a page has
-// written from its records is written again, because every page reads them again.
+// speak lets the app follow the language the household chose, and the style of days of whoever uses it. Labels
+// change by themselves. What a page has written from its records is written again, because every page reads them
+// again.
 func speak(ctx context.Context, area settings.API, load func(context.Context, string) error) {
 	if area == nil {
 		return
 	}
 	rt := design.Use(ctx)
 	cache := speakCacheFor(rt)
-	chosen := design.Read(ctx, func(ctx context.Context) (string, error) { return cache.chosen(ctx, area, rt.Commits.Peek) })
+	chosen := design.Read(ctx, func(ctx context.Context) (tongue, error) { return cache.chosen(ctx, area, rt.Commits.Peek) })
 	commits := rt.Commits
 	savedLang := storage.LocalSignal(ctx, "cashflux.lang", "", storage.WithCodec(storage.StringCodec))
 	var reqSeq atomic.Uint64
@@ -83,27 +91,32 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 			savedLang.Set(stored)
 		}
 	}
-	apply := func(tag string) {
-		design.SetLanguage(tag)
-		i18n.SetLocale(ctx, tag)
-		remember(tag)
+	// written is what this window writes in. The app has one for all of them, and another may have changed it.
+	written := rx.New(tongue{lang: i18n.Locale(ctx)(rx.Untracked()), dates: design.Dates()})
+	apply := func(tag string, dates settings.DateStyle) {
+		written.Set(tongue{lang: tag, dates: dates})
+		design.ChangeTongue(ctx, tag, dates)
 		commits.Update(func(n uint64) uint64 { return n + 1 })
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		tag, ok := chosen.Get(t)
+		now, ok := chosen.Get(t)
 		if !ok {
 			return
 		}
+		tag := now.lang
 		// Whatever is still being fetched is not wanted any more, also when somebody took the choice back and
 		// the app speaks the right language already.
 		seq := reqSeq.Add(1)
-		if tag == design.Language() {
+		spoken := design.Language()
+		if tag == spoken || tag == "" || tag == "en" || load == nil {
 			remember(tag)
+			if tag != spoken || now.dates != design.Dates() || now != written.Peek() {
+				apply(tag, now.dates)
+			}
 			return
 		}
-		if tag == "" || tag == "en" || load == nil {
-			apply(tag)
-			return
+		if now.dates != design.Dates() { // days do not wait for the network
+			apply(spoken, now.dates)
 		}
 		fetching.Update(func(n int) int { return n + 1 })
 		go func() {
@@ -124,7 +137,8 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 			if reqSeq.Load() != seq {
 				return
 			}
-			apply(tag)
+			remember(tag)
+			apply(tag, now.dates)
 		}()
 	})
 }

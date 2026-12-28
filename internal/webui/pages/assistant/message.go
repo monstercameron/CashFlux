@@ -111,14 +111,14 @@ func (p *page) answerActions(ctx context.Context, m assistant.Message) []widgets
 // the text.
 func (p *page) draw(ctx context.Context, id string) h.Node {
 	now := func(t *rx.Track) assistant.Message { return p.message(t, id) }
-	return h.Key(func(t *rx.Track) string {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
 		m := now(t)
 		proposal := assistant.ProposalLine{}
 		if m.Proposal != nil {
 			proposal = *m.Proposal
 		}
 		return fmt.Sprint(m.By, m.State, m.Says, m.Needs, proposal, p.serviceNow(t))
-	}, func(ctx context.Context, _ string) h.Node {
+	}, func(ctx context.Context) h.Node {
 		m := now(rx.Untracked())
 		if m.By == assistant.ByPerson {
 			return h.P(ds.Prose, h.T(m.Text))

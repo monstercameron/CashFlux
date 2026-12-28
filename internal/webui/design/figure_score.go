@@ -322,7 +322,7 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 			h.Span(dialScore.Sheet(), Counting(ctx, s.name+" score", func(t *rx.Track) string { return strconv.Itoa(o.Score(t)) })),
 			h.Span(dialUnder.Sheet(), h.Data("tried", "false"), kit.Msg("web.picture.score.of").Node(ctx)),
 			h.If(tried, func(ctx context.Context) h.Node {
-				language := i18n.Locale(ctx)
+				language := Tongue(ctx)
 				return h.Span(dialUnder.Sheet(), h.Data("tried", "true"), h.Text(func(t *rx.Track) string {
 					language(t)
 					return i18n.T(ctx, "web.picture.score.today", i18n.Int("points", o.Today(t)))
@@ -421,7 +421,7 @@ func (o ScoreOpts) scoreScale(t *rx.Track) scale {
 func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	along := (&stage{name: s.name, parts: o.months, pointed: rx.New(""), label: func(t *rx.Track) string { language(t); return i18n.T(ctx, "web.picture.score.months") },
 		rest: func(t *rx.Track) string {
 			if all := o.months(t); len(all) > 0 {

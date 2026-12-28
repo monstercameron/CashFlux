@@ -137,7 +137,7 @@ func (p *topics) title(ctx context.Context) rx.Getter[string] {
 func (p *topics) back(ctx context.Context) h.Node {
 	return h.If(p.alone, func(ctx context.Context) h.Node {
 		label := kit.Fn(func(t *rx.Track) string {
-			i18n.Locale(ctx)(t)
+			Tongue(ctx)(t)
 			return i18n.T(ctx, "web.topics.back", i18n.Str("page", p.page(t)))
 		})
 		return link(ctx, func(t *rx.Track) string { return p.rc.Location(t).Path },

@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -91,7 +90,7 @@ func recordAnswer(ctx context.Context, answer rx.Getter[[]Sentence]) h.Node {
 	if answer == nil {
 		return h.Fragment()
 	}
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return h.P(recordAnswerStyle.Sheet(), h.Data("answer", ""), h.Aria("live", "polite"), h.Aria("atomic", "true"),
 		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(answer(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item
@@ -109,7 +108,7 @@ func recordAttention(ctx context.Context, entries rx.Getter[[]Attention]) h.Node
 	if entries == nil {
 		return h.Fragment()
 	}
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return h.If(func(t *rx.Track) bool { return len(entries(t)) > 0 }, func(ctx context.Context) h.Node {
 		return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"),
 			h.ForSlice(entries, func(a Attention) string { return a.ID }, func(a, b Attention) bool { return reflect.DeepEqual(a, b) },

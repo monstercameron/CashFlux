@@ -151,7 +151,7 @@ func (p *page) sections(ctx context.Context, now rx.Getter[goals.Goal]) []design
 		}, func(ctx context.Context) h.Node { return p.trying(ctx, now) }),
 		section("steps", func(g goals.Goal) bool { return len(g.Steps) > 0 || g.OpenSteps > 0 }, func(ctx context.Context) h.Node { return steps(ctx, now, id) }),
 		titled(wording(ctx, now, "web.goals.log"), func(g goals.Goal) bool { return len(g.Entries) > 0 }, func(ctx context.Context) h.Node { return p.log(ctx, now) }),
-		section("details", func(g goals.Goal) bool { return len(detailsOf(ctx, g)) > 0 }, func(ctx context.Context) h.Node { return details(now) }),
+		section("details", func(g goals.Goal) bool { return len(detailsOf(ctx, g)) > 0 }, func(ctx context.Context) h.Node { return details(ctx, now) }),
 	}
 }
 
@@ -272,11 +272,11 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 	return out
 }
 
-func details(now rx.Getter[goals.Goal]) h.Node {
-	return h.Key(func(t *rx.Track) string {
+func details(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
 		g := now(t)
 		return string(g.Form.Stamp) + g.Owner + g.Account + g.Category + g.Today.Format(time.DateOnly)
-	}, func(ctx context.Context, _ string) h.Node {
+	}, func(ctx context.Context) h.Node {
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: detailsOf(ctx, now(rx.Untracked())), Inline: true})
 	})
 }

@@ -49,7 +49,7 @@ func (p *page) dateStyle(now rx.Getter[settings.Calendar]) control {
 			for i, each := range calendar.DateStyles {
 				example := each.Example
 				if each.Style == dateWithName {
-					example = design.DateText(calendar.Today, design.DayFull)
+					example = design.DateWords(calendar.Today, design.DayFull)
 				}
 				out[i] = kit.Option{Value: string(each.Style), Label: kit.Msg("web.settings.dateStyle."+string(each.Style), i18n.Str("example", example))}
 			}

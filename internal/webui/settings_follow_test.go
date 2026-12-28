@@ -283,8 +283,10 @@ var (
 )
 
 // settledHome is the one of the check, with somebody who uses the app and a service that can be asked.
-func settledHome(t *testing.T) *lived {
-	c := newLivedWith(t, livedBooks(), dayOf(2026, 3, 18).Add(12*time.Hour), noAnswer{})
+func settledHome(t *testing.T) *lived { return settledIn(t, livedBooks()) }
+
+func settledIn(t *testing.T, books store.Dataset) *lived {
+	c := newLivedWith(t, books, dayOf(2026, 3, 18).Add(12*time.Hour), noAnswer{})
 	page := must[homes.Page](t)(c.host.Household.Page(t.Context(), homes.View{}))
 	if err := c.host.Household.Use(t.Context(), page.People[0].ID, ""); err != nil {
 		t.Fatal(err)

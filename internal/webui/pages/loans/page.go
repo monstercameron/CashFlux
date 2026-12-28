@@ -55,7 +55,7 @@ func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening
 	}
 	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil}
 	if onOpening != nil {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			_ = language(t)
 			p, ok := v.data.Get(t)

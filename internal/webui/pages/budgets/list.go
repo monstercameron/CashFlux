@@ -50,7 +50,7 @@ func (p *plan) empty(ctx context.Context) h.Node {
 		if startsOn.Year() == today.Year() {
 			layout = design.DayShort
 		}
-		return h.Key(i18n.Locale(ctx), func(ctx context.Context, _ string) h.Node {
+		return h.Key(design.Tongue(ctx), func(ctx context.Context, _ string) h.Node {
 			day := i18n.Str("day", design.DaySaid(startsOn, layout))
 			month := i18n.Str("month", design.Month(startsOn))
 			actions := []widgets.Action{{

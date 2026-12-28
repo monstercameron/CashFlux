@@ -61,7 +61,7 @@ type arranger struct {
 }
 
 func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
-	i18n.Locale(ctx)(t)
+	Tongue(ctx)(t)
 	on := Group{ID: "on", Title: i18n.T(ctx, "web.board.on")}
 	tiles := a.On(t)
 	for i, tile := range tiles {

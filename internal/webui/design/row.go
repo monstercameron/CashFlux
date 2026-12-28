@@ -281,7 +281,7 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
 	label := kit.Fn(func(t *rx.Track) string {
-		i18n.Locale(ctx)(t)
+		Tongue(ctx)(t)
 		if own := item.Get(t).MenuLabel; !own.Zero() {
 			return own.Getter(ctx)(t)
 		}
@@ -315,7 +315,7 @@ func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.C
 // nameText is a message with the name of the record in it.
 func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
-		i18n.Locale(ctx)(t)
+		Tongue(ctx)(t)
 		return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title))
 	})
 }

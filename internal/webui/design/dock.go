@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -191,7 +190,7 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 
 // words are not read out as they change: the answer of the page is.
 func (o DockOpts) words(ctx context.Context) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
 		var lines []h.Item
 		for _, sentence := range o.Words(rx.Untracked()) {

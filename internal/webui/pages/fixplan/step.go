@@ -64,7 +64,7 @@ func (p *plan) now(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		}
 		return s
 	}, func(ctx context.Context, s shape) h.Node {
-		language := i18n.Locale(ctx)
+		language := design.Tongue(ctx)
 		title := kit.Fn(func(t *rx.Track) string { language(t); return stepTitle(ctx, step(t)) })
 		over := kit.Msg("web.fixplan.is.now")
 		if s.state == fixplan.Ask {

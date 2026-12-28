@@ -57,7 +57,7 @@ func pageControls(ctx context.Context, o PagerOpts) h.Node {
 		}
 	}
 	return h.Div(pagerStyle.Sheet(),
-		h.Span(ds.Muted, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { i18n.Locale(ctx)(t); return pagerSays(ctx, o.Shown(t)) })),
+		h.Span(ds.Muted, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { Tongue(ctx)(t); return pagerSays(ctx, o.Shown(t)) })),
 		h.If(func(t *rx.Track) bool { return o.Shown(t).pages() > 1 }, func(ctx context.Context) h.Node {
 			return h.Key(observers.MatchMedia(ctx, ds.BelowMD), func(ctx context.Context, narrow bool) h.Node {
 				return widgets.Pagination(ctx, widgets.PaginationOpts{

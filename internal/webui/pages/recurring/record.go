@@ -26,14 +26,14 @@ import (
 // subject shows one item, or the minimum payment of a debt, until somebody deletes it.
 func (p *page) subject(ctx context.Context, at panel) h.Node {
 	last := p.opened.Peek()
-	return h.Key(func(t *rx.Track) string {
+	return design.Rewritten(ctx, func(t *rx.Track) string {
 		// While another drawer loads, this one stays as it is.
 		if now, ok := p.opened.Get(t); ok && now.panel == at {
 			text, _ := json.Marshal(now.detail)
 			return fmt.Sprint(now.err != nil, p.now(t).CanEdit, p.now(t).Today.Format(time.DateOnly), string(text))
 		}
 		return ""
-	}, func(ctx context.Context, _ string) h.Node {
+	}, func(ctx context.Context) h.Node {
 		if now := p.opened.Peek(); now.panel == at {
 			last = now
 		}

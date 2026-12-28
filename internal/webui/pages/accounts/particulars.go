@@ -32,7 +32,7 @@ type particular struct {
 // particulars are the facts of an account. Only what is filled in is there.
 func (p *page) particulars(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
 	known := func(t *rx.Track) []particular { return p.known(ctx, now(t)) }
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(known(t)) }, func(ctx context.Context, _ string) h.Node {
+	return design.Rewritten(ctx, func(t *rx.Track) string { return fmt.Sprint(known(t)) }, func(ctx context.Context) h.Node {
 		items := []widgets.Description{}
 		for _, fact := range known(rx.Untracked()) {
 			item := widgets.Description{Term: kit.Lit(fact.term), Value: kit.Lit(fact.value)}

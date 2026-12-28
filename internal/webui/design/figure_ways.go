@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
@@ -332,7 +331,7 @@ func slimYears(all []dayLabel) []dayLabel {
 
 // years writes the time under the ways. Over more than a year the same month stands there twice.
 func (o WaysOpts) years(ctx context.Context) h.Node {
-	language := i18n.Locale(ctx)
+	language := Tongue(ctx)
 	labels := func(t *rx.Track) []dayLabel {
 		language(t)
 		line := o.line(t)

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -88,4 +89,24 @@ func TestPayday(t *testing.T) {
 	if !must(t, api.Calendar).Payday.IsZero() {
 		t.Error("nobody can read that")
 	}
+}
+
+// Dates is the style of whoever uses the app, and DateStyle the one of the household, which the page changes.
+func TestDatesAreThoseOfThePerson(t *testing.T) {
+	f, api, _ := household(t)
+	shows := func(when string, dates, household settings.DateStyle) {
+		t.Helper()
+		if page := must(t, api.Calendar); page.Dates != dates || page.DateStyle != household {
+			t.Errorf("%s: days in %s, the household has %s, want %s and %s", when, page.Dates, page.DateStyle, dates, household)
+		}
+	}
+	shows("at first", "long", "long")
+	if _, err := api.SetDateStyle(t.Context(), "eu"); err != nil {
+		t.Fatal(err)
+	}
+	shows("the household chose", "eu", "eu")
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "member-owner", Name: "Kim", Prefs: domain.MemberPrefs{DateStyle: "iso"}})
+	shows("the person has their own", "iso", "eu")
+	f.Identity.Become(domain.RoleViewer)
+	shows("somebody else uses the app", "eu", "eu")
 }
