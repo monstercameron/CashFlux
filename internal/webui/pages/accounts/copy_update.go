@@ -73,7 +73,7 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.ok":             "{account} matches the statement of {day}.",
 		"web.accounts.match.all":            "Tick all {count}: that makes it match",
 
-		"web.accounts.match.sums":        "How the month adds up",
+		"web.accounts.match.sums":        "How the balance adds up",
 		"web.accounts.match.before":      "Before",
 		"web.accounts.match.in":          "Money in",
 		"web.accounts.match.out":         "Money out",

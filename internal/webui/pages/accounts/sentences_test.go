@@ -65,3 +65,21 @@ func TestNothingToTickIsASentenceAndNoListBox(t *testing.T) {
 		t.Error("there is a list box without a choice")
 	}
 }
+
+// The sums go back to the last statement that matched, or to the first day. That is seldom a month.
+func TestTheSumsOfAStatementDoNotSpeakOfAMonth(t *testing.T) {
+	spanish, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := spanish.Messages["web.accounts.match.sums"], "Cómo se compone el saldo"; got != want {
+		t.Errorf("in Spanish it says %q, not %q", got, want)
+	}
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the sums", has(s, "How the balance adds up"))
+}

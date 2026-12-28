@@ -298,7 +298,7 @@
 		"web.accounts.match.reopened": "Extracto reabierto",
 		"web.accounts.match.restart": "Empezar de nuevo",
 		"web.accounts.match.restarted": "Marcas y correcciones deshechas",
-		"web.accounts.match.sums": "Cómo se compone el mes",
+		"web.accounts.match.sums": "Cómo se compone el saldo",
 		"web.accounts.match.three": "Resultado",
 		"web.accounts.match.through": "Conciliada hasta {day}.",
 		"web.accounts.match.tick.less": "Faltan {amount} por explicar. El extracto tiene menos de lo que marcaste.",
