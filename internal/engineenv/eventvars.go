@@ -3,7 +3,7 @@
 package engineenv
 
 import (
-	"strconv"
+	"cmp"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -34,27 +34,12 @@ type EventVarBase struct {
 // events disambiguated by a numeric suffix. An explicit VarName wins over the
 // display name.
 func EventVarBases(events []EventDef) []EventVarBase {
-	used := map[string]bool{}
+	named := names{}
 	out := make([]EventVarBase, 0, len(events))
 	for _, e := range events {
-		src := e.Name
-		if e.VarName != "" {
-			src = e.VarName
-		}
-		slug := budgetVarSlug(src)
+		slug := named.next(cmp.Or(e.VarName, e.Name))
 		if slug == "" {
 			continue
-		}
-		for n := 1; ; n++ {
-			candidate := slug
-			if n > 1 {
-				candidate = slug + "_" + strconv.Itoa(n)
-			}
-			if !used[candidate] {
-				slug = candidate
-				used[candidate] = true
-				break
-			}
 		}
 		out = append(out, EventVarBase{Event: e, Prefix: "event_" + slug + "_"})
 	}

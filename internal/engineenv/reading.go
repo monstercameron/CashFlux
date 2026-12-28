@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
@@ -225,7 +226,7 @@ func (r *Reading) runwayDays() (days float64, known bool) {
 
 // rest works out the atoms that belong to no part of their own.
 func (r *Reading) rest() map[string]float64 {
-	d, checkedRates, base, major := r.data, r.rates, r.base, r.major
+	d, checkedRates, major := r.data, r.rates, r.major
 
 	// Every account's balance (and cleared balance) in ONE pass over the
 	// transactions — the shared input for the net-worth, liquid, revolving,
@@ -240,7 +241,6 @@ func (r *Reading) rest() map[string]float64 {
 		slog.Warn("engineenv: one or more cleared account balances are unavailable", "err", clearedBalancesErr)
 	}
 
-	// Assets/liabilities: explaining variant excludes missing-FX accounts gracefully.
 	nw, netWorthErr := ledger.NetWorthFromBalances(d.Accounts, bals, d.Rates)
 	if balancesErr != nil {
 		netWorthErr = errors.Join(netWorthErr, balancesErr)
@@ -249,145 +249,40 @@ func (r *Reading) rest() map[string]float64 {
 		slog.Warn("engineenv: net-worth totals are unavailable", "err", netWorthErr)
 	}
 
-	// Income/expense over the active period (falls back to the calendar month).
+	// Assets and liabilities leave out accounts without an exchange rate. A total that cannot be worked out is
+	// not available, and not zero: a formula would take that for the truth.
+	out := map[string]float64{
+		"transactions":      float64(len(d.Transactions)),
+		"txns_unreviewed":   float64(unreviewedCount(d.Transactions)),
+		"txns_review_queue": float64(reviewqueue.Count(d.Transactions)),
+		"members":           float64(len(d.Members)),
+		"budgets":           float64(budgeting.InForce(len(d.Budgets), d.HouseholdMethod, d.Everyday, d.Now)),
+		"goals":             float64(len(d.Goals)),
+		"tasks":             float64(len(d.Tasks)),
+	}
+	if netWorthErr == nil {
+		out["assets"], out["liabilities"] = major(nw.Assets.Amount), major(nw.Liabilities.Amount)
+	}
+	if essential, err := essentialMonthlyChecked(d, checkedRates); err == nil {
+		out["essential_monthly"] = major(essential)
+	}
+
+	// The active period, or the calendar month when there is none.
 	start, end := d.PeriodStart, d.PeriodEnd
 	if start.IsZero() || end.IsZero() {
 		start, end = dateutil.MonthRange(d.Now)
 	}
 	counted := d.countedTo(start, end)
-	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Ledger, start, counted, d.Rates)
-	if periodTotalsErr != nil {
-		slog.Warn("engineenv: period income and expense are unavailable", "err", periodTotalsErr)
-	}
-
-	// How often money came in and was paid. Money back is no payment.
-	incCount, expCount := 0, 0
-	for _, t := range d.Ledger {
-		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
-			continue
-		}
-		switch {
-		case t.IsMoneyBack():
-		case t.IsIncome():
-			incCount++
-		case t.IsExpense():
-			expCount++
-		}
-	}
-
-	// earmarked_total: Σ virtual allocations across all goals (base minor units). Money
-	// reserved-in-place for goals but NOT moved — the pool a decision layer can subtract
-	// from liquid cash to see what's genuinely unspoken-for.
-	var earmarkedTotal int64
-	var earmarkedErr error
-	for _, g := range d.Goals {
-		goalEarmarked, err := goals.AllocationTotal(g, checkedRates, base)
-		if err == nil {
-			earmarkedTotal, err = money.Add(earmarkedTotal, goalEarmarked.Amount)
-		}
-		if err != nil {
-			earmarkedErr = err
-			break
-		}
-	}
-
-	active, assetAccts, liabAccts, debtCount := 0, 0, 0, 0
-	var revolvingBal, creditLimitTotal, minPaymentsTotal int64
-	var revolvingErr, creditLimitErr, minPaymentsErr error
-	for _, a := range d.Accounts {
-		if a.Archived {
-			continue
-		}
-		active++
-		if a.Class == domain.ClassLiability {
-			liabAccts++
-			debtCount++
-			if converted, err := checkedRates.ToBase(a.MinPayment); err != nil {
-				minPaymentsErr = err
-			} else if minPaymentsErr == nil {
-				minPaymentsTotal, minPaymentsErr = money.Add(minPaymentsTotal, converted.Amount)
-			}
-			if a.Type == domain.TypeCreditCard {
-				if converted, err := checkedRates.ToBase(a.CreditLimit); err != nil {
-					creditLimitErr = err
-				} else if creditLimitErr == nil {
-					creditLimitTotal, creditLimitErr = money.Add(creditLimitTotal, converted.Amount)
-				}
-				if bal, ok := bals[a.ID]; ok {
-					owed, err := owedOn(a, bal)
-					if err == nil {
-						var converted money.Money
-						converted, err = checkedRates.ToBase(owed)
-						if err == nil && revolvingErr == nil {
-							revolvingBal, err = money.Add(revolvingBal, converted.Amount)
-						}
-					}
-					if err != nil {
-						revolvingErr = err
-					}
-				} else {
-					revolvingErr = errors.New("credit card balance unavailable")
-				}
-			}
-		} else {
-			assetAccts++
-		}
-	}
-
-	out := map[string]float64{
-		"assets":                major(nw.Assets.Amount),
-		"liabilities":           major(nw.Liabilities.Amount),
-		"income":                major(income.Amount),
-		"expense":               major(expense.Amount),
-		"income_count":          float64(incCount),
-		"expense_count":         float64(expCount),
-		"essential_monthly":     major(0), // filled below only when all required inputs are known
-		"earmarked_total":       major(earmarkedTotal),
-		"accounts":              float64(active),
-		"asset_accounts":        float64(assetAccts),
-		"liability_accounts":    float64(liabAccts),
-		"debt_count":            float64(debtCount),
-		"revolving_balance":     major(revolvingBal),
-		"credit_limit_total":    major(creditLimitTotal),
-		"min_payments_total":    major(minPaymentsTotal),
-		"interest_drag_monthly": 0, // accumulated per-debt in addDebtVars (AC4)
-		"transactions":          float64(len(d.Transactions)),
-		"txns_unreviewed":       float64(unreviewedCount(d.Transactions)),
-		"txns_review_queue":     float64(reviewqueue.Count(d.Transactions)),
-		"members":               float64(len(d.Members)),
-		"budgets":               float64(budgeting.InForce(len(d.Budgets), d.HouseholdMethod, d.Everyday, d.Now)),
-		"goals":                 float64(len(d.Goals)),
-		"tasks":                 float64(len(d.Tasks)),
-	}
-	// Failed aggregates are unavailable, not real zeroes. Omitting these names
-	// keeps formula evaluation from treating corrupt or unconvertible data as a
-	// trustworthy total. Per-account variables still expose every clean fold.
-	if netWorthErr != nil {
-		delete(out, "assets")
-		delete(out, "liabilities")
-	}
-	if earmarkedErr != nil {
-		delete(out, "earmarked_total")
-	}
-	if periodTotalsErr != nil {
-		delete(out, "income")
-		delete(out, "expense")
-	}
-	if revolvingErr != nil {
-		delete(out, "revolving_balance")
-	}
-	if creditLimitErr != nil {
-		delete(out, "credit_limit_total")
-	}
-	if minPaymentsErr != nil {
-		delete(out, "min_payments_total")
-	}
-	addCustomFieldVars(out, d, start, counted)
 	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
 	// calendar and not hours, or an evening west of Greenwich loses one.
 	out["days_left"] = float64(max(dateutil.DaysBetween(d.Now, end), 0))
-	addAccountVars(out, d, major, checkedRates, bals, clearedBals)
+	r.addPeriod(out, start, counted)
+	addCustomFieldVars(out, d, start, counted)
 	addAccountFlowVars(out, d, major, checkedRates, start, counted)
+
+	r.addAccountTotals(out, bals)
+	r.addEarmarked(out)
+	addAccountVars(out, d, major, checkedRates, bals, clearedBals)
 	addGoalVars(out, d, major, checkedRates)
 	addDebtVars(out, d, major, checkedRates, bals)
 	addPoolVars(out, d, major, checkedRates, bals)
@@ -396,11 +291,97 @@ func (r *Reading) rest() map[string]float64 {
 	addAllocVars(out, d, major)
 	addPlanningVars(out, d, major)
 	addRecurringVars(out, d, major, checkedRates)
-	if essential, err := essentialMonthlyChecked(d, checkedRates); err == nil {
-		out["essential_monthly"] = major(essential)
-	} else {
-		delete(out, "essential_monthly")
-	}
 	addSmartVars(out, d)
 	return out
+}
+
+// addPeriod adds what came in and was paid from start until end, and how often. Money back is no payment.
+func (r *Reading) addPeriod(out map[string]float64, start, end time.Time) {
+	income, expense, err := ledger.PeriodTotals(r.data.Ledger, start, end, r.data.Rates)
+	if err != nil {
+		slog.Warn("engineenv: period income and expense are unavailable", "err", err)
+	} else {
+		out["income"], out["expense"] = r.major(income.Amount), r.major(expense.Amount)
+	}
+	in, paid := 0, 0
+	for _, t := range r.data.Ledger {
+		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		switch {
+		case t.IsMoneyBack():
+		case t.IsIncome():
+			in++
+		case t.IsExpense():
+			paid++
+		}
+	}
+	out["income_count"], out["expense_count"] = float64(in), float64(paid)
+}
+
+// baseSum adds up amounts in the base currency, and is unknown once one of them is.
+type baseSum struct {
+	total int64
+	err   error
+}
+
+func (s *baseSum) add(amount money.Money, err error) {
+	if s.err == nil {
+		s.err = err
+	}
+	if s.err == nil {
+		s.total, s.err = money.Add(s.total, amount.Amount)
+	}
+}
+
+func (r *Reading) addSum(out map[string]float64, name string, sum baseSum) {
+	if sum.err == nil {
+		out[name] = r.major(sum.total)
+	}
+}
+
+// addAccountTotals counts the accounts in use, and adds up what debts ask for and what cards owe.
+func (r *Reading) addAccountTotals(out map[string]float64, bals map[string]money.Money) {
+	assets, debts := 0, 0
+	var revolving, limits, payments baseSum
+	for _, a := range r.data.Accounts {
+		switch {
+		case a.Archived:
+			continue
+		case a.Class != domain.ClassLiability:
+			assets++
+			continue
+		}
+		debts++
+		payments.add(r.rates.ToBase(a.MinPayment))
+		if a.Type != domain.TypeCreditCard {
+			continue
+		}
+		limits.add(r.rates.ToBase(a.CreditLimit))
+		balance, ok := bals[a.ID]
+		if !ok {
+			revolving.add(balance, errors.New("credit card balance unavailable"))
+			continue
+		}
+		owed, err := owedOn(a, balance)
+		if err == nil {
+			owed, err = r.rates.ToBase(owed)
+		}
+		revolving.add(owed, err)
+	}
+	out["accounts"], out["asset_accounts"] = float64(assets+debts), float64(assets)
+	out["liability_accounts"], out["debt_count"] = float64(debts), float64(debts)
+	r.addSum(out, "revolving_balance", revolving)
+	r.addSum(out, "credit_limit_total", limits)
+	r.addSum(out, "min_payments_total", payments)
+}
+
+// addEarmarked adds what is set aside for goals without having been moved: the money that a decision can take
+// off the cash to see what is not spoken for.
+func (r *Reading) addEarmarked(out map[string]float64) {
+	var total baseSum
+	for _, g := range r.data.Goals {
+		total.add(goals.AllocationTotal(g, r.rates, r.base))
+	}
+	r.addSum(out, "earmarked_total", total)
 }
