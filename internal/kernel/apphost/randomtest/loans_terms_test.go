@@ -49,7 +49,7 @@ type termsHome struct {
 // every step Loans and Debt show what the next payment will book, and:
 //
 //   - a new payment, new taxes and a new exchange rate change no entry, and open no due date again,
-//   - a corrected rate leaves taxes as they are, and the lines of a split always add up,
+//   - a corrected rate leaves taxes as they are, but for a payment that was the last one with only one of the rates, and the lines of a split always add up,
 //   - Pay and "Mark as paid" book nothing for a due date that is dealt with,
 //   - nothing is due on a loan that owes nothing, and nothing booked to it by itself,
 //   - the entries of the app are those of a household that entered the payments as they are now, in order, as long as
@@ -212,7 +212,7 @@ func (h *termsHome) step() kernel.Receipt {
 		if h.apr == 0 {
 			break // nothing is booked at 0 %, and only what is booked is corrected
 		}
-		_, taxes := h.shares()
+		was := h.rows()
 		receipt := h.terms(func(edit *loans.Edit) {
 			rate, err := money.Percent([]float64{6, 9, 7.777}[h.random.IntN(3)]) // float: a rate as it is typed
 			h.must(err)
@@ -221,9 +221,7 @@ func (h *termsHome) step() kernel.Receipt {
 			}
 		})
 		h.last = "a corrected rate"
-		if _, got := h.shares(); got != taxes {
-			h.fail("%d for taxes and insurance is booked, and %d was", got, taxes)
-		}
+		h.sameTaxes(was, h.rows())
 		return receipt
 	case 11: // the rate of the euro
 		h.last = "another exchange rate"
@@ -269,6 +267,50 @@ func (h *termsHome) step() kernel.Receipt {
 	h.last = fmt.Sprintf("paying %d on %s", p.amount, p.day.Format(time.DateOnly))
 	h.sent = append(slices.Clone(h.sent), p)
 	return h.pay(h.loanHome, p)
+}
+
+// sameTaxes holds the taxes after a corrected rate against those before it. Only those of a payment that paid the loan off
+// with them can go, when something is left with the interest of now, and only those of one that does so now can come.
+func (h *termsHome) sameTaxes(was, is []domain.Transaction) {
+	h.t.Helper()
+	opening := h.opening()
+	taxes := func(rows []domain.Transaction) map[string]domain.Transaction {
+		out := map[string]domain.Transaction{}
+		for _, row := range rows {
+			if strings.HasPrefix(row.ID, repay.IncludedPrefix+"loan-") {
+				out[row.Date.Format(time.DateOnly)] = row
+			}
+		}
+		return out
+	}
+	paysOff := func(rows []domain.Transaction, with domain.Transaction) bool {
+		left := opening + with.Amount.Amount
+		for _, row := range rows {
+			if row.AccountID == "loan" && row.ID != with.ID && !row.Date.After(with.Date) {
+				left += row.Amount.Amount
+			}
+		}
+		return left >= 0
+	}
+	before, after := taxes(was), taxes(is)
+	for _, x := range []struct {
+		what         string
+		in, of       map[string]domain.Transaction
+		whole, short []domain.Transaction
+	}{{"gone", before, after, was, is}, {"new", after, before, is, was}} {
+		for day, row := range x.in {
+			if _, both := x.of[day]; !both && (!paysOff(x.whole, row) || len(before) != len(after) && paysOff(x.short, row)) {
+				h.fail("the taxes and insurance of %s are %s: before %v, after %v", day, x.what, before, after)
+			}
+		}
+	}
+}
+
+// opening is what the balance of the loan began with.
+func (h *termsHome) opening() int64 {
+	loan, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Account, error) { return kernel.Require(r, kernel.Accounts, "loan") })
+	h.must(err)
+	return loan.OpeningBalance.Amount
 }
 
 func (h *termsHome) pay(to *loanHome, p sentPayment) kernel.Receipt {
