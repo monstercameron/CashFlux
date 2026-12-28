@@ -101,6 +101,19 @@ func TestTheLastPaymentIsNoMoreThanWhatIsOwed(t *testing.T) {
 	}
 }
 
+// $300.00 is owed. Half a on March 28 was moved to April 15 and pays the loan off there, five days after half b of April. The
+// debt was taken as paid off since March 28, so half b was asked for on no page and only $50.00 was left to pay.
+func TestALastPaymentThatWasMovedHidesNoneBeforeIt(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 550_00, 500_00, 0, 10)},
+		Recurring: []domain.Recurring{monthlyBill("a", 250_00, onDay(2026, 3, 28)), monthlyBill("b", 250_00, onDay(2026, 3, 10))}})
+	c.on(onDay(2026, 3, 10)).send("chk", "car", dollars(250_00), onDay(2026, 3, 10))
+	_, err := c.h.Recurring.Move(t.Context(), "a", onDay(2026, 3, 28), onDay(2026, 4, 15))
+	c.must(err)
+	for _, day := range []int{1, 12} {
+		c.on(onDay(2026, 4, day)).wantAsked("on April "+onDay(2026, 4, day).Format("2"), onDay(2026, 5, 31), "04-10 25000, 04-15 5000")
+	}
+}
+
 // A card is paid in two halves. Credit names the first one that is open, and says "paid" only when both are.
 func TestCreditNamesTheHalfThatIsOpen(t *testing.T) {
 	card := carLoan("car", 2_000_00, 100_00, 18, 15)

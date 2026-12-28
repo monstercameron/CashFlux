@@ -24,8 +24,9 @@ type asked struct {
 	bills []bills.Bill
 	// whole has what each of them asks for whatever is owed.
 	whole []money.Money
-	// ends is the due date of the bill that pays off the debt, and zero when there is none up to until. Nothing is
-	// due after it. over says that nothing is owed now, so that nothing is due at all.
+	// ends is the day on which the bill that pays off the debt is due, and zero when there is none up to until. Nothing
+	// is due after it. That is for due dates that are not in bills: those are after or before it by their place in the list,
+	// whatever day they or it were moved from. over says that nothing is owed now, so that nothing is due at all.
 	ends time.Time
 	over bool
 }
@@ -45,11 +46,10 @@ func (h Household) NothingLeft(billID string, due time.Time) (bool, error) {
 	if err != nil || list.over {
 		return list.over, err
 	}
-	if after := !list.ends.IsZero() && dateutil.CalendarDayUTC(due).After(list.ends); after {
-		return true, nil
+	if left, found := list.of(bills.Bill{AccountID: billID, DueDate: due}); found {
+		return left.Amount == 0, nil
 	}
-	left, found := list.of(bills.Bill{AccountID: billID, DueDate: due})
-	return found && left.Amount == 0, nil
+	return !list.ends.IsZero() && dateutil.CalendarDayUTC(due).After(list.ends), nil
 }
 
 // of returns what an open bill asks for, and false when it is not one of those that lists have. The debt itself and
@@ -102,12 +102,12 @@ func (h Household) atMost(account domain.Account, bill bills.Bill, rest money.Mo
 	if err != nil {
 		return money.Money{}, err
 	}
-	if list.over || !list.ends.IsZero() && due.After(list.ends) {
-		return money.Zero(rest.Currency), nil
-	}
-	if left, found := list.of(bill); found && left.Currency == rest.Currency {
+	if left, found := list.of(bill); found && !list.over && left.Currency == rest.Currency {
 		rest.Amount = min(rest.Amount, left.Amount)
 		return rest, nil
+	}
+	if list.over || !list.ends.IsZero() && due.After(list.ends) {
+		return money.Zero(rest.Currency), nil
 	}
 	// A due date that no list has, such as the second one that was missed, is taken by itself.
 	bill.Amount = rest
@@ -277,7 +277,7 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 			return asked{}, err
 		}
 		if left <= 0 {
-			out.ends = dateutil.CalendarDayUTC(bill.Named())
+			out.ends = dateutil.CalendarDayUTC(bill.DueDate)
 			all, known, err := h.settling(money.New(amount, account.Currency), bill.Amount.Currency)
 			if err != nil {
 				return asked{}, err
