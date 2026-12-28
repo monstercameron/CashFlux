@@ -86,9 +86,6 @@ func (p *page) tryingFor(ctx context.Context, first goals.Goal, now rx.Getter[go
 				return nil, nil
 			}
 			if extra {
-				if d.Monthly.IsNegative() {
-					return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: goals.ProblemMonthly}}}
-				}
 				out, err := p.area.Outcome(ctx, goals.OutcomeAsk{GoalID: first.ID, Extra: d.Monthly})
 				return outcome(out), err
 			}
