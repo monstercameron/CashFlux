@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Round 8, analysis and wealth
+The wall of Studio loads only the payments its tiles need, and that bound was worked out apart from the figures, so a figure over 90 days missed most of its payments ($150 instead of $850). Each window now says itself how far back it counts, and a test compares every figure with the one from all payments. A sale of shares knows only the purchases it used; what happened to the others afterwards has to be written on the sale, so a split does that. A split that was entered before has no such mark.
+
 ## 2026-12-28: One rule for everything that is open
 Every drawer had its own way of taking an answer once, so it could go on showing an old figure. One rule replaced them: `Data.Follow` keeps the answer current, `design.Anew` draws the drawer again, and `Editor` holds what was typed. A sweep opens 224 addresses, changes the books elsewhere and compares each with one opened anew. Drawing a form again took away a protection, though: the kernel had refused an old stamp, and a form that follows the books has the new one. So the form itself asks before it saves over somebody.
 
