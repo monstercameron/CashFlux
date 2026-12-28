@@ -140,6 +140,11 @@ func (s service) SetRoundUps(ctx context.Context, wanted RoundUpRule) (kernel.Re
 			return err
 		}
 		if !wanted.On {
+			if wanted.GoalID != "" && wanted.GoalID != before.TargetGoalID {
+				if _, err := goalbook.Require(tx, wanted.GoalID, tx.Today()); err != nil {
+					return err
+				}
+			}
 			return rule.save(tx) // with what it counted already, see rounding.Monthly
 		}
 		if err := collects(tx, wanted); err != nil {

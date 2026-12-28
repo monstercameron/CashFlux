@@ -197,6 +197,12 @@ func (s service) SetOrder(ctx context.Context, goalIDs []string) (kernel.Receipt
 		if err != nil {
 			return err
 		}
+		for _, id := range goalIDs {
+			if !slices.ContainsFunc(all, func(g domain.Goal) bool { return g.ID == id }) {
+				_, err := goalbook.Require(tx, id, tx.Today()) // somebody removed it while the page was open
+				return err
+			}
+		}
 		return number(tx, inOrder(goalplan.Ordered(all), goalIDs))
 	})
 }
