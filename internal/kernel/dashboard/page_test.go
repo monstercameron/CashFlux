@@ -720,6 +720,28 @@ func TestAnOverpaidCardIsNotADebt(t *testing.T) {
 	}
 }
 
+// The tile has room for a few accounts. Those that hold most are among them, by what they are worth, then come the debts, and
+// one without an exchange rate is last, as on the page of accounts.
+func TestTheTileShowsTheAccountsThatHoldMost(t *testing.T) {
+	f, api := sample(t)
+	debt := account("a-debt", "USD", -5_00)
+	debt.Class, debt.Type, debt.LiabilitySign = domain.ClassLiability, domain.TypeCreditCard, domain.LiabilityNegativeOwed
+	kerneltest.Seed(t, f, kernel.Accounts, account("a-little", "USD", 1_00), debt, account("no-rate", "ISK", 9_000_000_00), account("z-most", "USD", 90_000_00))
+	view := dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileAccounts: {"count": "12"}}}
+	page, err := api.Page(t.Context(), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, row := range page.Tiles.Accounts.Rows {
+		got = append(got, row.ID)
+	}
+	at := func(id string) int { return slices.Index(got, id) }
+	if at("z-most") != 0 || at("no-rate") != len(got)-1 || at("a-little") > at("a-debt") {
+		t.Errorf("the accounts come as %q", got)
+	}
+}
+
 // One tile that cannot be worked out leaves the page and the other tiles alone.
 func TestATileFailsAlone(t *testing.T) {
 	f, api := sample(t)

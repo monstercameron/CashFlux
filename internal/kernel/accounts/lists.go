@@ -117,19 +117,11 @@ func (b *books) row(account domain.Account, concerns []Concern) Row {
 
 // bySize puts the largest amount first and those that cannot be compared last.
 func (b *books) bySize(rows []Row) {
-	size := func(row Row) (amount int64, known bool) {
-		switch {
-		case row.InBase != nil:
-			return row.InBase.Amount, true
-		case row.Amount != nil && row.Amount.Currency == b.rates.Base:
-			return row.Amount.Amount, true
-		}
-		return 0, false
-	}
 	slices.SortStableFunc(rows, func(x, y Row) int {
-		sizeX, knownX := size(x)
-		sizeY, knownY := size(y)
-		return cmp.Or(rank(!knownX)-rank(!knownY), cmp.Compare(sizeY, sizeX))
+		if x.Amount == nil || y.Amount == nil {
+			return rank(x.Amount == nil) - rank(y.Amount == nil)
+		}
+		return b.rates.HighestFirst(*x.Amount, *y.Amount)
 	})
 }
 

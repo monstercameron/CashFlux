@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -26,14 +27,15 @@ func firstOf[T any](rows []T, limit int) []T {
 	return rows
 }
 
-// accountList returns the balances of the accounts in view.
+// accountList returns the balances of the accounts in view, in the order of the page of accounts, so that the tile has
+// room for the ones that hold most.
 func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 	balances, err := f.balances(cleared)
 	if err != nil {
 		return nil, err
 	}
-	out := &Accounts{Total: len(f.accounts)}
-	for _, account := range firstOf(f.accounts, limit) {
+	rows := make([]AccountRow, 0, len(f.accounts))
+	for _, account := range f.accounts {
 		amount := balances[account.ID]
 		// A debt is stored negative or as the amount owed. An overpaid one is money owned.
 		if account.InflowSign() < 0 {
@@ -41,9 +43,12 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 				return nil, err
 			}
 		}
-		out.Rows = append(out.Rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
+		rows = append(rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
 	}
-	return out, nil
+	slices.SortFunc(rows, func(a, b AccountRow) int {
+		return cmp.Or(f.rates.HighestFirst(a.Balance, b.Balance), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
+	return &Accounts{Rows: firstOf(rows, limit), Total: len(rows)}, nil
 }
 
 // budgetStatuses measures every budget over the period of its own that holds the given days, as

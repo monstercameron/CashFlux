@@ -296,3 +296,17 @@ func TestLargerFirst(t *testing.T) {
 		t.Errorf("got %v, want %v", amounts, want)
 	}
 }
+
+// 150 euros are more than $100 and less than $200, nothing is worth nothing in any currency, and debts come after it. What
+// has no rate comes last, whichever way it stands.
+func TestHighestFirst(t *testing.T) {
+	rates := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.1})}
+	amounts := []money.Money{money.New(90_000, "JPY"), money.New(-90_000, "USD"), money.New(-1, "JPY"), money.New(0, "JPY"), money.New(10_000, "USD"),
+		money.New(-15_000, "EUR"), money.New(20_000, "USD"), money.New(15_000, "EUR")}
+	slices.SortStableFunc(amounts, rates.HighestFirst)
+	want := []money.Money{money.New(20_000, "USD"), money.New(15_000, "EUR"), money.New(10_000, "USD"), money.New(0, "JPY"), money.New(-15_000, "EUR"),
+		money.New(-90_000, "USD"), money.New(90_000, "JPY"), money.New(-1, "JPY")}
+	if !slices.Equal(amounts, want) {
+		t.Errorf("got %v, want %v", amounts, want)
+	}
+}

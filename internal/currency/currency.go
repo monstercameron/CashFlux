@@ -212,6 +212,29 @@ func (r Rates) ToBase(m money.Money) (money.Money, error) {
 // Amounts that cannot be converted come last, because nobody can say how large they are.
 func (r Rates) LargerFirst(a, b money.Money) int { return cmp.Compare(r.size(b), r.size(a)) }
 
+// HighestFirst orders balances of accounts by what they are worth in the base currency: what is owned most comes first,
+// then what is owed least, and at the end what cannot be converted. Nothing is worth nothing in any currency.
+func (r Rates) HighestFirst(a, b money.Money) int {
+	worth := func(m money.Money) (minor int64, known bool) {
+		if m.IsZero() {
+			return 0, true
+		}
+		converted, err := r.ToBase(m)
+		return converted.Amount, err == nil
+	}
+	worthA, knownA := worth(a)
+	worthB, knownB := worth(b)
+	switch {
+	case knownA && knownB:
+		return cmp.Compare(worthB, worthA)
+	case knownA:
+		return -1
+	case knownB:
+		return 1
+	}
+	return 0
+}
+
 // size is what an amount is worth in the base currency without its sign, and -1 when that is not known.
 func (r Rates) size(m money.Money) int64 {
 	worth, err := r.ToBase(m)

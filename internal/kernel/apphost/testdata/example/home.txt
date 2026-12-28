@@ -60,11 +60,11 @@ goals: 6, 0 of 5 on track, 1 paused
   Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track false
 forecast of 4 accounts: 4374807 USD, then 4329107 USD, 4370407 USD, 4505707 USD
 accounts: 15
+  Condo (2 bed / 1 bath) 30400000 USD
+  Joint Checking 2290497 USD
   Marcus's 401(k) 1695000 USD
-  Priya's Business Checking 355540 USD
+  Joint Savings (HYSA) 1659000 USD
   Stonks (Fun Money) 822000 USD
-  Rewards Credit Card -1312135 USD
-  Marcus's Car Loan -2622000 USD
 tasks: 37 open, 7 late
   2026-02-22 Pay down the credit card balance, late true
   2026-03-01 Replace all the air filters (set a quarterly reminder), late true
