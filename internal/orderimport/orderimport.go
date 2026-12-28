@@ -25,6 +25,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -79,7 +80,7 @@ func readAmount(s, code string, units currency.Units) (minor int64, ok bool) {
 	}
 	end := strings.LastIndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' }) + 1
 	minor, err := amountmath.Read(s[start:end], units.Decimals(code), amountmath.Separators{})
-	if err != nil {
+	if err != nil || (money.Money{Amount: minor}).ExceedsMax() {
 		return 0, false
 	}
 	before := s[:start]
@@ -121,7 +122,7 @@ func parseDate(s string, dayFirst bool) time.Time {
 		"2006-01-02T15:04:05Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02", numbers,
 		"January 2, 2006", "Jan 2, 2006", "2 January 2006",
 	} {
-		if t, err := time.Parse(f, s); err == nil {
+		if t, err := time.Parse(f, s); err == nil && !dateutil.Mistyped(t) {
 			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 		}
 	}
@@ -297,7 +298,7 @@ func (c columns) read(row []string, code string, units currency.Units) (line, bo
 	l := line{raw: strings.Join(row, ","), name: cell(row, c.name), quantity: parseInt(cell(row, c.quantity))}
 	unit, priced := readAmount(cell(row, c.price), code, units)
 	price, err := money.Mul(unit, int64(l.quantity))
-	if err != nil {
+	if err != nil || (money.Money{Amount: price}).ExceedsMax() {
 		return l, false
 	}
 	l.unit, l.price = unit, price

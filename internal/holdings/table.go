@@ -300,7 +300,7 @@ func dateOf(text, order string) (time.Time, bool) {
 		layouts = append(slices.Clone(written), "1/2/2006", "1-2-2006")
 	}
 	for _, layout := range layouts {
-		if day, err := time.Parse(layout, text); err == nil {
+		if day, err := time.Parse(layout, text); err == nil && !dateutil.Mistyped(day) {
 			return dateutil.CalendarDayUTC(day), true
 		}
 	}
