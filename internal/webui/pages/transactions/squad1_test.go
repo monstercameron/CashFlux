@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 )
@@ -74,4 +76,23 @@ func TestAddFormNoHiddenAsLastTimeAndEditCategoryRequired(t *testing.T) {
 	if req, _ := edit.Field("Category").Attr("aria-required"); req != "true" {
 		t.Errorf("edit Category aria-required = %q, want true", req)
 	}
+}
+
+// One quiet line says that the app chose categories by itself, and leads to those transactions.
+func TestWhatCashFluxSortedIsSaid(t *testing.T) {
+	app := household(t)
+	old := func(id, category string, day int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", CategoryID: category, Payee: "Old Bakery", Desc: "Old Bakery", Date: march(day).AddDate(0, -3, 0), Amount: usd(-500), Reviewed: category != ""}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, old("o1", "food", 1), old("o2", "food", 2), old("o3", "food", 3), old("o4", "", 4), old("o5", "", 5))
+	if filed, err := transactions.New(app.Kernel).FileOld(t.Context()); err != nil || filed.Filed != 2 {
+		t.Fatalf("filed %+v, %v", filed, err)
+	}
+	s := real(t, app, "/transactions")
+	const line = "See the categories that CashFlux chose for 2 older transactions"
+	s.Press("button", line)
+	s.WaitFor("the filter", has(s, "Category chosen by CashFlux"))
+	s.WaitFor("only these", func() bool {
+		return strings.Count(s.Text(), "Old Bakery") == 2 && !strings.Contains(s.Text(), line)
+	})
 }

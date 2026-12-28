@@ -17,6 +17,11 @@ func (b *books) byItself(t domain.Transaction) bool {
 	return (arrived || t.Filing == domain.FiledByApp) && !t.Reviewed && !t.IsTransfer() && !t.HasSplits() && b.categoryInUse(t.CategoryID) != ""
 }
 
+// sorted reports whether FileOld gave a payment its category, and nobody has looked at it since.
+func (b *books) sorted(t domain.Transaction) bool {
+	return t.Filing == domain.FiledByApp && b.byItself(t)
+}
+
 // Unfile remembers that a person said no, for kernelread.Habits. That nothing is chosen would not say it:
 // payments that somebody typed without a category look the same.
 func (s service) Unfile(ctx context.Context, transactions []Ref) (kernel.Receipt, error) {

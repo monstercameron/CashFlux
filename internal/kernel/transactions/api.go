@@ -248,6 +248,8 @@ const (
 	Unpaired State = "unpaired"
 	// Uneven are splits whose parts do not add up to the transaction.
 	Uneven State = "uneven"
+	// Sorted are payments that FileOld gave a category, and that nobody has confirmed or changed since.
+	Sorted State = "sorted"
 )
 
 // By is how a list is ordered or grouped.

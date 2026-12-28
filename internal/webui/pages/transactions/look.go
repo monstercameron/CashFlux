@@ -77,7 +77,7 @@ var (
 
 	flows  = []transactions.Flow{transactions.In, transactions.Out, transactions.Moved, transactions.Correction}
 	states = []transactions.State{
-		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired, transactions.Uneven,
+		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired, transactions.Uneven, transactions.Sorted,
 	}
 	sorts = []transactions.Sort{
 		transactions.SortDay, transactions.SortPayee, transactions.SortCategory, transactions.SortAccount, transactions.SortMember, transactions.SortAmount,

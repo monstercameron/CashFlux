@@ -8854,6 +8854,7 @@
 		"web.transactions.state.left-out": "Fuera de los informes",
 		"web.transactions.state.open": "Sin comprobar",
 		"web.transactions.state.receipt": "Con recibo",
+		"web.transactions.state.sorted": "Categoría elegida por CashFlux",
 		"web.transactions.state.uneven": "Partes que no cuadran",
 		"web.transactions.state.unpaired": "Falta el otro lado",
 		"web.transactions.strip": "Lo que gastaste cada día",
@@ -11487,6 +11488,10 @@
 		"web.transactions.alert.waiting.unsure": {
 			"one": "{count} movimiento tiene una propuesta por comprobar.",
 			"other": "{count} movimientos tienen una propuesta por comprobar."
+		},
+		"web.transactions.byItself": {
+			"one": "Ver la categoría que CashFlux eligió para {count} movimiento antiguo",
+			"other": "Ver las categorías que CashFlux eligió para {count} movimientos antiguos"
 		},
 		"web.transactions.also.later": {
 			"one": "{count} más tiene fecha posterior y aún no cuenta.",

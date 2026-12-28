@@ -244,6 +244,8 @@ func (f *filter) state(t domain.Transaction) (bool, error) {
 		return f.b.unpaired(t)
 	case Uneven:
 		return uneven(t), nil
+	case Sorted:
+		return f.b.sorted(t), nil
 	default:
 		return true, nil
 	}

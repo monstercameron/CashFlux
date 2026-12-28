@@ -111,11 +111,12 @@ func (p *ledger) filters() []design.Filter {
 		{ID: "amounts", Label: kit.Msg("web.transactions.amount"), Range: p.amounts()},
 		words(flowKey, "web.transactions.flow.", func(transactions.Choices) []string { return textsOf(flows) }),
 		words(stateKey, "web.transactions.state.", func(c transactions.Choices) []string {
-			offered := textsOf(states)
-			if !c.Uneven && p.rc.PeekQuery(stateKey) != string(transactions.Uneven) {
-				offered = slices.DeleteFunc(offered, func(state string) bool { return state == string(transactions.Uneven) })
-			}
-			return offered
+			chosen := p.rc.PeekQuery(stateKey)
+			return slices.DeleteFunc(textsOf(states), func(state string) bool {
+				// These two are rare, and a link above the list leads to what CashFlux sorted.
+				rare := state == string(transactions.Uneven) && !c.Uneven || state == string(transactions.Sorted)
+				return rare && state != chosen
+			})
 		}),
 		choices(true, tagKey, "", func(c transactions.Choices) []transactions.Choice {
 			seen := make(map[string]bool, len(c.Tags))

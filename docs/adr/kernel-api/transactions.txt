@@ -132,6 +132,7 @@ const SortDay
 const SortMember
 const SortPayee
 const SortUsual
+const Sorted
 const SourceAssistant
 const SourceImported
 const SourceManual
@@ -671,6 +672,9 @@ Membersbool
 Emptybool
 AnswerAnswer
 Concerns[]Concern
+// Sorted is how many payments have the state Sorted, for all days and the same account and member. It is 0 during a
+// search and in a view of just these.
+Sortedint
 // About is the one account, budget, bill or event the view is about, or nil.
 About*About
 Groups[]Group

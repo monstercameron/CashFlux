@@ -85,7 +85,10 @@ func (b *books) buildPage(f *filter, hits []hit, elsewhere int, canEdit, skipCho
 		return Page{}, err
 	}
 	if f.text == "" {
-		out.Concerns, err = f.concerns(hits, out.Views)
+		if out.Concerns, err = f.concerns(hits, out.Views); err != nil {
+			return Page{}, err
+		}
+		out.Sorted, err = f.countSorted()
 	}
 	return out, err
 }
@@ -482,6 +485,29 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 		out = append(out, Concern{Kind: ConcernNoRate, Count: n, Missing: slices.Sorted(maps.Keys(missing))})
 	}
 	return out, nil
+}
+
+// countSorted counts what Page.Sorted says.
+func (f *filter) countSorted() (int, error) {
+	if f.view.State == Sorted {
+		return 0, nil
+	}
+	same, err := f.b.filterOf(View{Time: Time{Kind: AllDays}, AccountIDs: f.view.AccountIDs, MemberIDs: f.view.MemberIDs, State: Sorted})
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	err = f.b.eachTxn(func(t *domain.Transaction) error {
+		if t.Filing != domain.FiledByApp || !same.anyLine(*t) { // nearly all of them have no such mark
+			return nil
+		}
+		fits, err := same.fits(*t)
+		if fits {
+			count++
+		}
+		return err
+	})
+	return count, err
 }
 
 // anyLine reports whether a transaction is for one of the people asked for.

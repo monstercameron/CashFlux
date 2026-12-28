@@ -295,6 +295,13 @@ func (p *ledger) review() {
 	p.show(words)
 }
 
+// sorted lists what the app has given a category by itself, for the same account and person.
+func (p *ledger) sorted() {
+	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
+	words[monthsKey], words[stateKey] = allMonths, string(transactions.Sorted)
+	p.show(words)
+}
+
 // put changes one word of what the page shows.
 func (p *ledger) put(key, value string) { p.show(map[string]string{key: value}) }
 

@@ -70,6 +70,10 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} transaction was probably entered more than once.",
 		Other: "{count} transactions were probably entered more than once.",
 	},
+	"web.transactions.byItself": {
+		One:   "See the category that CashFlux chose for {count} older transaction",
+		Other: "See the categories that CashFlux chose for {count} older transactions",
+	},
 	"web.transactions.alert.rate": {
 		One:   "There is no exchange rate for {currencies}, so {count} transaction is not counted.",
 		Other: "There is no exchange rate for {currencies}, so {count} transactions are not counted.",
@@ -115,6 +119,7 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.state.cleared":    "Cleared",
 	"web.transactions.state.left-out":   "Left out of reports",
 	"web.transactions.state.receipt":    "With a receipt",
+	"web.transactions.state.sorted":     "Category chosen by CashFlux",
 	"web.transactions.state.uneven":     "Parts that do not add up",
 	"web.transactions.state.unpaired":   "Other side missing",
 	"web.transactions.source":           "How it got here",

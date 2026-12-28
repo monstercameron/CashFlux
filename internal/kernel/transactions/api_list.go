@@ -24,6 +24,9 @@ type Page struct {
 	Empty    bool
 	Answer   Answer
 	Concerns []Concern
+	// Sorted is how many payments have the state Sorted, for all days and the same account and member. It is 0 during a
+	// search and in a view of just these.
+	Sorted int
 	// About is the one account, budget, bill or event the view is about, or nil.
 	About  *About
 	Groups []Group
