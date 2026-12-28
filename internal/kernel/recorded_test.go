@@ -259,7 +259,6 @@ var loosePointers = map[string]string{
 	"goals.spent.categoryId":                     "says what the money was for, also when the category is gone",
 	"goals.moves.id":                             "its own id",
 	"goals.moves.accountId":                      "says where it came from",
-	"tasks.relatedId":                            "a to-do keeps its words when what it is about is gone",
 	"debt_payee_rules.workspaceId":               "not a record",
 	"workflowruns.causeIds":                      "says what started it, also when that is gone",
 	"custompages.widgets.binding.artifactId":     "a tile without its file says so",
@@ -333,6 +332,9 @@ func TestEveryIDIsALinkOrLoose(t *testing.T) {
 					v.Set(reflect.ValueOf([]string{"marker"}))
 				} else {
 					v.SetString("marker")
+				}
+				if kind := root.FieldByName("RelatedType"); kind.IsValid() {
+					kind.SetString(string(domain.RelatedAccount)) // what a to-do names depends on it
 				}
 				full := table + "." + strings.Join(here, ".")
 				isLink := slices.ContainsFunc(links, func(l link) bool {

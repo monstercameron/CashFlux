@@ -86,6 +86,7 @@ var loose = map[string]string{
 	"balance_snapshots":                         "goes along with the account",
 	"debt_payee_rules":                          "no amount",
 	"documents":                                 "says what a file said",
+	"tasks":                                     "no amount",
 	"appkv/cashflux:allocate:out:account:":      "a mark",
 	"appkv/cashflux:goals:roundupconfig":        "rounds up to whole units of each currency",
 	"appkv/cashflux:import-account:":            "no amount",

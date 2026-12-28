@@ -129,6 +129,10 @@ var links = []link{
 	staying(linked(Settlements, Members, func(v domain.Settlement) []string { return []string{v.FromID, v.ToID} })),
 	linked(Tasks, Tasks, func(v domain.Task) []string { return []string{v.ParentID} }),
 	linked(Tasks, Members, func(v domain.Task) []string { return owner(v.MemberID) }),
+	linked(Tasks, Accounts, about(domain.RelatedAccount)),
+	linked(Tasks, Budgets, about(domain.RelatedBudget)),
+	linked(Tasks, Goals, about(domain.RelatedGoal)),
+	linked(Tasks, Transactions, about(domain.RelatedTransaction)),
 	linked(Workflows, Categories, func(v workflow.Workflow) []string {
 		return each(v.Actions, func(a workflow.Action) []string { return []string{a.CategoryID} })
 	}),
@@ -161,6 +165,16 @@ func owner(id string) []string {
 		return nil
 	}
 	return []string{id}
+}
+
+// about returns what a to-do is about when it is a record of one kind.
+func about(kind domain.RelatedType) func(domain.Task) []string {
+	return func(v domain.Task) []string {
+		if v.RelatedType != kind {
+			return nil
+		}
+		return []string{v.RelatedID}
+	}
 }
 
 func each[T any](values []T, ids func(T) []string) []string {

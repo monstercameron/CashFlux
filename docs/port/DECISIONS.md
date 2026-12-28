@@ -111,7 +111,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 
 ## 5. Page by page
 
-- **Activity:** entries are kept 12 months, the values undo needs 90 days. Undo is refused when something left behind would point to a record that is gone, unless those changes go with it.
+- **Activity:** entries are kept 12 months, the values undo needs 90 days. Undo is refused when something left behind would point to a record that is gone, unless those changes go with it. That goes for a to-do about a goal, an account, a budget or a transaction too (2026-12-28).
 - **Admin:** the page only shows; the console on the server keeps the actions.
 - **Allocate:** the step Fix my finances stands on comes first, until the household chooses its own order. The proposed safety and access values are defaults that can be seen and changed.
 - **Assistant:** every member can read every conversation, and the page says so. Nothing is sent without a press.
