@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Transactions says in one quiet line how many older transactions CashFlux sorted by itself, and lists them.
 - When the bank takes back a payment that is already in your books, the review of the import names it and offers to take it out. Undo brings it back with its bill, its parts and the other side of its transfer.
 - The review of an import says how much comes in and how much goes out.
 - A step can be made a to-do of its own from its menu.
@@ -55,6 +56,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Money that comes in under a category for spending counts as money back, unless you switch that off.
 - The tests on GitHub have half an hour for each package.
 - The assistant is asked to write days in your date style.
 - The menu has clearer groups. "Set up" is now "Organize" (Imports, Categories, Rules, Files, Activity) and "Settings & help" (Studio, Settings, Help, About), and "Fix my finances" stands under "Plan". The pages of a group hang on a line in its color, below a heading that stands out.
@@ -136,6 +138,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Setup proposes an everyday account for paying a bill, never a card when there is a cash account.
+- The form of a bill offers and names every four weeks and twice a year.
+- A payment is connected with its bill at once, also right after an older due date is skipped or marked as paid. Before, a paid bill could be asked for until the next day, and "You can spend" was too low.
 - Assistant: it no longer proposes a move into a house or car, money for a goal that pays off a debt or has no exchange rate, an amount above the limit, or a payment that needs a field only you can fill in.
 - Insights and Reports: spending without a category is named when it changed the most, as on Home, and the usual amount of a category is rounded like every other amount.
 - Investments: a sale from before a split of shares can no longer be taken back, because too few shares came back.

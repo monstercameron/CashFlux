@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Round 8, daily money
+The random households with bills had only ever kept their books in dollars and paid in four rhythms. With yen, dinar and the four rarer rhythms they found two faults that had nothing to do with currency: a payment was looked for only when payments or bills changed, not when a due date was skipped, and one look did not find all that a second one did. A raw text key on a page led to a test that goes over every value of every choice on all pages; it found two more.
+
 ## 2026-12-28: Round 8, analysis and wealth
 The wall of Studio loads only the payments its tiles need, and that bound was worked out apart from the figures, so a figure over 90 days missed most of its payments ($150 instead of $850). Each window now says itself how far back it counts, and a test compares every figure with the one from all payments. A sale of shares knows only the purchases it used; what happened to the others afterwards has to be written on the sale, so a split does that. A split that was entered before has no such mark.
 
