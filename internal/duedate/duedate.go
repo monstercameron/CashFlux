@@ -361,19 +361,23 @@ func (p *parser) trySlash() (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// tryMonthDay reads "jan 5", "january 5th", "jan 5 2025", and the reversed "5 jan".
+// tryMonthDay reads "jan 5", "january 5th", "jan 5 2025", and the reversed "5 jan". Between the two may
+// be a word when the day has its ending: "the 5th of january" and "january the 5th".
 func (p *parser) tryMonthDay() (time.Time, bool) {
 	months := p.how.monthNames()
 	for i := range p.low {
 		if !p.free(i) {
 			continue
 		}
-		name, day := p.low[i], p.word(i+1)
+		name, day, next := p.low[i], p.word(i+1), i+2
+		if last := p.word(i + 2); day == "of" && hasOrdinalSuffix(name) || day == "the" && hasOrdinalSuffix(last) {
+			day, next = last, i+3
+		}
 		if _, ok := months[name]; !ok {
 			name, day = day, name // "5 jan"
 		}
 		if m, ok := months[name]; ok {
-			if t, end, ok := p.monthDayYear(i, m, day); ok {
+			if t, end, ok := p.monthDayYear(next, m, day); ok {
 				p.take(i, end)
 				return t, true
 			}
@@ -382,19 +386,32 @@ func (p *parser) tryMonthDay() (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// monthDayYear reads a month and a day at i, and the year after them when it is there: "jan 5 2025"
-// is that day and no other. It returns the end of what it read.
-func (p *parser) monthDayYear(i int, m time.Month, day string) (time.Time, int, bool) {
+// besideMonth reports whether the day at i is said with a month. When it was not read as that, it is no
+// day of that month, and not one of another month either: "june 31st".
+func (p *parser) besideMonth(i int) bool {
+	before, after := i-1, i+1
+	if p.word(before) == "the" {
+		before--
+	}
+	if p.word(after) == "of" {
+		after++
+	}
+	return p.how.IsMonth(p.word(before)) || p.how.IsMonth(p.word(after))
+}
+
+// monthDayYear reads a month and a day, and the year at next, the word after them, when it is there:
+// "jan 5 2025" is that day and no other. It returns the end of what it read.
+func (p *parser) monthDayYear(next int, m time.Month, day string) (time.Time, int, bool) {
 	d, ok := ordinal(day)
 	if !ok {
 		return time.Time{}, 0, false
 	}
-	if year, err := strconv.Atoi(p.word(i + 2)); err == nil && year >= 1900 && year < 2200 {
+	if year, err := strconv.Atoi(p.word(next)); err == nil && year >= 1900 && year < 2200 {
 		t, ok := p.date(year, m, d)
-		return t, i + 3, ok
+		return t, next + 1, ok
 	}
 	t, ok := p.monthDay(m, d)
-	return t, i + 2, ok
+	return t, next, ok
 }
 
 // date is a day that exists: 30 February does not become 2 March.
@@ -548,7 +565,7 @@ func (p *parser) tryWeekday() (time.Time, bool) {
 // exactly the silent wrong date this package refuses to make.
 func (p *parser) tryOrdinal() (time.Time, bool) {
 	for i := range p.low {
-		if !p.free(i) || !hasOrdinalSuffix(p.low[i]) {
+		if !p.free(i) || !hasOrdinalSuffix(p.low[i]) || p.besideMonth(i) {
 			continue
 		}
 		d, ok := ordinal(p.low[i])
