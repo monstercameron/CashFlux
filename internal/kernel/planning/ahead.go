@@ -90,12 +90,9 @@ func (a *Ahead) touched(b saving.Book, f dues.Forecast, free saving.ToSpend, pri
 	if lacks, err := price.Sub(a.Start); err != nil || price.IsPositive() && lacks.IsPositive() {
 		return &Touched{Kind: TouchedCash, Day: b.Today, Short: lacks, Already: a.Start.IsNegative()}, err
 	}
-	forGoals := free.Aside.Amount
-	for _, more := range []money.Money{free.Goals.Amount, free.Planned.Amount} {
-		var err error
-		if forGoals, err = forGoals.Add(more); err != nil {
-			return nil, err
-		}
+	forGoals, err := free.ForGoals()
+	if err != nil {
+		return nil, err
 	}
 	all, err := forGoals.Add(b.Keep)
 	if err != nil {
