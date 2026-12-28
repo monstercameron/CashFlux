@@ -398,6 +398,15 @@ type Detail struct {
 	GoalID, Goal string
 }
 
+// Coming are the due dates in the order in which they need somebody: the one that has passed and is still open, and
+// then the next ones.
+func (d Detail) Coming() []Due {
+	if d.Bill == nil || d.Bill.State == Open {
+		return d.Ahead
+	}
+	return append([]Due{*d.Bill}, d.Ahead...)
+}
+
 // Movable are the days on which the payment that is due on Due can be put instead, both included.
 type Movable struct{ Due, From, To time.Time }
 

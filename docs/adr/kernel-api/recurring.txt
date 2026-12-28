@@ -71,6 +71,7 @@ const Waiting
 const WaitsArchived
 const WaitsEnds
 const WaitsPaidOff
+func (d Detail) Coming() []Due
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
 func BookDue(tx *kernel.Tx) (int, error)

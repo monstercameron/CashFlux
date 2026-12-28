@@ -374,6 +374,12 @@ func TestItem(t *testing.T) {
 	if err != nil || rent.Bill == nil || rent.Bill.State != Overdue || !rent.Bill.Day.Equal(day(1, 10)) || rent.Bill.Missed != 2 || !rent.Ahead[0].Day.Equal(day(4, 10)) {
 		t.Errorf("behind: %+v, %v", rent, err)
 	}
+	if coming := rent.Coming(); len(coming) != 4 || !coming[0].Day.Equal(day(1, 10)) || !coming[1].Day.Equal(day(4, 10)) {
+		t.Errorf("the payment that is late does not come first: %+v", coming)
+	}
+	if coming := gym.Coming(); len(coming) != 3 || !coming[0].Day.Equal(day(4, 10)) {
+		t.Errorf("without a late payment: %+v", coming)
+	}
 }
 
 func TestPayingAnotherAmountDayAndAccount(t *testing.T) {

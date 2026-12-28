@@ -35,7 +35,7 @@ func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 	o := design.RecordOpts{
 		Answer: rx.Const(standing(ctx, s, d)),
 		Sections: []design.Section{
-			{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0), Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }},
+			{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Coming()) > 0), Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }},
 			{Title: kit.Msg("web.recurring.item.past"), When: rx.Const(len(d.Past) > 0), Body: func(ctx context.Context) h.Node { return p.past(ctx, s, d) }},
 			{Title: kit.Msg("web.recurring.item.details"), Body: func(ctx context.Context) h.Node {
 				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: details(ctx, s, d)})
@@ -136,13 +136,17 @@ func dayRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
 	if !due.MovedFrom.IsZero() {
 		out.Facts = append(out.Facts, movedFact(ctx, s.Today, due))
 	}
+	if due.Missed > 0 {
+		out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.recurring.fact.missed", due.Missed), Tone: design.Watch})
+	}
 	return out
 }
 
-// coming are the next due dates. The first one has its button at the top of the drawer.
+// coming are the next due dates, after the one that is late. The first one has its button at the top of the drawer.
 func coming(ctx context.Context, s sheet, d recurring.Detail) h.Node {
-	rows := make([]design.Row, len(d.Ahead))
-	for i, due := range d.Ahead {
+	open := d.Coming()
+	rows := make([]design.Row, len(open))
+	for i, due := range open {
 		rows[i] = dayRow(ctx, s, due)
 	}
 	return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.item.ahead"), Rows: rx.Const(rows)})
@@ -271,7 +275,7 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 	s := p.data.Peek()
 	o := design.RecordOpts{
-		Sections: []design.Section{{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0),
+		Sections: []design.Section{{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Coming()) > 0),
 			Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }}},
 		Actions: []widgets.Action{{ID: "account", Label: kit.Msg("web.recurring.item.openAccount"), Href: "/accounts?" + url.Values{design.OpenKey: {d.ID}}.Encode()}},
 	}

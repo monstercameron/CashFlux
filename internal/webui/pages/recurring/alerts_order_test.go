@@ -65,3 +65,21 @@ func TestOverdrawnPayingAccountShownFirstWithMoveMoney(t *testing.T) {
 		t.Errorf("Move money href = %q", href)
 	}
 }
+
+// Two payments of the gym are late: the first one stands above the next ones, with its own amount from before the price
+// rose, and says that another is open.
+func TestTheDrawerOfALateBillBeginsWithTheLatePayment(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	late := time.Date(2026, time.November, 3, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "gym", Label: "Gym", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: late,
+		PastAmounts: []domain.PastAmount{{Until: late, Amount: usd(-45_00)}}})
+	s := open(t, app, "/recurring?open=gym")
+	s.WaitFor("the drawer", has(s, "Coming up"))
+	text := s.QueryAll("[role=dialog]")[0].Text()
+	_, coming, _ := strings.Cut(text, "Coming up")
+	was, next := strings.Index(coming, "$45.00"), strings.Index(coming, "$50.00")
+	if was < 0 || next < was || !strings.HasPrefix(coming, "Was due") || !strings.Contains(coming[:was], "1 more since then") {
+		t.Errorf("the late payment does not come first: %s", coming)
+	}
+}
