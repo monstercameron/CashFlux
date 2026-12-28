@@ -57,6 +57,8 @@ type service struct {
 	short    Secret
 	ends     time.Time
 	inflight *renewal
+	// waiting is the last sign-in or new password that a person asked for.
+	waiting *attempt
 	// over is closed when the sign-in of this tab ends.
 	over context.Context
 	end  context.CancelFunc
@@ -216,8 +218,9 @@ func refuse(field, code string) error {
 	return p.Err()
 }
 
-// Find looks for a server.
+// Find looks for a server. A sign-in that still waits for one is given up.
 func (s *service) Find(ctx context.Context, address string, plain bool) (Server, error) {
+	s.giveUp()
 	address, isPlain, ok := cleanAddress(address)
 	switch {
 	case !s.has():

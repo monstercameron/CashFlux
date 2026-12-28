@@ -35,6 +35,11 @@ type API interface {
 	// called at once when the person presses the button, or the browser lets no window open and it is
 	// refused with ProblemWindow. Nobody hears it when the person closes the window, so the page offers a
 	// way to end ctx. After five minutes ProblemLate refuses it.
+	//
+	// Every other way has an answer after 15 seconds. ProblemUnreachable at "address" means that the server
+	// never heard who it is. ProblemSilent means that nobody knows: the server heard it and has not answered.
+	// An answer that still comes counts, and Ports.Changed hears of it. Trying again is harmless: it ends the
+	// try before, and opens an account that this one has made.
 	SignIn(ctx context.Context, server Server, way Way) (Entry, error)
 	// SignOut deletes the sign-in here and then tells the server.
 	SignOut(ctx context.Context) (Exit, error)
@@ -47,6 +52,8 @@ type API interface {
 	//
 	// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
 	// ProblemName or ProblemTaken at "name", ProblemBusy or ProblemSuspended, and ProblemWay for a Typed sign-in, which has no password.
+	// After 15 seconds ProblemSilent refuses it, or ProblemUnreachable when the server never heard the passwords.
+	// Trying again with the same ones is harmless, also when they counted already.
 	// After any other error nobody knows whether the password was changed.
 	SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
 }
@@ -75,6 +82,8 @@ const (
 	ProblemNotSaved = "connection.problem.notSaved"
 	// ProblemWindow: the browser let no window open.
 	ProblemWindow = "connection.problem.window"
+	// ProblemSilent: the server was asked and has not answered yet. It may have done it.
+	ProblemSilent = "connection.problem.silent"
 	// ProblemLate: nobody finished in the window in time.
 	ProblemLate = "connection.problem.late"
 )

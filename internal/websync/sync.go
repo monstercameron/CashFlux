@@ -170,6 +170,7 @@ type Sync struct {
 	persisted            persistedState
 	starting             *persistedState
 	pendingNew           pendingCreate
+	signInLate           bool   // SignIn has said that there is no answer yet, and one can still come
 	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
 	wrongPasscode        bool
 	caughtUp             bool
@@ -758,6 +759,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		return mapConnectionError(err, "address")
 	}
 	s.mu.Lock()
+	s.signInLate = false // looking for a server gives it up
 	next := s.persisted
 	changedServer := next.Server.Address != "" && !sameServer(next.Server, srv)
 	next.Server = srv
@@ -840,14 +842,52 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		Name:     name,
 		Password: draft.Password,
 	})
+	if now := s.o.Tab.Now(); refusedWith(err, connection.ProblemSignedIn) && now.Account.Name == name && sameServer(now.Server, srv) {
+		entry, err = connection.Entry{State: now}, nil // the late answer to the try before came first
+	}
 	if err != nil {
+		if refusedWith(err, connection.ProblemSilent) {
+			s.mu.Lock()
+			s.signInLate = true
+			s.mu.Unlock()
+			if draft.New {
+				return invalid("", settings.ProblemSilentAccount)
+			}
+			return invalid("", settings.ProblemSilentSignIn)
+		}
 		return mapConnectionError(err, "password")
 	}
+	return s.signedInTo(ctx, entry.State.Server)
+}
 
+// lateSignIn finishes a sign-in whose answer came after SignIn had said that there is none yet.
+func (s *Sync) lateSignIn(ctx context.Context) error {
+	late := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.signInLate && s.o.Tab.Now().Kind == connection.SignedIn
+	}
+	if !late() { // most news is about something else, and does not wait for a turn
+		return nil
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if !late() {
+		return nil
+	}
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+	return s.signedInTo(ctx, s.o.Tab.Now().Server)
+}
+
+// signedInTo starts afresh with the lists of the account that is signed in now. Caller holds s.turn.
+func (s *Sync) signedInTo(ctx context.Context, server connection.Server) error {
 	s.mu.Lock()
+	s.signInLate = false
 	next := s.persisted
-	changedServer := next.Server.Address != "" && !sameServer(next.Server, entry.State.Server)
-	next.Server = entry.State.Server
+	changedServer := next.Server.Address != "" && !sameServer(next.Server, server)
+	next.Server = server
 	if changedServer {
 		next.Enabled = false
 		next.WorkspaceID = ""
@@ -2694,6 +2734,11 @@ func invalid(field, code string, args ...any) error {
 	return problems.Err()
 }
 
+func refusedWith(err error, code string) bool {
+	var inv *kernel.InvalidError
+	return errors.As(err, &inv) && len(inv.Problems) > 0 && inv.Problems[0].Code == code
+}
+
 func mapConnectionError(err error, defaultField string) error {
 	var inv *kernel.InvalidError
 	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
@@ -2722,11 +2767,18 @@ func mapConnectionError(err error, defaultField string) error {
 }
 
 func mapPasswordError(err error) error {
+	if errors.Is(err, connection.ErrExpired) {
+		return invalid("", settings.ProblemSignInAgain)
+	}
 	var inv *kernel.InvalidError
 	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
 		return err
 	}
 	switch inv.Problems[0].Code {
+	case connection.ProblemSilent:
+		return invalid("", settings.ProblemSilentPassword)
+	case connection.ProblemUnreachable:
+		return invalid("", settings.ProblemUnreachable)
 	case connection.ProblemRefused:
 		return invalid("old", settings.ProblemSignIn)
 	case connection.ProblemPassword:

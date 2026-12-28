@@ -4,6 +4,8 @@ package serverlink
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,6 +21,8 @@ const (
 	lasts = 30 * 24 * time.Hour
 	// endFor is how long a sign-in that failed half way may take to end again.
 	endFor = 10 * time.Second
+	// restFor is how long the questions may take that follow when the server has replaced a credential.
+	restFor = 10 * time.Second
 
 	markCookie = "cashflux_csrf"
 	markHeader = "X-CashFlux-CSRF"
@@ -46,7 +50,7 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	case connection.WithGoogle, connection.WithGitHub:
 		return l.visit(ctx, server, way)
 	case connection.WithPassword:
-		call(backendrpc.MethodAuthLogin, backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
+		pair, err = l.login(ctx, server, backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
 	case connection.WithNewAccount:
 		call(backendrpc.MethodAuthRegister, backendrpc.RegisterRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
 	case connection.WithRecovery:
@@ -66,6 +70,36 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	}
 	grant.Account.Name = name
 	return grant, nil
+}
+
+// unanswered is a sign-in with a password that no answer came to. The server knows it by its key.
+type unanswered struct {
+	about [sha256.Size]byte
+	key   string
+}
+
+// login asks for a sign-in with a password. The same one asked again after no answer has the same key, so that the
+// server gives the sign-in that it made the first time, and this device is not in its list twice.
+func (l *Link) login(ctx context.Context, server connection.Server, in backendrpc.LoginRequest) (pair backendrpc.TokenPairResponse, err error) {
+	about := sha256.Sum256([]byte(server.ID + "\x00" + in.Username + "\x00" + in.Password))
+	l.mu.Lock()
+	again := l.last.about == about
+	if !again {
+		l.last = unanswered{about: about, key: rand.Text()}
+	}
+	in.IdempotencyKey = l.last.key
+	l.mu.Unlock()
+	err = l.call(ctx, server, connection.Secret{}, backendrpc.MethodAuthLogin, in, &pair)
+	if again && errors.Is(err, connection.ErrRefused) { // perhaps it only forgot what the key stands for
+		in.IdempotencyKey = ""
+		err = l.call(ctx, server, connection.Secret{}, backendrpc.MethodAuthLogin, in, &pair)
+	}
+	if err == nil || ctx.Err() == nil && !errors.Is(err, ErrNoAnswer) {
+		l.mu.Lock()
+		l.last = unanswered{}
+		l.mu.Unlock()
+	}
+	return pair, err
 }
 
 // enter keeps what the server gave and asks for whom it is. Beside an error there is only a recovery code.
@@ -208,7 +242,9 @@ func (l *Link) Renew(ctx context.Context, record connection.Record) (connection.
 		grant.Secret, grant.Short, grant.Ends = connection.NewSecret(pair.RefreshToken), connection.NewSecret(pair.AccessToken), l.after(pair.ExpiresInSeconds)
 	}
 	// The server has replaced the credential by now, so the new one counts even without this answer.
-	if account, subscription, err := l.me(context.WithoutCancel(ctx), server, grant.Short); err == nil {
+	rest, enough := context.WithTimeout(context.WithoutCancel(ctx), restFor)
+	defer enough()
+	if account, subscription, err := l.me(rest, server, grant.Short); err == nil {
 		grant.Account, grant.Subscription = account, subscription
 	}
 	return grant, nil
@@ -257,7 +293,8 @@ func (l *Link) SetPassword(ctx context.Context, record connection.Record, short 
 		return connection.Grant{}, err
 	}
 	// The password is changed, so there is no error from here on, and nobody has to wait for the rest.
-	ctx = context.WithoutCancel(ctx)
+	ctx, enough := context.WithTimeout(context.WithoutCancel(ctx), restFor)
+	defer enough()
 	changed := connection.Grant{RecoveryCode: says.RecoveryCode}
 	grant, err := l.keep(ctx, record.Server, backendrpc.TokenPairResponse{AccessToken: says.AccessToken, RefreshToken: says.RefreshToken, ExpiresInSeconds: says.ExpiresInSeconds, DeviceID: says.DeviceID, RecoveryCode: says.RecoveryCode})
 	if err != nil {

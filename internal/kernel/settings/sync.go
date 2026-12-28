@@ -52,7 +52,9 @@ type Sync interface {
 	FindServer(ctx context.Context, address string) error
 	// SignIn signs in, or makes a new account first. It is refused with ProblemSignIn at "password",
 	// without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
-	// ProblemPassword at "password" for a new one shorter than 12 characters.
+	// ProblemPassword at "password" for a new one shorter than 12 characters. After 15 seconds without an
+	// answer ProblemSilentSignIn or ProblemSilentAccount refuses it. An answer that still comes counts, and
+	// SyncStatus says so.
 	SignIn(ctx context.Context, draft SignInDraft) error
 	// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 	// new household on the server; this is refused with ProblemSample for the sample household. With an
@@ -74,7 +76,8 @@ type Sync interface {
 	SignOut(ctx context.Context) error
 	// SignOutDevice makes another device sign in again before it can sync.
 	SignOutDevice(ctx context.Context, deviceID string) error
-	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new".
+	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
+	// seconds without an answer with ProblemSilentPassword.
 	SetPassword(ctx context.Context, draft PasswordDraft) error
 	// StopSync turns sync off here. Both copies stay.
 	StopSync(ctx context.Context) error
@@ -415,4 +418,14 @@ const (
 	ProblemDeviceUnlock     = "settings.problem.deviceUnlock"
 	ProblemNotHere          = "settings.problem.notHere" // this version of the app cannot do it yet
 	ProblemWorkspaceDeleted = "settings.problem.workspaceDeleted"
+)
+
+// The problems of a server that was asked and has not answered yet, so that nobody knows whether it did what it was
+// asked. Asking again does no harm.
+const (
+	ProblemSilentSignIn   = "settings.problem.silentSignIn"
+	ProblemSilentAccount  = "settings.problem.silentAccount"
+	ProblemSilentPassword = "settings.problem.silentPassword"
+	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.
+	ProblemSignInAgain = "settings.problem.signInAgain"
 )

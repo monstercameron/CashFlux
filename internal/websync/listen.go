@@ -117,6 +117,9 @@ func (s *Sync) NotifyHidden() {
 // after a sign-in change reported by connection.Tab (for example from another tab).
 // When sign-in is confirmed and saved changes wait, it schedules an immediate sync.
 func (s *Sync) NotifyAuthChanged() {
+	if err := s.lateSignIn(s.bgCtx); err != nil {
+		s.o.Log.Warn("websync: a late sign-in could not be taken over", "err", err)
+	}
 	s.mu.Lock()
 	unlocking := s.unlocking > 0
 	s.mu.Unlock()

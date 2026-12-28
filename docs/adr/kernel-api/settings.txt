@@ -144,7 +144,11 @@ const ProblemSample
 const ProblemSampleMembers
 const ProblemScale
 const ProblemSignIn
+const ProblemSignInAgain
 const ProblemSignIns
+const ProblemSilentAccount
+const ProblemSilentPassword
+const ProblemSilentSignIn
 const ProblemTaken
 const ProblemTooLarge
 const ProblemTooLong
@@ -1108,7 +1112,9 @@ SyncNow(ctx context.Context) error
 FindServer(ctx context.Context, address string) error
 // SignIn signs in, or makes a new account first. It is refused with ProblemSignIn at "password",
 // without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
-// ProblemPassword at "password" for a new one shorter than 12 characters.
+// ProblemPassword at "password" for a new one shorter than 12 characters. After 15 seconds without an
+// answer ProblemSilentSignIn or ProblemSilentAccount refuses it. An answer that still comes counts, and
+// SyncStatus says so.
 SignIn(ctx context.Context, draft SignInDraft) error
 // StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 // new household on the server; this is refused with ProblemSample for the sample household. With an
@@ -1130,7 +1136,8 @@ Resolve(ctx context.Context, conflictID string, how Resolution) error
 SignOut(ctx context.Context) error
 // SignOutDevice makes another device sign in again before it can sync.
 SignOutDevice(ctx context.Context, deviceID string) error
-// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new".
+// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
+// seconds without an answer with ProblemSilentPassword.
 SetPassword(ctx context.Context, draft PasswordDraft) error
 // StopSync turns sync off here. Both copies stay.
 StopSync(ctx context.Context) error

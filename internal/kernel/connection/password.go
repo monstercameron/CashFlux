@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 )
 
 // SetPassword gives the account a password, or another one.
@@ -26,15 +27,21 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (Entry, 
 	case len([]rune(draft.New)) < leastPassword:
 		return Entry{}, refuse("new", ProblemPassword)
 	}
-	var code string
-	var changed bool
-	err := s.use(ctx, who, func(ctx context.Context, _ Server, short Secret) (err error) {
-		code, changed, err = s.setPassword(ctx, who, short, draft)
-		return err
+	var asked atomic.Bool
+	entry, err := s.within(ctx, func(ctx context.Context) (Entry, error) {
+		entry, err := s.changePassword(ctx, who, draft, func() { asked.Store(true) })
+		if errors.Is(err, ErrOld) && draft.Old != draft.New {
+			// The new one may count already, from an earlier try whose answer never came.
+			draft.Old = draft.New
+			entry, err = s.changePassword(ctx, who, draft, func() {})
+		}
+		return entry, err
 	})
 	switch {
-	case changed: // whatever became of the sign-in
-		return Entry{State: s.Now(), RecoveryCode: code}, nil
+	case errors.Is(err, errSilent) && asked.Load():
+		return Entry{}, refuse("", ProblemSilent)
+	case errors.Is(err, errSilent):
+		return Entry{}, refuse("", ProblemUnreachable)
 	case errors.Is(err, ErrOld):
 		return Entry{}, refuse("old", ProblemRefused)
 	case errors.Is(err, ErrTaken):
@@ -43,6 +50,21 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (Entry, 
 		return Entry{}, refuse("", ProblemBusy)
 	case errors.Is(err, ErrSuspended):
 		return Entry{}, refuse("", ProblemSuspended)
+	}
+	return entry, err
+}
+
+// changePassword asks the server once. It calls asks before the server hears the passwords.
+func (s *service) changePassword(ctx context.Context, who Who, draft PasswordDraft, asks func()) (Entry, error) {
+	var code string
+	var changed bool
+	err := s.use(ctx, who, func(ctx context.Context, _ Server, short Secret) (err error) {
+		asks()
+		code, changed, err = s.setPassword(ctx, who, short, draft)
+		return err
+	})
+	if changed { // whatever became of the sign-in
+		return Entry{State: s.Now(), RecoveryCode: code}, nil
 	}
 	return Entry{}, err
 }

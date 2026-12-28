@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // SignIn signs in to a server that Find has found.
@@ -14,12 +15,7 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	if !s.has() {
 		return Entry{}, errNoServer
 	}
-	field := "code"
-	switch way.Kind {
-	case WithPassword, WithNewAccount:
-		field = "password"
-	}
-	address, plain, ok := cleanAddress(server.Address)
+	_, plain, ok := cleanAddress(server.Address)
 	switch {
 	case !ok:
 		return Entry{}, refuse("address", ProblemAddress)
@@ -36,7 +32,23 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 			return Entry{}, refuse("", ProblemWindow)
 		}
 		defer way.window.Close()
+		return s.signIn(ctx, server, way, func() {}) // the person takes the time in the window
 	}
+	var asked atomic.Bool
+	entry, err := s.within(ctx, func(ctx context.Context) (Entry, error) {
+		return s.signIn(ctx, server, way, func() { asked.Store(true) })
+	})
+	switch {
+	case !errors.Is(err, errSilent):
+		return entry, err
+	case !asked.Load():
+		return Entry{}, refuse("address", ProblemUnreachable)
+	}
+	return Entry{}, refuse("", ProblemSilent)
+}
+
+// signIn takes a turn, and saves what the server gives. It calls asks before the server hears who it is.
+func (s *service) signIn(ctx context.Context, server Server, way Way, asks func()) (Entry, error) {
 	release, err := s.ports.Turn.Take(ctx)
 	if err != nil {
 		return Entry{}, err
@@ -50,6 +62,7 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 		s.takeOver(before) // also when this tab tried to delete it and could not
 		return Entry{}, refuse("", ProblemSignedIn)
 	}
+	address, plain, _ := cleanAddress(server.Address)
 	found, err := s.look(ctx, address)
 	switch {
 	case err != nil:
@@ -60,10 +73,11 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 		return Entry{}, refuse("", ProblemWay)
 	}
 	found.Plain = plain
-	grant, err := s.ports.Backend.SignIn(ctx, found, way)
+	asks()
+	grant, err := s.enterAccount(ctx, found, way)
 	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
 	if err != nil {
-		return failed, whyNot(ctx, err, field)
+		return failed, whyNot(ctx, err, way.Kind)
 	}
 
 	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
@@ -91,8 +105,27 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	return Entry{State: s.Now(), RecoveryCode: grant.RecoveryCode}, nil
 }
 
-// whyNot says what became of a sign-in that failed. field is what a server refuses.
-func whyNot(ctx context.Context, err error, field string) error {
+// enterAccount asks the server for a sign-in. The name of a new account can be taken because an earlier try has made
+// it and its answer never came. Then the password opens it, and there is no second account.
+func (s *service) enterAccount(ctx context.Context, server Server, way Way) (Grant, error) {
+	grant, err := s.ports.Backend.SignIn(ctx, server, way)
+	if way.Kind != WithNewAccount || !errors.Is(err, ErrTaken) {
+		return grant, err
+	}
+	way.Kind = WithPassword
+	own, refused := s.ports.Backend.SignIn(ctx, server, way)
+	if errors.Is(refused, ErrRefused) {
+		return grant, err // it is somebody else's
+	}
+	return own, refused
+}
+
+// whyNot says what became of a sign-in that failed.
+func whyNot(ctx context.Context, err error, kind WayKind) error {
+	field := "code"
+	if kind == WithPassword || kind == WithNewAccount {
+		field = "password"
+	}
 	switch {
 	case errors.Is(err, ErrRefused):
 		return refuse(field, ProblemRefused)
@@ -162,6 +195,9 @@ func (s *service) SignOut(ctx context.Context) (Exit, error) {
 		return Exit{Deleted: true, Told: true}, nil
 	}
 	s.change(func() { s.leave(SignedOut) }) // nothing is sent from here on
+	if waits := s.giveUp(); waits != nil {
+		<-waits.over // it has the turn
+	}
 
 	ctx = context.WithoutCancel(ctx) // half of it is worse than waiting
 	release, err := s.ports.Turn.Take(ctx)

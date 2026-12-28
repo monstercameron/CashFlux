@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+
+package connection
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+var cy = Way{Kind: WithNewAccount, Name: "cy", Password: "long enough for it"}
+
+// going is how many sign-ins of an account the server still knows.
+func (s *fakeServer) going(account string) (n int) {
+	for _, se := range s.sessions {
+		if se.account == account && !se.over {
+			n++
+		}
+	}
+	return n
+}
+
+// tries signs in and says how long the person waited for an answer.
+func tries(t *testing.T, s Tab, way Way) (time.Duration, error) {
+	t.Helper()
+	began := time.Now()
+	_, err := s.SignIn(t.Context(), Server{ID: "srv-1", Address: "https://one.example"}, way)
+	return time.Since(began), err
+}
+
+// Whoever signs in hears after 15 seconds what is known: the server never heard them, or nobody knows. Trying again
+// gives one account and one sign-in.
+func TestASignInWithoutAnAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		way         Way
+		silent      string
+		field, code string
+	}{
+		"nothing answers at the address": {ana, "looking", "address", ProblemUnreachable},
+		"the server heard the password":  {ana, "signing in", "", ProblemSilent},
+		"the sign-in worked":             {ana, "signed in", "", ProblemSilent},
+		"the new account was made":       {cy, "signed in", "", ProblemSilent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, 1)
+				w.slow = map[string]time.Duration{c.silent: time.Hour}
+				if took, err := tries(t, w.tabs[0], c.way); !problem(err, c.field, c.code) || took != answerFor {
+					t.Errorf("after %s: %v", took, err)
+				}
+				w.kinds(NoServer)
+				w.mu.Lock()
+				w.slow = nil
+				w.mu.Unlock()
+				if _, err := tries(t, w.tabs[0], c.way); err != nil {
+					w.fail("trying again: %v", err)
+				}
+				w.kinds(SignedIn)
+				if accounts := len(w.servers["https://one.example"].open); c.way.Kind == WithNewAccount && accounts != 4 {
+					t.Errorf("the server has %d accounts", accounts)
+				}
+				if got, err := ask(t, w.tabs[0], "/x"); err != nil || got != "200 for "+c.way.Name {
+					t.Errorf("%q, %v", got, err)
+				}
+			})
+		})
+	}
+}
+
+// An answer that is only late still counts, and the app hears of it.
+func TestALateAnswerCounts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.slow = map[string]time.Duration{"signed in": 40 * time.Second}
+		if took, err := tries(t, w.tabs[0], ana); !problem(err, "", ProblemSilent) || took != answerFor {
+			t.Errorf("after %s: %v", took, err)
+		}
+		time.Sleep(30 * time.Second)
+		w.kinds(SignedIn)
+		if n := w.servers["https://one.example"].going("ana"); n != 1 {
+			t.Errorf("%d sign-ins go on", n)
+		}
+	})
+}
+
+// Whoever chooses another server has given the sign-in up, so its late answer signs nobody in.
+func TestAnotherServerEndsTheWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.serve("https://two.example", "srv-2", Saved)
+		w.slow = map[string]time.Duration{"signed in": 40 * time.Second}
+		if _, err := tries(t, w.tabs[0], ana); !problem(err, "", ProblemSilent) {
+			t.Error(err)
+		}
+		if _, err := w.tabs[0].Find(t.Context(), "two.example", false); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Hour)
+		w.kinds(NoServer)
+	})
+}
+
+// A person who tries three times on a slow server has one sign-in on this device and one account.
+func TestTryingAgainAndAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		w.slow = map[string]time.Duration{"signed in": 20 * time.Second}
+		for range 3 {
+			if _, err := tries(t, w.tabs[0], cy); !problem(err, "", ProblemSilent) {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Minute)
+		w.kinds(SignedIn)
+		if n := len(w.servers["https://one.example"].open); n != 4 {
+			t.Errorf("the server has %d accounts", n)
+		}
+	})
+}
+
+// The old password is gone when the first answer is lost. The same form sent again keeps the new one and this device.
+func TestANewPasswordWithoutAnAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		silent, code string
+	}{
+		"the server never heard it": {"renewing", ProblemUnreachable},
+		"the password was changed":  {"the password", ProblemSilent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, 1)
+				s := w.tabs[0]
+				w.signedIn(s, "one.example", ana)
+				w.mu.Lock()
+				if c.silent == "renewing" {
+					w.now = w.now.Add(time.Hour)
+				}
+				w.slow = map[string]time.Duration{c.silent: time.Hour}
+				w.mu.Unlock()
+				began := time.Now()
+				if _, err := s.SetPassword(t.Context(), newPassword); !problem(err, "", c.code) || time.Since(began) != answerFor {
+					t.Errorf("after %s: %v", time.Since(began), err)
+				}
+				w.mu.Lock()
+				w.slow = nil
+				w.mu.Unlock()
+				_, err := s.SetPassword(t.Context(), newPassword)
+				server := w.servers["https://one.example"]
+				if got := server.password("ana"); got != newPassword.New {
+					t.Errorf("the password is %q", got)
+				}
+				if n := server.going("ana"); n > 1 {
+					t.Errorf("%d sign-ins go on", n)
+				}
+				if c.code == ProblemUnreachable {
+					if err != nil {
+						t.Errorf("trying again: %v", err)
+					}
+					w.kinds(SignedIn)
+					return
+				}
+				// The server ended this device with all others, and the new password lets it in again.
+				if w.kinds(Expired); !errors.Is(err, ErrExpired) {
+					t.Errorf("trying again: %v", err)
+				}
+				w.signedIn(s, "one.example", Way{Kind: WithPassword, Name: "ana", Password: newPassword.New})
+			})
+		})
+	}
+}
+
+// A person who leaves while a new password waits does not wait for it.
+func TestSigningOutEndsTheWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, 1)
+		s := w.tabs[0]
+		w.signedIn(s, "one.example", ana)
+		w.mu.Lock()
+		w.slow = map[string]time.Duration{"the password": time.Hour}
+		w.mu.Unlock()
+		go func() { _, _ = s.SetPassword(context.WithoutCancel(t.Context()), newPassword) }()
+		time.Sleep(time.Second)
+		began := time.Now()
+		if _, err := s.SignOut(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if took := time.Since(began); took > answerFor {
+			t.Errorf("signing out took %s", took)
+		}
+		w.kinds(SignedOut)
+	})
+}

@@ -33,6 +33,8 @@ type world struct {
 
 	// between is called whenever a tab talks to a server or to the disk.
 	between func(what string) error
+	// slow is how long each of these steps takes. A caller that is stopped does not wait.
+	slow    map[string]time.Duration
 	unsaved bool   // the disk takes nothing
 	device  string // the last one a server gave
 	bare    bool   // a new password comes without a new sign-in
@@ -115,8 +117,14 @@ func (w *world) fail(format string, a ...any) {
 
 func (w *world) step(ctx context.Context, what string) error {
 	w.mu.Lock()
-	between := w.between
+	between, slow := w.between, w.slow[what]
 	w.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+		}
+	}
 	if between != nil {
 		if err := between(what); err != nil {
 			return err
@@ -235,6 +243,14 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 		}
 		account = code
 	}
+	g, err := w.enter(server, way, account)
+	if err != nil {
+		return Grant{}, err
+	}
+	return g, w.step(ctx, "signed in")
+}
+
+func (w *world) enter(server Server, way Way, account string) (Grant, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s, err := w.mineLocked(server, "signing in")
@@ -409,10 +425,11 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	case draft.Name != se.account && draft.Name == "bo":
 		w.mu.Unlock()
 		return Grant{}, ErrTaken
-	case draft.Old != "right":
+	case draft.Old != s.password(se.account):
 		w.mu.Unlock()
 		return Grant{}, ErrOld
 	}
+	s.changePassword(se.account, draft.New)
 	for _, other := range s.sessions {
 		other.over = other.over || other.account == se.account
 	}
@@ -429,6 +446,14 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	w.noteLocked("%s has a new password for %s", s.id, se.account)
 	w.mu.Unlock()
 	return g, w.step(ctx, "the password")
+}
+
+func (s *fakeServer) password(account string) string {
+	return s.open[slices.IndexFunc(s.open, func(o Way) bool { return o.Name == account })].Password
+}
+
+func (s *fakeServer) changePassword(account, password string) {
+	s.open[slices.IndexFunc(s.open, func(o Way) bool { return o.Name == account })].Password = password
 }
 
 // window is the window of Google or GitHub.
