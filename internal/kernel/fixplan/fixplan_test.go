@@ -534,7 +534,7 @@ func TestABalanceThatNeedsConfirming(t *testing.T) {
 }
 
 func TestWhatCannotBeReadIsAnError(t *testing.T) {
-	for table, key := range map[string]string{"accounts": "x", "transactions": "x", "goals": "x", "appkv": kernelread.DebtPlanKey, "txnlinks": "x"} {
+	for table, key := range map[string]string{"accounts": "x", "transactions": "x", "goals": "x", "appkv": kernelread.DebtPlanKey, "txnlinks": "x", "recurring": "x"} {
 		h := household(t, "USD", []domain.Account{holds("checking", domain.TypeChecking, usd(100))})
 		h.Unreadable("a damaged record is not the same as none")
 		h.Store.Write(t, table, key, []int{1})
