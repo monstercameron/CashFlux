@@ -35,7 +35,14 @@ type chosen struct {
 
 // drawer holds the form of an event, or its payments to choose from. The address says which.
 func drawer(ctx context.Context, rc *router.Context, area events.API, data *design.Data[events.Page]) h.Node {
-	open, choosing := rx.At(rc.Query, design.OpenKey), rx.At(rc.Query, chooseKey)
+	open := rx.At(rc.Query, design.OpenKey)
+	choosing := func(t *rx.Track) string {
+		id := open(t)
+		if page, read := data.Get(t); id == "" || id == design.OpenNew || !read || page.CanEdit {
+			return rc.Query(t, chooseKey)
+		}
+		return id // somebody who may only look sees its payments instead of the form
+	}
 	loaded := design.ReadBy(ctx, choosing, func(ctx context.Context, id string) (chosen, error) {
 		if id == "" {
 			return chosen{}, nil

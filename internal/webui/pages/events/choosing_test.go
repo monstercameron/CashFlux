@@ -149,10 +149,17 @@ func TestSomebodyChangedAPayment(t *testing.T) {
 	stand(t, api, events.Taken, events.Taken, events.Taken)
 }
 
+// Reports and Transactions lead to the event itself.
 func TestViewersSeeThePayments(t *testing.T) {
+	for _, address := range []string{"/events?choose=room", "/events?open=room"} {
+		t.Run(address, func(t *testing.T) { viewersSeeThePayments(t, address) })
+	}
+}
+
+func viewersSeeThePayments(t *testing.T, address string) {
 	app, api := nursery(t)
 	app.Identity.Become(domain.RoleViewer)
-	s := open(t, app, api, "/events?choose=room")
+	s := open(t, app, api, address)
 	s.WaitFor("the payment", has(s, "Hardware Store"))
 	if strings.Contains(s.Text(), "Greengrocer") {
 		t.Error("a viewer sees what others could choose")
