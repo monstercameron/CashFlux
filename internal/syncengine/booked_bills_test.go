@@ -181,6 +181,33 @@ func TestOthersBookedWithoutMovingTheBill(t *testing.T) {
 	}
 }
 
+// An entry of more than 90 days ago has no values any more, so it does not say to which date it moved the bill. When the
+// others booked the same, it goes like a newer one. When it booked more than they did, it still says that it moved it.
+func TestOldBookingThatTheOthersDidToo(t *testing.T) {
+	start := rentHome{next: 1, paid: map[string]int64{}, made: map[string]string{}}
+	there := start.post(t, "there", 3, 0)
+	for upTo, moves := range map[int]int{3: 1, 4: 2} {
+		here := start.post(t, "here", upTo, 1)
+		old := here.did[0].WithoutValues()
+		ds := household()
+		ds.Recurring = []domain.Recurring{here.bill()}
+		ds.KV = map[string]string{bills.PaidKey: here.text(t)}
+		ds.AuditEntries = []auditlog.Entry{there.did[0], old}
+		if _, err := forgetPostings(&ds, []auditlog.Entry{old}, there.did, there.text(t)); err != nil {
+			t.Fatal(err)
+		}
+		moved := 0
+		for _, e := range ds.AuditEntries {
+			if slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return c.Table == recurringTable }) {
+				moved++
+			}
+		}
+		if moved != moves || len(ds.AuditEntries) != moves {
+			t.Errorf("booked up to %d: %d of %d commands say that they moved the bill, want %d", upTo, moved, len(ds.AuditEntries), moves)
+		}
+	}
+}
+
 // Combine both names a booking as dropped only when something goes with it.
 func TestBookingsThatStayAreNotNamedAsDropped(t *testing.T) {
 	start := rentHome{next: 1, paid: map[string]int64{}, made: map[string]string{}}

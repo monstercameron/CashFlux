@@ -249,13 +249,15 @@ func (c corrections) bill(id, loan string, all []posting) {
 				}
 			}
 		}
-		if p.next != "" && last.next != "" { // else the others booked without moving the bill
-			k := RecordKey{Table: recurringTable, ID: id}
+		switch k := (RecordKey{Table: recurringTable, ID: id}); {
+		case p.next != "" && last.next != "": // else the others booked without moving the bill
 			if says[k] = nil; p.next > last.next {
 				next := goesOnFrom(last.moved, p.moved)
 				says[k], last = &next, p
 				goesOn(p)
 			}
+		case p.entry.Dropped && c.didTheSame(p.entry, k, all): // the date is cleared from an old entry
+			says[k] = nil
 		}
 		// The interest next to a payment of a loan is worked out again, whatever is taken back.
 		for _, change := range p.entry.Changes {
@@ -265,6 +267,18 @@ func (c corrections) bill(id, loan string, all []posting) {
 			}
 		}
 	}
+}
+
+// didTheSame reports whether one of the others made the same of a record as an entry did. The checks of the record's
+// contents say so, which stay in an entry when its values are cleared.
+func (c corrections) didTheSame(e auditlog.Entry, k RecordKey, all []posting) bool {
+	return slices.ContainsFunc(e.Changes, func(mine auditlog.RecordChange) bool {
+		return mine.Table == k.Table && mine.ID == k.ID && slices.ContainsFunc(all, func(o posting) bool {
+			return c.arrived[o.entry.ID] && slices.ContainsFunc(o.entry.Changes, func(theirs auditlog.RecordChange) bool {
+				return theirs.Table == k.Table && theirs.ID == k.ID && theirs.Before == mine.Before && theirs.After == mine.After
+			})
+		})
+	})
 }
 
 // forgetPostings takes out of the commands in own, which nobody else has got yet, what the others booked already.
