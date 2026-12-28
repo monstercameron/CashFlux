@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, Budgets, goals and planning
+
+Planning's own formula for goals is gone: `goalplan.Ahead` is the one source, proved month by month in Lean.
+`repay.Book.charge` decides alone which months a payment is charged for, by the rate of each and without those that the
+lender charged. The old model could not see the fault, because its lender's charge always dropped the whole entry.
+`RaiseInWindow` is the one rule for raises in a window, and a standing cover looks the budget up as it was at the time.
+
+Decided: a due date after the confirmed balance of a loan is open until something pays it, on the pages as in the books.
+Before, a month that nobody paid was unknown to the pages, and the taxes of the next one were never booked.
+
 ## 2026-12-28: round 8, Organization, Studio and system; server, sync and tests
 
 Money back is decided in one place, `internal/moneyback`. The mark is only set when a payment is filed anew, because a

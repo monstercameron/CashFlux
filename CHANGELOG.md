@@ -140,6 +140,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A repeating cover is not done twice when the weeks and the rhythm of a budget change.
+- "Move money" says again why a cent stays, ticks the budget that gives, and takes nothing from one that is not ticked.
+- "All budgets" counts carried-in money as limits and moves do.
+- A payment brought back by Undo gets the interest of a rate entered since.
+- The lender's own charge for one month takes the place of that month only, in whichever order it and the payment are entered.
+- A month in which nothing was paid on a loan costs the rate of that month.
+- A pause that ends this month leaves this month's part to come, on Home, Goals, Budgets and Planning.
+- Budgets and Planning say the same about a goal's months ahead, with the bill first in the last month and with interest; after the bill is paid, later months no longer ask twice.
+- "Can we afford it?" and what is left for goals count a loan's interest, taxes and insurance once when a goal pays it off.
 - In a month's plan, a refused amount leaves the newest plan on the page.
 - The button for an account's currency says the account's present name.
 - An alert that is no longer there has a title in words.
