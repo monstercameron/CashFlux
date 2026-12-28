@@ -25,18 +25,21 @@
 (* it. CheckOldest gives late money to older due dates that are open also  *)
 (* when the next one was due by then: without it somebody who is two       *)
 (* months behind pays both and is still asked for the first.               *)
+(* Somebody can also skip a due date. A payment close to it, a day before  *)
+(* or after here, pays it after all. CheckSkipped gives any other money to *)
+(* the next one: without it that is lost for a due date that asks nothing. *)
 (* internal/kernel/apphost/randomtest holds random households in two       *)
 (* currencies against the same rules, also when the amount changes.        *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS Dues, Most, Ask, Least, Interest, Sums,
-    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate, CheckNext, CheckOldest
+    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate, CheckNext, CheckOldest, CheckSkipped
 
 VARIABLES
     day,
     pays,       \* the payments in order: [day, sum, for], where for is a due date, or 0 for a transfer
-    settled,    \* due date -> the day on which it was marked, or 0
+    settled,    \* due date -> the day on which it was marked, 0, or Skipped
     amount,     \* what the saved bill asks for
     onlyMarked, \* ghost: the due dates that somebody marked without a payment
     short       \* ghost: the form said that something was left after all of it was sent
@@ -45,6 +48,7 @@ vars == <<day, pays, settled, amount, onlyMarked, short>>
 
 Last == 4 * Dues + 3
 All == 1..Dues
+Skipped == -1
 Asked == IF CheckBill THEN amount ELSE Least
 
 RECURSIVE SumOf(_, _)
@@ -74,6 +78,11 @@ PaidUp(p, s, given, day0, k) ==
     /\ given[k] > 0
     /\ given[k] >= amount \/ (s[k] # 0 /\ WithPayment(p, s, k) /\ day0 > s[k])
 
+Close(day0, k) == day0 >= 4 * k - 1 /\ day0 <= 4 * k + 1
+
+\* Whether a due date was skipped and money of a day is not for it.
+PassedOver(s, day0, k) == CheckSkipped /\ k \in All /\ s[k] = Skipped /\ ~Close(day0, k)
+
 \* What each due date was given, one payment after the other. Pay named its due date.
 RECURSIVE Give(_, _, _, _)
 Give(p, s, given, i) ==
@@ -81,7 +90,8 @@ Give(p, s, given, i) ==
     ELSE IF p[i].for # 0 THEN Give(p, s, given, i + 1)
     ELSE LET late == Late(p, s, given, p[i].day, p[i].sum, 1)
              own == (p[i].day + 2) \div 4
-             to == IF CheckNext /\ own \in All /\ PaidUp(p, s, late.given, p[i].day, own) THEN own + 1 ELSE own
+             over == PassedOver(s, p[i].day, own) \/ (CheckNext /\ own \in All /\ PaidUp(p, s, late.given, p[i].day, own))
+             to == IF over /\ ~PassedOver(s, p[i].day, own + 1) THEN own + 1 ELSE own
          IN Give(p, s, IF to \in All THEN [late.given EXCEPT ![to] = @ + late.left] ELSE late.given, i + 1)
 
 Given(p, s) ==
@@ -136,10 +146,16 @@ Mark(k) ==
     /\ onlyMarked' = onlyMarked \cup {k}
     /\ UNCHANGED <<day, pays, amount, short>>
 
+Skip(k) ==
+    /\ k \in Open
+    /\ settled' = [settled EXCEPT ![k] = Skipped]
+    /\ onlyMarked' = onlyMarked \cup {k}
+    /\ UNCHANGED <<day, pays, amount, short>>
+
 Next ==
     \/ Tick
     \/ \E sum \in Sums : Send(sum) \/ SendFor(sum)
-    \/ \E k \in All : Pay(k) \/ Mark(k)
+    \/ \E k \in All : Pay(k) \/ Mark(k) \/ Skip(k)
 
 Spec == Init /\ [][Next]_vars
 
@@ -159,6 +175,15 @@ NotAskedAgain ==
     IN (\A k \in All : settled[k] = 0) /\ (\A i \in DOMAIN pays : pays[i].for = 0 /\ pays[i].day >= 4 * Dues)
         => SumOf([k \in All |-> Rest(k)], Dues) = IF total >= due THEN 0 ELSE due - total
 
-\* A paid due date keeps no more than what the payment that completed it was too much.
-NothingIsLost == Given(pays, settled)[1] < amount + (CHOOSE m \in Sums : \A n \in Sums : n <= m)
+\* A paid due date keeps no more than what the payment that completed it was too much, as long as the next one asks for
+\* something. When that one was skipped, more money is something extra on the debt.
+NothingIsLost == settled[2] # Skipped => Given(pays, settled)[1] < amount + (CHOOSE m \in Sums : \A n \in Sums : n <= m)
+
+\* A skipped due date keeps no money that did not come close to it, unless the one after it was skipped too.
+SkippedTakesNothing ==
+    \A k \in All :
+        /\ settled[k] = Skipped
+        /\ k + 1 \in All => settled[k + 1] # Skipped
+        /\ \A i \in DOMAIN pays : pays[i].for # k /\ ~Close(pays[i].day, k)
+        => Given(pays, settled)[k] = 0
 ====
