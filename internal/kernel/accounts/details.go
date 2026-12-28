@@ -61,6 +61,10 @@ type Details struct {
 	In     money.Money
 	Out    money.Money
 	Change *money.Money
+	// Brought and Took are what transfers brought and took this month, and LeftOut is how many entries are left out
+	// of reports. None of it is in In and Out.
+	Brought, Took money.Money
+	LeftOut       int
 	// LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 	LimitUsed *int
 	// Matched is the day through which the account was matched with statements, or zero.
@@ -366,9 +370,9 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 	if err != nil {
 		return err
 	}
-	out.In, out.Out = flow.In, flow.Out
+	out.In, out.Out, out.Brought, out.Took, out.LeftOut = flow.In, flow.Out, flow.Brought, flow.Took, flow.LeftOut
 	if account.InflowSign() < 0 {
-		out.In, out.Out = flow.Out, flow.In
+		out.In, out.Out, out.Brought, out.Took = flow.Out, flow.In, flow.Took, flow.Brought
 	}
 	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
 		return nil

@@ -111,10 +111,11 @@ var tileMessages = map[string]string{
 	"web.dashboard.accounts.cleared":   "Count only cleared transactions",
 	"web.dashboard.accounts.none":      "Add an account to see it here.",
 
-	"web.dashboard.breakdown.title": "Where it went",
-	"web.dashboard.breakdown.other": "Other",
-	"web.dashboard.breakdown.says":  "{category} took {percent} of what you spent in {month}.",
-	"web.dashboard.breakdown.none":  "Nothing has been spent yet this month.",
+	"web.dashboard.breakdown.title":   "Where it went",
+	"web.dashboard.breakdown.other":   "Other",
+	"web.dashboard.breakdown.says":    "{category} took {percent} of what you spent in {month}.",
+	"web.dashboard.breakdown.none":    "Nothing has been spent yet this month.",
+	"web.dashboard.breakdown.unknown": "Everything spent this month is in {currencies}, without an exchange rate.",
 
 	"web.dashboard.goals.title":     "Goals",
 	"web.dashboard.goals.of":        "{saved} of {target}",

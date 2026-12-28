@@ -439,6 +439,10 @@ Low*LowPoint
 Inmoney.Money
 Outmoney.Money
 Change*money.Money
+// Brought and Took are what transfers brought and took this month, and LeftOut is how many entries are left out
+// of reports. None of it is in In and Out.
+Brought, Tookmoney.Money
+LeftOutint
 // LimitUsed is how much of the credit limit is used, in percent, or nil without a limit.
 LimitUsed*int
 // Matched is the day through which the account was matched with statements, or zero.

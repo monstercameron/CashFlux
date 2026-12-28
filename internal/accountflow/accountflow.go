@@ -32,6 +32,12 @@ type Flow struct {
 	Out      money.Money
 	Net      money.Money
 	Transfer money.Money // signed net of transfers touching this account (in − out), for reference
+	// Brought and Took are what transfers put into the account and took out of it, both without a sign. They are in
+	// none of the three figures above, so whoever says that nothing came in has to name them.
+	Brought, Took money.Money
+	// LeftOut counts the entries that are left out of reports and so are in no figure either. A correction of the
+	// balance is no payment and is not counted.
+	LeftOut int
 }
 
 // PeriodFlow folds the account's non-transfer, report-counting transactions dated
@@ -56,7 +62,7 @@ func periodFlow(account domain.Account, all []domain.Transaction, start, end tim
 	cur := account.Currency
 	in := money.Zero(cur)
 	out := money.Zero(cur)
-	xfer := money.Zero(cur)
+	xfer, brought, took, left := money.Zero(cur), money.Zero(cur), money.Zero(cur), 0
 	add := func(a, b int64, label string) (int64, error) {
 		if !checked {
 			return a + b, nil
@@ -73,7 +79,14 @@ func periodFlow(account domain.Account, all []domain.Transaction, start, end tim
 		}
 		if t.IsTransfer() {
 			var err error
-			xfer.Amount, err = add(xfer.Amount, t.Amount.Amount, "transfers")
+			if xfer.Amount, err = add(xfer.Amount, t.Amount.Amount, "transfers"); err != nil {
+				return Flow{}, err
+			}
+			if t.Amount.Amount > 0 {
+				brought.Amount, err = add(brought.Amount, t.Amount.Amount, "transfers in")
+			} else {
+				took.Amount, err = add(took.Amount, t.Amount.Amount, "transfers out")
+			}
 			if err != nil {
 				return Flow{}, err
 			}
@@ -83,6 +96,9 @@ func periodFlow(account domain.Account, all []domain.Transaction, start, end tim
 		// a provisional balance checkpoint depends on it) but it is not money in or
 		// money out. Counting it makes the card claim a deposit arrived.
 		if !t.CountsInReports() {
+			if !t.IsBalanceCheckpoint() {
+				left++
+			}
 			continue
 		}
 		if t.Amount.Amount > 0 {
@@ -115,7 +131,14 @@ func periodFlow(account domain.Account, all []domain.Transaction, start, end tim
 			return Flow{}, fmt.Errorf("account flow net: %w", err)
 		}
 	}
-	return Flow{In: in, Out: out, Net: money.New(net, cur), Transfer: xfer}, nil
+	if took.Amount != 0 {
+		negated, err := money.Neg(took.Amount)
+		if checked && err != nil {
+			return Flow{}, fmt.Errorf("account flow transfers: %w", err)
+		}
+		took.Amount = negated
+	}
+	return Flow{In: in, Out: out, Net: money.New(net, cur), Transfer: xfer, Brought: brought, Took: took, LeftOut: left}, nil
 }
 
 // BalanceSeries returns the account's end-of-day balance for each of the last

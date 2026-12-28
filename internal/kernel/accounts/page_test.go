@@ -500,8 +500,8 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if want := []accounts.Aside{{GoalID: "trip", Name: "Trip", Amount: usd(6_00)}, {Amount: usd(1_00)}}; !reflect.DeepEqual(got.Aside, want) {
 		t.Errorf("set aside %+v", got.Aside)
 	}
-	if got.In != usd(0) || got.Out != usd(4_00) || got.Change != nil || got.LimitUsed != nil || got.Debt {
-		t.Errorf("month: in %v, out %v, change %v", got.In, got.Out, got.Change)
+	if got.In != usd(0) || got.Out != usd(4_00) || got.Brought != usd(0) || got.Took != usd(10_00) || got.LeftOut != 0 || got.Change != nil || got.LimitUsed != nil || got.Debt {
+		t.Errorf("month: in %v, out %v, by transfers %v and %v, left out %d, change %v", got.In, got.Out, got.Brought, got.Took, got.LeftOut, got.Change)
 	}
 	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || got.CanRemove || !got.Everyones || got.Form.Stamp == "" {
 		t.Errorf("details = %+v", got)

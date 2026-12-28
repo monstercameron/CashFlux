@@ -180,8 +180,12 @@
 		"web.accounts.find": "Buscar una cuenta",
 		"web.accounts.find.clear": "Borrar la búsqueda",
 		"web.accounts.find.none": "Ninguna cuenta se llama «{text}»",
-		"web.accounts.flow": "Entraron {in} y salieron {out} este mes",
-		"web.accounts.flow.none": "Ni entradas ni salidas este mes",
+		"web.accounts.flow": "Entraron {in} y salieron {out} este mes.",
+		"web.accounts.flow.besides": "Entraron {in} y salieron {out} este mes, sin contar transferencias.",
+		"web.accounts.flow.brought": "Las transferencias trajeron {in} este mes.",
+		"web.accounts.flow.moved": "Las transferencias trajeron {in} y se llevaron {out} este mes.",
+		"web.accounts.flow.none": "Ni entradas ni salidas este mes.",
+		"web.accounts.flow.took": "Las transferencias se llevaron {out} este mes.",
 		"web.accounts.form.bank": "Banco",
 		"web.accounts.form.bankHelp": "Elige uno o escribe un nombre nuevo.",
 		"web.accounts.form.closes": "Día del extracto",
@@ -2338,6 +2342,7 @@
 		"web.dashboard.bills.title": "Próximamente",
 		"web.dashboard.board": "Recuadros",
 		"web.dashboard.breakdown.none": "Este mes todavía no se ha gastado nada.",
+		"web.dashboard.breakdown.unknown": "Este mes solo hay gastos en {currencies}, que no tiene tipo de cambio.",
 		"web.dashboard.breakdown.other": "Otras",
 		"web.dashboard.breakdown.says": "{category} se llevó el {percent} de lo que gastaste en {month}.",
 		"web.dashboard.breakdown.title": "Adónde fue",
@@ -8814,6 +8819,10 @@
 		"web.accounts.answer.check": {
 			"one": "Falta confirmar {count} de {total} saldos.",
 			"other": "Falta confirmar {count} de {total} saldos."
+		},
+		"web.accounts.flow.left": {
+			"one": "{count} movimiento está excluido de los informes y no se cuenta aquí.",
+			"other": "{count} movimientos están excluidos de los informes y no se cuentan aquí."
 		},
 		"web.accounts.answer.doubt": {
 			"one": "Falta confirmar {count} de {total} saldos, así que el importe real puede ser otro.",

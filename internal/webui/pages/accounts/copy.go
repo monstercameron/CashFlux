@@ -81,6 +81,7 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.act.review":     "Review",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.accounts.flow.left":    {One: "{count} entry is left out of reports and is not in this.", Other: "{count} entries are left out of reports and are not in this."},
 		"web.accounts.answer.check": {One: "{count} of {total} balances needs confirming.", Other: "{count} of {total} balances need confirming."},
 		"web.accounts.answer.doubt": {
 			One:   "{count} of {total} balances needs confirming, so the real amount may be different.",

@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -89,17 +90,42 @@ func on(ctx context.Context, day, today time.Time) string {
 	return i18n.T(ctx, "web.accounts.on", i18n.Str("day", text))
 }
 
-// flow is what happened this month: money in and out, or for things with a value their change.
+// flow is what happened this month: money in and out, or for things with a value their change. What those figures
+// leave out is named, so that nobody reads that nothing came in when a transfer did.
 func flow(ctx context.Context, d accounts.Details) string {
 	switch {
-	case d.Change == nil && d.In.IsZero() && d.Out.IsZero():
-		return i18n.T(ctx, "web.accounts.flow.none")
 	case d.Change == nil:
-		return i18n.T(ctx, "web.accounts.flow", i18n.Str("in", design.AmountText(d.In)), i18n.Str("out", design.AmountText(d.Out)))
+		return strings.Join(flowSays(ctx, d), " ")
 	case d.Change.IsPositive():
 		return i18n.T(ctx, "web.accounts.change.up", i18n.Str("amount", design.AmountText(*d.Change)))
 	case d.Change.IsNegative():
 		return i18n.T(ctx, "web.accounts.change.down", i18n.Str("amount", design.AmountText(negOf(*d.Change))))
 	}
 	return i18n.T(ctx, "web.accounts.change.none")
+}
+
+func flowSays(ctx context.Context, d accounts.Details) []string {
+	quiet, moved := d.In.IsZero() && d.Out.IsZero(), !d.Brought.IsZero() || !d.Took.IsZero()
+	brought, took := i18n.Str("in", design.AmountText(d.Brought)), i18n.Str("out", design.AmountText(d.Took))
+	var out []string
+	switch in, went := i18n.Str("in", design.AmountText(d.In)), i18n.Str("out", design.AmountText(d.Out)); {
+	case !quiet && moved:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.besides", in, went))
+	case !quiet:
+		out = append(out, i18n.T(ctx, "web.accounts.flow", in, went))
+	case !moved && d.LeftOut == 0:
+		out = append(out, i18n.T(ctx, "web.accounts.flow.none"))
+	}
+	switch {
+	case !d.Brought.IsZero() && !d.Took.IsZero():
+		out = append(out, i18n.T(ctx, "web.accounts.flow.moved", brought, took))
+	case !d.Brought.IsZero():
+		out = append(out, i18n.T(ctx, "web.accounts.flow.brought", brought))
+	case !d.Took.IsZero():
+		out = append(out, i18n.T(ctx, "web.accounts.flow.took", took))
+	}
+	if d.LeftOut > 0 {
+		out = append(out, i18n.Plural(ctx, "web.accounts.flow.left", float64(d.LeftOut), design.Count("count", d.LeftOut)))
+	}
+	return out
 }
