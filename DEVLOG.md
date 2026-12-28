@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Tests that failed only on slow computers
+One was a fault of the test (households in one program share the language and the style of days), one of the page (a timer that moved the
+caret). Random delays rarely find such faults; holding back one answer or event finds them each time. A drawer now remembers which control
+somebody was in, and each form inside it remembers its own. A data race in the testkit of Werks can still turn a run red (Werks #302).
+
 ## 2026-12-28: Garbage in, second half
 A check refuses only what is new; what is already there is left out of sums and named. An attempt to mark impossible amounts was taken back,
 because a too large amount must never become a figure. Checking ids in the kernel showed that five tests had marked bills that do not exist.

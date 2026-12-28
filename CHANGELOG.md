@@ -169,6 +169,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Studio: the steps of a tile count what the tile shows, not a late answer to an older question.
+- Transactions: an amount to filter by is read in the present main currency, also right after that changed.
+- Reports: an open month counts a currency as soon as it has an exchange rate.
+- Reports: a month that comes back with an Undo is there again in the open drawer.
+- A form that is still opening leaves the caret in the field where somebody already types.
+- A tap on an empty spot of a form no longer moves the caret to the first field.
 - A second account with the same name is told so in plain words. Old links to the Assistant and to saved views open the page.
 - Bills and goals that are gone, currencies that do not exist and impossible rates, times and amounts are refused with a reason.
 - Settings and the Assistant agree on the monthly limit for AI.
