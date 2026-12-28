@@ -32,7 +32,7 @@ const maxFile = 4_000_000
 // change. Nothing is saved before the person has seen that.
 type importing struct {
 	page *page
-	form investments.Form
+	form rx.Getter[investments.Form]
 	step *rx.Signal[int]
 	// file is the file with what the person decided about it. asked counts its changes, for the
 	// kernel to be asked again.
@@ -43,12 +43,15 @@ type importing struct {
 	do    *design.Command
 }
 
-func (p *page) importHoldings(ctx context.Context, form investments.Form) h.Node {
+func (p *page) importHoldings(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	forms := func(t *rx.Track) investments.Form { return *open(t).form }
+	form := forms(rx.Untracked())
 	first := investments.Import{ID: kernel.NewID(), Day: form.Today}
 	if len(form.Accounts) > 0 {
 		first.AccountID = form.Accounts[0].ID
 	}
-	a := &importing{page: p, form: form, step: rx.New(0), file: rx.NewEqual(first, nil), asked: rx.New(0), saved: rx.New(false), do: design.NewCommand(ctx)}
+	a := &importing{page: p, form: forms, step: rx.New(0), file: rx.NewEqual(first, nil), asked: rx.New(0), saved: rx.New(false), do: design.NewCommand(ctx)}
 	a.seen = design.ReadBy(ctx, a.asked.Get, func(ctx context.Context, asked int) (investments.ImportPreview, error) {
 		if asked == 0 {
 			return investments.ImportPreview{}, nil
@@ -81,6 +84,10 @@ type source struct {
 }
 
 func (a *importing) choose(ctx context.Context) h.Node {
+	return design.Anew(ctx, a.form, nil, a.chooseFrom)
+}
+
+func (a *importing) chooseFrom(ctx context.Context, form investments.Form) h.Node {
 	file := a.file.Peek()
 	with := func(s source) investments.Import {
 		out := file
@@ -103,8 +110,8 @@ func (a *importing) choose(ctx context.Context) h.Node {
 		Close:  func() { a.change(func(file *investments.Import) { *file = next }); a.step.Set(1) },
 		GiveUp: a.page.close,
 		Fields: func(m *validate.TypedForm[source]) []widgets.FormField[source] {
-			accounts := make([]kit.Option, len(a.form.Accounts))
-			for i, account := range a.form.Accounts {
+			accounts := make([]kit.Option, len(form.Accounts))
+			for i, account := range form.Accounts {
 				accounts[i] = kit.Option{Value: account.ID, Label: kit.Lit(account.Name)}
 			}
 			table := widgets.Field{Name: "table", Label: kit.Msg("web.investments.import.table"), Required: true}

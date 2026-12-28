@@ -94,7 +94,7 @@ func moneyOf(held investments.Holding) string {
 func (p *page) targets(ctx context.Context) h.Node {
 	mix := p.data.Peek().Mix
 	o := design.EditorOpts[[]investments.Target]{
-		Initial: mix.Targets, Close: p.close,
+		Initial: mix.Targets, Stored: true, Close: p.close,
 		SaveLabel: kit.Msg("web.investments.targets.save"), Saved: kit.Msg("web.investments.targets.saved"),
 		Save: func(ctx context.Context, targets []investments.Target) (kernel.Receipt, error) {
 			return p.area.SetTargets(ctx, targets)

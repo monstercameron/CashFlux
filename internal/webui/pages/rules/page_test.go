@@ -320,15 +320,17 @@ func TestEditAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form.Draft.Rename = "Fuel"
+	form.Draft.Rename, form.Draft.Tags = "Fuel", []string{"petrol"}
 	if _, err := api.Edit(t.Context(), form.Draft); err != nil {
 		t.Fatal(err)
 	}
+	s.WaitFor("the new name, which nobody typed over", func() bool { return s.Field("Rename it to").Value() == "Fuel" })
 	s.User.Click(button(s, "Save rule"))
 	s.WaitFor("the question", has(s, "Someone changed this while you were editing"))
 	s.Press("button", "Use mine")
 	s.WaitFor("the message", has(s, "Rule saved"))
 	s.WaitFor("the rule, open to read", has(s, "Adds the tags car, trip"))
+	s.WaitFor("what the other changed", has(s, "Renames it to Fuel"))
 }
 
 func TestReadARule(t *testing.T) {

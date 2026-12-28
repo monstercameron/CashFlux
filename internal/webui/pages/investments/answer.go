@@ -5,7 +5,6 @@ package investments
 import (
 	"context"
 
-	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -126,9 +125,9 @@ func attention(ctx context.Context, p investments.Page) []design.Attention {
 			Text: design.Say("web.investments.behind", design.Word("account", b.Account), design.Word("balance", exact(b.Balance)), design.Word("value", exact(b.Holdings))),
 			Action: widgets.Action{
 				ID: "update-" + b.AccountID, Label: kit.Msg("web.investments.behind.update"),
-				Href:  pageOf(accountsPage, "confirm", b.AccountID),
-				Attrs: []h.Item{kit.Msg("web.investments.behind.updateOf", i18n.Str("account", b.Account)).Attr(ctx, "aria-label")},
+				Href: pageOf(accountsPage, "confirm", b.AccountID),
 			},
+			ActionLabel: kit.Msg("web.investments.behind.updateOf", i18n.Str("account", b.Account)),
 		}
 	}
 	return out

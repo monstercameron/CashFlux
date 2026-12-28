@@ -287,7 +287,7 @@ type indexing struct{ Name, Table string }
 func (p *page) index(ctx context.Context) h.Node {
 	name := p.data.Peek().IndexName
 	o := design.EditorOpts[indexing]{
-		Initial: indexing{Name: name}, Close: p.close,
+		Initial: indexing{Name: name}, Stored: true, Close: p.close,
 		SaveLabel: kit.Msg("web.investments.index.save"), Saved: kit.Msg("web.investments.index.saved"),
 		Save: func(ctx context.Context, i indexing) (kernel.Receipt, error) {
 			return p.area.SetIndex(ctx, investments.Index(i))
