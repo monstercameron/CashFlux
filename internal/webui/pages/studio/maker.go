@@ -101,11 +101,11 @@ func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft], empty
 func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft], empty *rx.Signal[bool]) h.Node {
 	return h.Key(p.at, func(ctx context.Context, asked address) h.Node {
 		draft.Set(studio.Draft{})
-		empty.Set(false)
-		data := design.Read(ctx, func(ctx context.Context) (sheet, error) {
-			s, err := p.sheet(ctx, asked)
-			empty.Set(err != nil || s.missing)
-			return s, err
+		data := design.Read(ctx, func(ctx context.Context) (sheet, error) { return p.sheet(ctx, asked) })
+		// It follows what is shown, and not each reading: one that a newer one overtook ends with an error.
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			now, ok := data.Get(t)
+			empty.Set(now.missing || !ok && data.Err(t) != nil)
 		})
 		return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			return design.Anew(ctx, now, sameSheet, func(ctx context.Context, form sheet) h.Node {
