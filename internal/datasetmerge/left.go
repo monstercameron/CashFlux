@@ -148,12 +148,12 @@ func (j *join) preferencesLeft(found map[Setting]bool) {
 	note(found, BudgetIncome, !reflect.DeepEqual(other, never) && !reflect.DeepEqual(other, mine))
 
 	account := func(id string) string { return j.now(kernel.Accounts.Table(), id) }
-	if theirs.SweepEnabled && j.has(kernel.Accounts, theirs.SweepFromAccountID) && j.has(kernel.Accounts, theirs.SweepToAccountID) {
+	if theirs.SweepEnabled && j.has(kernel.Accounts.Table(), theirs.SweepFromAccountID) && j.has(kernel.Accounts.Table(), theirs.SweepToAccountID) {
 		note(found, MonthlySpare, !own.SweepEnabled || own.SweepFromAccountID != account(theirs.SweepFromAccountID) ||
 			own.SweepToAccountID != account(theirs.SweepToAccountID) || own.SweepBufferMinor != theirs.SweepBufferMinor)
 	}
 	// While the rule on Goals is on as well, the monthly one rests, and nothing stops with it.
-	if theirs.RoundUpEnabled && !goalRule(j.from).Enabled && j.has(kernel.Accounts, theirs.RoundUpFromAccountID) && j.has(kernel.Accounts, theirs.RoundUpToAccountID) {
+	if theirs.RoundUpEnabled && !goalRule(j.from).Enabled && j.has(kernel.Accounts.Table(), theirs.RoundUpFromAccountID) && j.has(kernel.Accounts.Table(), theirs.RoundUpToAccountID) {
 		note(found, MonthlyRoundUp, !own.RoundUpEnabled || own.RoundUpFromAccountID != account(theirs.RoundUpFromAccountID) ||
 			own.RoundUpToAccountID != account(theirs.RoundUpToAccountID) || own.RoundUpGranularityMinor != theirs.RoundUpGranularityMinor)
 	}
@@ -161,19 +161,19 @@ func (j *join) preferencesLeft(found map[Setting]bool) {
 
 // rulesLeft compares the rules that collect money for a goal.
 func (j *join) rulesLeft(found map[Setting]bool) {
-	if own, theirs := goalRule(j.into), goalRule(j.from); theirs.Enabled && j.has(kernel.Goals, theirs.TargetGoalID) {
+	if own, theirs := goalRule(j.into), goalRule(j.from); theirs.Enabled && j.has(kernel.Goals.Table(), theirs.TargetGoalID) {
 		note(found, GoalRoundUps, !own.Enabled || own.TargetGoalID != j.now(kernel.Goals.Table(), theirs.TargetGoalID) ||
 			!j.sameRecords(kernel.Accounts.Table(), own.AccountIDs, theirs.AccountIDs))
 	}
-	if own, theirs := leftovers(j.into), leftovers(j.from); theirs.Enabled && len(theirs.BudgetIDs) > 0 && j.has(kernel.Goals, theirs.TargetGoalID) {
+	if own, theirs := leftovers(j.into), leftovers(j.from); theirs.Enabled && len(theirs.BudgetIDs) > 0 && j.has(kernel.Goals.Table(), theirs.TargetGoalID) {
 		note(found, BudgetLeftovers, !own.Enabled || own.TargetGoalID != j.now(kernel.Goals.Table(), theirs.TargetGoalID) ||
 			!j.sameRecords(kernel.Budgets.Table(), own.BudgetIDs, theirs.BudgetIDs))
 	}
 }
 
 // has reports whether the source has a record. A rule about one that is gone does nothing there.
-func (j *join) has(table interface{ Table() string }, id string) bool {
-	return j.nodes[key{table.Table(), id}] != nil
+func (j *join) has(table, id string) bool {
+	return j.nodes[key{table, id}] != nil
 }
 
 func (j *join) sameRecords(table string, own, theirs []string) bool {
