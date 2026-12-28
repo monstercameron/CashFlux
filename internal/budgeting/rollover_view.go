@@ -141,7 +141,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if !b.IsSaving() {
 			commitBudget := b
 			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.Accounts, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.known(), win.ActiveStart, end, b.Limit.Currency, in.Rates)
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
 			}

@@ -264,7 +264,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			// it put aside for later ones.
 			var paid money.Money
 			var transferItems []CommittedItem
-			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
+			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.known(), spendStart, end, st.Remaining.Currency, in.Rates)
 			var later money.Money
 			if err == nil {
 				later, err = SetAsideForLater(commitBudget, in.Recurring, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
@@ -288,7 +288,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 				}
 			}
 		default:
-			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, spendStart, end, in.Rates, in.StillDue)
+			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.known(), st.Remaining, spendStart, end, in.Rates, in.StillDue)
 			if err == nil {
 				var afterTransfer money.Money
 				afterTransfer, err = PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
@@ -466,7 +466,7 @@ func (s *Status) addGone(budget domain.Budget, in ViewInput, posted []domain.Tra
 		return nil
 	}
 	code := s.Remaining.Currency
-	if s.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(budget, in.Recurring, posted, in.Accounts, start, end, code, in.Rates); err == nil {
+	if s.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(budget, in.Recurring, posted, in.known(), start, end, code, in.Rates); err == nil {
 		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, in.Accounts, start, end, code, in.Rates)
 	}
 	return err

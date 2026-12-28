@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Which bill of a debt a transfer pays, and what a budget holds back for the bill.
-Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`).
+Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`) and debt_interest.go (`debtInterest`).
 
 Several bills can pay one debt, and one bill can be paid in parts. Every transfer to the debt pays exactly one
 bill, whole. A bill is `(size, missing)`: one payment of it, and what is still missing for it in a period. They
@@ -112,5 +112,43 @@ def toCard (owed paid : Int) : Int := min paid owed
 theorem card (owed paid : Int) (h : 0 ≤ paid) (ho : 0 ≤ owed) :
     0 ≤ toCard owed paid ∧ toCard owed paid ≤ owed ∧ (paid ≤ owed → toCard owed paid = paid) := by
   unfold toCard; omega
+
+/-- Interest that a budget has in what was spent already comes off what the bills of that debt count, one after the other:
+first what was paid for them, then what is still open (`debtInterest`). -/
+def withInterest : Int → List Int → List Int
+  | _, [] => []
+  | interest, bill :: rest => (bill - min interest bill) :: withInterest (interest - min interest bill) rest
+
+theorem sum_nonneg (bills : List Int) (h : ∀ b ∈ bills, 0 ≤ b) : 0 ≤ bills.sum := by
+  induction bills with
+  | nil => simp
+  | cons b rest ih =>
+    have := h b (by simp)
+    have := ih (fun x hx => h x (by simp [hx]))
+    simp only [List.sum_cons]; omega
+
+/-- **Interest leaves a budget once.** What was spent on it and what its bills count are together the bills, or the interest
+alone when that is more. So it makes no difference which bill, paid or open, gives it back. -/
+theorem interest_once (interest : Int) (bills : List Int) (h : 0 ≤ interest) (hb : ∀ b ∈ bills, 0 ≤ b) :
+    interest + (withInterest interest bills).sum = max interest bills.sum := by
+  induction bills generalizing interest with
+  | nil => simp [withInterest]; omega
+  | cons b rest ih =>
+    have hb0 := hb b (by simp)
+    have := ih (interest - min interest b) (by omega) (fun x hx => hb x (by simp [hx]))
+    have hs : 0 ≤ rest.sum := sum_nonneg rest (fun x hx => hb x (by simp [hx]))
+    simp only [withInterest, List.sum_cons]
+    omega
+
+/-- No bill counts less than nothing. -/
+theorem withInterest_nonneg (interest : Int) (bills : List Int) : ∀ b ∈ withInterest interest bills, 0 ≤ b := by
+  induction bills generalizing interest with
+  | nil => simp [withInterest]
+  | cons b rest ih =>
+    intro x hx
+    simp only [withInterest, List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · omega
+    · exact ih _ x hx
 
 end CashFlux.BillParts

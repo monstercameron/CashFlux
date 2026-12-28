@@ -28,6 +28,9 @@ type CommittedItem struct {
 	Due time.Time
 	// Payments are what Amount is made of, by day and in its currency. They are only known with StillDue.
 	Payments []OpenPayment
+	// Interest is what the bill counts less, because the budget has that much interest on its debt in what was spent
+	// already. The payment of the bill covers it. It has no currency when there is none.
+	Interest money.Money
 	// Smoothed is true when this is what the period sets aside for a yearly or quarterly bill,
 	// rather than a directly-expected recurring charge (XC4).
 	Smoothed bool
@@ -38,7 +41,7 @@ type CommittedItem struct {
 // missing rates and arithmetic overflow are returned as errors.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, remaining money.Money, start, end time.Time, rates currency.Rates) (CommittedResult, error) {
-	return CommittedWithAccounts(budget, recurrings, posted, nil, remaining, start, end, rates, nil)
+	return CommittedWithAccounts(budget, recurrings, posted, Known{}, remaining, start, end, rates, nil)
 }
 
 // CommittedWithAccounts is CommittedWithRates with account metadata so outgoing
@@ -46,87 +49,39 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 // recurring bills unless explicitly linked. ask says what is still to be paid of a bill; without it only the
 // payments of these days are known.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
-func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
-	return counterOf(budget, accounts).committed(recurrings, posted, accounts, remaining, start, end, rates, ask)
+func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
+	return counterOf(budget, known.Accounts).committed(recurrings, posted, known, remaining, start, end, rates, ask)
 }
 
-func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
-	budget, cur := one.budget, remaining.Currency
+func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.Transaction, known Known, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
+	cur := remaining.Currency
+	bills, interest, err := one.withoutArchived(known.Accounts).pay(recurrings, posted, known, start, end, cur, rates)
+	if err != nil {
+		return CommittedResult{}, err
+	}
+	paidByTransferRaw, transferItems, err := transferred(bills, cur)
+	if err != nil {
+		return CommittedResult{}, err
+	}
 	var committedRaw int64
-	var paidByTransferRaw int64
 	var items []CommittedItem
-	var transferItems []CommittedItem
-	claimed := make([]bool, len(posted))
-	var acctByID map[string]domain.Account
-	if len(accounts) > 0 {
-		acctByID = make(map[string]domain.Account, len(accounts))
-		for _, acct := range accounts {
-			acctByID[acct.ID] = acct
+	for _, bill := range bills {
+		var item CommittedItem
+		if bill.Smooths() {
+			item, err = setAsideItem(bill.Recurring, start, end, cur, rates)
+		} else {
+			item, err = bill.paid.openItem(bill.Recurring, cur, rates, ask, interest)
 		}
-	}
-	convert := func(amount int64, from, id string) (int64, error) {
-		mag, err := money.Abs(amount)
-		if err != nil {
-			return 0, fmt.Errorf("recurring %q amount: %w", id, err)
-		}
-		converted, err := rates.Convert(money.New(mag, from), cur)
-		if err != nil {
-			return 0, fmt.Errorf("convert recurring %q to %s: %w", id, cur, err)
-		}
-		return converted.Amount, nil
-	}
-	for _, r := range recurrings {
-		if !one.counts(r) || txnclassify.PaysArchived(r, accounts) {
-			continue
-		}
-		mag, err := money.Abs(r.Amount.Amount)
-		if err != nil {
-			return CommittedResult{}, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
-		}
-		if mag == 0 {
-			continue
-		}
-		if r.Smooths() {
-			// Also in the period the bill lands in: it is paid from what was set aside, and this
-			// period puts its own part aside like every other.
-			whole, err := convert(mag, r.Amount.Currency, r.ID)
-			if err != nil {
-				return CommittedResult{}, err
-			}
-			part, err := smoothing.SetAside(money.New(whole, cur), r.Cadence, start, end)
-			if err != nil {
-				return CommittedResult{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
-			}
-			committedRaw, err = money.Add(committedRaw, part.Amount)
-			if err != nil {
-				return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
-			}
-			items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Due: smoothing.NextFrom(r, start), Smoothed: true})
-			continue
-		}
-		paid, err := payBill(budget, recurrings, posted, claimed, accounts, acctByID, r, start, end, cur, rates)
 		if err != nil {
 			return CommittedResult{}, err
 		}
-		if paid.byTransfer > 0 {
-			paidByTransferRaw, err = money.Add(paidByTransferRaw, paid.byTransfer)
-			if err != nil {
-				return CommittedResult{}, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
-			}
-			transferItems = append(transferItems, paid.item(r, cur))
-		}
-		amount, due, payments, err := paid.open(r, cur, rates, ask)
-		if err != nil {
-			return CommittedResult{}, err
-		}
-		if amount <= 0 {
+		if !bill.Smooths() && !item.Amount.IsPositive() {
 			continue
 		}
-		committedRaw, err = money.Add(committedRaw, amount)
-		if err != nil {
+		if committedRaw, err = money.Add(committedRaw, item.Amount.Amount); err != nil {
 			return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
 		}
-		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur), Due: due, Payments: payments})
+		items = append(items, item)
 	}
 	afterTransfer, err := PeriodLeft(remaining, money.New(paidByTransferRaw, cur))
 	if err != nil {
@@ -224,47 +179,49 @@ func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, en
 // ended periods still know what was paid by transfer while reporting nothing
 // still to come.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
-func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
-	paid, _, err := paidByTransferWithAccounts(budget, recurrings, posted, accounts, start, end, targetCurrency, rates)
+func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
+	paid, _, err := paidByTransferWithAccounts(budget, recurrings, posted, known, start, end, targetCurrency, rates)
 	return paid, err
 }
 
-func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, []CommittedItem, error) {
-	var paidRaw int64
-	var items []CommittedItem
-	one := counterOf(budget, accounts)
-	claimed := make([]bool, len(posted))
-	var acctByID map[string]domain.Account
-	if len(accounts) > 0 {
-		acctByID = make(map[string]domain.Account, len(accounts))
-		for _, acct := range accounts {
-			acctByID[acct.ID] = acct
-		}
+func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, []CommittedItem, error) {
+	bills, _, err := counterOf(budget, known.Accounts).pay(recurrings, posted, known, start, end, targetCurrency, rates)
+	if err != nil {
+		return money.Money{}, nil, err
 	}
-	for _, r := range recurrings {
-		if r.Smooths() || !one.counts(r) {
+	paid, items, err := transferred(bills, targetCurrency)
+	if err != nil {
+		return money.Money{}, nil, err
+	}
+	return money.New(paid, targetCurrency), items, nil
+}
+
+// transferred adds up what transfers paid for bills, and names the bills.
+func transferred(bills []countedBill, code string) (total int64, items []CommittedItem, err error) {
+	for _, bill := range bills {
+		if bill.paid.byTransfer <= 0 {
 			continue
 		}
-		mag, err := money.Abs(r.Amount.Amount)
-		if err != nil {
-			return money.Money{}, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
+		if total, err = money.Add(total, bill.paid.byTransfer); err != nil {
+			return 0, nil, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
 		}
-		if mag == 0 {
-			continue
-		}
-		paid, err := payBill(budget, recurrings, posted, claimed, accounts, acctByID, r, start, end, targetCurrency, rates)
-		if err != nil {
-			return money.Money{}, nil, err
-		}
-		if paid.byTransfer > 0 {
-			paidRaw, err = money.Add(paidRaw, paid.byTransfer)
-			if err != nil {
-				return money.Money{}, nil, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
-			}
-			items = append(items, paid.item(r, targetCurrency))
-		}
+		items = append(items, bill.paid.item(bill.Recurring, code))
 	}
-	return money.New(paidRaw, targetCurrency), items, nil
+	return total, items, nil
+}
+
+// setAsideItem is what the days from start to before end put aside for a bill that is spread over months, also when it lands
+// in them: it is paid from what was set aside, and they put their own part aside like all others.
+func setAsideItem(r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (CommittedItem, error) {
+	whole, err := rates.Convert(r.Amount.Abs(), code)
+	if err != nil {
+		return CommittedItem{}, fmt.Errorf("convert recurring %q to %s: %w", r.ID, code, err)
+	}
+	part, err := smoothing.SetAside(whole, r.Cadence, start, end)
+	if err != nil {
+		return CommittedItem{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
+	}
+	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Due: smoothing.NextFrom(r, start), Smoothed: true}, nil
 }
 
 // PartitionCommitted splits remaining money into the meter's committed segment,
@@ -388,8 +345,8 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			}
 			continue
 		}
-		if t.IsMoneyBack() {
-			continue
+		if t.IsMoneyBack() || debt.id != "" && t.AccountID == debt.id {
+			continue // what is charged on a debt never pays its bill
 		}
 		_, ok, err := ContributionChecked(budget, t, nil)
 		if err != nil {

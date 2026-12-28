@@ -79,7 +79,7 @@ func TestAllBudgetsTogetherCountWhatOneOfThemCounts(t *testing.T) {
 		"Ben's": {[]domain.Budget{bens}, 3719}, "Ana's": {[]domain.Budget{anas}, 2799}, "both": {[]domain.Budget{bens, anas}, 6518},
 		"with a shared one": {[]domain.Budget{bens, shared}, 7018}, "the shared one": {[]domain.Budget{shared}, 7018},
 	} {
-		got, err := CommittedTogether(c.budgets, recurring, nil, whoseAccounts, usd(100000), start, end, currency.Rates{Base: "USD"}, nil)
+		got, err := CommittedTogether(c.budgets, recurring, nil, Known{Accounts: whoseAccounts}, usd(100000), start, end, currency.Rates{Base: "USD"}, nil)
 		if err != nil || got.Required != usd(c.want) {
 			t.Errorf("%s: %v, %v; want %v", name, got.Required, err, usd(c.want))
 		}

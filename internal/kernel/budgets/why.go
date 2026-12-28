@@ -306,7 +306,7 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	out.Average, out.PreviousAverage = money.New(found.AvgMinor, code), money.New(found.PriorAvgMinor, code)
 	for _, bill := range v.Committed.PaidByTransferItems {
 		out.TransferBills = append(out.TransferBills, Bill{
-			RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Due: bill.Due,
+			RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Interest: bill.Interest, Due: bill.Due,
 		})
 	}
 	slices.SortFunc(out.TransferBills, func(a, b Bill) int {
@@ -424,6 +424,7 @@ func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []d
 // because of a payment by transfer, with the currencies that they miss.
 func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) (unknown map[string][]string, err error) {
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return c.rated(bill.Amount.Currency) })
+	known := budgeting.Known{Accounts: figures.Accounts, Categories: figures.Categories}
 	var scopes []domain.Budget
 	rows := make(map[string]*budgeting.AnnualGridRow)
 	for i, b := range budgets {
@@ -456,7 +457,7 @@ func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budge
 			if !active {
 				continue
 			}
-			also, err := budgeting.AlsoGone(b, bills, booked, figures.Accounts, from, end, c.now, c.base, c.rates)
+			also, err := budgeting.AlsoGone(b, bills, booked, known, from, end, c.now, c.base, c.rates)
 			if codes := noRateIn(err); codes != nil {
 				unknown[b.ID] = append(unknown[b.ID], codes...)
 				continue
@@ -475,7 +476,7 @@ func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budge
 			_, counts, _ := union.Contribution(budgeting.WholeIn(t, c.rates, c.base))
 			return !counts
 		})
-		all, err := budgeting.AlsoGoneTogether(scopes, bills, budgeting.WithWorth(booked, c.base, c.rates), counted, figures.Accounts, start, end, c.now, c.base, c.rates)
+		all, err := budgeting.AlsoGoneTogether(scopes, bills, budgeting.WithWorth(booked, c.base, c.rates), counted, known, start, end, c.now, c.base, c.rates)
 		if err != nil {
 			return nil, err
 		}

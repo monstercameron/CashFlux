@@ -37,6 +37,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.bills":            "Still to pay",
 		"web.budgets.open.due":              "Due {day}",
 		"web.budgets.open.setAside":         "Set aside for later",
+		"web.budgets.open.interest":         "Without {amount} of interest that already counts as spent",
 		"web.budgets.open.earlier":          "Earlier periods",
 		"web.budgets.open.average":          "Usually {amount}",
 		"web.budgets.open.span":             "{from} to {to}",

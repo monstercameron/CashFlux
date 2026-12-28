@@ -143,7 +143,7 @@ func (c calendar) usual(b domain.Budget, figures budgeting.ViewInput) (*money.Mo
 	amount, err := budgeting.UsualSpend(b, *figures.Ledger, budgeting.QuickFillInput{
 		Now: complete, WeekStart: c.weekStart, PayAnchor: c.payday, Rates: c.rates,
 		Covers:    categorytree.DescendantsOfAll(figures.Categories, b.TrackedCategoryIDs()),
-		Recurring: figures.Recurring, Accounts: figures.Accounts,
+		Recurring: figures.Recurring, Accounts: figures.Accounts, Categories: figures.Categories,
 	})
 	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) || err == nil && !amount.IsPositive() {
 		return nil, nil

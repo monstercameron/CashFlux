@@ -42,7 +42,7 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 			return money.Money{}, err
 		}
 		posted := transactionsInPeriod(all, start, end)
-		also, err := AlsoGone(commitBudget, in.Recurring, posted, in.Accounts, start, end, in.Now, limit.Currency, in.Rates)
+		also, err := AlsoGone(commitBudget, in.Recurring, posted, in.known(), start, end, in.Now, limit.Currency, in.Rates)
 		if err != nil {
 			return money.Money{}, err
 		}

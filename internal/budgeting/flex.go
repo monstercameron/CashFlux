@@ -157,7 +157,7 @@ func (in FlexInput) Evaluate() (FlexView, error) {
 	if err != nil {
 		return FlexView{}, err
 	}
-	spentByCat, err := flexCategorySpending(categories, in.Ledger, in.Recurring, in.Accounts, in.Rates, in.Start, in.End, noRate)
+	spentByCat, err := flexCategorySpending(categories, in.Ledger, in.Recurring, in.known(), in.Rates, in.Start, in.End, noRate)
 	if err != nil {
 		return FlexView{}, err
 	}
@@ -192,7 +192,7 @@ func (in FlexInput) openBills(categories flexCategoryIndex) (map[string]int64, e
 	}
 	out := make(map[string]int64, len(bills))
 	for id, due := range bills {
-		held, err := CommittedWithAccounts(domain.Budget{CategoryID: id}, due, posted, in.Accounts, money.Zero(base), in.Start, in.End, in.Rates, in.StillDue)
+		held, err := CommittedWithAccounts(domain.Budget{CategoryID: id}, due, posted, in.known(), money.Zero(base), in.Start, in.End, in.Rates, in.StillDue)
 		if err != nil {
 			return nil, fmt.Errorf("evaluate flex category %q bills: %w", id, err)
 		}
@@ -290,7 +290,7 @@ func flexPoolSpending(categories flexCategoryIndex, ledger NettedLedger, rates c
 }
 
 // flexCategorySpending keeps the checkoff ledgers separate from the pooled total.
-func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, recurrings []domain.Recurring, accounts []domain.Account, rates currency.Rates, start, end time.Time, noRate noRates) (map[string]int64, error) {
+func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, recurrings []domain.Recurring, known Known, rates currency.Rates, start, end time.Time, noRate noRates) (map[string]int64, error) {
 	base := rates.Base
 	// Posted expense per category over the window for the checkoff ledgers.
 	spentByCat := map[string]int64{}
@@ -336,7 +336,7 @@ func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, rec
 		}
 		if categories.classByCat[catID] == domain.ClassFixed && len(recurrings) > 0 {
 			commitBudget := domain.Budget{CategoryIDs: ownedIDs}
-			paid, err := flexPaidByTransfer(commitBudget, recurrings, periodTxns, accounts, start, end, base, rates, catID, noRate)
+			paid, err := flexPaidByTransfer(commitBudget, recurrings, periodTxns, known, start, end, base, rates, catID, noRate)
 			if err != nil {
 				return nil, fmt.Errorf("evaluate flex category %q transfer bills: %w", catID, err)
 			}
@@ -354,14 +354,14 @@ func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, rec
 
 // flexPaidByTransfer returns what transfers paid of the bills of a fixed category. A transfer without an
 // exchange rate that pays one is named, unless what arrived says what it is worth.
-func flexPaidByTransfer(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, base string, rates currency.Rates, catID string, noRate noRates) (money.Money, error) {
+func flexPaidByTransfer(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, base string, rates currency.Rates, catID string, noRate noRates) (money.Money, error) {
 	rated := make([]domain.Transaction, 0, len(posted))
 	for _, t := range posted {
 		if _, err := transferWorth(t, posted, base, rates); !t.IsTransfer() || err == nil {
 			rated = append(rated, t)
 			continue
 		}
-		if _, err := PaidByTransferWithAccounts(budget, recurrings, []domain.Transaction{t}, accounts, start, end, base, rates); err != nil && !noRate.left(err, catID, t.Amount.Currency) {
+		if _, err := PaidByTransferWithAccounts(budget, recurrings, []domain.Transaction{t}, known, start, end, base, rates); err != nil && !noRate.left(err, catID, t.Amount.Currency) {
 			return money.Money{}, err
 		}
 	}
@@ -371,7 +371,7 @@ func flexPaidByTransfer(budget domain.Budget, recurrings []domain.Recurring, pos
 			bills = append(bills, r) // The others are named with what is expected.
 		}
 	}
-	return PaidByTransferWithAccounts(budget, bills, rated, accounts, start, end, base, rates)
+	return PaidByTransferWithAccounts(budget, bills, rated, known, start, end, base, rates)
 }
 
 type flexRecurringTotals struct {

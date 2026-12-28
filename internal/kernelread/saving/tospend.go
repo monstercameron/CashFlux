@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 )
@@ -230,7 +231,8 @@ func together(lists ...[]string) []string {
 
 // Everyday is the spending of the usual month that was for nothing on the household's list of dues: no
 // payment that was matched to a bill or that the app booked for one, and none that has the name of an
-// item. It is nil without a usual month.
+// item. The interest of a debt is paid with the payment on it, when that is on the list, and so are the taxes and the
+// insurance of a loan. It is nil without a usual month.
 func (b Book) Everyday() (*money.Money, error) {
 	if !b.Month.Known() {
 		return nil, nil
@@ -254,6 +256,9 @@ func (b Book) Everyday() (*money.Money, error) {
 			continue
 		}
 		if paid[t.ID] || t.Source == domain.TxnSourceRecurring || names[plain(t.Payee)] || names[plain(t.Desc)] {
+			continue
+		}
+		if debt, known := b.Account(t.AccountID); known && b.owed.Each[debt.ID].IsPositive() && lookback.PaidWithDebt(debt, *t, b.categories[t.CategoryID]) {
 			continue
 		}
 		rest = append(rest, *t)

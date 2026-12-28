@@ -16,12 +16,12 @@ import (
 // once however many of them track it, and only from the day on which the first of those begins: what was
 // due or paid before that day is in none of them. The CategoryIDs of a budget are all it tracks.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
-func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
+func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
 	none := money.Zero(remaining.Currency)
 	out := CommittedResult{Required: none, PaidByTransfer: none}
-	for _, one := range asOneFrom(budgets, recurrings, accounts, start, end) {
+	for _, one := range asOneFrom(budgets, recurrings, known.Accounts, start, end) {
 		// It gets all bills, also those that no budget tracks: one of them can be what a transfer to a debt paid.
-		part, err := one.committed(recurrings, posted, accounts, remaining, one.first, end, rates, ask)
+		part, err := one.committed(recurrings, posted, known, remaining, one.first, end, rates, ask)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -50,6 +50,7 @@ type asOne struct {
 func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts []domain.Account, start, end time.Time) []asOne {
 	var out []asOne
 	var billsOf []map[string]bool
+	spends := spendsAny(budgets)
 	for _, r := range recurrings {
 		first, whose, counted := firstActiveDay(budgets, r, accounts, start, end)
 		if !counted {
@@ -59,7 +60,7 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 		if at < 0 {
 			ids := map[string]bool{}
 			at, billsOf = len(out), append(billsOf, ids)
-			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }}, first})
+			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }, spends}, first})
 		}
 		billsOf[at][r.ID] = true
 		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, r.CategoryID)

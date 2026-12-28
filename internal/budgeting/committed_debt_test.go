@@ -48,14 +48,14 @@ func TestATransferToTheDebtOfABillPaysIt(t *testing.T) {
 		"nobody said which one":             {[]domain.Recurring{bill("a", "", 70000)}, []domain.Transaction{moved("t", "car", 70000)}, 0, 70000},
 		"it is the payment of another bill": {[]domain.Recurring{bill("a", "car", 62000), bill("extra", "car", 10000)}, []domain.Transaction{moved("t", "car", 10000)}, 10000, 62000},
 	} {
-		got, err := CommittedWithAccounts(budget, c.bills, c.posted, accounts, usd(130000), on(1), on(32), currency.Rates{Base: "USD"}, nil)
+		got, err := CommittedWithAccounts(budget, c.bills, c.posted, Known{Accounts: accounts}, usd(130000), on(1), on(32), currency.Rates{Base: "USD"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.PaidByTransfer != usd(c.byTransfer) || got.Required != usd(c.to) || got.Free.Amount != 130000-c.byTransfer-c.to {
 			t.Errorf("%s: %v paid, %v to pay, %v free", name, got.PaidByTransfer, got.Required, got.Free)
 		}
-		paid, err := PaidByTransferWithAccounts(budget, c.bills, c.posted, accounts, on(1), on(32), "USD", currency.Rates{Base: "USD"})
+		paid, err := PaidByTransferWithAccounts(budget, c.bills, c.posted, Known{Accounts: accounts}, on(1), on(32), "USD", currency.Rates{Base: "USD"})
 		if err != nil || paid != usd(c.byTransfer) {
 			t.Errorf("%s: %v paid once it is over, %v", name, paid, err)
 		}

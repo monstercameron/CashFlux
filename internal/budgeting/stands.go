@@ -44,26 +44,26 @@ func (s Status) Stands() Status {
 // aside for bills that are spread over months when they are over, and less by such a bill that was paid in them,
 // because it is paid from what was put aside. The CategoryIDs of the budget are all it tracks. posted are the
 // transactions of these days up to today.
-func AlsoGone(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
+func AlsoGone(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
 	if budget.IsSaving() || budget.TrackingOnly {
 		return money.Zero(code), nil
 	}
-	gone, err := PaidByTransferWithAccounts(budget, recurrings, posted, accounts, start, end, code, rates)
+	gone, err := PaidByTransferWithAccounts(budget, recurrings, posted, known, start, end, code, rates)
 	if err != nil {
 		return money.Money{}, err
 	}
-	return counterOf(budget, accounts).throughSpread(gone, recurrings, posted, start, end, now, rates)
+	return counterOf(budget, known.Accounts).throughSpread(gone, recurrings, posted, start, end, now, rates)
 }
 
 // AlsoGoneTogether is AlsoGone for several spending budgets looked at as one, as in CommittedTogether. counted are
 // those of posted that one of the budgets counts.
-func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted, counted []domain.Transaction, accounts []domain.Account, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
-	bills, err := CommittedTogether(budgets, recurrings, posted, accounts, money.Zero(code), start, end, rates, nil)
+func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted, counted []domain.Transaction, known Known, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
+	bills, err := CommittedTogether(budgets, recurrings, posted, known, money.Zero(code), start, end, rates, nil)
 	if err != nil {
 		return money.Money{}, err
 	}
 	gone := bills.PaidByTransfer
-	for _, part := range asOneFrom(budgets, recurrings, accounts, start, end) {
+	for _, part := range asOneFrom(budgets, recurrings, known.Accounts, start, end) {
 		if gone, err = part.throughSpread(gone, recurrings, counted, part.first, end, now, rates); err != nil {
 			return money.Money{}, err
 		}

@@ -50,3 +50,13 @@ func ChargeOf(names ...string) Charge {
 func IsInterest(t domain.Transaction, category string) bool {
 	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && ChargeOf(t.Payee, t.Desc, category) == Interest
 }
+
+// PaidWithDebt reports whether an entry is a charge on a debt that the payments on the debt cover: all that is booked on a
+// loan, as interest, taxes and insurance, and the interest of a card. Whatever counts such a payment must not count the
+// charge beside it. What was bought with a card is no charge.
+func PaidWithDebt(debt domain.Account, t domain.Transaction, category string) bool {
+	if t.AccountID != debt.ID || !debt.IsLiability() || t.IsTransfer() || t.IsBalanceCheckpoint() {
+		return false
+	}
+	return debt.IsInstallment() || IsInterest(t, category)
+}

@@ -123,7 +123,7 @@ func (p picture) alsoGone(parts []part, start, end time.Time) (money.Money, erro
 		_, counts, _ := union.Contribution(budgeting.WholeIn(t, p.rates, p.base))
 		return counts
 	})
-	return budgeting.AlsoGoneTogether(scopes, p.figures.Recurring, booked, counted, p.figures.Accounts, start, end, p.now, p.base, p.rates)
+	return budgeting.AlsoGoneTogether(scopes, p.figures.Recurring, booked, counted, p.known(), start, end, p.now, p.base, p.rates)
 }
 
 // monthEnd is what the spending budgets have left of their periods that ended in a month. It is the one answer for the

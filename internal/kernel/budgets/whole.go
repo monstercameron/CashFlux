@@ -223,7 +223,7 @@ func (p picture) spendingScopes() []domain.Budget {
 func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted, month []domain.Transaction) (budgeting.Pace, budgeting.CommittedResult, error) {
 	none := budgeting.Pace{}
 	// What a transfer paid is told apart from what was spent, and both are gone.
-	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Limit.Amount, p.from, p.to, p.rates, p.figures.StillDue)
+	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.known(), out.Limit.Amount, p.from, p.to, p.rates, p.figures.StillDue)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}

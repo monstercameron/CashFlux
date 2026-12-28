@@ -73,6 +73,7 @@ type QuickFillInput struct {
 	Covers         map[string]bool
 	Recurring      []domain.Recurring
 	Accounts       []domain.Account
+	Categories     []domain.Category
 	Underfunded    money.Money
 	HasUnderfunded bool
 }

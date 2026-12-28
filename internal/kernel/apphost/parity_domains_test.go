@@ -389,7 +389,7 @@ func (p *parityChecker) yearPaidByTransfer(id string, covers map[string]bool) in
 		booked := slices.DeleteFunc(slices.Clone(p.oldApp.Transactions()), func(t domain.Transaction) bool {
 			return t.Date.Before(start) || !t.Date.Before(end) || t.Date.After(p.now)
 		})
-		paid, err := budgeting.PaidByTransferWithAccounts(b, p.oldApp.Recurring(), booked, p.oldApp.Accounts(), start, end, p.rates.Base, p.rates)
+		paid, err := budgeting.PaidByTransferWithAccounts(b, p.oldApp.Recurring(), booked, budgeting.Known{Accounts: p.oldApp.Accounts(), Categories: p.oldApp.Categories()}, start, end, p.rates.Base, p.rates)
 		if err != nil {
 			return 0
 		}

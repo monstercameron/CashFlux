@@ -97,11 +97,11 @@ func TestAYearHasAYearlyBillOnce(t *testing.T) {
 			if k == due {
 				spent += bill
 			}
-			also, err := AlsoGone(budget, recurring, posted, nil, start, end, now, "USD", rates)
+			also, err := AlsoGone(budget, recurring, posted, Known{}, start, end, now, "USD", rates)
 			if err != nil {
 				t.Fatalf("line %d: %v", i+1, err)
 			}
-			together, err := AlsoGoneTogether([]domain.Budget{budget, budget}, recurring, posted, posted, nil, start, end, now, "USD", rates)
+			together, err := AlsoGoneTogether([]domain.Budget{budget, budget}, recurring, posted, posted, Known{}, start, end, now, "USD", rates)
 			if err != nil {
 				t.Fatalf("line %d: %v", i+1, err)
 			}

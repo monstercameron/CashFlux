@@ -60,13 +60,13 @@ func TestAPartOfAPaymentIsInOneBudgetOnly(t *testing.T) {
 	bills := []domain.Recurring{bill("home", 62000, 12), bill("extra", 10000, 20)}
 	posted := []domain.Transaction{{ID: "t", AccountID: "checking", TransferAccountID: "loan", Date: on(10), Amount: money.New(-30000, "USD")}}
 	for id, want := range map[string]int64{"home": 30000, "extra": 0} {
-		got, err := PaidByTransferWithAccounts(domain.Budget{ID: id, CategoryID: id}, bills, posted, accounts, on(1), on(32), "USD", rates)
+		got, err := PaidByTransferWithAccounts(domain.Budget{ID: id, CategoryID: id}, bills, posted, Known{Accounts: accounts}, on(1), on(32), "USD", rates)
 		if err != nil || got.Amount != want {
 			t.Errorf("the budget of %s has %v, %v, want %d", id, got, err, want)
 		}
 	}
 	// In a budget for a week the payment is in the week in which it was made, also when the bill is due later.
-	if got, err := PaidByTransferWithAccounts(domain.Budget{ID: "w", CategoryID: "home"}, bills, posted, accounts, on(4), on(11), "USD", rates); err != nil || got.Amount != 30000 {
+	if got, err := PaidByTransferWithAccounts(domain.Budget{ID: "w", CategoryID: "home"}, bills, posted, Known{Accounts: accounts}, on(4), on(11), "USD", rates); err != nil || got.Amount != 30000 {
 		t.Errorf("the week before the bill has %v, %v", got, err)
 	}
 }

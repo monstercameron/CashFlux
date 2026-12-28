@@ -160,7 +160,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   `DebtGoal.lean`). What a debt has grown above what it was when the goal began is still to be paid too (`Goal.Owes`).
   What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
   spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
-  So is the interest that somebody enters on a card with a known rate (`cardInterest`, by the words of `lookback.ChargeOf`).
+  So is the interest that somebody enters on a card (`cardInterest`, by the words of `lookback.ChargeOf`).
+- **The interest of a debt leaves the household's money once**, with the payment that covers it, also when no goal pays the debt off (`lookback.PaidWithDebt`).
+  It is spending in its own category. So the bill counts that much less in what is left for goals and in a budget that counts both (`budgeting.debtInterest`,
+  `interest_once` in `BillParts.lean`), and the forecast leaves the interest out of the everyday spending. Of a card bill of $400.00 with $120.00 of interest, a
+  budget has $120.00 spent and $280.00 still to pay, and its page says why. The taxes and insurance of a loan are the same. A budget that counts only the bill has all of it.
 - **What goals ask for in the months ahead comes from one place** (`goalplan.Ahead`): Budgets, its year and Planning read it, month by month and with the
   interest of a debt. This month asks for `Needs`. In every month the bills for a debt pay their part first, also in the last one: of the last $400.00 a
   bill of $250.00 pays $250.00 and the goal $150.00.

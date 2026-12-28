@@ -215,6 +215,9 @@ type Previous struct{ Limit, Spent money.Money }
 type Bill struct {
 	RecurringID, Name string
 	Amount            money.Money
+	// Interest is what Amount has less than the bill, because the budget counts that much interest on the debt as spent
+	// already, and the payment of the bill covers it. It is zero for most bills.
+	Interest money.Money
 	// Due is the first day that is still open. A set-aside can be due in a later period.
 	Due time.Time
 	// SetAside is a part of a bill that falls due in a later period.

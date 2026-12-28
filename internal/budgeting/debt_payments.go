@@ -206,7 +206,9 @@ type billPaid struct {
 	// byTransfer is what went out by transfer in all. towards is the part of it that went to the debt of the
 	// bill, in parts or at once.
 	byTransfer, towards int64
-	start, end          time.Time
+	// interest is what byTransfer has less, because the budget counts it as spent already: see debtInterest.
+	interest   int64
+	start, end time.Time
 }
 
 // mostLate is how many days after its day the transfer that pays a bill is still looked for in a budget.
@@ -285,7 +287,23 @@ func (p billPaid) item(r domain.Recurring, code string) CommittedItem {
 	if len(p.payments) > 0 {
 		due = p.payments[0].Day
 	}
-	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(p.byTransfer, code), Due: due}
+	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(p.byTransfer, code), Interest: without(p.interest, code), Due: due}
+}
+
+// openItem is what is still to be paid of the bill, less the interest on its debt that is counted as spent already.
+func (p billPaid) openItem(r domain.Recurring, code string, rates currency.Rates, ask StillDue, interest *debtInterest) (CommittedItem, error) {
+	amount, due, payments, err := p.open(r, code, rates, ask)
+	if err != nil {
+		return CommittedItem{}, err
+	}
+	covered, err := interest.from(p.debt.id, amount)
+	if err != nil {
+		return CommittedItem{}, err
+	}
+	if payments = less(payments, covered); len(payments) > 0 {
+		due = payments[0].Day
+	}
+	return CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount-covered, code), Interest: without(covered, code), Due: due, Payments: payments}, nil
 }
 
 // open returns what is still to be paid of the bill in these days, and the first day on which something is. ask
