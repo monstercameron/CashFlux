@@ -5,6 +5,7 @@ package recurring
 import (
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -657,5 +658,17 @@ func TestBillsFindsTheBudgetsOfABill(t *testing.T) {
 	}
 	if item, err := api.Item(t.Context(), "gym"); err != nil || !slices.Equal(item.Budgets, []Choice{{ID: "own", Name: "Ben"}, {ID: "all", Name: "Everybody"}}) {
 		t.Errorf("the gym counts in %+v (%v)", item.Budgets, err)
+	}
+}
+
+func TestABillIsInACurrencyThatThereIs(t *testing.T) {
+	f, api := setup(t)
+	before := f.Store.Dump()
+	d := draft("odd")
+	d.Amount = money.New(-1500, "QQQ")
+	_, err := api.Add(t.Context(), d)
+	refused(t, err, ProblemRate)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused bill left something behind")
 	}
 }

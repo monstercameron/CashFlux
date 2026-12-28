@@ -246,6 +246,8 @@ func TestEmptyHousehold(t *testing.T) {
 		"Skip":          errOf(api.Skip(t.Context(), "any", day(3, 18))),
 		"Move":          errOf(api.Move(t.Context(), "any", day(3, 18), day(3, 20))),
 		"AcceptPrice":   errOf(api.AcceptPrice(t.Context(), PriceChange{ID: "any", Price: usd(100)})),
+		"MarkPaid":      errOf(api.MarkPaid(t.Context(), bills.RecurringBill("any"), day(3, 18))),
+		"MarkAllPaid":   errOf(api.MarkAllPaid(t.Context(), Bill{ID: "any", Due: day(3, 18)})),
 		"QuestionPrice": errOf(api.QuestionPrice(t.Context(), PriceQuestion{TaskID: "t1", ID: "any", OldPrice: usd(100)})),
 	} {
 		if !errors.Is(err, kernel.ErrNotFound) {
@@ -274,12 +276,6 @@ func TestEmptyHousehold(t *testing.T) {
 	writers := map[string]func() (kernel.Receipt, error){
 		"Add": func() (kernel.Receipt, error) {
 			return api.Add(t.Context(), Draft{ID: "gym", Name: "Gym", Amount: usd(-3000), Cadence: domain.CadenceMonthly})
-		},
-		"MarkPaid": func() (kernel.Receipt, error) {
-			return api.MarkPaid(t.Context(), bills.RecurringBill("any"), day(3, 18))
-		},
-		"MarkAllPaid": func() (kernel.Receipt, error) {
-			return api.MarkAllPaid(t.Context(), Bill{ID: bills.RecurringBill("any"), Due: day(3, 18)})
 		},
 		"SetKeep": func() (kernel.Receipt, error) { return api.SetKeep(t.Context(), usd(10000)) },
 		"Track": func() (kernel.Receipt, error) {

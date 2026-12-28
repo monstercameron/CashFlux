@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -631,13 +632,13 @@ func commandCasesPart3() map[string]cmdCase {
 		},
 		"Recurring.MarkPaid": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Recurring.MarkPaid(t.Context(), "rec-manual", today.AddDate(0, 0, 2))
+				return env.host.Recurring.MarkPaid(t.Context(), bills.RecurringBill("rec-manual"), today.AddDate(0, 0, 2))
 			},
 		},
 		"Recurring.MarkAllPaid": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Recurring.MarkAllPaid(t.Context(), recurring.Bill{
-					ID: "rec-manual", Due: today.AddDate(0, 0, 2),
+					ID: bills.RecurringBill("rec-manual"), Due: today.AddDate(0, 0, 2),
 				})
 			},
 		},

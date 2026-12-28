@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -136,6 +137,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		problems.Add("amount", ProblemAmount)
 	} else if d.Amount.ExceedsMax() {
 		problems.Add("amount", ProblemTooLarge)
+	} else if d.Amount.Currency != before.Amount.Currency && !currency.Valid(d.Amount.Currency) {
+		problems.Add("amount", ProblemRate, d.Amount.Currency)
 	}
 	if !d.Cadence.Known() && (d.Cadence == "" || d.Cadence != before.Cadence) {
 		problems.Add("cadence", ProblemCadence)
