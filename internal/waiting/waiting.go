@@ -82,8 +82,10 @@ func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain
 	if len(active) == 0 {
 		return active, nil
 	}
-	moves := movesTo(func(place string) bool {
-		return slices.ContainsFunc(active, func(e domain.Earmark) bool { return e.DestinationID == place })
+	// Only what can settle an entry is looked at: in ten years there are thousands of transfers, and next to none are
+	// newer than a decision.
+	moves := moved(func(t *domain.Transaction) bool {
+		return slices.ContainsFunc(active, func(e domain.Earmark) bool { return settles(t, e) })
 	}, transactions, rates, accounts)
 	if day := dateutil.CalendarDayUTC(today); !today.IsZero() {
 		moves = slices.DeleteFunc(moves, func(m Move) bool { return m.day().After(day) })
@@ -106,12 +108,12 @@ type Move struct {
 	Out *domain.Transaction
 }
 
-// movesTo returns the transfers to places, in the order of their days.
-func movesTo(place func(accountID string) bool, transactions []domain.Transaction, rates currency.Rates, accounts []domain.Account) []Move {
+// moved returns the transfers whose side that brings the money is wanted, in the order of their days.
+func moved(wanted func(in *domain.Transaction) bool, transactions []domain.Transaction, rates currency.Rates, accounts []domain.Account) []Move {
 	var out []Move
-	for _, t := range transactions {
-		if t.TransferAccountID != "" && place(t.AccountID) {
-			out = append(out, Move{In: t})
+	for i := range transactions {
+		if t := &transactions[i]; t.TransferAccountID != "" && wanted(t) {
+			out = append(out, Move{In: *t})
 		}
 	}
 	if len(out) == 0 {
@@ -173,7 +175,7 @@ func Known(place domain.Account, accounts []domain.Account, transactions []domai
 	for _, t := range transactions {
 		add(t, dateutil.CalendarDayUTC(t.Date))
 	}
-	for _, m := range movesTo(func(id string) bool { return id == place.ID }, transactions, rates, accounts) {
+	for _, m := range moved(func(t *domain.Transaction) bool { return t.AccountID == place.ID }, transactions, rates, accounts) {
 		add(m.In, m.day())
 	}
 	slices.Sort(out)
@@ -187,7 +189,7 @@ func brings(t domain.Transaction, place domain.Account) bool {
 
 // settles reports whether a transfer can carry a decision out: it goes to the same place, is not from a
 // day before, and was not there yet when the decision was made.
-func settles(t domain.Transaction, e domain.Earmark) bool {
+func settles(t *domain.Transaction, e domain.Earmark) bool {
 	return e.DestinationID == t.AccountID && !dateutil.CalendarDayUTC(t.Date).Before(Since(e)) && !slices.Contains(e.KnownTxnIDs, t.ID)
 }
 
@@ -367,7 +369,7 @@ func (m Move) makes(open []domain.Earmark, comes money.Money, rates currency.Rat
 	}
 	var all []asked
 	for _, e := range open {
-		if !settles(m.In, e) {
+		if !settles(&m.In, e) {
 			continue
 		}
 		one, err := m.asks(e, whole, comes, rates)
