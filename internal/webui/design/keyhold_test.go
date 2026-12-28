@@ -6,6 +6,7 @@ package design
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,7 +162,7 @@ func TestNewFormDrawerBuffersKeysWhileLoadingAndIgnoresSpaceEnter(t *testing.T) 
 
 func TestEscapeRightAfterNCancelsPendingFormOpen(t *testing.T) {
 	openKey := rx.New("")
-	closed := false
+	var closed atomic.Bool
 
 	started := rx.New(false)
 	mux := router.New()
@@ -177,7 +178,7 @@ func TestEscapeRightAfterNCancelsPendingFormOpen(t *testing.T) {
 				}),
 				Drawer(ctx, DrawerOpts{
 					Key:   openKey.Get,
-					Close: func() { closed = true; openKey.Set(""); rc.SetQuery(OpenKey, "") },
+					Close: func() { closed.Store(true); openKey.Set(""); rc.SetQuery(OpenKey, "") },
 					Title: func(string) kit.Text { return kit.Lit("Add transaction") },
 					Body:  func(context.Context, string, func()) h.Node { return h.Input(h.ID("amt"), h.Type("text")) },
 				}),
@@ -201,12 +202,12 @@ func TestEscapeRightAfterNCancelsPendingFormOpen(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		dom.Flush()
-		if closed {
+		if closed.Load() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !closed {
+	if !closed.Load() {
 		t.Fatal("expected Escape right after n to cancel opening the drawer")
 	}
 	if len(dom.QueryAll(`[role="dialog"]`)) != 0 {
