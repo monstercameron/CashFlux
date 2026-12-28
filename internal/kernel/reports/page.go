@@ -161,7 +161,7 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 		if err != nil {
 			return err
 		}
-		change, err := r.change(before.Out.Amount, a.Amount, before.Out.Count == 0)
+		change, err := r.change(before.Out.Amount, a.Amount, before.Out.Entries == 0)
 		if err != nil {
 			return err
 		}
@@ -171,7 +171,7 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 	switch {
 	case missing:
 		a.Because = LeavesOut
-	case now.In.Count == 0:
+	case now.In.Entries == 0:
 		a.Because = NothingCameIn
 	case a.Case == NothingSpent:
 	case p.Kept.IsNegative():

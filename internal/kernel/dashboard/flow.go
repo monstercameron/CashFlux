@@ -33,7 +33,7 @@ func (f *facts) flow(start, end time.Time) (Flow, error) {
 	out := Flow{
 		Start: start, End: end,
 		Income: total(sum.In), Spending: total(sum.Out), Net: total(sum.Kept),
-		IncomeCount: sum.In.Count, SpendingCount: sum.Out.Count,
+		IncomeCount: sum.In.Count, SpendingCount: sum.Out.Count, Quiet: sum.Kept.Entries == 0,
 	}
 	out.saved()
 	return out, nil

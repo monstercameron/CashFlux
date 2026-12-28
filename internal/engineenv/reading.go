@@ -254,7 +254,7 @@ func (r *Reading) rest() map[string]float64 {
 		slog.Warn("engineenv: period income and expense are unavailable", "err", periodTotalsErr)
 	}
 
-	// Period transaction counts (by sign), for "N deposits / N transactions" labels.
+	// How often money came in and was paid. Money back is no payment.
 	incCount, expCount := 0, 0
 	for _, t := range d.Ledger {
 		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
@@ -262,7 +262,6 @@ func (r *Reading) rest() map[string]float64 {
 		}
 		switch {
 		case t.IsMoneyBack():
-			expCount++
 		case t.IsIncome():
 			incCount++
 		case t.IsExpense():

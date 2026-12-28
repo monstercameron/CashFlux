@@ -286,3 +286,17 @@ func TestInvalidPlanVariablesAreOmittedAndReserved(t *testing.T) {
 		}
 	}
 }
+
+// Money back is no payment. The figure counts as Transactions does.
+func TestMoneyBackIsNotCountedAsAnExpense(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	entry := func(id string, minor int64, back bool) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "a", Date: now.AddDate(0, 0, -2), Amount: money.New(minor, "USD"), MoneyBack: back}
+	}
+	vars := Vars(Data{Accounts: []domain.Account{{ID: "a", Name: "A", Currency: "USD"}}, Rates: currency.Rates{Base: "USD"}, Now: now,
+		PeriodStart: now.AddDate(0, 0, -14), PeriodEnd: now.AddDate(0, 0, 16),
+		Transactions: []domain.Transaction{entry("pay", 9000, false), entry("buy", -5000, false), entry("back", 1200, true)}})
+	if vars["income_count"] != 1 || vars["expense_count"] != 1 || vars["expense"] != 38 {
+		t.Errorf("%v came in, %v payments over %v", vars["income_count"], vars["expense_count"], vars["expense"])
+	}
+}

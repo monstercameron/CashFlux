@@ -290,7 +290,10 @@ type Flow struct {
 // Start is the first day and End the day after the last.
 Start, Endtime.Time
 Income, Spending, Netkernel.Total
+// IncomeCount and SpendingCount say how often money came in and was paid.
 IncomeCount, SpendingCountint
+// Quiet reports that nothing came in, was paid or came back.
+Quietbool
 // SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
 // is false without income and while an exchange rate is missing.
 SavedPercentint64

@@ -34,6 +34,9 @@ func TestLookbackMoneyBack(t *testing.T) {
 		if flow.In.Amount.Amount != 5000_00 || flow.Out.Amount.Amount != 65_00 || flow.Kept.Amount.Amount != 4935_00 {
 			t.Fatalf("flow = %+v, want in=500000 out=6500 kept=493500", flow)
 		}
+		if flow.In.Count != 1 || flow.Out.Count != 1 || flow.Kept.Count != 2 || flow.Out.Entries != 2 || flow.Kept.Entries != 3 {
+			t.Fatalf("flow = %+v, want one payment, money back and one that came in", flow)
+		}
 		rows, err := book.Rows(april, Out, ByCategory(func(id string) string { return id }))
 		if err != nil {
 			t.Fatal(err)

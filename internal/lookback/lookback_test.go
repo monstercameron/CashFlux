@@ -187,7 +187,7 @@ func TestFlowCountsWhatWasSpentAndEarned(t *testing.T) {
 		t.Errorf("missing rates %+v", flow)
 	}
 	scope := must[Scope](t)(b.Scope(december))
-	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1}, CorrectedSum: Sum{Amount: usd(0)}, Later: 1, Converted: []string{"EUR"}}
+	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1, Entries: 1}, CorrectedSum: Sum{Amount: usd(0)}, Later: 1, Converted: []string{"EUR"}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Errorf("scope %+v, want %+v", scope, want)
 	}
@@ -485,8 +485,8 @@ func TestACorrectedBalanceIsNotLeftOutBySomebody(t *testing.T) {
 		correction("before", "2026-11-30", usd(100)), correction("later", "2026-12-23", usd(100)))
 	december := Month(on("2026-12-22"))
 	scope := must[Scope](t)(b.Scope(december))
-	want := Scope{LeftOut: 1, LeftOutSum: Sum{Amount: usd(900), Count: 1}, Later: 1,
-		Corrected: 3, CorrectedSum: Sum{Amount: usd(-7000), Count: 3, NoRate: []string{"CHF"}}}
+	want := Scope{LeftOut: 1, LeftOutSum: Sum{Amount: usd(900), Count: 1, Entries: 1}, Later: 1,
+		Corrected: 3, CorrectedSum: Sum{Amount: usd(-7000), Count: 3, Entries: 3, NoRate: []string{"CHF"}}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Errorf("scope %+v, want %+v", scope, want)
 	}

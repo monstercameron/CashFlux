@@ -137,7 +137,7 @@ func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, er
 			return nil, nil, err
 		}
 		spent := m.amount(flow.Out.Amount.Amount)
-		out = append(out, dot{day: month.To, first: m.amount(flow.In.Amount.Amount), second: &spent, ok: true, nought: flow.In.Count+flow.Out.Count == 0})
+		out = append(out, dot{day: month.To, first: m.amount(flow.In.Amount.Amount), second: &spent, ok: true, nought: flow.Kept.Entries == 0})
 		missing = union(missing, flow.In.NoRate, flow.Out.NoRate)
 	}
 	return out, missing, nil
@@ -168,7 +168,7 @@ func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missin
 			return nil, nil, err
 		}
 		sum := map[ChartKind]lookback.Sum{Spending: flow.Out, Income: flow.In, Left: flow.Kept}[c.Over]
-		out = append(out, dot{day: month.To, first: m.amount(sum.Amount.Amount), ok: true, nought: sum.Count == 0})
+		out = append(out, dot{day: month.To, first: m.amount(sum.Amount.Amount), ok: true, nought: sum.Entries == 0})
 		missing = union(missing, sum.NoRate)
 	}
 	return out, missing, nil

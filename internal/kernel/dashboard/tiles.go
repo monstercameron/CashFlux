@@ -49,9 +49,12 @@ type Tiles struct {
 // Flow is the money that came in and went out over a period, after refunds.
 type Flow struct {
 	// Start is the first day and End the day after the last.
-	Start, End                 time.Time
-	Income, Spending, Net      kernel.Total
+	Start, End            time.Time
+	Income, Spending, Net kernel.Total
+	// IncomeCount and SpendingCount say how often money came in and was paid.
 	IncomeCount, SpendingCount int
+	// Quiet reports that nothing came in, was paid or came back.
+	Quiet bool
 	// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
 	// is false without income and while an exchange rate is missing.
 	SavedPercent int64

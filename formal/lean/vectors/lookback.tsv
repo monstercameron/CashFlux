@@ -1,127 +1,127 @@
-0		0	0		0	0		0	0			
-0	I:300000:300000:0:USD:300000=salary*1;S:-10000:-10000:0:USD:-6000=food*2+travel*1|-4000=rent*1;S:-700:0:1:CHF:-700=food*1;I:500:0:1:JPY:500=gift*1;M:-50000:-50000:0:USD:-50000=*1;N:-1200:-1200:0:USD:-1200=food*1;I:0:0:0:USD:0=food*1	300000	2	JPY	10000	2	CHF	290000	4	CHF,JPY	food::4000:1;rent::4000:1;travel::2000:1;:CHF:700:1	salary::300000:1;:JPY:500:1
-0	I:500000:500000:0:USD:500000=salary*1;S:-10000:-10000:0:USD:-10000=food*1;S:3500:3500:0:USD:3500=food*1	500000	1		6500	2		493500	3		food::6500:2	salary::500000:1
-0	S:-2000:-2000:0:USD:-2000=food*1;S:5000:5000:0:USD:3000=food*1|2000=travel*1;S:1500:0:1:CHF:1500=food*1	0	0		-3000	3	CHF	3000	3	CHF	food::-1000:2;travel::-2000:1;:CHF:-1500:1	
-0	S:34863:0:1:CHF:34863=gift*1	0	0		0	1	CHF	0	1	CHF	:CHF:-34863:1	
-0	I:17:0:1:JPY:17=rent*1;S:-286:0:1:JPY:-286=gift*1;M:-1450:0:1:CHF:-1450=rent*1;S:-32823:-32823:0:USD:-32823=gift*1	0	1	JPY	32823	2	JPY	-32823	3	JPY	gift::32823:1;:JPY:286:1	:JPY:17:1
-0	S:581:581:0:USD:193=gift*2+salary*2|388=rent*1;M:-2258:0:1:JPY:-2258=rent*1;I:13150:0:1:JPY:13150=gift*1	0	1	JPY	-581	1		581	2	JPY	salary::-96:1;gift::-97:1;rent::-388:1	:JPY:13150:1
-0	I:57:63:0:EUR:57=travel*1;N:-453:0:1:JPY:-453=gift*1;I:3154:3469:0:EUR:1051=rent*3+gift*2|2103=travel*1;N:-87774:-87774:0:USD:-87774=gift*1;I:254315:0:1:CHF:254315=rent*1;N:-7:-8:0:EUR:-7=gift*1	3532	3	CHF	0	0		3532	3	CHF		travel::2376:2;rent::694:1;gift::462:1;:CHF:254315:1
-0	I:2:0:1:JPY:2=salary*1;S:-174:0:1:CHF:-174=food*1;N:-1594:0:1:CHF:-1594=salary*1;I:16583:18241:0:EUR:16583=food*1;N:-183123:0:1:JPY:-183123=salary*1	18241	2	JPY	0	1	CHF	18241	3	CHF,JPY	:CHF:174:1	food::18241:1;:JPY:2:1
-0	I:6:7:0:EUR:2=food*5+rent*2|4=travel*1;N:-354:-354:0:USD:-354=salary*1;I:29679:0:1:CHF:29679=food*1;N:-130683:-143751:0:EUR:-43561=travel*1+rent*3|-87122=rent*1	7	2	CHF	0	0		7	2	CHF		travel::5:1;food::1:1;rent::1:1;:CHF:29679:1
-0	S:-152:0:1:CHF:-152=gift*1;M:-3108:-3419:0:EUR:-3108=rent*1;S:-235185:0:1:JPY:-235185=gift*1;M:-1:0:1:CHF:-1=rent*1;I:10:0:1:CHF:10=gift*1	0	1	CHF	0	2	CHF,JPY	0	3	CHF,JPY	:CHF:152:1;:JPY:235185:1	:CHF:10:1
-0	M:-301123:-331235:0:EUR:-301123=food*1;S:1:0:1:JPY:1=travel*1;M:-28:-31:0:EUR:-28=gift*1;S:-233:-233:0:USD:-233=travel*1;S:-629:-692:0:EUR:-629=food*1;I:19714:0:1:JPY:19714=travel*1	0	1	JPY	925	3	JPY	-925	4	JPY	food::692:1;travel::233:1;:JPY:-1:1	:JPY:19714:1
-0	I:17:0:1:JPY:17=salary*1;S:-5662:0:1:CHF:-5662=food*1;I:41130:41130:0:USD:41130=travel*1	41130	2	JPY	0	1	CHF	41130	3	CHF,JPY	:CHF:5662:1	travel::41130:1;:JPY:17:1
-0	S:-70367:0:1:CHF:-70367=gift*1;I:367979:367979:0:USD:367979=rent*1;S:1:0:1:JPY:1=salary*1;I:4:4:0:EUR:4=rent*1	367983	2		0	2	CHF,JPY	367983	4	CHF,JPY	:CHF:70367:1;:JPY:-1:1	rent::367983:2
-0	S:-128042:-140846:0:EUR:-128042=salary*1	0	0		140846	1		-140846	1		salary::140846:1	
-0	I:44:44:0:USD:14=salary*5+travel*5|30=rent*1;N:-696:0:1:CHF:-696=food*1;I:7493:8242:0:EUR:7493=salary*1;S:-92113:0:1:CHF:-92113=rent*1;M:-389726:-389726:0:USD:-129909=salary*4+salary*5|-259817=travel*1;S:-2:0:1:CHF:-2=food*1	8286	2		0	2	CHF	8286	4	CHF	:CHF:92115:2	salary::8249:2;rent::30:1;travel::7:1
-0	N:-382162:-382162:0:USD:-127388=food*3+salary*2|-254774=food*1;M:-6:-7:0:EUR:-6=salary*1;S:-43:0:1:JPY:-43=rent*1;M:-119:-131:0:EUR:-119=salary*1;S:-7940:-7940:0:USD:-2647=food*1+gift*3|-5293=rent*1	0	0		7940	2	JPY	-7940	2	JPY	rent::5293:1;gift::1985:1;food::662:1;:JPY:43:1	
-0	I:16:16:0:USD:5=rent*5+gift*4|11=travel*1;N:-253:0:1:CHF:-253=salary*1	16	1		0	0		16	1			travel::11:1;rent::3:1;gift::2:1
-0	S:47:52:0:EUR:47=travel*1;M:-507:-507:0:USD:-169=gift*4+food*4|-338=rent*1;I:4232:4232:0:USD:4232=travel*1;S:-31508:0:1:JPY:-31508=gift*1;I:66976:73674:0:EUR:66976=travel*1	77906	2		-52	2	JPY	77958	4	JPY	travel::-52:1;:JPY:31508:1	travel::77906:2
-0	I:370775:407853:0:EUR:370775=rent*1;N:-3:0:1:JPY:-3=salary*1;I:16:18:0:EUR:5=food*4+salary*2|11=salary*1;N:-508:-508:0:USD:-508=salary*1;I:649:0:1:CHF:649=food*1;N:-154901:-170391:0:EUR:-51634=salary*5+salary*4|-103267=travel*1	407871	3	CHF	0	0		407871	3	CHF		rent::407853:1;salary::14:1;food::4:1;:CHF:649:1
-0	I:407416:0:1:JPY:407416=rent*1;S:1:1:0:EUR:1=gift*1;I:17:17:0:USD:17=rent*1;S:-285:0:1:CHF:-285=salary*1;I:426:426:0:USD:142=rent*2+food*5|284=rent*1	443	3	JPY	-1	2	CHF	444	5	CHF,JPY	gift::-1:1;:CHF:285:1	rent::342:2;food::101:1;:JPY:407416:1
-0	S:-14:0:1:JPY:-14=salary*1;I:26:29:0:EUR:26=rent*1;S:167:0:1:JPY:167=salary*1;N:-16179:-16179:0:USD:-5393=rent*3+gift*1|-10786=gift*1	29	1		0	2	JPY	29	3	JPY	:JPY:-153:2	rent::29:1
-0	I:27:30:0:EUR:27=rent*1	30	1		0	0		30	1			rent::30:1
-0	M:-977000:0:1:JPY:-977000=rent*1;S:-4:-4:0:EUR:-2=salary*4+gift*1|-2=gift*1;M:-385:-385:0:USD:-129=rent*1+travel*2|-256=food*1;S:2061:0:1:CHF:2061=salary*1	0	0		4	2	CHF	-4	2	CHF	gift::2:1;salary::2:1;:CHF:-2061:1	
-0	N:-61271:0:1:CHF:-61271=food*1;I:0:0:0:EUR:0=travel*1;N:-16:0:1:JPY:-16=gift*1	0	0		0	0		0	0			
-0	S:124:0:1:JPY:124=rent*1;N:-776:0:1:JPY:-776=gift*1	0	0		0	1	JPY	0	1	JPY	:JPY:-124:1	
-0	I:34:37:0:EUR:11=food*3+salary*3|23=gift*1	37	1		0	0		37	1			gift::25:1;food::6:1;salary::6:1
-0	S:-191043:0:1:JPY:-191043=gift*1;I:0:0:0:EUR:0=rent*1;I:28:0:1:CHF:28=gift*1;N:-489:-489:0:USD:-489=rent*1	0	1	CHF	0	1	JPY	0	2	CHF,JPY	:JPY:191043:1	:CHF:28:1
-0	I:0:0:1:CHF:0=travel*1	0	0		0	0		0	0			
-0	S:-44990:-44990:0:USD:-14997=food*5+salary*1|-29993=travel*1;I:80458:0:1:CHF:80458=salary*1;I:1:0:1:JPY:1=rent*1;N:-3:-3:0:EUR:-3=salary*1	0	2	CHF,JPY	44990	1		-44990	3	CHF,JPY	travel::29993:1;food::12498:1;salary::2499:1	:CHF:80458:1;:JPY:1:1
-0	I:49337:49337:0:USD:16445=travel*1+salary*5|32892=travel*1	49337	1		0	0		49337	1			travel::35633:1;salary::13704:1
-0	S:-157197:0:1:CHF:-157197=food*1;I:1:1:0:USD:1=salary*1;S:-6:0:1:JPY:-6=food*1;I:1458:1604:0:EUR:486=travel*3+salary*4|972=rent*1	1605	2		0	2	CHF,JPY	1605	4	CHF,JPY	:CHF:157197:1;:JPY:6:1	rent::1069:1;salary::307:2;travel::229:1
-0	S:-3154:0:1:CHF:-3154=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:3154:1	
-0	S:-2584:-2842:0:EUR:-2584=travel*1;I:17572:0:1:JPY:17572=food*1;S:-85809:0:1:CHF:-85809=travel*1;I:1:1:0:USD:1=gift*1;S:-10:0:1:JPY:-10=travel*1;I:86:95:0:EUR:28=gift*5+food*2|58=travel*1	96	3	JPY	2842	3	CHF,JPY	-2746	6	CHF,JPY	travel::2842:1;:CHF:85809:1;:JPY:10:1	travel::64:1;gift::23:2;food::9:1;:JPY:17572:1
-0	N:-3:0:1:CHF:-3=rent*1	0	0		0	0		0	0			
-0	S:806441:0:1:CHF:806441=travel*1;I:1:1:0:EUR:1=food*1	1	1		0	1	CHF	1	2	CHF	:CHF:-806441:1	food::1:1
-0	N:-341:-375:0:EUR:-341=salary*1	0	0		0	0		0	0			
-0	I:14:15:0:EUR:4=gift*5+travel*2|10=food*1;N:-795:0:1:JPY:-795=travel*1	15	1		0	0		15	1			food::11:1;gift::3:1;travel::1:1
-0	S:24740:27214:0:EUR:24740=food*1;M:-27441:-27441:0:USD:-27441=salary*1;S:-1:0:1:CHF:-1=food*1;M:-9:-10:0:EUR:-3=salary*1+food*1|-6=rent*1;S:86:0:1:JPY:86=food*1	0	0		-27214	3	CHF,JPY	27214	3	CHF,JPY	food::-27214:1;:CHF:1:1;:JPY:-86:1	
-0	S:13115:0:1:CHF:13115=gift*1;I:97735:107509:0:EUR:97735=rent*1;S:-133204:0:1:JPY:-133204=salary*1;N:0:0:0:USD:0=rent*1;I:45:0:1:CHF:45=gift*1;N:-505:-556:0:EUR:-505=rent*1	107509	2	CHF	0	2	CHF,JPY	107509	4	CHF,JPY	:CHF:-13115:1;:JPY:133204:1	rent::107509:1;:CHF:45:1
-0	N:0:0:1:JPY:0=gift*1	0	0		0	0		0	0			
-0	M:-19557:-19557:0:USD:-19557=gift*1;S:-251634:0:1:JPY:-251634=rent*1	0	0		0	1	JPY	0	1	JPY	:JPY:251634:1	
-0	S:-1:0:1:CHF:-1=rent*1;M:-13:-13:0:USD:-5=salary*4+travel*1|-8=travel*1;S:-57:0:1:JPY:-57=food*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:1:1;:JPY:57:1	
-0	I:7:0:1:CHF:7=food*1;N:-52:-57:0:EUR:-52=travel*1;I:320:0:1:JPY:320=food*1;S:-1997:-1997:0:USD:-666=travel*2+travel*4|-1331=gift*1;M:-37465:0:1:CHF:-37465=food*1;S:269542:296496:0:EUR:269542=travel*1	0	2	CHF,JPY	-294499	2		294499	4	CHF,JPY	gift::1331:1;travel::-295830:2	:CHF:7:1;:JPY:320:1
-0	S:651:0:1:JPY:651=salary*1;M:-3351:0:1:CHF:-3351=food*1;S:-63396:-63396:0:USD:-63396=salary*1;S:-885296:-973826:0:EUR:-885296=rent*1;I:5:0:1:JPY:5=salary*1	0	1	JPY	1037222	3	JPY	-1037222	4	JPY	rent::973826:1;salary::63396:1;:JPY:-651:1	:JPY:5:1
-0	I:348960:0:1:CHF:348960=gift*1;N:-1:-1:0:USD:-1=travel*5+salary*4|0=gift*1;M:-25:-28:0:EUR:-25=gift*1;S:198:198:0:USD:198=travel*1;M:-3410:0:1:CHF:-3410=gift*1;S:-2014:-2014:0:USD:-672=travel*4+gift*5|-1342=gift*1	0	1	CHF	1816	2		-1816	3	CHF	gift::1715:1;travel::101:2	:CHF:348960:1
-0	N:-11900:-13090:0:EUR:-11900=travel*1;I:112905:0:1:JPY:112905=food*1;N:0:0:1:CHF:0=travel*1;M:-2:0:1:CHF:-2=food*1;S:-46:-51:0:EUR:-16=travel*1+salary*4|-30=travel*1	0	1	JPY	51	1		-51	2	JPY	travel::37:1;salary::14:1	:JPY:112905:1
-0	M:-1554:0:1:CHF:-1554=food*1;S:12446:12446:0:USD:12446=travel*1	0	0		-12446	1		12446	1		travel::-12446:1	
-0	N:-6:0:1:CHF:-6=travel*1;I:50:50:0:USD:16=gift*3+rent*5|34=gift*1;N:-1343:0:1:CHF:-1343=rent*1	50	1		0	0		50	1			gift::40:1;rent::10:1
-0	M:-131:-131:0:USD:-131=travel*1;I:1296:1426:0:EUR:1296=food*1	1426	1		0	0		1426	1			food::1426:1
-0	I:1:1:0:USD:1=food*1;S:24:0:1:CHF:24=travel*1;I:196:196:0:USD:196=food*1	197	2		0	1	CHF	197	3	CHF	:CHF:-24:1	food::197:2
-0	S:-15:-17:0:EUR:-5=gift*4+gift*3|-10=food*1;I:235:235:0:USD:235=rent*1;S:-1400:0:1:CHF:-1400=gift*1;I:4100:4100:0:USD:4100=rent*1	4335	2		17	2	CHF	4318	4	CHF	food::11:1;gift::6:1;:CHF:1400:1	rent::4335:2
-0	I:198:198:0:USD:66=gift*3+rent*1|132=rent*1	198	1		0	0		198	1			rent::148:1;gift::50:1
-0	S:-19603:0:1:JPY:-19603=food*1;I:415519:457071:0:EUR:415519=travel*1;S:-1:0:1:JPY:-1=gift*1;I:24:0:1:CHF:24=travel*1	457071	2	CHF	0	2	JPY	457071	4	CHF,JPY	:JPY:19604:2	travel::457071:1;:CHF:24:1
-0	S:-8417:0:1:JPY:-8417=salary*1	0	0		0	1	JPY	0	1	JPY	:JPY:8417:1	
-0	M:0:0:1:CHF:0=gift*1;I:14:0:1:CHF:14=rent*1;S:-75:-83:0:EUR:-25=gift*1+salary*5|-50=food*1;I:87:0:1:JPY:87=rent*1;S:-8932:0:1:CHF:-8932=gift*1;I:44400:44400:0:USD:14800=rent*2+salary*1|29600=gift*1	44400	3	CHF,JPY	83	2	CHF	44317	5	CHF,JPY	food::55:1;salary::23:1;gift::5:1;:CHF:8932:1	gift::29600:1;rent::9867:1;salary::4933:1;:CHF:14:1;:JPY:87:1
-0	S:-4671:0:1:JPY:-4671=gift*1	0	0		0	1	JPY	0	1	JPY	:JPY:4671:1	
-0	M:-147:-147:0:USD:-147=travel*1;I:1567:1724:0:EUR:1567=food*1;S:-16556:0:1:JPY:-16556=salary*1;I:150328:0:1:CHF:150328=food*1;S:-1:-1:0:USD:-1=salary*1;I:1:0:1:JPY:1=food*1	1724	3	CHF,JPY	1	2	JPY	1723	5	CHF,JPY	salary::1:1;:JPY:16556:1	food::1724:1;:CHF:150328:1;:JPY:1:1
-0	N:-2579:0:1:CHF:-2579=gift*1;I:38047:41852:0:EUR:38047=rent*1;S:-1:0:1:CHF:-1=gift*1	41852	1		0	1	CHF	41852	2	CHF	:CHF:1:1	rent::41852:1
-0	S:-751:0:1:CHF:-751=gift*1;I:183676:183676:0:USD:183676=rent*1	183676	1		0	1	CHF	183676	2	CHF	:CHF:751:1	rent::183676:1
-0	I:38:42:0:EUR:38=travel*1	42	1		0	0		42	1			travel::42:1
-0	S:519:0:1:JPY:519=gift*1;I:147:162:0:EUR:147=travel*1;S:-109344:0:1:JPY:-109344=gift*1;I:406956:0:1:CHF:406956=rent*1	162	2	CHF	0	2	JPY	162	4	CHF,JPY	:JPY:108825:2	travel::162:1;:CHF:406956:1
-0	N:-52:0:1:JPY:-52=food*1	0	0		0	0		0	0			
-0	M:-2363:-2363:0:USD:-788=salary*2+food*4|-1575=rent*1;S:-54216:0:1:CHF:-54216=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:54216:1	
-0	N:-64845:-64845:0:USD:-64845=rent*1;I:0:0:1:CHF:0=salary*1;N:-6:-7:0:EUR:-6=food*1	0	0		0	0		0	0			
-0	I:68275:68275:0:USD:22758=food*5+food*4|45517=rent*1;N:0:0:1:CHF:0=salary*1	68275	1		0	0		68275	1			rent::45517:1;food::22758:1
-0	S:120:120:0:USD:120=gift*1;M:-2308:0:1:JPY:-2308=rent*1;S:-17296:-19026:0:EUR:-17296=gift*1;M:-85533:0:1:JPY:-85533=rent*1;S:-1:0:1:CHF:-1=salary*1	0	0		18906	3	CHF	-18906	3	CHF	gift::18906:2;:CHF:1:1	
-0	I:0:0:1:JPY:0=gift*1;N:-133:-146:0:EUR:-133=travel*1;I:1298:1298:0:USD:1298=gift*1;N:-16286:0:1:CHF:-16286=travel*1;I:2603:2863:0:EUR:2603=gift*1;N:0:0:1:JPY:0=rent*1	4161	2		0	0		4161	2			gift::4161:2
-0	I:9418:0:1:CHF:9418=rent*1;S:-126807:-126807:0:USD:-42269=salary*2+travel*2|-84538=food*1;I:555491:0:1:CHF:555491=food*1;S:1:1:0:EUR:1=salary*1;N:-60:0:1:CHF:-60=rent*1	0	2	CHF	126806	2		-126806	4	CHF	food::84538:1;salary::21134:2;travel::21134:1	:CHF:564909:2
-0	M:-60571:-66628:0:EUR:-60571=food*1;S:1:0:1:JPY:1=travel*1;M:-20:0:1:CHF:-20=gift*1;I:65:0:1:CHF:65=travel*1	0	1	CHF	0	1	JPY	0	2	CHF,JPY	:JPY:-1:1	:CHF:65:1
-0	N:-3:-3:0:USD:-3=gift*1;I:31:0:1:JPY:31=travel*1;N:-236:-260:0:EUR:-236=gift*1	0	1	JPY	0	0		0	1	JPY		:JPY:31:1
-0	S:-154061:0:1:CHF:-154061=food*1;I:2:2:0:EUR:0=salary*5+rent*4|2=gift*1	2	1		0	1	CHF	2	2	CHF	:CHF:154061:1	gift::2:1;rent::0:1;salary::0:1
-0	S:1:1:0:USD:1=gift*1	0	0		-1	1		1	1		gift::-1:1	
-0	S:-4:-4:0:EUR:-4=rent*1;I:17:0:1:JPY:17=salary*1;S:29:0:1:CHF:29=rent*1;I:1706:1706:0:USD:1706=salary*1;S:-28982:0:1:JPY:-28982=food*1;I:326595:359255:0:EUR:326595=salary*1	360961	3	JPY	4	3	CHF,JPY	360957	6	CHF,JPY	rent::4:1;:CHF:-29:1;:JPY:28982:1	salary::360961:2;:JPY:17:1
-0	S:-426873:-426873:0:USD:-426873=travel*1	0	0		426873	1		-426873	1		travel::426873:1	
-0	S:125851:0:1:JPY:125851=gift*1;I:30248:33273:0:EUR:30248=travel*1;S:-4:-4:0:USD:-4=gift*1;I:1:0:1:CHF:1=rent*1;S:-461:-507:0:EUR:-461=gift*1;N:-90:-99:0:EUR:-90=travel*1	33273	2	CHF	511	3	JPY	32762	5	CHF,JPY	gift::511:2;:JPY:-125851:1	travel::33273:1;:CHF:1:1
-0	N:-14804:-14804:0:USD:-4935=rent*1+rent*5|-9869=rent*1	0	0		0	0		0	0			
-0	S:-369:0:1:JPY:-369=travel*1;I:7166:0:1:CHF:7166=gift*1;S:-222858:-222858:0:USD:-74286=travel*4+travel*1|-148572=gift*1;I:0:0:1:CHF:0=gift*1;I:3:0:1:JPY:3=travel*1;N:-48:0:1:CHF:-48=gift*1	0	2	CHF,JPY	222858	2	JPY	-222858	4	CHF,JPY	gift::148572:1;travel::74286:1;:JPY:369:1	:CHF:7166:1;:JPY:3:1
-0	N:-415:0:1:CHF:-415=salary*1	0	0		0	0		0	0			
-0	M:-4232:0:1:JPY:-4232=salary*1;I:56085:56085:0:USD:56085=rent*1	56085	1		0	0		56085	1			rent::56085:1
-0	I:1:0:1:CHF:1=travel*1;S:-6:-7:0:EUR:-6=gift*1;N:-226:-249:0:EUR:-226=travel*1	0	1	CHF	7	1		-7	2	CHF	gift::7:1	:CHF:1:1
-0	I:935:1029:0:EUR:311=salary*4+rent*1|624=rent*1;S:-7731:0:1:CHF:-7731=rent*1;M:-51391:-51391:0:USD:-51391=salary*1;S:-4:0:1:CHF:-4=food*1	1029	1		0	2	CHF	1029	3	CHF	:CHF:7735:2	rent::755:1;salary::274:1
-0	N:-198072:-217879:0:EUR:-66024=gift*3+food*1|-132048=rent*1;I:0:0:1:JPY:0=rent*1;N:-17:0:1:CHF:-17=gift*1;I:349:349:0:USD:349=rent*1;N:-4074:0:1:CHF:-4074=salary*1	349	1		0	0		349	1			rent::349:1
-0	S:-110071:0:1:JPY:-110071=travel*1;N:0:0:0:USD:0=food*1	0	0		0	1	JPY	0	1	JPY	:JPY:110071:1	
-0	S:-3:0:1:CHF:-3=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:3:1	
-0	M:0:0:0:USD:0=gift*1;S:-21:0:1:CHF:-21=rent*1;M:-193:-212:0:EUR:-193=gift*1;S:-333:0:1:JPY:-333=rent*1;M:-13274:-14601:0:EUR:-4425=gift*4+travel*1|-8849=salary*1;S:-245350:-245350:0:USD:-245350=rent*1	0	0		245350	3	CHF,JPY	-245350	3	CHF,JPY	rent::245350:1;:CHF:21:1;:JPY:333:1	
-0	I:112760:0:1:JPY:112760=rent*1;S:410372:451409:0:EUR:410372=salary*1;N:-1:0:1:CHF:-1=rent*1	0	1	JPY	-451409	1		451409	2	JPY	salary::-451409:1	:JPY:112760:1
-0	M:-396:-436:0:EUR:-396=food*1;S:-537:0:1:JPY:-537=salary*1;M:-52389:-57628:0:EUR:-17463=food*3+rent*4|-34926=food*1;S:22322:22322:0:USD:22322=travel*1	0	0		-22322	2	JPY	22322	2	JPY	travel::-22322:1;:JPY:537:1	
-0	N:-5239:0:1:JPY:-5239=salary*1;M:-73475:-73475:0:USD:-73475=rent*1;S:1:0:1:CHF:1=salary*1	0	0		0	1	CHF	0	1	CHF	:CHF:-1:1	
-0	M:-1978:-1978:0:USD:-660=gift*3+food*2|-1318=food*1;I:12870:12870:0:USD:12870=travel*1	12870	1		0	0		12870	1			travel::12870:1
-0	S:-26067:-28674:0:EUR:-8689=salary*1+salary*2|-17378=food*1	0	0		28674	1		-28674	1		food::19116:1;salary::9558:1	
-0	I:44:0:1:JPY:44=travel*1;N:-1464:0:1:CHF:-1464=gift*1;I:10308:10308:0:USD:10308=travel*1;N:-176849:0:1:JPY:-176849=gift*1;M:0:0:1:JPY:0=travel*1;S:234:0:1:CHF:234=gift*1	10308	2	JPY	0	1	CHF	10308	3	CHF,JPY	:CHF:-234:1	travel::10308:1;:JPY:44:1
-0	I:7:8:0:EUR:2=salary*3+travel*1|5=rent*1;S:-36:0:1:JPY:-36=rent*1;I:816:0:1:CHF:816=salary*1;S:-103869:-103869:0:USD:-34623=rent*4+travel*2|-69246=food*1;I:0:0:1:JPY:0=salary*1	8	2	CHF	103869	2	JPY	-103861	4	CHF,JPY	food::69246:1;rent::23082:1;travel::11541:1;:JPY:36:1	rent::6:1;salary::2:1;travel::0:1;:CHF:816:1
-0	I:7776:0:1:JPY:7776=gift*1;N:-207084:-227792:0:EUR:-207084=travel*1;I:1:0:1:JPY:1=gift*1;N:-5:0:1:CHF:-5=rent*1	0	2	JPY	0	0		0	2	JPY		:JPY:7777:2
-0	N:-254:-279:0:EUR:-85=rent*1+gift*1|-169=rent*1;I:2955:2955:0:USD:2955=gift*1;S:-34327:-34327:0:USD:-34327=travel*1;M:0:0:1:JPY:0=gift*1;S:-16:-18:0:EUR:-6=rent*4+food*2|-10=travel*1	2955	1		34345	2		-31390	3		travel::34338:2;rent::5:1;food::2:1	gift::2955:1
-0	I:130297:0:1:CHF:130297=travel*1;N:0:0:0:USD:0=gift*1	0	1	CHF	0	0		0	1	CHF		:CHF:130297:1
-0	N:-165785:0:1:JPY:-165785=food*1;I:1:0:1:CHF:1=travel*1;N:-18:-18:0:USD:-18=gift*1;I:62:0:1:JPY:62=travel*1;S:-459:0:1:JPY:-459=food*1	0	2	CHF,JPY	0	1	JPY	0	3	CHF,JPY	:JPY:459:1	:CHF:1:1;:JPY:62:1
-0	S:94:0:1:JPY:94=rent*1;N:-2283:0:1:JPY:-2283=gift*1	0	0		0	1	JPY	0	1	JPY	:JPY:-94:1	
-0	I:2156:2372:0:EUR:718=rent*4+gift*2|1438=travel*1	2372	1		0	0		2372	1			travel::1582:1;rent::527:1;gift::263:1
-0	S:-11097:-11097:0:USD:-11097=salary*1;I:243174:0:1:CHF:243174=food*1;S:2:2:0:EUR:0=salary*4+rent*3|2=food*1;N:-254:0:1:CHF:-254=rent*1	0	1	CHF	11095	2		-11095	3	CHF	salary::11097:2;rent::0:1;food::-2:1	:CHF:243174:1
-0	I:29840:0:1:CHF:29840=food*1	0	1	CHF	0	0		0	1	CHF		:CHF:29840:1
-0	I:185:185:0:USD:185=gift*1;N:-1861:0:1:CHF:-1861=rent*1;I:29138:32052:0:EUR:9712=salary*1+travel*5|19426=food*1;N:-392286:0:1:JPY:-392286=rent*1	32237	2		0	0		32237	2			food::21369:1;travel::8902:1;salary::1781:1;gift::185:1
-0	N:-416209:0:1:CHF:-416209=food*1;I:2:2:0:USD:0=travel*1+rent*1|2=gift*1;N:-234:0:1:JPY:-234=food*1;I:6519:7171:0:EUR:6519=travel*1;N:-33795:-33795:0:USD:-11265=food*2+rent*3|-22530=salary*1	7173	2		0	0		7173	2			travel::7171:2;gift::2:1;rent::0:1
-0	M:-127727:0:1:JPY:-127727=travel*1;S:-1:0:1:CHF:-1=gift*1	0	0		0	1	CHF	0	1	CHF	:CHF:1:1	
-0	I:464:510:0:EUR:464=gift*1;S:1117:0:1:JPY:1117=rent*1;I:102121:0:1:CHF:102121=salary*1	510	2	CHF	0	1	JPY	510	3	CHF,JPY	:JPY:-1117:1	gift::510:1;:CHF:102121:1
-0	S:-5811:0:1:CHF:-5811=salary*1;I:74048:74048:0:USD:24682=food*5+travel*1|49366=food*1;I:0:0:0:EUR:0=salary*1;N:-1:-1:0:USD:-1=rent*1	74048	1		0	1	CHF	74048	2	CHF	:CHF:5811:1	food::69934:1;travel::4114:1
-0	I:34:37:0:EUR:34=food*1	37	1		0	0		37	1			food::37:1
-0	M:-830112:-913123:0:EUR:-830112=salary*1;S:-1:-1:0:USD:-1=food*1;M:-953:0:1:CHF:-953=salary*1;S:-2629:-2629:0:USD:-2629=food*1	0	0		2630	2		-2630	2		food::2630:2	
-0	I:46:0:1:CHF:46=food*1;S:-1018:-1120:0:EUR:-1018=salary*1;I:3719:0:1:JPY:3719=food*1	0	2	CHF,JPY	1120	1		-1120	3	CHF,JPY	salary::1120:1	:CHF:46:1;:JPY:3719:1
-0	S:21970:21970:0:USD:21970=gift*1;I:1:0:1:CHF:1=rent*1;S:-11:-12:0:EUR:-11=gift*1;N:-120:-132:0:EUR:-120=travel*1	0	1	CHF	-21958	2		21958	3	CHF	gift::-21958:2	:CHF:1:1
-0	I:1:1:0:EUR:1=food*1	1	1		0	0		1	1			food::1:1
-0	S:-2:0:1:JPY:-2=travel*1;N:-27:-27:0:USD:-9=food*4+travel*4|-18=travel*1;I:167:0:1:JPY:167=travel*1;N:-3892:-4281:0:EUR:-3892=food*1	0	1	JPY	0	1	JPY	0	2	JPY	:JPY:2:1	:JPY:167:1
-0	S:-347837:-347837:0:USD:-115946=food*4+salary*5|-231891=travel*1	0	0		347837	1		-347837	1		travel::231891:1;salary::64414:1;food::51532:1	
-0	S:-119770:-131747:0:EUR:-39924=rent*3+salary*1|-79846=salary*1;I:0:0:0:USD:0=gift*1;S:-3:0:1:CHF:-3=rent*1;N:-127:0:1:JPY:-127=gift*1;I:524:576:0:EUR:174=rent*1+gift*2|350=salary*1;N:-2200:-2200:0:USD:-2200=gift*1	576	1		131747	2	CHF	-131171	3	CHF	salary::98810:1;rent::32937:1;:CHF:3:1	salary::385:1;gift::127:1;rent::64:1
-0	S:-4:0:1:CHF:-4=rent*1	0	0		0	1	CHF	0	1	CHF	:CHF:4:1	
-0	S:-26911:0:1:JPY:-26911=salary*1;I:0:0:1:CHF:0=food*1;S:-1:-1:0:USD:-1=travel*3+gift*3|0=food*1;N:-5:-6:0:EUR:-5=food*1;I:849:0:1:JPY:849=salary*1;N:-7645:0:1:CHF:-7645=food*1	0	1	JPY	1	2	JPY	-1	3	JPY	travel::1:1;food::0:1;gift::0:1;:JPY:26911:1	:JPY:849:1
-0	I:593:652:0:EUR:593=food*1	652	1		0	0		652	1			food::652:1
-0	M:-5:-5:0:USD:-5=travel*1;S:-90:0:1:CHF:-90=gift*1;M:-998:-1098:0:EUR:-998=rent*1;S:-7795:0:1:JPY:-7795=gift*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:90:1;:JPY:7795:1	
-0	I:3:0:1:JPY:3=salary*1;S:-43:-47:0:EUR:-43=rent*1;I:504:504:0:USD:504=salary*1	504	2	JPY	47	1		457	3	JPY	rent::47:1	salary::504:1;:JPY:3:1
-0	M:-54:-54:0:USD:-54=travel*1;S:-899:0:1:CHF:-899=food*1;M:-527:-580:0:EUR:-527=travel*1;S:-52380:0:1:JPY:-52380=gift*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:899:1;:JPY:52380:1	
-0	I:126:0:1:CHF:126=rent*1;S:-139:-153:0:EUR:-47=salary*1+gift*1|-92=food*1;N:-4887:-5376:0:EUR:-1629=rent*4+food*5|-3258=rent*1	0	1	CHF	153	1		-153	2	CHF	food::101:1;gift::26:1;salary::26:1	:CHF:126:1
-0	I:7409:0:1:JPY:7409=food*1;N:-370557:0:1:CHF:-370557=travel*1;I:0:0:0:USD:0=food*1;N:-6:0:1:CHF:-6=travel*1	0	1	JPY	0	0		0	1	JPY		:JPY:7409:1
-0	S:2404:2644:0:EUR:2404=gift*1;M:-1009:-1009:0:USD:-1009=rent*1;S:-134781:0:1:CHF:-134781=gift*1;M:0:0:0:EUR:0=rent*1;S:-6:0:1:JPY:-6=salary*1	0	0		-2644	3	CHF,JPY	2644	3	CHF,JPY	gift::-2644:1;:CHF:134781:1;:JPY:6:1	
-0	M:-760:0:1:JPY:-760=salary*1;S:-11652:-12817:0:EUR:-11652=food*1;S:-1:0:1:CHF:-1=salary*1;I:13:13:0:USD:4=rent*3+rent*4|9=food*1;S:-42:0:1:JPY:-42=salary*1;I:950:1045:0:EUR:950=food*1	1058	2		12817	3	CHF,JPY	-11759	5	CHF,JPY	food::12817:1;:CHF:1:1;:JPY:42:1	food::1054:2;rent::4:1
+0		0	0		0	0		0	0				0	0	0
+0	I:300000:300000:0:USD:300000=salary*1;S:-10000:-10000:0:USD:-6000=food*2+travel*1|-4000=rent*1;S:-700:0:1:CHF:-700=food*1;I:500:0:1:JPY:500=gift*1;M:-50000:-50000:0:USD:-50000=*1;N:-1200:-1200:0:USD:-1200=food*1;I:0:0:0:USD:0=food*1	300000	2	JPY	10000	2	CHF	290000	4	CHF,JPY	food::4000:1;rent::4000:1;travel::2000:1;:CHF:700:1	salary::300000:1;:JPY:500:1	2	2	4
+0	I:500000:500000:0:USD:500000=salary*1;S:-10000:-10000:0:USD:-10000=food*1;S:3500:3500:0:USD:3500=food*1	500000	1		6500	1		493500	2		food::6500:2	salary::500000:1	1	2	3
+0	S:-2000:-2000:0:USD:-2000=food*1;S:5000:5000:0:USD:3000=food*1|2000=travel*1;S:1500:0:1:CHF:1500=food*1	0	0		-3000	1	CHF	3000	1	CHF	food::-1000:2;travel::-2000:1;:CHF:-1500:1		0	3	3
+0	S:34863:0:1:CHF:34863=gift*1	0	0		0	0	CHF	0	0	CHF	:CHF:-34863:1		0	1	1
+0	I:17:0:1:JPY:17=rent*1;S:-286:0:1:JPY:-286=gift*1;M:-1450:0:1:CHF:-1450=rent*1;S:-32823:-32823:0:USD:-32823=gift*1	0	1	JPY	32823	2	JPY	-32823	3	JPY	gift::32823:1;:JPY:286:1	:JPY:17:1	1	2	3
+0	S:581:581:0:USD:193=gift*2+salary*2|388=rent*1;M:-2258:0:1:JPY:-2258=rent*1;I:13150:0:1:JPY:13150=gift*1	0	1	JPY	-581	0		581	1	JPY	salary::-96:1;gift::-97:1;rent::-388:1	:JPY:13150:1	1	1	2
+0	I:57:63:0:EUR:57=travel*1;N:-453:0:1:JPY:-453=gift*1;I:3154:3469:0:EUR:1051=rent*3+gift*2|2103=travel*1;N:-87774:-87774:0:USD:-87774=gift*1;I:254315:0:1:CHF:254315=rent*1;N:-7:-8:0:EUR:-7=gift*1	3532	3	CHF	0	0		3532	3	CHF		travel::2376:2;rent::694:1;gift::462:1;:CHF:254315:1	3	0	3
+0	I:2:0:1:JPY:2=salary*1;S:-174:0:1:CHF:-174=food*1;N:-1594:0:1:CHF:-1594=salary*1;I:16583:18241:0:EUR:16583=food*1;N:-183123:0:1:JPY:-183123=salary*1	18241	2	JPY	0	1	CHF	18241	3	CHF,JPY	:CHF:174:1	food::18241:1;:JPY:2:1	2	1	3
+0	I:6:7:0:EUR:2=food*5+rent*2|4=travel*1;N:-354:-354:0:USD:-354=salary*1;I:29679:0:1:CHF:29679=food*1;N:-130683:-143751:0:EUR:-43561=travel*1+rent*3|-87122=rent*1	7	2	CHF	0	0		7	2	CHF		travel::5:1;food::1:1;rent::1:1;:CHF:29679:1	2	0	2
+0	S:-152:0:1:CHF:-152=gift*1;M:-3108:-3419:0:EUR:-3108=rent*1;S:-235185:0:1:JPY:-235185=gift*1;M:-1:0:1:CHF:-1=rent*1;I:10:0:1:CHF:10=gift*1	0	1	CHF	0	2	CHF,JPY	0	3	CHF,JPY	:CHF:152:1;:JPY:235185:1	:CHF:10:1	1	2	3
+0	M:-301123:-331235:0:EUR:-301123=food*1;S:1:0:1:JPY:1=travel*1;M:-28:-31:0:EUR:-28=gift*1;S:-233:-233:0:USD:-233=travel*1;S:-629:-692:0:EUR:-629=food*1;I:19714:0:1:JPY:19714=travel*1	0	1	JPY	925	2	JPY	-925	3	JPY	food::692:1;travel::233:1;:JPY:-1:1	:JPY:19714:1	1	3	4
+0	I:17:0:1:JPY:17=salary*1;S:-5662:0:1:CHF:-5662=food*1;I:41130:41130:0:USD:41130=travel*1	41130	2	JPY	0	1	CHF	41130	3	CHF,JPY	:CHF:5662:1	travel::41130:1;:JPY:17:1	2	1	3
+0	S:-70367:0:1:CHF:-70367=gift*1;I:367979:367979:0:USD:367979=rent*1;S:1:0:1:JPY:1=salary*1;I:4:4:0:EUR:4=rent*1	367983	2		0	1	CHF,JPY	367983	3	CHF,JPY	:CHF:70367:1;:JPY:-1:1	rent::367983:2	2	2	4
+0	S:-128042:-140846:0:EUR:-128042=salary*1	0	0		140846	1		-140846	1		salary::140846:1		0	1	1
+0	I:44:44:0:USD:14=salary*5+travel*5|30=rent*1;N:-696:0:1:CHF:-696=food*1;I:7493:8242:0:EUR:7493=salary*1;S:-92113:0:1:CHF:-92113=rent*1;M:-389726:-389726:0:USD:-129909=salary*4+salary*5|-259817=travel*1;S:-2:0:1:CHF:-2=food*1	8286	2		0	2	CHF	8286	4	CHF	:CHF:92115:2	salary::8249:2;rent::30:1;travel::7:1	2	2	4
+0	N:-382162:-382162:0:USD:-127388=food*3+salary*2|-254774=food*1;M:-6:-7:0:EUR:-6=salary*1;S:-43:0:1:JPY:-43=rent*1;M:-119:-131:0:EUR:-119=salary*1;S:-7940:-7940:0:USD:-2647=food*1+gift*3|-5293=rent*1	0	0		7940	2	JPY	-7940	2	JPY	rent::5293:1;gift::1985:1;food::662:1;:JPY:43:1		0	2	2
+0	I:16:16:0:USD:5=rent*5+gift*4|11=travel*1;N:-253:0:1:CHF:-253=salary*1	16	1		0	0		16	1			travel::11:1;rent::3:1;gift::2:1	1	0	1
+0	S:47:52:0:EUR:47=travel*1;M:-507:-507:0:USD:-169=gift*4+food*4|-338=rent*1;I:4232:4232:0:USD:4232=travel*1;S:-31508:0:1:JPY:-31508=gift*1;I:66976:73674:0:EUR:66976=travel*1	77906	2		-52	1	JPY	77958	3	JPY	travel::-52:1;:JPY:31508:1	travel::77906:2	2	2	4
+0	I:370775:407853:0:EUR:370775=rent*1;N:-3:0:1:JPY:-3=salary*1;I:16:18:0:EUR:5=food*4+salary*2|11=salary*1;N:-508:-508:0:USD:-508=salary*1;I:649:0:1:CHF:649=food*1;N:-154901:-170391:0:EUR:-51634=salary*5+salary*4|-103267=travel*1	407871	3	CHF	0	0		407871	3	CHF		rent::407853:1;salary::14:1;food::4:1;:CHF:649:1	3	0	3
+0	I:407416:0:1:JPY:407416=rent*1;S:1:1:0:EUR:1=gift*1;I:17:17:0:USD:17=rent*1;S:-285:0:1:CHF:-285=salary*1;I:426:426:0:USD:142=rent*2+food*5|284=rent*1	443	3	JPY	-1	1	CHF	444	4	CHF,JPY	gift::-1:1;:CHF:285:1	rent::342:2;food::101:1;:JPY:407416:1	3	2	5
+0	S:-14:0:1:JPY:-14=salary*1;I:26:29:0:EUR:26=rent*1;S:167:0:1:JPY:167=salary*1;N:-16179:-16179:0:USD:-5393=rent*3+gift*1|-10786=gift*1	29	1		0	1	JPY	29	2	JPY	:JPY:-153:2	rent::29:1	1	2	3
+0	I:27:30:0:EUR:27=rent*1	30	1		0	0		30	1			rent::30:1	1	0	1
+0	M:-977000:0:1:JPY:-977000=rent*1;S:-4:-4:0:EUR:-2=salary*4+gift*1|-2=gift*1;M:-385:-385:0:USD:-129=rent*1+travel*2|-256=food*1;S:2061:0:1:CHF:2061=salary*1	0	0		4	1	CHF	-4	1	CHF	gift::2:1;salary::2:1;:CHF:-2061:1		0	2	2
+0	N:-61271:0:1:CHF:-61271=food*1;I:0:0:0:EUR:0=travel*1;N:-16:0:1:JPY:-16=gift*1	0	0		0	0		0	0				0	0	0
+0	S:124:0:1:JPY:124=rent*1;N:-776:0:1:JPY:-776=gift*1	0	0		0	0	JPY	0	0	JPY	:JPY:-124:1		0	1	1
+0	I:34:37:0:EUR:11=food*3+salary*3|23=gift*1	37	1		0	0		37	1			gift::25:1;food::6:1;salary::6:1	1	0	1
+0	S:-191043:0:1:JPY:-191043=gift*1;I:0:0:0:EUR:0=rent*1;I:28:0:1:CHF:28=gift*1;N:-489:-489:0:USD:-489=rent*1	0	1	CHF	0	1	JPY	0	2	CHF,JPY	:JPY:191043:1	:CHF:28:1	1	1	2
+0	I:0:0:1:CHF:0=travel*1	0	0		0	0		0	0				0	0	0
+0	S:-44990:-44990:0:USD:-14997=food*5+salary*1|-29993=travel*1;I:80458:0:1:CHF:80458=salary*1;I:1:0:1:JPY:1=rent*1;N:-3:-3:0:EUR:-3=salary*1	0	2	CHF,JPY	44990	1		-44990	3	CHF,JPY	travel::29993:1;food::12498:1;salary::2499:1	:CHF:80458:1;:JPY:1:1	2	1	3
+0	I:49337:49337:0:USD:16445=travel*1+salary*5|32892=travel*1	49337	1		0	0		49337	1			travel::35633:1;salary::13704:1	1	0	1
+0	S:-157197:0:1:CHF:-157197=food*1;I:1:1:0:USD:1=salary*1;S:-6:0:1:JPY:-6=food*1;I:1458:1604:0:EUR:486=travel*3+salary*4|972=rent*1	1605	2		0	2	CHF,JPY	1605	4	CHF,JPY	:CHF:157197:1;:JPY:6:1	rent::1069:1;salary::307:2;travel::229:1	2	2	4
+0	S:-3154:0:1:CHF:-3154=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:3154:1		0	1	1
+0	S:-2584:-2842:0:EUR:-2584=travel*1;I:17572:0:1:JPY:17572=food*1;S:-85809:0:1:CHF:-85809=travel*1;I:1:1:0:USD:1=gift*1;S:-10:0:1:JPY:-10=travel*1;I:86:95:0:EUR:28=gift*5+food*2|58=travel*1	96	3	JPY	2842	3	CHF,JPY	-2746	6	CHF,JPY	travel::2842:1;:CHF:85809:1;:JPY:10:1	travel::64:1;gift::23:2;food::9:1;:JPY:17572:1	3	3	6
+0	N:-3:0:1:CHF:-3=rent*1	0	0		0	0		0	0				0	0	0
+0	S:806441:0:1:CHF:806441=travel*1;I:1:1:0:EUR:1=food*1	1	1		0	0	CHF	1	1	CHF	:CHF:-806441:1	food::1:1	1	1	2
+0	N:-341:-375:0:EUR:-341=salary*1	0	0		0	0		0	0				0	0	0
+0	I:14:15:0:EUR:4=gift*5+travel*2|10=food*1;N:-795:0:1:JPY:-795=travel*1	15	1		0	0		15	1			food::11:1;gift::3:1;travel::1:1	1	0	1
+0	S:24740:27214:0:EUR:24740=food*1;M:-27441:-27441:0:USD:-27441=salary*1;S:-1:0:1:CHF:-1=food*1;M:-9:-10:0:EUR:-3=salary*1+food*1|-6=rent*1;S:86:0:1:JPY:86=food*1	0	0		-27214	1	CHF,JPY	27214	1	CHF,JPY	food::-27214:1;:CHF:1:1;:JPY:-86:1		0	3	3
+0	S:13115:0:1:CHF:13115=gift*1;I:97735:107509:0:EUR:97735=rent*1;S:-133204:0:1:JPY:-133204=salary*1;N:0:0:0:USD:0=rent*1;I:45:0:1:CHF:45=gift*1;N:-505:-556:0:EUR:-505=rent*1	107509	2	CHF	0	1	CHF,JPY	107509	3	CHF,JPY	:CHF:-13115:1;:JPY:133204:1	rent::107509:1;:CHF:45:1	2	2	4
+0	N:0:0:1:JPY:0=gift*1	0	0		0	0		0	0				0	0	0
+0	M:-19557:-19557:0:USD:-19557=gift*1;S:-251634:0:1:JPY:-251634=rent*1	0	0		0	1	JPY	0	1	JPY	:JPY:251634:1		0	1	1
+0	S:-1:0:1:CHF:-1=rent*1;M:-13:-13:0:USD:-5=salary*4+travel*1|-8=travel*1;S:-57:0:1:JPY:-57=food*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:1:1;:JPY:57:1		0	2	2
+0	I:7:0:1:CHF:7=food*1;N:-52:-57:0:EUR:-52=travel*1;I:320:0:1:JPY:320=food*1;S:-1997:-1997:0:USD:-666=travel*2+travel*4|-1331=gift*1;M:-37465:0:1:CHF:-37465=food*1;S:269542:296496:0:EUR:269542=travel*1	0	2	CHF,JPY	-294499	1		294499	3	CHF,JPY	gift::1331:1;travel::-295830:2	:CHF:7:1;:JPY:320:1	2	2	4
+0	S:651:0:1:JPY:651=salary*1;M:-3351:0:1:CHF:-3351=food*1;S:-63396:-63396:0:USD:-63396=salary*1;S:-885296:-973826:0:EUR:-885296=rent*1;I:5:0:1:JPY:5=salary*1	0	1	JPY	1037222	2	JPY	-1037222	3	JPY	rent::973826:1;salary::63396:1;:JPY:-651:1	:JPY:5:1	1	3	4
+0	I:348960:0:1:CHF:348960=gift*1;N:-1:-1:0:USD:-1=travel*5+salary*4|0=gift*1;M:-25:-28:0:EUR:-25=gift*1;S:198:198:0:USD:198=travel*1;M:-3410:0:1:CHF:-3410=gift*1;S:-2014:-2014:0:USD:-672=travel*4+gift*5|-1342=gift*1	0	1	CHF	1816	1		-1816	2	CHF	gift::1715:1;travel::101:2	:CHF:348960:1	1	2	3
+0	N:-11900:-13090:0:EUR:-11900=travel*1;I:112905:0:1:JPY:112905=food*1;N:0:0:1:CHF:0=travel*1;M:-2:0:1:CHF:-2=food*1;S:-46:-51:0:EUR:-16=travel*1+salary*4|-30=travel*1	0	1	JPY	51	1		-51	2	JPY	travel::37:1;salary::14:1	:JPY:112905:1	1	1	2
+0	M:-1554:0:1:CHF:-1554=food*1;S:12446:12446:0:USD:12446=travel*1	0	0		-12446	0		12446	0		travel::-12446:1		0	1	1
+0	N:-6:0:1:CHF:-6=travel*1;I:50:50:0:USD:16=gift*3+rent*5|34=gift*1;N:-1343:0:1:CHF:-1343=rent*1	50	1		0	0		50	1			gift::40:1;rent::10:1	1	0	1
+0	M:-131:-131:0:USD:-131=travel*1;I:1296:1426:0:EUR:1296=food*1	1426	1		0	0		1426	1			food::1426:1	1	0	1
+0	I:1:1:0:USD:1=food*1;S:24:0:1:CHF:24=travel*1;I:196:196:0:USD:196=food*1	197	2		0	0	CHF	197	2	CHF	:CHF:-24:1	food::197:2	2	1	3
+0	S:-15:-17:0:EUR:-5=gift*4+gift*3|-10=food*1;I:235:235:0:USD:235=rent*1;S:-1400:0:1:CHF:-1400=gift*1;I:4100:4100:0:USD:4100=rent*1	4335	2		17	2	CHF	4318	4	CHF	food::11:1;gift::6:1;:CHF:1400:1	rent::4335:2	2	2	4
+0	I:198:198:0:USD:66=gift*3+rent*1|132=rent*1	198	1		0	0		198	1			rent::148:1;gift::50:1	1	0	1
+0	S:-19603:0:1:JPY:-19603=food*1;I:415519:457071:0:EUR:415519=travel*1;S:-1:0:1:JPY:-1=gift*1;I:24:0:1:CHF:24=travel*1	457071	2	CHF	0	2	JPY	457071	4	CHF,JPY	:JPY:19604:2	travel::457071:1;:CHF:24:1	2	2	4
+0	S:-8417:0:1:JPY:-8417=salary*1	0	0		0	1	JPY	0	1	JPY	:JPY:8417:1		0	1	1
+0	M:0:0:1:CHF:0=gift*1;I:14:0:1:CHF:14=rent*1;S:-75:-83:0:EUR:-25=gift*1+salary*5|-50=food*1;I:87:0:1:JPY:87=rent*1;S:-8932:0:1:CHF:-8932=gift*1;I:44400:44400:0:USD:14800=rent*2+salary*1|29600=gift*1	44400	3	CHF,JPY	83	2	CHF	44317	5	CHF,JPY	food::55:1;salary::23:1;gift::5:1;:CHF:8932:1	gift::29600:1;rent::9867:1;salary::4933:1;:CHF:14:1;:JPY:87:1	3	2	5
+0	S:-4671:0:1:JPY:-4671=gift*1	0	0		0	1	JPY	0	1	JPY	:JPY:4671:1		0	1	1
+0	M:-147:-147:0:USD:-147=travel*1;I:1567:1724:0:EUR:1567=food*1;S:-16556:0:1:JPY:-16556=salary*1;I:150328:0:1:CHF:150328=food*1;S:-1:-1:0:USD:-1=salary*1;I:1:0:1:JPY:1=food*1	1724	3	CHF,JPY	1	2	JPY	1723	5	CHF,JPY	salary::1:1;:JPY:16556:1	food::1724:1;:CHF:150328:1;:JPY:1:1	3	2	5
+0	N:-2579:0:1:CHF:-2579=gift*1;I:38047:41852:0:EUR:38047=rent*1;S:-1:0:1:CHF:-1=gift*1	41852	1		0	1	CHF	41852	2	CHF	:CHF:1:1	rent::41852:1	1	1	2
+0	S:-751:0:1:CHF:-751=gift*1;I:183676:183676:0:USD:183676=rent*1	183676	1		0	1	CHF	183676	2	CHF	:CHF:751:1	rent::183676:1	1	1	2
+0	I:38:42:0:EUR:38=travel*1	42	1		0	0		42	1			travel::42:1	1	0	1
+0	S:519:0:1:JPY:519=gift*1;I:147:162:0:EUR:147=travel*1;S:-109344:0:1:JPY:-109344=gift*1;I:406956:0:1:CHF:406956=rent*1	162	2	CHF	0	1	JPY	162	3	CHF,JPY	:JPY:108825:2	travel::162:1;:CHF:406956:1	2	2	4
+0	N:-52:0:1:JPY:-52=food*1	0	0		0	0		0	0				0	0	0
+0	M:-2363:-2363:0:USD:-788=salary*2+food*4|-1575=rent*1;S:-54216:0:1:CHF:-54216=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:54216:1		0	1	1
+0	N:-64845:-64845:0:USD:-64845=rent*1;I:0:0:1:CHF:0=salary*1;N:-6:-7:0:EUR:-6=food*1	0	0		0	0		0	0				0	0	0
+0	I:68275:68275:0:USD:22758=food*5+food*4|45517=rent*1;N:0:0:1:CHF:0=salary*1	68275	1		0	0		68275	1			rent::45517:1;food::22758:1	1	0	1
+0	S:120:120:0:USD:120=gift*1;M:-2308:0:1:JPY:-2308=rent*1;S:-17296:-19026:0:EUR:-17296=gift*1;M:-85533:0:1:JPY:-85533=rent*1;S:-1:0:1:CHF:-1=salary*1	0	0		18906	2	CHF	-18906	2	CHF	gift::18906:2;:CHF:1:1		0	3	3
+0	I:0:0:1:JPY:0=gift*1;N:-133:-146:0:EUR:-133=travel*1;I:1298:1298:0:USD:1298=gift*1;N:-16286:0:1:CHF:-16286=travel*1;I:2603:2863:0:EUR:2603=gift*1;N:0:0:1:JPY:0=rent*1	4161	2		0	0		4161	2			gift::4161:2	2	0	2
+0	I:9418:0:1:CHF:9418=rent*1;S:-126807:-126807:0:USD:-42269=salary*2+travel*2|-84538=food*1;I:555491:0:1:CHF:555491=food*1;S:1:1:0:EUR:1=salary*1;N:-60:0:1:CHF:-60=rent*1	0	2	CHF	126806	1		-126806	3	CHF	food::84538:1;salary::21134:2;travel::21134:1	:CHF:564909:2	2	2	4
+0	M:-60571:-66628:0:EUR:-60571=food*1;S:1:0:1:JPY:1=travel*1;M:-20:0:1:CHF:-20=gift*1;I:65:0:1:CHF:65=travel*1	0	1	CHF	0	0	JPY	0	1	CHF,JPY	:JPY:-1:1	:CHF:65:1	1	1	2
+0	N:-3:-3:0:USD:-3=gift*1;I:31:0:1:JPY:31=travel*1;N:-236:-260:0:EUR:-236=gift*1	0	1	JPY	0	0		0	1	JPY		:JPY:31:1	1	0	1
+0	S:-154061:0:1:CHF:-154061=food*1;I:2:2:0:EUR:0=salary*5+rent*4|2=gift*1	2	1		0	1	CHF	2	2	CHF	:CHF:154061:1	gift::2:1;rent::0:1;salary::0:1	1	1	2
+0	S:1:1:0:USD:1=gift*1	0	0		-1	0		1	0		gift::-1:1		0	1	1
+0	S:-4:-4:0:EUR:-4=rent*1;I:17:0:1:JPY:17=salary*1;S:29:0:1:CHF:29=rent*1;I:1706:1706:0:USD:1706=salary*1;S:-28982:0:1:JPY:-28982=food*1;I:326595:359255:0:EUR:326595=salary*1	360961	3	JPY	4	2	CHF,JPY	360957	5	CHF,JPY	rent::4:1;:CHF:-29:1;:JPY:28982:1	salary::360961:2;:JPY:17:1	3	3	6
+0	S:-426873:-426873:0:USD:-426873=travel*1	0	0		426873	1		-426873	1		travel::426873:1		0	1	1
+0	S:125851:0:1:JPY:125851=gift*1;I:30248:33273:0:EUR:30248=travel*1;S:-4:-4:0:USD:-4=gift*1;I:1:0:1:CHF:1=rent*1;S:-461:-507:0:EUR:-461=gift*1;N:-90:-99:0:EUR:-90=travel*1	33273	2	CHF	511	2	JPY	32762	4	CHF,JPY	gift::511:2;:JPY:-125851:1	travel::33273:1;:CHF:1:1	2	3	5
+0	N:-14804:-14804:0:USD:-4935=rent*1+rent*5|-9869=rent*1	0	0		0	0		0	0				0	0	0
+0	S:-369:0:1:JPY:-369=travel*1;I:7166:0:1:CHF:7166=gift*1;S:-222858:-222858:0:USD:-74286=travel*4+travel*1|-148572=gift*1;I:0:0:1:CHF:0=gift*1;I:3:0:1:JPY:3=travel*1;N:-48:0:1:CHF:-48=gift*1	0	2	CHF,JPY	222858	2	JPY	-222858	4	CHF,JPY	gift::148572:1;travel::74286:1;:JPY:369:1	:CHF:7166:1;:JPY:3:1	2	2	4
+0	N:-415:0:1:CHF:-415=salary*1	0	0		0	0		0	0				0	0	0
+0	M:-4232:0:1:JPY:-4232=salary*1;I:56085:56085:0:USD:56085=rent*1	56085	1		0	0		56085	1			rent::56085:1	1	0	1
+0	I:1:0:1:CHF:1=travel*1;S:-6:-7:0:EUR:-6=gift*1;N:-226:-249:0:EUR:-226=travel*1	0	1	CHF	7	1		-7	2	CHF	gift::7:1	:CHF:1:1	1	1	2
+0	I:935:1029:0:EUR:311=salary*4+rent*1|624=rent*1;S:-7731:0:1:CHF:-7731=rent*1;M:-51391:-51391:0:USD:-51391=salary*1;S:-4:0:1:CHF:-4=food*1	1029	1		0	2	CHF	1029	3	CHF	:CHF:7735:2	rent::755:1;salary::274:1	1	2	3
+0	N:-198072:-217879:0:EUR:-66024=gift*3+food*1|-132048=rent*1;I:0:0:1:JPY:0=rent*1;N:-17:0:1:CHF:-17=gift*1;I:349:349:0:USD:349=rent*1;N:-4074:0:1:CHF:-4074=salary*1	349	1		0	0		349	1			rent::349:1	1	0	1
+0	S:-110071:0:1:JPY:-110071=travel*1;N:0:0:0:USD:0=food*1	0	0		0	1	JPY	0	1	JPY	:JPY:110071:1		0	1	1
+0	S:-3:0:1:CHF:-3=food*1	0	0		0	1	CHF	0	1	CHF	:CHF:3:1		0	1	1
+0	M:0:0:0:USD:0=gift*1;S:-21:0:1:CHF:-21=rent*1;M:-193:-212:0:EUR:-193=gift*1;S:-333:0:1:JPY:-333=rent*1;M:-13274:-14601:0:EUR:-4425=gift*4+travel*1|-8849=salary*1;S:-245350:-245350:0:USD:-245350=rent*1	0	0		245350	3	CHF,JPY	-245350	3	CHF,JPY	rent::245350:1;:CHF:21:1;:JPY:333:1		0	3	3
+0	I:112760:0:1:JPY:112760=rent*1;S:410372:451409:0:EUR:410372=salary*1;N:-1:0:1:CHF:-1=rent*1	0	1	JPY	-451409	0		451409	1	JPY	salary::-451409:1	:JPY:112760:1	1	1	2
+0	M:-396:-436:0:EUR:-396=food*1;S:-537:0:1:JPY:-537=salary*1;M:-52389:-57628:0:EUR:-17463=food*3+rent*4|-34926=food*1;S:22322:22322:0:USD:22322=travel*1	0	0		-22322	1	JPY	22322	1	JPY	travel::-22322:1;:JPY:537:1		0	2	2
+0	N:-5239:0:1:JPY:-5239=salary*1;M:-73475:-73475:0:USD:-73475=rent*1;S:1:0:1:CHF:1=salary*1	0	0		0	0	CHF	0	0	CHF	:CHF:-1:1		0	1	1
+0	M:-1978:-1978:0:USD:-660=gift*3+food*2|-1318=food*1;I:12870:12870:0:USD:12870=travel*1	12870	1		0	0		12870	1			travel::12870:1	1	0	1
+0	S:-26067:-28674:0:EUR:-8689=salary*1+salary*2|-17378=food*1	0	0		28674	1		-28674	1		food::19116:1;salary::9558:1		0	1	1
+0	I:44:0:1:JPY:44=travel*1;N:-1464:0:1:CHF:-1464=gift*1;I:10308:10308:0:USD:10308=travel*1;N:-176849:0:1:JPY:-176849=gift*1;M:0:0:1:JPY:0=travel*1;S:234:0:1:CHF:234=gift*1	10308	2	JPY	0	0	CHF	10308	2	CHF,JPY	:CHF:-234:1	travel::10308:1;:JPY:44:1	2	1	3
+0	I:7:8:0:EUR:2=salary*3+travel*1|5=rent*1;S:-36:0:1:JPY:-36=rent*1;I:816:0:1:CHF:816=salary*1;S:-103869:-103869:0:USD:-34623=rent*4+travel*2|-69246=food*1;I:0:0:1:JPY:0=salary*1	8	2	CHF	103869	2	JPY	-103861	4	CHF,JPY	food::69246:1;rent::23082:1;travel::11541:1;:JPY:36:1	rent::6:1;salary::2:1;travel::0:1;:CHF:816:1	2	2	4
+0	I:7776:0:1:JPY:7776=gift*1;N:-207084:-227792:0:EUR:-207084=travel*1;I:1:0:1:JPY:1=gift*1;N:-5:0:1:CHF:-5=rent*1	0	2	JPY	0	0		0	2	JPY		:JPY:7777:2	2	0	2
+0	N:-254:-279:0:EUR:-85=rent*1+gift*1|-169=rent*1;I:2955:2955:0:USD:2955=gift*1;S:-34327:-34327:0:USD:-34327=travel*1;M:0:0:1:JPY:0=gift*1;S:-16:-18:0:EUR:-6=rent*4+food*2|-10=travel*1	2955	1		34345	2		-31390	3		travel::34338:2;rent::5:1;food::2:1	gift::2955:1	1	2	3
+0	I:130297:0:1:CHF:130297=travel*1;N:0:0:0:USD:0=gift*1	0	1	CHF	0	0		0	1	CHF		:CHF:130297:1	1	0	1
+0	N:-165785:0:1:JPY:-165785=food*1;I:1:0:1:CHF:1=travel*1;N:-18:-18:0:USD:-18=gift*1;I:62:0:1:JPY:62=travel*1;S:-459:0:1:JPY:-459=food*1	0	2	CHF,JPY	0	1	JPY	0	3	CHF,JPY	:JPY:459:1	:CHF:1:1;:JPY:62:1	2	1	3
+0	S:94:0:1:JPY:94=rent*1;N:-2283:0:1:JPY:-2283=gift*1	0	0		0	0	JPY	0	0	JPY	:JPY:-94:1		0	1	1
+0	I:2156:2372:0:EUR:718=rent*4+gift*2|1438=travel*1	2372	1		0	0		2372	1			travel::1582:1;rent::527:1;gift::263:1	1	0	1
+0	S:-11097:-11097:0:USD:-11097=salary*1;I:243174:0:1:CHF:243174=food*1;S:2:2:0:EUR:0=salary*4+rent*3|2=food*1;N:-254:0:1:CHF:-254=rent*1	0	1	CHF	11095	1		-11095	2	CHF	salary::11097:2;rent::0:1;food::-2:1	:CHF:243174:1	1	2	3
+0	I:29840:0:1:CHF:29840=food*1	0	1	CHF	0	0		0	1	CHF		:CHF:29840:1	1	0	1
+0	I:185:185:0:USD:185=gift*1;N:-1861:0:1:CHF:-1861=rent*1;I:29138:32052:0:EUR:9712=salary*1+travel*5|19426=food*1;N:-392286:0:1:JPY:-392286=rent*1	32237	2		0	0		32237	2			food::21369:1;travel::8902:1;salary::1781:1;gift::185:1	2	0	2
+0	N:-416209:0:1:CHF:-416209=food*1;I:2:2:0:USD:0=travel*1+rent*1|2=gift*1;N:-234:0:1:JPY:-234=food*1;I:6519:7171:0:EUR:6519=travel*1;N:-33795:-33795:0:USD:-11265=food*2+rent*3|-22530=salary*1	7173	2		0	0		7173	2			travel::7171:2;gift::2:1;rent::0:1	2	0	2
+0	M:-127727:0:1:JPY:-127727=travel*1;S:-1:0:1:CHF:-1=gift*1	0	0		0	1	CHF	0	1	CHF	:CHF:1:1		0	1	1
+0	I:464:510:0:EUR:464=gift*1;S:1117:0:1:JPY:1117=rent*1;I:102121:0:1:CHF:102121=salary*1	510	2	CHF	0	0	JPY	510	2	CHF,JPY	:JPY:-1117:1	gift::510:1;:CHF:102121:1	2	1	3
+0	S:-5811:0:1:CHF:-5811=salary*1;I:74048:74048:0:USD:24682=food*5+travel*1|49366=food*1;I:0:0:0:EUR:0=salary*1;N:-1:-1:0:USD:-1=rent*1	74048	1		0	1	CHF	74048	2	CHF	:CHF:5811:1	food::69934:1;travel::4114:1	1	1	2
+0	I:34:37:0:EUR:34=food*1	37	1		0	0		37	1			food::37:1	1	0	1
+0	M:-830112:-913123:0:EUR:-830112=salary*1;S:-1:-1:0:USD:-1=food*1;M:-953:0:1:CHF:-953=salary*1;S:-2629:-2629:0:USD:-2629=food*1	0	0		2630	2		-2630	2		food::2630:2		0	2	2
+0	I:46:0:1:CHF:46=food*1;S:-1018:-1120:0:EUR:-1018=salary*1;I:3719:0:1:JPY:3719=food*1	0	2	CHF,JPY	1120	1		-1120	3	CHF,JPY	salary::1120:1	:CHF:46:1;:JPY:3719:1	2	1	3
+0	S:21970:21970:0:USD:21970=gift*1;I:1:0:1:CHF:1=rent*1;S:-11:-12:0:EUR:-11=gift*1;N:-120:-132:0:EUR:-120=travel*1	0	1	CHF	-21958	1		21958	2	CHF	gift::-21958:2	:CHF:1:1	1	2	3
+0	I:1:1:0:EUR:1=food*1	1	1		0	0		1	1			food::1:1	1	0	1
+0	S:-2:0:1:JPY:-2=travel*1;N:-27:-27:0:USD:-9=food*4+travel*4|-18=travel*1;I:167:0:1:JPY:167=travel*1;N:-3892:-4281:0:EUR:-3892=food*1	0	1	JPY	0	1	JPY	0	2	JPY	:JPY:2:1	:JPY:167:1	1	1	2
+0	S:-347837:-347837:0:USD:-115946=food*4+salary*5|-231891=travel*1	0	0		347837	1		-347837	1		travel::231891:1;salary::64414:1;food::51532:1		0	1	1
+0	S:-119770:-131747:0:EUR:-39924=rent*3+salary*1|-79846=salary*1;I:0:0:0:USD:0=gift*1;S:-3:0:1:CHF:-3=rent*1;N:-127:0:1:JPY:-127=gift*1;I:524:576:0:EUR:174=rent*1+gift*2|350=salary*1;N:-2200:-2200:0:USD:-2200=gift*1	576	1		131747	2	CHF	-131171	3	CHF	salary::98810:1;rent::32937:1;:CHF:3:1	salary::385:1;gift::127:1;rent::64:1	1	2	3
+0	S:-4:0:1:CHF:-4=rent*1	0	0		0	1	CHF	0	1	CHF	:CHF:4:1		0	1	1
+0	S:-26911:0:1:JPY:-26911=salary*1;I:0:0:1:CHF:0=food*1;S:-1:-1:0:USD:-1=travel*3+gift*3|0=food*1;N:-5:-6:0:EUR:-5=food*1;I:849:0:1:JPY:849=salary*1;N:-7645:0:1:CHF:-7645=food*1	0	1	JPY	1	2	JPY	-1	3	JPY	travel::1:1;food::0:1;gift::0:1;:JPY:26911:1	:JPY:849:1	1	2	3
+0	I:593:652:0:EUR:593=food*1	652	1		0	0		652	1			food::652:1	1	0	1
+0	M:-5:-5:0:USD:-5=travel*1;S:-90:0:1:CHF:-90=gift*1;M:-998:-1098:0:EUR:-998=rent*1;S:-7795:0:1:JPY:-7795=gift*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:90:1;:JPY:7795:1		0	2	2
+0	I:3:0:1:JPY:3=salary*1;S:-43:-47:0:EUR:-43=rent*1;I:504:504:0:USD:504=salary*1	504	2	JPY	47	1		457	3	JPY	rent::47:1	salary::504:1;:JPY:3:1	2	1	3
+0	M:-54:-54:0:USD:-54=travel*1;S:-899:0:1:CHF:-899=food*1;M:-527:-580:0:EUR:-527=travel*1;S:-52380:0:1:JPY:-52380=gift*1	0	0		0	2	CHF,JPY	0	2	CHF,JPY	:CHF:899:1;:JPY:52380:1		0	2	2
+0	I:126:0:1:CHF:126=rent*1;S:-139:-153:0:EUR:-47=salary*1+gift*1|-92=food*1;N:-4887:-5376:0:EUR:-1629=rent*4+food*5|-3258=rent*1	0	1	CHF	153	1		-153	2	CHF	food::101:1;gift::26:1;salary::26:1	:CHF:126:1	1	1	2
+0	I:7409:0:1:JPY:7409=food*1;N:-370557:0:1:CHF:-370557=travel*1;I:0:0:0:USD:0=food*1;N:-6:0:1:CHF:-6=travel*1	0	1	JPY	0	0		0	1	JPY		:JPY:7409:1	1	0	1
+0	S:2404:2644:0:EUR:2404=gift*1;M:-1009:-1009:0:USD:-1009=rent*1;S:-134781:0:1:CHF:-134781=gift*1;M:0:0:0:EUR:0=rent*1;S:-6:0:1:JPY:-6=salary*1	0	0		-2644	2	CHF,JPY	2644	2	CHF,JPY	gift::-2644:1;:CHF:134781:1;:JPY:6:1		0	3	3
+0	M:-760:0:1:JPY:-760=salary*1;S:-11652:-12817:0:EUR:-11652=food*1;S:-1:0:1:CHF:-1=salary*1;I:13:13:0:USD:4=rent*3+rent*4|9=food*1;S:-42:0:1:JPY:-42=salary*1;I:950:1045:0:EUR:950=food*1	1058	2		12817	3	CHF,JPY	-11759	5	CHF,JPY	food::12817:1;:CHF:1:1;:JPY:42:1	food::1054:2;rent::4:1	2	3	5
 1		100	-
 1	a::2:1;b::1:1;:CHF:9:1	100	67,33,0
 1	a::1:1;b::1:1;c::1:1	100	34,33,33

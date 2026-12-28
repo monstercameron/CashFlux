@@ -53,7 +53,7 @@ func refFlow(b *Book, p Period) (Flow, error) {
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
 	}
-	out.Kept.Count = out.In.Count + out.Out.Count
+	out.Kept.Count, out.Kept.Entries = out.In.Count+out.Out.Count, out.In.Entries+out.Out.Entries
 	out.Kept.NoRate = union(out.In.NoRate, out.Out.NoRate)
 	return out, nil
 }

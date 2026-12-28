@@ -118,7 +118,7 @@ type Row struct {
 	// for it. Amount is in that currency then, and Key is empty.
 	NoRate string
 	Amount money.Money
-	// Count is the number of transactions in the row.
+	// Count is the number of transactions in the row, money back too.
 	Count int
 }
 

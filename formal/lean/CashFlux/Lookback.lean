@@ -112,11 +112,13 @@ structure FlowEntry where
   currency : String
   deriving DecidableEq, Repr
 
-/-- Total in the household currency with missing-rate currencies and transaction count. -/
+/-- Total in the household currency with missing-rate currencies, how often money came in or was paid,
+and the number of transactions, money back too. -/
 structure Sum where
   amount : Int
   noRate : List String
   count : Nat
+  entries : Nat
   deriving DecidableEq, Repr
 
 /-- Cash flow over a period: money in, money out, and money kept. -/
@@ -129,6 +131,10 @@ structure FlowResult where
 /-- Whether an entry participates in a side (non-zero own or converted value). -/
 def activeEntry (own value : Int) : Bool := !(own == 0 && value == 0)
 
+/-- Whether an entry counts as money that came in or was paid. Money back is spent money with a positive
+own amount, and no payment. Mirrors `Sum.add` in `book.go`. -/
+def happened (e : FlowEntry) : Nat := if e.kind == .spent && 0 ≤ e.own then 0 else 1
+
 /-- Accumulates `inSum` and `outSum` in one pass over entries. -/
 def flowAccum : Sum → Sum → List FlowEntry → Sum × Sum
   | inS, outS, [] => (inS, outS)
@@ -140,24 +146,24 @@ def flowAccum : Sum → Sum → List FlowEntry → Sum × Sum
       | .income =>
         let inS' :=
           if e.noRate then
-            { inS with count := inS.count + 1, noRate := insertSorted e.currency inS.noRate }
+            { inS with count := inS.count + happened e, entries := inS.entries + 1, noRate := insertSorted e.currency inS.noRate }
           else
-            { inS with count := inS.count + 1, amount := inS.amount + onSide e.kind e.value }
+            { inS with count := inS.count + happened e, entries := inS.entries + 1, amount := inS.amount + onSide e.kind e.value }
         flowAccum inS' outS rest
       | .spent =>
         let outS' :=
           if e.noRate then
-            { outS with count := outS.count + 1, noRate := insertSorted e.currency outS.noRate }
+            { outS with count := outS.count + happened e, entries := outS.entries + 1, noRate := insertSorted e.currency outS.noRate }
           else
-            { outS with count := outS.count + 1, amount := outS.amount + onSide e.kind e.value }
+            { outS with count := outS.count + happened e, entries := outS.entries + 1, amount := outS.amount + onSide e.kind e.value }
         flowAccum inS outS' rest
       | _ => flowAccum inS outS rest
 
 /-- Cash flow over a list of counted entries. Mirrors `Book.Flow` in `book.go`. -/
 def flow (entries : List FlowEntry) : FlowResult :=
-  let (inS, outS) := flowAccum ⟨0, [], 0⟩ ⟨0, [], 0⟩ entries
+  let (inS, outS) := flowAccum ⟨0, [], 0, 0⟩ ⟨0, [], 0, 0⟩ entries
   let keptS : Sum :=
-    ⟨inS.amount - outS.amount, unionSorted inS.noRate outS.noRate, inS.count + outS.count⟩
+    ⟨inS.amount - outS.amount, unionSorted inS.noRate outS.noRate, inS.count + outS.count, inS.entries + outS.entries⟩
   ⟨inS, outS, keptS⟩
 
 /-- **Flow reconciliation**: kept plus spent equals income, and kept count is income plus spent
@@ -165,7 +171,8 @@ counts, to the last unit. -/
 theorem flow_kept_reconciles (entries : List FlowEntry) :
     let f := flow entries
     f.keptSum.amount + f.outSum.amount = f.inSum.amount ∧
-    f.keptSum.count = f.inSum.count + f.outSum.count := by
+    f.keptSum.count = f.inSum.count + f.outSum.count ∧
+    f.keptSum.entries = f.inSum.entries + f.outSum.entries := by
   unfold flow
   dsimp only
   omega
@@ -211,7 +218,7 @@ theorem flow_side_amounts (entries : List FlowEntry) :
     (flow entries).outSum.amount =
       ((entries.filter fun e => activeEntry e.own e.value && e.kind == .spent && !e.noRate).map
         fun e => onSide e.kind e.value).sum := by
-  have h := flowAccum_side_amounts ⟨0, [], 0⟩ ⟨0, [], 0⟩ entries
+  have h := flowAccum_side_amounts ⟨0, [], 0, 0⟩ ⟨0, [], 0, 0⟩ entries
   simp only [flow, Int.zero_add] at h ⊢
   exact h
 
@@ -299,7 +306,7 @@ theorem flow_noRate_mem (entries : List FlowEntry) (c : String) :
       ∃ e ∈ entries, activeEntry e.own e.value = true ∧ e.kind = .income ∧ e.noRate = true ∧ e.currency = c) ∧
     (c ∈ (flow entries).outSum.noRate ↔
       ∃ e ∈ entries, activeEntry e.own e.value = true ∧ e.kind = .spent ∧ e.noRate = true ∧ e.currency = c) := by
-  have h := flowAccum_noRate_mem ⟨0, [], 0⟩ ⟨0, [], 0⟩ entries c
+  have h := flowAccum_noRate_mem ⟨0, [], 0, 0⟩ ⟨0, [], 0, 0⟩ entries c
   simp only [flow, List.not_mem_nil, false_or] at h ⊢
   exact h
 
@@ -356,6 +363,42 @@ theorem flow_out_nonneg_without_moneyBack (entries : List FlowEntry)
   have := hout e heMem hcond.1.2 hcond.2
   simp only [onSide, hcond.1.2, beq_self_eq_true, ↓reduceIte]
   omega
+
+private theorem flowAccum_counts (inS outS : Sum) (entries : List FlowEntry) :
+    (flowAccum inS outS entries).1.count = inS.count + (entries.filter fun e =>
+      activeEntry e.own e.value && e.kind == .income).length ∧
+    (flowAccum inS outS entries).2.count = outS.count + (entries.filter fun e =>
+      activeEntry e.own e.value && e.kind == .spent && decide (e.own < 0)).length := by
+  induction entries generalizing inS outS with
+  | nil => simp [flowAccum]
+  | cons e rest ih =>
+    unfold flowAccum
+    by_cases hact : activeEntry e.own e.value = true
+    · simp only [hact, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases hk : e.kind <;> cases hr : e.noRate
+      all_goals
+        obtain ⟨h1, h2⟩ := ih _ _
+        simp only [↓reduceIte, Bool.false_eq_true]
+        rw [h1, h2]
+        by_cases hown : e.own < 0
+        · have hneg : ¬ 0 ≤ e.own := by omega
+          constructor <;> simp [hact, hk, happened, hown, hneg] <;> omega
+        · have hpos : 0 ≤ e.own := by omega
+          constructor <;> simp [hact, hk, happened, hown, hpos] <;> omega
+    · have hactF : activeEntry e.own e.value = false := Bool.eq_false_iff.mpr hact
+      simp only [hactF, Bool.not_false, ↓reduceIte, Bool.false_and, List.filter_cons]
+      exact ih inS outS
+
+/-- **Money back is no payment**: what came in is counted once for each income, and what was spent once
+for each entry with money that left. -/
+theorem flow_counts (entries : List FlowEntry) :
+    (flow entries).inSum.count = (entries.filter fun e =>
+      activeEntry e.own e.value && e.kind == .income).length ∧
+    (flow entries).outSum.count = (entries.filter fun e =>
+      activeEntry e.own e.value && e.kind == .spent && decide (e.own < 0)).length := by
+  have h := flowAccum_counts ⟨0, [], 0, 0⟩ ⟨0, [], 0, 0⟩ entries
+  simp only [flow, Nat.zero_add] at h ⊢
+  exact h
 
 /-- **Unlinked money back lowers spending and never adds to income**: prepending a rated positive
 `.spent` entry leaves `in.amount` unchanged, lowers `out.amount` by `e.value`, and raises

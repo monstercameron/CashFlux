@@ -26,7 +26,7 @@ func (f *facts) month() (*Month, error) {
 		return nil, err
 	}
 	// As on Reports, a month that the records do not have from its first day on is no measure.
-	if began, ok := f.began(); !ok || began.After(out.Before) || before.IncomeCount+before.SpendingCount == 0 ||
+	if began, ok := f.began(); !ok || began.After(out.Before) || before.Quiet ||
 		!before.Spending.Complete() || !flow.Spending.Complete() {
 		return out, nil
 	}
@@ -70,7 +70,7 @@ func (f *facts) lastMonths() (*CashFlow, error) {
 	}
 	out := &CashFlow{Months: months, Difference: money.Zero(f.rates.Base)}
 	last := months[len(months)-1]
-	if last.IncomeCount+last.SpendingCount == 0 || !last.Net.Complete() {
+	if last.Quiet || !last.Net.Complete() {
 		return out, nil
 	}
 	out.Compared, out.Difference, err = compare(last.Spending.Amount, last.Income.Amount)

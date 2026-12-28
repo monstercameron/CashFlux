@@ -25,7 +25,7 @@ func referenceFlow(b *Book, p Period) (Flow, error) {
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, err
 	}
-	out.Kept.Count = out.In.Count + out.Out.Count
+	out.Kept.Count, out.Kept.Entries = out.In.Count+out.Out.Count, out.In.Entries+out.Out.Entries
 	out.Kept.NoRate = union(out.In.NoRate, out.Out.NoRate)
 	return out, nil
 }
@@ -63,9 +63,9 @@ func TestFlowSinglePassMatchesReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("referenceFlow: %v", err)
 	}
-	if got.In.Amount != want.In.Amount || got.In.Count != want.In.Count || !slices.Equal(got.In.NoRate, want.In.NoRate) ||
-		got.Out.Amount != want.Out.Amount || got.Out.Count != want.Out.Count || !slices.Equal(got.Out.NoRate, want.Out.NoRate) ||
-		got.Kept.Amount != want.Kept.Amount || got.Kept.Count != want.Kept.Count || !slices.Equal(got.Kept.NoRate, want.Kept.NoRate) {
+	if got.In.Amount != want.In.Amount || got.In.Count != want.In.Count || got.In.Entries != want.In.Entries || !slices.Equal(got.In.NoRate, want.In.NoRate) ||
+		got.Out.Amount != want.Out.Amount || got.Out.Count != want.Out.Count || got.Out.Entries != want.Out.Entries || !slices.Equal(got.Out.NoRate, want.Out.NoRate) ||
+		got.Kept.Amount != want.Kept.Amount || got.Kept.Count != want.Kept.Count || got.Kept.Entries != want.Kept.Entries || !slices.Equal(got.Kept.NoRate, want.Kept.NoRate) {
 		t.Fatalf("Flow mismatch:\n got %+v\nwant %+v", got, want)
 	}
 	_ = counted.Income

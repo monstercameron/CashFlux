@@ -40,7 +40,7 @@ private def fmtOptChange : Option Change → String
 
 /-- Kind 0: Flow and Rows (Out and In) over entries with multiple currencies, missing rates,
 splits, transfers, and excluded transactions.
-Format: 0 \t entries \t inAmt \t inCnt \t inNR \t outAmt \t outCnt \t outNR \t keptAmt \t keptCnt \t keptNR \t outRows \t inRows
+Format: 0 \t entries \t inAmt \t inCnt \t inNR \t outAmt \t outCnt \t outNR \t keptAmt \t keptCnt \t keptNR \t outRows \t inRows \t inEntries \t outEntries \t keptEntries
 Each entry is: kind:own:value:noRate(0/1):curr:line1|line2
 where each line is: ownLine=k1*w1+k2*w2 (with EUR converted at 11/10 via running difference). -/
 private def fmtSplitEntry (e : SplitEntry) (ownLines : List Int) : String :=
@@ -55,7 +55,7 @@ private def flowRowVector (items : List (SplitEntry × List Int)) : String :=
   let rOut := rows .out entries
   let rIn := rows .inc entries
   let eStr := fmtList (items.map fun (e, ownLs) => fmtSplitEntry e ownLs)
-  s!"0\t{eStr}\t{f.inSum.amount}\t{f.inSum.count}\t{",".intercalate f.inSum.noRate}\t{f.outSum.amount}\t{f.outSum.count}\t{",".intercalate f.outSum.noRate}\t{f.keptSum.amount}\t{f.keptSum.count}\t{",".intercalate f.keptSum.noRate}\t{fmtRows rOut}\t{fmtRows rIn}"
+  s!"0\t{eStr}\t{f.inSum.amount}\t{f.inSum.count}\t{",".intercalate f.inSum.noRate}\t{f.outSum.amount}\t{f.outSum.count}\t{",".intercalate f.outSum.noRate}\t{f.keptSum.amount}\t{f.keptSum.count}\t{",".intercalate f.keptSum.noRate}\t{fmtRows rOut}\t{fmtRows rIn}\t{f.inSum.entries}\t{f.outSum.entries}\t{f.keptSum.entries}"
 
 private def flowRowsVectors : List String :=
   let keys := #["food", "rent", "travel", "salary", "gift"]

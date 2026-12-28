@@ -47,7 +47,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 }
 
 // quiet reports that nothing came in or went out.
-func quiet(flow dashboard.Flow) bool { return flow.IncomeCount+flow.SpendingCount == 0 }
+func quiet(flow dashboard.Flow) bool { return flow.Quiet }
 
 func sayMonth(m dashboard.Month, member string) *design.Sentence {
 	key := map[dashboard.Comparison]string{

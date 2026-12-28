@@ -362,8 +362,19 @@ type Sum struct {
 	// NoRate lists the currencies, sorted, whose amounts are not in the total because there is no
 	// exchange rate for them.
 	NoRate []string
-	// Count is the number of transactions, those without an exchange rate included.
+	// Count is how often money came in or was paid, those without an exchange rate included. Money back
+	// makes spending smaller, but it is no payment.
 	Count int
+	// Entries is the number of transactions in the total, money back too. Nothing happened when it is 0.
+	Entries int
+}
+
+// add counts an entry.
+func (s *Sum) add(entry counted.Entry) {
+	s.Entries++
+	if entry.Kind != counted.Spent || entry.IsPayment() {
+		s.Count++
+	}
 }
 
 // Flow is what came in and went out in a period.
@@ -395,7 +406,7 @@ func (b *Book) Flow(p Period) (Flow, error) {
 		default:
 			continue
 		}
-		sum.Count++
+		sum.add(entry.Entry)
 		if entry.NoRate {
 			if *without == nil {
 				*without = map[string]bool{}
@@ -421,15 +432,16 @@ func (b *Book) Flow(p Period) (Flow, error) {
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
 	}
-	out.Kept.Count = out.In.Count + out.Out.Count
+	out.Kept.Count, out.Kept.Entries = out.In.Count+out.Out.Count, out.In.Entries+out.Out.Entries
 	out.Kept.NoRate = union(out.In.NoRate, out.Out.NoRate)
 	return out, nil
 }
 
 func (b *Book) sum(entries []counted.Entry) (Sum, error) {
-	out := Sum{Amount: money.Zero(b.base), Count: len(entries)}
+	out := Sum{Amount: money.Zero(b.base)}
 	without := map[string]bool{}
 	for _, entry := range entries {
+		out.add(entry)
 		if entry.NoRate {
 			without[entry.Own.Currency] = true
 			continue

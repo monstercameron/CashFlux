@@ -158,8 +158,8 @@ func parseChangeStr(t *testing.T, s string) Change {
 
 func checkFlowAndRowsVector(t *testing.T, lineNo int, fields []string) {
 	t.Helper()
-	if len(fields) != 13 {
-		t.Fatalf("line %d: kind 0 has %d fields, want 13", lineNo, len(fields))
+	if len(fields) != 16 {
+		t.Fatalf("line %d: kind 0 has %d fields, want 16", lineNo, len(fields))
 	}
 	var txns []domain.Transaction
 	partLookup := map[string][]Part{}
@@ -220,9 +220,9 @@ func checkFlowAndRowsVector(t *testing.T, lineNo int, fields []string) {
 	if err != nil {
 		t.Fatalf("line %d: Flow: %v", lineNo, err)
 	}
-	wantIn := Sum{Amount: usd(parseI64(t, fields[2])), Count: parseInt(t, fields[3]), NoRate: parseCSVStrings(fields[4])}
-	wantOut := Sum{Amount: usd(parseI64(t, fields[5])), Count: parseInt(t, fields[6]), NoRate: parseCSVStrings(fields[7])}
-	wantKept := Sum{Amount: usd(parseI64(t, fields[8])), Count: parseInt(t, fields[9]), NoRate: parseCSVStrings(fields[10])}
+	wantIn := Sum{Amount: usd(parseI64(t, fields[2])), Count: parseInt(t, fields[3]), NoRate: parseCSVStrings(fields[4]), Entries: parseInt(t, fields[13])}
+	wantOut := Sum{Amount: usd(parseI64(t, fields[5])), Count: parseInt(t, fields[6]), NoRate: parseCSVStrings(fields[7]), Entries: parseInt(t, fields[14])}
+	wantKept := Sum{Amount: usd(parseI64(t, fields[8])), Count: parseInt(t, fields[9]), NoRate: parseCSVStrings(fields[10]), Entries: parseInt(t, fields[15])}
 	if !equalSum(gotFlow.In, wantIn) || !equalSum(gotFlow.Out, wantOut) || !equalSum(gotFlow.Kept, wantKept) {
 		t.Fatalf("line %d: Flow = %+v, want In=%+v Out=%+v Kept=%+v", lineNo, gotFlow, wantIn, wantOut, wantKept)
 	}
@@ -262,7 +262,7 @@ func parsePartsSpec(t *testing.T, s string) []Part {
 }
 
 func equalSum(a, b Sum) bool {
-	return a.Amount == b.Amount && a.Count == b.Count && slices.Equal(a.NoRate, b.NoRate)
+	return a.Amount == b.Amount && a.Count == b.Count && a.Entries == b.Entries && slices.Equal(a.NoRate, b.NoRate)
 }
 
 func checkSharesVector(t *testing.T, lineNo int, fields []string) {

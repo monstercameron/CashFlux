@@ -214,7 +214,7 @@ func (b *books) recorded(from time.Time) bool {
 func (b *books) spentOn(categoryID string, days lookback.Period) (kernel.Total, int, error) {
 	if categoryID == "" {
 		flow, err := b.spent.Flow(days)
-		return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Count, err
+		return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Entries, err
 	}
 	inside := categorytree.Descendants(b.categories, categoryID)
 	inside[categoryID] = true
@@ -231,7 +231,7 @@ func (b *books) spentOn(categoryID string, days lookback.Period) (kernel.Total, 
 		return kernel.Total{}, 0, err
 	}
 	flow, err := asked.Flow(days)
-	return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Count, err
+	return kernel.Total{Amount: flow.Out.Amount, Missing: flow.Out.NoRate}, flow.Out.Entries, err
 }
 
 func inCategories(ids map[string]bool) func(domain.Transaction, counted.Line) bool {
