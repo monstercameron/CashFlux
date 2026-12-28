@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- An import says what it could not read, such as a sheet without payments or a scanned page.
 - A bill says which loan or card it pays ("Pays off"). A loan's bill with another amount than the minimum lowers the loan everywhere, and is counted once.
 - Proofs for a year of returns, the card score, the change of net worth, what goals pay on a debt, round-ups, who owes whom and the repair of old debts.
 - Proofs for the figures of Home, Transactions, moving bills, Planning, Investments, Accounts, Goals, Bills, Health and Allocate, each tied to the real functions by recorded numbers.
@@ -121,6 +122,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Cash in an investment account no longer lands in your bank account when one file has both.
+- All sheets of an Excel file are imported, each as an import of its own, and dates from Excel for the Mac are right.
+- Taking an import back leaves payments that another file has, and gives your own payments their refunds, orders and bills again.
+- A payment is no longer booked again when your bank's other file (CSV, OFX, Excel or PDF) has it too, also when you moved or renamed it. Duplicates finds the ones that were booked twice before.
 - After a split of shares, a broker's list keeps the day and the cost of every purchase.
 - Selling or removing a holding with a dividend, and a person leaving with settled costs, can be undone and put back.
 - Changing the main currency no longer takes the value, cost and gain of older holdings and sales away, or counts them in another currency.
