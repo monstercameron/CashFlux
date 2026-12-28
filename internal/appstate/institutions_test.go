@@ -4,6 +4,7 @@ package appstate
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -157,6 +158,45 @@ func TestBuildEmergencyPackFormatsBalancesAndLanguage(t *testing.T) {
 		if strings.Contains(byName[name], "69770") || strings.Contains(byName[name], "2290856") {
 			t.Errorf("%s leaked raw minor units: %q", name, byName[name])
 		}
+	}
+}
+
+// Whoever has to step in reads the balances that the app shows today. A payment that is entered for a later
+// day has not happened, a debt has a minus however it is stored, and a balance that nobody knows is no zero.
+func TestTheEmergencyPackHasTheBalancesOfToday(t *testing.T) {
+	app := newApp(t, false)
+	opened := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	account := func(id string, class domain.AccountClass, kind domain.AccountType, sign domain.LiabilitySign, opening int64) domain.Account {
+		return domain.Account{ID: id, Name: id, Currency: "USD", Class: class, Type: kind, LiabilitySign: sign, OwnerID: domain.GroupOwnerID,
+			Scope: domain.ScopeShared, OpeningBalance: money.New(opening, "USD"), BalanceAsOf: opened}
+	}
+	for _, a := range []domain.Account{
+		account("checking", domain.ClassAsset, domain.TypeChecking, "", 100000),
+		account("card", domain.ClassLiability, domain.TypeCreditCard, domain.LiabilityPositiveOwed, 50000),
+		account("odd", domain.ClassAsset, domain.TypeChecking, "", 700),
+	} {
+		if err := app.PutAccount(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pay := func(id, accountID string, day int, amount money.Money) {
+		t.Helper()
+		if err := app.Store().PutTransaction(domain.Transaction{ID: id, AccountID: accountID, Desc: id, Date: time.Date(2026, 4, day, 0, 0, 0, 0, time.UTC), Amount: amount}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pay("today", "checking", 10, money.New(-2500, "USD"))
+	pay("later", "checking", 11, money.New(-90000, "USD"))
+	pay("other money", "odd", 2, money.New(-100, "EUR"))
+
+	// It is still the 10th where the person is, and already the 11th in Greenwich.
+	now := time.Date(2026, 4, 10, 22, 0, 0, 0, time.FixedZone("west", -5*60*60))
+	got := map[string]string{}
+	for _, entry := range app.BuildEmergencyPack("Cam", "", nil, false, now).Accounts {
+		got[entry.Name] = entry.Balance
+	}
+	if want := map[string]string{"checking": "$975.00", "card": "-$500.00", "odd": ""}; !maps.Equal(got, want) {
+		t.Errorf("balances %q, want %q", got, want)
 	}
 }
 
