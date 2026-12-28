@@ -261,14 +261,15 @@ func TestDebtGoalOverlap(t *testing.T) {
 		withGoal             bool
 		want                 int64
 	}{
-		"no goal":                {paid: 50000, want: 0},
-		"nothing paid":           {paid: 0, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
-		"goal without bill":      {paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 50000},
-		"goal with bill":         {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
-		"paid only the bill":     {bill: 20000, paid: 20000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
-		"paid more than goal":    {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2028, 4, 1, 0, 0, 0, 0, time.UTC), want: 10000},
-		"no bill with interest":  {paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 45000},
-		"with bill and interest": {bill: 20000, paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
+		"no goal":                 {paid: 50000, want: 0},
+		"nothing paid":            {paid: 0, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
+		"goal without bill":       {paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 50000},
+		"goal with bill":          {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
+		"paid only the bill":      {bill: 20000, paid: 20000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
+		"paid more than goal":     {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2028, 4, 1, 0, 0, 0, 0, time.UTC), want: 10000},
+		"no bill with interest":   {paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 50000},
+		"bill below the interest": {bill: 3000, paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 47000},
+		"with bill and interest":  {bill: 20000, paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			car := debt("car", domain.TypeLoan, usd(900000))

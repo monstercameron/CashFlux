@@ -102,7 +102,7 @@ var nowCopy = map[string]string{
 	"web.planning.buy.pace":              "You usually keep about {amount} a month.",
 	"web.planning.buy.pace.debts":        "You usually keep about {amount} a month, and about {debts} of debt payments go out of that.",
 	"web.planning.buy.never.debts":       "It never fits at your usual pace: you usually keep about {amount} a month, and about {debts} of debt payments go out of that.",
-	"web.planning.sum.interest":          "Interest you owe and do not pay",
+	"web.planning.sum.interest":          "Interest that counts as spending already",
 	"web.planning.sum.debts":             "Debt payments until then",
 	"web.planning.buy.now":               "Yes. You would still have {amount} to spend until {day}.",
 	"web.planning.buy.but.bill":          "Yes, but {day} you would be {amount} short for {name}.",

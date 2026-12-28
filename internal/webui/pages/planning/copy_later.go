@@ -6,7 +6,7 @@ package planning
 var laterCopy = map[string]string{
 	"web.planning.basis.debts":         "Debt payments",
 	"web.planning.basis.left":          "Left to spend",
-	"web.planning.basis.interest":      "Interest you owe and did not pay",
+	"web.planning.basis.interest":      "Interest that counts as spending already",
 	"web.planning.year.end":            "Your net worth would be about {amount} in {month}.",
 	"web.planning.year.up":             "That is {change} more than today, at your usual pace.",
 	"web.planning.year.down":           "That is {change} less than today, at your usual pace.",

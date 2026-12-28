@@ -154,6 +154,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   that day when exactly that is paid. On a loan the interest, taxes and insurance that the app books with the payments are part of it, also those of
   this month, and `repay.Household.Charges` says what they come to by asking the booking itself. What was paid this month counts in full, with the part that
   went to them. A card is charged by its bank, so interest counts from the next month on until it is entered.
+  What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
+  spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
   held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are

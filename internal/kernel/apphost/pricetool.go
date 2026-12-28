@@ -87,6 +87,9 @@ func purchaseWords(p planning.Purchase, units currency.Units) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%w: planning has a line %q about a price", kernel.ErrInternal, line.Kind)
 		}
+		if line.Kind == planning.LineDebts && line.Amount.IsPositive() {
+			name = "interest that counts as spending already"
+		}
 		if line.Months > 0 {
 			name += fmt.Sprintf(", months: %d", line.Months)
 		}

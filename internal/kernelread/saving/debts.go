@@ -81,21 +81,24 @@ func (b Book) left() (*money.Money, error) {
 // booked as spending is taken off with the spending, and does not count here. Nor does the interest that
 // was added to a loan, which is spending already and paid with the bill. What was bought with a card is
 // spending as well, so the bill of a card counts with what was paid beyond that.
+//
+// What a goal asks for to pay off a loan has the interest in it that the bills do not pay. So that part of the
+// spending comes back here, below zero, or the goal would find it a second time.
 func (b Book) debtBills() (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
+	asked, err := b.debtGoalAsks()
+	if err != nil {
+		return total, err
+	}
 	var rows []domain.Transaction
 	for _, debt := range b.Accounts {
-		each := b.owed.Each[debt.ID]
 		loan := accountkind.OfType(debt.Type) == accountkind.Loans
-		if !each.IsPositive() || !loan && b.Month.PaidOff.Cards[debt.ID].IsZero() {
-			continue
-		}
-		most, err := b.Rates.Convert(each, total.Currency)
-		if noRate(err) {
-			continue // Nobody can say how much its bills come to.
-		}
+		most, known, err := b.billsOf(debt)
 		if err != nil {
 			return total, err
+		}
+		if !known || most.IsZero() && asked[debt.ID] == 0 || !loan && b.Month.PaidOff.Cards[debt.ID].IsZero() {
+			continue
 		}
 		if !loan {
 			beyond := b.Month.PaidOff.Cards[debt.ID].Amount / int64(b.Month.Months)
@@ -118,12 +121,29 @@ func (b Book) debtBills() (money.Money, error) {
 		if err != nil {
 			return total, err
 		}
-		paid.Amount = max(min(paid.Amount, most.Amount)-interest.Amount, 0) // neither is below zero
+		paid.Amount = min(paid.Amount, most.Amount) - interest.Amount // neither is below zero
+		if asked[debt.ID] == 0 {
+			paid.Amount = max(paid.Amount, 0)
+		}
 		if total, err = total.Add(paid); err != nil {
 			return total, err
 		}
 	}
 	return total, nil
+}
+
+// billsOf is what the bills for a debt come to in a month, in the household's currency. known is false when
+// nobody can say that for want of an exchange rate.
+func (b Book) billsOf(debt domain.Account) (each money.Money, known bool, err error) {
+	each = b.owed.Each[debt.ID]
+	if !each.IsPositive() {
+		return money.Zero(b.Rates.Base), true, nil
+	}
+	each, err = b.Rates.Convert(each, b.Rates.Base)
+	if noRate(err) {
+		return money.Zero(b.Rates.Base), false, nil
+	}
+	return each, err == nil, err
 }
 
 // usuallyRows returns the negative transactions within the whole months of the usual month,
@@ -183,7 +203,9 @@ func (b Book) sumUsuallyFrom(rows []domain.Transaction, counts func(domain.Trans
 
 // DebtGoalOverlap returns the part of what the usual month pays to debts beyond their monthly bills that
 // active payoff goals ask for as well, in the household's currency. Planning takes it off Pace.Debts so
-// that a voluntary payment is not counted once in Debts and again in Goals (#852).
+// that a voluntary payment is not counted once in Debts and again in Goals (#852). All of what was paid beyond
+// the bills counts, also what went to the interest of a loan, its taxes and its insurance: a goal asks for those
+// as well. They are spending already, so Pace.Debts can be below zero afterwards and gives them back.
 func (b Book) DebtGoalOverlap() (money.Money, error) {
 	zero := money.Zero(b.Rates.Base)
 	if !b.Month.Known() {
@@ -199,24 +221,15 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 		if want <= 0 {
 			continue
 		}
-		paid, interest, err := b.paidTo(debt)
+		paid, err := b.paidTo(debt)
 		if err != nil {
 			return zero, err
 		}
-		if paid <= 0 {
-			continue
+		bill, _, err := b.billsOf(debt)
+		if err != nil {
+			return zero, err
 		}
-		bill := int64(0)
-		if each := b.owed.Each[debt.ID]; each.IsPositive() {
-			converted, err := b.Rates.Convert(each, zero.Currency)
-			if err != nil && !noRate(err) {
-				return zero, err
-			}
-			if err == nil {
-				bill = capMul(converted.Amount, months, paid)
-			}
-		}
-		extra := max(paid-max(bill, interest), 0)
+		extra := max(paid-capMul(bill.Amount, months, paid), 0)
 		if overlap, err = money.Add(overlap, capMul(want, months, extra)); err != nil {
 			return zero, err
 		}
@@ -224,22 +237,17 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 	return money.New(overlap, zero.Currency).MulDiv(1, months, money.RoundHalfAwayFromZero)
 }
 
-// paidTo returns what the months of the usual month paid to a debt together, as TypicalMonth.Cost counts it,
-// and the interest of a loan that is spending already. A card has only what was paid beyond what was bought.
-func (b Book) paidTo(debt domain.Account) (paid, interest int64, err error) {
+// paidTo returns what the months of the usual month paid to a debt together, as TypicalMonth.Cost counts it.
+// A card has only what was paid beyond what was bought.
+func (b Book) paidTo(debt domain.Account) (int64, error) {
 	if accountkind.OfType(debt.Type) != accountkind.Loans {
-		return b.Month.PaidOff.Cards[debt.ID].Amount, 0, nil
+		return b.Month.PaidOff.Cards[debt.ID].Amount, nil
 	}
-	rows := b.usuallyRows()
-	all, err := b.sumUsuallyFrom(rows, func(t domain.Transaction) bool {
+	paid, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
 		from, _ := b.Account(t.AccountID)
 		return t.TransferAccountID == debt.ID && accountkind.OfType(from.Type) != accountkind.Loans
 	})
-	if err != nil {
-		return 0, 0, err
-	}
-	added, err := b.sumUsuallyFrom(rows, func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
-	return all.Amount, added.Amount, err
+	return paid.Amount, err
 }
 
 func (b Book) debtGoalAsks() (map[string]int64, error) {
