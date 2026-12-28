@@ -167,10 +167,17 @@ func (l *list) takeBack(ctx context.Context, id string, changed documents.Change
 	})
 }
 
-// asking names what was changed since, before it is taken back.
+// asking names what was changed since, before it is taken back. Transactions leads here as well, also when
+// nothing was changed, or when the import cannot be taken back any more.
 func (l *list) asking(ctx context.Context, id string, close func()) h.Node {
 	return l.finished(ctx, id, close, func(ctx context.Context, d documents.Details) h.Node {
-		says := []design.Sentence{design.SayCount("web.documents.back.changed", d.Changed, design.Word("file", fileName(ctx, d.File)))}
+		says := l.became(ctx, d)
+		if d.Changed > 0 {
+			says = []design.Sentence{design.SayCount("web.documents.back.changed", d.Changed, design.Word("file", fileName(ctx, d.File)))}
+		}
+		if d.CanEdit && !d.CanTakeBack && !d.TakenBack {
+			says = append(says, design.Say("web.documents.bad.old"))
+		}
 		if d.Ticked > 0 {
 			says = append(says, design.SayCount("web.documents.back.ticked", d.Ticked))
 		}

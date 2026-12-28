@@ -241,6 +241,31 @@ func TestAFinishedImportSaysWhatItDidAndIsTakenBack(t *testing.T) {
 	hides(s, "3 transactions from May.pdf were changed since.")
 }
 
+// Transactions leads to this drawer for every import.
+func TestTakingBackSaysWhatThereIsToTakeBack(t *testing.T) {
+	s := open(t, &fake{}, "/documents?takeback=waits")
+	shows(s, "Take back this import", "added")
+	hides(s, "were changed since.")
+	s.Press("button", "Take it back")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+}
+
+func TestAnImportThatCannotBeTakenBackSaysWhy(t *testing.T) {
+	old := &oldImport{API: page.Example()}
+	s := webuitest.New(t).Open(t, "/documents", "/documents?takeback=may", page.Page(old), page.Copy)
+	shows(s, "5 transactions were added May 6.", "This import is from an earlier version and cannot be taken back.")
+	hides(s, "were changed since.")
+}
+
+// oldImport has imports from before their lines were kept.
+type oldImport struct{ documents.API }
+
+func (o *oldImport) Details(ctx context.Context, id string) (documents.Details, error) {
+	d, err := o.API.Details(ctx, id)
+	d.CanEdit, d.CanTakeBack, d.NoLines, d.Changed, d.Ticked = true, false, true, 0, 0
+	return d, err
+}
+
 func TestNothingIsSentBeforeAPersonSaysSo(t *testing.T) {
 	api := &fake{}
 	s := open(t, api, "/documents?send=photo")
