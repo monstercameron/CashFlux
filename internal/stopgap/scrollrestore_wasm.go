@@ -139,6 +139,7 @@ func initScrollRestore() {
 		// placeholder-spaced rows. Capture any scrollTo(x, y) that is clamped or arrives while the
 		// page is still filling and replay it once loading/mounting finishes.
 		scrollToWrap = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			releasePageHeight() // the position was saved, and the next page is as high as it is
 			if len(args) >= 2 && args[0].Type() == js.TypeNumber && args[1].Type() == js.TypeNumber {
 				if winRestorer.onScrollTo(args[0].Float(), args[1].Float()) {
 					return nil

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
@@ -34,6 +35,7 @@ func mountPages(mux *router.Mux, frame router.LayoutFunc, all []page) {
 func keptFrame(frame router.LayoutFunc, byPath map[string]router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		disposeOnLeave(ctx)
+		keepPlace(ctx, rc, stopgap.HoldPageHeight)
 		return frame(ctx, rc, pageOutlet(rc, byPath))
 	}
 }
@@ -101,6 +103,7 @@ func keyedMount[K comparable](key rx.Getter[K], render func(ctx context.Context,
 func keptSingle(frame router.LayoutFunc, page router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		disposeOnLeave(ctx)
+		keepPlace(ctx, rc, stopgap.HoldPageHeight)
 		outlet := h.If(rx.Const(true), func(ctx context.Context) h.Node {
 			live := router.From(ctx)
 			if live == nil {
@@ -143,4 +146,18 @@ func disposeOnLeave(ctx context.Context) {
 		return
 	}
 	router.OnDeactivate(ctx, owner.Dispose)
+}
+
+// keepPlace lets the router remember how far down a page was: it begins to put the page away as soon as the
+// next one is made, and only then reads the position. hold is called before that and keeps the document as high
+// as it is.
+func keepPlace(ctx context.Context, rc *router.Context, hold func()) {
+	navigating := false
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		before := navigating
+		navigating = rc.IsNavigating(t)
+		if before && !navigating {
+			hold()
+		}
+	})
 }
