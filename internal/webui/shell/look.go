@@ -277,6 +277,15 @@ func (c chosen) styles() string {
 	return css.RenderGlobalCSS(rules)
 }
 
+// paper returns the colour of the page in a mode. The bar of a phone has it, too.
+func (c chosen) paper(mode string) string {
+	theme := design.Theme()
+	if !c.Standard && c.Colours != (settings.OwnColours{}) {
+		theme = c.theme()
+	}
+	return theme.ValueIn("--fw-bg", mode)
+}
+
 // changeable lists every token that one of the themes sets, once.
 func changeable(themes ...ds.Config) []string {
 	var names []string

@@ -133,6 +133,12 @@
         const m = localStorage.getItem("cashflux.mode");
         if (m === "dark" || m === "light") document.documentElement.dataset.theme = m;
       } catch {}
+      // The bar of a phone has the colour of the paper. By itself it follows only the device, so the app says
+      // which paper somebody chose.
+      new MutationObserver(() => {
+        const paper = document.documentElement.dataset.paper;
+        if (paper) for (const bar of document.querySelectorAll('meta[name="theme-color"]')) bar.content = paper;
+      }).observe(document.documentElement, { attributeFilter: ["data-paper"] });
     </script>
     <!-- opening styles: the development page shows them, too -->
     <style>

@@ -102,6 +102,19 @@ func TestIndexHTMLSupportsLocalizedOpeningAndFailureCopy(t *testing.T) {
 	}
 }
 
+// Somebody can choose a dark app on a light phone, and its bar has to go along. The shell writes data-paper.
+func TestTheBarOfAPhoneHasTheChosenPaper(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`observe(document.documentElement, { attributeFilter: ["data-paper"] })`, `bar.content = paper`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("cmd/cashflux-web/index.html missing %q", want)
+		}
+	}
+}
+
 func TestIndexHTMLSetsLightAndDarkThemeColors(t *testing.T) {
 	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
 	if err != nil {

@@ -179,3 +179,27 @@ func TestTheHouseholdCanSwitchMovementOff(t *testing.T) {
 		}
 	}
 }
+
+// The bar of a phone takes the colour that the shell names, so it has to be the one the page is drawn with.
+func TestThePaperIsThatOfTheChosenTheme(t *testing.T) {
+	a := appearance(t, settings.NewWithHost(kerneltest.New(t).Kernel, device{}))
+	ours := design.Theme()
+	for _, mode := range []string{"light", "dark", "contrast"} {
+		want := ours.ValueIn("--fw-bg", mode)
+		if got := (chosen{}).paper(mode); got != want {
+			t.Errorf("not known yet, %s: %s, the page is %s", mode, got, want)
+		}
+		if got := (chosen{Appearance: a}).paper(mode); got != want {
+			t.Errorf("standard, %s: %s, the page is %s", mode, got, want)
+		}
+	}
+	for _, each := range a.Themes {
+		c := chosen{Appearance: a}
+		c.Standard, c.Look.Theme, c.Colours, c.Accent = false, each.ID, each.Colours, each.Accent
+		for mode, p := range map[string]settings.Palette{"light": each.Colours.Light, "dark": each.Colours.Dark} {
+			if got := c.paper(mode); !strings.EqualFold(got, p.Page) {
+				t.Errorf("%s, %s: %s, the page is %s", each.ID, mode, got, p.Page)
+			}
+		}
+	}
+}
