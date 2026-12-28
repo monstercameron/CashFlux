@@ -47,10 +47,12 @@ type Picture func(ctx context.Context, fileID string) (design.PickedFile, error)
 type pageSource struct {
 	get   func(*rx.Track) (studio.Page, bool)
 	ready func(*rx.Track) bool
+	err   func(*rx.Track) error
 }
 
 func (s pageSource) Get(t *rx.Track) (studio.Page, bool) { return s.get(t) }
 func (s pageSource) Ready(t *rx.Track) bool              { return s.ready(t) }
+func (s pageSource) Err(t *rx.Track) error               { return s.err(t) }
 
 type fullWallResult struct {
 	open   studio.WallOpen
@@ -99,7 +101,7 @@ func (p *page) wireWallLoads(ctx context.Context) {
 	opener, ok := p.Made.(studio.Opener)
 	if !ok {
 		data := design.Read(ctx, p.Made.Page)
-		p.tiles = pageSource{get: data.Get, ready: data.Ready}
+		p.tiles = pageSource{get: data.Get, ready: data.Ready, err: data.Err}
 		return
 	}
 	p.started = design.Read(ctx, func(ctx context.Context) (studio.WallStart, error) {
@@ -125,6 +127,7 @@ func (p *page) wireWallLoads(ctx context.Context) {
 			return st.Page, ok
 		},
 		ready: p.started.Ready,
+		err:   p.started.Err,
 	}
 }
 

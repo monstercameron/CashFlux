@@ -41,12 +41,9 @@ func needsOf(made studio.Page, view string) []studio.Trouble {
 func needID(id string) string { return "need-" + id }
 
 // opening says what can be made in the view, and how much there is already. When something no longer
-// works, that comes first.
+// works, that comes first. What can be made is said before the tiles are read, so that nothing moves then.
 func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
-	made, ok := p.tiles.Get(t)
-	if !ok {
-		return nil
-	}
+	made, read := p.tiles.Get(t)
 	view := p.at(t).view
 	wrong := needsOf(made, view)
 	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + view)}}
@@ -61,6 +58,7 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	}
 	switch view {
 	case tilesView:
+		out.Pending, out.Notes = !read && p.tiles.Err(t) == nil, 1
 		out.Answer = append(out.Answer, tilesAnswer(made)...)
 	case figuresView:
 		out.Answer = append(out.Answer, design.Say("web.studio.answer.counts"))

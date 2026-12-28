@@ -20,12 +20,18 @@ import (
 )
 
 // flowView shows the household's own workflows first, then ready-made workflow presets, then what
-// they did.
+// they did. What stands below the household's own comes with them or after them, so that they do not push it down.
 func (p *page) flowView(ctx context.Context) h.Node {
+	listed := func(t *rx.Track) bool {
+		res, _ := p.flows.Get(t)
+		return res.loaded || p.flows.Err(t) != nil
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		p.flowList,
-		func(context.Context) h.Node { return h.If(p.canEdit, p.readyFlows) },
-		p.whatTheyDid,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return listed(t) && p.canEdit(t) }, p.readyFlows)
+		},
+		func(context.Context) h.Node { return h.If(listed, p.whatTheyDid) },
 	}})
 }
 
@@ -211,7 +217,7 @@ func (p *page) turn(id string, on bool) {
 // flowOpening says what a workflow is for, then how many are on and which runs next. One that did
 // not work comes first.
 func (p *page) flowOpening(ctx context.Context, t *rx.Track) *design.Opening {
-	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + workflowsView)}}
+	out := &design.Opening{Answer: []design.Sentence{design.Say("web.studio.answer.can." + workflowsView)}, Notes: 1}
 	if p.flows == nil {
 		return out
 	}

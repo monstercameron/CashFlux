@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
@@ -308,4 +309,35 @@ func TestWorkflowsTabHoldsOpeningSpaceAndNoEmptyFlash(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("Workflows.Page called %d times across tab revisit, want 1", calls)
 	}
+}
+
+// slowTiles never says which tiles there are.
+type slowTiles struct{ studio.API }
+
+func (slowTiles) Page(ctx context.Context) (studio.Page, error) {
+	<-ctx.Done()
+	return studio.Page{}, ctx.Err()
+}
+
+// What can be made was said only once the tiles had been read, and pushed the search and the lists down.
+func TestWhatCanBeMadeIsSaidAtOnce(t *testing.T) {
+	for view, says := range map[string]string{
+		"": "Make your own tiles, figures, workflows and pages.", "?view=figures": "Look up any figure, or work out your own.",
+	} {
+		s := open(t, slowTiles{page.Example()}, "/studio"+view)
+		s.WaitFor("the sentence of "+view, has(s, says))
+	}
+}
+
+// What the workflows did stood on the page before the workflows, and moved down by 350 pixels when they came.
+func TestWhatWorkflowsDidComesAfterThem(t *testing.T) {
+	flows := &gatedFlows{someFlows: &someFlows{}, gate: make(chan struct{})}
+	s := openFlows(t, flows, "/studio?view=workflows")
+	s.WaitFor("the page", has(s, "Let CashFlux do what you would otherwise do by hand."))
+	time.Sleep(50 * time.Millisecond) // for what does not wait
+	if has(s, "What they did")() {
+		t.Error("the history is there before the workflows")
+	}
+	close(flows.gate)
+	s.WaitFor("both", has(s, "Tidy up", "What they did"))
 }
