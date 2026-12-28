@@ -83,14 +83,10 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		face("Libre Franklin", "libre-franklin-latin-ext", "100 900", latinExt),
 		face("Libre Franklin", "libre-franklin-symbols", "100 900", franklinSymbols),
 		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)")),
-		// The button of a message stands beside its words where it fits, so that the message covers less of
-		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
-		// The icon, first line of words, action button and close button share one vertical centre line;
-		// the widget aligns them at the top edge, so a shorter icon and single line sit above the close button.
+		// The mark, the first line of words, the action and the close button of a message share one centre
+		// line. The widget aligns them at the top edge, up to 6 px apart: monstercameron/GoWebFrameWidgets#365.
 		// In a narrow stack at large text sizes, put the words on the first row and keep the mark, action
 		// and close button on a single row below so no empty strip sits above the words.
-		// Temporary until CashFlux upgrades to GoWebFrameWidgets v0.22.0 (with GoWebFrameWerks v1.24.0),
-		// which fixes monstercameron/GoWebFrameWidgets#319 and #322; remove these rules together then.
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-control-icon-sm)"),
 			css.Container(toastNarrow, css.Decls("flex-wrap: wrap; align-items: center; gap: var(--fw-space-2xs); padding: var(--fw-space-xs)"))),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-touch-target)")),
