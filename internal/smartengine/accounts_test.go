@@ -3,6 +3,7 @@
 package smartengine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -73,6 +74,18 @@ func TestA2DormantAccount(t *testing.T) {
 	}
 	if got[0].Action == nil || got[0].Action.RelatedID != "a1" {
 		t.Errorf("expected navigate action to a1")
+	}
+}
+
+// Somebody who confirms the balance of a quiet account has not used it.
+func TestA2ConfirmingIsNoActivity(t *testing.T) {
+	in := baseInput()
+	quiet := acct("a1", "Old Savings", domain.TypeSavings, 200000, ref.AddDate(0, -10, 0))
+	quiet = quiet.ConfirmedAt(ref.AddDate(0, 0, -1), ref)
+	in.Accounts = []domain.Account{quiet}
+	got := a2DormantAccount(in)
+	if len(got) != 1 || !strings.Contains(got[0].Title, "10 months") {
+		t.Errorf("want an account that has been quiet for 10 months, got %+v", got)
 	}
 }
 

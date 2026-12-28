@@ -58,8 +58,9 @@ func a2DormantAccount(in Input) []smart.Insight {
 		}
 		last, found := lastActivity(in.Transactions, a.ID)
 		// An account whose last activity is recent (or whose opening date is
-		// recent, when it has no transactions) is not dormant.
-		ref := a.BalanceAsOf
+		// recent, when it has no transactions) is not dormant. Confirming its
+		// balance is no activity.
+		ref := a.KnownFrom()
 		if found {
 			ref = last
 		}
