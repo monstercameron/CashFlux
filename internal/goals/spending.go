@@ -477,7 +477,15 @@ func (s *spender) take(next event) error {
 		}
 		if !took && !skipped && first >= 0 {
 			g := &s.goals[first]
-			g.Spent = append(slices.Clone(g.Spent), domain.GoalSpending{TransactionID: t.ID, Amount: money.Zero(g.TargetAmount.Currency)})
+			basis, err := basisOf(t, category)
+			if err != nil {
+				return fmt.Errorf("transaction %q: %w", t.ID, err)
+			}
+			nothing := domain.GoalSpending{TransactionID: t.ID, Amount: money.Zero(g.TargetAmount.Currency), Basis: basis}
+			if len(t.Splits) > 0 {
+				nothing.CategoryID = category
+			}
+			g.Spent = append(slices.Clone(g.Spent), nothing)
 			s.changed[first] = true
 		}
 	}
@@ -504,6 +512,10 @@ func (s *spender) wait(next event, category string) {
 func (s *spender) draw(t *domain.Transaction, category string, left money.Money, without map[int]bool, day time.Time) (first int, took, skipped bool, err error) {
 	first = -1
 	before := s.fundsUsed(t.ID)
+	basis, err := basisOf(t, category)
+	if err != nil {
+		return first, false, false, fmt.Errorf("transaction %q: %w", t.ID, err)
+	}
 	for _, i := range s.fundsFor(t) {
 		g := &s.goals[i]
 		if g.CategoryID != category {
@@ -526,7 +538,7 @@ func (s *spender) draw(t *domain.Transaction, category string, left money.Money,
 		}
 		if len(entries) > 0 {
 			for at := range entries {
-				entries[at].Fund = before
+				entries[at].Fund, entries[at].Basis = before, basis
 				if len(t.Splits) > 0 {
 					entries[at].CategoryID = category
 				}

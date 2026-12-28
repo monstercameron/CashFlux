@@ -137,6 +137,15 @@ func TestACorrectedPurchase(t *testing.T) {
 	h.wants("money that comes in takes nothing", 50000)
 }
 
+// withoutBasis leaves out what Mend compares, which TestMend looks at.
+func withoutBasis(spent []domain.GoalSpending) []domain.GoalSpending {
+	out := slices.Clone(spent)
+	for i := range out {
+		out[i].Basis = ""
+	}
+	return out
+}
+
 func TestWhereAPurchaseTakesTheMoneyFrom(t *testing.T) {
 	h := &household{t: t, rates: spendingRates, goals: []domain.Goal{
 		carFund("fund", 1000, setAsideIn("savings", 4000, "USD"), setAsideIn("checking", 2000, "USD"))}}
@@ -147,7 +156,7 @@ func TestWhereAPurchaseTakesTheMoneyFrom(t *testing.T) {
 		{TransactionID: "a", Amount: money.New(1000, "USD")},
 		{TransactionID: "a", AccountID: "savings", Amount: money.New(500, "USD")},
 	}
-	if g := h.goals[0]; !reflect.DeepEqual(g.Spent, want) || !reflect.DeepEqual(g.Allocations, []domain.GoalAllocation{setAsideIn("savings", 3500, "USD")}) {
+	if g := h.goals[0]; !reflect.DeepEqual(withoutBasis(g.Spent), want) || !reflect.DeepEqual(g.Allocations, []domain.GoalAllocation{setAsideIn("savings", 3500, "USD")}) {
 		t.Fatalf("took %v and left %v", g.Spent, g.Allocations)
 	}
 	h.change(TransactionChange{Before: bought})
@@ -208,7 +217,7 @@ func TestSpendingInAnotherCurrency(t *testing.T) {
 	skipped := h.change(TransactionChange{After: bought})
 	// EUR 40.00 is $50.00, the yen have no rate, and savings gives the other $25.00.
 	want := []domain.GoalSpending{{TransactionID: "a", AccountID: "euro", Amount: money.New(4000, "EUR"), Paid: money.New(5000, "USD")}, {TransactionID: "a", AccountID: "savings", Amount: money.New(2500, "USD")}}
-	if !reflect.DeepEqual(h.goals[0].Spent, want) {
+	if !reflect.DeepEqual(withoutBasis(h.goals[0].Spent), want) {
 		t.Errorf("took %v", h.goals[0].Spent)
 	}
 	if !reflect.DeepEqual(skipped, []SkippedFund{{GoalID: "fund", GoalName: "The fund", TransactionID: "a", Reason: SkippedNoRate, Currency: "JPY"}}) {

@@ -239,6 +239,56 @@ func Follow(tx *kernel.Tx) error {
 	return await(tx, categories)
 }
 
+// Mend makes the goals fit again after an Undo, or an Undo of one. That puts back the records of one command,
+// and a goal can have paid since then: somebody corrects a purchase before its day, the day comes, and then
+// the correction is taken back. It is the reaction goals.mend. Where goals fit, it writes nothing.
+func Mend(tx *kernel.Tx) error {
+	if !tx.Undoing() {
+		return nil
+	}
+	all, err := kernel.List(tx, kernel.Goals)
+	if err != nil || !slices.ContainsFunc(all, goals.Follows) {
+		return err
+	}
+	deltas, err := kernel.Deltas(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	funds, err := fundsOf(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	var gone []goals.TransactionChange
+	for _, d := range deltas {
+		if d.After == nil {
+			gone = append(gone, goals.TransactionChange{Before: d.Before})
+		}
+	}
+	funds.Goals = all
+	done, err := funds.Apply(gone)
+	if err != nil {
+		return err
+	}
+	if err := save(tx, done); err != nil {
+		return err
+	}
+	if funds.Goals, err = kernel.List(tx, kernel.Goals); err != nil {
+		return err
+	}
+	transactions, err := kernel.List(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	now, err := ledgerOf(tx, false)
+	if err != nil {
+		return err
+	}
+	if done, err = funds.Mend(transactions, now.Booked); err != nil {
+		return err
+	}
+	return save(tx, done)
+}
+
 // await makes goals wait for the purchases ahead of the category they pay for now.
 func await(tx *kernel.Tx, categories map[string]string) error {
 	all, err := kernel.List(tx, kernel.Goals)
@@ -262,9 +312,7 @@ func Preview(r kernel.Reader, today time.Time, after map[string]*domain.Transact
 	if err != nil {
 		return nil, nil, err
 	}
-	now := &ledger{r: r, then: after, of: map[string][]int{}}
-	now.keep(links)
-	changes, err := compare(slices.Sorted(maps.Keys(after)), then, now)
+	changes, err := compare(slices.Sorted(maps.Keys(after)), then, ledgerWith(r, links, after))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -301,7 +349,7 @@ func settled(r kernel.Reader, all []domain.Goal, today time.Time) (goals.Spendin
 	if err != nil {
 		return goals.Spending{}, err
 	}
-	return funds.Settle(then.booked)
+	return funds.Settle(then.Booked)
 }
 
 func fundsOf(r kernel.Reader, today time.Time) (goals.Funds, error) {

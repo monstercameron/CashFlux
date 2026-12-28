@@ -266,3 +266,53 @@ func TestFutureAndExcludedPurchasesWaitAndSettleOnTheirDay(t *testing.T) {
 		t.Fatalf("expected settled fut3 + still-pending fut4, got %+v", tripStored.Spent)
 	}
 }
+
+// A purchase is corrected before its day, or money is linked to it. Its day comes, and the goal pays with the next
+// change of a goal. Then the correction is taken back, which puts back the purchase and not the goal.
+func TestAnUndoOfWhatHappenedBeforeTheDay(t *testing.T) {
+	const before, after = 50000, 50000 - 30000
+	for name, first := range map[string]func(f *kerneltest.Fixture) kernel.Receipt{
+		"the price": func(f *kerneltest.Fixture) kernel.Receipt {
+			dearer := purchase(f, "a", 45000)
+			dearer.Date = f.Today().AddDate(0, 0, 5)
+			return put(t, f, dearer)
+		},
+		"money back": func(f *kerneltest.Fixture) kernel.Receipt {
+			back := purchase(f, "back", 0)
+			back.Amount, back.Date = usd(8000), f.Today()
+			put(t, f, back)
+			receipt, err := do(t, f, func(tx *kernel.Tx) error {
+				return kernel.Put(tx, kernel.TxnLinks, domain.RefundLink("a", "back", tx.Now()))
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return receipt
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := fixture(t, repairs(0, domain.GoalAllocation{AccountID: "checking", Amount: usd(before)}))
+			bought := purchase(f, "a", 30000)
+			bought.Date = f.Today().AddDate(0, 0, 5)
+			put(t, f, bought)
+			correction := first(f)
+			f.Clock.Set(f.Clock.Now().AddDate(0, 0, 6))
+			other := purchase(f, "other", 100)
+			other.CategoryID = "food"
+			put(t, f, other)
+			undone, err := f.Undo(t.Context(), correction)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := stored(t, f, "repairs").Allocations[0].Amount; got != usd(after) {
+				t.Errorf("after the Undo the goal holds %v, want %v", got, usd(after))
+			}
+			if _, err := f.Undo(t.Context(), undone); err != nil {
+				t.Fatal(err)
+			}
+			if got := stored(t, f, "repairs").Allocations[0].Amount; got == usd(after) {
+				t.Errorf("after putting it back the goal still holds %v", got)
+			}
+		})
+	}
+}

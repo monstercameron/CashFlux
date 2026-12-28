@@ -12,6 +12,7 @@ import (
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "goals.spend", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table(), kernel.Goals.Table()}, Run: goalbook.Follow},
+		{Name: "goals.mend", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table(), kernel.Goals.Table()}, Run: goalbook.Mend, Mends: true},
 		{Name: "goals.gone", Tables: []string{kernel.Goals.Table()}, Run: gone},
 	}
 }

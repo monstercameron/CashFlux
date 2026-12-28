@@ -1652,6 +1652,10 @@ type GoalSpending struct {
 	// Fund counts the goals the purchase took from before this one, so that a refund gives back first what
 	// was taken last.
 	Fund int `json:"fund,omitempty"`
+	// Basis stands for what the purchase was when the goal paid for it. Another one after a sync means that
+	// somebody changed the purchase on a device that did not know of this entry (see goals.Funds.Mend).
+	// Empty on entries saved before that was kept.
+	Basis string `json:"basis,omitempty"`
 	// Returned is what refunds linked to the purchase gave back of Amount, oldest first.
 	Returned []GoalReturn `json:"returned,omitempty"`
 	// Day is the calendar day of the purchase, zero on entries saved before purchases waited for

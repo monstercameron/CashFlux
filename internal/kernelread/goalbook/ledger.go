@@ -11,21 +11,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-// ledger finds transactions with the refunds linked to them, as they are now or were before the command
+// ledgerOf finds transactions with the refunds linked to them, as they are now or were before the command
 // that runs.
-type ledger struct {
-	r     kernel.Reader
-	then  map[string]*domain.Transaction // what the command changed, as it was; nil for new ones
-	links []domain.TxnLink
-	of    map[string][]int // transaction -> its links of refunds
-}
-
-func ledgerOf(r kernel.Reader, before bool) (*ledger, error) {
-	l := &ledger{r: r, of: map[string][]int{}}
+func ledgerOf(r kernel.Reader, before bool) (*goals.Ledger, error) {
 	all, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
 	}
+	var then map[string]*domain.Transaction // what the command changed, as it was; nil for new ones
 	if tx, ok := r.(*kernel.Tx); ok && before {
 		if all, err = asBefore(tx, kernel.TxnLinks, all); err != nil {
 			return nil, err
@@ -34,75 +27,26 @@ func ledgerOf(r kernel.Reader, before bool) (*ledger, error) {
 		if err != nil {
 			return nil, err
 		}
-		l.then = make(map[string]*domain.Transaction, len(changes))
+		then = make(map[string]*domain.Transaction, len(changes))
 		for _, change := range changes {
-			l.then[change.ID] = change.Before
+			then[change.ID] = change.Before
 		}
 	}
-	l.keep(all)
-	return l, nil
+	return ledgerWith(r, all, then), nil
 }
 
-// keep keeps the links of refunds.
-func (l *ledger) keep(links []domain.TxnLink) {
-	for _, link := range links {
-		if link.Kind != domain.TxnLinkRefundPair || len(link.TxnIDs) != 2 {
-			continue
+// ledgerWith is the ledger of these links, in which some transactions are others, or nil when they are gone.
+func ledgerWith(r kernel.Reader, links []domain.TxnLink, others map[string]*domain.Transaction) *goals.Ledger {
+	return goals.NewLedger(links, func(id string) (*domain.Transaction, error) {
+		if t, other := others[id]; other {
+			return t, nil
 		}
-		for _, id := range link.TxnIDs {
-			l.of[id] = append(l.of[id], len(l.links))
+		t, ok, err := kernel.Get(r, kernel.Transactions, id)
+		if err != nil || !ok {
+			return nil, err
 		}
-		l.links = append(l.links, link)
-	}
-}
-
-func (l *ledger) transaction(id string) (*domain.Transaction, error) {
-	if t, changed := l.then[id]; changed {
-		return t, nil
-	}
-	t, ok, err := kernel.Get(l.r, kernel.Transactions, id)
-	if err != nil || !ok {
-		return nil, err
-	}
-	return &t, nil
-}
-
-// booked returns a transaction with every refund link it hangs together with: one refund can be for
-// several purchases, and then what is left of it counts.
-func (l *ledger) booked(id string) (*domain.Transaction, goals.Refunds, error) {
-	found, err := l.transaction(id)
-	if err != nil || found == nil {
-		return nil, goals.Refunds{}, err
-	}
-	var out goals.Refunds
-	if len(l.of[id]) == 0 {
-		return found, out, nil
-	}
-	seen, taken := map[string]bool{id: true}, map[int]bool{}
-	for next := []string{id}; len(next) > 0; next = next[1:] {
-		t, err := l.transaction(next[0])
-		if err != nil {
-			return nil, goals.Refunds{}, err
-		}
-		if t == nil {
-			continue
-		}
-		out.Transactions = append(out.Transactions, *t)
-		for _, i := range l.of[t.ID] {
-			taken[i] = true
-			for _, other := range l.links[i].TxnIDs {
-				if !seen[other] {
-					seen[other], next = true, append(next, other)
-				}
-			}
-		}
-	}
-	for i, link := range l.links { // in their order, which decides who gets what is left
-		if taken[i] {
-			out.Links = append(out.Links, link)
-		}
-	}
-	return found, out, nil
+		return &t, nil
+	})
 }
 
 // changed returns the transactions that a command changed, and the purchases whose refunds it changed.
@@ -146,17 +90,17 @@ func changed(tx *kernel.Tx) ([]goals.TransactionChange, error) {
 
 // compare returns the transactions with these ids, and every purchase whose refunds hang together with
 // one of them, as they were and as they are.
-func compare(ids []string, then, now *ledger) ([]goals.TransactionChange, error) {
+func compare(ids []string, then, now *goals.Ledger) ([]goals.TransactionChange, error) {
 	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		seen[id] = true
 	}
 	for _, id := range slices.Clone(ids) {
-		for _, l := range []*ledger{then, now} {
-			if len(l.of[id]) == 0 {
+		for _, l := range []*goals.Ledger{then, now} {
+			if !l.Linked(id) {
 				continue
 			}
-			_, refunds, err := l.booked(id)
+			_, refunds, err := l.Booked(id)
 			if err != nil {
 				return nil, err
 			}
@@ -170,10 +114,10 @@ func compare(ids []string, then, now *ledger) ([]goals.TransactionChange, error)
 	var err error
 	out := make([]goals.TransactionChange, len(ids))
 	for i, id := range ids {
-		if out[i].Before, out[i].RefundsBefore, err = then.booked(id); err != nil {
+		if out[i].Before, out[i].RefundsBefore, err = then.Booked(id); err != nil {
 			return nil, err
 		}
-		if out[i].After, out[i].RefundsAfter, err = now.booked(id); err != nil {
+		if out[i].After, out[i].RefundsAfter, err = now.Booked(id); err != nil {
 			return nil, err
 		}
 	}
