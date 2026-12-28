@@ -21,7 +21,7 @@ CashFlux keeps books for a household. It is not audited accounting software and 
 
 ## Decisions about figures
 
-Four choices between readings that both make sense. The coordinator made them on 2026-12-22 by the standard above, and the owner can still change them. The numbers go on from the rules, because the code names them.
+Five choices between readings that both make sense. The coordinator made them on 2026-12-22, and the last on 2026-12-28, by the standard above, and the owner can still change them. The numbers go on from the rules, because the code names them.
 
 13. **A yearly growth is what a whole year brings.** An expected return, a rise in prices and a yield (APY) are all read that way: a month grows by `(1+r)^(1/12) - 1`, never by a twelfth of `r`. The root is cut after 30 decimals (`money.Rate.Root`), and only the amounts it is used for are rounded, by rule 3. Twelve months give the yearly rate to the cent, and a test shows it on a large amount. The interest on a debt is not a growth: it is the yearly rate divided by 12, or counted by the day, as the lender does it. A page says which one it uses.
     Example: $10,000.00 at an expected 6% a year is $10,600.00 after twelve months. A twelfth of 6% each month would make it $10,616.79. A loan of $10,000.00 at 6% is charged $50.00 for its first month.
