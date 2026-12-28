@@ -138,7 +138,7 @@ func (tr *trial) notes(ctx context.Context, t *rx.Track) []design.Sentence {
 	case due.PaidByBiller:
 		out = append(out, design.Say("web.recurring.move.ask"))
 	case moved.Day.After(due.Named()):
-		out = append(out, design.Say("web.recurring.try.late", design.Word("day", design.Day(ctx, due.Named(), s.Today))))
+		out = append(out, design.Say(design.Passed("web.recurring.try.late", due.Named(), s.Today), design.Word("day", design.Day(ctx, due.Named(), s.Today))))
 	}
 	return append(out, design.Say("web.recurring.try.only"))
 }

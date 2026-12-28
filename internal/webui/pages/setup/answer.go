@@ -92,7 +92,7 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 		return ask
 	}
 	next := items[0]
-	due := design.SayCount("web.setup."+string(step)+".known", len(items), design.Word("name", next.Name),
+	due := design.SayCount(design.Passed("web.setup."+string(step)+".known", next.Next, page.Today), len(items), design.Word("name", next.Name),
 		design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Word("day", design.Day(ctx, next.Next, page.Today)))
 	if step == setup.Bills {
 		s, _ := g.spend.Get(t)

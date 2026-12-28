@@ -142,7 +142,7 @@ func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				continue
 			}
 			group := design.Group{
-				ID: day.Date.Format(time.DateOnly), Title: i18n.T(ctx, "web.todo.fact.due", i18n.Str("day", design.Day(ctx, day.Date, shown.Today))),
+				ID: day.Date.Format(time.DateOnly), Title: i18n.T(ctx, design.Passed("web.todo.fact.due", day.Date, shown.Today), i18n.Str("day", design.Day(ctx, day.Date, shown.Today))),
 				Count: len(day.Rows), Rows: p.rows(ctx, spot{sheet: shown, dated: true, rows: day.Rows}),
 			}
 			if oneDay {

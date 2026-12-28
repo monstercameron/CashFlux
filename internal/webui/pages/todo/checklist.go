@@ -47,7 +47,7 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 		var rows []design.Row
 		for _, step := range picked(t).Steps {
 			rows = append(rows, design.Row{ID: step.Key, Title: design.Wording(ctx, step.Key), Facts: []design.Fact{
-				{Text: i18n.T(ctx, "web.todo.fact.due", i18n.Str("day", design.Day(ctx, step.Due, today)))},
+				{Text: i18n.T(ctx, design.Passed("web.todo.fact.due", step.Due, today), i18n.Str("day", design.Day(ctx, step.Due, today)))},
 			}})
 		}
 		return rows

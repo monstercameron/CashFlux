@@ -193,7 +193,8 @@ func (p *page) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		func(ctx context.Context) h.Node {
 			title := func(t *rx.Track) string {
 				if oneDay(t) {
-					return i18n.T(ctx, "web.recurring.calendar.none", i18n.Str("day", design.Day(ctx, p.chosenDay(t, s(t)), s(t).Today)))
+					day, today := p.chosenDay(t, s(t)), s(t).Today
+					return i18n.T(ctx, design.Passed("web.recurring.calendar.none", day, today), i18n.Str("day", design.Day(ctx, day, today)))
 				}
 				return i18n.T(ctx, "web.recurring.calendar.empty", i18n.Str("month", design.Month(s(t).Agenda.From)))
 			}
@@ -211,7 +212,11 @@ func (p *page) byDay(ctx context.Context, s sheet, dues []recurring.Due) []desig
 	for i, due := range dues {
 		id := due.Day.Format(time.DateOnly)
 		if len(out) == 0 || out[len(out)-1].ID != id {
-			out = append(out, design.Group{ID: id, Title: i18n.T(ctx, "web.recurring.fact.day", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
+			title := "web.recurring.fact.day"
+			if due.Day.Before(s.Today) {
+				title = "web.recurring.fact.late" // what is paid stands under it too, so nothing is "due since"
+			}
+			out = append(out, design.Group{ID: id, Title: i18n.T(ctx, title, i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 		}
 		group := &out[len(out)-1]
 		group.Rows = append(group.Rows, rows[i])

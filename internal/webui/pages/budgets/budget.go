@@ -345,7 +345,7 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 						row.Note = i18n.T(ctx, "web.budgets.open.interest", i18n.Str("amount", design.AmountText(bill.Interest)))
 					}
 				} else {
-					row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
+					row.Facts = []design.Fact{{Text: i18n.T(ctx, design.Passed("web.budgets.open.due", bill.Due, p.today(rx.Untracked())), i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
 					if bill.SetAside {
 						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
 					}

@@ -35,3 +35,13 @@ func TestAnOverdrawnAccountSaysWhyItIsFirst(t *testing.T) {
 	s.WaitFor("the card", has(s, "Blue Card"))
 	s.WaitFor("nothing for the overdraft", hasNot(s, "Covers the overdraft"))
 }
+
+// A goal whose day has passed said that it needs money "by Mar 1", which nobody can do any more.
+func TestAGoalWhoseDayHasPassed(t *testing.T) {
+	app, api := household(t, true)
+	kerneltest.Seed(t, app.Fixture, kernel.Goals, domain.Goal{ID: "late", Name: "Bike", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, TargetAmount: usd(600_00), CurrentAmount: usd(0),
+		TargetDate: kerneltest.Now.AddDate(0, 0, -17)})
+	s := open(t, app, api, "/allocate?open=goal:late")
+	s.WaitFor("why it is there", has(s, "It was meant for Mar 1 and needs $600 more."))
+	s.WaitFor("the same in the list", has(s, "Needs $600 more, was meant for Mar 1"))
+}

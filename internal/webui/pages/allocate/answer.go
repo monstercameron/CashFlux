@@ -122,7 +122,7 @@ func (s sheet) next(ctx context.Context, first allocation.Place) design.Sentence
 	name := design.Word("place", first.Name)
 	switch {
 	case first.Kind == allocation.Goal && first.Lacks != nil && !first.Day.IsZero():
-		return design.Say("web.allocate.answer.next.goal", name, bold("lacks", *first.Lacks), design.Word("day", design.Day(ctx, first.Day, s.Today)))
+		return design.Say(design.Passed("web.allocate.answer.next.goal", first.Day, s.Today), name, bold("lacks", *first.Lacks), design.Word("day", design.Day(ctx, first.Day, s.Today)))
 	case first.Kind == allocation.Goal && first.Lacks != nil:
 		return design.Say("web.allocate.answer.next.goalOpen", name, bold("lacks", *first.Lacks))
 	case first.Overdrawn != nil:

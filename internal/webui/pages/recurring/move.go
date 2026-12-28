@@ -90,7 +90,7 @@ func (p *page) moving(ctx context.Context, d recurring.Detail) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			out := []design.Sentence{
-				design.Say("web.recurring.move.says", word("day", days.Due)),
+				design.Say(design.Passed("web.recurring.move.says", days.Due, today), word("day", days.Due)),
 				design.Say("web.recurring.move.limits", word("from", days.From), word("to", days.To)),
 			}
 			if d.PaidByBiller {

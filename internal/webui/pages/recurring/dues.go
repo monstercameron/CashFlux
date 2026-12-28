@@ -109,7 +109,7 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		}
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paidOn", i18n.Str("day", design.Day(ctx, due.PaidOn, today))), Tone: design.Good}
 	}
-	return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.day", day)}
+	return design.Fact{Text: i18n.T(ctx, design.Passed("web.recurring.fact.day", due.Day, today), day)}
 }
 
 // movedFact says on which day a payment would be if nobody had moved it.

@@ -693,3 +693,12 @@ func TestSetupNamesBillsDueAfterPeriodEnd(t *testing.T) {
 		t.Errorf("bills step repeated the same upcoming bill twice: %s", sBills.Text())
 	}
 }
+
+// A bill that was entered with a day that has passed is not the next one.
+func TestSetupWithABillWhoseDayHasPassed(t *testing.T) {
+	app := webuitest.New(t)
+	e := started(app)
+	e.bills = []recurring.Draft{{ID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Cadence: "monthly", NextDue: app.Today().AddDate(0, 0, -4)}}
+	s := open(t, app, e, "/setup?view=bills")
+	s.WaitFor("the bill", has(s, "You have added 1 bill. Rent was due Mar 14: $900."))
+}

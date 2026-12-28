@@ -113,7 +113,7 @@ func (p *page) leave(place allocation.Place, then func()) {
 func why(ctx context.Context, s sheet, place allocation.Place) string {
 	switch {
 	case place.Kind == allocation.Goal && place.Lacks != nil && !place.Day.IsZero():
-		return i18n.T(ctx, "web.allocate.why.goal", amount("amount", *place.Lacks), day(ctx, "day", s, place.Day))
+		return i18n.T(ctx, design.Passed("web.allocate.why.goal", place.Day, s.Today), amount("amount", *place.Lacks), day(ctx, "day", s, place.Day))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
 		return i18n.T(ctx, "web.allocate.why.goalOpen", amount("amount", *place.Lacks))
 	case place.Overdrawn != nil:
@@ -217,7 +217,7 @@ func reason(ctx context.Context, s sheet, place allocation.Place) design.Sentenc
 	}
 	switch {
 	case place.Kind == allocation.Goal && place.Lacks != nil && place.Monthly != nil:
-		return design.Say("web.allocate.place.goal", design.Word("amount", design.AmountText(*place.Lacks)),
+		return design.Say(design.Passed("web.allocate.place.goal", place.Day, s.Today), design.Word("amount", design.AmountText(*place.Lacks)),
 			design.Word("day", design.Day(ctx, place.Day, s.Today)), design.Word("monthly", design.AmountText(*place.Monthly)))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
 		return design.Say("web.allocate.place.goalOpen", design.Word("amount", design.AmountText(*place.Lacks)))
