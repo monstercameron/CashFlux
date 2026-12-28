@@ -15,6 +15,8 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // The words of the address that say which month or year a page shows.
@@ -42,11 +44,18 @@ type Days struct{ From, To time.Time }
 func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days] {
 	return func(t *rx.Track) Days {
 		first := o.first(o.Today(t))
-		if asked, err := time.Parse(o.layout(), rc.Query(t, o.key())); err == nil {
+		if asked, ok := readDay(o.layout(), rc.Query(t, o.key())); ok {
 			first = asked
 		}
 		return Days{From: first, To: o.step(first, 1).AddDate(0, 0, -1)}
 	}
+}
+
+// readDay reads a day, month or year of the address. One in a year that the kernel refuses as mistyped cannot
+// be read either: the page would show only that refusal.
+func readDay(layout, text string) (time.Time, bool) {
+	day, err := time.Parse(layout, text)
+	return day, err == nil && !day.IsZero() && kernel.CheckDay("", day) == nil
 }
 
 func (o PeriodOpts) key() string {

@@ -69,6 +69,10 @@ func TestPeriodDaysIncludeBothEnds(t *testing.T) {
 		{"", false, "2028-02-01", "2028-02-29"},
 		{"?month=2027-02", false, "2027-02-01", "2027-02-28"},
 		{"", true, "2028-01-01", "2028-12-31"},
+		{"?month=0001-01", false, "2028-02-01", "2028-02-29"},
+		{"?month=1899-12", false, "2028-02-01", "2028-02-29"},
+		{"?month=2200-12", false, "2200-12-01", "2200-12-31"},
+		{"?year=2201", true, "2028-01-01", "2028-12-31"},
 	} {
 		s := open(t, c.address, func(ctx context.Context, rc *router.Context) h.Node {
 			days := design.PeriodDays(rc, design.PeriodOpts{Today: today, Years: c.years})

@@ -71,7 +71,7 @@ func readRange(words url.Values) Range {
 	if against := words.Get(againstKey); slices.Contains([]string{AgainstBefore, AgainstYear, AgainstNone}, against) {
 		r.Against = against
 	}
-	is := func(key, layout string) bool { _, err := time.Parse(layout, words.Get(key)); return err == nil }
+	is := func(key, layout string) bool { _, ok := readDay(layout, words.Get(key)); return ok }
 	months, err := strconv.Atoi(words.Get(monthsKey))
 	switch {
 	case is(monthKey, monthLayout):
