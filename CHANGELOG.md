@@ -131,6 +131,19 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A tile in Studio no longer stays at "There is no value to show right now" when the day changed or something else was saved while it was worked out.
+- What a goal asks for each month pays a loan off by its day, with interest, taxes and insurance.
+- A last payment that was moved no longer hides the due dates before it.
+- The last payment that the app books is never more than what is owed.
+- Credit says that a card is paid only when all of its bills are.
+- Debt shows a loan in another currency exactly as Loans does.
+- Taxes and insurance are booked for the due date that a payment pays.
+- Undo from Activity leaves the interest, taxes and insurance of a household that never made the change.
+- A changed interest rate also counts for payments that were made at 0 %, and the form says how many months change.
+- A bill that is meant to be the payment of a debt is not counted beside it when an exchange rate moves.
+- When a payment is behind, Loans, Debt and the plan start with it, as Bills and Home do.
+- Each due date of a debt asks for its own amount, and together they ask for no more than pays it off.
+- A transfer to a debt pays its oldest open due dates, whatever bills it has, and every page says the same about it.
 - Dates in older alerts are shown in your language.
 - The retirement form marks the field that is too large.
 - With very many alerts, a check with nothing new no longer saves and syncs, and what you did with an alert is remembered when newer ones take its place.

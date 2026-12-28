@@ -4,6 +4,22 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: An answer with a hole in it
+Two CI runs showed a Studio tile without a value after a change of month, and an open page kept it. The figures read
+the bills late. When something was saved at that moment, that read failed with "the data moved on", and the figures
+took the error for a figure that nobody knows. The query then looked like a good answer. Nothing asked again, because
+only alerts had changed. The kernel now notes the first read that failed because the data moved on or the reader left.
+`Query` starts over, `Cached` keeps nothing and a command stores nothing, whatever the code in between made of the
+error. The stress run that found it had the fault about once in 1000 changes of day; with the repair it had none in 3000.
+
+## 2026-12-28: One function for each question about a debt
+Loans, debts and bills were repaired for the third time, because several places answered the same question. Now
+`repay.Payments` says which due date a payment pays, `Household` what is still asked for, `bills.Covers` which bill
+stands for the debt, and `Book` which interest belongs to a month; the pages, the booking and the sync call them. A
+random test plays households with debts and compares six pages with a plain sum that shares no code with the app. It
+found eight more faults, one of them a last payment of $200.00 when $1.51 was owed. Two lessons: a test that counts what it
+has covered caught its own gap, and "Combining debts" was right all along, because a loan with 36 payments ends with the 36th.
+
 ## 2026-12-28: One press is one change, and answers to alerts outlive the alerts
 A workflow booked due payments in a second command, so its Undo left them. The booking happens inside the run now.
 Running all reactions again on the whole command counted goals and loans twice, so `tx.Follow` runs them for what one
