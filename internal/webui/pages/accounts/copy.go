@@ -88,7 +88,9 @@ var answerCopy = i18n.Catalog{
 
 var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.own":        "You own",
+	"web.accounts.own.member": "Owned",
 	"web.accounts.owe":        "You owe",
+	"web.accounts.owe.member": "Owed",
 	"web.accounts.group.none": "Not in a group",
 	"web.accounts.bank.none":  "No bank named",
 

@@ -25,9 +25,9 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 		side := func(word string, pick func(sheet) ([]accounts.Share, kernel.Total)) rx.Getter[design.HeldSide] {
 			return func(t *rx.Track) design.HeldSide {
 				shares, total := pick(s(t))
-				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word, i18n.Str("amount", design.AmountText(total.Amount)))}
+				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word+whose(s(t)), i18n.Str("amount", design.AmountText(total.Amount)))}
 				for _, share := range drawn(shares) {
-					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word, share), Doubt: share.Old})
+					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
 				}
 				return out
 			}
@@ -46,6 +46,15 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 			Note: func(t *rx.Track) []design.Sentence { return legend(ctx, s(t)) },
 		})
 	})
+}
+
+// whose ends the keys of texts that speak of "you": with one member chosen the page is not about the person who
+// reads it, and it lists what is shared as well, so those texts name nobody.
+func whose(s sheet) string {
+	if s.look.member == "" {
+		return ""
+	}
+	return ".member"
 }
 
 // drawn are the shares that can be compared. Those without an exchange rate are at the end.
@@ -69,7 +78,7 @@ func largest(ctx context.Context, s sheet) string {
 	if len(shares) == 1 {
 		key = "web.accounts.held.all."
 	}
-	return i18n.T(ctx, key+word, design.Named("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
+	return i18n.T(ctx, key+word+whose(s), design.Named("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
 }
 
 // readOut is the account the picture speaks of: the one that is pointed at, or the one it rests on.

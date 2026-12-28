@@ -46,3 +46,20 @@ func TestOneAccountNeedsNoPicture(t *testing.T) {
 		t.Error("a single account is compared with itself")
 	}
 }
+
+// With Ana chosen the page still said "You own" and "of what you own" to Ben, who had chosen her.
+func TestThePictureOfAMemberDoesNotSayYou(t *testing.T) {
+	mine, debt := savings(), sapphire()
+	mine.OwnerID, mine.Scope = "ana", domain.ScopeIndividual
+	debt.OwnerID, debt.Scope = "ana", domain.ScopeIndividual
+	app, api := household(t, checking(), mine, debt)
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("everybody's", has(s, "You own $11,741.18", "You owe $612.40"))
+	s.Find("combobox", "Whose").Change("ana")
+	s.WaitFor("those of Ana and the shared one", has(s, "Owned: $11,741.18", "Owed: $612.40", "Rainy Day Savings is 79% of what is owned"))
+	for _, not := range []string{"You own", "You owe", "of what you"} {
+		if !lacks(s, not)() {
+			t.Errorf("the page about Ana says %q: %s", not, s.Text())
+		}
+	}
+}

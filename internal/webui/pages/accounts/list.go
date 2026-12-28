@@ -222,7 +222,7 @@ func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[acco
 		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), side(t)) },
 	}
 	if kind := side(rx.Untracked()).Kind; kind != accounts.Everything {
-		o.Title = kit.Msg("web.accounts." + string(kind))
+		o.Title = kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.accounts."+string(kind)+whose(s(t))) })
 		o.Total = func(t *rx.Track) *kernel.Total { return sumOf(side(t)) }
 	}
 	return design.Rows(ctx, o)
