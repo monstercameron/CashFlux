@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
 
 // late holds one question of a form back until a newer one has its answer, as a slow computer can.
@@ -116,5 +117,48 @@ func TestALateAnswerChangesNothingInAForm(t *testing.T) {
 				t.Errorf("after a late answer:\n%s", differs(was, want))
 			}
 		})
+	}
+}
+
+type lateStudio struct {
+	studio.API
+	*late
+}
+
+// Preview has its answer in time, and hands it over late.
+func (l lateStudio) Preview(ctx context.Context, draft studio.Draft, view studio.View) (studio.Shown, error) {
+	shown, err := l.API.Preview(ctx, draft, view)
+	return answered(l.late, func() (studio.Shown, error) { return shown, err })
+}
+
+// A tile is taken apart into steps, and each step says how many payments it gives. Two payments come from elsewhere, one
+// right after the other, and the answer with only the first of them is there last. The steps count both.
+func TestALateAnswerDoesNotCountForTheSteps(t *testing.T) {
+	c, l := followed(t, nil), newLate()
+	c.host.Studio = lateStudio{c.host.Studio, l}
+	inSteps := func() *livedScreen {
+		s := c.open(t, "/studio?view=tiles&edit=new&from=largest", "en")
+		s.press("link", "Change it step by step")
+		return s
+	}
+	s := inSteps()
+	mustSay(t, "the maker", s.said(), "Gives ")
+	another := func(id string) {
+		c.elsewhere(t, change{"a payment", func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: id, AccountID: "chk", CategoryID: "groc", Payee: "Late Market", Desc: "Late Market",
+				Date: dayOf(2026, 3, 18), Amount: usd(-90000), Source: domain.TxnSourceManual})
+		}})
+	}
+	l.holds.Store(true)
+	another("late1")
+	<-l.asked
+	another("late2")
+	s.settle()
+	close(l.goOn)
+	<-l.over
+	time.Sleep(20 * time.Millisecond) // as in TestALateAnswerChangesNothingInAForm
+	s.settle()
+	if was, want := s.said(), inSteps().said(); was != want {
+		t.Errorf("after a late answer:\n%s", differs(was, want))
 	}
 }

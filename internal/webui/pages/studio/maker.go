@@ -85,7 +85,13 @@ func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft], empty
 		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })
 		rx.WatchSync(ctx, func(t *rx.Track) { draft.Get(t); rest() })
 		shown := design.ReadBy(ctx, func(t *rx.Track) string { return shape(rested.Get(t)) }, func(ctx context.Context, _ string) (studio.Shown, error) {
-			return p.tried(ctx, rested.Peek())
+			return p.Made.Preview(ctx, rested.Peek(), studio.View{})
+		})
+		// The steps say what came out of them by the tile that is shown, never by an answer that another one overtook.
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now, ok := shown.Get(t); ok {
+				p.worked.Set(now.Steps)
+			}
 		})
 		return stacked(ctx,
 			func(ctx context.Context) h.Node { return p.source().drawn(ctx, shown, false).panel(ctx, 2) },
@@ -230,7 +236,10 @@ func (p *page) inWords(ctx context.Context, draft studio.Draft) ([]design.Senten
 	if !p.phone(rx.Untracked()) {
 		return nil, nil
 	}
-	shown, err := p.tried(ctx, draft)
+	shown, err := p.Made.Preview(ctx, draft, studio.View{})
+	if err == nil {
+		design.WhenHeard(ctx, func() { p.worked.Set(shown.Steps) })
+	}
 	if err != nil || shown.Waiting || shown.Empty || shown.Trouble != nil {
 		return nil, err
 	}

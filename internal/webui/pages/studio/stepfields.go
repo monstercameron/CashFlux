@@ -152,15 +152,6 @@ func resultText(ctx context.Context, step studio.StepShown) string {
 	return ""
 }
 
-// tried is what a tile would show as it is in the form, with what came out of its steps.
-func (p *page) tried(ctx context.Context, draft studio.Draft) (studio.Shown, error) {
-	shown, err := p.Made.Preview(ctx, draft, studio.View{})
-	if err == nil {
-		p.worked.Set(shown.Steps)
-	}
-	return shown, err
-}
-
 // countedInSteps explains the records, charts and figures that the steps of a tile start with.
 func (p *page) countedInSteps(ctx context.Context, steps []studio.Step) ([]counted, error) {
 	var out []counted
