@@ -23,6 +23,9 @@
 (* top, CheckMonth looks at the months, CheckKept leaves booked entries as *)
 (* they are when the amount changes, and CheckRepair looks at the due      *)
 (* dates after a merge.                                                    *)
+(*                                                                         *)
+(* internal/repay/taxes_model_test.go compares the code with Wanted for    *)
+(* every way to make up to three payments in three months.                 *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets, TLC
 

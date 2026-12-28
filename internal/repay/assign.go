@@ -52,6 +52,16 @@ func (m *monthShare) ids() []string {
 	return out
 }
 
+// before is the part of own that was paid before a day.
+func (m *monthShare) before(day time.Time) (own int64) {
+	for _, x := range m.pieces {
+		if x.day.Before(day) {
+			own += x.own // not more than m.own
+		}
+	}
+	return own
+}
+
 // piece is a payment, or what is left of it.
 type piece struct {
 	move
@@ -322,8 +332,12 @@ func (a *assigning) current(due time.Time, x piece) error {
 		if err != nil {
 			return err
 		}
+		begins, err := a.p.begins(next)
+		if err != nil {
+			return err
+		}
 		passedOver := !slices.ContainsFunc(after.asks, func(asks ask) bool { return !asks.passedOver(x.day) })
-		if !passedOver && (!a.p.onlyOwn || ahead.own-ahead.inDays < a.p.least(next)-x.own) {
+		if !passedOver && (!a.p.onlyOwn || ahead.before(begins) < a.p.least(next)-x.own) {
 			a.passed[x.id] = next
 			due, m, got = next, after, ahead
 		}

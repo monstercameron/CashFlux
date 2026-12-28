@@ -176,6 +176,7 @@ func TestTaxesAreBookedWithThePaymentThatCompletesADueDate(t *testing.T) {
 		"three parts and some extra": {taxed(nil), []domain.Transaction{payment("a", day(2026, 6, 3), 300_00), payment("b", day(2026, 6, 4), 300_00), payment("c", day(2026, 6, 5), 300_00), payment("d", day(2026, 6, 6), 700_00)}, map[string]int64{"2026-06": 120_00}},
 		"a late one and its own":     {taxed(nil), []domain.Transaction{payment("a", day(2026, 4, 5), 620_00), payment("b", day(2026, 6, 1), 620_00), payment("c", day(2026, 6, 5), 620_00)}, map[string]int64{"2026-04": 120_00, "2026-06": 120_00, "2026-06-next": 120_00}},
 		"one payment for two":        {taxed(nil), []domain.Transaction{payment("a", day(2026, 4, 5), 620_00), payment("b", day(2026, 6, 1), 1240_00)}, map[string]int64{"2026-04": 120_00, "2026-06": 120_00, "2026-06-next": 120_00}},
+		"two halves on top":          {taxed(nil), []domain.Transaction{payment("a", day(2026, 5, 5), 620_00), payment("b", day(2026, 5, 5), 310_00), payment("c", day(2026, 5, 6), 310_00)}, map[string]int64{"2026-05": 120_00}},
 		"no payment day":             {taxed(func(l *domain.Account) { l.DueDayOfMonth = 0 }), []domain.Transaction{payment("a", day(2026, 6, 1), 310_00), payment("b", day(2026, 6, 30), 310_00), payment("c", day(2026, 7, 1), 310_00)}, map[string]int64{"2026-06": 120_00}},
 		"another amount since": {taxed(func(l *domain.Account) {
 			l.PastPayments = []domain.PastPayment{{Until: day(2026, 5, 31), Amount: l.MinPayment, Includes: &part}}
