@@ -744,9 +744,16 @@ func emergencyGoal(gs []domain.Goal) (domain.Goal, bool) {
 // minor units) over the prior `trailingMonths` whole months. It delegates to the
 // shared cashflow definition so the assistant's "available monthly money" is the
 // exact same figure the Goals pace verdict and other surfaces use — no surface
-// computes its own surplus and disagrees.
+// computes its own surplus and disagrees. Without an exchange rate for one of the
+// amounts both are 0, and run drops what the engine says.
 func (in Input) trailingMonthly() (income, expense int64) {
-	return cashflow.TrailingMonthly(in.Transactions, in.Rates, in.Base, in.Now, trailingMonths)
+	rates := in.Rates
+	rates.Base = in.Base
+	month, err := cashflow.TrailingMonthly(in.Transactions, rates, in.Now, trailingMonths)
+	if err != nil || !month.Known() {
+		in.notKnown()
+	}
+	return month.Income, month.Spending
 }
 
 // monthlySurplusBase is average monthly income minus expense over the baseline.

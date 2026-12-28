@@ -5,7 +5,6 @@ package engineenv
 import (
 	"errors"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 )
@@ -81,15 +80,4 @@ func (s *spendable) judge(household safespend.Household) error {
 	s.kept = got.Kept
 	s.committed, err = money.Sub(s.cash, got.Left)
 	return err
-}
-
-// toBaseFunc returns a function that converts to the base currency of rates, and to zero without a rate.
-func toBaseFunc(rates currency.Rates) func(int64, string) int64 {
-	return func(amount int64, code string) int64 {
-		converted, err := currency.ConvertBetween(amount, code, rates.Base, rates)
-		if err != nil {
-			return 0
-		}
-		return converted
-	}
 }

@@ -251,7 +251,12 @@ func Health(all []domain.Goal, txns []domain.Transaction, rates currency.Rates, 
 }
 
 func healthFromRows(all []domain.Goal, rows map[string]RowModel, txns []domain.Transaction, rates currency.Rates, base string, now time.Time) map[string]Pace {
-	surplus := cashflow.TrailingMonthlySurplus(txns, rates, base, now, cashflow.DefaultTrailingMonths)
+	rates.Base = base
+	month, err := cashflow.TrailingMonthly(txns, rates, now, cashflow.DefaultTrailingMonths)
+	if err != nil || !month.Known() {
+		return map[string]Pace{} // Nobody can say what is left while spending has no exchange rate.
+	}
+	surplus := month.Income - month.Spending
 	type need struct {
 		id     string
 		amount int64

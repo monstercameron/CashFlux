@@ -147,7 +147,9 @@ func (r *Reading) Atoms(part Part) map[string]float64 {
 	case Spendable:
 		r.addSpendable(out)
 	case Runway:
-		out["cash_runway_days"] = r.runwayDays()
+		if days, known := r.runwayDays(); known {
+			out["cash_runway_days"] = days
+		}
 	case BillPlan:
 		d := r.data
 		if r.spendable().billsErr != nil {
@@ -160,7 +162,7 @@ func (r *Reading) Atoms(part Part) map[string]float64 {
 		addReportsVars(out, r.data, r.major, cash, err)
 	case Worth:
 		balances, _ := r.balances()
-		addNetWorthVars(out, r.data, r.major, toBaseFunc(r.data.Rates), balances)
+		addNetWorthVars(out, r.data, r.major, balances)
 	case Credit:
 		addCreditVars(out, r.credit(), r.major)
 	case Assistance:
@@ -205,20 +207,20 @@ func (r *Reading) addSpendable(out map[string]float64) {
 // wrong about. Three months smooths a quarterly bill without burying a real
 // change in habit.
 //
-// Zero when there is no answer (no burn, or an overdrawn balance). The
-// variable surface has no "unknown", so the molecules and widgets that read it
-// must treat 0 as "not applicable" rather than "no runway" — which is why the
-// catalog entry says so in its doc.
-func (r *Reading) runwayDays() float64 {
+// It is not known while the cash or the burn is not, such as without an exchange rate: spending that is
+// left out would make the cash last longer. Zero means "not applicable" (no burn, or an overdrawn
+// balance), as the catalog entry says.
+func (r *Reading) runwayDays() (days float64, known bool) {
 	cash, err := r.liquid()
 	if err != nil {
-		return 0
+		return 0, false
 	}
-	_, burn := cashflow.TrailingMonthly(r.data.Ledger, r.data.Rates, r.base, r.data.Now, 3)
-	if days, ok := runway.DaysAtBurn(cash, burn); ok {
-		return float64(days)
+	month, err := cashflow.TrailingMonthly(r.data.Ledger, r.rates, r.data.Now, cashflow.DefaultTrailingMonths)
+	if err != nil || !month.Known() {
+		return 0, false
 	}
-	return 0
+	whole, _ := runway.DaysAtBurn(cash, month.Spending)
+	return float64(whole), true
 }
 
 // rest works out the atoms that belong to no part of their own.

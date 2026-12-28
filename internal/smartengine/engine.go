@@ -393,10 +393,17 @@ func (in Input) inBase(amt int64, from string) (int64, bool) {
 // total. Without an exchange rate it is 0, and run drops what the engine says.
 func (in Input) toBaseMinor(amt int64, from string) int64 {
 	v, ok := in.inBase(amt, from)
-	if !ok && in.unknown != nil {
-		*in.unknown = true
+	if !ok {
+		in.notKnown()
 	}
 	return v
+}
+
+// notKnown says that something the engine needs is not known, so that run drops what it says.
+func (in Input) notKnown() {
+	if in.unknown != nil {
+		*in.unknown = true
+	}
 }
 
 // fromBase converts an amount of the base currency to another one. It is false without a rate.

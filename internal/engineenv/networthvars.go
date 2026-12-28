@@ -65,7 +65,7 @@ func ownedPart(a domain.Account, balance int64, day time.Time) (string, int64, e
 // from a two-point NetWorthSeries, and the asset composition by summing FX-converted
 // per-account balances into type buckets. A bucket is unavailable if one of its
 // included balances cannot be read or converted; independent buckets remain usable.
-func addNetWorthVars(out map[string]float64, d Data, major func(int64) float64, toBase func(int64, string) int64, bals map[string]money.Money) {
+func addNetWorthVars(out map[string]float64, d Data, major func(int64) float64, bals map[string]money.Money) {
 	// Month-to-date change, read through the app's one net-worth-change seam
 	// (C341) so a formula or custom widget bound to networth_change cannot
 	// disagree with the dashboard hero that inspired it.

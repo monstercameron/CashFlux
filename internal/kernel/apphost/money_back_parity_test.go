@@ -211,9 +211,9 @@ func TestMoneyBackAllLiveReadersAgree(t *testing.T) {
 	}
 
 	// 4. internal/cashflow (trailing monthly over April as seen from May)
-	cfIn, cfOut := cashflow.TrailingMonthly(ratedLedger, rates, "USD", day(time.May, 10), 1)
-	if cfIn != wantIn || cfOut != wantOut {
-		t.Errorf("cashflow.TrailingMonthly = in:%d out:%d, want %d / %d", cfIn, cfOut, wantIn, wantOut)
+	average, err := cashflow.TrailingMonthly(ratedLedger, rates, day(time.May, 10), 1)
+	if err != nil || average.Income != wantIn || average.Spending != wantOut {
+		t.Errorf("cashflow.TrailingMonthly = %+v, %v, want in:%d out:%d", average, err, wantIn, wantOut)
 	}
 
 	// 5. internal/budgeting + internal/kernel/budgets

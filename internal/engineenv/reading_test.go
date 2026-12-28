@@ -99,14 +99,13 @@ func atomsAtOnce(d Data) map[string]float64 {
 	// wrong about. Three months smooths a quarterly bill without burying a real
 	// change in habit.
 	//
-	// Zero when there is no answer (no burn, or an overdrawn balance). The
-	// variable surface has no "unknown", so the molecules and widgets that read it
-	// must treat 0 as "not applicable" rather than "no runway" — which is why the
-	// catalog entry says so in its doc.
-	runwayDaysAtBurn := 0.0
+	// Zero means "not applicable" (no burn, or an overdrawn balance). While the cash
+	// or the burn is not known, the figure is not there.
+	runwayDaysAtBurn, burnKnown := 0.0, false
 	if liquidErr == nil {
-		_, burn := cashflow.TrailingMonthly(d.budgetLedger(), d.Rates, base, d.Now, 3)
-		if days, ok := runway.DaysAtBurn(liquid.Amount, burn); ok {
+		month, err := cashflow.TrailingMonthly(d.budgetLedger(), checkedRates, d.Now, 3)
+		burnKnown = err == nil && month.Known()
+		if days, ok := runway.DaysAtBurn(liquid.Amount, month.Spending); ok {
 			runwayDaysAtBurn = float64(days)
 		}
 	}
@@ -227,6 +226,9 @@ func atomsAtOnce(d Data) map[string]float64 {
 	if liquidErr != nil {
 		delete(out, "liquid_cash")
 	}
+	if !burnKnown {
+		delete(out, "cash_runway_days")
+	}
 	if spendable.overdrawnErr != nil {
 		delete(out, "overdrawn_cash")
 	}
@@ -284,7 +286,7 @@ func atomsAtOnce(d Data) map[string]float64 {
 	}
 	addBillsSmartVars(out, d, major, liquid.Amount, liquidErr)
 	addReportsVars(out, d, major, liquid.Amount, liquidErr)
-	addNetWorthVars(out, d, major, toBaseFunc(d.Rates), bals)
+	addNetWorthVars(out, d, major, bals)
 	addCreditVars(out, credithealth.EvaluateWithRates(creditInputs(d, bals), checkedRates), major)
 	addAssistantVars(out, d, major)
 	addSmartVars(out, d)

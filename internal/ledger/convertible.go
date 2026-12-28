@@ -45,7 +45,7 @@ func ConvertibleBetween(transactions []domain.Transaction, rates currency.Rates,
 		}
 		if rates.Has(transactions[i].Amount.Currency) {
 			kept = append(kept, transactions[i])
-		} else if !transactions[i].IsTransfer() && transactions[i].CountsInReports() && !transactions[i].Amount.IsZero() {
+		} else if !transactions[i].IsTransfer() && transactions[i].CountsInReports() && !transactions[i].IsBalanceCheckpoint() && !transactions[i].Amount.IsZero() {
 			if missing == nil {
 				missing = map[string]bool{}
 			}
