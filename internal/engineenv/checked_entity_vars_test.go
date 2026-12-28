@@ -287,6 +287,20 @@ func TestInvalidPlanVariablesAreOmittedAndReserved(t *testing.T) {
 	}
 }
 
+// What is owed on a card is no money that was set aside, however much it is.
+func TestNothingIsSetAsideTooMuchForWhatIsOwed(t *testing.T) {
+	for _, c := range []struct{ balance, aside, want int64 }{{-41_807, 0, 0}, {-41_807, 5_000, 5_000}, {3_000, 5_000, 2_000}, {9_000, 5_000, 0}} {
+		vars := map[string]float64{}
+		addAccountVars(vars, Data{
+			Accounts: []domain.Account{{ID: "card", Name: "Card", Currency: "USD"}},
+			Goals:    []domain.Goal{{Allocations: []domain.GoalAllocation{{AccountID: "card", Amount: money.New(c.aside, "USD")}}}},
+		}, func(v int64) float64 { return float64(v) }, currency.Rates{Base: "USD"}, map[string]money.Money{"card": money.New(c.balance, "USD")}, nil)
+		if got, ok := vars["account_card_overearmarked"]; !ok || got != float64(c.want) {
+			t.Errorf("%d set aside of %d: %v too much (known %v), want %d", c.aside, c.balance, got, ok, c.want)
+		}
+	}
+}
+
 // Money back is no payment. The figure counts as Transactions does.
 func TestMoneyBackIsNotCountedAsAnExpense(t *testing.T) {
 	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)

@@ -1510,8 +1510,8 @@ func addAccountVars(out map[string]float64, d Data, major func(int64) float64, r
 				if free, err := money.Sub(balBase, earmarked); err == nil {
 					out[base.Prefix+"free"] = major(max(free, 0))
 				}
-				if over, err := money.Sub(earmarked, balBase); err == nil {
-					out[base.Prefix+"overearmarked"] = major(max(over, 0))
+				if over, err := money.Sub(earmarked, max(balBase, 0)); err == nil {
+					out[base.Prefix+"overearmarked"] = major(max(over, 0)) // Money that is owed does not add to it.
 				}
 			}
 		}

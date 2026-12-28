@@ -5,6 +5,7 @@
 package webui
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -17,4 +18,18 @@ func figure(t *testing.T, c *lived, id string) string {
 func TestMoneyBackIsNoExpense(t *testing.T) {
 	c := atNoon(t)
 	mustSay(t, "Studio", figure(t, c, "expense_count"), "Number of expenses is 15.")
+}
+
+// Nothing is set aside on a card, so it cannot be too much.
+func TestNothingIsSetAsideOnACard(t *testing.T) {
+	c := atNoon(t)
+	s := c.open(t, "/studio?view=figures", "en")
+	if !s.try("button", "Accounts 102") {
+		t.Fatal("no group of accounts")
+	}
+	_, after, ok := strings.Cut(oneLine(s.said()), "Ana Visa: set aside too much | ")
+	if !ok {
+		t.Fatal("no such figure")
+	}
+	mustSay(t, "Ana Visa: set aside too much", after[:80], "| $0 |")
 }
