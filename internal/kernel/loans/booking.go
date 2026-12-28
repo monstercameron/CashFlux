@@ -85,11 +85,12 @@ func bookShares(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		b := book{repay.NewBook(account, all, tx.Now())}
+		b, scope := book{repay.NewBook(account, all, tx.Now())}, scopes[id]
+		scope.Was = b.Before(touched[id])
 		if tx.Undoing() {
-			err = b.mend(tx, touched[id], scopes[id])
+			err = b.mend(tx, touched[id], scope)
 		} else {
-			err = b.update(tx, touched[id], scopes[id])
+			err = b.update(tx, touched[id], scope)
 		}
 		if err != nil {
 			return err

@@ -29,6 +29,9 @@ type Booked struct {
 type Scope struct {
 	All  bool
 	From string
+	// Was is the loan as it was before the command. Without it, it is what the changes make of the book, which is
+	// not all when something else was brought up to date before.
+	Was *Book
 }
 
 // Follow brings one part of the payments of a loan up to date with changes to its entries, which the
@@ -83,7 +86,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			first[MonthOf(payment.Date)] = payment
 		}
 	}
-	owed, err := b.owedNow(changes, earliest)
+	owed, err := b.owedNow(changes, earliest, scope.Was)
 	if err != nil {
 		return nil, err
 	}
@@ -125,19 +128,19 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 
 // owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
 // something with the changes: somebody removed or moved a payment before them. Another month without an entry is from before interest was booked, or somebody deleted it.
-func (b *Book) owedNow(changes []Change, earliest string) (map[string]domain.Transaction, error) {
+// before is Scope.Was.
+func (b *Book) owedNow(changes []Change, earliest string, before *Book) (map[string]domain.Transaction, error) {
 	first := map[string]domain.Transaction{}
 	if earliest == "" {
 		return first, nil
 	}
-	var before *Book
 	for _, row := range b.Rows {
 		month := MonthOf(row.Date)
 		if _, seen := first[month]; seen || month < earliest || !b.IsPayment(&row) || b.Find(ShareID(InterestPrefix, b.Account.ID, row.Date)) >= 0 {
 			continue
 		}
 		if before == nil {
-			before = b.before(changes)
+			before = b.Before(changes)
 		}
 		if was, paid := before.Anchor(month); !paid {
 			continue

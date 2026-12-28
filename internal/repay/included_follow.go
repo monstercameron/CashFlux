@@ -18,7 +18,7 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earliest := scope.From
 	b.lowered = nil
-	before := b.before(changes)
+	before := b.Before(changes)
 	for _, c := range changes {
 		was, is := before.IsPayment(c.Before), b.IsPayment(c.After)
 		if was && is && b.Stated(*c.After) < b.Stated(*c.Before) {
@@ -272,8 +272,8 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 	return done, nil
 }
 
-// before is the book as it was before some changes to its entries.
-func (b *Book) before(changes []Change) *Book {
+// Before is the book as it was before some changes to its entries.
+func (b *Book) Before(changes []Change) *Book {
 	out := *b
 	out.Rows = slices.Clone(b.Rows)
 	for _, c := range changes {

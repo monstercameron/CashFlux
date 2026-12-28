@@ -264,3 +264,19 @@ func TestASkippedWeekOfADebtLeavesTheOthersTheirAmounts(t *testing.T) {
 		t.Errorf("Bills asks for %s, want %s", got, want)
 	}
 }
+
+// $1,500.00 was entered by mistake on a loan of $1,000.00 at 12 %, and is taken back from Activity after the next payment.
+// That one has a month of interest, $10.00, as when the wrong payment is removed on Transactions or never came.
+func TestUndoFromActivityKeepsTheInterestOfLaterMonths(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 3, 10), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 1_000_00, 400_00, 12, 15)}})
+	wrong := c.send("chk", "car", dollars(1_500_00), onDay(2026, 3, 10))
+	c.on(onDay(2026, 5, 6)).send("chk", "car", dollars(300_00), onDay(2026, 5, 6))
+	c.on(onDay(2026, 5, 20))
+	p, err := c.h.Activity.Plan(t.Context(), wrong.EntryID)
+	c.must(err)
+	_, err = c.h.Activity.Undo(t.Context(), wrong.EntryID, p.Stamp)
+	c.must(err)
+	if owed := c.loan("car").Owed.Amount; owed != 710_00 {
+		t.Errorf("owed %d, by hand 1000.00 + 10.00 - 300.00 = 71000:\n%s", owed, c.book("car"))
+	}
+}
