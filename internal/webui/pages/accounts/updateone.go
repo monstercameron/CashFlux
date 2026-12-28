@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -173,18 +174,38 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 		design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.check.day")},
 			func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }),
 		preview[reading]("correction", func(t *rx.Track) string {
-			change := answer(t)
-			switch {
-			case change == nil:
-				return ""
-			case change.Difference.IsZero():
-				return i18n.T(ctx, "web.accounts.check.same")
-			case !change.Until.IsZero():
-				return differs(ctx, change.Difference, check.Debt) + " " +
-					i18n.T(ctx, "web.accounts.check.until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
+			if change := answer(t); change != nil {
+				return p.corrects(ctx, *change, check.Debt)
 			}
-			return differs(ctx, change.Difference, check.Debt)
+			return ""
 		}))
+}
+
+// corrects says what a reading changes. The balance on the screen is the one of today, so for an earlier day it also
+// says what CashFlux had then, and what becomes of the balances after it.
+func (p *page) corrects(ctx context.Context, change accounts.Balance, debt bool) string {
+	var out []string
+	say := func(key string, args ...i18n.Arg) { out = append(out, i18n.T(ctx, "web.accounts.check."+key, args...)) }
+	earlier := change.Day.Before(p.today())
+	if earlier {
+		key, had := "then", change.Now
+		if debt && !had.IsPositive() {
+			key, had = "then.debt", negOf(had)
+		}
+		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
+	}
+	switch {
+	case change.Difference.IsZero():
+		say("same")
+	default:
+		out = append(out, differs(ctx, change.Difference, debt))
+		if !change.Until.IsZero() {
+			say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
+		} else if earlier {
+			say("after")
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // preview is a line in a form that says what saving would do. It avoids mounting a competing

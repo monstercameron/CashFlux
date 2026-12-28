@@ -173,3 +173,23 @@ func TestMatchWithACorrection(t *testing.T) {
 		t.Errorf("%d transactions are left", n)
 	}
 }
+
+// For an earlier day the form said how far the amount was from what CashFlux had, and showed only what it has today.
+func TestAnEarlierBalanceSaysWhatCashFluxHad(t *testing.T) {
+	app, api := household(t, checking(), sapphire())
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "checking", Date: day(12), Amount: usd(1_000_00), Desc: "Salary"},
+		domain.Transaction{ID: "shoes", AccountID: "sapphire", Date: day(12), Amount: usd(-50_00), Desc: "Shoes"})
+	s := open(t, app, api, "/accounts?confirm=checking")
+	enter(s, "Balance of Everyday Checking", "2,500")
+	s.WaitFor("only the difference for today", has(s, "That is $931.18 less than CashFlux had."))
+	if has(s, "Every balance since then")() {
+		t.Error("a balance of today changes no other")
+	}
+	s.Field("On").Change("2026-03-10")
+	s.WaitFor("that day and what follows", has(s, "CashFlux had $2,431.18 on Mar 10. That is $68.82 more than CashFlux had. It adds a correction. Every balance since then changes by as much."))
+	s = open(t, app, api, "/accounts?confirm=sapphire")
+	enter(s, "Balance of Sapphire Card", "600")
+	s.Field("On").Change("2026-03-10")
+	s.WaitFor("what was owed", has(s, "In CashFlux you owed $612.40 on Mar 10. You owe $12.40 less than CashFlux had."))
+}
