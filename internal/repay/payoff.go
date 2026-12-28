@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // asked are the open bills of a debt up to a day, soonest first, with what each asks for when those before it are
@@ -29,6 +30,8 @@ type asked struct {
 	// whatever day they or it were moved from. over says that nothing is owed now, so that nothing is due at all.
 	ends time.Time
 	over bool
+	// last are the places of the bills after which the app passes over what else is due by then (planned.last).
+	last []int
 }
 
 // aheadOf is how many months more than needed are worked out at once, because lists ask for one day after another.
@@ -214,11 +217,46 @@ func (h Household) itself(bill bills.Bill) (bool, error) {
 	if at < 0 || !h.Items[at].Active() || !h.Items[at].Autopost || h.Items[at].AccountID == "" {
 		return false, nil
 	}
+	if can, err := h.canBook(h.Items[at], bill.Named()); err != nil || !can {
+		return false, err
+	}
+	return h.untouched(id, bill.Named())
+}
+
+// untouched reports whether nobody took the booking of a due date back.
+func (h Household) untouched(itemID string, due time.Time) (bool, error) {
 	if h.TakenBack == nil {
 		return true, nil
 	}
-	back, err := h.TakenBack(id, bill.Named())
+	back, err := h.TakenBack(itemID, due)
 	return !back, err
+}
+
+// canBook reports whether the app gets to a due date of a bill. It books only what is in the currency of the account that
+// pays, and one that it cannot book holds up those after it, until somebody deals with it.
+func (h Household) canBook(item domain.Recurring, due time.Time) (bool, error) {
+	from, ok := domain.AccountByID(h.Accounts, item.AccountID)
+	if !ok || from.Archived {
+		return false, nil
+	}
+	fits := func(m money.Money) bool { return m.Currency == from.Currency }
+	if fits(item.Amount) && !slices.ContainsFunc(item.PastAmounts, func(past domain.PastAmount) bool { return !fits(past.Amount) }) {
+		return true, nil
+	}
+	for n := 0; n < maxPassed && !item.NextDue.IsZero() && !item.NextDue.After(due); n++ {
+		if !fits(item.AmountOn(item.NextDue)) {
+			waits, err := h.untouched(item.ID, item.NextDue)
+			if err == nil && waits && h.Dealt != nil {
+				waits, err = h.Dealt(bills.RecurringBill(item.ID), item.NextDue)
+				waits = !waits
+			}
+			if err != nil || waits {
+				return false, err
+			}
+		}
+		item = item.Advance()
+	}
+	return true, nil
 }
 
 // stillBooking is a household in which the app goes on to book by itself what is dealt with in another one: the same household
@@ -255,7 +293,7 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 	})
 	for i := range out.bills {
 		bill := &out.bills[i]
-		if !out.ends.IsZero() {
+		if !out.ends.IsZero() || len(out.last) > 0 && h.wentPast(*bill) {
 			bill.Amount.Amount = 0
 			continue
 		}
@@ -266,15 +304,16 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 		if !known || pays.Amount <= 0 {
 			continue // nobody knows how much of the debt it pays
 		}
-		day := bill.DueDate
-		if itself, err := h.itself(*bill); err != nil {
-			return asked{}, err
-		} else if day.Before(today) && !itself {
-			day = today
-		}
-		after, amount, left, err := h.noMore(account, rows, day, pays.Amount, i)
+		way, err := h.planned(*bill)
 		if err != nil {
 			return asked{}, err
+		}
+		after, amount, left, err := h.noMore(account, rows, &way, pays.Amount, i)
+		if err != nil {
+			return asked{}, err
+		}
+		if way.last {
+			out.last = append(out.last, i)
 		}
 		if left <= 0 {
 			out.ends = dateutil.CalendarDayUTC(bill.DueDate)
@@ -287,7 +326,7 @@ func (h Household) payOff(account domain.Account, list []bills.Bill) (asked, err
 			}
 			continue
 		}
-		rows = after
+		rows, h = after, h.after(way)
 	}
 	return out, nil
 }
@@ -318,9 +357,20 @@ func (h Household) couldPayOff(account domain.Account, list []bills.Bill) (bool,
 // noMore is paying for an amount that is lowered to what pays the debt off. How much interest, taxes and insurance are booked
 // depends on what is paid, so what is left over or missing is taken off or added until nothing is. That can overshoot: a
 // payment on a day that has passed can pay the debt off before the interest of a later month was charged. So the
-// answer is looked for between the most that was not enough and the least that was.
-func (h Household) noMore(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, paid, left int64, err error) {
-	after, left, err = h.paying(account, rows, day, amount, n)
+// answer is looked for between the most that was not enough and the least that was. way says after it whether it is the last.
+//
+// Something can be left after the last one: the due dates that the app passes over then ask for nothing, so they get what
+// was sent by hand, and with it come their taxes and insurance.
+func (h Household) noMore(account domain.Account, rows []domain.Transaction, way *planned, amount int64, n int) (after []domain.Transaction, paid, left int64, err error) {
+	way.last = way.itself
+	if after, left, err = h.paying(account, rows, *way, amount, n); err == nil && left > 0 && way.last {
+		more := *way
+		more.last = false
+		if with, still, err := h.paying(account, rows, more, amount, n); err != nil || still > 0 {
+			way.last = false
+			return with, amount, still, err
+		}
+	}
 	paid = amount
 	short, try, off := int64(0), amount, left
 	for tries := 0; err == nil && left < 0 && paid-short > 1; tries++ {
@@ -328,7 +378,7 @@ func (h Household) noMore(account domain.Account, rows []domain.Transaction, day
 			try = short + (paid-short)/2
 		}
 		var with []domain.Transaction
-		if with, off, err = h.paying(account, rows, day, try, n); err != nil {
+		if with, off, err = h.paying(account, rows, *way, try, n); err != nil {
 			break
 		}
 		if off <= 0 {
@@ -343,13 +393,116 @@ func (h Household) noMore(account domain.Account, rows []domain.Transaction, day
 // byDifference is how often noMore tries what was left over before it halves what lies between.
 const byDifference = 6
 
-// paying returns the entries of a debt as they are once an amount is paid on a day, and what is owed then. That is
+// planned is how an open bill is going to be paid.
+type planned struct {
+	// day is today when its own has passed, unless the app books it: that is done on its own day.
+	day time.Time
+	// itself says that the app books it. Bills has it as paid then, so the money is for that due date and no other.
+	itself bool
+	bill   bills.Bill
+	last   bool // it pays the debt off, as far as the app can tell before it books it
+}
+
+// planned says how a bill is going to be paid.
+func (h Household) planned(bill bills.Bill) (planned, error) {
+	itself, err := h.itself(bill)
+	out, today := planned{day: dateutil.CalendarDayUTC(bill.DueDate), itself: itself, bill: bill}, dateutil.CalendarDayUTC(h.Today)
+	if out.day.Before(today) && !itself {
+		out.day = today
+	}
+	return out, err
+}
+
+// id is that of the entry of the payment. One that the app books names its due date with it (bookedDues).
+func (w planned) id(n int) string {
+	if itemID, repeats := bills.RecurringIDFromAccount(w.bill.AccountID); w.itself && repeats {
+		return transfer.RowID(bills.BookingID(itemID, dateutil.CalendarDayUTC(w.bill.Named())), "in")
+	}
+	return "~planned-" + strconv.Itoa(n)
+}
+
+// after is the household once something was paid that way. With the last payment nothing is left for the due dates that the
+// app would have booked next, and it passes them over in the same step (catchUp in the kernel).
+func (h Household) after(way planned) Household {
+	if !way.itself {
+		return h
+	}
+	out := h.Remembering()
+	out.tried = append(slices.Clone(h.tried), way)
+	out.Dealt = func(billID string, due time.Time) (bool, error) {
+		if way.is(billID, due) || h.Dealt == nil {
+			return way.is(billID, due), nil
+		}
+		return h.Dealt(billID, due)
+	}
+	out.DealtOn = func(billID string, due time.Time) (time.Time, error) {
+		if way.is(billID, due) {
+			return way.day, nil
+		}
+		if h.DealtOn == nil {
+			return time.Time{}, nil
+		}
+		return h.DealtOn(billID, due)
+	}
+	if way.last {
+		out.Items = slices.Clone(h.Items)
+		for i := range out.Items {
+			out.Items[i] = out.passedOver(out.Items[i], later(way.day, dateutil.CalendarDayUTC(h.Today)))
+		}
+	}
+	return out
+}
+
+func (w planned) is(billID string, due time.Time) bool {
+	return w.itself && billID == w.bill.AccountID && dateutil.CalendarDayUTC(due).Equal(dateutil.CalendarDayUTC(w.bill.Named()))
+}
+
+// passedOver is a bill that the app books by itself, once it went on to its first due date after a day. It stays at one that
+// somebody took back, and at one that somebody dealt with when nothing was booked after it.
+func (h Household) passedOver(item domain.Recurring, day time.Time) domain.Recurring {
+	if !item.Active() || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
+		return item
+	}
+	out, billID, held := item, bills.RecurringBill(item.ID), false
+	for range maxPassed {
+		if item.DayOf(item.NextDue).After(day) || item.Ended(item.NextDue) {
+			break
+		}
+		if h.TakenBack != nil {
+			if back, err := h.TakenBack(item.ID, item.NextDue); err != nil || back {
+				break
+			}
+		}
+		if slices.ContainsFunc(h.tried, func(w planned) bool { return w.is(billID, item.NextDue) }) {
+			held = false
+		} else if dealt, err := h.Dealt(billID, item.NextDue); err != nil || dealt {
+			held = true
+		}
+		if item = item.Advance(); !held {
+			out = item
+		}
+	}
+	return out
+}
+
+// wentPast reports whether a bill of the app went on past a due date.
+func (h Household) wentPast(bill bills.Bill) bool {
+	id, repeats := bills.RecurringIDFromAccount(bill.AccountID)
+	return repeats && slices.ContainsFunc(h.Items, func(item domain.Recurring) bool {
+		return item.ID == id && dateutil.CalendarDayUTC(bill.Named()).Before(dateutil.CalendarDayUTC(item.NextDue))
+	})
+}
+
+// maxPassed is how many due dates a bill goes on at most.
+const maxPassed = 400
+
+// paying returns the entries of a debt as they are once an amount is paid, and what is owed then. That is
 // below zero when it is more than what pays the debt off.
-func (h Household) paying(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, left int64, err error) {
-	convention := reconcile.ConventionFor(account)
-	payment := domain.Transaction{ID: "~planned-" + strconv.Itoa(n), AccountID: account.ID, TransferAccountID: "~planned", Date: day,
+func (h Household) paying(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int) (after []domain.Transaction, left int64, err error) {
+	convention, day, then := reconcile.ConventionFor(account), way.day, h.after(way)
+	payment := domain.Transaction{ID: way.id(n), AccountID: account.ID, TransferAccountID: "~planned", Date: day,
 		Amount: money.New(reconcile.Stored(amount, convention), account.Currency)}
-	if after, err = PreviewAdded(account, rows, []domain.Transaction{payment}, h.now(), &h); err != nil {
+	if after, err = previewAdded(account, rows, []domain.Transaction{payment}, h.now(), &h, &then); err != nil {
 		return nil, 0, err
 	}
 	if today := dateutil.CalendarDayUTC(h.Today); day.Before(today) {

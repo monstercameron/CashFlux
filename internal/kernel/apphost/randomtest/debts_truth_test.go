@@ -371,7 +371,7 @@ func listed(lines []truthLine, today time.Time) []truthLine {
 	return out
 }
 
-// ends pays the lines of this month and then each every month, and says on which day the debt is gone and what interest it
+// ends pays what the app still has to book in earlier months, the lines of this month and then each every month, and says on which day the debt is gone and what interest it
 // takes until then. It is zero when a hundred years are not enough.
 func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time.Time, interest int64) {
 	paid := slices.Clone(t.paid)
@@ -386,10 +386,9 @@ func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time
 		if on.Before(today) && !t.itself(line.truthDue) {
 			on = today
 		}
-		if month.IsZero() {
+		if early := on.Before(monthStart(today)); !early && month.IsZero() {
 			month = monthStart(on)
-		}
-		if !monthStart(on).Equal(month) {
+		} else if !early && !monthStart(on).Equal(month) {
 			break
 		}
 		paid, last = append(paid, truthPaid{day: on, arrives: t.worth(line.left)}), line.day
@@ -399,6 +398,9 @@ func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time
 		interest += cost
 	}
 	interest -= already
+	if month.IsZero() {
+		month = monthStart(today)
+	}
 	// From here on every month has one payment, so it is a sum of its own.
 	for n := 1; owed > 0; n++ {
 		if n > 1200 {

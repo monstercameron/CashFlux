@@ -46,6 +46,7 @@ type Household struct {
 	// is what the bill asks for.
 	Rates currency.Rates
 	cache *purchasesCache
+	tried []planned // what the app books, in a household that only tries it out
 }
 
 type purchasesKey struct {

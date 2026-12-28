@@ -304,7 +304,7 @@ func (b *Book) give(account domain.Account, pays []domain.Transaction, dueOf fun
 	}
 	var out []dueShare
 	for due, share := range alloc {
-		out = append(out, dueShare{due: due, ids: share.ids, by: share.by, least: p.least(due)})
+		out = append(out, dueShare{due: due, ids: share.ids(), by: share.by, least: p.least(due)})
 	}
 	slices.SortFunc(out, func(x, y dueShare) int { return x.due.Compare(y.due) })
 	return out, nil

@@ -206,6 +206,11 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 // adds is what the first payment adds to a debt, when it does not cover the taxes and insurance in it.
 func adds(d kernelread.PlannedDebt) int64 { return d.Terms.Ahead - d.Ahead }
 
+// opened splits the first month of a plan over the due dates that are open in it.
+func opened(d kernelread.PlannedDebt, row payoff.DebtMonth) []repay.DuePart {
+	return d.Terms.Opened(row.Paid-adds(d), row.Interest, row.Left)
+}
+
 // next is the next payment of a debt in the plan, and its month in the plan from 1 on. A month in which nothing is
 // left to pay is passed over.
 func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
@@ -221,7 +226,7 @@ func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
 				out.Day = clockOf(d).at(i + 1)
 			}
 			if i == 0 {
-				first, whole := d.Terms.Opened(row.Paid-adds(d), row.Interest, row.Left)[0], d.Terms.Includes
+				first, whole := opened(d, row)[0], d.Terms.Includes
 				if len(d.Terms.Lines) > 0 {
 					out.Day, whole = first.Day, d.Terms.Lines[0].Includes
 				}

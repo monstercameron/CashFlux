@@ -865,11 +865,6 @@ func (h *debtLife) checkPlan(truth *pencil, lines []truthLine, owed int64) {
 	}
 	first := lines[0]
 	pays := truth.worth(first.left)
-	// The app still has to book the last payment on a day that has passed, which changes the interest of the days since. It
-	// does that when it starts, and until then the plan can say a little more or less.
-	if truth.itself(first.truthDue) && first.day.Before(today) && first.left < first.asks {
-		return
-	}
 	if !plan.Next.Day.Equal(first.day) || plan.Next.Amount.Amount != pays {
 		h.fail("Debt names %v on %s next, Bills has %d on %s first", plan.Next.Amount, plan.Next.Day.Format(time.DateOnly), pays, first.day.Format(time.DateOnly))
 	}
@@ -891,8 +886,8 @@ func (h *debtLife) checkPlan(truth *pencil, lines []truthLine, owed int64) {
 	if !loan.Ends.Equal(plan.Done) || loan.Interest != plan.Interest {
 		h.fail("Loans ends on %s with %v of interest, Debt on %s with %v", loan.Ends.Format(time.DateOnly), loan.Interest, plan.Done.Format(time.DateOnly), plan.Interest)
 	}
-	if h.each == 0 || slices.ContainsFunc(lines, func(l truthLine) bool { return l.day.Before(today) && truth.itself(l.truthDue) }) {
-		return // a month with four weeks and one with five, or the app still has to book what is late
+	if h.each == 0 {
+		return // a month with four weeks and one with five
 	}
 	each, monthly := truth.worth(h.each), *truth
 	if h.kind == "one" || h.kind == "higher" {

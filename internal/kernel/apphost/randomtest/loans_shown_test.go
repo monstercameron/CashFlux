@@ -5,12 +5,15 @@ package randomtest
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -54,6 +57,53 @@ func (h *loanHome) shares() (interest, taxes int64) {
 	return interest, taxes
 }
 
+// copied is the same household on another device. What the app books there is not taken back here, which it would remember.
+func (h *loanHome) copied() *loanHome {
+	h.t.Helper()
+	raw, err := h.app.ExportJSON()
+	h.must(err)
+	out := *h
+	out.app, err = appstate.New(io.Discard, false)
+	h.must(err)
+	out.app.SetClock(func() time.Time { return out.now })
+	h.must(out.app.ImportJSON(raw))
+	out.h, err = apphost.New(out.app, apphost.Options{Settings: noDevice{}})
+	h.must(err)
+	return &out
+}
+
+// bookedByApp reports whether the app books the next payment by itself on a day. When it books nothing else, what
+// is booked is held against next.
+func (h *loanHome) bookedByApp(next *loans.Month, day time.Time, fail func(format string, args ...any)) bool {
+	h.t.Helper()
+	there := h.copied()
+	there.now = day.Add(12 * time.Hour)
+	interest, taxes := there.shares()
+	posted, err := there.h.Recurring.PostDue(h.t.Context())
+	h.must(err)
+	was, total, found := map[string]bool{}, next.Payment.Amount+next.Includes.Amount, false
+	for _, row := range h.rows() {
+		was[row.ID] = true
+	}
+	for _, row := range there.rows() {
+		found = found || !was[row.ID] && row.AccountID == "loan" && row.IsTransfer() && row.Amount.Amount == total && row.Date.Equal(next.Day)
+	}
+	if !found || posted.Count != 1 {
+		return found
+	}
+	interestAfter, taxesAfter := there.shares()
+	after, err := there.h.Loans.Page(h.t.Context(), loans.View{AccountID: "loan"})
+	h.must(err)
+	if more := after.Loan.Next; more != nil && more.Day.Equal(next.Day) && more.Payment.Amount+more.Includes.Amount == total {
+		return false // next was the bill that somebody pays by hand, which asks for the same on the same day
+	}
+	if got, tax := interestAfter-interest, taxesAfter-taxes; got != next.Interest.Amount || tax != next.Includes.Amount || after.Loan.Owed.Amount != next.Left.Amount {
+		fail("the app books the payment of %s on %s with %d of interest and %d for taxes, and leaves %v; shown were %v, %v and %v", next.Day.Format(time.DateOnly), day.Format(time.DateOnly),
+			got, tax, after.Loan.Owed, next.Interest, next.Includes, next.Left)
+	}
+	return true
+}
+
 // shown pays what Loans and Debt show for the next payment, on its day, holds what is booked against what they said,
 // and takes it back.
 func (h *loanHome) shown(fail func(format string, args ...any)) {
@@ -87,6 +137,9 @@ func (h *loanHome) shown(fail func(format string, args ...any)) {
 	now, day := h.now, next.Day
 	if today := now.Truncate(24 * time.Hour); day.Before(today) {
 		day = today
+	}
+	if h.bookedByApp(next, day, fail) {
+		return
 	}
 	h.now = day.Add(12 * time.Hour)
 	interest, taxes := h.shares()

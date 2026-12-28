@@ -23,7 +23,7 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (interest, t
 	rows := slices.DeleteFunc(slices.Clone(h.Rows(debt.ID)), func(row domain.Transaction) bool {
 		return dateutil.CalendarDayUTC(row.Date).After(today)
 	})
-	after, _, err := h.paying(debt, rows, today, amount.Amount, 0)
+	after, _, err := h.paying(debt, rows, planned{day: today}, amount.Amount, 0)
 	if err != nil {
 		return interest, taxes, err
 	}

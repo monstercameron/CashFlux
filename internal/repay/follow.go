@@ -308,6 +308,11 @@ func AffectsShares(c Change) bool {
 // an account that is no loan with installments those are just existing and added. home is the household whose bills pay
 // the loan (Book.AskedBy), or nil.
 func PreviewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time, home *Household) ([]domain.Transaction, error) {
+	return previewAdded(account, existing, added, now, home, home)
+}
+
+// previewAdded is PreviewAdded for a payment that changes the bills as well: was is the household before it.
+func previewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time, was, home *Household) ([]domain.Transaction, error) {
 	all := slices.Concat(existing, added)
 	if !account.IsInstallment() || len(added) == 0 {
 		return all, nil
@@ -319,8 +324,9 @@ func PreviewAdded(account domain.Account, existing, added []domain.Transaction, 
 			changes = append(changes, Change{After: &row})
 		}
 	}
+	scope := Scope{Was: NewBook(account, existing, now).AskedBy(was)}
 	for _, part := range []Part{IncludedPart, InterestPart} {
-		if _, err := b.Follow(part, changes, Scope{}); err != nil {
+		if _, err := b.Follow(part, changes, scope); err != nil {
 			return nil, err
 		}
 	}

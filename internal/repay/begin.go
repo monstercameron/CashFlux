@@ -21,6 +21,7 @@ type Line struct {
 	Amount, Includes int64
 	// Interest is what is booked with it, when Open knows that.
 	Interest int64
+	way      planned
 }
 
 // Toward is what a line pays of the interest and the debt.
@@ -31,8 +32,8 @@ const searched = 40
 
 // Begin returns where the payments on a debt go on, and false when no due date of it is open, or it asks for no payment
 // by itself. That is the oldest open due date of all its bills, late or not, and what has to be paid in the same calendar
-// month: interest is booked once in it. After it the debt goes on with each, from EachMonth, every month. Bills, Home and
-// Credit list the same due dates with the same amounts, so no page names another payment as the next one.
+// month: interest is booked once in it. What the app still has to book on days in earlier months comes before that and is
+// counted as made. After it the debt goes on with each, from EachMonth, every month. Bills, Home and Credit list the same due dates with the same amounts, so no page names another payment as the next one.
 func (h Household) Begin(account domain.Account, each money.Money) (Open, bool, error) {
 	if !hasBill(account) || !each.IsPositive() {
 		return Open{}, false, nil
@@ -55,7 +56,11 @@ func (h Household) Begin(account domain.Account, each money.Money) (Open, bool, 
 	if len(lines) == 0 {
 		return Open{}, false, nil
 	}
-	out := Open{On: lines[len(lines)-1].Day, At: later(lines[0].Day, today), Day: h.rhythm(account, lines[0].Day), Lines: lines}
+	at := today
+	if i := slices.IndexFunc(lines, func(l Line) bool { return !l.early(today) }); i >= 0 {
+		at = later(lines[i].Day, today)
+	}
+	out := Open{On: lines[len(lines)-1].Day, At: at, Day: h.rhythm(account, lines[0].Day), Lines: lines}
 	out.Due = bills.NextDue(out.Day, dateutil.MonthStart(out.At))
 	next, _ := Next(account, today)
 	out.MoreMonths = max(0, Months(next, out.Due))
@@ -70,8 +75,11 @@ func (h Household) Begin(account domain.Account, each money.Money) (Open, bool, 
 	return out, true, err
 }
 
+// early says that the app is going to book a line on a day in an earlier month.
+func (l Line) early(today time.Time) bool { return l.way.day.Before(dateutil.MonthStart(today)) }
+
 // firstMonth returns the open due dates of a list that have to be paid in the calendar month of the first of them, those
-// that are late today, and what they ask for whatever is owed.
+// that are late today, and what they ask for whatever is owed. Those that the app books in earlier months come before them.
 func (h Household) firstMonth(account domain.Account, list asked, today time.Time) (lines []Line, whole int64, err error) {
 	month := time.Time{}
 	for i, bill := range list.bills {
@@ -82,12 +90,19 @@ func (h Household) firstMonth(account domain.Account, list asked, today time.Tim
 		if !known || pays.Amount <= 0 {
 			continue
 		}
-		at := dateutil.MonthStart(later(bill.DueDate, today))
-		if month.IsZero() {
-			month = at
+		line := Line{Day: dateutil.CalendarDayUTC(bill.DueDate), Amount: pays.Amount}
+		if line.way, err = h.planned(bill); err != nil {
+			return nil, 0, err
 		}
-		if !at.Equal(month) {
-			continue
+		line.way.last = slices.Contains(list.last, i)
+		if !line.early(today) {
+			at := dateutil.MonthStart(line.way.day)
+			if month.IsZero() {
+				month = at
+			}
+			if !at.Equal(month) {
+				continue
+			}
 		}
 		all, _, err := h.in(list.whole[i], account.Currency)
 		if err == nil {
@@ -96,7 +111,7 @@ func (h Household) firstMonth(account domain.Account, list asked, today time.Tim
 		if err != nil {
 			return nil, 0, err
 		}
-		lines = append(lines, Line{Day: dateutil.CalendarDayUTC(bill.DueDate), Amount: pays.Amount})
+		lines = append(lines, line)
 	}
 	return lines, whole, nil
 }
@@ -132,16 +147,17 @@ func (h Household) booked(account domain.Account, open *Open) error {
 		}
 		open.MoreMonths = months - 1
 	}
-	if !hasIncluded(account) {
+	if !hasIncluded(account) && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
 		return nil
 	}
 	interest := int64(0)
 	for i := range open.Lines {
 		line := &open.Lines[i]
 		var err error
-		if rows, line.Includes, line.Interest, err = h.bookedWith(account, rows, later(line.Day, today), line.Amount, i); err != nil {
+		if rows, line.Includes, line.Interest, err = h.bookedWith(account, rows, line.way, line.Amount, i); err != nil {
 			return err
 		}
+		h = h.after(line.way)
 		open.Includes, interest = open.Includes+line.Includes, interest+line.Interest
 	}
 	if !outside {
@@ -150,10 +166,10 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	return nil
 }
 
-// bookedWith returns the entries of a loan once an amount is paid on a day, and how much more they hold then for taxes and
+// bookedWith returns the entries of a loan once an amount is paid, and how much more they hold then for taxes and
 // insurance and for interest. Interest that was booked before can become less, when an older entry for taxes moves to that day.
-func (h Household) bookedWith(account domain.Account, rows []domain.Transaction, day time.Time, amount int64, n int) (after []domain.Transaction, taxes, interest int64, err error) {
-	if after, _, err = h.paying(account, rows, day, amount, n); err != nil {
+func (h Household) bookedWith(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int) (after []domain.Transaction, taxes, interest int64, err error) {
+	if after, _, err = h.paying(account, rows, way, amount, n); err != nil {
 		return nil, 0, 0, err
 	}
 	b := NewBook(account, nil, h.now())

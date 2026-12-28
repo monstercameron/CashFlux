@@ -28,6 +28,11 @@ func household(today time.Time, stated int64, dealt map[string]bool, rows []doma
 			}
 		}
 	}
+	for _, item := range items { // from which they are paid
+		if _, there := domain.AccountByID(accounts, item.AccountID); !there && item.AccountID != "" {
+			accounts = append(slices.Clone(accounts), domain.Account{ID: item.AccountID, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+		}
+	}
 	return Household{Accounts: accounts, Items: items, Today: today,
 		Rows:   func(id string) []domain.Transaction { return rows },
 		Stated: func(domain.Account) (int64, bool) { return stated, stated != 1 },
@@ -640,6 +645,38 @@ func TestRandomPaymentAssignmentConservesMoney(t *testing.T) {
 		}
 		if assignedSum != totalInflow {
 			t.Fatalf("trial %d: assignedSum(%d) != totalInflow(%d) — money was lost!", trial, assignedSum, totalInflow)
+		}
+	}
+}
+
+// The app books a bill only in the currency of the account that pays it, and one that it cannot book holds up those after it
+// until somebody deals with it.
+func TestTheAppBooksOnlyWhatItCan(t *testing.T) {
+	due := time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC)
+	loan := domain.Account{ID: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", DueDayOfMonth: 14, MinPayment: money.New(220_00, "USD")}
+	item := domain.Recurring{ID: "x", Label: "x", AccountID: "checking", PaysAccountID: "loan", Amount: money.New(-220_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true}
+	euro := item
+	euro.PastAmounts = []domain.PastAmount{{Until: due, Amount: money.New(-200_00, "EUR")}}
+	for why, c := range map[string]struct {
+		item         domain.Recurring
+		dealt        bool
+		archived     bool
+		march, april bool
+	}{
+		"in its currency":        {item: item, march: true, april: true},
+		"March was in euros":     {item: euro},
+		"March is dealt with":    {item: euro, dealt: true, march: true, april: true},
+		"the account is archive": {item: item, archived: true},
+	} {
+		h := household(due.AddDate(0, 1, 5), -900_00, map[string]bool{"recurring:x 03-14": c.dealt}, nil, []domain.Recurring{c.item}, loan)
+		if c.archived {
+			h.Accounts = h.Accounts[:1]
+		}
+		for month, want := range []bool{c.march, c.april} {
+			got, err := h.itself(bills.Bill{AccountID: "recurring:x", DueDate: due.AddDate(0, month, 0)})
+			if err != nil || got != want {
+				t.Errorf("%s: the app books month %d: %v, %v", why, 3+month, got, err)
+			}
 		}
 	}
 }

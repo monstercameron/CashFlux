@@ -312,3 +312,45 @@ func TestRemovingAPaymentLeavesTheTaxesOfTheOthers(t *testing.T) {
 		}
 	}
 }
+
+// The app still has to book a payment of an earlier month on its own day, and later months have their interest already. What
+// Loans and Debt show counts that booking as made: its interest, what is left after it, and all that comes later. They used
+// to show the interest of a payment today.
+func TestThePreviewCountsWhatTheAppStillBooks(t *testing.T) {
+	for why, home := range map[string]struct {
+		owed  int64
+		apr   float64
+		taxes bool
+		sent  map[time.Time]int64
+		today time.Time
+	}{
+		"the last one":              {400_00, 6, false, map[time.Time]int64{onDay(2026, 4, 2): 150_00, onDay(2026, 5, 3): 100_00}, onDay(2026, 5, 9)},
+		"interest was booked later": {20_000_00, 6, false, map[time.Time]int64{onDay(2026, 4, 2): 1_500_00}, onDay(2026, 4, 9)},
+		"with taxes":                {20_000_00, 6, true, map[time.Time]int64{onDay(2026, 4, 2): 1_500_00}, onDay(2026, 4, 9)},
+		// Nothing is left for April and May once it is booked, so their due dates ask for nothing and get what was sent.
+		"the last one, with taxes": {3_500_00, 0, true, map[time.Time]int64{onDay(2026, 4, 22): 1_500_00, onDay(2026, 4, 26): 1_300_00, onDay(2026, 5, 10): 750_00}, onDay(2026, 5, 10)},
+		"taxes are left after it":  {4_300_00, 0, true, map[time.Time]int64{onDay(2026, 3, 3): 1_500_00, onDay(2026, 3, 26): 1_300_00, onDay(2026, 4, 20): 200_00}, onDay(2026, 4, 20)},
+	} {
+		loan, taxes, bill := carLoan("car", home.owed, 1_500_00, home.apr, 14), dollars(200_00), monthlyBill("a", 1_500_00, onDay(2026, 3, 14))
+		if bill.Autopost = true; home.taxes {
+			loan.PaymentIncludes = &taxes
+		}
+		c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), loan}, Recurring: []domain.Recurring{bill}})
+		for _, day := range slices.SortedFunc(maps.Keys(home.sent), time.Time.Compare) {
+			c.on(day).send("chk", "car", dollars(home.sent[day]), day)
+		}
+		c.on(home.today)
+		before, booked := c.loan("car"), c.interest()
+		plan := c.debt("car")
+		if before.Next.Day != onDay(2026, 3, 14) || plan.Interest != before.Interest || !plan.Done.Equal(before.Ends) {
+			t.Fatalf("%s: Loans has %+v and ends on %v with %v, Debt on %v with %v", why, before.Next, before.Ends, before.Interest, plan.Done, plan.Interest)
+		}
+		posted, err := c.h.Recurring.PostDue(t.Context())
+		c.must(err)
+		after, more := c.loan("car"), c.interest()-booked
+		if posted.Count != 1 || more != before.Next.Interest.Amount || *after.Owed != before.Next.Left || after.Interest.Amount+more != before.Interest.Amount || before.Next.Left.Amount > 0 && !after.Ends.Equal(before.Ends) {
+			t.Errorf("%s: %d is booked, with %d of interest. %v is left with %v to come until %v; Loans said %+v with %v until %v:\n%s", why, posted.Count, more,
+				after.Owed, after.Interest, after.Ends, before.Next, before.Interest, before.Ends, c.book("car"))
+		}
+	}
+}

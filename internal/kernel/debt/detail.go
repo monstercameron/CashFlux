@@ -64,7 +64,11 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	}
 	rows := now.rows[accountID]
 	if _, month := b.next(debt, now); month > 0 {
-		out.NextInterest.Amount = max(0, min(rows[month-1].Interest, out.Next.Amount.Amount))
+		interest := rows[month-1].Interest
+		if month == 1 {
+			interest = opened(debt, rows[0])[0].Interest
+		}
+		out.NextInterest.Amount = max(0, min(interest, out.Next.Amount.Amount))
 	}
 	if !now.ends {
 		out.State = Endless
@@ -101,7 +105,7 @@ func years(rows []payoff.DebtMonth, debt kernelread.PlannedDebt, when clock, cod
 	var parts []repay.DuePart // the due dates that are open now have each their own
 	for i, row := range rows {
 		if i == 0 && len(debt.Terms.Lines) > 1 {
-			parts = debt.Terms.Opened(row.Paid-adds(debt), row.Interest, row.Left)
+			parts = opened(debt, row)
 			continue
 		}
 		parts = append(parts, repay.DuePart{Day: when.at(i + 1), Paid: row.Paid, Interest: row.Interest, Left: row.Left})

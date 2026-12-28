@@ -73,13 +73,13 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 		if payments, err := h.Payments(account); err != nil {
 			return Open{}, err
 		} else if payments.known && payments.owed > 0 && pays >= payments.owed { // the last one
-			if _, pays, _, err = h.noMore(account, rows, on, pays, 0); err != nil {
+			if _, pays, _, err = h.noMore(account, rows, &planned{day: on}, pays, 0); err != nil {
 				return Open{}, err
 			}
 		}
 		if hasIncluded(account) {
 			interest := int64(0)
-			if _, out.Includes, interest, err = h.bookedWith(account, rows, on, pays, 0); err != nil {
+			if _, out.Includes, interest, err = h.bookedWith(account, rows, planned{day: on}, pays, 0); err != nil {
 				return Open{}, err
 			}
 			if !outside {

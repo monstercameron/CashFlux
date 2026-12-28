@@ -36,9 +36,20 @@ type monthShare struct {
 	own    int64
 	inDays int64 // the part of own that came in the days on which Payments.On counts it
 	paidOn time.Time
-	by     string   // the payment that completed the payment of the debt in it (completes)
-	ids    []string // all payments that were given to it
-	parts  []share  // by the place of the due date in the month
+	by     string  // the payment that completed the payment of the debt in it (completes)
+	pieces []piece // all payments that were given to it, by day
+	parts  []share // by the place of the due date in the month
+}
+
+// ids are those payments, each once.
+func (m *monthShare) ids() []string {
+	var out []string
+	for _, x := range m.pieces {
+		if n := len(out); n == 0 || out[n-1] != x.id {
+			out = append(out, x.id)
+		}
+	}
+	return out
 }
 
 // piece is a payment, or what is left of it.
@@ -312,7 +323,7 @@ func (a *assigning) current(due time.Time, x piece) error {
 			return err
 		}
 		passedOver := !slices.ContainsFunc(after.asks, func(asks ask) bool { return !asks.passedOver(x.day) })
-		if !passedOver && (!a.p.onlyOwn || ahead.own < a.p.least(next)-x.own) {
+		if !passedOver && (!a.p.onlyOwn || ahead.own-ahead.inDays < a.p.least(next)-x.own) {
 			a.passed[x.id] = next
 			due, m, got = next, after, ahead
 		}
@@ -397,9 +408,9 @@ func (a *assigning) count(m month, got *monthShare, x piece, inDays bool) (err e
 	if got.own, err = money.Add(got.own, x.own); err != nil {
 		return err
 	}
-	if n := len(got.ids); n == 0 || got.ids[n-1] != x.id {
-		got.ids = append(got.ids, x.id)
-	}
+	// One that the app booked is counted first, but may have come later.
+	at, _ := slices.BinarySearchFunc(got.pieces, x, func(y, x piece) int { return cmp.Or(y.day.Compare(x.day), cmp.Compare(y.id, x.id)) })
+	got.pieces = slices.Insert(got.pieces, at, x)
 	if inDays {
 		got.inDays += x.own // not more than own
 		if got.paidOn.IsZero() && got.inDays >= least {
@@ -407,7 +418,13 @@ func (a *assigning) count(m month, got *monthShare, x piece, inDays bool) (err e
 		}
 	}
 	if got.by == "" && a.completes(m, got) {
-		got.by = x.id
+		got.by = got.pieces[len(got.pieces)-1].id
+		for own, i := int64(0), 0; i < len(got.pieces); i++ {
+			if own += got.pieces[i].own; own >= least { // not more than got.own
+				got.by = got.pieces[i].id
+				break
+			}
+		}
 	}
 	return nil
 }
