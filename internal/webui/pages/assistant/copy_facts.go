@@ -155,6 +155,7 @@ var factText = map[string]string{
 	factCopy + "say.noPace":               "I can say something about later months from {day} on. Until then there is no usual month to go by.",
 	factCopy + "say.missing":              "That leaves out amounts in {currencies}, which have no exchange rate.",
 	factCopy + "say.unknown":              "I cannot work this out. Amounts in {currencies} have no exchange rate, so the figure is unknown and not zero.",
+	factCopy + "say.unchecked":            "There is no exchange rate for {currencies}, so some payments could not be checked.",
 	factCopy + "say.cannot":               "I cannot work that out on this device. With an AI service I could.",
 
 	factCopy + "change.task":           "New to-do, due {day}",

@@ -165,6 +165,8 @@ const (
 	// figure cannot be worked out at all because of them.
 	SayMissing FactKind = "say.missing"
 	SayUnknown FactKind = "say.unknown"
+	// SayUnchecked: some payments could not be checked, for want of an exchange rate for Currencies.
+	SayUnchecked FactKind = "say.unchecked"
 	// CannotSay: the device has no answer to this question.
 	CannotSay FactKind = "say.cannot"
 )

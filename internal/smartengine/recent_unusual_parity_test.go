@@ -82,7 +82,7 @@ func TestDetectRecentUnusualFindingsMatchesReference(t *testing.T) {
 			want = append(want, f)
 		}
 	}
-	got := DetectRecentUnusualFindings(in, since)
+	got, _ := DetectRecentUnusualFindings(in, since)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("DetectRecentUnusualFindings mismatch:\n got=%+v\nwant=%+v", got, want)
 	}

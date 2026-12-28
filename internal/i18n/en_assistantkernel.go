@@ -145,6 +145,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.tasks.other":         "{count} to-dos are open.",
 	"assistant.fact.say.missing":             "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"assistant.fact.say.unknown":             "I cannot work this out. Amounts in {currencies} have no exchange rate, so the figure is unknown and not zero.",
+	"assistant.fact.say.unchecked":           "There is no exchange rate for {currencies}, so some payments could not be checked.",
 	"assistant.fact.say.cannot":              "I cannot work that out on this device. With an AI service I could.",
 
 	"assistant.fact.change.task":           "Add the to-do “{name}”, due {day}",

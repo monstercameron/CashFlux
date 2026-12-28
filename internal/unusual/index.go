@@ -161,11 +161,13 @@ func makeBaseThresholds(in Input) cachedThresholds {
 
 func evaluateCandidate(candidate charge, merchantHistory, categoryHistory []charge, in Input) []Finding {
 	var vals, diffs []int64
-	return evaluateCandidateWith(candidate, merchantHistory, categoryHistory, in, cachedThresholds{}, &vals, &diffs)
+	findings, _ := evaluateCandidateWith(candidate, merchantHistory, categoryHistory, in, cachedThresholds{}, &vals, &diffs)
+	return findings
 }
 
-func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []charge, in Input, ct cachedThresholds, valsBuf, diffsBuf *[]int64) []Finding {
-	var findings []Finding
+// evaluateCandidateWith returns what is unusual about a charge. unmeasured is true when it may be large, and
+// nobody can say so because the limits have no exchange rate into the currency that charges are compared in.
+func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []charge, in Input, ct cachedThresholds, valsBuf, diffsBuf *[]int64) (findings []Finding, unmeasured bool) {
 
 	baseline, source := merchantHistory, BaselineMerchant
 	if len(baseline) < merchantMinimum {
@@ -184,7 +186,9 @@ func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []
 	if code == "" {
 		code = baseCurrency(candidate.txn.Amount, in)
 	}
-	if floorAvailable && len(merchantHistory) == 0 && candidate.key != "" && candidate.minor >= floor {
+	firstTime := len(merchantHistory) == 0 && candidate.key != ""
+	unmeasured = firstTime && !floorAvailable
+	if firstTime && floorAvailable && candidate.minor >= floor {
 		findings = append(findings, Finding{TxnID: candidate.txn.ID, Signal: FirstTimeMerchantLarge, Confidence: ConfidenceLow,
 			Evidence: Evidence{AmountMinor: candidate.minor, CurrencyCode: code, Method: "first_merchant_charge", Window: "24 months"}})
 	}
@@ -241,7 +245,10 @@ func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []
 				tolerance = maxInt64(tolerance, madFloor)
 			}
 		}
-		if amountFloorOK && deltaFloorOK && candidate.minor >= amountFloor && delta >= deltaFloor && candidate.minor >= mulRatio(median, 3, 1) && delta > tolerance {
+		floorsOK := amountFloorOK && deltaFloorOK
+		above := candidate.minor >= mulRatio(median, 3, 1) && delta > tolerance
+		unmeasured = unmeasured || above && !floorsOK
+		if above && floorsOK && candidate.minor >= amountFloor && delta >= deltaFloor {
 			confidence := ConfidenceMedium
 			if len(baseline) >= 8 && candidate.minor >= mulRatio(median, 5, 1) {
 				confidence = ConfidenceHigh
@@ -251,5 +258,5 @@ func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []
 				HistoryCount: len(baseline), Window: "24 months"}})
 		}
 	}
-	return findings
+	return findings, unmeasured
 }

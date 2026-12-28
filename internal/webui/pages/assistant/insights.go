@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -52,6 +53,9 @@ func (p *page) findings(ctx context.Context, t *rx.Track, v assistant.Insights) 
 	out := design.Group{ID: "findings", Title: i18n.T(ctx, "web.assistant.look"), Folded: p.folded(t, "findings", false)}
 	if len(v.Findings) == 0 {
 		out.Note = i18n.T(ctx, "web.assistant.look.none")
+	}
+	if len(v.Unchecked) > 0 {
+		out.Note = strings.TrimSpace(out.Note + " " + said(ctx, assistant.Fact{Kind: assistant.SayUnchecked, Currencies: v.Unchecked}, v.Today))
 	}
 	for _, finding := range v.Findings {
 		row := p.finding(ctx, finding, v)

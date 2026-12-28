@@ -48,7 +48,7 @@ var pageText = map[string]string{
 	"web.assistant.answer.checking":         "Checking your records…",
 	"web.assistant.answer.see":              "See it",
 	"web.assistant.answer.none":             "Nothing looks unusual in your accounts right now.",
-	"web.assistant.answer.partial":          "Nothing looks unusual in what could be checked. Amounts in {currencies} have no exchange rate.",
+	"web.assistant.answer.partial":          "Nothing looks unusual in what could be checked. There is no exchange rate for {currencies}.",
 	"web.assistant.answer.rate":             "Add rate for {currencies}",
 	"web.assistant.month.more":              "You have spent {amount} this month, {change} more than by {before}.",
 	"web.assistant.month.less":              "You have spent {amount} this month, {change} less than by {before}.",

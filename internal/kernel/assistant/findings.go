@@ -249,7 +249,11 @@ func (b *books) largeWith(get func() (smartengine.Input, error)) ([]Finding, err
 	}
 	var out []Finding
 	since := b.Today.AddDate(0, 0, -recentDays)
-	for _, f := range smartengine.DetectRecentUnusualFindings(in, since) {
+	findings, unmeasured := smartengine.DetectRecentUnusualFindings(in, since)
+	if unmeasured {
+		b.unmeasured = []string{unusual.LimitCurrency}
+	}
+	for _, f := range findings {
 		t, ok := b.Payment(f.TxnID)
 		if !ok || f.Suppressed || f.Signal != unusual.Spike && f.Signal != unusual.FirstTimeMerchantLarge || dateutil.CalendarDayUTC(t.Date).Before(since) {
 			continue
@@ -537,8 +541,8 @@ func (b *books) unsorted() ([]Finding, error) {
 		Says: Fact{Kind: FoundUnsorted, Count: n, Amount: sum.Total().Amount, Currencies: sum.Total().Missing, Day: since, Until: b.Today}}}, nil
 }
 
-// unchecked lists the currencies without an exchange rate that findings need: those of recent payments, and
-// those that the household is asked for anyway.
+// unchecked lists the currencies without an exchange rate that findings need: those of recent payments,
+// those that the household is asked for anyway, and the one of the limits when a payment may be large.
 func (b *books) unchecked() ([]string, error) {
 	flow, err := b.spent.Flow(lookback.LastMonths(b.Today, movedMonths+1).Until(b.Today))
 	if err != nil {
@@ -548,7 +552,7 @@ func (b *books) unchecked() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.Out.NoRate, flow.In.NoRate, needed)))), nil
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.Out.NoRate, flow.In.NoRate, needed, b.unmeasured)))), nil
 }
 
 // storedIn reads a named value. One that cannot be read counts as never set, so that a damaged

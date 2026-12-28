@@ -107,7 +107,11 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		return b.sayTasks()
 	case onFindings:
 		found, err := b.findings()
-		return answer{says: []Fact{{Kind: SayFindings, Count: count(found.list)}}}, err
+		out := answer{says: []Fact{{Kind: SayFindings, Count: count(found.list)}}}
+		if len(found.unchecked) > 0 {
+			out.says = append(out.says, Fact{Kind: SayUnchecked, Currencies: found.unchecked})
+		}
+		return out, err
 	}
 	return cannot(Totals), nil
 }

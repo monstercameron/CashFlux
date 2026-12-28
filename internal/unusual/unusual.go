@@ -338,15 +338,18 @@ func labelMatches(name, label string) bool {
 	return label != "" && (name == label || strings.Contains(name, label) || strings.Contains(label, name))
 }
 
+// LimitCurrency is the currency of the limits that say from what size on a charge can be unusual.
+const LimitCurrency = "USD"
+
 func currencyThreshold(minorUSD int64, code string, rates currency.Rates) (int64, bool) {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	if code == "USD" {
+	if code == LimitCurrency {
 		return minorUSD, true
 	}
 	if strings.TrimSpace(rates.Base) == "" {
 		return 0, false
 	}
-	converted, err := rates.Convert(money.New(minorUSD, "USD"), code)
+	converted, err := rates.Convert(money.New(minorUSD, LimitCurrency), code)
 	if err != nil || converted.Amount < 0 {
 		return 0, false
 	}

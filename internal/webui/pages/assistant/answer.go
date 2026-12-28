@@ -86,9 +86,13 @@ func findingsAnswer(ctx context.Context, start assistant.Page) ([]design.Sentenc
 		if start.Findings > 1 {
 			see = kit.Lit(count(ctx, "web.assistant.answer.seeAll", start.Findings))
 		}
-		return []design.Sentence{
+		answer := []design.Sentence{
 			design.SayCount("web.assistant.answer.findings", start.Findings, design.Word("finding", said(ctx, start.First.Says, start.Today))),
-		}, []widgets.Action{{ID: "see", Label: see, Href: to("/assistant", viewKey, insightsView)}}
+		}
+		if currencies != "" {
+			answer = append(answer, design.Say(factCopy+string(assistant.SayUnchecked), design.Word("currencies", currencies)))
+		}
+		return answer, []widgets.Action{{ID: "see", Label: see, Href: to("/assistant", viewKey, insightsView)}}
 	case currencies != "":
 		return []design.Sentence{design.Say("web.assistant.answer.partial", design.Word("currencies", currencies))},
 			[]widgets.Action{{ID: "rate", Label: kit.Lit(design.Say("web.assistant.answer.rate", design.Word("currencies", currencies)).String(ctx)), Href: currencySettings}}

@@ -183,6 +183,7 @@ const SaySpent
 const SaySpentNothing
 const SaySubscriptions
 const SayTasks
+const SayUnchecked
 const SayUnknown
 const SayWorth
 const StartAfford

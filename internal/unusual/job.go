@@ -34,6 +34,7 @@ type Job struct {
 	sortCharges                      *mergeJob[charge]
 	sortFindings                     *mergeJob[Finding]
 	findings                         []Finding
+	unmeasured                       bool
 	candidate                        charge
 	candidateRefund                  int64
 	merchantHistory, categoryHistory []charge
@@ -349,6 +350,10 @@ func (j *Job) Findings() []Finding {
 	return j.findings
 }
 
+// Unmeasured reports whether a charge may be large and was left out, because there is no exchange rate from
+// LimitCurrency.
+func (j *Job) Unmeasured() bool { return j.unmeasured }
+
 func chargeLess(a, b charge) bool {
 	if a.unix != b.unix {
 		return a.unix < b.unix
@@ -397,7 +402,8 @@ func (j *Job) stepHistory() {
 	if j.candidateRefund > 0 {
 		candidate.minor -= j.candidateRefund
 	}
-	j.findings = append(j.findings, evaluateCandidateWith(candidate, j.merchantHistory, j.categoryHistory, j.in, j.thresholds, &j.valsScratch, &j.diffsScratch)...)
+	found, unmeasured := evaluateCandidateWith(candidate, j.merchantHistory, j.categoryHistory, j.in, j.thresholds, &j.valsScratch, &j.diffsScratch)
+	j.findings, j.unmeasured = append(j.findings, found...), j.unmeasured || unmeasured
 	if j.recentSince.IsZero() && len(j.merchantHistory) >= 3 {
 		j.price = newPriceJob(candidate, j.merchantHistory, j.merchants[j.candidate.key], j.in)
 	}

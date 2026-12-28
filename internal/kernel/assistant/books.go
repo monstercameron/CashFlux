@@ -52,6 +52,7 @@ type books struct {
 	hasFirst    bool
 	spentFrom   time.Time
 	spentTo     time.Time
+	unmeasured  []string // the currency of the limits, when largeWith left a payment out for want of a rate
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
