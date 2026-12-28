@@ -139,9 +139,9 @@ func TestBlobWireRefusesUnsealedAndEnforcesRulesAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ownerTok := mintTestSession(t, cfg, "b-owner", time.Minute)
-	otherTok := mintTestSession(t, cfg, "b-other", time.Minute)
-	viewerTok := mintTestSession(t, cfg, "b-viewer", time.Minute)
+	ownerTok := signedInAs(t, cfg, st, "b-owner", time.Minute)
+	otherTok := signedInAs(t, cfg, st, "b-other", time.Minute)
+	viewerTok := signedInAs(t, cfg, st, "b-viewer", time.Minute)
 	owner := authrpc.NewClient(srv.URL, func() string { return ownerTok })
 	other := authrpc.NewClient(srv.URL, func() string { return otherTok })
 	viewer := authrpc.NewClient(srv.URL, func() string { return viewerTok })

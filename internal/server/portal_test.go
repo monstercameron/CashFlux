@@ -24,10 +24,7 @@ func TestMeEndpointReturnsScopedAccount(t *testing.T) {
 		t.Fatalf("PutSubscription: %v", err)
 	}
 	h := NewMux(cfg, store)
-	tok, err := issueSessionToken(cfg, "github:1", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue token: %v", err)
-	}
+	tok := signedInAs(t, cfg, store, "github:1", time.Hour)
 	req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	rr := httptest.NewRecorder()
@@ -50,7 +47,7 @@ func TestMeEndpointReturnsScopedAccount(t *testing.T) {
 	if err := store.UpsertUser(User{ID: "github:2", Provider: "github", Subject: "2", CreatedAt: now}); err != nil {
 		t.Fatalf("UpsertUser2: %v", err)
 	}
-	tok2, _ := issueSessionToken(cfg, "github:2", "access", time.Hour, now)
+	tok2 := signedInAs(t, cfg, store, "github:2", time.Hour)
 	req = httptest.NewRequest(http.MethodGet, "/v1/me", nil)
 	req.Header.Set("Authorization", "Bearer "+tok2)
 	rr = httptest.NewRecorder()

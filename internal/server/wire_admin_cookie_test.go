@@ -152,15 +152,8 @@ func TestAdminCookieDoorSecurityGuards(t *testing.T) {
 	_, srv, st, _ := newAuthWireTestServer(t, cfg, timing{})
 	owner := createAdminSessionUser(t, st, "owner", operatorPassword, RoleOwner)
 	member := createAdminSessionUser(t, st, "member", operatorPassword, RoleMember)
-	now := time.Now().UTC()
-	ownerTok, err := issueSessionToken(cfg, owner.ID, "access", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	memberTok, err := issueSessionToken(cfg, member.ID, "access", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ownerTok := signedInAs(t, cfg, st, owner.ID, time.Hour)
+	memberTok := signedInAs(t, cfg, st, member.ID, time.Hour)
 	const csrf = "csrf-guard-token"
 	ownerCookies := cookieSetForToken(ownerTok, csrf)
 	memberCookies := cookieSetForToken(memberTok, csrf)
@@ -264,10 +257,7 @@ func TestAdminCookieDoorSharedUserRateLimit(t *testing.T) {
 	}
 	_, srv, st, _ := newAuthWireTestServer(t, cfg, timing{})
 	owner := createAdminSessionUser(t, st, "owner", operatorPassword, RoleOwner)
-	ownerTok, err := issueSessionToken(cfg, owner.ID, "access", time.Hour, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ownerTok := signedInAs(t, cfg, st, owner.ID, time.Hour)
 	const csrf = "csrf-limit-token"
 	ownerCookies := cookieSetForToken(ownerTok, csrf)
 	overviewURL := srv.URL + "/v1/admin/rpc/" + adminrpc.ProcGetOverview

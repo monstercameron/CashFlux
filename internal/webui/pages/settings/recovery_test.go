@@ -121,7 +121,7 @@ func TestIForgotMyPassword(t *testing.T) {
 	}
 	s.Press("button", "I forgot my password")
 	for _, text := range []string{
-		"Within 15 minutes all your other devices are signed out", "You get a new recovery code", "Nothing is deleted",
+		"All your other devices are signed out at once", "You get a new recovery code", "Nothing is deleted",
 		"locked with the passcode that you open CashFlux with, and not with this password", "Nobody can recover it",
 	} {
 		s.WaitFor(text, has(s, text))

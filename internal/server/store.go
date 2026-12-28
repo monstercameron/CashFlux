@@ -774,9 +774,9 @@ WHERE resolved_by = '' AND status <> 'pending';`); err != nil {
 // migrateTo16 adds the two tables that stop a credential outliving the thing it
 // authenticates.
 //
-// deleted_accounts is a tombstone. Access tokens are stateless JWTs with a
-// 15-minute life and no revocation check, so a browser that was signed in when
-// an account was deleted keeps pushing afterwards — and ensureUserRow, whose job
+// deleted_accounts is a tombstone. At the time access tokens were stateless JWTs
+// with a 15-minute life and no revocation check (openSignIn looks now), so a
+// browser that was signed in when an account was deleted kept pushing afterwards — and ensureUserRow, whose job
 // is to materialize a users row on demand, obligingly recreated the account it
 // had just been deleted. The row came back with role 'member' and, because
 // suspended_at lives on that same row, NOT suspended. So "delete this account"

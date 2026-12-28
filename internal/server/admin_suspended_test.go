@@ -15,12 +15,9 @@ import (
 )
 
 // operatorRequest sends a request with the session token of an account.
-func operatorRequest(t *testing.T, cfg Config, h http.Handler, userID, method, path, body string) *httptest.ResponseRecorder {
+func operatorRequest(t *testing.T, cfg Config, store *Store, h http.Handler, userID, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	token, err := issueSessionToken(cfg, userID, "access", sessionAccessTTL, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := signedInAs(t, cfg, store, userID, sessionAccessTTL)
 	return adminReq(t, h, method, path, token, body)
 }
 
@@ -91,7 +88,7 @@ func TestOperatorRoutesAreForActiveOperators(t *testing.T) {
 				case who == "listed" && path != "/metrics":
 					return adminSessionRequest(t, h, route[0], path, "{}", all, cookies[adminCSRFCookie].Value)
 				default:
-					return operatorRequest(t, cfg, h, "local:"+who, route[0], path, "{}")
+					return operatorRequest(t, cfg, store, h, "local:"+who, route[0], path, "{}")
 				}
 			}
 			refused := func(code int) bool { return code == http.StatusForbidden || code == http.StatusUnauthorized }
@@ -147,7 +144,7 @@ func TestSuspendedOperatorsMayDoNothing(t *testing.T) {
 				send := func(method, path, body string) int {
 					path = strings.ReplaceAll(path, "{self}", self)
 					if with == "token" {
-						return operatorRequest(t, cfg, h, self, method, path, body).Code
+						return operatorRequest(t, cfg, store, h, self, method, path, body).Code
 					}
 					return adminSessionRequest(t, h, method, path, body, all, cookies[adminCSRFCookie].Value).Code
 				}
@@ -159,9 +156,13 @@ func TestSuspendedOperatorsMayDoNothing(t *testing.T) {
 				if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/"+self+"/suspend", "break-glass", `{"suspended":true}`); w.Code != http.StatusOK {
 					t.Fatalf("suspend: %d %s", w.Code, w.Body)
 				}
+				want := http.StatusForbidden
+				if with == "cookies" {
+					want = http.StatusUnauthorized // the suspension has ended the sign-in of the browser
+				}
 				for _, r := range requests {
-					if code := send(r.method, r.path, r.body); code != http.StatusForbidden {
-						t.Errorf("%s: got %d, want 403", r.name, code)
+					if code := send(r.method, r.path, r.body); code != want {
+						t.Errorf("%s: got %d, want %d", r.name, code, want)
 					}
 				}
 				if suspended, err := store.IsUserSuspended(self); err != nil || !suspended {
@@ -176,7 +177,7 @@ func TestSuspendedOperatorsMayDoNothing(t *testing.T) {
 				if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/"+self+"/suspend", "break-glass", `{"suspended":false}`); w.Code != http.StatusOK {
 					t.Fatalf("lift: %d %s", w.Code, w.Body)
 				}
-				if code := operatorRequest(t, cfg, h, self, http.MethodGet, "/v1/admin/overview", "").Code; code != http.StatusOK {
+				if code := operatorRequest(t, cfg, store, h, self, http.MethodGet, "/v1/admin/overview", "").Code; code != http.StatusOK {
 					t.Errorf("after the suspension: %d", code)
 				}
 			})
@@ -194,7 +195,7 @@ func TestSuspendedOperatorsReadTheirOwnEvents(t *testing.T) {
 		if err := store.SetUserSuspended("local:listed", suspended, time.Now().UTC()); err != nil {
 			t.Fatal(err)
 		}
-		log := operatorRequest(t, cfg, h, "local:listed", http.MethodGet, "/v1/audit", "").Body.String()
+		log := operatorRequest(t, cfg, store, h, "local:listed", http.MethodGet, "/v1/audit", "").Body.String()
 		if strings.Contains(log, "somebody-else") == suspended {
 			t.Errorf("suspended %v: the log is %s", suspended, log)
 		}

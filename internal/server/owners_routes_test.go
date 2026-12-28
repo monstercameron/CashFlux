@@ -288,7 +288,7 @@ func TestEveryAdminAccountRouteProtectsOwners(t *testing.T) {
 				h, cfg, store := operatorServer(t)
 				createAdminSessionUser(t, store, "other", operatorPassword, RoleOwner)
 				path, body := tc.setup(t, store, "local:other")
-				w := operatorRequest(t, cfg, h, "local:listed", method, path, body)
+				w := operatorRequest(t, cfg, store, h, "local:listed", method, path, body)
 				want := http.StatusForbidden
 				if tc.routeKey == "DELETE /v1/admin/users/{id}/provisional" {
 					// Provisional delete already refuses RoleOwner with 412 before the store call.
@@ -303,7 +303,7 @@ func TestEveryAdminAccountRouteProtectsOwners(t *testing.T) {
 			t.Run("listed admin on member", func(t *testing.T) {
 				h, cfg, store := operatorServer(t)
 				path, body := tc.setup(t, store, "local:member")
-				w := operatorRequest(t, cfg, h, "local:listed", method, path, body)
+				w := operatorRequest(t, cfg, store, h, "local:listed", method, path, body)
 				if w.Code != http.StatusOK {
 					t.Errorf("listed admin on member: got %d %s, want 200", w.Code, w.Body)
 				}
@@ -328,7 +328,7 @@ func TestEveryAdminAccountRouteProtectsOwners(t *testing.T) {
 					h, cfg, store := operatorServer(t)
 					createAdminSessionUser(t, store, "other", operatorPassword, RoleOwner)
 					path, body := tc.setup(t, store, "local:other")
-					w := operatorRequest(t, cfg, h, "local:cam", method, path, body)
+					w := operatorRequest(t, cfg, store, h, "local:cam", method, path, body)
 					if w.Code != http.StatusOK {
 						t.Errorf("owner on owner: got %d %s, want 200", w.Code, w.Body)
 					}
@@ -346,14 +346,14 @@ func TestOwnerMayRevokeOwnSessionsAndListedAdminCannot(t *testing.T) {
 	if _, _, err := issueStoredSessionPair(cfg, store, "local:cam", now, "cam-fam", "Desktop"); err != nil {
 		t.Fatal(err)
 	}
-	if w := operatorRequest(t, cfg, h, "local:listed", http.MethodPost, "/v1/admin/users/local:cam/revoke-sessions", ""); w.Code != http.StatusForbidden {
+	if w := operatorRequest(t, cfg, store, h, "local:listed", http.MethodPost, "/v1/admin/users/local:cam/revoke-sessions", ""); w.Code != http.StatusForbidden {
 		t.Fatalf("listed admin revoking owner: got %d %s, want 403", w.Code, w.Body)
 	}
 	sessions, err := store.ListRefreshSessionFamilies("local:cam", now)
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("owner sessions after denied revoke = %d, err=%v; want 1", len(sessions), err)
 	}
-	if w := operatorRequest(t, cfg, h, "local:cam", http.MethodPost, "/v1/admin/users/local:cam/revoke-sessions", ""); w.Code != http.StatusOK {
+	if w := operatorRequest(t, cfg, store, h, "local:cam", http.MethodPost, "/v1/admin/users/local:cam/revoke-sessions", ""); w.Code != http.StatusOK {
 		t.Fatalf("owner revoking own sessions: got %d %s, want 200", w.Code, w.Body)
 	}
 	sessions, err = store.ListRefreshSessionFamilies("local:cam", now)
@@ -368,7 +368,7 @@ func TestRollbackPreservesOwnerWorkspaceSnapshot(t *testing.T) {
 	h, cfg, store := operatorServer(t)
 	seedOwnerWorkspace(t, store, "local:cam", "ws-1", `{"accounts":[{"id":"v1"}]}`, `{"accounts":[{"id":"v2"}]}`)
 
-	w := operatorRequest(t, cfg, h, "local:listed", http.MethodPost, "/v1/admin/migrations/rollback",
+	w := operatorRequest(t, cfg, store, h, "local:listed", http.MethodPost, "/v1/admin/migrations/rollback",
 		`{"userId":"local:cam","workspaceId":"ws-1","version":1,"confirm":"ws-1"}`)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("listed admin rollback on owner: got %d %s, want 403", w.Code, w.Body)
@@ -378,7 +378,7 @@ func TestRollbackPreservesOwnerWorkspaceSnapshot(t *testing.T) {
 		t.Fatalf("snapshot after denied rollback = %q (ok=%v, err=%v), want v2", string(snap.Dataset), ok, err)
 	}
 
-	var ownerResp *httptest.ResponseRecorder = operatorRequest(t, cfg, h, "local:cam", http.MethodPost, "/v1/admin/migrations/rollback",
+	var ownerResp *httptest.ResponseRecorder = operatorRequest(t, cfg, store, h, "local:cam", http.MethodPost, "/v1/admin/migrations/rollback",
 		`{"userId":"local:cam","workspaceId":"ws-1","version":1,"confirm":"ws-1"}`)
 	if ownerResp.Code != http.StatusOK {
 		t.Fatalf("owner rollback: got %d %s, want 200", ownerResp.Code, ownerResp.Body)

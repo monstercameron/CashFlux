@@ -170,10 +170,7 @@ func TestAdminUserDetailNonAdmin(t *testing.T) {
 	store := openTestStore(t)
 	seedAdminFixture(t, store)
 	cfg := withSessionKey(t, Config{Addr: ":0", DataDir: t.TempDir(), AuthMode: "token", Token: "operator-secret", AdminUserIDs: nil, Metrics: NewMetrics()}, store)
-	token, err := issueSessionToken(cfg, "local:ordinary", "access", time.Hour, time.Now().UTC())
-	if err != nil {
-		t.Fatalf("issue session token: %v", err)
-	}
+	token := signedInAs(t, cfg, store, "local:ordinary", time.Hour)
 	mux := NewMux(cfg, store)
 	w := adminReq(t, mux, http.MethodGet, "/v1/admin/users/ua", token, "")
 	if w.Code != http.StatusForbidden {

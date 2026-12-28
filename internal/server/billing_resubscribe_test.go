@@ -151,7 +151,7 @@ func TestStripeTrialEndToResubscribeAndExportLifecycle(t *testing.T) {
 	if err := store.UpsertUser(User{ID: userID, Provider: "github", Subject: userID, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	token := mintTestSession(t, cfg, userID, time.Hour)
+	token := signedInAs(t, cfg, store, userID, time.Hour)
 	mux := NewMux(cfg, store)
 
 	sendWebhook := func(event string) {

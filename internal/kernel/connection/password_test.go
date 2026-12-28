@@ -141,3 +141,29 @@ func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
 		})
 	}
 }
+
+// A sign-in that ended elsewhere stays ended: the new password opens nothing, or it is by chance the one of somebody
+// else, whose account this device must not get.
+func TestANewPasswordOpensNoOtherAccount(t *testing.T) {
+	for name, draft := range map[string]PasswordDraft{
+		"nobody has it": newPassword,
+		"bo has it":     {Name: "bo", Old: "right", New: "the password of bo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 1)
+			w.signedIn(w.tabs[0], "one.example", ana)
+			server := w.servers["https://one.example"]
+			server.changePassword("bo", "the password of bo")
+			for _, se := range server.sessions {
+				se.over = true
+			}
+			if _, err := w.tabs[0].SetPassword(t.Context(), draft); !errors.Is(err, ErrExpired) {
+				t.Errorf("got %v", err)
+			}
+			w.kinds(Expired)
+			if n := server.going("bo"); n != 0 || server.password("ana") != "right" {
+				t.Errorf("%d sign-ins of bo go on, and the password of ana is %q", n, server.password("ana"))
+			}
+		})
+	}
+}

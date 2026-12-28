@@ -67,10 +67,7 @@ func TestWhoUploadsFiles(t *testing.T) {
 			}
 
 			store, cfg := prepare()
-			token, err := issueSessionToken(cfg, "u1", "access", sessionAccessTTL, time.Now().UTC())
-			if err != nil {
-				t.Fatal(err)
-			}
+			token := signedInAs(t, cfg, store, "u1", sessionAccessTTL)
 			body := &countedBody{Reader: bytes.NewReader(data)}
 			req := httptest.NewRequest(http.MethodPut, "/v1/blobs/"+hash+"?workspaceId=home", body)
 			req.Header.Set("Authorization", "Bearer "+token)

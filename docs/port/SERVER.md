@@ -127,7 +127,9 @@ A new account and each new password come with a recovery code. The server keeps 
 and the app holds it in the memory of the tab until the person says that it is saved.
 
 - **With the code somebody chooses another password.** The server then ends every sign-in of the account and makes a new
-  code. A device whose access token is still valid notices that at its next renewal, after 15 minutes at most.
+  code. An access token of an ended sign-in counts no longer from then on, whatever is left of its 15 minutes:
+  `internal/server/open_sign_in.go` looks at the stored sign-in with each request, and a stream that is open asks again
+  before every message and every 15 seconds.
 - **It opens the account and not the household.** The household is closed with the passcode of the devices, which the
   server never gets. A new device needs that passcode too, and nobody can recover it. So a reset makes nothing
   unreadable, deletes nothing, and lets the server read nothing that it could not read before.

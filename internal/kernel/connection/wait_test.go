@@ -150,26 +150,21 @@ func TestANewPasswordWithoutAnAnswer(t *testing.T) {
 				if c.silent == "renewing" { // until then nobody asks anew, because the answer can still come
 					time.Sleep(renewFor)
 				}
-				_, err := s.SetPassword(t.Context(), newPassword)
+				if _, err := s.SetPassword(t.Context(), newPassword); err != nil {
+					t.Errorf("trying again: %v", err)
+				}
 				server := w.servers["https://one.example"]
 				if got := server.password("ana"); got != newPassword.New {
 					t.Errorf("the password is %q", got)
 				}
-				if n := server.going("ana"); n > 1 {
+				if n := server.going("ana"); n != 1 {
 					t.Errorf("%d sign-ins go on", n)
 				}
-				if c.code == ProblemUnreachable {
-					if err != nil {
-						t.Errorf("trying again: %v", err)
-					}
-					w.kinds(SignedIn)
-					return
+				// The change has ended this device too, and the code from before with it. The new password lets it in
+				// again, and there is a code to save.
+				if w.kinds(SignedIn); s.Recovery().Code.Open() != "new recovery" {
+					t.Errorf("the recovery code is %q", s.Recovery().Code.Open())
 				}
-				// The server ended this device with all others, and the new password lets it in again.
-				if w.kinds(Expired); !errors.Is(err, ErrExpired) {
-					t.Errorf("trying again: %v", err)
-				}
-				w.signedIn(s, "one.example", Way{Kind: WithPassword, Name: "ana", Password: newPassword.New})
 			})
 		})
 	}

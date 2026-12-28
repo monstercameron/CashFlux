@@ -10,7 +10,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"google.golang.org/grpc/codes"
@@ -70,7 +69,7 @@ func authServiceForRegistrationPolicy(store *Store, cfg Config) authServiceServe
 	return wrapRegistrationPolicy(newAuthService(store, cfg), cfg)
 }
 
-// authUserForToken resolves a bearer token to the account it authenticates.
+// authUserForToken resolves a bearer token to the account it authenticates. For a nil store see signedInUser.
 func authUserForToken(token string, cfg Config, store *Store) (AuthUser, bool) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -88,17 +87,7 @@ func authUserForToken(token string, cfg Config, store *Store) (AuthUser, bool) {
 			return authUserFromToken(token), true
 		}
 	}
-	now := time.Now().UTC()
-	if claims, ok := verifySessionClaims(cfg, token, "access", now); ok {
-		if store != nil {
-			if deleted, err := store.AccountDeleted(claims.Sub); err != nil || deleted {
-				return AuthUser{}, false
-			}
-			refreshArrived(store, claims, now)
-		}
-		return AuthUser{ID: claims.Sub, Token: token}, true
-	}
-	return AuthUser{}, false
+	return signedInUser(cfg, store, token)
 }
 
 // TokenForDisplay returns the auto-generated access token when one was created.

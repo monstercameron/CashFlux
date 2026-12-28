@@ -61,7 +61,7 @@ func TestTheAuditLogGivesItsLatestEvents(t *testing.T) {
 				answer     *httptest.ResponseRecorder
 			}{
 				{"operator", test.operator, adminReq(t, h, http.MethodGet, "/v1/audit"+test.query, "break-glass", "")},
-				{"member", test.member, operatorRequest(t, cfg, h, member.ID, http.MethodGet, "/v1/audit"+test.query, "")},
+				{"member", test.member, operatorRequest(t, cfg, store, h, member.ID, http.MethodGet, "/v1/audit"+test.query, "")},
 			} {
 				var got []string
 				for dec := json.NewDecoder(reader.answer.Body); dec.More(); {
@@ -306,7 +306,7 @@ func TestTheAuditLogHasDeletedAccounts(t *testing.T) {
 			}
 			status, want = http.StatusInternalServerError, nil
 		}
-		if w := operatorRequest(t, cfg, h, member.ID, http.MethodDelete, "/v1/account", ""); w.Code != status {
+		if w := operatorRequest(t, cfg, store, h, member.ID, http.MethodDelete, "/v1/account", ""); w.Code != status {
 			t.Errorf("broken %v: got %d %s, want %d", broken, w.Code, w.Body, status)
 		}
 		if got := auditActions(t, store); !slices.Equal(got, want) {

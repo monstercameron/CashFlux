@@ -185,7 +185,7 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return mintTestSession(t, cfg, id, 2*time.Minute)
+		return signedInAs(t, cfg, st, id, 2*time.Minute)
 	}
 
 	t.Run("slot limit and client leaving", func(t *testing.T) {
@@ -219,7 +219,7 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 		seedActiveUser("u-exp")
 		// Session token exp is integer Unix seconds, so use >1s to open first
 		// and then expire mid-stream.
-		shortTok := mintTestSession(t, cfg, "u-exp", 1500*time.Millisecond)
+		shortTok := signedInAs(t, cfg, st, "u-exp", 1500*time.Millisecond)
 		c := syncrpc.NewClient(baseURL, func() string { return shortTok })
 		done := make(chan error, 1)
 		start := time.Now()

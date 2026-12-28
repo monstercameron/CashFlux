@@ -88,18 +88,13 @@ func setupAdminParityActors(t *testing.T, cfg Config, st *Store) adminTestActors
 	if err := st.SetUserSuspended(suspended.ID, true, now); err != nil {
 		t.Fatal(err)
 	}
+	tok := func(id string, ttl time.Duration) string { return signedInAs(t, cfg, st, id, ttl) }
+	deletedToken, endedToken := tok(deleted.ID, time.Hour), tok(ended.ID, time.Hour)
 	if _, err := st.DeleteAccount(deleted.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.RevokeRefreshSessionsForUser(ended.ID, now); err != nil {
 		t.Fatal(err)
-	}
-	tok := func(id string, ttl time.Duration) string {
-		s, err := issueSessionToken(cfg, id, "access", ttl, now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
 	}
 	return adminTestActors{
 		owner:        tok(owner.ID, time.Hour),
@@ -108,8 +103,8 @@ func setupAdminParityActors(t *testing.T, cfg Config, st *Store) adminTestActors
 		payer:        tok(payer.ID, time.Hour),
 		viewer:       tok(viewer.ID, time.Hour),
 		suspended:    tok(suspended.ID, time.Hour),
-		deleted:      tok(deleted.ID, time.Hour),
-		endedSession: tok(ended.ID, time.Hour),
+		deleted:      deletedToken,
+		endedSession: endedToken,
 		expired:      tok(admin.ID, -time.Minute),
 		static:       cfg.Token,
 	}

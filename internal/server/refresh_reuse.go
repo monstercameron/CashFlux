@@ -6,10 +6,7 @@ package server
 
 import (
 	"crypto/hmac"
-	"database/sql"
-	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -51,33 +48,6 @@ func (s *authServer) refreshAgain(used RefreshSession, presentedHash, binding st
 		return backendrpc.TokenPairResponse{}, false, nil
 	}
 	return s.successorPairAgain(successor, now)
-}
-
-// refreshArrived notes that a device has the refresh credential that came with its access token. When that cannot be
-// written, the credential before it counts until the next renewal, and nobody is refused for it.
-func refreshArrived(store *Store, claims sessionClaims, now time.Time) {
-	if store == nil || claims.Refresh == "" {
-		return
-	}
-	if err := store.markRefreshArrived(claims.Refresh, now); err != nil {
-		slog.Warn("server session: arrival of a refresh credential not noted", "err", err)
-	}
-}
-
-// markRefreshArrived writes once. Every later request only reads.
-func (s *Store) markRefreshArrived(jti string, now time.Time) error {
-	var at string
-	err := s.db.QueryRow(`SELECT arrived_at FROM refresh_tokens WHERE jti = ?`, jti).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && at != "" {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("server store: read refresh arrival: %w", err)
-	}
-	if _, err := s.db.Exec(`UPDATE refresh_tokens SET arrived_at = ? WHERE jti = ? AND arrived_at = ''`, formatTime(now.UTC()), jti); err != nil {
-		return fmt.Errorf("server store: note refresh arrival: %w", err)
-	}
-	return nil
 }
 
 // migrateTo25 adds when a refresh credential was known to have arrived. Of those from before nobody knows, so they

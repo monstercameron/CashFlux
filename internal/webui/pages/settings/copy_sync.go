@@ -80,7 +80,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.forgot":               "I forgot my password",
 		"web.settings.sync.forgot.back":          "I know my password",
 		"web.settings.sync.forgot.text":          "With your recovery code you can choose a new password for your account.",
-		"web.settings.sync.forgot.devices":       "Within 15 minutes all your other devices are signed out, and have to sign in again with the new password. You get a new recovery code, and the old one does not work any more.",
+		"web.settings.sync.forgot.devices":       "All your other devices are signed out at once, and have to sign in again with the new password. You get a new recovery code, and the old one does not work any more.",
 		"web.settings.sync.forgot.data":          "Nothing is deleted, here or on the server. Your household on the server stays locked with the passcode that you open CashFlux with, and not with this password. On a new device you need that passcode too. Nobody can recover it, not even whoever runs the server.",
 		"web.settings.sync.forgot.code":          "The newest one. Spaces and small letters do not matter.",
 		"web.settings.sync.forgot.do":            "Choose this password",

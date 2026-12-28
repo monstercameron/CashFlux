@@ -53,7 +53,7 @@ func TestBillingStatusSuspendedAccount(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "susp-user", time.Minute)
+			tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "susp-user", time.Minute)
 			// 1. Wire BillingGetStatus
 			client := accountrpc.NewClient(srv.URL, func() string { return tok })
 			wireResp, err := client.GetBillingStatus(context.Background(), backendrpc.GetBillingStatusRequest{})
@@ -122,7 +122,7 @@ func TestHTTPBillingStatusSuspendedAccountOnMux(t *testing.T) {
 	}
 	cfg := Config{AuthMode: "oauth", SessionKey: "0123456789abcdef0123456789abcdef", Billing: false}
 	h := NewMux(cfg, st)
-	tok := mintTestSession(t, cfg, "u-susp", time.Minute)
+	tok := signedInAs(t, cfg, st, "u-susp", time.Minute)
 	req := httptest.NewRequest(http.MethodGet, "/v1/billing/status", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	rr := httptest.NewRecorder()

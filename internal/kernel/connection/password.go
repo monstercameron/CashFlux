@@ -86,6 +86,9 @@ func (s *service) setPassword(ctx context.Context, who Who, short Secret, draft 
 		return false, ErrRefused // there is a newer one, with which use tries again
 	}
 	grant, err := s.ports.Backend.SetPassword(ctx, rec, short, draft)
+	if errors.Is(err, ErrRefused) {
+		grant, err = s.passwordAgain(ctx, rec, draft)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -114,6 +117,26 @@ func (s *service) setPassword(ctx context.Context, who Who, short Secret, draft 
 	})
 	s.ports.Tell()
 	return true, nil
+}
+
+// passwordAgain finishes a change of which only the answer was lost. The server ended the sign-in with it, so the new
+// password opens the account, and changing it once more gives a recovery code that the person can save. When the
+// sign-in is over for another reason, the new password opens nothing, and this is refused too.
+func (s *service) passwordAgain(ctx context.Context, rec Record, draft PasswordDraft) (Grant, error) {
+	in, err := s.ports.Backend.SignIn(ctx, rec.Server, Way{Kind: WithPassword, Name: draft.Name, Password: draft.New})
+	if err != nil {
+		return Grant{}, err
+	}
+	rec.Credential, rec.Secret, rec.Device = in.Credential, in.Secret, in.Device
+	draft.Old = draft.New
+	grant, err := Grant{}, ErrRefused
+	if in.Account.ID == rec.Account.ID {
+		grant, err = s.ports.Backend.SetPassword(ctx, rec, in.Short, draft)
+	}
+	if err != nil {
+		s.undo(context.WithoutCancel(ctx), rec, in.Short, false)
+	}
+	return grant, err
 }
 
 // putNew saves what the server gave for a new password in the place of rec. It fails with ErrMoved when

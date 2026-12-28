@@ -301,34 +301,31 @@ func (a tokenAuthenticator) Authenticate(_ context.Context, cred identity.Creden
 		return identity.Principal{}, identity.Unauthenticated()
 	}
 	now := time.Now().UTC()
-	// Check token format, signature, and expiry via authUserForToken without the
-	// store first so a store failure maps to Unavailable instead of Unauthenticated.
-	user, ok := authUserForToken(token, a.cfg, nil)
-	if !ok {
-		return identity.Principal{}, identity.Unauthenticated()
+	var (
+		userID    string
+		expiresAt time.Time
+		open      bool
+		err       error
+	)
+	if a.cfg.matchesStaticToken(token) {
+		var deleted bool
+		userID, expiresAt = authUserFromToken(token).ID, now.Add(wireStaticTokenTTL)
+		deleted, err = a.store.AccountDeleted(userID)
+		open = !deleted
+	} else {
+		var claims sessionClaims
+		claims, open, err = openSignIn(a.cfg, a.store, token, now)
+		userID, expiresAt = claims.Sub, time.Unix(claims.Exp, 0).UTC()
 	}
-	if a.store == nil {
+	switch {
+	case err != nil: // the store did not answer, which says nothing about the caller
 		return identity.Principal{}, identity.Unavailable()
-	}
-	deleted, err := a.store.AccountDeleted(user.ID)
-	if err != nil {
-		return identity.Principal{}, identity.Unavailable()
-	}
-	if deleted {
+	case !open:
 		return identity.Principal{}, identity.Unauthenticated()
-	}
-	expiresAt := now.Add(wireStaticTokenTTL)
-	if !a.cfg.matchesStaticToken(token) {
-		claims, ok := verifySessionClaims(a.cfg, token, "access", now)
-		if !ok {
-			return identity.Principal{}, identity.Unauthenticated()
-		}
-		refreshArrived(a.store, claims, now)
-		expiresAt = time.Unix(claims.Exp, 0).UTC()
 	}
 	return identity.Principal{
-		Subject:   user.ID,
-		Tenant:    user.ID,
+		Subject:   userID,
+		Tenant:    userID,
 		Issuer:    wireAuthIssuer,
 		Audience:  wireAuthAudience,
 		ExpiresAt: expiresAt,

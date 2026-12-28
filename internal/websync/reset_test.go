@@ -55,8 +55,7 @@ func TestAForgottenPasswordLosesNoData(t *testing.T) {
 		t.Errorf("there is no new code: %v", err)
 	}
 
-	// The other device is signed out when it renews its sign-in, which it does every quarter of an hour. It keeps what it
-	// has and what it did not send yet.
+	// The other device is signed out, and keeps what it has and what it did not send yet.
 	if _, err := home.tab.Check(ctx); err != nil {
 		t.Fatal(err)
 	}

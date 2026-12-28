@@ -920,18 +920,6 @@ func validateOAuthEmailVerification(providerName, email string, emailVerified, v
 	return nil
 }
 
-func issueSessionPair(cfg Config, userID string, now time.Time) (string, string, error) {
-	access, err := issueSessionToken(cfg, userID, "access", sessionAccessTTL, now)
-	if err != nil {
-		return "", "", err
-	}
-	refresh, err := issueSessionToken(cfg, userID, "refresh", sessionRefreshTTL, now)
-	if err != nil {
-		return "", "", err
-	}
-	return access, refresh, nil
-}
-
 func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Time, familyID, deviceLabel string) (string, string, error) {
 	if store == nil {
 		return "", "", fmt.Errorf("store is not configured")
@@ -948,31 +936,18 @@ func issueStoredSessionPair(cfg Config, store *Store, userID string, now time.Ti
 	if err != nil {
 		return "", "", fmt.Errorf("server session: generate refresh jti: %w", err)
 	}
-	access, err := issueSessionToken(cfg, userID, "access", sessionAccessTTL, now)
+	session, err := makeRefreshSuccessor(cfg, userID, familyID, jti, now, strings.TrimSpace(deviceLabel))
 	if err != nil {
 		return "", "", err
 	}
-	refresh, err := issueSessionTokenWithClaims(cfg, sessionClaims{
-		Sub:    userID,
-		Type:   "refresh",
-		Exp:    now.Add(sessionRefreshTTL).Unix(),
-		JTI:    jti,
-		Family: familyID,
-	})
+	pair, err := tokenPairFromSuccessor(cfg, session, now)
 	if err != nil {
 		return "", "", err
 	}
-	if err := store.PutRefreshSession(RefreshSession{
-		JTI:         jti,
-		FamilyID:    familyID,
-		UserID:      userID,
-		TokenHash:   sessionTokenHash(refresh),
-		DeviceLabel: strings.TrimSpace(deviceLabel),
-		ExpiresAt:   now.Add(sessionRefreshTTL),
-	}); err != nil {
+	if err := store.PutRefreshSession(session); err != nil {
 		return "", "", err
 	}
-	return access, refresh, nil
+	return pair.AccessToken, pair.RefreshToken, nil
 }
 
 func setRefreshCookie(w http.ResponseWriter, token string, secure bool, expires time.Time) {

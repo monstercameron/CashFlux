@@ -108,7 +108,7 @@ func TestWireBillingIdempotencyReplayAndConflict(t *testing.T) {
 	if err := st.UpsertUser(User{ID: "u-idem", Provider: "test", Subject: "u-idem", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "u-idem", time.Minute)
+	tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "u-idem", time.Minute)
 	postWithKey := func(proc, body, idemKey string) *http.Response {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/_fw/rpc/"+proc, strings.NewReader(body))
@@ -205,7 +205,7 @@ func TestWireMintPairingCodeSuspendedAndRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	mintClient := func(id string) *accountrpc.Client {
-		tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, id, time.Minute)
+		tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, id, time.Minute)
 		return accountrpc.NewClient(srv.URL, func() string { return tok })
 	}
 
@@ -219,7 +219,7 @@ func TestWireMintPairingCodeSuspendedAndRateLimited(t *testing.T) {
 		t.Fatalf("active MintPairingCode = (%+v, %v)", resp, err)
 	}
 	// Third call from same IP within the minute is rate-limited with 429 and Retry-After.
-	tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "u-pair-ok", time.Minute)
+	tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "u-pair-ok", time.Minute)
 	raw := postRawRPC(t, srv.URL+"/_fw/rpc/"+accountrpc.ProcMintPairingCode, `{}`, "", tok)
 	raw.Body.Close()
 	if raw.StatusCode != http.StatusTooManyRequests {
@@ -310,7 +310,7 @@ func TestPayPalPortalLiveAndSandbox(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			tok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "u-pp", time.Minute)
+			tok := signedInAs(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, st, "u-pp", time.Minute)
 			client := accountrpc.NewClient(srv.URL, func() string { return tok })
 			resp, err := client.CreatePortalSession(context.Background(), backendrpc.CreatePortalSessionRequest{})
 			if err != nil {

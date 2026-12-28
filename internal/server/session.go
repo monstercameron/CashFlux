@@ -33,10 +33,6 @@ type sessionClaims struct {
 	Refresh string `json:"ref,omitempty"`
 }
 
-func issueSessionToken(cfg Config, userID, tokenType string, ttl time.Duration, now time.Time) (string, error) {
-	return issueSessionTokenWithClaims(cfg, sessionClaims{Sub: userID, Type: tokenType, Exp: now.Add(ttl).Unix()})
-}
-
 func issueSessionTokenWithClaims(cfg Config, claims sessionClaims) (string, error) {
 	if strings.TrimSpace(claims.Sub) == "" {
 		return "", fmt.Errorf("server session: user id is required")

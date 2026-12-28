@@ -861,13 +861,10 @@ func TestMetricsEndpointRequiresAuth(t *testing.T) {
 // while an admin user is served. Prometheus internals must not leak to tenants.
 func TestMetricsEndpointRequiresOperator(t *testing.T) {
 	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", AdminUserIDs: []string{"github:admin"}, Metrics: NewMetrics()}
-	h := NewMux(cfg, openTestStore(t))
-	now := time.Now().UTC()
+	store := openTestStore(t)
+	h := NewMux(cfg, store)
 
-	userToken, err := issueSessionToken(cfg, "github:1", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue user token: %v", err)
-	}
+	userToken := signedInAs(t, cfg, store, "github:1", time.Hour)
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Bearer "+userToken)
 	rr := httptest.NewRecorder()
@@ -877,10 +874,7 @@ func TestMetricsEndpointRequiresOperator(t *testing.T) {
 	}
 	assertHTTPErrorReason(t, rr, ErrorReasonPermissionDenied)
 
-	adminToken, err := issueSessionToken(cfg, "github:admin", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue admin token: %v", err)
-	}
+	adminToken := signedInAs(t, cfg, store, "github:admin", time.Hour)
 	req = httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	rr = httptest.NewRecorder()
@@ -906,7 +900,6 @@ func TestAuditEndpointIsolatesByActor(t *testing.T) {
 	}
 	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", AdminUserIDs: []string{"github:admin"}, AppOrigin: "http://127.0.0.1:8080"}
 	h := NewMux(cfg, store)
-	now := time.Now().UTC()
 
 	countEvents := func(token string) (int, map[string]int) {
 		req := httptest.NewRequest(http.MethodGet, "/v1/audit", nil)
@@ -931,19 +924,13 @@ func TestAuditEndpointIsolatesByActor(t *testing.T) {
 		return total, byActor
 	}
 
-	userToken, err := issueSessionToken(cfg, "github:1", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue user token: %v", err)
-	}
+	userToken := signedInAs(t, cfg, store, "github:1", time.Hour)
 	total, byActor := countEvents(userToken)
 	if total != 2 || byActor["github:1"] != 2 || byActor["github:2"] != 0 {
 		t.Fatalf("non-operator audit = %d events by-actor %v, want only own 2", total, byActor)
 	}
 
-	adminToken, err := issueSessionToken(cfg, "github:admin", "access", time.Hour, now)
-	if err != nil {
-		t.Fatalf("issue admin token: %v", err)
-	}
+	adminToken := signedInAs(t, cfg, store, "github:admin", time.Hour)
 	total, byActor = countEvents(adminToken)
 	if total != 3 || byActor["github:1"] != 2 || byActor["github:2"] != 1 {
 		t.Fatalf("admin audit = %d events by-actor %v, want global 3", total, byActor)
