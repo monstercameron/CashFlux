@@ -379,6 +379,17 @@ func TestSync(t *testing.T) {
 	}
 }
 
+// Sync is set up on each device, but what it does is not "only on this device".
+func TestSyncIsNotCalledAMatterOfOneDevice(t *testing.T) {
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.status = &settings.SyncStatus{State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
+	})
+	s.WaitFor("the state", has(s, "All records are synced."))
+	if !has(s, "Each device is set up on its own.")() || has(s, "Only on this device.")() {
+		t.Errorf("the line under the title reads like the opposite of the state:\n%s", s.Text())
+	}
+}
+
 // The contents of files are not synced (internal/appstate/ownfiles.go). The section says so before
 // somebody turns sync on and as long as it is on.
 func TestSyncSaysThatFilesAreNotSynced(t *testing.T) {

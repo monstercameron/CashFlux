@@ -16,6 +16,7 @@ var pageCopy = i18n.Catalog{
 		"web.settings.title":       "Settings",
 		"web.settings.for.all":     "For everyone in the household.",
 		"web.settings.for.device":  "Only on this device.",
+		"web.settings.for.cloud":   "Each device is set up on its own.",
 		"web.settings.group.count": "How we count",
 		"web.settings.group.you":   "The app",
 		"web.settings.group.data":  "Your data",

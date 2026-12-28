@@ -131,7 +131,7 @@ func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], mis
 			topic(appearance, "all", func(ctx context.Context) h.Node { return p.lookTopic(ctx, missing) }), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
-			perhaps(files, "device", p.files), perhaps(cloud, "device", p.cloud), perhaps(vault, "device", p.vault),
+			perhaps(files, "device", p.files), perhaps(cloud, "cloud", p.cloud), perhaps(vault, "device", p.vault),
 			perhaps(workspaces, "device", p.workspaces), perhaps(erase, "device", p.erase),
 		}},
 		{Topics: []design.Topic{{

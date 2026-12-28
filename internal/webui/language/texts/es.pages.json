@@ -7321,6 +7321,7 @@
 		"web.settings.file.notSaved": "No se guardó nada",
 		"web.settings.file.saved": "Archivo guardado",
 		"web.settings.for.all": "Para todas las personas del hogar.",
+		"web.settings.for.cloud": "Cada dispositivo se configura por separado.",
 		"web.settings.for.device": "Solo en este dispositivo.",
 		"web.settings.group.count": "Cómo contamos",
 		"web.settings.group.data": "Tus datos",
