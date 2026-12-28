@@ -131,6 +131,13 @@ func (s service) finish(b *books, c aidesk.Connection, of subject, out *prepared
 	return nil
 }
 
+// agreedTo reports whether a person agreed to all of this before: to as much, for this service, and to every kind of data
+// that goes along. A question about credit adds the limits, which no question before it had.
+func (p prepared) agreedTo() bool {
+	told := readKinds(p.conversation.Told)
+	return p.share == p.agreed && !p.moved && !slices.ContainsFunc(kindsOf(p.sends), func(kind string) bool { return !slices.Contains(told, kind) })
+}
+
 func (p prepared) obstacle() *kernel.Problem {
 	switch {
 	case p.service.State == NoService || p.service.State == Off:
@@ -163,7 +170,7 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 			return Preview{}, err
 		}
 		if p.kind != ForMessage {
-			s.running.show(id, string(c.To()))
+			s.running.show(id, string(c.To()), p.sends)
 		}
 		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
 			AtMost: costOf(p.atMost, p.priced), Left: p.spending.Left(), Problem: p.problem, Stamp: p.stamp}, nil
@@ -215,8 +222,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 		if p.problem != nil {
 			return &kernel.InvalidError{Problems: []kernel.Problem{*p.problem}}
 		}
-		agreed := sending.Stamp == "" && sending.Share == p.agreed && !p.moved
-		if !agreed && sending.Stamp != p.stamp {
+		if (sending.Stamp != "" || !p.agreedTo()) && sending.Stamp != p.stamp {
 			return kernel.ErrConflict
 		}
 		s.running.allowed(one, p.conversation.ID, "", p.share)
@@ -258,7 +264,11 @@ func (s service) reserve(tx *kernel.Tx, c aidesk.Connection, p *prepared) error 
 	if err := settle(tx, conversation, conversation.Messages, stuck(tx)); err != nil {
 		return err
 	}
-	conversation.Share, conversation.Service = string(p.share), string(c.To())
+	told := kindsOf(p.sends)
+	if p.share == p.agreed && !p.moved {
+		told = append(told, readKinds(conversation.Told)...)
+	}
+	conversation.Share, conversation.Service, conversation.Told = string(p.share), string(c.To()), storedKinds(told)
 	p.began = tx.Now()
 	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: p.began, Items: storedItems(p.sends),
 		Open: true, AtMost: p.atMost, Priced: p.priced, WithoutDetail: p.share == Totals}

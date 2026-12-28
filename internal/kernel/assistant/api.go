@@ -366,8 +366,9 @@ type Asked struct {
 	kernel.Receipt
 	// Needs is what the service would have to see for an answer, Nothing when the device had one.
 	Needs Share
-	// Agreed is set when the conversation already allows that much for the service of the settings,
-	// and that is Ready, so that Send can follow without asking the person again.
+	// Agreed is set when the conversation already allows that much for the service of the settings, when every
+	// kind of data that would go along was named before, and the service is Ready, so that Send can follow
+	// without asking the person again.
 	Agreed bool
 }
 
@@ -443,7 +444,8 @@ type Sending struct {
 	MessageID string
 	// Share is kept for the conversation and this service, until it is changed.
 	Share Share
-	// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty.
+	// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty, unless a kind of data goes
+	// along that no preview has named, such as credit limits. Then it is refused with kernel.ErrConflict.
 	Stamp kernel.Stamp
 }
 

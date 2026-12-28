@@ -150,6 +150,7 @@ func onDisk(t *testing.T) (h *home, d *disk, finding, proposal string) {
 	finding = h.found(t)[0].ID
 	proposal = h.propose(t, "p", Detail, call("set_category", `{"payment":"p1","category":"Fun"}`)).ID
 	h.put(t, "c", "q", unknownQuestion)
+	must(h.Preview(t.Context(), "c", Detail))(t)
 	must(h.Allow(t.Context(), "c", Detail))(t)
 	for id, about := range map[string][2]string{"rules": {AboutRules, ""}, "found": {AboutFinding, finding}} {
 		must(h.Ask(t.Context(), Question{ID: id, AnswerID: id + "-a", ConversationID: "c-" + id, Text: "And now?", About: about[0], AboutID: about[1]}))(t)

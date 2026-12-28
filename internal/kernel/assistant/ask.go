@@ -431,7 +431,15 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		if at+1 < len(conversation.Messages) {
 			out.Needs = Share(conversation.Messages[at+1].Needs)
 		}
-		out.Agreed = out.Needs != Nothing && covers(allowed(conversation, string(c.To())), out.Needs) && service.State == Ready
+		if err != nil || out.Needs == Nothing || service.State != Ready {
+			return err
+		}
+		share := allowed(conversation, string(c.To()))
+		if !covers(share, out.Needs) {
+			return nil
+		}
+		next, err := s.prepare(b, c, conversation.Messages[at+1].ID, share)
+		out.Agreed = err == nil && next.agreedTo()
 		return err
 	})
 	out.Receipt = receipt

@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -62,6 +63,13 @@ func readItems(items []domain.AIItem) []Item {
 	}
 	return out
 }
+
+// storedKinds puts kinds of data in one text, each once and in a fixed order.
+func storedKinds(kinds []string) string {
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(kinds))), ",")
+}
+
+func readKinds(stored string) []string { return strings.Split(stored, ",") }
 
 func mapped[A, B any](list []A, to func(A) B) []B {
 	var out []B

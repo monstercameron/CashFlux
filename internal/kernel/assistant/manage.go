@@ -70,7 +70,10 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 			if c.Service, err = consent(s.running.showed(id, service), Share(c.Share), share, c.Service, service); err != nil {
 				return err
 			}
-			c.Share = string(share)
+			c.Share, c.Told = string(share), ""
+			if share != Nothing {
+				c.Told = storedKinds(s.running.told(id, service))
+			}
 			return kernel.Put(tx, kernel.Conversations, c)
 		}
 		if !s.k.Allows(kernel.EditRecords) {

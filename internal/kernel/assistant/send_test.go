@@ -145,6 +145,55 @@ func TestSendingNeedsConsent(t *testing.T) {
 	}
 }
 
+// What somebody agreed to is what the drawer named. A question whose answer needs more, such as the limits of cards or the
+// rules, asks again, once.
+func TestConsentCoversOnlyWhatItNamed(t *testing.T) {
+	for about, kind := range map[string]ItemKind{AboutCredit: ItemLimits, AboutRules: ItemRules} {
+		t.Run(about, func(t *testing.T) {
+			h := household(t)
+			card := account("visa", "Visa", domain.TypeCreditCard, usd(-100_00))
+			card.CreditLimit = usd(1000_00)
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, card)
+			kerneltest.Seed(t, h.Fixture, kernel.Rules, autorules.Rule{ID: "r", Match: "fish", SetCategoryID: "food"})
+			put := func(id, about string) bool {
+				t.Helper()
+				return must(h.Ask(t.Context(), Question{ID: id, AnswerID: id + "-a", ConversationID: "c", Text: "And now, please?", About: about}))(t).Agreed
+			}
+			unseen := func(id string) {
+				t.Helper()
+				sent := len(h.service.asked)
+				_, err := h.Send(t.Context(), Sending{MessageID: id + "-a", Share: Detail}, nil)
+				isError(t, err, kernel.ErrConflict)
+				if named := itemsOf(must(h.Preview(t.Context(), id+"-a", Detail))(t).Sends); len(h.service.asked) != sent || named[kind] != 1 {
+					t.Errorf("sent %d, and the preview names %v", len(h.service.asked)-sent, named)
+				}
+			}
+			put("first", "")
+			h.send(t, "first-a", Detail)
+			if !put("same", "") {
+				t.Error("another question of the kind asks again")
+			}
+			must(h.Send(t.Context(), Sending{MessageID: "same-a", Share: Detail}, nil))(t)
+			if put("more", about) {
+				t.Error("what the drawer never named counts as agreed")
+			}
+			unseen("more")
+			h.send(t, "more-a", Detail)
+			if !put("again", about) || !put("plain", "") {
+				t.Error("it asks more than once")
+			}
+			// Taken back and given again for the conversation, which names what every question sends.
+			must(h.Allow(t.Context(), "c", Nothing))(t)
+			must(h.Preview(t.Context(), "c", Detail))(t)
+			must(h.Allow(t.Context(), "c", Detail))(t)
+			if !put("later", "") || put("latest", about) {
+				t.Error("a new consent covers something else than it named")
+			}
+			unseen("latest")
+		})
+	}
+}
+
 // While AI is off nothing leaves the device, whatever is asked for.
 func TestNothingIsSentWhileOff(t *testing.T) {
 	for state, code := range map[ServiceState]string{Off: ProblemSetup, NoService: ProblemSetup, Offline: ProblemOffline} {
