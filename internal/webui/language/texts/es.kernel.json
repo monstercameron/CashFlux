@@ -407,7 +407,7 @@
 		"kernel.undo.changedSince": "Esto no se puede deshacer, porque ha cambiado desde entonces.",
 		"kernel.undo.inUse": "Esto no se puede deshacer, porque otra cosa todavía lo usa.",
 		"kernel.undo.noValues": "Esto no se puede deshacer, porque no se guardaron los valores de antes.",
-		"kernel.undo.onlyNow": "Esto es demasiado grande para guardarlo para después. Solo puedes deshacerlo desde este mensaje.",
+		"kernel.undo.onlyNow": "Solo puedes deshacerlo aquí.",
 		"kernel.undo.tooOld": "Esto ya no se puede deshacer. Los valores de antes se guardan 90 días.",
 		"kernel.unread": "CashFlux no pudo leer quién puede cambiar este hogar, así que ahora no se puede cambiar nada. Inténtalo de nuevo o recarga la página.",
 		"loans.notice.included": "Parte de lo que pagaste en %s es para impuestos y seguro, unos %s. Se anota como un movimiento aparte.",

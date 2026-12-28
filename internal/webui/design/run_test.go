@@ -31,7 +31,7 @@ func TestTheMessageSaysHowAChangeCanBeTakenBack(t *testing.T) {
 		undo    bool
 	}{
 		{name: "as always", receipt: kernel.Receipt{Changes: changed}, undo: true},
-		{name: "only from this message", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, says: "You can only undo it from this message.", undo: true},
+		{name: "only from this message", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, says: "You can only undo this here.", undo: true},
 		{name: "never, and why", receipt: kernel.Receipt{Changes: changed, OnlyNow: true, Final: "kernel.undo.inUse"}, says: "something else still uses it"},
 		{name: "never, says the page", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, final: true},
 	} {
@@ -143,7 +143,7 @@ func TestNothingIsCalledSavedWhileTheWindowCannotSave(t *testing.T) {
 		if strings.Contains(s.Text(), not) {
 			t.Errorf("it also says %q: %q", not, s.Text())
 		}
-		for _, stays := range []string{"You can only undo it from this message.", "Undo"} {
+		for _, stays := range []string{"You can only undo this here.", "Undo"} {
 			if !strings.Contains(s.Text(), stays) {
 				t.Errorf("%q is missing in %q", stays, s.Text())
 			}

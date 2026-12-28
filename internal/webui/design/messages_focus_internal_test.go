@@ -145,3 +145,21 @@ func TestEscapeOnFocusedMessageDismissesAndReturnsFocus(t *testing.T) {
 		t.Errorf("expected toast to be dismissed after Escape, %d remain", len(left))
 	}
 }
+
+// In a narrow box a name, its sentence and Undo stand under one another, and the message covers "Add account"
+// on the page where somebody starts.
+func TestAMessageIsWideEnoughToStayLow(t *testing.T) {
+	started, mux := rx.New(false), router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Div(h.Main(), h.Div(h.ID("modal-root")), h.If(started.Get, Use(ctx).Toasts.Node))
+	})
+	env := testkit.New(t, testkit.WithApp(app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))))
+	dom := env.HydrateSSR("/t")
+	started.Set(true)
+	env.Flush()
+	if boxes, wide := dom.QueryAll("[data-toast-width]"), dom.QueryAll(`[data-toast-width="panel"]`); len(boxes) != 1 || len(wide) != 1 {
+		t.Errorf("%d of %d places for messages are wide", len(wide), len(boxes))
+	}
+}

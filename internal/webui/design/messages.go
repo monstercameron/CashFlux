@@ -86,6 +86,8 @@ func newToaster(ctx context.Context) *Toaster {
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
 	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
+		// Wide enough for a name and its sentence, so that a message stays low and covers little of the page.
+		Width: widgets.ToastWidthPanel,
 		OnDismiss: func(id string) {
 			m.gone(id)
 			rx.AfterCommit(m.app, m.leaveToast)

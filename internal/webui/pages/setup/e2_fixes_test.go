@@ -17,7 +17,7 @@ import (
 
 func TestSampleOnlyNowDoesNotRepeatUndoHint(t *testing.T) {
 	got := Copy.Messages["web.setup.sample.gone.onlyNow"]
-	if strings.Contains(got, "You can only undo it from this message.") {
+	if strings.Contains(got, "You can only undo this here.") {
 		t.Fatalf("web.setup.sample.gone.onlyNow duplicates design/run.go notice: %q", got)
 	}
 }

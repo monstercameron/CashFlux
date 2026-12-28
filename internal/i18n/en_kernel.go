@@ -19,7 +19,7 @@ var kernelKeys = Catalog{
 	"kernel.undo.tooOld":       "This can't be undone any more. The values from before are kept for 90 days.",
 	"kernel.undo.inUse":        "This can't be undone, because something else still uses it.",
 	"kernel.undo.changedSince": "This can't be undone, because it has changed since.",
-	"kernel.undo.onlyNow":      "This is too large to keep for later. You can only undo it from this message.",
+	"kernel.undo.onlyNow":      "You can only undo this here.",
 }
 
 func init() {
