@@ -133,7 +133,7 @@ jobs:
     needs: [checked, build]
     if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Name the cache of this hour
         id: hour
@@ -178,7 +178,8 @@ jobs:
 
       - name: Run all tests of the logic
         if: steps.can-break.outputs.app == 'true'
-        run: go test ./internal/...
+        # The random households of sync and the pages take over the ten minutes that go gives a package.
+        run: go test -timeout=30m ./internal/...
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.can-break.outputs.app == 'true'
