@@ -112,18 +112,20 @@ func (a *adjuster) adjustment(d adjustDraft) budgets.Adjustment {
 // says what each budget would go to. The total stands in the opening sentence.
 func (a *adjuster) says(ctx context.Context, d adjustDraft) ([]design.Sentence, error) {
 	if d.Percent == nil || *d.Percent == 0 {
-		a.live.Set(nil)
+		design.WhenHeard(ctx, func() { a.live.Set(nil) })
 		return nil, nil
 	}
 	preview, err := a.plan.area.AdjustPreview(ctx, a.adjustment(d))
 	if err != nil {
-		a.live.Set(nil)
+		design.WhenHeard(ctx, func() { a.live.Set(nil) })
 		return nil, err
 	}
-	a.mu.Lock()
-	a.stamps, a.of = preview.Stamps, d
-	a.mu.Unlock()
-	a.live.Set(&preview)
+	design.WhenHeard(ctx, func() {
+		a.mu.Lock()
+		a.stamps, a.of = preview.Stamps, d
+		a.mu.Unlock()
+		a.live.Set(&preview)
+	})
 	var out []design.Sentence
 	for _, change := range preview.Changes {
 		out = append(out, design.Say("web.budgets.all.row", design.Word("budget", change.Name),

@@ -93,7 +93,7 @@ func (p *page) costs(f goalForm) func(context.Context, goals.Draft) ([]design.Se
 		if err != nil {
 			return nil, err
 		}
-		f.risky.Set(o.GrowthRisky)
+		design.WhenHeard(ctx, func() { f.risky.Set(o.GrowthRisky) })
 		var out []design.Sentence
 		if o.Basics != nil {
 			out = append(out, design.Say("web.goals.form.basics", amountPart("amount", &o.Basics.Month), amountPart("three", &o.Basics.Three), amountPart("six", &o.Basics.Six)))

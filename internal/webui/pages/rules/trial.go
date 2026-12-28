@@ -41,9 +41,7 @@ func (p *page) trial() trial { return trial{p, rx.New(&tried{})} }
 
 // remember keeps a result, unless a newer one has been asked for.
 func (t trial) remember(ctx context.Context, now tried) {
-	if ctx.Err() == nil {
-		t.newest.Set(&now)
-	}
+	design.WhenHeard(ctx, func() { t.newest.Set(&now) })
 }
 
 // triedField lists the transactions of the trial at the end of a form.

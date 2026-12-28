@@ -67,7 +67,7 @@ func (p *page) colours(ctx context.Context, now settings.Appearance, close func(
 			for _, one := range all {
 				measured[lightOrDark(one.Dark)+"."+one.Field] = one
 			}
-			seen.Set(measured)
+			design.WhenHeard(ctx, func() { seen.Set(measured) })
 			return verdict(all), nil
 		},
 		Save: func(ctx context.Context, own settings.OwnColours) (kernel.Receipt, error) {

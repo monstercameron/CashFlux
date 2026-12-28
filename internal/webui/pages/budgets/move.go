@@ -333,11 +333,23 @@ func (v *mover) ready(d move) bool {
 	return d.Source != fromNobody && (v.every() || d.Amount != nil && d.Amount.IsPositive())
 }
 
+// offered notes what the person reads from now on, and for which form.
+func (v *mover) offered(offer budgets.CoverOffer, of move) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.shown, v.of = offer, of
+}
+
+// show brings an offer to the source rows and the button.
+func (v *mover) show(d move, offer budgets.CoverOffer) {
+	v.liveDraft.Set(d)
+	v.live.Set(offer)
+}
+
 // says summarizes whether the move covers what is needed or how much is still missing.
 func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
-	v.liveDraft.Set(d)
 	if !v.ready(d) {
-		v.live.Set(budgets.CoverOffer{})
+		design.WhenHeard(ctx, func() { v.show(d, budgets.CoverOffer{}) })
 		if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
 			return []design.Sentence{design.Say("web.budgets.move.raises", design.Word("budget", v.line.Name), design.Word("amount", design.AmountText(*d.Amount)))}, nil
 		}
@@ -345,16 +357,16 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	}
 	offer, err := v.offer(ctx, d)
 	if err != nil {
-		v.mu.Lock()
-		v.shown, v.of = budgets.CoverOffer{}, move{}
-		v.mu.Unlock()
-		v.live.Set(budgets.CoverOffer{})
+		design.WhenHeard(ctx, func() {
+			v.offered(budgets.CoverOffer{}, move{})
+			v.show(d, budgets.CoverOffer{})
+		})
 		return nil, err
 	}
-	v.mu.Lock()
-	v.shown, v.of = offer, d
-	v.mu.Unlock()
-	v.live.Set(offer)
+	design.WhenHeard(ctx, func() {
+		v.offered(offer, d)
+		v.show(d, offer)
+	})
 	missing := slices.Concat(offer.Total.Missing, offer.Short.Missing, offer.Lacking.Missing)
 	slices.Sort(missing)
 	missing = slices.Compact(missing)

@@ -23,6 +23,22 @@ type followed[R any] struct {
 	settled *rx.Signal[bool]
 }
 
+// hearing collects what an answer changes besides the words that it returns.
+type hearing struct{ then []func() }
+
+type hearingKey struct{}
+
+// WhenHeard does something together with the answer that is being worked out in ctx, such as showing the amounts that
+// it is about. When another question has taken its place it is never done. Such an answer can come last on a slow
+// computer, and what it changed by itself would stay until somebody types. Outside of a question it is done at once.
+func WhenHeard(ctx context.Context, do func()) {
+	if answer, ok := ctx.Value(hearingKey{}).(*hearing); ok {
+		answer.then = append(answer.then, do)
+		return
+	}
+	do()
+}
+
 // askAbout asks about a draft at once and again whenever it has rested, and after every commit.
 // changed follows the draft, and ask reads it.
 func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(context.Context) (R, error)) followed[R] {
@@ -35,7 +51,7 @@ func askAboutWith[R any](ctx context.Context, initial R, hasInitial bool, change
 	type about struct {
 		change uint64
 		answer R
-		asked  bool
+		heard  *hearing // nil before anything was asked
 	}
 	f := followed[R]{said: rx.NewEqual(initial, nil), settled: rx.New(hasInitial)}
 	var change atomic.Uint64
@@ -55,18 +71,26 @@ func askAboutWith[R any](ctx context.Context, initial R, hasInitial bool, change
 	source := func(t *rx.Track) loadKey[int] { return loadKey[int]{commits.Get(t), turn.Get(t)} }
 	answers := rx.NewResourceSource(ctx, source, func(ctx context.Context, k loadKey[int]) (about, error) {
 		now := change.Load() // before the draft is read: an answer may be too old, never too new
-		answer, err := ask(ctx)
+		heard := &hearing{}
+		answer, err := ask(context.WithValue(ctx, hearingKey{}, heard))
 		if ctx.Err() != nil {
 			return about{}, ctx.Err()
 		}
 		if err != nil {
 			answer = *new(R)
 		}
-		return about{now, answer, true}, nil
+		return about{now, answer, heard}, nil
 	}, rx.WithKeepPrevious[about]())
 	Loading(ctx, answers.IsLoading)
+	var last *hearing
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		if newest, ok := answers.Data(t); ok && newest.asked && newest.change == change.Load() {
+		if newest, ok := answers.Data(t); ok && newest.heard != nil && newest.change == change.Load() {
+			if newest.heard != last {
+				last = newest.heard
+				for _, do := range last.then {
+					do()
+				}
+			}
 			f.said.Set(newest.answer)
 			f.settled.Set(true)
 		}
