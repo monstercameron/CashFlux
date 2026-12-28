@@ -71,9 +71,10 @@ var foldStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("border-block-start: var(--fw-line-subtle); padding-block-start: var(--fw-space-sm)"))
 }}
 
-// foldButtonStyle hangs the button's own padding out, so that it lines up with the labels.
+// foldButtonStyle hangs the button's own padding out, so that it lines up with the labels. With a
+// contrast theme it has no frame, which would hang out as well and be cut off by the drawer.
 var foldButtonStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-md))"))
+	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-md))"), css.Media(forced, css.Decls("border-color: Canvas")))
 }}
 
 const (
