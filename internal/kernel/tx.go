@@ -142,21 +142,31 @@ func sameRecord(a, b json.RawMessage) bool {
 
 // Put stages a record, creating or replacing it.
 func Put[T any](tx *Tx, c Collection[T], value T) error {
-	if err := checkDays(tx, c, value); err != nil {
-		return err
-	}
-	if err := checkNames(tx, c, value); err != nil {
-		return err
-	}
-	if err := checkTexts(tx, c, value); err != nil {
-		return err
-	}
 	id := c.id(value)
+	err := checkRecord(c.table, value, func() (any, error) {
+		before, _, err := Get(tx, c, id)
+		return before, err
+	})
+	if err != nil {
+		return err
+	}
 	raw, err := encode(c.table, id, value)
 	if err != nil {
 		return err
 	}
 	return tx.stage(c.table, id, raw)
+}
+
+// checkRecord refuses a record for a day, a name or a text that it did not have before. before reads what is saved of it.
+// It knows no type: the program has the code of a generic function once for every kind of record.
+func checkRecord(table string, record any, before func() (any, error)) error {
+	if err := checkDays(record, before); err != nil {
+		return err
+	}
+	if err := checkNames(record, before); err != nil {
+		return err
+	}
+	return checkTexts(table, record, before)
 }
 
 // Create stages a new record. The caller chooses the id when the form opens, which makes a

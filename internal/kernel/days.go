@@ -30,16 +30,16 @@ func CheckDay(field string, day time.Time) error {
 
 // checkDays refuses a record with a mistyped day that it did not have before, so that no command can forget
 // to ask. A day that a record already has does not stop any other change of it.
-func checkDays[T any](tx *Tx, c Collection[T], value T) error {
-	days := mistypedDays(reflect.ValueOf(value), nil)
+func checkDays(record any, before func() (any, error)) error {
+	days := mistypedDays(reflect.ValueOf(record), nil)
 	if len(days) == 0 {
 		return nil
 	}
-	before, _, err := Get(tx, c, c.id(value))
+	had, err := before()
 	if err != nil {
 		return err
 	}
-	known := mistypedDays(reflect.ValueOf(before), nil)
+	known := mistypedDays(reflect.ValueOf(had), nil)
 	for _, day := range days {
 		if !slices.ContainsFunc(known, day.Equal) {
 			return CheckDay("", day)
@@ -76,10 +76,8 @@ func mistypedDays(value reflect.Value, found []time.Time) []time.Time {
 			}
 			return found
 		}
-		for field, held := range value.Fields() {
-			if field.IsExported() {
-				found = mistypedDays(held, found)
-			}
+		for _, i := range shapeOf(value.Type()).exported {
+			found = mistypedDays(value.Field(i), found)
 		}
 	}
 	return found

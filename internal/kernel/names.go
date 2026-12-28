@@ -11,19 +11,22 @@ import (
 // ProblemUnseen means that a name holds only characters that nobody can see, such as a space of no width.
 const ProblemUnseen = "kernel.problem.unseen"
 
+// nameFields are the fields that a page shows as what a record is called.
+var nameFields = []string{"Name", "Title"}
+
 // checkNames refuses a record whose name or title shows nothing and was not there before. A command that
 // asks for a name asks whether it is empty, and such a name is not: it would be a line without a word.
-func checkNames[T any](tx *Tx, c Collection[T], value T) error {
-	for _, field := range [...]string{"Name", "Title"} {
-		name := textOf(value, field)
+func checkNames(record any, before func() (any, error)) error {
+	for _, field := range nameFields {
+		name := textOf(record, field)
 		if name == "" || Seen(name) {
 			continue
 		}
-		before, _, err := Get(tx, c, c.id(value))
+		had, err := before()
 		if err != nil {
 			return err
 		}
-		if textOf(before, field) != name {
+		if textOf(had, field) != name {
 			return &InvalidError{Problems: []Problem{{Field: strings.ToLower(field), Code: ProblemUnseen}}}
 		}
 	}
@@ -36,10 +39,11 @@ func textOf(record any, field string) string {
 	if value.Kind() != reflect.Struct {
 		return ""
 	}
-	if held := value.FieldByName(field); held.IsValid() && held.Kind() == reflect.String {
-		return held.String()
+	way := shapeOf(value.Type()).names[field]
+	if way == nil {
+		return ""
 	}
-	return ""
+	return value.FieldByIndex(way).String()
 }
 
 // Seen reports whether a name shows anything. A command asks this about a name that it keeps outside a

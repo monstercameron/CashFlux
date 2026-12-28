@@ -23,19 +23,19 @@ var withLongTexts = []string{
 
 // checkTexts refuses a record with a text that is too long and that it did not have before, as checkDays
 // does with a day.
-func checkTexts[T any](tx *Tx, c Collection[T], value T) error {
-	if slices.Contains(withLongTexts, c.table) {
+func checkTexts(table string, record any, before func() (any, error)) error {
+	if slices.Contains(withLongTexts, table) {
 		return nil
 	}
-	texts := longTexts(reflect.ValueOf(value), nil)
+	texts := longTexts(reflect.ValueOf(record), nil)
 	if len(texts) == 0 {
 		return nil
 	}
-	before, _, err := Get(tx, c, c.id(value))
+	had, err := before()
 	if err != nil {
 		return err
 	}
-	known := longTexts(reflect.ValueOf(before), nil)
+	known := longTexts(reflect.ValueOf(had), nil)
 	if slices.ContainsFunc(texts, func(text string) bool { return !slices.Contains(known, text) }) {
 		return &InvalidError{Problems: []Problem{{Code: ProblemLong, Args: []any{longestText}}}}
 	}
@@ -65,10 +65,8 @@ func longTexts(value reflect.Value, found []string) []string {
 			found = longTexts(value.MapIndex(key), longTexts(key, found))
 		}
 	case reflect.Struct:
-		for field, held := range value.Fields() {
-			if field.IsExported() {
-				found = longTexts(held, found)
-			}
+		for _, i := range shapeOf(value.Type()).exported {
+			found = longTexts(value.Field(i), found)
 		}
 	}
 	return found
