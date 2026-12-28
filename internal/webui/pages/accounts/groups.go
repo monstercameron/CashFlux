@@ -54,7 +54,7 @@ func (p *page) named(ctx context.Context, listID, id, name string, held int, can
 	if canEdit {
 		at := panel{verb: openVerb, id: listID, sub: id}
 		row.Href = at.href()
-		row.Actions = []widgets.Action{p.inPlace(at, widgets.Action{ID: "edit", Label: kit.Msg("web.accounts.entry.edit")})}
+		row.Actions = []widgets.Action{p.inPlace(at, widgets.Action{ID: "edit", Label: kit.Msg("web.accounts.entry.edit"), Variant: kit.Ghost})}
 		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.entry.editOf", design.Named("name", name))}
 	}
 	return row
