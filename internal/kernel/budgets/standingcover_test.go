@@ -202,3 +202,21 @@ func TestStandingCoverPassesAccountsToIgnoreSavingsTransfers(t *testing.T) {
 	}
 	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 23000, "fun-budget": 7000})
 }
+
+// The club of $60 due on March 10 was paid in February, so nothing of it is open in March and all of the budget
+// for fun can be moved. A cover that repeats asks Bills for that as the page does.
+func TestAStandingCoverKnowsWhatBillsHasOpen(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 9000})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk-sc", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared})
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 10), AccountID: "chk-sc", CategoryID: "fun"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "paid", AccountID: "chk-sc", CategoryID: "fun", Date: date(time.February, 20), Desc: "Club fee", Amount: usd(-6000)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("club", date(time.March, 10), "paid", kerneltest.Now))
+	if fun := line(t, page(t, api, budgets.View{}), "fun-budget"); fun.Free.Amount != 10000 {
+		t.Fatalf("the page has %v free for fun, want $100", fun.Free)
+	}
+	if !open(t, api).Changed() {
+		t.Error("the cover was not done")
+	}
+	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 29000, "fun-budget": 1000})
+}

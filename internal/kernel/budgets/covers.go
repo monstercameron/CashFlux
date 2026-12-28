@@ -175,6 +175,7 @@ func (c calendar) formulas(r kernel.Reader, cover domain.RecurringCover) (coverf
 	out := coverformula.Context{
 		Txns: *figures.Ledger, Accounts: figures.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday,
 		Categories: figures.Categories, Recurring: figures.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
+		StillDue: figures.StillDue,
 	}
 	written := strings.TrimSpace(cover.AmountFormula) != "" ||
 		slices.ContainsFunc(cover.Sources, func(s domain.CoverShare) bool { return strings.TrimSpace(s.WeightFormula) != "" })

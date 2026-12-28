@@ -39,13 +39,15 @@ type Context struct {
 	PoolRollover   bool
 	// HouseholdMethod is how the household budgets.
 	HouseholdMethod budgeting.Methodology
+	// StillDue says what is still to be paid of a bill, as everything that covers a budget has it.
+	StillDue budgeting.StillDue
 }
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
 	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns, Accounts: c.Accounts,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
-		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod,
+		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod, StillDue: c.StillDue,
 		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
 }
 
