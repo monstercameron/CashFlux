@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -68,12 +69,26 @@ func (p *page) update(ctx context.Context, at panel) h.Node {
 }
 
 // sameLines reports that the same accounts stand at the same banks. Everything else on a line keeps up by itself.
+// Their order does not count: the kernel puts the balance that was confirmed last at the end, and the line that
+// was just saved would leave its place and fold the list it is in.
 func sameLines(a, b accounts.Checks) bool {
-	return a.CanEdit == b.CanEdit && slices.EqualFunc(a.Banks, b.Banks, func(a, b accounts.Bank) bool {
-		return a.Name == b.Name && slices.EqualFunc(a.Rows, b.Rows, func(a, b accounts.Check) bool {
-			return a.AccountID == b.AccountID && a.Name == b.Name && a.Debt == b.Debt && a.Valued == b.Valued && a.Shown.Currency == b.Shown.Currency
-		})
-	})
+	return a.CanEdit == b.CanEdit && maps.Equal(accountsIn(a), accountsIn(b))
+}
+
+// identified is what makes a line another one.
+type identified struct {
+	bank, name, currency string
+	debt, valued         bool
+}
+
+func accountsIn(all accounts.Checks) map[string]identified {
+	out := map[string]identified{}
+	for _, held := range all.Banks {
+		for _, check := range held.Rows {
+			out[check.AccountID] = identified{held.Name, check.Name, check.Shown.Currency, check.Debt, check.Valued}
+		}
+	}
+	return out
 }
 
 // arrange puts the lines under their banks. One that waited when it was first there stays among the old ones.

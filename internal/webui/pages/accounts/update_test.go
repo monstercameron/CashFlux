@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,29 @@ func TestUpdateBalancesInARound(t *testing.T) {
 	s.WaitFor("one to be left", has(s, "1 of 3 balances needs confirming."))
 	s.Press("button", "Done")
 	s.WaitFor("the drawer to close", closed(s))
+}
+
+// The kernel puts what was confirmed last at the end. In the open drawer the line stays where it is, so nothing
+// moves under the thumb and the list it is in does not fold.
+func TestALineKeepsItsPlaceWhenItIsConfirmed(t *testing.T) {
+	first := savings()
+	first.BalanceAsOf = noon(15)
+	app, api := household(t, checking(), first)
+	s := open(t, app, api, "/accounts?open=confirm")
+	inOrder := func() bool {
+		text := s.Text()
+		text = text[strings.LastIndex(text, "Confirmed lately"):]
+		return strings.Index(text, "Rainy Day Savings") < strings.Index(text, "Everyday Checking")
+	}
+	if !inOrder() {
+		t.Fatal("the balance that waits longest is not the first")
+	}
+	s.Press("button", "Rainy Day Savings is still right")
+	s.WaitFor("the line to close", has(s, "Rainy Day Savings: now $9,310"))
+	s.WaitFor("the message", has(s, "1 balance confirmed"))
+	if !inOrder() {
+		t.Error("the line that was confirmed moved away")
+	}
 }
 
 func TestAllAreStillRight(t *testing.T) {
