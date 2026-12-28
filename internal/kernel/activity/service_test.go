@@ -15,10 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -781,9 +781,25 @@ func TestBalanceTypedInSince(t *testing.T) {
 	}
 }
 
-// The day of a statement is a date on paper, and is not moved by a time zone.
+// The page tells which matches the reactions of an Undo open again. This one opens what no longer adds up, as the
+// one of accounts does, which internal/kernel/apphost tests with this page (undo_statements_test.go). The day of a
+// statement is a date on paper, and is not moved by a time zone.
 func TestStatementsAreMatchedAgain(t *testing.T) {
-	f := newFixture(t, func(c *kernel.Config) { c.Reactions = accounts.Reactions() })
+	reopen := kernel.Hook{Name: "test.reopen", Tables: []string{kernel.Transactions.Table()}, Mends: true, Run: func(tx *kernel.Tx) error {
+		account, _, err := kernel.Get(tx, kernel.Accounts, "checking")
+		if err != nil {
+			return err
+		}
+		rows, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+		account.Reconciliations = slices.DeleteFunc(slices.Clone(account.Reconciliations), func(match domain.Reconciliation) bool {
+			return !reconcile.Holds(account, rows, match)
+		})
+		return kernel.Put(tx, kernel.Accounts, account)
+	}}
+	f := newFixture(t, func(c *kernel.Config) { c.Reactions = []kernel.Hook{reopen} })
 	matched := shopping("t", "Whole Foods", -8420)
 	matched.Cleared, matched.ClearedAt = true, f.Now()
 	id := write(f, "transactions.add", kernel.Transactions, matched)
