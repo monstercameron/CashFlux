@@ -40,6 +40,28 @@ func speakCacheFor(rt *design.Runtime) *speakCache {
 	return v.(*speakCache)
 }
 
+// chosen returns the language of the household at a version of its records, reading it once for each version.
+func (c *speakCache) chosen(ctx context.Context, area settings.API, version func() uint64) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	now := version()
+	if c.has && c.version == now {
+		return c.lang, nil
+	}
+	calendar, err := area.Calendar(ctx)
+	if err != nil {
+		return "", err
+	}
+	c.has, c.version, c.lang = true, now, calendar.Language
+	return calendar.Language, nil
+}
+
 // speak lets the app follow the language the household chose. Labels change by themselves. What a page has
 // written from its records is written again, because every page reads them again.
 func speak(ctx context.Context, area settings.API, load func(context.Context, string) error) {
@@ -48,26 +70,7 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 	}
 	rt := design.Use(ctx)
 	cache := speakCacheFor(rt)
-	chosen := design.Read(ctx, func(ctx context.Context) (string, error) {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		ver := rt.Commits.Peek()
-		if cache.has && cache.version == ver {
-			return cache.lang, nil
-		}
-		calendar, err := area.Calendar(ctx)
-		if err != nil {
-			return "", err
-		}
-		cache.has, cache.version, cache.lang = true, ver, calendar.Language
-		return calendar.Language, nil
-	})
+	chosen := design.Read(ctx, func(ctx context.Context) (string, error) { return cache.chosen(ctx, area, rt.Commits.Peek) })
 	commits := rt.Commits
 	savedLang := storage.LocalSignal(ctx, "cashflux.lang", "", storage.WithCodec(storage.StringCodec))
 	var reqSeq atomic.Uint64
