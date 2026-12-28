@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, one amount that is both spending and part of a payment
+
+The interest of a month is one function now (`repay.Household.BankCharge`), and budgets by the week carry interest to the
+next bill (`billCounter.waiting`, proved in `BillParts.lean`). A test compares what is left for goals with what the cash
+does. Decided for the two open cases, two card payments at once and a card paid with a card: every bill and every
+purchase counts once, never twice and never in no period.
+
+Three pages each had a view of their own of what is urgent. Budgets asks `saving.Book.ToSpend` now, and Fix my finances,
+Debt and Loans ask `kernelread.LateOf` and `dues.Book.Troubles`. Random households compare each of them with Home or
+Bills. The browser showed what the first test had left out: the bills covered, the goals not, and a plan that still
+promised money.
+
 ## 2026-12-28: round 8, accounts that lack money
 
 What sweeps reserve and what goals have set aside are two figures, and Accounts showed the first under the name of the

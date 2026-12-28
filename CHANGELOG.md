@@ -153,6 +153,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Debt and Loans say when a payment is late, also on the row and in the drawer.
+- Fix my finances names overdrawn accounts and late bills before the first step.
+- Budgets no longer says that money is left to spend while the accounts are short, or everything is needed for bills, goals or the amount to keep. It names the same amount as Home.
+- When a file does not say whether an amount came in or went out, both answers are equal buttons.
+- A paused goal for a debt asks for the interest that is charged during the pause.
+- What a bank gives back on a card or loan no longer looks like money left for goals.
+- A budget by the week counts interest and its bill once when they fall into different weeks, and a card payment also when it is made in another week than the bill is due.
+- A late fee or another charge on a card leaves the money once, with the bill that pays it.
+- Interest of this month that nobody has entered yet counts on every page, so Debt, Goals, Budgets and Planning name the same last month.
 - A shortage that was dismissed in Insights does not come back every day while a bill is late.
 - The alert about an overdrawn account says by how much.
 - Bills and Insights also warn about accounts that are locked or left out of net worth, and Accounts about any account below zero.
