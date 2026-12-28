@@ -66,10 +66,10 @@ func (f budgetForm) joins(line budgets.Line) []design.Sentence {
 			name = choice.Name
 		}
 	}
-	return []design.Sentence{design.Say("web.budgets.form.joins", design.Word("budget", line.Name), design.Word("category", name), design.Word("amount", design.AmountText(line.Base)))}
+	return []design.Sentence{design.Say("web.budgets.form.joins", design.Word("budget", line.Name), design.Word("category", name))}
 }
 
 // join lets a budget count one more category. Its amount stays what it is.
 func (p *plan) join(ctx context.Context, line budgets.Line, category string) (kernel.Receipt, error) {
-	return p.area.SavePlan(ctx, budgets.Plan{Day: line.From, Changes: []budgets.Change{{ID: line.ID, Stamp: line.Stamp, Amount: line.Base, AlsoCountIDs: []string{category}}}})
+	return p.area.SavePlan(ctx, budgets.Plan{Day: line.From, Changes: []budgets.Change{{ID: line.ID, Stamp: line.Stamp, AlsoCountIDs: []string{category}}}})
 }

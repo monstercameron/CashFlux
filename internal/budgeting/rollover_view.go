@@ -58,7 +58,7 @@ func BudgetBaseAt(b domain.Budget, start time.Time) (money.Money, error) {
 func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool) (RolloverView, error) {
 	b = b.WithBaseCurrency(in.Base)
 	p := in.Period
-	current, _ := PeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+	current, _ := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	first, assumed := carriedSince(b, current, p)
 	var ledger NettedLedger
 	if in.Ledger != nil {
@@ -74,7 +74,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if t.Date.Before(first) || !ActiveOn(b, t.Date) || !countedBy(t.Date, p.Now) {
 			continue
 		}
-		ps, _ := PeriodRangeAnchored(b.Period, t.Date, p.WeekStart, p.PayCycleAnchor)
+		ps, _ := RangeOn(b, t.Date, p.WeekStart, p.PayCycleAnchor)
 		if ps.After(current) {
 			continue
 		}
@@ -105,7 +105,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if len(inputs) >= MaxRolloverPeriods {
 			return RolloverView{}, ErrRolloverHistoryTooLong
 		}
-		_, end := PeriodRangeAnchored(b.Period, start, p.WeekStart, p.PayCycleAnchor)
+		_, end := RangeOn(b, start, p.WeekStart, p.PayCycleAnchor)
 		if !end.After(start) {
 			return RolloverView{}, fmt.Errorf("rollover period did not advance")
 		}
@@ -120,7 +120,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			continue
 		}
 		base := win.Base
-		boost := money.New(b.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency)
+		boost := money.New(b.PeriodBoosts[KeyOn(b, start, p.WeekStart, p.PayCycleAnchor)], base.Currency)
 		spend := spends[start]
 		if spend.Currency == "" {
 			spend = money.Zero(b.Limit.Currency)

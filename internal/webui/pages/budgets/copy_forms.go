@@ -13,7 +13,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.in":             "Count it in",
 		"web.budgets.form.ownBudget":      "A new budget",
 		"web.budgets.form.inOf":           "{budget}, {owner}",
-		"web.budgets.form.joins":          "{budget} then counts {category} as well, in earlier periods too. Its amount stays {amount}.",
+		"web.budgets.form.joins":          "{budget} then counts {category} as well, in earlier periods too. Its amount stays as it is.",
 		"web.budgets.form.joined":         "{budget} counts it now",
 		"web.budgets.form.category":       "What is it for?",
 		"web.budgets.form.categoryHelp":   "Pick a category or type a new name.",

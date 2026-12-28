@@ -82,7 +82,7 @@ func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (money.Mo
 // partInView returns the part of a change for the period that begins on a day which belongs to the days in
 // view. A day on which no period of the budget begins has no part: the change was for another kind of period.
 func (p picture) partInView(b domain.Budget, day time.Time, by int64) (money.Money, error) {
-	start, end := budgeting.PeriodRangeAnchored(b.Period, day, p.weekStart, p.payday)
+	start, end := budgeting.RangeOn(b, day, p.weekStart, p.payday)
 	if start.Format(time.DateOnly) != day.Format(time.DateOnly) || !start.Before(p.to) || !end.After(p.from) {
 		return money.Zero(b.Limit.Currency), nil
 	}
@@ -105,7 +105,7 @@ func (p picture) cutFor(r kernel.Reader, inView []domain.Budget, once, short mon
 		}
 		after := slices.Clone(inView)
 		for i, b := range after {
-			if after[i], err = b.WithPeriodBoostChecked(in.of(b).start(b.Period), changes[b.ID]); err != nil {
+			if after[i], err = b.WithPeriodBoostChecked(in.of(b).start(b), changes[b.ID]); err != nil {
 				return false, err
 			}
 		}

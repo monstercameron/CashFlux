@@ -23,7 +23,7 @@ func latestBaseInMonth(b domain.Budget, day time.Time, weekStart time.Weekday, p
 	if len(spans) > 0 {
 		return budgeting.BudgetBaseAt(b, spans[len(spans)-1].LimitAt)
 	}
-	start, end := budgeting.PeriodRangeAnchored(b.Period, monthStart, weekStart, payday)
+	start, end := budgeting.RangeOn(b, monthStart, weekStart, payday)
 	return budgeting.BaseInPeriod(b, start, end)
 }
 
@@ -38,15 +38,27 @@ func (p *planner) budgetAsSaved(row planRow, amount money.Money) (domain.Budget,
 	if amount == row.Current {
 		return row.budget, nil
 	}
-	own := p.calendar
-	own.day = p.month
-	return own.newAmount(row.budget, amount.Amount)
+	return p.ofMonth(row.budget).newAmount(row.budget, amount.Amount)
+}
+
+// changesFrom returns the day for which the plan changes a budget's amount.
+func (p *planner) changesFrom(b domain.Budget) time.Time { return p.ofMonth(b).day }
+
+func (p *planner) ofMonth(b domain.Budget) calendar {
+	in := p.calendar
+	in.day = p.month
+	return in.planned(b)
+}
+
+// amountStart returns the first day that a new amount of the plan counts for.
+func (p *planner) amountStart(b domain.Budget) time.Time {
+	return budgeting.AmountStart(b, p.changesFrom(b), p.weekStart, p.payday)
 }
 
 // settledOf returns the part of a budget's month that no new amount changes: the days of a week that began in
-// the month before, which keep the amount they have.
+// the month before, and those before another rhythm, which keep the amount they have.
 func (p *planner) settledOf(row planRow) (int64, error) {
-	if row.New || !budgeting.AmountStart(row.budget.Period, p.month, p.weekStart, p.payday).After(p.month) {
+	if row.New || !p.amountStart(row.budget).After(p.month) {
 		return 0, nil
 	}
 	return p.rowMonthlyWith(row, money.Zero(row.budget.Limit.Currency))

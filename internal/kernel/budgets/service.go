@@ -71,7 +71,7 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	}
 	begins := in.day
 	if month := dateutil.MonthStart(in.day); month.After(in.now) {
-		begins = budgeting.AmountStart(b.Period, in.day, in.weekStart, in.payday) // Planned for a later month, it stays out of this one.
+		begins = budgeting.AmountStart(b, in.day, in.weekStart, in.payday) // Planned for a later month, it stays out of this one.
 	}
 	b = budgeting.StartBudget(b, begins, in.weekStart, in.payday)
 	b.EffectiveFrom = b.RolloverStart
@@ -137,12 +137,12 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	if err != nil {
 		return b, err
 	}
-	changed := amount != current
+	changed, rhythm := amount != current, budgeting.RhythmOn(before, in.day)
 	var problems kernel.Problems
 	switch {
 	case amount.Currency != before.Limit.Currency:
 		problems.Add("amount", ProblemCurrency, before.Limit.Currency)
-	case amount.IsNegative(), amount.IsZero() && (changed || period != before.Period) && !before.TrackingOnly:
+	case amount.IsNegative(), amount.IsZero() && (changed || period != rhythm) && !before.TrackingOnly:
 		problems.Add("amount", ProblemAmount)
 	case amount.ExceedsMax():
 		problems.Add("amount", ProblemTooLarge)
@@ -150,11 +150,12 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	if err := problems.Err(); err != nil {
 		return b, err
 	}
-	if period != before.Period {
-		b.Period = before.Period
-		return budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.weekStart, in.payday)
-	}
-	if changed {
+	b.Period = before.Period
+	if period != rhythm {
+		if b, err = budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.weekStart, in.payday); err != nil {
+			return b, err
+		}
+	} else if changed {
 		if b, err = in.newAmount(b, amount.Amount); err != nil {
 			return b, err
 		}
@@ -239,7 +240,7 @@ func (s service) PauseTarget(ctx context.Context, id string, paused bool) (kerne
 func (s service) StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error) {
 	return s.change(ctx, "budgets.startCarryOver", id, func(tx *kernel.Tx, b domain.Budget) (domain.Budget, error) {
 		in, err := s.view(tx, day)
-		b.RolloverStart = in.of(b).start(b.Period)
+		b.RolloverStart = in.of(b).start(b)
 		return b, err
 	})
 }

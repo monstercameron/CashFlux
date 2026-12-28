@@ -146,9 +146,9 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	for i, b := range shown {
 		ownPeriod, _ := p.figures.Period.For(b, p.to)
 		periods[i] = ownPeriod
-		start, end := budgeting.PeriodRangeAnchored(b.Period, ownPeriod.Anchor, p.weekStart, p.payday)
+		start, end := budgeting.RangeOn(b, ownPeriod.Anchor, p.weekStart, p.payday)
 		spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
-		prevStart, prevEnd := budgeting.PreviousPeriodRangeAnchored(b.Period, ownPeriod.Anchor, p.weekStart, p.payday)
+		prevStart, prevEnd := budgeting.RangeBefore(b, ownPeriod.Anchor, p.weekStart, p.payday)
 		spans = append(spans, budgeting.PeriodSpan{Start: prevStart, End: prevEnd})
 	}
 	// Pre-slice every budget's current and prior windows in one pass over the ledger.
@@ -178,7 +178,7 @@ func (c calendar) member(r kernel.Reader, id string) (string, error) {
 // of it.
 func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.ViewBudget {
 	v := budgeting.EvaluateViewBudget(b, in)
-	start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, in.Period.Anchor, p.weekStart, p.payday)
+	start, _ := budgeting.RangeBefore(b, in.Period.Anchor, p.weekStart, p.payday)
 	v.HasPrior = v.HasPrior && p.recorded(start)
 	return v
 }
@@ -321,7 +321,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	b, st := v.Budget, v.Status
 	line := Line{
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
-		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
+		Period: Period(budgeting.RhythmOn(b, v.Start)), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
 		OnlyOwner: b.Scope == domain.ScopeIndividual,
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
 	}

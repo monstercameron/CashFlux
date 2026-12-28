@@ -60,7 +60,7 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 		if own.Period, begun = input.Period.For(budget, monthEnd); !begun {
 			continue
 		}
-		_, end := budgeting.PeriodRangeAnchored(budget.Period, own.Period.Anchor, own.Period.WeekStart, own.Period.PayCycleAnchor)
+		_, end := budgeting.RangeOn(budget, own.Period.Anchor, own.Period.WeekStart, own.Period.PayCycleAnchor)
 		if day.Before(b.Today) && !end.After(day.AddDate(0, 0, 1)) {
 			own.Period.Now = end // It was over with that day: nothing was still to come, and what it put aside is gone.
 		}

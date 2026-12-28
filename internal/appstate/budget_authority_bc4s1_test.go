@@ -122,11 +122,13 @@ func TestBC4PeriodChangeResetsBaseGridAndRetainsMoney(t *testing.T) {
 						t.Fatal(err)
 					}
 					got := bc4Budget(t, a, "b")
-					start, _ := budgeting.PeriodRangeAnchored(to, a.clock(), time.Monday, time.Time{})
-					if !got.RolloverStart.Equal(start) || !reflect.DeepEqual(got.LimitHistory, map[string]int64{start.Format(time.DateOnly): 45000}) || got.PeriodBoosts[start.Format(time.DateOnly)] != 90000 {
-						t.Fatalf("grid not reset: %+v", got)
+					start := budgeting.RhythmStart(to, a.clock(), time.Monday, time.Time{})
+					if !got.RolloverStart.Equal(b.RolloverStart) || !reflect.DeepEqual(got.LimitHistory, map[string]int64{"2026-01-01": 10000, start.Format(time.DateOnly): 45000}) || got.PeriodBoosts[start.Format(time.DateOnly)] != 90000 {
+						t.Fatalf("the time before is not kept: %+v", got)
 					}
-					bc4Cap(t, a, "b", "2026-10-19", 135000)
+					if before := budgeting.RhythmOn(got, start.AddDate(0, 0, -1)); before != from || budgeting.RhythmOn(got, a.clock()) != to {
+						t.Fatalf("it was %s before: %+v", before, got)
+					}
 				})
 			}
 		}

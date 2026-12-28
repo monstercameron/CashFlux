@@ -1608,7 +1608,7 @@
 		"web.budgets.form.in": "Contarlo en",
 		"web.budgets.form.inOf": "{budget}, {owner}",
 		"web.budgets.form.joined": "{budget} ya lo cuenta",
-		"web.budgets.form.joins": "{budget} contará también {category}, incluso en periodos anteriores. Su importe sigue siendo {amount}.",
+		"web.budgets.form.joins": "{budget} contará también {category}, incluso en periodos anteriores. Su importe no cambia.",
 		"web.budgets.form.method": "Método",
 		"web.budgets.form.methodSame": "Igual que el hogar",
 		"web.budgets.form.more": "Más opciones",

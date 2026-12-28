@@ -65,12 +65,20 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 		return err
 	}
 	b = b.WithBaseCurrency(in.base)
+	in.calendar = in.planned(b)
+	current, err := in.standing(b)
+	if err != nil {
+		return err
+	}
+	keeps := change.Amount == money.Money{} && len(change.AlsoCountIDs) > 0
 	var problems kernel.Problems
-	if change.Amount.Currency != b.Limit.Currency {
+	switch {
+	case keeps:
+	case change.Amount.Currency != b.Limit.Currency:
 		problems.Add("amount", ProblemCurrency, b.Limit.Currency)
-	} else if change.Amount.IsNegative() {
+	case change.Amount.IsNegative():
 		problems.Add("amount", ProblemAmount)
-	} else if change.Amount.ExceedsMax() {
+	case change.Amount.ExceedsMax():
 		problems.Add("amount", ProblemTooLarge)
 	}
 	if len(change.AlsoCountIDs) > 0 {
@@ -81,15 +89,11 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	if err := problems.Err(); err != nil {
 		return err
 	}
-	current, err := in.standing(b)
-	if err != nil {
-		return err
-	}
 	latest, err := latestBaseInMonth(b, in.of(b).day, in.weekStart, in.payday)
 	if err != nil {
 		return err
 	}
-	if change.Amount != current || change.Amount != latest {
+	if !keeps && (change.Amount != current || change.Amount != latest) {
 		if b, err = in.newAmount(b, change.Amount.Amount); err != nil {
 			return err
 		}
@@ -114,7 +118,7 @@ func (s service) AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted
 			if adjustment.ForGood {
 				b, err = in.newAmount(b, line.After)
 			} else {
-				b, err = b.WithPeriodBoostChecked(in.of(b).start(b.Period), line.Delta())
+				b, err = b.WithPeriodBoostChecked(in.of(b).start(b), line.Delta())
 			}
 			if err != nil {
 				return err
@@ -185,6 +189,7 @@ func (c calendar) adjustable(all []domain.Budget, figures budgeting.ViewInput, f
 	}
 	overlays := budgeting.AdjustOverlaysAt(budgets, figures)
 	for i, b := range budgets {
+		budgets[i].Period = budgeting.RhythmOn(b, c.of(b).day)
 		if forGood {
 			base, err := c.standing(b)
 			if err != nil {
@@ -193,7 +198,7 @@ func (c calendar) adjustable(all []domain.Budget, figures budgeting.ViewInput, f
 			budgets[i].Limit = base
 			continue
 		}
-		start, end := c.of(b).rangeOf(b.Period)
+		start, end := c.of(b).rangeOf(b)
 		win, err := budgeting.ActivePeriod(b, start, end)
 		if err != nil {
 			return nil, nil, err
@@ -235,7 +240,7 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 }
 
 func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, error) {
-	start, end := in.rangeOf(b.Period)
+	start, end := in.rangeOf(b)
 	win, err := budgeting.ActivePeriod(b, start, end)
 	if err != nil {
 		return b, err
@@ -266,7 +271,7 @@ func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, erro
 	if err != nil || money.New(amount, b.Limit.Currency).ExceedsMax() {
 		return b, tooLarge()
 	}
-	if boost := b.PeriodBoost(in.start(b.Period)); boost > 0 {
+	if boost := b.PeriodBoost(in.start(b)); boost > 0 {
 		effective, err := money.Add(amount, boost)
 		if err != nil || money.New(effective, b.Limit.Currency).ExceedsMax() {
 			return b, tooLarge()
@@ -318,7 +323,7 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		b, err = b.WithPeriodBoostChecked(in.start(b.Period), -left.Amount)
+		b, err = b.WithPeriodBoostChecked(in.start(b), -left.Amount)
 		if err != nil {
 			return err
 		}

@@ -86,6 +86,7 @@ func overspentComparablePeriods(values []SuggestionMonth, limit int64) int {
 // refund-netted ledger snapshot; weekStart and payAnchor define its period grid.
 // It looks at complete periods before now, so nothing that is dated after today is in it.
 func RecommendBudgetLimitWithContext(budget domain.Budget, covers map[string]bool, txns NettedLedger, now time.Time, months int, projectedMonthly money.Money, rates currency.Rates, weekStart time.Weekday, payAnchor time.Time) (LimitRecommendation, error) {
+	budget = WithRhythmOf(budget, now)
 	limit := budget.Limit
 	if limit.Currency == "" {
 		limit = money.New(limit.Amount, rates.Base)
@@ -113,14 +114,14 @@ func comparableBudgetSpend(budget domain.Budget, covers map[string]bool, txns Ne
 	if len(budget.TrackedCategoryIDs()) == 0 && len(covers) == 0 && len(budget.TrackedTags) == 0 || periods <= 0 {
 		return nil, nil
 	}
-	start, _ := PeriodRangeAnchored(budget.Period, now, weekStart, payAnchor)
+	start, _ := RangeOn(budget, now, weekStart, payAnchor)
 	values := make([]SuggestionMonth, 0, periods)
 	for k := periods; k >= 1; k-- {
 		windowEnd := start
 		for i := 0; i < k-1; i++ {
-			windowEnd, _ = PreviousPeriodRangeAnchored(budget.Period, windowEnd, weekStart, payAnchor)
+			windowEnd, _ = RangeBefore(budget, windowEnd, weekStart, payAnchor)
 		}
-		windowStart, windowEnd := PreviousPeriodRangeAnchored(budget.Period, windowEnd, weekStart, payAnchor)
+		windowStart, windowEnd := RangeBefore(budget, windowEnd, weekStart, payAnchor)
 		var amount int64
 		for _, txn := range txns {
 			if (!txn.IsExpense() && !txn.IsMoneyBack()) || !txn.CountsInReports() || !dateutil.InRange(txn.Date, windowStart, windowEnd) {

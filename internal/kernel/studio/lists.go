@@ -345,7 +345,7 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 		spent, limit := status.Spent, status.Limit
 		row := record{
 			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: status.Percent},
-			kind: string(budget.Period), category: m.categoryName(budget.CategoryID),
+			kind: string(budgeting.RhythmOn(budget, m.today)), category: m.categoryName(budget.CategoryID),
 		}
 		err := m.valued(&row)
 		rows = append(rows, row)

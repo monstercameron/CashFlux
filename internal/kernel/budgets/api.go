@@ -280,7 +280,8 @@ type Change struct {
 	ID     string
 	Stamp  kernel.Stamp
 	Amount money.Money
-	// AlsoCountIDs are ids of categories the budget will count as well.
+	// AlsoCountIDs are ids of categories the budget will count as well. With them, and without any amount, the
+	// budget keeps the amounts it has.
 	AlsoCountIDs []string
 }
 

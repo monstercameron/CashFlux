@@ -388,9 +388,9 @@ func TestBudgetsBeginOnPeriodsRandom(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := app.Budgets()[0]
-			start, _ := budgeting.PeriodRangeAnchored(b.Period, b.EffectiveFrom, p.WeekStartWeekday(), p.PayAnchor())
+			start, _ := budgeting.RangeOn(b, b.EffectiveFrom, p.WeekStartWeekday(), p.PayAnchor())
 			if !start.Equal(b.EffectiveFrom) {
-				t.Fatalf("seed %d after change %d, %s: a %s budget begins on %s, within a period from %s", seed, n, what, b.Period, b.EffectiveFrom.Format(time.DateOnly), start.Format(time.DateOnly))
+				t.Fatalf("seed %d after change %d, %s: a %s budget begins on %s, within a period from %s", seed, n, what, budgeting.RhythmOn(b, b.EffectiveFrom), b.EffectiveFrom.Format(time.DateOnly), start.Format(time.DateOnly))
 			}
 			cold, _ := cloneColdHost(t, app, func() time.Time { return now }, "")
 			assertTablesEqual(t, fmt.Sprintf("seed %d after change %d, %s, and a reload", seed, n, what), dumpNonHistoryTables(t, ctx, app), dumpNonHistoryTables(t, ctx, cold))

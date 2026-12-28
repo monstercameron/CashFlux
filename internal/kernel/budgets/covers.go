@@ -61,7 +61,7 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 // movedForGood changes a budget for good by what the moves changed the amount of its period on the day by. limit
 // is that amount after them.
 func (c calendar) movedForGood(b domain.Budget, limit money.Money) (domain.Budget, error) {
-	start, end := c.of(b).rangeOf(b.Period)
+	start, end := c.of(b).rangeOf(b)
 	base, err := budgeting.BaseInPeriod(b, start, end)
 	if err != nil {
 		return b, err
@@ -137,7 +137,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		}
 		free := funds.Free
 		if forGood {
-			fromStart, fromEnd := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			fromStart, fromEnd := budgeting.RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			base, err := budgeting.BaseInPeriod(from, fromStart, fromEnd)
 			standing, standingErr := budgeting.StandingAmount(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			if err == nil && standingErr == nil {

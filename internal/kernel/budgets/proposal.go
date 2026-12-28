@@ -195,8 +195,8 @@ func (p *planner) load(r kernel.Reader) error {
 		if err != nil {
 			return err
 		}
-		row := planRow{budget: b, stamp: stamp, savedBase: v.Status.Base, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(b.Period)}}
-		start, end := budgeting.PeriodRangeAnchored(b.Period, p.month, p.weekStart, p.payday)
+		row := planRow{budget: b, stamp: stamp, savedBase: v.Status.Base, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(budgeting.RhythmOn(b, p.changesFrom(b)))}}
+		start, end := budgeting.RangeOn(b, p.changesFrom(b), p.weekStart, p.payday)
 		if row.Current, err = latestBaseInMonth(b, p.month, p.weekStart, p.payday); err != nil {
 			return err
 		}
@@ -311,7 +311,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 	if row.settled, err = p.settledOf(row); err != nil {
 		return err
 	}
-	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base && budgeting.ActiveOn(row.budget, p.month)
+	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && budgeting.MonthlyIn(row.budget, p.month) && code == p.base && budgeting.ActiveOn(row.budget, p.month)
 	p.rows = append(p.rows, row)
 	return nil
 }
@@ -332,11 +332,11 @@ func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 	if err != nil {
 		return out, err
 	}
-	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, b.Period); err != nil {
+	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, budgeting.RhythmOn(b, p.changesFrom(b))); err != nil {
 		return out, err
 	}
 	activeStart, active := budgeting.ActiveRange(b, p.month, p.to)
-	if from := budgeting.AmountStart(b.Period, p.month, p.weekStart, p.payday); !row.New && from.After(activeStart) {
+	if from := p.amountStart(b); !row.New && from.After(activeStart) {
 		activeStart = from
 	}
 	if active && activeStart.After(p.month) {
@@ -390,7 +390,7 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 	var exactWeights []int64
 	var used, weight int64
 	for i, row := range rows {
-		if row.budget.Period == domain.PeriodMonthly && row.budget.Limit.Currency == p.base && budgeting.ActiveOn(row.budget, p.month) {
+		if budgeting.MonthlyIn(row.budget, p.month) && row.budget.Limit.Currency == p.base && budgeting.ActiveOn(row.budget, p.month) {
 			exact, exactWeights, weight = append(exact, row), append(exactWeights, weights[i]), weight+weights[i]
 			continue
 		}

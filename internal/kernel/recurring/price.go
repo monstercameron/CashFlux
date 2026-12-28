@@ -85,7 +85,7 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	}
 	budget = budget.WithBaseCurrency(household.BaseCurrency)
 	weekStart, payday := preferences.WeekStartWeekday(), preferences.PayAnchor()
-	start := budgeting.AmountStart(budget.Period, tx.Today(), weekStart, payday)
+	start := budgeting.AmountStart(budget, tx.Today(), weekStart, payday)
 	_, after, err := raised(budget, item, change.Price, start, kernelread.Rates(household))
 	if err != nil {
 		return problem("budget", ProblemBudget)
@@ -103,7 +103,7 @@ func raised(budget domain.Budget, item domain.Recurring, price money.Money, star
 	if err != nil {
 		return now, after, err
 	}
-	more, err := pricecreep.Raise(old, price, item.Cadence, budget, rates)
+	more, err := pricecreep.Raise(old, price, item.Cadence, budgeting.WithRhythmOf(budget, start), rates)
 	if err != nil {
 		return now, after, err
 	}

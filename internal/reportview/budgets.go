@@ -272,7 +272,7 @@ func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rat
 			if baseLimit.Currency == "" {
 				baseLimit.Currency = cur
 			}
-			yearly, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+			yearly, err := budgeting.PeriodEquivalent(baseLimit, budgeting.RhythmOn(b, span.LimitAt), domain.PeriodYearly)
 			if err != nil {
 				return money.Zero(cur), err
 			}

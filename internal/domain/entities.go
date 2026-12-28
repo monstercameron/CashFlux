@@ -1030,6 +1030,9 @@ type Budget struct {
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.
 	LimitHistory map[string]int64 `json:"limitHistory,omitempty"`
+	// PeriodHistory says how often the budget started again from each ISO calendar date, the first one also before
+	// it. Missing history means Period for all days. Who looks at a day asks budgeting.RhythmOn or budgeting.RangeOn.
+	PeriodHistory map[string]Period `json:"periodHistory,omitempty"`
 	// EffectiveFrom records the first period start date where this budget applies.
 	// Periods strictly before EffectiveFrom exclude this budget from historical
 	// plan totals and counts (#197). Zero for legacy budgets (applies to all periods).

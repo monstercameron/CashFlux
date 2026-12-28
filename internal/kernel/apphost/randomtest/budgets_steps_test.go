@@ -3,12 +3,14 @@
 package randomtest
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +24,8 @@ import (
 
 // TestRandomBudgetStepsKeepWhatIsPast makes households of two people with budgets for weeks, two weeks, half months
 // and months, their own and shared ones, some of which bought something in francs, for which there is no rate. It
-// changes the method, saves plans, adjusts all amounts, and changes single ones. After every step no figure of
+// changes the method, saves plans, adjusts all amounts, changes single ones, and how often a budget starts again,
+// several times and there and back. After every step no figure of
 // October or November is another one, each concern is gone after its own button, and Budgets, Why, the year, Home,
 // Health and Notifications say the same.
 //
@@ -40,7 +43,7 @@ func TestRandomBudgetStepsKeepWhatIsPast(t *testing.T) {
 		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) { newStepHome(t, seed, seen).run() })
 	}
 	// The households have what they are for, or this test would find nothing.
-	for _, what := range []string{"step: method", "step: plan", "step: adjust", "step: raise", "step: edit", "step: cover", "step: everyday amount", "no rate", "in euros", "Health judges this month",
+	for _, what := range []string{"step: method", "step: plan", "step: adjust", "step: raise", "step: edit", "step: rhythm", "step: rhythm undone", "step: cover", "step: everyday amount", "no rate", "in euros", "Health judges this month",
 		string(budgets.IsOver), string(budgets.SeveralOver), string(budgets.BillsShort), string(budgets.RateMissing), string(budgets.PlanTooBig), string(budgets.IncomeLate), string(budgets.LeftoverWaits)} {
 		if !t.Failed() && count >= 32 && seen[what] == 0 {
 			t.Errorf("no household had: %s", what)
@@ -217,6 +220,7 @@ func (h *stepHome) past() map[string]string {
 	for _, id := range stepCategories {
 		why, err := h.api.Why(h.t.Context(), "b-"+id, h.today)
 		h.must(kernel.Receipt{}, err)
+		out["why "+id] = strconv.Itoa(len(why.Earlier))
 		for _, p := range why.Earlier {
 			if p.To.Before(in2026(time.December, 1)) {
 				out["why "+id+" "+day(p.From)] = fmt.Sprint(p.Limit, p.Spent, p.Left)
@@ -229,6 +233,9 @@ func (h *stepHome) past() map[string]string {
 func (h *stepHome) samePast(what string, before, after map[string]string) {
 	h.t.Helper()
 	for _, key := range slices.Sorted(maps.Keys(before)) {
+		if name := strings.Fields(key); name[0] == "why" && (len(name) == 2 || after[key] == "" && (after["why "+name[1]] == "6" || h.francs)) {
+			continue // Only the last six periods are listed, and none before one that has francs without a rate.
+		}
 		if after[key] != before[key] {
 			h.fail("%s, %s:\nwas %s\nis  %s", what, key, before[key], after[key])
 			return
@@ -279,7 +286,7 @@ func (h *stepHome) step() {
 		h.last += "\n- " + fmt.Sprintf(format, args...)
 		h.seen["step: "+what]++
 	}
-	switch h.random.IntN(9) {
+	switch h.random.IntN(13) {
 	case 0:
 		next := allMethods[h.random.IntN(4)]
 		if next == h.method {
@@ -315,11 +322,54 @@ func (h *stepHome) step() {
 		if _, err := h.api.Cover(ctx, budgets.Cover{Day: at, Moves: offer.Moves, ForGood: forGood}); err != nil {
 			h.last += " (refused)"
 		}
+	case 9, 10, 11, 12:
+		h.rhythm(id, form, at, did)
 	case 8:
 		amount := usd(100_00 * (1 + h.random.Int64N(20)))
 		did("everyday amount", "%v for everyday spending on %s, for good: %v", amount, day(at), forGood)
 		h.must(h.api.SetFlexAmount(ctx, budgets.FlexAmount{Day: at, Amount: amount, ForGood: forGood}))
 	}
+}
+
+// rhythm lets a budget start again more or less often, with another amount or the same. Taking it back leaves every
+// record as it was.
+func (h *stepHome) rhythm(id string, form budgets.Form, at time.Time, did func(what, format string, args ...any)) {
+	was, amount := form.Draft.Period, form.Draft.Amount
+	form.Draft.Period, form.Draft.Day = allPeriods[h.random.IntN(len(allPeriods))], at
+	if h.random.IntN(2) == 0 {
+		form.Draft.Amount.Amount = 5_00 * (1 + h.random.Int64N(150))
+	}
+	if form.Draft.Period == was {
+		return
+	}
+	did("rhythm", "%s changed on %s from %v %s to %v %s", id, day(at), amount, was, form.Draft.Amount, form.Draft.Period)
+	before := h.storedBudgets()
+	receipt := h.must(h.api.Edit(h.t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp}))
+	changed, err := h.api.Form(h.t.Context(), id, at)
+	if h.must(kernel.Receipt{}, err); changed.Draft.Period != form.Draft.Period || changed.Draft.Amount != form.Draft.Amount {
+		h.fail("%s has %v %s in its form", id, changed.Draft.Amount, changed.Draft.Period)
+	}
+	if h.random.IntN(3) > 0 {
+		return
+	}
+	did("rhythm undone", "and that was undone")
+	_, err = h.f.Undo(h.t.Context(), receipt)
+	if h.must(kernel.Receipt{}, err); h.storedBudgets() != before {
+		h.fail("the budgets were\n%s\nand after Undo they are\n%s", before, h.storedBudgets())
+	}
+}
+
+// allPeriods are the ways in which a budget can start again.
+var allPeriods = []budgets.Period{budgets.Weekly, budgets.EveryTwoWeeks, budgets.TwiceAMonth, budgets.Monthly, budgets.Quarterly, budgets.Yearly}
+
+// storedBudgets are the budgets as they are stored.
+func (h *stepHome) storedBudgets() string {
+	h.t.Helper()
+	all, err := kernel.Query(h.t.Context(), h.f.Kernel, func(r kernel.Reader) ([]domain.Budget, error) { return kernel.List(r, kernel.Budgets) })
+	h.must(kernel.Receipt{}, err)
+	raw, err := json.Marshal(all)
+	h.must(kernel.Receipt{}, err)
+	return string(raw)
 }
 
 // thereAndBack changes the method and changes it back, which leaves every figure as it was. Only envelopes begin

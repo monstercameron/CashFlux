@@ -49,7 +49,7 @@ func (in ViewInput) Lacking(budgets []domain.Budget, until time.Time) []string {
 // ViewBudget.PooledRollover.
 func (in ViewInput) UnratedLeftover(v ViewBudget) []string {
 	p, month := in.Period, dateutil.MonthStart(dateutil.DayStart(in.Period.Anchor))
-	from, _ := PeriodRangeAnchored(v.Budget.Period, dateutil.AddMonths(month, -1), p.WeekStart, p.PayCycleAnchor)
+	from, _ := RangeOn(v.Budget, dateutil.AddMonths(month, -1), p.WeekStart, p.PayCycleAnchor)
 	if in.Carries(v.Budget) {
 		from, _ = carriedSince(v.Budget, from, p)
 	}
@@ -108,9 +108,9 @@ func (in ViewInput) UnratedBetween(v ViewBudget, from, until time.Time) []string
 func carriedSince(b domain.Budget, current time.Time, p ViewPeriod) (first time.Time, assumed bool) {
 	first, assumed = b.RolloverStart, b.RolloverStart.IsZero()
 	if assumed {
-		first, _ = PreviousPeriodRangeAnchored(b.Period, current, p.WeekStart, p.PayCycleAnchor)
+		first, _ = RangeBefore(b, current, p.WeekStart, p.PayCycleAnchor)
 	}
-	first, _ = PeriodRangeAnchored(b.Period, first, p.WeekStart, p.PayCycleAnchor)
+	first, _ = RangeOn(b, first, p.WeekStart, p.PayCycleAnchor)
 	if first.After(current) {
 		first = current
 	}

@@ -225,14 +225,14 @@ func Resolutions(s Summary) []string {
 // period — no calendar arithmetic here, which is what keeps weekly, biweekly,
 // monthly and quarterly budgets all correct through the same call.
 func CarryTargets(p domain.Period, ref time.Time, weekStart time.Weekday) (source, target time.Time) {
-	return CarryTargetsAnchored(p, ref, weekStart, time.Time{})
+	return CarryTargetsAnchored(domain.Budget{Period: p}, ref, weekStart, time.Time{})
 }
 
-// CarryTargetsAnchored resolves the reviewed and following period on a grid
+// CarryTargetsAnchored resolves the reviewed and following period of a budget on a grid
 // that includes the configured biweekly pay-cycle anchor.
-func CarryTargetsAnchored(p domain.Period, ref time.Time, weekStart time.Weekday, payAnchor time.Time) (source, target time.Time) {
-	thisStart, thisEnd := budgeting.PeriodRangeAnchored(p, ref, weekStart, payAnchor)
-	nextStart, _ := budgeting.PeriodRangeAnchored(p, thisEnd, weekStart, payAnchor)
+func CarryTargetsAnchored(b domain.Budget, ref time.Time, weekStart time.Weekday, payAnchor time.Time) (source, target time.Time) {
+	thisStart, thisEnd := budgeting.RangeOn(b, ref, weekStart, payAnchor)
+	nextStart, _ := budgeting.RangeOn(b, thisEnd, weekStart, payAnchor)
 	return thisStart, nextStart
 }
 

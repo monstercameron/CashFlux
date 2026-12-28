@@ -65,24 +65,12 @@ func BaseInPeriod(b domain.Budget, start, end time.Time) (money.Money, error) {
 	return BudgetBaseAt(b, activeStart)
 }
 
-// ProrateForRange scales amount by the share of calendar days in [start, end)
-// that fall in [activeStart, end), rounded half away from zero.
-func ProrateForRange(amount money.Money, start, end, activeStart time.Time) (money.Money, error) {
-	if !activeStart.After(start) {
+// prorate scales an amount for a whole period to some of its days, rounded half away from zero.
+func prorate(amount money.Money, days, whole int) (money.Money, error) {
+	if days >= whole {
 		return amount, nil
 	}
-	if !activeStart.Before(end) {
-		return money.Zero(amount.Currency), nil
-	}
-	periodDays := int64(dateutil.DaysBetween(start, end))
-	activeDays := int64(dateutil.DaysBetween(activeStart, end))
-	if periodDays <= 0 || activeDays <= 0 {
-		return money.Zero(amount.Currency), nil
-	}
-	if activeDays >= periodDays {
-		return amount, nil
-	}
-	scaled, err := money.MulDiv(amount.Amount, activeDays, periodDays, money.RoundHalfAwayFromZero)
+	scaled, err := money.MulDiv(amount.Amount, int64(max(0, days)), int64(whole), money.RoundHalfAwayFromZero)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("prorate budget amount: %w", err)
 	}
@@ -94,7 +82,8 @@ func ProrateForRange(amount money.Money, start, end, activeStart time.Time) (mon
 // MonthPlan, covering, closing, why over, Home, Reports, and Assistant) uses
 // this single rule: the period in which a budget starts counts with the part of
 // its base for the days from EffectiveFrom through the end of the period, and
-// only spending from ActiveStart onward counts against it.
+// only spending from ActiveStart onward counts against it. The period in which it got
+// another rhythm counts in the same way with the part for the days until then.
 func ActivePeriod(b domain.Budget, start, end time.Time) (PeriodWindow, error) {
 	activeStart, active := ActiveRange(b, start, end)
 	if !active {
@@ -104,9 +93,9 @@ func ActivePeriod(b domain.Budget, start, end time.Time) (PeriodWindow, error) {
 	if err != nil {
 		return PeriodWindow{}, err
 	}
-	prorated, err := ProrateForRange(base, start, end, activeStart)
-	if err != nil {
+	days, whole := dateutil.DaysBetween(activeStart, end), wholeDays(b, start, end)
+	if base, err = prorate(base, days, whole); err != nil {
 		return PeriodWindow{}, err
 	}
-	return PeriodWindow{Active: true, ActiveStart: activeStart, Base: prorated}, nil
+	return PeriodWindow{Active: true, ActiveStart: activeStart, Base: base}, nil
 }

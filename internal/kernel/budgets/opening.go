@@ -211,32 +211,11 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
 			continue
 		}
-		carries := p.figures.Carries(v.Budget)
-		var last budgeting.ViewBudget
-		hasLast := false
-		for ; !v.End.After(p.to); v = p.after(v) {
-			if !v.Valid {
-				unknown = append(unknown, p.figures.Unrated(v)...)
-				hasLast = false
-				break
-			}
-			if carries {
-				last, hasLast = v, true
-				continue
-			}
-			rem, err := budgeting.StatusLeft(v.Status)
-			if err != nil {
-				return err
-			}
-			left = append(left, rem)
+		ended, missing, err := p.endedLeft(v, p.from, p.to)
+		if err != nil {
+			return err
 		}
-		if carries && hasLast {
-			rem, err := budgeting.StatusLeft(last.Status)
-			if err != nil {
-				return err
-			}
-			left = append(left, rem)
-		}
+		left, unknown = append(left, ended...), append(unknown, missing...)
 	}
 	total, err := p.sum(r, left)
 	if err != nil {
@@ -328,9 +307,14 @@ func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) erro
 
 // after returns the budget in the period that follows.
 func (p picture) after(v budgeting.ViewBudget) budgeting.ViewBudget {
+	return p.at(v.Budget, v.End)
+}
+
+// at measures the period of a budget with a day.
+func (p picture) at(b domain.Budget, day time.Time) budgeting.ViewBudget {
 	in := p.figures
-	in.ShowPrior, in.Period.Anchor = false, v.End
-	return budgeting.EvaluateViewBudget(v.Budget, in)
+	in.ShowPrior, in.Period.Anchor = false, day
+	return budgeting.EvaluateViewBudget(b, in)
 }
 
 // allowed returns what a budget still allows from today to the last day in view, one amount for each

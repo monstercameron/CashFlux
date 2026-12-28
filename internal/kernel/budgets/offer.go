@@ -123,7 +123,7 @@ func (p picture) fromNext(needs []need, out *CoverOffer) error {
 			return problems.Err()
 		}
 		next := p.figures
-		_, next.Period.Anchor = budgeting.PeriodRangeAnchored(n.budget.Period, p.of(n.budget).day, p.weekStart, p.payday)
+		_, next.Period.Anchor = budgeting.RangeOn(n.budget, p.of(n.budget).day, p.weekStart, p.payday)
 		funds, err := budgeting.CoverSourceFunds(n.budget, next)
 		if err != nil {
 			return err

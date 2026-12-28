@@ -130,10 +130,10 @@ func scan(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
 			if b.IsSaving() || b.Limit.Amount <= 0 {
 				continue
 			}
-			start, end := budgeting.PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			start, end := budgeting.RangeOn(b, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
 			if in.PoolRollover || periodage.Of(start, end, pNow).Early() {
-				prevStart, prevEnd := budgeting.PreviousPeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+				prevStart, prevEnd := budgeting.RangeBefore(b, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 				spans = append(spans, budgeting.PeriodSpan{Start: prevStart, End: prevEnd})
 			}
 		}

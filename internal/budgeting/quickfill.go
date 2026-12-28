@@ -104,14 +104,15 @@ const quickFillPeriods = 6
 // and the returned window says what was actually read.
 // It looks at complete periods before now, so nothing that is dated after today is in it.
 func QuickFills(budget domain.Budget, all []domain.Transaction, in QuickFillInput) ([]QuickFill, QuickFillWindow) {
+	budget = WithRhythmOf(budget, in.Now)
 	cur := normalizedLimit(budget, in.Rates).Currency
 	var out []QuickFill
 	win := QuickFillWindow{Period: budget.Period}
 
 	// The period immediately before the one containing Now, and the run of whole
 	// periods behind it — the same anchored grid the cards evaluate on.
-	curStart, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
-	prevStart, prevEnd := PeriodRangeAnchored(budget.Period, curStart.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+	curStart, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
+	prevStart, prevEnd := RangeOn(budget, curStart.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
 
 	if spends, starts, ok := periodSpends(budget, all, in, quickFillPeriods); ok {
 		out = append(out,
@@ -147,10 +148,10 @@ func QuickFills(budget domain.Budget, all []domain.Transaction, in QuickFillInpu
 func periodSpends(budget domain.Budget, all []domain.Transaction, in QuickFillInput, n int) ([]money.Money, []time.Time, bool) {
 	spends := make([]money.Money, n)
 	starts := make([]time.Time, n)
-	curStart, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
+	curStart, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
 	ref := curStart.AddDate(0, 0, -1)
 	for i := range n {
-		start, end := PeriodRangeAnchored(budget.Period, ref, in.WeekStart, in.PayAnchor)
+		start, end := RangeOn(budget, ref, in.WeekStart, in.PayAnchor)
 		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
 		if err != nil {
 			return nil, nil, false

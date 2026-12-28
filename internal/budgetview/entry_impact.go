@@ -73,7 +73,7 @@ func PreviewEntryBudgetImpact(in EntryBudgetImpactInput) EntryBudgetImpact {
 		if !b.TracksCategory(in.CategoryID) && !covers[in.CategoryID] {
 			continue
 		}
-		bs, be := budgeting.PeriodRange(b.Period, anchor, in.WeekStart)
+		bs, be := budgeting.RangeOn(b, anchor, in.WeekStart, time.Time{})
 		// Evaluate full period spend (rollover carry + boosts + posted spend) so
 		// the preview matches the saved budget state (#152, #154).
 		evalNow := be
@@ -112,7 +112,7 @@ func PreviewEntryBudgetImpact(in EntryBudgetImpactInput) EntryBudgetImpact {
 			}
 		}
 		leaveMinor := st.Remaining.Amount - converted.Amount
-		curStart, curEnd := budgeting.PeriodRange(b.Period, now, in.WeekStart)
+		curStart, curEnd := budgeting.RangeOn(b, now, in.WeekStart, time.Time{})
 		isCurrent := bs.Equal(curStart) && be.Equal(curEnd)
 		return EntryBudgetImpact{
 			Found:           true,

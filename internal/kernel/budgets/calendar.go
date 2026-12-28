@@ -55,6 +55,13 @@ func (c calendar) of(b domain.Budget) calendar {
 	return c
 }
 
+// planned returns the calendar for a new amount that a plan of the month gives a budget: its own day or, in the month in
+// which it got another rhythm, the first day of that. The days before keep the period and the amount they have.
+func (c calendar) planned(b domain.Budget) calendar {
+	c.day = budgeting.LatestRhythm(b, c.day, dateutil.AddMonths(dateutil.MonthStart(c.day), 1))
+	return c
+}
+
 // carries reports whether what is left in a budget stays in it.
 func (c calendar) carries(b domain.Budget) bool {
 	return budgeting.ViewInput{HouseholdMethod: c.method}.Carries(b)
@@ -87,15 +94,15 @@ func (c calendar) period() budgeting.ViewPeriod {
 	return budgeting.ViewPeriod{Anchor: c.day, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday}
 }
 
-// start returns the first day of the period that is looked at.
-func (c calendar) start(p domain.Period) time.Time {
-	start, _ := budgeting.PeriodRangeAnchored(p, c.day, c.weekStart, c.payday)
+// start returns the first day of the period of a budget that is looked at.
+func (c calendar) start(b domain.Budget) time.Time {
+	start, _ := budgeting.RangeOn(b, c.day, c.weekStart, c.payday)
 	return start
 }
 
-// rangeOf returns the half-open period [start, end) that is looked at.
-func (c calendar) rangeOf(p domain.Period) (time.Time, time.Time) {
-	return budgeting.PeriodRangeAnchored(p, c.day, c.weekStart, c.payday)
+// rangeOf returns the half-open period [start, end) of a budget that is looked at.
+func (c calendar) rangeOf(b domain.Budget) (time.Time, time.Time) {
+	return budgeting.RangeOn(b, c.day, c.weekStart, c.payday)
 }
 
 // figures loads what evaluating budgets needs.

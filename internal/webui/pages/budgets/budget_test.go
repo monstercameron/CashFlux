@@ -106,7 +106,7 @@ func TestCountItInABudgetThatExists(t *testing.T) {
 	s.Press("button", "Make a budget: Haircuts")
 	s.WaitFor("the form", has(s, "Count it in", "What is it for?"))
 	s.Press("radio", "Food")
-	s.WaitFor("what changes", has(s, "Food then counts ", " as well, in earlier periods too. Its amount stays $600"))
+	s.WaitFor("what changes", has(s, "Food then counts ", " as well, in earlier periods too. Its amount stays as it is"))
 	if strings.Contains(s.Text(), "What is it for?") {
 		t.Error("the fields of a new budget are still there")
 	}

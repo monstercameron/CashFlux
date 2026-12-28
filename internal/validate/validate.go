@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -281,6 +282,11 @@ func ValidateBudget(b domain.Budget) Issues {
 	}
 	if !b.Period.Valid() {
 		is.add("period", "is invalid")
+	}
+	for day, period := range b.PeriodHistory {
+		if _, err := time.Parse(time.DateOnly, day); err != nil || !period.Valid() {
+			is.add("periodHistory", "is invalid")
+		}
 	}
 	if b.TrackingOnly {
 		if b.Limit.Amount < 0 {

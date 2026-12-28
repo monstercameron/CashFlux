@@ -19,14 +19,14 @@ func keptMonthlyBudgetWins(budgets []domain.Budget, in budgeting.ViewInput, star
 		return 1
 	}
 	budgets = budgeting.OneByOne(budgets, in.HouseholdMethod)
-	if !slices.ContainsFunc(budgets, func(b domain.Budget) bool { return b.Period == domain.PeriodMonthly }) {
+	if !slices.ContainsFunc(budgets, func(b domain.Budget) bool { return budgeting.MonthlyIn(b, start) }) {
 		return 0
 	}
 	// The budgets share this month, so its transactions are picked out once.
 	in.PeriodIndex = budgeting.BuildPeriodIndex(*in.Ledger, []budgeting.PeriodSpan{{Start: start, End: end}})
 	kept := 0
 	for _, budget := range budgets {
-		if budget.Period != domain.PeriodMonthly {
+		if !budgeting.MonthlyIn(budget, start) {
 			continue
 		}
 		own, begun := in, false

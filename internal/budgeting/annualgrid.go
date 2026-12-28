@@ -140,7 +140,7 @@ func annualSpanPlan(b domain.Budget, m int, start, end time.Time, span PlanSpan,
 	if baseLimit.Currency == "" {
 		baseLimit.Currency = cur
 	}
-	yearly, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+	yearly, err := PeriodEquivalent(baseLimit, RhythmOn(b, span.LimitAt), domain.PeriodYearly)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("budget %q yearly plan: %w", b.ID, err)
 	}

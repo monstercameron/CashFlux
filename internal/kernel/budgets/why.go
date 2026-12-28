@@ -77,8 +77,10 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			return Why{}, err
 		}
 		out.Earlier = p.earlier(view)
-		out.EarlierAverage = averageSpent(out.Earlier)
-		out.OfferUsual = usualWorthOffering(out)
+		out.EarlierAverage = averageSpent(slices.DeleteFunc(slices.Clone(out.Earlier), func(past PastPeriod) bool {
+			return !budgeting.WholePeriod(b, past.From, past.To.AddDate(0, 0, 1), view.Start)
+		}))
+		out.OfferUsual = usualWorthOffering(out) && budgeting.WholePeriod(b, view.Start, view.End, view.Start)
 		releaseLeft := line.Left
 		if view.Valid {
 			if left, err := budgeting.StatusLeft(view.Status); err == nil {
@@ -289,7 +291,7 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	out.Payments = len(counted)
 	var before int64
 	if v.HasPrior {
-		start, end := budgeting.PreviousPeriodRangeAnchored(v.Budget.Period, p.day, p.weekStart, p.payday)
+		start, end := budgeting.RangeBefore(v.Budget, p.day, p.weekStart, p.payday)
 		before = v.Prior.Spent.Amount // of the payments that are counted, to compare the average of one
 		if prevStart, ok := budgeting.ActiveRange(v.Budget, start, end); ok {
 			out.PreviousPayments = budgeting.ContributingCount(v.Budget, ledger, prevStart, end, covers)

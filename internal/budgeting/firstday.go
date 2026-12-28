@@ -23,7 +23,7 @@ func MendFirstDay(b domain.Budget, grid Grid) domain.Budget {
 		return b
 	}
 	began := dateutil.DayStart(b.EffectiveFrom)
-	start, end := PeriodRangeAnchored(b.Period, began, grid.WeekStart, grid.Payday)
+	start, end := RangeOn(b, began, grid.WeekStart, grid.Payday)
 	if start.Equal(began) {
 		return b
 	}
@@ -53,7 +53,7 @@ func MendFirstDay(b domain.Budget, grid Grid) domain.Budget {
 // amount for the period that begins on start or for one before it.
 func beginsAfter(b domain.Budget, start time.Time, grid Grid) bool {
 	begins := func(day time.Time) bool {
-		first, _ := PeriodRangeAnchored(b.Period, day, grid.WeekStart, grid.Payday)
+		first, _ := RangeOn(b, day, grid.WeekStart, grid.Payday)
 		return first.Equal(day)
 	}
 	if b.RolloverStart.IsZero() || len(b.LimitHistory) == 0 || !begins(dateutil.DayStart(b.RolloverStart)) {

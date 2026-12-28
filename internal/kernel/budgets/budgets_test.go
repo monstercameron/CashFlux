@@ -261,7 +261,7 @@ func TestEditPeriodKeepsMovedMoney(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := stored(t, f, "dining-budget")
-	if b.PeriodBoosts["2026-01-01"] != 6000 || b.Period != domain.PeriodQuarterly || b.LimitHistory["2026-01-01"] != 60000 {
+	if b.PeriodBoosts["2026-03-01"] != 6000 || b.Period != domain.PeriodQuarterly || b.LimitHistory["2026-03-01"] != 60000 {
 		t.Errorf("got %+v", b)
 	}
 	for name, change := range map[string]func(*budgets.Form){

@@ -33,7 +33,7 @@ func TestAmountStart(t *testing.T) {
 		{period: domain.PeriodQuarterly, day: day(5, 20), want: day(4, 1)},
 		{period: domain.PeriodYearly, day: day(5, 20), want: day(1, 1)},
 	} {
-		if got := AmountStart(tt.period, tt.day, time.Sunday, tt.payday); !got.Equal(tt.want) {
+		if got := AmountStart(domain.Budget{Period: tt.period}, tt.day, time.Sunday, tt.payday); !got.Equal(tt.want) {
 			t.Errorf("%s on %s: %s, want %s", tt.period, tt.day.Format(time.DateOnly), got.Format(time.DateOnly), tt.want.Format(time.DateOnly))
 		}
 	}
@@ -63,7 +63,7 @@ func TestNewAmountKeepsEarlierMonths(t *testing.T) {
 				t.Fatalf("%s: %s has %v, had %v (%v)", name, d.Format(time.DateOnly), has, was, err)
 			}
 		}
-		from := AmountStart(period, day, weekStart, payday)
+		from := AmountStart(domain.Budget{Period: period}, day, weekStart, payday)
 		if has, err := BudgetBaseAt(got, from); err != nil || has.Amount != amount {
 			t.Fatalf("%s: from %s it has %v (%v), want %d", name, from.Format(time.DateOnly), has, err, amount)
 		}

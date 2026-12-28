@@ -53,7 +53,7 @@ func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool)
 // for that month starts with. The week before it may be running already.
 func (p ViewPeriod) ahead(b domain.Budget) ViewPeriod {
 	if p.Anchor.Day() == 1 && p.Anchor.After(p.Now) {
-		p.Anchor = AmountStart(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+		p.Anchor = AmountStart(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	}
 	return p
 }
@@ -198,7 +198,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	p := in.Period
 	p.Now = dateutil.WallClockUTC(p.Now)
 	in.Period = p
-	start, end := PeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+	start, end := RangeOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	calendar := periodStatus(start, end, p.Now, periodage.Of(start, end, p.Now).Early())
 	v := ViewBudget{Budget: b, Start: start, End: end, PeriodStatus: calendar, Status: Status{Budget: b, Start: start, End: end, Base: b.Limit, Limit: b.Limit, PeriodStatus: calendar}, Covers: categorytree.DescendantsOfAll(in.Categories, b.TrackedCategoryIDs())}
 	v.Covered = !b.CoveredAt.IsZero() && !b.CoveredAt.Before(start) && b.CoveredAt.Before(end)
@@ -445,7 +445,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	} else if in.PoolRollover && !b.IsSaving() && !b.TrackingOnly {
 		v.evaluatePooledRollover(in)
 	}
-	v.Boost = eval.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, p.Anchor, p.PayCycleAnchor, p.WeekStart)]
+	v.Boost = eval.PeriodBoosts[KeyOn(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)]
 	if v.Boost != 0 && !in.Carries(b) {
 		var err error
 		eval.Limit, err = eval.Limit.Add(money.New(v.Boost, eval.Limit.Currency))
@@ -467,25 +467,18 @@ func (v *ViewBudget) evaluatePooledRollover(in ViewInput) {
 	monthStart := dateutil.MonthStart(dateutil.DayStart(p.Anchor))
 	prevMonthStart := dateutil.AddMonths(monthStart, -1)
 	totalLeft := money.Zero(b.Limit.Currency)
-	start, end := PeriodRangeAnchored(b.Period, prevMonthStart, p.WeekStart, p.PayCycleAnchor)
-	for !end.After(monthStart) {
-		if !end.After(start) {
-			break
+	for _, span := range EndedIn(b, prevMonthStart, monthStart, p.WeekStart, p.PayCycleAnchor) {
+		left, err := v.pooledPeriodLeftover(in, span.Start, span.End)
+		if err != nil {
+			v.issue("evaluate pooled rollover", err)
+			return
 		}
-		if end.After(prevMonthStart) {
-			left, err := v.pooledPeriodLeftover(in, start, end)
-			if err != nil {
+		if left.Amount > 0 {
+			if totalLeft, err = totalLeft.Add(left); err != nil {
 				v.issue("evaluate pooled rollover", err)
 				return
 			}
-			if left.Amount > 0 {
-				if totalLeft, err = totalLeft.Add(left); err != nil {
-					v.issue("evaluate pooled rollover", err)
-					return
-				}
-			}
 		}
-		start, end = PeriodRangeAnchored(b.Period, end, p.WeekStart, p.PayCycleAnchor)
 	}
 	if totalLeft.Amount > 0 {
 		amount, err := currency.ConvertBetween(totalLeft.Amount, totalLeft.Currency, in.Base, in.Rates)
@@ -554,7 +547,7 @@ func (s *Status) addGone(budget domain.Budget, in ViewInput, posted []domain.Tra
 
 func (v *ViewBudget) previousPeriod(in ViewInput) {
 	p := in.Period
-	start, end := PreviousPeriodRangeAnchored(v.Budget.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+	start, end := RangeBefore(v.Budget, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	eval := v.Budget
 	prevWin, err := ActivePeriod(eval, start, end)
 	if err != nil {
@@ -565,7 +558,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 		return
 	}
 	base := prevWin.Base
-	eval.Limit, err = base.Add(money.New(eval.PeriodBoosts[PeriodKeyWithWeekStart(eval.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency))
+	eval.Limit, err = base.Add(money.New(eval.PeriodBoosts[KeyOn(eval, start, p.WeekStart, p.PayCycleAnchor)], base.Currency))
 	if err != nil {
 		v.issue("apply previous budget boost", err)
 		return

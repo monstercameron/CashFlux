@@ -71,8 +71,8 @@ func TestTheFirstWeekKeepsItsLimitInAnotherGrid(t *testing.T) {
 	}
 }
 
-// The first day of a budget becomes the first day of a period of the new kind. Months in which it had a
-// limit keep one, and the present one always has it.
+// A budget that ran before keeps its first day with another rhythm. One that has nothing to keep begins with a period
+// of the new kind, but not in a month in which it had no limit.
 func TestChangePeriodMovesTheFirstDay(t *testing.T) {
 	day := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC) }
 	for _, c := range []struct {
@@ -81,11 +81,11 @@ func TestChangePeriodMovesTheFirstDay(t *testing.T) {
 	}{
 		{domain.PeriodWeekly, domain.PeriodMonthly, day(3, 15), day(3, 18), day(3, 1)},
 		{domain.PeriodWeekly, domain.PeriodMonthly, day(3, 29), day(3, 30), day(3, 1)},
-		{domain.PeriodWeekly, domain.PeriodMonthly, day(3, 29), day(4, 2), day(4, 1)}, // The week belongs to April by now.
+		{domain.PeriodWeekly, domain.PeriodMonthly, day(3, 29), day(4, 2), day(3, 29)},
 		{domain.PeriodQuarterly, domain.PeriodMonthly, day(1, 1), day(3, 18), day(1, 1)},
-		{domain.PeriodMonthly, domain.PeriodWeekly, day(4, 1), day(5, 20), day(4, 5)},
-		{domain.PeriodMonthly, domain.PeriodYearly, day(3, 1), day(5, 20), day(1, 1)},
-		{domain.PeriodMonthly, domain.PeriodWeekly, day(5, 1), day(3, 18), day(4, 26)}, // It begins later.
+		{domain.PeriodMonthly, domain.PeriodWeekly, day(4, 1), day(5, 20), day(4, 1)},
+		{domain.PeriodMonthly, domain.PeriodYearly, day(3, 1), day(5, 20), day(3, 1)},
+		{domain.PeriodMonthly, domain.PeriodWeekly, day(5, 1), day(3, 18), day(5, 1)}, // It begins later.
 		{domain.PeriodMonthly, domain.PeriodYearly, time.Time{}, day(5, 20), time.Time{}},
 	} {
 		budget := domain.Budget{ID: "b", Period: c.from, Limit: usd(100), EffectiveFrom: c.began}

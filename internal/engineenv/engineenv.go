@@ -519,7 +519,7 @@ func addRemainingDiscretionary(out map[string]float64, d Data, major func(int64)
 	}
 	var remaining int64
 	for _, b := range d.Budgets {
-		bs, be := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)
+		bs, be := budgeting.RangeOn(b, d.Now, d.WeekStart, d.PayCycleAnchor)
 		spent, err := budgeting.Spent(b, d.budgetLedger(), bs, be, d.Rates)
 		if err != nil {
 			return

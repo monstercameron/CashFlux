@@ -178,6 +178,11 @@ func TestLeftoverRule(t *testing.T) {
 		if _, err := api.Edit(t.Context(), budgets.Edit{Draft: changed.Draft, Stamp: before.Stamp}); err != nil {
 			t.Fatal(err)
 		}
+		if name == budgets.ExcludedPeriod { // It had weeks in February as well, or February could still be moved.
+			b := stored(t, f, "fun-budget")
+			b.PeriodHistory = nil
+			kerneltest.Seed(t, f, kernel.Budgets, b)
+		}
 		now := leftover(t, api, "")
 		i := slices.IndexFunc(now.Budgets, func(b budgets.LeftoverBudget) bool { return b.ID == "fun-budget" })
 		if now.Budgets[i].Excluded != name || now.Found != usd(40000) {

@@ -71,7 +71,7 @@ func TestStartNowKeepsWhatWasChangedBeforeABudgetBegan(t *testing.T) {
 				}
 				for at := day(3, 1); !at.After(tt.later); at = at.AddDate(0, 0, 1) {
 					want := usd(60000)
-					if !budgeting.AmountStart(domain.Period(tt.period), at, time.Sunday, time.Time{}).Before(tt.later) {
+					if !budgeting.AmountStart(domain.Budget{Period: domain.Period(tt.period)}, at, time.Sunday, time.Time{}).Before(tt.later) {
 						want = usd(70000)
 					}
 					if has := form(t, api, "b", at).Amount; has != want {

@@ -95,66 +95,63 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 	})
 }
 
-// closeBudget evaluates every period of v.Budget that ends within [month, next)
-// and splits what each period truly left into overages and leftovers. For a
-// budget that carries over (rollover or envelope), each period's limit already
-// includes the prior period's ending balance, so only the last period ending in
-// the month counts instead of summing cumulative balances multiple times.
+// closeBudget splits what each period of v.Budget that ended in the month truly left into overages and leftovers.
 func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (budgetOver money.Money, over, left []money.Money, unknown []string, err error) {
-	cur := v
-	if cur.Start.After(month) {
-		in := p.figures
-		in.ShowPrior, in.Period.Anchor = false, month
-		if in.Period, _ = in.Period.For(v.Budget, next); !in.Period.Anchor.Equal(cur.Start) {
-			cur = budgeting.EvaluateViewBudget(v.Budget, in)
-		}
+	ended, unknown, err := p.endedLeft(v, month, next)
+	if err != nil {
+		return money.Money{}, nil, nil, nil, err
 	}
-	carries := p.figures.Carries(v.Budget)
-	var last budgeting.ViewBudget
-	hasLast := false
-	addPeriod := func(pv budgeting.ViewBudget) error {
-		rem, remErr := budgeting.StatusLeft(pv.Status)
-		if remErr != nil {
-			return remErr
-		}
-		if rem.IsNegative() {
-			amount := rem.Abs()
-			if budgetOver.Currency == "" {
-				budgetOver = amount
-			} else if budgetOver, remErr = budgetOver.Add(amount); remErr != nil {
-				return remErr
-			}
-			over = append(over, amount)
-		} else {
+	for _, rem := range ended {
+		if !rem.IsNegative() {
 			left = append(left, rem)
-		}
-		return nil
-	}
-	for ; !cur.End.After(next); cur = p.after(cur) {
-		if !cur.Valid {
-			unknown = append(unknown, p.figures.Unrated(cur)...)
-			hasLast = false
-			break
-		}
-		if carries {
-			last, hasLast = cur, true
 			continue
 		}
-		if err = addPeriod(cur); err != nil {
+		amount := rem.Abs()
+		if len(over) == 0 {
+			budgetOver = amount
+		} else if budgetOver, err = budgetOver.Add(amount); err != nil {
 			return money.Money{}, nil, nil, nil, err
 		}
-	}
-	if carries && hasLast {
-		if err = addPeriod(last); err != nil {
-			return money.Money{}, nil, nil, nil, err
-		}
+		over = append(over, amount)
 	}
 	return budgetOver, over, left, unknown, nil
 }
 
+// endedLeft returns what each period of v.Budget that ended after one day and by another truly left, see
+// budgeting.EndedIn, and the currencies that keep one from being worked out. For a budget that carries over (rollover
+// or envelope), each period's limit already includes the prior period's ending balance, so only the last period
+// counts instead of summing cumulative balances multiple times.
+func (p picture) endedLeft(v budgeting.ViewBudget, after, until time.Time) (left []money.Money, unknown []string, err error) {
+	carries := p.figures.Carries(v.Budget)
+	for _, span := range budgeting.EndedIn(v.Budget, after, until, p.weekStart, p.payday) {
+		if _, active := budgeting.ActiveRange(v.Budget, span.Start, span.End); !active {
+			continue // The budget had not begun.
+		}
+		cur := v
+		if !cur.Start.Equal(span.Start) {
+			cur = p.at(v.Budget, span.Start)
+		}
+		if !cur.Valid {
+			if carries {
+				left = nil
+			}
+			return left, p.figures.Unrated(cur), nil
+		}
+		rem, err := budgeting.StatusLeft(cur.Status)
+		if err != nil {
+			return nil, nil, err
+		}
+		if carries {
+			left = left[:0]
+		}
+		left = append(left, rem)
+	}
+	return left, nil, nil
+}
+
 // raisePeriods returns the starts of a budget's own period and of the one after it.
 func (c calendar) raisePeriods(b domain.Budget) (from, to time.Time) {
-	return monthclose.CarryTargetsAnchored(b.Period, c.day, c.weekStart, c.payday)
+	return monthclose.CarryTargetsAnchored(b, c.day, c.weekStart, c.payday)
 }
 
 // worstFirst sorts by what the amounts are worth in the base currency. They all have a rate.

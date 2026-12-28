@@ -231,9 +231,9 @@ func partitionByBudget(sb *seriesBudgets, src *monthIndex, catToPlans map[string
 func rolloverWindowStart(budget domain.Budget, start time.Time, vp budgeting.ViewPeriod) time.Time {
 	first := budget.RolloverStart
 	if first.IsZero() {
-		first, _ = budgeting.PreviousPeriodRangeAnchored(budget.Period, start, vp.WeekStart, vp.PayCycleAnchor)
+		first, _ = budgeting.RangeBefore(budget, start, vp.WeekStart, vp.PayCycleAnchor)
 	}
-	first, _ = budgeting.PeriodRangeAnchored(budget.Period, first, vp.WeekStart, vp.PayCycleAnchor)
+	first, _ = budgeting.RangeOn(budget, first, vp.WeekStart, vp.PayCycleAnchor)
 	if first.After(start) {
 		first = start
 	}

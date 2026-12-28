@@ -129,7 +129,7 @@ func TestCoverUsesEachBudgetsOwnPeriod(t *testing.T) {
 	if got := stored(t, f, "groceries-budget").PeriodBoosts; !reflect.DeepEqual(got, map[string]int64{"2026-03-16": -5000}) {
 		t.Errorf("the weekly budget has %v", got)
 	}
-	if got := stored(t, f, "fun-budget"); !reflect.DeepEqual(got.PeriodBoosts, map[string]int64{"2026-01-01": 5000}) || got.CoveredAt.IsZero() {
+	if got := stored(t, f, "fun-budget"); !reflect.DeepEqual(got.PeriodBoosts, map[string]int64{"2026-03-01": 5000}) || got.CoveredAt.IsZero() {
 		t.Errorf("the yearly budget has %+v", got)
 	}
 }
@@ -219,5 +219,51 @@ func TestEmptyPreferences(t *testing.T) {
 	savePrefs(t, f, "")
 	if _, err := api.Add(t.Context(), draft("travel", 100)); err != nil {
 		t.Error(err)
+	}
+}
+
+// In the month in which a budget gets another rhythm a period is shorter and has less money. That is neither the amount
+// that the budget keeps when it counts one more category, nor what an earlier period can be compared with.
+func TestAPeriodCutShortIsNoAmountForGood(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("january", "dining", date(time.January, 5), 9000), spend("february", "dining", date(time.February, 5), 9000))
+	setPeriod(t, api, "dining-budget", budgets.Weekly)
+	was := stored(t, f, "dining-budget")
+	first := line(t, page(t, api, budgets.View{From: date(time.March, 1), To: date(time.March, 1)}), "dining-budget")
+	if whole := was.LimitHistory["2026-03-01"]; first.Base.Amount == was.Limit.Amount && whole == 0 {
+		t.Fatalf("the first days of March have the whole amount %v", first.Base)
+	}
+	if _, err := api.SavePlan(t.Context(), budgets.Plan{Day: first.From, Changes: []budgets.Change{{ID: first.ID, Stamp: first.Stamp, AlsoCountIDs: []string{"travel"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	is := stored(t, f, "dining-budget")
+	if !is.TracksCategory("travel") {
+		t.Error("the budget does not count the category")
+	}
+	if !reflect.DeepEqual(is.LimitHistory, was.LimitHistory) || !reflect.DeepEqual(is.PeriodHistory, was.PeriodHistory) || is.Limit != was.Limit {
+		t.Errorf("the amounts are %v and %v, want %v and %v", is.Limit, is.LimitHistory, was.Limit, was.LimitHistory)
+	}
+	why, err := api.Why(t.Context(), "dining-budget", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(why.Earlier) == 0 || why.EarlierAverage != nil {
+		t.Errorf("the average of a week is %v, from %+v", why.EarlierAverage, why.Earlier)
+	}
+}
+
+// What a finished month left can still be moved after a budget got another rhythm in the month that runs.
+func TestLeftoverOfTheMonthBeforeAnotherRhythm(t *testing.T) {
+	_, api := withLeftover(t, 100000)
+	was := leftover(t, api, "")
+	setPeriod(t, api, "groceries-budget", budgets.Weekly)
+	if is := leftover(t, api, ""); !was.Due || !reflect.DeepEqual(is, was) {
+		t.Errorf("February left\n%+v and leaves\n%+v", was, is)
+	}
+	if _, err := api.SetLeftoverRule(t.Context(), was.Rule); err != nil {
+		t.Fatal(err)
+	}
+	if is := leftover(t, api, ""); !reflect.DeepEqual(is, was) {
+		t.Errorf("after the rule was saved February leaves\n%+v, want\n%+v", is, was)
 	}
 }

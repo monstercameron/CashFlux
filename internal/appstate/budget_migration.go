@@ -50,7 +50,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 		// Only period state may move; a migration cannot bypass normal edits.
 		plan := b
 		plan.LimitHistory, plan.PeriodBoosts, plan.PeriodNotes, plan.RolloverStart = old.LimitHistory, old.PeriodBoosts, old.PeriodNotes, old.RolloverStart
-		plan.PeriodTopups, plan.EffectiveFrom = old.PeriodTopups, old.EffectiveFrom
+		plan.PeriodTopups, plan.EffectiveFrom, plan.PeriodHistory = old.PeriodTopups, old.EffectiveFrom, old.PeriodHistory
 		if plan.RecurringCover != nil && old.RecurringCover != nil {
 			rc := *plan.RecurringCover
 			rc.LastAppliedPeriod = old.RecurringCover.LastAppliedPeriod
@@ -70,7 +70,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 			if err != nil {
 				return fmt.Errorf("appstate: budget %q migration date: %w", b.ID, err)
 			}
-			if budgeting.PeriodKeyWithWeekStart(b.Period, date, payAnchor, weekStart) != key {
+			if budgeting.KeyOn(b, date, weekStart, payAnchor) != key {
 				return fmt.Errorf("appstate: budget %q migration date %q is off the new grid", b.ID, key)
 			}
 			return nil

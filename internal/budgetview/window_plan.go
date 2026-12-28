@@ -51,9 +51,6 @@ func windowPlanFiltered(statuses []budgeting.Status, start, end time.Time, rates
 			budgetExcluded := false
 			for _, span := range spans {
 				base, err := budgeting.BudgetBaseAt(budget, span.LimitAt)
-				if !status.Start.IsZero() && status.Start.Equal(span.LimitAt) && status.Base.Currency != "" && budgeting.ActiveOn(budget, status.Start) {
-					base = status.Base
-				}
 				if err != nil {
 					if !budgetExcluded {
 						excluded++
@@ -62,7 +59,7 @@ func windowPlanFiltered(statuses []budgeting.Status, start, end time.Time, rates
 					issues = append(issues, budgeting.ViewIssue{BudgetID: budget.ID, Operation: "resolve viewed-period budget limit", Err: err})
 					continue
 				}
-				segBudget := budget
+				segBudget := budgeting.WithRhythmOf(budget, span.LimitAt)
 				segBudget.Limit = base
 				normalized, normalizeErr := budgeting.NormalizeBudgets([]domain.Budget{segBudget}, domain.PeriodMonthly, rates)
 				if normalized.Excluded > 0 {

@@ -279,7 +279,7 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		return narrowed
 	}
 	evalOne := func(budget domain.Budget, plan *budgetPlan) {
-		start, end := budgeting.PeriodRangeAnchored(budget.Period, view.Period.Anchor, view.Period.WeekStart, view.Period.PayCycleAnchor)
+		start, end := budgeting.RangeOn(budget, view.Period.Anchor, view.Period.WeekStart, view.Period.PayCycleAnchor)
 		if !budget.EffectiveFrom.IsZero() && start.Before(budget.EffectiveFrom) {
 			return
 		}

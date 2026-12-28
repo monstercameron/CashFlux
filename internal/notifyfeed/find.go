@@ -284,7 +284,7 @@ func (f *finder) budgets() {
 			continue
 		}
 		period := notify.DayKey(b.Start)
-		if b.Budget.Period == domain.PeriodMonthly || b.Budget.Period == "" {
+		if every := budgeting.RhythmOn(b.Budget, b.Start); every == domain.PeriodMonthly || every == "" {
 			period = notify.MonthKey(b.Start)
 		}
 		left := status.Remaining.Abs()

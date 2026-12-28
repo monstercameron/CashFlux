@@ -69,7 +69,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		}
 		own := in
 		own.Period = in.Period.Own(to)
-		start, end := PeriodRangeAnchored(to.Period, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		start, end := RangeOn(to, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 		total := money.Zero(to.Limit.Currency)
 		ids := make([]string, 0, len(request.Shares))
 		for id := range request.Shares {
@@ -98,7 +98,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if amount.Amount > funds.Free.Amount {
 				return nil, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
 			}
-			fromStart, fromEnd := PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			fromStart, fromEnd := RangeOn(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			from, err = coverAdjustment(from, fromStart, fromEnd, -amount.Amount, request.Permanent)
 			if err != nil {
 				return nil, err

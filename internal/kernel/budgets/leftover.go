@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -137,7 +138,7 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 		Amount: money.Zero(in.base), Found: money.Zero(in.base), CarriedAsPool: in.pooled,
 	}
 	for _, b := range budgets {
-		out.Budgets = append(out.Budgets, LeftoverBudget{ID: b.ID, Name: b.Name, Excluded: excluded(b, method)})
+		out.Budgets = append(out.Budgets, LeftoverBudget{ID: b.ID, Name: b.Name, Excluded: excluded(b, in.day, method)})
 	}
 	if out.Goals, err = goalChoices(r, allGoals); err != nil {
 		return fail(err)
@@ -264,8 +265,9 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 	return earmarking{goal: all[i], account: account, rates: in.rates}, most, leftoverProblem(err)
 }
 
-// excluded says why the leftover of a budget cannot be moved.
-func excluded(b domain.Budget, household budgeting.Methodology) string {
+// excluded says why the leftover of a budget cannot be moved. The month is the finished one: what a budget had for it
+// can still be moved after it got another rhythm.
+func excluded(b domain.Budget, month time.Time, household budgeting.Methodology) string {
 	method := household
 	if own := budgeting.Methodology(b.Methodology); b.Methodology != "" && own.Valid() {
 		method = own
@@ -275,7 +277,7 @@ func excluded(b domain.Budget, household budgeting.Methodology) string {
 		return ExcludedSaving
 	case b.Rollover:
 		return ExcludedCarryOver
-	case b.Period != domain.PeriodMonthly:
+	case b.Period != domain.PeriodMonthly && !budgeting.MonthlyIn(b, month):
 		return ExcludedPeriod
 	case method == budgeting.MethodEnvelope:
 		return ExcludedEnvelope
@@ -308,9 +310,9 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 		if err != nil {
 			return err
 		}
-		method := budgeting.ParseMethodology(household.BudgetMethodology)
+		method, month := budgeting.ParseMethodology(household.BudgetMethodology), dateutil.AddMonths(dateutil.MonthStart(tx.Today()), -1)
 		for _, b := range budgets {
-			if slices.Contains(rule.BudgetIDs, b.ID) && excluded(b, method) == "" {
+			if slices.Contains(rule.BudgetIDs, b.ID) && excluded(b, month, method) == "" {
 				stored.BudgetIDs = append(stored.BudgetIDs, b.ID)
 			}
 		}
