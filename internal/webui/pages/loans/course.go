@@ -78,16 +78,16 @@ func message(ctx context.Context, l loans.Loan, stop loans.Stop) string {
 		}
 		return i18n.T(ctx, "web.loans.course.never", i18n.Str("payment", design.AmountText(paid(l, stop))))
 	}
-	next := l.Next
-	switch {
-	case next == nil:
+	if l.Next == nil {
 		return i18n.T(ctx, "web.loans.course.left")
-	case next.Interest.IsNegative(), next.Interest.IsZero() && next.Includes.IsPositive(), next.Interest.Amount > next.Payment.Amount:
-		return i18n.T(ctx, "web.loans.course.left")
-	case next.Interest.IsZero():
+	}
+	switch l.Next.InterestTakes() {
+	case loans.TakesPart:
+		return i18n.T(ctx, "web.loans.course.interest", i18n.Str("interest", design.AmountText(l.Next.Interest)))
+	case loans.TakesNothing:
 		return i18n.T(ctx, "web.loans.course.free")
 	}
-	return i18n.T(ctx, "web.loans.course.interest", i18n.Str("interest", design.AmountText(next.Interest)))
+	return i18n.T(ctx, "web.loans.course.left")
 }
 
 // paid is what is paid each month with an extra amount, or as things stand.
@@ -108,7 +108,7 @@ func nextPayment(ctx context.Context, p loans.Page, l loans.Loan) []design.Sente
 	payment := design.Word("payment", design.AmountText(next.ToPay()))
 	day := design.Word("day", design.Day(ctx, next.Day, p.Today))
 	passed := ""
-	if next.Day.Before(p.Today) {
+	if next.Passed(p.Today) {
 		passed = ".passed"
 	}
 	if !next.Principal.IsPositive() {

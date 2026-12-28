@@ -5,8 +5,10 @@ package debt
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -210,6 +212,9 @@ func (n Next) ToPay() money.Money {
 	return money.New(n.Amount.Amount+n.Includes.Amount, n.Amount.Currency)
 }
 
+// Passed reports that the day of the payment is behind today. Without a payment day there is none to pass.
+func (n Next) Passed(today time.Time) bool { return !n.Day.IsZero() && n.Day.Before(today) }
+
 // ConcernKind says what is wrong.
 type ConcernKind string
 
@@ -288,6 +293,20 @@ type Stop struct {
 	Rescues bool
 	// Road is how the debts melt away with this extra, in the order that is shown.
 	Road Road
+}
+
+// GoneFirst are the debts that are gone in the month in which the first one is. There are none when the plan does
+// not end.
+func (s Stop) GoneFirst() []RoadDebt {
+	debts := s.Road.Debts
+	if s.Effect == Still || len(debts) == 0 {
+		return nil
+	}
+	later := func(d RoadDebt) bool { return dateutil.MonthStart(d.Done) != dateutil.MonthStart(debts[0].Done) }
+	if at := slices.IndexFunc(debts, later); at >= 0 {
+		return debts[:at]
+	}
+	return debts
 }
 
 // Road is what is left of each debt over time, in the base currency.

@@ -48,7 +48,9 @@ const Sooner
 const Still
 const Unknown
 const WrongBalance
+func (n Next) Passed(today time.Time) bool
 func (n Next) ToPay() money.Money
+func (s Stop) GoneFirst() []RoadDebt
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI

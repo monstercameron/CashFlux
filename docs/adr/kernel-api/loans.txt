@@ -35,8 +35,13 @@ const SomeEnd
 const Sooner
 const StaysOpen
 const Still
+const TakesNothing
+const TakesPart
+const TakesUnclear
 const Unknown
 const WrongBalance
+func (m Month) InterestTakes() InterestTakes
+func (m Month) Passed(today time.Time) bool
 func (m Month) ToPay() money.Money
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -166,6 +171,7 @@ Mortgagebool
 // CanEdit is false for a member who may only look.
 CanEditbool
 }
+type InterestTakes string
 type LastReason string
 type Late = kernelread.Late
 type Loan struct {

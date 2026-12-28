@@ -65,28 +65,22 @@ func stopAt(plan debt.Plan, place int) debt.Stop {
 
 // firstGone is the message of the picture.
 func firstGone(ctx context.Context, stop debt.Stop) string {
-	if stop.Effect == debt.Still || len(stop.Road.Debts) == 0 {
+	gone, all := stop.GoneFirst(), len(stop.Road.Debts)
+	if len(gone) == 0 {
 		return i18n.T(ctx, "web.debt.road.never")
 	}
-	first, month := stop.Road.Debts[0], design.Month(stop.Road.Debts[0].Done)
-	together := 0
-	for _, d := range stop.Road.Debts {
-		if !d.Done.IsZero() && design.Month(d.Done) == month {
-			together++
-		}
-	}
-	args := []i18n.Arg{i18n.Str("debt", first.Name), i18n.Str("month", month), design.Count("count", together)}
+	args := []i18n.Arg{i18n.Str("debt", gone[0].Name), i18n.Str("month", design.Month(gone[0].Done)), design.Count("count", len(gone))}
 	switch {
-	case len(stop.Road.Debts) == 1:
+	case all == 1:
 		return i18n.T(ctx, "web.debt.road.one", args...)
-	case together == 2 && len(stop.Road.Debts) == 2:
-		return design.Joined(i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...), stop.Road.Debts[1].Name)
-	case together == len(stop.Road.Debts):
-		return i18n.Plural(ctx, "web.debt.road.all.once", float64(together), args...)
-	case together == 2:
-		return design.Joined(i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...), stop.Road.Debts[1].Name)
-	case together > 2:
-		return i18n.Plural(ctx, "web.debt.road.many", float64(together), args...)
+	case len(gone) == 2 && all == 2:
+		return design.Joined(i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", gone[1].Name))...), gone[1].Name)
+	case len(gone) == all:
+		return i18n.Plural(ctx, "web.debt.road.all.once", float64(all), args...)
+	case len(gone) == 2:
+		return design.Joined(i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", gone[1].Name))...), gone[1].Name)
+	case len(gone) > 2:
+		return i18n.Plural(ctx, "web.debt.road.many", float64(len(gone)), args...)
 	}
 	return i18n.T(ctx, "web.debt.road.first", args...)
 }

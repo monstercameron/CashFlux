@@ -327,6 +327,32 @@ func (m Month) ToPay() money.Money {
 	return money.New(m.Payment.Amount+m.Includes.Amount, m.Payment.Currency)
 }
 
+// Passed reports that the day of the payment is behind today.
+func (m Month) Passed(today time.Time) bool { return m.Day.Before(today) }
+
+// InterestTakes says what interest does to a payment.
+type InterestTakes string
+
+// What interest does to a payment.
+const (
+	// TakesUnclear is a payment that cannot be told apart into interest and the rest: more interest than payment,
+	// less than nothing, or none while taxes and insurance are paid with it.
+	TakesUnclear InterestTakes = ""
+	TakesNothing InterestTakes = "nothing" // all of the payment comes off the loan
+	TakesPart    InterestTakes = "part"
+)
+
+// InterestTakes says what interest does to this payment.
+func (m Month) InterestTakes() InterestTakes {
+	switch {
+	case m.Interest.IsNegative(), m.Interest.IsZero() && m.Includes.IsPositive(), m.Interest.Amount > m.Payment.Amount:
+		return TakesUnclear
+	case m.Interest.IsZero():
+		return TakesNothing
+	}
+	return TakesPart
+}
+
 // LastReason says why the last payment of a loan is not the same as the others.
 type LastReason string
 

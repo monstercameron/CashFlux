@@ -74,7 +74,7 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	if !r.Done.IsZero() {
 		done = design.Fact{Text: i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(r.Done)))}
 	}
-	if len(r.Late) == 0 || !r.Next.Day.Before(page.Today) { // else the row has said what to pay already
+	if len(r.Late) == 0 || !r.Next.Passed(page.Today) { // else the row has said what to pay already
 		out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)})
 	}
 	out.Facts = append(out.Facts, done)
@@ -103,7 +103,7 @@ func nextText(ctx context.Context, key string, next debt.Next, today time.Time) 
 	if next.Day.Equal(today) {
 		return i18n.T(ctx, key+".today", amount)
 	}
-	if next.Day.Before(today) {
+	if next.Passed(today) {
 		key += ".passed"
 	}
 	return i18n.T(ctx, key, amount, i18n.Str("day", design.Day(ctx, next.Day, today)))

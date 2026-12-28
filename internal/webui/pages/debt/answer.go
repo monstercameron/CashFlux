@@ -85,7 +85,7 @@ func payment(ctx context.Context, key string, page debt.Page) design.Sentence {
 	if next.Day.Equal(page.Today) {
 		return design.Say(key+".today", parts...)
 	}
-	if next.Day.Before(page.Today) {
+	if next.Passed(page.Today) {
 		key += ".passed"
 	}
 	return design.Say(key, append(parts, design.Word("day", design.Day(ctx, next.Day, page.Today)))...)
