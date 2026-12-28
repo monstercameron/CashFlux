@@ -61,9 +61,16 @@ func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *
 	if n := len(b.confirmations); n > 0 {
 		b.Confirmed = b.confirmations[n-1]
 	}
-	for _, row := range rows {
-		if row.AccountID == account.ID {
-			b.Rows = append(b.Rows, row)
+	own := 0
+	for i := range rows {
+		if rows[i].AccountID == account.ID {
+			own++
+		}
+	}
+	b.Rows = make([]domain.Transaction, 0, own) // a transaction is large, and a list that grows copies it again and again
+	for i := range rows {
+		if rows[i].AccountID == account.ID {
+			b.Rows = append(b.Rows, rows[i])
 		}
 	}
 	return b
