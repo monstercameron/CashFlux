@@ -9,7 +9,6 @@ package waiting
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -211,7 +210,7 @@ func Arrives(e domain.Earmark, code string, rates currency.Rates) (amount money.
 		from = *e.Arrives
 	}
 	converted, err := rates.Convert(from, code)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return money.Zero(code), false, nil
 	}
 	return converted, err == nil, err

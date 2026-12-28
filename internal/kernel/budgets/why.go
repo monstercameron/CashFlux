@@ -371,7 +371,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	if ahead.FromMonth < 12 {
 		out.Missing = c.unratedAhead(budgets, built.Covers, figures.Accounts, bills, goals)
 	}
-	if ahead.Err != nil && !errors.Is(ahead.Err, currency.ErrUnknownRate) && !errors.Is(ahead.Err, currency.ErrInvalidRate) {
+	if ahead.Err != nil && !currency.NoRate(ahead.Err) {
 		return Year{}, ahead.Err
 	}
 	month := func(cell budgeting.AnnualGridCell, expected int64) Month {

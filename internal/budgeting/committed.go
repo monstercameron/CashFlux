@@ -328,7 +328,7 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 				continue
 			}
 			full, err := transferWorth(t, posted, targetCurrency, rates)
-			if isRateErr(err) {
+			if currency.NoRate(err) {
 				continue // nobody can say whether it paid the bill, so the bill still counts as open
 			}
 			if err != nil {

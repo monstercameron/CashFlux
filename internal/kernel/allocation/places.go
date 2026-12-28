@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/allocate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -247,7 +248,7 @@ func (b *book) limit(c *candidate, code string) error {
 	}
 	if rule := b.stored.rules.Most; rule != nil {
 		base, err := b.Rates.Convert(*rule, b.Rates.Base)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			return nil
 		}
 		if err != nil {

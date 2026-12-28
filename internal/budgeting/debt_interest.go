@@ -117,7 +117,7 @@ func (one billCounter) interestOf(debt domain.Account, posted []domain.Transacti
 		}
 		spent, counts, err := one.spends(t)
 		if err == nil && counts {
-			if spent, err = rates.Convert(spent, code); isRateErr(err) {
+			if spent, err = rates.Convert(spent, code); currency.NoRate(err) {
 				continue // it is not in what was spent either
 			}
 			if err == nil {

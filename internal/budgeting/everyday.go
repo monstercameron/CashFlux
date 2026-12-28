@@ -5,6 +5,7 @@ package budgeting
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -46,7 +47,7 @@ func (in ViewInput) EverydayBudget() (v ViewBudget, ok bool) {
 	v.Start, v.End = PeriodRange(domain.PeriodMonthly, in.Period.Anchor, in.Period.WeekStart)
 	target, err := in.Everyday.Over(v.Start, v.End, in.Everyday.In, in.Rates)
 	if err != nil {
-		if code := in.Everyday.In(v.Start).Currency; isRateErr(err) {
+		if code := in.Everyday.In(v.Start).Currency; currency.NoRate(err) {
 			v.NoRate = []string{code}
 		}
 		v.Budget.Limit = in.Everyday.In(v.Start)

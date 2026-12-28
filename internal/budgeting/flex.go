@@ -209,7 +209,7 @@ type noRates map[string][]string
 
 // left reports whether err only says that there is no exchange rate, and notes the currency then.
 func (n noRates) left(err error, id, code string) bool {
-	if !isRateErr(err) {
+	if !currency.NoRate(err) {
 		return false
 	}
 	if !slices.Contains(n[id], code) {

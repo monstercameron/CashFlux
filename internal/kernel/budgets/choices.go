@@ -5,7 +5,6 @@ package budgets
 import (
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -145,7 +144,7 @@ func (c calendar) usual(b domain.Budget, figures budgeting.ViewInput) (*money.Mo
 		Covers:    categorytree.DescendantsOfAll(figures.Categories, b.TrackedCategoryIDs()),
 		Recurring: figures.Recurring, Accounts: figures.Accounts, Categories: figures.Categories,
 	})
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) || err == nil && !amount.IsPositive() {
+	if currency.NoRate(err) || err == nil && !amount.IsPositive() {
 		return nil, nil
 	}
 	return &amount, err

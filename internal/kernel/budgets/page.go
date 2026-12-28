@@ -305,7 +305,7 @@ func (p picture) methodOf(b domain.Budget) budgeting.Methodology {
 // rated reports whether amounts in a currency can be converted.
 func (c calendar) rated(code string) bool {
 	_, err := c.rates.Convert(money.New(1, code), c.base)
-	return !errors.Is(err, currency.ErrUnknownRate) && !errors.Is(err, currency.ErrInvalidRate)
+	return !currency.NoRate(err)
 }
 
 // missing returns the currencies without an exchange rate, sorted and without repeats.

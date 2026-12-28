@@ -4,7 +4,6 @@ package allocation
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -119,7 +118,7 @@ func (b *book) sum(amounts []money.Money) (int64, error) {
 			continue
 		}
 		converted, err := b.Rates.Convert(amount, b.Rates.Base)
-		if noRate(err) {
+		if currency.NoRate(err) {
 			b.addMissing(amount.Currency)
 			continue
 		}
@@ -204,10 +203,6 @@ func (b *book) next(now time.Time) (*fixstep.Step, string, error) {
 		}
 	}
 	return &step, openQ, nil
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // within returns the most in a currency that is worth no more than an amount of the household's.

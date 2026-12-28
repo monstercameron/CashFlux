@@ -3,7 +3,6 @@
 package budgeting
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -26,10 +25,6 @@ func (e *NoRateError) Error() string {
 
 // Unwrap returns the error of the conversion.
 func (e *NoRateError) Unwrap() error { return e.Err }
-
-func isRateErr(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
 
 // ArrivingLeg finds the entry of an outgoing transfer in the account that it went to. Transfers from an old file
 // have no group: then it is the first one of the same day.
@@ -56,11 +51,11 @@ func transferWorth(out domain.Transaction, all []domain.Transaction, code string
 	if err != nil {
 		return money.Money{}, err
 	}
-	if _, err = rates.Convert(full, code); !isRateErr(err) {
+	if _, err = rates.Convert(full, code); !currency.NoRate(err) {
 		return full, err
 	}
 	if leg, ok := ArrivingLeg(out, all); ok {
-		if _, legErr := rates.Convert(leg.Amount, code); !isRateErr(legErr) {
+		if _, legErr := rates.Convert(leg.Amount, code); !currency.NoRate(legErr) {
 			return leg.Amount, legErr
 		}
 	}
@@ -73,10 +68,10 @@ func WithWorth(all []domain.Transaction, code string, rates currency.Rates) []do
 	var out []domain.Transaction
 	for _, t := range all {
 		_, err := rates.Convert(money.Zero(t.Amount.Currency), code)
-		if isRateErr(err) && t.IsTransfer() {
+		if currency.NoRate(err) && t.IsTransfer() {
 			_, err = transferWorth(t, all, code, rates)
 		}
-		if !isRateErr(err) {
+		if !currency.NoRate(err) {
 			out = append(out, t)
 		}
 	}

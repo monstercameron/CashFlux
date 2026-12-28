@@ -198,7 +198,7 @@ func (p picture) expects(page *Page) error {
 	}
 	ledger := *p.figures.Ledger
 	monthly, err := resolve(ledger)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		since, until, _ := basis.Months(ledger, period.Anchor)
 		page.Income.Missing = p.unratedIncome(ledger, since, until)
 		monthly, err = resolve(p.ratedTxns)
@@ -464,13 +464,9 @@ func unassigned(page *Page) error {
 	return nil
 }
 
-func isRateErr(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
 func nonRateIssueErr(issues []budgeting.ViewIssue) error {
 	for _, issue := range issues {
-		if issue.Err != nil && !isRateErr(issue.Err) {
+		if issue.Err != nil && !currency.NoRate(issue.Err) {
 			return issue.Err
 		}
 	}

@@ -4,7 +4,6 @@ package dues
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
@@ -139,14 +138,10 @@ func Keep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
 		return money.Money{}, err
 	}
 	converted, err := rates.Convert(amount, rates.Base)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		return money.Zero(rates.Base), nil
 	}
 	return converted, err
-}
-
-func noRate(err error) bool {
-	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
 // Payable returns the household bill tracker already loaded with this book.
@@ -219,7 +214,7 @@ func (b Book) Value(amount money.Money) (*money.Money, error) { return b.in(amou
 
 func (b Book) in(amount money.Money, code string) (*money.Money, error) {
 	converted, err := b.Rates.Convert(amount, code)
-	if noRate(err) {
+	if currency.NoRate(err) {
 		return nil, nil
 	}
 	if err != nil {

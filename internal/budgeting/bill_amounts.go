@@ -3,7 +3,6 @@
 package budgeting
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -81,7 +80,7 @@ func withinBillTolerance(r domain.Recurring, full money.Money, day time.Time, ra
 // rate: then nobody can say whether it paid the bill, so the bill still counts as open.
 func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates) (converted money.Money, known bool, err error) {
 	converted, err = rates.Convert(paid, bill.Amount.Currency)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		return money.Money{}, false, nil
 	}
 	return converted, err == nil, err

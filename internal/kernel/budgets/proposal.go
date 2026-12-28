@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -295,7 +296,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 			}
 		}
 		row.Spent = &spent
-	} else if err != nil && !isRateErr(err) {
+	} else if err != nil && !currency.NoRate(err) {
 		return err
 	}
 	row.Amount = row.Current

@@ -45,7 +45,7 @@ func (p picture) newArrivals() *arrivals {
 func (a *arrivals) add(accountID string, amount money.Money) error {
 	code := cmp.Or(a.currencyOf[accountID], amount.Currency)
 	there, err := a.rates.Convert(amount, code)
-	if isRateErr(err) {
+	if currency.NoRate(err) {
 		a.noRate = append(a.noRate, amount.Currency, code)
 		return nil
 	}
@@ -106,7 +106,7 @@ func (p picture) putAside(v budgeting.ViewBudget, plans []SavingsAccount, other 
 			}
 		}
 		there, err := p.rates.Convert(amount, p.base)
-		if isRateErr(err) {
+		if currency.NoRate(err) {
 			continue
 		}
 		if err == nil {
@@ -131,7 +131,7 @@ func (p picture) stillComes(plans []SavingsAccount) (saves plannedSaving, arrive
 			return nil
 		}
 		there, err := p.rates.Convert(planned, p.base)
-		if isRateErr(err) {
+		if currency.NoRate(err) {
 			return nil
 		}
 		if err == nil {
@@ -152,7 +152,7 @@ func (p picture) stillComes(plans []SavingsAccount) (saves plannedSaving, arrive
 		}
 		came := money.Zero(p.base)
 		if in.IsPositive() {
-			if came, err = p.rates.Convert(in, p.base); err != nil && !isRateErr(err) {
+			if came, err = p.rates.Convert(in, p.base); err != nil && !currency.NoRate(err) {
 				return plannedSaving{}, nil, err
 			}
 		}
@@ -195,7 +195,7 @@ func (p picture) waiting(book saving.Book, arrived *arrivals) (list []money.Mone
 			continue
 		}
 		left, err := p.notGiven(book, id, amount)
-		if isRateErr(err) {
+		if currency.NoRate(err) {
 			noRate = append(noRate, amount.Currency)
 			noRate = append(noRate, p.givenCodes(book, id)...)
 			continue
