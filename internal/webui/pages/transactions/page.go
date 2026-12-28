@@ -161,6 +161,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
+	var readIn string // the currency in which the amounts of the address were read
 	switch words := asked.values(); {
 	case words.Get(savedKey) != "":
 		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
@@ -179,6 +180,7 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 			code = out.Currency
 		}
 		view.Min, view.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
+		readIn = code
 	}
 	if p.opener != nil {
 		withStrip := p.stripInPage(asked)
@@ -190,6 +192,11 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 		return out, err
 	}
 	p.currency.Store(out.Currency)
+	if readIn != "" && readIn != out.Currency {
+		// The household has another main currency since, and "100" is another amount in it.
+		p.stripData.Reload()
+		return p.read(ctx, asked)
+	}
 	if out.Empty && out.CanEdit {
 		form, err := p.area.Form(ctx, "", transactions.Seed{})
 		out.noAccount = len(form.Accounts) == 0

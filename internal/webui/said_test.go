@@ -5,10 +5,13 @@
 package webui
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -49,4 +52,26 @@ func TestWordsOnThePages(t *testing.T) {
 	mustNotSay(t, "a payment dated ahead", c.says(t, "/transactions?open=ahead"), "You spent $483.29")
 	spanish := c.open(t, "/", "es")
 	mustNotSay(t, "Inicio", oneLine(spanish.said()), "Shopping no se pueden calcular")
+}
+
+// The list shows payments of 9,000 or more, and the main currency becomes the yen, which has no cents. The open page
+// then lists the payments of ¥9,000 or more, as one does that is opened now. It looked for ¥900,000.
+func TestAnAmountToFilterByIsInTheMainCurrencyOfNow(t *testing.T) {
+	c := followed(t, nil)
+	open := map[string]*livedScreen{}
+	for _, address := range []string{"/transactions?min=9000", "/transactions?max=9000"} {
+		open[address] = c.open(t, address, "en")
+	}
+	draft := settings.BaseDraft{Code: "JPY"}
+	change := must[settings.BaseChange](t)(c.host.Settings.PreviewBase(t.Context(), draft))
+	done(t, func(ctx context.Context) (kernel.Receipt, error) {
+		return c.host.Settings.SetBase(ctx, draft, change.Stamp)
+	})
+	for address, s := range open {
+		s.settle()
+		mustSay(t, address, s.said(), "transactions match")
+		if was, want := s.said(), c.open(t, address, "en").said(); was != want {
+			t.Errorf("%s, open while the main currency became the yen:\n%s", address, differs(was, want))
+		}
+	}
 }
