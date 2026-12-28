@@ -5,7 +5,6 @@
 package goalview
 
 import (
-	"errors"
 	"sort"
 	"time"
 
@@ -114,20 +113,17 @@ func Build(in Input) View {
 		saved, savedErr := in.Rates.Convert(g.CurrentAmount, in.Base)
 		target, targetErr := in.Rates.Convert(g.TargetAmount, in.Base)
 		setAside, asideErr := allocationTotal(g, in.Rates, in.Base)
-		isRateErr := func(err error) bool {
-			return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-		}
 		if asideErr != nil {
-			if isRateErr(asideErr) {
+			if currency.NoRate(asideErr) {
 				for _, allocation := range g.Allocations {
 					if allocation.Amount.Amount == 0 {
 						continue
 					}
-					if _, err := in.Rates.Convert(money.New(1, allocation.Amount.Currency), in.Base); isRateErr(err) {
+					if _, err := in.Rates.Convert(money.New(1, allocation.Amount.Currency), in.Base); currency.NoRate(err) {
 						excluded[allocation.Amount.Currency] = true
 					}
 				}
-				if _, err := in.Rates.Convert(money.New(1, g.TargetAmount.Currency), in.Base); isRateErr(err) {
+				if _, err := in.Rates.Convert(money.New(1, g.TargetAmount.Currency), in.Base); currency.NoRate(err) {
 					excluded[g.TargetAmount.Currency] = true
 				}
 			} else {

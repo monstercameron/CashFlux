@@ -4,7 +4,6 @@ package kernelread
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -377,7 +376,7 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 // without an exchange rate.
 func (d *Debts) AddTo(total *kernel.Total, amount money.Money) error {
 	converted, err := d.Rates.Convert(amount, d.Rates.Base)
-	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+	if currency.NoRate(err) {
 		if at, found := slices.BinarySearch(total.Missing, amount.Currency); !found {
 			total.Missing = slices.Insert(total.Missing, at, amount.Currency)
 		}
