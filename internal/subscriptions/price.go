@@ -5,7 +5,6 @@ package subscriptions
 import (
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -90,93 +89,37 @@ func postedThrough(txns []domain.Transaction, now time.Time) []domain.Transactio
 // waiting a second cycle to say so would trade a real alert for a rule.
 // OldRun/NewRun are reported as evidence either way.
 func DetectPriceChanges(txns []domain.Transaction, rates currency.Rates, minCount int) ([]PriceChange, error) {
-	if minCount < 3 {
-		minCount = 3
+	found, err := seriesOf(txns, rates, max(minCount, 3))
+	if err != nil {
+		return nil, err
 	}
-
-	type charge struct {
-		date time.Time
-		amt  int64
-	}
-	groups := map[string]*struct {
-		name    string
-		charges []charge
-	}{}
-	for _, t := range txns {
-		if !t.IsExpense() {
-			continue
-		}
-		conv, err := rates.Convert(t.Amount, rates.Base)
-		if err != nil {
-			return nil, err
-		}
-		name := strings.TrimSpace(t.Desc)
-		key := strings.ToLower(name)
-		g := groups[key]
-		if g == nil {
-			g = &struct {
-				name    string
-				charges []charge
-			}{name: name}
-			groups[key] = g
-		}
-		g.charges = append(g.charges, charge{date: t.Date, amt: conv.Abs().Amount})
-	}
-
 	var out []PriceChange
-	for _, g := range groups {
-		if len(g.charges) < minCount {
-			continue
-		}
-		sort.Slice(g.charges, func(i, j int) bool { return g.charges[i].date.Before(g.charges[j].date) })
-
-		gaps := make([]int, 0, len(g.charges)-1)
-		for i := 1; i < len(g.charges); i++ {
-			gaps = append(gaps, int(g.charges[i].date.Sub(g.charges[i-1].date).Hours()/24+0.5))
-		}
-		if _, ok := classify(medianInt(gaps)); !ok {
-			continue // not a regular subscription cadence
-		}
-
-		// The current price is the latest charge; walk back over the run of
-		// identical charges to find where it started, then measure the run that
-		// preceded it. Both runs must be at least two charges long for this to be
-		// a step rather than a wobble.
-		n := len(g.charges)
-		newAmt := g.charges[n-1].amt
-		prevIdx := -1
-		for i := n - 2; i >= 0; i-- {
-			if g.charges[i].amt != newAmt {
-				prevIdx = i
-				break
-			}
-		}
-		if prevIdx < 0 {
+	for _, s := range found {
+		// The current price is the latest charge; walk back over the run of identical charges to find
+		// where it started, then over the run before it.
+		start := s.runBefore(len(s.charges))
+		if start == 0 {
 			continue // price never changed
 		}
-		newRun := n - 1 - prevIdx
-		oldAmt := g.charges[prevIdx].amt
-		oldRun := 0
-		for i := prevIdx; i >= 0 && g.charges[i].amt == oldAmt; i-- {
-			oldRun++
-		}
-		if oldRun < minRunCharges {
+		before := s.runBefore(start)
+		if start-before < minRunCharges {
 			continue // no settled price to have changed FROM — a wandering amount
 		}
-		pct, err := percentChange(oldAmt, newAmt)
+		was, now := s.charges[before].amount, s.charges[start].amount
+		percent, err := percentChange(was, now)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, PriceChange{
-			Name:          g.name,
+			Name:          s.name,
 			Currency:      rates.Base,
-			OldAmount:     oldAmt,
-			NewAmount:     newAmt,
-			Delta:         newAmt - oldAmt,
-			PercentChange: pct,
-			ChangedAt:     g.charges[prevIdx+1].date,
-			OldRun:        oldRun,
-			NewRun:        newRun,
+			OldAmount:     was,
+			NewAmount:     now,
+			Delta:         now - was,
+			PercentChange: percent,
+			ChangedAt:     s.charges[start].date,
+			OldRun:        start - before,
+			NewRun:        len(s.charges) - start,
 		})
 	}
 
@@ -187,6 +130,15 @@ func DetectPriceChanges(txns []domain.Transaction, rates currency.Rates, minCoun
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// runBefore returns where the run of charges with one amount begins that ends right before end.
+func (s series) runBefore(end int) int {
+	start := end - 1
+	for start > 0 && s.charges[start-1].amount == s.charges[end-1].amount {
+		start--
+	}
+	return start
 }
 
 // percentChange returns (cur − old) as a percent of old, rounded half away from
