@@ -51,6 +51,9 @@ type memory struct {
 	known   map[string]bool      // transactions that any line stands for
 	brought map[string]*purchase // import -> its one payment, or nil
 	files   []importtrail.File   // finished imports, as another file is compared with them
+	added   map[string]time.Time // import -> when it was added
+	// calledOff is, by the key of a line that a bank called off, when the first file with it was added.
+	calledOff map[string]time.Time
 	// What still waits for its payment, and the keys of it.
 	waiting []waiting
 	waits   map[string]bool
@@ -123,6 +126,10 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 	m := memory{
 		became: map[string][]string{}, left: map[string]bool{}, banks: map[string][]string{}, lines: map[string]bool{},
 		known: map[string]bool{}, waits: map[string]bool{}, brought: map[string]*purchase{},
+		added: map[string]time.Time{}, calledOff: map[string]time.Time{},
+	}
+	for _, d := range old {
+		m.added[d.ID] = d.UploadedAt
 	}
 	for _, h := range heads {
 		if !h.finished() {
@@ -135,7 +142,7 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 		if h.Kind == Statement && !h.Old {
 			m.files = append(m.files, in.trace())
 		}
-		m.brought[h.ID] = in.brought()
+		m.brought[h.ID], m.added[h.ID] = in.brought(), h.Added
 		for _, l := range in.lines {
 			done := l.Done
 			switch {
@@ -143,8 +150,12 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 			case done.Waits:
 				m.waits[done.Key] = true
 				m.waiting = append(m.waiting, waiting{importID: h.ID, file: h.File, lineID: l.ID, bought: in.bought(l)})
+			case done.State == StateLeft && done.CalledOff != "":
+				if first, known := m.calledOff[done.Key]; !known || h.Added.Before(first) {
+					m.calledOff[done.Key] = h.Added
+				}
 			case done.State == StateLeft:
-				if h.live() && done.CalledOff == "" {
+				if h.live() {
 					m.left[done.Key] = true
 				}
 			case !done.Stands(h.live(), done.State == StateNew):

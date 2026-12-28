@@ -86,6 +86,7 @@ var reviewCopy = i18n.Catalog{
 		"web.documents.review.new":        {One: "{file} has {count} new transaction for {account}.", Other: "{file} has {count} new transactions for {account}."},
 		"web.documents.review.noAccount":  {One: "{file} has {count} new transaction.", Other: "{file} has {count} new transactions."},
 		"web.documents.review.here":       {One: "{count} is already here.", Other: "{count} are already here."},
+		"web.documents.review.tookBack":   {One: "The bank took back {count} payment that is still in your books.", Other: "The bank took back {count} payments that are still in your books."},
 		"web.documents.review.need":       {One: "{count} line needs an answer.", Other: "{count} lines need an answer."},
 		"web.documents.review.lines":      {One: "What becomes of the {count} line in the file", Other: "What becomes of the {count} lines in the file"},
 		"web.documents.review.noCategory": {One: "{count} of them needs a category.", Other: "{count} of them need a category."},

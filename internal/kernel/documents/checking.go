@@ -233,6 +233,9 @@ func (c compared) sums() Sums {
 			amounts = append(amounts, v.said.Amount)
 			rows = append(rows, v.plan)
 		}
+		if v.back != nil && v.back.answer == TakeOut {
+			rows = slices.DeleteFunc(rows, func(t domain.Transaction) bool { return t.ID == v.back.payment.ID })
+		}
 	}
 	in, spent, err := statement.Flows(amounts)
 	if err != nil {

@@ -235,32 +235,39 @@ func disband(tx *kernel.Tx, gone map[string]domain.Transaction) error {
 // alone stores a transaction that was one side of a transfer as a payment of its own. What a person
 // changed about it stays.
 func (w *world) alone(tx *kernel.Tx, t domain.Transaction) error {
+	in, l, err := importOf(tx, t)
+	if err != nil {
+		return err
+	}
+	// The side that was booked along with a line has no line of its own to go by.
+	unchanged := in != nil && l.Done.TransactionID == t.ID && l.Done.Print[t.ID] == print(t)
 	t.TransferAccountID, t.TransferGroupID = "", ""
-	for _, h := range w.heads {
-		if h.ID != t.SourceDocID || !h.live() {
-			continue
-		}
-		in, err := open(tx, h.ID)
-		if err != nil {
+	if unchanged {
+		t = w.asLine(t, l)
+		l.Done.Print[t.ID] = print(t)
+		if err := in.save(tx); err != nil {
 			return err
 		}
-		at := slices.IndexFunc(in.lines, func(l line) bool { return l.Done != nil && slices.Contains(l.Done.Booked, t.ID) })
-		if at < 0 {
-			break
-		}
-		done := in.lines[at].Done
-		if before, err := kernel.Require(tx, kernel.Transactions, t.ID); err != nil {
-			return err
-		} else if done.Print[t.ID] == print(before) {
-			t = w.asLine(t, &in.lines[at])
-			done.Print[t.ID] = print(t)
-			if err := in.save(tx); err != nil {
-				return err
-			}
-		}
-		break
 	}
 	return kernel.Put(tx, kernel.Transactions, t)
+}
+
+// importOf returns the import that booked a transaction, and the line that it is. Both are nil when no import that is
+// there has it.
+func importOf(r kernel.Reader, t domain.Transaction) (*imported, *line, error) {
+	h, ok, err := readHead(r, t.SourceDocID)
+	if err != nil || !ok || !h.live() {
+		return nil, nil, err
+	}
+	in, err := open(r, h.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	at := slices.IndexFunc(in.lines, func(l line) bool { return l.Done != nil && slices.Contains(l.Done.Booked, t.ID) })
+	if at < 0 {
+		return nil, nil, nil
+	}
+	return in, &in.lines[at], nil
 }
 
 // asLine is a transaction the way its line would have been booked.

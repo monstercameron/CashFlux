@@ -6,10 +6,12 @@ package i18n
 // wording of its own for these.
 var documentsKernelKeys = Catalog{
 	// %d = transactions.
-	"documents.notice.takenBack": "Transactions removed: %d.",
-	"documents.notice.kept":      "Changed transactions kept as you left them: %d.",
-	"documents.notice.passed":    "Transactions that stay, because another import has them too: %d.",
-	"documents.notice.unlinked":  "Links between payments that could not come back, because something else has changed since: %d.",
+	"documents.notice.takenBack":   "Transactions removed: %d.",
+	"documents.notice.kept":        "Changed transactions kept as you left them: %d.",
+	"documents.notice.passed":      "Transactions that stay, because another import has them too: %d.",
+	"documents.notice.unlinked":    "Links between payments that could not come back, because something else has changed since: %d.",
+	"documents.notice.takenOut":    "Payments taken out because the bank took them back: %d.",
+	"documents.notice.broughtBack": "Payments that are in your books again: %d.",
 	// The codes of the currency of the statement and of the account.
 	"documents.notice.leftSheet":   "Not read: the sheet \u201c%s\u201d with %d lines. It shows no payments, or it is hidden.",
 	"documents.notice.leftPages":   "Pages that show only a picture and were not read: %d. Add them as photos, or type the payments in.",

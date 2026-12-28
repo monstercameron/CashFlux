@@ -25,6 +25,11 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 	switch {
 	case line.State == documents.StateNeed:
 		out.Note, out.NoteTone = doubtText(ctx, line), design.Watch
+	case line.TookBack != nil:
+		out.Note = tookBackNote(ctx, *line.TookBack, today)
+		if line.TookBack.Answer == "" {
+			out.NoteTone = design.Watch
+		}
 	case line.State == documents.StateLeft && line.CalledOff != "":
 		out.Note = i18n.T(ctx, "web.documents.line.calledOff", i18n.Str("word", line.CalledOff))
 	case line.Category != "":

@@ -110,6 +110,8 @@ func (r *review) line(ctx context.Context, now documents.Review, key string, clo
 				continue
 			case line.State == documents.StateNeed && !corrects:
 				return r.ask(ctx, now, line, close)
+			case line.TookBack != nil:
+				return r.tookBack(ctx, now, line, close)
 			case !now.CanEdit, line.State == documents.StateHere, line.State == documents.StateLeft, now.Kind != documents.Statement:
 				return r.settled(ctx, now, line, close)
 			}

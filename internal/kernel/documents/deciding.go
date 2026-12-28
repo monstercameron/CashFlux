@@ -215,6 +215,11 @@ func (c compared) decide(v *verdict, d Decision) error {
 	case Again:
 		v.line.Decided = nil
 		return nil
+	case TakeOut:
+		ok = v.back != nil && v.back.payment != nil && (d.TransactionID == "" || d.TransactionID == v.back.payment.ID)
+		if ok {
+			answer.TransactionID, answer.AccountID = v.back.payment.ID, ""
+		}
 	case Separate:
 		// A line an earlier import had can be booked again only when its transaction is gone.
 		ok, answer.TransactionID, answer.AccountID = readable && !v.known, "", ""

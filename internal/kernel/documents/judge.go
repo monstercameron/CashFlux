@@ -56,6 +56,9 @@ type verdict struct {
 	after  []domain.Transaction
 	payer  *domain.Account
 	waits  bool
+
+	// back is there for a line that the bank called off while its payment is in the books.
+	back *tookBack
 }
 
 // court decides about the lines of one import.
@@ -113,7 +116,7 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	c.equal()
 	c.near()
 	c.rest()
-	return c.verdicts, nil
+	return c.verdicts, c.takenBack()
 }
 
 func (c *court) open(yield func(*verdict) bool) {
@@ -157,7 +160,7 @@ func (c *court) recognize() error {
 // says that it did.
 func (c *court) calledOff() {
 	for v := range c.open {
-		if v.said.CalledOff != "" && v.answer == nil && v.line.Edit == nil {
+		if v.said.CalledOff != "" && (v.answer == nil || v.answer.Kind == TakeOut) && v.line.Edit == nil {
 			v.state, v.doubt = StateLeft, ""
 		}
 	}
@@ -429,7 +432,7 @@ func stamp(in *imported, verdicts []verdict) string {
 		if v.waits {
 			others = append(others, "waits")
 		}
-		parts = append(parts, v.line.ID, string(v.state), string(v.doubt), v.id, print(v.plan), strings.Join(others, ","))
+		parts = append(parts, v.line.ID, string(v.state), string(v.doubt), v.id, print(v.plan), strings.Join(others, ","), v.back.stamp())
 	}
 	return hash(parts...)
 }

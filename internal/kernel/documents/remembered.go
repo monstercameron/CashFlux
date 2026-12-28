@@ -21,6 +21,7 @@ import (
 type saying struct {
 	importtrail.Said
 	format string
+	added  time.Time // when that file was
 }
 
 // trace is a finished import as the next file is compared with it.
@@ -160,7 +161,7 @@ func (c *court) remembered(turned bool) error {
 	if err != nil {
 		return err
 	}
-	c.world.said = listen(files, fates)
+	c.world.said = c.listen(files, fates)
 	mine := make([]importtrail.Line, len(c.verdicts))
 	for i := range c.verdicts {
 		if v := &c.verdicts[i]; v.line.Number > 0 {
@@ -221,13 +222,13 @@ func (c *court) rank(theirs []importtrail.Line, fates map[string]fate) func(mine
 }
 
 // listen collects what the files say of each transaction that is there.
-func listen(files []importtrail.File, fates map[string]fate) map[string][]saying {
+func (w *world) listen(files []importtrail.File, fates map[string]fate) map[string][]saying {
 	out := map[string][]saying{}
 	for _, f := range files {
 		for _, l := range f.Lines {
 			if id := fates[l.ID].id; id != "" {
 				for _, s := range l.Says {
-					out[id] = append(out[id], saying{s, f.Format})
+					out[id] = append(out[id], saying{s, f.Format, w.memory.added[f.ID]})
 				}
 			}
 		}

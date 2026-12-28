@@ -98,7 +98,7 @@ type API interface {
 	// fails with kernel.ErrConflict and books nothing. While Counts.Need is not 0 or a question is
 	// open it is refused with ProblemOpen.
 	Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
-	// TakeBack removes what an import added and undoes its links and splits. Nothing else changes,
+	// TakeBack removes what an import added, undoes its links and splits, and brings back what it took out. Nothing else changes,
 	// and the lines stay to be read. What happens to transactions somebody changed since is said by
 	// changed. An import from an earlier version that did not mark its transactions is refused with
 	// ProblemOld.
@@ -305,7 +305,9 @@ type Review struct {
 	Accounts, Categories []Choice
 	// NoCategory is how many new lines have no category.
 	NoCategory int
-	Sums       Sums
+	// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
+	TookBack int
+	Sums     Sums
 	// Check is nil when no balance is known.
 	Check *Check
 	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
@@ -329,8 +331,8 @@ type Lines struct{ Need, New, Here, Left []Line }
 // Sums are what adding would do, from the new lines alone. Both sums are zero or above.
 type Sums struct {
 	In, Out money.Money
-	// Before and After are the balance of the account. For a debt they are what is owed, zero or
-	// above, and Owed is true. Nil when the account or its balance is not known.
+	// Before and After are the balance of the account, After also without what is taken out. For a debt they are
+	// what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
 	Before, After *money.Money
 	Owed          bool
 }
@@ -402,6 +404,9 @@ type Line struct {
 	// CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
 	// out as left out. Separate adds it all the same.
 	CalledOff string
+	// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
+	// had it. In Details it is there when the payment was taken out.
+	TookBack *TookBack
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
 	// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
@@ -418,6 +423,20 @@ type Line struct {
 	Others  []Other
 	// TransactionID is what the line became or was found to be. Empty when that is gone.
 	TransactionID string
+}
+
+// TookBack is a payment in the books that the bank took back.
+type TookBack struct {
+	// Payment is nil when several can be it. Then none is named, and nothing can be taken out.
+	Payment *Other
+	// Side is the other side when it is one side of a transfer. It is taken out as well, unless SideStays: a file of
+	// its own account has it, and it goes on as a payment of its own.
+	Side      *Other
+	SideStays bool
+	// Matched: a finished match with a statement counts on it, and opens again when it is taken out.
+	Matched bool
+	// Answer is what a person said: TakeOut, Leave when it stays in the books, or nothing yet.
+	Answer DecisionKind
 }
 
 // Other is a transaction a line may be.
@@ -446,8 +465,10 @@ const (
 	// Transfer: it is one transfer with TransactionID, or with AccountID, where the other side is
 	// booked too.
 	Transfer DecisionKind = "transfer"
-	// Leave: it is not booked.
+	// Leave: it is not booked. A payment that the bank took back stays in the books.
 	Leave DecisionKind = "leave"
+	// TakeOut: Line.TookBack.Payment is taken out of the books with this import. TakeBack brings it back.
+	TakeOut DecisionKind = "take-out"
 	// Wait: a receipt or order is kept until its payment comes in.
 	Wait DecisionKind = "wait"
 	// Paid: a receipt or order is booked as a payment from AccountID, such as the wallet.

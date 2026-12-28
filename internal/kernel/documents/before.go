@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
@@ -174,9 +173,7 @@ func oldSince(r kernel.Reader, b before) (since, []staging.TrailEntry, bool, err
 		if p := prints[t.ID]; p != "" && print(t) != p {
 			out.changed[t.ID] = true
 		}
-		if slices.ContainsFunc(accounts[t.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
-			return t.Cleared && reconcile.Covers(m, t)
-		}) {
+		if inMatch(accounts[t.AccountID], t) {
 			out.ticked++
 		}
 	}
@@ -189,9 +186,7 @@ func oldSince(r kernel.Reader, b before) (since, []staging.TrailEntry, bool, err
 		if e.LinkedPrint != "" && print(cur) != e.LinkedPrint {
 			out.changed[e.ID] = true
 		}
-		if slices.ContainsFunc(accounts[cur.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
-			return cur.Cleared && reconcile.Covers(m, cur)
-		}) {
+		if inMatch(accounts[cur.AccountID], cur) {
 			out.ticked++
 		}
 	}

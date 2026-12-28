@@ -2823,8 +2823,11 @@
 		"web.documents.do.anyway": "Añadirla de todos modos",
 		"web.documents.do.anyway.of": "Añadirla de todos modos: {name}",
 		"web.documents.do.ask": "Preguntar otra vez",
+		"web.documents.do.ask.of": "Preguntar otra vez: {name}",
 		"web.documents.do.correct": "Corregirla",
 		"web.documents.do.discard": "Descartar",
+		"web.documents.do.keep": "Conservarlo",
+		"web.documents.do.keep.of": "Conservar el pago: {name}",
 		"web.documents.do.leave": "Excluir",
 		"web.documents.do.leaveAll": "Excluir",
 		"web.documents.do.look": "Mirar",
@@ -2837,6 +2840,8 @@
 		"web.documents.do.skip": "Omitir",
 		"web.documents.do.split": "Sí, este pago",
 		"web.documents.do.takeBack": "Anular",
+		"web.documents.do.takeOut": "Quitarlo",
+		"web.documents.do.takeOut.of": "Quitar el pago: {name}",
 		"web.documents.do.this": "Este",
 		"web.documents.do.this.of": "Este: {name}",
 		"web.documents.do.transfer": "Una transferencia",
@@ -3025,6 +3030,13 @@
 		"web.documents.sum.owe": "Debes {after} en vez de {before}",
 		"web.documents.sum.unknown": "Desconocido",
 		"web.documents.title": "Importaciones",
+		"web.documents.took.goes": "El banco lo anuló. {name}, {amount}, {day}, sale de tus cuentas con esta importación.",
+		"web.documents.took.matched": "Está conciliado con un extracto. Sin él, esa conciliación se abre otra vez.",
+		"web.documents.took.several": "El banco lo anuló. Más de un pago de los que tienes puede ser ese. Quita el correcto en Movimientos.",
+		"web.documents.took.side": "Es una transferencia. Su otro lado, en {account}, se va con él.",
+		"web.documents.took.sideStays": "Es una transferencia. Su otro lado, en {account}, se queda como un pago aparte, porque está en un archivo de esa cuenta.",
+		"web.documents.took.stays": "El banco lo anuló. {name}, {amount}, {day}, se queda en tus cuentas.",
+		"web.documents.took.there": "El banco lo anuló. Sigue en tus cuentas: {name}, {amount}, {day}.",
 		"web.documents.was.back": "Se anuló {day}.",
 		"web.documents.was.old": "Es de una versión anterior, que no guardaba líneas.",
 		"web.duplicates.answer.file": "Se refiere solo a {file}.",
@@ -10041,6 +10053,10 @@
 		"web.documents.review.orders": {
 			"one": "{count} de {total} pedidos encaja con un pago.",
 			"other": "{count} de {total} pedidos encajan con un pago."
+		},
+		"web.documents.review.tookBack": {
+			"one": "El banco anuló {count} pago que sigue en tus cuentas.",
+			"other": "El banco anuló {count} pagos que siguen en tus cuentas."
 		},
 		"web.documents.send.whyAgain": {
 			"one": "Se leyó {count} línea de {file} en este dispositivo. Smart+ también puede leer el archivo. Ordena las líneas en categorías y las compara con el extracto.",

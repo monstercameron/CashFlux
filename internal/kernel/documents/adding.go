@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // NoticeNotCompared says that the balances of a statement were not compared, because it is in another
@@ -101,6 +100,9 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 		}
 		v.line.Done = done
 	}
+	if err := c.takeOut(tx); err != nil {
+		return err
+	}
 	return in.save(tx)
 }
 
@@ -139,7 +141,7 @@ func (v *verdict) book(tx *kernel.Tx, done *outcome) error {
 	case v.with != nil:
 		t := *v.with
 		done.Joined = &joined{
-			ID: t.ID, CategoryID: t.CategoryID, Splits: slices.Clone(t.Splits), MoneyBack: t.MoneyBack,
+			ties: ties{ID: t.ID}, CategoryID: t.CategoryID, Splits: slices.Clone(t.Splits), MoneyBack: t.MoneyBack,
 			BillAccountID: t.BillAccountID, SubscriptionName: t.SubscriptionName,
 			OtherID: t.TransferAccountID, GroupID: t.TransferGroupID,
 			BecameOtherID: v.plan.AccountID, BecameGroupID: v.plan.TransferGroupID,
@@ -246,9 +248,7 @@ func (in *imported) since(r kernel.Reader) (since, error) {
 			case print(t) != l.Done.Print[id]:
 				out.changed[id] = true
 			}
-			if slices.ContainsFunc(accounts[t.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
-				return t.Cleared && reconcile.Covers(m, t)
-			}) {
+			if inMatch(accounts[t.AccountID], t) {
 				out.ticked++
 			}
 		}
@@ -271,7 +271,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		return err
 	}
 	gone, stay, kept := map[string]domain.Transaction{}, 0, 0
-	var parted []joined
+	var parted []ties
 	for i := range in.lines {
 		done := in.lines[i].Done
 		if done == nil {
@@ -296,7 +296,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 			return err
 		}
 		if done.Joined != nil && !done.Kept {
-			parted = append(parted, *done.Joined)
+			parted = append(parted, done.Joined.ties)
 		}
 	}
 	if err := in.inherit(tx, heirs, stay); err != nil {
@@ -305,7 +305,11 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err := in.settle(tx, gone); err != nil {
 		return err
 	}
-	if err := relink(tx, parted); err != nil {
+	back, err := in.bringBack(tx)
+	if err != nil {
+		return err
+	}
+	if err := relink(tx, append(parted, back...)); err != nil {
 		return err
 	}
 	if err := forget(tx, in.ID); err != nil {

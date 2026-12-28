@@ -34,6 +34,7 @@ const DoubtUnreadable
 const Empty
 const Leave
 const No
+const NoticeBroughtBack
 const NoticeLeftAbove
 const NoticeLeftPages
 const NoticeLeftSheet
@@ -42,6 +43,7 @@ const NoticeLeftUndated
 const NoticeNotCompared
 const NoticePassed
 const NoticeTakenBack
+const NoticeTakenOut
 const NoticeUnlinked
 const Orders
 const OwnKey
@@ -100,6 +102,7 @@ const StateLeft
 const StateNeed
 const StateNew
 const Statement
+const TakeOut
 const Transfer
 const Unknown
 const UnreadableAmount
@@ -175,7 +178,7 @@ FileRest(ctx context.Context, importID, categoryID string) (kernel.Receipt, erro
 // fails with kernel.ErrConflict and books nothing. While Counts.Need is not 0 or a question is
 // open it is refused with ProblemOpen.
 Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
-// TakeBack removes what an import added and undoes its links and splits. Nothing else changes,
+// TakeBack removes what an import added, undoes its links and splits, and brings back what it took out. Nothing else changes,
 // and the lines stay to be read. What happens to transactions somebody changed since is said by
 // changed. An import from an earlier version that did not mark its transactions is refused with
 // ProblemOld.
@@ -288,6 +291,9 @@ Currencystring// only for UnreadableCurrency
 // CalledOff is the word of the bank for a payment that did not happen, such as "DECLINED". Such a line starts
 // out as left out. Separate adds it all the same.
 CalledOffstring
+// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
+// had it. In Details it is there when the payment was taken out.
+TookBack*TookBack
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
 // ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
@@ -434,6 +440,8 @@ ColumnsOpenbool
 Accounts, Categories[]Choice
 // NoCategory is how many new lines have no category.
 NoCategoryint
+// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
+TookBackint
 SumsSums
 // Check is nil when no balance is known.
 Check*Check
@@ -487,12 +495,24 @@ TakenBackbool
 type State string
 type Sums struct {
 In, Outmoney.Money
-// Before and After are the balance of the account. For a debt they are what is owed, zero or
-// above, and Owed is true. Nil when the account or its balance is not known.
+// Before and After are the balance of the account, After also without what is taken out. For a debt they are
+// what is owed, zero or above, and Owed is true. Nil when the account or its balance is not known.
 Before, After*money.Money
 Owedbool
 }
 type Through = aidesk.Through
+type TookBack struct {
+// Payment is nil when several can be it. Then none is named, and nothing can be taken out.
+Payment*Other
+// Side is the other side when it is one side of a transfer. It is taken out as well, unless SideStays: a file of
+// its own account has it, and it goes on as a payment of its own.
+Side*Other
+SideStaysbool
+// Matched: a finished match with a statement counts on it, and opens again when it is taken out.
+Matchedbool
+// Answer is what a person said: TakeOut, Leave when it stays in the books, or nothing yet.
+AnswerDecisionKind
+}
 type Unreadable string
 type View struct {
 Search, AccountIDstring

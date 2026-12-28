@@ -242,6 +242,7 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	case now.Check != nil && now.Check.Off != nil && now.Check.Off.IsZero():
 		out.Answer = append(out.Answer, design.Say("web.documents.review.adds"))
 	}
+	out.Attention = r.tookBackAttention(now)
 	return out
 }
 

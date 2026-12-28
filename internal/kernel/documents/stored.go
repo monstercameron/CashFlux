@@ -183,11 +183,24 @@ type outcome struct {
 	// Divided are payments that a receipt divided, and LinkID ties those of an order.
 	Divided []wasDivided `json:"divided,omitempty"`
 	LinkID  string       `json:"link,omitempty"`
+	// TakenOut is the payment that this line called off, when a person had it taken out of the books.
+	TakenOut *takenOut `json:"takenOut,omitempty"`
+}
+
+// ties are what a transaction lost when it was deleted or became one side of a transfer.
+type ties struct {
+	ID string `json:"id"`
+	// Links and DebtPayments are those it was part of until then, and Gained the ids of the links it got.
+	Links        []domain.TxnLink         `json:"links,omitempty"`
+	DebtPayments []domain.DebtPaymentLink `json:"debtPayments,omitempty"`
+	Gained       []string                 `json:"gained,omitempty"`
+	// Costs are the ids of the shared costs that it paid.
+	Costs []string `json:"costs,omitempty"`
 }
 
 // joined is what a transaction was before it became one side of a transfer, and after.
 type joined struct {
-	ID               string                 `json:"id"`
+	ties
 	CategoryID       string                 `json:"category,omitempty"`
 	Splits           []domain.CategorySplit `json:"splits,omitempty"`
 	MoneyBack        bool                   `json:"moneyBack,omitempty"`
@@ -199,10 +212,6 @@ type joined struct {
 	BecameGroupID    string                 `json:"becameGroup"`
 	// Aside is the category that it had before it was marked as money back.
 	Aside json.RawMessage `json:"aside,omitempty"`
-	// Links and DebtPayments are those it was part of until then, and Gained the ids of those it got.
-	Links        []domain.TxnLink         `json:"links,omitempty"`
-	DebtPayments []domain.DebtPaymentLink `json:"debtPayments,omitempty"`
-	Gained       []string                 `json:"gained,omitempty"`
 }
 
 func readHead(r kernel.Reader, id string) (head, bool, error) {

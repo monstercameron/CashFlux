@@ -146,6 +146,8 @@ func (r *review) lineRow(ctx context.Context, now documents.Review, line documen
 	out := lineRow(ctx, line, now.Today)
 	out.Href = "?" + lineKey + "=" + url.QueryEscape(line.ID)
 	switch {
+	case line.TookBack != nil && now.CanEdit:
+		r.tookBackRow(ctx, line, &out)
 	case line.State == documents.StateLeft && line.CalledOff != "" && now.CanEdit:
 		out.Actions = []widgets.Action{{ID: "anyway", Label: kit.Msg("web.documents.do.anyway"), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Separate}, nil, line.ID)
