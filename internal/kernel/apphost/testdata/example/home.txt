@@ -2,9 +2,9 @@ to spend until 2026-03-31: fine
   cash 4374807 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 364644 USD, planned 0 USD, left 3255163 USD, loose 1550000 USD
 needs
   billLate, level 0: "Gym membership" 5000 USD 2026-03-03, 0 days, 0
+  over, level 0: "Groceries" 9189 USD -, 13 days, 0
   over, level 0: "Entertainment" 7700 USD -, 3 days, 0
   over, level 0: "Subscriptions" 4997 USD -, 13 days, 0
-  over, level 0: "Groceries" 9189 USD -, 13 days, 0
   over, level 0: "Travel" 3000 USD -, 13 days, 0
   taskLate, level 0: "Pay down the credit card balance" 0  2026-02-22, 0 days, 0
   taskLate, level 0: "Replace all the air filters (set a quarterly reminder)" 0  2026-03-01, 0 days, 0
@@ -46,9 +46,9 @@ breakdown of 391200 USD
   "Dining" 24330 USD 6%
   "" 44861 USD 11%
 budgets: 10, 4 over, 0 behind, 2 near, 4 fine
+  Groceries: over, 29709 USD of 20520 USD, 144%
   Entertainment: over, 10200 USD of 2500 USD, 408%
   Subscriptions: over, 8997 USD of 4000 USD, 224%
-  Groceries: over, 29709 USD of 20520 USD, 144%
   Travel: over, 63000 USD of 60000 USD, 105%
   Transportation: near, 117964 USD of 130000 USD, 90%
 bills until 2026-03-31: 0 USD for 0
