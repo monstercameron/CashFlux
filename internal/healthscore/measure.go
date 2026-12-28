@@ -617,7 +617,7 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 		periodCache = shared.periodCache
 		budgets = shared.budgets
 	}
-	m.measureBudgetsWith(records, closed, periodCache, budgets)
+	m.measureBudgets(records, closed, periodCache, budgets)
 	m.measureCards(held)
 	if shared != nil && shared.worthByDay != nil {
 		m.applyWorth(shared.worthByDay[day])

@@ -229,11 +229,7 @@ func (g *gauge) inBase(amount money.Money, missing map[string]bool) (money.Money
 type periodWindow struct{ start, end time.Time }
 
 // measureBudgets: the share of the budgets that limit spending and were kept.
-func (g *gauge) measureBudgets(records Records, closed bool) {
-	g.measureBudgetsWith(records, closed, nil, nil)
-}
-
-func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction, sb *seriesBudgets) {
+func (g *gauge) measureBudgets(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction, sb *seriesBudgets) {
 	out, missing := &g.Budgets, map[string]bool{}
 	view := records.View
 	at := g.Day
