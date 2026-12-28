@@ -76,13 +76,17 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return out
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		// The browser gets a turn before the list, so that a tap does not wait for the tools and the list.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
+		return h.Fragment(stage.Listeners(), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
 			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
-			func(context.Context) h.Node {
-				return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
+			func(ctx context.Context) h.Node {
+				return stage.Wrap(ctx, 1, 0, func(context.Context) h.Node {
+					return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
+				})
 			},
-		}})
+		}}))
 	})
 }
 
