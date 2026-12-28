@@ -145,7 +145,7 @@ func (h *stepHome) rhythm(id string, form budgets.Form, at time.Time, did func(w
 	if is := h.lineOn(id, eve); is.Period != earlier.Period || is.From != earlier.From {
 		h.fail("%s was %s from %s on in the month before the page, and now %s from %s on", id, earlier.Period, day(earlier.From), is.Period, day(is.From))
 	}
-	if cut := h.lineOn(id, before.From); cut.Period == before.Period && cut.To.Before(before.To) && cut.From.Equal(before.From) && cut.State != budgets.Unavailable {
+	if cut := h.lineOn(id, before.From); cut.Period == before.Period && cut.To.Before(before.To) && cut.From.Equal(before.From) && cut.State != budgets.Unavailable && before.State != budgets.Unavailable { // Without a rate nobody can say it.
 		if cut.CarriedIn.Amount != before.CarriedIn.Amount {
 			h.fail("%v was carried into %s from %s on, and now %v", before.CarriedIn, id, day(before.From), cut.CarriedIn)
 		}

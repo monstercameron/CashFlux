@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -35,14 +36,8 @@ import (
 //
 // CASHFLUX_BUDGETS_SEED and CASHFLUX_BUDGETS_SEEDS work as in TestRandomHouseholdsAddUp.
 func TestRandomBudgetStepsKeepWhatIsPast(t *testing.T) {
-	number := func(key string, usual int) int {
-		if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
-			return n
-		}
-		return usual
-	}
 	seen := map[string]int{}
-	first, count := number("CASHFLUX_BUDGETS_SEED", 1), number("CASHFLUX_BUDGETS_SEEDS", 32)
+	first, count := stepSeeds(1, 32)
 	for seed := first; seed < first+count && !t.Failed(); seed++ {
 		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) { newStepHome(t, seed, seen).run() })
 	}
@@ -56,6 +51,17 @@ func TestRandomBudgetStepsKeepWhatIsPast(t *testing.T) {
 	t.Log(seen)
 }
 
+// stepSeeds are the first household and how many there are.
+func stepSeeds(usualFirst, usualCount int) (first, count int) {
+	number := func(key string, usual int) int {
+		if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
+			return n
+		}
+		return usual
+	}
+	return number("CASHFLUX_BUDGETS_SEED", usualFirst), number("CASHFLUX_BUDGETS_SEEDS", usualCount)
+}
+
 // stepHome is a household that is changed step by step.
 type stepHome struct {
 	t      *testing.T
@@ -67,6 +73,10 @@ type stepHome struct {
 	method budgets.Method
 	francs bool
 	last   string // the steps so far
+
+	settings settings.API // only of a household that changes its weeks too, see TestRandomWeeksKeepWhatIsPast
+	week     time.Weekday // the first day of the week
+	payday   time.Time    // or zero for none
 
 	changed string // the one budget that a step changed, or empty when it was several
 	seen    map[string]int
@@ -233,11 +243,16 @@ func (h *stepHome) run() {
 		m := []time.Month{time.November, time.December, time.December, time.December + 1, time.December + 2}[h.random.IntN(5)]
 		before, method, records := h.past(m), h.method, h.budgets()
 		h.changed = ""
-		h.step(m)
+		weeks := h.settings != nil && h.random.IntN(2) == 0
+		if weeks {
+			h.otherWeeks()
+		} else {
+			h.step(m)
+		}
 		if h.t.Failed() {
 			return
 		}
-		if h.method == method {
+		if h.method == method && !weeks {
 			h.samePast("the past", before, h.past(m), h.kept(m, records))
 		}
 		if h.t.Failed() {
