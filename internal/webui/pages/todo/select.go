@@ -33,7 +33,7 @@ func (p *todo) listed(t *rx.Track) []string {
 type many func(ctx context.Context, ids ...string) (tasks.Outcome, error)
 
 // bulk are the things to do with several to-dos. The first two are buttons, the others a menu.
-func (p *todo) bulk(ctx context.Context) []design.BulkAction {
+func (p *todo) bulk(ctx context.Context, members []tasks.Target) []design.BulkAction {
 	run := func(do many, say func(tasks.Outcome) string) func([]string) error {
 		return func(ids []string) error {
 			return p.do.Submit(ctx, told(func(ctx context.Context) (tasks.Outcome, error) { return do(ctx, ids...) }, say))
@@ -45,7 +45,7 @@ func (p *todo) bulk(ctx context.Context) []design.BulkAction {
 			return p.area.Reschedule(ctx, day.to, ids...)
 		}, counted(ctx, "web.todo.did.moved"))})
 	}
-	for _, person := range p.people("") {
+	for _, person := range assignees(members, "") {
 		people = append(people, design.BulkChoice{ID: person.Value, Label: person.Label, Run: run(func(ctx context.Context, ids ...string) (tasks.Outcome, error) {
 			return p.area.Assign(ctx, person.Value, ids...)
 		}, counted(ctx, "web.todo.did.assigned"))})

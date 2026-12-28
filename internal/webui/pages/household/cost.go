@@ -167,17 +167,16 @@ const restBeforeParts = 300 * time.Millisecond
 // result shows what each person would bear, as soon as the cost could be saved. Until the newest
 // answer is there, the one before it stays.
 func (p *page) result(ctx context.Context, m costModel) h.Node {
-	found := rx.NewResource(ctx, func(ctx context.Context) ([]household.Part, error) {
+	found := design.Read(ctx, func(ctx context.Context) ([]household.Part, error) {
 		out, err := p.area.Parts(ctx, m.Peek())
 		if errors.Is(err, kernel.ErrInvalid) {
 			return nil, nil // the fields say what is wrong once somebody saves
 		}
 		return out, err
-	}, rx.WithKeepPrevious[[]household.Part]())
-	design.Loading(ctx, found.IsLoading)
-	ask := rx.Debounce(ctx, restBeforeParts, found.Refetch)
+	})
+	ask := rx.Debounce(ctx, restBeforeParts, found.Reload)
 	rx.WatchSync(ctx, func(t *rx.Track) { m.Value(t); ask() })
-	now := func(t *rx.Track) []household.Part { all, _ := found.Data(t); return all }
+	now := func(t *rx.Track) []household.Part { all, _ := found.Get(t); return all }
 	some := func(t *rx.Track) bool { return len(now(t)) > 0 }
 	return h.Div(h.Aria("live", "polite"), h.If(some, func(ctx context.Context) h.Node {
 		return design.Panel(ctx, widgets.PanelOpts{

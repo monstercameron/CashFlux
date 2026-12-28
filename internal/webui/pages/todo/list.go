@@ -103,7 +103,12 @@ func (p *todo) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node 
 				Groups: func(t *rx.Track) []design.Group { return applyFolded(*base.Get(t), p.folded.Get(t)) },
 			})
 		},
-		func(ctx context.Context) h.Node { return design.SelectionBar(ctx, p.chosen, p.bulk(ctx)) },
+		func(ctx context.Context) h.Node {
+			members := func(t *rx.Track) []tasks.Target { now, _ := p.data.Get(t); return now.Members }
+			return design.Anew(ctx, members, nil, func(ctx context.Context, members []tasks.Target) h.Node {
+				return design.SelectionBar(ctx, p.chosen, p.bulk(ctx, members))
+			})
+		},
 	}})
 }
 

@@ -111,9 +111,9 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 	o := design.EditorOpts[pins]{
 		Close: p.close, SaveLabel: kit.Msg("web.household.pin.save"),
 		Fields: func(m *validate.TypedForm[pins]) []widgets.FormField[pins] {
-			model = m
 			return pinFields(m, person)
 		},
+		Shown: func(m *validate.TypedForm[pins], _ []widgets.FormField[pins]) { model = m },
 		Save: func(ctx context.Context, f pins) (kernel.Receipt, error) {
 			return done(p.area.SetPIN(ctx, person.ID, f.present, f.next), "web.household.pin.saved")
 		},

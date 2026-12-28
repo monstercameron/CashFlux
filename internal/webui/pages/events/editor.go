@@ -22,14 +22,14 @@ import (
 )
 
 // form adds or changes an event. When payments on its days wait for an answer, choosing them comes next.
-func form(ctx context.Context, area events.API, page events.Page, id string, close func(), choose func(id string)) h.Node {
+func form(ctx context.Context, area events.API, page events.Page, id, fresh string, close func(), choose func(id string)) h.Node {
 	taken, waiting, asks := rx.New(0), rx.New(0), false
 	done := func(tagged events.Tagged, err error) (kernel.Receipt, error) {
 		taken.Set(tagged.Transactions)
 		waiting.Set(tagged.Proposed)
 		return tagged.Receipt, err
 	}
-	added := events.Draft{ID: kernel.NewID(), FirstDay: page.Today}
+	added := events.Draft{ID: fresh, FirstDay: page.Today}
 	o := design.EditorOpts[events.Draft]{
 		Initial: added, Fields: fields(page.Currency), GiveUp: close,
 		SaveLabel: kit.Msg("web.events.form.save"), Saved: outcome(ctx, taken.Get, waiting.Get),
@@ -45,7 +45,7 @@ func form(ctx context.Context, area events.API, page events.Page, id string, clo
 			return design.Gone(ctx, close)
 		}
 		row := page.Events[i]
-		o.Initial, o.Saved = row.Draft, kit.Msg("web.events.saved")
+		o.Initial, o.Stored, o.Saved = row.Draft, true, kit.Msg("web.events.saved")
 		o.Save = func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
 			tagged, err := area.Edit(ctx, events.Edit{Draft: draft, Stamp: row.Stamp})
 			moved := !draft.FirstDay.Equal(row.FirstDay) || !draft.LastDay.Equal(row.LastDay)

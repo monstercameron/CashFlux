@@ -109,13 +109,15 @@ func TestSomebodyElseChangedIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Press("button", "Save event")
-	s.WaitFor("the explanation", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	s.WaitFor("the question", has(s, "Someone changed this while you were editing", "Use mine", "Use theirs"))
 	if got := s.Field("Name").Value(); got != "Lisbon" {
 		t.Errorf("the form lost what was typed: %q", got)
 	}
 	if got := first(t, api).Name; got != "Porto" {
 		t.Errorf("the other change was overwritten: %q", got)
 	}
+	s.Press("button", "Use mine")
+	s.WaitFor("my name", func() bool { return first(t, api).Name == "Lisbon" })
 }
 
 func first(t *testing.T, api events.API) events.Row {

@@ -25,17 +25,36 @@ import (
 
 // read shows a person, a cost or a payment. now always has the same kind of record.
 func (p *page) read(ctx context.Context, now rx.Getter[record]) h.Node {
-	switch first := now(rx.Untracked()); {
-	case first.Person != nil:
-		// The menu depends on two facts. Drawing it again for others would take the focus away.
-		facts := func(t *rx.Track) [2]bool { return [2]bool{now(t).Person.Default, now(t).Person.HasPIN} }
-		return h.Key(facts, func(ctx context.Context, _ [2]bool) h.Node {
+	// Drawing the record again for anything else would take the focus away.
+	return h.Key(func(t *rx.Track) decided { return p.decides(t, now(t)) }, func(ctx context.Context, _ decided) h.Node {
+		switch first := now(rx.Untracked()); {
+		case first.Person != nil:
 			return p.readPerson(ctx, func(t *rx.Track) household.PersonDetails { return *now(t).Person })
-		})
-	case first.Cost != nil:
-		return p.readCost(ctx, func(t *rx.Track) household.CostDetails { return *now(t).Cost })
+		case first.Cost != nil:
+			return p.readCost(ctx, func(t *rx.Track) household.CostDetails { return *now(t).Cost })
+		}
+		return p.readPayment(ctx, func(t *rx.Track) household.Entry { return *now(t).Payment })
+	})
+}
+
+// decided is what decides about the buttons and the menu of a record.
+type decided struct {
+	canEdit, canManage             bool
+	usual, hasPIN, canPIN, unclear bool
+	person, transactionID          string
+	today                          time.Time
+}
+
+func (p *page) decides(t *rx.Track, now record) decided {
+	page, _ := p.data.Get(t)
+	out := decided{canEdit: page.CanEdit, canManage: page.CanManage, today: page.Today}
+	switch {
+	case now.Person != nil:
+		out.usual, out.hasPIN, out.canPIN, out.person = now.Person.Default, now.Person.HasPIN, now.Person.CanSetPIN, now.Person.Name
+	case now.Cost != nil:
+		out.unclear, out.transactionID = now.Cost.Unclear, now.Cost.TransactionID
 	}
-	return p.readPayment(ctx, func(t *rx.Track) household.Entry { return *now(t).Payment })
+	return out
 }
 
 func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails]) h.Node {
@@ -58,7 +77,7 @@ func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails
 		if !first.Unclear {
 			o.Main = p.editAction(first.ID)
 		}
-		o.Actions = append(o.Actions, p.removeAction(func() household.Entry { return first.Entry }))
+		o.Actions = append(o.Actions, p.removeAction(func() household.Entry { return now(rx.Untracked()).Entry }))
 	}
 	return design.Record(ctx, o)
 }

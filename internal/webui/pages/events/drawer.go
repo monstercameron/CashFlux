@@ -77,10 +77,13 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 			if id, ok := strings.CutPrefix(key, choose); ok {
 				return follow(ctx, area, loaded, id, data.Peek(), close)
 			}
-			if !data.Peek().CanEdit {
-				return onlyLooks(ctx, close)
-			}
-			return form(ctx, area, data.Peek(), key, close, func(id string) { goTo(rc, chooseKey, id) })
+			now, fresh := data.Follow(ctx, func(events.Page) bool { return rc.PeekQuery(design.OpenKey) == key }), kernel.NewID()
+			return design.Anew(ctx, now, nil, func(ctx context.Context, page events.Page) h.Node {
+				if !page.CanEdit {
+					return onlyLooks(ctx, close)
+				}
+				return form(ctx, area, page, key, fresh, close, func(id string) { goTo(rc, chooseKey, id) })
+			})
 		},
 	})
 }
