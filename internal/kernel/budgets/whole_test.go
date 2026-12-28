@@ -111,12 +111,14 @@ func TestWhatTheWholeCounts(t *testing.T) {
 }
 
 // TestWholeLimitAcrossMultipleWeeklyPeriods verifies that wholeLimit adds carry-in only on the
-// first period overlapping the viewed month and prorates boundary-period boosts by overlap days.
+// first period overlapping the viewed month, and that what was added to a week counts as the limit of a week does.
 func TestWholeLimitAcrossMultipleWeeklyPeriods(t *testing.T) {
 	// March 2026 starts on Sunday (Mar 1) with default Sunday week start:
 	// Weeks overlapping March: Mar 1..8 (7/7), Mar 8..15 (7/7), Mar 15..22 (7/7), Mar 22..29 (7/7), Mar 29..Apr 5 (3/7).
 	// Prior week is Feb 22..Mar 1 (limit $70, spend $50 -> carry-in $20 on Mar 1..8).
-	// Boosts: Mar 1..8 = +$10, Mar 15..22 = +$14, Mar 29..Apr 5 = +$7 (3/7 of $7 = $3).
+	// Boosts: Mar 1..8 = +$10, Mar 15..22 = +$14, Mar 29..Apr 5 = +$7.
+	// A week of 7 days has 52/12 x 7/31 of its limit in a month of 31 days, so $10 count $9.78 and $14 count $13.70. The 3 days
+	// of the last week have 52/12 x 3/31, so $7 count $2.94.
 	// Later weeks also carry forward unspent funds, which wholeLimit must NOT double-count.
 	w := limit("groceries", 7000)
 	w.Period = domain.PeriodWeekly
@@ -133,8 +135,7 @@ func TestWholeLimitAcrossMultipleWeeklyPeriods(t *testing.T) {
 	if p.Whole == nil {
 		t.Fatal("expected non-nil Whole")
 	}
-	// Planned + carry($20, 7/7) + boost1($10, 7/7) + boost3($14, 7/7) + boost5($7, 3/7 = $3) = Planned + $47.
-	wantLimit := p.Planned.Amount.Amount + 2000 + 1000 + 1400 + 300
+	wantLimit := p.Planned.Amount.Amount + 2000 + 978 + 1370 + 294
 	if p.Whole.Limit.Amount.Amount != wantLimit {
 		t.Fatalf("Whole.Limit = %d, want %d (planned=%d)", p.Whole.Limit.Amount.Amount, wantLimit, p.Planned.Amount.Amount)
 	}

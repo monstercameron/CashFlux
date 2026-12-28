@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Writes test vectors for Whole budget summary (Limit, Spent, Left, Bills, PaidByTransfer,
-free, PerDay, EndsWith, Lasts, RunsOut, and multi-period wholeLimit).
+free, PerDay, EndsWith, Lasts, RunsOut, and multi-period wholeLimit, and what was added to one period).
 Go: internal/kernel/budgets/whole_model_test.go.
 -/
 import CashFlux.BudgetsWhole
@@ -83,18 +83,19 @@ def wholeRandoms : List String :=
     let proj := sp + bL + b1 + b2 + bSm + pbt + extra
     wholeRow (cur, lim, sp, bL, b1, b2, bSm, pbt, proj, dl)
 
-/-- Part 2 (kind=1): multi-period wholeLimit (planned + 3 overlapping periods of a weekly budget).
-cur: 0 = USD (2 decimals), 1 = JPY (0 decimals), 2 = KWD (3 decimals).
+/-- Part 2 (kind=1): multi-period wholeLimit (planned + the first, a middle and the last week of a month).
+cur: 0 = USD (2 decimals), 1 = JPY (0 decimals), 2 = KWD (3 decimals). len is the number of days of the month, and
+ov0 and ov2 how many of them the first and the last week have.
 Format:
-1, planned, b0, c0, hasC0, ov0, pd0, b1, c1, ov1, pd1, b2, c2, ov2, pd2, wantLimit, cur -/
+1, planned, len, b0, c0, hasC0, ov0, b1, c1, b2, c2, ov2, wantLimit, cur -/
 def wholeLimitVectors : List String :=
-  let edges : List (Nat × Int × Int × Int × Bool × Nat × Nat × Int × Int × Nat × Nat × Int × Int × Nat × Nat) :=
-    [ (0, 10000, 2500, 4000, true,  31, 31, 0,    0,    7, 7, 0,    0,    7, 7),
-      (1, 30000, 1000, 500,  true,  4,  7,  2000, 9999, 7, 7, 3000, 8888, 3, 7), -- JPY
-      (2, 30000, -500, -200, true,  5,  7,  1000, 500,  7, 7, -300, 400,  2, 7), -- KWD
-      (0, 30000, 1000, 500,  true,  4,  7,  2000, 9999, 7, 7, 3000, 8888, 3, 7),
-      (0, 30000, 0,    0,    false, 7,  7,  0,    7777, 7, 7, 0,    6666, 7, 7),
-      (0, 30000, -500, -200, true,  5,  7,  1000, 500,  7, 7, -300, 400,  2, 7) ]
+  let edges : List (Nat × Int × Nat × Int × Int × Bool × Nat × Int × Int × Int × Int) :=
+    [ (0, 10000, 31, 2500, 4000, true,  7, 0,    0,    0,    0),
+      (1, 30000, 30, 1000, 500,  true,  4, 2000, 9999, 3000, 8888), -- JPY
+      (2, 30000, 28, -500, -200, true,  5, 1000, 500,  -300, 400),  -- KWD
+      (0, 30000, 31, 1000, 500,  true,  4, 2000, 9999, 3000, 8888),
+      (0, 30000, 28, 0,    0,    false, 7, 0,    7777, 0,    6666),
+      (0, 30000, 30, -500, -200, true,  5, 1000, 500,  -300, 400) ]
   let rands := (randoms 722 60).map fun s =>
     let cur := s % 3
     let pl : Int := Int.ofNat (draw (next s) 18 + 100)
@@ -106,15 +107,43 @@ def wholeLimitVectors : List String :=
     let c1 : Int := Int.ofNat (draw (next (s + 4)) 14)
     let b2 : Int := Int.ofNat (draw (next (s + 5)) 14) - 2000
     let c2 : Int := Int.ofNat (draw (next (s + 6)) 14)
-    let ov2 := 1 + (s / 11) % 7
-    (cur, pl, b0, c0, hasC0, ov0, 7, b1, c1, 7, 7, b2, c2, ov2, 7)
-  (edges ++ rands).map fun (cur, pl, b0, c0, hasC0, ov0, pd0, b1, c1, ov1, pd1, b2, c2, ov2, pd2) =>
+    let len := if (s / 11) % 3 == 0 then 28 else if (s / 11) % 3 == 1 then 30 else 31
+    (cur, pl, len, b0, c0, hasC0, ov0, b1, c1, b2, c2)
+  (edges ++ rands).map fun (cur, pl, len, b0, c0, hasC0, ov0, b1, c1, b2, c2) =>
+    let ov2 := if (len - ov0) % 7 == 0 then 7 else (len - ov0) % 7
+    let week (by_ : Int) (d : Nat) := raiseInWindow by_ 52 7 7 [(d, len)]
     let ps : List PeriodAdj :=
-      [ ⟨true, b0, hasC0, c0, ov0, pd0⟩,
-        ⟨true, b1, true,  c1, ov1, pd1⟩,
-        ⟨true, b2, true,  c2, ov2, pd2⟩ ]
+      [ ⟨true, week b0 ov0, hasC0, c0, ov0, 7⟩,
+        ⟨true, week b1 7,   true,  c1, 7,   7⟩,
+        ⟨true, week b2 ov2, true,  c2, ov2, 7⟩ ]
     let tot := wholeLimitTotal pl [ps]
-    s!"1\t{pl}\t{b0}\t{c0}\t{bool01 hasC0}\t{ov0}\t{pd0}\t{b1}\t{c1}\t{ov1}\t{pd1}\t{b2}\t{c2}\t{ov2}\t{pd2}\t{tot}\t{cur}"
+    s!"1\t{pl}\t{len}\t{b0}\t{c0}\t{bool01 hasC0}\t{ov0}\t{b1}\t{c1}\t{b2}\t{c2}\t{ov2}\t{tot}\t{cur}"
+
+/-- Periods of 2026 in a window: rhythm (0 week, 1 two weeks, 2 half a month, 3 month, 4 quarter, 5 year), first day,
+day after the last, window, whether another rhythm cut the end, periods a year, whole days, days, and months. -/
+def raisePeriods : List (Nat × Nat × Nat × Nat × Nat × Bool × Nat × Nat × Nat × List (Nat × Nat)) :=
+  let year := [(31, 31), (28, 28), (31, 31), (30, 30), (31, 31), (30, 30), (31, 31), (31, 31), (30, 30), (31, 31), (30, 30), (31, 31)]
+  [ (0, 20260329, 20260405, 20260301, 20260401, false, 52, 7,   7,   [(3, 31)]),
+    (0, 20260301, 20260308, 20260301, 20260401, false, 52, 7,   7,   [(7, 31)]),
+    (0, 20260329, 20260405, 20260101, 20270101, false, 52, 7,   7,   [(3, 31), (4, 30)]),
+    (1, 20260201, 20260215, 20260201, 20260301, false, 26, 14,  14,  [(14, 28)]),
+    (2, 20260216, 20260301, 20260201, 20260301, false, 24, 13,  13,  [(13, 28)]),
+    (3, 20260401, 20260501, 20260401, 20260501, false, 12, 30,  30,  [(30, 30)]),
+    (4, 20260101, 20260401, 20260201, 20260301, false, 4,  90,  90,  [(28, 28)]),
+    (4, 20260101, 20260401, 20260101, 20270101, false, 4,  90,  90,  [(31, 31), (28, 28), (31, 31)]),
+    (5, 20260101, 20270101, 20261201, 20270101, false, 1,  365, 365, [(31, 31)]),
+    (5, 20260101, 20270101, 20260101, 20270101, false, 1,  365, 365, year),
+    (3, 20260401, 20260405, 20260401, 20260501, true,  12, 30,  4,   [(4, 30)]),
+    (4, 20260401, 20260503, 20260401, 20260501, true,  4,  91,  32,  [(30, 30)]),
+    (5, 20260101, 20260405, 20260401, 20260501, true,  1,  365, 94,  [(4, 30)]) ]
+
+/-- Part 3 (kind=2): what was added to one period, for every rhythm.
+Format: 2, rhythm, start, end, from, to, cut, by, want, cur -/
+def raiseVectors : List String :=
+  raisePeriods.flatMap fun (rhythm, start, stop, from_, to, cut, perYear, whole, days, months) =>
+    ([1000, -1000, 1, 7, 999983] ++ (randoms (731 + start % 97 + from_ % 89) 3).map fun s => Int.ofNat (draw (next s) 20) - 300000).zipIdx.map
+      fun (by_, i) =>
+        s!"2\t{rhythm}\t{start}\t{stop}\t{from_}\t{to}\t{bool01 cut}\t{by_}\t{raiseInWindow by_ perYear whole days months}\t{i % 3}"
 
 def main (args : List String) : IO Unit := do
-  write args "budgets-whole.tsv" (wholeEdgeInputs.map wholeRow ++ wholeRandoms ++ wholeLimitVectors)
+  write args "budgets-whole.tsv" (wholeEdgeInputs.map wholeRow ++ wholeRandoms ++ wholeLimitVectors ++ raiseVectors)

@@ -132,7 +132,7 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 				v = p.after(v)
 				continue // Its limit has a rate, or the budget would have no figures at all.
 			}
-			more, err := periodExtra(v.Boost, v.Status.Limit.Currency, v.Carry, v.HasCarry, first, v.Start, v.End, p.from, p.to)
+			more, err := p.periodExtra(v, first)
 			if err != nil {
 				return kernel.Total{}, err
 			}
@@ -146,23 +146,25 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 	return p.sum(r, amounts)
 }
 
-// periodExtra returns one period's prorated boost (and carry-in on the first overlapping period).
-func periodExtra(boost int64, cur string, carry money.Money, hasCarry, first bool, periodStart, periodEnd, viewFrom, viewTo time.Time) (money.Money, error) {
-	more := money.New(boost, cur)
-	var err error
-	if first && hasCarry {
-		if more, err = more.Add(carry); err != nil {
-			return money.Money{}, err
-		}
+// periodExtra returns what the days in view have of what was added to a period, and of what was carried into it when it
+// is the first one. What was added counts as the limit does, and what was carried in by its days.
+func (p picture) periodExtra(v budgeting.ViewBudget, first bool) (money.Money, error) {
+	added, err := budgeting.RaiseInWindow(v.Budget, money.New(v.Boost, v.Status.Limit.Currency), v.Start, v.End, p.from, p.to)
+	if err != nil || !first || !v.HasCarry {
+		return added, err
 	}
-	start, end := periodStart, periodEnd
-	if start.Before(viewFrom) {
-		start = viewFrom
+	start, end := v.Start, v.End
+	if start.Before(p.from) {
+		start = p.from
 	}
-	if end.After(viewTo) {
-		end = viewTo
+	if end.After(p.to) {
+		end = p.to
 	}
-	return more.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(periodStart, periodEnd)), money.RoundHalfAwayFromZero)
+	carried, err := v.Carry.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(v.Start, v.End)), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return added.Add(carried)
 }
 
 // asOne returns a budget that tracks everything the budgets track, the transactions up to today

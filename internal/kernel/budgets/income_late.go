@@ -56,7 +56,7 @@ func (p picture) incomeConcern(r kernel.Reader, about map[ConcernKind][]Concern,
 }
 
 // changedOnce adds up what was given to budgets, or taken from them, for one period only. A period that
-// is only partly in view counts with that part of its days.
+// is only partly in view counts with the part of its limit that counts, see budgeting.RaiseInWindow.
 func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (money.Money, error) {
 	var amounts []money.Money
 	for _, b := range budgets {
@@ -86,7 +86,7 @@ func (p picture) partInView(b domain.Budget, day time.Time, by int64) (money.Mon
 	if start.Format(time.DateOnly) != day.Format(time.DateOnly) || !start.Before(p.to) || !end.After(p.from) {
 		return money.Zero(b.Limit.Currency), nil
 	}
-	return periodExtra(by, b.Limit.Currency, money.Money{}, false, false, start, end, p.from, p.to)
+	return budgeting.RaiseInWindow(b, money.New(by, b.Limit.Currency), start, end, p.from, p.to)
 }
 
 // cutFor returns the change for AdjustAll, in hundredths of a percent and for this period only, after which

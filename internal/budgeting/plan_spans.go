@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // PlanSpan is a contiguous date range [Start, End) within a month over which a
@@ -81,4 +82,40 @@ func sameAmount(b domain.Budget, one, other time.Time) bool {
 	}
 	second, err := BudgetBaseAt(b, other)
 	return err == nil && first == second
+}
+
+// monthParts is divided by the days of every month, so that parts of different months add up exactly.
+const monthParts = 28 * 29 * 30 * 31 / 2
+
+// RaiseInWindow returns how much of what was added to one period of a budget, or taken from it, belongs to the days from
+// one day to before another. It counts as the limit of the period does in the plan of a month: every month has the same
+// part of a year, and the days of a month have equal parts of that. A period that was cut short has its limit for its
+// days, but all that was added to it, so that counts for as many days as a whole one has.
+func RaiseInWindow(b domain.Budget, by money.Money, start, end, from, to time.Time) (money.Money, error) {
+	active, begun := ActiveRange(b, start, end)
+	if !begun {
+		active = start
+	}
+	perYear, err := periodsPerYear(RhythmOn(b, active))
+	if err != nil {
+		return money.Money{}, err
+	}
+	parts := 0
+	day := latest(dateutil.CalendarDayUTC(active), dateutil.CalendarDayUTC(from))
+	until := earliest(dateutil.CalendarDayUTC(end), dateutil.CalendarDayUTC(to))
+	for day.Before(until) {
+		month := dateutil.MonthStart(day)
+		next := dateutil.AddMonths(month, 1)
+		parts += dateutil.DaysBetween(day, earliest(next, until)) * (monthParts / dateutil.DaysBetween(month, next))
+		day = next
+	}
+	days, whole := dateutil.DaysBetween(active, end), wholeDays(b, start, end)
+	return by.MulDiv(int64(perYear)*int64(whole)*int64(parts), 12*int64(days)*monthParts, money.RoundHalfAwayFromZero)
+}
+
+func earliest(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }

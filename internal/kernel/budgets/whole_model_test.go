@@ -20,8 +20,8 @@ import (
 // via formal/lean/vectors/budgets-whole.tsv.
 func TestBudgetsWholeMatchProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "budgets-whole.tsv")
-	if len(lines) < 170 {
-		t.Fatalf("budgets-whole.tsv has only %d lines, want >= 170", len(lines))
+	if len(lines) < 270 {
+		t.Fatalf("budgets-whole.tsv has only %d lines, want >= 270", len(lines))
 	}
 	for idx, line := range lines {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
@@ -38,6 +38,8 @@ func TestBudgetsWholeMatchProvedModel(t *testing.T) {
 			checkWholeGuidanceAndRunsOutVector(t, idx+1, v)
 		case 1:
 			checkWholeLimitPeriodsVector(t, idx+1, v)
+		case 2:
+			checkRaiseVector(t, idx+1, v)
 		default:
 			t.Fatalf("line %d: unknown kind %d", idx+1, v[0])
 		}
@@ -160,45 +162,52 @@ func checkWholeGuidanceAndRunsOutVector(t *testing.T, row int, v []int64) {
 	}
 }
 
+// checkWholeLimitPeriodsVector takes the first, the second and the last week of a real month with as many days as the row
+// says. The week begins on the weekday that gives the first one its days in the month.
 func checkWholeLimitPeriodsVector(t *testing.T, row int, v []int64) {
 	t.Helper()
-	planned := v[1]
-	b0, c0, hasC0, ov0, pd0 := v[2], v[3], v[4] == 1, int(v[5]), int(v[6])
-	b1, c1, ov1, pd1 := v[7], v[8], int(v[9]), int(v[10])
-	b2, c2, ov2, pd2 := v[11], v[12], int(v[13]), int(v[14])
-	wantLimit := v[15]
-	baseCur := wholeVectorCurrency(t, v[16])
+	cur := wholeVectorCurrency(t, v[13])
+	month := map[int64]time.Month{28: time.February, 30: time.April, 31: time.March}[v[2]]
+	in := picture{from: date26(month, 1), to: date26(month+1, 1)}
+	weekStart := in.from.AddDate(0, 0, int(v[6])).Weekday()
+	weekly := domain.Budget{ID: "b", Period: domain.PeriodWeekly, Limit: money.New(10000, cur)}
+	got := v[1]
+	for i, part := range []struct {
+		day                   time.Time
+		boost, carry, carried int64
+	}{{in.from, v[3], v[4], v[5]}, {in.from.AddDate(0, 0, int(v[6])), v[7], v[8], 1}, {in.to.AddDate(0, 0, -1), v[9], v[10], 1}} {
+		start, end := budgeting.RangeOn(weekly, part.day, weekStart, time.Time{})
+		view := budgeting.ViewBudget{Budget: weekly, Start: start, End: end, Boost: part.boost, Carry: money.New(part.carry, cur), HasCarry: part.carried == 1}
+		view.Status.Limit = weekly.Limit
+		more, err := in.periodExtra(view, i == 0)
+		if err != nil || more.Currency != cur {
+			t.Fatalf("row %d (%s) week %d: %v, %v", row, cur, i, more, err)
+		}
+		got += more.Amount
+	}
+	if got != v[12] {
+		t.Fatalf("row %d (%s): wholeLimit = %d, want %d", row, cur, got, v[12])
+	}
+}
 
-	// Construct 3 contiguous periods overlapping [viewFrom, viewTo) with exact overlap/period lengths.
-	viewFrom := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
-	p0Start := viewFrom.AddDate(0, 0, -(pd0 - ov0))
-	p0End := p0Start.AddDate(0, 0, pd0)
-	p1Start := p0End
-	p1End := p1Start.AddDate(0, 0, pd1)
-	p2Start := p1End
-	p2End := p2Start.AddDate(0, 0, pd2)
-	viewTo := p2Start.AddDate(0, 0, ov2)
-	if ov1 != pd1 {
-		t.Fatalf("row %d: expected full middle period", row)
-	}
+func date26(month time.Month, day int) time.Time {
+	return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
+}
 
-	e0, err := periodExtra(b0, baseCur, money.New(c0, baseCur), hasC0, true, p0Start, p0End, viewFrom, viewTo)
-	if err != nil {
-		t.Fatalf("row %d (%s) p0: %v", row, baseCur, err)
+// checkRaiseVector compares what was added to one period of any rhythm, also of one that another rhythm cut short.
+func checkRaiseVector(t *testing.T, row int, v []int64) {
+	t.Helper()
+	day := func(number int64) time.Time {
+		return time.Date(int(number/10000), time.Month(number/100%100), int(number%100), 0, 0, 0, 0, time.UTC)
 	}
-	e1, err := periodExtra(b1, baseCur, money.New(c1, baseCur), true, false, p1Start, p1End, viewFrom, viewTo)
-	if err != nil {
-		t.Fatalf("row %d (%s) p1: %v", row, baseCur, err)
+	cur := wholeVectorCurrency(t, v[9])
+	rhythm := []domain.Period{domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly, domain.PeriodMonthly, domain.PeriodQuarterly, domain.PeriodYearly}[v[1]]
+	b := domain.Budget{ID: "b", Period: rhythm, Limit: money.New(10000, cur)}
+	if v[6] == 1 {
+		b.Period, b.PeriodHistory = domain.PeriodSemimonthly, map[string]domain.Period{"2026-01-01": rhythm, day(v[3]).Format(time.DateOnly): domain.PeriodSemimonthly}
 	}
-	e2, err := periodExtra(b2, baseCur, money.New(c2, baseCur), true, false, p2Start, p2End, viewFrom, viewTo)
-	if err != nil {
-		t.Fatalf("row %d (%s) p2: %v", row, baseCur, err)
-	}
-	if e0.Currency != baseCur || e1.Currency != baseCur || e2.Currency != baseCur {
-		t.Fatalf("row %d (%s): currency drift e0=%s e1=%s e2=%s", row, baseCur, e0.Currency, e1.Currency, e2.Currency)
-	}
-	got := planned + e0.Amount + e1.Amount + e2.Amount
-	if got != wantLimit {
-		t.Fatalf("row %d (%s): wholeLimit = %d, want %d (e0=%d e1=%d e2=%d)", row, baseCur, got, wantLimit, e0.Amount, e1.Amount, e2.Amount)
+	got, err := budgeting.RaiseInWindow(b, money.New(v[7], cur), day(v[2]), day(v[3]), day(v[4]), day(v[5]))
+	if err != nil || got != money.New(v[8], cur) {
+		t.Fatalf("row %d (%s, %s): %v, %v, want %d", row, rhythm, cur, got, err, v[8])
 	}
 }
