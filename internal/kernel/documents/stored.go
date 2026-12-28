@@ -189,6 +189,12 @@ type joined struct {
 	GroupID          string                 `json:"group,omitempty"`
 	BecameOtherID    string                 `json:"becameOther"`
 	BecameGroupID    string                 `json:"becameGroup"`
+	// Aside is the category that it had before it was marked as money back.
+	Aside json.RawMessage `json:"aside,omitempty"`
+	// Links and DebtPayments are those it was part of until then, and Gained the ids of those it got.
+	Links        []domain.TxnLink         `json:"links,omitempty"`
+	DebtPayments []domain.DebtPaymentLink `json:"debtPayments,omitempty"`
+	Gained       []string                 `json:"gained,omitempty"`
 }
 
 func readHead(r kernel.Reader, id string) (head, bool, error) {

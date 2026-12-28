@@ -218,6 +218,7 @@
 		"documents.notice.notCompared": "Los saldos no se compararon: el extracto está en %s y la cuenta en %s.",
 		"documents.notice.passed": "Movimientos que se quedan, porque también están en otra importación: %d.",
 		"documents.notice.takenBack": "Movimientos quitados: %d.",
+		"documents.notice.unlinked": "Vínculos entre pagos que no pudieron volver, porque algo ha cambiado desde entonces: %d.",
 		"documents.problem.agreed": "No se envió nada. Mira lo que se enviaría y acéptalo.",
 		"documents.problem.amount": "Escribe un importe distinto de cero.",
 		"documents.problem.answer": "El servicio de IA no pudo leer este archivo. Una imagen más nítida puede ayudar.%.0[1]s",

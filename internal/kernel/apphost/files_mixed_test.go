@@ -50,8 +50,9 @@ type filesHome struct {
 	bank   []bankPayment
 	is     map[string]int    // transaction -> payment
 	base   map[string][]byte // what was typed in, as it has to be when no file is left
-	ever   map[int]bool      // payments of which a person deleted an entry, or left a line out
-	other  map[int]bool      // payments that a file booked as the other side of a transfer
+	links  map[string][]byte
+	ever   map[int]bool // payments of which a person deleted an entry, or left a line out
+	other  map[int]bool // payments that a file booked as the other side of a transfer
 	files  map[string]loadedFile
 	busy   bool // the same fare every day, so that no format may write another day
 	read   int
@@ -582,6 +583,7 @@ func (h *filesHome) typeIn() {
 		if other.ID != id && h.base[other.ID] != nil && other.Amount.IsNegative() && !other.IsTransfer() && !h.linked(other.ID) {
 			h.did("%s and %s are one order", id, other.ID)
 			h.must(h.host.Transactions.Group(h.ctx, "order-"+id, []transactions.Ref{h.ref(id), h.ref(other.ID)}))
+			h.keepLinks()
 			return
 		}
 	}
@@ -601,6 +603,19 @@ func (h *filesHome) keepTyped(id string) {
 		h.fail("%v", err)
 	}
 	h.base[id] = raw
+}
+
+func (h *filesHome) keepLinks() {
+	all, err := h.app.Store().ListTxnLinks()
+	if err != nil {
+		h.fail("%v", err)
+	}
+	if h.links == nil {
+		h.links = map[string][]byte{}
+	}
+	for _, l := range all {
+		h.links[l.ID], _ = json.Marshal(l)
+	}
 }
 
 // change moves an entry that a file has to any other day and gives it another name.
@@ -687,6 +702,22 @@ func (h *filesHome) onlyTyped() {
 		raw, _ := json.Marshal(t)
 		if !bytes.Equal(raw, h.base[id]) {
 			h.fail("no file is left, and there is\n%s\nwhere was\n%s", raw, h.base[id])
+		}
+	}
+	all, err := h.app.Store().ListTxnLinks()
+	if err != nil {
+		h.fail("%v", err)
+	}
+	got := map[string]bool{}
+	for _, l := range all {
+		raw, _ := json.Marshal(l)
+		if got[l.ID] = true; !bytes.Equal(raw, h.links[l.ID]) {
+			h.fail("no file is left, and the link is\n%s\nwhere was\n%s", raw, h.links[l.ID])
+		}
+	}
+	for id, was := range h.links {
+		if !got[id] {
+			h.fail("no file is left, and the link %s is gone", was)
 		}
 	}
 }

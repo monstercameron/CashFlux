@@ -43,17 +43,20 @@ func put(tx *kernel.Tx, before, after domain.Transaction) (wasDivided, error) {
 	return was, kernel.Put(tx, kernel.Transactions, after)
 }
 
-// undo gives a payment back what it was. What a person changed since stays.
-func (was wasDivided) undo(tx *kernel.Tx) error {
+// undo gives a payment back what it was. What a person changed since stays, and kept says so.
+func (was wasDivided) undo(tx *kernel.Tx) (kept bool, err error) {
 	t, ok, err := kernel.Get(tx, kernel.Transactions, was.ID)
-	if err != nil || !ok || dividedPrint(t) != was.Print {
-		return err
+	if err != nil || !ok {
+		return false, err
+	}
+	if dividedPrint(t) != was.Print {
+		return true, nil
 	}
 	t.CategoryID, t.Splits, t.Reviewed = was.CategoryID, was.Splits, was.Reviewed
 	if t.Payee == was.Named {
 		t.Payee = was.Payee
 	}
-	return kernel.Put(tx, kernel.Transactions, t)
+	return false, kernel.Put(tx, kernel.Transactions, t)
 }
 
 // bookPurchase divides the payment of a receipt or an order, or ties the payments of an order that
@@ -135,18 +138,23 @@ func waitAgain(tx *kernel.Tx, except string, gone map[string]bool) error {
 	return nil
 }
 
-// unbook takes back what a receipt or an order did to payments that were there.
-func (done *outcome) unbook(tx *kernel.Tx) error {
+// unbook takes back what a receipt or an order did to payments that were there, and returns how many
+// stay as somebody has left them since.
+func (done *outcome) unbook(tx *kernel.Tx) (kept int, err error) {
 	for _, was := range done.Divided {
-		if err := was.undo(tx); err != nil {
-			return err
+		stays, err := was.undo(tx)
+		if err != nil {
+			return 0, err
+		}
+		if stays {
+			kept++
 		}
 	}
 	if done.LinkID == "" {
-		return nil
+		return kept, nil
 	}
-	_, err := kernel.Delete(tx, kernel.TxnLinks, done.LinkID)
-	return err
+	_, err = kernel.Delete(tx, kernel.TxnLinks, done.LinkID)
+	return kept, err
 }
 
 func (s service) FileRest(ctx context.Context, importID, categoryID string) (kernel.Receipt, error) {

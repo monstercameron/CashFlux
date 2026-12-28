@@ -9,6 +9,7 @@ var documentsKernelKeys = Catalog{
 	"documents.notice.takenBack": "Transactions removed: %d.",
 	"documents.notice.kept":      "Changed transactions kept as you left them: %d.",
 	"documents.notice.passed":    "Transactions that stay, because another import has them too: %d.",
+	"documents.notice.unlinked":  "Links between payments that could not come back, because something else has changed since: %d.",
 	// The codes of the currency of the statement and of the account.
 	"documents.notice.notCompared": "The balances were not compared: the statement is in %s and the account in %s.",
 

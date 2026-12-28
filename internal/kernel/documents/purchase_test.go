@@ -433,3 +433,18 @@ func TestReceiptDiscountsCurrenciesAndForeignOrders(t *testing.T) {
 		}
 	})
 }
+
+// Somebody files a payment anew after a receipt divided it. Taking the receipt back leaves that, and says so.
+func TestTakingAReceiptBackSaysWhatStays(t *testing.T) {
+	h := newHome(t)
+	h.typed("payment", on(time.June, 16), "SQ *CORNER", -4_50)
+	h.receipt("till", till, File{})
+	h.decide("till", Decision{Kind: Same}, "1")
+	h.add("till")
+	h.change("payment", func(x *domain.Transaction) { x.SetCategory("home") })
+	r, err := h.s.TakeBack(t.Context(), "till", ChangedAsk)
+	h.ok(r, err)
+	if x := h.transaction("payment"); x.CategoryID != "home" || len(r.Notices) != 1 || r.Notices[0].Code != noticeKept || r.Notices[0].Args[0] != 1 {
+		t.Errorf("got %+v, %+v", x, r.Notices)
+	}
+}

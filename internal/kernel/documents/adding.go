@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -11,8 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // NoticeNotCompared says that the balances of a statement were not compared, because it is in another
@@ -26,6 +27,9 @@ const (
 	// NoticePassed says how many transactions stay because another import has the
 	// same lines. They belong to that one now.
 	NoticePassed = "documents.notice.passed"
+	// NoticeUnlinked says how many links between payments could not come back, because something else
+	// has changed them or taken their place since.
+	NoticeUnlinked = "documents.notice.unlinked"
 )
 
 func (s service) Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error) {
@@ -120,6 +124,13 @@ func (v *verdict) book(tx *kernel.Tx, done *outcome) error {
 			BillAccountID: t.BillAccountID, SubscriptionName: t.SubscriptionName,
 			OtherID: t.TransferAccountID, GroupID: t.TransferGroupID,
 			BecameOtherID: v.plan.AccountID, BecameGroupID: v.plan.TransferGroupID,
+		}
+		aside, _, err := kernel.Value(tx, kernel.Values, moneyback.Key(t.ID))
+		if err != nil {
+			return err
+		}
+		if aside != "" {
+			done.Joined.Aside = json.RawMessage(aside)
 		}
 		t.JoinTransfer(v.plan.AccountID, v.plan.TransferGroupID)
 		if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
@@ -237,15 +248,18 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err != nil {
 		return err
 	}
-	gone, stay := map[string]domain.Transaction{}, 0
+	gone, stay, kept := map[string]domain.Transaction{}, 0, 0
+	var parted []joined
 	for i := range in.lines {
 		done := in.lines[i].Done
 		if done == nil {
 			continue
 		}
-		if err := done.unbook(tx); err != nil {
+		n, err := done.unbook(tx)
+		if err != nil {
 			return err
 		}
+		kept += n
 		if done.State != StateNew || heirs[done.TransactionID] != nil {
 			continue
 		}
@@ -259,11 +273,17 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		if err := done.remove(tx, heirs, gone); err != nil {
 			return err
 		}
+		if done.Joined != nil && !done.Kept {
+			parted = append(parted, *done.Joined)
+		}
 	}
 	if err := in.inherit(tx, heirs, stay); err != nil {
 		return err
 	}
 	if err := in.settle(tx, gone); err != nil {
+		return err
+	}
+	if err := relink(tx, parted); err != nil {
 		return err
 	}
 	if err := forget(tx, in.ID); err != nil {
@@ -272,6 +292,9 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	in.Taken = tx.Now()
 	if len(gone) > 0 {
 		tx.Notify(NoticeTakenBack, len(gone))
+	}
+	if kept > 0 {
+		tx.Notify(noticeKept, kept)
 	}
 	return in.save(tx)
 }
@@ -351,41 +374,6 @@ func forgetGone(tx *kernel.Tx, except string, gone map[string]bool) error {
 		}
 	}
 	return nil
-}
-
-// unjoin gives a transaction back what it was before it became one side of a transfer. What a person
-// changed about it since stays.
-func unjoin(tx *kernel.Tx, was *joined) error {
-	if was == nil {
-		return nil
-	}
-	t, ok, err := kernel.Get(tx, kernel.Transactions, was.ID)
-	if err != nil || !ok || t.TransferAccountID != was.BecameOtherID || t.TransferGroupID != was.BecameGroupID {
-		return err
-	}
-	t.TransferAccountID, t.TransferGroupID = was.OtherID, was.GroupID
-	if !t.IsTransfer() {
-		if t.CategoryID == "" && !t.HasSplits() {
-			if len(was.Splits) > 0 {
-				t.SetSplits(slices.Clone(was.Splits))
-				if t, err = txnlinks.WithAmount(t, t.Amount); err != nil { // the amount may have changed since
-					return err
-				}
-			} else {
-				t.SetCategory(was.CategoryID)
-			}
-		}
-		if was.MoneyBack && t.Amount.IsPositive() && !t.IsBalanceCheckpoint() {
-			t.MoneyBack = true
-		}
-		if t.BillAccountID == "" {
-			t.BillAccountID = was.BillAccountID
-		}
-		if t.SubscriptionName == "" {
-			t.SubscriptionName = was.SubscriptionName
-		}
-	}
-	return kernel.Put(tx, kernel.Transactions, t)
 }
 
 // documents reports whether a receipt or an order only says what a payment was for.
