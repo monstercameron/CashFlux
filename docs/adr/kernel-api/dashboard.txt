@@ -1,6 +1,10 @@
 The exported API of internal/kernel/dashboard. Written by: go run ./tools/kernelgate -update
 
 const AsideShort
+const CashBelowKeep
+const CashLasts
+const CashNothingDue
+const CashRunsOut
 const ChangeAccount
 const ChangeCategory
 const ChangeIncome
@@ -228,8 +232,15 @@ Days[]CashDay
 // Moves are the payments in the order they are taken off.
 Moves[]CashMove
 // Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
+// LowerBefore means that a day of Past ended with less.
 LowCashDay
 Tightdues.Tightness
+LowerBeforebool
+// Says is the first thing to know about the line, and About the day that it is about.
+SaysCashSays
+AboutCashDay
+// OnlyLate is the payment that is late when there is exactly one, else nil.
+OnlyLate*CashMove
 // Keep is the cash that the household wants to have at all times, zero when it did not say or
 // when the page is about one member.
 Keepmoney.Money
@@ -247,7 +258,10 @@ Amountmoney.Money
 // Late is one that is missing. The minimum payment of a debt is not Late while it can still be
 // booked, or when a part of it came in.
 Latebool
+// ToDebt is as in Need.
+ToDebtbool
 }
+type CashSays string
 type Change struct {
 KindChangeKind
 // Amount is not negative. Up says whether the household has more for it, and is false for net
@@ -364,6 +378,9 @@ Countint
 Missedint
 // Household marks what is about the household's to-dos and not about money.
 Householdbool
+// ToDebt marks a bill that is no repeating payment but what a debt asks for: a transfer to the
+// account RecordID pays it.
+ToDebtbool
 }
 type NeedKind string
 type NeedLevel int

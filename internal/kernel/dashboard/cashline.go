@@ -58,7 +58,39 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 		}
 	}
 	out.Tight = dues.TightnessOf(out.Start.Amount.Amount, out.Low.Amount.Amount, out.Keep.Amount)
+	out.LowerBefore = firstBelow(out.Past, out.Low.Amount.Amount) >= 0
+	out.OnlyLate = onlyLate(out.Moves)
+	out.say()
 	return out, nil
+}
+
+// say picks what somebody has to know first: the day from which on money is missing, or what is left at the end.
+func (c *CashLine) say() {
+	switch {
+	case c.Tight == dues.RunsOut:
+		c.Says, c.About = CashRunsOut, c.Days[firstBelow(c.Days, 0)]
+	case c.Tight == dues.BelowKeep:
+		c.Says, c.About = CashBelowKeep, c.Days[firstBelow(c.Days, c.Keep.Amount)]
+	case len(c.Moves) == 0:
+		c.Says, c.About = CashNothingDue, c.Days[len(c.Days)-1]
+	default:
+		c.Says, c.About = CashLasts, c.Days[len(c.Days)-1]
+	}
+}
+
+// firstBelow returns where the first day is that ends with less than an amount, or -1.
+func firstBelow(days []CashDay, least int64) int {
+	return slices.IndexFunc(days, func(day CashDay) bool { return day.Amount.Amount < least })
+}
+
+// onlyLate returns the late payment when there is exactly one. Somebody can go straight to paying it.
+func onlyLate(moves []CashMove) *CashMove {
+	late := func(m CashMove) bool { return m.Late }
+	first := slices.IndexFunc(moves, late)
+	if first < 0 || slices.ContainsFunc(moves[first+1:], late) {
+		return nil
+	}
+	return &moves[first]
 }
 
 // cashAccounts returns every counting cash account in view, including overdrawn ones,
@@ -168,7 +200,8 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	if err != nil {
 		return balance, err
 	}
-	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Due: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0 && !bill.Waiting}
+	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Due: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0 && !bill.Waiting,
+		ToDebt: toDebt(bill.AccountID)}
 	if bill.DaysUntil < 0 {
 		move.Day = f.today
 	}

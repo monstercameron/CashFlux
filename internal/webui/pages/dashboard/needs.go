@@ -5,7 +5,6 @@ package dashboard
 import (
 	"context"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -57,10 +56,11 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 		return widgets.Action{ID: "done", Label: kit.Msg("web.dashboard.act.done"), OnClick: func() { p.completeTask(need.RecordID) }}
 	}
 	if need.Kind == dashboard.NeedBill || need.Kind == dashboard.NeedBillLate {
-		if !strings.HasPrefix(need.RecordID, "recurring:") {
-			return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: transferHref(s, need.RecordID, need.Amount)}
+		label := way.label
+		if need.ToDebt {
+			label = "web.dashboard.act.payDebt"
 		}
-		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: payBillHref(s, need.RecordID, need.Day)}
+		return widgets.Action{ID: "settle", Label: kit.Msg(label), Href: payHref(s, need.ToDebt, need.RecordID, need.Day, need.Amount)}
 	}
 	if need.Kind == dashboard.NeedOver && need.RecordID == budgets.EverydayID {
 		// No other budget has money for the everyday amount: it is looked at, or changed.
@@ -75,7 +75,11 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
 }
 
-func payBillHref(s sheet, id string, due time.Time) string {
+// payHref leads to where a bill is paid: a transfer to a debt, or the form for the payment of a day.
+func payHref(s sheet, toDebt bool, id string, due time.Time, amount money.Money) string {
+	if toDebt {
+		return transferHref(s, id, amount)
+	}
 	to := "/recurring?pay=" + url.QueryEscape(id)
 	if !due.IsZero() {
 		to += "&due=" + due.Format(isoDay)

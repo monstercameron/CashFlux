@@ -216,8 +216,15 @@ type CashLine struct {
 	// Moves are the payments in the order they are taken off.
 	Moves []CashMove
 	// Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
-	Low   CashDay
-	Tight dues.Tightness
+	// LowerBefore means that a day of Past ended with less.
+	Low         CashDay
+	Tight       dues.Tightness
+	LowerBefore bool
+	// Says is the first thing to know about the line, and About the day that it is about.
+	Says  CashSays
+	About CashDay
+	// OnlyLate is the payment that is late when there is exactly one, else nil.
+	OnlyLate *CashMove
 	// Keep is the cash that the household wants to have at all times, zero when it did not say or
 	// when the page is about one member.
 	Keep money.Money
@@ -225,6 +232,20 @@ type CashLine struct {
 	// taken off.
 	Missing []string
 }
+
+// CashSays is the first thing to know about a CashLine.
+type CashSays string
+
+const (
+	// CashRunsOut: About is the first day that ends below zero.
+	CashRunsOut CashSays = "runsOut"
+	// CashBelowKeep: About is the first day that ends with less than Keep, but not below zero.
+	CashBelowKeep CashSays = "belowKeep"
+	// CashNothingDue: no payment comes. About is the last day, as it is for CashLasts.
+	CashNothingDue CashSays = "nothingDue"
+	// CashLasts: every payment is covered.
+	CashLasts CashSays = "lasts"
+)
 
 // CashDay is the balance at the end of a day.
 type CashDay struct {
@@ -243,6 +264,8 @@ type CashMove struct {
 	// Late is one that is missing. The minimum payment of a debt is not Late while it can still be
 	// booked, or when a part of it came in.
 	Late bool
+	// ToDebt is as in Need.
+	ToDebt bool
 }
 
 // UnconfirmedRow is an account whose balance needs confirming.
@@ -327,6 +350,9 @@ type Need struct {
 	Missed int
 	// Household marks what is about the household's to-dos and not about money.
 	Household bool
+	// ToDebt marks a bill that is no repeating payment but what a debt asks for: a transfer to the
+	// account RecordID pays it.
+	ToDebt bool
 }
 
 // Setup is the progress through the getting-started steps.

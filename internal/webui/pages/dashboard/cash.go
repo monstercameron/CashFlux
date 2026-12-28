@@ -5,7 +5,6 @@ package dashboard
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -102,32 +101,22 @@ func (s sheet) paidOn(part string) time.Time {
 // people want to keep, or what the last bill leaves.
 func cashTitle(ctx context.Context, s sheet) string {
 	cash := s.Cash
-	if cash == nil || len(cash.Days) == 0 {
+	if cash == nil {
 		return ""
 	}
-	last := cash.Days[len(cash.Days)-1]
 	words := func(key string, day string, amount money.Money) string {
-		return i18n.T(ctx, key, i18n.Str("day", day), i18n.Str("amount", design.AmountText(amount)))
+		return i18n.T(ctx, "web.dashboard.cash."+key, i18n.Str("day", day), i18n.Str("amount", design.AmountText(amount)))
 	}
-	if day := firstBelow(cash.Days, money.Zero(cash.Keep.Currency)); day != nil {
-		return words("web.dashboard.cash.out", design.Day(ctx, day.Day, s.Today), day.Amount)
+	about := cash.About
+	switch cash.Says {
+	case dashboard.CashRunsOut:
+		return words("out", design.Day(ctx, about.Day, s.Today), about.Amount)
+	case dashboard.CashBelowKeep:
+		return words("low", design.Day(ctx, about.Day, s.Today), cash.Keep)
+	case dashboard.CashNothingDue:
+		return words("none", lastDay(ctx, about.Day, s.Today), about.Amount)
 	}
-	if day := firstBelow(cash.Days, cash.Keep); day != nil {
-		return words("web.dashboard.cash.low", design.Day(ctx, day.Day, s.Today), cash.Keep)
-	}
-	if len(cash.Moves) == 0 {
-		return words("web.dashboard.cash.none", lastDay(ctx, last.Day, s.Today), last.Amount)
-	}
-	return words("web.dashboard.cash.fine", lastDay(ctx, last.Day, s.Today), last.Amount)
-}
-
-// firstBelow returns the first day that ends with less than an amount, nil when none does.
-func firstBelow(days []dashboard.CashDay, least money.Money) *dashboard.CashDay {
-	i := slices.IndexFunc(days, func(day dashboard.CashDay) bool { order, err := day.Amount.Cmp(least); return err == nil && order < 0 })
-	if i < 0 {
-		return nil
-	}
-	return &days[i]
+	return words("fine", lastDay(ctx, about.Day, s.Today), about.Amount)
 }
 
 // cashMark is the lowest day from today on. A line without bills has none.
@@ -136,14 +125,14 @@ func cashMark(ctx context.Context, s sheet) *design.LineMark {
 		return nil
 	}
 	low, key := s.Cash.Low, "web.dashboard.cash.lowest"
-	if firstBelow(s.Cash.Past, low.Amount) != nil {
+	if s.Cash.LowerBefore {
 		key = "web.dashboard.cash.ahead" // The line shows a lower day that is over.
 	}
 	mark := &design.LineMark{Day: low.Day, Text: i18n.T(ctx, key, i18n.Str("amount", design.AmountText(low.Amount)))}
-	switch {
-	case low.Amount.IsNegative():
+	switch s.Cash.Says {
+	case dashboard.CashRunsOut:
 		mark.Tone = design.Bad
-	case firstBelow([]dashboard.CashDay{low}, s.Cash.Keep) != nil:
+	case dashboard.CashBelowKeep:
 		mark.Tone = design.Watch
 	}
 	return mark
@@ -210,27 +199,13 @@ func looseNote(ctx context.Context, s sheet) []design.Sentence {
 	return out
 }
 
+// lateBillHref leads to paying the only late bill, or to all of them.
 func lateBillHref(s sheet) string {
-	if s.Cash == nil {
+	if s.Cash == nil || s.Cash.OnlyLate == nil {
 		return s.address("/recurring", "")
 	}
-	var found *dashboard.CashMove
-	for i := range s.Cash.Moves {
-		if !s.Cash.Moves[i].Late {
-			continue
-		}
-		if found != nil {
-			return s.address("/recurring", "")
-		}
-		found = &s.Cash.Moves[i]
-	}
-	if found == nil || found.RecordID == "" {
-		return s.address("/recurring", "")
-	}
-	if strings.HasPrefix(found.RecordID, "recurring:") {
-		return payBillHref(s, found.RecordID, found.Due)
-	}
-	return transferHref(s, found.RecordID, found.Amount)
+	late := *s.Cash.OnlyLate
+	return payHref(s, late.ToDebt, late.RecordID, late.Due, late.Amount)
 }
 
 func sumRows(ctx context.Context, s sheet) []design.Row {
@@ -247,11 +222,7 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 		rows = append(rows, design.Row{ID: "overdrawn", Title: i18n.T(ctx, "web.dashboard.sum.overdrawn"), Total: less(m.Overdrawn), Href: s.address("/accounts", "")})
 	}
 	if m.LateCount > 0 {
-		href := s.address("/recurring", "")
-		if m.LateCount == 1 {
-			href = lateBillHref(s)
-		}
-		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: href})
+		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: lateBillHref(s)})
 	}
 	rows = append(rows, design.Row{ID: "bills", Title: plural(ctx, "web.dashboard.sum.bills", m.BillCount), Total: less(m.Bills), Href: s.address("/recurring", "")})
 	setAside, keep := "/goals?open=aside", "/recurring?open=keep"
