@@ -77,7 +77,6 @@ var starterNeeds = map[string]bool{
 	"transport": true,
 	"insurance": true,
 	"health":    true,
-	"debt":      true,
 }
 
 // picksOf returns the categories somebody picked, or what is wrong with them.
