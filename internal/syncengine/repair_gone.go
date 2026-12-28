@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	goalmath "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
@@ -26,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -251,6 +253,13 @@ func removedBetween(copies []store.Dataset, merged *store.Dataset) []store.Recor
 	here := idsOf(merged)
 	var out []store.RecordChange
 	for i := range copies {
+		for _, t := range copies[i].Transactions {
+			key := RecordKey{Table: transactionTable, ID: t.ID}
+			if !here[key] {
+				here[key] = true
+				out = append(out, store.RecordChange{Table: key.Table, ID: key.ID, Before: encoded(t)})
+			}
+		}
 		for key := range idsOf(&copies[i]) {
 			if here[key] {
 				continue
@@ -277,6 +286,10 @@ func recordOf(ds *store.Dataset, key RecordKey) json.RawMessage {
 	default:
 		return nil
 	}
+	return encoded(value)
+}
+
+func encoded(value any) json.RawMessage {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil
@@ -391,7 +404,18 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 		return nil, err
 	}
 	merges := mergesOf(ds)
-	repaired, changes, err := inKernel(*ds, func(tx *kernel.Tx) error {
+	payments, err := paymentsForGoals(ds, gone)
+	if err != nil {
+		return nil, err
+	}
+	before := *ds
+	before.Transactions = slices.Concat(ds.Transactions, payments)
+	repaired, changes, err := inKernel(before, func(tx *kernel.Tx) error {
+		for _, payment := range payments {
+			if _, err := kernel.Delete(tx, kernel.Transactions, payment.ID); err != nil {
+				return err
+			}
+		}
 		for _, step := range forgetting {
 			var here []goneRecord
 			for _, key := range sortedKeys(gone) {
@@ -412,6 +436,9 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 			}
 		}
 		return nil
+	})
+	changes = slices.DeleteFunc(changes, func(c store.RecordChange) bool {
+		return c.Table == transactionTable && slices.ContainsFunc(payments, func(t domain.Transaction) bool { return t.ID == c.ID })
 	})
 	if err != nil || len(changes) == 0 {
 		return nil, err
@@ -438,7 +465,43 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 	return addRepairEntries(ds, sortedChanges(changes), func(k RecordKey) time.Time { return since[k] })
 }
 
-// inKernel runs a plan of the kernel on a copy of ds and returns the copy with what changed.
+// paymentsForGoals returns the payments of gone as they were. The repair removes them once more, so that
+// goals.spend, the reaction of goals, sees it: a purchase gives its money back to the goal that paid it,
+// and one whose refund is gone takes it again. What nobody knows any more is told by the goal itself.
+func paymentsForGoals(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]domain.Transaction, error) {
+	if !slices.ContainsFunc(ds.Goals, goalmath.Follows) {
+		return nil, nil
+	}
+	var out []domain.Transaction
+	for _, key := range sortedKeys(gone) {
+		if key.Table != transactionTable {
+			continue
+		}
+		t := domain.Transaction{ID: key.ID}
+		if record := gone[key].record; record != nil {
+			if err := json.Unmarshal(record, &t); err != nil {
+				return nil, fmt.Errorf("syncengine: read payment %s that is gone: %w", key.ID, err)
+			}
+			out = append(out, t)
+			continue
+		}
+		for _, goal := range ds.Goals {
+			for _, move := range goal.Moves {
+				if move.TransactionID == key.ID {
+					t.Date, t.Payee = move.Day, move.Payee
+				}
+			}
+			if goalmath.Follows(goal) {
+				t.Amount = money.Zero(goal.TargetAmount.Currency)
+			}
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// inKernel runs a plan of the kernel on a copy of ds, with the reactions that make goals follow payments,
+// and returns the copy with what changed.
 func inKernel(ds store.Dataset, plan func(*kernel.Tx) error) (store.Dataset, []store.RecordChange, error) {
 	db, err := store.NewMemory()
 	if err != nil {
@@ -457,7 +520,7 @@ func inKernel(ds store.Dataset, plan func(*kernel.Tx) error) (store.Dataset, []s
 		}
 	}
 	host := upkeep{db: db, at: at}
-	k, err := kernel.New(kernel.Config{Storage: host, Clock: host, Identity: host})
+	k, err := kernel.New(kernel.Config{Storage: host, Clock: host, Identity: host, Reactions: goals.Reactions()})
 	if err != nil {
 		return ds, nil, err
 	}
@@ -484,7 +547,9 @@ type upkeep struct {
 	at time.Time
 }
 
-func (u upkeep) Now() time.Time      { return u.at }
+// Now is the latest change of the household, on every device the same, in the time zone that is furthest
+// behind. What goals wait for is so never taken before its day; what is late is taken when goals are read.
+func (u upkeep) Now() time.Time      { return u.at.Add(-12 * time.Hour) }
 func (u upkeep) Actor() kernel.Actor { return kernel.Actor{Role: domain.RoleOwner} }
 
 func (u upkeep) Version(context.Context) (kernel.Version, error) {

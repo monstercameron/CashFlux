@@ -193,6 +193,9 @@ func namings() []naming {
 		names(category, kernel.Budgets, "categoryId", namedBudget, func(v *domain.Budget, id string) { v.CategoryID = id }),
 		names(category, kernel.Budgets, "categoryIds", namedBudget, func(v *domain.Budget, id string) { v.CategoryIDs = []string{"c1", id} }),
 		names(category, kernel.Goals, "categoryId", namedGoal, func(v *domain.Goal, id string) { v.CategoryID = id }),
+		names(category, kernel.Goals, "spent.categoryId", namedGoal, func(v *domain.Goal, id string) {
+			v.Spent = []domain.GoalSpending{{TransactionID: "x00003", CategoryID: id, Amount: usd(0)}}
+		}),
 		names(category, kernel.Categories, "parentId", func(id string) domain.Category {
 			return domain.Category{ID: id, Name: "Category " + id, Kind: domain.KindExpense}
 		}, func(v *domain.Category, id string) { v.ParentID = id }),
@@ -290,6 +293,13 @@ func namings() []naming {
 			v.CurrentAmount = usd(700)
 			v.Contributions = []domain.GoalContribution{{Amount: usd(700), At: reviewDay(1), TxnID: id}}
 		}),
+		names(payment, kernel.Goals, "moves.txnId", namedGoal, func(v *domain.Goal, id string) {
+			v.Moves = []domain.GoalMove{{Kind: domain.GoalMoveSpent, Day: reviewDay(1), Amount: usd(300), TransactionID: id, Payee: "Shop"}}
+		}),
+		names(payment, kernel.Goals, "spent.txnId", namedGoal, func(v *domain.Goal, id string) {
+			v.CurrentAmount = usd(400)
+			v.Spent = []domain.GoalSpending{{TransactionID: id, Amount: usd(300)}}
+		}),
 		names(payment, kernel.DebtPayments, "transactionIds", func(id string) domain.DebtPaymentLink {
 			return domain.DebtPaymentLink{ID: id, DebtAccountID: "sav", Currency: "USD", PrincipalMinor: 100, CreatedAt: reviewDay(1)}
 		}, func(v *domain.DebtPaymentLink, id string) { v.TransactionIDs = []string{id} }),
@@ -312,9 +322,7 @@ var notTried = map[string]string{
 	"goals.contributions.id":                     "its own id",
 	"goals.moves.id":                             "its own id",
 	"goals.moves.accountId":                      "says where it came from",
-	"goals.moves.txnId":                          "says what it came from",
 	"goals.spent.accountId":                      "says where it came from",
-	"goals.spent.txnId":                          "goes with the payment, tested in the kernel",
 	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
 	"holdings.lots.id":                           "its own id",
 	"realizedsales.holdingId":                    "a holding that was sold is gone",
@@ -442,7 +450,7 @@ func removals() []removal {
 			_, err := h.Artifacts.Remove(ctx, []string{leavingID})
 			return err
 		}},
-		{name: "a payment", table: "transactions", keeps: []string{".contributions.txnId"}, remove: func(ctx context.Context, h *apphost.Host) error {
+		{name: "a payment", table: "transactions", keeps: []string{".moves.payee"}, remove: func(ctx context.Context, h *apphost.Host) error {
 			refs, err := h.Transactions.Refs(ctx, []string{leavingID})
 			if err == nil {
 				_, err = h.Transactions.Remove(ctx, refs)
