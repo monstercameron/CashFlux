@@ -64,6 +64,7 @@ func TestTiles(t *testing.T) {
 	}
 	leads(t, s, "Went out", "/transactions?flow=out&from=2026-03-01&to=2026-03-18")
 	leads(t, s, "Trader Joe’s", "/transactions?open=shop")
+	leads(t, s, "Reports", "/reports?month=2026-03")
 }
 
 func TestTilesToAdd(t *testing.T) {

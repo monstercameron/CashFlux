@@ -69,11 +69,11 @@ func boardLines(tiles []design.Placed) int {
 	return lines
 }
 
-// tiles is the board. It is drawn again for another member, because the links of its tiles carry
-// the member along. Near defers off-screen tile bodies until they approach the viewport while
+// tiles is the board. It is drawn again for another member and in another month, because the links of its
+// tiles carry both along. Near defers off-screen tile bodies until they approach the viewport while
 // keeping tile headings mounted and expanding on print, find-in-page, or fragment links.
 func (p *home) tiles(context.Context) h.Node {
-	return h.Key(design.Field(p.data, func(s sheet) string { return s.member }), func(ctx context.Context, _ string) h.Node {
+	return h.Key(design.Field(p.data, func(s sheet) string { return s.member + " " + s.Today.Format(isoMonth) }), func(ctx context.Context, _ string) h.Node {
 		return design.Board(ctx, design.BoardOpts{
 			Label: kit.Msg("web.dashboard.board"), Near: true, Tiles: p.placed, OnAdd: func() { p.open(openTiles) },
 			Tile: func(ctx context.Context, id string) design.Tile {

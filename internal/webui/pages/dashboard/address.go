@@ -29,6 +29,9 @@ const (
 	isoMonth = "2006-01"
 )
 
+// monthReport is the address of the report on this month. Without the month Reports shows the time that was used last.
+func (s sheet) monthReport() string { return "/reports?month=" + s.Today.Format(isoMonth) }
+
 // transactionsOf is the address of this month's transactions up to today, narrowed down by more.
 func (s sheet) transactionsOf(more url.Values) string {
 	query := url.Values{"from": {s.Today.Format(isoMonth) + "-01"}, "to": {s.Today.Format(isoDay)}}

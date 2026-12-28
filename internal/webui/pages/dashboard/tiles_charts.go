@@ -24,7 +24,7 @@ import (
 func (p *home) breakdownTile(ctx context.Context) design.Tile {
 	breakdown := figures(p, func(tiles dashboard.Tiles) *dashboard.Breakdown { return tiles.Breakdown })
 	return design.Tile{
-		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
+		Title: kit.Msg("web.dashboard.breakdown.title"), Link: p.leadsTo(ctx, "web.dashboard.reports", p.data.Peek().monthReport()),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Breakdown != nil && len(s.Tiles.Breakdown.Slices) == 0 }, text: func(s sheet) kit.Text {
 				if missing := s.Tiles.Breakdown.Total.Missing; len(missing) > 0 {

@@ -27,7 +27,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		Title: kit.Fn(design.Field(p.data, func(s sheet) string {
 			return i18n.T(ctx, "web.dashboard.month.title", i18n.Str("month", monthName(s.Today)))
 		})),
-		Link: p.leadsTo(ctx, "web.dashboard.reports", "/reports"),
+		Link: p.leadsTo(ctx, "web.dashboard.reports", p.data.Peek().monthReport()),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Month != nil && quiet(s.Tiles.Month.Flow) }, text: always("web.dashboard.month.none"),
 		}),
@@ -72,7 +72,7 @@ func sayMover(ctx context.Context, s sheet, m dashboard.Month) *design.Sentence 
 	}
 	category := design.Word("category", named(ctx, m.Mover))
 	if m.MoverID != "" {
-		category = design.Link("category", named(ctx, m.Mover), s.address("/reports?open=", m.MoverID))
+		category = design.Link("category", named(ctx, m.Mover), s.address(s.monthReport()+"&open=", m.MoverID))
 	}
 	says := design.Say(key, category,
 		design.Word("amount", design.AmountText(m.MoverChange)), design.Word("month", monthName(m.Before)))
