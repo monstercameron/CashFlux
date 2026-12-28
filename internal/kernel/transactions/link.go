@@ -45,7 +45,7 @@ func (b *books) linkBill(tx *kernel.Tx, t domain.Transaction, itemID string, due
 	if len(item.DueDates(due, due)) == 0 {
 		return fmt.Errorf("%w (due date of %q)", kernel.ErrNotFound, itemID)
 	}
-	if !t.IsExpense() || t.IsBalanceCheckpoint() {
+	if !t.IsExpense() || t.OnlyCorrects() {
 		return problem("transaction", ProblemLinkWay)
 	}
 	next := domain.BillLink(itemID, due, t.ID, tx.Now())
@@ -112,7 +112,7 @@ func (b *books) linkRefund(tx *kernel.Tx, t domain.Transaction, otherID string) 
 		purchase, refund = t, other
 	}
 	switch {
-	case !purchase.IsExpense() || !refund.IsIncome() || purchase.IsBalanceCheckpoint() || refund.IsBalanceCheckpoint():
+	case !purchase.IsExpense() || !refund.IsIncome() || purchase.OnlyCorrects() || refund.OnlyCorrects():
 		return problem("transaction", ProblemLinkWay)
 	case purchase.Amount.Currency != refund.Amount.Currency:
 		return problem("transaction", ProblemLinkCurrency)
@@ -145,7 +145,7 @@ func (b *books) linkDebt(tx *kernel.Tx, t domain.Transaction, accountID string) 
 	if err != nil {
 		return err
 	}
-	if !t.IsExpense() || t.IsBalanceCheckpoint() || !debt.IsLiability() || debt.ID == t.AccountID {
+	if !t.IsExpense() || t.OnlyCorrects() || !debt.IsLiability() || debt.ID == t.AccountID {
 		return problem("transaction", ProblemLinkWay)
 	}
 	t.BillAccountID = debt.ID
@@ -228,7 +228,7 @@ func (s service) Group(ctx context.Context, groupID string, transactions []Ref) 
 		slices.SortStableFunc(rows, func(x, y domain.Transaction) int { return newestFirst(y, x) })
 		group := domain.TxnLink{ID: groupID, Kind: domain.TxnLinkOrderGroup, CreatedAt: tx.Now()}
 		for _, t := range rows {
-			if t.IsTransfer() || t.IsBalanceCheckpoint() {
+			if t.IsTransfer() || t.OnlyCorrects() {
 				return problem("transactions", ProblemGroupTransfer)
 			}
 			if other, ok := txnlinks.GroupOf(t.ID, b.links); ok && other.ID != groupID {

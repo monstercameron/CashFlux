@@ -201,7 +201,7 @@ func (b *books) unambiguousCategory(name string, comesIn bool) string {
 	want, found := strings.ToLower(b.names.Resolve(name)), ""
 	conflict := false
 	_ = b.eachTxn(func(t *domain.Transaction) error {
-		if conflict || b.shopOf(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
+		if conflict || b.shopOf(t) != want || t.IsTransfer() || t.OnlyCorrects() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
 			return nil
 		}
 		cat := b.categoryInUse(t.CategoryID)
@@ -227,7 +227,7 @@ func (b *books) known(name, currency string) (Payee, bool) {
 	want := strings.ToLower(b.names.Resolve(name))
 	var last, paid domain.Transaction
 	_ = b.eachTxn(func(t *domain.Transaction) error {
-		if b.shopOf(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() {
+		if b.shopOf(t) != want || t.IsTransfer() || t.OnlyCorrects() {
 			return nil
 		}
 		if last.ID == "" || newestFirst(*t, last) < 0 {

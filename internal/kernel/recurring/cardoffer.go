@@ -165,7 +165,7 @@ func (b records) paymentsOf(itemID string) []domain.Transaction {
 func (b records) expensesByName(resolve func(string) string) map[string][]domain.Transaction {
 	out := map[string][]domain.Transaction{}
 	for _, t := range b.Transactions {
-		if !t.Amount.IsNegative() || t.IsTransfer() || t.IsBalanceCheckpoint() || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+		if !t.Amount.IsNegative() || t.IsTransfer() || t.OnlyCorrects() || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
 			continue
 		}
 		key := normalizedName(resolve, cmp.Or(t.Payee, t.Desc))

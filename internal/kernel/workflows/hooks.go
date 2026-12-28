@@ -94,7 +94,7 @@ func onAdded(e *engine, flows []workflow.Workflow) error {
 // added carries out the workflows that wait for a new transaction. Correcting a balance and moving
 // money between one's own accounts are no such occasion.
 func (e *engine) added(flows []workflow.Workflow, txn domain.Transaction) error {
-	if txn.IsBalanceCheckpoint() || txn.IsTransfer() {
+	if txn.OnlyCorrects() || txn.IsTransfer() {
 		return nil
 	}
 	return e.happen(flows, func(w workflow.Workflow) (occasion, error) {

@@ -115,8 +115,8 @@ func (f *Filer) Facts(t domain.Transaction) rules.Facts {
 }
 
 // Concerns reports whether the rules look at a transaction at all: not at money moved between the
-// household's own accounts, nor at a balance correction.
-func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.IsBalanceCheckpoint() }
+// household's own accounts, nor at a balance correction, which only a person can file.
+func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.CorrectsBalance() }
 
 // Decide says which rule decides what about a transaction, if the rules look at it at all. After
 // the rules come the categories: one with a name of four letters or more is chosen for what is

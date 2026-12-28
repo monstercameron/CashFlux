@@ -113,7 +113,7 @@ func (b Book) cameIn(from time.Time, names *payeealias.Resolver) []billmatch.Txn
 	var out []billmatch.Txn
 	for i := range b.Transactions {
 		t := &b.Transactions[i]
-		if !t.Amount.IsPositive() || t.IsTransfer() || t.IsMoneyBack() || t.IsBalanceCheckpoint() || t.Source == domain.TxnSourceRecurring {
+		if !t.Amount.IsPositive() || t.IsTransfer() || t.IsMoneyBack() || t.OnlyCorrects() || t.Source == domain.TxnSourceRecurring {
 			continue
 		}
 		if day := dateutil.CalendarDayUTC(t.Date); day.Before(from) || day.After(b.Today) {

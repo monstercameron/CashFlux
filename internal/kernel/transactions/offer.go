@@ -27,7 +27,7 @@ const (
 func (s service) LinkOffer(ctx context.Context, transactionID, search string) ([]LinkGroup, error) {
 	return query(ctx, s, func(b *books) ([]LinkGroup, error) {
 		t, err := b.one(transactionID)
-		if err != nil || t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
+		if err != nil || t.IsTransfer() || t.OnlyCorrects() || t.Amount.IsZero() {
 			return nil, err
 		}
 		o := offer{b: b, t: t, text: strings.ToLower(strings.TrimSpace(search)), amount: unsigned(sought(search))}
@@ -188,7 +188,7 @@ func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[st
 // canRefundWith reports whether money can have come back for a purchase using precomputed refund maps:
 // on the same day or later, in the same currency, and not more than is left of the purchase.
 func (b *books) canRefundWith(purchase, refund domain.Transaction, refundedByOrig map[string]int64, refundIDs map[string]bool) bool {
-	if !purchase.IsExpense() || !refund.IsIncome() || purchase.IsBalanceCheckpoint() || refund.IsBalanceCheckpoint() ||
+	if !purchase.IsExpense() || !refund.IsIncome() || purchase.OnlyCorrects() || refund.OnlyCorrects() ||
 		purchase.Amount.Currency != refund.Amount.Currency || refundIDs[refund.ID] ||
 		dateutil.CalendarDayUTC(refund.Date).Before(dateutil.CalendarDayUTC(purchase.Date)) {
 		return false

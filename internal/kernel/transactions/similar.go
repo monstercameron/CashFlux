@@ -57,7 +57,7 @@ func (b *books) buildShops() (shopLookup, error) {
 	byShop := map[shopFlow][]similarCandidate{}
 	if err := kernel.Each(b.r, kernel.Transactions, func(other domain.Transaction) error {
 		flow := flowOf(other)
-		if other.IsTransfer() || other.IsBalanceCheckpoint() || flow != In && flow != Out {
+		if other.IsTransfer() || other.OnlyCorrects() || flow != In && flow != Out {
 			return nil
 		}
 		shop := own.shop(other)
@@ -101,7 +101,7 @@ func (b *books) buildShops() (shopLookup, error) {
 // without any those that have its category and cost about the same.
 func (b *books) similar(t domain.Transaction) (*Similar, error) {
 	flow := flowOf(t)
-	if t.IsTransfer() || t.IsBalanceCheckpoint() || flow != In && flow != Out {
+	if t.IsTransfer() || t.OnlyCorrects() || flow != In && flow != Out {
 		return nil, nil
 	}
 	size, err := t.Amount.AbsChecked()
@@ -120,7 +120,7 @@ func (b *books) similar(t domain.Transaction) (*Similar, error) {
 	}
 	if !byShop && t.CategoryID != "" {
 		if err := b.eachTxn(func(other *domain.Transaction) error {
-			if other.ID == t.ID || other.Date.After(t.Date) || flowOf(*other) != flow || other.IsBalanceCheckpoint() ||
+			if other.ID == t.ID || other.Date.After(t.Date) || flowOf(*other) != flow || other.OnlyCorrects() ||
 				other.CategoryID != t.CategoryID || other.Amount.Currency != t.Amount.Currency || other.HasSplits() {
 				return nil
 			}

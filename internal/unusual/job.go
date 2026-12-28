@@ -191,6 +191,7 @@ func (j *Job) readTransaction() {
 		return
 	}
 	switch {
+	case txn.OnlyCorrects():
 	case txn.Amount.IsPositive() && !txn.IsTransfer() && j.isRecent(txn.Date):
 		j.readRefund(txn)
 	case txn.IsExpense() && (j.in.Now.IsZero() || !txn.Date.After(j.in.Now)) && !txn.ExcludeFromReports && len(txn.Splits) == 0:

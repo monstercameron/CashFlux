@@ -397,7 +397,7 @@ func (b *books) bookedBill(t domain.Transaction) (Belongs, bool, error) {
 // hasMatchingBill reports whether an existing recurring item matches t by payee, direction,
 // currency, and amount, respecting pairs the user explicitly unlinked.
 func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
-	if t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
+	if t.IsTransfer() || t.OnlyCorrects() || t.Amount.IsZero() {
 		return false, nil
 	}
 	items, err := kernel.List(b.r, kernel.Recurring)

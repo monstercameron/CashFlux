@@ -276,7 +276,7 @@ func latestTransaction(r kernel.Reader) (domain.Transaction, bool, error) {
 	var best domain.Transaction
 	found := false
 	for _, t := range all {
-		if t.IsTransfer() || t.IsBalanceCheckpoint() || found && !t.Date.After(best.Date) {
+		if t.IsTransfer() || t.OnlyCorrects() || found && !t.Date.After(best.Date) {
 			continue
 		}
 		best, found = t, true

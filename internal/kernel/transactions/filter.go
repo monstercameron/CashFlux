@@ -216,7 +216,7 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 		f.event != nil && !f.event[t.ID],
 		f.bill != nil && !f.bill[t.ID],
 		f.budget != nil && !f.budget.rows[t.ID],
-		f.categories != nil && (t.IsTransfer() || t.IsBalanceCheckpoint()),
+		f.categories != nil && (t.IsTransfer() || t.OnlyCorrects()),
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
 		return false, nil
 	}

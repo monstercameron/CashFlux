@@ -217,7 +217,7 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 	out.Case = OneAccount
 	in, gone := money.Zero(account.Currency), money.Zero(account.Currency)
 	for _, h := range hits {
-		if h.AccountID != account.ID || h.IsBalanceCheckpoint() || f.b.later(h.Transaction) {
+		if h.AccountID != account.ID || h.OnlyCorrects() || f.b.later(h.Transaction) {
 			continue
 		}
 		size, err := h.Amount.AbsChecked()

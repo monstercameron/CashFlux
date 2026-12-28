@@ -112,7 +112,7 @@ func Excess(balance, keep, reserved int64) (int64, error) {
 func RoundUps(transactions []domain.Transaction, accountID string, step int64, start, end time.Time) (int64, error) {
 	var total int64
 	for _, t := range transactions {
-		if t.AccountID != accountID || !t.IsExpense() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, start, end) {
+		if t.AccountID != accountID || !t.IsExpense() || t.OnlyCorrects() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		spent, err := money.Sub(0, t.Amount.Amount)

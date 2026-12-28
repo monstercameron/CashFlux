@@ -110,7 +110,7 @@ func (b *books) placeOf(event domain.Event, t domain.Transaction) (Place, bool) 
 	case b.left[event.ID][t.ID]:
 		return Left, event.Covers(t.Date)
 	}
-	return Proposed, !t.IsBalanceCheckpoint() && b.categories[t.CategoryID].Kind != domain.KindIncome && event.Covers(t.Date)
+	return Proposed, !t.OnlyCorrects() && b.categories[t.CategoryID].Kind != domain.KindIncome && event.Covers(t.Date)
 }
 
 // proposed counts the payments that wait for an answer.

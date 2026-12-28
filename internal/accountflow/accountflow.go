@@ -78,7 +78,7 @@ func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, 
 			// C693: an excluded row still moves the BALANCE (that is TXC-1's rule, and
 			// a provisional balance checkpoint depends on it) but it is not money in or
 			// money out. Counting it makes the card claim a deposit arrived.
-			if !t.IsBalanceCheckpoint() {
+			if !t.OnlyCorrects() {
 				left++
 			}
 		case amount > 0:

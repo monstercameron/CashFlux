@@ -133,7 +133,7 @@ func ceilDiv(a, b int64) int64 {
 func Accrue(txns []domain.Transaction, participating map[string]bool, links []domain.TxnLink, since, now time.Time) Accrual {
 	out := Accrual{}
 	for _, t := range txns {
-		if !t.IsExpense() || t.IsBalanceCheckpoint() {
+		if !t.IsExpense() || t.OnlyCorrects() {
 			continue
 		}
 		if len(participating) > 0 && !participating[t.AccountID] {

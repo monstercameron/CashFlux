@@ -1036,8 +1036,8 @@ func (t Transaction) DaysToClear() (int, bool) {
 // CountsInReports reports whether this transaction should feed budget spend,
 // income/expense totals, category spend, and reports. Excluded transactions
 // (TXC-1) still count toward account balances and net worth — the exclusion is
-// only for the analytical layer, never balance math.
-func (t Transaction) CountsInReports() bool { return !t.ExcludeFromReports }
+// only for the analytical layer, never balance math. So does the correction of a balance: see OnlyCorrects.
+func (t Transaction) CountsInReports() bool { return !t.ExcludeFromReports && !t.OnlyCorrects() }
 
 // BudgetGrid is how days fall into weeks and into two weeks: the first day of the week, and a day on which pay came in,
 // from which two weeks are counted, or zero for none.

@@ -39,3 +39,9 @@ const AdjustmentPrefix = "reconcile-adjust-"
 func (t Transaction) CorrectsBalance() bool {
 	return t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, AdjustmentPrefix)
 }
+
+// OnlyCorrects reports whether a transaction corrects a balance and is no spending and no income. The entry that makes
+// an account match its statement is that until somebody says what it was: with a category, or as money back.
+func (t Transaction) OnlyCorrects() bool {
+	return t.IsBalanceCheckpoint() || t.CorrectsBalance() && t.CategoryID == "" && !t.HasSplits() && !t.MoneyBack && !t.IsTransfer()
+}

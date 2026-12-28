@@ -226,7 +226,7 @@ func (c Counter) convert(m money.Money) (money.Money, error) {
 
 func (c Counter) kindOf(t domain.Transaction) Kind {
 	switch {
-	case !t.CountsInReports() || t.IsBalanceCheckpoint():
+	case !t.CountsInReports():
 		return Nothing
 	case t.IsTransfer():
 		return Moved

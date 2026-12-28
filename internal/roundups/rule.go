@@ -103,7 +103,7 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 	from := r.From(today)
 	for _, t := range transactions {
 		day := dateutil.CalendarDayUTC(t.Date)
-		if day.Before(from) || day.After(today) || !t.IsExpense() || t.IsBalanceCheckpoint() ||
+		if day.Before(from) || day.After(today) || !t.IsExpense() || t.OnlyCorrects() ||
 			!r.covers(t.AccountID) || (refunded != nil && refunded(t.ID)) {
 			continue
 		}

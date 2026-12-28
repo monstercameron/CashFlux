@@ -48,14 +48,14 @@ func ChargeOf(names ...string) Charge {
 // IsInterest reports whether an entry on an account is interest that its bank charged there, or gave back. category is
 // the name of its category. A payment is never interest, and neither is a balance that somebody confirmed.
 func IsInterest(t domain.Transaction, category string) bool {
-	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && ChargeOf(t.Payee, t.Desc, category) == Interest
+	return !t.IsTransfer() && !t.OnlyCorrects() && ChargeOf(t.Payee, t.Desc, category) == Interest
 }
 
 // PaidWithDebt reports whether an entry is a charge on a debt that the payments on the debt cover: all that is booked on a
 // loan, as interest, taxes and insurance, and the interest and fees of a card. Whatever counts such a payment must not count
 // the charge beside it. What was bought with a card is no charge.
 func PaidWithDebt(debt domain.Account, t domain.Transaction, category string) bool {
-	if t.AccountID != debt.ID || !debt.IsLiability() || t.IsTransfer() || t.IsBalanceCheckpoint() {
+	if t.AccountID != debt.ID || !debt.IsLiability() || t.IsTransfer() || t.OnlyCorrects() {
 		return false
 	}
 	return debt.IsInstallment() || ChargeOf(t.Payee, t.Desc, category) != NoCharge

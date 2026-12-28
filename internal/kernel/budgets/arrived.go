@@ -65,7 +65,7 @@ func (p picture) into(accountID string, arrived *arrivals) (money.Money, error) 
 	first, tomorrow, _ := p.month()
 	for i := range p.figures.Transactions {
 		t := &p.figures.Transactions[i]
-		if t.AccountID != accountID || !t.Amount.IsPositive() || t.IsBalanceCheckpoint() || t.IsMoneyBack() || !dateutil.InRange(t.Date, first, tomorrow) {
+		if t.AccountID != accountID || !t.Amount.IsPositive() || t.OnlyCorrects() || t.IsMoneyBack() || !dateutil.InRange(t.Date, first, tomorrow) {
 			continue
 		}
 		if err := arrived.add(accountID, t.Amount); err != nil {

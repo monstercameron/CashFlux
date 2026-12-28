@@ -393,7 +393,7 @@ func (v view) example(w workflow.Workflow) (*domain.Transaction, error) {
 	}
 	newest := make([]*domain.Transaction, 0, len(all))
 	for i := range all {
-		if !all[i].IsTransfer() && !all[i].IsBalanceCheckpoint() {
+		if !all[i].IsTransfer() && !all[i].OnlyCorrects() {
 			newest = append(newest, &all[i])
 		}
 	}

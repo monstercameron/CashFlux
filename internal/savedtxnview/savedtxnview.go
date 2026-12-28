@@ -197,7 +197,7 @@ func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts Summary
 
 	for _, t := range rows {
 		// Transfers and balance corrections are neither spending nor income (#556).
-		if t.IsTransfer() || t.IsBalanceCheckpoint() {
+		if t.IsTransfer() || t.OnlyCorrects() {
 			continue
 		}
 		var amount int64

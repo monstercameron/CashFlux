@@ -87,7 +87,7 @@ func TestTheLedgerCountsWhatEveryPageCounts(t *testing.T) {
 	if ledger[0].CountsInReports() || ledger[1].HasSplits() || !ledger[2].HasSplits() {
 		t.Errorf("got %+v", ledger)
 	}
-	if !rows[0].CountsInReports() || !rows[1].HasSplits() {
+	if rows[0].ExcludeFromReports || !rows[1].HasSplits() {
 		t.Error("the transactions themselves were changed")
 	}
 	if same := NewNettedLedger(rows[2:]); &same[0] != &rows[2] {

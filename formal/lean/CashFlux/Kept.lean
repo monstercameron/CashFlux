@@ -110,7 +110,7 @@ def resolveEntry (e : BookEntry) : Option (Place × Int) :=
 /-- A transfer between two places, possibly in different currencies. Each side carries its own
 absolute minor-unit amount (`t.Amount.AbsChecked()`), an optional conversion rate `num / den` to
 the base currency (`none` when the rate is missing), and whether that side is present and counts in
-reports (`t.CountsInReports() && !t.IsBalanceCheckpoint()`). -/
+reports (`t.CountsInReports()`). -/
 structure Transfer where
   fromPlace : Place
   toPlace : Place

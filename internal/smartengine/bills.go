@@ -351,7 +351,7 @@ func recentPayday(in Input) (int, bool) {
 	var last time.Time
 	day := 0
 	for _, t := range in.Transactions {
-		if !t.IsIncome() || t.IsMoneyBack() || t.Date.Before(cut) || t.Date.After(in.Now) {
+		if !t.IsIncome() || t.IsMoneyBack() || t.OnlyCorrects() || t.Date.Before(cut) || t.Date.After(in.Now) {
 			continue
 		}
 		if day == 0 || t.Date.After(last) {

@@ -501,7 +501,7 @@ func (b *Book) Scope(p Period) (Scope, error) {
 			if b.firstHalf(t, seen) {
 				out.Transfers++
 			}
-		case t.IsBalanceCheckpoint():
+		case t.OnlyCorrects():
 			if !entry.Own.IsZero() {
 				corrections = append(corrections, entry)
 			}

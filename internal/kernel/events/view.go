@@ -106,7 +106,7 @@ func tallyEvents(events []domain.Event, transactions []domain.Transaction, categ
 		if t.IsTransfer() {
 			continue
 		}
-		canPropose := !t.IsBalanceCheckpoint() && categories[t.CategoryID].Kind != domain.KindIncome
+		canPropose := !t.OnlyCorrects() && categories[t.CategoryID].Kind != domain.KindIncome
 		for j, ev := range events {
 			switch {
 			case taken[ev.ID][t.ID]:

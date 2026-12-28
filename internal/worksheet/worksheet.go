@@ -92,7 +92,7 @@ func buildLine(acc domain.Account, rows []domain.Transaction, start, end time.Ti
 		case !t.Date.Before(end):
 			// After the period: not this worksheet's business.
 			continue
-		case t.IsBalanceCheckpoint():
+		case t.OnlyCorrects():
 			l.Checkpoints += amt
 		case t.IsTransfer():
 			l.Transfers += amt

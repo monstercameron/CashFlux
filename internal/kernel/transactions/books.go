@@ -454,7 +454,7 @@ func (b *books) later(t domain.Transaction) bool {
 
 func flowOf(t domain.Transaction) Flow {
 	switch {
-	case t.IsBalanceCheckpoint():
+	case t.OnlyCorrects():
 		return Correction
 	case t.IsTransfer():
 		return Moved

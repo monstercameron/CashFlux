@@ -85,24 +85,17 @@ func netted[T ~[]domain.Transaction](all T, today time.Time, links []domain.TxnL
 	return settled(out, true)
 }
 
-// settled leaves out what counts as nothing. It copies the transactions when it has to change one of
+// settled takes the parts off a split that does not add up. It copies the transactions when it has to change one of
 // them and they are not a copy already.
 func settled(all []domain.Transaction, copied bool) NettedLedger {
 	for i := range all {
-		correction := all[i].IsBalanceCheckpoint() && all[i].CountsInReports()
-		loose := !all[i].SplitsReconcile()
-		if !correction && !loose {
+		if all[i].SplitsReconcile() {
 			continue
 		}
 		if !copied {
 			all, copied = slices.Clone(all), true
 		}
-		if correction {
-			all[i].ExcludeFromReports = true
-		}
-		if loose {
-			all[i].Splits = nil
-		}
+		all[i].Splits = nil
 	}
 	return NettedLedger(all)
 }
