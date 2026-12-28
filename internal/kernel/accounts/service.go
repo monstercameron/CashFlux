@@ -6,8 +6,10 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -121,6 +123,12 @@ func (s service) SetMemberDefault(ctx context.Context, memberID, accountID strin
 	return MemberDefault{Receipt: receipt, Member: name}, nil
 }
 
+// CanChooseDefault reports whether the person can make the account the one that new transactions start with, or end
+// that: an account that takes no transactions can still be the choice of an earlier day.
+func (d Details) CanChooseDefault() bool {
+	return d.Form.CanEdit && !d.Archived && (d.Kind != accountkind.Property || d.Mine || d.Everyones)
+}
+
 // requireDefault checks that new transactions can start on an account. No account is fine.
 func requireDefault(r kernel.Reader, accountID string) error {
 	if accountID == "" {
@@ -131,8 +139,11 @@ func requireDefault(r kernel.Reader, accountID string) error {
 		return err
 	}
 	var problems kernel.Problems
-	if account.Archived {
+	switch {
+	case account.Archived:
 		problems.Add("account", ProblemDefaultArchived, account.Name)
+	case !transfer.CanReceive(account):
+		problems.Add("account", ProblemNoCash, account.Name)
 	}
 	return problems.Err()
 }

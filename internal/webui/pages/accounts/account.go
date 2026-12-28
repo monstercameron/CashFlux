@@ -33,7 +33,7 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
 	out := buttons{
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
-		own: d.Form.CanEdit && !d.Archived, checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
+		own: d.CanChooseDefault(), checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
 	shown := 0
 	for _, c := range d.Concerns {

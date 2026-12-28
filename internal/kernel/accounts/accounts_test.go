@@ -315,6 +315,10 @@ func TestDefaults(t *testing.T) {
 	_, err = api.SetMemberDefault(t.Context(), "ana", "old")
 	wantProblems(t, err, accounts.ProblemDefaultArchived)
 
+	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
+	_, err = api.SetHouseholdDefault(t.Context(), "house") // nothing is ever paid from a house
+	wantProblems(t, err, accounts.ProblemNoCash)
+
 	// Archiving keeps the choice for when the account comes back.
 	if _, err := api.SetArchived(t.Context(), "spare", true); err != nil {
 		t.Fatal(err)

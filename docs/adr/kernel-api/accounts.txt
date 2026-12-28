@@ -93,6 +93,7 @@ const WillRunShort
 const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
+func (d Details) CanChooseDefault() bool
 func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
 func (k ConcernKind) NeedsMoney() bool
 func Forget(tx *kernel.Tx, accountID string) error
