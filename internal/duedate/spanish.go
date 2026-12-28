@@ -206,19 +206,25 @@ func (p *parser) spanishNext(i int) (time.Time, int) {
 	return time.Time{}, 0
 }
 
-// after is the day n units of time from today.
-func (p *parser) after(n int, unit domain.RecurringCadence) (time.Time, bool) {
+// after is the day n units of time from today. A number that leads beyond the years of a household is a
+// slip of the hand, and its words stay in the title.
+func (p *parser) after(n int, unit domain.RecurringCadence) (day time.Time, ok bool) {
+	if n > 100_000 {
+		return time.Time{}, false
+	}
 	switch unit {
 	case domain.CadenceDaily:
-		return p.now.AddDate(0, 0, n), true
+		day = p.now.AddDate(0, 0, n)
 	case domain.CadenceWeekly:
-		return p.now.AddDate(0, 0, 7*n), true
+		day = p.now.AddDate(0, 0, 7*n)
 	case domain.CadenceMonthly:
-		return dateutil.AddMonthsClamped(p.now, n), true
+		day = dateutil.AddMonthsClamped(p.now, n)
 	case domain.CadenceYearly:
-		return dateutil.AddMonthsClamped(p.now, 12*n), true
+		day = dateutil.AddMonthsClamped(p.now, 12*n)
+	default:
+		return time.Time{}, false
 	}
-	return time.Time{}, false
+	return day, !dateutil.Mistyped(day)
 }
 
 // spanishWeekday reads "viernes" and "este viernes" as the English rule reads "friday". "Los viernes" is a

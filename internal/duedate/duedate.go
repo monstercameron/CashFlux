@@ -303,7 +303,7 @@ func (p *parser) tryISO() (time.Time, bool) {
 			continue
 		}
 		t, err := time.ParseInLocation("2006-01-02", p.low[i], p.now.Location())
-		if err != nil {
+		if err != nil || dateutil.Mistyped(t) {
 			continue
 		}
 		p.take(i, i+1)
@@ -342,7 +342,7 @@ func (p *parser) trySlash() (time.Time, bool) {
 		year := p.now.Year()
 		if len(parts) == 3 {
 			y, err := strconv.Atoi(parts[2])
-			if err != nil {
+			if err != nil || y < 0 {
 				continue
 			}
 			if y < 100 {
@@ -416,10 +416,10 @@ func (p *parser) monthDayYear(next int, m time.Month, day string) (time.Time, in
 	return t, next, ok
 }
 
-// date is a day that exists: 30 February does not become 2 March.
+// date is a day that exists: 30 February does not become 2 March. The words of a mistyped year stay in the title.
 func (p *parser) date(year int, m time.Month, day int) (time.Time, bool) {
 	t := time.Date(year, m, day, 0, 0, 0, 0, p.now.Location())
-	return t, t.Day() == day
+	return t, t.Day() == day && !dateutil.Mistyped(t)
 }
 
 // monthDay finds the next time a month has a day, today included: "jan 5" said in December
@@ -480,19 +480,9 @@ func (p *parser) tryInN() (time.Time, bool) {
 		if !ok {
 			continue
 		}
-		switch p.word(i + 2) {
-		case "day", "days":
+		if day, ok := p.after(n, unitCadences[p.word(i+2)]); ok {
 			p.take(i, i+3)
-			return p.now.AddDate(0, 0, n), true
-		case "week", "weeks":
-			p.take(i, i+3)
-			return p.now.AddDate(0, 0, 7*n), true
-		case "month", "months":
-			p.take(i, i+3)
-			return dateutil.AddMonthsClamped(p.now, n), true
-		case "year", "years":
-			p.take(i, i+3)
-			return dateutil.AddMonthsClamped(p.now, 12*n), true
+			return day, true
 		}
 	}
 	return time.Time{}, false

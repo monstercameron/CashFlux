@@ -6,26 +6,18 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
 
 // ProblemDay means that a day is outside the years that a household has to do with. Its values are the first
 // and the last of them.
 const ProblemDay = "kernel.problem.day"
 
-// firstYear and lastYear are far enough for the oldest person's birthday and for the last payment of any loan.
-// Beyond them stands a mistyped year, from which a bill would have thousands of due dates to look through.
-const firstYear, lastYear = 1900, 2200
-
-// mistyped reports whether a day is outside those years. A zero day is none and is not mistyped.
-func mistyped(day time.Time) bool {
-	year := day.Year()
-	return !day.IsZero() && (year < firstYear || year > lastYear)
-}
-
 // CheckDay records a problem with a day whose year must be mistyped. A zero day is none and passes.
 func (p *Problems) CheckDay(field string, day time.Time) {
-	if mistyped(day) {
-		p.Add(field, ProblemDay, firstYear, lastYear)
+	if dateutil.Mistyped(day) {
+		p.Add(field, ProblemDay, dateutil.FirstYear, dateutil.LastYear)
 	}
 }
 
@@ -79,7 +71,7 @@ func mistypedDays(value reflect.Value, found []time.Time) []time.Time {
 		}
 	case reflect.Struct:
 		if value.Type() == reflect.TypeFor[time.Time]() {
-			if day := value.Interface().(time.Time); mistyped(day) {
+			if day := value.Interface().(time.Time); dateutil.Mistyped(day) {
 				found = append(found, day)
 			}
 			return found

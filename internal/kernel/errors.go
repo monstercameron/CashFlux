@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
 
 // The kinds of failure a caller can act on. Test for them with errors.Is.
@@ -85,7 +87,7 @@ func encode(table, id string, value any) (json.RawMessage, error) {
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 		failed, ok := cause.(*json.MarshalerError)
 		if ok && (failed.Type == reflect.TypeFor[time.Time]() || failed.Type == reflect.TypeFor[*time.Time]()) {
-			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay, Args: []any{firstYear, lastYear}}}}
+			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay, Args: []any{dateutil.FirstYear, dateutil.LastYear}}}}
 		}
 	}
 	if err != nil {
