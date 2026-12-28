@@ -41,6 +41,45 @@ func TestRoomForMessages(t *testing.T) {
 	}
 }
 
+// When a message goes, Save of an open form stays where it is until somebody types or scrolls: on a phone it
+// dropped by 116 px. The page below has its room back at once.
+func TestTheButtonsOfAFormStayWhenAMessageGoes(t *testing.T) {
+	m := &Toaster{height: rx.New(0.0), kept: rx.New(0.0)}
+	is := func(height float64, open *h.ElRef) { m.height.Set(height); m.keepRoom(height, open) }
+	room := func(when string, want float64) {
+		t.Helper()
+		if got := m.kept.Peek(); got != want {
+			t.Errorf("%s: a form keeps %v px, want %v", when, got, want)
+		}
+	}
+	form := &h.ElRef{}
+	is(84, form)
+	room("with a message", 84)
+	is(0, form)
+	room("when it has gone", 84)
+	is(60, form)
+	room("with a smaller one", 84)
+	is(112, form)
+	room("with a larger one", 112)
+	is(0, form)
+	m.giveRoomBack(h.Event{})
+	room("when somebody types", 0)
+	is(84, nil)
+	is(0, nil)
+	room("without a form", 0)
+	is(84, form)
+	is(0, form)
+	m.leaveRoom(h.Event{})
+	room("when the form has closed", 0)
+
+	if got := surfaceRoom(0); got != "" {
+		t.Errorf("without a message a form says %q", got)
+	}
+	if got := surfaceRoom(83.5); !strings.Contains(got, `[aria-modal="true"]`) || !strings.Contains(got, "83.5px") || strings.Contains(got, ":root") {
+		t.Errorf("the room of a form: %q", got)
+	}
+}
+
 func TestMessageRulesKeepButtonsClear(t *testing.T) {
 	rendered := strings.ReplaceAll(css.RenderGlobalCSS(messageRules()), " ", "")
 	for _, want := range []string{

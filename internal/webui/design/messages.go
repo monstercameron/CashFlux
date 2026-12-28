@@ -32,6 +32,10 @@ type Toaster struct {
 	region *h.ElRef
 	// height is how high the messages are, in pixels.
 	height *rx.Signal[float64]
+	// kept is the height that an open drawer or question keeps free, see keepRoom.
+	kept *rx.Signal[float64]
+	// keptFor is what keeps more than the messages take, or nil.
+	keptFor *h.ElRef
 	// flow puts the messages below the page when they would cover more than half the room between the
 	// header and the bottom edge of the window.
 	flow *rx.Signal[bool]
@@ -82,7 +86,7 @@ type messageClock struct {
 
 func newToaster(ctx context.Context) *Toaster {
 	m := &Toaster{
-		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(false),
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), kept: rx.New(0.0), flow: rx.New(false),
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
 	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
@@ -97,6 +101,9 @@ func newToaster(ctx context.Context) *Toaster {
 			h.BindAttr("data-flow", said(m.flow.Get)),
 			h.OnDocument("keydown", m.tab, h.Capture()),
 			h.OnDocument("focusin", m.noteFocus, h.Capture()),
+			h.OnDocument("focusin", m.leaveRoom, h.Capture()),
+			h.OnDocument("input", m.giveRoomBack, h.Capture()),
+			h.OnDocument("scroll", m.giveRoomBack, h.Capture()),
 			h.OnDocument("click", m.pressed, h.Capture()),
 			h.OnDocument("pointermove", m.notePointer, h.Capture()),
 			h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
@@ -404,6 +411,7 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		height := size(t).Height
 		m.height.Set(height)
+		m.keepRoom(height, topSurface(el))
 		bottom := 0.0
 		if b := el.Closest("body").Find("[data-bottom-bar]"); b.IsConnected() {
 			bottom = b.BoundingRect().Height
@@ -417,6 +425,42 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 		}
 		m.restoreFocus()
 	})
+}
+
+// keepRoom gives what is open more room when the messages grow. When they shrink or go it keeps what it
+// has: its buttons stand on that room, and would drop from under a finger that is on its way to Save.
+func (m *Toaster) keepRoom(height float64, open *h.ElRef) {
+	keeps := open != nil && height < m.kept.Peek()
+	m.mu.Lock()
+	if m.keptFor = nil; keeps {
+		m.keptFor = open
+	}
+	m.mu.Unlock()
+	if !keeps {
+		m.kept.Set(height)
+	}
+}
+
+// giveRoomBack takes away the room that no message needs any more, once somebody types or scrolls: nobody is
+// about to press a button then. A press or a focus is no such moment, it may be the one on Save.
+func (m *Toaster) giveRoomBack(h.Event) {
+	m.mu.Lock()
+	kept := m.keptFor != nil
+	m.keptFor = nil
+	m.mu.Unlock()
+	if kept {
+		m.kept.Set(m.height.Peek())
+	}
+}
+
+// leaveRoom takes it away as well when what kept it has closed.
+func (m *Toaster) leaveRoom(e h.Event) {
+	m.mu.Lock()
+	gone := m.keptFor != nil && !m.keptFor.IsConnected()
+	m.mu.Unlock()
+	if gone {
+		m.giveRoomBack(e)
+	}
 }
 
 // flowsBelow reports whether floating messages would cover more than half the room between the header
@@ -575,7 +619,7 @@ func (m *Toaster) focusedToastID() string {
 
 // topSurface is what is open on top, or nil. What lies below it is inert.
 func topSurface(from *h.ElRef) *h.ElRef {
-	open := from.Closest("body").FindAll(openSurface)
+	open := from.Closest("body").FindAll(`[aria-modal="true"][role="dialog"], [aria-modal="true"][role="alertdialog"]`) // openSurface, in words that tests know too
 	for _, el := range slices.Backward(open) {
 		if !el.Closest("[inert]").IsConnected() {
 			return el

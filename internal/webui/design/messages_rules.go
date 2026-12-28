@@ -20,7 +20,8 @@ func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
 		h.Style(h.Text(func(t *rx.Track) string {
-			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t), r.bottom.Get(t))
+			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t), r.bottom.Get(t)) +
+				surfaceRoom(r.Toasts.kept.Get(t))
 		})),
 		r.Toasts.Node(ctx))
 }
@@ -31,6 +32,20 @@ func messageRoom(message, dock, bar float64) string {
 	return chromeVars(message, dock, bar, 0, 0)
 }
 
+// aroundMessage is what a message leaves free below and above it.
+const aroundMessage = "max(var(--fw-space-md), var(--cf-safe-bottom, env(safe-area-inset-bottom))) + var(--fw-space-sm)"
+
+// surfaceRoom is the room for messages of an open drawer or question, which can stay when they have gone.
+func surfaceRoom(kept float64) string {
+	if kept <= 0 {
+		return ""
+	}
+	px := strconv.FormatFloat(kept, 'f', 1, 64) + "px"
+	return css.RenderGlobalCSS([]css.GlobalRule{
+		css.Global(css.LayerBase, ":is("+openSurface+", [data-top]:has(> "+openSurface+"))", css.Decls("--message-room: calc("+px+" + "+aroundMessage+")")),
+	})
+}
+
 func chromeVars(message, dock, bar, barEnd, bottom float64) string {
 	var rules []css.GlobalRule
 	say := func(name string, height float64, around string) {
@@ -39,7 +54,7 @@ func chromeVars(message, dock, bar, barEnd, bottom float64) string {
 			rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls(name+": calc("+px+" + "+around+")")))
 		}
 	}
-	say("--message-room", message, "max(var(--fw-space-md), var(--cf-safe-bottom, env(safe-area-inset-bottom))) + var(--fw-space-sm)")
+	say("--message-room", message, aroundMessage)
 	say("--dock-room", dock, "2 * var(--fw-space-sm) + var(--fw-space-xs)")
 	say("--bar-height", bar, "var(--fw-border-width)")
 	if barEnd > 0 {
