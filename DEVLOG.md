@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: One rule for everything that is open
+Every drawer had its own way of taking an answer once, so it could go on showing an old figure. One rule replaced them: `Data.Follow` keeps the answer current, `design.Anew` draws the drawer again, and `Editor` holds what was typed. A sweep opens 224 addresses, changes the books elsewhere and compares each with one opened anew. Drawing a form again took away a protection, though: the kernel had refused an old stamp, and a form that follows the books has the new one. So the form itself asks before it saves over somebody.
+
 ## 2026-12-28: Two devices, judged by booking again
 Whether the app's own booking gives way to a person's payment is no longer decided by comparing amounts and days: the bill is booked again with and without what the other side entered. That covers loans, files and part payments with one rule. Random households with three devices, in every order of syncing, found two faults that no written case had. One fault is still open and was kept back on purpose: a weekly transfer that three devices made can get the day of a later run.
 
