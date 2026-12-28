@@ -228,6 +228,6 @@ var settingsViews = []string{"currencies", "calendar", "fields", "appearance", "
 
 // alsoCalled are the pages people look for with other words. The message "web.find.words.<id>" has them.
 var alsoCalled = []string{
-	"accounts", "transactions", "recurring", "todo", "household", "debt", "planning", "events", "reports", "networth", "investments", "health",
-	"plan", "assistant", "rules", "documents", "artifacts", "studio", "activity", "notifications", "plans",
+	"accounts", "transactions", "recurring", "todo", "household", "budgets", "goals", "allocate", "debt", "planning", "events", "reports", "networth", "investments", "health",
+	"plan", "assistant", "rules", "documents", "artifacts", "studio", "activity", "notifications", "duplicates", "plans",
 }
