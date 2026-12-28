@@ -34,3 +34,10 @@ func TestTheNameOfAMonthDoesNotWidenItsDay(t *testing.T) {
 		t.Errorf("the name of a month stands out on one side: %s", got)
 	}
 }
+
+// A value that does not fit beside its name goes to the end of the next line, below the other values.
+func TestTheValueOfAShareStaysAtTheEnd(t *testing.T) {
+	if got := styled(t, shareValue.Sheet()); !strings.Contains(got, "margin-inline-start:auto") {
+		t.Errorf("a value on a line of its own stands at the start: %s", got)
+	}
+}

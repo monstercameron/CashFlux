@@ -143,7 +143,9 @@ var (
 		return css.Style(append(shareInks(), css.Decls("flex: none; width: 0.75em; height: 0.75em; background: var(--fill)"))...)
 	}}
 	shareName  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere")) }}
-	shareValue = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("font-variant-numeric: tabular-nums lining-nums")) }}
+	shareValue = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin-inline-start: auto; font-variant-numeric: tabular-nums lining-nums"))
+	}}
 )
 
 // shareLook is how a part is coloured, on the bar and in the list.
