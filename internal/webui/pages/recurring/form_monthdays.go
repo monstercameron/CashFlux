@@ -12,7 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 )
 
 // monthDayNames are the names of the two fields. The kernel reports a problem with the days by the first.
@@ -27,13 +27,13 @@ func monthDay(m *validate.TypedForm[draft], which int, today time.Time) widgets.
 		Hidden: func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Cadence != twiceAMonth },
 	}
 	if which == 1 {
-		from, until = 2, domain.LastDayOfMonth
+		from, until = 2, recurring.LastDayOfMonth
 		field.Label, field.Help = kit.Msg("web.recurring.form.day.second"), kit.Msg("web.recurring.form.day.help")
 	}
 	var days []kit.Option
 	for day := from; day <= until; day++ {
 		label := kit.Lit(strconv.Itoa(day))
-		if day == domain.LastDayOfMonth {
+		if day == recurring.LastDayOfMonth {
 			label = kit.Msg("web.recurring.form.day.last")
 		}
 		days = append(days, kit.Option{Value: strconv.Itoa(day), Label: label})
@@ -48,7 +48,7 @@ func monthDay(m *validate.TypedForm[draft], which int, today time.Time) widgets.
 // chooseDay sets one of the two days. Two equal ones stay as they are for the kernel to refuse.
 func (d *draft) chooseDay(which, day int, today time.Time) {
 	d.MonthDays[which], d.DaysChosen = day, true
-	if days, ok := domain.MonthDaysOf(d.MonthDays[0], d.MonthDays[1]); ok && !days.Have(d.NextDue) {
+	if days, ok := recurring.MonthDaysOf(d.MonthDays[0], d.MonthDays[1]); ok && !days.Have(d.NextDue) {
 		d.NextDue = days.OnOrAfter(today)
 	}
 }
@@ -58,6 +58,6 @@ func (d *draft) followNext() {
 	if d.Cadence != twiceAMonth || d.NextDue.IsZero() || d.DaysChosen {
 		return
 	}
-	days := domain.MonthDaysAround(d.NextDue.Day())
+	days := recurring.MonthDaysAround(d.NextDue.Day())
 	d.MonthDays[0], d.MonthDays[1] = days.Days()
 }

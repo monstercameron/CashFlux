@@ -17,6 +17,7 @@ const DebtPayment
 const Entered
 const EveryFourWeeks
 const Income
+const LastDayOfMonth
 const Likely
 const NoBudget
 const Nothing
@@ -78,6 +79,8 @@ func BookDue(tx *kernel.Tx) (int, error)
 func Forget(tx *kernel.Tx, gone map[string]string) error
 func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error
 func Invariants() []kernel.Hook
+func MonthDaysAround(day int) MonthDays
+func MonthDaysOf(one, other int) (MonthDays, bool)
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
@@ -411,6 +414,7 @@ Day, Newtime.Time
 Gainmoney.Money
 }
 type Match = billmatches.Match
+type MonthDays = domain.MonthDays
 type Movable struct{ Due, From, To time.Time }
 type Moved struct {
 Daytime.Time

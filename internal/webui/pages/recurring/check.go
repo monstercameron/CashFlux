@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -237,7 +236,7 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", dayName))
 	case f.Rhythm == twiceAMonth:
 		first, second := f.MonthDays.Days()
-		if key = "web.recurring.seen.twoDays"; second == domain.LastDayOfMonth {
+		if key = "web.recurring.seen.twoDays"; second == recurring.LastDayOfMonth {
 			key = "web.recurring.seen.dayAndLast"
 		}
 		args = append(args, i18n.Int("first", first), i18n.Int("second", second))

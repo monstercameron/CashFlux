@@ -18,7 +18,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -62,7 +61,7 @@ type draft struct {
 }
 
 func drafted(in recurring.Draft) draft {
-	out := draft{Draft: in, Way: goesOut, Code: in.Amount.Currency, How: howOf(in.PostsItself, in.PaidByBiller), DaysChosen: in.MonthDays != domain.MonthDays{}}
+	out := draft{Draft: in, Way: goesOut, Code: in.Amount.Currency, How: howOf(in.PostsItself, in.PaidByBiller), DaysChosen: in.MonthDays != recurring.MonthDays{}}
 	if in.Amount.IsPositive() {
 		out.Way = comesIn
 	}
