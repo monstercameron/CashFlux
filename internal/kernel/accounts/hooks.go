@@ -21,6 +21,7 @@ func Invariants() []kernel.Hook {
 		{Name: "accounts.keepMeaning", Tables: []string{
 			kernel.Accounts.Table(), kernel.Transactions.Table(), kernel.Holdings.Table(), kernel.RealizedSales.Table(),
 			kernel.Recurring.Table(), kernel.Goals.Table(), kernel.Earmarks.Table(), kernel.DebtPayments.Table(), kernel.SweepRules.Table(),
+			kernel.Workflows.Table(), kernel.Rules.Table(), kernel.Values.Table(), kernel.SettingValues.Table(),
 		}, Run: keepMeaning},
 		kernel.KeepOnUndo("accounts.handles", []string{kernel.Accounts.Table()}, handles),
 	}

@@ -4,8 +4,11 @@ package accountedit
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 // SignChanged reports whether next would read the amounts already booked on the account the other
@@ -36,6 +39,17 @@ type Holders struct {
 	Earmarks     []domain.Earmark
 	DebtPayments []domain.DebtPaymentLink
 	Sweeps       []domain.SweepRule
+	Workflows    []workflow.Workflow
+	Rules        []rules.Rule
+	Templates    []domain.TxnTemplate
+	RoundUps     []MonthlyRoundUp
+}
+
+// MonthlyRoundUp is the workflow that rounds purchases up once a month. It is kept with the preferences.
+type MonthlyRoundUp struct {
+	// AccountID is where the purchases are, and StepMinor what they are rounded up to in its currency.
+	AccountID string
+	StepMinor int64
 }
 
 // Booked reports whether a transaction is booked on the account.
@@ -48,7 +62,9 @@ func (h Holders) HasSales(accountID string) bool {
 	return slices.ContainsFunc(h.Sales, func(v domain.RealizedSale) bool { return v.AccountID == accountID })
 }
 
-// Hold reports whether any record would mean something else if the account changed its currency.
+// Hold reports whether any record would mean something else if the account changed its currency: a plain number
+// that is read in it, an amount that was given for it, or a limit for its entries. It is the only list of them. What
+// names an account and does not hold it is in the test of the kernel's accounts, with the reason.
 func (h Holders) Hold(accountID string) bool {
 	return h.Booked(accountID) ||
 		slices.ContainsFunc(h.Holdings, func(v domain.Holding) bool { return v.AccountID == accountID }) ||
@@ -61,5 +77,26 @@ func (h Holders) Hold(accountID string) bool {
 		}) ||
 		slices.ContainsFunc(h.Goals, func(g domain.Goal) bool {
 			return slices.ContainsFunc(g.Allocations, func(v domain.GoalAllocation) bool { return v.AccountID == accountID })
-		})
+		}) ||
+		slices.ContainsFunc(h.Workflows, func(w workflow.Workflow) bool { return movesFrom(w, accountID) }) ||
+		slices.ContainsFunc(h.Rules, func(r rules.Rule) bool { return limits(r, accountID) }) ||
+		slices.ContainsFunc(h.Templates, func(v domain.TxnTemplate) bool { return v.AccountID == accountID && v.AmountMinor != 0 }) ||
+		slices.ContainsFunc(h.RoundUps, func(v MonthlyRoundUp) bool { return v.AccountID == accountID && v.StepMinor != 0 })
+}
+
+// movesFrom reports whether a workflow moves a set amount out of an account, on or off. It is a number in the currency
+// of that account. Where it goes, it is converted.
+func movesFrom(w workflow.Workflow, accountID string) bool {
+	return slices.ContainsFunc(w.Actions, func(a workflow.Action) bool {
+		return a.TransferFromAccountID == accountID && (a.TransferAmount != 0 || a.Step != 0)
+	})
+}
+
+// limits reports whether a rule is about amounts of just this account. In another currency it would never fit again.
+func limits(r rules.Rule, accountID string) bool {
+	return slices.ContainsFunc(r.Conditions, func(c rules.RuleCondition) bool {
+		return c.Field == rules.ConditionFieldAccount && c.Op == rules.ConditionOpIs && strings.TrimSpace(c.Value) == accountID
+	}) && slices.ContainsFunc(r.Conditions, func(c rules.RuleCondition) bool {
+		return c.Field == rules.ConditionFieldAmount || c.Field == rules.ConditionFieldLegacySignedAmount
+	})
 }

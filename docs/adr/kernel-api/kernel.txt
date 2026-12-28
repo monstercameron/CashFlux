@@ -94,6 +94,7 @@ func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func Names(r Reader, space Keyspace) ([]string, error)
 func NamesRecords(table, name string) bool
+func Naming(table string) []string
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)

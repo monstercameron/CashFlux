@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -14,9 +15,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
 // Draft is a new account as filled in on a form.
@@ -221,8 +225,29 @@ func holders(r kernel.Reader, today time.Time) (accountedit.Holders, error) {
 		load(r, kernel.Earmarks, &h.Earmarks),
 		load(r, kernel.DebtPayments, &h.DebtPayments),
 		load(r, kernel.SweepRules, &h.Sweeps),
+		load(r, kernel.Workflows, &h.Workflows),
+		load(r, kernel.Rules, &h.Rules),
 	)
-	return h, err
+	if err != nil {
+		return h, err
+	}
+	raw, _, err := kernel.Value(r, kernel.Values, txntemplate.Key)
+	if err != nil {
+		return h, err
+	}
+	saved, err := txntemplate.Unmarshal(raw)
+	if err != nil {
+		return h, err
+	}
+	h.Templates = saved.Items
+	if raw, _, err = kernel.Value(r, kernel.SettingValues, kernelread.PreferencesKey); err != nil || raw == "" {
+		return h, err
+	}
+	var monthly prefs.Prefs
+	if json.Unmarshal([]byte(raw), &monthly) == nil { // the pages that need them say when nobody can read them
+		h.RoundUps = []accountedit.MonthlyRoundUp{{AccountID: monthly.RoundUpFromAccountID, StepMinor: monthly.RoundUpGranularityMinor}}
+	}
+	return h, nil
 }
 
 // load reads a whole collection into a list.

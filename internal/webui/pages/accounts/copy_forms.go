@@ -24,7 +24,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.closes":        "Statement day",
 		"web.accounts.form.lender":        "Lender",
 		"web.accounts.form.currency":      "Currency",
-		"web.accounts.form.currencyFixed": "Amounts are recorded in this currency, so it stays.",
+		"web.accounts.form.currencyFixed": "Something counts in this currency, such as an entry, a bill, a rule or a workflow, so it stays.",
 		"web.accounts.form.share":         "Share of {member} (%)",
 		"web.accounts.form.start":         "Starting balance",
 		"web.accounts.form.startHelp":     "The balance before the first transaction here.",

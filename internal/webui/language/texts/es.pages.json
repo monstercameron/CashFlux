@@ -190,7 +190,7 @@
 		"web.accounts.form.bankHelp": "Elige uno o escribe un nombre nuevo.",
 		"web.accounts.form.closes": "Día del extracto",
 		"web.accounts.form.currency": "Moneda",
-		"web.accounts.form.currencyFixed": "Hay importes anotados en esta moneda, por eso no cambia.",
+		"web.accounts.form.currencyFixed": "Algo cuenta en esta moneda, como un movimiento, una factura, una regla o una automatización, por eso no cambia.",
 		"web.accounts.form.debt": "Este dinero lo debo",
 		"web.accounts.form.due": "Día de pago",
 		"web.accounts.form.every": "Días entre una comprobación del saldo y otra",

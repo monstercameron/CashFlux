@@ -11,7 +11,7 @@
 		"accounts.problem.automaticAccount": "La transferencia mensual no se hizo, porque una de sus cuentas no se puede usar. Elige otra en Automatizaciones.",
 		"accounts.problem.automaticRate": "La transferencia mensual no se hizo, porque no hay tipo de cambio de %s a %s.",
 		"accounts.problem.balanceUnknown": "El saldo de %s no se puede calcular, así que no se propone nada.",
-		"accounts.problem.currencyFixed": "La moneda ya no puede cambiar, porque hay importes anotados en ella.",
+		"accounts.problem.currencyFixed": "La moneda no puede cambiar, porque algo cuenta en ella, como un movimiento, una factura, una regla o una automatización. Quítalo primero.",
 		"accounts.problem.custom": "Revisa el valor de %s.",
 		"accounts.problem.rateKind": "Elige si el tipo anterior era erróneo o si el tipo cambió.",
 		"accounts.problem.debtChecked": "Esto cambiaría un saldo que ya se comprobó. Elige el saldo que muestra la cuenta ahora.",

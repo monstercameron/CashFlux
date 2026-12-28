@@ -20,7 +20,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",
 	"accounts.problem.custom":           "Check the value of %s.",
 	"accounts.problem.rateKind":         "Choose whether the old rate was wrong or the rate changed.",
-	"accounts.problem.currencyFixed":    "The currency cannot change any more, because there are amounts recorded in it.",
+	"accounts.problem.currencyFixed":    "The currency cannot change, because something counts in it, such as an entry, a bill, a rule or a workflow. Remove that first.",
 	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe.",
 	"accounts.rule.currency":            "Amounts are recorded in “%s” that would be in another currency.",
 	"accounts.rule.kind":                "“%s” has transactions, so it cannot change between something you own and something you owe.",

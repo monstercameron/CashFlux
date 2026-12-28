@@ -137,6 +137,24 @@ var links = []link{
 	}),
 }
 
+// Naming lists what can name a record of a table: the tables of records that point to one, and the named values, each as
+// its table and its name. An area that has to know every one of them compares its own list with this one in a test.
+func Naming(table string) []string {
+	var out []string
+	for _, l := range links {
+		if l.to == table {
+			out = append(out, l.from)
+		}
+	}
+	for _, n := range namedValues {
+		if n.rest == table || n.has(table) {
+			out = append(out, n.space.table+"/"+n.name)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // owner returns the member an id belongs to, and nobody for what is shared by the household.
 func owner(id string) []string {
 	if id == domain.GroupOwnerID {

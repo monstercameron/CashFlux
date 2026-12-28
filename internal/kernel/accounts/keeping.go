@@ -8,6 +8,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
 // What an Undo would change about an account whose records do not let it, each with the account's name.
@@ -117,7 +119,19 @@ func only(h accountedit.Holders, keep func(kernel.RecordRef) bool) accountedit.H
 		Earmarks:     those(kernel.Earmarks, h.Earmarks, keep),
 		DebtPayments: those(kernel.DebtPayments, h.DebtPayments, keep),
 		Sweeps:       those(kernel.SweepRules, h.Sweeps, keep),
+		Workflows:    those(kernel.Workflows, h.Workflows, keep),
+		Rules:        those(kernel.Rules, h.Rules, keep),
+		Templates:    inValue(kernel.Values, txntemplate.Key, h.Templates, keep),
+		RoundUps:     inValue(kernel.SettingValues, kernelread.PreferencesKey, h.RoundUps, keep),
 	}
+}
+
+// inValue is those for what is kept together in one named value.
+func inValue[T any](space kernel.Keyspace, name string, all []T, keep func(kernel.RecordRef) bool) []T {
+	if !keep(kernel.RecordRef{Table: space.Table(), ID: name}) {
+		return nil
+	}
+	return all
 }
 
 func those[T any](from kernel.Collection[T], all []T, keep func(kernel.RecordRef) bool) []T {

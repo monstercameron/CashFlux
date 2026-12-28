@@ -37,6 +37,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/logging"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/revalue"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/services"
@@ -46,6 +47,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/txnmove"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -902,7 +904,7 @@ var ErrAccountSignLocked = errors.New("appstate: an account with transactions ca
 // accountHolders reads the records that carry money in the currency of an account without naming it.
 func (a *App) accountHolders() (accountedit.Holders, error) {
 	var out accountedit.Holders
-	var errs [8]error
+	var errs [12]error
 	out.Transactions, errs[0] = a.store.ListTransactions()
 	out.Holdings, errs[1] = a.store.ListHoldings()
 	out.Sales, errs[2] = a.store.ListRealizedSales()
@@ -911,6 +913,19 @@ func (a *App) accountHolders() (accountedit.Holders, error) {
 	out.Earmarks, errs[5] = a.store.ListEarmarks()
 	out.DebtPayments, errs[6] = a.store.ListDebtPaymentLinks()
 	out.Sweeps, errs[7] = a.store.ListSweepRules()
+	out.Workflows, errs[8] = a.store.ListWorkflows()
+	out.Rules, errs[9] = a.store.ListRules()
+	saved, _, err := a.store.GetKV(txntemplate.Key)
+	if errs[10] = err; err == nil {
+		var templates txntemplate.Store
+		templates, errs[10] = txntemplate.Unmarshal(saved)
+		out.Templates = templates.Items
+	}
+	raw, _, err := a.store.GetSettingKV(prefs.StorageKey)
+	var monthly prefs.Prefs
+	if errs[11] = err; err == nil && json.Unmarshal([]byte(raw), &monthly) == nil {
+		out.RoundUps = []accountedit.MonthlyRoundUp{{AccountID: monthly.RoundUpFromAccountID, StepMinor: monthly.RoundUpGranularityMinor}}
+	}
 	if err := errors.Join(errs[:]...); err != nil {
 		return accountedit.Holders{}, fmt.Errorf("appstate: read what an account is used for: %w", err)
 	}
