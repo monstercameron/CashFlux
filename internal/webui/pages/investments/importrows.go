@@ -57,6 +57,9 @@ func is(ctx context.Context, a investments.Amounts) []design.Fact {
 	if a.Cost != nil {
 		facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.cost", i18n.Str("amount", exact(*a.Cost)))})
 	}
+	if a.Class != investments.Unsorted {
+		facts = append(facts, design.Fact{Text: i18n.T(ctx, classKey(a.Class))})
+	}
 	return facts
 }
 
@@ -91,6 +94,11 @@ func (a *importing) changes(ctx context.Context, r investments.ImportRow) design
 	}
 	becomes(priceOf(r.Before), priceOf(r.After))
 	becomes(costOf(r.Before), costOf(r.After))
+	becomes(i18n.T(ctx, classKey(r.Before.Class)), i18n.T(ctx, classKey(r.After.Class)))
+	text := func(s string) string { return cmp.Or(s, unknown) }
+	for _, told := range [][2]string{{r.Before.Name, r.After.Name}, {r.Before.Ticker, r.After.Ticker}, {r.Before.Industry, r.After.Industry}, {r.Before.Region, r.After.Region}} {
+		becomes(text(told[0]), text(told[1]))
+	}
 	if r.Fewer != 0 {
 		out.Note, out.NoteTone = i18n.T(ctx, "web.investments.check.fewer", i18n.Str("shares", howMany(ctx, r.Fewer, investments.NoUnit))), design.Watch
 	}

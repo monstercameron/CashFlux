@@ -208,3 +208,36 @@ func FuzzReadList(f *testing.F) {
 		}
 	})
 }
+
+// Fidelity's list has a last column "Type" with "Cash" or "Margin": the part of the account that a holding is
+// held in. With other words in it, such as "Stock", the column has kinds, and "Cash" is one of them.
+func TestTypeOfTheAccountIsNoKind(t *testing.T) {
+	const head = "Symbol,Description,Quantity,Last Price,Cost Basis Total,Type\n"
+	for name, tc := range map[string]struct {
+		table string
+		kinds []string
+	}{
+		"Fidelity":          {head + "VTI,TOTAL MARKET,10,300.00,2500.00,Cash\nBND,TOTAL BOND,5,70.00,360.00,Margin\nSPAXX,GOVERNMENT MONEY,20,1.00,20.00,\n", []string{"", "", ""}},
+		"kinds":             {head + "VTI,TOTAL MARKET,10,300.00,2500.00,Stock\nUSD,DOLLARS,5,1.00,5.00,Cash\n", []string{"Stock", "Cash"}},
+		"a column by name":  {"Symbol,Quantity,Asset Class\nUSD,5,Cash\n", []string{"Cash"}},
+		"both, one of each": {"Symbol,Quantity,Asset Class,Type\nVTI,5,Equity,Margin\n", []string{"Equity"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			list, err := ReadList(tc.table, "USD", nil, nil, nil)
+			if err != nil || list.Unsure {
+				t.Fatalf("%v, unsure %v about %v", err, list.Unsure, list.Doubt)
+			}
+			var kinds []string
+			for _, row := range list.Rows {
+				kinds = append(kinds, row.Kind)
+			}
+			if !slices.Equal(kinds, tc.kinds) {
+				t.Errorf("kinds %q, want %q", kinds, tc.kinds)
+			}
+		})
+	}
+	chosen, err := ReadList(head+"USD,DOLLARS,5,1.00,5.00,Cash\n", "USD", nil, map[int]Column{5: KindColumn}, nil)
+	if err != nil || chosen.Rows[0].Kind != "Cash" {
+		t.Errorf("a person said that it is the kind: %+v, %v", chosen.Rows, err)
+	}
+}

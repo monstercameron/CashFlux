@@ -566,6 +566,53 @@ func TestImport(t *testing.T) {
 	}
 }
 
+// A list only changes what it says, and all of that is in the preview: also the kind of a holding. "Cash" in the
+// column "Type" of Fidelity is the part of the account and no kind.
+func TestImportShowsWhatChanges(t *testing.T) {
+	const head = "Symbol,Description,Quantity,Last Price,Cost Basis Total,"
+	for name, tc := range map[string]struct {
+		table  string
+		class  investments.Class
+		change bool
+	}{
+		"the part of the account": {head + "Type\nKEEP,Fund keep,3,4.00,9.00,Cash\n", investments.Stocks, false},
+		"another kind":            {head + "Asset Class,Sector,Region\nKEEP,Fund keep,3,4.00,9.00,Bonds,Energy,Europe\n", investments.Bonds, true},
+		"another name":            {head + "Type\nKEEP,Fund of the broker,3,4.00,9.00,Margin\n", investments.Stocks, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := traded(t)
+			keep := holding("keep", "broker", 3, 900, 400)
+			keep.Ticker, keep.AssetClass, keep.PriceAsOf = "KEEP", "stocks", on(2026, 3, 17)
+			kerneltest.Seed(t, f, kernel.Holdings, keep)
+			file := investments.Import{ID: "i", AccountID: "broker", Day: on(2026, 3, 17), Table: tc.table}
+			got, err := api.PreviewImport(t.Context(), file)
+			if err != nil || got.Unsure || len(got.Changed) != map[bool]int{true: 1}[tc.change] || len(got.Changed)+len(got.Same) != 1 {
+				t.Fatalf("%+v, %v", got, err)
+			}
+			before, file := f.Store.Dump(), investments.Import{ID: "i", AccountID: "broker", Day: file.Day, Table: tc.table, Stamp: got.Stamp}
+			receipt, err := api.Import(t.Context(), file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := open(t, api, "keep")
+			if h.Details.Class != tc.class {
+				t.Errorf("it is in %q, want %q", h.Details.Class, tc.class)
+			}
+			if !tc.change {
+				if receipt.Changed() {
+					t.Error("it changed something")
+				}
+				return
+			}
+			was, is := *got.Changed[0].Before, *got.Changed[0].After
+			if was.Class != investments.Stocks || is.Class != h.Details.Class || is.Name != h.Name || is.Industry != h.Details.Industry || is.Region != h.Details.Region || reflect.DeepEqual(was, is) {
+				t.Errorf("the preview says %+v becomes %+v, and it is %+v", was, is, h.Details)
+			}
+			undo(t, f, receipt, before)
+		})
+	}
+}
+
 func TestImportAsks(t *testing.T) {
 	_, api := traded(t)
 	file := investments.Import{ID: "i", AccountID: "broker", Day: today, Table: "Symbol,Shares,Cost\nABC,2,10\n"}

@@ -305,11 +305,16 @@ type ImportRow struct {
 	Split bool
 }
 
-// Amounts are what a table can say about a holding. Price and Cost are nil when they are not known.
+// Amounts are what a table can say about a holding. Price and Cost are nil when they are not known, and what
+// nobody has said about the rest is empty. Whatever an import changes differs between Before and After, so
+// that the page can show it.
 type Amounts struct {
-	Shares Decimal
-	Price  *Price
-	Cost   *money.Money
+	Shares           Decimal
+	Price            *Price
+	Cost             *money.Money
+	Name, Ticker     string
+	Class            Class
+	Industry, Region string
 }
 
 // SkipReason says why a line is left out.

@@ -165,7 +165,8 @@ func amountsOf(h domain.Holding, account domain.Account, units currency.Units) (
 	if err != nil {
 		return nil, err
 	}
-	out := &Amounts{Shares: Decimal(read.Position.Shares), Price: priceOf(read.Position)}
+	out := &Amounts{Shares: Decimal(read.Position.Shares), Price: priceOf(read.Position),
+		Name: h.Name, Ticker: h.Ticker, Class: read.class(), Industry: h.Sector, Region: h.Region}
 	if read.Cost != nil {
 		out.Cost = amountOf(*read.Cost, read.Position.Currency)
 	}

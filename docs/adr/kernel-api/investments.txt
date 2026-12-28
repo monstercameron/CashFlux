@@ -199,6 +199,9 @@ type Amounts struct {
 SharesDecimal
 Price*Price
 Cost*money.Money
+Name, Tickerstring
+ClassClass
+Industry, Regionstring
 }
 type Answer = mainmoney.Answer
 type Behind struct {
