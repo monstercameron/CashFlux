@@ -410,6 +410,7 @@ func firstPlace(lines, other []string) string {
 // without are the commands that this test leaves out, with the reason.
 var without = map[string]string{
 	"Settings.NameAssumed": "writes the currency into older records and is no setting, see TestNamingAssumedAmounts",
+	"Settings.Renew":       "has a damaged list before it, which Activity does not bring back; for the Undo right after see TestStartingAfreshIsTakenBack",
 }
 
 // Whoever adds a setting, a part of the look, or something that the browser keeps, has to say here how it

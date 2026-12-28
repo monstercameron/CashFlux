@@ -5,6 +5,7 @@
 package webui
 
 import (
+	"context"
 	"maps"
 	"os"
 	"regexp"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // notLoaded are the words of a page, or of a part of one, that did not open.
@@ -88,4 +91,24 @@ func TestABrokenSavedValueIsNamedUntilSomebodyStartsAfresh(t *testing.T) {
 	if strings.Contains(home.said(), named) {
 		t.Error("the page that was open still says so")
 	}
+}
+
+// The Undo right after brings the damaged list back, and with it the message.
+func TestStartingAfreshIsTakenBack(t *testing.T) {
+	ds := livedBooks()
+	ds.KV = map[string]string{"cashflux:occurrences:paid": "{"}
+	c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
+	screen := c.open(t, "/settings?view=data&open=check", "en")
+	was := screen.seen()
+	receipt := done(t, func(ctx context.Context) (kernel.Receipt, error) {
+		return c.host.Settings.Renew(ctx, "cashflux:occurrences:paid")
+	})
+	is := screen.seen()
+	if is == was {
+		t.Fatal("nobody sees that the list was started afresh")
+	}
+	undone := must[kernel.Receipt](t)(c.host.Kernel.Undo(t.Context(), receipt))
+	differ(t, "undone right after", was, screen.seen())
+	must[kernel.Receipt](t)(c.host.Kernel.Undo(t.Context(), undone))
+	differ(t, "put back right after", is, screen.seen())
 }
