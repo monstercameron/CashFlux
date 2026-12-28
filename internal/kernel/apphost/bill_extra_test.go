@@ -90,3 +90,32 @@ func TestASmallExtraBillOfACardCountsOnce(t *testing.T) {
 		})
 	}
 }
+
+// The app books a bill of $400.00 on the 5th of each month. $400.00 that somebody sends before are something else, for Bills and
+// for the budget, on the days before the app books it and after them.
+func TestABillThatTheAppIsGoingToBookIsNotPaidYet(t *testing.T) {
+	c := extraBill(t, func(bill *domain.Recurring) {
+		bill.Amount, bill.NextDue, bill.Autopost = dollars(-400_00), onDay(2026, 1, 5), true
+	})
+	counts := func(when string, want ...goneDue) {
+		t.Helper()
+		if got := c.periods("b", onDay(2026, 1, 1)); !slices.Equal(got, want) {
+			t.Errorf("%s the months count %v, want %v", when, got, want)
+		}
+	}
+	books := func(day time.Time) {
+		t.Helper()
+		_, err := c.on(day).h.Recurring.PostDue(t.Context())
+		c.must(err)
+	}
+	c.pays(1, 3, 400_00)
+	counts("before the app books January,", goneDue{0, 400_00})
+	books(onDay(2026, 1, 5))
+	counts("once it is booked,", goneDue{400_00, 0})
+	c.pays(1, 30, 400_00)
+	counts("with one more payment,", goneDue{400_00, 0})
+	c.on(onDay(2026, 2, 2))
+	counts("before the app books February,", goneDue{400_00, 0}, goneDue{0, 400_00})
+	books(onDay(2026, 2, 5))
+	counts("once that is booked,", goneDue{400_00, 0}, goneDue{400_00, 0})
+}

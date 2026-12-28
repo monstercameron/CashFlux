@@ -288,16 +288,20 @@ func (p *Payments) payRest(m paidMonth, ahead []piece, list map[string]*inflow) 
 	return over, nil
 }
 
-// payMonth gives the due dates of a month what the payments gave them. When the bills that stand for the payment of the card
+// payMonth gives the due dates of a month what the payments gave them, and first the one that the app booked for them: one by hand
+// before it was something else (allocate), and stays that once the app has booked. When the bills that stand for the payment of the card
 // begin later, what was paid for it was for them.
 func (h Household) payMonth(p *Payments, m month, got monthShare, paying []domain.Recurring, list map[string]*inflow) (out paidMonth, err error) {
 	standing, extra := beforeListed(m, paying)
 	for k, asks := range m.asks {
-		var pieces []piece
+		var booked, pieces []piece
 		for _, x := range got.part(k).pieces {
-			if asks.passedOver(x.day) {
+			switch name, isBooked := p.names[x.id]; {
+			case isBooked && name.bill == asks.bill && name.named.Equal(asks.named):
+				booked = append(booked, x)
+			case asks.itself || asks.passedOver(x.day): // the app is still going to book it, or nobody pays it
 				out.over = append(out.over, x)
-			} else {
+			default:
 				pieces = append(pieces, x)
 			}
 		}
@@ -314,15 +318,17 @@ func (h Household) payMonth(p *Payments, m month, got monthShare, paying []domai
 			}
 		default:
 			bill := cardBill{item: item, lacks: asks.amount}
-			if err := p.fill(&bill, pieces, list); err != nil {
-				return out, err
+			for _, from := range [][]piece{booked, pieces} {
+				if err := p.fill(&bill, from, list); err != nil {
+					return out, err
+				}
 			}
 			if asks.marked && !asks.skipped && bill.lacks.IsPositive() {
 				bill.byHand = h.ByHand != nil && h.ByHand(asks.bill, asks.named)
 				out.open = append(out.open, bill)
 			}
 		}
-		out.over = append(out.over, pieces...)
+		out.over = slices.Concat(out.over, booked, pieces)
 	}
 	out.open = slices.Concat(out.open, standing, extra)
 	return out, nil
