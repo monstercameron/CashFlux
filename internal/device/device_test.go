@@ -366,6 +366,7 @@ func TestWhatAFileIs(t *testing.T) {
 		"a letter":                     {"Dear bank\nplease help", "", unknown},
 		"a CSV":                        {"date,amount\n2026-01-02,3", settings.IncomingTransactions, ""},
 		"a long CSV":                   {"date,ä\n" + strings.Repeat("ä", 5000), settings.IncomingTransactions, ""},
+		"a CSV with a stray NUL":       {"date,text,amount\n2026-01-02,Ba\x00ker,3\n", settings.IncomingTransactions, ""},
 		"a bank's file":                {"OFXHEADER:100\n", settings.IncomingTransactions, ""},
 		"a QIF":                        {"!Type:Bank\nD1/2", settings.IncomingTransactions, ""},
 		"half a JSON":                  {`{"accounts":[`, "", damaged},

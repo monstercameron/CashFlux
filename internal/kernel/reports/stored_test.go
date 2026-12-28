@@ -62,7 +62,7 @@ func TestSavedViews(t *testing.T) {
 	if p := page(t, api, reports.View{}); p.ActiveViewID != "v2" {
 		t.Errorf("a view without a time is saved with the usual one: %q", p.ActiveViewID)
 	}
-	ok(api.SaveView(ctx, "v3", "work", view))
+	ok(api.SaveView(ctx, "v3", "wo\x00rk\n", view))
 	if got := names(page(t, api, march).Views); !slices.Equal(got, []string{"v2 All", "v1 work"}) {
 		t.Errorf("the same name: %q", got)
 	}

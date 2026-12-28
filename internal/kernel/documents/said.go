@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ofx"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
@@ -100,7 +101,7 @@ func (in *imported) sayIn(code string, account domain.Account, known bool, units
 				out.file[next].Flaw, read.Flaw = statement.TooShort, statement.TooShort
 			}
 			next++
-			read.Raw = l.Raw
+			read.Raw, read.Text = l.Raw, plainname.Clean(read.Text) // the keys are made of file
 			// That it is in another currency also explains why its amount cannot be read.
 			foreign := out.foreign(read) && (known || !currency.Valid(read.Currency))
 			switch {

@@ -117,7 +117,8 @@ func plainText(data []byte, pdf bool) string {
 		return text
 	}
 	text, err := textdecode.Decode(data)
-	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+	text, isText := textdecode.WithoutNUL(text)
+	if err != nil || !isText || !utf8.ValidString(text) {
 		return ""
 	}
 	return text

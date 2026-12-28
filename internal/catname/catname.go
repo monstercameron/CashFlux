@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // Normalize reduces a category name to its comparison form: trimmed, folded to
@@ -29,7 +30,7 @@ import (
 // double space is the same category to a human, and treating it as a new one is
 // exactly the silent-duplicate behavior this package exists to stop.
 func Normalize(name string) string {
-	return strings.Join(strings.FieldsFunc(name, unicode.IsSpace), " ")
+	return strings.Join(strings.FieldsFunc(plainname.Clean(name), unicode.IsSpace), " ")
 }
 
 // EqualNames reports whether two category names refer to the same name.

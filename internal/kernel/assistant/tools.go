@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -17,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	ruledata "github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -167,7 +169,7 @@ func (b *books) propose(d draft, conversationID string, calls []aidesk.Call) (ou
 
 // line makes a name the service wrote fit for one line.
 func line(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
+	text = strings.Join(strings.Fields(plainname.Clean(text)), " ")
 	if letters := []rune(text); len(letters) > longestName {
 		text = string(letters[:longestName])
 	}
@@ -226,7 +228,7 @@ func (b *books) categoryOf(name string) (domain.Category, bool) {
 	var found domain.Category
 	n := 0
 	for _, c := range b.categories {
-		if strings.EqualFold(clean(c.Name), strings.TrimSpace(name)) {
+		if catname.EqualNames(clean(c.Name), name) {
 			found = c
 			n++
 		}

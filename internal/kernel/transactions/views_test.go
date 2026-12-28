@@ -24,7 +24,7 @@ func TestSavedViews(t *testing.T) {
 	same(t, "another", page(t, api, transactions.View{}).ActiveViewID, "")
 
 	view.Tags = []string{"gifts"}
-	done(t)(api.SaveView(t.Context(), "w", "groceries", view))
+	done(t)(api.SaveView(t.Context(), "w", "gro\x00ceries\n", view))
 	p = page(t, api, view)
 	same(t, "replaced", []any{len(p.Views), p.ActiveViewID, p.Views[0].Name}, []any{1, "v", "groceries"})
 	for _, name := range []string{" ", "\u200b"} {

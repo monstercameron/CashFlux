@@ -5,6 +5,8 @@ package kernel
 import (
 	"reflect"
 	"sync"
+
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 // shape is where the fields of a kind of struct are that checkRecord looks at. Asking the type for them takes longer
@@ -12,6 +14,7 @@ import (
 type shape struct {
 	exported []int
 	names    map[string][]int // the way to each of nameFields that is a text
+	called   [][]int          // the ways to all names, see plainname
 }
 
 var shapes sync.Map // of *shape, by reflect.Type
@@ -31,6 +34,7 @@ func shapeOf(kind reflect.Type) *shape {
 			s.names[name] = field.Index
 		}
 	}
+	s.called = plainname.Fields(kind)
 	known, _ := shapes.LoadOrStore(kind, s)
 	return known.(*shape)
 }

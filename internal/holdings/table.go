@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/quantity"
 )
 
@@ -51,7 +52,7 @@ func (l line) cell(column int) string {
 	if column < 0 || column >= len(l.cells) {
 		return ""
 	}
-	return l.cells[column]
+	return plainname.Clean(l.cells[column])
 }
 
 // readTable splits a text into lines and cells. What separates the cells is what most lines have; a

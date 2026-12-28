@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
@@ -179,6 +180,7 @@ func short(name string) error {
 
 // AddBook is that of settings.Workspaces. The new one keeps the device's connections.
 func (d *Device) AddBook(ctx context.Context, bookID, name string) error {
+	name = plainname.Clean(name)
 	return d.do(ctx, "addBook", func() error {
 		books, err := d.books()
 		if err != nil {
@@ -206,6 +208,7 @@ func (d *Device) AddBook(ctx context.Context, bookID, name string) error {
 
 // RenameBook is that of settings.Workspaces.
 func (d *Device) RenameBook(ctx context.Context, bookID, name string) error {
+	name = plainname.Clean(name)
 	return d.do(ctx, "renameBook", func() error {
 		books, err := d.books()
 		if err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 )
 
 type heldReport struct {
@@ -242,6 +243,7 @@ func (s *service) Choose(ctx context.Context, time Time, against Against) (kerne
 
 func (s *service) SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.saveView", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
+		name := plainname.Clean(name)
 		var problems kernel.Problems
 		if !kernel.Seen(name) {
 			problems.Add("name", ProblemName)

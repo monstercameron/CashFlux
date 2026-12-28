@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 )
@@ -309,7 +310,7 @@ func (b *books) overLimits(views []SavedView) ([]Concern, error) {
 func (s service) SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "transactions.saveView", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		var problems kernel.Problems
-		name := strings.TrimSpace(name)
+		name := strings.TrimSpace(plainname.Clean(name))
 		if !kernel.Seen(name) {
 			problems.Add("name", ProblemViewName)
 		}

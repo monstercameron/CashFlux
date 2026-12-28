@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -88,6 +89,9 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 	if err != nil {
 		return fail("read source snapshot", err)
 	}
+	// In both, or a record that both have would be two of which one is called otherwise.
+	plainname.In(&into.ds)
+	plainname.In(&from.ds)
 	report.KeptFromTarget = kept(into, from)
 	report.UnmergeableCollections = from.unknown()
 	if report.MainCurrency, err = settleMoney(into, from); err != nil {

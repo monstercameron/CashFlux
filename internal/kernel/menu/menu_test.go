@@ -195,8 +195,8 @@ func TestMovingFavourites(t *testing.T) {
 	}
 }
 
-var mine = menu.Draft{ID: "g1", Name: " Friday ", Layout: menu.Tiles, Entries: []menu.DraftEntry{
-	{ID: "budgets"}, {ID: "x1", Name: "My bank", Address: " bank.example/login"}, {ID: "x2", Name: "Late bills", Address: "/recurring?view=late"}, {ID: "budgets"},
+var mine = menu.Draft{ID: "g1", Name: " Fri\x00day\n", Layout: menu.Tiles, Entries: []menu.DraftEntry{
+	{ID: "budgets"}, {ID: "x1", Name: "My\nbank", Address: " bank.example/login"}, {ID: "x2", Name: "Late bills", Address: "/recurring?view=late"}, {ID: "budgets"},
 }}
 
 func TestAGroupOfOnesOwn(t *testing.T) {

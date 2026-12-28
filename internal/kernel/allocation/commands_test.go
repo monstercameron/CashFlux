@@ -51,7 +51,7 @@ func TestAllCommandsErrorViewerUndoAndEmptyHousehold(t *testing.T) {
 	if _, err := eapi.SetRules(t.Context(), erRules); err != nil {
 		t.Errorf("empty SetRules: %v", err)
 	}
-	if _, err := eapi.AddMix(t.Context(), Mix{ID: "m1", Name: "EmptyMix", Weights: Weights{Debt: 10}}); err != nil {
+	if _, err := eapi.AddMix(t.Context(), Mix{ID: "m1", Name: "Empty\nMix\x00", Weights: Weights{Debt: 10}}); err != nil {
 		t.Errorf("empty AddMix: %v", err)
 	}
 	if _, err := eapi.RemoveMix(t.Context(), "missing", ""); !errors.Is(err, kernel.ErrNotFound) {
@@ -59,6 +59,9 @@ func TestAllCommandsErrorViewerUndoAndEmptyHousehold(t *testing.T) {
 	}
 	er2, err := eapi.Rules(t.Context())
 	ok(t, err)
+	if name := er2.Mixes[len(er2.Mixes)-1].Name; name != "Empty Mix" {
+		t.Errorf("the mix is called %q", name)
+	}
 	if _, err := eapi.RemoveMix(t.Context(), "m1", er2.Mixes[len(er2.Mixes)-1].Stamp); err != nil {
 		t.Errorf("empty RemoveMix: %v", err)
 	}

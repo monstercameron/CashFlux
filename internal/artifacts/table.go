@@ -27,7 +27,8 @@ func ParseCSV(data []byte) (columns []string, rows [][]string, err error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrNotTable, err)
 	}
-	if strings.ContainsRune(text, 0) || strings.TrimSpace(text) == "" {
+	text, isText := textdecode.WithoutNUL(text)
+	if !isText || strings.TrimSpace(text) == "" {
 		return nil, nil, ErrNotTable
 	}
 	reader := newReader(text, separatorOf(text))

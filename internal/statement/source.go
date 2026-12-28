@@ -104,7 +104,8 @@ func OpenIn(data []byte, currencyCode string, units currency.Units) (Source, err
 		return Source{}, ErrLocked
 	}
 	text, err := textdecode.Decode(data)
-	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
+	text, isText := textdecode.WithoutNUL(text)
+	if err != nil || !isText || !utf8.ValidString(text) {
 		return Source{}, ErrKind
 	}
 	return OpenTextIn(text, currencyCode, units)

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/standing"
 )
 
@@ -221,7 +222,7 @@ func (s service) AddMix(ctx context.Context, mix Mix) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		mix.Name = strings.TrimSpace(mix.Name)
+		mix.Name = strings.TrimSpace(plainname.Clean(mix.Name))
 		var problems kernel.Problems
 		if !kernel.Seen(mix.Name) || slices.ContainsFunc(c.stored.own, func(p domain.AllocationProfile) bool {
 			return p.ID != mix.ID && strings.EqualFold(strings.TrimSpace(p.Name), mix.Name)

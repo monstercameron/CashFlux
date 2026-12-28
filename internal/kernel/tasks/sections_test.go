@@ -150,9 +150,9 @@ func TestPageAboutARecord(t *testing.T) {
 func TestOldSavedViewsAreTranslated(t *testing.T) {
 	_, api := household(t)
 	for name, old := range map[string]tasks.View{
-		"late":   {Lens: tasks.Overdue, Sort: tasks.Smart, Group: tasks.ByStatus, HideDone: true, Search: "tax"},
-		"a to z": {Sort: tasks.ByTitle, Priority: tasks.High},
-		"level":  {Sort: tasks.ByPriority}, "mine": {Sort: tasks.ByHand},
+		"late":        {Lens: tasks.Overdue, Sort: tasks.Smart, Group: tasks.ByStatus, HideDone: true, Search: "tax"},
+		"a to\nz\x00": {Sort: tasks.ByTitle, Priority: tasks.High},
+		"level":       {Sort: tasks.ByPriority}, "mine": {Sort: tasks.ByHand},
 		"board": {Layout: tasks.Board, Group: tasks.ByStatus, Sort: tasks.Smart},
 	} {
 		if _, err := api.SaveView(t.Context(), name, old); err != nil {

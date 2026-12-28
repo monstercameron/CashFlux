@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/todoview"
 )
 
@@ -19,7 +20,7 @@ const savedViewsKey = "cashflux:todo-views"
 
 func (s service) SaveView(ctx context.Context, name string, view View) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "tasks.saveView", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
-		name := strings.TrimSpace(name)
+		name := strings.TrimSpace(plainname.Clean(name))
 		var problems kernel.Problems
 		if !kernel.Seen(name) || utf8.RuneCountInString(name) > todoview.MaxNameLen {
 			problems.Add("name", ProblemViewName, todoview.MaxNameLen)

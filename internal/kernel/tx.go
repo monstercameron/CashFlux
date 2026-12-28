@@ -157,13 +157,17 @@ func sameRecord(a, b json.RawMessage) bool {
 // Put stages a record, creating or replacing it.
 func Put[T any](tx *Tx, c Collection[T], value T) error {
 	id := c.id(value)
-	err := checkRecord(c.table, value, func() (any, error) {
+	before := func() (any, error) {
 		before, _, err := Get(tx, c, id)
 		return before, err
-	})
-	if err != nil {
+	}
+	if err := cleanNames(&value, before); err != nil {
 		return err
 	}
+	if err := checkRecord(c.table, value, before); err != nil {
+		return err
+	}
+	id = c.id(value) // some are named by what they are called
 	raw, err := encode(c.table, id, value)
 	if err != nil {
 		return err
@@ -192,6 +196,10 @@ func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 	if id == "" {
 		return fmt.Errorf("%w: a %s record has no id", ErrInternal, c.table)
 	}
+	if err := cleanNames(&value, func() (any, error) { return *new(T), nil }); err != nil {
+		return err
+	}
+	id = c.id(value)
 	existing, ok, err := Get(tx, c, id)
 	if err != nil {
 		return err

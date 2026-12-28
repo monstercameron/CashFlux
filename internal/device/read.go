@@ -21,7 +21,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/plainname"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/textdecode"
 	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
@@ -194,6 +196,7 @@ func fromOutside(ds store.Dataset) (store.Dataset, error) {
 	if ds.Sound() != nil {
 		return store.Dataset{}, invalid("", settings.ProblemDamaged)
 	}
+	plainname.In(&ds)
 	return portable(ds), nil
 }
 
@@ -205,7 +208,7 @@ func payments(text []byte) bool {
 			start = start[:len(start)-1]
 		}
 	}
-	if !utf8.Valid(start) || bytes.ContainsRune(start, 0) {
+	if _, isText := textdecode.WithoutNUL(string(start)); !isText || !utf8.Valid(start) {
 		return false
 	}
 	upper := bytes.ToUpper(start)
@@ -273,7 +276,9 @@ func readBackup(text []byte) (incoming, error) {
 		if ds, err = fromOutside(ds); err != nil {
 			return incoming{}, err
 		}
-		out.books = append(out.books, incomingBook{Workspace: registry.Workspaces[i], ds: ds})
+		book := registry.Workspaces[i]
+		book.Name = plainname.Clean(book.Name)
+		out.books = append(out.books, incomingBook{Workspace: book, ds: ds})
 	}
 	out.Kind, out.Made, out.openID = settings.IncomingBackup, madeOn(out.books), registry.ActiveID
 	return out, nil
@@ -323,7 +328,7 @@ func readBook(text []byte) (incoming, error) {
 	if ds, err = fromOutside(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]})); err != nil {
 		return incoming{}, err
 	}
-	name := strings.TrimSpace(file.Name)
+	name := strings.TrimSpace(plainname.Clean(file.Name))
 	if name == "" {
 		name = "Workspace"
 	}
