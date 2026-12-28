@@ -45,6 +45,35 @@ func TestFocusRowTargetsRecordTitle(t *testing.T) {
 	}
 }
 
+// A drawer that was opened by its address gives the focus back to the title, where it was before. From there the way to
+// the record would begin anew. A person who has gone on to something else is left there.
+func TestADrawerOpenedByItsAddressLeadsToItsRow(t *testing.T) {
+	root, anchor := &h.ElRef{}, &h.ElRef{}
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Div(h.Body(h.Ref(root), h.Span(h.Ref(anchor)), h.H1(h.ID("title"), h.T("Bills")), h.Button(h.ID("add"), h.T("Add")), Rows(ctx, RowsOpts{
+			Label: kit.Lit("Bills"),
+			Rows:  rx.Const([]Row{{ID: "rent", Title: "Rent", Href: "?open=rent"}}),
+		})))
+	})
+	env := testkit.New(t, testkit.WithApp(app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))))
+	dom := env.HydrateSSR("/t")
+	env.Flush()
+	wireTestFocus(t, dom, &atomic.Bool{})
+	root.Find("#add").Focus()
+	restoreDrawerFocus(anchor, "rent")
+	if got := dom.FocusedID(); got != "add" {
+		t.Errorf("the focus was taken from what somebody uses, to %q", got)
+	}
+	root.Find("#title").Focus()
+	restoreDrawerFocus(anchor, "rent")
+	if id := dom.FocusedID(); id == "" || dom.QueryAll("#" + id)[0].Text() != "Rent" {
+		t.Errorf("the focus is on %q, want the row of the rent", id)
+	}
+}
+
 func TestFocusRowMatchesOpenQueryWhenRowKeyIsComposite(t *testing.T) {
 	root := &h.ElRef{}
 	mux := router.New()

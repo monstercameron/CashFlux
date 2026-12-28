@@ -174,6 +174,8 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			rt.keys.disarm()
 			leaving()
 			rx.After(ctx, 0, func() { restoreDrawerFocus(anchor, closedKey) })
+			// The drawer itself gives the focus back a moment later. For one opened by its address that is the top of the page.
+			rx.After(ctx, settling, func() { restoreDrawerFocus(anchor, closedKey) })
 		}
 		open.Set(key != "")
 	})
@@ -286,7 +288,7 @@ func focusDrawerClose(from *h.ElRef) {
 }
 
 // restoreDrawerFocus moves focus to the closed record's row when the drawer's opener belonged to
-// another page and focus fell back to body or main.
+// another page and focus fell back to body, main or the title of the page.
 func restoreDrawerFocus(anchor *h.ElRef, key string) {
 	if anchor == nil || key == "" || !anchor.IsConnected() {
 		return
@@ -295,7 +297,7 @@ func restoreDrawerFocus(anchor *h.ElRef, key string) {
 	if root == nil || !root.IsConnected() {
 		return
 	}
-	if !focusLost(root) {
+	if !focusLost(root) && !hasFocus(root.Find("h1")) {
 		return
 	}
 	focusRow(root, key)

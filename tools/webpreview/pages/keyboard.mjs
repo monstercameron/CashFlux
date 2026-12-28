@@ -327,7 +327,7 @@ if (!onlyArg || pages.includes("/accounts")) {
     if (first) {
       await visit(page, `/accounts?open=${encodeURIComponent(first.id)}`);
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(900);
+      await page.waitForFunction((id) => document.activeElement?.closest("[data-row]")?.dataset.row === id, first.id, { timeout: 5000 }).catch(() => {});
       const back = await page.evaluate(() => {
         const e = document.activeElement;
         return {
