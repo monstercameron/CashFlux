@@ -400,6 +400,69 @@ func TestAnUndoneBillAndItsUndoStayTogether(t *testing.T) {
 	}
 }
 
+// A device had booked a bill by itself, and the choice of another one took that away. A third one booked it again together
+// with the next month. When the first one combines and its side stays, the payment is there and so is the command that
+// made it: otherwise nobody could see in Activity where the payment comes from, or undo it.
+func TestAPaymentThatStaysHasItsCommand(t *testing.T) {
+	for _, undoes := range []bool{false, true} {
+		homeBillStory(t, fmt.Sprintf("the next month is undone %v", undoes), 3, homePaidBill{}, func(r *homeRun) {
+			books := func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+				posted, err := h.Recurring.PostDue(ctx)
+				return posted.Receipt, err
+			}
+			r.must(0, "buys", homeBuy("both", "chk", "USD", "c7", 12_00, r.first))
+			r.meet()
+			settle := func(dev int, how settings.Resolution) {
+				d := r.devs[dev]
+				if st := d.sync(r.ctx); st != settings.SyncConflict {
+					return
+				}
+				c, err := d.syncer.Conflict(r.ctx)
+				d.must("conflict", err)
+				d.must("choose", d.syncer.Resolve(r.ctx, c.ID, how))
+			}
+			r.must(0, "books it", books)
+			r.differs(0, 2)
+			settle(0, settings.ResolveCombine)
+			settle(2, settings.ResolveHere)
+			r.day += 31
+			settle(1, settings.ResolveCombine)
+			r.must(1, "books two months", books)
+			r.differs(1)
+			settle(1, settings.ResolveCombine)
+			next := r.must(0, "books the next month", books)
+			if undoes && !r.undo(0, next) {
+				r.t.Fatal("the undo was refused")
+			}
+			r.differs(0)
+			settle(0, settings.ResolveCombine)
+			r.paymentsHaveTheirCommand(0)
+			r.undosHaveTheirCommand(0)
+			r.meet()
+			for i := range r.devs {
+				r.paymentsHaveTheirCommand(i)
+				r.undosHaveTheirCommand(i)
+			}
+		})
+	}
+}
+
+// paymentsHaveTheirCommand checks that the history of a device says who made each payment of a due date.
+func (r *homeRun) paymentsHaveTheirCommand(dev int) {
+	r.t.Helper()
+	ds := r.devs[dev].data()
+	for _, x := range ds.Transactions {
+		if x.Source != domain.TxnSourceRecurring || x.Date.Before(r.first) {
+			continue
+		}
+		if !slices.ContainsFunc(ds.AuditEntries, func(e auditlog.Entry) bool {
+			return slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return c.ID == x.ID && c.Added() })
+		}) {
+			r.t.Errorf("device %c: no command made the payment %s of %s", 'a'+dev, x.Payee, x.Date.Format(time.DateOnly))
+		}
+	}
+}
+
 // undosHaveTheirCommand checks that the history of a device has the command of each Undo in it.
 func (r *homeRun) undosHaveTheirCommand(dev int) {
 	r.t.Helper()

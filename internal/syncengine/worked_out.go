@@ -322,6 +322,52 @@ func chooseWorkedOut(choice map[RecordKey]MergePreference, local, server, stale 
 	maps.Copy(choice, sides)
 }
 
+// returnBookings brings back the commands of this device that another choice took away because one on the server had booked
+// the same, when that one goes as well. Without it the payments would stay and no command would say where they come from.
+// Such a command shares no record with any other, for what both booked is in neither of them here, so no choice is about it.
+// all are the entries of this device without what the app worked out; mine and theirs have that by entry.
+func returnBookings(choice map[RecordKey]MergePreference, lostForGood map[string]bool, all, waiting, server []auditlog.Entry, mine, theirs map[string]map[RecordKey]workedOut) []auditlog.Entry {
+	elsewhere := entryIDs(server)
+	maps.Copy(elsewhere, entryIDs(waiting))
+	undone, _ := netUndoneMap(all)
+	went, said := map[RecordKey]bool{}, map[RecordKey]bool{} // booked by a command that goes, and by one that stays
+	for _, side := range []struct {
+		entries []auditlog.Entry
+		booked  map[string]map[RecordKey]workedOut
+		loses   MergePreference
+	}{{waiting, mine, PreferServer}, {server, theirs, PreferLocal}} {
+		for _, e := range side.entries {
+			for k := range side.booked[e.ID] {
+				if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == side.loses {
+					went[k] = true
+				} else {
+					said[k] = true
+				}
+			}
+		}
+	}
+	var out []auditlog.Entry
+	for _, e := range all {
+		key := RecordKey{Table: auditLogTable, ID: e.ID}
+		if _, decided := choice[key]; decided || elsewhere[e.ID] || undone[e.ID] || lostForGood[e.ID] {
+			continue
+		}
+		returns := false
+		for k := range mine[e.ID] {
+			if k.Table == recurringTable { // the date of the bill is decided with what came after
+				continue
+			}
+			if returns = went[k] && !said[k]; !returns {
+				break
+			}
+		}
+		if returns {
+			choice[key], out = PreferLocal, append(out, e)
+		}
+	}
+	return out
+}
+
 // workedOutIn narrows what withoutWorkedOut found to some entries.
 func workedOutIn(all map[string]map[RecordKey]workedOut, lists ...[]auditlog.Entry) map[string]map[RecordKey]workedOut {
 	out := map[string]map[RecordKey]workedOut{}
