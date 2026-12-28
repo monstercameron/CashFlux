@@ -210,12 +210,12 @@ func TestViewersAreNotGivenWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, api, "/accounts")
-	s.WaitFor("the work", has(s, "matching Rainy Day Savings"))
+	s.WaitFor("the work", has(s, "Matching Rainy Day Savings with its statement of Mar 4, 2026 is not finished."))
 	app.Identity.Become(domain.RoleViewer)
 	for _, address := range []string{"", "?open=savings"} {
 		s = open(t, app, api, "/accounts"+address)
 		s.WaitFor("what everybody has to know", has(s, "Move at least $120 into Bills Account to cover it.", "Rainy Day Savings"))
-		if has(s, "matching Rainy Day Savings")() {
+		if has(s, "Matching Rainy Day Savings")() {
 			t.Errorf("%q: a viewer is asked to match a statement: %s", address, s.Text())
 		}
 	}
