@@ -91,3 +91,16 @@ func TestEveryGroupIsListed(t *testing.T) {
 	s.WaitFor("the message", has(s, "Group removed."))
 	s.WaitFor("it to be gone", lacks(s, "Past1 account"))
 }
+
+// The drawer of an archived account looked like any other, with the way back hidden in a menu.
+func TestAnArchivedAccountSaysSo(t *testing.T) {
+	app, api := household(t, checking(), putAway("old", "Old Savings"))
+	s := open(t, app, api, "/accounts?open=old")
+	s.WaitFor("what it is", has(s, "Old Savings holds $75. It is archived"))
+	inDrawer(s, "Restore")
+	s.WaitFor("the message", has(s, "Account restored"))
+	s.WaitFor("the account in use", lacks(s, "It is archived"))
+	if stored(t, app, "old").Archived {
+		t.Error("it is still archived")
+	}
+}

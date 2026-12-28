@@ -121,6 +121,9 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 		}
 		add(p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update")}), variant)
 	}
+	if can.edit && can.archived {
+		add(widgets.Action{ID: "restore", Label: kit.Msg("web.accounts.restore"), OnClick: func() { p.setArchived(can.id, false) }}, kit.Outline)
+	}
 	for _, action := range p.accountActions(can) {
 		add(action, kit.Outline)
 	}
@@ -177,6 +180,9 @@ func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sent
 		key = "owes"
 	}
 	out := []design.Sentence{design.Say("web.accounts."+key, account, design.Figure("amount", design.AmountText(amount), tone))}
+	if d.Archived {
+		return append(out, design.Say("web.accounts.archived.what"))
+	}
 	if _, checks := p.check(rx.Untracked(), d.AccountID); !checks {
 		return out
 	}
@@ -243,7 +249,6 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 	}
 	out = append(out, widgets.MenuEntry{Separator: true})
 	add(!can.archived, "archive", func() { p.setArchived(can.id, true) })
-	add(can.archived, "restore", func() { p.setArchived(can.id, false) })
 	add(can.remove, "remove", func() {
 		p.do.Run(design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id) },

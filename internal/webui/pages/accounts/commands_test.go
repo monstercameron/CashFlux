@@ -95,7 +95,7 @@ func TestArchiveRestoreRemove(t *testing.T) {
 	s.WaitFor("the message", has(s, "Account archived"))
 	s.WaitFor("the drawer to close", closed(s))
 	s = open(t, app, api, "/accounts?open=savings")
-	choose(s, "Restore")
+	inDrawer(s, "Restore")
 	s.WaitFor("the message", has(s, "Account restored"))
 	s = open(t, app, api, "/accounts?open=savings")
 	choose(s, "Delete account")
