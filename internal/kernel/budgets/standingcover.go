@@ -139,15 +139,39 @@ func (c calendar) coverTakenBack(entries []auditlog.Entry, b domain.Budget) bool
 				continue
 			}
 			// The cover of a month still counts in the week that the budget changed to in that month.
-			for _, field := range change.Fields {
-				var was domain.Period
-				if field.Key == "period" && json.Unmarshal(field.Before, &was) == nil {
-					if start, _ := budgeting.PeriodRangeAnchored(was, day, c.weekStart, c.payday); start.Before(from) {
-						from = start
-					}
+			if then, other := countedBefore(b, change.Fields); other {
+				b = then
+				if start := budgeting.RunsSince(b, day, c.weekStart, c.payday); start.Before(from) {
+					from = start
 				}
 			}
 		}
 	}
 	return false
+}
+
+// countedBefore returns a budget with the periods that it had before a change, and whether the change was one of them.
+func countedBefore(b domain.Budget, fields []auditlog.FieldValues) (domain.Budget, bool) {
+	other := false
+	for _, field := range fields {
+		switch field.Key {
+		case "period":
+			var was domain.Period
+			if json.Unmarshal(field.Before, &was) == nil {
+				b.Period, other = was, true
+			}
+		case "periodHistory":
+			var was map[string]domain.Period
+			if field.Before == nil || json.Unmarshal(field.Before, &was) == nil {
+				b.PeriodHistory, other = was, true
+			}
+		case "gridHistory":
+			// Before its first other weeks a budget has none written down. They are the first of those that it has now.
+			var was map[string]domain.BudgetGrid
+			if json.Unmarshal(field.Before, &was) == nil {
+				b.GridHistory, other = was, true
+			}
+		}
+	}
+	return b, other
 }

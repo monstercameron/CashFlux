@@ -271,3 +271,42 @@ func TestAStandingCoverIsDoneOnceWithOtherWeeks(t *testing.T) {
 		}
 	}
 }
+
+// After the new weeks the budget also gets another rhythm in the same period, or two. The cover of the week from Sunday
+// on, which somebody did or took back, is that of the period that runs then, and the next period has its own.
+func TestAStandingCoverIsDoneOnceWithOtherWeeksAndAnotherRhythm(t *testing.T) {
+	for _, rhythms := range [][]budgets.Period{{budgets.EveryTwoWeeks}, {budgets.TwiceAMonth}, {budgets.Monthly}, {budgets.EveryTwoWeeks, budgets.Weekly}, {budgets.Monthly, budgets.Weekly}} {
+		// Two weeks from Monday on can begin with the first of these Sundays or with the second.
+		for i, sunday := range []time.Time{date(time.April, 19), date(time.April, 26), date(time.April, 19), date(time.April, 26)} {
+			undone := i < 2
+			f, api := household(t)
+			savePrefs(t, f, `{"weekStart":"sunday"}`)
+			f.Clock.Set(sunday.Add(12 * time.Hour)) // the week from Monday on does not have it
+			setPeriod(t, api, "dining-budget", budgets.Weekly)
+			setCover(t, f, "dining-budget", domain.RecurringCover{AmountMinor: 1000, Sources: []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}})
+			done := open(t, api)
+			if !done.Changed() {
+				t.Fatal("the cover was not done")
+			}
+			if undone {
+				reverse(t, f, done.EntryID)
+			}
+			f.Clock.Set(sunday.AddDate(0, 0, 2).Add(12 * time.Hour))
+			weeksFromMonday(t, f)
+			for _, rhythm := range rhythms {
+				setPeriod(t, api, "dining-budget", rhythm)
+			}
+			last := line(t, page(t, api, budgets.View{}), "dining-budget").To
+			for _, day := range []time.Time{sunday.AddDate(0, 0, 2), last} {
+				f.Clock.Set(day.Add(12 * time.Hour))
+				if open(t, api).Changed() {
+					t.Errorf("%v from %s, undone %v, %s: the cover was done again", rhythms, sunday.Format(time.DateOnly), undone, day.Format(time.DateOnly))
+				}
+			}
+			f.Clock.Set(last.AddDate(0, 0, 1).Add(12 * time.Hour))
+			if !open(t, api).Changed() {
+				t.Errorf("%v from %s, undone %v: the period after %s has no cover", rhythms, sunday.Format(time.DateOnly), undone, last.Format(time.DateOnly))
+			}
+		}
+	}
+}
