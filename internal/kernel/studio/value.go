@@ -39,6 +39,13 @@ func (m *moment) value(v figures.Value, shown ValueKind) (*Value, error) {
 		if shown.counts() {
 			out.Kind = shown
 		}
+		if out.Kind == InMonths {
+			// Months have different lengths, so more than a tenth would promise too much.
+			if out.Hundredths, err = v.Minor(1); err == nil {
+				out.Hundredths, err = money.Mul(out.Hundredths, 10)
+			}
+			break
+		}
 		out.Hundredths, err = v.Hundredths()
 	}
 	if err != nil {

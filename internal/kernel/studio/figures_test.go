@@ -151,7 +151,7 @@ func TestFiguresCarryTheirUnit(t *testing.T) {
 		shown   studio.ValueKind
 		want    string
 	}{
-		{"liquid_cash / expense", studio.InMonths, "#3.29 months"},
+		{"liquid_cash / expense", studio.InMonths, "#3.30 months"},
 		{"liquid_cash / expense", "", "#3.29"},
 		{"liquid_cash / expense", studio.YesNo, "#3.29"},
 		{"liquid_cash / expense", studio.Amount, "#3.29"}, // An amount divided by one is no money.
