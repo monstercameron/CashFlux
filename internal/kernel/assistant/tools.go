@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
+	ruledata "github.com/monstercameron/CashFlux/internal/rules"
 )
 
 const (
@@ -240,7 +241,7 @@ func (b *books) planEntry(kind FactKind, d draft, w wish) (domain.AIChange, bool
 func (b *books) planCategory(d draft, w wish) (domain.AIChange, bool, error) {
 	t, found := b.paymentOf(d, w.Payment)
 	category, known := b.categoryOf(w.Category)
-	if !found || !known || t.IsTransfer() || len(t.Splits) > 0 || t.CategoryID == category.ID || b.wrongWay(t, category) {
+	if !found || !known || len(t.Splits) > 0 || t.CategoryID == category.ID || !b.offers(t, category) {
 		return domain.AIChange{}, false, nil
 	}
 	amount, err := t.Amount.AbsChecked()
@@ -248,22 +249,12 @@ func (b *books) planCategory(d draft, w wish) (domain.AIChange, bool, error) {
 		Other: category.Name, Was: b.names[t.CategoryID], Amount: amount, Day: dateutil.CalendarDayUTC(t.Date)})}, err == nil, nil
 }
 
-// wrongWay says that a category is for money that goes the other way, which Transactions refuses: income
-// for a payment or for money back, and spending for what came in and is no refund.
-func (b *books) wrongWay(t domain.Transaction, category domain.Category) bool {
-	if !t.CategoryFits(category.Kind) {
-		return true
-	}
-	if !t.Amount.IsPositive() || t.IsMoneyBack() {
-		return false
-	}
-	refund := slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
-		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == t.ID
-	})
-	return category.Kind == domain.KindExpense && !refund
+// offers says whether Transactions offers a category for a payment.
+func (b *books) offers(t domain.Transaction, category domain.Category) bool {
+	return t.TakesCategory() && slices.Contains(t.CategoryKinds(domain.IsRefund(b.links, t.ID)), category.Kind)
 }
 
-// planMerge only takes entries that Duplicates has as copies of each other.
+// planMerge only takes the entries that Duplicates suggests to merge.
 func (b *books) planMerge(d draft, w wish) (domain.AIChange, bool, error) {
 	var ids []string
 	for _, ref := range w.Payments {
@@ -282,7 +273,8 @@ func (b *books) planMerge(d draft, w wish) (domain.AIChange, bool, error) {
 		Day: dateutil.CalendarDayUTC(first.Date)})}, err == nil, nil
 }
 
-// copies says whether entries are one open group of Duplicates, and returns its first entry.
+// copies says whether entries are those that Duplicates suggests to merge of an open group, and returns the
+// first of them.
 func (b *books) copies(ids []string) (domain.Transaction, bool, error) {
 	all, err := kernelread.KeptCopies(b.r)
 	if err != nil {
@@ -290,20 +282,32 @@ func (b *books) copies(ids []string) (domain.Transaction, bool, error) {
 	}
 	for _, group := range kernelread.Open(all) {
 		var of []string
-		for _, entry := range group.Entries {
+		suggested := group.Suggested()
+		for _, entry := range suggested {
 			of = append(of, entry.ID())
 		}
 		if len(of) == len(ids) && len(ids) > 1 && !slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(of, id) }) {
-			return group.Entries[0].From, true, nil
+			return suggested[0].From, true, nil
 		}
 	}
 	return domain.Transaction{}, false, nil
 }
 
+// planRule leaves out a rule that is there already, as the form of a rule refuses it.
 func (b *books) planRule(_ draft, w wish) (domain.AIChange, bool, error) {
 	category, known := b.categoryOf(w.Category)
 	name := line(w.Name)
-	return domain.AIChange{CategoryID: category.ID, Says: storedFact(Fact{Kind: ChangeRule, Name: name, Other: category.Name})}, known && name != "", nil
+	if !known || name == "" {
+		return domain.AIChange{}, false, nil
+	}
+	there, err := b.hasRule(name, category.ID)
+	return domain.AIChange{CategoryID: category.ID, Says: storedFact(Fact{Kind: ChangeRule, Name: name, Other: category.Name})}, !there, err
+}
+
+// hasRule reports whether a rule puts what has some words in its name into a category.
+func (b *books) hasRule(words, categoryID string) (bool, error) {
+	all, err := kernel.List(b.r, kernel.Rules)
+	return err == nil && ruledata.Known(all, ruledata.Rule{SetCategoryID: categoryID}.WithLimits(ruledata.Limits{Text: words})), err
 }
 
 func (b *books) planTransfer(d draft, w wish) (domain.AIChange, bool, error) {

@@ -130,6 +130,34 @@ func TestCategorize(t *testing.T) {
 	same(t, "both", []string{record(t, f, kernel.Transactions, "mystery").CategoryID, record(t, f, kernel.Transactions, "whole-4").CategoryID}, []string{"fun", "groceries"})
 }
 
+// What the drawer lists can be chosen, also for money back that is linked with its purchase as well as marked.
+func TestTheDrawerListsWhatCanBeChosen(t *testing.T) {
+	f, api := household(t)
+	back := spent("marked-back", "Shop", "", day(9), -3_00)
+	back.MoneyBack = true
+	kerneltest.Seed(t, f, kernel.Transactions, back)
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.RefundLink("mystery", back.ID, day(9)))
+	for _, id := range []string{back.ID, "shoes-back", "mystery"} {
+		choices := filing(t, api, id, transactions.View{}).Categories
+		if len(choices) == 0 {
+			t.Errorf("%s: no category is listed", id)
+		}
+		for _, c := range choices {
+			if _, err := api.Categorize(t.Context(), transactions.Categorized{Transactions: refs(t, api, id), CategoryID: c.ID}); err != nil {
+				t.Errorf("%s is listed for %s and refused: %v", c.ID, id, err)
+			}
+		}
+	}
+}
+
+// A page that is still open offers a rule that another device has added by now.
+func TestARuleThatIsThereIsNotAddedAgain(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "there", Match: "xj99", SetCategoryID: "fun"})
+	done(t)(api.Categorize(t.Context(), transactions.Categorized{Transactions: refs(t, api, "mystery"), CategoryID: "fun", RuleID: "again"}))
+	same(t, "the rule, and the category", []any{exists(t, f, kernel.Rules, "again"), record(t, f, kernel.Transactions, "mystery").CategoryID}, []any{false, "fun"})
+}
+
 func TestRuleSuggestions(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "r", Match: "XJ99", SetCategoryID: "fun"},

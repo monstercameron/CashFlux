@@ -5,6 +5,7 @@ package domain
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -101,6 +102,46 @@ func TestCategoryFitsAndMisplacedMoneyBack(t *testing.T) {
 	in := Transaction{Amount: money.New(10_00, "USD"), MoneyBack: true}
 	if in.HasMisplacedMoneyBack() {
 		t.Error("incoming MoneyBack should not report HasMisplacedMoneyBack")
+	}
+}
+
+func TestCategoryKinds(t *testing.T) {
+	links := []TxnLink{EventLink("trip", "back", time.Time{}), RefundLink("bought", "back", time.Time{})}
+	for id, want := range map[string]bool{"back": true, "bought": false, "": false} {
+		if got := IsRefund(links, id); got != want {
+			t.Errorf("IsRefund(%q) = %v", id, got)
+		}
+	}
+	for _, tc := range []struct {
+		minor             int64
+		moneyBack, linked bool
+		want              []CategoryKind
+	}{
+		{-5, false, false, []CategoryKind{KindExpense}},
+		{-5, false, true, []CategoryKind{KindExpense}},
+		{5, false, false, []CategoryKind{KindIncome}},
+		{5, false, true, []CategoryKind{KindIncome, KindExpense}},
+		{5, true, false, []CategoryKind{KindExpense}},
+		{5, true, true, []CategoryKind{KindExpense}},
+	} {
+		in := Transaction{Amount: money.New(tc.minor, "USD"), MoneyBack: tc.moneyBack}
+		got := in.CategoryKinds(tc.linked)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%+v: %v", tc, got)
+		}
+		for _, kind := range got {
+			if !in.CategoryFits(kind) {
+				t.Errorf("%+v: %s is offered and does not fit", tc, kind)
+			}
+		}
+	}
+	for _, none := range []Transaction{{TransferAccountID: "other"}, {BalanceCheckpointAt: time.Unix(1, 0)}} {
+		if none.TakesCategory() {
+			t.Errorf("%+v takes a category", none)
+		}
+	}
+	if !(Transaction{}).TakesCategory() {
+		t.Error("a payment takes no category")
 	}
 }
 

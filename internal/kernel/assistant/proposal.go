@@ -150,7 +150,13 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 		if t, ok := b.transaction(c.TransactionIDs[0]); ok && t.CategoryID == c.CategoryID {
 			return problemOf(ProblemDone), nil
 		} else if at := slices.IndexFunc(b.categories, func(have domain.Category) bool { return have.ID == c.CategoryID }); ok && at >= 0 {
-			changed = changed || b.wrongWay(t, b.categories[at])
+			changed = changed || !b.offers(t, b.categories[at])
+		}
+	case ChangeRule:
+		if there, err := b.hasRule(says.Name, c.CategoryID); err != nil {
+			return nil, err
+		} else if there {
+			return problemOf(ProblemDone), nil
 		}
 	case ChangeMerge:
 		_, open, err := b.copies(c.TransactionIDs)

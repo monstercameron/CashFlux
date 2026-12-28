@@ -59,7 +59,7 @@ func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, ru
 		problems.Add("category", ProblemDoes)
 		return problems.Err()
 	}
-	if slices.ContainsFunc(h.Rules, func(other rules.Rule) bool { return other.ID != r.ID && rules.Same(other, r) }) {
+	if rules.Known(h.Rules, r) {
 		var problems kernel.Problems
 		problems.Add("text", problemDuplicate)
 		return problems.Err()

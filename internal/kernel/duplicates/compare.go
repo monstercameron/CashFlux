@@ -38,7 +38,7 @@ func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []
 			return Comparison{}, err
 		}
 		out.Lines = everyone.lines()
-		ticked := suggested(copies.Entries)
+		ticked := copies.Suggested()
 		if tickedIDs != nil {
 			ticked = pick(copies.Entries, tickedIDs)
 		}
@@ -79,27 +79,6 @@ func (b *books) copyOf(entry Entry, e dedupe.Entry) Copy {
 				out.Statement = match.Through()
 			}
 		}
-	}
-	return out
-}
-
-// suggested are the entries that are ticked at first. Of three or more, one of each origin: a file does
-// not list a payment twice, so further ones from it are probably payments of their own.
-func suggested(entries []dedupe.Entry) []dedupe.Entry {
-	if len(entries) < 3 {
-		return entries
-	}
-	seen := map[string]bool{}
-	var out []dedupe.Entry
-	for _, e := range entries {
-		origin := cmp.Or(e.From.SourceDocID, "by "+string(e.From.Source))
-		if !seen[origin] {
-			seen[origin] = true
-			out = append(out, e)
-		}
-	}
-	if len(out) < 2 {
-		return entries
 	}
 	return out
 }

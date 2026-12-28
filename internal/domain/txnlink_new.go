@@ -2,7 +2,10 @@
 
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // The ids of these links follow from what they tie together, so making the same link twice, or on
 // two devices, gives one record.
@@ -36,4 +39,11 @@ func NotInEventLink(eventID, transactionID string, now time.Time) TxnLink {
 // RefundLink says that money came back for a purchase.
 func RefundLink(purchaseID, refundID string, now time.Time) TxnLink {
 	return TxnLink{ID: "refund-" + refundID, Kind: TxnLinkRefundPair, TxnIDs: []string{purchaseID, refundID}, CreatedAt: now}
+}
+
+// IsRefund reports whether a transaction is money back that one of links joins with its purchase.
+func IsRefund(links []TxnLink, transactionID string) bool {
+	return transactionID != "" && slices.ContainsFunc(links, func(l TxnLink) bool {
+		return l.Kind == TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == transactionID
+	})
 }

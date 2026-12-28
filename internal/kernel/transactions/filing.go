@@ -22,10 +22,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	if err != nil {
 		return Filing{}, err
 	}
-	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t)), NoCategories: len(b.categories) == 0}
-	if b.isRefund(id) {
-		out.Categories = b.tree()
-	}
+	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(b.kindsFor(t)...), NoCategories: len(b.categories) == 0}
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Filing{}, err
 	}
@@ -101,7 +98,7 @@ func (b *books) categorize(tx *kernel.Tx, choices []Categorized) error {
 			return problem("category", ProblemCategory)
 		}
 		for _, t := range rows {
-			if t.IsTransfer() || t.IsBalanceCheckpoint() {
+			if !t.TakesCategory() {
 				return problem("category", ProblemTransferCategory)
 			}
 			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
@@ -136,6 +133,9 @@ func (b *books) addRule(tx *kernel.Tx, id string, t domain.Transaction, category
 	}
 	if slices.ContainsFunc(all, func(r rules.Rule) bool { return r.ID == id }) {
 		return kernel.Create(tx, kernel.Rules, rule, func(r *rules.Rule) { r.Order = 0 })
+	}
+	if rules.Known(all, rule) {
+		return nil // somebody added it since the page was opened
 	}
 	staged, _ := rules.Add(all, rule, b.rates.Base)
 	for _, r := range staged {

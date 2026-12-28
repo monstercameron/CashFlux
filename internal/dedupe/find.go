@@ -84,6 +84,27 @@ func (c Copies) Has(transactionID string) bool {
 	return slices.ContainsFunc(c.Entries, func(e Entry) bool { return e.Has(transactionID) })
 }
 
+// Suggested are the entries to merge when nobody chose any. Of three or more, one of each origin: a file
+// does not list a payment twice, so further ones from it are probably payments of their own.
+func (c Copies) Suggested() []Entry {
+	if len(c.Entries) < 3 {
+		return c.Entries
+	}
+	seen := map[string]bool{}
+	var out []Entry
+	for _, e := range c.Entries {
+		origin := cmp.Or(e.From.SourceDocID, "by "+string(e.From.Source))
+		if !seen[origin] {
+			seen[origin] = true
+			out = append(out, e)
+		}
+	}
+	if len(out) < 2 {
+		return c.Entries
+	}
+	return out
+}
+
 // Find returns the groups of entries that may be the same payment, the newest first. It is the one
 // answer for every page that mentions them.
 //

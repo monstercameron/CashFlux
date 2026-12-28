@@ -138,7 +138,7 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), b.isRefund(t.ID), matchedOn
+	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), domain.IsRefund(b.links, t.ID), matchedOn
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}

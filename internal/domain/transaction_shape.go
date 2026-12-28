@@ -62,6 +62,24 @@ func (t Transaction) CategoryFits(kind CategoryKind) bool {
 	return CategoryFits(kind, t.Amount.IsPositive(), t.IsMoneyBack())
 }
 
+// TakesCategory reports whether t can have a category at all. A transfer between own accounts and a
+// correction of a balance have none.
+func (t Transaction) TakesCategory() bool { return !t.IsTransfer() && !t.IsBalanceCheckpoint() }
+
+// CategoryKinds are the kinds of category that are offered for t, by a page and by the assistant: income
+// for what came in, and spending for what went out or is marked as money back. What came in and is linked
+// with its purchase, see IsRefund, can be either. A person who fills in the whole form can choose more,
+// see CategoryFits.
+func (t Transaction) CategoryKinds(refund bool) []CategoryKind {
+	switch {
+	case !t.Amount.IsPositive() || t.IsMoneyBack():
+		return []CategoryKind{KindExpense}
+	case refund:
+		return []CategoryKind{KindIncome, KindExpense}
+	}
+	return []CategoryKind{KindIncome}
+}
+
 // DropUnfit takes every category off t, whole and line by line, that does not fit its direction and
 // money-back mark, and returns those, each once. A command that changes the direction of an entry without
 // asking anybody calls it. kindOf reports what a category is for, and false for one that is not there.

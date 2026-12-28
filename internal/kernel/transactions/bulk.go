@@ -56,13 +56,13 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 
 // refiled gives a transaction another category, or says why it cannot have it.
 func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transaction, string) {
-	if t.IsTransfer() || t.IsBalanceCheckpoint() {
+	if !t.TakesCategory() {
 		return t, ProblemTransferCategory
 	}
 	if b.categoryInUse(categoryID) == "" {
 		return t, ProblemCategory
 	}
-	if code := b.wrongBulkCategory(categoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
+	if code := b.notOffered(categoryID, t); code != "" {
 		return t, code
 	}
 	if t.CategoryID == categoryID && !t.HasSplits() {

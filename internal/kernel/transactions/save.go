@@ -208,26 +208,18 @@ func (b *books) wrongCategory(id string, comesIn, moneyBack bool, prior domain.T
 	return ""
 }
 
-// wrongBulkCategory enforces strict direction matching for bulk category changes so applying an
-// expense category to mixed rows still skips income transactions (except linked refunds and money back).
-func (b *books) wrongBulkCategory(id string, comesIn, moneyBack bool, prior domain.Transaction) string {
-	if code := b.wrongCategory(id, comesIn, moneyBack, prior); code != "" {
-		return code
-	}
-	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() && moneyBack == prior.IsMoneyBack() {
-		return ""
-	}
-	if comesIn && b.category[id].Kind == domain.KindExpense && !moneyBack && !b.isRefund(prior.ID) {
+// notOffered says why a category is none of those that are offered for t, or nothing. A command that files
+// many at once asks this, so that a category for spending passes over the income among them.
+func (b *books) notOffered(id string, t domain.Transaction) string {
+	code := b.wrongCategory(id, t.Amount.IsPositive(), t.IsMoneyBack(), t)
+	if code == "" && id != t.CategoryID && !slices.Contains(b.kindsFor(t), b.category[id].Kind) {
 		return ProblemDirection
 	}
-	return ""
+	return code
 }
 
-// isRefund reports whether a transaction is money back that is linked to its purchase.
-func (b *books) isRefund(id string) bool {
-	return id != "" && slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
-		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == id
-	})
+func (b *books) kindsFor(t domain.Transaction) []domain.CategoryKind {
+	return t.CategoryKinds(domain.IsRefund(b.links, t.ID))
 }
 
 // hasRefundLink reports whether a transaction is either end of a refund pair link.

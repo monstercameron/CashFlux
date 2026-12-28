@@ -27,14 +27,15 @@ type aiService struct {
 	state assistant.ServiceState
 	calls []aidesk.Call
 	asked int
+	data  string // what the last request sent
 }
 
 func (s *aiService) Connection(context.Context) (aidesk.Connection, error) {
 	return aidesk.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &aidesk.Price{In: 1, Out: 1}}, nil
 }
 
-func (s *aiService) Ask(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
-	s.asked++
+func (s *aiService) Ask(_ context.Context, talk aidesk.Talk, _ func(string)) (aidesk.Answer, error) {
+	s.asked, s.data = s.asked+1, talk.Data
 	return aidesk.Answer{Text: "Here.", Calls: s.calls, Counted: true, In: 10, Out: 10}, nil
 }
 

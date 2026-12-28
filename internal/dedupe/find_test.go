@@ -457,3 +457,28 @@ func TestReadKey(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestedTakesOneOfEachOrigin(t *testing.T) {
+	typed, one, two, other := entry("typed", "Shop", 1, manual, ""), entry("one", "Shop", 1, imported, "a"), entry("two", "Shop", 1, imported, "a"), entry("other", "Shop", 1, imported, "b")
+	for _, tc := range []struct {
+		of   []domain.Transaction
+		want string
+	}{
+		{[]domain.Transaction{one, two}, "one two"}, // a person has to look at two in any case
+		{[]domain.Transaction{typed, one, two}, "typed one"},
+		{[]domain.Transaction{typed, one, two, other}, "typed one other"},
+		{[]domain.Transaction{one, two, two}, "one two two"},
+	} {
+		var group Copies
+		for _, row := range tc.of {
+			group.Entries = append(group.Entries, Entry{From: row})
+		}
+		var got []string
+		for _, e := range group.Suggested() {
+			got = append(got, e.ID())
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("suggested %v, want %s", got, tc.want)
+		}
+	}
+}
