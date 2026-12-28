@@ -226,9 +226,20 @@ func TestCurrencies(t *testing.T) {
 	if g := of(t, trip, today); !reflect.DeepEqual(g.Missing, []string{"JPY"}) || g.Known() {
 		t.Errorf("target without a rate blamed %v", g.Missing)
 	}
-	goal = domain.Goal{TargetAmount: eur(100), MonthlyContribution: usd(5)}
-	if _, err := Of(goal, rates, today); err == nil {
-		t.Error("an amount a month in another currency was taken")
+	goal = domain.Goal{TargetAmount: eur(10000), MonthlyContribution: usd(5), ExpectedReturnBips: -1, TargetDate: today.AddDate(0, 5, 0)}
+	plain := goal
+	plain.MonthlyContribution, plain.ExpectedReturnBips = money.Money{}, 0
+	if got, want := of(t, goal, today), of(t, plain, today); !reflect.DeepEqual(got, want) || got.Part == nil {
+		t.Errorf("an amount a month in another currency or a negative return counts: %+v, want %+v", got, want)
+	}
+	if got, err := PartFrom(goal, eur(0), today); err != nil || got == nil || got.Currency != "EUR" {
+		t.Errorf("the part of a month is %v, %v", got, err)
+	}
+	if _, fine := Usable(goal); fine {
+		t.Error("nobody is told")
+	}
+	if got, fine := Usable(plain); !fine || !reflect.DeepEqual(got, plain) {
+		t.Errorf("a goal that is fine became %+v", got)
 	}
 	goal = domain.Goal{TargetAmount: usd(1), CurrentAmount: usd(math.MaxInt64), Allocations: []domain.GoalAllocation{{Amount: usd(1)}}}
 	if _, err := Of(goal, rates, today); err == nil {

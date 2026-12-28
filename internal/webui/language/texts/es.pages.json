@@ -9104,6 +9104,8 @@
 		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla.",
 		"web.wrong.entry": "El movimiento «{name}» está en otra moneda que su cuenta, así que el saldo no lo cuenta.",
 		"web.wrong.entry.noName": "Un movimiento sin nombre está en otra moneda que su cuenta, así que el saldo no lo cuenta.",
+		"web.wrong.goal": "La cantidad mensual o el crecimiento previsto de tu objetivo «{name}» no puede ser correcto, así que no se cuenta hasta que lo vuelvas a introducir.",
+		"web.wrong.goal.noName": "La cantidad mensual o el crecimiento previsto de un objetivo sin nombre no puede ser correcto, así que no se cuenta hasta que lo vuelvas a introducir.",
 		"web.wrong.look": "Verlo en Ajustes",
 		"web.wrong.rate": "El tipo de cambio guardado para {name} no puede ser correcto, así que los importes en {name} no se cuentan hasta que lo vuelvas a introducir.",
 		"web.wrong.saved.debts": "No se puede leer tu plan para pagar las deudas, así que cuenta el orden habitual, sin nada extra.",
@@ -9119,7 +9121,9 @@
 		"web.wrong.saved.roundUps": "No se puede leer la regla para redondear las compras, así que está desactivada.",
 		"web.wrong.saved.taxes": "No se puede leer lo que introdujiste para tus impuestos, así que no se cuenta.",
 		"web.wrong.saved.templates": "No se pueden leer tus plantillas guardadas, así que no se muestra ninguna.",
-		"web.wrong.saved.views": "No se pueden leer tus vistas guardadas, así que no se muestra ninguna."
+		"web.wrong.saved.views": "No se pueden leer tus vistas guardadas, así que no se muestra ninguna.",
+		"web.wrong.waiting": "Una cantidad que apartaste para «{name}» está en otra moneda que su cuenta, así que no se cuenta.",
+		"web.wrong.waiting.noName": "Una cantidad que apartaste está en otra moneda que su cuenta, así que no se cuenta."
 	},
 	"plurals": {
 		"web.reports.tax.before.unknown": {

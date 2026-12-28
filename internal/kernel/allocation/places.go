@@ -107,7 +107,7 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 		rate, bad := money.Percent(percent)
 		switch {
 		case why.Why != "":
-		case !known || bad != nil || rate.Sign() < 0:
+		case !known || bad != nil || rate.Sign() < 0 || !possible(rate):
 			why.Why = NoInterest
 		case rate.Sign() == 0:
 			why.Why = InterestFree
@@ -139,12 +139,19 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 		why = LeftOut{Why: Locked, Until: until}
 	}
 	for _, percent := range []float64{a.APY, a.ExpectedReturnAPR} { // float: rates as the account stores them, read exactly below
-		if rate, err := money.Percent(percent); err == nil && rate.Sign() > 0 {
+		if rate, err := money.Percent(percent); err == nil && rate.Sign() > 0 && possible(rate) {
 			c.Rate = &rate
 			break
 		}
 	}
 	return c, why, true, nil
+}
+
+// possible reports whether money can earn or cost as much in a year: less than a thousand times itself. A damaged file
+// can say more, and nothing could be worked out with that.
+func possible(rate money.Rate) bool {
+	most, err := money.NewRate(1000, 1)
+	return err == nil && rate.Cmp(most) < 0
 }
 
 // goalsOf puts the active goals that pay off a debt with it: the one for which it is needed first says

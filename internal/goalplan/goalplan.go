@@ -11,7 +11,6 @@
 package goalplan
 
 import (
-	"errors"
 	"slices"
 	"time"
 
@@ -101,8 +100,22 @@ func (g Goal) Active() bool { return !g.Paused && g.AsksNow() }
 // AsksNow reports whether the goal asks for money in this month: it is active, or its pause ends in it.
 func (g Goal) AsksNow() bool { return !g.Archived && g.Wait == 0 && !g.Reached() }
 
+// Usable returns the goal without an amount a month in another currency than its target, which earlier versions could
+// save, and without a yearly return below zero, and whether it had neither of them. Everything is worked out without
+// them, and the app names the goal on every page, see kernelread/unusable.
+func Usable(goal domain.Goal) (domain.Goal, bool) {
+	set := goal.MonthlyContribution
+	if set.IsPositive() && set.Currency != "" && set.Currency != goal.TargetAmount.Currency {
+		goal.MonthlyContribution = money.Money{}
+	}
+	odd := goal.MonthlyContribution != set || goal.ExpectedReturnBips < 0
+	goal.ExpectedReturnBips = max(goal.ExpectedReturnBips, 0)
+	return goal, !odd
+}
+
 // Of works out a goal about money on a day.
 func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
+	goal, _ = Usable(goal)
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
@@ -392,9 +405,6 @@ func part(goal domain.Goal, missing money.Money, from time.Time) (part, byDay *m
 	if !set.IsPositive() {
 		return byDay, byDay, nil
 	}
-	if set.Currency != "" && set.Currency != missing.Currency {
-		return nil, nil, errCurrency
-	}
 	m := money.New(min(set.Amount, missing.Amount), missing.Currency)
 	return &m, byDay, nil
 }
@@ -402,6 +412,7 @@ func part(goal domain.Goal, missing money.Money, from time.Time) (part, byDay *m
 // PartFrom returns the part a goal had in the month of a day when it had an amount then. It is nil
 // for a goal without a part.
 func PartFrom(goal domain.Goal, had money.Money, day time.Time) (*money.Money, error) {
+	goal, _ = Usable(goal)
 	missing, err := lacking(goal.TargetAmount, had)
 	if err != nil {
 		return nil, err
@@ -409,8 +420,6 @@ func PartFrom(goal domain.Goal, had money.Money, day time.Time) (*money.Money, e
 	monthly, _, err := part(goal, missing, day)
 	return monthly, err
 }
-
-var errCurrency = errors.New("goalplan: the amount a month is not in the currency of the goal")
 
 // has lists what a goal has in each place.
 func has(goal domain.Goal) []money.Money {

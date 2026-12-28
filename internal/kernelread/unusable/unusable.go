@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -22,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/retirement"
 	"github.com/monstercameron/CashFlux/internal/roundups"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // Kind says what is wrong.
@@ -37,6 +39,12 @@ const (
 	// Entry is a transaction in another currency than its account, which earlier versions could save. Its Name is
 	// empty when it has none. The balances leave it out, see ledger.Countable.
 	Entry Kind = "entry"
+	// Goal is a goal with an amount a month in another currency than its target, or with a return below zero. Neither
+	// counts, see goalplan.Usable.
+	Goal Kind = "goal"
+	// Waiting is a transfer that waits to be made, with an amount in another currency than its account. Its Name is
+	// that of the account that would get it. It does not count, see waiting.InTheirCurrencies.
+	Waiting Kind = "waiting"
 )
 
 // Word names a saved value. The copy of the app has a text for each.
@@ -145,11 +153,11 @@ func Of(r kernel.Reader, _ time.Time) ([]Thing, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := entries(r)
-	return append(append(out, values...), entries...), err
+	records, err := records(r)
+	return append(append(out, values...), records...), err
 }
 
-func entries(r kernel.Reader) ([]Thing, error) {
+func records(r kernel.Reader) ([]Thing, error) {
 	accounts, err := kernel.ByID(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
@@ -158,6 +166,25 @@ func entries(r kernel.Reader) ([]Thing, error) {
 	err = kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		if account, ok := accounts[t.AccountID]; ok && !ledger.Countable(account, t.Amount) {
 			out = append(out, Thing{Kind: Entry, ID: t.ID, Name: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = kernel.EachRef(r, kernel.Goals, func(g *domain.Goal) error {
+		if _, fine := goalplan.Usable(*g); !fine {
+			out = append(out, Thing{Kind: Goal, ID: g.ID, Name: strings.TrimSpace(g.Name)})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	account := func(id string) (domain.Account, bool) { a, ok := accounts[id]; return a, ok }
+	err = kernel.EachRef(r, kernel.Earmarks, func(e *domain.Earmark) error {
+		if !waiting.InTheirCurrencies(*e, account) {
+			out = append(out, Thing{Kind: Waiting, ID: e.ID, Name: strings.TrimSpace(accounts[e.DestinationID].Name)})
 		}
 		return nil
 	})

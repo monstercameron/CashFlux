@@ -180,6 +180,10 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 			next.Href = "/settings?view=currencies&open=" + url.QueryEscape(thing.ID)
 		case unusable.Entry:
 			next.Href = txnLink(thing.ID, txnByID)
+		case unusable.Goal:
+			next.Href = recordHref("/goals", thing.ID)
+		case unusable.Waiting:
+			next.Href = "/allocate"
 		}
 		out = append(out, next)
 	}

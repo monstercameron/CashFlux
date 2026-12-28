@@ -274,3 +274,22 @@ func TestWhatWasThereAlreadyCarriesNothingOut(t *testing.T) {
 		same(t, name, got, tt.want)
 	}
 }
+
+func TestOneInAnotherCurrencyThanItsAccountDoesNotCount(t *testing.T) {
+	accounts := []domain.Account{{ID: "dollars", Currency: "USD"}, {ID: "euros", Currency: "EUR"}}
+	euros, dollars := money.New(90, "EUR"), money.New(100, "USD")
+	for name, c := range map[string]struct {
+		e    domain.Earmark
+		want bool
+	}{
+		"as it is made":         {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &euros}, true},
+		"of an earlier app":     {domain.Earmark{DestinationID: "euros", Amount: dollars}, true},
+		"accounts not known":    {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &euros}, true},
+		"the amount is wrong":   {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: euros, Arrives: &euros}, false},
+		"what arrives is wrong": {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &dollars}, false},
+	} {
+		if got := len(waiting.Active([]domain.Earmark{c.e}, accounts)) == 1; got != c.want {
+			t.Errorf("%s: counts = %v", name, got)
+		}
+	}
+}

@@ -258,15 +258,12 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 		return []domain.Recurring{{ID: "r", Label: "r", Amount: amount, Cadence: domain.CadenceMonthly, NextDue: march(20)}}
 	}
 	many := aim("many", math.MaxInt64, march(30))
-	mixed := aim("mixed", 100, march(30))
-	mixed.MonthlyContribution = in("EUR", 5)
 	for name, change := range map[string]func(h *Household){
 		"a bill without a rate":            func(h *Household) { h.Recurring = item(in("CHF", -100)) },
 		"bills that do not fit":            func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MaxInt64)), pays("b", usd(1))) },
 		"a minimum without opposite":       func(h *Household) { h.Accounts = append(h.Accounts, pays("a", usd(math.MinInt64))) },
 		"an item without opposite":         func(h *Household) { h.Recurring = item(usd(math.MinInt64)) },
 		"goals that do not fit":            func(h *Household) { h.Goals = []domain.Goal{many, many} },
-		"a goal in two currencies":         func(h *Household) { h.Goals = []domain.Goal{mixed} },
 		"cash without a balance":           func(h *Household) { h.Balances = map[string]money.Money{} },
 		"cash without a rate":              func(h *Household) { h.Accounts = append(h.Accounts, holds("chf", domain.TypeSavings, in("CHF", 5))) },
 		"an amount to keep without a rate": func(h *Household) { h.Keep = in("CHF", 5) },

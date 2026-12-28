@@ -33,6 +33,9 @@ func (r Recurring) AmountOn(scheduled time.Time) money.Money {
 		day := dateutil.CalendarDayUTC(r.DayOf(scheduled))
 		for _, past := range r.PastAmounts {
 			if !day.After(dateutil.CalendarDayUTC(past.Until)) {
+				if past.Amount.Currency == "" { // only a damaged file has one that does not say it
+					past.Amount.Currency = r.Amount.Currency
+				}
 				return past.Amount
 			}
 		}
