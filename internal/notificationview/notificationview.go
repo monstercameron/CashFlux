@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
@@ -52,9 +54,10 @@ func urgentRank(rule string) int {
 }
 
 // SortForAttention puts the most severe first. Among urgent (critical) alerts it orders by kind
-// first in Home's order (overdrawn, late bill, over budget, late to-do), then by due day, then
-// newest first. Within other severities, something with a due day comes before something without.
-func SortForAttention(items []notifyfeed.Item) {
+// first in Home's order (overdrawn, late bill, over budget, late to-do), then by due day, then the
+// largest amount, and then newest first. Within other severities, something with a due day comes
+// before something without.
+func SortForAttention(items []notifyfeed.Item, rates currency.Rates) {
 	critical := notifyfeed.Rank("critical")
 	slices.SortStableFunc(items, func(a, b notifyfeed.Item) int {
 		ra, rb := notifyfeed.Rank(a.Severity), notifyfeed.Rank(b.Severity)
@@ -69,8 +72,20 @@ func SortForAttention(items []notifyfeed.Item) {
 		if (a.DueAt > 0) != (b.DueAt > 0) {
 			return cmp.Compare(b.DueAt, a.DueAt)
 		}
-		return cmp.Or(cmp.Compare(a.DueAt, b.DueAt), cmp.Compare(b.At, a.At))
+		larger := 0
+		if ra == critical {
+			larger = rates.LargerFirst(amountOf(a), amountOf(b))
+		}
+		return cmp.Or(cmp.Compare(a.DueAt, b.DueAt), larger, cmp.Compare(b.At, a.At))
 	})
+}
+
+// amountOf is what an alert is about, and nothing for one without an amount.
+func amountOf(item notifyfeed.Item) money.Money {
+	if item.Amount == nil {
+		return money.Money{}
+	}
+	return *item.Amount
 }
 
 // Counts describes the currently selected bucket before severity filtering.

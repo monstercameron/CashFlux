@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -182,14 +183,15 @@ func (p picture) standPool(pool *Pool) error {
 	return nil
 }
 
-// sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name.
-func sortLines(lines []Line) {
+// sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name. How bad it is
+// says the amount that is missing, and for a budget that is only nearly used up the part that is used.
+func sortLines(lines []Line, rates currency.Rates) {
 	groups := []Group{NeedsLook, InOrder, SavingUp, NoFigures}
 	slices.SortStableFunc(lines, func(a, b Line) int {
 		group := a.Group()
 		order := cmp.Compare(slices.Index(groups, group), slices.Index(groups, b.Group()))
 		if order == 0 && group == NeedsLook {
-			order = cmp.Or(cmp.Compare(slices.Index(needLook, a.Standing), slices.Index(needLook, b.Standing)), cmp.Compare(b.Percent, a.Percent))
+			order = cmp.Or(cmp.Compare(slices.Index(needLook, a.Standing), slices.Index(needLook, b.Standing)), rates.LargerFirst(a.By, b.By), cmp.Compare(b.Percent, a.Percent))
 		}
 		return cmp.Or(order, cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})

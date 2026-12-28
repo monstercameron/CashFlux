@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
@@ -96,7 +97,7 @@ func BenchmarkSelectAndGroup(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				visible := Select(items, 100, Filter{})
-				SortForAttention(visible)
+				SortForAttention(visible, currency.Rates{Base: "USD"})
 				_ = GroupItems(visible, 3)
 			}
 		})
@@ -117,7 +118,7 @@ func TestSortForAttentionRanksSeverityThenUrgency(t *testing.T) {
 		{ID: "bill-overdue-more", Severity: "critical", At: now, DueAt: now - 9*day},
 		{ID: "stale", Severity: "warning", At: now},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 
 	var got []string
 	for _, it := range items {
@@ -151,7 +152,7 @@ func TestSortForAttentionOrdersUrgentByKindThenDay(t *testing.T) {
 		{ID: notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"), Severity: "critical", At: now},
 		{ID: notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"), Severity: "critical", At: now, DueAt: now - 17*day},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 	want := []string{
 		notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"),
 		notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"),
@@ -173,7 +174,7 @@ func TestSortForAttentionPrefersDatedWork(t *testing.T) {
 		{ID: "news", Severity: "info", At: now},
 		{ID: "dated", Severity: "info", At: now - 1000, DueAt: now + 86400*40},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 	if items[0].ID != "dated" {
 		t.Errorf("order = %s first, want the dated item — a deadline outranks recency", items[0].ID)
 	}
@@ -188,7 +189,7 @@ func TestSortForAttentionIsStableAndTreatsEmptyAsInfo(t *testing.T) {
 		{ID: "b", At: now},
 		{ID: "c", Severity: "info", At: now},
 	}
-	SortForAttention(items)
+	SortForAttention(items, currency.Rates{Base: "USD"})
 	if items[0].ID != "a" || items[1].ID != "b" || items[2].ID != "c" {
 		t.Errorf("stable order broken: %s %s %s", items[0].ID, items[1].ID, items[2].ID)
 	}

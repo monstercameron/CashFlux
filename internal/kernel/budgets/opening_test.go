@@ -91,8 +91,8 @@ func TestStandings(t *testing.T) {
 		want  []row
 	}{
 		{time.March, []row{
-			{"over", budgets.OverLimit, 3800, budgets.NeedsLook}, {"bills", budgets.ShortForBills, 1500, budgets.NeedsLook}, {"heading", budgets.HeadingOver, 2098, budgets.NeedsLook},
-			{"reserved", budgets.HeadingOver, 2913, budgets.NeedsLook}, {"near", budgets.NearlyUsed, 0, budgets.NeedsLook}, {"empty", budgets.UsedUp, 0, budgets.InOrder}, {"fine", budgets.Fine, 0, budgets.InOrder},
+			{"over", budgets.OverLimit, 3800, budgets.NeedsLook}, {"bills", budgets.ShortForBills, 1500, budgets.NeedsLook}, {"reserved", budgets.HeadingOver, 2913, budgets.NeedsLook},
+			{"heading", budgets.HeadingOver, 2098, budgets.NeedsLook}, {"near", budgets.NearlyUsed, 0, budgets.NeedsLook}, {"empty", budgets.UsedUp, 0, budgets.InOrder}, {"fine", budgets.Fine, 0, budgets.InOrder},
 			{"untouched", budgets.ForBills, 0, budgets.InOrder}, {"reached", budgets.Reached, 0, budgets.SavingUp}, {"saving", budgets.StillSaving, 7500, budgets.SavingUp}, {"zloty", budgets.Unknown, 0, budgets.NoFigures}}},
 		{time.February, []row{
 			{"over", budgets.OverLimit, 500, budgets.NeedsLook}, {"bills", budgets.Ended, 0, budgets.InOrder}, {"empty", budgets.Ended, 0, budgets.InOrder}, {"fine", budgets.Ended, 0, budgets.InOrder},

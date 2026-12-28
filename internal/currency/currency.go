@@ -8,6 +8,7 @@
 package currency
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -201,6 +202,22 @@ func (r Rates) Has(code string) bool {
 // ToBase converts a Money value into the base currency of the rate table.
 func (r Rates) ToBase(m money.Money) (money.Money, error) {
 	return r.Convert(m, r.Base)
+}
+
+// LargerFirst orders amounts by what they are worth in the base currency, whatever their sign, the largest first.
+// Amounts that cannot be converted come last, because nobody can say how large they are.
+func (r Rates) LargerFirst(a, b money.Money) int { return cmp.Compare(r.size(b), r.size(a)) }
+
+// size is what an amount is worth in the base currency without its sign, and -1 when that is not known.
+func (r Rates) size(m money.Money) int64 {
+	worth, err := r.ToBase(m)
+	if err == nil {
+		worth, err = worth.AbsChecked()
+	}
+	if err != nil {
+		return -1
+	}
+	return worth.Amount
 }
 
 // Worth returns what one minor unit of a currency is worth in minor units of another one, exactly. Whoever adds up

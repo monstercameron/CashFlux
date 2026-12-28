@@ -63,7 +63,7 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 	return out, failed
 }
 
-// overdrawn lists the accounts in view that are below zero.
+// overdrawn lists the accounts in view that are below zero, the one that lacks the most first.
 func (f *facts) overdrawn() ([]Need, error) {
 	balances, err := f.balances(false)
 	if err != nil {
@@ -83,6 +83,7 @@ func (f *facts) overdrawn() ([]Need, error) {
 		}
 		out = append(out, Need{Kind: NeedOverdrawn, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: balance})
 	}
+	slices.SortStableFunc(out, func(a, b Need) int { return f.rates.LargerFirst(a.Amount, b.Amount) })
 	return out, nil
 }
 
@@ -146,7 +147,7 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 // budgetNeeds lists the spending budgets that are used up, or nearly.
 func (f *facts) budgetNeeds() ([]Need, error) {
 	statuses, _ := f.budgetStatuses(f.today, f.end)
-	budgeting.SortViewStatuses(statuses, nil)
+	budgeting.SortViewStatuses(statuses, nil, f.rates)
 	var out []Need
 	for _, status := range statuses {
 		if status.Budget.IsSaving() || status.State != budgeting.StateOver && status.State != budgeting.StateNear {

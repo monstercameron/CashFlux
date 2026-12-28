@@ -207,7 +207,7 @@ func TestViewSelectionAndAttention(t *testing.T) {
 		}
 	}
 	statuses := []Status{{Budget: domain.Budget{ID: "ok"}, State: StateOK, Percent: 90}, {Budget: domain.Budget{ID: "risk"}, State: StateOK, Percent: 80}, {Budget: domain.Budget{ID: "near"}, State: StateNear, Percent: 80}, {Budget: domain.Budget{ID: "over"}, State: StateOver, Percent: 110}}
-	SortViewStatuses(statuses, map[string]bool{"risk": true})
+	SortViewStatuses(statuses, map[string]bool{"risk": true}, currency.Rates{Base: "USD"})
 	var ids []string
 	for _, s := range statuses {
 		ids = append(ids, s.Budget.ID)

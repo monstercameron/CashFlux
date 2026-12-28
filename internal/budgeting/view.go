@@ -636,9 +636,11 @@ func ViewAttention(statuses []Status) []Status {
 	return selected
 }
 
-// SortViewStatuses applies stable health-first ordering, then descending percent used.
-// A projected overspend shares the near-limit rank but is not added to ViewAttention.
-func SortViewStatuses(statuses []Status, paceOver map[string]bool) {
+// SortViewStatuses puts what is over its limit first, the largest amount before the others, as Accounts does it:
+// $3,000 too much is worse than $50, also when the $50 are a larger part of their limit. Then comes what is near
+// its limit, and the rest, each by the part that is used. A projected overspend shares the rank of near its limit
+// but is not added to ViewAttention.
+func SortViewStatuses(statuses []Status, paceOver map[string]bool, rates currency.Rates) {
 	rank := func(s Status) int {
 		if s.State == StateOver {
 			return 0
@@ -652,6 +654,11 @@ func SortViewStatuses(statuses []Status, paceOver map[string]bool) {
 		a, b := rank(statuses[i]), rank(statuses[j])
 		if a != b {
 			return a < b
+		}
+		if a == 0 {
+			if order := rates.LargerFirst(statuses[i].Remaining, statuses[j].Remaining); order != 0 {
+				return order < 0
+			}
 		}
 		return statuses[i].Percent > statuses[j].Percent
 	})

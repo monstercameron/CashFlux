@@ -74,7 +74,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			}
 			page.Budgets = append(page.Budgets, line)
 		}
-		sortLines(page.Budgets)
+		sortLines(page.Budgets, p.rates)
 		if len(page.Budgets) == 0 {
 			page.StartsOn = p.startsOn()
 		}

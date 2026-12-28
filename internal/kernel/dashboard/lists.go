@@ -121,7 +121,7 @@ func budgetRow(status budgeting.Status) (BudgetRow, error) {
 // budgetList returns the budgets today, worst first.
 func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	statuses, unavailable := f.budgetStatuses(f.today, f.end)
-	budgeting.SortViewStatuses(statuses, nil)
+	budgeting.SortViewStatuses(statuses, nil, f.rates)
 	// To save too little is not to spend too much, so what is overspent goes before it.
 	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
 	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate(), Everyday: f.method == budgeting.MethodFlex}

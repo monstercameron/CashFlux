@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
-	"github.com/monstercameron/CashFlux/internal/notificationview"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
@@ -36,7 +35,9 @@ func (s service) Alerts(ctx context.Context, view View) (Board, error) {
 		items = slices.DeleteFunc(items, func(i notifyfeed.Item) bool {
 			return view.MemberID != "" && i.MemberID != "" && i.MemberID != view.MemberID
 		})
-		notificationview.SortForAttention(items)
+		if err := sortForAttention(r, items); err != nil {
+			return board, err
+		}
 		since := view.Since
 		if since.IsZero() {
 			since = board.LastVisit

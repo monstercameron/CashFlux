@@ -12,11 +12,13 @@ package tasksuggest
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/freshness"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 )
 
@@ -102,13 +104,14 @@ func Scan(accounts []domain.Account, budgets []domain.Budget, windows freshness.
 		})
 	}
 
-	// Overspent budgets: one per budget (capped), resolving via the budget's own
+	// Overspent budgets: one per budget (capped), the largest amounts first, resolving via the budget's own
 	// engine variable (budget_<slug>_over) the moment it stops being overspent.
-	over := 0
+	type overspent struct {
+		Suggestion
+		left money.Money
+	}
+	var over []overspent
 	for _, base := range engineenv.BudgetVarBases(budgeting.OneByOne(budgets, in.HouseholdMethod)) {
-		if over >= maxPerKind {
-			break
-		}
 		b := base.Budget
 		if b.IsSaving() || b.Limit.Amount <= 0 {
 			continue // passing a savings target is good news
@@ -130,8 +133,11 @@ func Scan(accounts []domain.Account, budgets []domain.Budget, windows freshness.
 		if spent := status.Spent; spent.Currency == b.Limit.Currency && spent.Amount > b.Limit.Amount {
 			suggestion.Resolve = &domain.TaskResolve{Condition: fmt.Sprintf("%sover <= 0", base.Prefix)}
 		}
-		out = append(out, suggestion)
-		over++
+		over = append(over, overspent{suggestion, status.Remaining})
+	}
+	slices.SortStableFunc(over, func(a, b overspent) int { return in.Rates.LargerFirst(a.left, b.left) })
+	for _, o := range over[:min(len(over), maxPerKind)] {
+		out = append(out, o.Suggestion)
 	}
 
 	return out

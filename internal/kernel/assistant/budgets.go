@@ -80,7 +80,7 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 		status.Budget.Name = b.budgetName(budget)
 		out.statuses = append(out.statuses, status)
 	}
-	budgeting.SortViewStatuses(out.statuses, nil)
+	budgeting.SortViewStatuses(out.statuses, nil, b.Rates)
 	return out, nil
 }
 

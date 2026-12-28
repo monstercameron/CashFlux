@@ -74,7 +74,9 @@ func (s service) Page(ctx context.Context, lens Lens) (Page, error) {
 		}
 		shown := choose(notificationview.Filter{View: view, MemberID: lens.MemberID, Severity: string(lens.Severity)})
 		page.Shown = len(shown)
-		notificationview.SortForAttention(shown)
+		if err := sortForAttention(r, shown); err != nil {
+			return page, err
+		}
 		for _, group := range notificationview.GroupItems(shown, groupFrom) {
 			entry := Entry{RuleID: group.Kind}
 			if entry.Alerts, err = alerts(r, now, since, group.Items); err != nil {
@@ -100,13 +102,17 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		}
 		// Those raised at one time stand in the order the page has them in.
 		latest := slices.Clone(notificationview.Visible(items, now.Unix()))
-		notificationview.SortForAttention(latest)
+		if err := sortForAttention(r, latest); err != nil {
+			return bell, err
+		}
 		slices.SortStableFunc(latest, func(a, b notifyfeed.Item) int { return cmp.Compare(b.At, a.At) })
 		if bell.Latest, err = alerts(r, now, seen, latest[:min(len(latest), latestAlerts)]); err != nil {
 			return bell, err
 		}
 		items = notificationview.Select(items, now.Unix(), notificationview.Filter{View: notificationview.ViewNeeds})
-		notificationview.SortForAttention(items)
+		if err := sortForAttention(r, items); err != nil {
+			return bell, err
+		}
 		count := notificationview.Count(items, seen.Unix())
 		bell.New, bell.Critical = count.New, count.Critical
 		if seen.IsZero() {
@@ -115,6 +121,16 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		bell.NeedsYou, err = alerts(r, now, seen, items)
 		return bell, err
 	})
+}
+
+// sortForAttention puts alerts in the order the page has them in.
+func sortForAttention(r kernel.Reader, items []notifyfeed.Item) error {
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return err
+	}
+	notificationview.SortForAttention(items, kernelread.Rates(household))
+	return nil
 }
 
 func (s service) History(ctx context.Context, search Search) (History, error) {
