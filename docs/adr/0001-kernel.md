@@ -96,6 +96,8 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 go run ./tools/kernelgate          every gate, including TLA+ and Lean
 go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
 go run ./tools/kernelgate -quick   everything except TLA+ and Lean (what CI runs on commits, trains and the port branch)
+go run ./tools/kernelgate -quick -logic     the same without the tests of the interface, which CI runs beside it
+go run ./tools/kernelgate -web -part 2/4    the interface alone, here the second of four parts of its tests
 go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs nightly on port/proofs and on demand)
 go run ./tools/kernelgate -update  after a deliberate API change
 go run ./tools/kernelgate -listing only rewrites the API listings and the screens budget; enough before a commit, since CI checks it

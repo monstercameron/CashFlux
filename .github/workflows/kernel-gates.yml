@@ -90,7 +90,7 @@ jobs:
     needs: [checked, build]
     if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - name: Name the cache of this hour
         id: hour
@@ -122,11 +122,42 @@ jobs:
           if git ls-remote --exit-code --heads origin feature/close-issues >/dev/null 2>&1; then base=feature/close-issues; fi
           git fetch -q --depth=1 origin "refs/heads/$base"
 
+      # A single commit gets everything that it touches here. Otherwise the tests of the interface run at
+      # the same time in the job below: in one job, the two largest packages took each other's processors.
       - name: Run the gates
-        run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
+        run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '-logic' }}
 
       - name: Vet the new app
         run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
+
+  interface:
+    name: Kernel gates, interface ${{ matrix.part }}
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+
+      - name: Run its part of the tests
+        run: go run ./tools/kernelgate -web -part ${{ matrix.part }}
 
   app:
     name: The current app

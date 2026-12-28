@@ -21,13 +21,16 @@ func TestAFailureIsNotHiddenByThePackagesAfterIt(t *testing.T) {
 	if long[0] != "--- FAIL: TestTotal (0.00s)" || long[1] != "FAIL" || long[2] != "FAIL\tcashflux/budgets\t0.1s" || long[3] != "FAIL" {
 		t.Errorf("fail lines not printed first: %v", long[:min(len(long), 6)])
 	}
-	if len(long) != 165 {
-		t.Errorf("%d lines, want 165 (4 fail lines + 161 cut lines)", len(long))
+	if len(long) != 166 {
+		t.Errorf("%d lines, want 166 (4 fail lines + 1 that the test said + 161 cut lines)", len(long))
 	}
 	hidden := strings.Repeat("    log\n", 200) + "--- FAIL: TestHidden (0.01s)\n    hidden_test.go:9: boom\n" + strings.Repeat("    after\n", 200) + "FAIL\tcashflux/websync\t1.0s\nFAIL\n"
 	got := failure(hidden)
 	if len(got) < 3 || got[0] != "--- FAIL: TestHidden (0.01s)" || got[1] != "FAIL\tcashflux/websync\t1.0s" || got[2] != "FAIL" {
 		t.Errorf("hidden fail lines lost: %v", got[:min(len(got), 6)])
+	}
+	if got[3] != "    hidden_test.go:9: boom" {
+		t.Errorf("what the test said is lost: %q", got[3])
 	}
 	race := "FAIL\tcashflux/before\t1.0s\nWARNING: DATA RACE\n" + strings.Repeat("  frame\n", 200) + "--- FAIL: TestRace (0.01s)\nFAIL\tcashflux/webui\t9.0s\n" + fine + "FAIL\n"
 	raced := failure(race)
@@ -38,6 +41,18 @@ func TestAFailureIsNotHiddenByThePackagesAfterIt(t *testing.T) {
 		if !slices.Contains(raced, line) {
 			t.Errorf("a race hides %q", line)
 		}
+	}
+}
+
+func TestEveryTestIsInOnePart(t *testing.T) {
+	list := "TestA\nTestB\nExampleC\nTestD\nFuzzE\nok  \tcashflux/webui\t0.1s\n"
+	var all []string
+	for number := 1; number <= 3; number++ {
+		all = append(all, dealt(list, number, 3)...)
+	}
+	slices.Sort(all)
+	if got := strings.Join(all, " "); got != "ExampleC FuzzE TestA TestB TestD" {
+		t.Errorf("%s", got)
 	}
 }
 

@@ -13,6 +13,10 @@
 //	go run ./tools/kernelgate -area accounts,rules
 //	                                   the core and these areas only, while others are at work
 //	go run ./tools/kernelgate -web     what a change to the interface alone can break
+//	go run ./tools/kernelgate -web -part 2/4
+//	                                   one of four parts of it, as CI does at the same time
+//	go run ./tools/kernelgate -quick -logic
+//	                                   what is left when -web runs elsewhere
 //	go run ./tools/kernelgate -since main
 //	                                   tests only of the packages that differ from main, as CI does
 //	                                   for a single commit, before all of them run on the train
@@ -40,6 +44,8 @@ func main() {
 	quick := flag.Bool("quick", false, "skip the TLA+ and Lean gates")
 	proofs := flag.Bool("proofs", false, "run only the TLA+ and Lean gates")
 	flag.BoolVar(&web, "web", false, "vet and test the interface only, and skip the TLA+ and Lean gates")
+	flag.BoolVar(&logic, "logic", false, "vet and test everything but the interface, whose tests CI runs beside it")
+	flag.StringVar(&part, "part", "", "with -web, run only one part of the tests, such as 2/4")
 	update := flag.Bool("update", false, "rewrite the API listings, the test numbers and the screens budget")
 	listing := flag.Bool("listing", false, "only rewrite the API listings and the screens budget, and check nothing")
 	flag.Func("area", "check only the core and these areas, separated by commas", func(value string) error {

@@ -24,8 +24,8 @@ import (
 const minCoverage = 90.0
 
 // patience is how long the tests of one package may take. Those of apphost go through whole households
-// and need more than 20 minutes on a slow machine with the race detector.
-const patience = "-timeout=40m"
+// and need more than 40 minutes on a slow machine with the race detector.
+const patience = "-timeout=60m"
 
 func command(dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
@@ -59,8 +59,9 @@ func isFailLine(line string) bool {
 }
 
 // failure returns the part of a test run that says what went wrong: a data race from its start,
-// because its cause stands first, with all other failing lines after it, and otherwise all failing test/package lines first followed by
-// the remaining non-passing lines (cut to start and end when long).
+// because its cause stands first, with all other failing lines after it, and otherwise all failing
+// test/package lines first, then what those tests said, then the other lines (cut to start and end
+// when long).
 func failure(out string) []string {
 	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
 		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
@@ -72,14 +73,22 @@ func failure(out string) []string {
 		}
 		return append(race, tail(out, 15)...)
 	}
-	var lines, fails, rest []string
+	var lines, fails, said, rest []string
+	more := 0 // lines that still belong to what a test said
 	for _, line := range tail(out, math.MaxInt) {
 		if strings.HasPrefix(line, "ok  \t") || strings.HasPrefix(line, "?   \t") || strings.HasSuffix(line, "\t\tcoverage: 0.0% of statements") {
 			continue
 		}
 		lines = append(lines, line)
 		if isFailLine(line) {
-			fails = append(fails, line)
+			fails, more = append(fails, line), 0
+			continue
+		}
+		if testSays.MatchString(line) {
+			more = 8
+		}
+		if more > 0 && len(said) < 200 {
+			said, more = append(said, line), more-1
 		} else {
 			rest = append(rest, line)
 		}
@@ -90,8 +99,11 @@ func failure(out string) []string {
 	if len(rest) > 160 {
 		rest = append(append(rest[:100:100], "..."), rest[len(rest)-60:]...)
 	}
-	return append(fails, rest...)
+	return append(append(fails, said...), rest...)
 }
+
+// testSays is the first line of what a test printed.
+var testSays = regexp.MustCompile(`^\s+\w+_test\.go:\d+: `)
 
 func checkVet(bool) (string, []string) {
 	packages, err := goPackages()
@@ -369,16 +381,14 @@ func checkTests(bool) (string, []string) {
 			return "", failure(out)
 		}
 	}
+	if part != "" {
+		return checkPart(packages)
+	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
-	// The race detector is not available on Windows for ARM; CI runs it.
-	args := []string{"test", "-count=1", "-shuffle=on", patience}
+	args, race := testArgs()
 	covers := !web && len(kernelPackages) > 0
 	if covers {
 		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
-	}
-	race := "no race detector here"
-	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
-		args, race = append(args, "-race"), "race detector on"
 	}
 	out, err := build(nil, append(args, packages...)...)
 	if err != nil {
@@ -417,6 +427,62 @@ func checkTests(bool) (string, []string) {
 		}
 	}
 	return fmt.Sprintf("%d packages covered, lowest %.1f%%, %s", len(coverage), lowest, race), problems
+}
+
+// testArgs are the arguments of every test run, and a word on the race detector, which is not
+// available on Windows for ARM; CI runs it.
+func testArgs() ([]string, string) {
+	args := []string{"test", "-count=1", "-shuffle=on", patience}
+	if runtime.GOOS == "windows" && runtime.GOARCH == "arm64" {
+		return args, "no race detector here"
+	}
+	return append(args, "-race"), "race detector on"
+}
+
+// checkPart runs one part of the tests of the interface, as -part says. The tests of the whole app
+// run one after the other, so they are dealt out by name; those of the other packages are in the first part.
+func checkPart(packages []string) (string, []string) {
+	var number, parts int
+	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts || !web {
+		return "", []string{"-part takes a number like 2/4 and needs -web"}
+	}
+	whole := "./" + webDir
+	args, race := testArgs()
+	if number == 1 {
+		others := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return p == whole })
+		if out, err := build(nil, append(slices.Clone(args), others...)...); err != nil {
+			return "", failure(out)
+		}
+	}
+	list, err := build(nil, "test", "-list", ".", whole)
+	if err != nil {
+		return "", tail(list, 20)
+	}
+	mine := dealt(list, number, parts)
+	if len(mine) == 0 {
+		return "", []string{"no test is in part " + part}
+	}
+	if out, err := build(nil, append(args, "-run", "^("+strings.Join(mine, "|")+")$", whole)...); err != nil {
+		return "", failure(out)
+	}
+	return fmt.Sprintf("part %s, %d tests of the whole app, %s", part, len(mine), race), nil
+}
+
+// dealt returns the tests of one part from the answer of go test -list. Every test is in exactly one.
+func dealt(list string, number, parts int) []string {
+	var mine []string
+	i := 0
+	for line := range strings.Lines(list) {
+		name := strings.TrimSpace(line)
+		if !strings.HasPrefix(name, "Test") && !strings.HasPrefix(name, "Example") && !strings.HasPrefix(name, "Fuzz") {
+			continue
+		}
+		if i%parts == number-1 {
+			mine = append(mine, name)
+		}
+		i++
+	}
+	return mine
 }
 
 // elsewhere reports a package whose coverage this run cannot judge. With -area and -since the core

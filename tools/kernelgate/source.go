@@ -52,6 +52,12 @@ func (s source) at(pos token.Pos) string {
 // only holds the areas named with -area. Empty means all of them.
 var only []string
 
+// logic is set by -logic, and part by -part.
+var (
+	logic bool
+	part  string
+)
+
 // web is set by -web.
 var web bool
 
@@ -73,7 +79,10 @@ func left(dir string) bool {
 
 // goPackages lists the packages that are vetted and tested.
 func goPackages() ([]string, error) {
-	roots := []string{webDir, "internal/stopgap"}
+	var roots []string
+	if !logic {
+		roots = append(roots, webDir, "internal/stopgap")
+	}
 	if !web {
 		roots = append(roots, kernelDir, "internal/money", "internal/currency")
 	}
