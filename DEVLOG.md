@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Two devices, judged by booking again
+Whether the app's own booking gives way to a person's payment is no longer decided by comparing amounts and days: the bill is booked again with and without what the other side entered. That covers loans, files and part payments with one rule. Random households with three devices, in every order of syncing, found two faults that no written case had. One fault is still open and was kept back on purpose: a weekly transfer that three devices made can get the day of a later run.
+
 ## 2026-12-28: What the app does by itself, opened every day or once
 The faults had one pattern: something looked at "today" that belongs to the day on which it happened. The due date, the budget month and the day of a dismissal are now kept or worked out, and random households give the same books whether the app is opened every day or once. `Tx.Settle` lets a command go on with what follows from its first part and still be one change, `Tx.Attempt` takes a part back, and `kernel.Rehearse` makes a preview the real run, so the second calculation for previews is gone. The model of the opening first missed a fault that was put in on purpose, because it measured the wait with the faulty clock itself: each guard has to fail for its own reason.
 
