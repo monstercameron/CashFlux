@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,6 +52,17 @@ func newUnitServer() *unitServer {
 		changes:    map[string][]backendrpc.BlobChange{},
 		snapshots:  map[string]backendrpc.GetSnapshotResponse{},
 	}
+}
+
+// calls returns what was asked of the server, which the app also does in the background, and forgets it when asked to.
+func (s *unitServer) calls(forget bool) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(s.rpcLog)
+	if forget {
+		s.rpcLog = nil
+	}
+	return out
 }
 
 func (s *unitServer) handleRPC(method string, rawBody []byte) (int, []byte, error) {
@@ -563,11 +575,11 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 
 	// 7b: If saving local state fails, server delete is NOT called.
 	drawer.setFailSet(errors.New("disk full"))
-	srv.rpcLog = nil
+	srv.calls(true)
 	if err := s.DeleteServerCopy(ctx, "My Family"); err == nil {
 		t.Fatal("DeleteServerCopy succeeded when drawer.Set failed")
 	}
-	for _, m := range srv.rpcLog {
+	for _, m := range srv.calls(false) {
 		if m == backendrpc.MethodBlobSyncDelete {
 			t.Fatalf("server delete %s called despite local state save failure", m)
 		}
@@ -585,11 +597,11 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	srv.failV2Delete = nil
 
 	// 7d: DeleteServerCopy calls only MethodBlobSyncDelete and turns sync off locally.
-	srv.rpcLog = nil
+	srv.calls(true)
 	if err := s.DeleteServerCopy(ctx, "My Family"); err != nil {
 		t.Fatalf("DeleteServerCopy: %v", err)
 	}
-	for _, m := range srv.rpcLog {
+	for _, m := range srv.calls(false) {
 		if m == backendrpc.MethodSyncDeleteWorkspace {
 			t.Fatalf("DeleteServerCopy called deprecated %s", m)
 		}
