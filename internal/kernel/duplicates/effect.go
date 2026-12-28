@@ -151,7 +151,8 @@ func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect
 	if err != nil {
 		return Effect{}, false, err
 	}
-	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows), Reopens: p.reopensWith(account, rows, afterRows)}
+	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows)}
+	out.Reopens, _ = p.matches(account, rows, afterRows)
 	change, err := changedBalance(account, beforeDiff, afterDiff, func(t domain.Transaction) bool { return !p.later(t) })
 	if err != nil {
 		return out, false, err
@@ -227,30 +228,10 @@ func (p *plan) firstDay(account domain.Account, before, after []domain.Transacti
 	return time.Time{}
 }
 
-// reopens returns the day of the newest statement whose match is not true any more after the plan. The
-// accounts area opens it by the same rule when the change is written.
-func (p *plan) reopensWith(account domain.Account, before, after []domain.Transaction) time.Time {
-	opened, _ := p.matchesWith(account, before, after)
-	return opened
-}
-
 // matches returns the day of the newest statement whose match the plan opens, and of the newest one that
-// the entry that stays is still part of. A day is zero when there is none.
-func (p *plan) matches(account domain.Account, before []domain.Transaction) (opened, stays time.Time) {
-	after, _, _, err := p.afterRows(account, before)
-	if err != nil {
-		after = slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
-			return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
-		})
-		after = append(after, p.after...)
-	}
-	return p.matchesWith(account, before, after)
-}
-
-func (p *plan) matchesWith(account domain.Account, before, after []domain.Transaction) (opened, stays time.Time) {
-	if len(account.Reconciliations) == 0 {
-		return opened, stays
-	}
+// the entry that stays is still part of. A day is zero when there is none. The accounts area opens a match
+// by the same rule when the change is written.
+func (p *plan) matches(account domain.Account, before, after []domain.Transaction) (opened, stays time.Time) {
 	for _, match := range account.Reconciliations {
 		day := match.Through()
 		switch {

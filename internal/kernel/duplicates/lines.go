@@ -106,7 +106,11 @@ func (p *plan) statements() ([]Carried, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, day := p.matches(account, rows)
+		after, _, _, err := p.afterRows(account, rows)
+		if err != nil {
+			return nil, err
+		}
+		_, day := p.matches(account, rows, after)
 		if day.IsZero() {
 			continue
 		}
