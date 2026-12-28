@@ -444,8 +444,7 @@ func TestMerge(t *testing.T) {
 // A merge says before it happens what else changes: how much moves, which budgets count the same spending
 // afterwards, and the deductible spending of the year.
 func TestMergeSaysWhatElseChanges(t *testing.T) {
-	drops := &kernel.Total{Amount: money.New(12345, "USD")}
-	partly := &kernel.Total{Amount: money.New(12345, "USD"), Missing: []string{"CHF"}}
+	drops := &money.Money{Amount: 12345, Currency: "USD"}
 	for name, tt := range map[string]struct {
 		effects *categories.Effects
 		says    []string
@@ -457,8 +456,8 @@ func TestMergeSaysWhatElseChanges(t *testing.T) {
 			[]string{"1 transaction moves.", "Your tax-deductible spending this year goes down by $123.45."}, "These budgets"},
 		"more for the taxes": {&categories.Effects{Tax: categories.TaxShift{Adds: drops}},
 			[]string{"Your tax-deductible spending this year goes up by $123.45."}, "move."},
-		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Adds: partly}},
-			[]string{"This also changes your tax-deductible spending this year."}, "$123.45"},
+		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Missing: []string{"CHF", "SEK"}}},
+			[]string{"This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for CHF, SEK."}, "goes up"},
 		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
 	} {
 		t.Run(name, func(t *testing.T) {

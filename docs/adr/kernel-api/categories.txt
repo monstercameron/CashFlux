@@ -422,7 +422,10 @@ Keystring
 Numberstring
 }
 type TaxShift struct {
-Adds, Drops *kernel.Total
+Adds, Drops*money.Money
+// Missing are the currencies without an exchange rate in the spending that changes sides. Then the amount is not
+// known, not even whether it goes up or down, and neither of the two is set.
+Missing[]string
 }
 type Through = aidesk.Through
 type Twin struct {

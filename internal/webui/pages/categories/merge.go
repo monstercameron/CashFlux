@@ -107,21 +107,19 @@ func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error
 	if len(found.Double) > 0 {
 		out = append(out, design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(found.Double, i18n.T(ctx, "web.categories.sep")))))
 	}
-	return append(out, saysTax(found.Tax)...), nil
+	return append(out, saysTax(ctx, found.Tax)...), nil
 }
 
-func saysTax(shift categories.TaxShift) []design.Sentence {
-	key, by := "web.categories.merge.taxMore", shift.Adds
-	if by == nil {
-		key, by = "web.categories.merge.taxLess", shift.Drops
-	}
+func saysTax(ctx context.Context, shift categories.TaxShift) []design.Sentence {
 	switch {
-	case by == nil:
-		return nil
-	case len(by.Missing) > 0: // the amount would be too low
-		return []design.Sentence{design.Say("web.categories.merge.tax")}
+	case len(shift.Missing) > 0:
+		return []design.Sentence{design.Say("web.categories.merge.tax", design.Word("currencies", strings.Join(shift.Missing, i18n.T(ctx, "web.categories.sep"))))}
+	case shift.Adds != nil:
+		return []design.Sentence{design.Say("web.categories.merge.taxMore", design.Word("amount", design.AmountText(*shift.Adds)))}
+	case shift.Drops != nil:
+		return []design.Sentence{design.Say("web.categories.merge.taxLess", design.Word("amount", design.AmountText(*shift.Drops)))}
 	}
-	return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(by.Amount)))}
+	return nil
 }
 
 // offer is the way out when a new category would have the name of one there is.

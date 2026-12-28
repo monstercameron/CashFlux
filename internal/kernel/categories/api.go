@@ -452,7 +452,10 @@ type EditEffects struct {
 // TaxShift is by how much the deductible spending from January 1 to today changes. At most one of
 // them is set, and only when it is not zero.
 type TaxShift struct {
-	Adds, Drops *kernel.Total
+	Adds, Drops *money.Money
+	// Missing are the currencies without an exchange rate in the spending that changes sides. Then the amount is not
+	// known, not even whether it goes up or down, and neither of the two is set.
+	Missing []string
 }
 
 // Merge is a category that goes and the one that takes over.

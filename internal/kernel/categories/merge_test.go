@@ -158,7 +158,7 @@ func TestMergeIntoANewOne(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Categories, meals, spending("snacks", "Snacks", "meals"))
 	ask := merge(t, api, "meals", categories.MergeTarget{NewName: "  Client meals "})
 	effects := try(t, api, ask)
-	if effects.Into != "Client meals" || effects.Transactions != 2 || effects.Tax != (categories.TaxShift{}) || !slices.Equal(effects.Children, []string{"Snacks"}) {
+	if effects.Into != "Client meals" || effects.Transactions != 2 || !reflect.DeepEqual(effects.Tax, categories.TaxShift{}) || !slices.Equal(effects.Children, []string{"Snacks"}) {
 		t.Errorf("got %+v", effects)
 	}
 	if merged := do(t, api, ask); merged.ID != "fresh" {
@@ -196,7 +196,7 @@ func TestMergeIntoOneInIt(t *testing.T) {
 	_, api := household(t)
 	ask := merge(t, api, "food", categories.MergeTarget{ID: "meals"})
 	effects := try(t, api, ask)
-	if !effects.TakesPlace || !slices.Equal(effects.Children, []string{"Eating out", "Groceries"}) || effects.Tax.Adds.Amount.Amount != 40 || effects.Tax.Drops != nil {
+	if !effects.TakesPlace || !slices.Equal(effects.Children, []string{"Eating out", "Groceries"}) || effects.Tax.Adds.Amount != 40 || effects.Tax.Drops != nil {
 		t.Errorf("got %+v", effects)
 	}
 	do(t, api, ask)
@@ -216,10 +216,10 @@ func TestMergeSaysWhatItDoesToTaxes(t *testing.T) {
 		shift := try(t, api, ask).Tax
 		var adds, drops int64
 		if shift.Adds != nil {
-			adds = shift.Adds.Amount.Amount
+			adds = shift.Adds.Amount
 		}
 		if shift.Drops != nil {
-			drops = shift.Drops.Amount.Amount
+			drops = shift.Drops.Amount
 		}
 		if adds != tt.adds || drops != tt.drops {
 			t.Errorf("%s into %s: %d more and %d less", tt.from, tt.into, adds, drops)

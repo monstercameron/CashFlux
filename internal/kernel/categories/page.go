@@ -338,14 +338,16 @@ func (b *books) shift(before, after map[string]bool) (TaxShift, error) {
 		}
 	}
 	size, err := money.Abs(total.amount)
-	if err != nil || size == 0 {
+	amount := money.New(size, year.base)
+	switch {
+	case err != nil:
 		return TaxShift{}, err
-	}
-	adds := total.amount > 0
-	total.amount = size
-	amount := year.shown(&total)
-	if adds {
+	case len(total.missing) > 0:
+		return TaxShift{Missing: slices.Sorted(maps.Keys(total.missing))}, nil
+	case total.amount > 0:
 		return TaxShift{Adds: &amount}, nil
+	case total.amount < 0:
+		return TaxShift{Drops: &amount}, nil
 	}
-	return TaxShift{Drops: &amount}, nil
+	return TaxShift{}, nil
 }

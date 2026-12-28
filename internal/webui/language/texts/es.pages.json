@@ -2139,7 +2139,7 @@
 		"web.categories.merge.intoHelp": "Escribe un nombre nuevo para añadir una categoría.",
 		"web.categories.merge.save": "Unir",
 		"web.categories.merge.taken": "Ya tienes {name}.",
-		"web.categories.merge.tax": "Esto también cambia tus gastos deducibles de este año.",
+		"web.categories.merge.tax": "Esto también cambia tus gastos deducibles de este año. Sin un tipo de cambio para {currencies} no se sabe en cuánto.",
 		"web.categories.merge.taxLess": "Tus gastos deducibles de este año bajan en {amount}.",
 		"web.categories.merge.taxMore": "Tus gastos deducibles de este año suben en {amount}.",
 		"web.categories.merge.text": "Todo lo que hay en {name} pasa a la categoría que elijas, y {name} se elimina.",

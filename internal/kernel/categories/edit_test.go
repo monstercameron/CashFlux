@@ -185,7 +185,7 @@ func TestANewKindGoesAlong(t *testing.T) {
 	d := draft(t, api, "out")
 	d.Kind, d.PartOfID = categories.Income, ""
 	effects := must[categories.EditEffects](t)(api.TryEdit(t.Context(), d))
-	if !slices.Equal(effects.Along, []string{"Business meals"}) || effects.Tax.Adds != nil || effects.Tax.Drops.Amount.Amount != 5000 {
+	if !slices.Equal(effects.Along, []string{"Business meals"}) || effects.Tax.Adds != nil || effects.Tax.Drops.Amount != 5000 {
 		t.Errorf("got %+v", effects)
 	}
 	if _, err := api.Edit(t.Context(), d); problems(err) != "kind kindExpenses" {
@@ -226,12 +226,12 @@ func TestTryEdit(t *testing.T) {
 	}
 	d := draft(t, api, "shop")
 	d.Deductible = true
-	if got := try(d); got.Along != nil || got.Tax.Adds.Amount.Amount != 600 {
+	if got := try(d); got.Along != nil || got.Tax.Adds.Amount != 600 {
 		t.Errorf("got %+v", got)
 	}
 	d = draft(t, api, "meals")
 	d.Name, d.Deductible = "", false
-	if got := try(d); got.Tax.Drops.Amount.Amount != 5000 {
+	if got := try(d); got.Tax.Drops.Amount != 5000 {
 		t.Errorf("got %+v", got)
 	}
 	d.Deductible = true
