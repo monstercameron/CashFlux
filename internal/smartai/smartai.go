@@ -141,45 +141,6 @@ func AccountHealth(accountContext string) Request {
 	return Request{System: healthSystem, User: "Accounts:\n" + strings.TrimSpace(accountContext)}
 }
 
-// creditSystem frames SMART-A11: a personalized read of how the credit cards are used.
-const creditSystem = "You are a concise credit coach inside a budgeting app. You are given how much of " +
-	"each credit card's limit is used, what brings each card to 30 percent, and how many due dates have a " +
-	"payment. Name the ONE or TWO things that need attention most, then the single most useful action to take " +
-	"next, using the actual numbers and card names. Never state, estimate or promise a credit score or a change " +
-	"of one: nobody here knows it. Be specific and encouraging. Two or three short sentences, plain English, no lists."
-
-// CreditAnalysis builds the SMART-A11 request from a pre-formatted list of facts about the cards.
-func CreditAnalysis(creditContext string) Request {
-	return Request{System: creditSystem, User: "Credit cards:\n" + strings.TrimSpace(creditContext)}
-}
-
-// quoteSystem frames SMART-QUOTE: one real, ATTRIBUTED quote about money fitting
-// the requested theme, returned in a fixed "<quote> — <author>" shape so the UI
-// can show the citation. Accuracy of attribution is required; "Unknown" is the
-// honest fallback rather than a fabricated author.
-const quoteSystem = "You select one genuine, well-known quotation about money, wealth, saving, or financial wisdom " +
-	"that fits the requested theme. It must be a real quote with a correct attribution — never invent the wording or the " +
-	"author; if you are not confident of the author, attribute it to \"Unknown\". When a person's financial situation is " +
-	"provided, prefer a quote whose message is especially relevant to it (their goals, debts, or habits) — but keep it a " +
-	"real, accurate quote, never tailored or fabricated. " +
-	"Return EXACTLY one line in the form: <quote> — <author>. No surrounding quotation marks, no preamble, no commentary."
-
-// QuoteOfDay builds the SMART-QUOTE request: a real, cited quote in the user's
-// chosen theme (e.g. "Stoic", "Playful", "Zen"). When financialContext is
-// non-empty (the user opted to personalize), it is appended so the model can pick
-// a quote relevant to their situation; the citation must still be genuine.
-func QuoteOfDay(theme, financialContext string) Request {
-	t := strings.TrimSpace(theme)
-	if t == "" {
-		t = "calm and encouraging"
-	}
-	user := "Theme: " + t
-	if c := strings.TrimSpace(financialContext); c != "" {
-		user += "\n\nThis person's financial situation (pick a quote relevant to it):\n" + c
-	}
-	return Request{System: quoteSystem, User: user}
-}
-
 // overlapSystem frames SMART-SU2: spot redundant subscriptions.
 const overlapSystem = "You review subscriptions for redundancy. Given the list, name any that overlap in purpose " +
 	"(e.g. two music services, several streaming, overlapping cloud storage) and suggest keeping one. If none overlap, " +
@@ -221,16 +182,6 @@ func TodoParse(sentence string) Request {
 	return Request{System: todoSystem, User: strings.TrimSpace(sentence)}
 }
 
-// cleanupSystem frames SMART-A3: clean up an account name + infer its type.
-const cleanupSystem = "You clean up account names. Given a raw account label, infer the account type " +
-	"(checking/savings/credit card/loan/brokerage) and propose a clean display name, e.g. " +
-	"\"PLAID-CHK-8842\" -> \"Chase Checking ••8842\". Reply with just the suggested name and type. One line."
-
-// AccountCleanup builds the SMART-A3 request from a raw account label.
-func AccountCleanup(rawName string) Request {
-	return Request{System: cleanupSystem, User: "Raw account name: " + strings.TrimSpace(rawName)}
-}
-
 // categorizeSystem frames SMART-T1: pick a category for a transaction.
 const categorizeSystem = "You categorize transactions. Given a transaction description and the list of available " +
 	"categories, reply with the single best-fitting category name from the list (exact text). If none fit, reply " +
@@ -242,63 +193,6 @@ func Categorize(description, categories string) Request {
 		User: "Categories:\n" + strings.TrimSpace(categories) + "\n\nTransaction: " + strings.TrimSpace(description)}
 }
 
-// searchSystem frames SMART-T3: parse a query into structured filter terms.
-const searchSystem = "You translate a plain-English transaction query into concrete filter terms: any merchant/text, " +
-	"amount comparison, category, and date range. Reply with a short plain-English restatement of the exact filter, " +
-	"e.g. \"merchant contains 'coffee', amount > $10, last month\". One or two lines."
-
-// SearchParse builds the SMART-T3 request from the user's query.
-func SearchParse(query string) Request {
-	return Request{System: searchSystem, User: strings.TrimSpace(query)}
-}
-
-// merchantSystem frames SMART-T5: normalize a raw merchant string.
-const merchantSystem = "You normalize messy merchant strings from bank imports into clean names, e.g. " +
-	"\"SQ *BLUE BOTTLE 8829 SF\" -> \"Blue Bottle Coffee\". Reply with just the clean merchant name. One line."
-
-// MerchantCleanup builds the SMART-T5 request from a raw merchant string.
-func MerchantCleanup(raw string) Request {
-	return Request{System: merchantSystem, User: "Raw merchant: " + strings.TrimSpace(raw)}
-}
-
-// taxSystem frames SMART-T12: flag potentially deductible transactions.
-const taxSystem = "You flag potentially tax-relevant transactions (charity, medical, home-office, business). " +
-	"Given the list, name the ones worth reviewing for a deduction and why, briefly. If none, say so. " +
-	"Two or three sentences, plain English."
-
-// TaxRelevant builds the SMART-T12 request from a transaction list snapshot.
-func TaxRelevant(transactionContext string) Request {
-	return Request{System: taxSystem, User: "Transactions:\n" + strings.TrimSpace(transactionContext)}
-}
-
-// goalPrioritySystem frames SMART-G9: recommend which goal to fund first.
-const goalPrioritySystem = "You advise which savings goal to fund first, weighing deadline urgency, interest cost " +
-	"(paying high-interest debt beats low-yield saving), and emergency-fund adequacy. Given the goals, recommend an " +
-	"order and explain briefly. Two or three sentences, plain English."
-
-// GoalPriority builds the SMART-G9 request from a goals snapshot.
-func GoalPriority(goalsContext string) Request {
-	return Request{System: goalPrioritySystem, User: "Goals:\n" + strings.TrimSpace(goalsContext)}
-}
-
-// benchmarkSystem frames SMART-SU10: add price context for a subscription.
-const benchmarkSystem = "You add light pricing context to a subscription, e.g. \"$22/mo is on the higher end for " +
-	"music streaming\". Given the service and its monthly price, give one sentence of context. No disclaimers."
-
-// SubBenchmark builds the SMART-SU10 request from a subscription description.
-func SubBenchmark(subscription string) Request {
-	return Request{System: benchmarkSystem, User: "Subscription: " + strings.TrimSpace(subscription)}
-}
-
-// bundleSystem frames SMART-SU13: spot subscriptions cheaper bundled.
-const bundleSystem = "You spot subscriptions that are usually cheaper bundled (e.g. Disney+/Hulu/ESPN, phone + " +
-	"streaming perks). Given the list, suggest any bundle opportunities. If none apply, say so. Two or three sentences."
-
-// BundleFinder builds the SMART-SU13 request from a subscription list snapshot.
-func BundleFinder(subscriptionContext string) Request {
-	return Request{System: bundleSystem, User: "Subscriptions:\n" + strings.TrimSpace(subscriptionContext)}
-}
-
 // importSystem frames SMART-T10: map CSV columns for a bank import.
 const importSystem = "You map CSV columns for a bank-statement import. Given the header row (and any sample line), " +
 	"say which column is the date, which is the amount, which is the merchant/description, and which is the category " +
@@ -308,35 +202,6 @@ const importSystem = "You map CSV columns for a bank-statement import. Given the
 // optionally a sample line).
 func ImportMapping(header string) Request {
 	return Request{System: importSystem, User: "CSV header (and optional sample):\n" + strings.TrimSpace(header)}
-}
-
-// receiptSystem frames SMART-T8: read a receipt image.
-const receiptSystem = "You read receipt images. Extract the merchant name, the date, the total amount, and the main " +
-	"line items. Reply concisely as \"merchant: ... | date: ... | total: ... | items: ...\". Use 'unknown' for any " +
-	"field you can't read."
-
-// ReceiptOCR builds the SMART-T8 vision request's text parts. The image itself is
-// supplied separately to the vision transport by the caller.
-func ReceiptOCR() Request {
-	return Request{System: receiptSystem, User: "Extract the details from this receipt."}
-}
-
-// RuleSuggestSystem frames SMART-T14: propose categorization rules from a
-// sample of transactions the user's rules don't cover, in a STRICT line format
-// the app parses (one suggestion per line: match phrase => category name).
-const RuleSuggestSystem = "You suggest auto-categorization rules for a budgeting app. " +
-	"You are given transactions that no existing rule covers, and the list of the household's categories. " +
-	"Propose up to 6 rules. Each rule is a short case-insensitive phrase found in the payee or description " +
-	"(a merchant name works best) plus the single best-fitting category FROM THE PROVIDED LIST. " +
-	"Reply with ONE rule per line in exactly this format and nothing else:\n" +
-	"phrase => Category Name\n" +
-	"Never invent categories, never suggest a phrase shorter than 3 characters, and skip anything ambiguous."
-
-// RuleSuggest builds the SMART-T14 request from a pre-formatted sample of
-// uncovered transactions and the category-name list (both built by the caller).
-func RuleSuggest(txnContext, categoryList string) Request {
-	return Request{System: RuleSuggestSystem,
-		User: "Categories:\n" + strings.TrimSpace(categoryList) + "\n\nUncovered transactions:\n" + strings.TrimSpace(txnContext)}
 }
 
 // SuggestedRule is one parsed SMART-T14 suggestion: the match phrase and the
