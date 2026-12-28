@@ -143,7 +143,7 @@ var viewText = map[string]string{
 	"web.assistant.look.each":       "Each of these: {finding}",
 	"web.assistant.look.action.for": "{action}: {finding}",
 	"web.assistant.look.compare":    "Compare them",
-	"web.assistant.look.pay":        "Mark as paid",
+	"web.assistant.look.pay":        "Record payment",
 	"web.assistant.look.balance":    "Confirm balance",
 	"web.assistant.look.payment":    "See the payment",
 	"web.assistant.look.bill":       "See the bill",
