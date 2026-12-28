@@ -225,8 +225,10 @@ func ParseFormValues(defs []Def, rawValues map[string]string) (map[string]any, [
 }
 
 func isNumber(v any) bool {
-	switch v.(type) {
-	case float64, float32, int, int64:
+	switch n := v.(type) {
+	case float64: // what is no number, or without end, cannot be saved
+		return !math.IsNaN(n) && !math.IsInf(n, 0)
+	case float32, int, int64:
 		return true
 	default:
 		return false
