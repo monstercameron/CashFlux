@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -343,6 +344,36 @@ func TestTheLargerOverdraftIsNamedFirst(t *testing.T) {
 		}
 	}
 	if !slices.Equal(named, []string{"sav", "chk"}) {
+		t.Errorf("named %v", named)
+	}
+}
+
+// ¥5,000 is a larger number than $40.00 and less money.
+func TestAnOverdraftIsAsLargeAsItIsWorth(t *testing.T) {
+	second := bill("phone", day(3, 21))
+	second.AccountID, second.Amount = "yen", money.New(-900, "JPY")
+	f, api := setup(t, bill("gym", day(3, 20)), second)
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		household.FXRates = currency.Quotes(map[string]float64{"JPY": 0.0065})
+		return kernel.PutSettings(tx, household)
+	})
+	kerneltest.Seed(t, f, kernel.Accounts, yen(money.New(-5000, "JPY")))
+	kerneltest.Seed(t, f, kernel.Transactions, spend("x", "Shop", day(3, 1), usd(-40_00)))
+	page, err := api.Page(t.Context(), View{SkipReview: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, need := range page.Needs {
+		if need.Kind == AccountOverdrawn {
+			named = append(named, need.ID)
+		}
+	}
+	if !slices.Equal(named, []string{"chk", "yen"}) {
 		t.Errorf("named %v", named)
 	}
 }

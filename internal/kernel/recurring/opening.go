@@ -83,8 +83,8 @@ func (b records) needs(r kernel.Reader) ([]Need, error) {
 			}
 		}
 	}
-	slices.SortStableFunc(overdrawn, func(a, b Need) int {
-		return cmp.Or(cmp.Compare(b.Amount.Amount.Amount, a.Amount.Amount.Amount), cmp.Compare(a.ID, b.ID))
+	slices.SortStableFunc(overdrawn, func(x, y Need) int {
+		return cmp.Or(b.Rates.LargerFirst(x.Amount.Amount, y.Amount.Amount), cmp.Compare(x.ID, y.ID))
 	})
 	slices.SortStableFunc(short, func(a, b Need) int { return a.Day.Compare(b.Day) })
 	out := append(overdrawn, short...)
