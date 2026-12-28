@@ -95,7 +95,8 @@ func (f *facts) overdrawn() ([]Need, error) {
 }
 
 // shortSoon lists the accounts in view that hold cash and will be below zero within some days, as Accounts and Bills
-// expect it: the household can have enough and the money lie in another account.
+// expect it: the household can have enough and the money lie in another account. A bill that the account cannot pay
+// is as bad as one that is late, so it stands before budgets that are over, as on those pages.
 func (f *facts) shortSoon(days int) ([]Need, error) {
 	book, err := f.savings()
 	if err != nil {
@@ -116,11 +117,7 @@ func (f *facts) shortSoon(days int) ([]Need, error) {
 		if !ok {
 			continue
 		}
-		need := Need{Kind: NeedShort, Level: Now, RecordID: account.ID, Name: account.Name, Amount: short.Amount, Day: short.Day}
-		if !short.Day.After(f.today) {
-			need.Level = Wrong
-		}
-		out = append(out, need)
+		out = append(out, Need{Kind: NeedShort, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: short.Amount, Day: short.Day})
 	}
 	return out, nil
 }

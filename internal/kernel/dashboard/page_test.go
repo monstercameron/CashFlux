@@ -1140,11 +1140,8 @@ func TestNeedsNameAnAccountThatRunsShortAndACardOverItsLimit(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Recurring, rent)
 
 	needs := home(t, api, "").Needs
-	if got, want := kinds(needs, dashboard.Wrong), []string{"overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
-		t.Errorf("wrong: %q, want %q", got, want)
-	}
-	if got, want := kinds(needs, dashboard.Now), []string{"short checking"}; !slices.Equal(got, want) {
-		t.Fatalf("now: %q, want %q", got, want)
+	if got, want := kinds(needs, dashboard.Wrong), []string{"short checking", "overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Fatalf("wrong, with the rent due in two days: %q, want %q", got, want)
 	}
 	by := map[string]dashboard.Need{}
 	for _, need := range needs {
@@ -1164,7 +1161,23 @@ func TestNeedsNameAnAccountThatRunsShortAndACardOverItsLimit(t *testing.T) {
 	}
 	rent.NextDue = on(4, 10)
 	kerneltest.Seed(t, f, kernel.Recurring, rent)
-	if got := kinds(home(t, api, "").Needs, dashboard.Now); len(got) != 0 {
-		t.Errorf("rent in more than three weeks is no need of now: %q", got)
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"overLimit far over", "overLimit over"}; !slices.Equal(got, want) {
+		t.Errorf("wrong, when the rent is due in more than three weeks: %q, want %q", got, want)
+	}
+}
+
+// Money that will be missing for the rent on Friday is worse than a budget that is over by some dollars.
+func TestAnAccountThatRunsShortStandsBeforeTheBudgets(t *testing.T) {
+	f, api := fresh(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 300_00))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Limit: usd(10_00), Period: domain.PeriodMonthly})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "shop", AccountID: "checking", CategoryID: "food", Payee: "Shop", Date: on(3, 17), Amount: usd(-15_00)})
+	rent := repeating("rent", 450_00, on(3, 20))
+	rent.AccountID = "checking"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+
+	if got, want := kinds(home(t, api, "").Needs, dashboard.Wrong), []string{"short checking", "over Food"}; !slices.Equal(got, want) {
+		t.Errorf("wrong: %q, want %q", got, want)
 	}
 }
