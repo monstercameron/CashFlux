@@ -61,7 +61,7 @@ func (e *c52Env) flowTiles(figures ...string) (ids []string) {
 	e.t.Helper()
 	e.done(e.host.Pages.Add(e.ctx, pages.Draft{ID: "pg", Name: "Own"}))
 	add := func(d studio.Draft) {
-		d.ID, d.Title, d.Time, d.Width, d.Places = "custom:"+d.Title, d.Title, studio.OnPage, studio.Half, []string{"pg"}
+		d.ID, d.Time, d.Width, d.Places = "custom:"+d.Title, studio.OnPage, studio.Half, []string{"pg"}
 		e.done(e.host.Studio.AddTile(e.ctx, d))
 		ids = append(ids, d.ID)
 	}
