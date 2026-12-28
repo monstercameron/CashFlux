@@ -168,6 +168,16 @@ type Estimate struct {
 	DueDay time.Time
 }
 
+// Scaled reports that YearTax carries a part of the year on to the end of it.
+func (e Estimate) Scaled() bool { return e.DaysPassed > 0 && e.DaysPassed < e.DaysInYear }
+
+// PartDue reports that only a part of the target is due by DueDay, which is DueShare. The last payment asks for all
+// of it.
+func (e Estimate) PartDue() bool { return e.Payment > 0 && e.Payment < quarters }
+
+// quarters is how many payments a year has.
+const quarters = 4
+
 // TaxDraft is what a household enters for a year.
 type TaxDraft struct {
 	Year int

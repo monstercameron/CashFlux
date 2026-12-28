@@ -206,7 +206,7 @@ func (f *facts) estimate(t Tax) (*Estimate, error) {
 	out.DaysInYear = dateutil.DaysBetween(first, first.AddDate(1, 0, 0))
 	out.DaysPassed = min(max(dateutil.DaysBetween(first, f.today)+1, 0), out.DaysInYear)
 	out.Payment = worked.Payment
-	if share, err := money.MulDiv(worked.Target, int64(worked.Payment), 4, money.RoundHalfAwayFromZero); err == nil {
+	if share, err := money.MulDiv(worked.Target, int64(worked.Payment), quarters, money.RoundHalfAwayFromZero); err == nil {
 		out.DueShare = money.New(share, f.rates.Base)
 	}
 	out.Due, out.DueDay = money.New(max(worked.Now, 0), f.rates.Base), worked.Due
