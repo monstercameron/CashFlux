@@ -118,7 +118,7 @@ func topicHeadingLevel(ctx context.Context) int {
 
 // belowTitle draws the body of a topic with the headings that follow its title. On a phone a topic is a page
 // of its own, and its title the one of the page.
-func (p *page) belowTitle(body func(context.Context) h.Node) h.Item {
+func (p *page) belowTitle(body func(context.Context) h.Node) h.Node {
 	return h.Key(p.phone, func(ctx context.Context, phone bool) h.Node {
 		level := 3
 		if phone {
