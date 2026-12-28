@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +189,57 @@ func TestAnotherPaymentOfTheDayDoesNotInheritTheTaxes(t *testing.T) {
 	}
 	if got := taxes(); len(got) != 0 {
 		t.Errorf("%v: taxes on %v:\n%s", first.EntryID, got, c.book("car"))
+	}
+}
+
+// taxDays pays a loan with $200.00 of taxes in $1,500.00 a month, removes one payment (or none, below zero), and returns the
+// days of the taxes.
+func taxDays(t *testing.T, owed int64, sent [][2]int64, remove int) string {
+	loan, taxes := carLoan("car", owed, 1_500_00, 0, 14), dollars(200_00)
+	loan.PaymentIncludes = &taxes
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), loan}})
+	id := ""
+	for i, pay := range sent {
+		day := onDay(2026, 3, 1).AddDate(0, 0, int(pay[0]))
+		c.on(day).send("chk", "car", dollars(pay[1]), day)
+		if i != remove {
+			continue
+		}
+		for _, row := range c.rows() {
+			if row.IsTransfer() && row.AccountID == "car" && row.Date.Equal(day) {
+				id = row.ID
+			}
+		}
+	}
+	if id != "" {
+		_, err := c.h.Transactions.Remove(t.Context(), []transactions.Ref{refTo(t, c.h, id)})
+		c.must(err)
+	}
+	var out []string
+	for _, row := range c.rows() {
+		if strings.HasPrefix(row.ID, repay.IncludedPrefix) {
+			out = append(out, row.Date.Format("01-02"))
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+// A payment is removed, and the taxes stand on the days on which they do for a household that never made it. What the removed
+// one had booked was still owed when the later payments were looked at, so one that was only a part, or came when nothing
+// was owed, was taken for the last payment and kept the taxes or got them.
+func TestRemovingAPaymentLeavesTheTaxesOfTheOthers(t *testing.T) {
+	for _, home := range []struct {
+		owed int64
+		sent [][2]int64 // days from March 1 and cents; the first one is removed
+		want string
+	}{
+		{2_200_00, [][2]int64{{6, 600_00}, {11, 750_00}, {37, 1_800_00}, {91, 600_00}, {92, 1_800_00}}, "04-07, 06-01"},
+		{3_300_00, [][2]int64{{52, 1_800_00}, {72, 1_800_00}, {83, 750_00}}, "05-12"},
+		{3_200_00, [][2]int64{{25, 200_00}, {26, 1_800_00}, {34, 1_500_00}, {38, 750_00}, {69, 750_00}}, "03-27, 04-08"},
+	} {
+		if got, never := taxDays(t, home.owed, home.sent, 0), taxDays(t, home.owed, home.sent[1:], -1); got != home.want || never != home.want {
+			t.Errorf("%d owed: taxes on %s, and %s without the payment; want %s", home.owed, got, never, home.want)
+		}
 	}
 }

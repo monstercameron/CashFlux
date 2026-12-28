@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -44,7 +45,7 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.lowerParts(were)
+	b.lowerParts(before, were)
 	past, deleted := map[dueKey]paidDue{}, map[string]bool{"": true}
 	for _, paid := range were {
 		past[paid.dueKey] = paid
@@ -52,19 +53,33 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 			deleted[paid.entry] = true
 		}
 	}
-	are, taken, err := b.withEntries(past)
-	if err != nil {
+	var are []paidDue
+	known := map[string]bool{} // the entries that a due date had
+	for _, p := range were {
+		known[p.entry] = true
+	}
+	// settle reads the due dates again and takes back what is of none of them any more. That lowers what was owed at a later
+	// payment, so it goes on until nothing is left over.
+	settle := func() (err error) {
+		for n := -1; n != len(done); {
+			n = len(done)
+			var taken map[string]bool
+			if are, taken, err = b.withEntries(past); err != nil {
+				return err
+			}
+			for _, id := range slices.Sorted(maps.Keys(known)) {
+				if id != "" && !taken[id] {
+					done = append(done, b.dropIncluded(id)...)
+				}
+			}
+			done = append(done, b.dropLeft(left, taken)...)
+			maps.Copy(known, taken)
+		}
+		return nil
+	}
+	if err := settle(); err != nil {
 		return nil, err
 	}
-	drop := func(paid []paidDue) {
-		for _, p := range paid {
-			if p.entry != "" && !taken[p.entry] {
-				done = append(done, b.dropIncluded(p.entry)...)
-			}
-		}
-	}
-	drop(were)
-	done = append(done, b.dropLeft(left, taken)...)
 	// What was booked before a payment says whether it pays the loan off, so the due dates are read again after each.
 	for i := 0; i < len(are); i++ {
 		paid := are[i]
@@ -83,11 +98,12 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 			continue
 		}
 		done = append(done, booked...)
-		before := are
-		if are, taken, err = b.withEntries(past); err != nil {
+		for _, one := range booked {
+			known[idOf(one.After)] = true
+		}
+		if err := settle(); err != nil {
 			return nil, err
 		}
-		drop(before)
 	}
 	return done, nil
 }
@@ -120,11 +136,25 @@ func (b *Book) withEntries(past map[dueKey]paidDue) (paid []paidDue, taken map[s
 }
 
 // lowerParts notes the payments that were parts of one, or only enough to pay the loan off, or came on the day of the
-// one that completed a due date: none of them was ever a regular one, and the entry of that day is not theirs.
-func (b *Book) lowerParts(were []paidDue) {
+// one that completed a due date, or completed none before with an entry on their day: none of them was ever a regular one,
+// and the entry of that day is not theirs.
+func (b *Book) lowerParts(before *Book, were []paidDue) {
+	completed := func(row domain.Transaction) bool {
+		return slices.ContainsFunc(were, func(p paidDue) bool { return p.by.ID == row.ID })
+	}
+	for _, entry := range before.Rows {
+		if _, ok := b.includedEntry(entry); !ok {
+			continue
+		}
+		for i := range before.Rows {
+			if row := &before.Rows[i]; sameDay(*row, entry) && before.IsPayment(row) && !completed(*row) {
+				b.lower(row.ID)
+			}
+		}
+	}
 	for i := range b.Rows {
 		if row := &b.Rows[i]; b.IsPayment(row) && slices.ContainsFunc(were, func(p paidDue) bool { return sameDay(p.by, *row) }) &&
-			!slices.ContainsFunc(were, func(p paidDue) bool { return p.by.ID == row.ID }) {
+			!completed(*row) {
 			b.lower(row.ID)
 		}
 	}
@@ -249,7 +279,7 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 		if err != nil {
 			return nil, err
 		}
-		b.lowerParts(were)
+		b.lowerParts(&side, were)
 		for _, paid := range were {
 			had[paid.entry] = true
 		}

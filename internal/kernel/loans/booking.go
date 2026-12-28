@@ -370,14 +370,17 @@ func (b book) follow(tx *kernel.Tx, s share, changes []repay.Change, scope repay
 	return b.write(tx, s, done)
 }
 
-// write saves what the book did to its entries, and returns the total that was newly booked.
+// write saves what the book did to its entries, and returns the total that was newly booked and stays.
 func (b book) write(tx *kernel.Tx, s share, done []repay.Booked) (int64, error) {
-	total := int64(0)
+	total, made := int64(0), map[string]bool{}
 	for _, d := range done {
 		switch {
 		case d.After == nil:
 			if _, err := kernel.Delete(tx, kernel.Transactions, d.Before.ID); err != nil {
 				return 0, err
+			}
+			if made[d.Before.ID] {
+				total += b.Stated(*d.Before)
 			}
 		case d.Before != nil:
 			if err := kernel.Put(tx, kernel.Transactions, b.keep(debtsign.Mark(*d.After, d.Before, b.Account))); err != nil {
@@ -396,6 +399,7 @@ func (b book) write(tx *kernel.Tx, s share, done []repay.Booked) (int64, error) 
 			if total, err = money.Add(total, -b.Stated(entry)); err != nil {
 				return 0, err
 			}
+			made[entry.ID] = true
 		}
 	}
 	return total, nil

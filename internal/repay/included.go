@@ -344,7 +344,7 @@ func (b *Book) payments(account domain.Account, pays []domain.Transaction) *Paym
 
 // once finds the due dates whose payment was regular once: it has its entry, and is less than what is saved now,
 // but not less than half. A part that others complete is none, nor is one on the day on which a due date was
-// completed or the loan paid off: the entry is of that.
+// completed or the loan paid off: the entry is of that. Nor is one that came when nothing was owed.
 func (b *Book) once(account domain.Account, pays []domain.Transaction, entries []string, given []dueShare, dueOf func(domain.Transaction) time.Time) (map[time.Time]int64, error) {
 	sums, regular := map[time.Time]int64{}, map[time.Time]int64{}
 	for _, row := range pays {
@@ -354,8 +354,15 @@ func (b *Book) once(account domain.Account, pays []domain.Transaction, entries [
 		if sums[due], err = money.Add(sums[due], paid); err != nil {
 			return nil, err
 		}
-		completes := slices.ContainsFunc(given, func(share dueShare) bool { return share.by != "" && sameDay(b.Rows[b.Find(share.by)], row) }) || b.isLast(row, b.includedOn(due), alsoOn(b, given)(row))
-		if sums[due] < least && paid >= least-paid && !completes && !b.lowered[row.ID] && slices.ContainsFunc(entries, func(id string) bool {
+		if sums[due] >= least || paid < least-paid || b.lowered[row.ID] || slices.ContainsFunc(given, func(share dueShare) bool { return share.by != "" && sameDay(b.Rows[b.Find(share.by)], row) }) {
+			continue
+		}
+		others := alsoOn(b, given)(row)
+		_, owed, err := b.owedBefore(row, others)
+		if err != nil {
+			return nil, err
+		}
+		if owed > 0 && !b.isLast(row, b.includedOn(due), others) && slices.ContainsFunc(entries, func(id string) bool {
 			entry := b.Rows[b.Find(id)]
 			return sameDay(entry, row) && b.Stated(entry) < 0
 		}) {

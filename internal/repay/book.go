@@ -179,20 +179,8 @@ func (b *Book) isLast(payment domain.Transaction, included int64, others int) bo
 		return false
 	}
 	day := dateutil.CalendarDayUTC(payment.Date)
-	rest := slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool {
-		_, its := b.includedEntry(row)
-		if its && sameDay(row, payment) {
-			others--
-			return others < 0
-		}
-		return row.ID == payment.ID || its && !b.paysOn(row.Date) // that of a payment that moved
-	})
-	left, err := ledger.BalanceThrough(b.Account, rest, day)
-	if err != nil {
-		return false
-	}
-	owed := -reconcile.Stated(left.Amount, b.convention)
-	if owed <= 0 || owed > paid-included {
+	rest, owed, err := b.owedBefore(payment, others)
+	if err != nil || owed <= 0 || owed > paid-included {
 		return false
 	}
 	interest := int64(0)
@@ -206,6 +194,24 @@ func (b *Book) isLast(payment domain.Transaction, included int64, others int) bo
 		}
 	}
 	return interest <= paid-included-owed
+}
+
+// owedBefore returns what is owed when a payment comes, and the entries without it and without its taxes. others is how
+// many of the taxes of that day are not its own.
+func (b *Book) owedBefore(payment domain.Transaction, others int) (rest []domain.Transaction, owed int64, err error) {
+	rest = slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool {
+		_, its := b.includedEntry(row)
+		if its && sameDay(row, payment) {
+			others--
+			return others < 0
+		}
+		return row.ID == payment.ID || its && !b.paysOn(row.Date) // that of a payment that moved
+	})
+	left, err := ledger.BalanceThrough(b.Account, rest, dateutil.CalendarDayUTC(payment.Date))
+	if err != nil {
+		return nil, 0, err
+	}
+	return rest, -reconcile.Stated(left.Amount, b.convention), nil
 }
 
 // paysOn reports whether there is a payment on a day.
