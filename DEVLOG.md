@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The look is one value, and one rule takes payments off bills
+The look was stored in two places and the history knew one of them. It is one value now, and a test walks over every
+setting through Undo, Redo, a second window, a restore and a reload; it fails when a new setting is forgotten.
+Bills and Transactions answered "take this payment off" differently for a payment with two due dates. Both call
+`billmatches.TakeApart` now: with a day it takes one match apart, without one all of them.
+
 ## 2026-12-28: Links are only compared with links that could clash
 Every change of links is checked for two payments on one due date and for one payment in two purchases. The check
 compared every changed link with every other link, and looked each of them up in a list, so a command that changed
