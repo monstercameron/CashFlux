@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -332,5 +333,40 @@ func TestMergeRejectsSnapshotsItCannotRead(t *testing.T) {
 		if _, _, err := Merge([]byte(pair[0]), []byte(pair[1]), PreferTarget); err == nil {
 			t.Errorf("%v was joined", pair)
 		}
+	}
+}
+
+// Two households whose weeks begin on other days are joined. Each budget keeps its days, its amounts, what was added to
+// a week and what it carries, and joining the same household again adds nothing.
+func TestBudgetsKeepTheirWeeks(t *testing.T) {
+	household := func(first, id string) []byte {
+		ds := store.EmptyDataset()
+		ds.Settings.BaseCurrency = "USD"
+		ds.SettingsKV = map[string]string{"cashflux:prefs": `{"weekStart":"` + first + `"}`}
+		if id != "" {
+			start := time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC) // a Monday
+			ds.Budgets = []domain.Budget{{ID: id, Name: id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, CategoryID: "food", Period: domain.PeriodWeekly, Limit: usd(100_00),
+				EffectiveFrom: start, Rollover: true, RolloverStart: start, LimitHistory: map[string]int64{"2026-03-02": 90_00, "2026-04-06": 100_00}, PeriodBoosts: map[string]int64{"2026-04-13": 50_00}}}
+			ds.Categories = []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}}
+		}
+		return written(t, ds)
+	}
+	from := household("monday", "b")
+	joined, _ := merged(t, household("sunday", ""), from)
+	if len(joined.Budgets) != 1 {
+		t.Fatalf("%d budgets came along", len(joined.Budgets))
+	}
+	b := joined.Budgets[0]
+	start, end := budgeting.RangeOn(b, time.Date(2026, time.April, 16, 0, 0, 0, 0, time.UTC), time.Sunday, time.Time{})
+	if start.Format(time.DateOnly) != "2026-04-13" || end.Format(time.DateOnly) != "2026-04-20" || b.PeriodBoost(start) != 50_00 || b.LimitHistory["2026-04-06"] != 100_00 || b.RolloverStart.Day() != 2 || b.EffectiveFrom.Day() != 2 {
+		t.Errorf("the week is %s to %s of %+v", start, end, b)
+	}
+	again, report := merged(t, written(t, joined), from)
+	if len(again.Budgets) != 1 || changeFor(report, "budgets").Added != 0 || !reflect.DeepEqual(again.Budgets[0], b) {
+		t.Errorf("joined again there are %+v, %+v", again.Budgets, report)
+	}
+	same, _ := merged(t, household("monday", ""), from)
+	if len(same.Budgets[0].GridHistory) > 0 {
+		t.Errorf("with the same weeks it needs no %v", same.Budgets[0].GridHistory)
 	}
 }

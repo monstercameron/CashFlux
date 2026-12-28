@@ -16,6 +16,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Policy said which side won when both had another version of a record. Both are kept now, so it decides nothing any more. It is
@@ -87,6 +90,7 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 	if report.MainCurrency, err = settleMoney(into, from); err != nil {
 		return fail("join the amounts", err)
 	}
+	keepWeeks(into, from)
 	j, err := newJoin(into, from)
 	if err != nil {
 		return fail("read the records", err)
@@ -100,6 +104,22 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 		return fail("write the household", err)
 	}
 	return out, report, nil
+}
+
+// keepWeeks lets the budgets of the source say by which weeks they count, when the target counts by others. Its first day
+// of the week and its payday are not taken. So every period of these budgets keeps its days, its amount, what was added to it
+// and what it carries over. The app moves such a budget to the weeks of the target when somebody changes it.
+func keepWeeks(into, from *household) {
+	ours, ok := store.BudgetGrid(into.ds)
+	theirs, known := store.BudgetGrid(from.ds)
+	if !ok || !known {
+		return
+	}
+	for i, b := range from.ds.Budgets {
+		if b = budgeting.WithGrid(b, theirs); budgeting.OtherGrid(b, ours) {
+			from.ds.Budgets[i] = b
+		}
+	}
 }
 
 // kept returns the parts of the target that stay although the source has something else there.
