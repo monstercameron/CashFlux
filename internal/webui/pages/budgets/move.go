@@ -94,7 +94,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 		SaveLabel: kit.Fn(func(t *rx.Track) string { return v.buttonLabel(ctx, t) }),
 		Saved:     kit.Msg("web.budgets.move.done"),
 		Fields: func(m *validate.TypedForm[move]) []widgets.FormField[move] {
-			return v.fields(ctx, m, open.offer.Sources)
+			return v.fields(ctx, m, open.offer)
 		},
 		Says: v.says, SaysFirst: true, Save: v.save,
 		Reload: func(ctx context.Context) (move, func(context.Context, move) (kernel.Receipt, error), error) {
@@ -175,7 +175,7 @@ func (v *mover) buttonLabel(ctx context.Context, t *rx.Track) string {
 	return i18n.T(ctx, "web.budgets.row.move")
 }
 
-func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources []budgets.Source) []widgets.FormField[move] {
+func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], offer budgets.CoverOffer) []widgets.FormField[move] {
 	label := func(name string) widgets.Field {
 		return widgets.Field{Name: name, Label: kit.Msg("web.budgets.move." + name)}
 	}
@@ -193,9 +193,12 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 	case v.every():
 		where = []string{fromOthers, fromNext}
 	}
+	if !offer.NextGives {
+		where = slices.DeleteFunc(where, func(from string) bool { return from == fromNext })
+	}
 	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, options("move.", where...)))
-	if len(sources) > 0 {
-		out = append(out, v.sourceField(ctx, m, sources))
+	if len(offer.Sources) > 0 {
+		out = append(out, v.sourceField(ctx, m, offer.Sources))
 	}
 	how := options("move.", once, always)
 	fromDay := v.asked.day
@@ -207,7 +210,9 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 		}
 	}
 	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.today(rx.Untracked()))))
-	return append(out, design.ChoiceInput(m, label("for"), func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
+	howLong := label("for")
+	howLong.Hidden = func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Source == fromNext } // Only once can the next period give.
+	return append(out, design.ChoiceInput(m, howLong, func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
 }
 
 func (v *mover) sourceField(_ context.Context, m *validate.TypedForm[move], sources []budgets.Source) widgets.FormField[move] {
@@ -400,7 +405,7 @@ func (v *mover) save(ctx context.Context, d move) (kernel.Receipt, error) {
 	if len(offer.Moves) == 0 {
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "from", Code: budgets.ProblemSource}}}
 	}
-	receipt, err := v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always})
+	receipt, err := v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always && d.Source != fromNext})
 	return receipt, sourceFieldError(err)
 }
 

@@ -225,6 +225,34 @@ func TestCoverOffersCanBeDone(t *testing.T) {
 	}
 }
 
+// The next period is offered only where asking for it works: not for an envelope or a budget that carries over, nor
+// while what a month leaves is added to the next one's income.
+func TestTheNextPeriodIsOfferedOnlyWhenItCanGive(t *testing.T) {
+	carries := limit("food", 10000)
+	carries.Rollover = true
+	for name, c := range map[string]struct {
+		food   domain.Budget
+		pooled bool
+		gives  bool
+	}{
+		"a plain budget":       {food: limit("food", 10000), gives: true},
+		"it carries over":      {food: carries},
+		"leftovers are income": {food: limit("food", 10000), pooled: true},
+	} {
+		f, api := small(t, c.food, limit("fun", 9000))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 2), 30000))
+		if _, err := api.SetPoolLeftover(t.Context(), c.pooled); err != nil {
+			t.Fatal(err)
+		}
+		if got := offer(t, api, budgets.CoverAsk{}).NextGives; got != c.gives {
+			t.Errorf("%s: the next period can give: %t", name, got)
+		}
+		if _, err := api.CoverOffer(t.Context(), budgets.CoverAsk{FromNext: true}); (err == nil) != c.gives {
+			t.Errorf("%s: asking for it: %v", name, err)
+		}
+	}
+}
+
 func TestCoverOfferReportsBrokenRecords(t *testing.T) {
 	for _, table := range []string{"budgets", "transactions", "recurring"} {
 		f, api := small(t, limit("food", 100))

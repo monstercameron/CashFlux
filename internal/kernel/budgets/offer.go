@@ -49,7 +49,7 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		var out CoverOffer
+		out := CoverOffer{NextGives: len(needs) > 0 && !slices.ContainsFunc(needs, func(n need) bool { return p.keepsLeft(n.budget) })}
 		if ask.FromNext {
 			err = p.fromNext(needs, &out)
 		} else {
@@ -120,10 +120,14 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 	return out, problems.Err()
 }
 
+// keepsLeft reports whether what the budget leaves or misses counts in its next period, so that borrowing from there
+// would count it twice.
+func (p picture) keepsLeft(b domain.Budget) bool { return p.figures.Carries(b) || p.pooled }
+
 // fromNext takes what each budget needs from its own next period, as far as that has it.
 func (p picture) fromNext(needs []need, out *CoverOffer) error {
 	for _, n := range needs {
-		if p.figures.Carries(n.budget) || p.pooled {
+		if p.keepsLeft(n.budget) {
 			var problems kernel.Problems
 			problems.Add("", ProblemFromNext, n.budget.Name)
 			return problems.Err()

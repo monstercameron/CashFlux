@@ -161,7 +161,7 @@ func TestAWholeYear(t *testing.T) {
 	s.WaitFor("the budget as it was", has(s, "$38 over."))
 }
 
-func TestCoverAllUsesPeriodStartAndClearsFromNextError(t *testing.T) {
+func TestCoverAllUsesPeriodStartAndOffersOnlyWhatCanGive(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
@@ -172,7 +172,12 @@ func TestCoverAllUsesPeriodStartAndClearsFromNextError(t *testing.T) {
 		t.Errorf("Cover all should say period start date, not 'starts today'")
 	}
 
-	// Make Food carry over so Next month fails with ProblemFromNext.
+	next := func() bool { return strings.Contains(s.Text(), "The next period of the budget") }
+	if !next() {
+		t.Error("the next period can give, and is not offered")
+	}
+
+	// Food keeps what it has left or misses, so its next period cannot lend anything.
 	form, err := api.Form(t.Context(), "food", date(2, 1))
 	if err != nil {
 		t.Fatal(err)
@@ -182,13 +187,10 @@ func TestCoverAllUsesPeriodStartAndClearsFromNextError(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = open(t, app, api, "/budgets?month=2026-02&cover=all")
-	s.Press("radio", "The next period of the budget")
-	inDrawer(s, "Move money")
-	s.WaitFor("fromNext error", has(s, "carries money over"))
-	s.Press("radio", "Other budgets")
-	s.WaitFor("fromNext error cleared", func() bool {
-		return !strings.Contains(s.Text(), "carries money over")
-	})
+	s.WaitFor("who gives", has(s, "Budgets that give"))
+	if next() {
+		t.Error("the next period of a budget that carries over is offered, and refused afterwards")
+	}
 }
 
 func TestFinishMonthLeftoverNoteAndDecideCount(t *testing.T) {

@@ -358,6 +358,9 @@ type CoverOffer struct {
 	// Lacking is what the budgets miss after the moves: of what was asked for, and never less than what
 	// they stay over or short for their bills.
 	Lacking kernel.Total
+	// NextGives reports whether FromNext can be asked for: not when a budget keeps what it has left or misses, nor
+	// while the income of a month gets what the one before left, because the next period then has it anyway.
+	NextGives bool
 }
 
 // Source is a budget that can give money. Those chosen share the amount by what they have to spare.
