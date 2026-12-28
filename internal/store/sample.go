@@ -948,6 +948,9 @@ func SampleDatasetAt(now time.Time) Dataset {
 		{ID: "hold-wsb-gme", AccountID: wsb, Ticker: "GME", Name: "GameStop shares", Shares: 15, CostBasisMinor: 64000, CurrentPriceMinorPerShare: 2770, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-pltr", AccountID: wsb, Ticker: "PLTR", Name: "Palantir shares", Shares: 12, CostBasisMinor: 50000, CurrentPriceMinorPerShare: 6790, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 	}
+	for i := range holdings {
+		holdings[i].Currency = "USD"
+	}
 
 	// --- Quarterly valuation snapshots for the slow accounts (401(k), Roth,
 	// the condo): the market story the transaction ledger can't tell — 2022

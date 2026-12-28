@@ -14,6 +14,10 @@ type HoldingDetails struct {
 	// Currency is what the cost, the price and the purchases are in, which is the currency of the
 	// account. Empty means that the holding was saved before anybody was asked.
 	Currency string `json:"currency,omitempty"`
+	// Entered is what the household counted in when the holding was entered. It is there only when nobody
+	// has said the currency and the household counts in another one since: the amounts are in this one or
+	// in that of the account.
+	Entered string `json:"entered,omitempty"`
 	// Price is the exact price of one share. When it is there CurrentPriceMinorPerShare is the same
 	// price in whole minor units, for versions of the app that know only that.
 	Price *quantity.Decimal `json:"price,omitempty"`
@@ -48,6 +52,8 @@ type LotDetails struct {
 type SaleDetails struct {
 	// Currency is what the amounts are in, as in HoldingDetails.
 	Currency string `json:"currency,omitempty"`
+	// Entered is what the household counted in when the sale was entered, as in HoldingDetails.
+	Entered string `json:"entered,omitempty"`
 	// SecurityType is that of the holding, for when the holding is gone. Sales from before it was kept
 	// have none.
 	SecurityType SecurityType `json:"securityType,omitempty"`

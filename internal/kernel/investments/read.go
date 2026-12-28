@@ -188,7 +188,7 @@ func (b *books) readHoldings() error {
 		if err != nil {
 			return err
 		}
-		if _, known := holdings.Currency(holding.Currency, account.Currency, b.rates.Base); !known {
+		if _, known := holdings.Currency(holding.Currency, holding.Entered, account.Currency, b.rates.First()); !known {
 			h.leaveOutAmounts()
 		}
 		if h.expired = h.Expired(b.today); h.expired {

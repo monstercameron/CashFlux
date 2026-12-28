@@ -43,6 +43,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/routines"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -173,6 +174,39 @@ func dumpNonHistoryTables(t *testing.T, s *store.SQLiteStore) map[string][]store
 		out[table] = rows
 	}
 	return out
+}
+
+// namesCurrencies fails the test when a command wrote an amount without its currency: another main currency
+// would change what it is worth.
+func namesCurrencies(t *testing.T, receipt kernel.Receipt) {
+	t.Helper()
+	for _, change := range receipt.Changes {
+		bare := func(raw []byte) bool {
+			switch change.Table {
+			case kernel.Accounts.Table():
+				return bareIn(raw, func(v domain.Account) bool { _, bare := mainmoney.Account(v, "USD"); return bare })
+			case kernel.Holdings.Table():
+				return bareIn(raw, func(v domain.Holding) bool { return v.Currency == "" })
+			case kernel.RealizedSales.Table():
+				return bareIn(raw, func(v domain.RealizedSale) bool { return v.Currency == "" })
+			case kernel.Budgets.Table():
+				return bareIn(raw, func(v domain.Budget) bool { _, bare := mainmoney.Budget(v, "USD"); return bare })
+			case kernel.Recurring.Table():
+				return bareIn(raw, func(v domain.Recurring) bool { _, bare := mainmoney.Bill(v, "USD"); return bare })
+			case kernel.Earmarks.Table():
+				return bareIn(raw, func(v domain.Earmark) bool { _, bare := mainmoney.Earmark(v, "USD"); return bare })
+			}
+			return false
+		}
+		if change.After != nil && bare(change.After) {
+			t.Errorf("%s wrote %s %s without its currency", receipt.Command, change.Table, change.ID)
+		}
+	}
+}
+
+func bareIn[T any](raw []byte, bare func(T) bool) bool {
+	var v T
+	return json.Unmarshal(raw, &v) == nil && bare(v)
 }
 
 func stripAISpend(raw []byte) []byte {
@@ -623,6 +657,7 @@ func TestEveryKernelCommandUndoRedoExact(t *testing.T) {
 				t.Fatalf("%s failed: %v", name, err)
 			}
 			afterCmd := dumpNonHistoryTables(t, env.app.Store())
+			namesCurrencies(t, receipt)
 
 			if tc.expectFinal {
 				if receipt.Final == "" {

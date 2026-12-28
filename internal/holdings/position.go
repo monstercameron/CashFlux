@@ -77,12 +77,13 @@ func (p Position) Decimals() int { return p.Units.Decimals(p.Currency) }
 // Currency returns the currency of a stored holding or sale, and false when nobody can know it.
 // Before #625 the forms showed the household's currency whatever the account used, and stored none. In
 // an account of the household's currency that is the same. In any other somebody has to say what was
-// meant.
-func Currency(stored, account, household string) (string, bool) {
+// meant. entered is what is stored of the household's currency from then, and household the one it began
+// with: a new one says nothing about what was entered before.
+func Currency(stored, entered, account, household string) (string, bool) {
 	if stored != "" {
 		return stored, true
 	}
-	return account, account == household
+	return account, account == cmp.Or(entered, household)
 }
 
 // Read returns a stored holding in its own currency, or in that of its account when it has none.
@@ -238,7 +239,7 @@ func (p Position) FeeByYear() (money.Money, bool, error) {
 // Write puts the shares, the cost, the price and the purchases of a position into a stored holding.
 func (p Position) Write(h domain.Holding) (domain.Holding, error) {
 	var err error
-	h.Currency = p.Currency
+	h.Currency, h.Entered = p.Currency, ""
 	if h.Shares, err = p.Shares.Float(); err != nil {
 		return h, err
 	}

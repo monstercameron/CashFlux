@@ -863,7 +863,7 @@ func (p *parityChecker) compareInvestments() {
 		if !ok || a.Archived || a.ExcludeFromNetWorth {
 			continue
 		}
-		code, known := holdings.Currency(h.Currency, a.Currency, p.rates.Base)
+		code, known := holdings.Currency(h.Currency, h.Entered, a.Currency, p.rates.First())
 		if !known {
 			continue
 		}

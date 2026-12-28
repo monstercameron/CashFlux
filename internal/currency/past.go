@@ -45,6 +45,15 @@ func (p *Past) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// First is the main currency of the household before anybody changed it, as far as its tables go back. Amounts
+// that do not name their currency are older than that.
+func (r Rates) First() string {
+	if len(r.Past) > 0 && r.Past[0].Base != "" {
+		return normalize(r.Past[0].Base)
+	}
+	return r.Base
+}
+
 // Changed returns the tables of before with that one added when after converts anything else than it does.
 // today is the day of the change.
 func Changed(past []Past, before, after Rates, today time.Time) []Past {

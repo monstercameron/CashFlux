@@ -8,11 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func TestAdd(t *testing.T) {
@@ -436,6 +438,31 @@ func TestAnotherHouseholdCurrency(t *testing.T) {
 	}
 	if h := open(t, api, "h"); h.Unclear || *h.Cost != usd(100100) {
 		t.Errorf("%+v", h.Row)
+	}
+
+	// The tables of exchange rates remember that the household began in dollars, when that one was entered.
+	// Then nobody has to be asked, and one in the account in euros is still a question.
+	kerneltest.Seed(t, f, kernel.Holdings, holding("u", "euros", 1, 100, 200))
+	works(t)(f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "EUR", FXRates: currency.Quotes(map[string]float64{"USD": 0.5}),
+			PastRates: []currency.Past{{Until: on(2026, 3, 1), Base: "USD"}, {Until: on(2026, 3, 2), Base: "JPY"}}})
+	}}))
+	if h := open(t, api, "never"); h.Unclear || *h.Cost != usd(100) {
+		t.Errorf("%+v", h.Row)
+	}
+	// Another one was entered while the household counted in yen: that is asked once the first is answered.
+	kerneltest.Seed(t, f, kernel.Holdings, func() domain.Holding { h := holding("yen", "euros", 1, 100, 200); h.Entered = "JPY"; return h }())
+	for _, want := range []investments.Unclear{
+		{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"yen"}, Entered: "JPY", Currency: "EUR"},
+		{AccountID: "euros", Account: "The euros", HoldingIDs: []string{"u"}, Entered: "USD", Currency: "EUR"},
+	} {
+		if got := page(t, api, investments.View{}).Unclear; len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Fatalf("it asks about %+v, want %+v", got, want)
+		}
+		works(t)(api.SetCurrency(t.Context(), "euros", want.Entered))
+	}
+	if got := page(t, api, investments.View{}).Unclear; got != nil {
+		t.Errorf("it asks again: %+v", got)
 	}
 }
 

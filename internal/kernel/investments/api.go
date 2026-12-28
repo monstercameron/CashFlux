@@ -103,8 +103,8 @@ type API interface {
 
 	// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
 	// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
-	// ProblemUnknown at "currency", and one with another number of decimals than the household's, in
-	// whose cents the amounts were saved, ProblemDecimals.
+	// ProblemUnknown at "currency", and one with another number of decimals than Unclear.Entered,
+	// in whose cents the amounts were saved, ProblemDecimals.
 	SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
 
 	// SetTargets saves how much of each class the household wants. Together they must be 100%, else
@@ -328,7 +328,8 @@ type Unclear struct {
 	AccountID, Account string
 	HoldingIDs         []string
 	SaleIDs            []string
-	// Entered is the household's currency, which the forms showed, and Currency that of the account.
+	// Entered is what the household counted in when they were entered, which the forms showed, and Currency
+	// that of the account.
 	Entered, Currency string
 }
 

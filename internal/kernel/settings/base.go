@@ -289,6 +289,9 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			delete(b.settings.FXUpdatedAt, rate.Code)
 		}
 	}
+	if err := spell(tx, before.First()); err != nil {
+		return err
+	}
 	b.keepRates(before)
 	preferences := make(map[string]any)
 	limits := false

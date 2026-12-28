@@ -3,6 +3,7 @@
 package investments
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -242,7 +243,7 @@ func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 		if _, ok := b.account(sale.Closed.AccountID); !ok {
 			return domain.Holding{}, keeps
 		}
-		return *sale.Closed, nil
+		return b.closedBy(sale), nil
 	case err != nil || sale.Closed != nil:
 		return domain.Holding{}, keeps
 	}
@@ -257,6 +258,18 @@ func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 		return domain.Holding{}, tooLarge(err)
 	}
 	return h.written()
+}
+
+// closedBy returns the holding that a sale closed, as it was. One that does not name its currency is in that of
+// the sale, also when the household has begun to count in another one since.
+func (b *books) closedBy(sale domain.RealizedSale) domain.Holding {
+	closed := *sale.Closed
+	first := b.rates.First()
+	read, certain := holdings.Currency(closed.Currency, closed.Entered, cmp.Or(b.currencies[closed.AccountID], first), first)
+	if code, known := b.currencyOf(sale); known && (!certain || read != code) {
+		closed.Currency, closed.Entered = code, ""
+	}
+	return closed
 }
 
 func (p plan) takeBack(id string) error {

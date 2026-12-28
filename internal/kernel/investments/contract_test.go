@@ -411,6 +411,10 @@ func TestContractErrors(t *testing.T) {
 	// SetCurrency validation errors.
 	_, err = api.SetCurrency(ctx, "euros", "NOPE")
 	refuses(t, err, "currency unknownCurrency")
+	if receipt, err := api.SetCurrency(ctx, "euros", "JPY"); err != nil || receipt.Changed() {
+		t.Errorf("nothing was unclear: %v, %v", receipt.Changed(), err)
+	}
+	kerneltest.Seed(t, f, kernel.Holdings, holding("unclear", "euros", 1, 1, 1))
 	_, err = api.SetCurrency(ctx, "euros", "JPY")
 	refuses(t, err, "currency decimals")
 

@@ -505,6 +505,7 @@
 3 holdings[].costKnown bool
 3 holdings[].currency string
 2 holdings[].currentPriceMinorPerShare int64
+3 holdings[].entered string
 2 holdings[].expenseRatioBps int
 3 holdings[].expires time.Time
 2 holdings[].id string
@@ -631,6 +632,7 @@
 3 realizedSales[].closed.costKnown bool
 3 realizedSales[].closed.currency string
 3 realizedSales[].closed.currentPriceMinorPerShare int64
+3 realizedSales[].closed.entered string
 3 realizedSales[].closed.expenseRatioBps int
 3 realizedSales[].closed.expires time.Time
 3 realizedSales[].closed.id string
@@ -652,6 +654,7 @@
 3 realizedSales[].costUnknown bool
 3 realizedSales[].currency string
 2 realizedSales[].date time.Time
+3 realizedSales[].entered string
 2 realizedSales[].gainMinor int64
 2 realizedSales[].holdingId string
 2 realizedSales[].id string

@@ -124,7 +124,8 @@ func dayOf(t time.Time) time.Time {
 // they are converted, so that what is shown adds up to the cent.
 func (b Books) sale(stored domain.RealizedSale) (Sale, error) {
 	base := b.Rates.Base
-	code, known := holdings.Currency(stored.Currency, cmp.Or(b.Accounts[stored.AccountID], base), base)
+	first := b.Rates.First()
+	code, known := holdings.Currency(stored.Currency, stored.Entered, cmp.Or(b.Accounts[stored.AccountID], first), first)
 	zero := money.Zero(code)
 	out := Sale{RealizedSale: stored, Currency: code, Received: zero, Cost: zero, Gain: zero, Short: zero, Long: zero}
 	if !known {

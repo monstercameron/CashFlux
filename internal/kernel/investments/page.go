@@ -377,5 +377,6 @@ func (b *books) soldType(sale domain.RealizedSale) domain.SecurityType {
 // currencyOf is the currency of a sale, and whether it is known. A sale whose account is gone cannot be
 // asked about any more; it counts in the household's currency, as it always did.
 func (b *books) currencyOf(sale domain.RealizedSale) (string, bool) {
-	return holdings.Currency(sale.Currency, cmp.Or(b.currencies[sale.AccountID], b.rates.Base), b.rates.Base)
+	first := b.rates.First()
+	return holdings.Currency(sale.Currency, sale.Entered, cmp.Or(b.currencies[sale.AccountID], first), first)
 }
