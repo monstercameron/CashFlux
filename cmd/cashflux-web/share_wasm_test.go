@@ -6,10 +6,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"syscall/js"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 )
 
 // Somebody who left Documents while the browser still looked for shared files left a released handler
@@ -40,5 +44,76 @@ func TestAwaitValueAnswersAfterItsAskerLeft(t *testing.T) {
 	}
 	if _, err := awaitValue(t.Context(), js.Global().Call("eval", "Promise.reject(Error('no room'))")); err == nil || err.Error() != "no room" {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// shareCache puts a cache as sw.js leaves one in the place of the browser's. A file whose contents are null
+// cannot be read.
+func shareCache(t *testing.T, entries map[string]any) {
+	t.Helper()
+	make := js.Global().Call("eval", `(entries) => {
+		const answer = (body) => ({
+			text: async () => body,
+			arrayBuffer: async () => { if (body === null) throw Error('damaged'); return new TextEncoder().encode(body).buffer },
+		});
+		const kept = new Map(Object.entries(entries).map(([path, body]) => [path, answer(body)]));
+		const cache = {
+			match: async (path) => kept.get(path), delete: async (path) => kept.delete(path),
+			put: async (path, response) => { kept.set(path, answer(await response.text())) },
+		};
+		let there = true;
+		return { has: async () => there, open: async () => cache, delete: async () => { there = false; return true }, kept };
+	}`)
+	before := js.Global().Get("caches")
+	js.Global().Set("caches", make.Invoke(js.ValueOf(entries)))
+	t.Cleanup(func() { js.Global().Set("caches", before) })
+}
+
+func TestSharedFilesThatCannotBeUsedAreRefusedOnce(t *testing.T) {
+	now := time.Now().UnixMilli()
+	file := func(id string, added int64) pendingShareFile {
+		return pendingShareFile{ID: id, Name: id + ".csv", MIME: "text/csv", AddedAt: added}
+	}
+	raw, err := json.Marshal(pendingShare{
+		Files:   []pendingShareFile{file("good", now), file("old", 1), file("gone", now), file("torn", now), file("", now)},
+		Refused: []pendingShareRefusal{{ID: "r", Code: "tooLarge", Name: "film.mov", AddedAt: now}, {ID: "forgotten", Code: "tooLarge", AddedAt: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shareCache(t, map[string]any{sharePendingPath: string(raw), "/file-good": "a,b", "/file-old": "x", "/file-torn": nil})
+	store := browserSharedStore{}
+	want := documents.SharedBatch{
+		Files: []documents.SharedFile{{ID: "good", Name: "good.csv", MIME: "text/csv", Data: []byte("a,b")}},
+		Refused: []documents.SharedRefusal{
+			{ID: "expired-old", Code: "expired", Name: "old.csv"}, {ID: "damaged-gone", Code: "damaged", Name: "gone.csv"},
+			{ID: "damaged-torn", Code: "damaged", Name: "torn.csv"}, {ID: "expired-", Code: "expired", Name: ".csv"},
+			{ID: "r", Code: "tooLarge", Name: "film.mov"},
+		},
+	}
+	for _, visit := range []string{"the first visit", "the next one"} {
+		if got, err := store.Read(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, %v\nwant %+v", visit, got, err, want)
+		}
+	}
+	if js.Global().Get("caches").Get("kept").Call("has", "/file-old").Bool() {
+		t.Error("what is too old is still kept")
+	}
+	if err := store.Remove(t.Context(), []string{"good"}, []string{"expired-old", "damaged-gone", "damaged-torn", "expired-", "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := store.Has(t.Context()); err != nil || left {
+		t.Errorf("with nothing left the cache is there: %v, %v", left, err)
+	}
+}
+
+func TestADamagedListOfSharedFilesSaysSoOnce(t *testing.T) {
+	shareCache(t, map[string]any{sharePendingPath: "{"})
+	want := documents.SharedBatch{Refused: []documents.SharedRefusal{{ID: "corrupt", Code: "corrupt"}}}
+	if got, err := (browserSharedStore{}).Read(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if got, err := (browserSharedStore{}).Read(t.Context()); err != nil || !reflect.DeepEqual(got, documents.SharedBatch{}) {
+		t.Errorf("the next visit: got %+v, %v", got, err)
 	}
 }

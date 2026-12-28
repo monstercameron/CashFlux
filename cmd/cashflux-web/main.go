@@ -205,7 +205,7 @@ func run() error {
 			}
 		})
 
-		syncer = newWebSync(syncConfig{
+		syncer = newWebSync(websync.Options{
 			App:         state,
 			Tab:         signIn,
 			Drawer:      place,

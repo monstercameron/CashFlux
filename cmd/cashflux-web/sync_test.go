@@ -73,7 +73,7 @@ func TestNewWebSyncNilWhenSavingOff(t *testing.T) {
 	if canEditHost(host) {
 		t.Fatal("canEditHost(nil) = true, want false")
 	}
-	if got := newWebSync(syncConfig{
+	if got := newWebSync(websync.Options{
 		App:         app,
 		Tab:         connection.NewTab(connection.Ports{}),
 		Lock:        passcode,

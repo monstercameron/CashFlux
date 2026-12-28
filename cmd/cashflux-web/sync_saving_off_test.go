@@ -35,7 +35,7 @@ func (c lateDeviceCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJ
 // host.Settings.Page) must answer cleanly without panicking or hanging.
 //
 // On 43dd6166f this fails with a nil-pointer panic because main.go passes a typed
-// (*lock.Lock)(nil) into syncConfig.Lock (making s.o.Lock != nil inside websync),
+// (*lock.Lock)(nil) into websync.Options.Lock (making s.o.Lock != nil inside websync),
 // crashing Settings and Plans while saving is off (review-2 A11).
 func TestMainSavingOffSyncNeverCrashes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -63,7 +63,7 @@ func TestMainSavingOffSyncNeverCrashes(t *testing.T) {
 		var syncCipher websync.Cipher
 		signIn := connection.NewTab(connection.Ports{})
 
-		syncer := newWebSync(syncConfig{
+		syncer := newWebSync(websync.Options{
 			App:         state,
 			Tab:         signIn,
 			Drawer:      devices.Drawer,
