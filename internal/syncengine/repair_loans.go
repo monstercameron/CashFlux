@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -101,12 +102,26 @@ func (l loanSide) months() map[string]bool {
 	return out
 }
 
-// leftOut reports whether this side had a payment in a month and no interest with it: somebody deleted it, or the
-// payment is from before interest was booked.
-func (l loanSide) leftOut(month string, now time.Time) bool {
-	b := repay.NewBook(l.account, l.rows, now)
-	payment, paid := b.Anchor(month)
-	return paid && b.Find(repay.ShareID(repay.InterestPrefix, l.account.ID, payment.Date)) < 0
+// deletionsTakenBack are the entries that the app books next to a payment of a loan and that somebody deleted by
+// themselves and brought back with an Undo.
+func deletionsTakenBack(entries []auditlog.Entry) map[string]bool {
+	trail := auditlog.NewTrail(entries)
+	back, stands := map[string]bool{}, map[string]bool{}
+	for _, e := range entries {
+		if !slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return c.Table == transactionTable && !isLoanShare(c.ID) }) {
+			for _, c := range e.Changes {
+				if c.Table == transactionTable && c.Removed() && !e.IsUndo() {
+					if trail.InForce(e) {
+						stands[c.ID] = true
+					} else {
+						back[c.ID] = true
+					}
+				}
+			}
+		}
+	}
+	maps.DeleteFunc(back, func(id string, _ bool) bool { return stands[id] })
+	return back
 }
 
 // payingHousehold is the household whose bills ask for the payments of a loan, so that taxes and insurance are booked for the
@@ -145,6 +160,7 @@ func payingHousehold(ds *store.Dataset, loan domain.Account, now time.Time) (*re
 func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]store.RecordChange, error) {
 	loans := installmentAccountSet(ds.Accounts)
 	var out []store.RecordChange
+	back := deletionsTakenBack(ds.AuditEntries)
 	paidBy := map[string]string{} // the booked entries and the payments that they belong to
 	for _, id := range slices.Sorted(maps.Keys(loans)) {
 		account, b := loans[id], repay.NewBook(loans[id], ds.Transactions, now)
@@ -178,7 +194,7 @@ func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]st
 			}
 			return err
 		}
-		if err := repairOneLoan(b, compared, touched, complete, now, save); err != nil {
+		if err := repairOneLoan(b, compared, touched, back, complete, now, save); err != nil {
 			return nil, fmt.Errorf("syncengine: interest of loan %s: %w", id, err)
 		}
 	}
@@ -200,19 +216,20 @@ func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]st
 	})
 }
 
-func repairOneLoan(b *repay.Book, sides []loanSide, touched map[string]bool, complete bool, now time.Time, save func(prefix string, booked []repay.Booked, err error) error) error {
+func repairOneLoan(b *repay.Book, sides []loanSide, touched, back map[string]bool, complete bool, now time.Time, save func(prefix string, booked []repay.Booked, err error) error) error {
 	var rows [][]domain.Transaction
+	var books []*repay.Book
 	for _, side := range sides {
-		rows = append(rows, side.rows)
+		rows, books = append(rows, side.rows), append(books, repay.NewBook(side.account, side.rows, now))
+	}
+	if err := b.LeavesOut(touched, back, books...); err != nil {
+		return err
 	}
 	booked, err := b.RepairIncluded(touched, rows...)
 	if err := save(repay.IncludedPrefix, booked, err); err != nil {
 		return err
 	}
 	for _, month := range slices.Sorted(maps.Keys(touched)) {
-		if _, paid := b.Anchor(month); paid && slices.ContainsFunc(sides, func(l loanSide) bool { return l.leftOut(month, now) }) {
-			continue
-		}
 		booked, err := b.RepairInterest(month)
 		if err := save(repay.InterestPrefix, booked, err); err != nil {
 			return err

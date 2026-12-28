@@ -480,6 +480,39 @@ func TestInterestThatSomebodyDeletedStaysAway(t *testing.T) {
 	}
 }
 
+// Both devices had a payment of January without interest and without taxes and insurance, because somebody deleted them.
+// Then one of them removed that payment and the other one paid again. When the history does not say enough to do it all
+// again, both stay away by the same rule, and both are booked when somebody took the deletions back.
+func TestWhatALoanBooksFollowsItsDeletion(t *testing.T) {
+	household := workLoan()
+	part := money.New(50_00, "USD")
+	household.Accounts[1].PaymentIncludes = &part
+	shares := []string{"loan-included-car-2026-01", "loan-interest-car-2026-01"}
+	start := newWorkDevice(t, household).run(paysLoan("jan", 400, 1, 1), workStep{"deleted", 2, func(tx *kernel.Tx) error {
+		_, errI := kernel.Delete(tx, kernel.Transactions, shares[0])
+		_, errT := kernel.Delete(tx, kernel.Transactions, shares[1])
+		return errors.Join(errI, errT)
+	}}).has()
+	here, there := newWorkDevice(t, start).run(unpaysLoan("jan", 4)).has(), newWorkDevice(t, start).run(paysLoan("again", 400, 1, 4)).has()
+	deleted := auditlog.Entry{ID: "deleted", At: inMay(2), Command: "transactions.remove", Changes: []auditlog.RecordChange{
+		{Table: transactionTable, ID: shares[0], Before: "x"}, {Table: transactionTable, ID: shares[1], Before: "x"}}}
+	back := auditlog.Entry{ID: "back", At: inMay(3), Action: auditlog.ActionUndone, Undoes: []string{"deleted"}}
+	for name, c := range map[string]struct {
+		history []auditlog.Entry
+		want    int
+	}{"nobody knows why": {nil, 0}, "deleted": {[]auditlog.Entry{deleted}, 0}, "taken back": {[]auditlog.Entry{deleted, back}, 2}} {
+		ds := there
+		ds.Transactions = slices.DeleteFunc(slices.Clone(there.Transactions), func(row domain.Transaction) bool { return row.TransferGroupID == "jan" })
+		ds.AuditEntries = c.history
+		if _, err := repairLoans(&ds, inMay(9), here, there); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(sharesOf(ds.Transactions)); got != c.want {
+			t.Errorf("%s: %d entries, want %d: %s", name, got, c.want, interestOf(ds))
+		}
+	}
+}
+
 // Somebody deletes interest, and an Undo puts back what was booked then. The other device entered an older payment
 // meanwhile, and that counts.
 func TestInterestThatAnUndoBringsBackCountsBothSides(t *testing.T) {

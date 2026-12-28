@@ -7,6 +7,7 @@ package websync_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,37 @@ func TestAnOldPurchaseThatComesBackIsNotPaid(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// Somebody deletes the interest or the taxes and insurance that the app booked with a payment. Both stay deleted by the
+// same rule, whatever the other device did and whoever syncs first.
+func TestADeletedEntryOfALoanStaysDeletedOnBoth(t *testing.T) {
+	day := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	for _, entry := range []string{"loan-included-loan-2026-09", "loan-interest-loan-2026-09"} {
+		for name, other := range map[string]homeDo{
+			"other buys":           homeBuy("o1", "chk", "USD", "c5", 5_00, day),
+			"other pays the loan":  homeMove("o1", "chk", "USD", "loan", 60_00, nil, day),
+			"other pays euro loan": homeMove("o1", "eur", "EUR", "eloan", 60_00, nil, day),
+		} {
+			for _, met := range []bool{true, false} {
+				for _, order := range homeOrders[:2] {
+					homeStory(t, fmt.Sprintf("%s %s %v %v", entry[5:10], name, met, order), 2, func(r *homeRun) {
+						r.must(0, "pays the loan", homeMove("p1", "chk", "USD", "loan", 400_00, nil, r.first.AddDate(0, 0, -5)))
+						if met {
+							r.meet()
+							r.mark()
+						}
+						r.must(0, "deletes "+entry, homeRemove(entry))
+						r.must(1, name, other)
+						r.likeOne(r.meet(order...))
+						if slices.ContainsFunc(r.devs[0].data().Transactions, func(x domain.Transaction) bool { return x.ID == entry }) {
+							r.t.Errorf("%s is there again", entry)
+						}
+					})
+				}
+			}
 		}
 	}
 }

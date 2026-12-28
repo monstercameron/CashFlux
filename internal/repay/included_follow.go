@@ -265,21 +265,17 @@ func (b *Book) chargedIncluded(paid paidDue, part int64) bool {
 // RepairIncluded books what is missing for the due dates that a merge touched, by the months of their payments,
 // and takes back what is left in a month without a payment. Two devices can each have a part of one payment, or
 // each the first payment of a month. sides are the entries that each had: what was booked there for a due date that
-// is not paid any more is taken back, as when one device removed a part and the other one added the last.
+// is not paid any more is taken back, as when one device removed a part and the other one added the last. What was
+// left out is not booked, see LeavesOut.
 func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transaction) ([]Booked, error) {
 	had := map[string]bool{}
 	for _, rows := range sides {
-		side := Book{Account: b.Account, Confirmed: b.Confirmed, convention: b.convention, home: b.home}
-		for _, row := range rows {
-			if row.AccountID == b.Account.ID {
-				side.Rows = append(side.Rows, row)
-			}
-		}
+		side := b.with(rows)
 		were, err := side.paidDues()
 		if err != nil {
 			return nil, err
 		}
-		b.lowerParts(&side, were)
+		b.lowerParts(side, were)
 		for _, paid := range were {
 			had[paid.entry] = true
 		}
@@ -300,7 +296,7 @@ func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transact
 	}
 	for i := 0; i < len(paid); i++ {
 		p := paid[i]
-		if p.entry != "" || !slices.ContainsFunc(p.from, func(row domain.Transaction) bool { return months[MonthOf(row.Date)] }) {
+		if p.entry != "" || b.left.included[p.dueKey] || !slices.ContainsFunc(p.from, func(row domain.Transaction) bool { return months[MonthOf(row.Date)] }) {
 			continue
 		}
 		booked, err := b.bookIncluded(p, b.includedOn(p.due), nil)

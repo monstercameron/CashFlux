@@ -47,6 +47,8 @@ type Book struct {
 	home *Household
 	// lowered are the payments that a change made smaller.
 	lowered map[string]bool
+	// left is what is not booked, because it was left out. See LeavesOut.
+	left leftOut
 }
 
 // NewBook returns the book of a loan. rows may hold entries of other accounts as well. now is the

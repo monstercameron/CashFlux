@@ -156,11 +156,7 @@ func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[stri
 		if !paid {
 			continue
 		}
-		owed, apr, months, err := before.charge(dateutil.CalendarDayUTC(was.Date))
-		if err != nil {
-			return nil, err
-		}
-		amount, err := Interest(owed, apr, months) // zero when the rate is
+		amount, err := before.interestOn(was.Date)
 		if err != nil {
 			return nil, err
 		}
@@ -169,6 +165,15 @@ func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[stri
 		}
 	}
 	return first, nil
+}
+
+// interestOn is what the interest of a payment on a day comes to, which is zero when the rate is.
+func (b *Book) interestOn(day time.Time) (int64, error) {
+	owed, apr, months, err := b.charge(dateutil.CalendarDayUTC(day))
+	if err != nil {
+		return 0, err
+	}
+	return Interest(owed, apr, months)
 }
 
 func idOf(row *domain.Transaction) string {
@@ -239,10 +244,10 @@ func Protected(entry domain.Transaction) bool {
 }
 
 // bookFor books the interest of a payment. It books nothing when the month has an earlier saved payment
-// or the charge itself, or when the debt was confirmed later than the payment. A split that the entry had in another
-// month stays.
+// or the charge itself, when the debt was confirmed later than the payment, or when it was left out. A split that the
+// entry had in another month stays.
 func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Transaction, split []domain.CategorySplit) (*domain.Transaction, error) {
-	if b.confirmedAfter(payment) || b.paysIn(MonthOf(payment.Date), fresh) {
+	if b.left.interest[MonthOf(payment.Date)] || b.confirmedAfter(payment) || b.paysIn(MonthOf(payment.Date), fresh) {
 		return nil, nil
 	}
 	amount, err := b.Interest(payment)
