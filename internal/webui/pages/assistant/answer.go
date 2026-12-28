@@ -132,8 +132,15 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 	return out
 }
 
+// costAnswer says first whether anything leaves the device without being asked, and to whom.
 func costAnswer(now assistant.Automations) []design.Sentence {
 	out := []design.Sentence{design.Say("web.assistant.auto.none")}
+	switch {
+	case now.On > 0 && now.Service.State == assistant.Ready:
+		out[0] = design.SayCount("web.assistant.auto.sends", now.On, design.Word("service", now.Service.Name))
+	case now.On > 0:
+		out[0] = design.Say("web.assistant.auto.waits")
+	}
 	cost := design.Figure("amount", design.AmountText(now.Cost.Total), design.Plain)
 	if limit := now.Service.Limit; limit != nil {
 		return append(out, design.Say("web.assistant.auto.costOf", cost, design.Word("limit", design.AmountText(*limit))))

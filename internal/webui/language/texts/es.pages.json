@@ -1133,7 +1133,8 @@
 		"web.assistant.ask.stop": "Detener",
 		"web.assistant.auto.cost": "La IA ha costado {amount} este mes.",
 		"web.assistant.auto.costOf": "La IA ha costado {amount} este mes, de los {limit} que permites.",
-		"web.assistant.auto.none": "Aquí todavía nada envía datos por su cuenta.",
+		"web.assistant.auto.none": "Aquí nada envía datos por su cuenta.",
+		"web.assistant.auto.waits": "Lo que permitiste aquí espera hasta que se pueda usar el servicio de IA.",
 		"web.assistant.by.detail": "De {service}, que vio pagos y comercios",
 		"web.assistant.by.device": "Calculado en este dispositivo",
 		"web.assistant.by.kept": "Guardado de una versión anterior",
@@ -1160,7 +1161,7 @@
 		"web.assistant.checks": "Comprobaciones en este dispositivo",
 		"web.assistant.checks.saved": "Cambios guardados",
 		"web.assistant.checks.tell": "Avisarme de lo que se encuentre",
-		"web.assistant.checks.tell.later": "Todavía no llega por sí solo. Tu elección se guarda hasta entonces.",
+		"web.assistant.checks.tell.note": "Llegan como aviso mientras CashFlux está abierto.",
 		"web.assistant.copied": "Copiado",
 		"web.assistant.copy": "Copiar",
 		"web.assistant.copy.for": "Copiar respuesta {number}",
@@ -1311,7 +1312,7 @@
 		"web.assistant.helper.workflow": "{name}",
 		"web.assistant.helper.workflow.says": "Una pregunta que hace una automatización de Estudio.",
 		"web.assistant.helpers": "Ayudantes",
-		"web.assistant.helpers.later": "Todavía no trabajan solos. Lo que elijas aquí se guarda hasta entonces.",
+		"web.assistant.helpers.note": "El que está activado pregunta por su cuenta cuando le toca y CashFlux está abierto.",
 		"web.assistant.item.memory": "Lo que le pediste recordar",
 		"web.assistant.item.own": "Tus instrucciones",
 		"web.assistant.item.private": "Notas, archivos y números de cuenta",
@@ -9429,6 +9430,10 @@
 		"web.artifacts.unused.none": {
 			"one": "Se usa.",
 			"other": "Se usan todos."
+		},
+		"web.assistant.auto.sends": {
+			"one": "{count} ayudante envía datos a {service} por su cuenta.",
+			"other": "{count} ayudantes envían datos a {service} por su cuenta."
 		},
 		"web.assistant.answer.findings": {
 			"one": "Hay una cosa que mirar: {finding}",

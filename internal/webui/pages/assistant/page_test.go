@@ -491,13 +491,36 @@ func isOn(s *webuitest.Screen, name string) func() bool {
 
 func TestAutomations(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=automations")
-	s.WaitFor("that nothing runs", has(s, "Nothing here sends anything by itself yet. AI has cost $0.42 this month, of the $5 you allow."))
+	s.WaitFor("what runs", has(s, "1 helper sends data to OpenAI by itself. AI has cost $0.42 this month, of the $5 you allow."))
 	s.Press("switch", "Look back at the week")
 	s.WaitFor("what it would send", has(s, "When this runs by itself, it sends this to OpenAI each time."))
 	s.Press("button", "Allow and switch on")
 	s.WaitFor("it to be on", isOn(s, "Look back at the week"))
+	s.WaitFor("both", has(s, "2 helpers send data to OpenAI by themselves."))
 	s.Press("switch", "Look back at the week")
 	s.WaitFor("it to be off", func() bool { return !isOn(s, "Look back at the week")() })
+}
+
+// The page says what leaves the device without being asked: routines.Routines runs what is due.
+func TestWhatSendsByItself(t *testing.T) {
+	for want, change := range map[string]func(*assistant.Automations){
+		"Nothing here sends anything by itself.":                        func(a *assistant.Automations) { a.On = 0 },
+		"What you allowed here waits until the AI service can be used.": func(a *assistant.Automations) { a.Service.State = assistant.NoService },
+	} {
+		s := open(t, changedRuns{page.Example(), change}, "/assistant?view=automations")
+		s.WaitFor(want, has(s, want, "They come as a notification, while CashFlux is open."))
+	}
+}
+
+type changedRuns struct {
+	assistant.API
+	change func(*assistant.Automations)
+}
+
+func (c changedRuns) Automations(ctx context.Context) (assistant.Automations, error) {
+	out, err := c.API.Automations(ctx)
+	c.change(&out)
+	return out, err
 }
 
 // Where there is no room for the list beside a conversation, a button leads back to it.
@@ -1013,11 +1036,11 @@ func TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit(t *testing.T) {
 	s.WaitFor("automations pending opening", func() bool {
 		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
 	})
-	if strings.Contains(s.Text(), "They do not run by themselves yet") {
+	if strings.Contains(s.Text(), "One that is on asks by itself") {
 		t.Fatal("Automations flashed empty Helpers panel before loading finished")
 	}
 	close(api.runsGate)
-	s.WaitFor("automations loaded", has(s, "Nothing here sends anything by itself yet", "Look back at the week"))
+	s.WaitFor("automations loaded", has(s, "sends data to OpenAI by itself", "Look back at the week"))
 
 	// Revisiting Insights must not wipe loaded data or re-query Insights.
 	s.Press("tab", "Insights")

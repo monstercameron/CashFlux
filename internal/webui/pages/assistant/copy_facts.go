@@ -42,6 +42,7 @@ var shareText = map[string]string{
 }
 
 var shareCounts = map[string]i18n.PluralForms{
+	"web.assistant.auto.sends":      {One: "{count} helper sends data to {service} by itself.", Other: "{count} helpers send data to {service} by themselves."},
 	"web.assistant.item.talk":       {One: "{count} earlier message", Other: "{count} earlier messages"},
 	"web.assistant.item.totals":     {One: "Totals of today and of {count} month", Other: "Totals of today and of {count} months"},
 	"web.assistant.item.categories": {One: "{count} category name", Other: "{count} category names"},

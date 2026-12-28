@@ -21,11 +21,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// byItself is what runs without being asked: what sends data first, then what stays on the device.
-//
-// Nothing calls assistant.API.RunDue yet. Until something does, the page says that helpers and the
-// summary of findings do not run, and that a choice is kept: "helpers.later", "checks.tell.later" and
-// "auto.none" in the copy, and costAnswer.
+// byItself is what runs without being asked, by routines.Routines: what sends data first, then what stays on
+// the device.
 func (p *page) byItself(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[assistant.Automations]{Data: p.runs, Lines: 8, View: func(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return now(t).Digest != "" }, func(ctx context.Context) h.Node {
@@ -40,7 +37,7 @@ func (p *page) byItself(ctx context.Context) h.Node {
 func (p *page) senders(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.helpers"), Groups: func(t *rx.Track) []design.Group {
 		v := now(t)
-		out := design.Group{ID: "helpers", Title: i18n.T(ctx, "web.assistant.helpers"), Note: i18n.T(ctx, "web.assistant.helpers.later")}
+		out := design.Group{ID: "helpers", Title: i18n.T(ctx, "web.assistant.helpers"), Note: i18n.T(ctx, "web.assistant.helpers.note")}
 		for _, helper := range v.Senders {
 			out.Rows = append(out.Rows, p.helper(ctx, helper, v))
 		}
@@ -175,7 +172,7 @@ func (p *page) digest(ctx context.Context, now rx.Getter[assistant.Automations])
 		options = append(options, kit.Option{Value: string(often), Label: kit.Msg("web.assistant.often." + string(often))})
 	}
 	return kit.Select(ctx, kit.SelectOpts{
-		Common: kit.Common{ID: "digest", Description: kit.Msg("web.assistant.checks.tell.later")}, Label: kit.Msg("web.assistant.checks.tell"), Value: value, Options: options,
+		Common: kit.Common{ID: "digest", Description: kit.Msg("web.assistant.checks.tell.note")}, Label: kit.Msg("web.assistant.checks.tell"), Value: value, Options: options,
 		OnChange: func(often string) {
 			p.change(kit.Msg("web.assistant.checks.saved"), func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.SetDigest(ctx, assistant.Often(often))
