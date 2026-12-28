@@ -376,7 +376,8 @@ func startInFirstField(ctx context.Context) h.Item {
 func StartInForm(ctx context.Context) h.Item { return startInForm(ctx) }
 
 func startInForm(ctx context.Context) h.Item {
-	return h.OnMount(func(_ context.Context, body *h.ElRef) {
+	var at atomic.Pointer[h.ElRef] // the control in the body that the focus went to
+	return h.Items(h.Delegate("focusin", "input, select, textarea, button, a", func(e h.Event) { at.Store(e.MatchedEl()) }), h.OnMount(func(_ context.Context, body *h.ElRef) {
 		rt, hasRT := rx.Use(ctx, runtimeKey)
 		var keys *keyHold
 		if hasRT {
@@ -387,6 +388,11 @@ func startInForm(ctx context.Context) h.Item {
 		var focusMu sync.Mutex
 		focus := func(fromLoad, fallback bool) {
 			if !body.IsConnected() {
+				return
+			}
+			// Somebody may be in another field before a slow computer gets here. What they type next
+			// belongs there.
+			if control := at.Load(); control != nil && control.IsConnected() {
 				return
 			}
 			focusMu.Lock()
@@ -419,7 +425,7 @@ func startInForm(ctx context.Context) h.Item {
 				focus(false, true)
 			}
 		})
-	})
+	}))
 }
 
 // focusFormBody moves focus from the neutral holder to the first field of a mounted form drawer
