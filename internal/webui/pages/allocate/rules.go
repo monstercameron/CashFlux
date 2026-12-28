@@ -183,9 +183,9 @@ func fits(ctx context.Context, form allocation.RulesForm) kit.Text {
 	case form.Fits.Rate != nil:
 		return kit.Msg("web.allocate.fits.debt", mix, i18n.Str("rate", design.RateText(*form.Fits.Rate)))
 	case form.Fits.MixID == allocation.MixGoals:
-		return kit.Lit(i18n.Plural(ctx, "web.allocate.fits.goals", float64(form.Fits.Count), mix, design.Count("count", form.Fits.Count)))
+		return kit.Lit(design.Plural(ctx, "web.allocate.fits.goals", form.Fits.Count, mix))
 	}
-	return kit.Lit(i18n.Plural(ctx, "web.allocate.fits.cash", float64(form.Fits.Count), mix, design.Count("count", form.Fits.Count)))
+	return kit.Lit(design.Plural(ctx, "web.allocate.fits.cash", form.Fits.Count, mix))
 }
 
 // around leads to what else decides: what counts as safe, and the cash that stays untouched.

@@ -170,7 +170,7 @@ func (b *bell) name(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		language(t)
 		if fresh := b.fresh(t); fresh > 0 {
-			return i18n.Plural(ctx, "web.bell.new", float64(fresh), design.Count("count", fresh))
+			return design.Plural(ctx, "web.bell.new", fresh)
 		}
 		return i18n.T(ctx, "web.nav.notifications")
 	})

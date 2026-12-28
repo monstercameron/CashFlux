@@ -165,7 +165,7 @@ func progress(ctx context.Context, s goals.Page, row goals.Row) string {
 		if !row.Day.IsZero() {
 			key += ".day"
 		}
-		return i18n.Plural(ctx, key, float64(row.Count), design.Count("done", row.Done), design.Count("count", row.Count), with("day", design.Day(ctx, row.Day, s.Today)))
+		return design.Plural(ctx, key, row.Count, design.Count("done", row.Done), with("day", design.Day(ctx, row.Day, s.Today)))
 	case row.Day.IsZero() || row.Standing == goals.Reached || row.Standing == goals.Finished:
 		return i18n.T(ctx, "web.goals.row.of", with("amount", textOf(row.Have)), with("target", textOf(row.Target)))
 	}

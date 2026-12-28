@@ -90,7 +90,7 @@ func message(ctx context.Context, rows []goals.Row) string {
 	}
 	switch {
 	case behind > 0:
-		return i18n.Plural(ctx, "web.goals.ways.behind", float64(behind), design.Count("count", behind))
+		return design.Plural(ctx, "web.goals.ways.behind", behind)
 	case going > 0:
 		return i18n.T(ctx, "web.goals.ways.fine")
 	}

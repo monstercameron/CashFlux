@@ -109,7 +109,7 @@ func belongings(ctx context.Context, l household.Leaving) []widgets.Description 
 		count int
 	}{{"leave.transactions", l.Transactions}, {"theirs.todos", l.Tasks}} {
 		if kind.count > 0 {
-			counts = append(counts, i18n.Plural(ctx, "web.household."+kind.key, float64(kind.count), design.Count("count", kind.count)))
+			counts = append(counts, design.Plural(ctx, "web.household."+kind.key, kind.count))
 		}
 	}
 	add("also", counts)

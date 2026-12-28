@@ -25,7 +25,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		if paid.Judged == 0 {
 			return i18n.T(ctx, "web.credit.paid.none")
 		}
-		return i18n.Plural(ctx, "web.credit.paid.title", float64(paid.Judged), i18n.Int("paid", paid.Paid), design.Count("count", paid.Judged))
+		return design.Plural(ctx, "web.credit.paid.title", paid.Judged, i18n.Int("paid", paid.Paid))
 	})
 	return design.Panel(ctx, widgets.PanelOpts{
 		Title: title, HeadingLevel: 2,
@@ -56,7 +56,7 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 }
 
 func months(ctx context.Context, paid credit.Payments) string {
-	return i18n.Plural(ctx, "web.credit.paid.months", float64(paid.Months), design.Count("count", paid.Months))
+	return design.Plural(ctx, "web.credit.paid.months", paid.Months)
 }
 
 func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) design.Row {
@@ -109,7 +109,7 @@ func notFound(ctx context.Context, p credit.Page, card credit.CardPayments, row 
 	day := i18n.Str("day", design.Day(ctx, last.Due, p.Today))
 	row.NoteTone, row.Note = design.Watch, i18n.T(ctx, "web.credit.paid.missing", day)
 	if count := len(card.Missed); count > 1 {
-		row.Note = i18n.Plural(ctx, "web.credit.paid.missingMore", float64(count), design.Count("count", count), day)
+		row.Note = design.Plural(ctx, "web.credit.paid.missingMore", count, day)
 	}
 	row.Actions = []widgets.Action{{
 		ID: "transactions", Label: kit.Msg("web.credit.paid.look"), Variant: kit.Ghost,

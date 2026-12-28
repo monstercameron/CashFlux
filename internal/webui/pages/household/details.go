@@ -282,12 +282,12 @@ func theirs(ctx context.Context, d household.PersonDetails) []design.Row {
 		var title string
 		switch {
 		case kind.count > 0 && kind.shared > 0:
-			own := i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), design.Count("count", kind.count))
+			own := design.Plural(ctx, "web.household.theirs."+kind.key, kind.count)
 			title = i18n.Plural(ctx, "web.household.theirs."+kind.key+".withShared", float64(kind.shared), i18n.Str("own", own), design.Count("shared", kind.shared))
 		case kind.count > 0:
-			title = i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), design.Count("count", kind.count))
+			title = design.Plural(ctx, "web.household.theirs."+kind.key, kind.count)
 		default:
-			title = i18n.Plural(ctx, "web.household.theirs."+kind.key+".sharedOnly", float64(kind.shared), design.Count("count", kind.shared))
+			title = design.Plural(ctx, "web.household.theirs."+kind.key+".sharedOnly", kind.shared)
 		}
 		out = append(out, design.Row{
 			ID: kind.key, Href: kind.path + "?member=" + url.QueryEscape(d.ID),

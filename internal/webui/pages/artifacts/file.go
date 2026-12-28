@@ -160,9 +160,9 @@ func (f *files) inside(ctx context.Context, file artifacts.File) h.Node {
 	for i := range rows {
 		rows[i] = i
 	}
-	shown := i18n.Plural(ctx, "web.artifacts.rows", float64(table.Count), design.Count("shown", len(rows)), design.Count("count", table.Count))
+	shown := design.Plural(ctx, "web.artifacts.rows", table.Count, design.Count("shown", len(rows)))
 	if len(rows) == table.Count {
-		shown = i18n.Plural(ctx, "web.artifacts.rows.all", float64(table.Count), design.Count("count", table.Count))
+		shown = design.Plural(ctx, "web.artifacts.rows.all", table.Count)
 	}
 	return widgets.Table(ctx, widgets.TableOpts[int]{
 		Title: kit.Lit(shown), Columns: columns, Rows: rx.NewEqual(rows, nil), Key: strconv.Itoa, Dense: true, Stack: true,

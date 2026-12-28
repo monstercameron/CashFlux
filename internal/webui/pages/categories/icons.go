@@ -107,7 +107,7 @@ func iconsSent(o categories.Offer) []func(context.Context) h.Node {
 			if o.Cost != nil {
 				cost = i18n.T(ctx, "web.categories.icons.about", i18n.Str("amount", design.AmountText(*o.Cost)))
 			}
-			what := i18n.Plural(ctx, "web.categories.icons.lines", float64(o.Lines), design.Count("count", o.Lines))
+			what := design.Plural(ctx, "web.categories.icons.lines", o.Lines)
 			if len(o.Names) == 1 {
 				what = i18n.T(ctx, "web.categories.icons.name", i18n.Str("name", o.Names[0]))
 			}
@@ -202,7 +202,7 @@ func (p *page) iconsReview(ctx context.Context, proposals *rx.Signal[[]categorie
 	}
 	useLabel := kit.Fn(func(t *rx.Track) string {
 		n := len(ticked.Get(t))
-		return i18n.Plural(ctx, "web.categories.icons.use", float64(n), design.Count("count", n))
+		return design.Plural(ctx, "web.categories.icons.use", n)
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: append(append([]func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {

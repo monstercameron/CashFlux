@@ -72,7 +72,7 @@ func (r *review) bulk(ctx context.Context) []design.BulkAction {
 		return r.do.Submit(ctx, design.RunOpts{Do: do, Done: done, Then: func(kernel.Receipt) { r.refresh() }})
 	}
 	counted := func(key string, ids []string) kit.Text {
-		return kit.Lit(i18n.Plural(ctx, "web.documents.did."+key, float64(len(ids)), design.Count("count", len(ids))))
+		return kit.Lit(design.Plural(ctx, "web.documents.did."+key, len(ids)))
 	}
 	var categories []design.BulkChoice
 	for _, category := range r.now(rx.Untracked()).Categories {

@@ -420,7 +420,7 @@ func sayOthers(ctx context.Context, outcome documents.Outcome) {
 		key = "web.documents.others.sheets"
 	}
 	if n := outcome.Others; n > 0 {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, key, float64(n), design.Count("count", n)))})
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(design.Plural(ctx, key, n))})
 	}
 }
 

@@ -51,7 +51,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 				Search: kit.Msg("web.artifacts.search"), Filters: filters(),
 				Matches: func(t *rx.Track) string {
 					found := page(t).Found
-					return i18n.Plural(ctx, "web.artifacts.matches", float64(found), design.Count("count", found))
+					return design.Plural(ctx, "web.artifacts.matches", found)
 				},
 			}),
 			h.If(canEdit, selection.Button)),

@@ -49,7 +49,7 @@ func pageHref(slug string) string { return "/p/" + slug }
 func (p *page) pageRow(ctx context.Context, one pages.Row, canEdit bool) design.Row {
 	row := design.Row{
 		ID: one.ID, Title: one.Name, Href: pageHref(one.Slug),
-		Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.studio.page.tiles", float64(one.Tiles), design.Count("count", one.Tiles))}},
+		Facts: []design.Fact{{Text: design.Plural(ctx, "web.studio.page.tiles", one.Tiles)}},
 	}
 	if one.Hidden {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.page.hidden")})

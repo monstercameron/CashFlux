@@ -82,7 +82,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 		link("open.goal", why.Goal.Name, pageOf("/goals", design.OpenKey, why.Goal.ID))
 	}
 	if why.OpenTasks > 0 {
-		link("open.toDos", i18n.Plural(ctx, "web.budgets.open.tasks", float64(why.OpenTasks), design.Count("count", why.OpenTasks)), pageOf("/todo", "budget", form.ID))
+		link("open.toDos", design.Plural(ctx, "web.budgets.open.tasks", why.OpenTasks), pageOf("/todo", "budget", form.ID))
 	}
 	add("form.note", form.Note)
 	return out

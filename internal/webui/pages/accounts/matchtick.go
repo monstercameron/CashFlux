@@ -39,7 +39,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return m.now(t).Later > 0 }, func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					later := m.now(t).Later
-					return i18n.Plural(ctx, "web.accounts.match.later", float64(later), design.Count("count", later))
+					return design.Plural(ctx, "web.accounts.match.later", later)
 				})
 			})
 		},

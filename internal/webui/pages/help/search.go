@@ -35,7 +35,7 @@ func (f found) says(ctx context.Context) string {
 	if f.instead != "" {
 		return i18n.T(ctx, "web.help.instead", i18n.Str("text", f.instead))
 	}
-	return i18n.Plural(ctx, "web.help.found", float64(len(f.questions)), design.Count("count", len(f.questions)), line)
+	return design.Plural(ctx, "web.help.found", len(f.questions), line)
 }
 
 // results takes the place of the topics while something is searched for.

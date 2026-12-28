@@ -45,7 +45,7 @@ func (p *page) money(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		places := s(t).Places
 		out := make([]design.Row, len(places))
 		for i, place := range places {
-			held := i18n.Plural(ctx, "web.goals.money.goals", float64(len(place.Goals)), design.Count("count", len(place.Goals)))
+			held := design.Plural(ctx, "web.goals.money.goals", len(place.Goals))
 			row := design.Row{ID: place.AccountID, Title: place.Account, Href: "?" + url.Values{accountKey: {place.AccountID}}.Encode(), Detail: held, Total: &place.Amount}
 			if beside := standing(ctx, place); beside != "" {
 				row.Detail = held + i18n.T(ctx, "web.goals.sep") + beside

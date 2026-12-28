@@ -104,7 +104,7 @@ func (l *list) sections(ctx context.Context, d documents.Details) []design.Secti
 		return append(out, design.Section{Title: kit.Msg("web.documents.lines"), Body: func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.was.old").Node(ctx)) }})
 	}
 	return append(out, design.Section{
-		Title: kit.Lit(i18n.Plural(ctx, "web.documents.all", float64(d.Counts.Lines), design.Count("count", d.Counts.Lines))),
+		Title: kit.Lit(design.Plural(ctx, "web.documents.all", d.Counts.Lines)),
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.lines"), Plain: true, Groups: rx.Const(l.outcomes(ctx, d))})
 		},
@@ -183,7 +183,7 @@ func (l *list) asking(ctx context.Context, id string, close func()) h.Node {
 		}
 		o := design.RecordOpts{Answer: rx.Const(says)}
 		counted := func(key string, count int) kit.Text {
-			return kit.Lit(i18n.Plural(ctx, "web.documents.back."+key, float64(count), design.Count("count", count)))
+			return kit.Lit(design.Plural(ctx, "web.documents.back."+key, count))
 		}
 		if d.CanTakeBack {
 			o.Main = &widgets.Action{ID: "all", Label: counted("all", d.Counts.New), OnClick: func() { l.takeBack(ctx, id, documents.ChangedRemove) }}

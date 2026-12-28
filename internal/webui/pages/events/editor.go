@@ -71,7 +71,7 @@ func outcome(ctx context.Context, taken, waiting rx.Getter[int]) kit.Text {
 		count := taken(t)
 		switch {
 		case count > 0:
-			return i18n.Plural(ctx, "web.events.added", float64(count), design.Count("count", count))
+			return design.Plural(ctx, "web.events.added", count)
 		case waiting(t) > 0:
 			return i18n.T(ctx, "web.events.added.choose")
 		}

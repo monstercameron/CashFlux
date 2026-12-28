@@ -75,7 +75,7 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 				files := doomed.Peek()
 				asking.Set(false)
 				f.change.Run(design.RunOpts{
-					Final: true, Done: kit.Lit(i18n.Plural(ctx, "web.artifacts.did.deleted", float64(len(files)), design.Count("count", len(files)))),
+					Final: true, Done: kit.Lit(design.Plural(ctx, "web.artifacts.did.deleted", len(files))),
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return kernel.Receipt{}, f.area.DropStray(ctx, files)
 					},
@@ -119,7 +119,7 @@ func leftover(ctx context.Context, key string, files []artifacts.Stray) string {
 	for _, file := range files {
 		bytes += file.Bytes
 	}
-	return i18n.Plural(ctx, key, float64(len(files)), design.Count("count", len(files)), i18n.Str("size", design.Bytes(ctx, bytes)))
+	return design.Plural(ctx, key, len(files), i18n.Str("size", design.Bytes(ctx, bytes)))
 }
 
 func (f *files) leftoverRow(ctx context.Context, t *rx.Track, file artifacts.Stray, remove func()) design.Row {

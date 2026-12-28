@@ -87,7 +87,7 @@ func ends(ctx context.Context, s sheet, chosen string) []design.FlowEnd {
 		if err != nil {
 			return nil // more than an amount can hold, and then there is no plan
 		}
-		out = append(out, design.FlowEnd{ID: othersID, Name: i18n.Plural(ctx, "web.allocate.picture.others", float64(len(others)), design.Count("count", len(others))),
+		out = append(out, design.FlowEnd{ID: othersID, Name: design.Plural(ctx, "web.allocate.picture.others", len(others)),
 			Amount: total, Kind: design.FlowRest})
 	}
 	if !s.Rest.IsZero() {

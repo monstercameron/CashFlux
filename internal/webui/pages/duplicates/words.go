@@ -227,7 +227,7 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 }
 
 func receipts(ctx context.Context, count int) string {
-	return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(count), design.Count("count", count))
+	return design.Plural(ctx, "web.duplicates.kept.receipts", count)
 }
 
 func yesNo(ctx context.Context, on bool) string {

@@ -173,7 +173,7 @@ func effectText(ctx context.Context, effect workflows.Effect) string {
 		if effect.State == workflows.Would {
 			key = "web.studio.flow.do." + string(action.Kind) + ".would"
 		}
-		return i18n.Plural(ctx, key, float64(effect.Count), design.Count("count", effect.Count))
+		return design.Plural(ctx, key, effect.Count)
 	}
 	worked := action.Kind == workflows.ActionRoundUp || action.Kind == workflows.ActionSpareMoney
 	if moved := effect.State == workflows.Would || effect.State == workflows.Done; worked && moved && action.Amount != nil {
@@ -205,15 +205,15 @@ func runText(ctx context.Context, run workflows.Run) string {
 		}
 	}
 	if updated > 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.updated", float64(updated), design.Count("count", updated)))
+		parts = append(parts, design.Plural(ctx, "web.studio.flow.run.updated", updated))
 	}
 	if run.Done > 0 || run.Skipped == 0 {
 		if updated == 0 || run.Done > 1 {
-			parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.done", float64(run.Done), design.Count("count", run.Done)))
+			parts = append(parts, design.Plural(ctx, "web.studio.flow.run.done", run.Done))
 		}
 	}
 	if run.Skipped > 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.skipped", float64(run.Skipped), design.Count("count", run.Skipped)))
+		parts = append(parts, design.Plural(ctx, "web.studio.flow.run.skipped", run.Skipped))
 	}
 	return strings.Join(parts, " ")
 }

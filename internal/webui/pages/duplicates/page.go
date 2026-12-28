@@ -178,7 +178,7 @@ func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Gro
 	}
 	row.Facts = append(row.Facts, design.Fact{Text: days(ctx, g, page.Today)})
 	if len(g.Entries) > 2 {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), design.Count("count", len(g.Entries)))})
+		row.Facts = append(row.Facts, design.Fact{Text: design.Plural(ctx, "web.duplicates.entries", len(g.Entries))})
 	}
 	if g.To == "" {
 		row.Facts = append(row.Facts, design.Fact{Text: g.Account})

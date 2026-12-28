@@ -126,7 +126,7 @@ func uses(ctx context.Context, d categories.Details) []design.Row {
 		row := design.Row{ID: string(use.Kind) + use.ID, Title: use.Name, Detail: i18n.T(ctx, "web.categories.use."+string(use.Kind))}
 		switch {
 		case use.Kind == categories.UsedByRules:
-			row.Title = i18n.Plural(ctx, "web.categories.use.rules", float64(use.Count), design.Count("count", use.Count))
+			row.Title = design.Plural(ctx, "web.categories.use.rules", use.Count)
 			row.Detail, row.Href = "", pageOf("/rules", "category", d.ID)
 		case use.Kind == categories.UsedByWorkflow && use.ID != "":
 			row.Href = pageOf("/studio", "view", "workflows", design.OpenKey, use.ID)

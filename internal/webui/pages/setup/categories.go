@@ -70,7 +70,7 @@ func (g *guide) askCategories(ctx context.Context, page setup.Page) h.Node {
 	var model *validate.TypedForm[startDraft]
 	added := 0
 	counted := func(key string, count int) string {
-		return i18n.Plural(ctx, key, float64(count), design.Count("count", count))
+		return design.Plural(ctx, key, count)
 	}
 	return ask(ctx, g, asked[startDraft]{
 		step: setup.Categories, initial: initial,
