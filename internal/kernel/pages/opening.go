@@ -21,21 +21,19 @@ type book struct {
 	base string
 }
 
-func readBook(r kernel.Reader, now, today time.Time, exprs ...string) (book, error) {
+// readBook reads what the formulas need, and everything when none are named.
+func readBook(r kernel.Reader, now, today time.Time, formulas ...string) (book, error) {
 	var records figures.Records
 	var flowOnly bool
 	var err error
-	if len(exprs) > 0 {
-		records, flowOnly, err = kernelread.FlowRecords(r, now, exprs...)
-		if err != nil {
-			return book{}, err
-		}
+	if len(formulas) > 0 {
+		records, flowOnly, err = kernelread.FlowRecords(r, now, formulas...)
 	}
-	if !flowOnly {
+	if err == nil && !flowOnly {
 		records, err = kernelread.Records(r, now)
-		if err != nil {
-			return book{}, err
-		}
+	}
+	if err != nil {
+		return book{}, err
 	}
 	out := book{own: map[string]kernelread.OwnFigure{}, base: records.Data.Rates.Base}
 	if out.Household, err = figures.Of(records, figures.Window{Today: today, From: dateutil.MonthStart(today), To: today}); err != nil {
@@ -51,29 +49,33 @@ func readBook(r kernel.Reader, now, today time.Time, exprs ...string) (book, err
 	return out, err
 }
 
+func formulas(pieces []tiles.Piece) []string {
+	var out []string
+	for _, piece := range pieces {
+		if piece.Formula {
+			out = append(out, piece.Text)
+		}
+	}
+	return out
+}
+
 // unreadable returns the formulas in a sentence that never have a value that can be shown. One that has
 // none today, for example because it divides by zero, is not among them.
 func unreadable(r kernel.Reader, now, today time.Time, text string) ([]string, error) {
-	pieces := tiles.Pieces(text)
-	var exprs []string
-	for _, p := range pieces {
-		if p.Formula {
-			exprs = append(exprs, p.Text)
-		}
-	}
-	if len(exprs) == 0 {
+	found := formulas(tiles.Pieces(text))
+	if len(found) == 0 {
 		return nil, nil
 	}
-	book, err := readBook(r, now, today, exprs...)
+	book, err := readBook(r, now, today, found...)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, piece := range pieces {
-		if !piece.Formula || slices.Contains(out, piece.Text) {
+	for _, formula := range found {
+		if slices.Contains(out, formula) {
 			continue
 		}
-		read, err := figures.Read(piece.Text)
+		read, err := figures.Read(formula)
 		if err == nil {
 			var unit figures.Unit
 			if unit, err = read.Unit(book); err == nil && (unit == figures.Words || unit == figures.YesNo) {
@@ -81,7 +83,7 @@ func unreadable(r kernel.Reader, now, today time.Time, text string) ([]string, e
 			}
 		}
 		if err != nil {
-			out = append(out, piece.Text)
+			out = append(out, formula)
 		}
 	}
 	return out, nil
@@ -93,21 +95,15 @@ func opening(r kernel.Reader, now, today time.Time, text string) (Opening, error
 		return Opening{State: NoOpening}, nil
 	}
 	pieces := tiles.Pieces(text)
-	out := Opening{State: Ready}
-	var exprs []string
-	for _, p := range pieces {
-		if p.Formula {
-			exprs = append(exprs, p.Text)
-		}
+	found := formulas(pieces)
+	if len(found) == 0 {
+		return Opening{State: Ready, Words: []Words{{Text: text}}}, nil
 	}
-	if len(exprs) == 0 {
-		out.Words = []Words{{Text: text}}
-		return out, nil
-	}
-	book, err := readBook(r, now, today, exprs...)
+	book, err := readBook(r, now, today, found...)
 	if err != nil {
 		return Opening{}, err
 	}
+	out := Opening{State: Ready}
 	for _, piece := range pieces {
 		if !piece.Formula {
 			out.Words = append(out.Words, Words{Text: piece.Text})
