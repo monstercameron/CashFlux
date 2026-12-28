@@ -230,6 +230,9 @@ func (s *service) Choose(ctx context.Context, time Time, against Against) (kerne
 		if err := time.check(); err != nil {
 			return err
 		}
+		if !against.known() {
+			return kernel.ErrInvalid
+		}
 		return f.change(tx, func(own kept) (kept, error) {
 			own.Time, own.Against = keep(time), against
 			return own, nil
@@ -248,6 +251,9 @@ func (s *service) SaveView(ctx context.Context, viewID, name string, view View) 
 		}
 		if err := view.Time.check(); err != nil {
 			return err
+		}
+		if !view.Against.known() {
+			return kernel.ErrInvalid
 		}
 		view, err := f.settle(view)
 		if err != nil {

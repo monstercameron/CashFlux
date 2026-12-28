@@ -46,12 +46,19 @@ func keep(t Time) keptTime {
 	return keptTime{Kind: t.Kind, Months: t.Months, From: keepDay(t.From), To: keepDay(t.To)}
 }
 
-// check refuses days that cannot be read again.
+// check refuses a time that there is not, and days that cannot be read again.
 func (t Time) check() error {
+	if !slices.Contains([]TimeKind{LastUsed, Month, Year, Months, AllDays, Days}, t.Kind) || t.Months < 0 || t.Months > mostMonths {
+		return kernel.ErrInvalid
+	}
 	var problems kernel.Problems
 	problems.CheckDay("from", t.From)
 	problems.CheckDay("to", t.To)
 	return problems.Err()
+}
+
+func (a Against) known() bool {
+	return slices.Contains([]Against{AsUsual, TimeBefore, YearBefore, Nothing}, a)
 }
 
 func keepDay(day time.Time) string {

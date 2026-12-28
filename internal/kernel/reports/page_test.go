@@ -489,3 +489,24 @@ func TestAmountsTooLarge(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyATimeThatThereIsIsRemembered(t *testing.T) {
+	f, api := household(t)
+	before := f.Store.Dump()
+	for name, view := range map[string]reports.View{
+		"another kind of time":       {Time: reports.Time{Kind: "century"}},
+		"months without end":         {Time: reports.Time{Kind: reports.Months, Months: 1 << 40}},
+		"months below zero":          {Time: reports.Time{Kind: reports.Months, Months: -3}},
+		"compared with nobody knows": {Time: reports.Time{Kind: reports.Month}, Against: "tomorrow"},
+	} {
+		if _, err := api.Choose(t.Context(), view.Time, view.Against); !errors.Is(err, kernel.ErrInvalid) {
+			t.Errorf("choosing %s: %v", name, err)
+		}
+		if _, err := api.SaveView(t.Context(), "v", "Mine", view); !errors.Is(err, kernel.ErrInvalid) {
+			t.Errorf("saving %s: %v", name, err)
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused time was remembered")
+	}
+}
