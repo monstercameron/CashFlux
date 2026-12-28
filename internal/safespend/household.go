@@ -144,7 +144,7 @@ func (h Household) Owed() (Owed, error) {
 	}
 	open := slices.Concat(waiting, owed.Open)
 	for _, bill := range h.Entered {
-		if first := Until(h.Today); !bill.Named().After(first) || !bill.DueDate.After(first) {
+		if !bill.DueDate.After(Until(h.Today)) { // the day of the payment, as on Bills, Planning and Budgets
 			open = append(open, bill)
 		}
 	}

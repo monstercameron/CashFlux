@@ -18,9 +18,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
-// StillDue says what is still to be paid of one payment of a bill, in the currency of the bill, by the one
-// rule that Bills and Home have too: repay.Household. It is what a budget still has to hold back.
-type StillDue func(bill domain.Recurring, payment domain.Payment) (money.Money, error)
+// Asks says whether a payment of a bill is one: it is not before the bill began, and not once somebody skipped it.
+type Asks func(bill domain.Recurring, payment domain.Payment) (bool, error)
+
+// StillDue says what is still to be paid of a bill from one day to before another, by the one rule that Bills and
+// Home have too: repay.Household. It is what a budget still has to hold back. A payment that is entered for a later
+// day counts on that day, also when it is for a due date outside of these days.
+type StillDue func(bill domain.Recurring, from, until time.Time) ([]OpenPayment, error)
+
+// OpenPayment is one payment of a bill that has not been made, above zero.
+type OpenPayment struct {
+	Day    time.Time
+	Amount money.Money
+}
 
 // debtBill is a bill as the payment of a debt.
 type debtBill struct {
@@ -196,7 +206,7 @@ type billPaid struct {
 	// byTransfer is what went out by transfer in all. towards is the part of it that went to the debt of the
 	// bill, in parts or at once.
 	byTransfer, towards int64
-	start               time.Time
+	start, end          time.Time
 }
 
 // mostLate is how many days after its day the transfer that pays a bill is still looked for in a budget.
@@ -217,7 +227,7 @@ func withOtherMonths(r domain.Recurring, times []billTime, start, end time.Time)
 // payBill finds what was paid for a bill from start to before end, in the currency code.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
-	out := billPaid{debt: payingDebt(r, bills, accounts, start, end, rates), times: byAmount(r, start, end), start: start}
+	out := billPaid{debt: payingDebt(r, bills, accounts, start, end, rates), times: byAmount(r, start, end), start: start, end: end}
 	if end.After(start) {
 		out.payments = r.Payments(start, end.Add(-1))
 	}
@@ -281,27 +291,28 @@ func (p billPaid) item(r domain.Recurring, code string) CommittedItem {
 // open returns what is still to be paid of the bill in these days, and the first day on which something is. ask
 // has the answer, because it knows which due date every payment was for, also one that came late or early. Without
 // it only the payments of these days are known.
-func (p billPaid) open(r domain.Recurring, code string, rates currency.Rates, ask StillDue) (int64, time.Time, error) {
+func (p billPaid) open(r domain.Recurring, code string, rates currency.Rates, ask StillDue) (int64, time.Time, []OpenPayment, error) {
 	if ask == nil {
-		return p.openWithin(r, code, rates)
+		total, first, err := p.openWithin(r, code, rates)
+		return total, first, nil, err
 	}
+	open, err := ask(r, p.start, p.end)
 	total, first := int64(0), time.Time{}
-	for _, payment := range p.payments {
-		rest, err := ask(r, payment)
-		if err == nil {
-			rest, err = rates.Convert(rest, code)
-		}
-		if err == nil {
+	out := make([]OpenPayment, 0, len(open))
+	for i := 0; err == nil && i < len(open); i++ {
+		rest, convertErr := rates.Convert(open[i].Amount, code)
+		if err = convertErr; err == nil {
 			total, err = money.Add(total, rest.Amount)
 		}
-		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("still to pay of recurring %q: %w", r.ID, err)
-		}
-		if first.IsZero() && rest.IsPositive() {
-			first = payment.Day
-		}
+		out = append(out, OpenPayment{Day: open[i].Day, Amount: rest})
 	}
-	return total, first, nil
+	if err != nil {
+		return 0, time.Time{}, nil, fmt.Errorf("still to pay of recurring %q: %w", r.ID, err)
+	}
+	if len(out) > 0 {
+		first = out[0].Day
+	}
+	return total, first, out, nil
 }
 
 // openWithin is open by the payments of these days alone.

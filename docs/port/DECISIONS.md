@@ -126,7 +126,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   bill pays nothing. A due date that somebody skipped is paid after all by a payment within four days of it. The app looks for payments after every
   change of a payment or a bill and when a day begins, so of two payments for one due date the second pays it once the first is deleted. Money that goes to another account of the household pays a bill by `txnclassify.TransferPays`, for Bills and Budgets alike.
 - **A bill whose payment is entered for a later day** is settled, because nobody has to act, but its money is still there: until that day it comes off
-  "You can spend" with the open bills, on the day of the payment (`Debts.Entered`), and its budget holds it back.
+  "You can spend" with the open bills, on the day of the payment (`Debts.Entered`), and its budget holds it back. It counts in the month of that day, not
+  in the month of its due date. The same holds when it was booked on Bills for a later day.
+- **Which days of a bill count** (`kernelread.BillsDue`, for Budgets and Flex as for Bills): a bill asks for nothing before its first due date, and what
+  the biller collects is not asked for once its day has passed. What Flex expects are the due dates that Bills lists, without those that were skipped, each
+  with the amount of its time.
 - **Which due date a payment of a debt is for** (`internal/repay`, `assigning`, the one function; `formal/recurring/Rest.tla` and `LoanPages.lean`): the
   oldest first. Once a due date is paid, what comes next belongs to the next one, never further ahead; what the payment that completed it is too much
   is something extra on the debt. Of the payments of one day the largest counts first. A card waits until the next statement is closed.

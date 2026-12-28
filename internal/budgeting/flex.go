@@ -138,6 +138,8 @@ type FlexInput struct {
 	// StillDue says what is still to be paid of a bill, so that one that was paid early or late counts for its
 	// due date. Without it the bills of a category are paid when enough was spent there in these days.
 	StillDue StillDue
+	// Asks says which payments of a bill are expected. Without it all days of its rhythm are.
+	Asks Asks
 }
 
 // Evaluate is EvaluateFlex with everything that can be known about the bills.
@@ -151,7 +153,7 @@ func (in FlexInput) Evaluate() (FlexView, error) {
 	if err != nil {
 		return FlexView{}, err
 	}
-	recurring, err := flexRecurringAmounts(categories, in.Recurring, in.Accounts, in.Rates, in.Start, in.End, noRate)
+	recurring, err := in.recurringAmounts(categories, noRate)
 	if err != nil {
 		return FlexView{}, err
 	}
@@ -377,14 +379,42 @@ type flexRecurringTotals struct {
 	accrualByCat  map[string]int64
 }
 
-// flexRecurringAmounts reserves fixed occurrences and smoothed monthly accruals.
-func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recurring, accounts []domain.Account, rates currency.Rates, start, end time.Time, noRate noRates) (flexRecurringTotals, error) {
-	base := rates.Base
+// expected returns what the payments of a bill come to that are due in these days, each with the amount of its
+// time.
+func (in FlexInput) expected(r domain.Recurring) (total int64, err error) {
+	if !in.End.After(in.Start) {
+		return 0, nil
+	}
+	for _, payment := range r.Payments(in.Start, in.End.Add(-1)) {
+		if in.Asks != nil {
+			if asks, err := in.Asks(r, payment); err != nil {
+				return 0, err
+			} else if !asks {
+				continue
+			}
+		}
+		amount, err := r.AmountOn(payment.Scheduled).AbsChecked()
+		if err == nil {
+			amount, err = in.Rates.Convert(amount, in.Rates.Base)
+		}
+		if err == nil {
+			total, err = money.Add(total, amount.Amount)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
+// recurringAmounts reserves fixed occurrences and smoothed monthly accruals.
+func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRates) (flexRecurringTotals, error) {
+	base := in.Rates.Base
 	// Expected recurring charges per fixed category, and accruals per non-monthly.
 	expectedByCat := map[string]int64{}
 	accrualByCat := map[string]int64{}
-	for _, r := range recurrings {
-		if r.CategoryID == "" || !r.Active() || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, accounts) {
+	for _, r := range in.Recurring {
+		if r.CategoryID == "" || !r.Active() || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, in.Accounts) {
 			continue
 		}
 		if _, ok := categories.classByCat[r.CategoryID]; !ok {
@@ -396,11 +426,10 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 		if err != nil {
 			return flexRecurringTotals{}, fmt.Errorf("recurring %q amount: %w", r.ID, err)
 		}
-		due := smoothing.OccurrencesIn(r, start, end)
-		if class == domain.ClassFlex || class == domain.ClassFixed && len(due) == 0 || class == domain.ClassNonMonthly && !r.Smooths() || magnitude.IsZero() {
+		if class == domain.ClassFlex || class == domain.ClassFixed && len(smoothing.OccurrencesIn(r, in.Start, in.End)) == 0 || class == domain.ClassNonMonthly && !r.Smooths() || magnitude.IsZero() {
 			continue // It is no part of these days, or its payments count as spending like any other.
 		}
-		mag, err := rates.Convert(magnitude, base)
+		mag, err := in.Rates.Convert(magnitude, base)
 		if noRate.left(err, owner.id, magnitude.Currency) {
 			continue
 		}
@@ -409,7 +438,7 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 		}
 		switch class {
 		case domain.ClassFixed:
-			amount, err := money.Mul(mag.Amount, int64(len(due)))
+			amount, err := in.expected(r)
 			if err != nil {
 				return flexRecurringTotals{}, fmt.Errorf("calculate recurring %q occurrences: %w", r.ID, err)
 			}
@@ -418,7 +447,7 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 				return flexRecurringTotals{}, fmt.Errorf("sum expected recurring for %q: %w", owner.id, err)
 			}
 		case domain.ClassNonMonthly:
-			accrual, err := smoothing.SetAside(mag, r.Cadence, start, end)
+			accrual, err := smoothing.SetAside(mag, r.Cadence, in.Start, in.End)
 			if err != nil {
 				return flexRecurringTotals{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
 			}

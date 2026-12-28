@@ -206,6 +206,7 @@ func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
 		Recurring:   f.recurring,
 		Settled:     payable.Settled,
 		Rest:        payable.Rest,
+		Entered:     book.EnteredBills(),
 		Rates:       f.rates,
 		Today:       f.today,
 	}).Next()

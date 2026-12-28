@@ -26,6 +26,8 @@ type CommittedItem struct {
 	Amount money.Money
 	// Due is the first day the bill is still to be paid. For a set-aside it can be in a later period.
 	Due time.Time
+	// Payments are what Amount is made of, by day and in its currency. They are only known with StillDue.
+	Payments []OpenPayment
 	// Smoothed is true when this is what the period sets aside for a yearly or quarterly bill,
 	// rather than a directly-expected recurring charge (XC4).
 	Smoothed bool
@@ -109,10 +111,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 			}
 			transferItems = append(transferItems, paid.item(r, cur))
 		}
-		if len(paid.payments) == 0 {
-			continue
-		}
-		amount, due, err := paid.open(r, cur, rates, ask)
+		amount, due, payments, err := paid.open(r, cur, rates, ask)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -123,7 +122,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		if err != nil {
 			return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
 		}
-		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur), Due: due})
+		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur), Due: due, Payments: payments})
 	}
 	afterTransfer, err := PeriodLeft(remaining, money.New(paidByTransferRaw, cur))
 	if err != nil {

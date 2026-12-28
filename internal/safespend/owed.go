@@ -61,7 +61,7 @@ func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.
 const NextDays = 7
 
 // Next lists the unpaid bills of the view paid from cash whose due date falls in the NextDays days after
-// Until(today), soonest first.
+// Until(today), soonest first. One whose payment is entered for a day falls on that day.
 func (h Household) Next() ([]bills.Bill, error) {
 	settled := h.Settled
 	if settled == nil {
@@ -94,6 +94,11 @@ func (h Household) Next() ([]bills.Bill, error) {
 	out, err := bills.Left(out, h.Rest)
 	if err != nil {
 		return nil, err
+	}
+	for _, bill := range view.Of(slices.Clone(h.Entered)) {
+		if !bill.DueDate.Before(first) && !bill.DueDate.After(last) {
+			out = append(out, bill)
+		}
 	}
 	return bills.Sorted(out), nil
 }

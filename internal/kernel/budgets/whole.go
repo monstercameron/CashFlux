@@ -3,7 +3,6 @@
 package budgets
 
 import (
-	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -13,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/periodage"
-	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
 
 // whole looks at all spending budgets as one.
@@ -322,10 +320,6 @@ func (p picture) runsOut(whole Whole, pace budgeting.Pace, open []budgeting.Comm
 
 func (p picture) runsOutAfter(whole Whole, pace budgeting.Pace, open []budgeting.CommittedItem, paidByTransfer money.Money) (time.Time, error) {
 	today := dateutil.DayStart(p.now)
-	items := make(map[string]domain.Recurring, len(p.figures.Recurring))
-	for _, item := range p.figures.Recurring {
-		items[item.ID] = item
-	}
 	// What is still to come besides bills, spread evenly over the time that is left.
 	rest, err := pace.Projected.Sub(whole.Spent.Amount)
 	if err == nil {
@@ -351,19 +345,11 @@ func (p picture) runsOutAfter(whole Whole, pace budgeting.Pace, open []budgeting
 			if bill.Smoothed {
 				continue
 			}
-			left := smoothing.OccurrencesIn(items[bill.RecurringID], bill.Due, p.to)
-			if len(left) == 0 {
-				continue
-			}
-			parts, err := money.Allocate(bill.Amount.Amount, slices.Repeat([]int64{1}, len(left)))
-			if err != nil {
-				return time.Time{}, err
-			}
-			for i, due := range left {
-				if !dateutil.InRange(due, since, next) {
+			for _, payment := range bill.Payments {
+				if !dateutil.InRange(payment.Day, since, next) {
 					continue
 				}
-				if bills, err = bills.Add(money.New(parts[i], p.base)); err != nil {
+				if bills, err = bills.Add(payment.Amount); err != nil {
 					return time.Time{}, err
 				}
 			}

@@ -121,6 +121,7 @@ func checkWholeGuidanceAndRunsOutVector(t *testing.T, row int, v []int64) {
 		})
 		open = append(open, budgeting.CommittedItem{
 			RecurringID: id, Label: id, Amount: money.New(amt, baseCur), Due: due, Smoothed: smoothed,
+			Payments: []budgeting.OpenPayment{{Day: due, Amount: money.New(amt, baseCur)}},
 		})
 	}
 	addBill("late", bLate, time.Date(2026, time.March, 5, 0, 0, 0, 0, time.UTC), false)

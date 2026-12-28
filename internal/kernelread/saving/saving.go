@@ -188,6 +188,9 @@ func (b Book) saves(goals []domain.Goal) ([]goalplan.Goal, error) {
 		Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
 }
 
+// EnteredBills are the bills whose payment is entered for a later day, each on that day.
+func (b *Book) EnteredBills() []bills.Bill { return b.entered }
+
 // goals works out what depends on the goals.
 func (b *Book) goals() error {
 	b.All = goalplan.Ordered(b.All)

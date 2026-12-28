@@ -62,7 +62,8 @@ func TestRunsOutPreservesOddBillRemainder(t *testing.T) {
 		Bills: kernel.Total{Amount: money.New(5001, "USD")},
 	}
 	pace := budgeting.Pace{Projected: money.New(5001, "USD")}
-	open := []budgeting.CommittedItem{{RecurringID: "b", Due: day(time.March, 20), Amount: money.New(5001, "USD")}}
+	open := []budgeting.CommittedItem{{RecurringID: "b", Due: day(time.March, 20), Amount: money.New(5001, "USD"),
+		Payments: []budgeting.OpenPayment{{Day: day(time.March, 20), Amount: money.New(2500, "USD")}, {Day: day(time.March, 27), Amount: money.New(2501, "USD")}}}}
 	got, err := p.runsOut(whole, pace, open)
 	if err != nil {
 		t.Fatal(err)

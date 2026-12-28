@@ -364,7 +364,7 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	booked, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool { return dateutil.InRange(t.Date, p.from, until) })
 	flex, err := budgeting.FlexInput{
 		Categories: p.figures.Categories, Ledger: booked, Recurring: slices.Concat(p.figures.Recurring, p.unratedBills), Accounts: p.figures.Accounts,
-		Target: allowed.Target.Amount, Rates: p.rates, Start: p.from, End: p.to, StillDue: p.figures.StillDue,
+		Target: allowed.Target.Amount, Rates: p.rates, Start: p.from, End: p.to, StillDue: p.figures.StillDue, Asks: p.figures.Asks,
 	}.Evaluate()
 	if err != nil {
 		return err

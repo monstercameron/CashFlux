@@ -326,7 +326,7 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 	switch {
 	case !p.Day.Before(b.Today):
 		return Open, nil
-	case item.ID == "" || item.Autopay || p.Scheduled.Before(item.NextDue):
+	case item.ID == "" || !kernelread.Asked(item, p, b.Today):
 		return Unconfirmed, nil
 	default:
 		return Overdue, nil
@@ -368,7 +368,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			payments = append(payments, item.MovedOut(from, to)...)
 		}
 		for _, p := range payments {
-			if archived || shouldSkipUnconfirmed(item, p, b.Today) {
+			if archived || kernelread.BeforeItBegan(item, p, b.Today) {
 				state, err := b.state(bills.Bill{}, item, p)
 				if err != nil {
 					return nil, err
@@ -567,20 +567,4 @@ func (b Book) difference(from, to Due) (left money.Money, known bool, err error)
 	}
 	left, err = to.Value.Add(*from.Value)
 	return left, true, err
-}
-
-// shouldSkipUnconfirmed keeps newly added bills from inventing missed months before they existed,
-// and keeps future-dated legacy bills out of earlier calendar months while preserving the current
-// month's unconfirmed rows for legacy items without CreatedAt.
-func shouldSkipUnconfirmed(item domain.Recurring, p domain.Payment, today time.Time) bool {
-	if !p.Scheduled.Before(item.NextDue) {
-		return false
-	}
-	if !p.Day.Before(today) {
-		return true
-	}
-	if !item.CreatedAt.IsZero() && p.Scheduled.Before(dateutil.CalendarDayUTC(item.CreatedAt)) {
-		return true
-	}
-	return item.NextDue.After(today) && p.Day.Before(dateutil.MonthStart(today))
 }

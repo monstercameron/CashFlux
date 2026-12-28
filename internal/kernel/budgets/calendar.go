@@ -121,9 +121,10 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 		return budgeting.ViewInput{}, err
 	}
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(transactions, c.now, links), accounts)
+	due := kernelread.ReadBillsDue(r, c.now)
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
-		Period: c.period(), StillDue: kernelread.StillDue(r, c.now),
+		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks,
 	}, nil
 }

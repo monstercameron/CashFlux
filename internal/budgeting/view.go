@@ -95,6 +95,8 @@ type ViewInput struct {
 	// StillDue says what is still to be paid of a bill, as Bills and Home have it. Without it only the
 	// payments inside a period are known, so a bill that was paid early counts as open.
 	StillDue StillDue
+	// Asks says which payments of a bill there are, as Bills lists them. Without it all days of its rhythm count.
+	Asks Asks
 	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
 	HouseholdMethod Methodology
 	// Everyday is what the flex method allows month by month. See EverydayBudget.
