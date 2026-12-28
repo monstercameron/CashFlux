@@ -95,14 +95,7 @@ func (b *books) combine(offer Offer) (Combined, error) {
 		return Combined{}, err
 	}
 	rest, when = append(rest, loan), append(when, clock{first: dateutil.AddMonthsClamped(b.Today, 1), day: b.Today.Day()})
-	before, err := b.minimums()
-	if err != nil {
-		return Combined{}, err
-	}
-	if before, err = money.Add(before, b.saved.Extra); err != nil {
-		return Combined{}, err
-	}
-	after, err := minimums(rest)
+	extra, above, err := b.leftFor(rest)
 	if err != nil {
 		return Combined{}, err
 	}
@@ -110,22 +103,35 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	if err != nil {
 		return Combined{}, err
 	}
-	extraAfter, err := money.Sub(before, after)
-	if err != nil {
-		return Combined{}, err
-	}
-	above, err := money.Sub(after, before)
-	if err != nil {
-		return Combined{}, err
-	}
-	next, err := run(append(rest, gone), append(when, clock{}), max(0, extraAfter), b.saved.Strategy)
+	next, err := run(append(rest, gone), append(when, clock{}), extra, b.saved.Strategy)
 	if err != nil {
 		return Combined{}, err
 	}
 	out.Borrowed, out.Payment, out.Now = b.amount(loan.Balance), b.amount(loan.MinPayment), b.amount(now)
-	out.Above, out.Difference = b.amount(max(0, above)), b.amount(0)
+	out.Above, out.Difference = b.amount(above), b.amount(0)
 	err = out.compare(saved, next, cost)
 	return out, err
+}
+
+// leftFor holds what the saved plan pays in a month against the least that other debts ask for. extra is what is
+// left for them, and above how much they ask for beyond it. One of the two is always zero.
+func (b *books) leftFor(debts []payoff.Debt) (extra, above int64, err error) {
+	before, err := b.minimums()
+	if err != nil {
+		return 0, 0, err
+	}
+	if before, err = money.Add(before, b.saved.Extra); err != nil {
+		return 0, 0, err
+	}
+	after, err := minimums(debts)
+	if err != nil {
+		return 0, 0, err
+	}
+	if extra, err = money.Sub(before, after); err != nil {
+		return 0, 0, err
+	}
+	above, err = money.Sub(after, before)
+	return max(0, extra), max(0, above), err
 }
 
 // compare says what the new loan changes against the saved plan. besides is what it costs next to its interest.
