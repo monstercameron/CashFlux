@@ -25,7 +25,7 @@ func (d *Device) Erase(ctx context.Context, name string) (settings.Erased, error
 		return settings.Erased{}, err
 	}
 	if sync.Account != "" {
-		if err := d.SignOut(ctx); err != nil {
+		if _, err := d.SignOut(ctx); err != nil {
 			return settings.Erased{}, fmt.Errorf("sign out: %w", err)
 		}
 	}

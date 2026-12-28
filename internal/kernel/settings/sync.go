@@ -74,8 +74,10 @@ type Sync interface {
 	// when either side changed since the Conflict with this id was read.
 	Resolve(ctx context.Context, conflictID string, how Resolution) error
 
-	// SignOut leaves the account. The data stays here and on the server.
-	SignOut(ctx context.Context) error
+	// SignOut leaves the account. The data stays here and on the server. told is false when the server has not
+	// confirmed it: this device is signed out all the same, but the server can count it as signed in for up to 30
+	// days, until SignOutDevice ends that from another device.
+	SignOut(ctx context.Context) (told bool, err error)
 	// SignOutDevice makes another device sign in again before it can sync.
 	SignOutDevice(ctx context.Context, deviceID string) error
 	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
@@ -429,6 +431,14 @@ const (
 	ProblemSilentAccount  = "settings.problem.silentAccount"
 	ProblemSilentPassword = "settings.problem.silentPassword"
 	ProblemSilentStart    = "settings.problem.silentStart"
+	// ProblemBusy: there were too many tries, and the server takes the next one in a minute.
+	ProblemBusy = "settings.problem.busy"
+	// ProblemSuspended: whoever runs the server has closed the account for now.
+	ProblemSuspended = "settings.problem.suspended"
+	// ProblemNotKept: this device could not store the sign-in, so it was ended again.
+	ProblemNotKept = "settings.problem.notKept"
+	// ProblemOtherWay: the server has no names and passwords.
+	ProblemOtherWay = "settings.problem.otherWay"
 	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.
 	ProblemSignInAgain = "settings.problem.signInAgain"
 )

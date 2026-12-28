@@ -24,9 +24,9 @@ func (*connection) SyncStatus(context.Context) (settings.SyncStatus, error) {
 	return settings.SyncStatus{Account: "ana", Server: "https://home.example", State: settings.SyncDone}, nil
 }
 
-func (c *connection) SignOut(context.Context) error {
+func (c *connection) SignOut(context.Context) (bool, error) {
 	c.asked = append(c.asked, "sign out")
-	return nil
+	return true, nil
 }
 
 // synced is home with a server.

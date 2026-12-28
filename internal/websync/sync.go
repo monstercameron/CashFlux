@@ -1353,7 +1353,7 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 }
 
 // SignOut leaves the server account. Viewers may also sign out.
-func (s *Sync) SignOut(ctx context.Context) error {
+func (s *Sync) SignOut(ctx context.Context) (told bool, err error) {
 	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
@@ -1367,7 +1367,7 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	next.LastSyncedAt = time.Time{}
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
-		return err
+		return false, err
 	}
 	if prev.Enabled && prev.WorkspaceID != "" {
 		_ = s.clearScopeQueue(conflictcheckpoint.Scope{
@@ -1394,9 +1394,9 @@ func (s *Sync) SignOut(ctx context.Context) error {
 
 	s.resetListenRefusal()
 	s.stopListener()
-	_, err := s.o.Tab.SignOut(ctx)
+	out, err := s.o.Tab.SignOut(ctx)
 	s.notify(ctx, "sync.signOut")
-	return err
+	return out.Told, err
 }
 
 func (s *Sync) SignOutDevice(ctx context.Context, deviceID string) error {
@@ -2791,6 +2791,14 @@ func mapConnectionError(err error, defaultField string) error {
 		return invalid("password", settings.ProblemPassword)
 	case connection.ProblemName:
 		return invalid("name", settings.ProblemSignIn)
+	case connection.ProblemWay:
+		return invalid("", settings.ProblemOtherWay)
+	case connection.ProblemBusy:
+		return invalid("", settings.ProblemBusy)
+	case connection.ProblemSuspended:
+		return invalid("", settings.ProblemSuspended)
+	case connection.ProblemNotSaved:
+		return invalid("", settings.ProblemNotKept)
 	default:
 		return err
 	}
@@ -2807,16 +2815,12 @@ func mapPasswordError(err error) error {
 	switch inv.Problems[0].Code {
 	case connection.ProblemSilent:
 		return invalid("", settings.ProblemSilentPassword)
-	case connection.ProblemUnreachable:
-		return invalid("", settings.ProblemUnreachable)
 	case connection.ProblemRefused:
 		return invalid("old", settings.ProblemSignIn)
 	case connection.ProblemPassword:
 		return invalid("new", settings.ProblemPassword)
-	case connection.ProblemTaken:
-		return invalid("name", settings.ProblemTaken)
 	default:
-		return err
+		return mapConnectionError(err, "")
 	}
 }
 

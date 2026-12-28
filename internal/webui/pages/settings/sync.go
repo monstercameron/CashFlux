@@ -76,6 +76,21 @@ func (p *page) cloud(ctx context.Context) h.Node {
 	)
 }
 
+// signOut leaves the account, and says so also when the server did not hear of it.
+func (p *page) signOut() {
+	told := false
+	p.act(kit.Text{}, func(ctx context.Context) (err error) {
+		told, err = p.area.SignOut(ctx)
+		return err
+	}, func() {
+		if told {
+			p.say(kit.Msg("web.settings.sync.signedOut.done"), kit.Text{}, nil)
+		} else {
+			p.say(kit.Msg("web.settings.sync.signedOut.untold"), kit.Text{}, nil)
+		}
+	})
+}
+
 // syncOpening is the one state that sync is in, in words, with the one thing to do about it.
 func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design.Opening {
 	word := stateWord(now.State)
@@ -164,7 +179,7 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.account"), Title: kit.Msg("web.settings.sync.account"), Rows: func(t *rx.Track) []design.Row {
 				return []design.Row{{ID: "account", Title: now(t).Account, Detail: now(t).Server, Actions: []widgets.Action{
 					button("change-password", "web.settings.sync.password", p.open(passwordDrawer)),
-					button("sign-out", "web.settings.sync.signOut", func() { p.act(kit.Msg("web.settings.sync.signedOut.done"), p.area.SignOut, nil) }),
+					button("sign-out", "web.settings.sync.signOut", p.signOut),
 				}}}
 			}}),
 			h.If(func(t *rx.Track) bool { return len(now(t).Devices) > 0 }, func(ctx context.Context) h.Node {

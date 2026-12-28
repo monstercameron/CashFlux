@@ -698,7 +698,7 @@ func TestSyncEdgeNotConfigured(t *testing.T) {
 		if err := r.api.StopSync(ctx); err != nil {
 			t.Fatalf("StopSync unconfigured: %v", err)
 		}
-		if err := r.api.SignOut(ctx); err != nil {
+		if _, err := r.api.SignOut(ctx); err != nil {
 			t.Fatalf("SignOut unconfigured: %v", err)
 		}
 		if r.srv.callCount() != 0 {
@@ -768,7 +768,7 @@ func TestSyncEdgeSignedOut(t *testing.T) {
 		if err := r.api.StopSync(ctx); err != nil {
 			t.Fatalf("StopSync signed out: %v", err)
 		}
-		if err := r.api.SignOut(ctx); err != nil {
+		if _, err := r.api.SignOut(ctx); err != nil {
 			t.Fatalf("SignOut signed out: %v", err)
 		}
 	})
@@ -887,7 +887,7 @@ func TestSyncEdgeOffline(t *testing.T) {
 	if err := r.api.StopSync(ctx); err != nil || r.syncer.Syncing() {
 		t.Fatalf("offline StopSync = %v, syncing=%v", err, r.syncer.Syncing())
 	}
-	if err := r.api.SignOut(ctx); err == nil {
+	if _, err := r.api.SignOut(ctx); err == nil {
 		t.Fatal("offline SignOut swallowed server error")
 	}
 }
@@ -962,7 +962,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 		}
 
 		// Viewer CAN sign out on this device.
-		if err := r2.api.SignOut(ctx); err != nil {
+		if _, err := r2.api.SignOut(ctx); err != nil {
 			t.Fatalf("viewer SignOut: %v", err)
 		}
 		if r2.syncer.Syncing() {
@@ -1163,7 +1163,7 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 		if err := r.api.StopSync(ctx); err == nil || !r.syncer.Syncing() {
 			t.Fatalf("StopSync drawer failure = %v, syncing=%v", err, r.syncer.Syncing())
 		}
-		if err := r.api.SignOut(ctx); err == nil {
+		if _, err := r.api.SignOut(ctx); err == nil {
 			t.Fatal("SignOut succeeded despite drawer error")
 		}
 		r.srv.resetCalls()

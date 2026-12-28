@@ -105,7 +105,7 @@ func TestMainSavingOffSyncNeverCrashes(t *testing.T) {
 			{"Unlock", func() { _ = syncAPI.Unlock(ctx, "passcode") }},
 			{"Conflict", func() { _, _ = syncAPI.Conflict(ctx) }},
 			{"Resolve", func() { _ = syncAPI.Resolve(ctx, "c-1", settings.ResolveCombine) }},
-			{"SignOut", func() { _ = syncAPI.SignOut(ctx) }},
+			{"SignOut", func() { _, _ = syncAPI.SignOut(ctx) }},
 			{"SignOutDevice", func() { _ = syncAPI.SignOutDevice(ctx, "dev-1") }},
 			{"SetPassword", func() {
 				_ = syncAPI.SetPassword(ctx, settings.PasswordDraft{Old: "old-pass-1234", New: "new-pass-12345"})

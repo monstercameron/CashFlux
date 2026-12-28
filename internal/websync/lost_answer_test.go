@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/websync"
@@ -131,7 +132,7 @@ func TestStartingAgainAfterALostAnswer(t *testing.T) {
 // A sync that waits for a silent server holds up nobody who presses something else for more than 15 seconds.
 func TestASilentSyncHoldsNobodyUp(t *testing.T) {
 	for what, press := range map[string]func(*websync.Sync, context.Context) error{
-		"signing out": (*websync.Sync).SignOut,
+		"signing out": func(s *websync.Sync, ctx context.Context) error { _, err := s.SignOut(ctx); return err },
 		"turning off": (*websync.Sync).StopSync,
 		"new password": func(s *websync.Sync, ctx context.Context) error {
 			return s.SetPassword(ctx, settings.PasswordDraft{Old: "old-secret-password", New: "another-horse-battery"})
@@ -163,5 +164,59 @@ func TestASilentSyncHoldsNobodyUp(t *testing.T) {
 				t.Errorf("%s: this device has %q", what, got)
 			}
 		})
+	}
+}
+
+// What the server or this device says no to has words, and they are not about something else.
+func TestARefusedSignInSaysWhy(t *testing.T) {
+	for code, want := range map[string]string{
+		connection.ProblemBusy: settings.ProblemBusy, connection.ProblemSuspended: settings.ProblemSuspended,
+		connection.ProblemNotSaved: settings.ProblemNotKept, connection.ProblemWay: settings.ProblemOtherWay,
+	} {
+		tab := &refusingTab{unitTab: newUnitTab(newUnitServer()), code: code}
+		s := websync.New(websync.Options{Tab: tab, Drawer: newUnitDrawer("Family"), AllowUpload: true})
+		t.Cleanup(s.Close)
+		if err := s.FindServer(t.Context(), "https://sync.example"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SignIn(t.Context(), settings.SignInDraft{Name: "ana", Password: "correct-horse-battery"}); !refusedAs(err, want) {
+			t.Errorf("signing in with %s: %v", code, err)
+		}
+		if err := s.SetPassword(t.Context(), settings.PasswordDraft{Old: "old-secret-password", New: "another-horse-battery"}); !refusedAs(err, want) {
+			t.Errorf("a new password with %s: %v", code, err)
+		}
+	}
+}
+
+// refusingTab refuses signing in and a new password for one reason, and hears nothing about signing out.
+type refusingTab struct {
+	*unitTab
+	code string
+}
+
+func (f *refusingTab) refuse() error {
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Code: f.code}}}
+}
+
+func (f *refusingTab) SignIn(context.Context, connection.Server, connection.Way) (connection.Entry, error) {
+	return connection.Entry{}, f.refuse()
+}
+
+func (f *refusingTab) SetPassword(context.Context, connection.PasswordDraft) (connection.Entry, error) {
+	return connection.Entry{}, f.refuse()
+}
+
+func (f *refusingTab) SignOut(context.Context) (connection.Exit, error) {
+	return connection.Exit{Deleted: true}, nil
+}
+
+func TestSigningOutSaysWhetherTheServerHeardIt(t *testing.T) {
+	for _, tab := range []connection.Tab{newUnitTab(newUnitServer()), &refusingTab{unitTab: newUnitTab(newUnitServer())}} {
+		s := websync.New(websync.Options{Tab: tab, Drawer: newUnitDrawer("Family")})
+		t.Cleanup(s.Close)
+		_, deaf := tab.(*refusingTab)
+		if told, err := s.SignOut(t.Context()); told == deaf || err != nil {
+			t.Errorf("a server that hears nothing (%v): told %v, %v", deaf, told, err)
+		}
 	}
 }

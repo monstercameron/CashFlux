@@ -536,7 +536,7 @@ func TestListenStopsOnEveryCondition(t *testing.T) {
 	}{
 		{"lock", func(_ *testing.T, r *listenRig) { r.syncer.ForgetPasscode() }},
 		{"signOut", func(t *testing.T, r *listenRig) {
-			if err := r.syncer.SignOut(t.Context()); err != nil {
+			if _, err := r.syncer.SignOut(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		}},

@@ -184,3 +184,21 @@ func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
 		return false
 	})
 }
+
+// deaf is a server that does not hear of signing out.
+type deaf struct{ settings.API }
+
+func (deaf) SignOut(context.Context) (bool, error) { return false, nil }
+
+func TestSigningOutSaysWhetherTheServerHeardIt(t *testing.T) {
+	for heard, want := range map[bool]string{true: "Signed out. Your data stays here and on the server.", false: "The server did not answer, so its list may show this device for up to 30 days."} {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.status = &settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncDone, Account: "ana", Server: "sync.example"}
+			if !heard {
+				f.API = deaf{f.API}
+			}
+		})
+		s.Press("button", "Sign out")
+		s.WaitFor(want, has(s, want))
+	}
+}

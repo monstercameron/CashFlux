@@ -799,7 +799,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	}
 
 	// Viewer CAN SignOut.
-	if err := viewer.SignOut(ctx); err != nil {
+	if _, err := viewer.SignOut(ctx); err != nil {
 		t.Fatalf("viewer SignOut failed: %v", err)
 	}
 }
