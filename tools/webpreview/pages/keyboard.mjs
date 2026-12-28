@@ -119,7 +119,10 @@ const here = (page) => page.evaluate(() => {
 
   const r = e.getBoundingClientRect();
   const isMine = (hit) => !!hit && (e.contains(hit) || hit.contains(e) || hit.closest("label")?.control === e);
-  const spots = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]].map(([x, y]) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y));
+  // Of a panel that is taller than the window only the part in the window can be seen, and it has to be its beginning.
+  const tall = r.height > innerHeight;
+  const spots = tall ? [r.top > 0 ? document.elementFromPoint(r.x + r.width / 2, r.top + 4) : null]
+    : [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]].map(([x, y]) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y));
   const seen = spots.some(isMine);
 
   const inHeader = !!e.closest('header[data-sticky="true"]') || (e.tagName === "H1" && getComputedStyle(e).position === "fixed");

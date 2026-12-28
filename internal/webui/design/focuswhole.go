@@ -4,18 +4,18 @@ package design
 
 import "github.com/monstercameron/GoWebFrameWerks/h"
 
-// showWhole brings a control of a wide table wholly into sight when somebody comes to it with the keyboard. A
-// browser leaves one that is in sight by half where it is, and with large text half a name is all one could read.
+// showWhole brings what somebody comes to with the keyboard into sight. A browser leaves a control that is in sight by
+// half where it is, also when the other half is outside of its table or under the bar at the bottom of a phone, and it
+// goes to the middle of a panel or a table that is longer than the window, past everything that stands before.
+// Only a browser can show this: tools/webpreview/pages/keyboard.mjs checks it on every page.
 func showWhole(el *h.ElRef) {
-	table := el.Closest(`[role="region"]`)
-	if table.IsConnected() && cutOff(el.BoundingRect(), table.BoundingRect()) && el.Closest(":focus-visible").IsConnected() {
+	switch {
+	case el.Closest(`:is([role="tabpanel"], [role="region"]):focus-visible`).IsConnected():
+		header := el.Closest("body").Find(`header[data-sticky="true"]`).BoundingRect()
+		if el.BoundingRect().Top < header.Top+header.Height {
+			el.ScrollIntoView(h.ScrollOpts{Block: "start"})
+		}
+	case el.Closest(":is(a, button, summary, input, select, textarea):focus-visible").IsConnected():
 		el.ScrollIntoView(h.ScrollOpts{Block: "nearest", Inline: "nearest"})
 	}
-}
-
-// cutOff reports whether a side of the control is out of the frame though there is room for all of it. Less than a
-// pixel is only rounding.
-func cutOff(el, frame h.Rect) bool {
-	left, right := frame.Left-el.Left, el.Left+el.Width-frame.Left-frame.Width
-	return el.Width <= frame.Width && max(left, right) >= 1
 }
