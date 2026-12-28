@@ -117,3 +117,53 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 		}
 	}
 }
+
+// What a button does has one sign, whatever language the person reads it in.
+func TestAButtonHasTheSameSignInBothLanguages(t *testing.T) {
+	t.Cleanup(func() { SetLanguage("en") })
+	for english, c := range map[string]struct {
+		spanish string
+		want    sign
+	}{
+		// A bin deletes. What is only taken off a page or a list has a cross.
+		"Clear history":        {"Borrar el historial", sign{glyph: glyph.Trash}},
+		"Throw away":           {"Descartar importación", sign{glyph: glyph.Trash}},
+		"Take off":             {"Quitar de aquí", sign{glyph: glyph.Close}},
+		"Take off Home":        {"Quitar de Inicio", sign{glyph: glyph.Close}},
+		"Take it off the list": {"Quitar de la lista", sign{glyph: glyph.Close}},
+		"Take out of plan":     {"Sacar del plan", sign{glyph: glyph.Close}},
+		"Leave setup":          {"Salir de la configuración", sign{glyph: glyph.Close}},
+		"Not this time":        {"Esta vez no", sign{glyph: glyph.Close}},
+		// What stays as it is, or is agreed to, has a tick.
+		"Leave as is":             {"Dejar así", sign{glyph: glyph.Check}},
+		"Stay open":               {"Seguir abierto", sign{glyph: glyph.Check}},
+		"All are still right":     {"Todos siguen bien", sign{glyph: glyph.Check}},
+		"It is done":              {"Está hecha", sign{glyph: glyph.Check}},
+		"I cancelled this":        {"Ya la cancelé", sign{glyph: glyph.Check}},
+		"Expect this from now on": {"Contar con esto a partir de ahora", sign{glyph: glyph.Check}},
+		"Settle this debt":        {"Corregir esta deuda", sign{glyph: glyph.Check}},
+		"Set the amount":          {"Fijar el importe", sign{glyph: glyph.Edit}},
+		"Set targets":             {"Fijar objetivos", sign{glyph: glyph.Edit}},
+		"Restore points":          {"Puntos de restauración", sign{picture: picUndo}},
+		"View activity":           {"Ver actividad", sign{glyph: glyph.Eye}},
+		"What it may see":         {"Lo que puede ver", sign{glyph: glyph.Eye}},
+		"Worth a look":            {"Para echar un vistazo", sign{glyph: glyph.Eye}},
+		"Look for duplicates":     {"Buscar duplicados", sign{glyph: glyph.Search}},
+		"Which plan":              {"Qué plan", sign{glyph: glyph.Chat}},
+		"Ask the browser":         {"Pedírselo al navegador", sign{glyph: glyph.Chat}},
+		"Report a problem":        {"Informar de un problema", sign{glyph: glyph.Send}},
+		"Run now":                 {"Ejecutar ahora", sign{glyph: glyph.ArrowRight}},
+		"Reports":                 {"Informes", sign{glyph: glyph.Chart}},
+		"Transactions":            {"Movimientos", sign{picture: picTransactions}},
+		"Holdings":                {"Inversiones que contiene", sign{picture: picInvestments}},
+		"Arrange tiles":           {"Ordenar recuadros", sign{picture: picOwn}},
+		"Share out free money":    {"Repartir dinero libre", sign{picture: picAllocate}},
+	} {
+		for language, label := range map[string]string{"en": english, "es": c.spanish} {
+			SetLanguage(language)
+			if got := actSign(label); got == nil || *got != c.want {
+				t.Errorf("%s: %q has another sign", language, label)
+			}
+		}
+	}
+}
