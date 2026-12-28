@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -165,11 +166,8 @@ func dock(ctx context.Context, o DockOpts) []h.Item {
 
 func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.Signal[float64]) h.Node {
 	shown := func(ctx context.Context) h.Node {
-		words, button, screen := rx.New(0.0), rx.New(0.0), observers.ViewportSize(ctx)
-		r := Use(ctx)
-		crowded := func(t *rx.Track) bool {
-			return pinned(t) && dockCrowded(words.Get(t), button.Get(t), r.bar.Get(t), r.bottom.Get(t), screen(t).Height)
-		}
+		words, button := rx.New(0.0), rx.New(0.0)
+		crowded := crowdedDock(ctx, pinned, words.Get, button.Get)
 		rx.OnCleanup(ctx, func() { height.Set(0) })
 		// The room for messages above the dock counts only while there is one, so its last height may stay.
 		room := Use(ctx).dock
@@ -186,6 +184,15 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 		return shown(ctx)
 	}
 	return h.If(o.When, shown)
+}
+
+// crowdedDock follows whether a pinned dock takes too much of the screen. It asks for the window once the dock
+// has a height: the browser lays out the page to answer, and while a page is built that is work for nothing.
+func crowdedDock(ctx context.Context, pinned rx.Getter[bool], words, button rx.Getter[float64]) rx.Getter[bool] {
+	r, screen := Use(ctx), sync.OnceValue(func() rx.Getter[observers.SizeEntry] { return windowSize(ctx) })
+	return func(t *rx.Track) bool {
+		return pinned(t) && button(t) > 0 && dockCrowded(words(t), button(t), r.bar.Get(t), r.bottom.Get(t), screen()(t).Height)
+	}
 }
 
 // words are not read out as they change: the answer of the page is.
