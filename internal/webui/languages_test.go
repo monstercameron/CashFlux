@@ -146,9 +146,9 @@ func said(t *testing.T) []string {
 			}
 		}
 	}
-	// Those of the kernel, routines, studio figures/labels, workflows figures, pricecreep, wfpreset
+	// Those of the kernel, the checks of the books in Activity, routines, studio figures/labels, workflows figures, pricecreep, wfpreset
 	// and ready-made to-do lists are put together from parts in some places.
-	prefixes := []string{"kernel.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset.", "todo.tmpl"}
+	prefixes := []string{"kernel.", "activity.rule.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset.", "todo.tmpl"}
 	for _, key := range english.MissingKeys("") {
 		for _, p := range prefixes {
 			if strings.HasPrefix(key, p) {
