@@ -66,6 +66,8 @@ var left = map[string]string{
 	"domain.Lot.costBasisMinor":                          inside,
 	"domain.RealizedSale.basisMinor":                     named,
 	"domain.RealizedSale.gainMinor":                      named,
+	"domain.SaidBalance.entered":                         account,
+	"domain.SaidBalance.minor":                           account,
 	"domain.RealizedSale.longTermGainMinor":              named,
 	"domain.RealizedSale.proceedsMinor":                  named,
 	"domain.RealizedSale.shortTermGainMinor":             named,
