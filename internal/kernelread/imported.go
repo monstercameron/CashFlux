@@ -32,7 +32,10 @@ type importHead struct {
 
 // ImportedFiles returns the finished statements of the accounts that have several, with what became of
 // their lines. One file alone cannot have booked the payment of another.
-func ImportedFiles(r kernel.Reader) ([]importtrail.File, error) {
+func ImportedFiles(r kernel.Reader) ([]importtrail.File, error) { return importedFiles(r, 2) }
+
+// importedFiles returns the finished statements of the accounts that have at least so many.
+func importedFiles(r kernel.Reader, least int) ([]importtrail.File, error) {
 	documents, err := kernel.List(r, kernel.Documents)
 	if err != nil {
 		return nil, err
@@ -60,7 +63,7 @@ func ImportedFiles(r kernel.Reader) ([]importtrail.File, error) {
 		}
 	}
 	for _, h := range heads {
-		if of[h.AccountID] < 2 {
+		if of[h.AccountID] < least {
 			continue
 		}
 		var lines []struct {
@@ -82,7 +85,7 @@ func ImportedFiles(r kernel.Reader) ([]importtrail.File, error) {
 		}
 		out = append(out, f)
 	}
-	return slices.DeleteFunc(out, func(f importtrail.File) bool { return of[f.AccountID] < 2 }), nil
+	return slices.DeleteFunc(out, func(f importtrail.File) bool { return of[f.AccountID] < least }), nil
 }
 
 func earlierFiles(r kernel.Reader, importID string) ([]importtrail.File, error) {
@@ -123,6 +126,15 @@ func bookedTwice(r kernel.Reader) ([][2]string, error) {
 	if err != nil || len(files) == 0 {
 		return nil, err
 	}
+	now, err := StandsFor(r)
+	if err != nil {
+		return nil, err
+	}
+	return importtrail.Twice(files, now)
+}
+
+// StandsFor returns a function that says which transaction stands for one now, or "" when it is gone.
+func StandsFor(r kernel.Reader) (func(id string) (string, error), error) {
 	there := map[string]bool{}
 	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		there[t.ID] = true
@@ -131,8 +143,47 @@ func bookedTwice(r kernel.Reader) ([][2]string, error) {
 		return nil, err
 	}
 	kept := Gone(r)
-	return importtrail.Twice(files, func(id string) (string, error) {
+	return func(id string) (string, error) {
 		now, _, _, err := importtrail.Follow(id, func(id string) bool { return there[id] }, kept)
 		return now, err
-	})
+	}, nil
+}
+
+// onlyElsewhere returns a function that says whether only a file of another account has a transaction, as
+// dedupe.Books.Elsewhere wants it. The files are read when it is asked for the first time: few
+// households have two transfers that raise the question.
+func onlyElsewhere(r kernel.Reader) func(domain.Transaction) (bool, error) {
+	type place struct{ id, account string }
+	var listed map[place]bool // the transactions on a file of an account
+	var of map[string]bool    // the imports whose account is known
+	read := func() error {
+		files, err := importedFiles(r, 1)
+		if err != nil {
+			return err
+		}
+		now, err := StandsFor(r)
+		if err != nil {
+			return err
+		}
+		listed, of = map[place]bool{}, map[string]bool{}
+		for _, f := range files {
+			of[f.ID] = true
+			for _, l := range f.Lines {
+				id, err := now(l.ID)
+				if err != nil {
+					return err
+				}
+				listed[place{id, f.AccountID}] = true
+			}
+		}
+		return nil
+	}
+	return func(t domain.Transaction) (bool, error) {
+		if listed == nil {
+			if err := read(); err != nil {
+				return false, err
+			}
+		}
+		return of[t.SourceDocID] && !listed[place{t.ID, t.AccountID}], nil
+	}
 }

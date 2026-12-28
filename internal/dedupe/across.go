@@ -189,7 +189,7 @@ func (f *finder) billDays() []pair {
 }
 
 // transfers pairs transfers that move the same between the same accounts.
-func (f *finder) transfers() []pair {
+func (f *finder) transfers() ([]pair, error) {
 	type move struct{ from, to alike }
 	byMove := map[move][]int{}
 	for i, e := range f.entries {
@@ -210,17 +210,21 @@ func (f *finder) transfers() []pair {
 				if days > Near {
 					break // they are in the order of these days
 				}
-				if !listedTwice(x.From, y.From) && !listedTwice(*x.To, *y.To) {
+				both, err := f.listedTwice(x, y)
+				if err != nil {
+					return nil, err
+				}
+				if !both {
 					out = append(out, pair{a: a, b: b, days: days, reason: Transfers})
 				}
 			}
 		}
 	}
-	return nearestFirst(out)
+	return nearestFirst(out), nil
 }
 
 // transferAndFile pairs a transfer with an entry of a file that has the amount of one of its sides.
-func (f *finder) transferAndFile() []pair {
+func (f *finder) transferAndFile() ([]pair, error) {
 	sides, file := map[alike][]row{}, map[alike][]row{}
 	for i, e := range f.entries {
 		if e.To == nil {
@@ -232,19 +236,46 @@ func (f *finder) transferAndFile() []pair {
 		sides[alikeOf(&e.From)] = append(sides[alikeOf(&e.From)], row{i, f.days[i]})
 		sides[alikeOf(e.To)] = append(sides[alikeOf(e.To)], row{i, dayOf(*e.To)})
 	}
-	return slices.DeleteFunc(near(sides, file, TransferAndFile), func(p pair) bool {
-		transfer, entry := f.entries[p.a], f.entries[p.b]
-		if transfer.To == nil {
-			transfer, entry = entry, transfer
+	var out []pair
+	for _, p := range near(sides, file, TransferAndFile) {
+		both, err := f.listedTwice(f.entries[p.a], f.entries[p.b])
+		if err != nil {
+			return nil, err
 		}
-		if transfer.From.AccountID == entry.From.AccountID && listedTwice(transfer.From, entry.From) {
-			return true
+		if !both {
+			out = append(out, p)
 		}
-		return transfer.To != nil && transfer.To.AccountID == entry.From.AccountID && listedTwice(*transfer.To, entry.From)
-	})
+	}
+	return out, nil
 }
 
-// listedTwice reports whether banks listed two payments on two days, so that both are real.
-func listedTwice(a, b domain.Transaction) bool {
-	return FromFile(a) && FromFile(b) && daysApart(a, b) > 0
+// listedTwice reports whether the bank of an account listed a payment of two entries on two days, so
+// that both are real.
+func (f *finder) listedTwice(x, y Entry) (bool, error) {
+	for _, a := range x.Rows() {
+		for _, b := range y.Rows() {
+			if a.AccountID != b.AccountID || !FromFile(a) || !FromFile(b) || daysApart(a, b) == 0 {
+				continue
+			}
+			first, err := f.elsewhere(a)
+			if err != nil {
+				return false, err
+			}
+			second, err := f.elsewhere(b)
+			if err != nil {
+				return false, err
+			}
+			if !first && !second {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (f *finder) elsewhere(t domain.Transaction) (bool, error) {
+	if f.Elsewhere == nil {
+		return false, nil
+	}
+	return f.Elsewhere(t)
 }

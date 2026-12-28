@@ -445,6 +445,65 @@ func TestFindWhatTwoFilesBooked(t *testing.T) {
 	}
 }
 
+// Each bank gives a transfer its own day. A file books both sides on the day of its own bank, so the side on the
+// other account says nothing about what the bank of that account listed.
+func TestFindATransferThatEachBankHas(t *testing.T) {
+	fromChecking, fromSavings := transfer("a", 8, imported, "csv"), transfer("b", 6, imported, "ofx")
+	line := entry("line", "FROM CHECKING", 6, imported, "ofx")
+	line.AccountID, line.Amount = fromChecking[1].AccountID, fromChecking[1].Amount
+	of := map[string]string{"csv": "chk", "ofx": "sav"}
+	elsewhere := func(x domain.Transaction) (bool, error) { return of[x.SourceDocID] != x.AccountID, nil }
+	never := func(domain.Transaction) (bool, error) { return false, nil }
+	for name, c := range map[string]struct {
+		rows      []domain.Transaction
+		elsewhere func(domain.Transaction) (bool, error)
+		want      []string
+	}{
+		"both files made a transfer":      {append(slices.Clone(fromChecking), fromSavings...), elsewhere, []string{"transfers b-out a-out"}},
+		"one made a transfer":             {append(slices.Clone(fromChecking), line), elsewhere, []string{"transferAndFile line a-out"}},
+		"each account listed both":        {append(slices.Clone(fromChecking), fromSavings...), never, []string{}},
+		"its account listed both":         {append(slices.Clone(fromChecking), line), never, []string{}},
+		"nobody knows where files are of": {append(slices.Clone(fromChecking), line), nil, []string{}},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Accounts: []domain.Account{{ID: "chk", Currency: "USD"}, {ID: "sav", Currency: "USD"}}, Elsewhere: c.elsewhere})
+		if err != nil || !slices.Equal(told(got), c.want) {
+			t.Errorf("%s: got %q, %v, want %q", name, told(got), err, c.want)
+		}
+	}
+	failed := errors.New("not readable")
+	for _, rows := range [][]domain.Transaction{append(slices.Clone(fromChecking), fromSavings...), append(slices.Clone(fromChecking), line)} {
+		if _, err := Find(Books{Transactions: rows, Elsewhere: func(domain.Transaction) (bool, error) { return false, failed }}); !errors.Is(err, failed) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+// Two equal payments on one day, in two files. The first two were joined, and the one that is left of each file
+// belongs together.
+func TestSuggestedKnowsTheLinesOfTheBank(t *testing.T) {
+	joined, two, other := entry("a", "Tea", 1, imported, "ofx"), entry("b", "Tea", 1, imported, "ofx"), entry("c", "Tea", 1, imported, "csv")
+	typed := entry("typed", "Tea", 1, manual, "")
+	for _, c := range []struct {
+		rows []domain.Transaction
+		want string
+	}{
+		{[]domain.Transaction{joined, two, other}, "b c"},
+		{[]domain.Transaction{typed, two, other}, "typed b c"},
+	} {
+		got, err := Find(Books{Transactions: c.rows, Twice: [][2]string{{"b", "gone"}, {"b", "c"}}})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+		var ids []string
+		for _, e := range got[0].Suggested() {
+			ids = append(ids, e.ID())
+		}
+		if strings.Join(ids, " ") != c.want {
+			t.Errorf("suggested %v, want %s", ids, c.want)
+		}
+	}
+}
+
 func TestReadKey(t *testing.T) {
 	want := entry("a", "RENT | Market  St", 15, imported, "csv")
 	account, on, amount, text, ok := ReadKey(Key(want))

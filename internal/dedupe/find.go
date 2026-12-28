@@ -31,6 +31,9 @@ type Books struct {
 	// Twice are pairs of transactions that two files booked for one line of the bank, as
 	// importtrail.Twice returns them.
 	Twice [][2]string
+	// Elsewhere reports whether only a file of another account has a transaction: the other side of a
+	// transfer, on the day of that file. Without it every one is on a file of its own account.
+	Elsewhere func(domain.Transaction) (bool, error)
 	// Apart reports whether a person said that two entries are different payments. The ids are those
 	// of Entry.ID. Without it nobody did.
 	Apart func(a, b string) (bool, error)
@@ -77,6 +80,8 @@ type Copies struct {
 	Names []string
 	// Statement is the day of the statement that all of them were matched with, or zero.
 	Statement time.Time
+	// OneLine are two of three or more that files booked for one line of the bank, or nil.
+	OneLine []string
 }
 
 // Has reports whether a transaction is in the group.
@@ -85,7 +90,8 @@ func (c Copies) Has(transactionID string) bool {
 }
 
 // Suggested are the entries to merge when nobody chose any. Of three or more, one of each origin: a file
-// does not list a payment twice, so further ones from it are probably payments of their own.
+// does not list a payment twice, so further ones from it are probably payments of their own. Which of those
+// belongs to the one of another file is known when both are for one line of the bank.
 func (c Copies) Suggested() []Entry {
 	if len(c.Entries) < 3 {
 		return c.Entries
@@ -99,8 +105,11 @@ func (c Copies) Suggested() []Entry {
 			out = append(out, e)
 		}
 	}
-	if len(out) < 2 {
+	switch {
+	case len(out) < 2:
 		return c.Entries
+	case len(out) < len(c.Entries) && c.OneLine != nil:
+		return slices.DeleteFunc(slices.Clone(c.Entries), func(e Entry) bool { return !slices.Contains(c.OneLine, e.ID()) })
 	}
 	return out
 }
@@ -123,8 +132,9 @@ func (c Copies) Suggested() []Entry {
 //     days apart.
 //
 // Where entries are compared across days, each goes with the nearest one, and two others that both came
-// from files are left alone: a bank lists each payment once. An entry of which nobody noted how it was made is
-// only compared on its day. Balance corrections are never looked at. What was kept apart gives way to
+// from files of one account are left alone: a bank lists each payment once. The other side of a transfer
+// is not on such a file when only the file of the first account was read. An entry of which nobody noted
+// how it was made is only compared on its day. Balance corrections are never looked at. What was kept apart gives way to
 // what is still open, so that a new entry is compared with the old ones as well.
 //
 // A group on one day is likely when its entries came in two ways, and one that files booked twice always.
@@ -144,7 +154,15 @@ func Find(b Books) ([]Copies, error) {
 			f.take(group, "", false)
 		}
 	}
-	rules := [][]pair{f.twice(), f.payeeDays(), f.billDays(), f.transfers(), f.transferAndFile()}
+	transfers, err := f.transfers()
+	if err != nil {
+		return nil, err
+	}
+	transferAndFile, err := f.transferAndFile()
+	if err != nil {
+		return nil, err
+	}
+	rules := [][]pair{f.twice(), f.payeeDays(), f.billDays(), transfers, transferAndFile}
 	if err := f.takePairs(rules, false); err != nil {
 		return nil, err
 	}
@@ -377,6 +395,14 @@ func (f *finder) take(group []int, reason Reason, apart bool) {
 		out.Entries = append(out.Entries, f.entries[i])
 	}
 	out.Statement = f.statement(out.Entries)
+	if len(out.Entries) > 2 {
+		for _, pair := range f.Twice {
+			if out.Has(pair[0]) && out.Has(pair[1]) {
+				out.OneLine = pair[:]
+				break
+			}
+		}
+	}
 	switch {
 	case !out.Statement.IsZero():
 		out.Reason = Matched

@@ -30,7 +30,7 @@ func KeptCopies(r kernel.Reader) ([]dedupe.Copies, error) {
 func cloneCopies(in []dedupe.Copies) []dedupe.Copies {
 	out := slices.Clone(in)
 	for i := range out {
-		out[i].Names, out[i].Entries = slices.Clone(out[i].Names), slices.Clone(out[i].Entries)
+		out[i].Names, out[i].Entries, out[i].OneLine = slices.Clone(out[i].Names), slices.Clone(out[i].Entries), slices.Clone(out[i].OneLine)
 		for j, e := range out[i].Entries {
 			if e.To != nil {
 				to := *e.To
@@ -227,6 +227,7 @@ func copiesOf(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
 }
 
 func copiesReady(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
+	books.Elsewhere = onlyElsewhere(r)
 	books.Apart, books.ApartNames = saidApart(r, dedupe.ApartName), saidApart(r, dedupe.ApartNamesName)
 	return dedupe.Find(books)
 }
