@@ -3,6 +3,7 @@
 package rounding_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -77,6 +78,57 @@ func TestWhereRoundingUpIsOn(t *testing.T) {
 				t.Errorf("got %+v, rests %v", got, got.Rests())
 			}
 		})
+	}
+}
+
+// Whatever way the second one is turned on, it is refused. Books that have both on, and preferences that
+// nobody can read, stop nothing.
+func TestNoCommandTurnsTheSecondOneOn(t *testing.T) {
+	const both = `{"enabled":true,"targetGoalId":"trip"}`
+	set := func(prefs, rule string) kernel.Command {
+		return kernel.Command{Name: "rounding.set", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
+			if err := kernel.SetValue(tx, kernel.SettingValues, "cashflux:prefs", prefs); err != nil {
+				return err
+			}
+			return kernel.SetValue(tx, kernel.Values, roundups.RuleKey, rule)
+		}}
+	}
+	for name, test := range map[string]struct {
+		before, prefs, rule string
+		refused             bool
+	}{
+		"both at once":         {before: "{}", prefs: `{"roundUpEnabled":true}`, rule: both, refused: true},
+		"only Goals":           {before: "{}", prefs: "{}", rule: both},
+		"both on already":      {before: `{"roundUpEnabled":true}`, prefs: `{"roundUpEnabled":true,"theme":"dark"}`, rule: both},
+		"nobody can read them": {before: "{}", prefs: "{broken", rule: both},
+		"another kind of data": {before: "{}", prefs: `{"roundUpEnabled":"yes"}`, rule: both},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := kerneltest.New(t, func(c *kernel.Config) { c.Invariants = []kernel.Hook{rounding.Once()} })
+			kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip"})
+			if test.before != "{}" {
+				seedBoth(t, f, test.before, both)
+			}
+			_, err := f.Do(t.Context(), set(test.prefs, test.rule))
+			var invalid *kernel.InvalidError
+			if refused := errors.As(err, &invalid) && invalid.Problems[0].Code == rounding.RuleOnce; refused != test.refused || !refused && err != nil {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}
+
+// seedBoth puts both rules there as an earlier version left them.
+func seedBoth(t *testing.T, f *kerneltest.Fixture, prefs, rule string) {
+	t.Helper()
+	_, err := f.Do(t.Context(), kernel.Command{Name: "rounding.old", Needs: kernel.EditRecords, Whole: true, Plan: func(tx *kernel.Tx) error {
+		if err := kernel.SetValue(tx, kernel.SettingValues, "cashflux:prefs", prefs); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, roundups.RuleKey, rule)
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
