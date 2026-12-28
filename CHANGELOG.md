@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- "I forgot my password": choose another one with the recovery code. The form says first what changes and what does not.
+- The recovery code of a new account or password is shown until it is saved, with buttons to copy it and to save it as a file.
 - Insights names overdrawn accounts first, and cards over their limit.
 - Notifications tells you when an account cannot pay what is coming and when a card is over its limit, each with its switch in Settings.
 - Budgets says when a bill counts without the interest that is already spent.
@@ -160,6 +162,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The assistant's proposals accept amounts such as "12,50" and "1.234,56".
+- Signing out says when this device could not delete the sign-in.
+- Deleting the copy on the server says after 15 seconds when there is no answer.
+- Questions to the server no longer wait up to a minute for a renewal that hangs.
+- A sign-in survives a renewal whose answer was late or lost.
+- A device whose sign-in has ended while sync is on can sign in again.
 - Spanish: the messages that the browser keeps nothing, and that another window saved meanwhile, are in Spanish.
 - Documents: "Paid from" offers only accounts in the currency of the receipt, and says so when there is none.
 - Planning, Retirement: the answer about one year is no longer shown for a moment when the field already says another.

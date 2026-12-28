@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Recovery codes and the forgotten password
+The server had sent recovery codes all along and the app dropped them. The tab now holds a new code in memory until the person
+says that it is saved. A reset is sent with a key, because a lost answer would otherwise use the code up. The household is
+closed with the passcode and not with the password, so a reset makes nothing unreadable, and the form says that a new device
+needs the passcode. A question no longer waits for a renewal while the old sign-in still counts. Chrome's own save dialog was
+not seen working in the headless browser.
+
 ## 2026-12-28: round 8, speed, and the end of the round
 
 The repairs of 27 and 28 December were right and slow: many asked the same question once per bill, per month or per
