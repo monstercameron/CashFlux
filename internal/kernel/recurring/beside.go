@@ -38,5 +38,7 @@ func (c Choices) Beside(d Draft) (money.Money, bool) {
 	item.Amount, item.Cadence, item.AccountID = d.Amount, d.Cadence, d.AccountID
 	item.PaysAccountID, item.PaysNoDebt = d.PaysAccountID, d.PaysNoDebt
 	others := slices.DeleteFunc(slices.Clone(c.beside.items), func(other domain.Recurring) bool { return other.ID == d.ID })
-	return bills.PayersOf(c.beside.accounts, append(others, item), c.beside.rates).Beside(d.ID)
+	payers := bills.PayersOf(c.beside.accounts, append(others, item), c.beside.rates)
+	debt, _ := payers.Debt(d.ID)
+	return payers.Beside(debt)
 }

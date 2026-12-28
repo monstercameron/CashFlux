@@ -330,6 +330,29 @@ theorem withInterest_nonneg (interest : Int) (bills : List Int) : ∀ b ∈ with
     · omega
     · exact ih _ x hx
 
+/-- What the bills of a debt have to cover of its interest, when the debt asks for a payment itself beside them
+(`billCounter.interestForBills`). That payment covers the interest first. -/
+def interestForBills (interest asks : Int) : Int := max (interest - asks) 0
+
+/-- **Interest leaves once also beside the payment of the debt itself.** What was spent on it, what the bills count, and what the
+payment of the debt itself lowers the debt by are together that payment and the bills, or the interest alone when that is more. -/
+theorem interest_once_beside (interest asks : Int) (bills : List Int) (hb : ∀ b ∈ bills, 0 ≤ b) :
+    interest + (withInterest (interestForBills interest asks) bills).sum + max (asks - interest) 0 = max interest (asks + bills.sum) := by
+  have once := interest_once (interestForBills interest asks) bills (by unfold interestForBills; omega) hb
+  have hs := sum_nonneg bills hb
+  unfold interestForBills at once ⊢
+  omega
+
+/-- A bill beside a payment that covers the interest counts in full. -/
+theorem extra_counts_in_full (interest asks : Int) (bills : List Int) (hi : interest ≤ asks) (hb : ∀ b ∈ bills, 0 ≤ b) :
+    (withInterest (interestForBills interest asks) bills).sum = bills.sum := by
+  have := interest_once_beside interest asks bills hb
+  have hs := sum_nonneg bills hb
+  omega
+
+/-- The card asks for $400.00 itself, $120.00 of it interest, and a bill of $100.00 comes on top: the budget has $220.00. -/
+example : 12000 + (withInterest (interestForBills 12000 40000) [10000]).sum = 22000 := by decide
+
 /-- Interest that still waits for a bill after some periods, each with what was charged and what was paid for the bills
 (`billCounter.waiting`). A budget by the week can have the interest in one week and the bill in a later one. What is paid
 beyond all bills (`beyondBills`) is one bill more: it covers the interest that was more than them, and the rest is for purchases. -/

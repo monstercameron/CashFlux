@@ -144,7 +144,9 @@ type yearOf struct {
 	debts  []*yearDebt
 	counts [12]int64 // what the budget of the bills has to count of each month
 	bought [12]int64 // and that of the shop
-	log    []string
+	// interest is what the banks charged in all. The payments of the cards themselves cover it, so no bill counts less.
+	interest int64
+	log      []string
 }
 
 // newYear draws the household. With extra each card asks for a payment itself, beside a bill of another size, on any day and in either
@@ -243,6 +245,17 @@ func (y *yearOf) moves(from, to *yearDebt) func(month, day int) {
 	}
 }
 
+// charge enters interest in the category of the bills. It is no more than what the card asks for itself.
+func (y *yearOf) charge(d *yearDebt, amount int64) func(month, day int) {
+	return func(month, day int) {
+		on := onDay(2026, time.Month(month+1), day)
+		y.c.on(on)
+		y.c.must(y.c.app.PutTransaction(domain.Transaction{ID: fmt.Sprint("interest", d.id, month), AccountID: d.id, CategoryID: "debt", Payee: "Interest", Desc: "Interest", Date: on, Amount: d.own(amount).Neg()}))
+		y.log = append(y.log, fmt.Sprintf("%d/%d %d of interest on %s", month+1, day, amount, d.id))
+		y.counts[month], y.interest = y.counts[month]+amount, y.interest+amount
+	}
+}
+
 // month draws what happens in a month: each debt is paid on its day, in parts, not at all, late with all that is open, one bill
 // ahead, or with another card, and a card is also paid what was bought with it or what it lent. What a card with two due dates asks for
 // is also paid for each on its own day, or for one of them only.
@@ -289,6 +302,9 @@ func (y *yearOf) month(month int, purchases bool) {
 				}
 				return sum
 			})})
+		}
+		if at := slices.IndexFunc(d.asks, func(one *yearAsk) bool { return !one.bill }); purchases && at >= 0 && y.r.IntN(2) == 0 {
+			steps = append(steps, step{2, y.charge(d, (1+y.r.Int64N(d.asks[at].amount/5_00))*5_00)})
 		}
 		if purchases && d.card && y.r.IntN(2) == 0 {
 			amount := (1 + y.r.Int64N(30)) * 5_00
@@ -390,7 +406,7 @@ func (y *yearOf) check(now time.Time) {
 			still.gone += bill.open
 		}
 	}
-	if counted.gone+still.gone+still.due != all.gone {
+	if counted.gone-y.interest+still.gone+still.due != all.gone {
 		c.t.Errorf("the year counts %d, %d are still to pay and %d are owed to cards that paid a bill, want %d in all", counted.gone, still.due, still.gone, all.gone)
 	}
 	if got := c.home().Spendable.BillsTotal.Amount; got != asked {

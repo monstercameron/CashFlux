@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -90,7 +91,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		byID[account.ID] = account
 	}
 	interest := &debtInterest{left: map[string]int64{}, of: func(debtID string) (int64, error) {
-		own, err := one.interestOf(byID[debtID], posted, known.Categories, start, end, code, rates)
+		own, err := one.interestForBills(byID[debtID], recurrings, posted, known, start, end, code, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -172,6 +173,28 @@ func (one billCounter) interestOf(debt domain.Account, posted []domain.Transacti
 		}
 	}
 	return max(total, 0), nil
+}
+
+// interestForBills is the interest that the bills for a debt have to cover. What the debt asks for itself beside them covers its
+// interest first: of $400.00 with $120.00 of interest nothing is left for a bill of $100.00 on top, which counts in full.
+// See interestForBills in CashFlux.BillParts.
+func (one billCounter) interestForBills(debt domain.Account, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (int64, error) {
+	left, err := one.interestOf(debt, posted, known.Categories, start, end, code, rates)
+	if err != nil || left == 0 {
+		return 0, err
+	}
+	payers := bills.PayersOf(known.Accounts, recurrings, rates)
+	for month := dateutil.MonthStart(start); month.Before(end) && left > 0; month = dateutil.AddMonths(month, 1) {
+		asks, beside := payers.BesideIn(debt, month)
+		if !beside {
+			continue
+		}
+		if asks, err = rates.Convert(asks, code); err != nil {
+			return 0, fmt.Errorf("what debt %q asks for itself: %w", debt.ID, err)
+		}
+		left = max(left-asks.Amount, 0)
+	}
+	return left, nil
 }
 
 func nameOf(categories []domain.Category, id string) string {

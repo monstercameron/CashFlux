@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -72,22 +73,28 @@ func TestASmallExtraBillOfACardCountsOnce(t *testing.T) {
 			want: []goneDue{{0, 100_00}}},
 		"it pays no debt": {bill: func(bill *domain.Recurring) { bill.PaysAccountID, bill.PaysNoDebt = "", true }, does: own, now: onDay(2026, 1, 10), want: []goneDue{{0, 100_00}}, bills: 100_00},
 	} {
-		t.Run(name, func(t *testing.T) {
-			c := extraBill(t, has.bill)
-			has.does(c)
-			c.on(has.now)
-			if got := c.periods("b", onDay(2026, 1, 1)); !slices.Equal(got, has.want) {
-				t.Errorf("the months count %v, want %v, and Bills has %s", got, has.want, c.show(c.dues(onDay(2026, has.now.Month()+1, 0))))
-			}
-			now := has.want[len(has.want)-1]
-			first := onDay(2026, has.now.Month(), 1)
-			if line, whole := c.page(first, first.AddDate(0, 1, -1)); line != now || whole != now {
-				t.Errorf("Budgets counts %v and all together %v, want %v", line, whole, now)
-			}
-			if got := c.home().Spendable.BillsTotal.Amount; got != has.bills {
-				t.Errorf("Home takes %d off for bills, want %d", got, has.bills)
-			}
-		})
+		for _, interest := range []int64{0, 120_00} {
+			t.Run(fmt.Sprintf("%s, %d of interest", name, interest), func(t *testing.T) {
+				c, want := extraBill(t, has.bill), slices.Clone(has.want)
+				has.does(c)
+				c.on(has.now)
+				if interest > 0 { // the payment of the card itself covers it: it is spent, and the bill counts as before
+					c.must(c.app.PutTransaction(domain.Transaction{ID: "interest", AccountID: "card", CategoryID: "debt", Payee: "Interest", Desc: "Interest", Date: onDay(2026, 1, 1), Amount: dollars(-interest)}))
+					want[0].gone += interest
+				}
+				if got := c.periods("b", onDay(2026, 1, 1)); !slices.Equal(got, want) {
+					t.Errorf("the months count %v, want %v, and Bills has %s", got, want, c.show(c.dues(onDay(2026, has.now.Month()+1, 0))))
+				}
+				now := want[len(want)-1]
+				first := onDay(2026, has.now.Month(), 1)
+				if line, whole := c.page(first, first.AddDate(0, 1, -1)); line != now || whole != now {
+					t.Errorf("Budgets counts %v and all together %v, want %v", line, whole, now)
+				}
+				if got := c.home().Spendable.BillsTotal.Amount; got != has.bills {
+					t.Errorf("Home takes %d off for bills, want %d", got, has.bills)
+				}
+			})
+		}
 	}
 }
 
@@ -118,4 +125,29 @@ func TestABillThatTheAppIsGoingToBookIsNotPaidYet(t *testing.T) {
 	counts("before the app books February,", goneDue{400_00, 0}, goneDue{0, 400_00})
 	books(onDay(2026, 2, 5))
 	counts("once that is booked,", goneDue{400_00, 0}, goneDue{400_00, 0})
+}
+
+// By the week the interest, the extra bill and the payment of the card itself lie in three periods. $120.00 and $100.00 count, each
+// in its own, and nothing of the interest waits for the bill, which comes before the payment that covers it.
+func TestTheInterestDoesNotWaitForTheExtraBill(t *testing.T) {
+	c := extraBill(t, func(bill *domain.Recurring) { bill.NextDue = onDay(2026, 1, 12) })
+	card, _ := domain.AccountByID(c.app.Accounts(), "card")
+	card.DueDayOfMonth, card.Scope = 26, domain.ScopeShared
+	c.must(c.app.PutAccount(card))
+	budget := c.app.Budgets()[0]
+	budget.Period = domain.PeriodWeekly
+	c.must(c.app.PutBudget(budget))
+	c.charges(1, "debt", "Interest", 120_00)
+	c.pays(1, 12, 100_00)
+	c.pays(1, 26, 400_00)
+	c.on(onDay(2026, 1, 30))
+	var counted []int64
+	for _, week := range c.periods("b", onDay(2026, 1, 1)) {
+		if week != (goneDue{}) {
+			counted = append(counted, week.gone, week.due)
+		}
+	}
+	if want := []int64{120_00, 0, 100_00, 0}; !slices.Equal(counted, want) {
+		t.Errorf("the weeks count %v, want %v", counted, want)
+	}
 }

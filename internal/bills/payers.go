@@ -275,14 +275,19 @@ func (p Payers) Merge(list []Bill) []Bill {
 	})
 }
 
-// Beside is what the debt of a bill asks for itself each month beside the bill, and false when it asks for
-// nothing or bills stand for its payment.
-func (p Payers) Beside(itemID string) (money.Money, bool) {
-	debt, ok := p.Debt(itemID)
-	if !ok || !asks(debt) || p.Covered(debt.ID) {
+// Beside is what a debt asks for itself each month beside its bills, and false when it asks for nothing or bills
+// stand for its payment.
+func (p Payers) Beside(debt domain.Account) (money.Money, bool) {
+	if !asks(debt) || p.Covered(debt.ID) {
 		return money.Money{}, false
 	}
 	return debt.MinPayment.Abs(), true
+}
+
+// BesideIn is Beside for the month of a day, with the amounts that held then.
+func (p Payers) BesideIn(debt domain.Account, day time.Time) (money.Money, bool) {
+	debt.MinPayment = debt.PaymentOn(dueIn(dateutil.MonthStart(dateutil.CalendarDayUTC(day)), debt.DueDayOfMonth))
+	return p.In(day).Beside(debt)
 }
 
 // asks reports whether a debt has a payment of its own to list.

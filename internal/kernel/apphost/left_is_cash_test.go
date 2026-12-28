@@ -42,6 +42,10 @@ func TestWhatIsLeftIsWhatTheCashHasMore(t *testing.T) {
 		itself int64
 	}{
 		"a bill on top of what the card asks for itself": {card, false, func(m debtMonth) { m.pay("chk", "debt", 1_000_00) }, 600_00},
+		"the same, with interest": {card, false, func(m debtMonth) {
+			m.entry("debt", "debt", "Interest", -120_00, false)
+			m.pay("chk", "debt", 1_000_00)
+		}, 600_00},
 		"three of these bills at once, with what the card asks for itself": {card, false, func(m debtMonth) {
 			if m.month == time.March {
 				m.pay("chk", "debt", 600_00+3*400_00)

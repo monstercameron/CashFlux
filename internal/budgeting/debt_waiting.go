@@ -70,7 +70,7 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 			continue
 		}
 		posted := WithWorth(known.Earlier(from, until, nil), code, rates)
-		charged, err := one.interestOf(debt, posted, known.Categories, from, until, code, rates)
+		charged, err := one.interestForBills(debt, recurrings, posted, known, from, until, code, rates)
 		if err == nil {
 			left, err = money.Add(left, charged)
 		}
@@ -102,7 +102,7 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 	return left, nil
 }
 
-// beyondBills adds up what the transfers to a debt paid beyond its bills. No bill is open then, so it pays the interest first
+// beyondBills adds up what the transfers to a debt paid beyond its bills and what it asks for itself. No bill is open then, so it pays the interest first
 // that was more than them.
 func beyondBills(budget domain.Budget, debtID string, posted []domain.Transaction, known Known, code string, rates currency.Rates) (int64, error) {
 	given, err := known.told()
@@ -115,7 +115,7 @@ func beyondBills(budget domain.Budget, debtID string, posted []domain.Transactio
 		if !told || paid.Later || t.TransferAccountID != debtID || !t.CountsInReports() || !ownsTransactionScope(budget, t) {
 			continue
 		}
-		rest := paid.Came
+		rest := paid.Came - paid.Itself
 		for _, part := range paid.Bills {
 			rest -= part // together no more than what came
 		}
