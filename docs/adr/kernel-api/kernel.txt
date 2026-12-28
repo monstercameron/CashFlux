@@ -17,6 +17,7 @@ const NoValues
 const ProblemDay
 const ProblemLong
 const ProblemUndo
+const ProblemUnseen
 const SettingsTable
 const TooOld
 const TransferGroups

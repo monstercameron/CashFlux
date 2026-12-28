@@ -145,6 +145,9 @@ func Put[T any](tx *Tx, c Collection[T], value T) error {
 	if err := checkDays(tx, c, value); err != nil {
 		return err
 	}
+	if err := checkNames(tx, c, value); err != nil {
+		return err
+	}
 	if err := checkTexts(tx, c, value); err != nil {
 		return err
 	}
