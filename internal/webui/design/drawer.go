@@ -93,6 +93,21 @@ type drawerHold struct {
 	holder *h.ElRef
 }
 
+// lastControl is the control of a form that the focus went to last.
+type lastControl struct{ el atomic.Pointer[h.ElRef] }
+
+func (c *lastControl) follow() h.Item {
+	return h.Delegate("focusin", "input, select, textarea, button, a", func(e h.Event) { c.el.Store(e.MatchedEl()) })
+}
+
+// get returns nothing when nobody was in the form yet, or when what they were in is gone.
+func (c *lastControl) get() *h.ElRef {
+	if el := c.el.Load(); el != nil && el.IsConnected() {
+		return el
+	}
+	return nil
+}
+
 func (h *drawerHold) busy() bool {
 	if h == nil {
 		return false
@@ -244,11 +259,19 @@ func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal
 	if isRecord {
 		return content
 	}
+	caret := &lastControl{}
 	forward := func() {
 		if !holder.IsConnected() {
 			return
 		}
-		hold.waitHolder.Store(false)
+		opening := hold.waitHolder.Swap(false)
+		if control := caret.get(); control != nil {
+			// A tap on an empty spot of the form comes here too, and moves nobody to another field.
+			if opening {
+				control.Focus()
+			}
+			return
+		}
 		if holder.Find("[data-record]") != nil {
 			rt.keys.disarm()
 			focusDrawerClose(holder)
@@ -271,6 +294,7 @@ func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal
 		h.TabIndex(-1),
 		h.Data("drawer-hold", ""),
 		h.OnFocus(func(h.Event) { forward() }),
+		caret.follow(),
 		content,
 	)
 }
@@ -376,8 +400,8 @@ func startInFirstField(ctx context.Context) h.Item {
 func StartInForm(ctx context.Context) h.Item { return startInForm(ctx) }
 
 func startInForm(ctx context.Context) h.Item {
-	var at atomic.Pointer[h.ElRef] // the control in the body that the focus went to
-	return h.Items(h.Delegate("focusin", "input, select, textarea, button, a", func(e h.Event) { at.Store(e.MatchedEl()) }), h.OnMount(func(_ context.Context, body *h.ElRef) {
+	caret := &lastControl{} // of this form only: the button that brought it may still be beside it
+	return h.Items(caret.follow(), h.OnMount(func(_ context.Context, body *h.ElRef) {
 		rt, hasRT := rx.Use(ctx, runtimeKey)
 		var keys *keyHold
 		if hasRT {
@@ -392,7 +416,7 @@ func startInForm(ctx context.Context) h.Item {
 			}
 			// Somebody may be in another field before a slow computer gets here. What they type next
 			// belongs there.
-			if control := at.Load(); control != nil && control.IsConnected() {
+			if caret.get() != nil {
 				return
 			}
 			focusMu.Lock()
