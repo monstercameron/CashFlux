@@ -105,9 +105,9 @@ func (b *books) about(f integrity.Finding) []kernel.RecordRef {
 		if _, ok := b.row(id); ok {
 			out = append(out, kernel.RefOf(kernel.Transactions, id))
 		}
-		out = add(out, kernel.Accounts, b.Accounts, id, func(a domain.Account) string { return a.ID })
-		out = add(out, kernel.Budgets, b.Budgets, id, func(budget domain.Budget) string { return budget.ID })
-		out = add(out, kernel.Goals, b.Goals, id, func(g domain.Goal) string { return g.ID })
+		out = add(out, kernel.Accounts.Table(), b.Accounts, id, func(a domain.Account) string { return a.ID })
+		out = add(out, kernel.Budgets.Table(), b.Budgets, id, func(budget domain.Budget) string { return budget.ID })
+		out = add(out, kernel.Goals.Table(), b.Goals, id, func(g domain.Goal) string { return g.ID })
 	}
 	switch f.Check {
 	case integrity.CheckCategoryDirection, integrity.CheckMoneyBackCategory:
@@ -125,9 +125,9 @@ func (b *books) about(f integrity.Finding) []kernel.RecordRef {
 	return out
 }
 
-func add[T any](refs []kernel.RecordRef, c kernel.Collection[T], all []T, id string, idOf func(T) string) []kernel.RecordRef {
+func add[T any](refs []kernel.RecordRef, table string, all []T, id string, idOf func(T) string) []kernel.RecordRef {
 	if slices.ContainsFunc(all, func(one T) bool { return idOf(one) == id }) {
-		return append(refs, kernel.RefOf(c, id))
+		return append(refs, kernel.RecordRef{Table: table, ID: id})
 	}
 	return refs
 }
