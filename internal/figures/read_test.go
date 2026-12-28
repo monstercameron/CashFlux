@@ -93,7 +93,7 @@ func TestRead(t *testing.T) {
 		"budget_food_percent": "2417/100", "remaining_discretionary": "22749/100", "days_left": "10", "daily_allowance": "42",
 		"goal_trip_percent": "100/3", "goal_trip_done": "0",
 		"debt_visa_apr": "1999/100", "debt_visa_carry": "1999/400", "interest_drag_monthly": "1999/400",
-		"debt_visa_utilization": "100/3", "credit_utilization": "100/3",
+		"debt_visa_utilization": "100/3", "credit_utilization": "33",
 		"account_euro_balance": "225/2", "pool_safe_value": "400249/100", "event_summer_spend": "25/2",
 		"alloc_reserved_pct": "100/3", "alloc_allocatable": "200", "runway_days": "60", "cf_txn_tip": "0",
 		"recurring_rent_monthly": "-900",

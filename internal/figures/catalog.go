@@ -212,7 +212,7 @@ func describe(d engineenv.Data) []About {
 func builtIn(d engineenv.Data) []Definition {
 	var out []Definition
 	for _, m := range engineenv.DefaultMolecules() {
-		if m.Name != healthScore && m.Name != creditProxy {
+		if m.Name != healthScore && m.Name != creditProxy && m.Name != creditUse {
 			out = append(out, Definition{Name: m.Name, Formula: m.Formula})
 		}
 	}
@@ -255,5 +255,6 @@ func builtIn(d engineenv.Data) []Definition {
 const (
 	healthScore   = "health_score"
 	creditProxy   = "credit_proxy"
+	creditUse     = "credit_utilization"
 	interestTotal = "interest_drag_monthly"
 )

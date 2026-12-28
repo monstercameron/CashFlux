@@ -149,10 +149,9 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	if c.State == NoRate {
 		return c, nil
 	}
-	if c.Limit, err = debts.Rates.Convert(account.CreditLimit, account.Currency); err != nil {
+	if c.Limit, err = carduse.LimitIn(debts.Rates, account.CreditLimit, account.Currency); err != nil {
 		return card{}, err
 	}
-	c.Limit.Amount = max(1, c.Limit.Amount) // converted, a small limit may round to nothing
 	c.Excess.Amount, c.Pay.Amount = carduse.Excess(owed, c.Limit.Amount), carduse.Pay(owed, c.Limit.Amount)
 	if c.Percent, _, err = carduse.Percent(owed, c.Limit.Amount); err != nil {
 		return card{}, err
@@ -324,86 +323,51 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 		out.Case = Nothing
 		return out, nil
 	}
+	used := carduse.Total{Rates: debts.Rates}
+	for _, c := range cards {
+		if !c.counted {
+			continue
+		}
+		if _, err := used.Add(c.Owed, c.account.CreditLimit); err != nil {
+			return Answer{}, err
+		}
+	}
 	var err error
-	if out.Percent, err = exactPercent(debts.Rates, cards); err != nil {
+	if out.Percent, _, err = used.Percent(); err != nil {
 		return Answer{}, err
 	}
 	if out.Above == 0 {
-		// Above is about whole minor units of each card, so the exact share may be a hair more than the target.
-		out.Case, out.Percent = Low, min(out.Percent, carduse.Target)
+		out.Case = Low
 		return out, nil
 	}
 	out.Case = High
 	out.Pay.Amount.Amount, err = sum(cards, func(c card) int64 { return c.pay })
 	if err == nil && out.Pay.Amount.Amount == 0 {
-		out.Pay.Amount.Amount, err = exactPay(debts.Rates, cards)
+		out.Pay.Amount, err = exactPay(debts.Rates, cards)
 	}
 	return out, err
 }
 
-var (
-	oneRate, _    = money.NewRate(1, 1)
-	targetRate, _ = money.NewRate(carduse.Target, 100)
-)
-
-// exactPay computes the exact base-currency paydown across counted cards above target, rounded up
-// to the next base minor unit, when per-card rounded paydowns sum to zero.
-func exactPay(rates currency.Rates, cards []card) (int64, error) {
+// exactPay is what brings every card that is above its target back to it, in the household's currency and
+// rounded up: in a weak currency that of each card may round to nothing.
+func exactPay(rates currency.Rates, cards []card) (money.Money, error) {
 	var total money.Rate
 	for _, c := range cards {
 		if !c.counted || !c.Pay.IsPositive() {
 			continue
 		}
-		pay, err := inBase(rates, c.Pay)
+		unit, err := rates.Worth(c.Pay.Currency, rates.Base)
 		if err != nil {
-			return 0, err
+			return money.Money{}, err
 		}
-		total = total.Add(pay)
-	}
-	return total.Of(rates.TwoDecimals.Whole(rates.Base), money.RoundCeiling)
-}
-
-// inBase is an amount in the household's currency, in whole units and without rounding.
-func inBase(rates currency.Rates, amount money.Money) (money.Rate, error) {
-	rate := oneRate
-	if amount.Currency != rates.Base {
-		rate = rates.Rates[amount.Currency]
-	}
-	units, err := money.NewRate(amount.Amount, rates.TwoDecimals.Whole(amount.Currency))
-	return rate.Mul(units), err
-}
-
-// exactPercent is the share of all limits together that is used, by the rules of carduse.Percent. It
-// adds up exact amounts: in a weak currency those of a card may round to nothing in the household's.
-func exactPercent(rates currency.Rates, cards []card) (int, error) {
-	var totalOwed, totalLimit money.Rate
-	for _, c := range cards {
-		if !c.counted {
-			continue
-		}
-		owed, err := inBase(rates, c.Owed)
+		pay, err := money.NewRate(c.Pay.Amount, 1)
 		if err != nil {
-			return 0, err
+			return money.Money{}, err
 		}
-		limit, err := inBase(rates, c.Limit)
-		if err != nil {
-			return 0, err
-		}
-		totalOwed, totalLimit = totalOwed.Add(owed), totalLimit.Add(limit)
+		total = total.Add(unit.Mul(pay))
 	}
-	ratio, err := totalOwed.Div(totalLimit)
-	if err != nil {
-		return 0, err
-	}
-	pct, err := ratio.Of(100, money.RoundHalfAwayFromZero)
-	if err != nil {
-		return 0, err
-	}
-	switch {
-	case pct == 0 && totalOwed.Sign() > 0, pct == carduse.Target && ratio.Cmp(targetRate) > 0, pct == 100 && ratio.Cmp(oneRate) > 0:
-		pct++
-	}
-	return int(pct), nil
+	pay, err := total.Of(1, money.RoundCeiling)
+	return money.New(pay, rates.Base), err
 }
 
 // overLimit are the cards above their limit, the furthest above first and those without an exchange

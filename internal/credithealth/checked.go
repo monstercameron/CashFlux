@@ -50,8 +50,8 @@ type CheckedResult struct {
 	ProxyKnown                       bool
 }
 
-func checkedUtilization(owed, limit int64) (int64, error) {
-	pct, ok, err := carduse.Percent(owed, limit)
+// checkedUtilization turns what carduse says into a percentage that is -1 without a limit.
+func checkedUtilization(pct int, ok bool, err error) (int64, error) {
 	if err != nil {
 		return -1, err
 	}
@@ -108,16 +108,12 @@ func checkedCard(a domain.Account, balances map[string]int64, rates currency.Rat
 		c.Err = fmt.Errorf("credit health: account and limit currencies are required")
 		return c
 	}
-	limit, err := rates.Convert(a.CreditLimit, a.Currency)
+	limit, err := carduse.LimitIn(rates, a.CreditLimit, a.Currency)
 	if err != nil {
 		c.Err = err
 		return c
 	}
-	if limit.Amount <= 0 {
-		c.Err = fmt.Errorf("credit health: converted limit is not positive")
-		return c
-	}
-	c.UtilPct, c.UtilErr = checkedUtilization(owed, limit.Amount)
+	c.UtilPct, c.UtilErr = checkedUtilization(carduse.Percent(owed, limit.Amount))
 	if c.UtilErr != nil {
 		c.UtilPct = -1
 	}
@@ -192,14 +188,12 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 		err := fmt.Errorf("%w: base %q", ErrUnsupportedCurrency, rates.Base)
 		r.UtilErr, r.PayTo30Err, r.PayTo10Err = err, err, err
 	}
+	used := carduse.Total{Rates: rates}
 	for _, a := range accounts {
-		r.add(a, checkedCard(a, in.Balances, rates), rates)
-	}
-	if r.UtilErr == nil && len(accounts) > r.CardsMissingLimit && r.Limit.Amount <= 0 {
-		r.UtilErr = fmt.Errorf("credit health: aggregate limit rounds to zero in base currency")
+		r.add(a, checkedCard(a, in.Balances, rates), &used)
 	}
 	if r.UtilErr == nil {
-		r.UtilPct, r.UtilErr = checkedUtilization(r.Balance.Amount, r.Limit.Amount)
+		r.UtilPct, r.UtilErr = checkedUtilization(used.Percent())
 	}
 	if r.UtilErr == nil {
 		if r.UtilPct >= 80 {
@@ -224,7 +218,8 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 }
 
 // add counts one card. What cannot be added up is an error of that figure alone.
-func (r *CheckedResult) add(a domain.Account, card CardSnapshot, rates currency.Rates) {
+func (r *CheckedResult) add(a domain.Account, card CardSnapshot, used *carduse.Total) {
+	rates := used.Rates
 	if card.Err != nil {
 		card.Err = fmt.Errorf("credit health: card %q: %w", a.ID, card.Err)
 	}
@@ -252,6 +247,9 @@ func (r *CheckedResult) add(a domain.Account, card CardSnapshot, rates currency.
 	}
 	if err == nil {
 		r.Limit, err = r.Limit.Add(limit)
+	}
+	if err == nil {
+		_, err = used.Add(money.New(owed, a.Currency), card.Limit)
 	}
 	if err != nil {
 		r.UtilErr = errors.Join(r.UtilErr, fmt.Errorf("credit health: card %q aggregate: %w", a.ID, err))

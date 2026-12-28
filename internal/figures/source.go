@@ -189,7 +189,7 @@ func groupOf(a About) int {
 		return inHealth
 	case a.ofBudgets():
 		return inBudgets
-	case a.Name == creditProxy:
+	case a.Name == creditProxy, a.Name == creditUse:
 		return int(engineenv.Credit)
 	}
 	return int(engineenv.PartOf(a.Name))
@@ -210,6 +210,9 @@ func (s *Source) reads(group int, w Window, at func() *versions) reading {
 	out := at().measure(func(v *version) map[string]float64 { return v.atoms(engineenv.Part(group)) })
 	if engineenv.Part(group) == engineenv.Rest {
 		s.unknownGoals(w.Today, out)
+	}
+	if engineenv.Part(group) == engineenv.Credit {
+		out.cardsUsed(at().plain.reading.CardsUsed(s.records.Data.Rates))
 	}
 	s.withoutHabit(w.Today, out)
 	return out

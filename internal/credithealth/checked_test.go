@@ -46,7 +46,7 @@ func TestCreditCheckedMixedCurrencyAggregateAndForeignLimit(t *testing.T) {
 		t.Fatalf("foreign limit mislabeled: %+v", got)
 	}
 }
-func TestCreditCheckedDifferentMinorUnitsAndRoundedZeroLimit(t *testing.T) {
+func TestCreditCheckedDifferentMinorUnitsAndSmallLimit(t *testing.T) {
 	jpy := checkedCreditCard("yen", "JPY", 1000)
 	in := credithealth.Inputs{Accounts: []domain.Account{jpy}, Balances: map[string]int64{"yen": -800}, Now: baseNow}
 	got := credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})})
@@ -57,8 +57,13 @@ func TestCreditCheckedDifferentMinorUnitsAndRoundedZeroLimit(t *testing.T) {
 	jpy.CreditLimit = money.New(1, "JPY")
 	in.Accounts = []domain.Account{jpy}
 	got = credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.00001})})
-	if got.UtilErr == nil || got.ProxyKnown || got.PayTo30Err != nil || got.PayTo30.Amount != 0 {
-		t.Fatalf("rounded-away limit became known utilization: %+v", got)
+	if got.UtilErr != nil || got.UtilPct != 0 || !got.ProxyKnown || got.PayTo30Err != nil || got.PayTo30.Amount != 0 {
+		t.Fatalf("a limit that is worth less than a cent is still one: %+v", got)
+	}
+	in.Balances["yen"] = -1
+	got = credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.00001})})
+	if got.UtilErr != nil || got.UtilPct != 100 || got.UtilScore != 0 {
+		t.Fatalf("all of a small limit is used: %+v", got)
 	}
 }
 func TestCreditCheckedMissingFXPreservesIndependentFactsAndZeroTargets(t *testing.T) {

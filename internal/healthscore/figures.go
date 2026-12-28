@@ -295,6 +295,7 @@ func (g *gauge) measureEveryday(view budgeting.ViewInput, missing map[string]boo
 func (g *gauge) measureCards(held []holding) {
 	out, missing := &g.Cards, map[string]bool{}
 	cards := 0
+	g.Used = carduse.Total{Rates: g.rates}
 	for _, h := range held {
 		if h.account.Type != domain.TypeCreditCard {
 			continue
@@ -325,21 +326,26 @@ func (g *gauge) measureCards(held []holding) {
 				g.Owed, err = g.Owed.Add(line.Amount)
 			}
 			out.fail(err)
+			owed, err := money.Neg(min(0, h.stated.Amount))
+			if out.fail(err); err == nil {
+				_, err = g.Used.Add(money.New(owed, h.account.Currency), h.account.CreditLimit)
+				out.fail(err)
+			}
 		}
 		g.Lines = append(g.Lines, line)
 	}
 	largestFirst(g.Lines)
 	out.Missing = join(missing)
+	value, limited, err := g.Used.Percent()
+	out.fail(err)
 	switch {
 	case out.Err != nil:
 	case cards == 0:
 		out.Why = NoCards
-	case g.Limits.IsPositive():
-		value, _, err := carduse.Percent(g.Owed.Amount, g.Limits.Amount)
-		out.Value = value
-		out.fail(err)
-		out.Met = out.Err == nil && value <= goodCards
-		out.short(g.Owed.Currency, carduse.Pay(g.Owed.Amount, g.Limits.Amount), nil)
+	case limited:
+		out.Value, out.Met = value, value <= goodCards
+		short, err := g.Used.Stay(goodCards)
+		out.short(short.Currency, short.Amount, err)
 	case len(missing) > 0:
 		out.Why = NoRate
 	default:

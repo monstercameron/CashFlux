@@ -60,6 +60,20 @@ func health(d engineenv.Data) reading {
 	return reading{values: out, missing: missing}
 }
 
+// cardsUsed adds how much of the limits of the cards is used. It is a figure of its own, not a formula over the
+// two sums, for those are rounded. Without a card with a limit nothing is used, unless a rate is missing.
+func (r *reading) cardsUsed(used engineenv.CardUse, err error) {
+	if err != nil {
+		return
+	}
+	if used.Limited || len(used.Missing) == 0 {
+		r.values[creditUse] = float64(used.Percent)
+	}
+	if len(used.Missing) > 0 {
+		r.missing[creditUse] = used.Missing // Without a rate there is a map.
+	}
+}
+
 // typical returns the figures of an average month. Without a finished month there is none.
 func typical(d engineenv.Data) map[string]float64 {
 	out, month := engineenv.TypicalAtoms(d)

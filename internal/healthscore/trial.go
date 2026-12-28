@@ -59,8 +59,11 @@ var roads = []road{
 			return toStay(m.Payment.Amount, int64(v), m.Typical.Income.Amount)
 		}},
 	{key: "utilization", of: func(m *Measures) *Measure { return &m.Cards }, worst: 80, good: goodCards, full: 10, steps: []int{5, 10},
-		set:   func(in *Inputs, v int) { in.AggUtilizationPct = v },
-		needs: func(m Measures, v int) (int64, error) { return toStay(m.Owed.Amount, int64(v), m.Limits.Amount) }},
+		set: func(in *Inputs, v int) { in.AggUtilizationPct = v },
+		needs: func(m Measures, v int) (int64, error) {
+			pay, err := m.Used.Stay(v)
+			return pay.Amount, err
+		}},
 	// Whole percents only, so that the amounts are the proved ones.
 	{key: "nw-trend", of: func(m *Measures) *Measure { return &m.Worth }, worst: -100, good: goodWorth, full: 100, steps: []int{10, 20},
 		set:   func(in *Inputs, v int) { in.NWTrendPct = float64(v) / 10 },

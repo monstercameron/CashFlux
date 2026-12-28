@@ -26,6 +26,13 @@ func recorded(d engineenv.Data) map[string]float64 {
 	return out
 }
 
+// recorded has the figures of recorded, and the used part of the limits, which needs the rates of the household.
+func (s *Source) recorded(w Window) reading {
+	out, d := s.measure(w, recorded), s.given(w)
+	out.cardsUsed(engineenv.NewReading(d).CardsUsed(d.Rates))
+	return out
+}
+
 // later leaves figures to be read when somebody asks for the value of one of them.
 func (s *Set) later(figures []About, read func()) {
 	for _, a := range figures {
@@ -73,7 +80,7 @@ func allAtOnce(t *testing.T, s *Source, w Window) *Household {
 	out.later(ofBudgets, func() { out.take(ofBudgets, s.measure(w, budgeted)) })
 	if s.whole != nil && s.defined[interestTotal] && !s.records.defines(interestTotal) {
 		out.later(append(others, s.builtIn[interestTotal]), func() {
-			out.take(others, s.measure(w, recorded))
+			out.take(others, s.recorded(w))
 			own := &Set{values: out.values, missing: out.missing, definitions: out.definitions, formulas: out.formulas, unread: out.unread}
 			if interest, err := own.Value(interestTotal); err == nil {
 				out.values[interestTotal] = interest
@@ -81,7 +88,7 @@ func allAtOnce(t *testing.T, s *Source, w Window) *Household {
 		})
 		return out
 	}
-	out.later(others, func() { out.take(others, s.measure(w, recorded)) })
+	out.later(others, func() { out.take(others, s.recorded(w)) })
 	return out
 }
 

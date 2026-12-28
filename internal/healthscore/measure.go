@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -145,7 +146,9 @@ type Measures struct {
 	Month         time.Time
 	// Owed is what is owed on the cards with a limit, and Limits what those come to.
 	Owed, Limits money.Money
-	Lines        []Amount
+	// Used are the same exactly, for the part of the limits that is used.
+	Used  carduse.Total
+	Lines []Amount
 	// Net is what the household is worth, and Before what it was at the start of Since.
 	Before, Net money.Money
 	Since       time.Time

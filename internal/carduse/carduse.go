@@ -22,11 +22,16 @@ func Percent(owed, limit int64) (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	switch {
-	case percent == 0 && owed > 0, percent == Target && Pay(owed, limit) > 0, percent == 100 && owed > limit:
+	return honest(percent, owed > 0, Pay(owed, limit) > 0, owed > limit), true, nil
+}
+
+// honest puts a rounded percentage one up where it would hide that something is owed, or that it is more
+// than Target or than the limit.
+func honest(percent int64, owes, aboveTarget, aboveLimit bool) int {
+	if percent == 0 && owes || percent == Target && aboveTarget || percent == 100 && aboveLimit {
 		percent++
 	}
-	return int(percent), true, nil
+	return int(percent)
 }
 
 // Pay returns the smallest payment after which at most Target percent of the limit are used, or zero

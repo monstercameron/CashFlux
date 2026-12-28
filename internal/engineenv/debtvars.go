@@ -5,8 +5,11 @@ package engineenv
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"math"
+	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -150,4 +153,47 @@ func owedOn(a domain.Account, balance money.Money) (money.Money, error) {
 	}
 	balance.Amount = max(balance.Amount, 0)
 	return balance, nil
+}
+
+// CardUse is how much of the limits of all credit cards is used, in percent.
+type CardUse struct {
+	Percent int
+	// Limited says that a card has a limit. Without one nothing is used.
+	Limited bool
+	// Missing are the currencies, sorted, that are left out because they have no exchange rate.
+	Missing []string
+}
+
+// CardsUsed works out how much of the limits of the credit cards is used, as Credit and Health do. The rates are
+// those the household has, for the ones of a reading may stand in for a missing one.
+func (r *Reading) CardsUsed(rates currency.Rates) (CardUse, error) {
+	balances, _ := r.balances()
+	var out CardUse
+	used := carduse.Total{Rates: rates}
+	for _, a := range r.data.Accounts {
+		if a.Archived || a.Type != domain.TypeCreditCard {
+			continue
+		}
+		balance, ok := balances[a.ID]
+		if !ok {
+			return CardUse{}, fmt.Errorf("engineenv: the balance of card %q is not known", a.ID)
+		}
+		owed, err := owedOn(a, balance)
+		if err != nil {
+			return CardUse{}, err
+		}
+		for _, amount := range []money.Money{owed, a.CreditLimit} {
+			if !amount.IsZero() && !rates.Has(amount.Currency) {
+				out.Missing = append(out.Missing, amount.Currency)
+			}
+		}
+		if _, err := used.Add(owed, a.CreditLimit); err != nil {
+			return CardUse{}, err
+		}
+	}
+	slices.Sort(out.Missing)
+	out.Missing = slices.Compact(out.Missing)
+	var err error
+	out.Percent, out.Limited, err = used.Percent()
+	return out, err
 }
