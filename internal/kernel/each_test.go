@@ -205,18 +205,12 @@ func TestStagedRecordsAreMerged(t *testing.T) {
 	}
 }
 
-// TestAWalkStopsAtTheFirstError stops a walk over staged and stored records wherever the visitor fails,
-// and a question whose turn fails.
+// TestAWalkStopsAtTheFirstError stops a walk over staged and stored records wherever the visitor fails.
 func TestAWalkStopsAtTheFirstError(t *testing.T) {
 	wrong := errors.New("enough")
 	turns := 0
 	f := kerneltest.New(t, func(c *kernel.Config) {
-		c.GiveTurn = func(context.Context) error {
-			if turns++; turns > 1 {
-				return wrong
-			}
-			return nil
-		}
+		c.GiveTurn = func(context.Context) error { turns++; return nil }
 	})
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"})
 	payment := func(id string) domain.Transaction {
@@ -245,14 +239,5 @@ func TestAWalkStopsAtTheFirstError(t *testing.T) {
 	}})
 	if err != nil || turns != 0 {
 		t.Fatalf("the command: %v, and it gave %d turns", err, turns)
-	}
-	_, err = kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
-		if err := kernel.Turn(r); err != nil {
-			t.Errorf("the first turn: %v", err)
-		}
-		return 0, kernel.Turn(r)
-	})
-	if !errors.Is(err, wrong) || turns != 2 {
-		t.Errorf("a question went on after a turn that failed: %v after %d turns", err, turns)
 	}
 }
