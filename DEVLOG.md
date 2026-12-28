@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, garbage in
+
+The first round of this dimension. All commands and queries of the kernel got garbage from a harness, all tables of a
+backup were changed one by one, and the browser got garbage in files, addresses, fields and storage. Most faults had one
+cause: a check that only the form made. Days, lengths and names are checked in `kernel.Put` now, only when they are new,
+so that an old record never blocks another change. The years 1900 to 2200 stand in one place, `dateutil`. A file is
+checked by `Dataset.Sound` before it replaces anything. JSON is measured before it is read, because the stack of the
+browser is smaller than Go's limit of 10,000 levels. New fuzz tests: brackets, typed days, receipts, orders, index
+tables, text encodings, exchange rates and answers of the service.
+
 ## 2026-12-28: round 8, calls to released functions
 
 "call to released function" came from callbacks that were released while the browser still held them: the timeout of
