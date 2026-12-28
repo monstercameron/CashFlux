@@ -466,7 +466,8 @@ func TestTheBellListsTheNewestAlertsFirst(t *testing.T) {
 func TestPost(t *testing.T) {
 	f, n := checked(t)
 	note := notifications.Note{ID: "smart-digest:2026-03", Severity: notifications.Info, Title: copytext.Plain("3 things to look at"), Body: copytext.Plain("Food is up.")}
-	for _, bad := range []notifications.Note{{Title: note.Title}, {ID: "a@b", Title: note.Title}, {ID: "a"}} {
+	for _, bad := range []notifications.Note{{Severity: notifications.Info, Title: note.Title}, {ID: "a@b", Severity: notifications.Info, Title: note.Title},
+		{ID: "a", Severity: notifications.Info}, {ID: "a", Title: note.Title}, {ID: "a", Severity: "terrible", Title: note.Title}} {
 		if _, err := n.Post(t.Context(), bad); !errors.Is(err, kernel.ErrInvalid) {
 			t.Errorf("%+v: got %v", bad, err)
 		}

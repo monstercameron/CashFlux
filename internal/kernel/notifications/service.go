@@ -198,6 +198,9 @@ func asInt64(v any) (int64, bool) {
 
 func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {
 	return s.do(ctx, "notifications.post", func(tx *kernel.Tx) error {
+		if !slices.Contains([]Severity{Info, Warning, Critical}, note.Severity) {
+			return kernel.ErrInvalid
+		}
 		var problems kernel.Problems
 		if note.ID == "" || strings.Contains(note.ID, "@") || note.Title.Empty() {
 			problems.Add("id", ProblemNote)
