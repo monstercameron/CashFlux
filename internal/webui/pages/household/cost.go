@@ -174,6 +174,7 @@ func (p *page) result(ctx context.Context, m costModel) h.Node {
 		}
 		return out, err
 	}, rx.WithKeepPrevious[[]household.Part]())
+	design.Loading(ctx, found.IsLoading)
 	ask := rx.Debounce(ctx, restBeforeParts, found.Refetch)
 	rx.WatchSync(ctx, func(t *rx.Track) { m.Value(t); ask() })
 	now := func(t *rx.Track) []household.Part { all, _ := found.Data(t); return all }

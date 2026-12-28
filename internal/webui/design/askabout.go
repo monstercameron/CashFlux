@@ -65,6 +65,7 @@ func askAboutWith[R any](ctx context.Context, initial R, hasInitial bool, change
 		}
 		return about{now, answer, true}, nil
 	}, rx.WithKeepPrevious[about]())
+	Loading(ctx, answers.IsLoading)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if newest, ok := answers.Data(t); ok && newest.asked && newest.change == change.Load() {
 			f.said.Set(newest.answer)

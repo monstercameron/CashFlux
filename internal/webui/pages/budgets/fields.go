@@ -74,6 +74,7 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 			res := rx.NewResourceSource(ctx, nowKey, func(ctx context.Context, _ key) (*money.Money, error) {
 				return f.usualAmount(ctx, m.Peek())
 			}, rx.WithKeepPrevious[*money.Money]())
+			design.Loading(ctx, res.IsLoading)
 			hasUsual := func(t *rx.Track) bool {
 				u, ok := res.Data(t)
 				return ok && u != nil && u.IsPositive()

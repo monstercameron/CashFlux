@@ -6,6 +6,7 @@ package webui
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -260,7 +261,7 @@ func (s *livedScreen) seen() string {
 	lang, _ := s.env.Storage().RawGet(storage.AreaLocal, "cashflux.lang")
 	page := partNames.ReplaceAllStringFunc(s.HTML(), func(id string) string { return partNumbers.ReplaceAllString(id, "-0") })
 	page = strings.ReplaceAll(countedUp.ReplaceAllString(page, "$1"), " selected>", ">")
-	page = tabStop.ReplaceAllString(page, "")
+	page = noMessages.ReplaceAllString(tabStop.ReplaceAllString(page, ""), "")
 	for _, list := range s.QueryAll("select") {
 		page += "\n" + list.Value() // what is chosen is no part of the source
 	}
@@ -273,6 +274,10 @@ var (
 	partNumbers = regexp.MustCompile(`-\d+`)
 	// Where Tab stops in a row of buttons is the last one that was pressed or drawn.
 	tabStop = regexp.MustCompile(` tabindex="[^"]*"`)
+	// The place for messages stands at the end of the document, before the drawer of a page or after it: whichever
+	// was drawn first. That depends on how soon the page has its data. Nobody notices, because the design says what
+	// lies above what (--fw-z-toast and --fw-z-overlay).
+	noMessages = regexp.MustCompile(`<div[^>]* id="kit-toaster-\d+"[^>]*></div>`)
 	// An amount that counted up when its page came has two elements more around it.
 	countedUp = regexp.MustCompile(`<span class="[^"]*"><span class="[^"]*" data-covered="false">([^<]*)</span></span>`)
 )
@@ -379,7 +384,25 @@ func differ(t *testing.T, when, want, got string) {
 		}
 		return strings.Join(out, "\n    ")
 	}
-	t.Errorf("%s, it does not follow:\n  missing\n    %s\n  too much\n    %s", when, short(a, b), short(b, a))
+	missing, more := short(a, b), short(b, a)
+	if missing == "" && more == "" {
+		missing, more = firstPlace(a, b), firstPlace(b, a)
+	}
+	t.Errorf("%s, it does not follow:\n  missing\n    %s\n  too much\n    %s", when, missing, more)
+}
+
+// firstPlace shows lines where it first differs from other, for two pages that have the same lines in another
+// order or another number of times.
+func firstPlace(lines, other []string) string {
+	at := 0
+	for at < min(len(lines), len(other)) && lines[at] == other[at] {
+		at++
+	}
+	out := []string{fmt.Sprintf("the same lines in another order or number, %d of them, from line %d:", len(lines), at+1)}
+	for _, line := range lines[max(0, at-3):min(len(lines), at+5)] {
+		out = append(out, line[:min(len(line), 300)])
+	}
+	return strings.Join(out, "\n    ")
 }
 
 // without are the commands that this test leaves out, with the reason.

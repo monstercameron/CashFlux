@@ -92,6 +92,7 @@ func (q *quickAdd) reading(ctx context.Context) h.Node {
 		rest := rx.Debounce(ctx, restBeforeReading, func() { rested.Set(q.text(rx.Untracked())) })
 		rx.WatchSync(ctx, func(t *rx.Track) { q.text(t); rest() })
 		read := rx.NewResourceSource(ctx, rested.Get, q.Reads, rx.WithKeepPrevious[string]())
+		Loading(ctx, read.IsLoading)
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			// A line that cannot be read is still a line that can be added.
 			if text, ok := read.Data(t); ok {

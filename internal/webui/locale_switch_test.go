@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,7 +146,9 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		ui := app.New(mux,
 			app.WithI18n(i18n.Config{DefaultLocale: locale, Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 			app.WithSetup(func(ctx context.Context) context.Context {
-				return design.Provide(shell.WithMotion(ctx), rt)
+				ctx = design.Provide(shell.WithMotion(ctx), rt)
+				rests.Store(rt, newRest(ctx))
+				return ctx
 			}),
 		)
 		env := testkit.New(t, testkit.WithApp(ui))
@@ -242,29 +245,13 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	})
 }
 
+// rests are those of the windows of these tests, by their *design.Runtime.
+var rests sync.Map
+
 func settle(t *testing.T, dom *testkit.TestDOM, rt *design.Runtime) {
 	t.Helper()
-	// Wait on definite completion signs: zero in-flight Read/ReadBy queries (including refetches
-	// triggered by commits and deferred stage reads), zero aria-busy elements, zero pending row
-	// spacers, and no DOM change across a full reactive flush.
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		dom.Flush()
-		if rt.ReadsPending() || len(dom.QueryAll(`[aria-busy="true"]`)) > 0 || len(dom.QueryAll(`[data-row-room]`)) > 0 {
-			runtime.Gosched()
-			time.Sleep(time.Millisecond)
-			continue
-		}
-		before := dom.Text()
-		dom.Flush()
-		if !rt.ReadsPending() && len(dom.QueryAll(`[aria-busy="true"]`)) == 0 && len(dom.QueryAll(`[data-row-room]`)) == 0 && dom.Text() == before {
-			return
-		}
-		runtime.Gosched()
-	}
-	dom.Flush()
-	t.Fatalf("page did not settle within timeout (readsPending=%v busy=%d rowRooms=%d)",
-		rt.ReadsPending(), len(dom.QueryAll(`[aria-busy="true"]`)), len(dom.QueryAll(`[data-row-room]`)))
+	found, _ := rests.Load(rt)
+	found.(*rest).wait(t, dom)
 }
 
 // TestNoStaticResolvedKitLit refuses kit.Lit(... .Resolve(...)) across internal/webui so live
@@ -387,7 +374,9 @@ func TestLiveLanguageSwitchShellAndOpenDrawers(t *testing.T) {
 		ui := app.New(mux,
 			app.WithI18n(i18n.Config{DefaultLocale: locale, Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 			app.WithSetup(func(ctx context.Context) context.Context {
-				return design.Provide(shell.WithMotion(ctx), rt)
+				ctx = design.Provide(shell.WithMotion(ctx), rt)
+				rests.Store(rt, newRest(ctx))
+				return ctx
 			}),
 		)
 		env := testkit.New(t, testkit.WithApp(ui))

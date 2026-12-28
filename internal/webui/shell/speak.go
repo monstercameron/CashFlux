@@ -71,6 +71,8 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 	commits := rt.Commits
 	savedLang := storage.LocalSignal(ctx, "cashflux.lang", "", storage.WithCodec(storage.StringCodec))
 	var reqSeq atomic.Uint64
+	fetching := rx.New(0)
+	design.Loading(ctx, func(t *rx.Track) bool { return fetching.Get(t) > 0 })
 	// The page that opens the app speaks the language of this copy. It follows also when the language came
 	// before the app did, from a file, from another window or with another household.
 	remember := func(tag string) {
@@ -100,7 +102,9 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 			apply(tag)
 			return
 		}
+		fetching.Update(func(n int) int { return n + 1 })
 		go func() {
+			defer fetching.Update(func(n int) int { return n - 1 })
 			if err := load(ctx, tag); err != nil {
 				if reqSeq.Load() != seq {
 					return

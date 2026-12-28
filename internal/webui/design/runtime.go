@@ -44,8 +44,7 @@ type Runtime struct {
 	bottom *rx.Signal[float64]
 	// drafts has a question for every part of the page that can hold something unsaved.
 	drafts sync.Map
-	// reads tracks active design.Read / design.ReadBy resources so tests can wait for a definite
-	// quiescent state without sleeping.
+	// reads has everything on the page that loads (Loading), so that tests can wait until it is there.
 	reads sync.Map
 	// motions is what the app remembers about its movements.
 	motions *motions

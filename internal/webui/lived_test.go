@@ -333,6 +333,7 @@ type livedScreen struct {
 	user *testkit.UserEvent
 	env  *testkit.Env
 	tb   testing.TB
+	rest *rest
 }
 
 type quietTB struct{ testing.TB }
@@ -354,33 +355,24 @@ func (c *lived) openOn(tb testing.TB, address, tongue string, set func(*testkit.
 	tb.Helper()
 	design.SetLanguage(tongue)
 	english := words.DefaultBundle()
-	ui := New(c.host, c.commits, Options{Translate: func(key string, args ...any) string { return english.T(words.English, key, args...) }})
+	var waits *rest
+	ui := New(c.host, c.commits, Options{
+		Translate: func(key string, args ...any) string { return english.T(words.English, key, args...) },
+		made:      func(ctx context.Context) { waits = newRest(ctx) },
+	})
 	env := testkit.New(quietTB{tb}, testkit.WithApp(ui), testkit.InitialURL(address), testkit.WithLocale(tongue))
 	env.SetReducedMotion(true)
 	set(env)
 	dom := env.MountApp()
-	s := &livedScreen{TestDOM: dom, env: env, user: testkit.NewUser(env), tb: tb}
+	s := &livedScreen{TestDOM: dom, env: env, user: testkit.NewUser(env), tb: tb, rest: waits}
 	s.settle()
 	return s
 }
 
-// settle waits until the page stands still for a while.
+// settle waits until everything that the page loads is there and drawn.
 func (s *livedScreen) settle() {
-	last, same := "", 0
-	for range 1500 {
-		s.env.Flush()
-		now := s.TestDOM.Text()
-		if now == last && len(s.QueryAll(`[aria-busy="true"]`)) == 0 && len(s.QueryAll(`[data-row-room]`)) == 0 {
-			if same++; same > 12 {
-				return
-			}
-		} else {
-			same = 0
-		}
-		last = now
-		runtime.Gosched()
-		time.Sleep(2 * time.Millisecond)
-	}
+	s.tb.Helper()
+	s.rest.wait(s.tb, s.TestDOM)
 }
 
 var (

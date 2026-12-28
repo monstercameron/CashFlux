@@ -72,7 +72,6 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 	commits := rt.refresh.version
 	source := func(t *rx.Track) rawKey { return rawKey{commits.Get(t), by(t)} }
 	r := &rawData{last: rx.New[*rawBox](nil)}
-	rt.reads.Store(r, struct{}{})
 	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
 		if r.another(k.key) {
 			if err := painted(ctx); err != nil {
@@ -94,6 +93,7 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 		}
 		return &rawBox{value: value}, nil
 	})
+	Loading(ctx, r.resource.IsLoading)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if r.closed.Load() {
 			return
@@ -105,23 +105,30 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 	// Drop retained page answers when the owning page is left (fixes /allocate and /recurring leak).
 	rx.OnCleanup(ctx, func() {
 		r.closed.Store(true)
-		rt.reads.Delete(r)
 		r.last.Set(nil)
 		r.resource.Mutate(nil)
 	})
 	return r
 }
 
-// ReadsPending reports whether any active Read or ReadBy on this Runtime is currently loading or
-// refetching in the background.
+// Loading makes ReadsPending know of something that loads without Read or ReadBy, until the part of ctx is gone.
+func Loading(ctx context.Context, now rx.Getter[bool]) {
+	reads := &Use(ctx).reads
+	// An answer is there a moment before the page is drawn with it. What the page last saw changes with the drawing.
+	var seen atomic.Bool
+	rx.WatchSync(ctx, func(t *rx.Track) { seen.Store(now(t)) })
+	reads.Store(&seen, func() bool { return seen.Load() || now(rx.Untracked()) })
+	rx.OnCleanup(ctx, func() { reads.Delete(&seen) })
+}
+
+// ReadsPending reports whether anything on the page is loading, the first time or again, or is there and not drawn
+// yet, or a command still holds back what will be read after it.
 func (r *Runtime) ReadsPending() bool {
-	pending := false
-	r.reads.Range(func(key, _ any) bool {
-		if rd, ok := key.(*rawData); ok && !rd.closed.Load() && rd.resource.IsLoading(rx.Untracked()) {
-			pending = true
-			return false
-		}
-		return true
+	pending := r.refresh.holds.Peek() > 0
+	r.reads.Range(func(_, loading any) bool {
+		now, _ := loading.(func() bool)
+		pending = pending || now()
+		return !pending
 	})
 	return pending
 }

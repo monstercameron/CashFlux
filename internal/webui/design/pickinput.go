@@ -51,6 +51,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		found := rx.NewResource(ctx, func(ctx context.Context) ([]kit.Option, error) {
 			return options(ctx, model.Peek())
 		}, rx.WithKeepPrevious[[]kit.Option]())
+		Loading(ctx, found.IsLoading)
 		again := rx.Debounce(ctx, restBeforeOptions, found.Refetch)
 		var selfDepth int
 		first := true

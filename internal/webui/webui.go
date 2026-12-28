@@ -59,6 +59,8 @@ type Options struct {
 	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
 	// Shared reads and removes files kept on the device by the web share target handler. Nil disables share intake.
 	Shared documents.SharedStore
+	// made is for tests, which wait until what a window loads is there and drawn.
+	made func(ctx context.Context)
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
@@ -123,7 +125,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 		app.WithSetup(func(ctx context.Context) context.Context {
-			return design.Provide(shell.WithMotion(ctx), &design.Runtime{
+			ctx = design.Provide(shell.WithMotion(ctx), &design.Runtime{
 				Kernel:  host.Kernel,
 				Commits: commits.Version(),
 				Alerts:  commits.Alerts(),
@@ -133,6 +135,10 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 				Visit:   o.Visit,
 				Helper:  o.Helper,
 			})
+			if o.made != nil {
+				o.made(ctx)
+			}
+			return ctx
 		}),
 	)
 }
