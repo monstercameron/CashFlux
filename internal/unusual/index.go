@@ -3,12 +3,10 @@
 package unusual
 
 import (
-	"math"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 type dupKey struct {
@@ -121,136 +119,4 @@ func upperCurrency(s string) string {
 		return s
 	}
 	return strings.ToUpper(s)
-}
-
-type cachedThresholds struct {
-	valid        bool
-	firstTime    int64
-	firstTimeOK  bool
-	madFloor     int64
-	madFloorOK   bool
-	spikeFloor   int64
-	spikeFloorOK bool
-	deltaFloor   int64
-	deltaFloorOK bool
-	baseCode     string
-}
-
-func makeBaseThresholds(in Input) cachedThresholds {
-	code := strings.TrimSpace(in.Rates.Base)
-	if code == "" {
-		return cachedThresholds{}
-	}
-	ft, ftOK := currencyThreshold(25000, code, in.Rates)
-	mf, mfOK := currencyThreshold(500, code, in.Rates)
-	sf, sfOK := currencyThreshold(spikeFloor, code, in.Rates)
-	df, dfOK := currencyThreshold(spikeDeltaFloor, code, in.Rates)
-	return cachedThresholds{
-		valid:        true,
-		firstTime:    ft,
-		firstTimeOK:  ftOK,
-		madFloor:     mf,
-		madFloorOK:   mfOK,
-		spikeFloor:   sf,
-		spikeFloorOK: sfOK,
-		deltaFloor:   df,
-		deltaFloorOK: dfOK,
-		baseCode:     strings.ToUpper(code),
-	}
-}
-
-// evaluateCandidateWith returns what is unusual about a charge. unmeasured is true when it may be large, and
-// nobody can say so because the limits have no exchange rate into the currency that charges are compared in.
-func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []charge, in Input, ct cachedThresholds, valsBuf, diffsBuf *[]int64) (findings []Finding, unmeasured bool) {
-
-	baseline, source := merchantHistory, BaselineMerchant
-	if len(baseline) < merchantMinimum {
-		baseline, source = categoryHistory, BaselineCategory
-	}
-	floor := in.Settings.FirstTimeMerchantFloorMinor
-	floorAvailable := true
-	if floor == 25000 {
-		if ct.valid {
-			floor, floorAvailable = ct.firstTime, ct.firstTimeOK
-		} else {
-			floor, floorAvailable = currencyThreshold(25000, comparisonCurrency(candidate.txn.Amount, in), in.Rates)
-		}
-	}
-	code := ct.baseCode
-	if code == "" {
-		code = baseCurrency(candidate.txn.Amount, in)
-	}
-	firstTime := len(merchantHistory) == 0 && candidate.key != ""
-	unmeasured = firstTime && !floorAvailable
-	if firstTime && floorAvailable && candidate.minor >= floor {
-		findings = append(findings, Finding{TxnID: candidate.txn.ID, Signal: FirstTimeMerchantLarge, Confidence: ConfidenceLow,
-			Evidence: Evidence{AmountMinor: candidate.minor, CurrencyCode: code, Method: "first_merchant_charge", Window: "24 months"}})
-	}
-	if len(baseline) >= minHistory(source) {
-		vals := (*valsBuf)[:0]
-		if cap(vals) < len(baseline) {
-			vals = make([]int64, len(baseline))
-		} else {
-			vals = vals[:len(baseline)]
-		}
-		for i, item := range baseline {
-			vals[i] = item.minor
-		}
-		*valsBuf = vals
-		median := sortedMedian(vals)
-		diffs := (*diffsBuf)[:0]
-		if cap(diffs) < len(vals) {
-			diffs = make([]int64, len(vals))
-		} else {
-			diffs = diffs[:len(vals)]
-		}
-		for i, v := range vals {
-			if v >= median {
-				diffs[i] = v - median
-			} else {
-				diffs[i] = median - v
-			}
-		}
-		*diffsBuf = diffs
-		madVal := sortedMedian(diffs)
-		delta, err := money.Sub(candidate.minor, median)
-		if err != nil {
-			delta = math.MaxInt64
-		}
-		var madFloor, amountFloor, deltaFloor int64
-		var madFloorOK, amountFloorOK, deltaFloorOK bool
-		if ct.valid {
-			madFloor, madFloorOK = ct.madFloor, ct.madFloorOK
-			amountFloor, amountFloorOK = ct.spikeFloor, ct.spikeFloorOK
-			deltaFloor, deltaFloorOK = ct.deltaFloor, ct.deltaFloorOK
-		} else {
-			comparisonCode := comparisonCurrency(candidate.txn.Amount, in)
-			madFloor, madFloorOK = currencyThreshold(500, comparisonCode, in.Rates)
-			amountFloor, amountFloorOK = currencyThreshold(spikeFloor, comparisonCode, in.Rates)
-			deltaFloor, deltaFloorOK = currencyThreshold(spikeDeltaFloor, comparisonCode, in.Rates)
-		}
-		tolerance := mulRatio(median, 20, 100)
-		if madFloorOK {
-			tolerance = maxInt64(tolerance, madFloor)
-		}
-		if madVal > 0 {
-			tolerance = mulRatio(madVal, 3, 1)
-			if madFloorOK {
-				tolerance = maxInt64(tolerance, madFloor)
-			}
-		}
-		floorsOK := amountFloorOK && deltaFloorOK
-		above := candidate.minor >= mulRatio(median, 3, 1) && delta > tolerance
-		unmeasured = unmeasured || above && !floorsOK
-		if above && floorsOK && candidate.minor >= amountFloor && delta >= deltaFloor {
-			confidence := ConfidenceMedium
-			if len(baseline) >= 8 && candidate.minor >= mulRatio(median, 5, 1) {
-				confidence = ConfidenceHigh
-			}
-			findings = append(findings, Finding{TxnID: candidate.txn.ID, Signal: Spike, Confidence: confidence, Evidence: Evidence{
-				AmountMinor: candidate.minor, CurrencyCode: code, TypicalMinor: median, DeltaMinor: delta, MADMinor: madVal, Method: "median_mad", BaselineSource: source,
-				HistoryCount: len(baseline), Window: "24 months"}})
-		}
-	}
-	return findings, unmeasured
 }
