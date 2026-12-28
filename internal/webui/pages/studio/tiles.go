@@ -52,11 +52,11 @@ func (p *page) tileList(ctx context.Context) h.Node {
 	})
 	useOpened := func(t *rx.Track) bool {
 		q := asked(t)
-		return (p.started != nil || p.opened != nil) && !q.Values && q.Search == "" && q.Kind == ""
+		return p.started != nil && !q.Values && q.Search == "" && q.Kind == ""
 	}
 	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (tileResult, error) {
-		if (p.started != nil || p.opened != nil) && !q.Values && q.Search == "" && q.Kind == "" {
-			// Default wall open reads Tiles and Shown from p.started/p.opened instead of issuing extra queries.
+		if p.started != nil && !q.Values && q.Search == "" && q.Kind == "" {
+			// Default wall open reads Tiles and Shown from p.started instead of issuing extra queries.
 			return tileResult{}, nil
 		}
 		if q.Values {
@@ -70,10 +70,6 @@ func (p *page) tileList(ctx context.Context) h.Node {
 		if p.started != nil {
 			st, ok := p.started.Get(t)
 			return st.Tiles, ok
-		}
-		if p.opened != nil {
-			all, ok := p.opened.Get(t)
-			return all.open.Tiles, ok && all.loaded
 		}
 		return studio.TileList{}, false
 	}
@@ -134,25 +130,15 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 			},
 		})
 	}
-	if p.started == nil && p.opened == nil {
+	if p.started == nil {
 		return loadFound(ctx)
-	}
-	wallReady := func(t *rx.Track) bool {
-		if p.started != nil {
-			return p.started.Ready(t)
-		}
-		return p.opened.Ready(t)
 	}
 	return h.IfElse(useOpened, func(ctx context.Context) h.Node {
 		tilesFromOpen := func(t *rx.Track) studio.TileList {
-			if p.started != nil {
-				st, _ := p.started.Get(t)
-				return st.Tiles
-			}
-			all, _ := p.opened.Get(t)
-			return all.open.Tiles
+			st, _ := p.started.Get(t)
+			return st.Tiles
 		}
-		return h.IfElse(wallReady, func(ctx context.Context) h.Node {
+		return h.IfElse(p.started.Ready, func(ctx context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return tilesFromOpen(t).Total == 0 },
 				func(ctx context.Context) h.Node { return design.EmptyState(ctx, *emptyView) },
 				func(ctx context.Context) h.Node { return bodyOf(ctx, tilesFromOpen) })

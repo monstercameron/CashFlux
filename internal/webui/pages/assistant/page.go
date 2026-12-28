@@ -104,10 +104,7 @@ func Page(area assistant.API) router.PageFunc {
 // load reads what the page shows. The other two views wait until somebody looks at them. When the
 // area supports splitting off findings, they follow after the first paint so opening stays fast.
 func (p *page) load(ctx context.Context) {
-	split, canSplit := p.area.(interface {
-		PageWithoutFindings(context.Context, assistant.View) (assistant.Page, error)
-		FindingsSummary(context.Context) (assistant.Page, error)
-	})
+	split, canSplit := p.area.(assistant.Opener)
 	p.deferFindings = canSplit
 	p.start = design.ReadBy(ctx, rx.At(p.rc.Query, wordsKey), func(ctx context.Context, words string) (assistant.Page, error) {
 		if canSplit {

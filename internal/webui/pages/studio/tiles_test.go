@@ -39,6 +39,11 @@ func (w wallOpenerFake) OpenWall(ctx context.Context, q studio.TilesQuery) (stud
 	return studio.WallOpen{Page: p, Tiles: tiles}, nil
 }
 
+func (w wallOpenerFake) OpenWallStart(ctx context.Context, q studio.TilesQuery) (studio.WallStart, error) {
+	all, err := w.OpenWall(ctx, q)
+	return studio.WallStart{Page: all.Page, Tiles: all.Tiles, Complete: true}, err
+}
+
 func TestStudioFiltersDrawerButtonHasLocalizedTileCount(t *testing.T) {
 	s := open(t, page.Example(), "/studio?open=filters")
 	s.WaitFor("filters drawer done button", func() bool {

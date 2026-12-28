@@ -89,8 +89,7 @@ func TestOpenCallsAndElements(t *testing.T) {
 
 type fastTxnService interface {
 	transactions.API
-	PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error)
-	FilterChoices(ctx context.Context) (transactions.Choices, error)
+	transactions.Opener
 }
 
 type spyFastTxnAPI struct {

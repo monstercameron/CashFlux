@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -44,7 +45,8 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	if err == nil {
 		out[service] = !ai.CanReach && !ai.OldWebKey
 	}
-	if probe, ok := p.area.(interface{ HasFiles(context.Context) error }); ok {
+	probe, cheap := p.area.(settings.Prober)
+	if cheap {
 		err = probe.HasFiles(ctx)
 	} else {
 		_, err = p.area.Safety(ctx)
@@ -54,7 +56,7 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	ask(err, cloud)
 	_, err = p.area.LockStatus(ctx)
 	ask(err, vault)
-	if probe, ok := p.area.(interface{ HasBooks(context.Context) error }); ok {
+	if cheap {
 		err = probe.HasBooks(ctx)
 	} else {
 		_, err = p.area.Books(ctx)

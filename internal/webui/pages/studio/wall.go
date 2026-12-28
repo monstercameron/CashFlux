@@ -21,11 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// tileBatcher is implemented by studio.service so the wall evaluates all tiles in one kernel query.
-type tileBatcher interface {
-	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
-}
-
 // shownMap reads precomputed wall tile outputs from OpenWallStart/OpenWall or ShowTiles without
 // json-marshaling Shown on every render.
 type shownMap struct {
@@ -90,50 +85,37 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 }
 
 func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) *shownMap {
-	if p.started != nil || p.opened != nil {
+	if p.started != nil {
 		startVer, fullVer := rx.New(0), rx.New(0)
-		if p.started != nil {
-			rx.WatchSync(ctx, func(t *rx.Track) {
-				if _, ok := p.started.Get(t); ok {
-					startVer.Set(startVer.Peek() + 1)
-				}
-			})
-		}
-		if p.opened != nil {
-			rx.WatchSync(ctx, func(t *rx.Track) {
-				if all, ok := p.opened.Get(t); ok && all.loaded {
-					fullVer.Set(fullVer.Peek() + 1)
-				}
-			})
-		}
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if _, ok := p.started.Get(t); ok {
+				startVer.Set(startVer.Peek() + 1)
+			}
+		})
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if all, ok := p.opened.Get(t); ok && all.loaded {
+				fullVer.Set(fullVer.Peek() + 1)
+			}
+		})
 		return &shownMap{
 			get: func(t *rx.Track) (map[string]studio.Shown, bool) {
-				if p.opened != nil && (p.needFull == nil || p.needFull.Get(t)) {
+				if p.needFull.Get(t) {
 					if all, ok := p.opened.Get(t); ok && all.loaded {
 						return all.open.Shown, true
 					}
 				}
-				if p.started != nil {
-					st, ok := p.started.Get(t)
-					return st.Shown, ok
-				}
-				return nil, false
+				st, ok := p.started.Get(t)
+				return st.Shown, ok
 			},
 			keyOf: func(t *rx.Track, id string) string {
-				if p.started != nil {
-					if st, ok := p.started.Get(t); ok {
-						if _, has := st.Shown[id]; has {
-							return "s" + strconv.Itoa(startVer.Get(t))
-						}
+				if st, ok := p.started.Get(t); ok {
+					if _, has := st.Shown[id]; has {
+						return "s" + strconv.Itoa(startVer.Get(t))
 					}
 				}
 				return "f" + strconv.Itoa(fullVer.Get(t))
 			},
 		}
-	}
-	batcher, ok := p.Made.(tileBatcher)
-	if !ok {
-		return nil
 	}
 	idsKey := func(t *rx.Track) string {
 		var ids []string
@@ -149,7 +131,7 @@ func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) 
 		if key == "" {
 			return map[string]studio.Shown{}, nil
 		}
-		return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
+		return p.Made.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
 	})
 	ver := rx.New(0)
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -268,33 +250,22 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 	tile := design.Tile{
 		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(),
 		Body: func(ctx context.Context) h.Node {
-			var content func(context.Context) h.Node
-			if batch != nil {
-				ready := func(t *rx.Track) bool {
-					all, ok := batch.get(t)
-					if !ok {
-						return false
-					}
-					_, has := all[first.ID]
-					return has
-				}
-				content = func(ctx context.Context) h.Node {
-					return h.IfElse(ready, func(ctx context.Context) h.Node {
-						return p.smallKeyed(ctx, func(t *rx.Track) studio.Shown {
-							all, _ := batch.get(t)
-							return all[first.ID]
-						}, func(t *rx.Track) string {
-							return batch.keyOf(t, first.ID)
-						})
-					}, func(ctx context.Context) h.Node {
-						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})
+			ready := func(t *rx.Track) bool {
+				all, _ := batch.get(t)
+				_, has := all[first.ID]
+				return has
+			}
+			content := func(ctx context.Context) h.Node {
+				return h.IfElse(ready, func(ctx context.Context) h.Node {
+					return p.small(ctx, func(t *rx.Track) studio.Shown {
+						all, _ := batch.get(t)
+						return all[first.ID]
+					}, func(t *rx.Track) string {
+						return batch.keyOf(t, first.ID)
 					})
-				}
-			} else {
-				data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return p.Made.Tile(ctx, first.ID, studio.View{}) })
-				content = func(ctx context.Context) h.Node {
-					return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: roomFor(first.Kind), View: p.small})
-				}
+				}, func(ctx context.Context) h.Node {
+					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})
+				})
 			}
 			return stacked(ctx,
 				content,
@@ -314,12 +285,8 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 	return tile
 }
 
-// small is what a tile shows on the wall.
-func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown]) h.Node {
-	return p.smallKeyed(ctx, now, func(t *rx.Track) string { return shape(now(t)) })
-}
-
-func (p *page) smallKeyed(ctx context.Context, now rx.Getter[studio.Shown], key rx.Getter[string]) h.Node {
+// small is what a tile shows on the wall. It is drawn again when its key changes.
+func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown], key rx.Getter[string]) h.Node {
 	language := design.Tongue(ctx)
 	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + key(t) }, func(ctx context.Context, _ string) h.Node {
 		shown := now(rx.Untracked())

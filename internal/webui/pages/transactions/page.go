@@ -31,17 +31,10 @@ import (
 // navigates away to another page.
 type Importer func(ctx context.Context, smart bool, accountID string, onImported, close func()) h.Node
 
-// fastOpener is implemented by transactions.service so opening a month view reads Page and the
-// month strip Calendar in one query and loads filter Choices only when filtering.
-type fastOpener interface {
-	PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error)
-	FilterChoices(ctx context.Context) (transactions.Choices, error)
-}
-
 // ledger is the page while it is open.
 type ledger struct {
 	area      transactions.API
-	opener    fastOpener
+	opener    transactions.Opener // or nil for an area that has no such way
 	files     Receipts
 	home      Home
 	importer  Importer
@@ -107,7 +100,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
-		opener, _ := area.(fastOpener)
+		opener, _ := area.(transactions.Opener)
 		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Today, unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)

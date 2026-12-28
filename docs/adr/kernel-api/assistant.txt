@@ -530,6 +530,10 @@ Moverstring
 MoverComparedComparison
 }
 type Often string
+type Opener interface {
+PageWithoutFindings(ctx context.Context, view View) (Page, error)
+FindingsSummary(ctx context.Context) (Page, error)
+}
 type Outside struct {
 // Talker reaches the AI service.
 Talkeraidesk.Talker

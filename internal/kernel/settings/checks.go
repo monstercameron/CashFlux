@@ -17,6 +17,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
+// Prober says cheaply whether the host has the parts that some sections are about: nil, or the reason
+// why not. The area of this package has it; it is apart from API so that a stand-in for the area need not.
+type Prober interface {
+	HasFiles(ctx context.Context) error
+	HasBooks(ctx context.Context) error
+}
+
+var _ Prober = service{}
+
 // HasFiles reports whether the host supports the files and erase sections without
 // running household integrity checks.
 func (s service) HasFiles(ctx context.Context) error {

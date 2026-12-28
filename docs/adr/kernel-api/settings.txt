@@ -920,6 +920,10 @@ CanSubscribebool
 Offercloudoffer.Offer
 }
 type PlanState string
+type Prober interface {
+HasFiles(ctx context.Context) error
+HasBooks(ctx context.Context) error
+}
 type Proposal struct {
 Codestring
 // Worth is one unit of Code in Base, as in Rate.

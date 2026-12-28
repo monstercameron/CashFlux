@@ -11,12 +11,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
+// Opener reads what a page opens with in one go. The area of this package has it; it is apart from API
+// so that a stand-in for the area need not.
+type Opener interface {
+	PageWithStrip(ctx context.Context, view View, withStrip, skipChoices bool) (Page, Calendar, error)
+	FilterChoices(ctx context.Context) (Choices, error)
+}
+
+var _ Opener = service{}
+
 // PageWithStrip returns Page and (when withStrip is true) the month strip Calendar from one query
 // moment, scanning the transactions table once for both the month list and the 42-day calendar grid.
 // When skipChoices is true, Page.Choices is omitted so the page can load filter choices lazily via
-// FilterChoices when a person filters or opens the filter drawer.
-//
-// It keeps transactions.API unchanged; internal/webui/pages/transactions type-asserts to it.
+// FilterChoices when a person filters.
 func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipChoices bool) (Page, Calendar, error) {
 	type combined struct {
 		page Page
@@ -68,7 +75,6 @@ func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipCh
 }
 
 // FilterChoices returns the household's filter dropdown choices from the shared derived cache.
-// It keeps transactions.API unchanged; internal/webui/pages/transactions type-asserts to it.
 func (s service) FilterChoices(ctx context.Context) (Choices, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Choices, error) {
 		b := &books{r: r, now: s.k.Now(), today: dateutil.CalendarDayUTC(s.k.Now())}

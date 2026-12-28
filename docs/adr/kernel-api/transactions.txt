@@ -659,6 +659,10 @@ type OldFiled struct {
 Receiptkernel.Receipt
 Filed, Leftint
 }
+type Opener interface {
+PageWithStrip(ctx context.Context, view View, withStrip, skipChoices bool) (Page, Calendar, error)
+FilterChoices(ctx context.Context) (Choices, error)
+}
 type Page struct {
 // Today is the household's day, From and To the first and last day of the view; zero when open.
 Todaytime.Time

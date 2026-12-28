@@ -32,8 +32,17 @@ type WallStart struct {
 	Complete bool
 }
 
+// Opener reads the whole wall, or first only its first board, in one go. The area of this package has
+// it; it is apart from API so that a stand-in for the area need not.
+type Opener interface {
+	OpenWall(ctx context.Context, q TilesQuery) (WallOpen, error)
+	OpenWallStart(ctx context.Context, q TilesQuery) (WallStart, error)
+}
+
+var _ Opener = service{}
+
 // OpenWall returns Page, Tiles(q) with Values cleared, and Shown for every tile from one query
-// moment. It keeps studio.API unchanged; internal/webui/pages/studio type-asserts to it.
+// moment.
 func (s service) OpenWall(ctx context.Context, q TilesQuery) (WallOpen, error) {
 	now := s.k.Now()
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (WallOpen, error) {
@@ -65,7 +74,7 @@ func (s service) OpenWall(ctx context.Context, q TilesQuery) (WallOpen, error) {
 
 // OpenWallStart returns full board metadata and evaluated Shown values for only the first board so
 // /studio does not block on secondary boards, artifacts, debt plans, or whole-wall troubles before
-// painting the first screenful. It keeps studio.API unchanged.
+// the first screenful is there.
 func (s service) OpenWallStart(ctx context.Context, q TilesQuery) (WallStart, error) {
 	now := s.k.Now()
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (WallStart, error) {

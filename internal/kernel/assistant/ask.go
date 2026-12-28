@@ -84,6 +84,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return s.page(ctx, view, true)
 }
 
+// Opener opens the page before the records are looked through for what is unusual. The area of this
+// package has it; it is apart from API so that a stand-in for the area need not.
+type Opener interface {
+	PageWithoutFindings(ctx context.Context, view View) (Page, error)
+	FindingsSummary(ctx context.Context) (Page, error)
+}
+
+var _ Opener = service{}
+
 // PageWithoutFindings returns Page without running the unusual-findings scan so the page can open
 // immediately with the question box, starters, service banner, and conversations list. Call
 // FindingsSummary after the first paint to populate Findings, First, and Unchecked.

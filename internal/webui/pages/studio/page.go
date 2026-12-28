@@ -52,17 +52,6 @@ type pageSource struct {
 func (s pageSource) Get(t *rx.Track) (studio.Page, bool) { return s.get(t) }
 func (s pageSource) Ready(t *rx.Track) bool              { return s.ready(t) }
 
-// wallOpener is implemented by studio.service so /studio opening reads Page, Tiles, and Shown once.
-type wallOpener interface {
-	OpenWall(ctx context.Context, q studio.TilesQuery) (studio.WallOpen, error)
-}
-
-// wallStarter is implemented by studio.service so /studio can render the first board immediately
-// without blocking on secondary boards or whole-wall troubles.
-type wallStarter interface {
-	OpenWallStart(ctx context.Context, q studio.TilesQuery) (studio.WallStart, error)
-}
-
 type fullWallResult struct {
 	open   studio.WallOpen
 	loaded bool
@@ -107,49 +96,35 @@ func (p *page) requestFull() {
 }
 
 func (p *page) wireWallLoads(ctx context.Context) {
-	starter, hasStart := p.Made.(wallStarter)
-	opener, hasOpen := p.Made.(wallOpener)
-	switch {
-	case hasStart && hasOpen:
-		p.started = design.Read(ctx, func(ctx context.Context) (studio.WallStart, error) {
-			return starter.OpenWallStart(ctx, studio.TilesQuery{})
-		})
-		p.needFull = rx.New(false)
-		p.opened = design.ReadBy(ctx, p.needFull.Get, func(ctx context.Context, need bool) (fullWallResult, error) {
-			if !need {
-				return fullWallResult{}, nil
-			}
-			got, err := opener.OpenWall(ctx, studio.TilesQuery{})
-			return fullWallResult{open: got, loaded: err == nil}, err
-		})
-		p.watchFullNeeded(ctx)
-		p.tiles = pageSource{
-			get: func(t *rx.Track) (studio.Page, bool) {
-				if p.needFull.Get(t) {
-					if full, ok := p.opened.Get(t); ok && full.loaded {
-						return full.open.Page, true
-					}
-				}
-				st, ok := p.started.Get(t)
-				return st.Page, ok
-			},
-			ready: p.started.Ready,
-		}
-	case hasOpen:
-		p.opened = design.Read(ctx, func(ctx context.Context) (fullWallResult, error) {
-			got, err := opener.OpenWall(ctx, studio.TilesQuery{})
-			return fullWallResult{open: got, loaded: err == nil}, err
-		})
-		p.tiles = pageSource{
-			get: func(t *rx.Track) (studio.Page, bool) {
-				all, ok := p.opened.Get(t)
-				return all.open.Page, ok && all.loaded
-			},
-			ready: p.opened.Ready,
-		}
-	default:
+	opener, ok := p.Made.(studio.Opener)
+	if !ok {
 		data := design.Read(ctx, p.Made.Page)
 		p.tiles = pageSource{get: data.Get, ready: data.Ready}
+		return
+	}
+	p.started = design.Read(ctx, func(ctx context.Context) (studio.WallStart, error) {
+		return opener.OpenWallStart(ctx, studio.TilesQuery{})
+	})
+	p.needFull = rx.New(false)
+	p.opened = design.ReadBy(ctx, p.needFull.Get, func(ctx context.Context, need bool) (fullWallResult, error) {
+		if !need {
+			return fullWallResult{}, nil
+		}
+		got, err := opener.OpenWall(ctx, studio.TilesQuery{})
+		return fullWallResult{open: got, loaded: err == nil}, err
+	})
+	p.watchFullNeeded(ctx)
+	p.tiles = pageSource{
+		get: func(t *rx.Track) (studio.Page, bool) {
+			if p.needFull.Get(t) {
+				if full, ok := p.opened.Get(t); ok && full.loaded {
+					return full.open.Page, true
+				}
+			}
+			st, ok := p.started.Get(t)
+			return st.Page, ok
+		},
+		ready: p.started.Ready,
 	}
 }
 

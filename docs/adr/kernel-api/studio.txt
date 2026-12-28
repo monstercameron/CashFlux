@@ -453,6 +453,10 @@ ValueValue
 ChangeValue
 }
 type MessageKind string
+type Opener interface {
+OpenWall(ctx context.Context, q TilesQuery) (WallOpen, error)
+OpenWallStart(ctx context.Context, q TilesQuery) (WallStart, error)
+}
 type Order string
 type Page struct {
 // CanEdit is false for a member who may only look.
