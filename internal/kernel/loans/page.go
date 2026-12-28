@@ -498,7 +498,6 @@ func (l loan) balances(today time.Time, plan payoff.Schedule) []DayAmount {
 	return out
 }
 
-// years are the payments by calendar year. Their interest is part of the schedule's, so it fits.
 // rows are the payments of a schedule. The due dates that are open now have each their own.
 func (l loan) rows(plan payoff.Schedule) []payoff.AmortRow {
 	if len(plan.Rows) == 0 || len(l.terms.Lines) < 2 {
@@ -515,6 +514,7 @@ func (l loan) rows(plan payoff.Schedule) []payoff.AmortRow {
 // payments is how many payments are left.
 func (l loan) payments() int { return len(l.rows(l.plan)) }
 
+// years are the payments by calendar year. Their interest is part of the schedule's, so it fits.
 func (l loan) years(plan payoff.Schedule) []Year {
 	var out []Year
 	for _, row := range l.rows(plan) {
