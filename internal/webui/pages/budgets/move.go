@@ -246,9 +246,23 @@ func (v *mover) sourceList(ctx context.Context, b widgets.FieldBinding, m *valid
 	return design.CheckList(ctx, b.Label, items...)
 }
 
+// givers are the budgets that the money comes from: those that somebody ticked, or else those that the offer chose.
+func givers(d move, offer budgets.CoverOffer) []string {
+	if d.From != nil {
+		return d.From
+	}
+	var out []string
+	for _, s := range offer.Sources {
+		if s.Chosen {
+			out = append(out, s.ID)
+		}
+	}
+	return out
+}
+
 func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], first budgets.Source) h.Node {
 	checked := rx.New(slices.Contains(m.Peek().From, first.ID))
-	rx.WatchSync(ctx, func(t *rx.Track) { checked.Set(slices.Contains(m.Value(t).From, first.ID)) })
+	rx.WatchSync(ctx, func(t *rx.Track) { checked.Set(slices.Contains(givers(m.Value(t), v.live.Get(t)), first.ID)) })
 	canGive := first.Free.IsPositive()
 	info := func(t *rx.Track) budgets.Source {
 		for _, s := range v.live.Get(t).Sources {
@@ -289,7 +303,7 @@ func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], firs
 				return
 			}
 			cur := m.Peek()
-			next := slices.DeleteFunc(slices.Clone(cur.From), func(id string) bool { return id == first.ID })
+			next := slices.DeleteFunc(slices.Clone(givers(cur, v.live.Peek())), func(id string) bool { return id == first.ID })
 			if on {
 				next = append(next, first.ID)
 			}

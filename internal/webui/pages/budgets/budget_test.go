@@ -205,6 +205,49 @@ func TestMoveMoney(t *testing.T) {
 	s.WaitFor("the money to go back", func() bool { return line(t, api, february, "food").Limit == usd(60000) })
 }
 
+// Money for a budget that is not over came from a budget that was not ticked and did not say what it gives.
+func TestTheFormShowsWhichBudgetGives(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "gym", Name: "Gym", CategoryID: "gym", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
+	ticked := func(s *webuitest.Screen, want ...string) func() bool {
+		return func() bool {
+			var got []string
+			for _, name := range []string{"Car", "Gym"} {
+				if on, _ := s.Find("checkbox", name).Attr("aria-checked"); on == "true" {
+					got = append(got, name)
+				}
+			}
+			return slices.Equal(got, want)
+		}
+	}
+	s := open(t, app, api, "/budgets?month=2026-02&cover=home")
+	s.WaitFor("the form", has(s, "$50 free", "$39.99 free"))
+	if !ticked(s)() {
+		t.Error("a budget is ticked before there is an amount")
+	}
+	enter(s, "Amount", "20")
+	s.WaitFor("who gives it", has(s, "gives $20, $30 left", "All covered. $20 moves now."))
+	s.WaitFor("the tick of the one that gives", ticked(s, "Car"))
+	s.Press("checkbox", "Gym")
+	s.WaitFor("both ticks", ticked(s, "Car", "Gym"))
+	s.Press("checkbox", "Car")
+	s.WaitFor("only the other one", has(s, "$50 free", "gives $20, $20 left"))
+	s.Press("checkbox", "Gym")
+	s.WaitFor("nobody gives", func() bool { return has(s, "$50 free", "$39.99 free")() && !has(s, "All covered")() })
+	if !ticked(s)() {
+		t.Error("the money comes from a budget that nobody ticked")
+	}
+	s.Press("checkbox", "Gym")
+	s.WaitFor("that one again", has(s, "gives $20, $20 left"))
+	inDrawer(s, "Move $20")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if car, gym := line(t, api, february, "car"), line(t, api, february, "gym"); car.Limit != usd(10000) || gym.Limit != usd(2000) {
+		t.Errorf("Car has %v and the gym %v", car.Limit, gym.Limit)
+	}
+}
+
 func TestTooLittleToMove(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
