@@ -3,18 +3,15 @@
 package reports
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/capgains"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
-	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -37,11 +34,8 @@ func (f *facts) tax(year int, canEdit bool) (Tax, error) {
 	if out.Draft, out.Stamp, err = f.draft(year); err != nil {
 		return Tax{}, err
 	}
-	if out.Sales, err = f.sales(out.Span.period()); err != nil {
+	if out.Sales, err = f.soldIn(year); err != nil {
 		return Tax{}, err
-	}
-	if out.Sales != nil {
-		f.losses(out.Sales, out.Draft.Separate)
 	}
 	if out.NoRules {
 		return out, nil
@@ -235,93 +229,6 @@ func (f *facts) entered(amount *money.Money, missing *[]string) (*int64, error) 
 		return nil, fmt.Errorf("reports: an amount for the taxes: %w", err)
 	}
 	return &converted.Amount, nil
-}
-
-// sales returns the investments that were sold in a time, the newest first. One that was partly held
-// for more than a year is in both lists, with the gain of each part. Without an exchange rate a sale is
-// only in the list, in its own currency. Sales inside a retirement account only are named.
-func (f *facts) sales(days lookback.Period) (*Sales, error) {
-	all, err := kernel.List(f.r, kernel.RealizedSales)
-	if err != nil {
-		return nil, err
-	}
-	books, sheltered := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}, f.sheltered()
-	for _, account := range f.accounts {
-		books.Accounts[account.ID] = account.Currency
-	}
-	var taxed, untaxed []domain.RealizedSale
-	for _, sale := range all {
-		if sheltered[sale.AccountID] {
-			untaxed = append(untaxed, sale)
-		} else {
-			taxed = append(taxed, sale)
-		}
-	}
-	gather := func(sales []domain.RealizedSale) (capgains.Summary, error) {
-		out, err := capgains.Gather(sales, books, days.From, days.To.AddDate(0, 0, 1))
-		if err != nil {
-			err = fmt.Errorf("reports: gains: %w", err)
-		}
-		return out, err
-	}
-	sold, err := gather(taxed)
-	if err != nil {
-		return nil, err
-	}
-	within, err := gather(untaxed)
-	if err != nil {
-		return nil, err
-	}
-	if len(sold.Sales)+len(within.Sales) == 0 {
-		return nil, nil
-	}
-	amount := func(minor int64) money.Money { return money.New(minor, f.rates.Base) }
-	out := &Sales{LongGain: amount(sold.LongTermMinor), ShortGain: amount(sold.ShortTermMinor), Unknown: sold.NoCost, Missing: sold.Missing}
-	for _, one := range sold.Sales {
-		sale := Sale{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date}
-		switch one.Left {
-		case capgains.CostUnknown:
-			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CostUnknown})
-			continue
-		case capgains.CurrencyUnclear:
-			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CurrencyUnclear})
-			continue
-		}
-		hasLongLot, hasShortLot, hasUndatedLot := false, false, false
-		for _, lot := range one.Used {
-			if lot.Date.IsZero() {
-				hasShortLot, hasUndatedLot = true, true
-			} else if holdings.HeldLong(lot.Date, one.Date) {
-				hasLongLot = true
-			} else {
-				hasShortLot = true
-			}
-		}
-		long := !one.Long.IsZero() || hasLongLot
-		short := !one.Short.IsZero() || hasShortLot || !long
-		if long {
-			sale.Gain = one.Long
-			out.Long = append(out.Long, sale)
-		}
-		if short {
-			sale.Gain = one.Short
-			sale.Undated = one.UndatedGainMinor != 0 || hasUndatedLot
-			out.Short = append(out.Short, sale)
-		}
-	}
-	for _, one := range within.Sales {
-		out.LeftOut = append(out.LeftOut, LeftOut{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date, Why: InRetirement})
-	}
-	return out, nil
-}
-
-// losses says what becomes of the loss of a year. Less of it counts on a separate return.
-func (f *facts) losses(of *Sales, separate bool) {
-	year := capgains.Summary{NetMinor: of.ShortGain.Amount + of.LongGain.Amount} // capgains.Gather has added the two up
-	if now, later, loss := year.DeductibleLossMinor(f.rates.Base, separate); loss {
-		nowOut, laterOut := money.New(now, f.rates.Base), money.New(later, f.rates.Base)
-		of.LossNow, of.LossLater = &nowOut, &laterOut
-	}
 }
 
 // taxDays returns the days of a year up to today, for a file.

@@ -61,6 +61,25 @@ func TestTaxes(t *testing.T) {
 	sees(t, s, "Tax for the year at 24%")
 }
 
+// A loss of an earlier year is on the page of the next one, though nothing was sold in it.
+func TestALossThatComesOver(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.RealizedSales,
+		domain.RealizedSale{ID: "a", AccountID: "joint", Name: "Halden Robotics", Date: time.Date(2025, time.May, 1, 0, 0, 0, 0, time.UTC), GainMinor: -10_000_00, ShortTermGainMinor: -4_000_00, LongTermGainMinor: -6_000_00},
+		domain.RealizedSale{ID: "b", AccountID: "joint", Name: "Free shares", Date: time.Date(2025, time.May, 2, 0, 0, 0, 0, time.UTC), SaleDetails: domain.SaleDetails{CostUnknown: true}})
+	s := at(t, app, "/reports?view=tax")
+	sees(t, s, "Sold investments", "Losses from earlier years", "Held for more than a year", "Held for a year or less", "$6,000", "$1,000",
+		"$3,000 of the loss counts this year.", "$4,000 goes over to next year.", "What 1 sale of earlier years brought is not known",
+		"Losses from earlier years count here only when their sales are in CashFlux.")
+	lacks(t, s, "Halden Robotics")
+
+	missing := reports.Tax{Today: on(12, 22), Draft: reports.TaxDraft{Year: 2026}, Deductible: kernel.Total{Amount: usd(0)}, NoRules: true,
+		Sales: &reports.Sales{LongGain: usd(0), ShortGain: usd(0), LossesGoOver: true, Before: &reports.LossBefore{Short: usd(0), Long: usd(0), Missing: []string{"CHF"}}}}
+	s = open(t, taxed{tax: missing}, "/reports?view=tax")
+	sees(t, s, "Sales of earlier years in CHF are not in the losses")
+	lacks(t, s, "goes over to next year")
+}
+
 func TestTaxesOfOtherYears(t *testing.T) {
 	year := reports.Span{Time: reports.Time{Kind: reports.Year, From: on(1, 1)}, From: on(1, 1), To: on(12, 31), Days: 365}
 	tax := reports.Tax{Today: on(12, 22), CanEdit: true, Span: year, NoRules: true, Deductible: kernel.Total{Amount: usd(0)}, Draft: reports.TaxDraft{Year: 2026}}

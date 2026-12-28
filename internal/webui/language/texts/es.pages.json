@@ -6487,6 +6487,8 @@
 		"web.reports.tax": "Impuestos",
 		"web.reports.tax.advice": "Una estimación según las reglas de EE. UU. con lo que anotaste. No es asesoramiento fiscal.",
 		"web.reports.tax.ask": "¿Ganas dinero sin que se descuenten impuestos? Entonces quizá tengas que enviar impuestos durante el año.",
+		"web.reports.tax.before": "Pérdidas de años anteriores",
+		"web.reports.tax.before.missing": "Las ventas de años anteriores en {currencies} no están en las pérdidas, porque no hay tipo de cambio.",
 		"web.reports.tax.categories": "Abrir categorías",
 		"web.reports.tax.deduct": "Lo que puedes deducir",
 		"web.reports.tax.due": "Para enviar como tarde {day}",
@@ -6497,6 +6499,7 @@
 		"web.reports.tax.estimate": "Impuestos por enviar de {year}",
 		"web.reports.tax.how": "Marca una categoría como deducible, y lo que gastes en ella se suma aquí por línea del formulario de impuestos.",
 		"web.reports.tax.income": "Ingresos sin impuestos descontados",
+		"web.reports.tax.known": "Las pérdidas de años anteriores solo cuentan aquí si sus ventas están en CashFlux.",
 		"web.reports.tax.last": "Impuestos del año pasado",
 		"web.reports.tax.last.help": "Déjalo vacío si la declaración del año pasado no era de los 12 meses.",
 		"web.reports.tax.lastDue": "El último pago de {year} vence {day}.",
@@ -9117,6 +9120,10 @@
 		"web.wrong.saved.views": "No se pueden leer tus vistas guardadas, así que no se muestra ninguna."
 	},
 	"plurals": {
+		"web.reports.tax.before.unknown": {
+			"one": "No se sabe cuánto dio {count} venta de años anteriores, así que la pérdida puede ser otra.",
+			"other": "No se sabe cuánto dieron {count} ventas de años anteriores, así que la pérdida puede ser otra."
+		},
 		"web.accounts.answer.check": {
 			"one": "Falta confirmar {count} de {total} saldos.",
 			"other": "Falta confirmar {count} de {total} saldos."

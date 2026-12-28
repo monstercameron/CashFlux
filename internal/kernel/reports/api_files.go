@@ -63,7 +63,7 @@ type Tax struct {
 	// tax form, in the order of the form, and what has no line last. They add up to it.
 	Deductible kernel.Total
 	Lines      []TaxLine
-	// Sales is nil when no investment was sold.
+	// Sales is nil when no investment was sold and no loss comes over from an earlier year.
 	Sales *Sales
 	// Estimate is nil until the household has said which income has no tax taken out, and its rate.
 	Estimate *Estimate
@@ -104,9 +104,24 @@ type Sales struct {
 	// exchange rate, whose sales are in the lists but in no sum.
 	Unknown int
 	Missing []string
+	// LossesGoOver says that the law about losses that are deducted and go over to the next year applies:
+	// it is in dollars. Without it Before, LossNow and LossLater are nil.
+	LossesGoOver bool
+	// Before is what comes over from earlier years, nil when nothing does.
+	Before *LossBefore
 	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
-	// are nil without a loss. Half as much counts when TaxDraft.Separate is set.
+	// are nil without a loss, after Before was taken off. Half as much counts when TaxDraft.Separate is set.
 	LossNow, LossLater *money.Money
+}
+
+// LossBefore is the loss that comes over from earlier years, as far as their sales are in CashFlux.
+type LossBefore struct {
+	// Short is of what was held for a year or less, and Long of what was held for longer. Both are zero or more.
+	Short, Long money.Money
+	// Missing are the currencies without an exchange rate among the earlier sales, and Unknown is how many
+	// of those have a gain that nobody can know yet. What they brought is not in the loss.
+	Missing []string
+	Unknown int
 }
 
 // SaleGap says why a sale is in no sum.

@@ -31,6 +31,9 @@ var copyTaxes = map[string]string{
 	"web.reports.tax.retirement.note":         "Gains and losses inside it do not count for this tax.",
 	"web.reports.tax.loss":                    "{amount} of the loss counts this year.",
 	"web.reports.tax.later":                   "{amount} goes over to next year.",
+	"web.reports.tax.before":                  "Losses from earlier years",
+	"web.reports.tax.known":                   "Losses from earlier years count here only when their sales are in CashFlux.",
+	"web.reports.tax.before.missing":          "Sales of earlier years in {currencies} are not in the losses, because there is no exchange rate.",
 
 	"web.reports.tax.estimate":      "Tax to send for {year}",
 	"web.reports.tax.ask":           "Do you earn money without tax taken out? Then you may have to send tax during the year.",

@@ -232,6 +232,10 @@ var copyDrawers = map[string]string{
 }
 
 var copyPlurals = map[string]i18n.PluralForms{
+	"web.reports.tax.before.unknown": {
+		One:   "What {count} sale of earlier years brought is not known, so the loss can be another one.",
+		Other: "What {count} sales of earlier years brought is not known, so the loss can be another one.",
+	},
 	"web.reports.when.months":     {One: "in the last month", Other: "in the last {count} months"},
 	"web.reports.than.days":       {One: "the day before", Other: "in the {count} days before"},
 	"web.reports.filter.matches":  {One: "Show {count} transaction", Other: "Show {count} transactions"},

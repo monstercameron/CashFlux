@@ -72,16 +72,6 @@ type Summary struct {
 	NoCost, Unclear int
 }
 
-// LossLimitMinor is how much of a net capital loss can be deducted from other income in one year, by
-// section 1211(b) of the Internal Revenue Code: $3,000 in cents, and half of it for somebody who is
-// married and files a separate return. It says nothing about amounts in another currency.
-func LossLimitMinor(separate bool) int64 {
-	if separate {
-		return 150_000
-	}
-	return 300_000
-}
-
 // Gather adds up the sales from one day until before another. It compares calendar days, so a sale on
 // January 1 is in the new year wherever the household lives.
 func Gather(sales []domain.RealizedSale, books Books, from, until time.Time) (Summary, error) {
@@ -176,24 +166,6 @@ func (s *Summary) add(sale Sale) error {
 		*part.sum = sum
 	}
 	return nil
-}
-
-// DeductibleLossMinor is how much of a net loss can offset ordinary income this
-// year, and how much carries forward.
-//
-// Reports ok=false when the year is not a net loss, so a surface says nothing
-// rather than showing "0 deductible, 0 carried forward" on a profitable year —
-// two zeroes that read as a failed calculation. It does the same for a household
-// whose main currency is not the US dollar, because the limit is a rule in dollars.
-func (s Summary) DeductibleLossMinor(currency string, separate bool) (deduct, carry int64, ok bool) {
-	if s.NetMinor >= 0 || currency != "USD" {
-		return 0, 0, false
-	}
-	limit := LossLimitMinor(separate)
-	if s.NetMinor >= -limit {
-		return -s.NetMinor, 0, true
-	}
-	return limit, -(s.NetMinor + limit), true
 }
 
 // MixedMethods reports whether the window used more than one basis method.

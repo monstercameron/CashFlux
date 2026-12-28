@@ -350,4 +350,64 @@ theorem deductibleLoss_above_cap (net : Int) (separate : Bool) (hgt : net < -(lo
   simp [hneg]
   omega
 
+/-! ### A loss that goes over (Go: internal/capgains, Summary.Settle)
+
+IRC §1212(b) carries what was not deducted into the next year and keeps short-term and long-term
+losses apart. What was deducted counts there as a short-term gain, so it uses up the short-term loss
+first. `short` and `long` are the sums of a year with what came over taken off. -/
+
+/-- What becomes of the loss of a year, all in cents and zero or more. -/
+structure Settled where
+  now : Nat
+  shortLater : Nat
+  longLater : Nat
+  deriving DecidableEq, Repr
+
+/-- `Summary.Settle`: `limit` is what can be deducted in a year. -/
+def settle (short long : Int) (limit : Nat) : Settled :=
+  if short + long < 0 then
+    let now := min (short + long).natAbs limit
+    { now := now
+      shortLater := (-(short + now) - max long 0).toNat
+      longLater := (-long - max (short + now) 0).toNat }
+  else ⟨0, 0, 0⟩
+
+/-- **Nothing gets lost.** What is deducted and what goes over are together the whole net loss. -/
+theorem settle_conserves (short long : Int) (limit : Nat) :
+    (settle short long limit).now + (settle short long limit).shortLater +
+      (settle short long limit).longLater = netLoss (short + long) := by
+  unfold settle netLoss
+  split <;> simp only [] <;> omega
+
+/-- No more than the limit is deducted. -/
+theorem settle_le_limit (short long : Int) (limit : Nat) : (settle short long limit).now ≤ limit := by
+  unfold settle
+  split <;> simp only [] <;> omega
+
+/-- The sum that goes over is the one of `carryforwardLoss`. -/
+theorem settle_carryforward (short long : Int) (separate : Bool) :
+    (settle short long (lossLimit separate)).shortLater + (settle short long (lossLimit separate)).longLater =
+      carryforwardLoss (short + long) true separate := by
+  unfold settle carryforwardLoss
+  split <;> simp_all <;> omega
+
+/-- **Short-term losses go first.** While some of them is left, all of the long-term loss goes over. -/
+theorem settle_short_first (short long : Int) (limit : Nat)
+    (h : 0 < (settle short long limit).shortLater) :
+    (settle short long limit).longLater = (-long).toNat := by
+  unfold settle at h ⊢
+  split at h <;> simp_all <;> omega
+
+/-- A year with a gain, or without either, leaves nothing over. -/
+theorem settle_gain (short long : Int) (limit : Nat) (h : 0 ≤ short + long) :
+    settle short long limit = ⟨0, 0, 0⟩ := by
+  unfold settle
+  rw [ite_eq_right (by omega)]
+
+/-- **A year without a sale** uses up the limit of what came over, or all of it. -/
+theorem settle_idle (short long limit : Nat) :
+    (settle (-(short : Int)) (-(long : Int)) limit).now = min (short + long) limit := by
+  unfold settle
+  split <;> simp only [] <;> omega
+
 end CashFlux.Tax

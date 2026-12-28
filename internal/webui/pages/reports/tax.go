@@ -239,29 +239,57 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 					row.Reading = i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))
 					unknown.Rows = append(unknown.Rows, row)
 				}
-				for _, group := range []design.Group{unknown, within} {
+				for _, group := range []design.Group{lossBefore(ctx, now.Before), unknown, within} {
 					if len(group.Rows) > 0 {
 						groups = append(groups, group)
 					}
 				}
 				return groups
 			}}),
-			says(func(t *rx.Track) []design.Sentence {
-				now := sold(t)
-				var out []design.Sentence
-				if now.LossNow != nil {
-					out = append(out, design.Say("web.reports.tax.loss", design.Figure("amount", whole(*now.LossNow), design.Plain)))
-				}
-				if now.LossLater != nil && !now.LossLater.IsZero() {
-					out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*now.LossLater), design.Plain)))
-				}
-				if len(now.Missing) > 0 {
-					out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, now.Missing))))
-				}
-				return out
-			}),
+			says(func(t *rx.Track) []design.Sentence { return lossSentences(ctx, sold(t)) }),
 		)
 	}})
+}
+
+// lossBefore has what comes over from earlier years, apart as the tax form asks for it. It has no rows without one.
+func lossBefore(ctx context.Context, before *reports.LossBefore) design.Group {
+	group := design.Group{ID: "before", Title: i18n.T(ctx, "web.reports.tax.before")}
+	if before == nil {
+		return group
+	}
+	for _, part := range []struct {
+		id   string
+		loss money.Money
+	}{{"long", before.Long}, {"short", before.Short}} {
+		if !part.loss.IsZero() {
+			group.Rows = append(group.Rows, design.Row{ID: "before-" + part.id, Title: i18n.T(ctx, "web.reports.tax.sales."+part.id), Total: &kernel.Total{Amount: part.loss.Neg()}, Signed: true})
+		}
+	}
+	return group
+}
+
+// lossSentences say what becomes of a loss, and what is not in the sums.
+func lossSentences(ctx context.Context, sold reports.Sales) []design.Sentence {
+	var out []design.Sentence
+	if sold.LossNow != nil {
+		out = append(out, design.Say("web.reports.tax.loss", design.Figure("amount", whole(*sold.LossNow), design.Plain)))
+	}
+	if sold.LossLater != nil && !sold.LossLater.IsZero() {
+		out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*sold.LossLater), design.Plain)))
+	}
+	if len(sold.Missing) > 0 {
+		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, sold.Missing))))
+	}
+	if sold.Before != nil && len(sold.Before.Missing) > 0 {
+		out = append(out, design.Say("web.reports.tax.before.missing", design.Word("currencies", currencies(ctx, sold.Before.Missing))))
+	}
+	if sold.Before != nil && sold.Before.Unknown > 0 {
+		out = append(out, design.SayCount("web.reports.tax.before.unknown", sold.Before.Unknown))
+	}
+	if sold.LossesGoOver {
+		out = append(out, design.Say("web.reports.tax.known"))
+	}
+	return out
 }
 
 // estimated is how much tax to send during the year, or the question whether one has to.

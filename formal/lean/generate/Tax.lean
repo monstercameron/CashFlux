@@ -108,7 +108,33 @@ def lossCap : List String :=
   [false, true].flatMap fun separate => (edge ++ random).map fun (net, isUSD) =>
     s!"{net}\t{bit isUSD}\t{bit separate}\t{bit (Tax.hasDeductibleLoss net isUSD)}\t{Tax.deductibleLoss net isUSD separate}\t{Tax.carryforwardLoss net isUSD separate}"
 
+/-- shortBefore, longBefore, then for each of three years short, long, separate (0/1), now, shortLater, longLater.
+Each year begins with what the one before it left over. -/
+def lossYears : List String :=
+  let edge : List (Nat × Nat × List (Int × Int × Bool)) := [
+    (0, 0, [(-1000000, 0, false), (-100000, 0, false), (0, 0, false)]),
+    (0, 0, [(0, -1000000, false), (0, 0, false), (0, 400000, false)]),
+    (0, 0, [(-200000, -500000, false), (0, 0, true), (0, 0, false)]),
+    (0, 0, [(100000, -500000, false), (-1, 1, false), (0, 0, false)]),
+    (0, 0, [(-500000, 100000, false), (100000, 0, false), (0, 0, false)]),
+    (300000, 1, [(0, 0, false), (0, 0, false), (0, 0, false)]),
+    (150000, 150001, [(0, 0, true), (0, 0, true), (0, 0, true)])
+  ]
+  let random := (randoms 67 400).map fun s =>
+    let amount (k size : Nat) : Int := (if (draw (next (s + k)) 8) % 3 = 0 then 1 else -1) * (draw (next (s + k + 1)) size : Nat)
+    let year (k : Nat) : Int × Int × Bool :=
+      if s % 4 = k then (0, 0, false) else (amount (10 * k + 1) 21, amount (10 * k + 3) 21, draw (next (s + 10 * k + 5)) 8 % 4 = 0)
+    (0, 0, [year 1, year 2, year 3])
+  (edge ++ random).map fun (short, long, years) =>
+    let step (state : Nat × Nat × String) (year : Int × Int × Bool) :=
+      let (short, long, text) := state
+      let (s, l, separate) := year
+      let out := Tax.settle (s - short) (l - long) (Tax.lossLimit separate)
+      (out.shortLater, out.longLater, text ++ s!"\t{s}\t{l}\t{bit separate}\t{out.now}\t{out.shortLater}\t{out.longLater}")
+    (years.foldl step (short, long, s!"{short}\t{long}")).2.2
+
 def main (args : List String) : IO Unit := do
   write args "tax.tsv" estimates
   write args "holding-period.tsv" holdingPeriod
   write args "loss-cap.tsv" lossCap
+  write args "loss-years.tsv" lossYears

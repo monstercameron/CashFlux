@@ -308,7 +308,11 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 }
 
 func (f *facts) soldFile(s *sheet, days lookback.Period) error {
-	sold, err := f.sales(days)
+	all, err := f.realized()
+	if err != nil {
+		return err
+	}
+	sold, err := f.sales(all, days)
 	if err != nil {
 		return err
 	}
