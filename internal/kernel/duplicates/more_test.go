@@ -48,11 +48,14 @@ func TestACorrectionOfTheBalance(t *testing.T) { // #583
 		}
 	}
 	// A balance that a match confirmed was not typed in.
-	f := at(9)
-	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Class: domain.ClassAsset, Currency: "USD", BalanceAsOf: day(14),
-		Reconciliations: []domain.Reconciliation{{At: day(14), StatementDate: day(1), StatementBalance: usd(0)}}})
-	if e := compare(t, duplicates.New(f.Kernel), "typed").Effects[0]; !e.SetByHand.IsZero() || !e.Reopens.IsZero() {
-		t.Errorf("got %+v", e)
+	// It is dated by the moment of the match in older books and by the last day of the statement since.
+	for _, asOf := range []time.Time{day(14), day(1)} {
+		f := at(9)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Class: domain.ClassAsset, Currency: "USD", BalanceAsOf: asOf,
+			Reconciliations: []domain.Reconciliation{{At: day(14), StatementDate: day(1), StatementBalance: usd(0)}}})
+		if e := compare(t, duplicates.New(f.Kernel), "typed").Effects[0]; !e.SetByHand.IsZero() || !e.Reopens.IsZero() {
+			t.Errorf("confirmed as of %v: got %+v", asOf, e)
+		}
 	}
 }
 

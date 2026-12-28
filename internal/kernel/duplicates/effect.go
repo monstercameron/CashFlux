@@ -271,7 +271,9 @@ func (p *plan) matchesWith(account domain.Account, before, after []domain.Transa
 // the day of an entry that goes away: the balance was right then, with the entry in it.
 func (p *plan) setByHand(account domain.Account, rows []domain.Transaction) time.Time {
 	var day time.Time
-	matched := slices.ContainsFunc(account.Reconciliations, func(m domain.Reconciliation) bool { return m.At.Equal(account.BalanceAsOf) })
+	matched := slices.ContainsFunc(account.Reconciliations, func(m domain.Reconciliation) bool {
+		return m.At.Equal(account.BalanceAsOf) || m.Through().Equal(account.BalanceAsOf)
+	})
 	if !account.BalanceAsOf.IsZero() && !matched {
 		day = dateutil.RecordedDay(account.BalanceAsOf, p.b.now)
 	}

@@ -221,7 +221,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 		} else if out.Replaced == 0 && !started {
 			return nil
 		}
-		account.BalanceAsOf = tx.Now()
+		confirm(&account, event, tx.Now())
 		return kernel.Put(tx, kernel.Accounts, account)
 	})
 	if err != nil {
@@ -229,6 +229,14 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// confirm says that the balance was right on the last day of a statement it matches. What was confirmed for a
+// later day stays, and a difference that nobody could explain confirms nothing.
+func confirm(account *domain.Account, event domain.Reconciliation, now time.Time) {
+	if !event.Forced && !dateutil.RecordedDay(account.BalanceAsOf, now).After(event.StatementDate) {
+		account.BalanceAsOf = event.StatementDate
+	}
 }
 
 // recorded reports whether the history already ends its day with the same result, which is what a
