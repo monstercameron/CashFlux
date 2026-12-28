@@ -202,6 +202,20 @@ func TestEveryAnswer(t *testing.T) {
 	}
 }
 
+// What a fund without a price takes is not known. The page says so and names it.
+func TestAFeeWithoutAPrice(t *testing.T) {
+	fund := investments.Fee{HoldingID: "fund", Name: "World index", Percent: 100_000_000}
+	index := investments.Fee{HoldingID: "index", Name: "Bond index", Percent: 50_000_000, Yearly: usd(2500)}
+	show := func(rows ...investments.Fee) *webuitest.Screen {
+		return open(t, &fake{page: investments.Page{Today: day(2026, 12, 22), CanEdit: true, Opening: investments.Opening{Way: investments.NoCost, Worth: kernel.Total{Amount: usd(0)}},
+			Fees: investments.Fees{Yearly: kernel.Total{Amount: usd(2500)}, Rows: rows, Unpriced: []investments.Fee{fund}}}}, "/investments")
+	}
+	s := show()
+	sees(t, s, "World index", "1% a year", "No price yet", "1 holding has a fee and no price, so nobody knows what it takes.")
+	hides(t, s, "No fees entered", "a year in fund fees")
+	sees(t, show(index), "Bond index", "World index", "About $25 a year in fund fees.", "1 holding has a fee and no price")
+}
+
 func TestHowTheyDid(t *testing.T) {
 	result := func(in, out, earned int64) *investments.Result {
 		return &investments.Result{Start: usd(0), In: usd(in), Out: usd(out), Earned: usd(earned), Income: usd(0), Prices: usd(earned), Fees: usd(0), Now: usd(in - out + earned), Days: 40}

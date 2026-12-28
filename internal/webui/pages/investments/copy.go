@@ -193,7 +193,11 @@ var pagePlurals = map[string]i18n.PluralForms{
 	"web.investments.check":           {One: "{count} balance needs confirming", Other: "{count} balances need confirming"},
 	"web.investments.mix.over":        {One: "{points} point more than you want, about {amount}", Other: "{points} points more than you want, about {amount}"},
 	"web.investments.mix.under":       {One: "{points} point less than you want, about {amount}", Other: "{points} points less than you want, about {amount}"},
-	"web.investments.fees.missing":    {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
-	"web.investments.sold.unknown":    {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
-	"web.investments.cash.unpriced":   {One: "Also includes {count} holding with no value yet", Other: "Also includes {count} holdings with no value yet"},
+	"web.investments.fees.unpriced": {
+		One:   "{count} holding has a fee and no price, so nobody knows what it takes.",
+		Other: "{count} holdings have a fee and no price, so nobody knows what they take.",
+	},
+	"web.investments.fees.missing":  {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
+	"web.investments.sold.unknown":  {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
+	"web.investments.cash.unpriced": {One: "Also includes {count} holding with no value yet", Other: "Also includes {count} holdings with no value yet"},
 }

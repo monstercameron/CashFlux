@@ -10644,6 +10644,10 @@
 			"one": "{count} saldo por confirmar",
 			"other": "{count} saldos por confirmar"
 		},
+		"web.investments.fees.unpriced": {
+			"one": "{count} inversión tiene comisión y no tiene precio, así que no se sabe cuánto cobra.",
+			"other": "{count} inversiones tienen comisión y no tienen precio, así que no se sabe cuánto cobran."
+		},
 		"web.investments.fees.missing": {
 			"one": "{count} inversión no tiene comisión indicada.",
 			"other": "{count} inversiones no tienen comisión indicada."

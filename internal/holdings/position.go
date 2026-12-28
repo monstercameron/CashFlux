@@ -222,8 +222,11 @@ func (p Position) Gain() (money.Money, bool, error) {
 }
 
 // FeeByYear returns what the fund takes in a year at today's worth, and false while the fee or the
-// price is not known.
+// price is not known. A fee of zero takes nothing at any price.
 func (p Position) FeeByYear() (money.Money, bool, error) {
+	if p.Fee != nil && *p.Fee == 0 {
+		return money.Zero(p.Currency), true, nil
+	}
 	value, priced, err := p.Value()
 	if err != nil || !priced || p.Fee == nil {
 		return money.Money{}, false, err

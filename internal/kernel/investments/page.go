@@ -5,6 +5,7 @@ package investments
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -280,6 +281,7 @@ func (s scene) fees(out *Page) error {
 			return err
 		}
 		if !ok {
+			out.Fees.Unpriced = append(out.Fees.Unpriced, Fee{HoldingID: h.ID, Name: h.title(), Percent: Decimal(*h.Position.Fee)})
 			continue
 		}
 		if err := sum.Add(fee); err != nil {
@@ -293,6 +295,9 @@ func (s scene) fees(out *Page) error {
 	for _, list := range [][]Fee{out.Fees.Rows, out.Fees.Missing} {
 		slices.SortStableFunc(list, func(x, y Fee) int { return largest(inBase[x.HoldingID], inBase[y.HoldingID]) })
 	}
+	slices.SortStableFunc(out.Fees.Unpriced, func(x, y Fee) int {
+		return cmp.Or(strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), strings.Compare(x.HoldingID, y.HoldingID))
+	})
 	out.Fees.Unknown = len(out.Fees.Missing)
 	out.Fees.Yearly = sum.Total()
 	return nil

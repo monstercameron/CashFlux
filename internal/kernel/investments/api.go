@@ -585,6 +585,9 @@ type Fees struct {
 	Missing []Fee
 	// Unknown is how many those are.
 	Unknown int
+	// Unpriced are the holdings with a fee and without a price, by name. What they take is not known and is not in
+	// Yearly.
+	Unpriced []Fee
 }
 
 // Fee is what one holding costs in a year.
@@ -592,5 +595,6 @@ type Fee struct {
 	HoldingID, Name string
 	// Percent is the fee in percent, so 0.03% is 3000000.
 	Percent Decimal
-	Yearly  money.Money
+	// Yearly is empty in Fees.Unpriced.
+	Yearly money.Money
 }

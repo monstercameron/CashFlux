@@ -284,6 +284,7 @@ type Fee struct {
 HoldingID, Namestring
 // Percent is the fee in percent, so 0.03% is 3000000.
 PercentDecimal
+// Yearly is empty in Fees.Unpriced.
 Yearlymoney.Money
 }
 type Fees struct {
@@ -296,6 +297,9 @@ Rows[]Fee
 Missing[]Fee
 // Unknown is how many those are.
 Unknownint
+// Unpriced are the holdings with a fee and without a price, by name. What they take is not known and is not in
+// Yearly.
+Unpriced[]Fee
 }
 type Form struct {
 Todaytime.Time

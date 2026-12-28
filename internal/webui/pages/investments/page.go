@@ -113,14 +113,14 @@ func (p *page) mainAction(ctx context.Context) *widgets.Action {
 }
 
 // contents says which parts there are to draw.
-type contents struct{ gone, empty, canEdit, counted, held, sold bool }
+type contents struct{ gone, empty, canEdit, counted, held, fees, sold bool }
 
 // body is the evidence. Without an account there is none, and the answer says why.
 func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		s := data(t)
 		return contents{gone: s.gone, empty: s.Empty, canEdit: s.CanEdit, counted: s.Opening.Way != investments.NoneOwned && s.Opening.Way != investments.NoneCounted && s.Opening.Way != investments.NoRates,
-			held: len(s.Mix.By) > 0, sold: len(s.Sales) > 0}
+			held: len(s.Mix.By) > 0, fees: len(s.Mix.By) > 0 || len(s.Fees.Unpriced) > 0, sold: len(s.Sales) > 0}
 	}, func(ctx context.Context, c contents) h.Node {
 		switch {
 		case c.gone:
@@ -143,7 +143,7 @@ func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h
 	if c.counted && c.held {
 		mix = append(mix, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
 	}
-	if c.held {
+	if c.fees {
 		quiet = append(quiet, func(ctx context.Context) h.Node { return p.fees(ctx, data) })
 	}
 	if c.sold {

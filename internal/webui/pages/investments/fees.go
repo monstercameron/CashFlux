@@ -25,7 +25,7 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
 				says(ctx, func(t *rx.Track) []design.Sentence { return costs(ctx, fees(t)) }),
-				h.If(func(t *rx.Track) bool { return len(fees(t).Rows) > 0 }, func(ctx context.Context) h.Node {
+				h.If(func(t *rx.Track) bool { return entered(fees(t)) }, func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Limit: atFirst, Rows: func(t *rx.Track) []design.Row {
 						rows := make([]design.Row, len(fees(t).Rows))
 						for i, fee := range fees(t).Rows {
@@ -33,6 +33,12 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 								ID: fee.HoldingID, Title: fee.Name, Href: openAddress(fee.HoldingID), Total: total(fee.Yearly),
 								Detail: i18n.T(ctx, "web.investments.fees.rate", i18n.Str("percent", decimal(fee.Percent, 0))),
 							}
+						}
+						for _, fee := range fees(t).Unpriced {
+							rows = append(rows, design.Row{
+								ID: fee.HoldingID, Title: fee.Name, Href: openAddress(fee.HoldingID), Reading: i18n.T(ctx, "web.investments.price.none"),
+								Detail: i18n.T(ctx, "web.investments.fees.rate", i18n.Str("percent", decimal(fee.Percent, 0))),
+							})
 						}
 						return rows
 					}})
@@ -52,9 +58,12 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	})
 }
 
+// entered reports whether the fee of any holding is known.
+func entered(fees investments.Fees) bool { return len(fees.Rows)+len(fees.Unpriced) > 0 }
+
 // firstFee is the holding to begin with while no fee is known.
 func firstFee(p investments.Page) investments.Fee {
-	if !p.CanEdit || len(p.Fees.Rows) > 0 || len(p.Fees.Missing) == 0 {
+	if !p.CanEdit || entered(p.Fees) || len(p.Fees.Missing) == 0 {
 		return investments.Fee{}
 	}
 	return p.Fees.Missing[0]
@@ -63,7 +72,7 @@ func firstFee(p investments.Page) investments.Fee {
 // feeless says how many holdings have no fee once some have one, and leads to the form of each.
 func feeless(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	count := func(t *rx.Track) string {
-		if fees := data(t).Fees; fees.Unknown > 0 && len(fees.Rows) > 0 {
+		if fees := data(t).Fees; fees.Unknown > 0 && entered(fees) {
 			return design.Plural(ctx, "web.investments.fees.missing", fees.Unknown)
 		}
 		return ""
@@ -88,11 +97,18 @@ func feeless(ctx context.Context, data rx.Getter[sheet]) h.Node {
 }
 
 func costs(ctx context.Context, fees investments.Fees) []design.Sentence {
-	switch {
-	case len(fees.Rows) == 0:
+	if !entered(fees) {
 		return []design.Sentence{design.Say("web.investments.fees.none")}
-	case len(fees.Yearly.Missing) > 0:
-		return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount))), design.Say("web.investments.answer.partial", currencies(ctx, fees.Yearly.Missing))}
 	}
-	return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount)))}
+	var out []design.Sentence
+	if len(fees.Rows) > 0 {
+		out = append(out, design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount))))
+	}
+	if len(fees.Yearly.Missing) > 0 {
+		out = append(out, design.Say("web.investments.answer.partial", currencies(ctx, fees.Yearly.Missing)))
+	}
+	if len(fees.Unpriced) > 0 {
+		out = append(out, design.SayCount("web.investments.fees.unpriced", len(fees.Unpriced)))
+	}
+	return out
 }
