@@ -148,3 +148,22 @@ func TestSpanishSaysOneAsOne(t *testing.T) {
 		}
 	}
 }
+
+// TestSpanishFitsAroundWhatIsPutIn: a title and an amount that are put into a sentence have to fit there. It read
+// "Acciones de De Nómina a Ahorros", "Añadir tipo de cambio Viaje" and "hasta los siguientes 1,00".
+func TestSpanishFitsAroundWhatIsPutIn(t *testing.T) {
+	texts, err := Read("es")
+	if err != nil {
+		t.Fatalf("Read(es): %v", err)
+	}
+	say := strings.NewReplacer("{name}", "De Nómina a Ahorros", "{act}", "Añadir tipo de cambio", "{step}", "$1.00")
+	for key, want := range map[string]string{
+		"web.row.actions":                 "Acciones: De Nómina a Ahorros",
+		"web.studio.for":                  "Añadir tipo de cambio: De Nómina a Ahorros",
+		"web.studio.flow.do.roundUp.open": "Redondear los pagos hasta el siguiente múltiplo de $1.00 y mover la diferencia",
+	} {
+		if got := say.Replace(texts.Messages[key]); got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
+		}
+	}
+}
