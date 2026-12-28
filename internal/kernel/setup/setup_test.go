@@ -556,6 +556,28 @@ func TestStartOwn(t *testing.T) {
 	}
 }
 
+// What the app writes beside a purchase is not another thing that somebody added, and a link that somebody makes is one.
+func TestWhatTheAppAddsIsNotCountedAsTheirs(t *testing.T) {
+	f, area := open(t)
+	if _, err := area.LoadSample(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	link := func(tx *kernel.Tx, id string) error {
+		return kernel.Put(tx, kernel.TxnLinks, domain.EventLink(id, "own-lunch", tx.Now()))
+	}
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error {
+		return errors.Join(kernel.Put(tx, kernel.Transactions, purchase("own-lunch", "sample-checking", tx.Today())), link(tx, "bill"),
+			kernel.Put(tx, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "today", AccountID: "sample-checking", BalanceMinor: 100, Currency: "USD", AsOf: tx.Now()}))
+	})
+	if own := read(t, area).Own; own.Added != 1 || own.Changed != 0 {
+		t.Errorf("of one purchase it counts %+v", own)
+	}
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error { return link(tx, "trip") })
+	if own := read(t, area).Own; own.Added != 2 || own.Changed != 0 {
+		t.Errorf("with a link that somebody made it counts %+v", own)
+	}
+}
+
 // The people of a household that is not the sample stay, whoever asks.
 func TestStartOwnKeepsARealHousehold(t *testing.T) {
 	f, area := open(t)

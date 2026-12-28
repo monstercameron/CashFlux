@@ -222,6 +222,20 @@ var household = []recordKind{
 	records(kernel.Workflows), records(kernel.WorkflowRuns),
 }
 
+// companions are the kinds of records that the app writes beside what somebody enters: the link between a payment and its
+// bill, the payment of a debt, the balance of a day and what a workflow did.
+var companions = []string{kernel.TxnLinks.Table(), kernel.DebtPayments.Table(), kernel.BalanceSnapshots.Table(), kernel.WorkflowRuns.Table()}
+
+// madeBy returns what the person who made an entry changed. A companion counts only when nothing else changed, as when
+// somebody links two payments, because then it is what the person did.
+func madeBy(entry auditlog.Entry) []auditlog.RecordChange {
+	companion := func(c auditlog.RecordChange) bool { return slices.Contains(companions, c.Table) }
+	if own := slices.DeleteFunc(slices.Clone([]auditlog.RecordChange(entry.Changes)), companion); len(own) > 0 {
+		return own
+	}
+	return entry.Changes
+}
+
 // own finds what people have entered since the sample was loaded and that is still there.
 func own(r kernel.Reader) (Own, error) {
 	history, err := kernel.List(r, kernel.History)
@@ -248,7 +262,7 @@ func own(r kernel.Reader) (Own, error) {
 			clear(changed)
 			out.Unknown = entry.Command != loadSample
 		case entry.Cause == "" && kernel.AccessOf(entry, kernel.Actor{}) != kernel.Automatic:
-			for _, change := range entry.Changes {
+			for _, change := range madeBy(entry) {
 				if change.Added() {
 					added[record{change.Table, change.ID}] = true
 				} else {
