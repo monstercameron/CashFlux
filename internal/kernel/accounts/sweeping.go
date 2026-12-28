@@ -132,6 +132,8 @@ func (s service) AddSweepRule(ctx context.Context, draft SweepDraft) (kernel.Rec
 			problems.Add("keep", ProblemUnusable)
 		case draft.Keep.IsNegative():
 			problems.Add("keep", ProblemNegative)
+		case draft.Keep.ExceedsMax():
+			problems.Add("keep", ProblemTooLarge)
 		}
 		if !draft.Cadence.Valid() {
 			problems.Add("cadence", ProblemUnusable)

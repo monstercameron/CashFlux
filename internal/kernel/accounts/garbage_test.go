@@ -120,3 +120,38 @@ func TestOnlyAGroupOfThePageIsFolded(t *testing.T) {
 		t.Error("a group that is not there left something behind")
 	}
 }
+
+// What no form would send for a rule about spare money, and what somebody can type.
+func TestARuleForSpareMoneyRefusesWhatCannotBeMeant(t *testing.T) {
+	f, api := household(t)
+	euro := asset("euro", "Euro", domain.TypeSavings)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(0, "EUR")
+	kerneltest.Seed(t, f, kernel.Accounts, euro, asset("house", "House", domain.TypeProperty))
+	good := accounts.SweepDraft{ID: "new", FromAccountID: "checking", ToAccountID: "savings", Keep: usd(50_00), Cadence: domain.SweepWeekly}
+	for name, tt := range map[string]struct {
+		change func(*accounts.SweepDraft)
+		want   string
+	}{
+		"no id":                      {func(d *accounts.SweepDraft) { d.ID = "" }, "id=accounts.problem.missing"},
+		"one cent more than fits":    {func(d *accounts.SweepDraft) { d.Keep.Amount = money.MaxMinor + 1 }, "keep=accounts.problem.tooLarge"},
+		"the largest number":         {func(d *accounts.SweepDraft) { d.Keep.Amount = math.MaxInt64 }, "keep=accounts.problem.tooLarge"},
+		"less than nothing":          {func(d *accounts.SweepDraft) { d.Keep.Amount = -1 }, "keep=accounts.problem.negative"},
+		"the smallest number":        {func(d *accounts.SweepDraft) { d.Keep.Amount = math.MinInt64 }, "keep=accounts.problem.negative"},
+		"an amount in euros":         {func(d *accounts.SweepDraft) { d.Keep.Currency = "EUR" }, "keep=accounts.problem.unusable"},
+		"an amount without currency": {func(d *accounts.SweepDraft) { d.Keep.Currency = "" }, "keep=accounts.problem.unusable"},
+		"every full moon":            {func(d *accounts.SweepDraft) { d.Cadence = "moon" }, "cadence=accounts.problem.unusable"},
+		"to itself":                  {func(d *accounts.SweepDraft) { d.ToAccountID = "checking" }, "to=accounts.problem.sameAccount"},
+		"to another currency":        {func(d *accounts.SweepDraft) { d.ToAccountID = "euro" }, "to=accounts.problem.otherCurrency"},
+		"to a house":                 {func(d *accounts.SweepDraft) { d.ToAccountID = "house" }, "to=accounts.problem.noCash"},
+		"from a house":               {func(d *accounts.SweepDraft) { d.FromAccountID = "house" }, "from=accounts.problem.notSpendable"},
+		"from an archived account":   {func(d *accounts.SweepDraft) { d.FromAccountID = "old" }, "from=accounts.problem.archived"},
+	} {
+		draft := good
+		tt.change(&draft)
+		refuses(t, f, name, []string{tt.want}, func() error { return dropRec(api.AddSweepRule(t.Context(), draft)) })
+	}
+	good.Keep = usd(money.MaxMinor)
+	if _, err := api.AddSweepRule(t.Context(), good); err != nil {
+		t.Errorf("the largest amount: %v", err)
+	}
+}
