@@ -26,27 +26,29 @@ func Painted(ctx context.Context) error {
 	}
 	done := make(chan struct{})
 	var frame, after js.Func
+	var timer js.Value
 	after = js.FuncOf(func(js.Value, []js.Value) any {
 		close(done)
 		return nil
 	})
 	frame = js.FuncOf(func(js.Value, []js.Value) any {
-		win.Call("setTimeout", after, 0) // the frame is painted between the two
+		timer = win.Call("setTimeout", after, 0) // the frame is painted between the two
 		return nil
 	})
 	id := win.Call("requestAnimationFrame", frame)
-	release := func() { frame.Release(); after.Release() }
+	defer func() { frame.Release(); after.Release() }()
 	late := time.NewTimer(longestPaint)
 	defer late.Stop()
 	select {
 	case <-done:
-		release()
 		return ctx.Err()
 	case <-ctx.Done():
 	case <-late.C:
 	}
 	win.Call("cancelAnimationFrame", id)
-	// The timeout may still come when the frame was there already.
-	time.AfterFunc(time.Second, release)
+	// The timeout may still come when the frame was there already, however long the page is busy.
+	if !timer.IsUndefined() {
+		win.Call("clearTimeout", timer)
+	}
 	return ctx.Err()
 }
