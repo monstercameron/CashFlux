@@ -84,7 +84,7 @@ func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 		rates: kernelread.Rates(settings), unread: settings.Unreadable(), windows: kernelread.FreshnessWindows(settings),
 		names: map[string]string{}, currencies: map[string]string{},
 	}
-	all, err := kernel.List(r, kernel.Accounts)
+	all, err := kernelread.Accounts(r)
 	if err != nil {
 		return nil, err
 	}

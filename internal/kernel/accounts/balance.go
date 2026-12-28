@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
@@ -189,7 +190,8 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 			sim = append(sim, entry)
 		}
 	}
-	return account.ConfirmedAt(now, now), sim, len(plan.replaced) > 0 || needed, nil
+	account, err = confirmed(r, account, now, now)
+	return account, sim, len(plan.replaced) > 0 || needed, err
 }
 
 // entry is the correction to book. needed is false when the transactions alone give the balance.
@@ -255,7 +257,22 @@ func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error 
 			return err
 		}
 	}
-	return kernel.Put(tx, kernel.Accounts, account.ConfirmedAt(tx.Now(), tx.Now()))
+	return putConfirmed(tx, account)
+}
+
+// putConfirmed saves an account with its balance confirmed now.
+func putConfirmed(tx *kernel.Tx, account domain.Account) error {
+	account, err := confirmed(tx, account, tx.Now(), tx.Now())
+	if err != nil {
+		return err
+	}
+	return kernel.Put(tx, kernel.Accounts, account)
+}
+
+// confirmed is domain.Account.ConfirmedAt, and keeps the first day also for an account that lost it before.
+func confirmed(r kernel.Reader, account domain.Account, at, now time.Time) (domain.Account, error) {
+	account, err := kernelread.KnownSince(r, account)
+	return account.ConfirmedAt(at, now), err
 }
 
 // repeats reports whether the update was already made: its correction is there and is the one the

@@ -13,7 +13,7 @@ import (
 // namesDeps lists every table that kernelread.Conditions can read, also those it reads only when a figure needs them,
 // such as the history for a payment that was taken back.
 var namesDeps = []string{
-	kernel.SettingsTable, kernel.SettingValues.Table(), kernel.Values.Table(), kernel.Accounts.Table(),
+	kernel.SettingsTable, kernel.SettingValues.Table(), kernel.Values.Table(), kernel.Accounts.Table(), kernel.BalanceSnapshots.Table(),
 	kernel.Transactions.Table(), kernel.TxnLinks.Table(), kernel.Recurring.Table(), kernel.Cancellations.Table(),
 	kernel.Members.Table(), kernel.Budgets.Table(), kernel.Goals.Table(), kernel.Earmarks.Table(), kernel.Tasks.Table(),
 	kernel.Categories.Table(), kernel.PayeeAliases.Table(), kernel.CustomFields.Table(), kernel.Molecules.Table(),

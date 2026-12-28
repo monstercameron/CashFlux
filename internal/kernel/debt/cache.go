@@ -20,6 +20,7 @@ var snapshotCacheDeps = []string{
 	kernel.SettingsTable,
 	kernel.Values.Table(),
 	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
 	kernel.Transactions.Table(),
 	kernel.Categories.Table(),
 	kernel.TxnLinks.Table(),

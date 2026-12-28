@@ -41,7 +41,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 			return err
 		}
 		account.BalanceAsOf = tx.Now()
-		undated := func(a *domain.Account) { a.BalanceAsOf = tx.Now() }
+		undated := func(a *domain.Account) { a.BalanceAsOf, a.KnownSince = tx.Now(), time.Time{} }
 		if err := kernel.Create(tx, kernel.Accounts, account, undated); err != nil || exists {
 			return err
 		}

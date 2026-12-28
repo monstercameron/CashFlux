@@ -68,7 +68,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.Rates, d.windows = Rates(household), FreshnessWindows(household)
 	if !shared {
-		if accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+		if accounts, err = Accounts(r); err != nil {
 			return nil, err
 		}
 	}

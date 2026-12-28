@@ -110,6 +110,9 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		if err != nil {
 			return Details{}, err
 		}
+		if account, err = kernelread.KnownSince(r, account); err != nil {
+			return Details{}, err
+		}
 		b, own, err := readDetailsBooks(r, s.k.Now(), s.k.Today(), account)
 		if err != nil {
 			return Details{}, err

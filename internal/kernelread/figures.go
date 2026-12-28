@@ -204,7 +204,7 @@ func FlowRecords(r kernel.Reader, now time.Time, exprs ...string) (records figur
 	if records.Data.Everyday, err = FlexPlan(r, household); err != nil {
 		return records, false, err
 	}
-	if records.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	if records.Data.Accounts, err = Accounts(r); err != nil {
 		return records, false, err
 	}
 	if records.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {

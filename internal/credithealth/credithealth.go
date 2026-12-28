@@ -614,7 +614,7 @@ func computeAge(cards []domain.Account, rows []domain.Transaction, now time.Time
 	}
 	totalMonths, count := 0, 0
 	for _, a := range cards {
-		note(a.ID, a.BalanceAsOf)
+		note(a.ID, a.KnownFrom())
 		note(a.ID, a.OriginationDate)
 		since, ok := oldest[a.ID]
 		if !ok {

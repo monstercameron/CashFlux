@@ -186,7 +186,7 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 		return out, err
 	}
 	out.Data.Rates = kernelread.Rates(household)
-	if out.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	if out.Data.Accounts, err = kernelread.Accounts(r); err != nil {
 		return out, err
 	}
 	if out.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {

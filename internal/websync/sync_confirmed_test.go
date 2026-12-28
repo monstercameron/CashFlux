@@ -55,3 +55,44 @@ func TestALoanHasTheConfirmedDaysOfTheCommandsThatStay(t *testing.T) {
 		})
 	}
 }
+
+// Two devices confirm the same accounts on their own days, and one of them enters a new value. On both, every account still
+// goes back to the day it was added, whoever's confirmation stays.
+func TestConfirmingOnTwoDevicesKeepsTheFirstDay(t *testing.T) {
+	for _, order := range homeOrders {
+		homeStory(t, fmt.Sprint(order), max(2, len(order)), func(r *homeRun) {
+			since := func(dev int) string {
+				var out []string
+				for _, a := range r.devs[dev].data().Accounts {
+					out = append(out, a.ID+" "+a.KnownFrom().UTC().Format(time.DateTime))
+				}
+				slices.Sort(out)
+				return strings.Join(out, ", ")
+			}
+			confirm := func(ids ...string) homeDo {
+				return func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					return h.Accounts.ConfirmBalances(ctx, ids...)
+				}
+			}
+			first := since(0)
+			r.day = 1
+			r.must(0, "says that two are right", confirm("eloan", "loan"))
+			r.day = 20
+			r.must(1, "says that one is right", confirm("eloan"))
+			r.meet(order...)
+			r.day = 40
+			r.must(1, "says that all are right", confirm("eloan", "loan"))
+			r.meet(order...)
+			for i, d := range r.devs {
+				if got := since(i); got != first {
+					r.t.Errorf("device %c goes back to %s, not %s", 'a'+i, got, first)
+				}
+				ds := d.data()
+				euro := ds.Accounts[slices.IndexFunc(ds.Accounts, func(a domain.Account) bool { return a.ID == "eloan" })]
+				if euro.KnownSince.IsZero() || !euro.BalanceAsOf.After(euro.KnownSince) {
+					r.t.Errorf("device %c: euro was confirmed last on %v and first on %v", 'a'+i, euro.BalanceAsOf, euro.KnownSince)
+				}
+			}
+		})
+	}
+}

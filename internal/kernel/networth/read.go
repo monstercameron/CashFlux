@@ -53,7 +53,7 @@ func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
 	if err := f.people(r); err != nil {
 		return nil, err
 	}
-	accounts, err := kernel.List(r, kernel.Accounts)
+	accounts, err := kernelread.Accounts(r)
 	if err != nil {
 		return nil, err
 	}

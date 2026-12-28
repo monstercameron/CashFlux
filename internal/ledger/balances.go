@@ -139,7 +139,7 @@ func LiquidFromBalances(accounts []domain.Account, balances map[string]money.Mon
 func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) time.Time {
 	dated := slices.Clone(accounts)
 	for i := range dated {
-		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, now)
+		dated[i].BalanceAsOf, dated[i].KnownSince = dateutil.RecordedDay(dated[i].KnownFrom(), now), time.Time{}
 	}
 	today := dateutil.CalendarDayUTC(now)
 	if first, ok := FirstDay(dated, all); ok && first.Before(today) {
@@ -148,8 +148,8 @@ func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) 
 	return today
 }
 
-// FirstDay returns the day of the first record about these accounts: a transaction, or a balance
-// somebody confirmed.
+// FirstDay returns the day of the first record about these accounts: a transaction, or the first balance
+// somebody stated. Confirming a balance later does not move it.
 func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, bool) {
 	var first time.Time
 	earlier := func(day time.Time) {
@@ -160,8 +160,8 @@ func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, b
 	known := make(map[string]bool, len(accounts))
 	for _, account := range accounts {
 		known[account.ID] = true
-		if !account.BalanceAsOf.IsZero() {
-			earlier(account.BalanceAsOf)
+		if since := account.KnownFrom(); !since.IsZero() {
+			earlier(since)
 		}
 	}
 	for i := range all {

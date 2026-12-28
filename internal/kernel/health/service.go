@@ -89,7 +89,7 @@ type household struct {
 func read(r kernel.Reader, now time.Time) (*household, error) {
 	h := &household{today: dateutil.DayStart(now), missing: map[FactorKind][]string{}}
 	var err error
-	if h.records.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	if h.records.Accounts, err = kernelread.Accounts(r); err != nil {
 		return nil, err
 	}
 	for _, account := range h.records.Accounts {

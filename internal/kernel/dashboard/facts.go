@@ -267,7 +267,7 @@ func buildAsked(f *facts, ids []string, householdByID map[string]domain.Account,
 }
 
 func (f *facts) records() (err error) {
-	if f.household, err = kernel.List(f.r, kernel.Accounts); err != nil {
+	if f.household, err = kernelread.Accounts(f.r); err != nil {
 		return err
 	}
 	if f.all, err = kernel.List(f.r, kernel.Transactions); err != nil {

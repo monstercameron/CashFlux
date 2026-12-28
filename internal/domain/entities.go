@@ -139,6 +139,10 @@ type Account struct {
 	// DebtRepair is set once a debt that stored what is owed as positive was converted (#530).
 	DebtRepair  *DebtRepair `json:"debtRepair,omitempty"`
 	BalanceAsOf time.Time   `json:"balanceAsOf"`
+	// KnownSince is the first day, or moment, on which somebody said what was in the account, from the first
+	// confirmation after it on. No later one moves it (ConfirmedAt). KnownFrom also answers for an account that was
+	// never confirmed again, and kernelread.Accounts for one that was before the app kept this.
+	KnownSince time.Time `json:"knownSince,omitzero"`
 	// PastConfirmed are the days before BalanceAsOf on which somebody said what is owed on a loan, the earliest first.
 	// They say which due dates were open when a payment was made (repay.Payments). ConfirmedAt keeps them.
 	PastConfirmed []time.Time `json:"pastConfirmed,omitempty"`

@@ -39,6 +39,7 @@
 2 accounts[].institutionId string
 2 accounts[].interestRateApr float64
 2 accounts[].lender string
+3 accounts[].knownSince time.Time
 2 accounts[].liabilitySign string
 2 accounts[].liquidityScore int
 2 accounts[].lockUntil time.Time

@@ -38,3 +38,25 @@ func TestALoanRemembersWhenItWasConfirmed(t *testing.T) {
 		t.Errorf("a card remembers %v", past)
 	}
 }
+
+// How old a balance is depends on the last day on which somebody said it, and how far back the account goes on the first.
+func TestAnAccountKeepsTheFirstDayItsBalanceWasKnown(t *testing.T) {
+	first := time.Date(2026, 1, 10, 15, 0, 0, 0, time.UTC)
+	later := func(days int) time.Time { return first.AddDate(0, 0, days) }
+	fund := Account{Type: TypeInvestment, BalanceAsOf: first}
+	if again := fund.ConfirmedAt(first, first); !again.KnownSince.IsZero() || !again.KnownFrom().Equal(first) {
+		t.Errorf("confirmed when it was added: %v", again.KnownSince)
+	}
+	for _, days := range []int{30, 200, 100} {
+		if fund = fund.ConfirmedAt(later(days), later(300)); !fund.KnownFrom().Equal(first) || !fund.BalanceAsOf.Equal(later(days)) {
+			t.Errorf("confirmed after %d days: known from %v, last on %v", days, fund.KnownFrom(), fund.BalanceAsOf)
+		}
+	}
+	never := Account{}
+	if !never.KnownFrom().IsZero() || !never.ConfirmedAt(first, first).KnownFrom().Equal(first) {
+		t.Error("a balance that nobody ever said is known from the first confirmation on")
+	}
+	if early := (Account{BalanceAsOf: first, KnownSince: later(5)}); !early.KnownFrom().Equal(first) || !early.ConfirmedAt(later(9), later(9)).KnownFrom().Equal(first) {
+		t.Error("a balance stated for an earlier day is known from that day on")
+	}
+}

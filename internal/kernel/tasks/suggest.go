@@ -27,6 +27,7 @@ var suggestScanDeps = []string{
 	kernel.SettingValues.Table(),
 	kernel.Values.Table(), // the everyday amount of the flex method
 	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
 	kernel.Budgets.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.Transactions.Table(),

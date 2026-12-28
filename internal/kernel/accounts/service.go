@@ -79,7 +79,7 @@ func (s service) ConfirmBalances(ctx context.Context, accountIDs ...string) (ker
 			if err != nil {
 				return err
 			}
-			if err := kernel.Put(tx, kernel.Accounts, account.ConfirmedAt(tx.Now(), tx.Now())); err != nil {
+			if err := putConfirmed(tx, account); err != nil {
 				return err
 			}
 		}

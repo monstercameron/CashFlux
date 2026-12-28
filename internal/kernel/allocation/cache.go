@@ -24,6 +24,7 @@ var baseCacheDeps = []string{
 	kernel.SettingValues.Table(),
 	kernel.Values.Table(),
 	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
 	kernel.Transactions.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.Categories.Table(), // what is interest on a card
