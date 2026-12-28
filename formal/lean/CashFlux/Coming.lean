@@ -728,6 +728,81 @@ theorem coveredEntries_counts_once (openEntries : List (Nat × Int)) (comes : In
     · simp [hpeq]
   · exact ⟨picked, hsub, by simpa using hout, hple⟩
 
+/-! #### A transfer into another currency (`waiting.Move.makes`)
+
+What was decided is an amount that leaves an account, and what the bank makes of it in the other currency is
+only an expectation. `takes` is what an entry asks of what left, `decided` says that it was decided for the account the
+money left, and `arrives` is what was expected at the place (0 without an exchange rate). -/
+
+structure Asked where
+  id : Nat
+  takes : Int
+  decided : Bool
+  arrives : Int
+
+/-- The oldest entries for which what left is enough, one after the other. -/
+def lastsFor : Int → List Asked → List Asked
+  | _, [] => []
+  | left, a :: rest =>
+    if a.takes ≤ left then a :: lastsFor (left - a.takes) rest else lastsFor left rest
+
+/-- Mirrors `waiting.Move.makes`: just as much left, just as much arrived, what left lasts for the oldest,
+or as much as was expected arrived for one. -/
+def movedEntries (all : List Asked) (whole comes : Int) : List Asked :=
+  match all.find? (fun a => a.decided && a.takes == whole) with
+  | some a => [a]
+  | none =>
+    match all.find? (fun a => a.arrives == comes) with
+    | some a => [a]
+    | none =>
+      match lastsFor whole all with
+      | [] => (all.find? (fun a => decide (0 < a.arrives) && decide (a.arrives ≤ comes))).toList
+      | made => made
+
+theorem lastsFor_sum (all : List Asked) :
+    ∀ left : Int, 0 ≤ left → ((lastsFor left all).map Asked.takes).sum ≤ left := by
+  induction all with
+  | nil => intro left h; simpa [lastsFor] using h
+  | cons a rest ih =>
+    intro left h
+    unfold lastsFor
+    by_cases hfit : a.takes ≤ left
+    · rw [ite_eq_left hfit]
+      have := ih (left - a.takes) (by omega)
+      simp only [List.map_cons, List.sum_cons]
+      omega
+    · rw [ite_eq_right hfit]
+      exact ih left h
+
+/-- **One transfer settles one decision, or no more than what left the account.** -/
+theorem movedEntries_counts_once (all : List Asked) (whole comes : Int) (h : 0 ≤ whole) :
+    (movedEntries all whole comes).length ≤ 1 ∨
+      ((movedEntries all whole comes).map Asked.takes).sum ≤ whole := by
+  unfold movedEntries
+  split
+  · exact Or.inl (by simp)
+  · split
+    · exact Or.inl (by simp)
+    · split
+      · left
+        cases all.find? (fun a => decide (0 < a.arrives) && decide (a.arrives ≤ comes)) <;> simp
+      · exact Or.inr (lastsFor_sum all whole h)
+
+/-- **When just the amount that was decided left the account, that decision is done and no other one,** whatever
+arrived in the other currency. -/
+theorem movedEntries_decided (all : List Asked) (whole comes : Int) (a : Asked)
+    (ha : a ∈ all) (hd : a.decided = true) (ht : a.takes = whole) :
+    ∃ b ∈ all, movedEntries all whole comes = [b] ∧ b.decided = true ∧ b.takes = whole := by
+  unfold movedEntries
+  cases hf : all.find? (fun a => a.decided && a.takes == whole) with
+  | none =>
+    have := List.find?_eq_none.mp hf a ha
+    simp [hd, ht] at this
+  | some b =>
+    have hb := List.find?_some hf
+    simp only [Bool.and_eq_true, beq_iff_eq] at hb
+    exact ⟨b, List.mem_of_find?_eq_some hf, rfl, hb.1, hb.2⟩
+
 /-! ### 3. Subscription totals rounded once (`dues.Book.SubscriptionTotal`) -/
 
 /-- Yearly cost of a subscription item (`amount` minor units, `times` occurrences per year). -/

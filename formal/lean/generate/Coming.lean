@@ -7,6 +7,7 @@ Writes test vectors for CashFlux.Coming to formal/lean/vectors/coming.tsv:
   kind 2: Subscription totals rounded once (subTotals)
   kind 3: Recurring due dates, Advance, and split-period equality (dueDates)
   kind 4: Emergency fund Derive + withoutBookings + Size + monotonicity
+  kind 5: Transfers into another currency (movedEntries)
 
 Go tests:
   - internal/kernelread/saving/coming_model_test.go (TestDailyMatchesTheProvedModel)
@@ -144,6 +145,36 @@ private def waitingVectors : List String :=
       if step 12 % 4 == 0 then amts.getD (step 13 % n) 0
       else (step 14 % 120000 : Nat)
     fmt amts due comes
+  edges ++ rand
+
+/-- Kind 5: Transfers into another currency (`movedEntries`).
+Format (5 cols):
+5, entries (amount decided:whether it is in the account the money left:what was expected; ...), whole, comes, wantIDs (csv).
+An entry whose money is elsewhere asks for the part of what left that its part of what arrives is, rounded up. -/
+private def movedVectors : List String :=
+  let fmt (all : List (Int × Bool × Int)) (whole comes : Int) : String :=
+    let entries := (List.range all.length).map fun i =>
+      let (amount, here, arrives) := all.getD i (0, false, 0)
+      { id := i, decided := here, arrives, takes := if here then amount else (arrives * whole + comes - 1) / comes : Asked }
+    let spec := ";".intercalate (all.map fun (a, h, r) => s!"{a}:{if h then 1 else 0}:{r}")
+    s!"5\t{spec}\t{whole}\t{comes}\t{fmtNats ((movedEntries entries whole comes).map Asked.id)}"
+  let edges : List String :=
+    [ fmt [(10000, true, 11000)] 10000 10940,                         -- a little less arrives
+      fmt [(10000, true, 11000)] 9900 11000,                          -- what was expected arrives
+      fmt [(10000, true, 11000)] 9900 10999,                          -- neither
+      fmt [(10000, true, 11000), (10000, true, 11000)] 10000 30000,   -- one of two
+      fmt [(10000, true, 11000), (5000, true, 5500)] 15000 16410,     -- two in one go
+      fmt [(8800, true, 11000), (10000, true, 12500)] 10000 11000 ]   -- never both
+  let rand := (randoms 4005 120).map fun s =>
+    let step (k : Nat) : Nat := next (s + 29 * k) / 2 ^ 16
+    let n := (step 1 % 4) + 1
+    let all : List (Int × Bool × Int) := (List.range n).map fun i =>
+      let amount : Int := ((step (2 + i) % 400 : Nat) : Int) + 1
+      (amount, step (10 + i) % 4 != 0, amount * 11 / 10 + 1)
+    let whole : Int := if step 20 % 3 == 0 then (all.getD (step 21 % n) (1, true, 1)).1 else ((step 22 % 900 : Nat) : Int) + 1
+    let comes : Int := if step 23 % 5 == 0 then (all.getD (step 24 % n) (1, true, 1)).2.2
+      else whole * (((step 25 % 60 : Nat) : Int) + 90) / 100 + 1
+    fmt all whole comes
   edges ++ rand
 
 /-- Kind 2: Subscription totals rounded once (`dues.Book.SubscriptionTotal`).
@@ -302,4 +333,4 @@ private def efundVectors : List String :=
   edges ++ rand
 
 def main (args : List String) : IO Unit :=
-  write args "coming.tsv" (dailyVectors ++ waitingVectors ++ subsVectors ++ datesVectors ++ efundVectors)
+  write args "coming.tsv" (dailyVectors ++ waitingVectors ++ subsVectors ++ datesVectors ++ efundVectors ++ movedVectors)

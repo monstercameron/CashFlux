@@ -32,6 +32,15 @@ func older(id, to string, amount int64, day int) domain.Earmark {
 	return domain.Earmark{ID: id, DestinationID: to, Amount: usd(amount), Currency: "USD", CreatedAt: on(day)}
 }
 
+// coming are transfers of which only the side that brings the money is known.
+func coming(all ...domain.Transaction) []waiting.Move {
+	var out []waiting.Move
+	for _, t := range all {
+		out = append(out, waiting.Move{In: t})
+	}
+	return out
+}
+
 func none(string) money.Money { return money.Money{} }
 
 func same(t *testing.T, what string, got, want any) {
@@ -108,7 +117,7 @@ func TestTransfersMakeEntriesTrue(t *testing.T) {
 		return domain.Transaction{AccountID: to, TransferAccountID: "checking", Amount: usd(amount), Date: on(day)}
 	}
 	newer := []domain.Earmark{entry("big", "checking", "card", 9000, 5), entry("small", "checking", "card", 5000, 3)}
-	if got, err := waiting.Made(newer, []domain.Transaction{moves("card", -9000, 6)}, account, rates); err != nil || !reflect.DeepEqual(got, []string{"big"}) {
+	if got, err := waiting.Made(newer, coming(moves("card", -9000, 6)), account, rates); err != nil || !reflect.DeepEqual(got, []string{"big"}) {
 		t.Errorf("a transfer of just as much: got %v, %v", got, err)
 	}
 	all := []domain.Earmark{entry("new", "checking", "card", 5000, 5), entry("old", "checking", "card", 9000, 3), entry("fund", "checking", "fund", 100, 3), older("chf", "depot", 1, 1)}
@@ -131,7 +140,7 @@ func TestTransfersMakeEntriesTrue(t *testing.T) {
 		"nobody knows how much":      {[]domain.Transaction{{AccountID: "depot", TransferAccountID: "checking", Amount: money.New(99, "CHF"), Date: on(9)}}, nil},
 		"the same day":               {[]domain.Transaction{moves("fund", 100, 3)}, []string{"fund"}},
 	} {
-		got, err := waiting.Made(all, tt.added, account, rates)
+		got, err := waiting.Made(all, coming(tt.added...), account, rates)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +162,7 @@ func TestAmountsBeyondCountingAreAnError(t *testing.T) {
 	account := func(string) (domain.Account, bool) {
 		return domain.Account{Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}, true
 	}
-	if _, err := waiting.Made(all, []domain.Transaction{{AccountID: "card", TransferAccountID: "checking", Amount: usd(math.MinInt64), Date: on(3)}}, account, rates); err == nil {
+	if _, err := waiting.Made(all, coming(domain.Transaction{AccountID: "card", TransferAccountID: "checking", Amount: usd(math.MinInt64), Date: on(3)}), account, rates); err == nil {
 		t.Error("an amount without an opposite was compared")
 	}
 }
@@ -184,7 +193,7 @@ func TestCountsSkipsArchivedEndpointsAndReturnsWhenUnarchived(t *testing.T) {
 
 	// A transfer into card must not consume the dormant earmark from the archived account.
 	made, err := waiting.Made([]domain.Earmark{entry("from-archived", "old", "card", 3000, 1)},
-		[]domain.Transaction{{AccountID: "card", TransferAccountID: "checking", Amount: usd(-3000), Date: on(2)}}, lookup, rates)
+		coming(domain.Transaction{AccountID: "card", TransferAccountID: "checking", Amount: usd(-3000), Date: on(2)}), lookup, rates)
 	if err != nil || len(made) != 0 {
 		t.Errorf("Made matched archived source earmark: %v, %v", made, err)
 	}
@@ -237,10 +246,10 @@ func TestWhatWasThereAlreadyCarriesNothingOut(t *testing.T) {
 	}
 	alone, elsewhere := pays("alone", -100, 15), pays("elsewhere", -100, 15)
 	alone.TransferAccountID, elsewhere.AccountID = "", "loan"
-	known := waiting.Known(place, []domain.Transaction{pays("today", -200, 15), pays("before", -200, 1), pays("ahead", -200, 16),
-		pays("bought", 300, 15), pays("nothing", 0, 15), alone, elsewhere}, on(15).Add(20*time.Hour))
+	known := waiting.Known(place, nil, []domain.Transaction{pays("today", -200, 15), pays("before", -200, 1), pays("ahead", -200, 16),
+		pays("bought", 300, 15), pays("nothing", 0, 15), alone, elsewhere}, rates, on(15).Add(20*time.Hour))
 	same(t, "known", known, []string{"alone", "before", "today"})
-	same(t, "known a month later", waiting.Known(place, []domain.Transaction{pays("long ago", -200, 1)}, on(1).AddDate(0, 0, 32)), []string(nil))
+	same(t, "known a month later", waiting.Known(place, nil, []domain.Transaction{pays("long ago", -200, 1)}, rates, on(1).AddDate(0, 0, 32)), []string(nil))
 
 	account := func(id string) (domain.Account, bool) {
 		return map[string]domain.Account{"card": place, "checking": {ID: "checking", Currency: "USD"}}[id], true
@@ -258,7 +267,7 @@ func TestWhatWasThereAlreadyCarriesNothingOut(t *testing.T) {
 		"one that was dated ahead":    {pays("ahead", -200, 16), []string{"e"}},
 		"a new one of the day before": {pays("new", -200, 14), nil},
 	} {
-		got, err := waiting.Made([]domain.Earmark{decided}, []domain.Transaction{tt.transfer}, account, rates)
+		got, err := waiting.Made([]domain.Earmark{decided}, coming(tt.transfer), account, rates)
 		if err != nil {
 			t.Fatal(err)
 		}

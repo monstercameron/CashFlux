@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // Counts reports whether a waiting transfer still counts: neither its source nor its destination is
@@ -63,10 +64,11 @@ func Active(all []domain.Earmark, accounts []domain.Account) []domain.Earmark {
 }
 
 // Open returns the waiting transfers that are still open on today: neither endpoint account is
-// archived (see Counts), and no transfer booked on or before today that came after the
-// decision (settles) has settled it yet. Because settlement is derived on read, any transfer settles a waiting transfer
+// archived (see Counts), and no transfer of which a side is booked on or before today, and that came after the
+// decision (settles), has settled it yet. Because settlement is derived on read, any transfer settles a waiting transfer
 // from its own day on however it arrived (made, paired, imported, edited, or synced), and undoing,
-// ending, or removing the transfer brings the waiting transfer back.
+// ending, or removing the transfer brings the waiting transfer back. A bank can take money days before another one
+// books it. It is gone from its account by then, so it counts from the first of the two days.
 func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, today time.Time) ([]domain.Earmark, error) {
 	if len(all) == 0 {
 		return nil, nil
@@ -77,45 +79,75 @@ func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain
 	}
 	lookup := func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok }
 	active := Filter(all, lookup)
-	if len(active) == 0 || len(transactions) == 0 {
+	if len(active) == 0 {
 		return active, nil
 	}
-	day := dateutil.CalendarDayUTC(today)
-	var transfers []domain.Transaction
-	for _, t := range transactions {
-		if t.TransferAccountID == "" {
-			continue
-		}
-		if !today.IsZero() && dateutil.CalendarDayUTC(t.Date).After(day) {
-			continue
-		}
-		transfers = append(transfers, t)
+	moves := movesTo(func(place string) bool {
+		return slices.ContainsFunc(active, func(e domain.Earmark) bool { return e.DestinationID == place })
+	}, transactions, rates, accounts)
+	if day := dateutil.CalendarDayUTC(today); !today.IsZero() {
+		moves = slices.DeleteFunc(moves, func(m Move) bool { return m.day().After(day) })
 	}
-	if len(transfers) == 0 {
+	if len(moves) == 0 {
 		return active, nil
 	}
-	slices.SortFunc(transfers, func(a, b domain.Transaction) int {
-		return cmp.Or(
-			dateutil.CalendarDayUTC(a.Date).Compare(dateutil.CalendarDayUTC(b.Date)),
-			a.Date.Compare(b.Date),
-			cmp.Compare(a.ID, b.ID),
-		)
-	})
-	made, err := Made(active, transfers, lookup, rates)
+	made, err := Made(active, moves, lookup, rates)
 	if err != nil || len(made) == 0 {
 		return active, err
 	}
-	done := make(map[string]bool, len(made))
-	for _, id := range made {
-		done[id] = true
-	}
-	out := make([]domain.Earmark, 0, len(active)-len(made))
-	for _, e := range active {
-		if !done[e.ID] {
-			out = append(out, e)
+	return slices.DeleteFunc(slices.Clone(active), func(e domain.Earmark) bool { return slices.Contains(made, e.ID) }), nil
+}
+
+// Move is a transfer as the place sees it that gets the money.
+type Move struct {
+	// In is the side that brings the money, and Out the one that takes it from its account. Out is nil when
+	// nobody knows it.
+	In  domain.Transaction
+	Out *domain.Transaction
+}
+
+// movesTo returns the transfers to places, in the order of their days.
+func movesTo(place func(accountID string) bool, transactions []domain.Transaction, rates currency.Rates, accounts []domain.Account) []Move {
+	var out []Move
+	for _, t := range transactions {
+		if t.TransferAccountID != "" && place(t.AccountID) {
+			out = append(out, Move{In: t})
 		}
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil
+	}
+	sides := transferpair.NewSides(transactions, rates, accounts...)
+	for i := range out {
+		if other, ok := sides.Of(out[i].In.ID); ok {
+			out[i].Out = &other
+		}
+	}
+	slices.SortFunc(out, func(a, b Move) int {
+		return cmp.Or(a.day().Compare(b.day()), a.In.Date.Compare(b.In.Date), cmp.Compare(a.In.ID, b.In.ID))
+	})
+	return out
+}
+
+// day is the first day on which some of the transfer is booked.
+func (m Move) day() time.Time {
+	day := dateutil.CalendarDayUTC(m.In.Date)
+	if m.Out != nil {
+		if left := dateutil.CalendarDayUTC(m.Out.Date); left.Before(day) {
+			return left
+		}
+	}
+	return day
+}
+
+// left is what the transfer took from an account, in the currency of that account. It is not known without
+// that side.
+func (m Move) left() (money.Money, bool) {
+	if m.Out == nil {
+		return money.Money{}, false
+	}
+	amount, err := m.Out.Amount.AbsChecked()
+	return amount, err == nil && amount.IsPositive()
 }
 
 // Since is the day a transfer was decided. A transfer from before does not make it.
@@ -127,19 +159,25 @@ const knownDays = 31
 
 // Known returns the transactions that have brought money to an account by today, for a decision that is
 // made now. One of today would look like a transfer that carries the decision out, and so would one of
-// the days before once its date is corrected or its other side is found.
-func Known(place domain.Account, transactions []domain.Transaction, today time.Time) []string {
+// the days before once its date is corrected or its other side is found. One that is booked later belongs to
+// them when the money has left the other account by today.
+func Known(place domain.Account, accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, today time.Time) []string {
 	today = dateutil.CalendarDayUTC(today)
 	since := today.AddDate(0, 0, -knownDays)
 	var out []string
-	for _, t := range transactions {
-		day := dateutil.CalendarDayUTC(t.Date)
+	add := func(t domain.Transaction, day time.Time) {
 		if t.AccountID == place.ID && !day.After(today) && !day.Before(since) && brings(t, place) {
 			out = append(out, t.ID)
 		}
 	}
+	for _, t := range transactions {
+		add(t, dateutil.CalendarDayUTC(t.Date))
+	}
+	for _, m := range movesTo(func(id string) bool { return id == place.ID }, transactions, rates, accounts) {
+		add(m.In, m.day())
+	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 // brings reports whether a transaction adds to what an account holds or takes from what is owed on it.
@@ -272,26 +310,30 @@ func without(amount, due money.Money) (money.Money, error) {
 	return left, nil
 }
 
-// Made returns the ids of the entries that new transactions make true. A transaction does so when it
-// brings money into the place as a transfer, on the day of the entry or later, and was not there yet when
-// the entry was made (settles). It counts for the entry that is just as much. Without one it counts for the oldest entries, as long as its money lasts:
-// somebody may pay two decisions in one go. formal/allocation/Share.tla shows why the order matters.
-func Made(all []domain.Earmark, added []domain.Transaction, account func(id string) (domain.Account, bool), rates currency.Rates) ([]string, error) {
+// Made returns the ids of the entries that transfers make true. A transfer does so when it
+// brings money into the place, on the day of the entry or later, and was not there yet when
+// the entry was made (settles). It counts for the entry that is just as much (Move.makes). Without one it counts for the
+// oldest entries, as long as its money lasts: somebody may pay two decisions in one go. formal/allocation/Share.tla
+// shows why the order matters.
+func Made(all []domain.Earmark, moves []Move, account func(id string) (domain.Account, bool), rates currency.Rates) ([]string, error) {
 	open := Filter(all, account)
 	slices.SortFunc(open, func(a, b domain.Earmark) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})
 	var made []string
-	for _, t := range added {
-		place, ok := account(t.AccountID)
-		if !ok || t.TransferAccountID == "" || t.Amount.Currency != place.Currency {
+	for _, m := range moves {
+		place, ok := account(m.In.AccountID)
+		if !ok || m.In.TransferAccountID == "" || m.In.Amount.Currency != place.Currency {
 			continue
 		}
-		comes, err := t.Amount.Mul(place.InflowSign())
+		comes, err := m.In.Amount.Mul(place.InflowSign())
 		if err != nil {
 			return nil, err
 		}
-		makes, err := covered(open, t, place.Currency, comes.Amount, rates)
+		if !comes.IsPositive() {
+			continue
+		}
+		makes, err := m.makes(open, comes, rates)
 		if err != nil {
 			return nil, err
 		}
@@ -301,25 +343,81 @@ func Made(all []domain.Earmark, added []domain.Transaction, account func(id stri
 	return made, nil
 }
 
-// covered returns the entries that the money of one transfer makes true. open has the oldest first.
-func covered(open []domain.Earmark, t domain.Transaction, code string, comes int64, rates currency.Rates) ([]string, error) {
-	var makes []string
-	left := comes
+// asked is what an entry asks of one transfer.
+type asked struct {
+	id string
+	// takes is the part of the transfer that carries it out, measured like the whole of it: by what left the
+	// account, or by what arrives when nobody knows what left.
+	takes int64
+	// decided says that takes is the amount that somebody decided to move out of this account.
+	decided bool
+	// arrives is what was expected at the place, or zero without an exchange rate.
+	arrives int64
+}
+
+// makes returns the entries that one transfer makes true. open has the oldest first. What was decided is an
+// amount that leaves an account. So an entry is done when just that much left it, whatever the bank made of it in
+// another currency, or when just what was expected arrives. Then the transfer is for that entry alone. Otherwise
+// what left it is used up from the oldest entry on, and when that is not enough for any, one is done for which as
+// much arrives as was expected, because the rate was better.
+func (m Move) makes(open []domain.Earmark, comes money.Money, rates currency.Rates) ([]string, error) {
+	whole, known := m.left()
+	if !known {
+		whole = comes
+	}
+	var all []asked
 	for _, e := range open {
-		if !settles(t, e) {
+		if !settles(m.In, e) {
 			continue
 		}
-		should, known, err := Arrives(e, code, rates)
-		switch {
-		case err != nil:
+		one, err := m.asks(e, whole, comes, rates)
+		if err != nil {
 			return nil, err
-		case !known || !should.IsPositive():
-			continue
-		case should.Amount == comes:
-			return []string{e.ID}, nil
-		case should.Amount <= left:
-			makes, left = append(makes, e.ID), left-should.Amount
+		}
+		if one.takes > 0 {
+			all = append(all, one)
 		}
 	}
-	return makes, nil
+	for _, just := range []func(asked) bool{
+		func(a asked) bool { return a.decided && a.takes == whole.Amount },
+		func(a asked) bool { return a.arrives == comes.Amount },
+	} {
+		if i := slices.IndexFunc(all, just); i >= 0 {
+			return []string{all[i].id}, nil
+		}
+	}
+	var out []string
+	lasts := whole.Amount
+	for _, a := range all {
+		if a.takes <= lasts {
+			out, lasts = append(out, a.id), lasts-a.takes
+		}
+	}
+	if len(out) == 0 {
+		if i := slices.IndexFunc(all, func(a asked) bool { return a.arrives > 0 && a.arrives <= comes.Amount }); i >= 0 {
+			return []string{all[i].id}, nil
+		}
+	}
+	return out, nil
+}
+
+// asks says what an entry asks of a transfer of which whole left and comes arrives. It takes nothing when
+// that is not known.
+func (m Move) asks(e domain.Earmark, whole, comes money.Money, rates currency.Rates) (asked, error) {
+	out := asked{id: e.ID}
+	should, known, err := Arrives(e, comes.Currency, rates)
+	if err != nil {
+		return out, err
+	}
+	if known && should.IsPositive() {
+		out.arrives = should.Amount
+	}
+	if amount := Amount(e); m.Out != nil && e.FromID == m.Out.AccountID && amount.Currency == whole.Currency {
+		out.takes, out.decided = amount.Amount, true
+		return out, nil
+	}
+	// The money of the entry is elsewhere, or nobody knows where. Its part of what left is as large as its part of
+	// what arrives.
+	out.takes, err = money.MulDiv(out.arrives, whole.Amount, comes.Amount, money.RoundCeiling)
+	return out, err
 }

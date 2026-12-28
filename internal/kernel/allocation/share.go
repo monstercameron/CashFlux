@@ -121,7 +121,7 @@ func plan(tx *kernel.Tx, b *book, c candidate, from domain.Account, amount money
 		kind = domain.EarmarkKindDebt
 	}
 	return kernel.Create(tx, kernel.Earmarks, domain.Earmark{ID: id + "/" + c.RecordID, FromID: from.ID, DestinationID: c.RecordID, DestinationKind: kind,
-		Amount: amount, Currency: amount.Currency, Arrives: c.Arrives, CreatedAt: tx.Now(), KnownTxnIDs: waiting.Known(to, b.Transactions, b.Today)})
+		Amount: amount, Currency: amount.Currency, Arrives: c.Arrives, CreatedAt: tx.Now(), KnownTxnIDs: waiting.Known(to, b.Accounts, b.Transactions, b.Rates, b.Today)})
 }
 
 func (s service) Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {

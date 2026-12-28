@@ -113,7 +113,7 @@ func TestWaitingMatchesTheProvedModel(t *testing.T) {
 			ID: "tx0", AccountID: "card", TransferAccountID: "checking",
 			Amount: usd(-comes), Date: time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC),
 		}}
-		gotMade, err := waiting.Made(earmarks, txns, acctLookup, rates)
+		gotMade, err := waiting.Made(earmarks, coming(txns...), acctLookup, rates)
 		if err != nil {
 			t.Fatalf("line %d: Made: %v", lineNo, err)
 		}
