@@ -266,8 +266,12 @@ func TestTheCurrencyWasDecidedMeanwhile(t *testing.T) {
 	s.Press("button", "Add account")
 	s.WaitFor("the main currency", has(s, "Your main currency is Euro."))
 	s.Find("link", "Change the main currency")
-	if len(s.QueryAll(`[aria-invalid="true"]`)) != 1 || len(e.accounts) != 0 || s.Field("How much is in it now?").Value() != "612.40" {
-		t.Errorf("the refusal is not at the currency, or what was typed is gone: %s", s.Text())
+	s.WaitFor("why nothing was saved", func() bool {
+		alerts := s.QueryAll(`[role="alert"]`)
+		return len(alerts) == 1 && strings.Contains(alerts[0].Text(), "Amounts or exchange rates are already saved in this currency.")
+	})
+	if len(e.accounts) != 0 || s.Field("How much is in it now?").Value() != "612.40" {
+		t.Errorf("something was saved, or what was typed is gone: %s", s.Text())
 	}
 }
 

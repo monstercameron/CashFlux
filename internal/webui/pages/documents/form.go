@@ -21,7 +21,7 @@ import (
 // form changes a line or adds one. Leaving a line out is its way to go away.
 func (r *review) form(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
 	o := design.EditorOpts[documents.LineEdit]{
-		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: line.Amount, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID},
+		Initial: documents.LineEdit{ID: line.ID, Day: line.Day, Text: line.Text, Amount: line.Amount, CategoryID: line.CategoryID, FromAccountID: line.FromAccountID}, Stored: true,
 		Fields: func(model *validate.TypedForm[documents.LineEdit]) []widgets.FormField[documents.LineEdit] {
 			return fields(model, now)
 		},
@@ -79,7 +79,7 @@ func (r *review) statement(ctx context.Context, now documents.Review, close func
 		initial = balances{now.Check.Start, now.Check.End}
 	}
 	return design.Editor(ctx, design.EditorOpts[balances]{
-		Initial: initial, Close: close, SaveLabel: kit.Msg("web.documents.check.save"), Saved: kit.Msg("web.documents.did.answer"),
+		Initial: initial, Stored: now.Check != nil, Close: close, SaveLabel: kit.Msg("web.documents.check.save"), Saved: kit.Msg("web.documents.did.answer"),
 		Fields: func(model *validate.TypedForm[balances]) []widgets.FormField[balances] {
 			return []widgets.FormField[balances]{
 				design.AmountInput(model, widgets.Field{Name: "start", Label: kit.Msg("web.documents.check.start")},

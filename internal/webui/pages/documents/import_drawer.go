@@ -70,28 +70,25 @@ func ImportDrawer(ctx context.Context, area documents.API, o ImportDrawerOpts) h
 		meta:  design.Read(ctx, func(ctx context.Context) (documents.Page, error) { return area.Page(ctx, documents.View{}) }),
 	}
 	return design.Load(ctx, design.LoadOpts[documents.Page]{Data: d.meta, Lines: 6, View: func(ctx context.Context, _ rx.Getter[documents.Page]) h.Node {
-		page := d.meta.Peek()
-		switch {
-		case !page.CanEdit:
-			return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-		case len(page.Accounts) == 0:
-			return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
-				{ID: "import-account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
-			}})
-		}
-		return h.Key(d.state.Get, func(ctx context.Context, now importState) h.Node {
-			switch now.step {
-			case flowSend:
-				return d.sendView(ctx, now.id)
-			case flowReview:
-				return d.reviewView(ctx, now.id)
-			case flowDone:
-				return d.doneView(ctx, now.id)
-			default:
-				return d.pickView(ctx, page)
+		return h.Key(d.baseList().canAdd, func(ctx context.Context, can canAdd) h.Node {
+			if can != canRead {
+				return cannotAdd(ctx, can, "import-account")
 			}
+			return h.Key(d.state.Get, d.view)
 		})
 	}})
+}
+
+func (d *importDrawer) view(ctx context.Context, now importState) h.Node {
+	switch now.step {
+	case flowSend:
+		return d.sendView(ctx, now.id)
+	case flowReview:
+		return d.reviewView(ctx, now.id)
+	case flowDone:
+		return d.doneView(ctx, now.id)
+	}
+	return d.pickView(ctx)
 }
 
 func (d *importDrawer) imported() {
@@ -104,13 +101,12 @@ func (d *importDrawer) baseList() *list {
 	return &list{imports: &imports{area: d.area, do: d.do}, data: d.meta}
 }
 
-func (d *importDrawer) pickView(ctx context.Context, page documents.Page) h.Node {
+func (d *importDrawer) pickView(ctx context.Context) h.Node {
 	return h.Key(d.smart.Get, func(ctx context.Context, smart bool) h.Node {
 		a := &adding{
 			list:    d.baseList(),
 			ctx:     ctx,
 			smart:   smart,
-			page:    page,
 			account: rx.New(d.opts.AccountID),
 			keep:    rx.New(false),
 			text:    rx.New(""),
@@ -159,12 +155,13 @@ func (d *importDrawer) sendView(ctx context.Context, id string) h.Node {
 func (d *importDrawer) reviewView(ctx context.Context, id string) h.Node {
 	data := design.ReadBy(ctx, rx.Const(id), look(d.area.Review))
 	return design.Load(ctx, design.LoadOpts[found[documents.Review]]{Data: data, Lines: 6, View: func(ctx context.Context, now rx.Getter[found[documents.Review]]) h.Node {
-		got := now(rx.Untracked())
-		if got.gone {
-			return design.Gone(ctx, d.opts.Close)
-		}
 		r := &review{imports: d.baseList().imports, id: id, data: data}
-		return d.reviewSummary(ctx, r, got.value, data.Reload)
+		return design.Anew(ctx, now, nil, func(ctx context.Context, got found[documents.Review]) h.Node {
+			if got.gone {
+				return design.Gone(ctx, d.opts.Close)
+			}
+			return d.reviewSummary(ctx, r, got.value, data.Reload)
+		})
 	}})
 }
 

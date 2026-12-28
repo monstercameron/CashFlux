@@ -36,7 +36,7 @@ func (p *page) alerts(ctx context.Context) h.Node {
 	top := section{viewOnly: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.CanEdit }}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Alerts]{Data: data, Lines: 8, View: p.rules})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case agesDrawer:
 				return kit.Msg("web.settings.ages")
@@ -44,8 +44,9 @@ func (p *page) alerts(ctx context.Context) h.Node {
 				return kit.Msg("web.settings.quiet")
 			}
 			return kit.Msg(alertKey(kindOf(id)))
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			now := data.Peek()
+		}, func(id string, a, b settings.Alerts) bool {
+			return a.CanEdit == b.CanEdit && (id == agesDrawer || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Alerts, id string, close func()) h.Node {
 			i := slices.IndexFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) })
 			switch {
 			case !now.CanEdit:
@@ -152,7 +153,7 @@ func (p *page) alertForm(ctx context.Context, all settings.Alerts, rule settings
 		Kind: rule.Kind, On: rule.On, Limit: rule.Limit, Days: rule.Days, Rhythm: rule.Rhythm, MemberID: rule.MemberID, Stamp: rule.Stamp,
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.AlertEdit]{
-		Initial: initial, Close: close, SaveLabel: kit.Msg("web.settings.alert.save"), Saved: kit.Msg("web.settings.alert.saved"),
+		Initial: initial, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.alert.save"), Saved: kit.Msg("web.settings.alert.saved"),
 		Save: func(ctx context.Context, edit settings.AlertEdit) (kernel.Receipt, error) {
 			return p.then(p.area.SetAlert(ctx, edit))
 		},
@@ -205,7 +206,7 @@ func (p *page) quiet(ctx context.Context, now settings.Quiet, close func()) h.No
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.Quiet]{
-		Initial: now, Close: close, SaveLabel: kit.Msg("web.settings.quiet.save"), Saved: kit.Msg("web.settings.quiet.saved"),
+		Initial: now, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.quiet.save"), Saved: kit.Msg("web.settings.quiet.saved"),
 		Save: func(ctx context.Context, quiet settings.Quiet) (kernel.Receipt, error) {
 			return p.then(p.area.SetQuiet(ctx, quiet))
 		},

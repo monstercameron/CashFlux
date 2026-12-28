@@ -31,13 +31,14 @@ func (p *page) appearance(ctx context.Context) h.Node {
 	return h.Fragment(
 		p.language(ctx, speech),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Appearance]{Data: data, Lines: 8, View: p.look})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == coloursDrawer {
 				return kit.Msg("web.settings.colours")
 			}
 			return kit.Msg("web.settings.menu")
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			now := data.Peek()
+		}, func(id string, a, b settings.Appearance) bool {
+			return a.CanEdit == b.CanEdit && (id == menuDrawer || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Appearance, id string, close func()) h.Node {
 			switch {
 			case !now.CanEdit:
 				return viewOnlyDrawer(ctx, close)

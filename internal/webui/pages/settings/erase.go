@@ -25,8 +25,8 @@ func (p *page) erase(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Safety)
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[settings.Safety]{Data: data, Lines: 4, View: p.fresh}),
-		p.drawer(ctx, data.Ready, func(string) kit.Text { return kit.Msg("web.settings.sample.do") }, func(ctx context.Context, id string, close func()) h.Node {
-			if now := data.Peek(); id == sampleDrawer {
+		drawerOf(ctx, p, data, func(string) kit.Text { return kit.Msg("web.settings.sample.do") }, nil, func(ctx context.Context, now settings.Safety, id string, close func()) h.Node {
+			if id == sampleDrawer {
 				if !now.CanEdit {
 					return viewOnlyDrawer(ctx, close)
 				}

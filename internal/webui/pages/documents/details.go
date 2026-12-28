@@ -21,20 +21,12 @@ import (
 // finished loads an import that was added and draws it, or says that it is gone.
 func (l *list) finished(ctx context.Context, id string, close func(), draw func(context.Context, documents.Details) h.Node) h.Node {
 	data := design.ReadBy(ctx, rx.Const(id), look(l.area.Details))
-	// Of a finished import only this changes while somebody looks at it.
-	type state struct {
-		gone, back      bool
-		changed, ticked int
-	}
 	return design.Load(ctx, design.LoadOpts[found[documents.Details]]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[found[documents.Details]]) h.Node {
-		return h.Key(func(t *rx.Track) state {
-			d := now(t)
-			return state{d.gone, d.value.TakenBack, d.value.Changed, d.value.Ticked}
-		}, func(ctx context.Context, s state) h.Node {
-			if s.gone {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, d found[documents.Details]) h.Node {
+			if d.gone {
 				return design.Gone(ctx, close)
 			}
-			return draw(ctx, now(rx.Untracked()).value)
+			return draw(ctx, d.value)
 		})
 	}})
 }

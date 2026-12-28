@@ -43,7 +43,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 	}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Currencies]{Data: data, Lines: 5, View: p.rates})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case design.OpenNew:
 				return kit.Msg("web.settings.rate.add")
@@ -55,8 +55,10 @@ func (p *page) currencies(ctx context.Context) h.Node {
 				return kit.Msg("web.settings.assumed.title")
 			}
 			return namedText(ctx, id)
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			switch now := data.Peek(); {
+		}, func(id string, a, b settings.Currencies) bool {
+			return a.CanEdit == b.CanEdit && (id == lookupDrawer || id == assumedDrawer || design.Same(a, b))
+		}, func(ctx context.Context, now settings.Currencies, id string, close func()) h.Node {
+			switch {
 			case !now.CanEdit:
 				return viewOnlyDrawer(ctx, close)
 			case id == baseDrawer:
@@ -150,7 +152,7 @@ func (p *page) rateForm(ctx context.Context, now settings.Currencies, id string,
 		draft.Day = now.Today
 	}
 	o := design.EditorOpts[settings.RateDraft]{
-		Initial: draft, Close: close, SaveLabel: kit.Msg("web.settings.rate.save"), Saved: kit.Msg("web.settings.rate.saved"),
+		Initial: draft, Stored: rate.Worth != nil, Close: close, SaveLabel: kit.Msg("web.settings.rate.save"), Saved: kit.Msg("web.settings.rate.saved"),
 		Fields: func(model *validate.TypedForm[settings.RateDraft]) []widgets.FormField[settings.RateDraft] {
 			return rateFields(model, now, rate.Code)
 		},

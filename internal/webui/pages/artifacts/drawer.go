@@ -88,15 +88,9 @@ func (f *files) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, close func()) h.Node {
 			switch key {
 			case design.OpenNew:
-				if !f.page.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return f.addForm(ctx, close)
+				return f.whoEdits(func(ctx context.Context) h.Node { return f.addForm(ctx, close) })
 			case openLeftovers:
-				if !f.page.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return f.leftovers(ctx)
+				return f.whoEdits(f.leftovers)
 			}
 			word, _, isForm := strings.Cut(key, " ")
 			lost := func(t *rx.Track) error { at, _ := f.open.Get(t); return at.err }
@@ -104,20 +98,31 @@ func (f *files) drawer(ctx context.Context) h.Node {
 				switch {
 				case failed:
 					return f.unreadable(ctx, lost(rx.Untracked()), close)
-				case isForm && !f.page.Peek().CanEdit: // an address somebody shared
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				case word == attachKey:
-					return f.attachForm(ctx, close)
-				case word == editKey:
-					return f.renameForm(ctx, close)
-				case word == removeKey:
-					return f.removeForm(ctx, close)
-				case word == restoreKey:
-					return f.restoreForm(ctx, close)
+				case !isForm:
+					return f.record(ctx, close)
 				}
-				return f.record(ctx, close)
+				return f.whoEdits(func(ctx context.Context) h.Node {
+					switch word {
+					case attachKey:
+						return f.attachForm(ctx, close)
+					case editKey:
+						return f.renameForm(ctx, close)
+					case removeKey:
+						return f.removeForm(ctx, close)
+					case restoreKey:
+						return f.restoreForm(ctx, close)
+					}
+					return f.record(ctx, close)
+				})
 			})
 		},
+	})
+}
+
+// whoEdits draws a form for those who may use it. Others can have its address from somebody.
+func (f *files) whoEdits(form func(context.Context) h.Node) h.Node {
+	return h.IfElse(func(t *rx.Track) bool { page, _ := f.page.Get(t); return page.CanEdit }, form, func(ctx context.Context) h.Node {
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	})
 }
 

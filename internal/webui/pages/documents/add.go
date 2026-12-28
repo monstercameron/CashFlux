@@ -42,7 +42,6 @@ type adding struct {
 	onPlain func()
 	onDone  func(documents.Outcome, int)
 	payment string
-	page    documents.Page
 	account *rx.Signal[string]
 	keep    *rx.Signal[bool]
 	text    *rx.Signal[string]
@@ -68,24 +67,50 @@ type chosen struct {
 
 // adding draws the drawer. With a fileID it reads that file from Files at once.
 func (l *list) adding(ctx context.Context, fileID string) h.Node {
-	page := l.data.Peek()
-	switch {
-	case !page.CanEdit:
-		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-	case len(page.Accounts) == 0:
-		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
-			{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
-		}})
-	}
-	if fileID != "" {
-		a := l.newAdding(ctx, page, l.isSmart(rx.Untracked()))
-		rx.After(ctx, 0, func() { a.read([]chosen{{id: kernel.NewID(), fileID: fileID}}) })
-		return a.draw(ctx)
-	}
-	return h.Key(l.isSmart, func(ctx context.Context, smart bool) h.Node {
-		return l.newAdding(ctx, l.data.Peek(), smart).draw(ctx)
+	file := chosen{id: kernel.NewID(), fileID: fileID}
+	return h.Key(l.canAdd, func(ctx context.Context, can canAdd) h.Node {
+		switch {
+		case can != canRead:
+			return cannotAdd(ctx, can, "account")
+		case fileID != "":
+			a := l.newAdding(ctx, l.isSmart(rx.Untracked()))
+			rx.After(ctx, 0, func() { a.read([]chosen{file}) })
+			return a.draw(ctx)
+		}
+		return h.Key(l.isSmart, func(ctx context.Context, smart bool) h.Node { return l.newAdding(ctx, smart).draw(ctx) })
 	})
 }
+
+// canAdd says whether files can be read here, or what is in the way.
+type canAdd string
+
+const (
+	canRead   canAdd = ""
+	onlyLooks canAdd = "viewer"
+	noAccount canAdd = "account"
+)
+
+func (l *list) canAdd(t *rx.Track) canAdd {
+	switch page, _ := l.data.Get(t); {
+	case !page.CanEdit:
+		return onlyLooks
+	case len(page.Accounts) == 0:
+		return noAccount
+	}
+	return canRead
+}
+
+func cannotAdd(ctx context.Context, why canAdd, buttonID string) h.Node {
+	if why == onlyLooks {
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+	}
+	return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
+		{ID: buttonID, Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
+	}})
+}
+
+// page is what the list has now: accounts to choose from, limits, and whether the service can be asked.
+func (a *adding) page(t *rx.Track) documents.Page { page, _ := a.data.Get(t); return page }
 
 func (a *adding) draw(ctx context.Context) h.Node {
 	if !a.smart {
@@ -98,12 +123,16 @@ func (a *adding) smartLead(ctx context.Context) h.Node {
 	return h.P(kit.Msg("web.documents.smart.lead").Node(ctx))
 }
 
-func (a *adding) serviceNotice(ctx context.Context) h.Node {
-	if a.page.ServiceBlocked == "" {
+func (a *adding) serviceNotice(context.Context) h.Node {
+	return h.Key(func(t *rx.Track) documents.Blocked { return a.page(t).ServiceBlocked }, blockedNotice)
+}
+
+func blockedNotice(ctx context.Context, why documents.Blocked) h.Node {
+	if why == "" {
 		return h.Fragment()
 	}
-	o := widgets.AlertOpts{Common: kit.Common{ID: "smart-blocked"}, Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(a.page.ServiceBlocked))}
-	switch a.page.ServiceBlocked {
+	o := widgets.AlertOpts{Common: kit.Common{ID: "smart-blocked"}, Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(why))}
+	switch why {
 	case documents.BlockedKey:
 		o.Actions = []widgets.Action{{ID: "key", Label: kit.Msg("web.documents.send.addKey"), Variant: kit.Secondary, Href: aiSettings}}
 	case documents.BlockedOffline:
@@ -126,9 +155,9 @@ func (a *adding) plainLink(ctx context.Context) h.Node {
 	})
 }
 
-func (l *list) newAdding(ctx context.Context, page documents.Page, smart bool) *adding {
+func (l *list) newAdding(ctx context.Context, smart bool) *adding {
 	return &adding{
-		list: l, ctx: ctx, smart: smart, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""),
+		list: l, ctx: ctx, smart: smart, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""),
 		reading: rx.New(""), done: rx.New(0), total: rx.New(0), busy: rx.New(false),
 		wrong: rx.NewEqual([]string(nil), nil),
 	}
@@ -142,7 +171,7 @@ func (l *list) field(ctx context.Context) h.Node {
 		page, ok := l.data.Get(t)
 		return ok && !phone(t) && page.CanEdit && len(page.Accounts) > 0
 	}, func(ctx context.Context) h.Node {
-		a := l.newAdding(ctx, l.data.Peek(), false)
+		a := l.newAdding(ctx, false)
 		a.onPage = true
 		a.account.Set("")
 		return stack(ctx, widgets.GapSM, a.message, func(ctx context.Context) h.Node { return a.target(ctx, "drop-here") })
@@ -214,7 +243,9 @@ func (a *adding) message(context.Context) h.Node {
 func (a *adding) where(ctx context.Context) h.Node {
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: "for", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.for"), Value: a.account,
-		Options: append([]kit.Option{{Label: kit.Msg("web.documents.for.file")}}, choices(a.page.Accounts)...),
+		OptionsFn: func(t *rx.Track) []kit.Option {
+			return append([]kit.Option{{Label: kit.Msg("web.documents.for.file")}}, choices(a.page(t).Accounts)...)
+		},
 	})
 }
 
@@ -227,7 +258,7 @@ func (a *adding) drop(ctx context.Context) h.Node {
 func (a *adding) target(ctx context.Context, id string) h.Node {
 	return widgets.FileDrop(ctx, widgets.FileDropOpts{
 		Common: kit.Common{ID: id, Disabled: a.busy.Get}, Title: kit.Msg("web.documents.drop"), Prompt: kit.Msg("web.documents.drop.kinds"), Accept: accepted, Compact: true,
-		Multiple: true, MaxFiles: a.page.Limits.Files, MaxFileBytes: a.page.Limits.Bytes,
+		Multiple: true, MaxFiles: a.page(rx.Untracked()).Limits.Files, MaxFileBytes: a.page(rx.Untracked()).Limits.Bytes,
 		OnFiles: func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
 	})
 }
@@ -235,7 +266,7 @@ func (a *adding) target(ctx context.Context, id string) h.Node {
 func (a *adding) photo(ctx context.Context) h.Node {
 	return kit.FileField(ctx, kit.FileFieldOpts{
 		Common: kit.Common{ID: "photo", Disabled: a.busy.Get}, Label: kit.Msg("web.documents.photo.label"), Prompt: kit.Msg("web.documents.photo"), Accept: "image/*", Capture: "environment",
-		MaxFileBytes: a.page.Limits.Bytes,
+		MaxFileBytes: a.page(rx.Untracked()).Limits.Bytes,
 		OnFiles:      func(files []device.File) { a.take(files) }, OnReject: func(refused []kit.FileRejection) { a.refused(ctx, refused) },
 	})
 }
@@ -265,9 +296,9 @@ func help(ctx context.Context) h.Node {
 func (a *adding) refused(ctx context.Context, files []kit.FileRejection) {
 	texts := make([]string, len(files))
 	for i, file := range files {
-		texts[i] = why(ctx, kernel.Problem{Code: documents.ProblemSize, Args: []any{file.File.Name, a.page.Limits.Bytes}})
+		texts[i] = why(ctx, kernel.Problem{Code: documents.ProblemSize, Args: []any{file.File.Name, a.page(rx.Untracked()).Limits.Bytes}})
 		if file.Code == kit.FileTooMany {
-			texts = []string{i18n.T(ctx, "web.documents.bad.many", i18n.Int("limit", a.page.Limits.Files))}
+			texts = []string{i18n.T(ctx, "web.documents.bad.many", i18n.Int("limit", a.page(rx.Untracked()).Limits.Files))}
 			break
 		}
 	}
@@ -396,7 +427,7 @@ func sayOthers(ctx context.Context, outcome documents.Outcome) {
 // lead goes to what was read: the one file, or the list when there were several.
 func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int) {
 	if !outcome.Known.IsZero() {
-		day := design.Day(ctx, outcome.Known, a.page.Today)
+		day := design.Day(ctx, outcome.Known, a.page(rx.Untracked()).Today)
 		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "known", Text: kit.Lit(i18n.T(ctx, "web.documents.again", i18n.Str("day", day)))})
 	}
 	// Of a file that was read before, the others may be finished.

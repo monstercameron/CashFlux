@@ -57,16 +57,17 @@ func (p *page) vault(ctx context.Context) h.Node {
 		},
 		mainWhen: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.On },
 	}
+	open := func(t *rx.Track) string {
+		if id := p.rc.Query(t, accountKey); id != "" {
+			return accountPrefix + id
+		}
+		return p.rc.Query(t, design.OpenKey)
+	}
 	return h.Fragment(
 		h.Span(h.Attr("hidden", ""), h.Ref(place)),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.LockStatus]{Data: data, Lines: 5, View: p.lockParts})),
 		design.Drawer(ctx, design.DrawerOpts{
-			Key: func(t *rx.Track) string {
-				if id := p.rc.Query(t, accountKey); id != "" {
-					return accountPrefix + id
-				}
-				return p.rc.Query(t, design.OpenKey)
-			},
+			Key:   open,
 			Ready: data.Ready, Close: func() { design.CloseDrawer(p.rc, design.OpenKey, accountKey) },
 			Title: func(id string) kit.Text {
 				if strings.HasPrefix(id, accountPrefix) {
@@ -75,13 +76,16 @@ func (p *page) vault(ctx context.Context) h.Node {
 				if strings.HasPrefix(id, afterPrefix) {
 					return kit.Msg("web.settings.lock.after.title")
 				}
-				if id == lockDrawer && data.Peek().Paused {
-					return kit.Msg("web.settings.lock.paused.set")
-				}
-				return kit.Msg("web.settings.lock." + id + ".title")
+				return kit.Fn(func(t *rx.Track) string {
+					if now, _ := data.Get(t); id == lockDrawer && now.Paused {
+						return i18n.T(ctx, "web.settings.lock.paused.set")
+					}
+					return i18n.T(ctx, "web.settings.lock."+id+".title")
+				})
 			},
 			Body: func(ctx context.Context, id string, close func()) h.Node {
-				return p.lockDrawers(ctx, data.Peek(), id, close)
+				now := data.Follow(ctx, func(settings.LockStatus) bool { return open(rx.Untracked()) == id })
+				return design.Anew(ctx, now, nil, func(ctx context.Context, now settings.LockStatus) h.Node { return p.lockDrawers(ctx, now, id, close) })
 			},
 		}),
 	)
@@ -176,7 +180,7 @@ func (p *page) passcodeForm(ctx context.Context, now settings.LockStatus, close 
 	if !now.Paused || (!now.ClosedSignIns && !now.ClosedAIKey) {
 		return p.passcodeEntry(ctx, now, close, stays)
 	}
-	forgot := rx.New(false)
+	forgot := design.Remembered(ctx, "forgot", func() *rx.Signal[bool] { return rx.New(false) })
 	return h.Key(forgot.Get, func(ctx context.Context, gaveUp bool) h.Node {
 		if gaveUp {
 			return p.forgotPasscode(ctx, now, func() { forgot.Set(false) }, close)
@@ -222,7 +226,8 @@ func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close
 // forgotPasscode lets a person turn a paused lock back on when they forgot the old passcode, after
 // naming what is deleted and asking a second time.
 func (p *page) forgotPasscode(ctx context.Context, now settings.LockStatus, back, close func()) h.Node {
-	confirm, pending := rx.New(false), rx.New("")
+	confirm := design.Remembered(ctx, "confirm", func() *rx.Signal[bool] { return rx.New(false) })
+	pending := design.Remembered(ctx, "pending", func() *rx.Signal[string] { return rx.New("") })
 	warning := kit.Msg(forgotTextKey(now))
 	return h.Fragment(
 		widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{

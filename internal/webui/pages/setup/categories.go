@@ -57,8 +57,13 @@ func starterName(ctx context.Context, starter setup.Starter) string {
 
 // categoryForm offers the set of the kernel with everything ticked. Its button says how many are added.
 func (g *guide) categoryForm(ctx context.Context) h.Node {
+	same := func(a, b setup.Page) bool { return slices.Equal(a.Starters, b.Starters) }
+	return design.Anew(ctx, g.page, same, g.askCategories)
+}
+
+func (g *guide) askCategories(ctx context.Context, page setup.Page) h.Node {
 	var initial startDraft
-	for _, starter := range g.data.Peek().Starters {
+	for _, starter := range page.Starters {
 		starter.Name = starterName(ctx, starter)
 		initial.Lines = append(initial.Lines, startLine{Starter: starter, On: true})
 	}

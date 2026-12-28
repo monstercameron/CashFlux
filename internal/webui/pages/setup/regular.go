@@ -35,7 +35,11 @@ type regularDraft struct {
 // regularForm asks for pay or for a bill: the same questions about either. Whoever skips the accounts
 // settles the currency here.
 func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
-	page, id := g.data.Peek(), kernel.NewID()
+	id := kernel.NewID()
+	return design.Anew(ctx, g.page, nil, func(ctx context.Context, page setup.Page) h.Node { return g.askRegular(ctx, step, id, page) })
+}
+
+func (g *guide) askRegular(ctx context.Context, step setup.Step, id string, page setup.Page) h.Node {
 	form := regularQuestions{copy: "web.setup." + string(step), accounts: page.PaidFrom, page: page}
 	initial, add, rhythms := regularDraft{Currency: page.Currency}, g.area.AddBill, page.BillRhythms
 	if step == setup.Pay {

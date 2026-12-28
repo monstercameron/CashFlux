@@ -52,17 +52,19 @@ func (p *page) files(ctx context.Context) h.Node {
 	top := section{main: &widgets.Action{ID: "back-up", Label: kit.Msg("web.settings.backup.now"), OnClick: p.open(backupDrawer)}}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Safety]{Data: data, Lines: 8, View: p.fileLists})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			switch id {
 			case backupDrawer, restoreDrawer, checkDrawer:
 				return kit.Msg("web.settings." + id + ".title")
 			}
 			return title(files)
-		}, func(ctx context.Context, id string, close func()) h.Node {
+		}, func(id string, a, b settings.Safety) bool {
+			return a.CanEdit == b.CanEdit && (id != backupDrawer || design.Same(a.Here, b.Here))
+		}, func(ctx context.Context, now settings.Safety, id string, close func()) h.Node {
 			switch {
 			case id == backupDrawer:
-				return p.backup(ctx, data.Peek(), close)
-			case id == restoreDrawer && !data.Peek().CanEdit:
+				return p.backup(ctx, now, close)
+			case id == restoreDrawer && !now.CanEdit:
 				return viewOnlyDrawer(ctx, close)
 			case id == restoreDrawer:
 				return p.restore(ctx, close)

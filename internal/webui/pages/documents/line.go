@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -45,42 +46,42 @@ func (r *review) drawer(ctx context.Context) h.Node {
 			return kit.Fn(func(t *rx.Track) string { return drawerTitle(ctx, r.now(t), key) })
 		},
 		Body: func(ctx context.Context, key string, close func()) h.Node {
-			now := r.now(rx.Untracked())
-			switch key {
-			case keySend + sendsFile, keySend + sendsNames:
-				if !now.CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return (&sending{imports: r.imports, id: r.id, names: key == keySend+sendsNames, close: close}).draw(ctx)
-			case balancesID:
-				if !now.CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return r.statement(ctx, now, close)
-			case design.OpenNew:
-				if !now.CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return r.form(ctx, now, documents.Line{ID: kernel.NewID()}, close)
-			case restID:
-				if !now.CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return r.filing(ctx, restID, "", close)
+			fresh := documents.Line{ID: kernel.NewID()}
+			opened := r.data.Follow(ctx, func(found[documents.Review]) bool { return r.drawerKey(rx.Untracked()) == key })
+			now := func(t *rx.Track) documents.Review { return opened(t).value }
+			same := func(a, b documents.Review) bool {
+				// What goes to a service says by itself what it is.
+				return strings.HasPrefix(key, keySend) && a.CanEdit == b.CanEdit || design.Same(a, b)
 			}
-			if now.Receipt != nil {
-				for _, line := range now.Receipt.Lines {
-					if line.ID == key {
-						if !now.CanEdit {
-							return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-						}
-						return r.filing(ctx, line.ID, line.CategoryID, close)
-					}
-				}
-			}
-			return r.line(ctx, now, key, close)
+			return design.Anew(ctx, now, same, func(ctx context.Context, now documents.Review) h.Node { return r.opens(ctx, now, key, fresh, close) })
 		},
 	})
+}
+
+// opens is what the drawer with a key shows.
+func (r *review) opens(ctx context.Context, now documents.Review, key string, fresh documents.Line, close func()) h.Node {
+	filed, isPart := "", key == restID
+	if now.Receipt != nil {
+		for _, line := range now.Receipt.Lines {
+			if line.ID == key {
+				filed, isPart = line.CategoryID, true
+			}
+		}
+	}
+	changes := isPart || slices.Contains([]string{keySend + sendsFile, keySend + sendsNames, balancesID, design.OpenNew}, key)
+	switch {
+	case changes && !now.CanEdit:
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+	case isPart:
+		return r.filing(ctx, key, filed, close)
+	case key == balancesID:
+		return r.statement(ctx, now, close)
+	case key == design.OpenNew:
+		return r.form(ctx, now, fresh, close)
+	case changes:
+		return (&sending{imports: r.imports, id: r.id, names: key == keySend+sendsNames, close: close}).draw(ctx)
+	}
+	return r.line(ctx, now, key, close)
 }
 
 func drawerTitle(ctx context.Context, now documents.Review, key string) string {

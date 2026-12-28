@@ -51,13 +51,13 @@ func (p *page) service(ctx context.Context) h.Node {
 			bodyCtx := withHeadingLevel(ctx, level)
 			return h.WithContext(bodyCtx, design.Load(bodyCtx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts}))
 		}),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if name := aiDrawers[id]; name != "" {
 				return kit.Msg(aiDrawerName + name)
 			}
 			return title(service)
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			switch now := data.Peek(); {
+		}, nil, func(ctx context.Context, now settings.Service, id string, close func()) h.Node {
+			switch {
 			case id == webDrawer && now.OldWebKey:
 				return p.oldWebKey(ctx, close)
 			case !now.CanReach:
@@ -130,7 +130,7 @@ type limitDraft struct{ Limit *money.Money }
 
 func (p *page) limitForm(ctx context.Context, now settings.Service, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[limitDraft]{
-		Initial: limitDraft{now.Limit}, Close: close, SaveLabel: kit.Msg("web.settings.ai.limit.save"), Saved: kit.Msg("web.settings.ai.limit.saved"),
+		Initial: limitDraft{now.Limit}, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.ai.limit.save"), Saved: kit.Msg("web.settings.ai.limit.saved"),
 		Save: func(ctx context.Context, draft limitDraft) (kernel.Receipt, error) {
 			return p.then(p.area.SetAILimit(ctx, draft.Limit))
 		},
@@ -145,7 +145,7 @@ func (p *page) limitForm(ctx context.Context, now settings.Service, close func()
 
 func (p *page) textForm(ctx context.Context, now settings.Service, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[settings.AIText]{
-		Initial: now.Text, Close: close, SaveLabel: kit.Msg("web.settings.ai.text.save"), Saved: kit.Msg("web.settings.ai.text.saved"),
+		Initial: now.Text, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.ai.text.save"), Saved: kit.Msg("web.settings.ai.text.saved"),
 		Save: func(ctx context.Context, text settings.AIText) (kernel.Receipt, error) {
 			return p.then(p.area.SetAIText(ctx, text))
 		},

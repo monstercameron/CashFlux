@@ -46,7 +46,14 @@ func (r *review) read(context.Context) h.Node {
 
 // settings are the controls for the questions, only the open ones if asked for.
 func (r *review) settings(ctx context.Context, open bool) h.Node {
-	now := r.now(rx.Untracked())
+	same := func(a, b documents.Review) bool {
+		return a.CanEdit == b.CanEdit && a.ReadBy == b.ReadBy && a.Account == b.Account && a.Today.Equal(b.Today) && a.ColumnsOpen == b.ColumnsOpen &&
+			design.Same(a.Questions, b.Questions) && design.Same(a.Columns, b.Columns)
+	}
+	return design.Anew(ctx, r.now, same, func(ctx context.Context, now documents.Review) h.Node { return r.asks(ctx, now, open) })
+}
+
+func (r *review) asks(ctx context.Context, now documents.Review, open bool) h.Node {
 	var items []func(context.Context) h.Node
 	if !open && now.ReadBy != "" {
 		items = append(items, func(ctx context.Context) h.Node {
@@ -59,7 +66,7 @@ func (r *review) settings(ctx context.Context, open bool) h.Node {
 		}
 	}
 	if len(now.Columns) > 0 && (now.ColumnsOpen || !open) {
-		items = append(items, r.columns)
+		items = append(items, func(ctx context.Context) h.Node { return r.columns(ctx, now) })
 	}
 	remembered := func(q documents.Question) bool { return q.Kind != documents.QuestionEnd }
 	if !open && now.Account != "" && now.ReadBy == "" && (len(now.Columns) > 0 || slices.ContainsFunc(now.Questions, remembered)) {
@@ -209,8 +216,7 @@ const noColumn = ""
 
 // columns asks which column is what. It is saved at once and not one by one, because one alone
 // says nothing.
-func (r *review) columns(ctx context.Context) h.Node {
-	now := r.now(rx.Untracked())
+func (r *review) columns(ctx context.Context, now documents.Review) h.Node {
 	options := []kit.Option{{Value: noColumn, Label: kit.Msg("web.documents.column.none")}}
 	for i, column := range now.Columns {
 		options = append(options, kit.Option{Value: strconv.Itoa(i), Label: kit.Lit(column.Name)})
@@ -225,7 +231,7 @@ func (r *review) columns(ctx context.Context) h.Node {
 				at = strconv.Itoa(i)
 			}
 		}
-		chosen[kind] = rx.New(at)
+		chosen[kind] = design.RememberedChoice(ctx, "column "+string(kind), at)
 		items[i] = widgets.GridItem{Body: func(ctx context.Context) h.Node {
 			return kit.Select(ctx, kit.SelectOpts{
 				Common: kit.Common{ID: "column-" + string(kind), Disabled: rx.Const(!now.CanEdit)}, Label: kit.Msg("web.documents.column." + string(kind)), Value: chosen[kind], Options: options,

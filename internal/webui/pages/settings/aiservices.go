@@ -355,7 +355,7 @@ func (p *page) jevForm(ctx context.Context, now settings.Service, starts bool, c
 // modelForm names the model of an own service.
 func (p *page) modelForm(ctx context.Context, now settings.Service, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[oneText]{
-		Initial: oneText{now.Model}, Close: close, SaveLabel: kit.Msg("web.settings.ai.model.save"),
+		Initial: oneText{now.Model}, Stored: true, Close: close, SaveLabel: kit.Msg("web.settings.ai.model.save"),
 		Save: func(ctx context.Context, draft oneText) (kernel.Receipt, error) {
 			return onDevice(p, kit.Msg("web.settings.saved"), p.area.SetModel)(ctx, draft.Value)
 		},

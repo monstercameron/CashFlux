@@ -39,30 +39,42 @@ func (g *guide) accountForm(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[accounts.Form]{
 		Data: design.Read(ctx, g.area.AccountForm), Lines: 4,
 		View: func(ctx context.Context, form rx.Getter[accounts.Form]) h.Node {
-			blank, id, page := form(rx.Untracked()), kernel.NewID(), g.data.Peek()
-			q := accountQuestions{page: page, first: !stateOf(page, setup.Accounts).Done}
-			initial := accountDraft{Kind: string(blank.Type), Currency: blank.Currency}
-			if !page.CurrencyFixed {
-				initial.Currency = page.Currency
+			id := kernel.NewID()
+			now := func(t *rx.Track) accountStart { return accountStart{form(t), g.page(t)} }
+			return design.Anew(ctx, now, nil, func(ctx context.Context, start accountStart) h.Node { return g.askAccount(ctx, id, start) })
+		},
+	})
+}
+
+// accountStart is what the form for an account begins with.
+type accountStart struct {
+	blank accounts.Form
+	page  setup.Page
+}
+
+func (g *guide) askAccount(ctx context.Context, id string, start accountStart) h.Node {
+	blank, page := start.blank, start.page
+	q := accountQuestions{page: page, first: !stateOf(page, setup.Accounts).Done}
+	initial := accountDraft{Kind: string(blank.Type), Currency: blank.Currency}
+	if !page.CurrencyFixed {
+		initial.Currency = page.Currency
+	}
+	return ask(ctx, g, asked[accountDraft]{
+		step: setup.Accounts, initial: initial,
+		fields: func(m *validate.TypedForm[accountDraft]) []widgets.FormField[accountDraft] { return q.fields(ctx, m) },
+		save: func(ctx context.Context, d accountDraft) (kernel.Receipt, error) {
+			if q.first {
+				d.Name = i18n.T(ctx, "web.kind."+d.Kind)
 			}
-			return ask(ctx, g, asked[accountDraft]{
-				step: setup.Accounts, initial: initial,
-				fields: func(m *validate.TypedForm[accountDraft]) []widgets.FormField[accountDraft] { return q.fields(ctx, m) },
-				save: func(ctx context.Context, d accountDraft) (kernel.Receipt, error) {
-					if q.first {
-						d.Name = i18n.T(ctx, "web.kind."+d.Kind)
-					}
-					draft := d.account(blank, id, page.Kinds)
-					if !page.CurrencyFixed {
-						receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
-						if currencyFixed(err) {
-							g.data.Reload() // the answer above the form then says where to change it
-						}
-						return receipt, err
-					}
-					return g.area.AddAccount(ctx, draft)
-				},
-			})
+			draft := d.account(blank, id, page.Kinds)
+			if !page.CurrencyFixed {
+				receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
+				if currencyFixed(err) {
+					g.data.Reload() // the answer above the form then says where to change it
+				}
+				return receipt, err
+			}
+			return g.area.AddAccount(ctx, draft)
 		},
 	})
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -56,10 +55,9 @@ func (l *list) drawer(ctx context.Context) h.Node {
 			case strings.HasPrefix(key, keyFile):
 				return l.adding(ctx, strings.TrimPrefix(key, keyFile))
 			case strings.HasPrefix(key, keySend):
-				if !l.data.Peek().CanEdit {
-					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
-				}
-				return (&sending{imports: l.imports, id: strings.TrimPrefix(key, keySend), close: close}).draw(ctx)
+				return h.IfElse(func(t *rx.Track) bool { return l.canAdd(t) != onlyLooks }, func(ctx context.Context) h.Node {
+					return (&sending{imports: l.imports, id: strings.TrimPrefix(key, keySend), close: close}).draw(ctx)
+				}, func(ctx context.Context) h.Node { return cannotAdd(ctx, onlyLooks, "") })
 			case strings.HasPrefix(key, keyTakeBack):
 				return l.asking(ctx, strings.TrimPrefix(key, keyTakeBack), close)
 			}

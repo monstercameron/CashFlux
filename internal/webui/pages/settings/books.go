@@ -29,12 +29,12 @@ func (p *page) workspaces(ctx context.Context) h.Node {
 	return h.Fragment(
 		h.P(ds.Prose, kit.Msg("web.settings.book.text").Node(ctx)),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Books]{Data: data, Lines: 3, View: p.books})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.book.add")
 			}
 			return kit.Msg("web.settings.book.rename")
-		}, func(ctx context.Context, id string, close func()) h.Node {
+		}, nil, func(ctx context.Context, now settings.Books, id string, close func()) h.Node {
 			q := question[nameDraft]{
 				fields: bookName, save: kit.Msg("web.settings.book.make"), done: kit.Msg("web.settings.book.added"), close: close,
 				do: func(ctx context.Context, draft nameDraft) error {
@@ -42,7 +42,7 @@ func (p *page) workspaces(ctx context.Context) h.Node {
 				},
 			}
 			if id != design.OpenNew {
-				all := data.Peek().List
+				all := now.List
 				i := slices.IndexFunc(all, func(b settings.Book) bool { return b.ID == id })
 				if i < 0 {
 					return design.Gone(ctx, close)

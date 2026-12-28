@@ -153,6 +153,22 @@ func (p *page) drawer(ctx context.Context, ready rx.Getter[bool], title func(id 
 	})
 }
 
+// drawerOf is drawer for forms made from data. They are drawn again when that changes, and what was typed
+// stays. alike says what needs no new drawing in the drawer with an id; nil compares everything.
+func drawerOf[T any](ctx context.Context, p *page, data *design.Data[T], title func(id string) kit.Text, alike func(id string, a, b T) bool, body func(ctx context.Context, now T, id string, close func()) h.Node) h.Node {
+	return p.drawer(ctx, data.Ready, title, func(ctx context.Context, id string, close func()) h.Node {
+		// It slides out as it was.
+		now := data.Follow(ctx, func(T) bool { return p.rc.PeekQuery(design.OpenKey) == id })
+		same := func(a, b T) bool {
+			if alike == nil {
+				return design.Same(a, b)
+			}
+			return alike(id, a, b)
+		}
+		return design.Anew(ctx, now, same, func(ctx context.Context, now T) h.Node { return body(ctx, now, id, close) })
+	})
+}
+
 // viewOnlyDrawer explains why a drawer that changes household settings is not offered to a viewer.
 func viewOnlyDrawer(ctx context.Context, close func()) h.Node {
 	return design.EmptyState(ctx, widgets.EmptyOpts{

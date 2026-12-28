@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -18,9 +19,15 @@ import (
 )
 
 func (f *files) renameForm(ctx context.Context, close func()) h.Node {
-	file := f.open.Peek().file
+	at := f.open.Peek().id
+	opened := f.open.Follow(ctx, func(o opened) bool { return o.id == at && o.err == nil })
+	now := func(t *rx.Track) artifacts.File { return opened(t).file }
+	return design.Anew(ctx, now, nil, func(ctx context.Context, file artifacts.File) h.Node { return f.rename(ctx, file, close) })
+}
+
+func (f *files) rename(ctx context.Context, file artifacts.File, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[string]{
-		Initial: file.Name, SaveLabel: kit.Msg("web.artifacts.name.save"), Saved: kit.Msg("web.artifacts.did.renamed"), Close: close,
+		Initial: file.Name, Stored: true, SaveLabel: kit.Msg("web.artifacts.name.save"), Saved: kit.Msg("web.artifacts.did.renamed"), Close: close,
 		Fields: func(model *validate.TypedForm[string]) []widgets.FormField[string] {
 			return []widgets.FormField[string]{design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.artifacts.name"), Required: true},
 				func(name string) string { return name }, func(name *string, v string) { *name = v })}

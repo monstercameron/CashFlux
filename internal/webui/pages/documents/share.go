@@ -266,7 +266,7 @@ func (l *list) takeShared(ctx context.Context, page documents.Page, hadParam boo
 		l.refresh()
 	}
 	if len(failed) == 0 && !saveFailed {
-		a := l.newAdding(ctx, page, false)
+		a := l.newAdding(ctx, false)
 		a.onPage = true
 		a.sayErrors = true
 		a.lead(ctx, last, saved)

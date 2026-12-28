@@ -35,13 +35,13 @@ func (p *page) fields(ctx context.Context) h.Node {
 			},
 			View: fieldList,
 		})),
-		p.drawer(ctx, data.Ready, func(id string) kit.Text {
+		drawerOf(ctx, p, data, func(id string) kit.Text {
 			if id == design.OpenNew {
 				return kit.Msg("web.settings.field.add")
 			}
 			return kit.Msg("web.settings.field.edit")
-		}, func(ctx context.Context, id string, close func()) h.Node {
-			return p.fieldForm(ctx, data.Peek(), id, close)
+		}, nil, func(ctx context.Context, now settings.Fields, id string, close func()) h.Node {
+			return p.fieldForm(ctx, now, id, close)
 		}),
 	)
 }
@@ -90,7 +90,7 @@ func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, cl
 			if field.ID != id {
 				continue
 			}
-			o.Initial, o.Saved = field.FieldDraft, kit.Msg("web.settings.field.saved")
+			o.Initial, o.Stored, o.Saved = field.FieldDraft, true, kit.Msg("web.settings.field.saved")
 			o.Save = func(ctx context.Context, draft settings.FieldDraft) (kernel.Receipt, error) {
 				return p.then(p.area.EditField(ctx, settings.FieldEdit{FieldDraft: draft, Stamp: field.Stamp}))
 			}

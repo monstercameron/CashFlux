@@ -43,12 +43,29 @@ func (p *page) drawer(ctx context.Context) h.Node {
 				case 0:
 					return gone(ctx)
 				case 1:
-					return p.alert(ctx, p.entry(rx.Untracked(), id).alerts[0], close)
+					return p.followed(ctx, id, close)
 				}
 				return p.severalOf(ctx, id)
 			})
 		},
 	})
+}
+
+// followed draws an alert, and draws it again when it says something else. That it counts as read, now that
+// it is open, changes nothing.
+func (p *page) followed(ctx context.Context, id string, close func()) h.Node {
+	last := p.entry(rx.Untracked(), id).alerts[0]
+	now := func(t *rx.Track) notifications.Alert {
+		if alerts := p.entry(t, id).alerts; len(alerts) == 1 {
+			last = alerts[0]
+		}
+		return last
+	}
+	same := func(a, b notifications.Alert) bool {
+		a.Read, a.New, b.Read, b.New = false, false, false, false
+		return design.Same(a, b)
+	}
+	return design.Anew(ctx, now, same, func(ctx context.Context, a notifications.Alert) h.Node { return p.alert(ctx, a, close) })
 }
 
 // entry is what is open now. It has no alerts when they are gone.

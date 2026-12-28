@@ -108,6 +108,9 @@ func Page(steps setup.API) router.PageFunc {
 	}
 }
 
+// page is where the household stands now.
+func (g *guide) page(t *rx.Track) setup.Page { page, _ := g.data.Get(t); return page }
+
 // step is the one that is open, or empty for the overview.
 func (g *guide) step(t *rx.Track) setup.Step {
 	page, _ := g.data.Get(t)

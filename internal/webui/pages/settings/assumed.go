@@ -58,24 +58,34 @@ func examples(all settings.Assumed, reading settings.AssumedReading) string {
 func (p *page) nameAssumed(ctx context.Context, close func()) h.Node {
 	data := design.Read(ctx, p.area.Assumed)
 	return design.Load(ctx, design.LoadOpts[settings.Assumed]{Data: data, Lines: 4, View: func(ctx context.Context, now rx.Getter[settings.Assumed]) h.Node {
-		all := now(rx.Untracked())
-		if len(all.Amounts) == 0 {
-			return design.Gone(ctx, close)
+		last := now(rx.Untracked())
+		open := func(t *rx.Track) settings.Assumed {
+			if next := now(t); p.rc.PeekQuery(design.OpenKey) == assumedDrawer { // it slides out as it was
+				last = next
+			}
+			return last
 		}
-		ways := make([]design.CurrencyWay, len(all.Readings))
-		for i, r := range all.Readings {
-			ways[i] = design.CurrencyWay{Currency: r.Currency, Then: r.Then, Likely: r.Likely, Amounts: examples(all, r)}
-		}
-		return design.Editor(ctx, design.EditorOpts[design.CurrencyAnswer]{
-			Close: close, SaveLabel: kit.Msg("web.settings.assumed.save"), Saved: kit.Msg("web.settings.assumed.saved"),
-			Answer: rx.Const([]design.Sentence{design.Say("web.settings.assumed.says")}),
-			Fields: func(m *validate.TypedForm[design.CurrencyAnswer]) []widgets.FormField[design.CurrencyAnswer] {
-				return design.CurrencyAnswerFields(ctx, m, kit.Msg("web.settings.assumed.field"), ways)
-			},
-			Save: func(ctx context.Context, a design.CurrencyAnswer) (kernel.Receipt, error) {
-				code, then := a.Chosen()
-				return p.then(p.area.NameAssumed(ctx, settings.Answer{Currency: code, Then: then}, all.Stamp))
-			},
-		})
+		return design.Anew(ctx, open, nil, func(ctx context.Context, all settings.Assumed) h.Node { return p.namingAssumed(ctx, all, close) })
 	}})
+}
+
+func (p *page) namingAssumed(ctx context.Context, all settings.Assumed, close func()) h.Node {
+	if len(all.Amounts) == 0 {
+		return design.Gone(ctx, close)
+	}
+	ways := make([]design.CurrencyWay, len(all.Readings))
+	for i, r := range all.Readings {
+		ways[i] = design.CurrencyWay{Currency: r.Currency, Then: r.Then, Likely: r.Likely, Amounts: examples(all, r)}
+	}
+	return design.Editor(ctx, design.EditorOpts[design.CurrencyAnswer]{
+		Close: close, SaveLabel: kit.Msg("web.settings.assumed.save"), Saved: kit.Msg("web.settings.assumed.saved"),
+		Answer: rx.Const([]design.Sentence{design.Say("web.settings.assumed.says")}),
+		Fields: func(m *validate.TypedForm[design.CurrencyAnswer]) []widgets.FormField[design.CurrencyAnswer] {
+			return design.CurrencyAnswerFields(ctx, m, kit.Msg("web.settings.assumed.field"), ways)
+		},
+		Save: func(ctx context.Context, a design.CurrencyAnswer) (kernel.Receipt, error) {
+			code, then := a.Chosen()
+			return p.then(p.area.NameAssumed(ctx, settings.Answer{Currency: code, Then: then}, all.Stamp))
+		},
+	})
 }
