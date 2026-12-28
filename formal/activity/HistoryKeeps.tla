@@ -2,6 +2,7 @@
 (***************************************************************************)
 (* When an undo from the history may leave something that is not right     *)
 (* (internal/kernel/keeping.go, keep, and activity.tiesOut).              *)
+(* TestWhatAnUndoMayLeaveMatchesItsModel walks through it.                 *)
 (*                                                                         *)
 (* A transfer has two sides, "out" and "back". Each is gone or has a       *)
 (* value. A side is wrong while the other one is gone, and the finding     *)
