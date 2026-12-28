@@ -2795,7 +2795,7 @@
 		"web.documents.ask.calledOff": "{file} dice «{word}» para este pago, así que parece que tu banco lo anuló. ¿Añadirlo de todos modos?",
 		"web.documents.ask.count": "Pregunta {number} de {total}",
 		"web.documents.ask.deleted": "Tenías este movimiento y lo eliminaste {day}. ¿Añadirlo otra vez?",
-		"web.documents.ask.direction": "El archivo no dice si {amount} entró o salió. ¿Qué fue?",
+		"web.documents.ask.direction": "El archivo no dice si el importe de {amount} entró o salió. ¿Qué pasó?",
 		"web.documents.ask.file": "En el archivo, línea {line}",
 		"web.documents.ask.here": "Ya está aquí",
 		"web.documents.ask.noPayment": "Ningún pago de aquí encaja. Puede esperar hasta que lo tenga tu banco.",
