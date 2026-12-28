@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -16,11 +15,11 @@ import (
 const mostSteps = 50
 
 func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, error) {
-	return query(ctx, s, func(b *book, nowTime time.Time) (Trial, error) {
+	return query(ctx, s, func(b *book) (Trial, error) {
 		out := Trial{PlaceID: placeID}
 		ask.Fixed = maps.Clone(ask.Fixed)
 		delete(ask.Fixed, placeID)
-		ready, err := b.ready(nowTime, ask)
+		ready, err := b.ready(ask)
 		if err != nil {
 			return out, err
 		}
@@ -29,7 +28,7 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 			return Trial{}, err
 		}
 		shared := &fillShared{need: need}
-		now, err := b.fill(*ready, ask)
+		now, err := b.fill(*ready, ask, nil)
 		if err != nil || now.plan.Amount == nil {
 			return out, err
 		}
@@ -51,7 +50,7 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 		}
 		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), b.Rates.TwoDecimals.Whole(code)) {
 			ask.Fixed[placeID] = money.New(amount, code)
-			d, err := b.fillWith(*ready, ask, shared)
+			d, err := b.fill(*ready, ask, shared)
 			if err != nil {
 				return Trial{}, err
 			}

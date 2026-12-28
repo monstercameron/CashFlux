@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -68,8 +67,8 @@ type OldYearly struct {
 }
 
 func (s service) Look(ctx context.Context, ask OldAsk) (Old, error) {
-	return query(ctx, s, func(b *book, now time.Time) (Old, error) {
-		out, _, err := b.old(now, ask)
+	return query(ctx, s, func(b *book) (Old, error) {
+		out, _, err := b.old(ask)
 		out.CanEdit = s.k.Allows(kernel.EditRecords)
 		out.CanShare = out.CanEdit && out.Refused == nil
 		return out, err
@@ -77,14 +76,14 @@ func (s service) Look(ctx context.Context, ask OldAsk) (Old, error) {
 }
 
 func (s service) Carry(ctx context.Context, id string, ask OldAsk, seen kernel.Stamp) (kernel.Receipt, error) {
-	return s.share(ctx, id, seen, func(b *book, now time.Time) (*draft, error) {
-		out, d, err := b.old(now, ask)
+	return s.share(ctx, id, seen, func(b *book) (*draft, error) {
+		out, d, err := b.old(ask)
 		return d, errors.Join(err, out.Refused)
 	})
 }
 
 // old makes the plan of the old screen.
-func (b *book) old(now time.Time, ask OldAsk) (Old, *draft, error) {
+func (b *book) old(ask OldAsk) (Old, *draft, error) {
 	base := b.Rates.Base
 	var out Old
 	for _, field := range []struct {
@@ -128,7 +127,7 @@ func (b *book) old(now time.Time, ask OldAsk) (Old, *draft, error) {
 	if weighed && at >= 0 && !out.Unreadable {
 		in.Amount = &shared
 	}
-	d, err := b.draft(now, in)
+	d, err := b.draft(in)
 	if err != nil {
 		return out, nil, err
 	}

@@ -38,56 +38,45 @@ type book struct {
 }
 
 func (b *book) Account(id string) (domain.Account, bool) {
-	if b.cached != nil {
-		a, ok := b.cached.accountByID[id]
-		return a, ok
-	}
-	return b.Book.Account(id)
+	a, ok := b.cached.accountByID[id]
+	return a, ok
 }
 
 func (b *book) Goal(id string) (goalplan.Goal, bool) {
-	if b.cached != nil {
-		g, ok := b.cached.goalByID[id]
-		return g, ok
-	}
-	return b.Book.Goal(id)
+	g, ok := b.cached.goalByID[id]
+	return g, ok
 }
 
 func (b *book) Holder(id string) (saving.Account, bool) {
-	if b.cached != nil {
-		h, ok := b.cached.holders[id]
-		return h, ok
-	}
-	return b.Book.Holder(id)
+	h, ok := b.cached.holders[id]
+	return h, ok
 }
 
 func (b *book) Owed(a domain.Account) (money.Money, error) {
-	if b.cached != nil {
-		if err := b.cached.owedErr[a.ID]; err != nil {
-			return money.Money{}, err
-		}
-		return b.cached.owed[a.ID], nil
-	}
-	return b.Book.Owed(a)
+	return b.cached.owed[a.ID], b.cached.owedErr[a.ID]
 }
 
 func (b *book) Debt(g domain.Goal) (domain.Account, bool) {
-	if b.cached != nil {
-		d, ok := b.cached.debtOf[g.ID]
-		return d, ok
-	}
-	return b.Book.Debt(g)
+	d, ok := b.cached.debtOf[g.ID]
+	return d, ok
 }
 
 func (b *book) AsksFor(g domain.Goal) (domain.Account, bool) {
-	if b.cached != nil {
-		d, ok := b.cached.asksFor[g.ID]
-		return d, ok
-	}
-	return b.Book.AsksFor(g)
+	d, ok := b.cached.asksFor[g.ID]
+	return d, ok
 }
 
+// read makes a book from what is stored now, for a command. Queries use cachedBook.
 func read(r kernel.Reader, now time.Time) (*book, error) {
+	base, err := buildBase(r, now)
+	if err != nil {
+		return nil, err
+	}
+	return bookFromBase(r, base), nil
+}
+
+// readRecords reads what buildBase works everything out from.
+func readRecords(r kernel.Reader, now time.Time) (*book, error) {
 	saved, err := saving.Read(r, now)
 	if err != nil {
 		return nil, err
@@ -194,9 +183,6 @@ func (b *book) sources(memberID string) ([]Source, error) {
 // next returns the step of Fix my finances that money goes to first, along with the Kind of any
 // earlier open question that could still come before it (such as deductibles while unanswered).
 func (b *book) next(now time.Time) (*fixstep.Step, string, error) {
-	if b.cached != nil && b.cached.stepDone {
-		return b.cached.step, b.cached.openQuestion, b.cached.stepErr
-	}
 	typical := b.Month
 	plan, err := fixstep.ReadFrom(b.r, now, fixstep.Shared{
 		HasLists:     true,

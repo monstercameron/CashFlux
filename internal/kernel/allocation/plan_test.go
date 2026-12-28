@@ -399,7 +399,7 @@ func TestEnoughReachesWhatIsLacking(t *testing.T) {
 	do(t, h.Fixture, func(tx *kernel.Tx) error {
 		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.087, "JPY": 0.0067, "KWD": 3.25})})
 	})
-	_, err := query(t.Context(), h.service, func(b *book, _ time.Time) (int, error) {
+	_, err := query(t.Context(), h.service, func(b *book) (int, error) {
 		for _, from := range []string{"USD", "EUR", "JPY", "KWD"} {
 			for _, to := range []string{"USD", "EUR", "JPY", "KWD"} {
 				for _, lacks := range []int64{1, 2, 7, 99, 100, 101, 12345, 9999999} {

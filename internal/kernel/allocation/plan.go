@@ -23,12 +23,12 @@ import (
 const closeUnits = 10
 
 func (s service) Sources(ctx context.Context, memberID string) ([]Source, error) {
-	return query(ctx, s, func(b *book, _ time.Time) ([]Source, error) { return b.sources(memberID) })
+	return query(ctx, s, func(b *book) ([]Source, error) { return b.sources(memberID) })
 }
 
 func (s service) Plan(ctx context.Context, ask Ask) (Plan, error) {
-	return query(ctx, s, func(b *book, now time.Time) (Plan, error) {
-		d, err := b.draft(now, ask)
+	return query(ctx, s, func(b *book) (Plan, error) {
+		d, err := b.draft(ask)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -43,19 +43,17 @@ func (s service) seen(d *draft) Plan {
 	return d.plan
 }
 
-func query[T any](ctx context.Context, s service, answer func(*book, time.Time) (T, error)) (T, error) {
+func query[T any](ctx context.Context, s service, answer func(*book) (T, error)) (T, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (T, error) {
-		now := s.k.Now()
-		b, err := cachedBook(r, now)
+		b, err := cachedBook(r, s.k.Now())
+		if err == nil {
+			err = kernel.Turn(r)
+		}
 		if err != nil {
 			var none T
 			return none, err
 		}
-		if err := kernel.Turn(r); err != nil {
-			var none T
-			return none, err
-		}
-		return answer(b, now)
+		return answer(b)
 	})
 }
 
@@ -98,8 +96,8 @@ func (d *draft) movesSomething() bool {
 	return false
 }
 
-func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
-	d, err := b.ready(now, ask)
+func (b *book) draft(ask Ask) (*draft, error) {
+	d, err := b.ready(ask)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +108,11 @@ func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 		available := d.plan.Available
 		ask.Amount = &available
 	}
-	return b.fill(*d, ask)
+	return b.fill(*d, ask, nil)
 }
 
 // ready is a plan before the amount is split. It is the same whatever Ask.Amount and Ask.Fixed are.
-func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
+func (b *book) ready(ask Ask) (*draft, error) {
 	base := b.Rates.Base
 	d := &draft{plan: Plan{Today: b.Today, Available: money.Zero(base), Spendable: money.New(max(b.spend.Left.Amount.Amount, 0), base), Short: b.short(),
 		Rest: money.Zero(base), Rules: b.stored.rulesOf(b)}}
@@ -130,19 +128,7 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	if i := slices.IndexFunc(b.stored.own, func(m domain.AllocationProfile) bool { return m.ID == b.stored.rules.Mix }); i >= 0 {
 		p.MixName = b.stored.own[i].Name
 	}
-	var err error
-	if b.cached != nil {
-		p.Members = slices.Clone(b.cached.members)
-	} else {
-		members, mErr := kernel.List(b.r, kernel.Members)
-		if mErr != nil {
-			return nil, mErr
-		}
-		for _, m := range members {
-			p.Members = append(p.Members, Choice{ID: m.ID, Name: m.Name})
-		}
-		slices.SortFunc(p.Members, byName)
-	}
+	p.Members = slices.Clone(b.cached.members)
 	sources, err := b.sources(ask.MemberID)
 	if err != nil {
 		return nil, err
@@ -162,12 +148,11 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	// Asked before a step moves its places to the front: the rules share what the step leaves.
 	leads := len(d.places) > 0 && d.places[0].Does == Stay
 	if b.stored.rules.Mix == MixPlan {
-		step, openQ, err := b.next(now)
-		if err != nil {
-			return nil, err
+		if b.cached.stepErr != nil {
+			return nil, b.cached.stepErr
 		}
-		if step != nil {
-			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo, OpenQuestion: openQ}
+		if step := b.cached.step; step != nil {
+			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo, OpenQuestion: b.cached.openQuestion}
 			if err := b.serve(d.places, *step, code); err != nil {
 				return nil, err
 			}
@@ -188,12 +173,9 @@ type fillShared struct {
 	close   *money.Money
 }
 
-// fill splits the amount of a plan that is ready. What it was given stays as it was.
-func (b *book) fill(d draft, ask Ask) (*draft, error) {
-	return b.fillWith(d, ask, nil)
-}
-
-func (b *book) fillWith(d draft, ask Ask, shared *fillShared) (*draft, error) {
+// fill splits the amount of a plan that is ready. What it was given stays as it was. shared is nil for a
+// plan of its own.
+func (b *book) fill(d draft, ask Ask, shared *fillShared) (*draft, error) {
 	p, code := &d.plan, d.plan.Rest.Currency
 	d.places, d.gets = slices.Clone(d.places), make([]int64, len(d.places))
 	if p.Source != nil && ask.Amount != nil && ask.Amount.IsPositive() && ask.Amount.Currency == code {
@@ -488,14 +470,7 @@ func (b *book) list(memberID string) ([]Waiting, error) {
 				w.Arrives = comes
 			}
 		}
-		if b.cached != nil {
-			w.Stamp = b.cached.waitingStamps[e.ID]
-		} else {
-			var err error
-			if w.Stamp, err = kernel.StampOf(b.r, kernel.Earmarks, e.ID); err != nil {
-				return nil, err
-			}
-		}
+		w.Stamp = b.cached.waitingStamps[e.ID]
 		out = append(out, w)
 	}
 	created := map[string]time.Time{}

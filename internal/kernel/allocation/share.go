@@ -4,7 +4,6 @@ package allocation
 
 import (
 	"context"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -21,7 +20,7 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 // Share writes nothing that Plan did not show: it makes the same plan again, from what is stored now,
 // and stops when that came out differently. formal/allocation/Share.tla has the order of the checks.
 func (s service) Share(ctx context.Context, share Share) (kernel.Receipt, error) {
-	return s.share(ctx, share.ID, share.Stamp, func(b *book, now time.Time) (*draft, error) {
+	return s.share(ctx, share.ID, share.Stamp, func(b *book) (*draft, error) {
 		var problems kernel.Problems
 		if share.Ask.Amount == nil || !share.Ask.Amount.IsPositive() || share.Ask.Amount.ExceedsMax() {
 			problems.Add("amount", ProblemAmount)
@@ -33,7 +32,7 @@ func (s service) Share(ctx context.Context, share Share) (kernel.Receipt, error)
 				return nil, problems.Err()
 			}
 		}
-		d, err := b.draft(now, share.Ask)
+		d, err := b.draft(share.Ask)
 		if err != nil {
 			return nil, err
 		}
@@ -44,7 +43,7 @@ func (s service) Share(ctx context.Context, share Share) (kernel.Receipt, error)
 	})
 }
 
-func (s service) share(ctx context.Context, id string, seen kernel.Stamp, again func(*book, time.Time) (*draft, error)) (kernel.Receipt, error) {
+func (s service) share(ctx context.Context, id string, seen kernel.Stamp, again func(*book) (*draft, error)) (kernel.Receipt, error) {
 	return s.do(ctx, "allocation.share", func(tx *kernel.Tx) error {
 		if id == "" {
 			var problems kernel.Problems
@@ -58,7 +57,7 @@ func (s service) share(ctx context.Context, id string, seen kernel.Stamp, again 
 		if err != nil {
 			return err
 		}
-		d, err := again(b, tx.Now())
+		d, err := again(b)
 		if err != nil {
 			return err
 		}

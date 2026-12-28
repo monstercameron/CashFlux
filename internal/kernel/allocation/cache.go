@@ -59,7 +59,6 @@ type allocBase struct {
 	leftOut       map[string]bool
 	step          *fixstep.Step
 	openQuestion  string
-	stepDone      bool
 	stepErr       error
 }
 
@@ -74,7 +73,7 @@ func cachedBook(r kernel.Reader, now time.Time) (*book, error) {
 }
 
 func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
-	b, err := read(r, now)
+	b, err := readRecords(r, now)
 	if err != nil {
 		return allocBase{}, err
 	}
@@ -114,7 +113,6 @@ func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
 	}
 	if b.stored.rules.Mix == MixPlan {
 		out.step, out.openQuestion, out.stepErr = b.next(now)
-		out.stepDone = true
 	}
 	return out, nil
 }
@@ -122,7 +120,7 @@ func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
 func fillBaseAccounts(r kernel.Reader, b *book, out *allocBase) error {
 	for _, a := range b.Accounts {
 		out.accountByID[a.ID] = a
-		if h, ok := b.Holder(a.ID); ok {
+		if h, ok := b.Book.Holder(a.ID); ok {
 			out.holders[a.ID] = h
 		}
 		if a.Archived {
@@ -151,10 +149,10 @@ func fillBaseAccounts(r kernel.Reader, b *book, out *allocBase) error {
 func fillBaseGoalsAndMeta(r kernel.Reader, b *book, out *allocBase) error {
 	for _, g := range b.Goals {
 		out.goalByID[g.ID] = g
-		if d, ok := b.Debt(g.Goal); ok {
+		if d, ok := b.Book.Debt(g.Goal); ok {
 			out.debtOf[g.ID] = d
 		}
-		if d, ok := b.AsksFor(g.Goal); ok {
+		if d, ok := b.Book.AsksFor(g.Goal); ok {
 			out.asksFor[g.ID] = d
 		}
 		if g.Active() {
