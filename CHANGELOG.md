@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Net worth can show one person.
 - An import says what it could not read, such as a sheet without payments or a scanned page.
 - A bill says which loan or card it pays ("Pays off"). A loan's bill with another amount than the minimum lowers the loan everywhere, and is counted once.
 - Proofs for a year of returns, the card score, the change of net worth, what goals pay on a debt, round-ups, who owes whom and the repair of old debts.
@@ -51,6 +52,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A link from one person's figures to a page about the whole household says so.
 - The app takes about 16 MB more memory, so that it pauses half as often to clean up.
 - On a phone, the page controls of a long list, later days, and the sum and tiles of Home are drawn when somebody scrolls close to them, or after a moment of rest.
 - Transactions and Home open faster on a phone: 0.69 to 0.80 s and 0.77 to 0.84 s in the page speed check, before 0.93 and 0.90 s.
@@ -122,6 +124,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Bills finds every budget that counts a bill, also a shared one for a bill from somebody's own account.
+- Budgets of one person shows only what came in for them and what they spent without a budget.
+- Home and Goals say the same about one person, and everybody can be chosen, also with nothing of their own.
+- A yearly bill counts as spent in a budget that put nothing aside for it.
+- A budget of one person no longer holds money back for the bills of somebody else, this month and in the year.
 - If your main currency was changed before CashFlux kept the currency of older amounts, you can now say what they were in, whatever the currency, and see the result of each answer before you choose.
 - Cash in an investment account no longer lands in your bank account when one file has both.
 - All sheets of an Excel file are imported, each as an import of its own, and dates from Excel for the Mac are right.

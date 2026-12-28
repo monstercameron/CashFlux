@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Whose money a page shows
+
+This was decided in several places, and each had left out another case. There is now one function for a bill in a budget (`budgeting.CountsBill`), one for a payment beside the budgets (`budgeting.BelongsTo`), one for a person's view of goals and money (`saving.Book.ViewOf`) and one for links that carry a person (`design.ForMember`). What belongs to nobody, paid from a shared account with no name on it, is shown only beside everybody's budgets, as on Home and Reports.
+
+A new test (`internal/webui/wholeapp`) opens the app for each person of random households of two to four people and compares the main figures with plain sums. 400 new households passed. Its first version kept every page it had opened in memory; pages are put away once they are read. Bills, Planning, Allocate and the plan for debts still show the household only, and links there say so.
+
 ## 2026-12-27: A number of cents of a currency nobody wrote down
 
 An older amount without a currency cannot be repaired by naming one: it has to be read again with the right number of decimals. 100000 stored as dollars is $1,000.00, but ¥1,000 when it was meant as yen, or ¥100,000 when the books counted in yen even before that. No book can tell these apart, so Investments and Settings show the numbers and let the person recognise them. The rule is `currency.Units.Reread`, proved in `formal/lean/CashFlux/Reread.lean`. One answer covers a whole account, or all budgets, bills, transfers and templates together; single exceptions are corrected by hand.
