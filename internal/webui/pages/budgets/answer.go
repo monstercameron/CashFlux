@@ -280,9 +280,16 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		text("plan", 0)
 		return out, page.CanEdit
 	case budgets.IncomeLate:
-		act("alert.lower", p.elsewhere("month", page.From.Format("2006-01"), openVerb, adjustID, byKey, strconv.Itoa(c.Hundredths)), kit.Text{})
+		switch {
+		case c.Hundredths != 0:
+			act("alert.lower", p.elsewhere("month", page.From.Format("2006-01"), openVerb, adjustID, byKey, strconv.Itoa(c.Hundredths)), kit.Text{})
+		case page.Saved.Amount.IsPositive(): // No cut of the budgets is enough while so much is to be saved.
+			act("plan.accounts", panel{verb: openVerb, id: savingID}.href(), kit.Text{})
+		default:
+			act("alert.replan", panel{verb: openVerb, id: planID}.href(), kit.Text{})
+		}
 		text("income", 0)
-		return out, page.CanEdit && c.Hundredths != 0
+		return out, page.CanEdit
 	case budgets.LeftoverWaits:
 		act("alert.decide", p.elsewhere("month", c.Day.Format("2006-01"), openVerb, closeID), kit.Text{})
 		text("leftover", 0)
