@@ -132,7 +132,11 @@ const here = (page) => page.evaluate(() => {
   let covered = "";
   const hdr = document.querySelector('header[data-sticky="true"]');
   const hr = hdr?.getBoundingClientRect();
-  const fitsWindow = r.height < innerHeight - (hr?.bottom ?? 0);
+  // The bar with the pages at the bottom of a phone takes room as well: a picture that is taller than what is left
+  // cannot be seen whole.
+  const bars = [...document.querySelectorAll("nav")].filter((n) => getComputedStyle(n).position === "fixed" && n.getBoundingClientRect().bottom >= innerHeight - 1 && n.getBoundingClientRect().width > innerWidth / 2);
+  const foot = Math.min(innerHeight, ...bars.map((n) => n.getBoundingClientRect().top));
+  const fitsWindow = r.height < foot - (hr?.bottom ?? 0);
   if (!inHeader && !dialog && fitsWindow) {
     const ix = Math.min(2, r.width / 4);
     const iy = Math.min(2, r.height / 4);
@@ -316,8 +320,8 @@ if (!onlyArg || pages.includes("/accounts")) {
   try {
     await visit(page, "/accounts");
     const first = await page.evaluate(() => {
-      const row = document.querySelector('main [data-row]');
-      const title = row?.querySelector('[data-control="title"]');
+      const title = document.querySelector('main [data-row] [data-control="title"]');
+      const row = title?.closest("[data-row]"); // the parts of the page have a data-row too, which says "false"
       return row && title ? { id: row.dataset.row, title: title.innerText.trim().slice(0, 50) } : null;
     });
     if (first) {
