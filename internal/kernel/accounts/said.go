@@ -114,7 +114,8 @@ func changedBalances(tx *kernel.Tx) ([]balanced, error) {
 			continue
 		}
 		if after == nil {
-			if after, err = kernel.List(tx, kernel.Transactions); err != nil {
+			after, err = transactionsOf(tx, of)
+			if err != nil {
 				return nil, err
 			}
 			before = undone(after, rows)
@@ -126,6 +127,33 @@ func changedBalances(tx *kernel.Tx) ([]balanced, error) {
 		if len(b.is.SaidBalances) > 0 || len(provisional.Of(account, after)) > 0 {
 			out = append(out, b)
 		}
+	}
+	return out, nil
+}
+
+// transactionsOf returns the entries of the accounts in of, sized once so bulk changes across many
+// accounts do not repeatedly reallocate and copy the whole ledger.
+func transactionsOf(tx *kernel.Tx, of map[string][]kernel.Delta[domain.Transaction]) ([]domain.Transaction, error) {
+	n := 0
+	if err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
+		if _, concerned := of[t.AccountID]; concerned {
+			n++
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]domain.Transaction, 0, n)
+	if n == 0 {
+		return out, nil
+	}
+	if err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
+		if _, concerned := of[t.AccountID]; concerned {
+			out = append(out, *t)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
