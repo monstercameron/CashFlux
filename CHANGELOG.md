@@ -172,6 +172,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Money back for a purchase with a later date is no longer missing until that date.
+- The review asks about a transfer between two currencies when its two sides come in two files.
+- "Add correction" while matching a statement no longer counts as spending or income, unless you give it a category.
+- Undoing "Take back" for an import and doing it again leaves everything exactly as it was.
+- The CSV file of Transactions has both sides of each transfer.
+- When a pending payment settles with another amount, the review asks whether it is the same payment.
+- Forms show the right new balance when you had set the balance of a later day.
+- Undoing "Set balance" restores exactly what was there before.
+- Setting the balance for one day no longer removes the balances you set for other days.
+- Undoing an import on the Activity page no longer leaves half of a transfer.
 - Accounts: viewers get no work that they cannot do, and with a member chosen the page does not say "you".
 - Accounts: correcting an earlier day says what CashFlux had then, and a statement with nothing left to tick is worded right.
 - Accounts: "Delete account" says why it cannot, and refusals no longer end in signs that nobody can read.

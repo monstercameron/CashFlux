@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: A balance that was said is kept as what it is
+A balance that somebody sets is saved as a statement about a day, and the corrections are worked out from it. That took away a family of
+faults at once: the order of entries, files, Undo and two devices no longer matters. For pending payments the model (`Settled.tla`) came with
+the code and found four gaps in the first version. A fifth, a needless note after putting a take-back back, was found only by the random
+check, because the test helper left out what is saved about imports. A balance said later for a past day includes everything of that day; one
+said on the day itself does not include what is typed afterwards.
+
 ## 2026-12-28: Accounts, pass 1, use
 Most faults were sentences or choices that were right for the usual case only: forms that offered what the command refuses, lists made from
 what the page shows, "you" about somebody else. Offers now come from the kernel, picked by the function that also refuses. The `%!(EXTRA` in
