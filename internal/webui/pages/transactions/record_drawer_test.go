@@ -549,3 +549,28 @@ func TestRecordDrawerMoreMenuGroups(t *testing.T) {
 		t.Errorf("viewer saw %d More buttons, want 0", n)
 	}
 }
+
+func TestBalanceCorrectionMoreMenuOmitsReportAndReuseItems(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Flow = transactions.Correction
+		d.Amount = money.New(-5000, "USD")
+		d.CanCategorize, d.CanUnfile, d.CanAccept, d.CanSplit = false, false, false, false
+		d.CanTransfer, d.CanEndTransfer = false, false
+		d.CanMakeTemplate = true
+		d.BankText = ""
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("correction drawer", func() bool { return len(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)) == 1 })
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("menu open", has(s, "History", "Delete"))
+	entries := readMenuLabelsAndSeparators(s)
+	assertCleanSeparators(t, "balance correction", entries)
+	for _, forbidden := range []string{"Leave out of reports", "Split with the household", "Make this a bill", "Save as template"} {
+		for _, got := range entries {
+			if got == forbidden {
+				t.Errorf("balance correction More menu still offers %q: %v", forbidden, entries)
+			}
+		}
+	}
+}

@@ -162,7 +162,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 	}
 	if shared := sharedCostID(d); shared != "" {
 		shape = append(shape, leave("viewShared", "/household?open="+url.QueryEscape(shared)))
-	} else if d.Row.Amount.IsNegative() {
+	} else if d.Row.Amount.IsNegative() && d.Flow != transactions.Correction {
 		shape = append(shape, entry("splitHousehold", func() { p.rc.Navigate(splitHouseholdHref(ctx, d)) }))
 	}
 	switch {
@@ -180,15 +180,17 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
 		})
 	}
-	shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
-	if payment(d.Row) && !hasBillLink(d) {
-		reuse = append(reuse, entry("makeBill", func() { p.rc.Navigate(makeBillHref(ctx, d)) }))
-	}
-	if d.CanMakeTemplate {
-		reuse = append(reuse, entry("template", func() {
-			id := kernel.NewID()
-			p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
-		}))
+	if d.Flow != transactions.Correction {
+		shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
+		if payment(d.Row) && !hasBillLink(d) {
+			reuse = append(reuse, entry("makeBill", func() { p.rc.Navigate(makeBillHref(ctx, d)) }))
+		}
+		if d.CanMakeTemplate {
+			reuse = append(reuse, entry("template", func() {
+				id := kernel.NewID()
+				p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
+			}))
+		}
 	}
 	if d.BankText != "" {
 		reuse = append(reuse, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
