@@ -124,3 +124,19 @@ func TestCardWithDueDayAndNoMinimumFlagsMissingMinimum(t *testing.T) {
 		}
 	}
 }
+
+func TestBlankCreditLimitCurrencyDoesNotEmitEmptyMissingCode(t *testing.T) {
+	bad := with(card("blank-lim", 400_00, 0), func(a *domain.Account) {
+		a.CreditLimit = money.Money{Amount: 5000_00, Currency: ""}
+	})
+	_, api := household(t, bad)
+	got := page(t, api, "")
+	if len(got.Cards) != 1 || got.Cards[0].State != credit.NoLimit {
+		t.Fatalf("Card = %+v, want State=noLimit", got.Cards)
+	}
+	for _, code := range got.Answer.Missing {
+		if code == "" {
+			t.Errorf("Answer.Missing contains empty currency code: %+v", got.Answer.Missing)
+		}
+	}
+}

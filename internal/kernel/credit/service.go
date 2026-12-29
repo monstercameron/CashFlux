@@ -145,7 +145,7 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 		return card{}, err
 	}
 	c.Owed, c.Favor, c.Limit, c.Excess, c.Pay = amount(owed), amount(max(0, stated)), amount(0), amount(0), amount(0)
-	if !account.CreditLimit.IsPositive() {
+	if !account.CreditLimit.IsPositive() || account.CreditLimit.Currency == "" {
 		c.State = NoLimit
 		return c, nil
 	}
@@ -496,7 +496,11 @@ func history(debts *kernelread.Debts, cards []card) (History, error) {
 	}
 	switch {
 	case out.Change.IsNegative():
-		out.Way, out.Change = Less, out.Change.Neg()
+		neg, err := out.Change.NegChecked()
+		if err != nil {
+			return History{}, err
+		}
+		out.Way, out.Change = Less, neg
 	case out.Change.IsPositive():
 		out.Way = More
 	}

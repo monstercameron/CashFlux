@@ -22,9 +22,11 @@ import (
 var ErrContradiction = errors.New("store: the dataset contradicts itself")
 
 // largestPercent is far beyond every rate and share that an account ever took. No interest can be worked out with more.
-const largestPercent = 1_000_000
-
-const maxDebtExtra = 1e15
+const (
+	largestPercent = 1_000_000
+	largestDebtAPR = 1_000
+	maxDebtExtra   = 1e15
+)
 
 // Sound refuses a dataset from a file with an error that is an ErrContradiction: an account without a
 // currency, with an opening balance in another one, or with a rate or a share that nothing can be worked out with, a budget for a time that there is not, an amount that
@@ -37,6 +39,9 @@ func (ds Dataset) Sound() error {
 		}
 		if !soundPercents(account) {
 			return fmt.Errorf("%w: account %q has a rate or a share that nothing can be worked out with", ErrContradiction, account.ID)
+		}
+		if err := soundAccountAmounts(account); err != nil {
+			return fmt.Errorf("%w: account %q: %w", ErrContradiction, account.ID, err)
 		}
 		for _, said := range account.SaidBalances {
 			if len([]rune(said.Text)) > domain.LongestText {
@@ -85,16 +90,38 @@ func (ds Dataset) Sound() error {
 // soundPercents checks the rates of an account and the shares of its owners.
 func soundPercents(account domain.Account) bool {
 	percents := []float64{account.APY, account.ExpectedReturnAPR}
-	if account.InterestRateAPR != nil {
-		percents = append(percents, *account.InterestRateAPR)
-	}
-	for _, change := range account.RateHistory {
-		percents = append(percents, change.APR)
-	}
 	for _, share := range account.OwnershipShares {
 		percents = append(percents, float64(share))
 	}
-	return !slices.ContainsFunc(percents, func(p float64) bool { return math.Abs(p) > largestPercent })
+	if slices.ContainsFunc(percents, func(p float64) bool { return math.IsNaN(p) || math.IsInf(p, 0) || math.Abs(p) > largestPercent }) {
+		return false
+	}
+	var aprs []float64
+	if account.InterestRateAPR != nil {
+		aprs = append(aprs, *account.InterestRateAPR)
+	}
+	for _, change := range account.RateHistory {
+		aprs = append(aprs, change.APR)
+	}
+	return !slices.ContainsFunc(aprs, func(p float64) bool { return math.IsNaN(p) || math.IsInf(p, 0) || p < 0 || p > largestDebtAPR })
+}
+
+func soundAccountAmounts(account domain.Account) error {
+	if account.CreditLimit.Amount != 0 && account.CreditLimit.Currency == "" {
+		return errors.New("credit limit has no currency")
+	}
+	if account.MinPayment.Amount != 0 && account.MinPayment.Currency != account.Currency {
+		return fmt.Errorf("minimum payment is in %q, not %q", account.MinPayment.Currency, account.Currency)
+	}
+	if inc := account.PaymentIncludes; inc != nil {
+		if inc.Amount < 0 {
+			return fmt.Errorf("payment includes is negative (%d)", inc.Amount)
+		}
+		if inc.Amount != 0 && inc.Currency != account.Currency {
+			return fmt.Errorf("payment includes is in %q, not %q", inc.Currency, account.Currency)
+		}
+	}
+	return nil
 }
 
 // soundRecords checks the ids of the records of one kind, and every amount.

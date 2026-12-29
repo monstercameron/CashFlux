@@ -385,7 +385,7 @@ func (b *books) facts(l loan) (Facts, error) {
 		payment := l.Payment
 		out.Payment = &payment
 	}
-	if a.PaymentIncludes != nil {
+	if a.PaymentIncludes != nil && a.PaymentIncludes.Amount >= 0 && a.PaymentIncludes.Currency == a.Currency {
 		part := *a.PaymentIncludes
 		out.Includes = &part
 	}

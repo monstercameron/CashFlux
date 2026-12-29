@@ -48,6 +48,13 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":9223372036854775807}`}
 		},
 		"a negative debt plan extra":    func(ds *Dataset) { ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":-1}`} },
+		"a NaN APR":                     func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(math.NaN()) },
+		"an Inf APR":                    func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(math.Inf(1)) },
+		"a negative APR":                func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(-5) },
+		"an extreme APR":                func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(1_000_000) },
+		"a blank credit limit currency": func(ds *Dataset) { ds.Accounts[0].CreditLimit = money.Money{Amount: 5000_00} },
+		"a foreign minimum payment":     func(ds *Dataset) { ds.Accounts[0].MinPayment = money.New(100_00, "ZZZ") },
+		"a negative payment includes":   func(ds *Dataset) { ds.Accounts[0].PaymentIncludes = new(usd(-100_00)) },
 		"a category without an id":      func(ds *Dataset) { ds.Categories[0].ID = "" },
 		"a payment that is there twice": func(ds *Dataset) { ds.Transactions = append(ds.Transactions, ds.Transactions[0]) },
 	} {
