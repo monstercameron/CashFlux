@@ -202,8 +202,19 @@ func (p *page) priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
 
 // still is a subscription that charges although somebody cancelled it.
 func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) design.Row {
-	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: design.Plural(ctx, "web.recurring.check.charged", c.Count,
-		i18n.Str("amount", design.AmountText(c.Total.Amount)), i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today)))}
+	var detail string
+	dayArg := i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today))
+	if len(c.Total.Missing) > 0 {
+		curArg := i18n.Str("currencies", missingList(ctx, c.Total.Missing))
+		if c.Total.Amount.IsZero() {
+			detail = design.Plural(ctx, "web.recurring.check.charged.missing", c.Count, dayArg, curArg)
+		} else {
+			detail = design.Plural(ctx, "web.recurring.check.charged.without", c.Count, i18n.Str("amount", design.AmountText(c.Total.Amount)), dayArg, curArg)
+		}
+	} else {
+		detail = design.Plural(ctx, "web.recurring.check.charged", c.Count, i18n.Str("amount", design.AmountText(c.Total.Amount)), dayArg)
+	}
+	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: detail}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
 			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},

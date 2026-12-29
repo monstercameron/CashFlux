@@ -6332,6 +6332,8 @@
 		"web.recurring.need.absent": "{name} de {amount} era para {day} y todavía no ha entrado.",
 		"web.recurring.need.cardOffer": "{name} se pagó solo con {card}. Ponla en {card} para que no se reste de tu efectivo.",
 		"web.recurring.need.charging": "{name} ha cobrado {amount} desde que la cancelaste {day}.",
+		"web.recurring.need.charging.missing": "{name} ha vuelto a cobrar desde que la cancelaste {day} (sin tipo de cambio para {currencies}).",
+		"web.recurring.need.charging.without": "{name} ha cobrado {amount} desde que la cancelaste {day} (sin {currencies}).",
 		"web.recurring.need.overdrawn": "{name} está en descubierto por {amount}.",
 		"web.recurring.need.short": "A {name} le pueden faltar {amount} {day}.",
 		"web.recurring.need.short.after": "A {name} le pueden faltar {amount} {day}, después de {bill}.",
@@ -11289,6 +11291,14 @@
 		"web.recurring.check.charged": {
 			"one": "{amount} en {count} cargo desde {day}",
 			"other": "{amount} en {count} cargos desde {day}"
+		},
+		"web.recurring.check.charged.missing": {
+			"one": "{count} cargo desde {day} (sin tipo de cambio para {currencies})",
+			"other": "{count} cargos desde {day} (sin tipo de cambio para {currencies})"
+		},
+		"web.recurring.check.charged.without": {
+			"one": "{amount} en {count} cargo desde {day} (sin {currencies})",
+			"other": "{amount} en {count} cargos desde {day} (sin {currencies})"
 		},
 		"web.recurring.check.missed": {
 			"one": "Sin pagos desde {day}, falta {count}",

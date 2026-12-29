@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -116,7 +117,7 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 	switch need.Kind {
 	case recurring.ChargingAgain:
 		return design.Attention{
-			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", design.OnDay(ctx, need.Day, s.Today))),
+			ID: id, Tone: design.Watch, Text: chargingSentence(ctx, need.Name, need.Amount, need.Day, s.Today),
 			Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
 		}
 	case recurring.AccountOverdrawn:
@@ -204,4 +205,17 @@ func after(key, bill string, parts ...design.Part) design.Sentence {
 // missingList names the currencies of several lists, each once.
 func missingList(ctx context.Context, lists ...[]string) string {
 	return design.Listed(ctx, design.Together(lists...))
+}
+
+// chargingSentence describes charges on a cancelled subscription without showing $0 when a currency has no rate.
+func chargingSentence(ctx context.Context, name string, total kernel.Total, day, today time.Time) design.Sentence {
+	when := design.Word("day", design.OnDay(ctx, day, today))
+	if len(total.Missing) > 0 {
+		currencies := design.Word("currencies", missingList(ctx, total.Missing))
+		if total.Amount.IsZero() {
+			return design.Say("web.recurring.need.charging.missing", design.Word("name", name), when, currencies)
+		}
+		return design.Say("web.recurring.need.charging.without", design.Word("name", name), design.Word("amount", design.AmountText(total.Amount)), when, currencies)
+	}
+	return design.Say("web.recurring.need.charging", design.Word("name", name), design.Word("amount", design.AmountText(total.Amount)), when)
 }

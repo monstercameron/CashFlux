@@ -67,8 +67,7 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 		out = append(out, design.Attention{ID: id, Tone: design.Watch, Text: text, Action: widgets.Action{ID: id + "-review", Label: kit.Msg("web.recurring.act.review"), Href: href}})
 	}
 	if d.Charging != nil {
-		add("charging", design.Say("web.recurring.need.charging", design.Word("name", d.Name), design.Word("amount", design.AmountText(d.Charging.Total.Amount)),
-			design.Word("day", design.OnDay(ctx, d.Charging.CancelledOn, s.Today))), p.href(panel{openVerb, checkID}))
+		add("charging", chargingSentence(ctx, d.Name, d.Charging.Total, d.Charging.CancelledOn, s.Today), p.href(panel{openVerb, checkID}))
 	}
 	if d.Price != nil {
 		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), p.href(panel{priceVerb, d.ID}))
