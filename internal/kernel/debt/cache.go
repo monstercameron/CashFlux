@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payoff"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 var snapshotCacheDeps = []string{
@@ -39,6 +40,7 @@ type debtSnapshot struct {
 	rates       currency.Rates
 	inUse       []domain.Account
 	stated      map[string]statedValue
+	hasRows     map[string]bool
 	all         []kernelread.PlannedDebt
 	planned     []kernelread.PlannedDebt
 	saved       kernelread.DebtPlan
@@ -88,9 +90,16 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		return debtSnapshot{}, err
 	}
 	stated := make(map[string]statedValue, len(debts.InUse))
+	var hasRows map[string]bool
 	for _, a := range debts.InUse {
 		amt, ok := debts.Stated(a)
 		stated[a.ID] = statedValue{amount: amt, ok: ok}
+		if repay.StartsLater(a, debts.Today) && len(debts.Rows(a.ID)) > 0 {
+			if hasRows == nil {
+				hasRows = map[string]bool{}
+			}
+			hasRows[a.ID] = true
+		}
 	}
 	unbooked := make(map[string]int64, len(all))
 	var unbookedErr map[string]error
@@ -123,6 +132,7 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		rates:       debts.Rates,
 		inUse:       debts.InUse,
 		stated:      stated,
+		hasRows:     hasRows,
 		all:         all,
 		planned:     planned,
 		saved:       saved,
@@ -179,6 +189,7 @@ func cloneSnapshot(in debtSnapshot) debtSnapshot {
 	out.rates = cloneRates(in.rates)
 	out.inUse = slices.Clone(in.inUse)
 	out.stated = maps.Clone(in.stated)
+	out.hasRows = maps.Clone(in.hasRows)
 	out.all = slices.Clone(in.all)
 	out.planned = slices.Clone(in.planned)
 	out.unbooked = maps.Clone(in.unbooked)

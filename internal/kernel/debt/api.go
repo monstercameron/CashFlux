@@ -451,11 +451,12 @@ type State string
 
 // The states of a debt.
 const (
-	InPlan    State = "inPlan"    // the plan clears it
-	Endless   State = "endless"   // it is in the plan, and the plan never clears it
-	OutOfPlan State = "outOfPlan" // Reason says why
-	PaidOff   State = "paidOff"   // nothing is owed
-	InFavor   State = "inFavor"   // too much was paid
+	InPlan     State = "inPlan"     // the plan clears it
+	Endless    State = "endless"    // it is in the plan, and the plan never clears it
+	OutOfPlan  State = "outOfPlan"  // Reason says why
+	PaidOff    State = "paidOff"    // nothing is owed
+	NotStarted State = "notStarted" // owes nothing yet and its start day is after today
+	InFavor    State = "inFavor"    // too much was paid
 )
 
 // Detail is one debt. Its amounts are in the currency of the account.

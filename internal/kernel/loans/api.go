@@ -112,6 +112,7 @@ const (
 	NeedsRate    Case = "needsRate"    // nobody said what the interest is; 0 % is an answer
 	NeedsPayment Case = "needsPayment" // there is no payment, and none can be worked out
 	PaidOff      Case = "paidOff"      // nothing is owed
+	NotStarted   Case = "notStarted"   // owes nothing yet and its first payment date is after today
 	InFavor      Case = "inFavor"      // Favor was paid too much
 	Unknown      Case = "unknown"      // the balance cannot be worked out
 )

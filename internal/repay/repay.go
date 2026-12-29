@@ -36,8 +36,14 @@ const (
 	NeedsRate    Standing = "needsRate"
 	NeedsPayment Standing = "needsPayment"
 	PaidOff      Standing = "paidOff"
-	InFavor      Standing = "inFavor" // more was paid than was owed
+	NotStarted   Standing = "notStarted" // owes nothing yet and its start day is after today
+	InFavor      Standing = "inFavor"    // more was paid than was owed
 )
+
+// StartsLater reports whether account has an origination date strictly after today.
+func StartsLater(account domain.Account, today time.Time) bool {
+	return !account.OriginationDate.IsZero() && dateutil.CalendarDayUTC(account.OriginationDate).After(dateutil.CalendarDayUTC(today))
+}
 
 // Terms are what a debt is paid off with. Amounts are in minor units of the account's currency.
 type Terms struct {

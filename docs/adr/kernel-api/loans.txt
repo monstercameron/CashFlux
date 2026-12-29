@@ -16,6 +16,7 @@ const NeedsPayment
 const NeedsRate
 const NeverEnds
 const NoneEnd
+const NotStarted
 const NoticeIncluded
 const NoticeInterest
 const OldBalance

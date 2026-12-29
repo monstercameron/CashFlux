@@ -95,6 +95,8 @@ func (b *books) settled(account domain.Account, out Detail) (Detail, error) {
 	out.Row, out.State = row, PaidOff
 	if stated > 0 {
 		out.State, out.Favor.Amount = InFavor, stated
+	} else if repay.StartsLater(account, b.Today) && !b.hasRows(account.ID) {
+		out.State = NotStarted
 	}
 	return out, nil
 }

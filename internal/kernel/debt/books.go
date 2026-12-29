@@ -24,6 +24,7 @@ type books struct {
 	*kernelread.Debts
 	snapCached  bool
 	statedMap   map[string]statedValue
+	hasRowsMap  map[string]bool
 	unbookedMap map[string]int64
 	unbookedErr map[string]error
 	pastOwed    []kernelread.DayOwed
@@ -47,6 +48,7 @@ func booksFromSnapshot(s debtSnapshot, canEdit bool) *books {
 		Debts:       &kernelread.Debts{Today: s.today, Rates: s.rates, InUse: s.inUse},
 		snapCached:  true,
 		statedMap:   s.stated,
+		hasRowsMap:  s.hasRows,
 		unbookedMap: s.unbooked,
 		unbookedErr: s.unbookedErr,
 		pastOwed:    s.past,
@@ -97,6 +99,13 @@ func (b *books) Stated(account domain.Account) (int64, bool) {
 		return v.amount, v.ok
 	}
 	return b.Debts.Stated(account)
+}
+
+func (b *books) hasRows(accountID string) bool {
+	if b.snapCached {
+		return b.hasRowsMap[accountID]
+	}
+	return len(b.Debts.Rows(accountID)) > 0
 }
 
 func (b *books) Unbooked(account domain.Account) (int64, error) {

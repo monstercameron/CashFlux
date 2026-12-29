@@ -27,6 +27,7 @@ const NoExchange
 const NoMinimum
 const NoRate
 const NonePlanned
+const NotStarted
 const Nothing
 const One
 const OutOfPlan

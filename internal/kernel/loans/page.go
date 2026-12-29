@@ -64,7 +64,15 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	}
 	switch out.terms.Standing {
 	case repay.PaidOff:
-		out.State = PaidOff
+		if repay.StartsLater(account, b.Today) && len(b.Rows(account.ID)) == 0 {
+			out.State = NotStarted
+			out.Old = false
+		} else {
+			out.State = PaidOff
+		}
+	case repay.NotStarted:
+		out.State = NotStarted
+		out.Old = false
 	case repay.InFavor:
 		out.State = InFavor
 	case repay.NeedsRate:
@@ -97,7 +105,7 @@ func last(plan payoff.Schedule) time.Time {
 
 func (l loan) amount(minor int64) money.Money { return money.New(minor, l.account.Currency) }
 
-func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor }
+func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor && l.State != NotStarted }
 
 func (b *books) page(view View) (Page, error) {
 	out := Page{Today: b.Today, CanEdit: b.canEdit, Member: domain.OwnerName(b.members, view.MemberID)}
@@ -123,6 +131,8 @@ func (b *books) page(view View) (Page, error) {
 	for _, l := range listed {
 		if l.owes() {
 			owing, out.Loans = append(owing, l), append(out.Loans, l.Row)
+		} else if l.State == NotStarted {
+			out.Loans = append(out.Loans, l.Row)
 		} else {
 			out.PaidOff = append(out.PaidOff, l.Row)
 		}
@@ -196,13 +206,17 @@ func (b *books) owed(loans []loan) (kernel.Total, error) {
 
 // answer is what to say about several loans.
 func (b *books) answer(loans []loan) (Answer, error) {
-	counted := 0
+	counted, notStarted := 0, 0
 	out := Answer{Interest: kernel.Total{Amount: money.Zero(b.Rates.Base)}}
 	for _, l := range loans {
 		if l.LeftOut {
 			continue
 		}
 		counted++
+		if l.State == NotStarted {
+			notStarted++
+			continue
+		}
 		if !l.owes() {
 			continue
 		}
@@ -222,6 +236,9 @@ func (b *books) answer(loans []loan) (Answer, error) {
 	case counted == 0:
 		return Answer{}, nil
 	case out.Count == 0:
+		if notStarted > 0 {
+			return Answer{}, nil
+		}
 		return Answer{Case: AllPaidOff}, nil
 	case out.Known == 0:
 		return Answer{Case: NoneEnd, Count: out.Count}, nil
@@ -250,6 +267,8 @@ func (l loan) answer() (Answer, error) {
 		out.Payment, out.MonthInterest = l.Payment, l.amount(interest)
 	case InFavor:
 		out.Favor = l.Favor
+	case NotStarted:
+		out.Last = dateutil.CalendarDayUTC(l.account.OriginationDate)
 	}
 	return out, nil
 }
