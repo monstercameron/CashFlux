@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -124,7 +125,15 @@ func openDatabase(ctx context.Context) (db js.Value, err error) {
 	}
 }
 
+const (
+	txWaiting int32 = iota
+	txActive
+	txTimedOut
+)
+
 // transaction runs use on what is stored now, and returns when all of it is on the disk or none.
+// A readwrite transaction that has already entered use waits for the browser's final complete or
+// abort so Swap never reports not saved when the commit still lands.
 func transaction(ctx context.Context, mode string, use func(store, now js.Value) error) (err error) {
 	defer caught(&err)
 	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
@@ -133,11 +142,19 @@ func transaction(ctx context.Context, mode string, use func(store, now js.Value)
 	if err != nil {
 		return err
 	}
+	var on handlers
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			on.release()
+			func() { defer func() { _ = recover() }(); db.Call("close") }()
+		}
+	}()
 	tx := db.Call("transaction", objectStore, mode, map[string]any{"durability": "strict"})
 	done := make(chan error, 1)
 	var once sync.Once
 	settle := func(e error) { once.Do(func() { done <- e }) }
-	var on handlers
+	var state atomic.Int32
 	var refused error
 	on.on(tx, "oncomplete", func() { settle(nil) })
 	on.on(tx, "onabort", func() {
@@ -149,6 +166,10 @@ func transaction(ctx context.Context, mode string, use func(store, now js.Value)
 	store := tx.Call("objectStore", objectStore)
 	request := store.Call("get", rowKey)
 	on.on(request, "onsuccess", func() {
+		if !state.CompareAndSwap(txWaiting, txActive) {
+			func() { defer func() { _ = recover() }(); tx.Call("abort") }()
+			return
+		}
 		func() { defer caught(&refused); refused = use(store, request.Get("result")) }()
 		if refused != nil {
 			tx.Call("abort")
@@ -156,10 +177,13 @@ func transaction(ctx context.Context, mode string, use func(store, now js.Value)
 	})
 	select {
 	case err = <-done:
-		on.release()
-		db.Call("close")
 		return err
 	case <-ctx.Done():
+		if mode == "readwrite" && !state.CompareAndSwap(txWaiting, txTimedOut) {
+			return <-done
+		}
+		state.Store(txTimedOut)
+		handedOff = true
 		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
 		go func() {
 			<-done
@@ -180,7 +204,10 @@ func (database) Read(ctx context.Context) (raw string, exists bool, err error) {
 		}
 		return nil
 	})
-	return raw, exists, err
+	if err != nil {
+		return "", false, err
+	}
+	return raw, exists, nil
 }
 
 func (database) Swap(old *string, next string) error {
