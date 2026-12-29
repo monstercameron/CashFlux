@@ -498,6 +498,7 @@ const (
 	ProblemLeftoverRate   = "budgets.problem.leftoverRate"
 	ProblemIncome         = "budgets.problem.income"
 	ProblemMonths         = "budgets.problem.months"
+	ProblemFutureDay      = "budgets.problem.futureDay"
 )
 
 // The notices commands give.

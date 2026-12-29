@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -321,8 +322,24 @@ func (s service) PauseTarget(ctx context.Context, id string, paused bool) (kerne
 func (s service) StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error) {
 	return s.change(ctx, "budgets.startCarryOver", id, func(tx *kernel.Tx, b domain.Budget) (domain.Budget, error) {
 		in, err := s.view(tx, day)
-		b.RolloverStart = in.of(b).start(b)
-		return b, err
+		if err != nil {
+			return b, err
+		}
+		if dateutil.DayStart(in.day).After(dateutil.DayStart(in.now)) {
+			var problems kernel.Problems
+			problems.Add("day", ProblemFutureDay)
+			return b, problems.Err()
+		}
+		start := in.of(b).start(b)
+		txns, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return b, err
+		}
+		if first, ok := cashflow.FirstDay(txns); ok && start.Before(first) {
+			start, _ = budgeting.RangeOn(b, first, in.weekStart, in.payday)
+		}
+		b.RolloverStart = start
+		return b, nil
 	})
 }
 

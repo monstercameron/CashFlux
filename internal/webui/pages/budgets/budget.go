@@ -275,8 +275,13 @@ func (p *plan) carryStartNotice(ctx context.Context, now rx.Getter[budgets.Why],
 	return h.If(assumed, func(ctx context.Context) h.Node {
 		note := func(t *rx.Track) string {
 			line := now(t).Line
-			month := design.DateText(line.From.AddDate(0, -1, 0), design.MonthName)
-			return i18n.T(ctx, "web.budgets.open.carryAssumed", i18n.Str("month", month))
+			var label string
+			if !line.CarryAssumedFrom.IsZero() && !line.CarryAssumedTo.IsZero() {
+				label = p.span(ctx, line.Period, budgets.PastPeriod{From: line.CarryAssumedFrom, To: line.CarryAssumedTo})
+			} else {
+				label = design.DateText(line.From.AddDate(0, -1, 0), design.MonthName)
+			}
+			return i18n.T(ctx, "web.budgets.open.carryAssumed", i18n.Str("month", label))
 		}
 		items := []func(context.Context) h.Node{
 			func(context.Context) h.Node { return h.P(h.Text(note)) },
@@ -285,8 +290,12 @@ func (p *plan) carryStartNotice(ctx context.Context, now rx.Getter[budgets.Why],
 			items = append(items, func(ctx context.Context) h.Node {
 				return h.IfElse(picking.Get, func(ctx context.Context) h.Node {
 					line := now(rx.Untracked()).Line
+					initial := line.CarryAssumedFrom
+					if initial.IsZero() {
+						initial = line.From
+					}
 					return design.Editor(ctx, design.EditorOpts[carryStartDraft]{
-						Initial:   carryStartDraft{Day: line.From},
+						Initial:   carryStartDraft{Day: initial},
 						SaveLabel: kit.Msg("web.budgets.open.carrySave"),
 						Saved:     kit.Msg("web.budgets.open.carrySaved"),
 						Close:     func() { picking.Set(false) },

@@ -373,6 +373,11 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		OnlyOwner: b.Scope == domain.ScopeIndividual,
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
 	}
+	if v.Rollover.StartAssumed && len(v.Rollover.Prior) > 0 {
+		line.CarryAssumedFrom = v.Rollover.Prior[0].Start
+		_, end := budgeting.RangeOn(b, line.CarryAssumedFrom, p.weekStart, p.payday)
+		line.CarryAssumedTo = lastDay(end)
+	}
 	if !v.Valid {
 		if budgeting.Unusable(b) != nil {
 			line.Unusable = true

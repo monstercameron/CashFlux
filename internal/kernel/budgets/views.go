@@ -212,6 +212,8 @@ type Line struct {
 	// moved in, CarryStartAssumed that the first period carried over is a guess, and Ended that
 	// the budget was removed after this month ended.
 	JustStarted, Covered, CarryStartAssumed, Ended bool
+	// CarryAssumedFrom and CarryAssumedTo bound the prior period that counts when CarryStartAssumed is true.
+	CarryAssumedFrom, CarryAssumedTo time.Time
 }
 
 // Previous is how a budget's period before this one ended.

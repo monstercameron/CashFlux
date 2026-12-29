@@ -84,6 +84,7 @@ const ProblemCustom
 const ProblemDuplicate
 const ProblemFormulaName
 const ProblemFromNext
+const ProblemFutureDay
 const ProblemGoal
 const ProblemIncome
 const ProblemIncomeCategory
@@ -609,6 +610,8 @@ Previous*Previous
 // moved in, CarryStartAssumed that the first period carried over is a guess, and Ended that
 // the budget was removed after this month ended.
 JustStarted, Covered, CarryStartAssumed, Endedbool
+// CarryAssumedFrom and CarryAssumedTo bound the prior period that counts when CarryStartAssumed is true.
+CarryAssumedFrom, CarryAssumedTotime.Time
 }
 type Method string
 type Month struct {

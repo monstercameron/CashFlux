@@ -31,7 +31,7 @@ func TestCarryStartAssumedNotice(t *testing.T) {
 	)
 	s := open(t, app, api, "/budgets?month=2026-07&open=legacy-food")
 	s.WaitFor("drawer", has(s, "Legacy Food"))
-	want := "Nobody wrote down since when this budget keeps what is left, so only June counts."
+	want := "Nobody wrote down since when this budget keeps what is left, so only June 2026 counts."
 	if !strings.Contains(s.Text(), want) {
 		t.Errorf("drawer omitted assumed carry-over start notice (%q):\n%s", want, s.Text())
 	}

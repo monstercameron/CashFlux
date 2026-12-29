@@ -194,6 +194,7 @@
 		"budgets.problem.leftoverRate": "Lo que sobra no se puede sumar porque falta un tipo de cambio. Añádelo en Ajustes.",
 		"budgets.problem.method": "Elige un método de presupuesto de la lista.",
 		"budgets.problem.months": "Elige entre 1 y 12 meses.",
+		"budgets.problem.futureDay": "Elige hoy o un día anterior.",
 		"budgets.problem.name": "Pon un nombre al presupuesto.",
 		"budgets.problem.nextShort": "«%s» no tiene tanto en el próximo periodo. Escribe un importe más pequeño.",
 		"budgets.problem.notBegun": "«%s» no empieza hasta %s, así que antes no puede recibir dinero.",
