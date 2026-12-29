@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categoryids"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -145,7 +146,7 @@ func keepAncestorBudgetRemovedBill(v domain.Budget, from string, ancestors map[s
 }
 
 func hasRemovedBill(b *books, id string) (bool, error) {
-	all, err := kernel.List(b.r, kernel.Recurring)
+	all, err := kernelread.RecurringWithRemoved(b.r)
 	if err != nil {
 		return false, err
 	}
