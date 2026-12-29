@@ -57,6 +57,27 @@ func TestPartOfABillLeavesTheRest(t *testing.T) {
 	}
 }
 
+// The payment of March was due yesterday and the statement closes on the 25th. A payment of today is for March or something
+// extra, and marking the bill of April as paid with it took that one off every list.
+func TestAPaymentBeforeTheStatementIsNotForTheNextBill(t *testing.T) {
+	f, api := wealthy(t)
+	card := in("USD", debt("visa-2", "Second Visa", domain.TypeCreditCard, domain.LiabilityNegativeOwed), -4_850_00)
+	card.DueDayOfMonth, card.StatementDay, card.MinPayment = 17, 25, usd(145_00)
+	kerneltest.Seed(t, f, kernel.Accounts, card)
+	form, err := api.TransferForm(t.Context(), "checking", "visa-2")
+	if err != nil || form.Bill == nil {
+		t.Fatalf("the bill is %+v, %v", form.Bill, err)
+	}
+	if april := day(17).AddDate(0, 1, 0); !form.Bill.Day.Equal(april) || !form.Bill.From.Equal(day(26)) {
+		t.Errorf("the bill is due on %s and paid from %s on", form.Bill.Day, form.Bill.From)
+	}
+	for on, want := range map[int]bool{18: false, 25: false, 26: true} {
+		if got := form.Bill.PaidBy(day(on)); got != want {
+			t.Errorf("a payment on March %d is for April: %v", on, got)
+		}
+	}
+}
+
 func TestLeftAfter(t *testing.T) {
 	eur := func(minor int64) money.Money { return money.New(minor, "EUR") }
 	yen := func(minor int64) money.Money { return money.New(minor, "JPY") }

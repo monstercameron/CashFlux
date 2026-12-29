@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -89,7 +90,13 @@ type TransferBill struct {
 	// InDebt is that in the currency of the debt, by the saved exchange rate. It is Amount when they have one
 	// currency, and the zero Money without a rate.
 	InDebt money.Money
+	// From is the first day on which a payment is for it. What is paid earlier is for the due date before it.
+	From time.Time
 }
+
+// PaidBy reports whether a payment of a day is for the bill. Before the statement of a card is closed it is not for the
+// bill that comes after it: marking that one as paid would count one payment for two due dates.
+func (b TransferBill) PaidBy(day time.Time) bool { return !day.Before(b.From) }
 
 // LeftAfter returns what is still to be paid of the bill once an amount was sent and has arrived, and zero
 // when that pays it. A smaller amount must not mark the bill as paid: the rest would disappear from what is
@@ -205,7 +212,11 @@ func (b *books) openBills(debt domain.Account) ([]TransferBill, error) {
 		if err != nil {
 			inDebt = money.Money{}
 		}
-		out = append(out, TransferBill{BillDue: BillDue{ID: d.BillID, Day: d.Day}, Amount: size, InDebt: inDebt})
+		from, err := b.dues.Payable().TakesFrom(d.BillID, d.Named())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, TransferBill{BillDue: BillDue{ID: d.BillID, Day: d.Day}, Amount: size, InDebt: inDebt, From: from})
 	}
 	return out, nil
 }

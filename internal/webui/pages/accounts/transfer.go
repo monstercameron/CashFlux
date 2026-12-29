@@ -120,7 +120,9 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 	start := startOf(open, p.today())
 	f := &transfer{
 		page: p, choices: open.transfer.Accounts,
-		now:            rx.NewEqual(start, func(a, b move) bool { return a.moving() == b.moving() && a.From == b.From && a.To == b.To }),
+		now: rx.NewEqual(start, func(a, b move) bool {
+			return a.moving() == b.moving() && a.From == b.From && a.To == b.To && a.Day.Equal(b.Day)
+		}),
 		initialEnds:    ends{start.From, start.To},
 		initialForm:    open.transfer,
 		initialMoving:  start.moving(),
@@ -205,9 +207,10 @@ func (f *transfer) formFor(t *rx.Track, want ends) (accounts.TransferForm, bool)
 	return accounts.TransferForm{}, false
 }
 
+// bill is the one that the move pays on its day, or nil.
 func (f *transfer) bill(t *rx.Track) *accounts.TransferBill {
 	now := f.now.Get(t)
-	if known, ok := f.formFor(t, ends{now.From, now.To}); ok {
+	if known, ok := f.formFor(t, ends{now.From, now.To}); ok && known.Bill != nil && known.Bill.PaidBy(now.Day) {
 		return known.Bill
 	}
 	return nil

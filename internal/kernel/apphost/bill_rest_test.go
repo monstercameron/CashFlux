@@ -105,9 +105,10 @@ func TestAWholeLoanPaymentPaysTheBill(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:bill", Day: utcOn(2026, 3, 12)}, Amount: money.New(c.left, "USD"), InDebt: money.New(c.left, "USD")}
+		want := accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:bill", Day: utcOn(2026, 3, 12)}, Amount: money.New(c.left, "USD"), InDebt: money.New(c.left, "USD"), From: utcOn(2026, 2, 18)}
 		if c.left == 0 {
-			want.Day, want.Amount, want.InDebt = utcOn(2026, 4, 12), money.New(620_00, "USD"), money.New(620_00, "USD")
+			want.Day, want.From = utcOn(2026, 4, 12), utcOn(2026, 3, 21)
+			want.Amount, want.InDebt = money.New(620_00, "USD"), money.New(620_00, "USD")
 		}
 		if after.Bill == nil && c.left != 0 || after.Bill != nil && *after.Bill != want {
 			t.Errorf("after sending %d the form offers %+v, want %+v", c.send, after.Bill, want)

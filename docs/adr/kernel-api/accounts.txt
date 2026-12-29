@@ -107,6 +107,7 @@ const Worth
 const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
+func (b TransferBill) PaidBy(day time.Time) bool
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
@@ -968,6 +969,8 @@ Amountmoney.Money
 // InDebt is that in the currency of the debt, by the saved exchange rate. It is Amount when they have one
 // currency, and the zero Money without a rate.
 InDebtmoney.Money
+// From is the first day on which a payment is for it. What is paid earlier is for the due date before it.
+Fromtime.Time
 }
 type TransferChoice struct {
 AccountIDstring

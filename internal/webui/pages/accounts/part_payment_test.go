@@ -43,3 +43,17 @@ func TestMoveMoneyWithoutAccountsAsksForTwo(t *testing.T) {
 	s := open(t, app, api, "/accounts?open=transfer")
 	s.WaitFor("what is missing", has(s, "Add two accounts first", "the account it comes from and the one it goes to"))
 }
+
+// A payment before the statement closes is not for the bill after it, so the form does not mark that one as paid.
+func TestTheFormOffersTheBillFromTheDayOnWhichAPaymentIsForIt(t *testing.T) {
+	owed := sapphire()
+	owed.DueDayOfMonth, owed.StatementDay, owed.MinPayment = 15, 20, usd(200_00) // today is March 16
+	app, api := household(t, checking(), owed)
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=sapphire&amount=200.00")
+	s.WaitFor("what the move does", has(s, "you owe $412.40 instead of $612.40"))
+	if !lacks(s, "This pays the bill due")() {
+		t.Error("a payment of today is for the bill of April")
+	}
+	enter(s, "Day", "2026-03-21")
+	s.WaitFor("the bill of April", has(s, "This pays the bill due Apr 15"))
+}
