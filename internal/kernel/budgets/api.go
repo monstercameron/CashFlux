@@ -415,9 +415,25 @@ type Leftover struct {
 	Found, Amount money.Money
 	// CarriedAsPool reports that the household already adds leftover to the next month's income.
 	CarriedAsPool bool
+	// Incomplete reports that the records do not cover Month from its first day on, so what is left
+	// of the month is not known. When RecordsFrom is non-zero, it is the first day recorded.
+	// RecordsInMonth reports that RecordsFrom falls within Month itself.
+	Incomplete     bool
+	RecordsFrom    time.Time
+	RecordsInMonth bool
+	// Moved reports that the leftover of Month was already moved to a goal.
+	Moved *LeftoverMoved
+	// Skipped reports that the user chose to leave the leftover of Month where it is.
+	Skipped bool
 	// Budgets and Goals are the choices for the rule. A budget's Amount is what it has left by itself.
 	Budgets []LeftoverBudget
 	Goals   []Choice
+}
+
+// LeftoverMoved names the goal and amount when a month's leftover was already moved.
+type LeftoverMoved struct {
+	GoalID, GoalName string
+	Amount           money.Money
 }
 
 // LeftoverBudget is a budget that may give its leftover.

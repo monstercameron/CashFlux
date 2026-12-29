@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -139,12 +140,14 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	// Only the month that ended last can still give what it left to a goal.
 	decides := func(t *rx.Track) bool {
 		now := open(t)
-		return now.closing.Ended && now.closing.Goes.Amount.IsPositive() && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
+		return now.closing.Ended && now.closing.Goes.Amount.IsPositive() &&
+			!now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month) &&
+			!now.leftover.Incomplete && now.leftover.Moved == nil && !now.leftover.Skipped
 	}
 	text := func(t *rx.Track) string {
 		now := open(t)
-		out := whatIsLeft(ctx, now.closing)
-		if where := whereItGoes(ctx, now.closing, now.leftover); where != "" {
+		out := whatIsLeft(ctx, now.closing, now.leftover)
+		if where := whereItGoes(ctx, now.closing, now.leftover, p.today(t)); where != "" {
 			out = append(out, where)
 		}
 		weekly := func(b budgets.LeftoverBudget) bool { return b.Excluded == budgets.ExcludedPeriod }
@@ -162,13 +165,26 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 }
 
 // whatIsLeft says what all budgets have left together, and what is not in it any more or is not handed on.
-func whatIsLeft(ctx context.Context, c budgets.Closing) []string {
+func whatIsLeft(ctx context.Context, c budgets.Closing, l budgets.Leftover) []string {
 	var out []string
 	say := func(key string, amount money.Money) {
 		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(amount))))
 	}
-	if c.Left.Amount.IsPositive() {
-		say("web.budgets.close.leftText", c.Left.Amount)
+	sameMonth := l.Month.Equal(c.Month)
+	movedSaid := false
+	if sameMonth && l.Moved != nil && c.Moved == nil {
+		out = append(out, i18n.T(ctx, "web.budgets.close.movedTo",
+			i18n.Str("amount", design.AmountText(l.Moved.Amount)),
+			design.Named("goal", l.Moved.GoalName),
+		))
+		movedSaid = true
+	}
+	if !movedSaid && c.Left.Amount.IsPositive() && c.Moved == nil {
+		if sameMonth && l.Incomplete && !l.CarriedAsPool {
+			say("web.budgets.close.leftPartial", c.Left.Amount)
+		} else {
+			say("web.budgets.close.leftText", c.Left.Amount)
+		}
 		if c.OverTotal.Amount.IsPositive() {
 			say("web.budgets.close.lessOver", c.OverTotal.Amount)
 		}
@@ -184,14 +200,32 @@ func whatIsLeft(ctx context.Context, c budgets.Closing) []string {
 			i18n.Str("left", design.FullAmount(c.Moved.Left)),
 		))
 	}
-	if c.Added.Amount.IsPositive() {
+	if c.Added.Amount.IsPositive() && !movedSaid {
 		say("web.budgets.close.added", c.Added.Amount)
 	}
 	return out
 }
 
 // whereItGoes says what stays in the budgets, and what becomes of the rest.
-func whereItGoes(ctx context.Context, c budgets.Closing, l budgets.Leftover) string {
+func whereItGoes(ctx context.Context, c budgets.Closing, l budgets.Leftover, today time.Time) string {
+	sameMonth := l.Month.Equal(c.Month)
+	if sameMonth && !l.CarriedAsPool && l.Incomplete {
+		month := i18n.Str("month", design.Month(c.Month))
+		switch {
+		case l.RecordsFrom.IsZero():
+			return i18n.T(ctx, "web.budgets.close.incompleteNone", month)
+		case l.RecordsInMonth:
+			return i18n.T(ctx, "web.budgets.close.incomplete", month, i18n.Str("day", design.OnDay(ctx, l.RecordsFrom, today)))
+		default:
+			return i18n.T(ctx, "web.budgets.close.incompleteLater", month, i18n.Str("day", design.OnDay(ctx, l.RecordsFrom, today)))
+		}
+	}
+	if sameMonth && !l.CarriedAsPool && l.Skipped {
+		return i18n.T(ctx, "web.budgets.close.wasSkipped")
+	}
+	if sameMonth && l.Moved != nil {
+		return ""
+	}
 	stays, goes := c.Stays.Amount, c.Goes.Amount.IsPositive()
 	if stays.IsPositive() && !goes && stays == c.Left.Amount {
 		return i18n.T(ctx, "web.budgets.close.stays")

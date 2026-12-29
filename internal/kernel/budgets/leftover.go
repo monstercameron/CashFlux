@@ -134,11 +134,24 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 		return fail(err)
 	}
 	handled, err := handledMonth(r, memberID)
-	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") || setAside(allGoals, in.day, memberID) {
-		return out, earmarking{}, err
+	if err != nil {
+		return fail(err)
 	}
-	if known, err := recorded(r, in.day); err != nil || !known {
-		return out, earmarking{}, err
+	if moved, ok := setAside(allGoals, in.day, memberID); ok {
+		out.Moved = &moved
+	}
+	out.Skipped = handled == in.day.Format("2006-01")
+	first, known, err := recordsStart(r, in.day)
+	if err != nil {
+		return fail(err)
+	}
+	if !known {
+		out.Incomplete = true
+		out.RecordsFrom = first
+		out.RecordsInMonth = !first.IsZero() && dateutil.MonthStart(first).Equal(in.day)
+	}
+	if !rule.Enabled || in.pooled || out.Skipped || out.Moved != nil || out.Incomplete {
+		return out, earmarking{}, nil
 	}
 	from, err := s.found(r, in, budgets, rule, memberID, &out)
 	if err != nil {
@@ -225,15 +238,15 @@ func (s service) canMove(r kernel.Reader, month time.Time, memberID string, from
 	return notBelowZero(money.New(min(left.Amount, most.Amount), p.base)), err
 }
 
-// recorded reports whether the records have a month from its first day on. What is left of a month they
-// have only a part of, or nothing, nobody can know.
-func recorded(r kernel.Reader, month time.Time) (bool, error) {
+// recordsStart returns the first recorded transaction day and whether the records cover month
+// from its first day on. What is left of a month they have only a part of, or nothing, nobody can know.
+func recordsStart(r kernel.Reader, month time.Time) (time.Time, bool, error) {
 	booked, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
-		return false, err
+		return time.Time{}, false, err
 	}
 	first, _ := cashflow.FirstDay(booked)
-	return cashflow.HasWhole(month, first), nil
+	return first, cashflow.HasWhole(month, first), nil
 }
 
 // leftoverProblem explains why the leftover of a budget is not known.
@@ -423,13 +436,19 @@ func earmarkCurrency(goal domain.Goal, account domain.Account) string {
 	return account.Currency
 }
 
-// setAside reports whether the leftover of a month went to a goal. The goal says so itself and not the mark of the
-// last month, which the history does not keep: when the move is taken back, also from Activity, the month is open again.
-func setAside(all []domain.Goal, month time.Time, memberID string) bool {
+// setAside reports whether the leftover of a month went to a goal, and returns which goal and how much.
+// The goal says so itself and not the mark of the last month, which the history does not keep: when the move
+// is taken back, also from Activity, the month is open again.
+func setAside(all []domain.Goal, month time.Time, memberID string) (LeftoverMoved, bool) {
 	id := leftoverContributionID(month, memberID)
-	return slices.ContainsFunc(all, func(g domain.Goal) bool {
-		return slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.ID == id })
-	})
+	for _, g := range all {
+		for _, c := range g.Contributions {
+			if c.ID == id {
+				return LeftoverMoved{GoalID: g.ID, GoalName: g.Name, Amount: c.Amount}, true
+			}
+		}
+	}
+	return LeftoverMoved{}, false
 }
 
 func leftoverContributionID(month time.Time, memberID string) string {

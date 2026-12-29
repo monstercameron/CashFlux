@@ -151,11 +151,12 @@ func TestLeftoverWaitsForAWholeMonthOfRecords(t *testing.T) {
 	if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"fun-budget"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := leftover(t, api, ""); got.Due || !got.Found.IsZero() {
-		t.Errorf("with a part of February: %+v, want nothing", got)
+	got := leftover(t, api, "")
+	if got.Due || !got.Found.IsZero() || !got.Incomplete || !got.RecordsInMonth || !got.RecordsFrom.Equal(date(time.February, 10)) {
+		t.Errorf("with a part of February: %+v, want incomplete from Feb 10", got)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, spend("earlier", "fun", date(time.February, 1), 1000))
-	if got := leftover(t, api, ""); !got.Due || got.Found != usd(5000) || got.Amount != usd(5000) {
+	if got := leftover(t, api, ""); !got.Due || got.Incomplete || got.Found != usd(5000) || got.Amount != usd(5000) {
 		t.Errorf("with all of February: %+v, want $50", got)
 	}
 }
