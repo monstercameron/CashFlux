@@ -30,7 +30,7 @@ type buttons struct {
 	from, to                           time.Time
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
-	carried                            bool
+	carried, noRate                    bool
 	hasPastMonth, ended                bool
 	usual                              string
 	usualAmount                        money.Money
@@ -44,6 +44,7 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: on && !why.Ended, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
+		noRate:       line.Standing == budgets.Unknown && !line.Unusable && len(line.Missing) > 0,
 		hasPastMonth: why.HasPastMonth, ended: why.Ended,
 	}
 	out.edit = edit && !why.Ended
@@ -116,7 +117,10 @@ func (p *plan) budget(ctx context.Context) h.Node {
 		}
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.budgets.open.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
 		move := widgets.Action{ID: "move", Label: kit.Msg("web.budgets.row.move"), OnClick: func() { p.open(panel{verb: coverVerb, id: can.id}) }}
+		addRate := widgets.Action{ID: "add-rate", Label: kit.Msg("web.budgets.alert.rate.add"), Href: "/settings?view=currencies"}
 		switch {
+		case can.edit && can.noRate:
+			opts.Main, opts.Actions = &addRate, []widgets.Action{edit}
 		case can.move:
 			opts.Main, opts.Actions = &move, []widgets.Action{edit}
 		case can.edit:

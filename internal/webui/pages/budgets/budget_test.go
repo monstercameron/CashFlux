@@ -446,3 +446,22 @@ func TestEndedBudgetHidesSetToUsualAndSaysDeleted(t *testing.T) {
 		t.Errorf("ended budget missing deleted notice: %s", s.Text())
 	}
 }
+
+func TestBudgetWithoutRateOffersAddRate(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "chf", Name: "CHF", Type: domain.TypeChecking, Currency: "CHF", OwnerID: budgets.Shared})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "chf-food", AccountID: "chf", CategoryID: "food", Payee: "Kiosk", Date: date(2, 10), Amount: money.New(-900, "CHF")})
+	s := open(t, app, api, "/budgets?month=2026-02&open=food")
+	s.WaitFor("missing rate text", has(s, "Add an exchange rate for CHF"))
+	links := s.QueryAll(`[role="dialog"] a[href="/settings?view=currencies"]`)
+	if len(links) != 1 || strings.TrimSpace(links[0].Text()) != "Add rate" {
+		t.Fatalf("expected Add rate link in drawer, got %d links: %s", len(links), s.Text())
+	}
+
+	app.Identity.Become(domain.RoleViewer)
+	app.Tell(t.Context(), "household.use")
+	s.WaitFor("viewer hides Add rate", func() bool {
+		return len(s.QueryAll(`[role="dialog"] a[href="/settings?view=currencies"]`)) == 0
+	})
+}
