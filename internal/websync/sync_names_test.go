@@ -210,7 +210,7 @@ func namings() []naming {
 		names(account, kernel.Transactions, "billAccountId", namedPayment, func(v *domain.Transaction, id string) { v.BillAccountID = id }),
 		names(account, kernel.AccountGroups, "accountIds", func(id string) domain.AccountGroup {
 			return domain.AccountGroup{ID: id, Name: "Group " + id}
-		}, func(v *domain.AccountGroup, id string) { v.AccountIDs = []string{"chk", id} }),
+		}, func(v *domain.AccountGroup, id string) { v.AccountIDs = []string{id} }), // the groups share no account: each one is in one group
 		names(account, kernel.Rules, "SetBillAccountID", namedRule, func(v *rules.Rule, id string) { v.SetBillAccountID = id }),
 		names(account, kernel.Documents, "accountId", namedDocument, func(v *domain.Document, id string) { v.AccountID = id }),
 		lives(names(account, kernel.Recurring, "accountId", namedBill, func(v *domain.Recurring, id string) { v.AccountID = id })),
