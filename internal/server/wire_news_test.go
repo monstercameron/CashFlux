@@ -227,10 +227,12 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 		waitForWatcherCount(t, blobSvc, "u-exp", 1)
 		select {
 		case err := <-done:
-			// Wire ends the request at ExpiresAt, and Werks then closes the
-			// connection without an end event.
-			if !errors.Is(err, syncrpc.ErrStreamLost) {
-				t.Fatalf("expired Watch err = %v, want ErrStreamLost", err)
+			// Either Wire cancels the request at ExpiresAt (closing the stream without an end
+			// event -> ErrStreamLost), or watchLoop's periodic watchAccessCheck sees the expired
+			// token first (-> ErrUnauthenticated). Both end the stream cleanly and cause websync
+			// to renew and reconnect; see also wire_ai_test.go.
+			if !errors.Is(err, syncrpc.ErrStreamLost) && !errors.Is(err, syncrpc.ErrUnauthenticated) {
+				t.Fatalf("expired Watch err = %v, want ErrStreamLost or ErrUnauthenticated", err)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("expired Watch did not end")
