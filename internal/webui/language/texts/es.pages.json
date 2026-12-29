@@ -8994,7 +8994,7 @@
 		"web.transactions.file.place": "Es el {number} de {count}.",
 		"web.transactions.file.filed.itself": "Está en {category}, elegida por CashFlux y aún sin comprobar.",
 		"web.transactions.file.filed.high": "Está en {category}, y es {count} veces lo que sueles pagar aquí.",
-		"web.transactions.file.filed.flagged": "Está en {category}, y está marcada para revisar.",
+		"web.transactions.file.filed.flagged": "Está en {category}, y está marcado para revisar.",
 		"web.transactions.file.splitWarning": "Elegir una sola categoría reemplaza el desglose de este movimiento.",
 		"web.transactions.file.save": "Guardar categoría",
 		"web.transactions.file.set": "Empezar con un juego preparado",
