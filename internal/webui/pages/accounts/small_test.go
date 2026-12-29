@@ -59,6 +59,32 @@ func TestBanks(t *testing.T) {
 	}
 }
 
+// The bank that somebody typed on an account was on the page and not in this list.
+func TestABankTypedOnAnAccountIsInTheList(t *testing.T) {
+	typed := checking()
+	typed.Institution = "Harbor Bank"
+	app, api := household(t, typed, savings())
+	s := open(t, app, api, "/accounts?open=banks")
+	s.WaitFor("the list", has(s, "Harbor Bank1 account"))
+	inDrawer(s, "Edit")
+	s.WaitFor("its form", func() bool { return s.Field("Name").Value() == "Harbor Bank" })
+	if has(s, "Delete bank")() {
+		t.Error("a name on an account cannot be deleted here")
+	}
+	enter(s, "Support phone", "555 0100")
+	inDrawer(s, "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	s.WaitFor("the list", has(s, "Harbor Bank1 account"))
+	bank := kerneltest.All(t, app.Fixture, kernel.Institutions)[0]
+	s = open(t, app, api, "/accounts?open=checking")
+	s.WaitFor("what is known about it", has(s, "Harbor Bank", "555 0100"))
+	for _, account := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
+		if want := map[string]string{"checking": bank.ID}[account.ID]; account.InstitutionID != want {
+			t.Errorf("%s is held at %q, want %q", account.ID, account.InstitutionID, want)
+		}
+	}
+}
+
 func TestSpareMoney(t *testing.T) {
 	app, api := household(t, checking(), savings())
 	s := open(t, app, api, "/accounts?open=spare")

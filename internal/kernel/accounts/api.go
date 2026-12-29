@@ -143,9 +143,9 @@ type API interface {
 	// RemoveGroup deletes a group. Its accounts stay, without a group.
 	RemoveGroup(ctx context.Context, groupID string) (kernel.Receipt, error)
 
-	// Institutions returns the directory in the order of its names.
+	// Institutions returns the directory in the order of its names, with those that accounts only have the name of.
 	Institutions(ctx context.Context) (Institutions, error)
-	// AddInstitution creates an institution.
+	// AddInstitution creates an institution. Accounts that have only its name are held there from then on.
 	AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
 	// EditInstitution replaces an institution's details.
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
@@ -207,6 +207,8 @@ type InstitutionDraft struct {
 	SupportPhone string
 	SupportURL   string
 	Note         string
+	// Known is the name that accounts have the institution under, when it was only a name until now.
+	Known string
 }
 
 // InstitutionEdit is a changed institution. Stamp is the one the form was opened with.
@@ -222,9 +224,11 @@ type Institutions struct {
 }
 
 // InstitutionRow is one institution and how many accounts are held there. Archived are those of them that are
-// not in use.
+// not in use. One that accounts only have the name of has no ID: AddInstitution makes a record of it.
 type InstitutionRow struct {
 	InstitutionEdit
+	// Key tells the rows apart.
+	Key                string
 	Accounts, Archived int
 }
 

@@ -26,16 +26,16 @@ func (p *page) bankList(ctx context.Context) h.Node {
 			banks := open(t).banks
 			out := make([]design.Row, len(banks.Rows))
 			for i, bank := range banks.Rows {
-				out[i] = p.named(ctx, banksID, bank.ID, bank.Name, bank.Accounts, bank.Archived, banks.CanEdit)
+				out[i] = p.named(ctx, banksID, bank.Key, bank.Name, bank.Accounts, bank.Archived, banks.CanEdit)
 			}
 			return out
 		},
 	})
 }
 
-// bankOf finds a bank in the directory.
-func bankOf(banks accounts.Institutions, id string) (accounts.InstitutionEdit, bool) {
-	i := slices.IndexFunc(banks.Rows, func(row accounts.InstitutionRow) bool { return row.ID == id })
+// bankOf finds a bank in the directory by the key of its row.
+func bankOf(banks accounts.Institutions, key string) (accounts.InstitutionEdit, bool) {
+	i := slices.IndexFunc(banks.Rows, func(row accounts.InstitutionRow) bool { return row.Key == key })
 	if i < 0 {
 		return accounts.InstitutionEdit{}, false
 	}
@@ -55,7 +55,12 @@ func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	if !ok {
 		return design.Gone(ctx, p.back)
 	}
-	o.Initial, o.Stored, o.Save, o.SaveLabel = bank.InstitutionDraft, true, p.saveBank(bank), kit.Text{}
+	o.Initial, o.SaveLabel = bank.InstitutionDraft, kit.Text{}
+	if bank.ID == "" { // accounts have its name and nobody has entered more, so there is no record to change or delete
+		o.Initial.ID, o.Saved = kernel.NewID(), kit.Text{}
+		return design.Editor(ctx, o)
+	}
+	o.Stored, o.Save = true, p.saveBank(bank)
 	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), kit.Msg("web.accounts.bank.removed")
 	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveInstitution(ctx, bank.ID) }
 	return design.Editor(ctx, o)

@@ -262,9 +262,9 @@ EditGroup(ctx context.Context, edit GroupEdit) (kernel.Receipt, error)
 // RemoveGroup deletes a group. Its accounts stay, without a group.
 RemoveGroup(ctx context.Context, groupID string) (kernel.Receipt, error)
 
-// Institutions returns the directory in the order of its names.
+// Institutions returns the directory in the order of its names, with those that accounts only have the name of.
 Institutions(ctx context.Context) (Institutions, error)
-// AddInstitution creates an institution.
+// AddInstitution creates an institution. Accounts that have only its name are held there from then on.
 AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
 // EditInstitution replaces an institution's details.
 EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
@@ -676,6 +676,8 @@ Colorstring
 SupportPhonestring
 SupportURLstring
 Notestring
+// Known is the name that accounts have the institution under, when it was only a name until now.
+Knownstring
 }
 type InstitutionEdit struct {
 InstitutionDraft
@@ -683,6 +685,8 @@ Stampkernel.Stamp
 }
 type InstitutionRow struct {
 InstitutionEdit
+// Key tells the rows apart.
+Keystring
 Accounts, Archivedint
 }
 type Institutions struct {

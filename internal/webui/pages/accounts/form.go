@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -140,7 +141,7 @@ func (f accountForm) filledIn(d draft) accounts.Draft {
 
 // bank is what the bank field starts with.
 func (f accountForm) bank() string {
-	if slices.ContainsFunc(f.Institutions, func(b accounts.InstitutionDraft) bool { return b.ID == f.InstitutionID }) {
+	if f.InstitutionID != "" && slices.ContainsFunc(f.Institutions, func(b accounts.InstitutionDraft) bool { return b.ID == f.InstitutionID }) {
 		return f.InstitutionID
 	}
 	return f.Institution
@@ -149,7 +150,7 @@ func (f accountForm) bank() string {
 // held reads the bank field: one of the directory, chosen or typed, or a name of its own.
 func (f accountForm) held(bank string) (id, name string) {
 	for _, known := range f.Institutions {
-		if known.ID == bank || strings.EqualFold(strings.TrimSpace(known.Name), strings.TrimSpace(bank)) {
+		if known.ID != "" && (known.ID == bank || strings.EqualFold(strings.TrimSpace(known.Name), strings.TrimSpace(bank))) {
 			return known.ID, ""
 		}
 	}
@@ -201,7 +202,7 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 func (f accountForm) banks(context.Context, draft) ([]kit.Option, error) {
 	out := make([]kit.Option, len(f.Institutions))
 	for i, bank := range f.Institutions {
-		out[i] = kit.Option{Value: bank.ID, Label: kit.Lit(bank.Name)}
+		out[i] = kit.Option{Value: cmp.Or(bank.ID, bank.Name), Label: kit.Lit(bank.Name)}
 	}
 	return out, nil
 }

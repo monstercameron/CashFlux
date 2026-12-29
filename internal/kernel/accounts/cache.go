@@ -87,7 +87,6 @@ func clonePageBase(in books) books {
 	out.rates.Rates = maps.Clone(in.rates.Rates)
 	out.stored = maps.Clone(in.stored)
 	out.groups = slices.Clone(in.groups)
-	out.banks = maps.Clone(in.banks)
 	out.members = slices.Clone(in.members)
 	if in.cachedPasts != nil {
 		out.cachedPasts = make(map[string][]DayBalance, len(in.cachedPasts))

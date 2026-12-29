@@ -26,27 +26,40 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 	if err != nil {
 		return Institutions{}, err
 	}
+	banks := bankbookOf(entries)
 	held, archived := map[string]int{}, map[string]int{}
 	for _, account := range accounts {
-		held[account.InstitutionID]++
+		bank := banks.of(account)
+		key := bankKey(bank)
+		if bank.ID == "" && bank.Name != "" && held[key] == 0 {
+			entries = append(entries, bank)
+		}
+		held[key]++
 		if account.Archived {
-			archived[account.InstitutionID]++
+			archived[key]++
 		}
 	}
 	institution.SortByName(entries)
 	var directory Institutions
 	for _, entry := range entries {
-		stamp, err := kernel.StampOf(r, kernel.Institutions, entry.ID)
-		if err != nil {
+		row := InstitutionRow{Key: bankKey(entry), Accounts: held[bankKey(entry)], Archived: archived[bankKey(entry)]}
+		row.InstitutionDraft = draftOf(entry)
+		if entry.ID == "" {
+			row.Known = row.Name
+		} else if row.Stamp, err = kernel.StampOf(r, kernel.Institutions, entry.ID); err != nil {
 			return Institutions{}, err
 		}
-		directory.Rows = append(directory.Rows, InstitutionRow{
-			InstitutionEdit: InstitutionEdit{InstitutionDraft: draftOf(entry), Stamp: stamp},
-			Accounts:        held[entry.ID],
-			Archived:        archived[entry.ID],
-		})
+		directory.Rows = append(directory.Rows, row)
 	}
 	return directory, nil
+}
+
+// bankKey tells the banks apart: by their id, or by the name of one that is only a name.
+func bankKey(bank domain.Institution) string {
+	if bank.ID != "" {
+		return bank.ID
+	}
+	return bankGroupID(bank.Name)
 }
 
 // draftOf is an institution as its form shows it.
@@ -63,7 +76,10 @@ func (s service) AddInstitution(ctx context.Context, draft InstitutionDraft) (ke
 		if err := draft.fill(&entry); err != nil {
 			return err
 		}
-		return kernel.Create(tx, kernel.Institutions, entry)
+		if err := kernel.Create(tx, kernel.Institutions, entry); err != nil {
+			return err
+		}
+		return joinBank(tx, entry.ID, entry.Name, draft.Known)
 	})
 }
 
@@ -73,7 +89,11 @@ func (s service) EditInstitution(ctx context.Context, edit InstitutionEdit) (ker
 		if err != nil {
 			return err
 		}
+		before := entry.Name
 		if err := edit.fill(&entry); err != nil {
+			return err
+		}
+		if err := joinBank(tx, entry.ID, entry.Name, before); err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Institutions, entry)

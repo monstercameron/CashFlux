@@ -166,7 +166,7 @@ func (s service) Details(ctx context.Context, accountID string, months int) (Det
 // all-account balances, full institution listings, dues for non-cash accounts, and sweep
 // suggestions when no rule targets this account.
 func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Account) (*books, []domain.Transaction, error) {
-	b := &books{r: r, now: now, today: today, banks: map[string]domain.Institution{}}
+	b := &books{r: r, now: now, today: today}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, nil, err
@@ -185,11 +185,9 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		return nil, nil, err
 	}
 	b.strays = straying(map[string]domain.Account{account.ID: account}, own)
-	if account.InstitutionID != "" {
-		if bank, ok, err := kernel.Get(r, kernel.Institutions, account.InstitutionID); err != nil {
+	if account.InstitutionID != "" || account.Institution != "" {
+		if b.banks, err = readBankbook(r); err != nil {
 			return nil, nil, err
-		} else if ok {
-			b.banks[bank.ID] = bank
 		}
 	}
 	if !account.Archived && transfer.CanSend(account) {
@@ -237,7 +235,8 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if out.Currency == "" {
 		out.Currency = accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
 	}
-	if bank, ok := b.banks[account.InstitutionID]; ok {
+	b.banks.point(&out.Details, account)
+	if bank := b.banks.of(account); bank.ID != "" {
 		out.Institutions = []InstitutionDraft{draftOf(bank)}
 	}
 	out.Fields, err = ownFields(r)

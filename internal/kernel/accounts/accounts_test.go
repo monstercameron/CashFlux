@@ -486,6 +486,58 @@ func TestInstitutions(t *testing.T) {
 	}
 }
 
+// A bank whose name was typed on an account stood on the page and was missing in the list of banks. Adding it there made a
+// second one of the same name without accounts.
+func TestABankThatIsOnlyANameIsInTheList(t *testing.T) {
+	f, api := household(t)
+	held := func(id, bank string) domain.Account {
+		a := asset(id, id, domain.TypeChecking)
+		a.Institution = bank
+		return a
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, held("daily", "Harbor Bank"), held("rent", "harbor bank "), held("none", ""), held("old", "Credit Union"))
+	rows := func() []accounts.InstitutionRow {
+		t.Helper()
+		directory, err := api.Institutions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return directory.Rows
+	}
+	if got := rows(); len(got) != 2 || got[0].Name != "Credit Union" || got[1].Name != "Harbor Bank" || got[1].ID != "" || got[1].Accounts != 2 || got[0].Key == got[1].Key {
+		t.Fatalf("%+v", got)
+	}
+	// Adding one with the same name joins them, and so does entering more about the one in the list under another name.
+	for _, draft := range []accounts.InstitutionDraft{{ID: "harbor", Name: "HARBOR BANK", SupportPhone: "1"}, {ID: "union", Name: "Union", Known: "Credit Union"}} {
+		if _, err := api.AddInstitution(t.Context(), draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rows(); len(got) != 2 || got[0].ID != "harbor" || got[0].Accounts != 2 || got[1].ID != "union" || got[1].Accounts != 1 {
+		t.Errorf("%+v", got)
+	}
+	for account, bank := range map[string]string{"daily": "harbor", "rent": "harbor", "old": "union", "none": ""} {
+		if got := record(t, f, kernel.Accounts, account); got.InstitutionID != bank || got.Institution != "" {
+			t.Errorf("%s is held at %q, %q", account, got.InstitutionID, got.Institution)
+		}
+	}
+	// An account that got the name in another way, such as from a file, is held at the record of that name.
+	kerneltest.Seed(t, f, kernel.Accounts, held("later", "harbor bank"))
+	form, err := api.Form(t.Context(), "later")
+	details, wrong := api.Details(t.Context(), "later", 0)
+	if err != nil || wrong != nil || form.InstitutionID != "harbor" || details.Bank != "HARBOR BANK" || len(details.Form.Institutions) != 1 || rows()[0].Accounts != 3 {
+		t.Errorf("%+v, %+v, %v, %v", form.Details, details.Row, err, wrong)
+	}
+	edit := rows()[0].InstitutionEdit
+	edit.Name = "Harbour"
+	if _, err := api.EditInstitution(t.Context(), edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(); len(got) != 2 || got[0].Name != "Harbour" || got[0].Accounts != 3 {
+		t.Errorf("a new name of the bank lost an account: %+v", got)
+	}
+}
+
 func TestAsideMarksUnratedForeignCurrency(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Accounts, asset("checking", "Checking", domain.TypeChecking))

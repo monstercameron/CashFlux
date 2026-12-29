@@ -50,16 +50,12 @@ func hasGroup(r kernel.Reader, groupID string) (bool, error) {
 			return true, nil
 		}
 	}
-	b := books{banks: map[string]domain.Institution{}}
-	banks, err := kernel.List(r, kernel.Institutions)
+	banks, err := readBankbook(r)
 	if err != nil {
 		return false, err
 	}
-	for _, bank := range banks {
-		b.banks[bank.ID] = bank
-	}
 	accounts, err := kernel.List(r, kernel.Accounts)
-	return slices.ContainsFunc(accounts, func(a domain.Account) bool { return groupID == bankGroupID(b.bank(a)) }), err
+	return slices.ContainsFunc(accounts, func(a domain.Account) bool { return groupID == bankGroupID(banks.of(a).CleanName()) }), err
 }
 
 func (s service) SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error) {
