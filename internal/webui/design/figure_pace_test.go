@@ -69,6 +69,9 @@ func TestPaceBarShowsSignAndSeparateNotes(t *testing.T) {
 	if got := s.Text(); !strings.Contains(got, "Each week") || !strings.Contains(got, "$100.00, less $20.00 over in November") {
 		t.Errorf("missing separate note lines in %q", got)
 	}
+	if got := s.Text(); !strings.Contains(got, "$80.00, Each week, $100.00") {
+		t.Errorf("bar accessible text lacks separator between amount and notes: %q", got)
+	}
 }
 
 func TestPaceTitleScalesAndHyphenatesInSlimList(t *testing.T) {

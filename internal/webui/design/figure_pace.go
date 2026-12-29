@@ -281,7 +281,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
 	notes := h.ForSlice(func(t *rx.Track) []string { return noteLines(item.Get(t).Note) }, func(line string) string { return line }, func(a, b string) bool { return a == b },
 		func(_ context.Context, line rx.Read[string], _ rx.Read[int]) h.Node {
-			return h.Span(paceNote.Sheet(), h.Text(line.Get))
+			return h.Span(paceNote.Sheet(), h.Span(ds.SrOnly, h.T(", ")), h.Text(line.Get))
 		})
 	items := []h.Item{paceRow.Sheet(),
 		h.Span(paceName.Sheet(), h.Span(paceNamed.Sheet(), sign, title), h.T(" "),
