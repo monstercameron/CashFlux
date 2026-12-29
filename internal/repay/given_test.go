@@ -92,3 +92,45 @@ func TestThePaymentOfTheCardItselfPaysNoExtraBill(t *testing.T) {
 		t.Errorf("only %d lines", len(rows))
 	}
 }
+
+// 36 payments on two cards, on the first, on the second, or on the first from the second. What each pays of what its card asks for is given.
+// What it does in the end for bills, for the card itself, and to pay back what the second card lent, is what the proved model
+// says: CashFlux.BillParts.lentDays.
+func TestWhatACardLentIsPaidBackOnceAsTheModelSays(t *testing.T) {
+	rows := leanvectors.Lines(t, "card-lent.tsv")
+	for i, line := range rows {
+		v := numbersOf(t, line)
+		var all []inflow
+		for j := 1; j < len(v); j += 7 {
+			id, from, to := strconv.Itoa(j), "checking", "one"
+			switch v[j] {
+			case 1:
+				to = "two"
+			case 2:
+				from = "two"
+			}
+			x := inflow{debt: domain.Account{ID: to, Type: domain.TypeCreditCard}, entry: "in" + id, came: v[j+1], itself: v[j+3], rest: v[j+1] - v[j+2] - v[j+3], byDue: true, known: true,
+				left: domain.Transaction{ID: id, AccountID: from, Amount: money.New(-v[j+1], "USD")}}
+			if v[j+2] > 0 {
+				x.bills = []billPart{{item: to, amount: v[j+2]}}
+			}
+			all = append(all, x)
+		}
+		given, err := givenBy(all, map[string]lender{"one": {}, "two": {billed: v[0] == 1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for j := 1; j < len(v); j += 7 {
+			got := given[strconv.Itoa(j)]
+			if later := v[0] == 1 && v[j] == 2; got.Later != later {
+				t.Errorf("line %d: the payment at %d counts later: %v", i+1, j, got.Later)
+			}
+			if bills, back := got.Bills["one"]+got.Bills["two"], got.Back["one"]; bills != v[j+4] || got.Itself != v[j+5] || back != v[j+6] {
+				t.Errorf("line %d: the payment at %d came to %+v, want %v", i+1, j, got, v[j+4:j+7])
+			}
+		}
+	}
+	if len(rows) < 100 {
+		t.Errorf("only %d lines", len(rows))
+	}
+}

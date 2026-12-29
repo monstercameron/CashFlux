@@ -113,6 +113,21 @@ func (h Household) Given() (map[string]Given, error) {
 		all[i].left, all[i].known = h.leaving(all[i])
 	}
 	inOrder(all)
+	owes := map[string]lender{}
+	for _, debt := range h.Accounts {
+		if debt.IsLiability() {
+			owes[debt.ID] = lender{billed: slices.ContainsFunc(paying[debt.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })}
+		}
+	}
+	return givenBy(all, owes)
+}
+
+// lender is a debt that can pay another one. billed says that it has a bill itself that is in a budget.
+type lender struct{ billed bool }
+
+// givenBy goes through payments in their order and says what each did in the end, once a card also gets back what it lent. What it paid of
+// the bills of its own debt is known already. See CashFlux.BillParts.lentDays.
+func givenBy(all []inflow, owes map[string]lender) (map[string]Given, error) {
 	out, moved, lent := map[string]Given{}, map[string][]billPart{}, map[string][]billPart{}
 	for _, x := range all {
 		if x.debt.Type.IsRevolving() {
@@ -123,14 +138,14 @@ func (h Household) Given() (map[string]Given, error) {
 			continue
 		}
 		left := x.left
-		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
-		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
-		if from.IsLiability() {
+		from, isDebt := owes[left.AccountID]
+		later := from.billed
+		if isDebt {
 			size, err := money.MulDiv(sizeOf(left.Amount), x.asked(later), x.came, money.RoundHalfAwayFromZero)
 			if err != nil {
 				return nil, err
 			}
-			lent[from.ID] = append(lent[from.ID], billPart{item: x.debt.ID, amount: size})
+			lent[left.AccountID] = append(lent[left.AccountID], billPart{item: x.debt.ID, amount: size})
 		}
 		if !later && !x.byDue && len(x.back) == 0 {
 			continue // nobody knows the due dates: all that is paid on a loan is for its only bill
@@ -151,7 +166,7 @@ func (h Household) Given() (map[string]Given, error) {
 			if err != nil {
 				return nil, err
 			}
-			moved[from.ID] = append(moved[from.ID], billPart{part.item, size, part.beyond})
+			moved[left.AccountID] = append(moved[left.AccountID], billPart{part.item, size, part.beyond})
 		}
 		out[left.ID] = given
 	}
