@@ -60,6 +60,27 @@ func TestAllOfThemFit(t *testing.T) {
 	}
 }
 
+// A card paid in full ($0 to $0) already has zero difference before anything is ticked, yet ticking
+// all of its offsetting transactions still makes it match and should be offered.
+func TestAllFitWhenPaidInFullCardMatchesAtZero(t *testing.T) {
+	f, api := household(t)
+	paid := debt("paid", "Paid Card", domain.TypeCreditCard, domain.LiabilityNegativeOwed)
+	paid.OpeningBalance = usd(0)
+	kerneltest.Seed(t, f, kernel.Accounts, paid)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "paid", Date: day(3), Amount: usd(-240_00)},
+		domain.Transaction{ID: "c2", AccountID: "paid", Date: day(5), Amount: usd(-60_00)},
+		domain.Transaction{ID: "p1", AccountID: "paid", Date: day(8), Amount: usd(300_00)},
+	)
+	got, err := api.Reconciliation(t.Context(), "paid", &accounts.Statement{Balance: new(usd(0)), Owed: true, Day: day(10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Matches || len(got.Open) != 3 || !got.AllFit {
+		t.Fatalf("matches=%v open=%d allFit=%v; want true, 3, true", got.Matches, len(got.Open), got.AllFit)
+	}
+}
+
 func TestABalanceOfAnEarlierDay(t *testing.T) {
 	_, api := household(t)
 	for on, want := range map[int]bool{17: true, 18: false} {

@@ -261,7 +261,7 @@ func (r *Reconciliation) measure() error {
 	}
 	r.Difference, r.DifferenceIfAll = difference, rest
 	r.Compared, r.Matches = true, difference.IsZero()
-	r.AllFit = !r.Matches && len(r.Open) > 1 && rest.IsZero()
+	r.AllFit = len(r.Open) > 1 && rest.IsZero()
 	return nil
 }
 

@@ -210,6 +210,21 @@ func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string
 	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day)))
 }
 
+// matchNotice says what finishing changes, or reminds the person when unticked transactions up to
+// the statement day are still open even though the balances match.
+func (m *match) matchNotice(ctx context.Context, now accounts.Reconciliation) string {
+	if !now.Matches {
+		return ""
+	}
+	if note := m.afterChange(ctx, now.AfterFinish()); note != "" {
+		return note
+	}
+	if len(now.Open) > 0 {
+		return design.Plural(ctx, "web.accounts.match.openLeft", len(now.Open))
+	}
+	return ""
+}
+
 // afterChange words how finishing a statement changes today's balance, or returns empty when unchanged.
 func (m *match) afterChange(ctx context.Context, effect accounts.AfterEffect) string {
 	arg := i18n.Str("amount", design.AmountText(effect.Standing.Amount))

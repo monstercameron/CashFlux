@@ -311,3 +311,44 @@ func TestCardInCreditSaysInYourFavorWhenMatchingAndUpdating(t *testing.T) {
 		s.WaitFor("preview less in favor", has(s, "You have $30 less in your favor than CashFlux had. It adds a correction."))
 	})
 }
+
+// A credit card paid in full ($0 opening to $0 statement) offers "Tick all" and warns when
+// offsetting transactions on or before the statement day have not been ticked yet.
+func TestMatchPaidInFullCardOffersTickAllAndNotesUntickedRows(t *testing.T) {
+	c := card("paid", "Family Card", 0)
+	app, api := household(t, c)
+	spend(t, app, "Groceries", "paid", -240_00, 4)
+	spend(t, app, "Gas", "paid", -60_00, 6)
+	spend(t, app, "Payment", "paid", 300_00, 10)
+
+	s := open(t, app, api, "/accounts?match=paid")
+	enter(s, "Balance on that day", "0")
+	s.Press("button", "Next")
+	s.WaitFor("step 2 matches", has(s, "Family Card matches the statement of"))
+	if !has(s, "Tick all 3: that makes it match")() {
+		t.Errorf("Step 2 hid Tick all 3 on a $0-to-$0 paid-in-full card: %s", s.Text())
+	}
+	const reminder = "3 transactions up to this day are not ticked yet. If they are on the statement, tick them before you finish."
+	if !has(s, reminder)() {
+		t.Errorf("Step 2 did not remind about 3 unticked transactions: %s", s.Text())
+	}
+
+	s.Press("button", "Next")
+	s.WaitFor("step 3", has(s, "Finish"))
+	if !has(s, reminder)() {
+		t.Errorf("Step 3 did not remind about 3 unticked transactions before Finish: %s", s.Text())
+	}
+
+	s.Press("button", "Back")
+	s.WaitFor("back on step 2", has(s, "Tick all 3: that makes it match"))
+	s.Press("button", "Tick all 3: that makes it match")
+	s.WaitFor("unticked reminder gone", func() bool { return !has(s, reminder)() })
+	s.Press("button", "Next")
+	s.Press("button", "Finish")
+	s.WaitFor("drawer closed", closed(s))
+	for _, row := range kerneltest.All(t, app.Fixture, kernel.Transactions) {
+		if row.AccountID == "paid" && !row.Cleared {
+			t.Errorf("transaction %q stayed uncleared after Tick all + Finish", row.Payee)
+		}
+	}
+}

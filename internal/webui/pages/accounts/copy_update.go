@@ -134,6 +134,7 @@ var matchCopy = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.accounts.match.later":                {One: "{count} later transaction left out", Other: "{count} later transactions left out"},
+		"web.accounts.match.openLeft":             {One: "{count} transaction up to this day is not ticked yet. If it is on the statement, tick it before you finish.", Other: "{count} transactions up to this day are not ticked yet. If they are on the statement, tick them before you finish."},
 		"web.accounts.match.after.holds.open":     {One: "After this the account holds {amount}, because {count} transaction is not on this statement.", Other: "After this the account holds {amount}, because {count} transactions are not on this statement."},
 		"web.accounts.match.after.overdrawn.open": {One: "After this the account is overdrawn by {amount}, because {count} transaction is not on this statement.", Other: "After this the account is overdrawn by {amount}, because {count} transactions are not on this statement."},
 		"web.accounts.match.after.owes.open":      {One: "After this you owe {amount}, because {count} transaction is not on this statement.", Other: "After this you owe {amount}, because {count} transactions are not on this statement."},

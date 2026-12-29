@@ -36,13 +36,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 			})
 		},
 		func(ctx context.Context) h.Node {
-			notice := func(t *rx.Track) string {
-				now := m.now(t)
-				if !now.Matches {
-					return ""
-				}
-				return m.afterChange(ctx, now.AfterFinish())
-			}
+			notice := func(t *rx.Track) string { return m.matchNotice(ctx, m.now(t)) }
 			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
 		},
 		func(context.Context) h.Node {

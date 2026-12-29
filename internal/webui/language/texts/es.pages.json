@@ -9311,6 +9311,10 @@
 			"one": "{count} movimiento posterior no incluido",
 			"other": "{count} movimientos posteriores no incluidos"
 		},
+		"web.accounts.match.openLeft": {
+			"one": "Queda {count} movimiento sin marcar hasta este día. Si está en el extracto, márcalo antes de terminar.",
+			"other": "Quedan {count} movimientos sin marcar hasta este día. Si están en el extracto, márcalos antes de terminar."
+		},
 		"web.accounts.need.currency": {
 			"one": "{account} tiene {count} movimiento en {currencies}, que su saldo no cuenta. Al separarlo, pasa a una cuenta propia por el mismo importe.",
 			"other": "{account} tiene {count} movimientos en {currencies}, que su saldo no cuenta. Al separarlos, pasan a una cuenta propia por los mismos importes."
