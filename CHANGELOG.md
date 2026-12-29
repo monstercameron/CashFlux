@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Purchases that are entered after the rest of a month went to a goal are named on that month, with both amounts.
+- A budget without a start day for its carry-over says why only this month counts and lets you choose a day.
 - The proof of loan interest knows a payment that was made in two parts around a confirmed balance, and is compared with the app in 204 cases.
 - "Move money" to a loan says how much interest and how much for taxes and insurance is booked with the payment.
 - The rule for loan interest is compared with its Lean proof in 257 cases and with a second, independent calculation for 500 random loans.
@@ -79,6 +81,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Budgets answers its questions with far less work: closing a month with 50,000 entries takes 43 ms instead of 290 outside the browser.
 - Budgets: a deleted budget stays in the months that are over; "Delete with its history" stands beside it.
 - Budgets: until a yearly bill is due for the first time, its whole amount is shared over the months that are left; after that a twelfth is put aside each month.
 - Transactions: sorted by For, the household always stands first.
@@ -221,6 +224,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Budgets refuses a carry-over limit of 0 in plain words, and one unreadable budget no longer closes the page: Settings names it.
+- A bill of last month without an exchange rate leaves "Spent last month" empty and names the currency.
+- On the last day of a month Budgets names the bills that are still unpaid today, and a year without any exchange rate names the currencies instead of saying $0.
+- The drawer of a budget, its form and "Plan the month" offer the same usual amount.
+- Home and Budgets judge a budget by one rule: one that is short for its bills or heading over needs a look on both.
+- Interest, fees, taxes and insurance that a loan payment in a budget covers no longer stand under "No budget counts this".
 - Home, Goals and Allocate no longer count a bill of a debt that money paid on top covers once the app has booked the one before it.
 - Bills asks for what is really left of a loan when an earlier payment is late.
 - A changed interest rate reaches payments that were made after their due date.
@@ -1250,6 +1259,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- 105 functions of the old budget screens that nothing called any more, with their tests.
 - The old assistant's figures and the old dashboard's goals tile, which nothing used.
 - The unused helper file `services-worker.js` of the old app.
 - The proof of a figure about how old your money is, which the new app does not show.
