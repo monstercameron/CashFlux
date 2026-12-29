@@ -23,6 +23,8 @@ const (
 // WayBack leads from a form back to the drawer that it was opened from, with everything that was chosen there, or to
 // the other page it was opened from.
 type WayBack struct {
+	ctx   context.Context
+	rt    *Runtime
 	trail *trail
 	rc    *router.Context
 	kind  func(words url.Values) DrawerKind
@@ -30,10 +32,13 @@ type WayBack struct {
 	been []string
 }
 
+// stepBack is a variable for tests that verify Back is not issued while a form is dirty.
+var stepBack = func(rc *router.Context) { rc.Back() }
+
 // NewWayBack follows the addresses of a page until ctx ends.
 func NewWayBack(ctx context.Context, rc *router.Context, kind func(words url.Values) DrawerKind) *WayBack {
 	rt := Use(ctx)
-	w := &WayBack{trail: rt.trail, rc: rc, kind: kind}
+	w := &WayBack{ctx: ctx, rt: rt, trail: rt.trail, rc: rc, kind: kind}
 	rt.wayBacks.Store(w, w)
 	rx.OnCleanup(ctx, func() { rt.wayBacks.Delete(w) })
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -71,7 +76,21 @@ func (w *WayBack) backToDrawer(before int) bool {
 			return false
 		case ReadingDrawer:
 			if i == before {
-				w.rc.Back() // a second entry for the same drawer would make Back show it twice
+				if w.rt != nil && w.rt.Unsaved() {
+					dest := w.been[i]
+					// Replace rather than calling Back while dirty: in browsers a blocked history.back()
+					// overwrites the previous entry with the form URL, losing the reading drawer after Stay.
+					w.rc.Navigate(dest, router.WithReplace(), router.WithScroll(false))
+					if addressAt(w.rc.Location(rx.Untracked())) == dest {
+						rx.After(w.ctx, 0, func() {
+							if addressAt(w.rc.Location(rx.Untracked())) == dest && !w.rt.Unsaved() {
+								stepBack(w.rc)
+							}
+						})
+					}
+					return true
+				}
+				stepBack(w.rc) // a second entry for the same drawer would make Back show it twice
 				return true
 			}
 			w.rc.Navigate(w.been[i], router.WithReplace(), router.WithScroll(false))
