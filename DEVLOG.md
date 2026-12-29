@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Pass 1 of Budgets
+Five roles found 41 faults, most of them words and behaviour, four of them money. Those that lie in the page are repaired (`a4c6d1353` to `341b6cb64`), those of the calculation almost. The money of bills that are spread over the months was repaired twice, and a stranger then found that an ordinary change to a bill still moved months that are over: the code worked out the past from the bill as it is today. So the rule is written anew, proved first: over its life a budget counts for a bill exactly what was paid for it, and no later event changes a month that is over.
+
 ## 2026-12-29: "In use today" and "was in use then" are two questions
 The code asked only the first, so a loan that was paid off took its payments out of every earlier month. A bill now remembers from when to when money was put aside for it, its earlier categories and accounts, and the day on which it was removed; a removed bill is hidden everywhere and only the months it counted in still know it (`a48268ff5`, `d192e8ff3`, `2677508d6`, `b8ace93b2`, `d6837f6c4`). Two random tests compare every month that is over after each later step, 320 histories each. A stranger checks it now, then come the proofs.
 
