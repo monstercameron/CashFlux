@@ -15,6 +15,7 @@ import (
 // amount of an entry changes only when it had none, or when somebody gives it back to the app. An entry that a person
 // deleted does not come back.
 func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
+	b.cachedPlan = nil
 	var done []Booked
 	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earliest := scope.From
@@ -287,6 +288,7 @@ func (b *Book) chargedIncluded(paid paidDue, part int64) bool {
 // is not paid any more is taken back, as when one device removed a part and the other one added the last. What was
 // left out is not booked, see LeavesOut.
 func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transaction) ([]Booked, error) {
+	b.cachedPlan = nil
 	had := map[string]bool{}
 	for _, rows := range sides {
 		side := b.with(rows)
@@ -379,6 +381,7 @@ func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
 // autopost for a synced payment.
 func (b *Book) WithStillBooking(was *Book) *Book {
 	out := *b
+	out.cachedPlan = nil
 	out.Rows = slices.Clone(b.Rows)
 	if b.home != nil && was != nil && was.home != nil {
 		then := b.home.stillBooking(*was.home)
@@ -399,6 +402,7 @@ func (b *Book) before(changes []Change, scope Scope) *Book {
 // Before is the book as it was before some changes to its entries.
 func (b *Book) Before(changes []Change) *Book {
 	out := *b
+	out.cachedPlan = nil
 	out.Rows = slices.Clone(b.Rows)
 	for _, c := range changes {
 		if c.After != nil {

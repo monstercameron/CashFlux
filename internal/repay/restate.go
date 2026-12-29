@@ -70,6 +70,7 @@ func ComparePayments(x, y domain.Transaction) int {
 // person corrected it, when it was matched with a statement or turned into a transfer, and when the
 // debt was confirmed after it. Saving a change and previewing one both go by this.
 func (b *Book) Restate(part Part, month string) (before, after *domain.Transaction, err error) {
+	b.cachedPlan = nil
 	if part == InterestPart && b.byDue() {
 		return b.restateByDue(month)
 	}

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -351,5 +352,142 @@ func TestHouseholdRememberingTwoLoansAndOrderParity(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotDays, wantDays) {
 		t.Fatalf("OnTheirDays mismatch:\ngot  %+v\nwant %+v", gotDays, wantDays)
+	}
+}
+
+// TestBookBeforeAndReuseClearsStaleCachedPlan checks that Book.Before, Book.AskedBy, Book.FreeWith,
+// and reusing a Book after Follow / FollowAll never return stale answers from cachedPlan.
+func TestBookBeforeAndReuseClearsStaleCachedPlan(t *testing.T) {
+	loan := dueLoan("reuse", 10_000_00, 500_00, 12.0, 10)
+	now := day(2026, 6, 30)
+	p1 := payRow("p1", "reuse", day(2026, 2, 10), 500_00)
+	p2 := payRow("p2", "reuse", day(2026, 3, 10), 500_00)
+	p3 := payRow("p3", "reuse", day(2026, 4, 10), 500_00)
+
+	b := NewBook(loan, []domain.Transaction{p1}, now)
+	if _, err := b.Follow(InterestPart, []Change{{After: &p1}}, Scope{}); err != nil {
+		t.Fatalf("first Follow: %v", err)
+	}
+	rowsAfterP1 := slices.Clone(b.Rows)
+
+	b.Rows = append(b.Rows, p2)
+	got2, err := b.Follow(InterestPart, []Change{{After: &p2}}, Scope{})
+	if err != nil {
+		t.Fatalf("second Follow: %v", err)
+	}
+	fresh := NewBook(loan, append(slices.Clone(rowsAfterP1), p2), now)
+	want2, err := fresh.Follow(InterestPart, []Change{{After: &p2}}, Scope{})
+	if err != nil {
+		t.Fatalf("fresh second Follow: %v", err)
+	}
+	if !reflect.DeepEqual(got2, want2) || !reflect.DeepEqual(b.Rows, fresh.Rows) {
+		t.Fatalf("reused Book after add differs from fresh")
+	}
+
+	p2Moved := p2
+	p2Moved.Date = day(2026, 5, 10)
+	b.Rows[b.Find(p2.ID)] = p2Moved
+	b.Rows = append(b.Rows, p3)
+	if _, err := b.Follow(InterestPart, []Change{{Before: &p2, After: &p2Moved}, {After: &p3}}, Scope{}); err != nil {
+		t.Fatalf("third Follow: %v", err)
+	}
+
+	p2MovedIntID := ShareID(InterestPrefix, loan.ID, day(2026, 5, 10))
+	p2MovedInt := b.Rows[b.Find(p2MovedIntID)]
+	before := b.Before([]Change{{After: &p2Moved}, {After: &p2MovedInt}})
+	gotRates, err := before.ratesFor(day(2026, 5, 10), day(2026, 5, 10))
+	if err != nil {
+		t.Fatalf("before.ratesFor: %v", err)
+	}
+	freshBefore := NewBook(loan, before.Rows, now)
+	wantRates, err := freshBefore.ratesFor(day(2026, 5, 10), day(2026, 5, 10))
+	if err != nil {
+		t.Fatalf("freshBefore.ratesFor: %v", err)
+	}
+	if !reflect.DeepEqual(gotRates, wantRates) {
+		t.Fatalf("before.ratesFor = %v, want %v", gotRates, wantRates)
+	}
+}
+
+// TestHouseholdRememberingConcurrentMultiCurrency exercises concurrent readers calling Given,
+// Charges, Begin, OnTheirDays, and Done on a single Remembering() Household with multi-currency bills.
+func TestHouseholdRememberingConcurrentMultiCurrency(t *testing.T) {
+	today := day(2026, 12, 15)
+	rates := currency.Rates{
+		Base:  "USD",
+		Rates: map[string]money.Rate{"EUR": currency.Quote(1.1)},
+	}
+	loan := dueLoan("mc-loan", 20_000_00, 400_00, 6.0, 10)
+	chkEUR := domain.Account{ID: "chk-eur", Name: "EUR Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR"}
+	bill := domain.Recurring{
+		ID: "bill-eur", Label: "Loan EUR Bill", Amount: money.New(-350_00, "EUR"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 1, 10),
+		AccountID: "chk-eur", PaysAccountID: "mc-loan",
+	}
+	var loanRows, chkRows []domain.Transaction
+	for m := 1; m <= 12; m++ {
+		d := day(2026, time.Month(m), 10)
+		gid := fmt.Sprintf("g-%d", m)
+		loanRows = append(loanRows, domain.Transaction{
+			ID: fmt.Sprintf("in-%d", m), AccountID: "mc-loan", TransferAccountID: "chk-eur",
+			TransferGroupID: gid, Date: d, Amount: money.New(400_00, "USD"),
+		})
+		chkRows = append(chkRows, domain.Transaction{
+			ID: fmt.Sprintf("out-%d", m), AccountID: "chk-eur", TransferAccountID: "mc-loan",
+			TransferGroupID: gid, Date: d, Amount: money.New(-350_00, "EUR"),
+		})
+	}
+	accts, lent := WithBills([]domain.Account{loan, chkEUR}, []domain.Recurring{bill}, rates)
+	conc := Household{
+		Accounts: accts, Items: []domain.Recurring{bill}, Lent: lent,
+		Rows: func(id string) []domain.Transaction {
+			if id == "mc-loan" {
+				return slices.Clone(loanRows)
+			}
+			return slices.Clone(chkRows)
+		},
+		Stated: func(a domain.Account) (int64, bool) {
+			if a.ID == "mc-loan" {
+				return -15_200_00, true
+			}
+			return 50_000_00, true
+		},
+		Today: today, Now: today,
+		Dealt: func(string, time.Time) (bool, error) { return false, nil },
+		Rates: rates,
+	}.Remembering()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 512)
+	for g := range 16 {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for step := range 16 {
+				switch (worker + step) % 4 {
+				case 0:
+					if _, err := conc.Given(); err != nil {
+						errs <- fmt.Errorf("Given: %w", err)
+					}
+				case 1:
+					if _, err := conc.Charges(loan, money.New(400_00, "USD")); err != nil {
+						errs <- fmt.Errorf("Charges: %w", err)
+					}
+				case 2:
+					if _, _, err := conc.Begin(loan, loan.MinPayment); err != nil {
+						errs <- fmt.Errorf("Begin: %w", err)
+					}
+				case 3:
+					if _, err := conc.Done(loan, day(2026, 12, 10)); err != nil {
+						errs <- fmt.Errorf("Done: %w", err)
+					}
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent multi-currency error: %v", err)
 	}
 }

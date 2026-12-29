@@ -4,6 +4,7 @@ package repay
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -21,10 +22,13 @@ import (
 // makes of it. So a due date that was paid stays paid when the rate changes later.
 func (h Household) worthOf(account domain.Account, rows []domain.Transaction) func(m move, code string) (worth, error) {
 	type key struct{ id, code string }
+	var mu sync.Mutex
 	worths := map[key]worth{}
 	byID := map[string]*domain.Transaction{}
 	return func(m move, code string) (worth, error) {
+		mu.Lock()
 		if value, ok := worths[key{m.id, code}]; ok {
+			mu.Unlock()
 			return value, nil
 		}
 		if len(byID) == 0 {
@@ -32,9 +36,13 @@ func (h Household) worthOf(account domain.Account, rows []domain.Transaction) fu
 				byID[rows[i].ID] = &rows[i]
 			}
 		}
-		value, err := h.worth(account, byID[m.id], m, code)
+		row := byID[m.id]
+		mu.Unlock()
+		value, err := h.worth(account, row, m, code)
 		if err == nil {
+			mu.Lock()
 			worths[key{m.id, code}] = value
+			mu.Unlock()
 		}
 		return value, err
 	}

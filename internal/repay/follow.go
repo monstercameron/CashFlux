@@ -293,6 +293,7 @@ func (b *Book) lower(payment string) {
 // Release takes back the entry of a month in which nothing is paid any more, or when the lender charged every month that
 // it is for. One that was matched with a statement, corrected by a person, or turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
+	b.cachedPlan = nil
 	if part == InterestPart && b.byDue() {
 		return b.releaseDue(month)
 	}
@@ -314,6 +315,7 @@ func (b *Book) Release(part Part, month string) []Booked {
 // RepairInterest books the interest of a month with a payment when it is missing after a merge, and takes it back
 // from a month without one.
 func (b *Book) RepairInterest(month string) ([]Booked, error) {
+	b.cachedPlan = nil
 	if b.byDue() {
 		return b.repairInterestDue(month)
 	}

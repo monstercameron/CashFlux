@@ -139,6 +139,7 @@ func confirmedOn(account domain.Account, now time.Time) []time.Time {
 // date that a payment is for on every page (Payments.allocate). Without it the loan is taken to have no bill.
 func (b *Book) AskedBy(h *Household) *Book {
 	b.home = h
+	b.cachedPlan = nil
 	return b
 }
 
@@ -235,6 +236,7 @@ func (b *Book) interestOn(day time.Time) (int64, error) {
 func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
 	then := *b
 	then.Account = terms
+	then.cachedPlan = nil
 	amount, err := then.Interest(domain.Transaction{Date: day})
 	return amount <= 0, err
 }
