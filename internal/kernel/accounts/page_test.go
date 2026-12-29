@@ -503,7 +503,7 @@ func TestChecksGoBankByBank(t *testing.T) {
 		}
 	}
 	want := map[string]accounts.Check{
-		"card": {AccountID: "card", Name: "Card", Old: true, Owed: true, Debt: true, Shown: usd(-100_00), Amount: usd(100_00)},
+		"card": {AccountID: "card", Name: "Card", Old: true, Debt: true, Shown: usd(-100_00), Amount: usd(100_00)},
 		"visa": {AccountID: "visa", Name: "Visa", Checked: day(18), CheckedToday: true, Debt: true, Shown: usd(25_00), Amount: usd(25_00)},
 		"fund": {AccountID: "fund", Name: "Fund", Old: true, Valued: true, Shown: usd(5_000_00), Amount: usd(5_000_00)},
 	}
@@ -517,7 +517,7 @@ func TestChecksGoBankByBank(t *testing.T) {
 	}
 	// What the form sends back is what is owed, without a sign.
 	card := rows["card"]
-	if _, err := api.SetBalance(t.Context(), "card", accounts.BalanceUpdate{EntryID: "now", Target: usd(70_00), Owed: card.Owed, Shown: &card.Shown}); err != nil {
+	if _, err := api.SetBalance(t.Context(), "card", accounts.BalanceUpdate{EntryID: "now", Target: usd(70_00), Owed: card.Side() == accounts.StillOwed, Shown: &card.Shown}); err != nil {
 		t.Fatal(err)
 	}
 	if now, err := api.Balance(t.Context(), "card"); err != nil || now.Now != usd(-70_00) {

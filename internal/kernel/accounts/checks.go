@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -35,8 +34,6 @@ type Check struct {
 	Checked      time.Time
 	Old          bool
 	CheckedToday bool
-	// Owed is set when Amount is owed, and BalanceUpdate.Owed says the same about what is typed.
-	Owed bool
 	// Debt is set for an account meant for money owed, whichever way it stands now.
 	Debt bool
 	// Valued is set for things that somebody has to put a value on.
@@ -61,13 +58,12 @@ func (s service) Checks(ctx context.Context) (Checks, error) {
 				if !accountkind.Confirmable(account) || row.Amount == nil {
 					continue
 				}
-				owned, _ := balancesheet.SideOf(account, row.Amount.Amount)
 				absAmount, err := row.Amount.AbsChecked()
 				if err != nil {
 					return Checks{}, err
 				}
 				check := Check{AccountID: row.AccountID, Name: row.Name, Checked: row.Checked, Old: row.Old,
-					CheckedToday: row.Checked.Equal(b.today), Debt: account.IsLiability(), Owed: !owned,
+					CheckedToday: row.Checked.Equal(b.today), Debt: account.IsLiability(),
 					Valued: valued(row.Kind), Shown: *row.Amount, Amount: absAmount}
 				bank.Rows = append(bank.Rows, check)
 			}

@@ -302,8 +302,8 @@ func (h *amHome) forms(b *amBooks, a domain.Account) {
 			account := b.byID(row.AccountID)
 			held := b.now(account)
 			seen++
-			h.is("to confirm, "+row.Name, fmt.Sprint(row.Shown, row.Amount, row.Owed),
-				fmt.Sprint(*mcAmt(held, account.Currency), *mcAmt(max(held, -held), account.Currency), held < 0 || held == 0 && amOwing[account.Type] != ""))
+			h.is("to confirm, "+row.Name, fmt.Sprint(row.Shown, row.Amount, row.Side() == accounts.StillOwed),
+				fmt.Sprint(*mcAmt(held, account.Currency), *mcAmt(max(held, -held), account.Currency), held < 0 && amOwing[account.Type] != ""))
 		}
 	}
 	h.is("how many to confirm", seen, len(b.inUse("")))

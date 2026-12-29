@@ -195,7 +195,7 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 			func(r reading) time.Time { return r.Day }, func(r *reading, v time.Time) { r.Day = v }),
 		preview[reading]("correction", func(t *rx.Track) string {
 			if change := answer(t); change != nil {
-				return p.corrects(ctx, *change, check.Debt)
+				return p.corrects(ctx, *change)
 			}
 			return ""
 		}))
@@ -211,12 +211,13 @@ func someDay(text string, _ func(string) string) kit.Text {
 
 // corrects says what a reading changes. The balance on the screen is the one of today, so for an earlier day it also
 // says what CashFlux had then, and what becomes of the balances after it.
-func (p *page) corrects(ctx context.Context, change accounts.Balance, debt bool) string {
+func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 	var out []string
 	say := func(key string, args ...i18n.Arg) { out = append(out, i18n.T(ctx, "web.accounts.check."+key, args...)) }
 	if change.Earlier {
 		key, had := "then", change.Now
-		if debt && !had.IsPositive() {
+		switch change.Side() {
+		case accounts.StillOwed, accounts.NothingOwed:
 			key, had = "then.debt", had.Abs()
 		}
 		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))

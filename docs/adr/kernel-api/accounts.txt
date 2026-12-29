@@ -28,6 +28,7 @@ const NoAccounts
 const NoRate
 const NoRates
 const NoShift
+const NothingOwed
 const NoticeAsideGone
 const NoticeAsidesGone
 const NoticeDebtUnfiled
@@ -46,6 +47,7 @@ const Overdrawn
 const Owes
 const OwesLess
 const OwesMore
+const PaidTooMuch
 const ProblemAccountGone
 const ProblemArchived
 const ProblemAutomaticAccount
@@ -109,14 +111,17 @@ const RuleHandle
 const RuleKind
 const RuleTaxKind
 const Spare
+const StillOwed
 const Unfinished
 const WillRunShort
 const Worth
 const YouOwe
 const YouOwn
 func (b Balance) Shift() Shift
+func (b Balance) Side() DebtSide
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (b TransferBill) PaidBy(day time.Time) bool
+func (c Check) Side() DebtSide
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
@@ -131,6 +136,7 @@ func (k ConcernKind) NeedsMoney() bool
 func (r Reconciliation) Shift() Shift
 func (s Start) Signed() (money.Money, error)
 func (s Statement) AsTyped() (Statement, error)
+func DebtSideOf(balance money.Money) DebtSide
 func Forget(tx *kernel.Tx, accountID string) error
 func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
 func HoldsForm(tx *kernel.Tx, account, next domain.Account) (bool, error)
@@ -364,8 +370,6 @@ Namestring
 Checkedtime.Time
 Oldbool
 CheckedTodaybool
-// Owed is set when Amount is owed, and BalanceUpdate.Owed says the same about what is typed.
-Owedbool
 // Debt is set for an account meant for money owed, whichever way it stands now.
 Debtbool
 // Valued is set for things that somebody has to put a value on.
@@ -476,6 +480,7 @@ Rows[]DebtRepairRow
 CanEditbool
 }
 type DebtScope string
+type DebtSide string
 type DebtState string
 type Details struct {
 Row

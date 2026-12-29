@@ -42,11 +42,12 @@ const (
 	favorWay = "favor"
 )
 
+// owedWord is the way that a debt stands now, with which its form begins.
 func owedWord(check accounts.Check) string {
-	if check.Owed || check.Amount.IsZero() {
-		return owedWay
+	if check.Side() == accounts.PaidTooMuch {
+		return favorWay
 	}
-	return favorWay
+	return owedWay
 }
 
 func (l *line) check(t *rx.Track) accounts.Check {
@@ -66,7 +67,7 @@ func (l *line) draw(context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					check := l.check(t)
-					if check.Debt && !check.Amount.IsZero() && check.Owed {
+					if check.Side() == accounts.StillOwed {
 						return i18n.T(ctx, "web.accounts.check.now.owing", design.Named("account", check.Name), i18n.Str("amount", design.AmountText(check.Amount)))
 					}
 					return i18n.T(ctx, "web.accounts.check.now", design.Named("account", check.Name), i18n.Str("amount", stands(ctx, check)))
@@ -191,13 +192,13 @@ func (p *page) confirm(ctx context.Context, do *design.Command, ids []string, th
 
 // stands writes a balance without a minus where words can say it.
 func stands(ctx context.Context, check accounts.Check) string {
-	switch {
-	case !check.Debt || check.Amount.IsZero():
-		return design.AmountText(check.Shown)
-	case check.Owed:
+	switch check.Side() {
+	case accounts.StillOwed:
 		return i18n.T(ctx, "web.accounts.check.owing", i18n.Str("amount", design.AmountText(check.Amount)))
+	case accounts.PaidTooMuch:
+		return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", design.AmountText(check.Amount)))
 	}
-	return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", design.AmountText(check.Amount)))
+	return design.AmountText(check.Shown)
 }
 
 // had is the balance on record, and when somebody last said it is right.

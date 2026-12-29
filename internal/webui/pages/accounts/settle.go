@@ -308,14 +308,7 @@ func (q debtQuestion) effect(ctx context.Context, w way) string {
 
 // owed writes the balance of a debt without a minus: "$495 owed".
 func owed(ctx context.Context, balance money.Money) string {
-	key := "web.accounts.settle.owed"
-	switch {
-	case balance.IsZero():
-		key = "web.accounts.settle.nothing"
-	case balance.IsPositive():
-		key = "web.accounts.settle.credit"
-	}
-	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(balance.Abs())))
+	return i18n.T(ctx, "web.accounts.settle."+string(accounts.DebtSideOf(balance)), i18n.Str("amount", design.AmountText(balance.Abs())))
 }
 
 // elsewhere leads to what has to be put right first, when no answer is possible.
