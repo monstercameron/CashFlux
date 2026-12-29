@@ -56,3 +56,12 @@ func TestAFormThatLeadsOnHasAnArrow(t *testing.T) {
 		}
 	}
 }
+
+// The button says "Delete" and the refusal of the kernel "deleted", but an open drawer said "removed", which is the
+// word for what still exists somewhere else.
+func TestARecordThatIsGoneWasDeleted(t *testing.T) {
+	const gone = "It may have been deleted on another device."
+	if got := Copy.Messages["web.gone.text"]; got != gone {
+		t.Errorf("a drawer says %q", got)
+	}
+}

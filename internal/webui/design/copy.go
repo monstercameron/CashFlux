@@ -26,7 +26,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.unsaved.here":      "Changed, but not saved",
 	"web.unsaved.here.text": "This change is only in this window for now.",
 	"web.gone.title":        "This no longer exists",
-	"web.gone.text":         "It may have been removed on another device.",
+	"web.gone.text":         "It may have been deleted on another device.",
 	"web.gone.close":        "Close",
 	"web.load.failed":       "This could not be loaded",
 	"web.load.retry":        "Try again",
