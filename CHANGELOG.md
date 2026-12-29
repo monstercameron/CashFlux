@@ -203,6 +203,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Matching an account with a damaged starting balance says what to correct.
+- An account whose currency was lost can be repaired under "Edit account".
+- A balance confirmed at the very second of midnight in world time stays on the day of the person, and not on tomorrow.
+- A damaged bill or smallest payment with an extreme amount no longer stops Accounts from opening.
+- A damaged payment without a date no longer makes a loan charge two months of interest at once.
+- A payment on a loan is possible, and overwrites nothing, when the interest or the taxes of a month were moved to another account.
+- A negative amount pasted from a bank while "You owe" or "In your favor" is chosen is refused with a reason. It turned a debt of $500 into $500 in your favor without a word.
 - Letting go of a list while it comes to rest no longer can stop the app with an error.
 - A payment that completes a part paid before the balance of a loan was confirmed carries the interest of that month. It was charged nothing.
 - Home, Goals, Net worth and Accounts open at least as fast as before loan interest followed the due dates. For some hours they needed up to twice as long.

@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the sixth look at garbage and rights
+The worst fault was no garbage at all: banks show a debt as -$500.00, and somebody who pastes that while "You owe" is chosen got a card $500 in their favor. The form refuses it now and says why. The other faults came from damaged households: three random damages in each of 300 households, loans with entries moved by hand, rows without a day. Ten years of payments entered in random order end at the same cent as in the right order. Two windows and two devices were tried for real: both finish the same statement, one deletes what the other matches, one becomes a person who may only look in the middle of typing. Every message read there was true, except two under Settings, which are on the list of that page.
+
 ## 2026-12-29: Accounts, the sixth look at code and speed
 The interest rule of the night worked out the assignment of all payments again for every month it looked ahead. GitHub showed it on the same processor: Home 1,226 to 1,627 ms, Goals 458 to 846. Now the plan of the due dates is kept and only extended. Ten years of a loan take 2.2 ms instead of 28, a test sees that the work does not grow with the square of the payments, and 1,000 random loans have the same cents as before. Afterwards Home 1,175, Goals 388, Net worth 334 on the same processor, and Accounts 787 on another one. A test of mortgages found a second fault of the night: one cent that completed a part paid before the confirmation carried no interest.
 
