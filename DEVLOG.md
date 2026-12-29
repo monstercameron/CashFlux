@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: "In use today" and "was in use then" are two questions
+The code asked only the first, so a loan that was paid off took its payments out of every earlier month. A bill now remembers from when to when money was put aside for it, its earlier categories and accounts, and the day on which it was removed; a removed bill is hidden everywhere and only the months it counted in still know it (`a48268ff5`, `d192e8ff3`, `2677508d6`, `b8ace93b2`, `d6837f6c4`). Two random tests compare every month that is over after each later step, 320 histories each. A stranger checks it now, then come the proofs.
+
 ## 2026-12-29: Bills that are spread over the months
 A payment is found by its link to the bill, no longer by an amount within one percent (`423959011`, `d91b11c9f`, `898dcca44`). It is paid from what was put aside, up to what the bill asked for on that day. A random test with a pencil of its own found no difference in 320 histories, and Home, Transactions and the year say the same. The proofs describe only a payment in the month it is due and for the amount expected; they come next. Four tests elsewhere still expected shop names in changed spelling and made CI red (`9d010b731`). Next: bills that end. Cancelling, pausing or removing one must not touch months that are over.
 

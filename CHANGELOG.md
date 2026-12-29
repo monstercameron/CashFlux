@@ -79,6 +79,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Budgets: until a yearly bill is due for the first time, its whole amount is shared over the months that are left; after that a twelfth is put aside each month.
 - Transactions: sorted by For, the household always stands first.
 - **Phone:** whoever may only look has no "Add" in the bar at the bottom (`0b4b723a0`).
 - **Transactions:** after editing an entry from its drawer you are back at the entry (`66b031b88`); a balance correction no longer offers what makes no sense for it (`90faa4790`); clearer words in many places, English and Spanish (`70d81ca84`).
@@ -219,6 +220,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Budgets: another category or account for a bill leaves the months before as they were.
+- Budgets: a bill that was paid and then stopped no longer makes its budget "heading over".
+- Budgets: cancelling, pausing or removing a bill changes no month that is over. Before, the payments of a car loan disappeared from all of them and an envelope got its money back.
 - Budgets: what a budget has each day leaves out the bills that are still to be paid, and says so.
 - Budgets: a bill added today puts nothing aside in months before it was there.
 - Budgets: another price for such a bill changes no month that is over.
