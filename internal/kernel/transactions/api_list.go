@@ -144,8 +144,12 @@ type Answer struct {
 	Also      Also
 	AlsoCount int
 	// Uncounted is how many entries did not count as spending, income, or moved (left out of
-	// reports, balance corrections, or dated after today).
+	// reports, balance corrections, or dated after today). LeftOut and Later break out the
+	// left-out and future-dated entries (an entry that is both counts in Later; LeftOut is 0 for
+	// OneAccount, where left-out entries are in In and Out).
 	Uncounted int
+	LeftOut   int
+	Later     int
 	Missing   []string
 }
 

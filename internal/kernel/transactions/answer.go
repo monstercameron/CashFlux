@@ -347,6 +347,10 @@ func (f *filter) also(out *Answer, hits []hit) {
 			parts++
 		}
 	}
+	out.Later = later
+	if out.Case != OneAccount {
+		out.LeftOut = left
+	}
 	switch {
 	case len(missing) > 0:
 		out.Also = AlsoNoRate

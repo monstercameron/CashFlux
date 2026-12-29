@@ -143,3 +143,20 @@ func TestOneAccountStandingForOverdrawnPropertyAndZeroDebt(t *testing.T) {
 		t.Errorf("house = Worth:%v Balance:%v, want true / 29997000 USD", house.Worth, house.Balance)
 	}
 }
+
+func TestAnswerBreaksOutLeftOutAndLater(t *testing.T) {
+	f, api := household(t)
+	both := spent("both-left-later", "Kiosk", "fun", day(28), 10_00)
+	both.ExcludeFromReports = true
+	kerneltest.Seed(t, f, kernel.Transactions, both)
+	month := page(t, api, transactions.View{}).Answer
+	// lunch (left out), concert (later), both-left-later (both -> counts as later only).
+	if month.LeftOut != 1 || month.Later != 2 || month.Uncounted != 3 {
+		t.Errorf("month Answer = LeftOut:%d Later:%d Uncounted:%d, want 1 / 2 / 3", month.LeftOut, month.Later, month.Uncounted)
+	}
+	// On one account, left-out entries are in In and Out, so LeftOut stays 0.
+	acct := page(t, api, transactions.View{AccountIDs: []string{"checking"}}).Answer
+	if acct.LeftOut != 0 || acct.Later != 2 {
+		t.Errorf("account Answer = LeftOut:%d Later:%d, want 0 / 2", acct.LeftOut, acct.Later)
+	}
+}

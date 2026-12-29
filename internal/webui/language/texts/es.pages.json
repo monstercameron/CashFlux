@@ -12068,6 +12068,14 @@
 			"one": "{count} de ellos está en la lista pero fuera de tus informes.",
 			"other": "{count} de ellos están en la lista pero fuera de tus informes."
 		},
+		"web.transactions.also.uncounted": {
+			"one": "{count} más está en la lista y no cuenta.",
+			"other": "{count} más están en la lista y no cuentan."
+		},
+		"web.transactions.also.uncounted.of": {
+			"one": "{count} de ellos está en la lista y no cuenta.",
+			"other": "{count} de ellos están en la lista y no cuentan."
+		},
 		"web.transactions.answer.budget": {
 			"one": "{count} movimiento cuenta para {name}, {spent} en total.",
 			"other": "{count} movimientos cuentan para {name}, {spent} en total."

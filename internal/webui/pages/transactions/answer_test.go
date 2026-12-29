@@ -66,7 +66,7 @@ func TestAnswerAlsoWording(t *testing.T) {
 			Today: today,
 			About: &transactions.About{Kind: transactions.AboutBudget, Name: "Fun"},
 			Answer: transactions.Answer{
-				Case: transactions.OneBudget, Count: 5, Spent: usd(40_00), Also: transactions.AlsoLater, AlsoCount: 1,
+				Case: transactions.OneBudget, Count: 5, Uncounted: 1, Spent: usd(40_00), Also: transactions.AlsoLater, AlsoCount: 1,
 			},
 		}}
 		got := answerText(t, s)
@@ -143,4 +143,99 @@ func TestAnswerAlsoWording(t *testing.T) {
 			t.Errorf("budget unrated: got %q", got)
 		}
 	})
+}
+
+func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
+	usd := func(minor int64) kernel.Total { return kernel.Total{Amount: money.New(minor, "USD")} }
+	today := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
+	march1 := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	bal := func(minor int64) *money.Money { m := money.New(minor, "USD"); return &m }
+	budget := &transactions.About{Kind: transactions.AboutBudget, Name: "Fun"}
+	event := &transactions.About{Kind: transactions.AboutEvent, Name: "Trip"}
+	acct := &transactions.About{Kind: transactions.AboutAccount, Name: "Checking"}
+
+	cases := []struct {
+		name  string
+		about *transactions.About
+		ans   transactions.Answer
+		want  string
+	}{
+		{
+			name: "no entries",
+			ans:  transactions.Answer{Case: transactions.NothingListed},
+			want: "",
+		},
+		{
+			name:  "budget one counted",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 1, Spent: usd(10_00)},
+			want:  "1 transaction counts toward Fun, $10 in all.",
+		},
+		{
+			name:  "budget split and later",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 3, Uncounted: 1, Later: 1, Spent: usd(70_00), Also: transactions.AlsoParts},
+			want:  "2 transactions count toward Fun, $70 in all. Of split payments, only the matching parts are counted. 1 more is dated later and not counted yet.",
+		},
+		{
+			name:  "budget unrated split left and later",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 5, Uncounted: 2, LeftOut: 1, Later: 1, Spent: kernel.Total{Amount: money.New(70_00, "USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
+			want:  "3 transactions count toward Fun, $70 in all. That leaves out amounts in CHF, which have no exchange rate. 1 more is listed but left out of your reports. 1 more is dated later and not counted yet.",
+		},
+		{
+			name:  "budget all unrated plus later",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 2, Uncounted: 1, Later: 1, Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
+			want:  "1 transaction counts toward Fun. That leaves out amounts in CHF, which have no exchange rate. 1 more is dated later and not counted yet.",
+		},
+		{
+			name:  "budget only one left out",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 1, Uncounted: 1, LeftOut: 1, Spent: usd(0), Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want:  "1 transaction counts toward Fun, $0 in all. 1 of them is listed but left out of your reports.",
+		},
+		{
+			name:  "event left and later with counted",
+			about: event,
+			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 4, Uncounted: 2, LeftOut: 1, Later: 1, Spent: usd(110_00), Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want:  "2 transactions belong to Trip, $110 in all. 1 more is listed but left out of your reports. 1 more is dated later and not counted yet.",
+		},
+		{
+			name:  "event left and later nothing counts",
+			about: event,
+			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 2, Uncounted: 2, LeftOut: 1, Later: 1, Spent: usd(0), Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want:  "2 transactions belong to Trip, $0 in all. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
+		},
+		{
+			name:  "event with balance correction",
+			about: event,
+			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 2, Uncounted: 1, Spent: usd(50_00)},
+			want:  "1 transaction belongs to Trip, $50 in all. 1 more is listed and not counted.",
+		},
+		{
+			name: "month with left out and later",
+			ans:  transactions.Answer{Case: transactions.OnlySpent, Span: transactions.SoFar, From: march1, Count: 4, Uncounted: 2, LeftOut: 1, Later: 1, Spent: usd(50_00), Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want: "So far in March, you spent $50. 1 more is listed but left out of your reports. 1 more is dated later and not counted yet.",
+		},
+		{
+			name:  "one account ignores left out uncounted but names later",
+			about: acct,
+			ans:   transactions.Answer{Case: transactions.OneAccount, Balance: bal(100_00), In: usd(10_00), Out: usd(20_00), Uncounted: 2, Later: 1, Also: transactions.AlsoLater, AlsoCount: 1},
+			want:  "Checking holds $100. In this time $10 went in and $20 went out. 1 more is dated later and not counted yet.",
+		},
+		{
+			name: "search with uncounted only uses of them",
+			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2, LeftOut: 1, Later: 1, Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want: "2 transactions match. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := answerText(t, sheet{Page: transactions.Page{Today: today, About: tc.about, Answer: tc.ans}})
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

@@ -103,4 +103,12 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} of them is dated later and not counted yet.",
 		Other: "{count} of them are dated later and not counted yet.",
 	},
+	"web.transactions.also.uncounted": {
+		One:   "{count} more is listed and not counted.",
+		Other: "{count} more are listed and not counted.",
+	},
+	"web.transactions.also.uncounted.of": {
+		One:   "{count} of them is listed and not counted.",
+		Other: "{count} of them are listed and not counted.",
+	},
 }}
