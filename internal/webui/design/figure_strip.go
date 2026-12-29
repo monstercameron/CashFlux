@@ -105,7 +105,8 @@ var (
 	}}
 	stripGrid = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: var(--fw-space-sm) var(--fw-space-2xs)"),
-			css.Container("(max-width: 39.99rem)", css.Decls("grid-template-columns: repeat(14, minmax(0, 1fr))")))
+			css.Container("(max-width: 39.99rem)", css.Decls("grid-template-columns: repeat(14, minmax(0, 1fr))")),
+			css.Container("(max-width: 22rem)", css.Decls("grid-template-columns: repeat(7, minmax(0, 1fr))")))
 	}}
 	// The name of a month is wider than a day on a phone. It stands out on both sides and leaves the bar as it is.
 	stripCell = ds.Lazy{Build: func() css.Sheet {
@@ -117,9 +118,12 @@ var (
 		for _, p := range stripPlaces {
 			rules = append(rules, css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-place="`+p+`"]`, css.Decls("grid-column-start: "+p))))
 		}
+		for i, p := range stripPlaces {
+			rules = append(rules, css.Container("(max-width: 22rem)", css.AttrSel(`[data-place="`+p+`"]`, css.Decls("grid-column-start: "+strconv.Itoa(i%7+1)))))
+		}
 		return css.Style(rules...)
 	}}
-	stripUnder = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("justify-self: center")) }}
+	stripUnder = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("justify-self: center; white-space: nowrap")) }}
 	stripWell  = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; height: var(--strip-height, clamp(6rem, 16cqi, 9rem)); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
 			css.Container("(max-width: 39.99rem)", css.Decls("height: var(--strip-low, 3.5rem)")),

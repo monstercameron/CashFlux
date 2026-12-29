@@ -3,6 +3,7 @@
 package design
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -27,5 +28,27 @@ func TestStripBeforeHonorsWeekStart(t *testing.T) {
 		if got := s.before(rx.Untracked()); got != tc.want {
 			t.Errorf("%s: before(2026-12-01) = %d, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestStripNarrowUsesSevenColumnsAndNoWrap(t *testing.T) {
+	var grid, cell, under strings.Builder
+	for _, e := range stripGrid.Sheet().StyleEntries() {
+		grid.WriteString(strings.ReplaceAll(e.CSS, " ", ""))
+	}
+	for _, e := range stripCell.Sheet().StyleEntries() {
+		cell.WriteString(strings.ReplaceAll(e.CSS, " ", ""))
+	}
+	for _, e := range stripUnder.Sheet().StyleEntries() {
+		under.WriteString(strings.ReplaceAll(e.CSS, " ", ""))
+	}
+	if !strings.Contains(grid.String(), "(max-width:22rem)") || !strings.Contains(grid.String(), "repeat(7,minmax(0,1fr))") {
+		t.Errorf("stripGrid missing 7-column narrow query: %s", grid.String())
+	}
+	if !strings.Contains(cell.String(), "(max-width:22rem)") || !strings.Contains(cell.String(), `[data-place="8"]{grid-column-start:1}`) {
+		t.Errorf("stripCell missing mod-7 placement for narrow query: %s", cell.String())
+	}
+	if !strings.Contains(under.String(), "white-space:nowrap") {
+		t.Errorf("stripUnder missing white-space:nowrap: %s", under.String())
 	}
 }
