@@ -53,6 +53,7 @@ var left = map[string]string{
 	"domain.Budget.periodBoosts":                         inside,
 	"domain.Budget.periodCovers":                         inside,
 	"domain.Budget.periodTopups":                         inside,
+	"domain.Budget.releasedCarry":                        inside,
 	"domain.DebtMark.covers":                             account,
 	"domain.DebtMark.was":                                account,
 	"domain.DebtPaymentLink.escrowMinor":                 named,
