@@ -316,8 +316,10 @@ type SplitForm struct {
 	Amount money.Money
 	Payee  string
 	// AsBefore says that the lines are suggested from the last split with this payee.
-	AsBefore   bool
-	IsSplit    bool
+	AsBefore bool
+	IsSplit  bool
+	// CanSplit reports that Split accepts this transaction (neither a transfer nor a correction).
+	CanSplit   bool
 	Categories []Choice
 	Members    []Choice
 }

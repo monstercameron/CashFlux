@@ -335,3 +335,38 @@ func TestOpenDrawerRefreshesWhenSimilarPaymentChanges(t *testing.T) {
 		t.Errorf("open drawer kept stale similar payment amount $77.77:\n%s", s.Text())
 	}
 }
+
+func TestCompleteTransferNotFiledSplitOrPaired(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tr-out", AccountID: "checking", TransferAccountID: "savings", TransferGroupID: "tg-1", Date: march(10), Payee: "To Rainy Day", Desc: "To Rainy Day", Amount: usd(-100_00), Reviewed: true},
+		domain.Transaction{ID: "tr-in", AccountID: "savings", TransferAccountID: "checking", TransferGroupID: "tg-1", Date: march(10), Payee: "From Everyday Checking", Desc: "From Everyday Checking", Amount: usd(100_00), Reviewed: true})
+
+	for _, verb := range []string{"categorize", "split", "transfer"} {
+		t.Run(verb, func(t *testing.T) {
+			s := real(t, app, "/transactions?"+verb+"=tr-out")
+			s.WaitFor("record drawer", has(s, "You moved $100 from Everyday Checking to Rainy Day"))
+			text := s.Text()
+			for _, bad := range []string{"knows about it", "Save category", "Save split", "Where did it go?"} {
+				if strings.Contains(text, bad) {
+					t.Errorf("?%s=tr-out unexpectedly showed %q:\n%s", verb, bad, text)
+				}
+			}
+		})
+	}
+
+	t.Run("keyboard c ignores paired transfer", func(t *testing.T) {
+		s := wideReal(t, app, "/transactions")
+		s.WaitFor("transfer row", has(s, "To Rainy Day"))
+		for _, link := range s.QueryAll("tbody th a") {
+			if strings.Contains(link.Text(), "To Rainy Day") {
+				s.User.Press(link, "c")
+				break
+			}
+		}
+		s.Rest()
+		if len(s.QueryAll("[role=dialog]")) != 0 {
+			t.Errorf("pressing c on paired transfer opened dialog: %s", dialogText(s))
+		}
+	})
+}

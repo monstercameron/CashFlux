@@ -105,15 +105,23 @@ func startSet() widgets.Action {
 
 // filingSays is what helps to recognize a payment.
 func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []design.Sentence {
-	key := "web.transactions.file.out"
-	switch open.Flow {
-	case transactions.In:
-		key = "web.transactions.file.in"
-	case transactions.Moved:
-		key = "web.transactions.is.unmatched"
+	amount := design.Figure("amount", design.AmountText(open.Amount.Abs()), design.Plain)
+	day := design.Word("day", design.OnDay(ctx, open.Day, p.today(rx.Untracked())))
+	var out []design.Sentence
+	switch {
+	case open.Flow == transactions.Moved && open.Other != "":
+		from, to := open.Account, open.Other
+		if open.Arrives {
+			from, to = open.Other, open.Account
+		}
+		out = []design.Sentence{design.Say("web.transactions.is.moved", amount, design.Word("account", from), design.Word("other", to), day)}
+	case open.Flow == transactions.Moved:
+		out = []design.Sentence{design.Say("web.transactions.is.unmatched", amount, day, design.Word("account", open.Account))}
+	case open.Flow == transactions.In:
+		out = []design.Sentence{design.Say("web.transactions.file.in", amount, day, design.Word("account", open.Account))}
+	default:
+		out = []design.Sentence{design.Say("web.transactions.file.out", amount, day, design.Word("account", open.Account))}
 	}
-	out := []design.Sentence{design.Say(key, design.Figure("amount", design.AmountText(open.Amount.Abs()), design.Plain),
-		design.Word("day", design.OnDay(ctx, open.Day, p.today(rx.Untracked()))), design.Word("account", open.Account))}
 	if open.BankText != "" {
 		out = append(out, design.Say("web.transactions.file.bank", design.Word("text", open.BankText)))
 	}

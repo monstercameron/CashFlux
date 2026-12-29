@@ -113,12 +113,36 @@ func (p *ledger) keys() map[string]func(id string) {
 		return nil
 	}
 	return map[string]func(string){
-		"c": func(id string) { p.open(panel{fileVerb, id}) },
+		"c": func(id string) {
+			row, ok := p.rowByID(id)
+			if !ok {
+				return
+			}
+			switch {
+			case row.Parts > 0:
+				p.open(panel{splitVerb, id})
+			case row.CanCategorize:
+				p.open(panel{fileVerb, id})
+			case row.Flow == transactions.Moved && row.Other == "":
+				p.open(panel{transferVerb, id})
+			}
+		},
 		"e": func(id string) { p.open(panel{editVerb, id}) },
 		"r": func(id string) {
 			p.do.Queue(design.RunOpts{Do: p.on([]string{id}, p.area.Accept), Done: kit.Msg("web.transactions.did.right")})
 		},
 	}
+}
+
+func (p *ledger) rowByID(id string) (transactions.Row, bool) {
+	for _, group := range p.data.Peek().Groups {
+		for _, row := range group.Rows {
+			if row.ID == id {
+				return row, true
+			}
+		}
+	}
+	return transactions.Row{}, false
 }
 
 // export hands transactions to the browser as a file: these, or all that match.

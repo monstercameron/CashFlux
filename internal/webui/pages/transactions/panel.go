@@ -167,10 +167,19 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 		out.form, out.err = p.area.Form(ctx, at.id, transactions.Seed{})
 	case at.verb == fileVerb:
 		out.filing, out.err = p.area.Filing(ctx, at.id, p.view())
+		if out.err == nil && !out.filing.CanCategorize {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	case at.verb == splitVerb:
 		out.split, out.err = p.area.SplitForm(ctx, at.id)
+		if out.err == nil && !out.split.CanSplit {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	case at.verb == transferVerb:
 		out.other, out.err = p.area.Counterparts(ctx, at.id)
+		if out.err == nil && out.other.Flow == transactions.Moved && out.other.Other != "" {
+			out.Details, out.err = p.area.Transaction(ctx, at.id)
+		}
 	default:
 		out.Details, out.err = p.area.Transaction(ctx, at.id)
 	}
@@ -303,11 +312,11 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 		return p.needsAccount(ctx)
 	case loaded.panel.id == design.OpenNew, loaded.panel.verb == editVerb:
 		return p.form(ctx, loaded.form, loaded.panel.verb == editVerb)
-	case loaded.panel.verb == fileVerb:
+	case loaded.panel.verb == fileVerb && loaded.ID == "":
 		return p.categorizing(ctx, loaded.filing)
-	case loaded.panel.verb == splitVerb:
+	case loaded.panel.verb == splitVerb && loaded.ID == "":
 		return p.splitting(ctx, loaded.split)
-	case loaded.panel.verb == transferVerb:
+	case loaded.panel.verb == transferVerb && loaded.ID == "":
 		return p.pairing(ctx, loaded.other)
 	case loaded.panel.verb == linkVerb:
 		return p.linking(ctx, loaded.Details)
@@ -353,6 +362,8 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.transactions.importFile")
 		case at.id == changeID:
 			return design.Plural(ctx, "web.transactions.change.title", len(loaded.refs))
+		case loaded.ID != "" && at.verb != linkVerb:
+			return titleOf(ctx, loaded.Row)
 		case at.verb == fileVerb && loaded.filing.ID != "":
 			return titleOf(ctx, loaded.filing.Row)
 		case at.verb == splitVerb && loaded.split.ID != "":
@@ -363,8 +374,6 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.transactions.other.in")
 		case at.verb == transferVerb:
 			return i18n.T(ctx, "web.transactions.other.out")
-		case loaded.ID != "":
-			return titleOf(ctx, loaded.Row)
 		}
 		return i18n.T(ctx, "web.transactions.one")
 	})

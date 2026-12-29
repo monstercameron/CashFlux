@@ -261,7 +261,7 @@ func (e *example) Read(_ context.Context, line string) (transactions.Reading, er
 
 func (e *example) Filing(_ context.Context, id string, view transactions.View) (transactions.Filing, error) {
 	r, err := e.find(id)
-	out := transactions.Filing{Row: r, CanEdit: true, CanRule: r.Payee != "", BankText: strings.ToUpper(r.Payee) + " 0412", Categories: choicesOf(exampleCategories)}
+	out := transactions.Filing{Row: needing(r), CanEdit: true, CanRule: r.Payee != "", BankText: strings.ToUpper(r.Payee) + " 0412", Categories: choicesOf(exampleCategories)}
 	if view.Review != transactions.NotWaiting {
 		waiting := e.needing()
 		waiting = slices.DeleteFunc(waiting, func(r transactions.Row) bool { return !payment(r) })
