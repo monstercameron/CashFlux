@@ -32,13 +32,17 @@ var onlyShown = []string{
 	"internal/budgetview/recurring.formatMoney",
 }
 
+// onlyTests helps the tests of the kernel and is in no app. It reads refusals the way a page shows them, so it
+// needs the words and their amounts. What the app has of the kernel may not use it: then it counts again.
+const onlyTests = "internal/kernel/kerneltest"
+
 // TestCalculationsTakeTheUnitsOfTheirHousehold holds all that the kernel, the saving and the exchange
 // between devices are made of to the units of the household they are given.
 func TestCalculationsTakeTheUnitsOfTheirHousehold(t *testing.T) {
 	code := readCode(t)
 	roots := []string{"internal/kernelread", "internal/syncengine", "internal/saved", "internal/keep", "internal/device", "internal/appstate"}
 	for dir := range code {
-		if dir == "internal/kernel" || strings.HasPrefix(dir, "internal/kernel/") {
+		if dir != onlyTests && (dir == "internal/kernel" || strings.HasPrefix(dir, "internal/kernel/")) {
 			roots = append(roots, dir)
 		}
 	}
