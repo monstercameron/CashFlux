@@ -117,11 +117,12 @@ func (f budgetForm) category(d draft) string {
 // adding is the form for a new budget.
 func (p *plan) adding(ctx context.Context, open record) h.Node {
 	f := p.form(ctx, open)
-	f.hosts = p.hosts(open.panel.category)
 	start := draft{Main: open.panel.category, Limit: open.usual}
 	if start.Main != "" && !slices.ContainsFunc(f.Categories, func(c budgets.CategoryChoice) bool { return c.ID == start.Main }) {
 		start.Main = ""
 		f.goneCategory = true
+	} else {
+		f.hosts = p.hosts(open.panel.category)
 	}
 	start.ID, start.OwnerID, start.Period, start.Day, start.Amount = kernel.NewID(), budgets.Shared, budgets.Monthly, open.day, money.Zero(f.Currencies[0])
 	if slices.ContainsFunc(f.Members, func(m budgets.Choice) bool { return m.ID == open.member }) {

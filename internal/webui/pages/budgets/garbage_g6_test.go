@@ -25,6 +25,9 @@ func TestDeletedOrUnknownCategoryNeverBecomesNewCategory(t *testing.T) {
 		if got := s.Field("What is it for?").Value(); got != "" {
 			t.Errorf("What is it for? = %q, want empty", got)
 		}
+		if strings.Contains(s.Text(), "Count it in") {
+			t.Errorf("unknown category still offers Count it in: %s", s.Text())
+		}
 		enter(s, "Amount", "12")
 		inDrawer(s, "Add budget")
 		s.Rest()
