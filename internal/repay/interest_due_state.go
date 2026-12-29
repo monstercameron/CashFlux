@@ -415,6 +415,7 @@ func (b *Book) extendDuePlan(beforePlan *duePlan, added domain.Transaction) (*du
 	anchors := b.extendAnchors(beforePlan.anchors, ext, touched, added)
 	interestIDs := slices.Clone(beforePlan.interestIDs)
 	b.claimInterestIndexed(anchors, interestIDs, rowByID)
+	b.promotePostConfirmAnchors(anchors, rowByID)
 	out := &duePlan{
 		book:          b,
 		anchors:       anchors,
@@ -491,7 +492,9 @@ func (b *Book) extendAnchors(prev []interestAnchor, ext *assigning, touched []ti
 		}
 		firstID := b.earliestPieceForTarget(ext, target, added.ID)
 		if firstID != added.ID {
-			if idx := slices.IndexFunc(anchors, func(a interestAnchor) bool { return a.payment.ID == firstID }); idx >= 0 {
+			if idx := slices.IndexFunc(anchors, func(a interestAnchor) bool {
+				return len(a.from) > 0 && a.from[0].ID == firstID
+			}); idx >= 0 {
 				if !slices.ContainsFunc(anchors[idx].from, func(r domain.Transaction) bool { return r.ID == added.ID }) {
 					anchors[idx].from = append(slices.Clone(anchors[idx].from), added)
 				}

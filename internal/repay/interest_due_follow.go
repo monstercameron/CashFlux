@@ -244,7 +244,7 @@ func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope 
 		return nil, nil
 	}
 	if hasFresh {
-		if prevIdx, ok := d.wasByKey[a.key]; ok && beforePlan.anchors[prevIdx].entry == "" {
+		if prevIdx, ok := d.wasByKey[a.key]; ok && beforePlan.anchors[prevIdx].entry == "" && !beforePlan.book.confirmedAfter(beforePlan.anchors[prevIdx].payment) {
 			if c, err := beforePlan.chargeAt(prevIdx, ""); err == nil && c.amount > 0 {
 				return nil, nil
 			}

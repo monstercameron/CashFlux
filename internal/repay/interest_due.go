@@ -94,6 +94,7 @@ func (b *Book) newDuePlan() (*duePlan, error) {
 		p.allocSnap = snap
 		p.anchors = b.anchorsFromAlloc(alloc, passed, rowByID)
 		b.claimInterestIndexed(p.anchors, interestIDs, rowByID)
+		b.promotePostConfirmAnchors(p.anchors, rowByID)
 	}
 	p.ledger.init(b, p.anchors)
 	return p, nil
@@ -149,14 +150,52 @@ func (b *Book) anchorsFromAlloc(alloc map[time.Time]monthShare, passed map[strin
 		byPay[first.ID] = len(out)
 		out = append(out, interestAnchor{firstDue: due, due: due, key: MonthOf(due), payment: first, from: from})
 	}
-	slices.SortFunc(out, func(x, y interestAnchor) int {
-		return cmp.Or(
-			dateutil.CalendarDayUTC(x.payment.Date).Compare(dateutil.CalendarDayUTC(y.payment.Date)),
-			x.due.Compare(y.due),
-			strings.Compare(x.payment.ID, y.payment.ID),
-		)
-	})
+	slices.SortFunc(out, compareAnchors)
 	return out
+}
+
+func compareAnchors(x, y interestAnchor) int {
+	return cmp.Or(
+		dateutil.CalendarDayUTC(x.payment.Date).Compare(dateutil.CalendarDayUTC(y.payment.Date)),
+		x.due.Compare(y.due),
+		strings.Compare(x.payment.ID, y.payment.ID),
+	)
+}
+
+// promotePostConfirmAnchors shifts an anchor's payment from a pre-confirmation partial payment to
+// the earliest post-confirmation payment assigned to the same post-confirmation due date, unless
+// interest was already booked before confirmation.
+func (b *Book) promotePostConfirmAnchors(anchors []interestAnchor, rowByID map[string]int) {
+	if len(b.confirmations) == 0 {
+		return
+	}
+	moved := false
+	for i := range anchors {
+		a := &anchors[i]
+		if len(a.from) < 2 {
+			continue
+		}
+		lastDay := dateutil.CalendarDayUTC(a.from[len(a.from)-1].Date)
+		conf := b.confirmedBy(lastDay)
+		if conf.IsZero() || !dateutil.CalendarDayUTC(a.payment.Date).Before(conf) || a.due.Before(b.firstDueAfter(conf)) {
+			continue
+		}
+		if a.entry != "" {
+			if idx, ok := rowByID[a.entry]; ok && dateutil.CalendarDayUTC(b.Rows[idx].Date).Before(conf) {
+				continue
+			}
+		}
+		for _, row := range a.from {
+			if !dateutil.CalendarDayUTC(row.Date).Before(conf) {
+				a.payment = row
+				moved = true
+				break
+			}
+		}
+	}
+	if moved {
+		slices.SortFunc(anchors, compareAnchors)
+	}
 }
 
 func (b *Book) uniqueRows(pieces []piece, rowByID map[string]int) []domain.Transaction {
@@ -505,7 +544,22 @@ func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as th
 			return nil, err
 		}
 	}
-	if slices.ContainsFunc(plan.anchors, func(a interestAnchor) bool { return a.due.Equal(due) }) {
+	conf := b.confirmedBy(day)
+	var firstAfter time.Time
+	if !conf.IsZero() {
+		firstAfter = b.firstDueAfter(conf)
+	}
+	if slices.ContainsFunc(plan.anchors, func(a interestAnchor) bool {
+		if !a.due.Equal(due) {
+			return false
+		}
+		// An unbooked pre-confirmation early payment for a post-confirmation due date did not
+		// charge that due date; a post-confirmation payment completing it still carries its interest.
+		if a.entry == "" && !firstAfter.IsZero() && dateutil.CalendarDayUTC(a.payment.Date).Before(conf) && !due.Before(firstAfter) {
+			return false
+		}
+		return true
+	}) {
 		return nil, nil
 	}
 	if _, exists := plan.rowByID[ShareID(InterestPrefix, b.Account.ID, due)]; exists {

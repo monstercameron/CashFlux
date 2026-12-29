@@ -628,3 +628,58 @@ func TestTenYearLoanInterestWorkGrowsLinearly(t *testing.T) {
 			steps2y, steps10y, float64(steps10y)/float64(max(1, steps2y)))
 	}
 }
+
+// A partial payment dated before BalanceAsOf for a due date strictly after BalanceAsOf carries no
+// interest on the pre-confirmation day, so the post-confirmation payment that completes that due
+// date must still carry its interest (and ratesFor / PreviewAdded must agree).
+func TestPartialPreConfirmationPaymentCompletingAfterConfirmationCarriesInterest(t *testing.T) {
+	loan := dueLoan("escrow", 5_000_00, 150_00, 6.0, 5)
+	loan.BalanceAsOf = day(2026, 6, 20)
+	// $149.99 paid on June 18 (< BalanceAsOf) toward the July 5 due date; $0.01 left for July 5.
+	early := payRow("p-early", "escrow", day(2026, 6, 18), 149_99)
+	now := day(2026, 6, 20)
+	book := NewBook(loan, []domain.Transaction{early}, now)
+
+	rates, err := book.ratesFor(day(2026, 7, 5), day(2026, 7, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rates) != 1 || rates[0] != 6.0 {
+		t.Fatalf("ratesFor(Jul 5, Jul 5) = %v, want [6]", rates)
+	}
+
+	finish := payRow("p-finish", "escrow", day(2026, 7, 5), 1)
+	afterRows, err := PreviewAdded(loan, []domain.Transaction{early}, []domain.Transaction{finish}, day(2026, 7, 5), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotInterest *domain.Transaction
+	for _, row := range afterRows {
+		if strings.HasPrefix(row.ID, InterestPrefix) {
+			r := row
+			gotInterest = &r
+		}
+	}
+	if gotInterest == nil {
+		t.Fatalf("PreviewAdded(Jul 5) booked no interest, want 1 month of interest on Jul 5 (rows=%+v)", afterRows)
+	}
+	if !gotInterest.Date.Equal(day(2026, 7, 5)) {
+		t.Fatalf("booked interest date = %s, want 2026-07-05", gotInterest.Date.Format(time.DateOnly))
+	}
+	// Running FollowAll afterwards must keep that booked interest entry rather than dropping it.
+	replayed := NewBook(loan, afterRows, day(2026, 7, 5))
+	var dropped bool
+	if err := replayed.FollowAll([]Change{{Before: &finish, After: &finish}}, Scope{All: true}, func(part Part, booked []Booked) error {
+		for _, b := range booked {
+			if part == InterestPart && b.After == nil && b.Before != nil && b.Before.ID == gotInterest.ID {
+				dropped = true
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if dropped {
+		t.Fatal("FollowAll dropped the booked July 5 interest entry")
+	}
+}
