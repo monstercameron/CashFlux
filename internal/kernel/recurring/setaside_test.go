@@ -244,3 +244,54 @@ func TestSetAsideGoalPausesOnBillPauseAndCancel(t *testing.T) {
 	}
 	assertActive("uncancel ($300 saved)", 300_00)
 }
+
+func TestIncomeCannotSetAside(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 15)))
+	f.Clock.Set(day(3, 18))
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Categories, domain.Category{ID: "inc", Name: "Bonus", Kind: domain.KindIncome})
+	})
+
+	t.Run("uncategorized yearly income ignores SetAside", func(t *testing.T) {
+		if _, err := api.Add(t.Context(), Draft{
+			ID: "bonus-plain", Name: "Annual Bonus", Amount: usd(2400_00),
+			Cadence: domain.CadenceYearly, NextDue: day(12, 15),
+			AccountID: "chk", SetAside: true,
+		}); err != nil {
+			t.Fatalf("Add failed: %v", err)
+		}
+		if got := goals(t, f); len(got) != 0 {
+			t.Fatalf("created goal for income: %+v", got)
+		}
+		d, err := api.Item(t.Context(), "bonus-plain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.SetAside {
+			t.Fatalf("income Detail.SetAside = true, want false")
+		}
+		if item(t, f, "bonus-plain").SmoothIntoBudgets {
+			t.Fatalf("stored income SmoothIntoBudgets = true, want false")
+		}
+	})
+
+	t.Run("categorized yearly income ignores SetAside without categories.rule.spends", func(t *testing.T) {
+		if _, err := api.Add(t.Context(), Draft{
+			ID: "bonus-cat", Name: "Annual Bonus Cat", Amount: usd(2400_00),
+			Cadence: domain.CadenceYearly, NextDue: day(12, 15),
+			AccountID: "chk", CategoryID: "inc", SetAside: true,
+		}); err != nil {
+			t.Fatalf("Add failed: %v", err)
+		}
+		if got := goals(t, f); len(got) != 0 {
+			t.Fatalf("created goal for categorized income: %+v", got)
+		}
+		d, err := api.Item(t.Context(), "bonus-cat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.SetAside {
+			t.Fatalf("categorized income Detail.SetAside = true, want false")
+		}
+	})
+}

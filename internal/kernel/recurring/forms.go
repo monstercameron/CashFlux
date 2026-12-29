@@ -146,7 +146,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	if !d.Cadence.Known() && (d.Cadence == "" || d.Cadence != before.Cadence) {
 		problems.Add("cadence", ProblemCadence)
 	}
-	item.SmoothIntoBudgets = d.SetAside
+	item.SmoothIntoBudgets = d.SetAside && item.Amount.IsNegative()
 	item.SmoothIntoBudgets = item.Smooths()
 	if d.NextDue.IsZero() {
 		d.NextDue = tx.Today()

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestRecurringCadenceNextClampsShortMonthWithoutChangingDay(t *testing.T) {
@@ -152,6 +154,9 @@ func TestCadences(t *testing.T) {
 	for c, want := range map[RecurringCadence]bool{CadenceFourWeeks: false, CadenceMonthly: false, CadenceQuarterly: true, CadenceTwiceAYear: true, CadenceYearly: true} {
 		if (Recurring{Cadence: c, SmoothIntoBudgets: true}).Smooths() != want {
 			t.Errorf("money is set aside for %s: %v", c, !want)
+		}
+		if (Recurring{Cadence: c, Amount: money.New(10000, "USD"), SmoothIntoBudgets: true}).Smooths() {
+			t.Errorf("money is set aside for income %s", c)
 		}
 	}
 }

@@ -844,7 +844,7 @@ func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() &&
 // and shorter cadences never smooth even with the flag set, because there are no
 // off periods to accrue across.
 func (r Recurring) Smooths() bool {
-	return r.SmoothIntoBudgets && r.Cadence.Months() > 1
+	return r.SmoothIntoBudgets && !r.Amount.IsPositive() && r.Cadence.Months() > 1
 }
 
 // MonthlyEquivalent returns what the item comes to by month in minor units: a twelfth of what it is
