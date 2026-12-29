@@ -465,3 +465,17 @@ func TestBudgetWithoutRateOffersAddRate(t *testing.T) {
 		return len(s.QueryAll(`[role="dialog"] a[href="/settings?view=currencies"]`)) == 0
 	})
 }
+
+func TestSetAsideBillShowsWholeAmount(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{
+		ID: "club", Label: "Warehouse club", CategoryID: "food", AccountID: "checking",
+		Amount: usd(-12000), Cadence: domain.CadenceYearly, SmoothIntoBudgets: true,
+		FirstDue: date(6, 15), NextDue: date(6, 15),
+	})
+	s := open(t, app, api, "/budgets?month=2026-03&open=food")
+	s.WaitFor("bill listed", has(s, "Warehouse club"))
+	if !strings.Contains(s.Text(), "This period's part of $120") {
+		t.Fatalf("expected set-aside note with whole bill amount, got: %s", s.Text())
+	}
+}

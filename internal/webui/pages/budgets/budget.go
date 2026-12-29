@@ -452,6 +452,10 @@ func interestIn(ctx context.Context, bill budgets.Bill) string {
 	return ""
 }
 
+func setAsideNote(ctx context.Context, bill budgets.Bill) string {
+	return i18n.T(ctx, "web.budgets.open.setAside", i18n.Str("amount", design.AmountText(bill.Whole)))
+}
+
 func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
 	rows := func(asTable bool) rx.Getter[[]design.Row] {
 		return func(t *rx.Track) []design.Row {
@@ -461,7 +465,7 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				if asTable {
 					row.Facts = []design.Fact{{Text: design.DayStarts(ctx, bill.Due, p.today(rx.Untracked()))}}
 					if bill.SetAside {
-						row.Note = i18n.T(ctx, "web.budgets.open.setAside")
+						row.Note = setAsideNote(ctx, bill)
 					}
 					if text := interestIn(ctx, bill); text != "" {
 						row.Note = text
@@ -469,7 +473,7 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				} else {
 					row.Facts = []design.Fact{{Text: i18n.T(ctx, design.Passed("web.budgets.open.due", bill.Due, p.today(rx.Untracked())), i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
 					if bill.SetAside {
-						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
+						row.Facts = append(row.Facts, design.Fact{Text: setAsideNote(ctx, bill)})
 					}
 					if text := interestIn(ctx, bill); text != "" {
 						row.Facts = append(row.Facts, design.Fact{Text: text})

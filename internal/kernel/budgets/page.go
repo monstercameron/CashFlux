@@ -406,7 +406,11 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 			line.SetAside = v.Committed.SetAside
 		}
 		for _, bill := range v.Committed.Items {
-			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Interest: bill.Interest, Due: bill.Due, SetAside: bill.Smoothed})
+			var whole money.Money
+			if bill.Smoothed {
+				whole = p.wholeBill(bill.RecurringID, bill.Amount.Currency)
+			}
+			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Interest: bill.Interest, Due: bill.Due, SetAside: bill.Smoothed, Whole: whole})
 		}
 	}
 	p.addUnratedBills(&line, v)
@@ -414,6 +418,20 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		line.Previous = &Previous{Limit: v.Prior.Limit, Spent: v.Prior.Stands().Spent}
 	}
 	return line
+}
+
+// wholeBill returns the full amount of a recurring bill converted into base, or zero if missing or unrated.
+func (p picture) wholeBill(id, base string) money.Money {
+	for _, rec := range p.figures.Recurring {
+		if rec.ID == id {
+			whole, err := p.rates.Convert(rec.Amount.Abs(), base)
+			if err != nil {
+				return money.Money{}
+			}
+			return whole
+		}
+	}
+	return money.Money{}
 }
 
 // setAsideInItsCurrency returns what the days of a budget put aside for a bill, in the currency of the bill.
@@ -454,7 +472,11 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		} else if due.IsZero() || !due.Before(v.End) {
 			continue
 		}
-		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, Due: due, SetAside: bill.Smooths()})
+		var whole money.Money
+		if bill.Smooths() {
+			whole = bill.Amount.Abs()
+		}
+		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, Due: due, SetAside: bill.Smooths(), Whole: whole})
 		codes = append(codes, bill.Amount.Currency)
 	}
 	line.BillsDue.Missing = p.missing(codes)

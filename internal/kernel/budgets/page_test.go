@@ -396,8 +396,8 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 	}
 	want := []budgets.Bill{
 		{RecurringID: "water", Name: "Water", Amount: usd(4500), Due: date(time.March, 25)},
-		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), Due: date(time.October, 1), SetAside: true},
-		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), Due: date(time.October, 1), SetAside: true},
+		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), Due: date(time.October, 1), SetAside: true, Whole: usd(12000)},
+		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), Due: date(time.October, 1), SetAside: true, Whole: money.New(12000, "GBP")},
 	}
 	bills := line(t, p, "home").Bills
 	slices.SortFunc(bills, func(a, b budgets.Bill) int { return -strings.Compare(a.RecurringID, b.RecurringID) })

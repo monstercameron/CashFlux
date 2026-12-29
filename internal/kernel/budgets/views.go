@@ -231,6 +231,8 @@ type Bill struct {
 	Due time.Time
 	// SetAside is a part of a bill that falls due in a later period.
 	SetAside bool
+	// Whole is the full amount of a bill whose period part is set aside in Amount.
+	Whole money.Money
 }
 
 // Untracked is spending in a category that no budget counts, whoever is in view.

@@ -2008,7 +2008,7 @@
 		"web.budgets.open.removedNoHistory": "Presupuesto eliminado. Sus movimientos se quedan.",
 		"web.budgets.open.resume": "Reanudar el objetivo",
 		"web.budgets.open.resumed": "Objetivo reanudado",
-		"web.budgets.open.setAside": "Apartado para más adelante",
+		"web.budgets.open.setAside": "La parte de este periodo, de un total de {amount}",
 		"web.budgets.open.setUsual": "Ajustar a tu gasto habitual ({amount})",
 		"web.budgets.open.setUsualDone": "Presupuesto ajustado a {amount}",
 		"web.budgets.open.shops": "Adónde fue",
