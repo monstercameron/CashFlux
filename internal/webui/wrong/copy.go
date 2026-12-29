@@ -13,6 +13,8 @@ var Copy = i18n.Catalog{
 		"web.wrong.goal.noName":    "The monthly amount or the expected growth of a goal without a name can't be right, so it isn't counted until you enter it again.",
 		"web.wrong.waiting":        "An amount you set aside for “{name}” is in another currency than its account, so it isn't counted.",
 		"web.wrong.waiting.noName": "An amount you set aside is in another currency than its account, so it isn't counted.",
+		"web.wrong.budget":         "The budget “{name}” can't be read by this version, so totals leave it out.",
+		"web.wrong.budget.noName":  "A budget without a name can't be read by this version, so totals leave it out.",
 		"web.wrong.look":           "Look at it in Settings",
 		"web.wrong.rate":           "The saved exchange rate for {name} can't be right, so amounts in {name} are left out until you enter it again.",
 

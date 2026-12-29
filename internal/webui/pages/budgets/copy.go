@@ -56,6 +56,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.row.marker":         "Day {day} of {days}",
 		"web.budgets.row.move":           "Move money",
 		"web.budgets.row.rate":           "Needs an exchange rate for {currencies}",
+		"web.budgets.row.unusable":       "This budget cannot be read by this version.",
 		"web.budgets.row.of.weekly":      "{spent} of {limit} a week",
 		"web.budgets.row.of.biweekly":    "{spent} of {limit} every two weeks",
 		"web.budgets.row.of.semimonthly": "{spent} of {limit} twice a month",

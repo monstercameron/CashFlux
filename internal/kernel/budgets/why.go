@@ -80,16 +80,18 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		if out.Form, err = form(r, b, in); err != nil {
 			return Why{}, err
 		}
-		out.Earlier = p.earlier(view)
-		out.EarlierAverage = averageSpent(slices.DeleteFunc(slices.Clone(out.Earlier), func(past PastPeriod) bool {
-			return !budgeting.WholePeriod(b, past.From, past.To.AddDate(0, 0, 1), view.Start)
-		}))
-		if !b.IsSaving() && !b.TrackingOnly {
-			if out.Usual, err = in.usual(b, p.figures); err != nil {
-				return Why{}, err
+		if budgeting.Unusable(b) == nil {
+			out.Earlier = p.earlier(view)
+			out.EarlierAverage = averageSpent(slices.DeleteFunc(slices.Clone(out.Earlier), func(past PastPeriod) bool {
+				return !budgeting.WholePeriod(b, past.From, past.To.AddDate(0, 0, 1), view.Start)
+			}))
+			if !b.IsSaving() && !b.TrackingOnly {
+				if out.Usual, err = in.usual(b, p.figures); err != nil {
+					return Why{}, err
+				}
 			}
+			out.OfferUsual = usualWorthOffering(out) && budgeting.WholePeriod(b, view.Start, view.End, view.Start)
 		}
-		out.OfferUsual = usualWorthOffering(out) && budgeting.WholePeriod(b, view.Start, view.End, view.Start)
 		releaseLeft := line.Left
 		if view.Valid {
 			if left, err := budgeting.StatusLeft(view.Status); err == nil {

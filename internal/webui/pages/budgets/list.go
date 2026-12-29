@@ -261,6 +261,10 @@ func (p *plan) others(ctx context.Context, page budgets.Page) []design.Group {
 func budgetRow(ctx context.Context, line budgets.Line) design.Row {
 	row := design.Row{ID: line.ID, Title: line.Name, Sign: signOf(line), Href: panel{verb: openVerb, id: line.ID}.href()}
 	if line.Standing == budgets.Unknown {
+		if line.Unusable {
+			row.Detail = i18n.T(ctx, "web.budgets.row.unusable")
+			return row
+		}
 		row.Detail = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", design.Listed(ctx, line.Missing)))
 		return row
 	}

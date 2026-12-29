@@ -61,15 +61,23 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		return Form{}, err
 	}
 	b = b.WithBaseCurrency(in.base)
-	amount, err := in.standing(b)
-	if err != nil {
-		return Form{}, err
+	period := b.Period
+	if !period.Valid() {
+		period = domain.PeriodMonthly
+	}
+	amount := b.Limit
+	if budgeting.Unusable(b) == nil {
+		var err error
+		if amount, err = in.standing(b); err != nil {
+			return Form{}, err
+		}
+		period = budgeting.RhythmOn(b, in.of(b).day)
 	}
 	out := Form{
 		Draft: Draft{
 			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
 			CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
-			Period: Period(budgeting.RhythmOn(b, in.of(b).day)), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
+			Period: Period(period), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
 			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
 		},

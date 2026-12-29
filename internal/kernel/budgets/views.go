@@ -188,6 +188,8 @@ type Line struct {
 	Percent   int
 	// Missing lists the currencies without an exchange rate that leave the budget without figures.
 	Missing []string
+	// Unusable reports that this version cannot read the budget's period, history date or limit.
+	Unusable bool
 
 	// Bills are still to be paid in the period, BillsDue their sum, PaidByTransfer what was already
 	// paid by outgoing transfer, and Free what is left after both. A bill without an exchange rate

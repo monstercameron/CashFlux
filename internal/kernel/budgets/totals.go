@@ -53,6 +53,9 @@ func (p picture) spending(page *Page) error {
 	var plans []budgeting.Status
 	var planCodes, spentCodes, unbudgetedCodes []string
 	for _, v := range p.views {
+		if budgeting.Unusable(v.Budget) != nil {
+			continue
+		}
 		if v.Budget.TrackingOnly {
 			v.Budget.Limit, v.Budget.LimitHistory = money.Zero(v.Budget.Limit.Currency), nil // It has no plan.
 		}
@@ -69,7 +72,9 @@ func (p picture) spending(page *Page) error {
 
 	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	unrated := p.unratedTxns
-	seen, counted := budgeting.CoverageOf(p.inView(), p.figures.Categories), budgeting.CoverageOf(p.inPlan, p.figures.Categories)
+	usableView, _ := split(p.inView(), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	usablePlan, _ := split(p.inPlan, func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	seen, counted := budgeting.CoverageOf(usableView, p.figures.Categories), budgeting.CoverageOf(usablePlan, p.figures.Categories)
 	for _, t := range unrated {
 		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
 			continue
@@ -101,11 +106,11 @@ func (p picture) spending(page *Page) error {
 		return err
 	}
 	page.Spent = kernel.Total{Amount: spent.Amount, Missing: p.missing(spentCodes)}
-	rest, err := budgeting.ComputeUnbudgetedOf(p.member, p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
+	rest, err := budgeting.ComputeUnbudgetedOf(p.member, usablePlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
 	if err != nil {
 		return err
 	}
-	if rest, err = budgeting.WithoutCoveredDebtCharges(rest, p.member, p.inPlan, p.figures.Categories, p.figures.Recurring, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
+	if rest, err = budgeting.WithoutCoveredDebtCharges(rest, p.member, usablePlan, p.figures.Categories, p.figures.Recurring, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
 		return err
 	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}

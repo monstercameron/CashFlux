@@ -2063,6 +2063,7 @@
 		"web.budgets.row.setAside": "{amount} reservados para facturas futuras",
 		"web.budgets.row.planned": "{amount} previstos",
 		"web.budgets.row.rate": "Necesita un tipo de cambio para {currencies}",
+		"web.budgets.row.unusable": "Esta versión no puede leer este presupuesto.",
 		"web.budgets.row.reached": "Alcanzado",
 		"web.budgets.row.short": "Faltan {amount}",
 		"web.budgets.row.toGo": "Faltan {amount}",
@@ -9323,7 +9324,9 @@
 		"web.wrong.saved.templates": "No se pueden leer tus plantillas guardadas, así que no se muestra ninguna.",
 		"web.wrong.saved.views": "No se pueden leer tus vistas guardadas, así que no se muestra ninguna.",
 		"web.wrong.waiting": "Una cantidad que apartaste para «{name}» está en otra moneda que su cuenta, así que no se cuenta.",
-		"web.wrong.waiting.noName": "Una cantidad que apartaste está en otra moneda que su cuenta, así que no se cuenta."
+		"web.wrong.waiting.noName": "Una cantidad que apartaste está en otra moneda que su cuenta, así que no se cuenta.",
+		"web.wrong.budget": "Esta versión no puede leer el presupuesto «{name}», así que los totales lo dejan fuera.",
+		"web.wrong.budget.noName": "Esta versión no puede leer un presupuesto sin nombre, así que los totales lo dejan fuera."
 	},
 	"plurals": {
 		"web.rate.effect.less": {

@@ -184,6 +184,8 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 			next.Href = recordHref("/goals", thing.ID)
 		case unusable.Waiting:
 			next.Href = "/allocate"
+		case unusable.Budget:
+			next.Href = recordHref("/budgets", thing.ID)
 		}
 		out = append(out, next)
 	}

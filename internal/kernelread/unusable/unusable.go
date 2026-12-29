@@ -47,6 +47,8 @@ const (
 	// Waiting is a transfer that waits to be made, with an amount in another currency than its account. Its Name is
 	// that of the account that would get it. It does not count, see waiting.InItsCurrency.
 	Waiting Kind = "waiting"
+	// Budget is a saved budget with a period, history date or limit this version cannot read.
+	Budget Kind = "budget"
 )
 
 // Word names a saved value. The copy of the app has a text for each.
@@ -190,7 +192,19 @@ func records(r kernel.Reader, now time.Time) ([]Thing, error) {
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	liveBudgets, err := kernelread.LiveBudgets(r)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range liveBudgets {
+		if budgeting.Unusable(b) != nil {
+			out = append(out, Thing{Kind: Budget, ID: b.ID, Name: strings.TrimSpace(b.Name)})
+		}
+	}
+	return out, nil
 }
 
 func saved(r kernel.Reader) ([]Thing, error) {

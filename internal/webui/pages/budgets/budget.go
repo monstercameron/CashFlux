@@ -141,6 +141,9 @@ func (p *plan) budget(ctx context.Context) h.Node {
 func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 	line := why.Line
 	if line.Standing == budgets.Unknown {
+		if line.Unusable {
+			return []design.Sentence{design.Say("web.budgets.row.unusable")}
+		}
 		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", design.Listed(ctx, line.Missing)))}
 	}
 	text, tone := reading(ctx, line)

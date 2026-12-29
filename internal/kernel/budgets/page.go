@@ -154,6 +154,9 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	for i, b := range shown {
 		ownPeriod, _ := p.figures.Period.For(b, p.to)
 		periods[i] = ownPeriod
+		if budgeting.Unusable(b) != nil {
+			continue
+		}
 		start, end := budgeting.RangeOn(b, ownPeriod.Anchor, p.weekStart, p.payday)
 		spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
 		prevStart, prevEnd := budgeting.RangeBefore(b, ownPeriod.Anchor, p.weekStart, p.payday)
@@ -194,6 +197,9 @@ func (s service) whose(r kernel.Reader, id string) (string, error) {
 // measured evaluates a budget for a page or a drawer. The period before counts only when the records have all
 // of it.
 func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.ViewBudget {
+	if budgeting.Unusable(b) != nil {
+		return budgeting.ViewBudget{Budget: b, Start: p.from, End: p.to, Valid: false}
+	}
 	v := budgeting.EvaluateViewBudget(b, in)
 	start, _ := budgeting.RangeBefore(b, in.Period.Anchor, p.weekStart, p.payday)
 	v.HasPrior = v.HasPrior && p.recorded(start)
@@ -347,6 +353,10 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
 	}
 	if !v.Valid {
+		if budgeting.Unusable(b) != nil {
+			line.Unusable = true
+			return line
+		}
 		line.Missing = p.figures.Unrated(v)
 		return line
 	}
