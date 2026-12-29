@@ -114,6 +114,7 @@ func (f *filter) list(out *Page, hits []hit) error {
 				return err
 			}
 			out.Balances = held != nil
+			out.DebtBalances = out.Balances && account.IsLiability()
 		}
 	}
 	paged := f.view.Table || f.view.By == ByDay || f.view.By == ByAmount

@@ -162,6 +162,8 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.correction":     "Balance correction",
 	"web.transactions.for":            "For {name}",
 	"web.transactions.after":          "{balance} after it",
+	"web.transactions.after.owed":     "You owe {balance} after it",
+	"web.transactions.after.favor":    "{balance} in your favor after it",
 	"web.transactions.note.later":     "Not counted yet",
 	"web.transactions.note.category":  "Needs a category",
 	"web.transactions.head.day":       "Day",

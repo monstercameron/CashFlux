@@ -716,7 +716,9 @@ Count, Skipped, Leftint
 // Elsewhere is how many match a search on other days than those of the view; 0 without a search.
 Elsewhereint
 // Balances says that each row has the balance after it: one account, no other filter, by day.
+// DebtBalances says that those balances belong to a liability account (owed when zero or below).
 Balancesbool
+DebtBalancesbool
 ChoicesChoices
 Views[]SavedView
 // ActiveViewID is the saved view with exactly these filters, order and time, or empty.

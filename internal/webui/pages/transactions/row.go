@@ -172,7 +172,14 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links
 	if s.Balances {
 		fact := design.Fact{}
 		if row.Balance != nil {
-			fact.Text = i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
+			switch {
+			case s.DebtBalances && row.Balance.IsPositive():
+				fact.Text = i18n.T(ctx, "web.transactions.after.favor", i18n.Str("balance", design.FullAmount(*row.Balance)))
+			case s.DebtBalances:
+				fact.Text = i18n.T(ctx, "web.transactions.after.owed", i18n.Str("balance", design.FullAmount(row.Balance.Abs())))
+			default:
+				fact.Text = i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.FullAmount(*row.Balance)))
+			}
 		}
 		out = append(out, fact)
 	}

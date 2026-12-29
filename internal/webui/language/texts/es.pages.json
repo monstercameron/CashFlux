@@ -8784,6 +8784,8 @@
 		"web.transactions.account.title": "Añadir antes una cuenta",
 		"web.transactions.add": "Añadir movimiento",
 		"web.transactions.after": "{balance} después",
+		"web.transactions.after.owed": "Debes {balance} después",
+		"web.transactions.after.favor": "{balance} a tu favor después",
 		"web.transactions.ahead.do": "Ver las facturas que faltan",
 		"web.transactions.ahead.title": "Todavía no hay nada anotado en {month}",
 		"web.transactions.alert.limit": "«{view}» va por {spent}, por encima de los {limit} que le pusiste.",

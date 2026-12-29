@@ -123,7 +123,7 @@ func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row, 
 		out[memberFact].Text = listOf(ctx, row.Members)
 	}
 	if row.Balance != nil {
-		out[balanceFact].Text = design.AmountText(*row.Balance)
+		out[balanceFact].Text = design.FullAmount(*row.Balance)
 	}
 	return out
 }

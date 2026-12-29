@@ -38,9 +38,11 @@ type Page struct {
 	// Elsewhere is how many match a search on other days than those of the view; 0 without a search.
 	Elsewhere int
 	// Balances says that each row has the balance after it: one account, no other filter, by day.
-	Balances bool
-	Choices  Choices
-	Views    []SavedView
+	// DebtBalances says that those balances belong to a liability account (owed when zero or below).
+	Balances     bool
+	DebtBalances bool
+	Choices      Choices
+	Views        []SavedView
 	// ActiveViewID is the saved view with exactly these filters, order and time, or empty.
 	ActiveViewID string
 }

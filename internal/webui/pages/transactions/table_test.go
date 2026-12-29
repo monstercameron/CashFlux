@@ -17,6 +17,9 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -155,4 +158,29 @@ func TestTableKeepsWhatIsChosenWhenItIsSorted(t *testing.T) {
 	if !strings.Contains(s.Text(), "1 selected") {
 		t.Error("sorting took the choice away")
 	}
+}
+
+func TestBalanceAfterItShowsCentsAndDebtNarrowSentence(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(300_00)},
+		domain.Account{ID: "card", Name: "Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(0)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "chk", CategoryID: "food", Date: march(10), Payee: "Cafe", Desc: "Cafe", Amount: usd(-60_00), Reviewed: true},
+		domain.Transaction{ID: "d1", AccountID: "card", CategoryID: "food", Date: march(10), Payee: "Shop", Desc: "Shop", Amount: usd(-100_00), Reviewed: true},
+		domain.Transaction{ID: "d2", AccountID: "card", CategoryID: "food", Date: march(11), Payee: "Refund", Desc: "Refund", Amount: usd(300_00), MoneyBack: true, Reviewed: true})
+
+	// Wide checking table shows .00 cents.
+	s := wideReal(t, app, "/transactions?account=chk")
+	s.WaitFor("checking balance column", has(s, "Balance after it", "$240.00"))
+
+	// Wide credit card table keeps minus sign and .00 cents.
+	s = wideReal(t, app, "/transactions?account=card")
+	s.WaitFor("card balance column", has(s, "Balance after it", "−$100.00", "$200.00"))
+
+	// Narrow credit card list says debt and overpayment in words.
+	s = real(t, app, "/transactions?account=card")
+	s.WaitFor("card narrow balance sentences", has(s, "You owe $100.00 after it", "$200.00 in your favor after it"))
 }
