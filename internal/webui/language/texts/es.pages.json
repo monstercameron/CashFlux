@@ -1894,6 +1894,7 @@
 		"web.budgets.none.title": "Ningún presupuesto cuenta esto",
 		"web.budgets.none.title.member": "Lo que {member} gastó y no cuenta ningún presupuesto",
 		"web.budgets.open.about": "Detalles",
+		"web.budgets.open.all.zero": "Todos los movimientos",
 		"web.budgets.open.ask": "Preguntar al asistente",
 		"web.budgets.open.average": "Normalmente {amount}",
 		"web.budgets.open.base": "Importe fijado",
@@ -2038,6 +2039,7 @@
 		"web.budgets.title": "Presupuestos",
 		"web.budgets.whole.name": "Todos los presupuestos",
 		"web.budgets.why.one-shop": "La mayor parte fue a {shop}: {amount}.",
+		"web.budgets.why.paid-by-transfer.zero": "Las facturas pagadas por transferencia lo superaron: {amount}.",
 		"web.budgets.why.pricier": "Los pagos fueron de {amount} de media, antes {before}.",
 		"web.budgets.why.set-aside": "Incluye {amount} reservados para facturas futuras.",
 		"web.budgets.why.too-fast": "A este ritmo se pasará en unos {amount} hasta {day}.",
@@ -9917,8 +9919,7 @@
 		},
 		"web.budgets.open.all": {
 			"one": "El movimiento",
-			"other": "Los {count} movimientos",
-			"zero": "Todos los movimientos"
+			"other": "Los {count} movimientos"
 		},
 		"web.budgets.open.days": {
 			"one": "{reading}, queda {count} día.",
@@ -9941,7 +9942,6 @@
 			"other": "Es la suma de {count} pagos, sin una sola causa."
 		},
 		"web.budgets.why.paid-by-transfer": {
-			"zero": "Las facturas pagadas por transferencia sumaron {amount}.",
 			"one": "Una factura pagada por transferencia lo superó: {bills} ({amount}).",
 			"other": "Las facturas pagadas por transferencia lo superaron: {bills} ({amount})."
 		},

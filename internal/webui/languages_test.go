@@ -101,11 +101,19 @@ func TestLanguagesSayEverything(t *testing.T) {
 		}
 		for key, forms := range english.Plurals {
 			said := texts.Plurals[key]
-			if said["other"] == "" || said["one"] == "" || (forms.Zero != "") != (said["zero"] != "") {
+			if said["other"] == "" || said["one"] == "" {
 				t.Errorf("%s has not all forms of %s: %v", tag, key, said)
+			}
+			// Neither language has a form of its own for 0, so what stands there is never said: 0 reads as 2 does.
+			// Words for none are a message of their own, "….zero", and the page chooses it.
+			if forms.Zero != "" || said["zero"] != "" {
+				t.Errorf("%s: the words of %s for 0 are never said: %q, %q", tag, key, forms.Zero, said["zero"])
 			}
 			if slots(said["other"]) != slots(forms.Other) {
 				t.Errorf("%s puts other values into %s: %q instead of %q", tag, key, said["other"], forms.Other)
+			}
+			if slots(uncounted(said["one"])) != slots(uncounted(forms.One)) {
+				t.Errorf("%s puts other values into %s for 1: %q instead of %q", tag, key, said["one"], forms.One)
 			}
 		}
 		for key := range texts.Plurals {
@@ -115,6 +123,9 @@ func TestLanguagesSayEverything(t *testing.T) {
 		}
 	}
 }
+
+// uncounted is a text without its {count}. A text for 1 can say "one" or "the" instead, in either language.
+func uncounted(text string) string { return strings.ReplaceAll(text, "{count}", "") }
 
 // TestSeveralCurrenciesAreNoSingular: a text with one form is said of one currency and of several, so it
 // may not go on with "which has": "without CHF, JPY, which has no exchange rate" was on Home, in Loans, in

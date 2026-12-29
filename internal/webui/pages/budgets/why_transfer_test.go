@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -159,6 +160,24 @@ func TestWhyCauseSetAsideEnglishAndSpanish(t *testing.T) {
 		ctx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), locale)
 		if got := i18n.T(ctx, said[0].Key, i18n.Str("amount", "$100")); got != want {
 			t.Errorf("%s: %q, want %q", locale, got, want)
+		}
+	}
+}
+
+// Bills of earlier versions can be without a name, and a period without a payment has no number to say.
+func TestNoneIsNoNumber(t *testing.T) {
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithLocale(i18n.WithBundle(context.Background(), bundle), "en")
+	p := &plan{}
+	why := budgets.Why{Line: budgets.Line{PaidByTransfer: money.New(140000, "USD")}, Reason: budgets.BillsPaidByTransfer, TransferBills: []budgets.Bill{{RecurringID: "r1"}}}
+	if said := p.cause(ctx, why); len(said) != 1 || said[0].String(ctx) != "Bills paid by transfer pushed it over: $1,400." {
+		t.Errorf("without names it says %+v", said)
+	}
+	for payments, want := range map[int]string{0: "All transactions", 1: "The transaction", 3: "All 3 transactions"} {
+		label := p.shopsAction(ctx, buttons{}, rx.Const(budgets.Why{Payments: payments})).Label
+		if got := label.Resolve(ctx); got != want {
+			t.Errorf("%d payments: %q, want %q", payments, got, want)
 		}
 	}
 }

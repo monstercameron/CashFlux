@@ -174,6 +174,9 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 				names = append(names, bill.Name)
 			}
 		}
+		if len(names) == 0 {
+			return []design.Sentence{design.Say(key+".zero", design.Word("amount", design.AmountText(why.Line.PaidByTransfer)))}
+		}
 		return []design.Sentence{design.SayCount(key, len(names),
 			design.Word("bills", design.Listed(ctx, names)),
 			design.Word("amount", design.AmountText(why.Line.PaidByTransfer)))}
@@ -275,6 +278,9 @@ func (p *plan) shopsAction(ctx context.Context, can buttons, now rx.Getter[budge
 		Href:    pageOf("/transactions", "budget", can.id, "from", can.from.Format(time.DateOnly), "to", can.to.Format(time.DateOnly)),
 		Label: kit.Fn(func(t *rx.Track) string {
 			count := now(t).Payments
+			if count == 0 {
+				return i18n.T(ctx, "web.budgets.open.all.zero")
+			}
 			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), design.Count("count", count))
 		}),
 	}
