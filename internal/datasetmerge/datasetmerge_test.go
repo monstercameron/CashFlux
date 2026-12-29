@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
@@ -405,5 +406,24 @@ func TestBudgetsKeepWhatStaysInThem(t *testing.T) {
 		if len(again.Budgets) != 1 || changeFor(report, "budgets").Added != 0 || !reflect.DeepEqual(again.Budgets[0], b) {
 			t.Errorf("joined again there are %+v, %+v", again.Budgets, report)
 		}
+	}
+}
+
+func TestMergeCarriesAndRemapsCardDeclinedKey(t *testing.T) {
+	household := func(label string) []byte {
+		ds := store.EmptyDataset()
+		ds.Settings.BaseCurrency = "USD"
+		ds.Accounts = []domain.Account{{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}}
+		ds.Recurring = []domain.Recurring{{ID: "bill1", Label: label, Amount: usd(-1500), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk"}}
+		ds.KV = map[string]string{bills.CardDeclinedKey: `["bill1"]`}
+		return written(t, ds)
+	}
+	joined, _ := merged(t, household("Mine"), household("Theirs"))
+	var got []string
+	if err := json.Unmarshal([]byte(joined.KV[bills.CardDeclinedKey]), &got); err != nil {
+		t.Fatalf("decode CardDeclinedKey: %v (%q)", err, joined.KV[bills.CardDeclinedKey])
+	}
+	if len(got) != 2 || got[0] != "bill1" || got[1] == "bill1" {
+		t.Errorf("CardDeclinedKey = %v, want [bill1 <remapped>]", got)
 	}
 }

@@ -71,6 +71,7 @@ func carriedValues() []carried {
 		}},
 		{name: bills.PaidKey, change: (*join).inPaid},
 		{name: billmatch.RefusedKey, change: (*join).inRefused},
+		{name: bills.CardDeclinedKey, change: eachID("recurring")},
 		{name: kernel.MergesKey, change: func(j *join, value any) (any, error) {
 			out := tree{}
 			for from, to := range asTree(value) {
