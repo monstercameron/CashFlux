@@ -34,12 +34,12 @@ func (p *page) bankList(ctx context.Context) h.Node {
 }
 
 // bankOf finds a bank in the directory by the key of its row.
-func bankOf(banks accounts.Institutions, key string) (accounts.InstitutionEdit, bool) {
+func bankOf(banks accounts.Institutions, key string) (accounts.InstitutionRow, bool) {
 	i := slices.IndexFunc(banks.Rows, func(row accounts.InstitutionRow) bool { return row.Key == key })
 	if i < 0 {
-		return accounts.InstitutionEdit{}, false
+		return accounts.InstitutionRow{}, false
 	}
-	return banks.Rows[i].InstitutionEdit, true
+	return banks.Rows[i], true
 }
 
 func (p *page) bankForm(ctx context.Context, open record) h.Node {
@@ -60,8 +60,8 @@ func (p *page) bankForm(ctx context.Context, open record) h.Node {
 		o.Initial.ID, o.Saved = kernel.NewID(), kit.Text{}
 		return design.Editor(ctx, o)
 	}
-	o.Stored, o.Save = true, p.saveBank(bank)
-	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), kit.Msg("web.accounts.bank.removed")
+	o.Stored, o.Save = true, p.saveBank(bank.InstitutionEdit)
+	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), removed("bank", bank.Accounts+bank.Archived)
 	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveInstitution(ctx, bank.ID) }
 	return design.Editor(ctx, o)
 }

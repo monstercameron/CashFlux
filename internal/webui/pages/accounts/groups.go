@@ -97,10 +97,19 @@ func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 	}
 	if !adds {
 		o.Stored, o.Save, o.SaveLabel = true, p.saveGroup(form), kit.Text{}
-		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), kit.Msg("web.accounts.group.removed")
+		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), removed("group", len(form.AccountIDs))
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveGroup(ctx, form.ID) }
 	}
 	return design.Editor(ctx, o)
+}
+
+// removed says that a group or a bank is gone, and that its accounts are not, when it had any.
+func removed(word string, accounts int) kit.Text {
+	key := "web.accounts." + word + ".removed"
+	if accounts == 0 {
+		key += ".empty"
+	}
+	return kit.Msg(key)
 }
 
 func (p *page) saveGroup(form accounts.GroupForm) func(context.Context, accounts.GroupDraft) (kernel.Receipt, error) {

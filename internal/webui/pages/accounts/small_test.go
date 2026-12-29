@@ -85,6 +85,28 @@ func TestABankTypedOnAnAccountIsInTheList(t *testing.T) {
 	}
 }
 
+// "Its accounts are still here" and "Its accounts keep the name" were said of groups and banks that had none.
+func TestWhatWasDeletedSpeaksOfItsAccountsWhenItHadAny(t *testing.T) {
+	banked := checking()
+	banked.InstitutionID = "north"
+	for _, c := range []struct{ address, press, says, more string }{
+		{"?open=groups&group=full", "Delete group", "Group deleted", ". Its accounts are still here."},
+		{"?open=groups&group=empty", "Delete group", "Group deleted", ""},
+		{"?open=banks&bank=north", "Delete bank", "Bank deleted", ". Its accounts keep the name."},
+		{"?open=banks&bank=south", "Delete bank", "Bank deleted", ""},
+	} {
+		app, api := household(t, banked, savings())
+		kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "north", Name: "Northern Bank"}, domain.Institution{ID: "south", Name: "Southern Bank"})
+		kerneltest.Seed(t, app.Fixture, kernel.AccountGroups, domain.AccountGroup{ID: "full", Name: "Family", AccountIDs: []string{"savings"}}, domain.AccountGroup{ID: "empty", Name: "Later"})
+		s := open(t, app, api, "/accounts"+c.address)
+		inDrawer(s, c.press)
+		s.WaitFor(c.says, has(s, c.says+c.more))
+		if c.more == "" && has(s, "Its accounts")() {
+			t.Errorf("%s speaks of accounts that it had not", c.address)
+		}
+	}
+}
+
 func TestSpareMoney(t *testing.T) {
 	app, api := household(t, checking(), savings())
 	s := open(t, app, api, "/accounts?open=spare")
