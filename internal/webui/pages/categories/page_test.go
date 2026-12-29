@@ -37,6 +37,8 @@ type fake struct {
 	merges      []categories.Merge
 	removed     []string
 	refuse      error
+	editErr     func(categories.Draft) error
+	formHook    func(*categories.Form)
 	effects     *categories.Effects     // what TryMerge says, instead of the examples
 	editEffects *categories.EditEffects // what TryEdit says, instead of the examples
 	// taken is a category somebody else adds with the name of the first new one.
@@ -75,7 +77,20 @@ func (f *fake) Add(ctx context.Context, d categories.Draft) (kernel.Receipt, err
 	return f.save(ctx, d, f.API.Add)
 }
 
+func (f *fake) Form(ctx context.Context, id, partOfID string) (categories.Form, error) {
+	out, err := f.API.Form(ctx, id, partOfID)
+	if f.formHook != nil {
+		f.formHook(&out)
+	}
+	return out, err
+}
+
 func (f *fake) Edit(ctx context.Context, d categories.Draft) (kernel.Receipt, error) {
+	if f.editErr != nil {
+		if err := f.editErr(d); err != nil {
+			return kernel.Receipt{}, err
+		}
+	}
 	return f.save(ctx, d, f.API.Edit)
 }
 
@@ -443,6 +458,35 @@ func TestRefusedStaysOpen(t *testing.T) {
 	if len(s.QueryAll("form")) == 0 {
 		t.Error("the form closed")
 	}
+}
+
+func TestEditConflictOffersUseMineAndUseTheirs(t *testing.T) {
+	f := examples()
+	var changed bool
+	f.editErr = func(d categories.Draft) error {
+		if d.Stamp == "old" {
+			return kernel.ErrConflict
+		}
+		return nil
+	}
+	f.formHook = func(form *categories.Form) {
+		if changed {
+			form.Draft.Name = "Food Market"
+			form.Draft.Stamp = "new"
+			return
+		}
+		form.Draft.Stamp = "old"
+	}
+	s := open(t, f, "/categories?edit=groceries")
+	s.WaitFor("the form", has(s, "Edit Groceries"))
+	s.Fill("Name", "Supermarket")
+	// Simulate another window updating the record before we save.
+	changed = true
+	if _, err := f.API.Edit(t.Context(), categories.Draft{ID: "groceries", Name: "Food Market", Kind: categories.Spending, PartOfID: "food"}); err != nil {
+		t.Fatal(err)
+	}
+	press(s, "Save changes")
+	s.WaitFor("conflict buttons and updated list", has(s, "Use mine", "Use theirs", "Food Market", "Eating out, Food Market"))
 }
 
 func TestKindClearsPartOf(t *testing.T) {

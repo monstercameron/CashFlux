@@ -31,8 +31,14 @@ func (p *page) adding(ctx context.Context, form categories.Form) h.Node {
 
 // editing is the form for a category that exists. It leads back to the category or list it was opened from.
 func (p *page) editing(ctx context.Context, form categories.Form) h.Node {
+	id := form.Draft.ID
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: form.Draft, Fields: p.fields(form), Says: p.saysEdit, Save: p.area.Edit, Stored: true,
+		Initial: form.Draft, Fields: p.fields(form), Says: p.saysEdit, Save: p.area.Edit,
+		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
+			p.data.Reload()
+			newest, err := p.area.Form(ctx, id, "")
+			return newest.Draft, p.area.Edit, err
+		},
 		SaveLabel: kit.Msg("web.categories.form.save"), Saved: kit.Msg("web.categories.did.save"),
 		Close: p.back,
 	})
