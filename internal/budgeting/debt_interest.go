@@ -91,16 +91,19 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 	for _, account := range known.Accounts {
 		byID[account.ID] = account
 	}
-	interest := &debtInterest{left: map[string]openInterest{}, of: func(debtID string) (openInterest, error) {
+	interest := &debtInterest{left: map[string]openInterest{}, atEnd: map[string]openInterest{}, of: func(debtID string) (all, atEnd openInterest, several bool, err error) {
 		charged, err := one.interestToCover(byID[debtID], recurrings, posted, known, start, end, code, rates)
 		if err != nil {
-			return openInterest{}, err
+			return all, atEnd, false, err
 		}
 		waiting, err := one.waiting(byID[debtID], recurrings, known, byID, start, code, rates)
-		if err != nil {
-			return openInterest{}, err
+		if err == nil {
+			all, err = waiting.and(charged)
 		}
-		return waiting.and(charged)
+		if err == nil && charged != (openInterest{}) {
+			atEnd, several, err = one.openAtEnd(byID[debtID], waiting, start, end, recurrings, known, byID, code, rates)
+		}
+		return all, atEnd, several, err
 	}}
 	var out []countedBill
 	for _, r := range recurrings {
@@ -123,6 +126,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		}
 		out = append(out, bill)
 	}
+	interest.open = true
 	return out, interest, nil
 }
 
@@ -132,7 +136,12 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 // is still open. See withInterest in CashFlux.BillParts.
 type debtInterest struct {
 	left map[string]openInterest
-	of   func(debtID string) (openInterest, error)
+	// atEnd is the part that no payment gives back, in days that are several periods of the budget: see billCounter.openAtEnd. It is
+	// for what is open, once that is asked about.
+	atEnd map[string]openInterest
+	open  bool
+	// of returns all of the interest and atEnd, and whether there are several periods.
+	of func(debtID string) (all, atEnd openInterest, several bool, err error)
 }
 
 // openInterest is interest on a debt that no payment has given back yet: what the bills have to cover, and what the debt asks
@@ -165,10 +174,17 @@ func (d *debtInterest) from(debtID string, amount, beyond int64) (int64, error) 
 	}
 	left, seen := d.left[debtID]
 	if !seen {
-		var err error
-		if left, err = d.of(debtID); err != nil {
+		all, atEnd, several, err := d.of(debtID)
+		if err != nil {
 			return 0, err
 		}
+		if left = all; several {
+			left, d.atEnd[debtID] = openInterest{max(all.bills-atEnd.bills, 0), max(all.itself-atEnd.itself, 0)}, atEnd
+		}
+	}
+	if atEnd, several := d.atEnd[debtID]; several && d.open {
+		left = atEnd
+		delete(d.atEnd, debtID)
 	}
 	taken := left.cover(amount, beyond)
 	d.left[debtID] = left

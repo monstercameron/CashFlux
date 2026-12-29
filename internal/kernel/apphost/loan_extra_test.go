@@ -65,3 +65,27 @@ func TestWhatALoanChargesCountsOnceBesideAnExtraBill(t *testing.T) {
 		}
 	}
 }
+
+// A view of several months counts what its months count. $120.00 are charged in each of them and $500.00 paid until March, so the $120.00 of
+// April still wait for their payment: together $1,620.00, and with April's extra bill $100.00 to pay. The payments of the months
+// before do not give back what is charged after them.
+func TestAViewOfSeveralMonthsCountsWhatItsMonthsCount(t *testing.T) {
+	c := extraOnLoan(t, nil)
+	for m := time.January; m <= time.April; m++ {
+		c.charges(m, "debt", "Interest", 120_00)
+		if m < time.April {
+			c.pays(m, 5, 400_00)
+			c.pays(m, 20, 100_00)
+		}
+	}
+	c.on(onDay(2026, 4, 22))
+	want := []goneDue{{500_00, 0}, {500_00, 0}, {500_00, 0}, {120_00, 100_00}}
+	if got := c.periods("b", onDay(2026, 1, 1)); !slices.Equal(got, want) {
+		t.Errorf("the months count %v, want %v", got, want)
+	}
+	for _, until := range []time.Time{onDay(2026, 4, 30), onDay(2026, 12, 31)} {
+		if _, whole := c.page(onDay(2026, 1, 1), until); whole.gone != 1_620_00 {
+			t.Errorf("until %s all budgets together count %v, want 162000 gone", until.Format(time.DateOnly), whole)
+		}
+	}
+}
