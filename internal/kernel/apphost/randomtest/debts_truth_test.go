@@ -488,26 +488,54 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 	if owed <= 0 {
 		return nil
 	}
-	got := t.given(from)
-	var all []truthLine
+	var dates []truthDue
 	for month := from; !month.After(until.AddDate(0, 1, 0)); month = month.AddDate(0, 1, 0) {
-		for _, d := range t.month(month) {
-			if _, dealt := t.marks[dueName(d.bill, d.named)]; dealt || d.asks <= got[dueName(d.bill, d.named)] && !t.itself(d) {
+		dates = append(dates, t.month(month)...)
+	}
+	slices.SortStableFunc(dates, func(a, b truthDue) int {
+		return cmp.Or(a.day.Compare(b.day), cmp.Compare(t.bills[a.bill].id, t.bills[b.bill].id))
+	})
+	// What the app books before a due date is booked when its day comes. By hand, a loan of 1,080.00 a month: the app is
+	// going to book March 27, somebody sent 1,080.00 on March 17, and took the booking of April 27 back. Today the money of
+	// March 17 is on top of March. Once March 27 is booked, March has its own payment and that money is for April, so nobody
+	// is asked for April. TestMoneyOnTopIsForTheNextDueDateOnceTheAppBooked has it with the app.
+	then := *t
+	then.paid, then.marks = slices.Clone(t.paid), maps.Clone(t.marks)
+	if then.marks == nil {
+		then.marks = map[string]truthMark{}
+	}
+	open := t.given(from)
+	got := open
+	var all []truthLine
+	covered := map[int]int{} // late due dates of a bill that are open today, and that money pays once the app booked
+	for _, d := range dates {
+		name := dueName(d.bill, d.named)
+		if _, dealt := t.marks[name]; dealt || d.asks <= got[name] && !t.itself(d) {
+			if !dealt && d.asks > open[name] && d.day.Before(today) {
+				covered[d.bill]++
+			}
+			continue
+		}
+		left := d.asks - got[name]
+		if t.itself(d) {
+			left = d.asks
+			then.paid = append(then.paid, truthPaid{id: "~booked", day: d.day, arrives: t.worth(left), counts: left, bill: d.bill, due: d.named})
+			then.marks[name] = truthMark{d.day}
+			got = then.given(from)
+		}
+		if t.bills[d.bill].own { // it is only asked for until the next one is due
+			after := monthStart(d.named).AddDate(0, 1, 0)
+			if next := dueIn(after.Year(), after.Month(), t.day); !next.After(today) {
 				continue
 			}
-			left := d.asks - got[dueName(d.bill, d.named)]
-			if t.itself(d) {
-				left = d.asks
-			}
-			if t.bills[d.bill].own { // it is only asked for until the next one is due
-				if next := dueIn(month.AddDate(0, 1, 0).Year(), month.AddDate(0, 1, 0).Month(), t.day); !next.After(today) {
-					continue
-				}
-			}
-			all = append(all, truthLine{truthDue: d, id: t.bills[d.bill].id, left: left})
+		}
+		all = append(all, truthLine{truthDue: d, id: t.bills[d.bill].id, left: left})
+	}
+	for bill, n := range covered { // the first late line of a bill says how many more are open today
+		if i := slices.IndexFunc(all, func(l truthLine) bool { return l.bill == bill && l.day.Before(today) }); i >= 0 {
+			all[i].later = n
 		}
 	}
-	slices.SortStableFunc(all, func(a, b truthLine) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.id, b.id)) })
 	// One after another is paid, on its day or today, until nothing is owed.
 	paid := slices.Clone(t.paid)
 	var out []truthLine

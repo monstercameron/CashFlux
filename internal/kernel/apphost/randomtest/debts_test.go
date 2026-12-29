@@ -922,7 +922,22 @@ func (h *debtLife) checkCredit(lines []truthLine, owed int64) {
 		return
 	}
 	// The due dates of the month of the one that Credit names, which somebody may have put on a day in another one.
-	open, on := int64(0), slices.IndexFunc(lines, func(l truthLine) bool { return l.day.Equal(card.Due) && !(l.id == "recurring:x" && h.kind == "extra") })
+	// By hand, half on the 9th and half on the 26th: November 9 was skipped and November 26 put on December 9, so two are due
+	// on December 9. Credit names the older payment, which is the one half of November, and not the two of December. In thirds
+	// on the 7th, 9th and 28th, with December 9 put on January 7 and December 28 late on that day: December is late and has its
+	// place there, and Credit names the three thirds of January.
+	open, on := int64(0), -1
+	for i, l := range lines {
+		late := slices.ContainsFunc(lines, func(other truthLine) bool {
+			return monthStart(other.named).Equal(monthStart(l.named)) && other.day.Before(h.today())
+		})
+		if !l.day.Equal(card.Due) || l.id == "recurring:x" && h.kind == "extra" || late && monthStart(l.named).Before(monthStart(h.today())) {
+			continue
+		}
+		if on < 0 || l.named.Before(lines[on].named) {
+			on = i
+		}
+	}
 	if on < 0 != card.DuePaid {
 		h.fail("Credit says paid %v for %s, and Bills has %+v", card.DuePaid, card.Due.Format(time.DateOnly), lines)
 	}
