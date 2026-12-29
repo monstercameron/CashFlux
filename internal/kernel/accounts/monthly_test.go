@@ -14,7 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/roundups"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -92,6 +94,29 @@ func TestMonthlyRoundUpTakesTheWholeLastMonth(t *testing.T) {
 	}
 	if again, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || again.Changed() {
 		t.Errorf("twice: %+v, %v", again, err)
+	}
+}
+
+// Goals can round up too. While both are on, nothing is moved twice: the month waits, and is not taken for done.
+func TestTheMonthWaitsWhileGoalsRoundUp(t *testing.T) {
+	f, api := automatic(t, monthly+"}")
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(1_000_00)})
+	rule := func(on bool) {
+		t.Helper()
+		if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.rule", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return rounding.Save(tx, roundups.Rule{Enabled: on, TargetGoalID: "trip"}.Starting(day(1)))
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule(true)
+	before := preferences(t, f)
+	if got, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || got.Changed() || preferences(t, f) != before {
+		t.Errorf("with both on: %+v, %v", got, err)
+	}
+	rule(false)
+	if _, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || !strings.Contains(preferences(t, f), `"roundUpLastPeriod":"2026-03"`) {
+		t.Errorf("on its own again: %s, %v", preferences(t, f), err)
 	}
 }
 
