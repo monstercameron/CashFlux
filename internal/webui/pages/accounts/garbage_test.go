@@ -22,6 +22,7 @@ func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save account", "Enter a number."},
 		{"?open=transfer&account=checking&to=savings", "Day", "20266-03-04", "Move money", noDay},
 		{"?match=checking", "Last day", "20266-03-04", "Next", noDay},
+		{"?confirm=savings", "On", "0001-01-01", "Still right", noDay},
 		{"?attach=checking", "Runs out on", "2026-02-31", "Attach document", noDay},
 	} {
 		t.Run(c.field+" "+c.typed, func(t *testing.T) {

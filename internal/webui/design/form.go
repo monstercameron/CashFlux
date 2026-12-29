@@ -3,6 +3,7 @@
 package design
 
 import (
+	"errors"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -44,8 +45,15 @@ func parseDay(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, nil
 	}
-	return time.Parse(dayLayout, s)
+	day, err := time.Parse(dayLayout, s)
+	if err == nil && day.IsZero() {
+		return day, errFirstDay
+	}
+	return day, err
 }
+
+// errFirstDay is for the first of January of the year 1, which stands for no day at all.
+var errFirstDay = errors.New("design: a day in the year 1")
 
 func writeDay(day time.Time) string {
 	if day.IsZero() {
