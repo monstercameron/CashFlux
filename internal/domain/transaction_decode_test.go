@@ -197,3 +197,52 @@ func TestTransactionDecoderInterningAndDates(t *testing.T) {
 		t.Fatalf("appending to a.MemberIDs affected b.MemberIDs: %v", b.MemberIDs)
 	}
 }
+
+// FuzzDecodeTransactionParity checks that the fast streaming TransactionDecoder produces the exact
+// same struct (field for field) and error status as encoding/json on arbitrary, damaged, empty,
+// enormous and older records.
+func FuzzDecodeTransactionParity(f *testing.F) {
+	seeds := []string{
+		`{}`,
+		`{"id":"t1","accountId":"a1","date":"2026-03-01T00:00:00Z","amount":{"Amount":-100,"Currency":"USD"}}`,
+		`{"id":"t1","date":"0000-02-29T00:00:00Z"}`,
+		`{"id":"t1","date":"0001-01-01T00:00:00.000000000Z"}`,
+		`{"id":"t1","date":"2026-03-01T00:00:00.1234567890Z"}`,
+		`{"id":"t1","memberId":"old","memberIds":[]}`,
+		`{"id":"t1","memberId":"old","memberIds":["","old"]}`,
+		`{"id":"t1","memberId":"","memberIds":null}`,
+		`{"id":"t1","tags":["a",null,"b"]}`,
+		`{"id":"t1","splits":[{"categoryId":"c1","amount":{"Amount":-1,"Currency":"USD"},"memberId":"m1"}]}`,
+		`{"id":"t1","amount":{"Amount":-0,"Currency":"USD"}}`,
+		`{"id":"t1","amount":{"Amount":9223372036854775807,"Currency":"USD"}}`,
+		`{"id":"t1","amount":{"Amount":-9223372036854775808,"Currency":"USD"}}`,
+		`{"id":"t1","desc":"a\u0000b\ud83c\udf63c"}`,
+		`{"id":"t1","desc":"first","desc":null}`,
+		`{"id":"t1","cleared":true,"cleared":null}`,
+		`{"id":"t1","tags":["a"],"tags":null}`,
+		`{"id":"t1","splits":[{"categoryId":"c1"}],"splits":null}`,
+		`{"id":"t1","amount":{"Amount":10,"Currency":"USD"},"amount":{"Amount":20}}`,
+		`{"id":"t1","amount":{"Amount":10,"Currency":"USD"},"amount":null}`,
+	}
+	for _, s := range seeds {
+		f.Add("t1", []byte(s))
+	}
+	f.Fuzz(func(t *testing.T, knownID string, raw []byte) {
+		if len(raw) > 256<<10 {
+			return
+		}
+		want, wantErr := stdDecodeTxn(raw)
+		var dec TransactionDecoder
+		var got Transaction
+		gotErr := dec.DecodeWithID(knownID, raw, &got)
+		if (gotErr != nil) != (wantErr != nil) {
+			t.Fatalf("err mismatch: got=%v want=%v raw=%q", gotErr, wantErr, raw)
+		}
+		if wantErr != nil {
+			return
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("value mismatch:\n got=%#v\nwant=%#v\n raw=%q", got, want, raw)
+		}
+	})
+}

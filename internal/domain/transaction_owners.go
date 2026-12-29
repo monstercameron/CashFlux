@@ -3,7 +3,6 @@
 package domain
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 )
@@ -122,7 +121,7 @@ func (d *TransactionDecoder) DecodeWithID(id string, data []byte, dst *Transacti
 		return nil
 	}
 	var decoded transactionJSON
-	if err := json.Unmarshal(bytes.TrimSpace(data), &decoded); err != nil {
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
 	*dst = Transaction(decoded)
