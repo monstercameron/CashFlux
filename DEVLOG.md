@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fourth look at garbage and rights
+Nine faults, each repaired with a test that fails without it. Four of them were about starting: the stores for files and for signing in waited for the browser without a limit, and a storage that refuses at once stopped the whole app. 64 starts in a real browser with stalled, slow, refused and locked storage all came through. New fuzz tests cover file headers and names with direction signs. Also walked through: 250 statements, the turn of the year in five time zones, summer time, hand-made CSV files, a backup restored over a household in use.
+
+The full tests had failed on GitHub by one test, by chance. The household with spoiled records had two rules for spare money on one account, which made two messages with the same key. In a test that stops the page; in the released app the last one wins, so a person with two such rules read the smaller amount. There is one message with the sum now, and the test says why a page did not open.
+
 ## 2026-12-29: Accounts, pass 3: code and speed
 Every condition of the area (1,082) and of the page (722) was turned round once; 28 and 95 are still noticed by no test, listed with the
 reason. An opened account uses what the first one worked out: 12.6 to 0.15 ms natively. What amounts mean is asked of the kernel, no longer

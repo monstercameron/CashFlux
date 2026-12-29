@@ -196,6 +196,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- An entry in another currency, which a statement leaves out, can no longer be ticked for it.
+- Names with signs that turn the direction of writing leave the amounts beside them alone.
+- An account whose name is only spaces is shown as "Account without a name".
+- Totals beyond what can be counted say so, instead of "Please try again".
+- What the browser fills in by itself is accepted in every form, also when it sends no typing.
+- The app no longer waits without end at "Opening your books" when the browser's storage or another window does not answer, and no longer stops when the browser refuses its storage at once.
+- Files are attached only when their beginning is that of a PDF or a picture. A program that is called .pdf is refused.
+- Two rules for spare money on the same account are one message with the whole amount. The page showed only the last, smaller amount.
 - Accounts: when a statement is finished or taken back on another device, the open drawer asks for the statement again instead of showing an empty sentence.
 - Opening the same form again right after saving, such as "Add account" twice in a row, starts with a fresh form instead of the one just saved.
 - Accounts: changing the currency of a new account before importing transactions keeps the balance you typed for today.
