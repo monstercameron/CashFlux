@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -169,5 +171,30 @@ func TestEditKeepsTagWithComma(t *testing.T) {
 	s.WaitFor("saved", func() bool { return stored(t, app, "tagged").Amount == usd(-6_00) })
 	if got := stored(t, app, "tagged").Tags; !slices.Equal(got, []string{"Paris, 2026"}) {
 		t.Errorf("tags %q, want [\"Paris, 2026\"]", got)
+	}
+}
+
+func TestMovedLinkReplacesNewTransactionHistory(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions")
+	s.WaitFor("add button", func() bool { return len(s.QueryAll("#add")) > 0 })
+	s.User.Click(s.QueryAll("#add")[0])
+	waitDialogForm(s)
+	var moved bool
+	for _, el := range s.QueryAll("[role=dialog] a, [role=dialog] button") {
+		if strings.Contains(el.Text(), "Moved between your own accounts?") {
+			s.User.Click(el)
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		t.Fatal("Moved between your own accounts? control not found")
+	}
+	s.WaitFor("navigation to accounts", func() bool { return s.Router().Location(rx.Untracked()).Path == "/accounts" })
+	s.Router().Back()
+	s.WaitFor("navigation back to transactions", func() bool { return s.Router().Location(rx.Untracked()).Path == "/transactions" })
+	if got := s.Router().Location(rx.Untracked()).RawQuery; strings.Contains(got, "open=new") {
+		t.Errorf("Back returned to /transactions?%s, want /transactions without open=new", got)
 	}
 }

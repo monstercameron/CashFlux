@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -140,7 +141,9 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }
 	} else {
 		if len(open.Accounts) > 1 {
-			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), Href: "/accounts?open=transfer"})
+			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), OnClick: func() {
+				p.rc.Navigate("/accounts?open=transfer", router.WithReplace())
+			}})
 		}
 		switch { // a payment needs a category
 		case len(open.Spending) == 0 && len(open.Income) == 0:
