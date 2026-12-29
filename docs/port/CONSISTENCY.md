@@ -19,7 +19,7 @@ Still differs: in Debt, Loans and Cards have the member filter above the answer;
 transaction", "Add bill", "Add budget". On Accounts, Goals, Investments and Debt it is "Update balances", "Set aside", "Update prices" and "Pay".
 
 **Adding on those four pages.** "Add account" stands beside the main button as the second one (`PageOpts.Second`; on a phone it comes first in the
-menu), for whoever sets up CashFlux adds several one after the other. Still differs: all four have it only in "More".
+menu), for whoever sets up CashFlux adds several one after the other. Still differs: Goals, Investments and Debt have it only in "More".
 
 **One main button in a drawer**, the one that it ends in or that does the next step. A line of a list never has one when there are several lines.
 Guarded: `design.Rows` takes it away (`quietlines.go`).
@@ -35,7 +35,7 @@ Still differs: Transactions says "Add an account", all others "Add account".
 ## Lists
 
 **Search** is "Search <things>": "Search transactions", "Search to-dos". It stands above the list, with "Filters" beside it.
-Still differs: Accounts "Find an account", Activity "Search by name".
+Guarded for "Find an account". Still differs: Activity "Search by name".
 
 **Nothing found** is "No <thing> matches" with the button "Clear filters". Still differs: Rules and Categories say "Nothing matches".
 
@@ -44,10 +44,10 @@ Still differs: Accounts "Find an account", Activity "Search by name".
 **A shortened list** ends in "Show 3 more", and then "Show fewer". The number says what the press brings. Guarded.
 
 **Groups** have their name, their count or their sum. "Other" comes last, after everything that has a name, because it is what is left over.
-Still differs: Accounts has "Other" before Cards and Loans.
+The order of the kinds of accounts is in `accountkind.All`.
 
 **A way to group** is offered when it gives at least two groups. "Bank" without a named bank gives one, so it is left out.
-Still differs: Accounts.
+For Accounts the kernel says which ways there are (`accounts.Page.Ways`).
 
 **A list to tick** is left out when nothing is in it, and one sentence says so. A screen reader finds no empty list.
 
@@ -59,18 +59,18 @@ Still differs: Transactions and Budgets have arrows, Net worth a choice, Reports
 ## Records and forms
 
 **A record** opens in a drawer at the right, on a phone from below, with an address of its own (`?open=`). It starts with a sentence in the answer face,
-then warnings, buttons, facts, and what belongs to it. Still differs: Accounts starts with small grey text.
+then warnings, buttons, facts, and what belongs to it.
 
 **"Edit"** is a button beside the main one, or the main one where nothing is done more often. The drawer is called "Edit <thing>".
-Guarded for "Edit details". Still differs: Accounts; Bills calls the drawer only "Edit".
+Guarded for "Edit details". Still differs: Bills calls the drawer only "Edit".
 
 **A form that adds** ends in the words that opened it: "Add goal", and says "Goal added". **A form that changes** ends in "Save changes" and says
 "Changes saved". `design.Editor` says the second by itself when `SaveLabel` is left out. A single value may name itself: "Save limit", "Limit saved".
-Guarded. Still differs: Accounts "Save account", Studio "Save tile"; Bills says "Added" for a new bill.
+Guarded. Still differs: Studio "Save tile"; Bills says "Added" for a new bill.
 
 **After saving one is where one was.** A form that was opened from a record leads back to that record; one that was opened from the list leads back to
 the list. "Cancel" does the same. Categories, Rules, Budgets, Goals and Investments lead back to the record, also when the form came from the list.
-Still differs: Accounts, Household, To-do, Transactions and Bills close to the page.
+Accounts keeps which drawer a form came from (`remember` in its look.go). Still differs: Household, To-do, Transactions and Bills close to the page.
 
 **What is rarely needed** is folded under "More choices", below the fields that everybody fills in. Guarded.
 
@@ -101,10 +101,10 @@ Tested in `internal/webui/saving`.
 
 "Late" and "over" are said in words and in colour, never in colour alone.
 
-Accounts still has "Remove group", "checked" in two sentences and the curly apostrophe. Bills has "Already paid" beside "Mark as paid" in its menu.
+Bills has "Already paid" beside "Mark as paid" in its menu.
 
 **Accounts are said to "hold" money** only when they are money: cash, savings, cards. A house is worth something. With property or vehicles in it a sum
-is "What you own comes to $300,000." Still differs: Accounts "Your accounts hold $300,000".
+is "What you own comes to $300,000."
 
 **A way that leads to a condition says the condition.** Whoever presses "Sign-in details" and has to set a passcode first reads why.
 

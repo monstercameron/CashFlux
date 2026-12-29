@@ -92,7 +92,7 @@ var joinedCurrencies = regexp.MustCompile(`"currencies", (?:strings\.Join|join|l
 
 // "Without MXN, THB" stood on most pages and "without MXN and THB" on others. design.Listed writes the second.
 func TestSeveralCurrenciesAreListedInOneWay(t *testing.T) {
-	for file, source := range drawnBy(t, "pages/accounts/") { // Accounts does so by itself until its round
+	for file, source := range drawnBy(t) {
 		if found := joinedCurrencies.Find(source); found != nil {
 			t.Errorf("%s has %q: design.Listed writes several currencies", file, found)
 		}
@@ -116,8 +116,8 @@ func TestNamesDoNotTurnTheirSentenceAround(t *testing.T) {
 	}
 }
 
-// drawnBy is the source of everything that draws, by file, without the folders to skip.
-func drawnBy(t *testing.T, skip ...string) map[string][]byte {
+// drawnBy is the source of everything that draws, by file.
+func drawnBy(t *testing.T) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
 	for _, pattern := range []string{"design/*.go", "shell/*.go", "saving/*.go", "gate/*.go", "wrong/*.go", "pages/*/*.go"} {
@@ -127,7 +127,7 @@ func drawnBy(t *testing.T, skip ...string) map[string][]byte {
 		}
 		for _, file := range files {
 			file = filepath.ToSlash(file)
-			if strings.HasSuffix(file, "_test.go") || slices.ContainsFunc(skip, func(part string) bool { return strings.Contains(file, part) }) {
+			if strings.HasSuffix(file, "_test.go") {
 				continue
 			}
 			source, err := os.ReadFile(file)
