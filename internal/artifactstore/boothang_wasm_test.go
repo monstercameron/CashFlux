@@ -392,3 +392,52 @@ func TestOpenIDBLateSuccessClosesDatabase(t *testing.T) {
 		t.Fatal("late OpenIDB success did not close database")
 	}
 }
+
+func TestBrowserDiskAwaitBoundsStalledStoragePromises(t *testing.T) {
+	global := js.Global()
+	obj := global.Get("Object")
+	origNav := obj.Call("getOwnPropertyDescriptor", global, "navigator")
+	t.Cleanup(func() {
+		if origNav.Truthy() {
+			obj.Call("defineProperty", global, "navigator", origNav)
+		} else {
+			global.Delete("navigator")
+		}
+	})
+	nav := global.Get("Function").New(`
+		return {
+			storage: {
+				estimate() {
+					return new Promise((resolve) => { globalThis.__lateEstimateResolve = resolve; });
+				},
+				persisted() { return new Promise(() => {}); },
+				persist() { return new Promise(() => {}); }
+			}
+		};
+	`).Invoke()
+	obj.Call("defineProperty", global, "navigator", map[string]any{"configurable": true, "writable": true, "value": nav})
+	t.Cleanup(func() { global.Delete("__lateEstimateResolve") })
+
+	oldLimit := promiseWaitLimit
+	promiseWaitLimit = 40 * time.Millisecond
+	t.Cleanup(func() { promiseWaitLimit = oldLimit })
+
+	var disk BrowserDisk
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := disk.Room()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Room() with stalled promise = %v, want DeadlineExceeded", err)
+		}
+	case <-time.After(400 * time.Millisecond):
+		t.Fatal("Room() hung when navigator.storage.estimate() never settled")
+	}
+	// Late resolution after timeout must not panic on a released js.Func.
+	if res := global.Get("__lateEstimateResolve"); res.Truthy() {
+		res.Invoke(map[string]any{"usage": 100, "quota": 1000})
+	}
+}

@@ -20,6 +20,7 @@ import (
 
 var (
 	attendWaitLimit      = 5 * time.Second
+	promiseWaitLimit     = 10 * time.Second
 	transactionWaitLimit = 30 * time.Second
 )
 
@@ -51,30 +52,43 @@ func OpenBrowserDisk() (*BrowserDisk, error) {
 	return disk, nil
 }
 
-// await waits for a promise.
+// await waits for a promise up to promiseWaitLimit. On timeout, callbacks stay alive until the
+// browser settles so a late resolution never calls a released Go function.
 func await(promise js.Value) (js.Value, error) {
 	type answer struct {
 		value js.Value
 		err   error
 	}
 	ch := make(chan answer, 1)
+	var once sync.Once
+	settle := func(a answer) { once.Do(func() { ch <- a }) }
 	done := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		value := js.Undefined()
 		if len(args) > 0 {
 			value = args[0]
 		}
-		ch <- answer{value: value}
+		settle(answer{value: value})
 		return nil
 	})
 	failed := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		ch <- answer{err: errors.New(reason(args...))}
+		settle(answer{err: errors.New(reason(args...))})
 		return nil
 	})
-	defer done.Release()
-	defer failed.Release()
+	release := func() {
+		done.Release()
+		failed.Release()
+	}
 	promise.Call("then", done, failed)
-	got := <-ch
-	return got.value, got.err
+	timer := time.NewTimer(promiseWaitLimit)
+	defer timer.Stop()
+	select {
+	case got := <-ch:
+		release()
+		return got.value, got.err
+	case <-timer.C:
+		go func() { <-ch; release() }()
+		return js.Undefined(), fmt.Errorf("artifactstore: browser request timed out: %w", context.DeadlineExceeded)
+	}
 }
 
 func reason(args ...js.Value) string {
