@@ -76,6 +76,9 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 			alsoSuffix = ".of"
 		}
 		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), shown, design.Figure("count", design.CountText(shown), design.Plain), name, spent))
+		if a.Case == transactions.OneBudget && a.Aside != nil && !a.Aside.IsZero() {
+			said = append(said, design.Say("web.transactions.answer.aside", design.Figure("amount", design.AmountText(*a.Aside), design.Plain)))
+		}
 	case transactions.Found, "":
 		said, alsoSuffix = append(said, found), ".of"
 	default:

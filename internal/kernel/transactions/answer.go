@@ -45,7 +45,7 @@ func (f *filter) answer(hits []hit) (Answer, error) {
 	case only == AboutAccount && f.oneAccount(&out, hits, &err):
 	case only == AboutBudget && f.budget.ID != "":
 		out.Case = OneBudget
-		out.Spent, err = f.b.budgetSpent(f.budget, f.days)
+		out.Spent, out.Aside, err = f.b.budgetSpent(f.budget, f.days)
 	case only == AboutEvent:
 		out.Case = OneEvent
 		err = f.oneEvent(&out, hits)
@@ -255,21 +255,24 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 	return true
 }
 
-// budgetSpent returns what counts toward a budget, in the currency of its limit: the figure that the
-// page of budgets shows for the same days.
-func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, error) {
+// budgetSpent returns what matching transactions count toward a budget, in the currency of its
+// limit, plus the part paid from money set aside for bills spread over months (Budgets subtracts
+// aside from spent).
+func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *money.Money, error) {
 	to := scope.Limit.Currency
 	if to == "" {
 		to = b.rates.Base
 	}
 	sum, missing := money.Zero(to), map[string]bool{}
+	var posted []domain.Transaction
 	for _, t := range scope.ledger {
 		if !scope.rows[t.ID] || !within.has(t.Date) || b.later(t) {
 			continue
 		}
+		posted = append(posted, t)
 		amount, ok, err := budgeting.ContributionChecked(scope.Budget, budgeting.WholeIn(t, b.rates, to), scope.tracks)
 		if err != nil {
-			return kernel.Total{}, err
+			return kernel.Total{}, nil, err
 		}
 		if !ok {
 			continue
@@ -283,10 +286,25 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, erro
 			sum, err = sum.Add(converted)
 		}
 		if err != nil {
-			return kernel.Total{}, err
+			return kernel.Total{}, nil, err
 		}
 	}
-	return kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(missing))}, nil
+	var aside *money.Money
+	if len(posted) > 0 && !within.from.IsZero() && !within.to.IsZero() {
+		recurrings, err := kernel.List(b.r, kernel.Recurring)
+		if err != nil {
+			return kernel.Total{}, nil, err
+		}
+		offset, _, err := budgeting.SmoothingLandingItemsWithRates(scope.Budget, recurrings, posted, b.accounts, within.from, within.to.AddDate(0, 0, 1), b.rates)
+		if err != nil && !currency.NoRate(err) {
+			return kernel.Total{}, nil, err
+		}
+		if err == nil && offset > 0 {
+			m := money.New(offset, to)
+			aside = &m
+		}
+	}
+	return kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(missing))}, aside, nil
 }
 
 // oneEvent answers what an event cost: spending less everything that came in for it.

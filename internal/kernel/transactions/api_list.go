@@ -119,9 +119,14 @@ type Answer struct {
 	// For OneAccount, In and Out are everything that entered and left the account, transfers and
 	// what is left out of reports included and balance corrections not, in the account's currency.
 	//
-	// For OneBudget and OneEvent, Spent is the figure that budgets and events give for the same days. That of a budget is
-	// negative when more came back than was spent.
+	// For OneBudget, Spent is the sum of matching payments and Aside is the part paid from what had
+	// been set aside for smoothed bills (Budgets shows Spent minus Aside). For OneEvent, Spent is the
+	// figure that Events gives for the same days. Spent is negative for a budget when more came back
+	// than was spent.
 	Spent, In, Out, Moved, Back kernel.Total
+	// Aside is the part of a budget's Spent that was paid from money set aside for bills spread over
+	// months; nil when none applies.
+	Aside *money.Money
 	// Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
 	// It is above zero for a debt too; Owed says it is owed and Favor says more was paid than owed.
 	Balance *money.Money

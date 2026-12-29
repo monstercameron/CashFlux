@@ -8797,6 +8797,7 @@
 		"web.transactions.also.parts": "De los pagos divididos solo se cuentan las partes que coinciden.",
 		"web.transactions.also.rate": "No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.transactions.amount": "Importe",
+		"web.transactions.answer.aside": "{amount} de ello se pagaron con lo que habías apartado.",
 		"web.transactions.answer.back.all": "En total volvió más de lo que gastaste: {back}.",
 		"web.transactions.answer.back.day": "{day} volvió más de lo que gastaste: {back} en total.",
 		"web.transactions.answer.back.month": "En {month} volvió más de lo que gastaste: {back} en total.",

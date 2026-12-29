@@ -46,6 +46,7 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.answer.owes":  "You owe {balance} on {name}. In this time {in} went in and {out} went out.",
 	"web.transactions.answer.favor": "You have {balance} in your favor on {name}. In this time {in} went in and {out} went out.",
 	"web.transactions.answer.flow":  "In this time {in} went in and {out} went out of {name}.",
+	"web.transactions.answer.aside": "{amount} of it was paid from what you had put aside.",
 	"web.transactions.also.rate":    "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.transactions.also.parts":   "Of split payments, only the matching parts are counted.",
 }, Plurals: map[string]i18n.PluralForms{
