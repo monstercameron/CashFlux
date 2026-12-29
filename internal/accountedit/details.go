@@ -215,7 +215,7 @@ func (d Details) Account(base domain.Account, memberIDs []string) (domain.Accoun
 	if a.RevalueDays = d.RevalueDays; d.RevalueDays < 0 || d.RevalueDays > maxRevalueDays {
 		add(FieldRevalueDays, Range)
 	}
-	d.writeInstitution(&a)
+	d.writeInstitution(&a, base)
 	d.writeDebt(&a, base, add)
 	d.writeAsset(&a, add)
 
@@ -225,15 +225,16 @@ func (d Details) Account(base domain.Account, memberIDs []string) (domain.Accoun
 	return a, issues
 }
 
-// writeInstitution names where the account is held. A lender stands in for a missing institution.
-func (d Details) writeInstitution(a *domain.Account) {
+// writeInstitution names where the account is held. A lender that is entered stands in for a missing institution.
+// One that was there before does not: whoever changes a rate has said nothing about the bank.
+func (d Details) writeInstitution(a *domain.Account, base domain.Account) {
 	a.InstitutionID = strings.TrimSpace(d.InstitutionID)
 	a.Institution = strings.TrimSpace(d.Institution)
 	if a.InstitutionID != "" {
 		return
 	}
-	if a.Institution == "" && a.Class == domain.ClassLiability {
-		a.Institution = strings.TrimSpace(d.Lender)
+	if lender := strings.TrimSpace(d.Lender); a.Institution == "" && a.Class == domain.ClassLiability && lender != strings.TrimSpace(base.Lender) {
+		a.Institution = lender
 	}
 	a.Institution = titleCase(a.Institution)
 }

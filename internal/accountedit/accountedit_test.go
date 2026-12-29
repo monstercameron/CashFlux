@@ -170,6 +170,21 @@ func TestApplyFallsBackToTheLenderForTheInstitution(t *testing.T) {
 	}
 }
 
+// An account that names its lender and no bank got the lender as its bank when anything else about it was changed, and
+// a bank that somebody took out came back.
+func TestApplyLeavesTheBankAloneWhenTheLenderIsTheOneItHad(t *testing.T) {
+	f := valid()
+	f.Type = string(domain.TypeLoan)
+	f.Lender = "First Bank"
+	for _, before := range []string{"", "Credit Union"} {
+		a, issues := Apply(domain.Account{Type: domain.TypeLoan, Class: domain.ClassLiability, Lender: "First Bank", Institution: before}, f)
+		issuesOf(t, issues)
+		if a.Institution != "" || a.Lender != "First Bank" {
+			t.Errorf("with the bank %q before: institution %q, lender %q", before, a.Institution, a.Lender)
+		}
+	}
+}
+
 func TestApplyChecksTheOwnershipSharesTotal(t *testing.T) {
 	f := valid()
 	f.Shares = map[string]int{"m1": 60, "m2": 30}
