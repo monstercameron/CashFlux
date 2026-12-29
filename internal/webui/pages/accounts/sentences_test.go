@@ -135,3 +135,14 @@ func TestTheAppSpeaksOfItselfByName(t *testing.T) {
 		t.Errorf("before a document runs out: %q", text)
 	}
 }
+
+// One account of kind "other" is "Otra" in Spanish, beside "Inmueble" and "Vehículo", while the group stays "Otras".
+func TestSpanishNamesOneOtherAccountInTheSingular(t *testing.T) {
+	spanish, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spanish.Messages["web.accounts.type.other"]; got != "Otra" {
+		t.Errorf("web.accounts.type.other = %q, want %q", got, "Otra")
+	}
+}
