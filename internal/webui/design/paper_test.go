@@ -21,9 +21,11 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"no search or choices":     {`[data-screen],[data-scope],[role="search"],[role="group"]:has(>[aria-pressed]),details:not([open]),[data-text-link],button:not([aria-expanded]){display:none!important}`},
 		"no focus ring":            {`*:focus,*:focus-visible{outline:none!important;box-shadow:none!important}`},
 		"page title in flow":       {`[data-page]>header>h1{position:static!important`, "max-inline-size:none!important"},
+		"print table headers":      {`theadthbutton{display:inline-flex!important`},
+		"print hides menu buttons": {`button[aria-haspopup]`, `th:has(input[type="checkbox"])`, `[data-has-menu="true"]theadth:last-child`},
 	} {
 		for _, word := range words {
-			if !strings.Contains(all, word) {
+			if !strings.Contains(strings.ReplaceAll(all, " ", ""), strings.ReplaceAll(word, " ", "")) {
 				t.Errorf("%s: no %q in the rules for paper", name, word)
 			}
 		}

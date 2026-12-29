@@ -61,7 +61,7 @@ func (b *selectionBar) draw(ctx context.Context, actions []BulkAction) h.Node {
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 	bar := &h.ElRef{}
-	return h.Div(barPlace.Sheet(), h.Div(barStyle.Sheet(), h.Ref(bar), h.Role("region"), kit.Msg("web.select.bar").Attr(ctx, "aria-label"),
+	return h.Div(barPlace.Sheet(), onScreen(), h.Div(barStyle.Sheet(), h.Ref(bar), h.Role("region"), kit.Msg("web.select.bar").Attr(ctx, "aria-label"),
 		h.OnDocument("keydown", func(e h.Event) {
 			// A menu, a dialog or a search field has the first claim to Escape.
 			if e.Key() == "Escape" && !e.DefaultPrevented() && !e.TargetEditable() && !bar.Closest("[inert]").IsConnected() {

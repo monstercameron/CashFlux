@@ -92,7 +92,7 @@ func RecordTable(ctx context.Context, o RecordTableOpts) h.Node {
 		}
 		rx.Batch(ctx, func() { table.rows.SetAll(rows); table.ids.SetAll(ids) })
 	})
-	root := []h.Item{tableFrame.Sheet(), layered(), h.Data(recordsKey, ""), h.Data("plain", boolText(o.Plain)), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
+	root := []h.Item{tableFrame.Sheet(), layered(), h.Data(recordsKey, ""), h.Data("plain", boolText(o.Plain)), h.Data("has-menu", boolText(o.Menus)), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
