@@ -229,8 +229,8 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if out.Currency == "" {
 		out.Currency = accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
 	}
-	b.banks.point(&out.Details, account)
-	if bank := b.banks.of(account); bank.ID != "" {
+	pointBank(b.banks, &out.Details, account)
+	if bank := b.banks.Of(account); bank.ID != "" {
 		out.Institutions = []InstitutionDraft{draftOf(bank)}
 	}
 	out.Fields, err = ownFields(r)

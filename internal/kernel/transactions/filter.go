@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -88,7 +89,7 @@ type filter struct {
 	event             map[string]bool
 	bill              map[string]bool
 	budget            *budgetScope
-	banks             bankBook
+	banks             kernelread.BankBook
 	uncompared        int
 	uncomparedMissing []string
 }
@@ -151,7 +152,7 @@ func (b *books) filterOf(view View) (*filter, error) {
 		if err != nil {
 			return nil, err
 		}
-		f.banks = newBankBook(institutions)
+		f.banks = kernelread.NewBankBook(institutions)
 	}
 	if view.BudgetID != "" {
 		var err error
@@ -216,7 +217,7 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 	v, account := f.view, f.b.account[t.AccountID]
 	switch {
 	case f.accounts != nil && !f.accounts[t.AccountID] && (!f.debts[t.ID] || t.IsTransfer()) && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
-		v.BankID != "" && f.banks.of(account).ID != v.BankID,
+		v.BankID != "" && bankChoice(f.banks, account).ID != v.BankID,
 		v.Kind != "" && account.Type != v.Kind,
 		v.ImportID != "" && t.SourceDocID != v.ImportID,
 		v.Source != "" && t.Source != v.Source,

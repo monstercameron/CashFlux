@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 const (
@@ -50,12 +51,12 @@ func hasGroup(r kernel.Reader, groupID string) (bool, error) {
 			return true, nil
 		}
 	}
-	banks, err := readBankbook(r)
+	banks, err := kernelread.ReadBankBook(r)
 	if err != nil {
 		return false, err
 	}
 	accounts, err := kernel.List(r, kernel.Accounts)
-	return slices.ContainsFunc(accounts, func(a domain.Account) bool { return groupID == bankGroupID(banks.of(a).CleanName()) }), err
+	return slices.ContainsFunc(accounts, func(a domain.Account) bool { return groupID == bankGroupID(banks.Of(a).CleanName()) }), err
 }
 
 func (s service) SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error) {

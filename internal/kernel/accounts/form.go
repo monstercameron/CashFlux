@@ -215,11 +215,11 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 	if err != nil {
 		return Form{}, err
 	}
-	banks, err := readBankbook(r)
+	banks, err := kernelread.ReadBankBook(r)
 	if err != nil {
 		return Form{}, err
 	}
-	banks.point(&out.Details, domain.Account{InstitutionID: out.InstitutionID, Institution: out.Institution})
+	pointBank(banks, &out.Details, domain.Account{InstitutionID: out.InstitutionID, Institution: out.Institution})
 	for _, row := range directory.Rows {
 		out.Institutions = append(out.Institutions, row.InstitutionDraft)
 	}

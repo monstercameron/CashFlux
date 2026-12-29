@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func (s service) Institutions(ctx context.Context) (Institutions, error) {
@@ -35,10 +36,10 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 	for _, entry := range entries {
 		usedKeys[bankKey(entry)] = true
 	}
-	banks := bankbookOf(entries)
+	banks := kernelread.NewBankBook(entries)
 	held, archived := map[bankSlot]int{}, map[bankSlot]int{}
 	for _, account := range accounts {
-		bank := banks.of(account)
+		bank := banks.Of(account)
 		slot := slotOf(bank)
 		if !slot.stored && bank.Name != "" && held[slot] == 0 {
 			entries = append(entries, bank)

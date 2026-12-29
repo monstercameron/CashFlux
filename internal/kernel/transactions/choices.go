@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // choices returns what the filters can offer: what transactions of the household use.
@@ -111,41 +112,16 @@ func readChoiceBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	}, nil
 }
 
-// bankBook resolves each account's bank by InstitutionID or, when absent, by Account.Institution,
-// merging typed names that match a directory record (same rule as internal/kernel/accounts).
-type bankBook struct {
-	byID   map[string]domain.Institution
-	byName map[string]domain.Institution
-}
-
-func newBankBook(records []domain.Institution) bankBook {
-	sorted := slices.Clone(records)
-	institution.SortByName(sorted)
-	out := bankBook{byID: domain.InstitutionByID(sorted), byName: map[string]domain.Institution{}}
-	for _, record := range sorted {
-		if clean := record.CleanName(); clean != "" {
-			key := institution.GroupID(clean)
-			if _, exists := out.byName[key]; !exists {
-				out.byName[key] = record
-			}
-		}
+// bankChoice returns the filter choice for an account's bank using kernelread.BankBook.
+func bankChoice(book kernelread.BankBook, account domain.Account) Choice {
+	bank := book.Of(account)
+	if bank.ID != "" {
+		return Choice{ID: bank.ID, Name: bank.Name}
 	}
-	return out
-}
-
-func (k bankBook) of(account domain.Account) Choice {
-	if record, ok := k.byID[account.InstitutionID]; ok {
-		return Choice{ID: record.ID, Name: record.Name}
-	}
-	name := strings.TrimSpace(account.Institution)
-	if name == "" {
+	if bank.Name == "" {
 		return Choice{}
 	}
-	key := institution.GroupID(name)
-	if record, ok := k.byName[key]; ok {
-		return Choice{ID: record.ID, Name: record.Name}
-	}
-	return Choice{ID: key, Name: name}
+	return Choice{ID: institution.GroupID(bank.Name), Name: bank.Name}
 }
 
 func (b *books) bankChoices(accounts []domain.Account, used map[string]bool) ([]Choice, error) {
@@ -153,13 +129,13 @@ func (b *books) bankChoices(accounts []domain.Account, used map[string]bool) ([]
 	if err != nil {
 		return nil, err
 	}
-	book := newBankBook(institutions)
+	book := kernelread.NewBankBook(institutions)
 	seen := map[string]Choice{}
 	for _, a := range accounts {
 		if !used[a.ID] {
 			continue
 		}
-		if bank := book.of(a); bank.ID != "" {
+		if bank := bankChoice(book, a); bank.ID != "" {
 			seen[bank.ID] = bank
 		}
 	}

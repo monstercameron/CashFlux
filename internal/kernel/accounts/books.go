@@ -31,7 +31,7 @@ type books struct {
 	// inUse are the accounts that are not archived, away the others, in the order of their names.
 	inUse, away []domain.Account
 	groups      []domain.AccountGroup
-	banks       bankbook
+	banks       kernelread.BankBook
 	members     []domain.Member
 	windows     freshness.Windows
 	sweeps      Sweeps
@@ -81,7 +81,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		}
 	}
 	slices.SortFunc(b.groups, inOrder)
-	b.banks = bankbookOf(banks)
+	b.banks = kernelread.NewBankBook(banks)
 	if err := kernel.Turn(r); err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (b *books) inBase(amount money.Money) (money.Money, bool) {
 	return converted, err == nil
 }
 
-func (b *books) bank(account domain.Account) string { return b.banks.of(account).CleanName() }
+func (b *books) bank(account domain.Account) string { return b.banks.Of(account).CleanName() }
 
 func (b *books) owner(account domain.Account) string {
 	for _, m := range b.members {
