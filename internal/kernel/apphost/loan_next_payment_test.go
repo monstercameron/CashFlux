@@ -73,8 +73,8 @@ func payWhatIsShown(t *testing.T, h *Host, now *time.Time) loans.Month {
 	return *next
 }
 
-// Loans had $184.33 for two months of which $183.76 were booked, a whole payment when a part of it was there, and
-// Debt took off $300.00 for taxes that nobody had booked (fault 10 of the check of round 7).
+// Loans and Debt must show only what is left of the next payment and match the interest and taxes
+// that paying it actually books.
 func TestTheNextPaymentIsWhatIsLeftAndWhatIsBooked(t *testing.T) {
 	type pay struct {
 		id     string

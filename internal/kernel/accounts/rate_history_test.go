@@ -83,7 +83,7 @@ func TestEditLoanWithoutHistoryRefusesSilentRecalcAndSupportsDatedChange(t *test
 	if !form.HasBookedInterest {
 		t.Fatal("HasBookedInterest = false, want true")
 	}
-	// Fault 1: changing the rate without choosing RateKind must be refused.
+	// Changing the rate without choosing RateKind must be refused.
 	e := form.Edit
 	e.APR = aprPtr(9)
 	prev, err := api.PreviewEdit(t.Context(), e)
@@ -145,7 +145,7 @@ func TestEditLoanWithHistoryShowsTodayAndUpdatesEffectiveRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Fault 2a: Form must show today's effective rate (6), not the future dated rate (7).
+	// Form must show today's effective rate (6), not the future dated rate (7).
 	if form.APR == nil || *form.APR != 6 {
 		t.Fatalf("Form.APR = %v, want 6 (today's effective rate)", form.APR)
 	}
@@ -159,7 +159,7 @@ func TestEditLoanWithHistoryShowsTodayAndUpdatesEffectiveRate(t *testing.T) {
 	if got, _ := renamed.RateAPROn(time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC)); got != 7 {
 		t.Fatalf("rename lost future rate: got %v, want 7", got)
 	}
-	// Fault 2b: Changing APR to 6.5 with RateChanged updates RateHistory so RateAPROn(today) sees 6.5.
+	// Changing APR to 6.5 with RateChanged updates RateHistory so RateAPROn(today) sees 6.5.
 	form, _ = api.Form(t.Context(), "loan-1")
 	changed := form.Edit
 	changed.APR = aprPtr(6.5)

@@ -224,7 +224,7 @@ func TestForcedColorsAndRound5Styles(t *testing.T) {
 		"grid-template-columns:minmax(0,1fr)",
 	} {
 		if !strings.Contains(rendered, want) {
-			t.Errorf("Round 5 sheet CSS missing %s in:\n%s", want, rendered)
+			t.Errorf("sheet CSS missing %s in:\n%s", want, rendered)
 		}
 	}
 }

@@ -11,10 +11,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 )
 
-// TestCardBillAddedOnDueDayGuardsEarlierMonths checks the boundary of commit 9308b1997 where a
-// recurring bill for a card (starting next month on a different day of month) is added ON the
-// card's own due day. A payment in September between the bill's day (5th) and the card's day (25th)
-// still settles September rather than counting toward October.
+// TestCardBillAddedOnDueDayGuardsEarlierMonths checks the boundary where a recurring bill for a
+// card (starting next month on a different day of month) is added on the card's own due day. A
+// payment in September between the bill's day (5th) and the card's day (25th) still settles
+// September rather than counting toward October.
 func TestCardBillAddedOnDueDayGuardsEarlierMonths(t *testing.T) {
 	h := newBooks(t)
 	h.now = onDay(2026, 8, 1).Add(9 * time.Hour)
@@ -44,11 +44,10 @@ func TestCardBillAddedOnDueDayGuardsEarlierMonths(t *testing.T) {
 	h.lists("after Oct 25 payment", onDay(2026, 11, 10), "recurring:card 2026-11-05 -20000")
 }
 
-// TestSameDayManualAndAutopostBillsRespectAutopostFirst checks the order within a day from commit
-// 4d8e0badf: when a debt owes $250 and has both a manual monthly bill ($100) and an autopost yearly
-// bill ($150) on the same day alongside a same-day workflow transfer ($150), the autopost bill books
-// first ($150), then the workflow transfer arrives ($150, paying the debt off), leaving $0 for the
-// manual bill.
+// TestSameDayManualAndAutopostBillsRespectAutopostFirst checks same-day ordering: when a debt owes
+// $250 and has both a manual monthly bill ($100) and an autopost yearly bill ($150) on the same day
+// alongside a same-day workflow transfer ($150), the autopost bill books first ($150), then the
+// workflow transfer arrives ($150, paying the debt off), leaving $0 for the manual bill.
 func TestSameDayManualAndAutopostBillsRespectAutopostFirst(t *testing.T) {
 	h := booksOfMay(t)
 	h.account("visa", "visa", domain.TypeCreditCard, "USD", -250_00)
