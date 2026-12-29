@@ -74,7 +74,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
 			continue
 		}
-		view := budgeting.EvaluateViewBudget(budget, own)
+		view := budgeting.EvaluateViewBudget(budgeting.WithDirectionOf(budget, own.Period.Anchor), own)
 		if view.Status.Budget.Name == "" {
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
 		}

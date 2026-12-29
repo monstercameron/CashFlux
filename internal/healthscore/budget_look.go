@@ -53,6 +53,10 @@ func planOf(budget domain.Budget, view budgeting.ViewInput) budgetPlan {
 func (l budgetLook) judge(plan budgetPlan) {
 	budget, in := plan.budget, l.records.View
 	at := in.Period.Anchor
+	if budgeting.DirectionOn(budget, at).IsSaving() {
+		return
+	}
+	budget = budgeting.WithDirectionOf(budget, at)
 	start, end := budgeting.RangeOn(budget, at, in.Period.WeekStart, in.Period.PayCycleAnchor)
 	if !budget.EffectiveFrom.IsZero() && start.Before(budget.EffectiveFrom) {
 		return

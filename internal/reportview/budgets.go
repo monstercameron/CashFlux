@@ -186,8 +186,12 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 	labels := map[string]string{}
 	categoryOf := map[string]string{}
 	var leftOut []string
+	dirDay := to.AddDate(0, 0, -1)
+	if dirDay.Before(from) {
+		dirDay = from
+	}
 	for _, bg := range budgets {
-		if bg.IsSaving() {
+		if budgeting.DirectionOn(bg, dirDay).IsSaving() {
 			continue
 		}
 		if bg.Limit.Amount <= 0 && len(bg.LimitHistory) == 0 {

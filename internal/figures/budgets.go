@@ -42,7 +42,8 @@ func budgeted(d engineenv.Data) map[string]float64 {
 	}
 	left, complete := int64(0), true
 	for _, base := range engineenv.BudgetVarBases(d.Budgets) {
-		view := budgeting.EvaluateViewBudget(base.Budget, in)
+		b := budgeting.WithDirectionOf(base.Budget, in.Period.Anchor)
+		view := budgeting.EvaluateViewBudget(b, in)
 		if view.Error != nil {
 			complete = false
 			continue
@@ -56,7 +57,7 @@ func budgeted(d engineenv.Data) map[string]float64 {
 		}
 		out[base.Prefix+"limit"] = d.Rates.TwoDecimals.Major(limit.Amount, d.Rates.Base)
 		out[base.Prefix+"spent"] = d.Rates.TwoDecimals.Major(spent.Amount, d.Rates.Base)
-		if !base.Budget.IsSaving() && !base.Budget.TrackingOnly {
+		if !b.IsSaving() && !b.TrackingOnly {
 			left += max(limit.Amount-spent.Amount, 0)
 		}
 	}

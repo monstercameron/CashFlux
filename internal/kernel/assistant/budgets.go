@@ -64,7 +64,7 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 		if day.Before(b.Today) && !end.After(day.AddDate(0, 0, 1)) {
 			own.Period.Now = end // It was over with that day: nothing was still to come, and what it put aside is gone.
 		}
-		view := budgeting.EvaluateViewBudget(budget, own)
+		view := budgeting.EvaluateViewBudget(budgeting.WithDirectionOf(budget, own.Period.Anchor), own)
 		if _, active := budgeting.ActiveRange(budget, view.Start, view.End); !active {
 			continue // It had not begun, so that it has no limit for these days.
 		}

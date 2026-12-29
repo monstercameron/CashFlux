@@ -216,7 +216,7 @@ func (b *books) saySpendable(q asks) (answer, error) {
 		return cannot(Totals), nil
 	}
 	if len(q.words) > 0 {
-		limits := slices.DeleteFunc(slices.Clone(b.budgets), func(budget domain.Budget) bool { return budget.IsSaving() })
+		limits := slices.DeleteFunc(slices.Clone(b.budgets), func(budget domain.Budget) bool { return budgeting.DirectionOn(budget, b.Today).IsSaving() })
 		wanted := func(budget domain.Budget) bool { return false }
 		if budget, ok := one(limits, q.words, b.budgetName); ok {
 			wanted = func(other domain.Budget) bool { return other.ID == budget.ID }

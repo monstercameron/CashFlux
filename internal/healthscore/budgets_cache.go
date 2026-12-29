@@ -31,8 +31,8 @@ type seriesBudgets struct {
 	plans     []budgetPlan
 }
 
-// limits reports whether a budget limits spending.
-func limits(b domain.Budget) bool { return !b.TrackingOnly && !b.IsSaving() }
+// limits reports whether a budget can limit spending on at least some day (tracking-only budgets never do).
+func limits(b domain.Budget) bool { return !b.TrackingOnly }
 
 // paidBills are the bills of a household, also those that no budget tracks: they share the payments of a debt with the others. Those
 // that stopped are among them, because the months in which they ran still count them. See budgeting.EvaluateViewBudget.

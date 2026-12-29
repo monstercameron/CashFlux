@@ -33,6 +33,7 @@ func keptMonthlyBudgetWins(budgets []domain.Budget, in budgeting.ViewInput, star
 		if own.Period, begun = in.Period.For(budget, end); !begun {
 			continue
 		}
+		budget = budgeting.WithDirectionOf(budget, own.Period.Anchor)
 		view := budgeting.EvaluateViewBudget(budget, own)
 		status := view.Status.Stands()
 		if view.Valid && budgetKept(budget, status) {

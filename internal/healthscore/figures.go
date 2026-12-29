@@ -247,7 +247,7 @@ func (g *gauge) measureBudgets(records Records, closed bool, shared *seriesCache
 		}
 	default:
 		for _, budget := range records.Budgets {
-			if limits(budget) {
+			if limits(budget) && !budgeting.DirectionOn(budget, at).IsSaving() {
 				look.judge(planOf(budget, *view))
 			}
 		}

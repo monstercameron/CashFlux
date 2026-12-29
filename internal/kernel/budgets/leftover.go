@@ -327,7 +327,7 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 func excluded(b domain.Budget, month time.Time, household budgeting.Methodology) string {
 	in, envelope := budgeting.ViewInput{HouseholdMethod: household}, !b.Rollover && household.Of(b) == budgeting.MethodEnvelope
 	switch {
-	case b.IsSaving():
+	case budgeting.DirectionOn(b, month).IsSaving():
 		return ExcludedSaving
 	case !envelope && (in.Carries(b) || in.CarriesOn(b, month)):
 		return ExcludedCarryOver

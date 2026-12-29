@@ -86,7 +86,7 @@ type SweepPlan struct {
 func (c SweepConfig) eligibleForSweep(b domain.Budget, day time.Time, householdMethod Methodology) bool {
 	household := ViewInput{HouseholdMethod: ParseMethodology(string(householdMethod))}
 	carries := household.Carries(b) || household.CarriesOn(b, day)
-	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !b.IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
+	return c.Participates(b.ID) && !c.alreadySwept(b.ID) && !DirectionOn(b, day).IsSaving() && !b.TrackingOnly && !carries && MonthlyIn(b, day)
 }
 
 // ComputeSweepWithRates computes checked leftovers from evaluated card statuses.
@@ -159,7 +159,7 @@ func EvaluateSweepWithMethodology(budgets []domain.Budget, in ViewInput, cfg Swe
 		if _, active := ActiveRange(b, start, end); !active {
 			continue
 		}
-		statuses = append(statuses, EvaluateViewBudget(b, in).Status)
+		statuses = append(statuses, EvaluateViewBudget(WithDirectionOf(b, in.Period.Anchor), in).Status)
 	}
 	return ComputeSweepWithRates(statuses, cfg, in.Rates, goalAllowed)
 }

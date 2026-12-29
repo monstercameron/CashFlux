@@ -47,10 +47,10 @@ func ChangeDirection(b domain.Budget, next domain.BudgetDirection, day time.Time
 	if was == "" {
 		was = domain.DirectionSpend
 	}
-	b.Direction = next
 	if was == next {
 		return b
 	}
+	b.Direction = next
 	month := dateutil.MonthStart(dateutil.DayStart(day))
 	if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(month) {
 		b.DirectionHistory = nil

@@ -379,6 +379,7 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 		if own.Period, begun = input.Period.For(budget, end); !begun {
 			continue // It begins after this month, so it has no limit yet.
 		}
+		budget = budgeting.WithDirectionOf(budget, own.Period.Anchor)
 		view := budgeting.EvaluateViewBudget(budget, own)
 		if view.Error != nil {
 			lacks := own.Unrated(view)
