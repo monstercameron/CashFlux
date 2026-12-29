@@ -50,7 +50,7 @@ type asOne struct {
 func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts []domain.Account, start, end time.Time) []asOne {
 	var out []asOne
 	var billsOf []map[string]bool
-	spends := spendsAny(budgets)
+	spends, names := spendsAny(budgets), fmt.Sprintf("%+v", budgets)
 	for _, r := range recurrings {
 		first, whose, counted := firstActiveDay(budgets, r, accounts, start, end)
 		if !counted {
@@ -60,7 +60,7 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 		if at < 0 {
 			ids := map[string]bool{}
 			at, billsOf = len(out), append(billsOf, ids)
-			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }, spends}, first})
+			out = append(out, asOne{billCounter{whose, func(bill domain.Recurring) bool { return ids[bill.ID] }, spends, names}, first})
 		}
 		if whose.EffectiveFrom.Before(out[at].budget.EffectiveFrom) {
 			out[at].budget.EffectiveFrom = whose.EffectiveFrom

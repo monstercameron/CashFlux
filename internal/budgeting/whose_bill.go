@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -88,12 +89,14 @@ type billCounter struct {
 	counts func(domain.Recurring) bool
 	// spends is what of an entry is in what was spent, in the currency of the entry.
 	spends func(domain.Transaction) (money.Money, bool, error)
+	// several names the budgets, when they are looked at as one: spends goes by them.
+	several string
 }
 
 // counterOf returns a budget with its bills. The CategoryIDs of the budget are all it tracks.
 func counterOf(b domain.Budget, accounts []domain.Account) billCounter {
 	return billCounter{b, func(bill domain.Recurring) bool { return bill.Active() && CountsBill(b, bill, accounts, nil) },
-		func(t domain.Transaction) (money.Money, bool, error) { return ContributionChecked(b, t, nil) }}
+		func(t domain.Transaction) (money.Money, bool, error) { return ContributionChecked(b, t, nil) }, ""}
 }
 
 // counterOfAny returns budgets as one with the bills that at least one of them counts, in one currency.
@@ -104,7 +107,7 @@ func counterOfAny(budgets []domain.Budget, accounts []domain.Account, code strin
 	}
 	return billCounter{one, func(bill domain.Recurring) bool {
 		return bill.Active() && slices.ContainsFunc(budgets, func(b domain.Budget) bool { return CountsBill(b, bill, accounts, nil) })
-	}, spendsAny(budgets)}
+	}, spendsAny(budgets), fmt.Sprintf("%+v", budgets)}
 }
 
 // spendsAny is what of an entry at least one of the budgets counts. An entry that several count is in it once.

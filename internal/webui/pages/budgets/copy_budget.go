@@ -40,6 +40,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.due.passed":           "Was due {day}",
 		"web.budgets.open.setAside":             "Set aside for later",
 		"web.budgets.open.interest":             "Without {amount} of interest and fees that already count as spent",
+		"web.budgets.open.interestBack":         "With {amount} of interest and fees that the bank gave back after they were paid",
 		"web.budgets.open.earlier":              "Earlier periods",
 		"web.budgets.open.all.zero":             "All transactions",
 		"web.budgets.open.average":              "Usually {amount}",

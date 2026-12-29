@@ -336,6 +336,17 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 		})
 }
 
+// interestIn says why a bill counts less than it asks for, or more. It is empty when it counts what it asks for.
+func interestIn(ctx context.Context, bill budgets.Bill) string {
+	switch {
+	case bill.Interest.IsPositive():
+		return i18n.T(ctx, "web.budgets.open.interest", i18n.Str("amount", design.AmountText(bill.Interest)))
+	case bill.Interest.IsNegative():
+		return i18n.T(ctx, "web.budgets.open.interestBack", i18n.Str("amount", design.AmountText(bill.Interest.Neg())))
+	}
+	return ""
+}
+
 func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
 	rows := func(asTable bool) rx.Getter[[]design.Row] {
 		return func(t *rx.Track) []design.Row {
@@ -347,16 +358,16 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 					if bill.SetAside {
 						row.Note = i18n.T(ctx, "web.budgets.open.setAside")
 					}
-					if bill.Interest.IsPositive() {
-						row.Note = i18n.T(ctx, "web.budgets.open.interest", i18n.Str("amount", design.AmountText(bill.Interest)))
+					if text := interestIn(ctx, bill); text != "" {
+						row.Note = text
 					}
 				} else {
 					row.Facts = []design.Fact{{Text: i18n.T(ctx, design.Passed("web.budgets.open.due", bill.Due, p.today(rx.Untracked())), i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
 					if bill.SetAside {
 						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
 					}
-					if bill.Interest.IsPositive() {
-						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.interest", i18n.Str("amount", design.AmountText(bill.Interest)))})
+					if text := interestIn(ctx, bill); text != "" {
+						row.Facts = append(row.Facts, design.Fact{Text: text})
 					}
 				}
 				out = append(out, row)

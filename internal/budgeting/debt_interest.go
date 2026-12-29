@@ -7,8 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -26,9 +24,13 @@ type Known struct {
 	// Earlier has the periods before the one that is asked about, for a budget whose interest on a debt can wait there for the
 	// bill. Without it nothing waits.
 	Earlier Earlier
+	// Weeks says how days fall into the weeks of a budget that has none of its own.
+	Weeks Grid
 	// Given says what every transfer to a debt paid. Without it only the entries of a period are known, so a card gets no
 	// more than what its bill asks for in that time.
 	Given Given
+	// trails has the interest that was followed already. Nil follows it each time.
+	trails *trails
 }
 
 // Earlier returns what counts from start to before end, and only what keep says yes to when it is not nil.
@@ -67,13 +69,17 @@ func (in ViewInput) known() Known {
 			return keptInPeriod(in.Transactions, start, CountedUntil(start, end, in.Period.Now), keep)
 		}
 	}
-	return Known{in.Accounts, in.Categories, earlier, in.Given}
+	return knownOf(in.Accounts, in.Categories, earlier, Grid{WeekStart: in.Period.WeekStart, Payday: in.Period.PayCycleAnchor}, in.Given)
 }
 func (in FlexInput) known() Known {
-	return Known{in.Accounts, in.Categories, in.Earlier, in.Given}
+	return knownOf(in.Accounts, in.Categories, in.Earlier, Grid{}, in.Given) // it counts by the month
 }
 func (in QuickFillInput) known() Known {
-	return Known{Accounts: in.Accounts, Categories: in.Categories, Given: in.Given}
+	return knownOf(in.Accounts, in.Categories, nil, Grid{WeekStart: in.WeekStart, Payday: in.PayAnchor}, in.Given)
+}
+
+func knownOf(accounts []domain.Account, categories []domain.Category, earlier Earlier, weeks Grid, given Given) Known {
+	return Known{Accounts: accounts, Categories: categories, Earlier: earlier, Weeks: weeks, Given: given, trails: &trails{byKey: map[string]*interestTrail{}}}
 }
 
 // countedBill is a bill that a budget counts, with what was paid for it. Nothing is worked out for one that is spread over
@@ -92,16 +98,20 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		byID[account.ID] = account
 	}
 	interest := &debtInterest{left: map[string]openInterest{}, atEnd: map[string]openInterest{}, of: func(debtID string) (all, atEnd openInterest, several bool, err error) {
-		charged, err := one.interestToCover(byID[debtID], recurrings, posted, known, start, end, code, rates)
+		trail, err := one.trailOf(byID[debtID], recurrings, known, byID, code, rates)
 		if err != nil {
 			return all, atEnd, false, err
 		}
-		waiting, err := one.waiting(byID[debtID], recurrings, known, byID, start, code, rates)
+		open, err := trail.before(start)
+		if err != nil {
+			return all, atEnd, false, err
+		}
+		charged, err := trail.charged(posted, start, end)
 		if err == nil {
-			all, err = waiting.and(charged)
+			all, err = open.openInterest.and(charged)
 		}
 		if err == nil && charged != (openInterest{}) {
-			atEnd, several, err = one.openAtEnd(byID[debtID], waiting, start, end, recurrings, known, byID, code, rates)
+			atEnd, several, err = trail.after(open, start, end)
 		}
 		return all, atEnd, several, err
 	}}
@@ -132,11 +142,11 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 
 // debtInterest is the interest on debts, with their fees, that a budget has in what was spent already. The payment of a bill for such a debt
 // covers it, so the bill counts that much less, or the same money would leave the budget twice. In a budget by the week
-// that is also the interest of the weeks before, see billCounter.waiting. What was paid gives it back first, and then what
+// that is also the interest of the weeks before, see interestTrail. What was paid gives it back first, and then what
 // is still open. See withInterest in CashFlux.BillParts.
 type debtInterest struct {
 	left map[string]openInterest
-	// atEnd is the part that no payment gives back, in days that are several periods of the budget: see billCounter.openAtEnd. It is
+	// atEnd is the part that no payment gives back, in days that are several periods of the budget: see interestTrail.after. It is
 	// for what is open, once that is asked about.
 	atEnd map[string]openInterest
 	open  bool
@@ -145,7 +155,8 @@ type debtInterest struct {
 }
 
 // openInterest is interest on a debt that no payment has given back yet: what the bills have to cover, and what the debt asks
-// for itself covers beside them. A budget counts that payment only for a loan, so nothing is for it on a card.
+// for itself covers beside them. A budget counts that payment only for a loan, so nothing is for it on a card. Below zero, the bank gave
+// back what a payment had covered: that is taken off what was spent, so the next payment counts that much more.
 type openInterest struct{ bills, itself int64 }
 
 func (o openInterest) and(more openInterest) (openInterest, error) {
@@ -160,6 +171,9 @@ func (o openInterest) and(more openInterest) (openInterest, error) {
 // cover gives back what an amount covers, of which so much is for no due date of a bill, and returns how much that is. See
 // loanCounts in CashFlux.BillParts.
 func (o *openInterest) cover(amount, beyond int64) int64 {
+	if amount <= 0 {
+		return 0
+	}
 	itself := min(o.itself, beyond, amount)
 	bills := min(o.bills, amount-itself)
 	o.itself, o.bills = o.itself-itself, o.bills-bills
@@ -179,7 +193,7 @@ func (d *debtInterest) from(debtID string, amount, beyond int64) (int64, error) 
 			return 0, err
 		}
 		if left = all; several {
-			left, d.atEnd[debtID] = openInterest{max(all.bills-atEnd.bills, 0), max(all.itself-atEnd.itself, 0)}, atEnd
+			left, d.atEnd[debtID] = openInterest{all.bills - atEnd.bills, all.itself - atEnd.itself}, atEnd
 		}
 	}
 	if atEnd, several := d.atEnd[debtID]; several && d.open {
@@ -191,7 +205,7 @@ func (d *debtInterest) from(debtID string, amount, beyond int64) (int64, error) 
 	return taken, nil
 }
 
-// interestOf adds up what the budget counts as spent of the interest and fees on a debt, less what was given back. The taxes
+// interestOf adds up what the budget counts as spent of the interest and fees on a debt, less what was given back, also when that is more. The taxes
 // and insurance of a loan are in it: see lookback.PaidWithDebt.
 func (one billCounter) interestOf(debt domain.Account, posted []domain.Transaction, categories []domain.Category, start, end time.Time, code string, rates currency.Rates) (int64, error) {
 	total := int64(0)
@@ -212,59 +226,7 @@ func (one billCounter) interestOf(debt domain.Account, posted []domain.Transacti
 			return 0, fmt.Errorf("interest on debt %q: %w", debt.ID, err)
 		}
 	}
-	return max(total, 0), nil
-}
-
-// interestToCover is the interest that the bills for a debt have to cover, and what it asks for itself beside them. That covers the
-// interest first: of $400.00 with $120.00 of interest nothing is left for a bill of $100.00 on top, which counts in full.
-// See interestForBills in CashFlux.BillParts.
-func (one billCounter) interestToCover(debt domain.Account, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (openInterest, error) {
-	charged, err := one.interestOf(debt, posted, known.Categories, start, end, code, rates)
-	if err != nil || charged == 0 {
-		return openInterest{}, err
-	}
-	payers, left := bills.PayersOf(known.Accounts, recurrings, rates), int64(0)
-	for month := dateutil.MonthStart(start); month.Before(end); month = dateutil.AddMonths(month, 1) {
-		asks, beside := payers.BesideIn(debt, month)
-		if !beside {
-			asks = money.Zero(code)
-		}
-		if asks, err = rates.Convert(asks, code); err != nil {
-			return openInterest{}, fmt.Errorf("what debt %q asks for itself: %w", debt.ID, err)
-		}
-		more, err := one.beyondAsks(debt, asks.Amount, posted, known, month, start, end, code, rates)
-		if err == nil {
-			left, err = money.Add(left, more)
-		}
-		if err != nil {
-			return openInterest{}, err
-		}
-	}
-	left = min(max(left, 0), charged)
-	if accountkind.OfType(debt.Type) == accountkind.Cards {
-		return openInterest{bills: left}, nil
-	}
-	return openInterest{bills: left, itself: charged - left}, nil
-}
-
-// beyondAsks is the interest of a month, as far as it is charged from start to before end, that is more than what the debt asks for
-// itself in that month. What was charged in the month before start took its part of that already, so the interest is
-// the same however a month is cut into periods: see cut_anywhere in CashFlux.BillParts.
-func (one billCounter) beyondAsks(debt domain.Account, asks int64, posted []domain.Transaction, known Known, month, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	before := int64(0)
-	if month.Before(start) && known.Earlier != nil {
-		rows := known.Earlier(month, start, func(t *domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
-		var err error
-		if before, err = one.interestOf(debt, rows, known.Categories, month, start, code, rates); err != nil {
-			return 0, err
-		}
-	}
-	now, err := one.interestOf(debt, posted, known.Categories, latest(start, month), earliest(end, dateutil.AddMonths(month, 1)), code, rates)
-	if err != nil {
-		return 0, err
-	}
-	whole, err := money.Add(before, now)
-	return max(whole-asks, 0) - max(before-asks, 0), err
+	return total, nil
 }
 
 func nameOf(categories []domain.Category, id string) string {
@@ -283,7 +245,7 @@ func without(interest int64, code string) money.Money {
 	return money.New(interest, code)
 }
 
-// less takes interest off the open payments of a bill, the first ones first, and leaves out those of which nothing is left.
+// less takes interest off the open payments of a bill, or adds it below zero, the first ones first, and leaves out those of which nothing is left.
 func less(open []OpenPayment, interest int64) []OpenPayment {
 	var out []OpenPayment
 	for _, payment := range open {

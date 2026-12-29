@@ -172,9 +172,11 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   What the bank gives back of a charge comes off it. Cash back and other income that the bank books on a card paid a part of it, so what is left for goals
   does not have it (`saving.Book.creditedTo`).
   The interest can be charged in one period and its bill paid in a later one: in a budget by the week, or when the bill is late. It is spent when it is charged, and
-  waits for the next bill, which counts that much less (`billCounter.waiting`, `periods_once` and `periods_hide_nothing` in `BillParts.lean`): $10.00 in
+  waits for the next bill, which counts that much less (`interestTrail`, `periods_once` and `periods_hide_nothing` in `BillParts.lean`): $10.00 in
   the first week and $390.00 of the $400.00 in the fourth. What is paid beyond all
-  open bills covers the interest that was more than them. It waits for half a year at most, or for one period when that is longer.
+  open bills covers the interest that was more than them. **It waits however long that takes**: a loan on hold charges interest for years, and what is paid
+  afterwards covers all of it. Money that a card gets beyond its bills pays first for what was bought with it, because that is spent as well, and only the rest
+  covers interest. A charge that the bank gives back after a payment covered it is taken off what was spent on its day, so the next payment counts that much more, and the budget says so.
 - **The interest of this month on a card counts from its first day to its last, on every page** (`repay.Household.BankCharge`, the one function, for Debt, Goals,
   Budgets, Planning, Allocate, Home, Reports and the assistant; `debt_and_goals_agree` in `DebtGoal.lean`): a month at the rate of the card on what is owed with the
   payments of this month put back. It makes no difference whether the bill is paid or its day has passed. It ends when somebody enters what the bank took,
@@ -210,7 +212,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **A small bill beside the payment of a card is extra, on whatever day and in whatever currency:** the month asks for both, and what only pays the card itself pays
   no bill (`repay.Payments.payRest`; `extra_once` in `BillParts.lean`). Whoever means a part of the payment marks the bill as paid, and that much of the payment is the
   bill then. A bill that is charged to the card, or that pays "No loan or card", is spending, and no payment on the card pays it.
-  The payment of the card itself covers the interest first, so the bill counts in full beside it (`billCounter.interestToCover`; `interest_once_beside`).
+  The payment of the card itself covers the interest first, so the bill counts in full beside it (`interestTrail.charged`; `interest_once_beside`).
   When another card pays what a card asks for itself, that is in no budget either. The money is lent all the same, so for what is left for goals it is a payment on the
   first card once the other one is paid beyond its own bills (`repay.Given.Back`, `saving.movedBills`), also when no bill is planned for the other one.
   Everything that is paid on a loan is in the budget of its bill, so there the payment of the loan itself gives its interest, fees, taxes and insurance back when

@@ -11,7 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// Five months of a loan with one or two extra bills, in either currency, that is paid in parts, late, ahead, or with more than it asks
+// Eight months of a loan with one or two extra bills, in either currency, that is paid in parts, late, ahead, or with more than it asks
 // for, and that charges anything from nothing to more than its payment, on any day. In a budget of whatever length the periods up to a
 // day never count less than the cash that went out until then, and no more than that with the charges. Once the loan got more than
 // both together, they count the cash.
@@ -52,7 +52,7 @@ func TestEveryLengthOfABudgetCountsTheCashThatALoanGot(t *testing.T) {
 				t.Logf("%s %d: %d paid", m, day, amount)
 				c.pays(m, day, amount)
 			}
-			for m := time.January; m <= time.May; m++ {
+			for m := time.January; m <= time.August; m++ {
 				var days [28]func(day int)
 				if r.IntN(4) > 0 {
 					amount := []int64{120_00, 390_00, 700_00}[r.IntN(3)]
@@ -70,7 +70,7 @@ func TestEveryLengthOfABudgetCountsTheCashThatALoanGot(t *testing.T) {
 				c.on(onDay(2026, m, 28))
 				check(sent, sent+charged)
 			}
-			pays(6, 20, 20_000_00) // interest waits for its payment for half a year: see waitsFor in budgeting
+			pays(9, 28, 20_000_00)
 			check(sent, sent)
 		})
 	}

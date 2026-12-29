@@ -1916,6 +1916,7 @@
 		"web.budgets.open.forLater": "Reservado para facturas futuras",
 		"web.budgets.open.fromGoals": "Pagado desde metas",
 		"web.budgets.open.interest": "Sin {amount} de intereses y comisiones que ya cuentan como gastados",
+		"web.budgets.open.interestBack": "Con {amount} de intereses y comisiones que el banco devolvió después de pagarlos",
 		"web.budgets.open.paidByTransfer": "Pagado por transferencia",
 		"web.budgets.open.goal": "Ahorra para",
 		"web.budgets.open.last": "{reading}, y hoy es el último día.",
