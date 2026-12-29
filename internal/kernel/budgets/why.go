@@ -129,7 +129,7 @@ func (p picture) hasRecurringBill(v budgeting.ViewBudget) bool {
 		return false
 	}
 	for _, r := range p.figures.Recurring {
-		if r.Active() && budgeting.CountsBill(v.Budget, r, p.figures.Accounts, v.Covers) {
+		if budgeting.CountsBill(v.Budget, r, p.figures.Accounts, v.Covers) {
 			return true
 		}
 	}

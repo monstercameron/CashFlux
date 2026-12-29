@@ -41,7 +41,7 @@ func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Tr
 	var total int64
 	var items []CommittedItem
 	for _, r := range recurrings {
-		if !r.Smooths() || !one.counts(r) {
+		if !r.Active() || !r.Smooths() || !one.counts(r) {
 			continue
 		}
 		billTotal, err := one.spreadLanding(r, posted, known, start, end, code, rates)

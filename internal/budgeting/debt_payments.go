@@ -52,7 +52,7 @@ func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Ac
 	}
 	out := debtBill{id: debt.ID, card: accountkind.OfType(debt.Type) == accountkind.Cards}
 	for _, other := range all {
-		if !other.Active() || !other.Amount.IsNegative() || other.Smooths() {
+		if !other.Amount.IsNegative() || other.Smooths() {
 			continue // what is spread over months is paid from what was set aside
 		}
 		other = asOf(other, start, end)

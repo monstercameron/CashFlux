@@ -393,6 +393,9 @@ func (in FlexInput) expected(r domain.Recurring) (total int64, err error) {
 		return 0, nil
 	}
 	for _, payment := range r.Payments(in.Start, in.End.Add(-1)) {
+		if !r.Active() && (r.CancelledOn.IsZero() || !payment.Day.Before(dateutil.CalendarDayUTC(r.CancelledOn))) {
+			continue
+		}
 		if in.Asks != nil {
 			if asks, err := in.Asks(r, payment); err != nil {
 				return 0, err
@@ -421,7 +424,7 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 	expectedByCat := map[string]int64{}
 	accrualByCat := map[string]int64{}
 	for _, r := range in.Recurring {
-		if r.CategoryID == "" || !r.Active() || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, in.Accounts) {
+		if r.CategoryID == "" || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, in.Accounts) {
 			continue
 		}
 		if _, ok := categories.classByCat[r.CategoryID]; !ok {
@@ -429,6 +432,9 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 		}
 		owner := categories.ownerByCat[r.CategoryID]
 		class := owner.class
+		if !r.Active() && (class != domain.ClassFixed || r.CancelledOn.IsZero()) {
+			continue
+		}
 		magnitude, err := r.Amount.AbsChecked()
 		if err != nil {
 			return flexRecurringTotals{}, fmt.Errorf("recurring %q amount: %w", r.ID, err)

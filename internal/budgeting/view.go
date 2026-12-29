@@ -197,7 +197,7 @@ func (v *ViewBudget) fail(operation string, err error) {
 func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(targetCurrency)
 	for _, recurring := range recurrings {
-		if !recurring.Active() || !recurring.Amount.IsNegative() || recurring.CategoryID == "" || !budget.TracksCategory(recurring.CategoryID) || recurring.Smooths() {
+		if !recurring.Amount.IsNegative() || recurring.CategoryID == "" || !budget.TracksCategory(recurring.CategoryID) || recurring.Smooths() {
 			continue
 		}
 		contributions, err := postedContributions(budget, posted, recurring, start, end, rates)

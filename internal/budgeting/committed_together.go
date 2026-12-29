@@ -76,7 +76,7 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 // payments count for it: those of one person when only their own budgets do.
 func firstActiveDay(budgets []domain.Budget, bill domain.Recurring, accounts []domain.Account, start, end time.Time) (first time.Time, whose domain.Budget, counted bool) {
 	for _, b := range budgets {
-		if !bill.Active() || !CountsBill(b, bill, accounts, nil) {
+		if !CountsBill(b, bill, accounts, nil) {
 			continue
 		}
 		day, active := ActiveRange(b, start, end)

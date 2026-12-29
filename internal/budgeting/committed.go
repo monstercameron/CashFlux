@@ -56,7 +56,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 
 func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.Transaction, known Known, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
 	cur := remaining.Currency
-	bills, interest, err := one.withoutArchived(known.Accounts).pay(recurrings, posted, known, start, end, cur, rates)
+	bills, interest, err := one.pay(recurrings, posted, known, start, end, cur, rates)
 	if err != nil {
 		return CommittedResult{}, err
 	}
@@ -67,6 +67,9 @@ func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.
 	var committedRaw int64
 	var items []CommittedItem
 	for _, bill := range bills {
+		if !bill.Active() || txnclassify.PaysArchived(bill.Recurring, known.Accounts) {
+			continue // nothing more is asked for, and what was paid is above
+		}
 		var item CommittedItem
 		if bill.Smooths() {
 			item, err = setAsideItem(bill.Recurring, start, end, cur, rates)
@@ -153,7 +156,7 @@ func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, accou
 func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(code)
 	for _, r := range recurrings {
-		if !r.Smooths() || !one.counts(r) {
+		if !r.Active() || !r.Smooths() || !one.counts(r) {
 			continue
 		}
 		part, err := setAsideForPeriod(r, start, end, code, rates)

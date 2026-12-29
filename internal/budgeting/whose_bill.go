@@ -95,7 +95,7 @@ type billCounter struct {
 
 // counterOf returns a budget with its bills. The CategoryIDs of the budget are all it tracks.
 func counterOf(b domain.Budget, accounts []domain.Account) billCounter {
-	return billCounter{b, func(bill domain.Recurring) bool { return bill.Active() && CountsBill(b, bill, accounts, nil) },
+	return billCounter{b, func(bill domain.Recurring) bool { return CountsBill(b, bill, accounts, nil) },
 		func(t domain.Transaction) (money.Money, bool, error) { return ContributionChecked(b, t, nil) }, ""}
 }
 
@@ -106,7 +106,7 @@ func counterOfAny(budgets []domain.Budget, accounts []domain.Account, code strin
 		one.CategoryIDs = append(one.CategoryIDs, b.TrackedCategoryIDs()...)
 	}
 	return billCounter{one, func(bill domain.Recurring) bool {
-		return bill.Active() && slices.ContainsFunc(budgets, func(b domain.Budget) bool { return CountsBill(b, bill, accounts, nil) })
+		return slices.ContainsFunc(budgets, func(b domain.Budget) bool { return CountsBill(b, bill, accounts, nil) })
 	}, spendsAny(budgets), fmt.Sprintf("%+v", budgets)}
 }
 
