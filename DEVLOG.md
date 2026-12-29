@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 3: garbage and rights
+A test with stories of several people keeps a sketch beside the records: 400 stories with 14,877 changes, 1,862 taken back and 1,101 undone in
+the middle. It found that an undo in the middle could leave an account in two groups, which no test of a single command could show. The
+browser found what the kernel cannot see: a name with an invisible mark that turned an amount around. A receipt now knows who ran its command,
+so that taking back what somebody chose for themselves takes the right to edit records for everybody else.
+
 ## 2026-12-29: Accounts, pass 3: numbers
 The forecast no longer has a rule of its own: it lets the days pass and asks the rule for real payments. A new check reads the 90 days ahead,
 lets them come and compares every account on every day. Before, 73 of 400 random households differed; now 1 of 600, whose total is right. It
