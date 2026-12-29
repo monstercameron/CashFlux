@@ -16,8 +16,9 @@ import (
 // currency, and for that card the same below zero. A card that pays the bill of another debt lends the money: cash leaves when
 // the card is paid, beyond the bills of its own (repay.Given.Later). It is a payment on the other debt then.
 //
-// What was bought with the card, and is spending already, was paid with what is left after the card's own bills. So the moved
-// ones get no more than the rest. given is asked only when a card paid a debt.
+// Given has given a payment to the card's own bills first, so what it has for the moved ones is theirs. They get no more than what
+// was paid beyond the spending on the card. The own bills are not taken off once more: money for purchases looks like the
+// next one paid ahead, and would be missing twice. given is asked only when a card paid a debt.
 func (b Book) movedBills(given func() (map[string]repay.Given, error)) (map[string]int64, error) {
 	if !slices.ContainsFunc(b.Transactions, func(t domain.Transaction) bool {
 		from, _ := b.Account(t.AccountID)
@@ -61,15 +62,11 @@ func (b Book) movedBills(given func() (map[string]repay.Given, error)) (map[stri
 	out := map[string]int64{}
 	for id, paid := range onCard {
 		card, _ := b.Account(id)
-		interest, err := b.chargedOn(card)
-		if err != nil {
-			return nil, err
-		}
 		credited, err := b.creditedTo(card)
 		if err != nil {
 			return nil, err
 		}
-		rest := max(b.Month.PaidOff.Cards[id].Amount+interest+credited-paid[id], 0)
+		rest := b.Month.PaidOff.Cards[id].Amount + credited
 		for _, other := range b.Accounts {
 			if x := min(rest, paid[other.ID]); other.ID != id && x > 0 {
 				out[id], out[other.ID], rest = out[id]-x, out[other.ID]+x, rest-x

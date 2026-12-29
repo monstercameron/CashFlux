@@ -31,8 +31,10 @@ type yearDebt struct {
 	moved []movedBill
 	// paid says that a payment was entered at all. Without one nobody is told that the payment of the card itself is late.
 	paid bool
-	// cash is what left the household for what this debt asks for, by month, also by way of a card that paid it.
-	cash [12]int64
+	// By month: sent is the cash that went to it, bought and charged are what is entered on it, the interest apart, and lent is what
+	// of the cash was for bills of another debt that it had paid, by the id of that.
+	sent, bought, charged [12]int64
+	lent                  map[string]*[12]int64
 }
 
 // yearAsk is what a debt asks for on a day of each month: a bill, or the payment of a card itself beside a smaller bill.
@@ -146,6 +148,7 @@ type yearOf struct {
 	bought [12]int64 // and that of the shop
 	// interest is what the banks charged in all. The payments of the cards themselves cover it, so no bill counts less.
 	interest int64
+	charges  bool // also a card with a bill that is its payment is charged interest
 	log      []string
 }
 
@@ -194,6 +197,12 @@ func newYear(t *testing.T, seed uint64, extra bool) *yearOf {
 			AccountID: "chk", PaysAccountID: d.id, CategoryID: "debt", CreatedAt: onDay(2026, 1, 1)})
 		y.debts = append(y.debts, d)
 	}
+	for _, d := range y.debts {
+		d.lent = map[string]*[12]int64{}
+		for _, other := range y.debts {
+			d.lent[other.id] = &[12]int64{}
+		}
+	}
 	for m := time.January; m <= time.December; m++ {
 		set.Transactions = append(set.Transactions,
 			domain.Transaction{ID: "in" + m.String(), AccountID: "chk", CategoryID: "pay", Date: onDay(2026, m, 1), Amount: dollars(5_000_00), Payee: "Work"},
@@ -219,13 +228,13 @@ func (y *yearOf) cash(d *yearDebt, amount func(month int) int64) func(month, day
 		}
 		y.c.moves("chk", d.id, time.Month(month+1), day, dollars(sum))
 		y.log = append(y.log, fmt.Sprintf("%d/%d %d from the bank to %s", month+1, day, sum, d.id))
-		pays, itself, left := d.settle(month, day, sum)
-		d.cash[month] += pays + itself
+		pays, _, left := d.settle(month, day, sum)
+		d.sent[month] += sum
 		for i := range d.moved {
 			bill := &d.moved[i]
 			x := min(left, bill.open)
 			bill.open, left, pays = bill.open-x, left-x, pays+x
-			bill.of.cash[month] += x
+			d.lent[bill.of.id][month] += x
 		}
 		y.counts[month] += pays
 	}
@@ -252,7 +261,7 @@ func (y *yearOf) charge(d *yearDebt, amount int64) func(month, day int) {
 		y.c.on(on)
 		y.c.must(y.c.app.PutTransaction(domain.Transaction{ID: fmt.Sprint("interest", d.id, month), AccountID: d.id, CategoryID: "debt", Payee: "Interest", Desc: "Interest", Date: on, Amount: d.own(amount).Neg()}))
 		y.log = append(y.log, fmt.Sprintf("%d/%d %d of interest on %s", month+1, day, amount, d.id))
-		y.counts[month], y.interest = y.counts[month]+amount, y.interest+amount
+		y.counts[month], y.interest, d.charged[month] = y.counts[month]+amount, y.interest+amount, amount
 	}
 }
 
@@ -303,7 +312,11 @@ func (y *yearOf) month(month int, purchases bool) {
 				return sum
 			})})
 		}
-		if at := slices.IndexFunc(d.asks, func(one *yearAsk) bool { return !one.bill }); purchases && at >= 0 && y.r.IntN(2) == 0 {
+		at := slices.IndexFunc(d.asks, func(one *yearAsk) bool { return !one.bill })
+		if y.charges && d.card && at < 0 {
+			at = 0
+		}
+		if purchases && at >= 0 && y.r.IntN(2) == 0 {
 			steps = append(steps, step{2, y.charge(d, (1+y.r.Int64N(d.asks[at].amount/5_00))*5_00)})
 		}
 		if purchases && d.card && y.r.IntN(2) == 0 {
@@ -311,7 +324,7 @@ func (y *yearOf) month(month int, purchases bool) {
 			steps = append(steps, step{2, func(m, day int) {
 				y.c.on(onDay(2026, time.Month(m+1), day))
 				y.c.must(y.c.app.PutTransaction(domain.Transaction{ID: fmt.Sprint("bought", d.id, m), AccountID: d.id, CategoryID: "shop", Payee: "Shop", Desc: "Shop", Date: onDay(2026, time.Month(m+1), day), Amount: d.own(amount).Neg()}))
-				y.bought[m] += amount
+				y.bought[m], d.bought[m] = y.bought[m]+amount, amount
 			}}, step{21, y.cash(d, func(m int) int64 { return d.missing(m) + amount })})
 		}
 	}
@@ -363,7 +376,7 @@ func (y *yearOf) tell() {
 		for _, one := range d.asks {
 			y.c.t.Logf("%s: card %v, euros %v, bill %v: %d on the %d, open %v", d.id, d.card, d.euros, one.bill, one.amount, one.day, one.open)
 		}
-		y.c.t.Logf("%s took %v in cash", d.id, d.cash)
+		y.c.t.Logf("%s got %v, bought %v, was charged %v", d.id, d.sent, d.bought, d.charged)
 	}
 	for _, line := range y.log {
 		y.c.t.Log(line)
@@ -418,28 +431,53 @@ func (y *yearOf) check(now time.Time) {
 	}
 }
 
-// The same years without purchases. On the 1st of each month from April on, what is left for goals is what the cash has more
-// after a usual month, of the three before it. When more than three bills of a debt were paid in them, late ones or one ahead,
-// three count, because a usual month has one. Planning, Health and Net worth say what the months really took, with all of them.
+// The same years, with interest on every card. On the 1st of each month from April on, a usual month of the three before it costs the
+// cash that went out, and what was bought or charged on a card and is not paid yet. Many pay for a month in the next one: when more
+// was bought in the three months that began one month earlier, the payments were for that. The interest is never looked for a month
+// earlier. What is left for goals has no more than three bills of each debt off, because a usual month has one, late ones or not.
 // In every second household the cards ask for a payment themselves beside their bill.
 func TestWhatIsLeftForGoalsIsWhatTheCashDoesInAYear(t *testing.T) {
 	for seed := range uint64(80) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			y := newYear(t, seed/2, seed%2 == 1)
+			y.charges = true
 			for month := range 12 {
 				if month >= 3 {
-					left, took := int64(9_000_00), int64(0)
-					for _, d := range y.debts {
-						paid := d.cash[month-3] + d.cash[month-2] + d.cash[month-1]
-						left, took = left-min(paid, 3*d.each()), took+paid
-					}
+					left, took := y.usual(month)
 					y.c.on(onDay(2026, time.Month(month+1), 1)).usual(left/3, took/3)
 				}
-				y.month(month, false)
+				y.month(month, seed%4 >= 2)
 			}
 			y.tell()
 		})
 	}
+}
+
+// usual says of the three months before a month what they left for goals, and what debts took in them.
+func (y *yearOf) usual(month int) (left, took int64) {
+	sum := func(of *[12]int64, from int) (out int64) {
+		for _, amount := range of[max(from, 0) : from+3] {
+			out += amount
+		}
+		return out
+	}
+	left = 9_000_00
+	paid, charged := map[string]int64{}, map[string]int64{} // what cash paid on each debt that is no spending yet, and its interest
+	for _, d := range y.debts {
+		bought := sum(&d.bought, month-3)
+		charged[d.id] = sum(&d.charged, month-3)
+		goesOn := max(sum(&d.sent, month-3)-max(bought, sum(&d.bought, month-4))-charged[d.id], 0)
+		left, took = left-bought-charged[d.id], took+bought+charged[d.id]+goesOn
+		for _, other := range y.debts {
+			x := min(goesOn, sum(d.lent[other.id], month-3))
+			goesOn, paid[other.id] = goesOn-x, paid[other.id]+x
+		}
+		paid[d.id] += goesOn
+	}
+	for _, d := range y.debts {
+		left -= max(min(paid[d.id], 3*d.each()-charged[d.id]), 0)
+	}
+	return left, took
 }
 
 // usual checks the figures of a usual month in which debts took so much.
