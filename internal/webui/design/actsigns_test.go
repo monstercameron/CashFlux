@@ -3,8 +3,10 @@
 package design
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 )
 
@@ -198,6 +200,20 @@ func TestMovingMoneyHasASignOfItsOwn(t *testing.T) {
 	for address, page := range signs {
 		if page.picture == moves.picture {
 			t.Errorf("%s has the sign of moving money", address)
+		}
+	}
+}
+
+func TestNothingFoundWrapsLongWordsInsideEmptyState(t *testing.T) {
+	got := strings.ReplaceAll(css.RenderGlobalCSS(formSigns()), " ", "")
+	for _, want := range []string{
+		`[data-nothing-found]:is(div,h1,h2,h3,p)`,
+		`min-inline-size:0`,
+		`max-inline-size:100%`,
+		`overflow-wrap:anywhere`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("formSigns missing %q in:\n%s", want, got)
 		}
 	}
 }

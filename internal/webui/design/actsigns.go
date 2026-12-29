@@ -310,7 +310,7 @@ var nothingFoundStyle = ds.Lazy{Build: func() css.Sheet {
 // NothingFound is the EmptyState of a search or a filter that leaves nothing. It comes while somebody types, so a
 // screen reader says it.
 func NothingFound(ctx context.Context, o widgets.EmptyOpts) h.Node {
-	return h.Div(h.Role("status"), h.Aria("live", "polite"), nothingFoundStyle.Sheet(), EmptyState(ctx, o))
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), h.Attr("data-nothing-found", ""), nothingFoundStyle.Sheet(), EmptyState(ctx, o))
 }
 
 // Conversation is widgets.Conversation with a sign on its send and stop buttons.
@@ -338,5 +338,8 @@ func formSigns() []css.GlobalRule {
 		css.Global(css.LayerWhen, giveUp, css.Decls(`content: ""; flex: none; inline-size: 0.8em; block-size: 0.8em; margin-inline: 0.1em; background: currentColor; clip-path: polygon(8% 0, 50% 42%, 92% 0, 100% 8%, 58% 50%, 100% 92%, 92% 100%, 50% 58%, 8% 100%, 0 92%, 42% 50%, 0 8%)`)),
 		// The cross is a background, which a system that chooses the colours takes away.
 		css.GlobalMedia(css.LayerWhen, forced, giveUp, ownInk, css.Decls("background: ButtonText")),
+		// widgets.EmptyState uses align-items: flex-start and overflow-wrap: break-word, which lets an
+		// unbroken query expand the heading past a phone viewport unless descendants allow shrinking and breaking anywhere.
+		css.Global(css.LayerWhen, `[data-nothing-found] :is(div, h1, h2, h3, p)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere")),
 	}
 }
