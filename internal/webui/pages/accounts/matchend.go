@@ -103,9 +103,11 @@ func (m *match) missing(now accounts.Reconciliation) string {
 }
 
 // covered are the transactions that the statement is about, from the day after the one before it.
+// When the statement day is already matched, Period.First is the day after it, so from is omitted
+// instead of building an inverted range.
 func (m *match) covered(now accounts.Reconciliation) string {
 	words := url.Values{accountKey: {m.id}, "to": {now.Statement.Day.Format(time.DateOnly)}}
-	if first := now.Period.First; !first.IsZero() {
+	if first := now.Period.First; !first.IsZero() && !first.After(now.Statement.Day) {
 		words.Set("from", first.Format(time.DateOnly))
 	}
 	return "/transactions?" + words.Encode()
