@@ -109,8 +109,9 @@ func (h Household) Given() (map[string]Given, error) {
 		}
 		all = append(all, list...)
 	}
+	leaving := h.leavingBook()
 	for i := range all {
-		all[i].left, all[i].known = h.leaving(all[i])
+		all[i].left, all[i].known = leaving(all[i])
 	}
 	inOrder(all)
 	owes := map[string]lender{}
@@ -228,21 +229,56 @@ func (x *inflow) pay(paid, moved []billPart) (all, open []billPart) {
 	return paid, open
 }
 
-// leaving returns the entry with which a transfer to a debt left its account.
-func (h Household) leaving(x inflow) (domain.Transaction, bool) {
-	rows := h.Rows(x.debt.ID)
-	at := slices.IndexFunc(rows, func(row domain.Transaction) bool { return row.ID == x.entry })
-	if at < 0 || !rows[at].IsTransfer() {
+// leavingBook returns the question with which entry a transfer to a debt left its account. It goes
+// through the rows of each account once.
+func (h Household) leavingBook() func(inflow) (domain.Transaction, bool) {
+	type key struct {
+		from, to, group string
+		day             time.Time // only without a group
+	}
+	came, left := map[string]map[string]*domain.Transaction{}, map[string]map[key]*domain.Transaction{}
+	keyOf := func(from, to, group string, day time.Time) key {
+		if group != "" {
+			day = time.Time{}
+		}
+		return key{from, to, group, day}
+	}
+	return func(x inflow) (domain.Transaction, bool) {
+		byID := came[x.debt.ID]
+		if byID == nil {
+			rows := h.Rows(x.debt.ID)
+			byID = make(map[string]*domain.Transaction, len(rows))
+			for i := range rows {
+				if byID[rows[i].ID] == nil {
+					byID[rows[i].ID] = &rows[i]
+				}
+			}
+			came[x.debt.ID] = byID
+		}
+		in := byID[x.entry]
+		if in == nil || !in.IsTransfer() {
+			return domain.Transaction{}, false
+		}
+		out := left[in.TransferAccountID]
+		if out == nil {
+			rows := h.Rows(in.TransferAccountID)
+			out = map[key]*domain.Transaction{}
+			for i := range rows {
+				row := &rows[i]
+				if row.AccountID != in.TransferAccountID || row.TransferAccountID == "" || !row.Amount.IsNegative() {
+					continue
+				}
+				if k := keyOf(row.AccountID, row.TransferAccountID, row.TransferGroupID, dateutil.CalendarDayUTC(row.Date)); out[k] == nil {
+					out[k] = row
+				}
+			}
+			left[in.TransferAccountID] = out
+		}
+		if row := out[keyOf(in.TransferAccountID, x.debt.ID, in.TransferGroupID, x.day)]; row != nil {
+			return *row, true
+		}
 		return domain.Transaction{}, false
 	}
-	came := rows[at]
-	for _, row := range h.Rows(came.TransferAccountID) {
-		if row.AccountID == came.TransferAccountID && row.TransferAccountID == x.debt.ID && row.Amount.IsNegative() && row.TransferGroupID == came.TransferGroupID &&
-			(came.TransferGroupID != "" || dateutil.CalendarDayUTC(row.Date).Equal(x.day)) {
-			return row, true
-		}
-	}
-	return domain.Transaction{}, false
 }
 
 // inflows are the payments on a debt. All that is paid on a loan is for its bills: what is beyond their due dates is more
