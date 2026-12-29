@@ -36,8 +36,11 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 			oldRecords := seed%2 == 0
 			envelope := seed%3 == 0
 			jpyFood := seed%5 == 0
+			pooled := seed%4 != 0
+			savingTarget := seed%6 == 0
+			memberOwned := seed%7 == 0
 			dayOfMonth := 1 + r.IntN(28)
-			if seed%7 == 0 {
+			if seed%11 == 0 {
 				dayOfMonth = 31
 			}
 			now := time.Date(2026, time.December, dayOfMonth, 12, 0, 0, 0, time.UTC)
@@ -70,7 +73,7 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 			if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(4000_00)}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+			if _, err := api.SetPoolLeftover(t.Context(), pooled); err != nil {
 				t.Fatal(err)
 			}
 			startMethod := budgets.ZeroBased
@@ -82,6 +85,8 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 			}
 
 			ids := []string{"food", "fun", "trip"}
+			cadences := []domain.Period{domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodMonthly, domain.PeriodQuarterly, domain.PeriodYearly}
+			target := ids[r.IntN(len(ids))]
 			for _, id := range ids {
 				lim := usd(300_00 + int64(r.IntN(4)*100_00))
 				spent := usd(-int64(r.IntN(6) * 100_00)) // includes overspent budgets
@@ -91,17 +96,28 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 					spent = money.New(-int64(r.IntN(5)*15_000), "JPY")
 					acct = "jpy"
 				}
-				period := domain.PeriodMonthly
-				if r.IntN(5) == 0 {
-					period = domain.PeriodWeekly
+				period := cadences[r.IntN(len(cadences))]
+				if period == domain.PeriodQuarterly {
+					lim = money.New(lim.Amount*3, lim.Currency)
+				} else if period == domain.PeriodYearly {
+					lim = money.New(lim.Amount*12, lim.Currency)
+				}
+				owner := budgets.Shared
+				scope := domain.ScopeShared
+				if memberOwned && id == target {
+					owner = "ana"
+					scope = domain.ScopeIndividual
 				}
 				b := domain.Budget{
 					ID: id, Name: id, CategoryID: id, Period: period, Limit: lim,
-					OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+					OwnerID: owner, Scope: scope,
 					Rollover: !envelope && r.IntN(2) == 0,
 				}
 				if !oldRecords {
-					b.EffectiveFrom = in2026(time.November, 1)
+					b.EffectiveFrom = in2026(time.October, 1)
+					if period == domain.PeriodYearly {
+						b.EffectiveFrom = time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+					}
 					if b.Rollover || envelope {
 						b.RolloverStart = b.EffectiveFrom
 					}
@@ -116,11 +132,22 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 					)
 				}
 			}
+			if savingTarget && !oldRecords {
+				fm, err := api.Form(t.Context(), target, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				fm.Draft.Saving = true
+				if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			decView := budgets.View{From: in2026(time.December, 1), To: in2026(time.December, 31)}
-			// Pencil check: ALL = Unassigned + Planned + sum(CarriedIn) + sum(Raised)
-			// (for monthly budgets this equals Unassigned + sum(Limit)).
-			pencil := func(p budgets.Page) money.Money {
+			// Pencil check: ALL = Unassigned + Planned + Saved + sum(CarriedIn) + sum(Raised).
+			// For later-day checks after a single-budget change, exclude untouched budgets' own
+			// weekly/biweekly carry progression so only the changed budget and released pool are checked.
+			pencil := func(p budgets.Page, onlyID string) money.Money {
 				if p.Unassigned == nil {
 					t.Fatalf("Unassigned is nil")
 				}
@@ -128,7 +155,13 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if sum, err = sum.Add(p.Saved.Amount); err != nil {
+					t.Fatal(err)
+				}
 				for _, l := range p.Budgets {
+					if onlyID != "" && l.ID != onlyID {
+						continue
+					}
 					c, err := rates.Convert(l.CarriedIn, p.Base)
 					if err != nil {
 						t.Fatal(err)
@@ -146,8 +179,8 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 				}
 				return sum
 			}
-			novClosing := func() budgets.Closing {
-				cl, err := api.Closing(t.Context(), in2026(time.November, 1), "")
+			closing := func(m time.Month) budgets.Closing {
+				cl, err := api.Closing(t.Context(), in2026(m, 1), "")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -160,29 +193,68 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 				}
 				return p
 			}
+			nextWeek := now.AddDate(0, 0, 7)
+			if nextWeek.Month() != time.December {
+				nextWeek = time.Date(2026, time.December, 31, 12, 0, 0, 0, time.UTC)
+			}
+			laterDays := []time.Time{
+				now,
+				nextWeek,
+				time.Date(2026, time.December, 31, 12, 0, 0, 0, time.UTC),
+				time.Date(2027, time.January, 10, 12, 0, 0, 0, time.UTC),
+			}
 
-			target := ids[r.IntN(len(ids))]
-			checkStep := func(label string, do func() (kernel.Receipt, error)) {
+			checkStep := func(label, onlyID string, multiMonthRemove bool, do func() (kernel.Receipt, error)) {
+				f.Clock.Set(now)
 				beforeP := decPage()
-				beforeAll := pencil(beforeP)
-				beforeNov := novClosing()
+				beforeAll := pencil(beforeP, "")
+				beforeOct := closing(time.October)
+				beforeNov := closing(time.November)
 				beforeDump := f.Store.Dump()
 
 				rec, err := do()
 				if err != nil {
 					t.Fatalf("%s: %v", label, err)
 				}
-				afterP := decPage()
-				afterAll := pencil(afterP)
-				afterNov := novClosing()
-
-				if afterAll != beforeAll {
-					t.Errorf("%s: ALL changed from %v (unassigned=%v carriedIn=%v) to %v (unassigned=%v carriedIn=%v)",
-						label, beforeAll, *beforeP.Unassigned, beforeP.CarriedIn.Amount, afterAll, *afterP.Unassigned, afterP.CarriedIn.Amount)
+				var refTarget money.Money
+				var refCarried money.Money
+				for i, when := range laterDays {
+					f.Clock.Set(when)
+					afterP := decPage()
+					afterAll := pencil(afterP, "")
+					afterTarget := pencil(afterP, onlyID)
+					afterOct := closing(time.October)
+					afterNov := closing(time.November)
+					if i == 0 {
+						refTarget, refCarried = afterTarget, afterP.CarriedIn.Amount
+						if pooled && !multiMonthRemove && afterAll != beforeAll {
+							t.Errorf("%s on %s: ALL changed from %v (unassigned=%v carriedIn=%v) to %v (unassigned=%v carriedIn=%v)",
+								label, when.Format(time.DateOnly), beforeAll, *beforeP.Unassigned, beforeP.CarriedIn.Amount, afterAll, *afterP.Unassigned, afterP.CarriedIn.Amount)
+						}
+					} else if pooled && afterTarget != refTarget {
+						t.Errorf("%s on %s: target+pool ALL drifted from %v to %v (carriedIn %v -> %v)",
+							label, when.Format(time.DateOnly), refTarget, afterTarget, refCarried, afterP.CarriedIn.Amount)
+					}
+					if !pooled && !afterP.CarriedIn.Amount.IsZero() {
+						t.Errorf("%s on %s: unpooled CarriedIn = %v, want 0", label, when.Format(time.DateOnly), afterP.CarriedIn.Amount)
+					}
+					if mem := func() budgets.Page {
+						p, err := api.Page(t.Context(), budgets.View{From: in2026(time.December, 1), To: in2026(time.December, 31), MemberID: "ana"})
+						if err != nil {
+							t.Fatal(err)
+						}
+						return p
+					}(); !mem.CarriedIn.Amount.IsZero() || mem.Unassigned != nil {
+						t.Errorf("%s on %s: member CarriedIn=%v Unassigned=%v", label, when.Format(time.DateOnly), mem.CarriedIn.Amount, mem.Unassigned)
+					}
+					if !reflect.DeepEqual(beforeOct, afterOct) {
+						t.Errorf("%s on %s: October Closing changed:\nbefore %+v\nafter  %+v", label, when.Format(time.DateOnly), beforeOct, afterOct)
+					}
+					if !reflect.DeepEqual(beforeNov, afterNov) {
+						t.Errorf("%s on %s: November Closing changed:\nbefore %+v\nafter  %+v", label, when.Format(time.DateOnly), beforeNov, afterNov)
+					}
 				}
-				if !reflect.DeepEqual(beforeNov, afterNov) {
-					t.Errorf("%s: November Closing changed:\nbefore %+v\nafter  %+v", label, beforeNov, afterNov)
-				}
+				f.Clock.Set(now)
 				if _, err := f.Undo(t.Context(), rec); err != nil {
 					t.Fatalf("%s Undo: %v", label, err)
 				}
@@ -191,8 +263,14 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 				}
 			}
 
+			fmTarget, err := api.Form(t.Context(), target, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			targetMulti := fmTarget.Draft.Period == budgets.Quarterly || fmTarget.Draft.Period == budgets.Yearly
+
 			// Step 1: delete a random budget
-			checkStep("remove "+target, func() (kernel.Receipt, error) {
+			checkStep("remove "+target, target, targetMulti, func() (kernel.Receipt, error) {
 				fm, err := api.Form(t.Context(), target, now)
 				if err != nil {
 					return kernel.Receipt{}, err
@@ -201,12 +279,12 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 			})
 			// Step 2: switch carry off (when not in Envelopes) or leave Envelopes
 			if envelope {
-				checkStep("leave envelopes", func() (kernel.Receipt, error) {
+				checkStep("leave envelopes", "", false, func() (kernel.Receipt, error) {
 					return api.SetMethod(t.Context(), budgets.ZeroBased)
 				})
 				// Also test delete then leave envelopes (without undoing the delete first)
-				beforeAll := pencil(decPage())
-				beforeNov := novClosing()
+				beforeOct := closing(time.October)
+				beforeNov := closing(time.November)
 				fm, err := api.Form(t.Context(), target, now)
 				if err != nil {
 					t.Fatal(err)
@@ -217,14 +295,25 @@ func TestRandomCarryReleaseLaw(t *testing.T) {
 				if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
 					t.Fatal(err)
 				}
-				if afterAll := pencil(decPage()); afterAll != beforeAll {
-					t.Errorf("remove %s then leave envelopes: ALL changed from %v to %v", target, beforeAll, afterAll)
-				}
-				if afterNov := novClosing(); !reflect.DeepEqual(beforeNov, afterNov) {
-					t.Errorf("remove %s then leave envelopes: November Closing changed", target)
+				refAll := pencil(decPage(), "")
+				for _, when := range laterDays[1:] {
+					f.Clock.Set(when)
+					afterP := decPage()
+					if !pooled && !afterP.CarriedIn.Amount.IsZero() {
+						t.Errorf("remove %s then leave envelopes on %s: unpooled CarriedIn = %v, want 0", target, when.Format(time.DateOnly), afterP.CarriedIn.Amount)
+					}
+					if afterAll := pencil(afterP, ""); pooled && afterAll != refAll {
+						t.Errorf("remove %s then leave envelopes on %s: ALL drifted from %v to %v", target, when.Format(time.DateOnly), refAll, afterAll)
+					}
+					if !reflect.DeepEqual(beforeOct, closing(time.October)) {
+						t.Errorf("remove %s then leave envelopes on %s: October Closing changed", target, when.Format(time.DateOnly))
+					}
+					if !reflect.DeepEqual(beforeNov, closing(time.November)) {
+						t.Errorf("remove %s then leave envelopes on %s: November Closing changed", target, when.Format(time.DateOnly))
+					}
 				}
 			} else {
-				checkStep("carry off "+target, func() (kernel.Receipt, error) {
+				checkStep("carry off "+target, target, false, func() (kernel.Receipt, error) {
 					fm, err := api.Form(t.Context(), target, now)
 					if err != nil {
 						return kernel.Receipt{}, err

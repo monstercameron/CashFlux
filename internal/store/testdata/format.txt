@@ -157,6 +157,7 @@
 3 budgets[].assumed.Amount int64
 3 budgets[].assumed.Currency string
 3 budgets[].carriedUntil{}.capPeriods int
+3 budgets[].carriedUntil{}.effectiveMonth time.Time
 3 budgets[].carriedUntil{}.since time.Time
 2 budgets[].categoryId string
 2 budgets[].categoryIds[] string
@@ -190,6 +191,7 @@
 2 budgets[].recurringCover.sources[].budgetId string
 2 budgets[].recurringCover.sources[].weight int
 2 budgets[].recurringCover.sources[].weightFormula string
+3 budgets[].releasedCarry{} int64
 2 budgets[].rollover bool
 2 budgets[].rolloverCapPeriods int
 2 budgets[].rolloverStart time.Time

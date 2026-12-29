@@ -18,7 +18,7 @@ import (
 // carries money over later.
 func StartBudget(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
-	b.RolloverStart, b.PeriodHistory, b.CarriedUntil = start, nil, nil
+	b.RolloverStart, b.PeriodHistory, b.CarriedUntil, b.ReleasedCarry = start, nil, nil, nil
 	b.LimitHistory, b.GridHistory = map[string]int64{start.Format(time.DateOnly): b.Limit.Amount}, nil
 	return WithGrid(b, Grid{WeekStart: weekStart, Payday: payAnchor})
 }
@@ -199,9 +199,7 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day, now 
 			return key, nil
 		}
 		return moved(key)
-	}, func(earlier, later domain.CarriedOver) domain.CarriedOver {
-		return domain.CarriedOver{Since: earlier.Since, CapPeriods: later.CapPeriods}
-	})
+	}, joinCarriedOver)
 	return b, err
 }
 
@@ -290,9 +288,7 @@ func moveRecords(b domain.Budget, moved func(string) (string, error)) (domain.Bu
 	if b.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
 		return domain.Budget{}, err
 	}
-	if b.CarriedUntil, err = rekey(b.CarriedUntil, moved, func(earlier, later domain.CarriedOver) domain.CarriedOver {
-		return domain.CarriedOver{Since: earlier.Since, CapPeriods: later.CapPeriods}
-	}); err != nil {
+	if b.CarriedUntil, err = rekey(b.CarriedUntil, moved, joinCarriedOver); err != nil {
 		return domain.Budget{}, err
 	}
 	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
@@ -404,7 +400,7 @@ func PrepareBudgetWrite(b domain.Budget, previous *domain.Budget, day time.Time,
 // caller's own unless the cadence changed.
 func withHistoryOf(b, next domain.Budget, periodChanged bool) domain.Budget {
 	b.Limit, b.LimitHistory, b.RolloverStart = next.Limit, copyAmounts(next.LimitHistory), next.RolloverStart
-	b.Period, b.PeriodHistory, b.GridHistory, b.CarriedUntil = next.Period, next.PeriodHistory, next.GridHistory, next.CarriedUntil
+	b.Period, b.PeriodHistory, b.GridHistory, b.CarriedUntil, b.ReleasedCarry = next.Period, next.PeriodHistory, next.GridHistory, next.CarriedUntil, next.ReleasedCarry
 	if periodChanged {
 		b.PeriodBoosts, b.PeriodTopups, b.PeriodCovers, b.PeriodNotes, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.PeriodCovers, next.PeriodNotes, next.RecurringCover
 		b.EffectiveFrom = next.EffectiveFrom
@@ -444,6 +440,14 @@ func rekeyCovers(values map[string]map[string]int64, keyOf func(string) (string,
 		return nil, nil
 	}
 	return out, nil
+}
+
+func joinCarriedOver(earlier, later domain.CarriedOver) domain.CarriedOver {
+	eff := later.EffectiveMonth
+	if !earlier.EffectiveMonth.IsZero() && (eff.IsZero() || earlier.EffectiveMonth.Before(eff)) {
+		eff = earlier.EffectiveMonth
+	}
+	return domain.CarriedOver{Since: earlier.Since, CapPeriods: later.CapPeriods, EffectiveMonth: eff}
 }
 
 func copyAmounts(values map[string]int64) map[string]int64 {

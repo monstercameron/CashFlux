@@ -90,7 +90,7 @@ func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 						today.Format(time.DateOnly), at.Format(time.DateOnly), want.limit, want.carried, limit, did, b.CarriedUntil)
 				}
 			}
-			limit, did := look(running, today)
+			limit, did := look(today, today)
 			if did != now || !now && limit != 100_00 {
 				t.Fatalf("seed %d, changed on %s: what runs has %d and carries over: %t, want %t", seed, today.Format(time.DateOnly), limit, did, now)
 			}

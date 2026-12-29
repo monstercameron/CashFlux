@@ -385,3 +385,221 @@ func TestCarryReleaseLaw(t *testing.T) {
 		})
 	}
 }
+
+// TestCarryReleaseSavedFieldsChecksHandFigures verifies the hand-worked R1, R2, and R5 figures from
+// budgets-4/carry.md on the day of change, later in the same month, and from January looking back.
+func TestCarryReleaseSavedFieldsChecksHandFigures(t *testing.T) {
+	dec14 := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	jan10 := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+
+	t.Run("R1 weekly deleted Dec 2 stays 1100", func(t *testing.T) {
+		dec2 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+		f, api, _ := seedCarryHouse(t, dec2, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Weekly)
+		fm, err := api.Form(t.Context(), "fun", dec2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []time.Time{dec2, dec14, jan10} {
+			f.Clock.Set(when)
+			if got := page(t, api, carryMonthView(2026, 12, "")).CarriedIn.Amount; got != usd(1100_00) {
+				t.Errorf("on %s: Dec CarriedIn = %v, want $1,100.00", when.Format(time.DateOnly), got)
+			}
+		}
+	})
+
+	t.Run("R1 weekly deleted Dec 10 stays 1400", func(t *testing.T) {
+		dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+		f, api, _ := seedCarryHouse(t, dec10, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Weekly)
+		fm, err := api.Form(t.Context(), "fun", dec10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []time.Time{dec10, dec14, jan10} {
+			f.Clock.Set(when)
+			if got := page(t, api, carryMonthView(2026, 12, "")).CarriedIn.Amount; got != usd(1400_00) {
+				t.Errorf("on %s: Dec CarriedIn = %v, want $1,400.00", when.Format(time.DateOnly), got)
+			}
+		}
+	})
+
+	t.Run("R2 weekly stopped Dec 2 stays 1100", func(t *testing.T) {
+		dec2 := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+		f, api, _ := seedCarryHouse(t, dec2, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Weekly)
+		fm, err := api.Form(t.Context(), "fun", dec2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fm.Draft.CarryOver = false
+		if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []time.Time{dec2, dec14, jan10} {
+			f.Clock.Set(when)
+			if got := page(t, api, carryMonthView(2026, 12, "")).CarriedIn.Amount; got != usd(1100_00) {
+				t.Errorf("on %s: Dec CarriedIn = %v, want $1,100.00", when.Format(time.DateOnly), got)
+			}
+		}
+	})
+
+	t.Run("R2 weekly stopped Dec 10 never double counts", func(t *testing.T) {
+		dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+		f, api, _ := seedCarryHouse(t, dec10, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Weekly)
+		fm, err := api.Form(t.Context(), "fun", dec10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fm.Draft.CarryOver = false
+		if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []time.Time{dec10, dec14, jan10} {
+			f.Clock.Set(when)
+			p := page(t, api, carryMonthView(2026, 12, ""))
+			var funCarry money.Money
+			for _, l := range p.Budgets {
+				if l.ID == "fun" {
+					funCarry = l.CarriedIn
+				}
+			}
+			combined, err := p.CarriedIn.Amount.Add(funCarry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combined != usd(1400_00) {
+				t.Errorf("on %s: pool(%v) + fun.CarriedIn(%v) = %v, want $1,400.00", when.Format(time.DateOnly), p.CarriedIn.Amount, funCarry, combined)
+			}
+			wantReleased := usd(1400_00)
+			if when.Equal(jan10) {
+				wantReleased = usd(300_00) // Jan 10 anchors on Nov 29 week which still shows $1,100 carry
+			}
+			if p.CarriedIn.Amount != wantReleased {
+				t.Errorf("on %s: Dec CarriedIn = %v, want %v", when.Format(time.DateOnly), p.CarriedIn.Amount, wantReleased)
+			}
+		}
+	})
+
+	t.Run("R5 quarterly deleted and stopped keep Oct and Nov unchanged", func(t *testing.T) {
+		seedQ := func(t *testing.T) (*kerneltest.Fixture, budgets.API, currency.Rates) {
+			t.Helper()
+			dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+			f := kerneltest.New(t)
+			f.Clock.Set(dec10)
+			api := budgets.New(f.Kernel)
+			st := settings.Settings{BaseCurrency: "USD"}
+			if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				return kernel.PutSettings(tx, st)
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			kerneltest.Seed(t, f, kernel.Categories,
+				domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+				domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
+			)
+			kerneltest.Seed(t, f, kernel.Accounts,
+				domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, Scope: domain.ScopeShared, OpeningBalance: usd(50_000_00)},
+			)
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: "q3", AccountID: "chk", CategoryID: "fun", Date: time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-700_00)},
+				domain.Transaction{ID: "oct-fun", AccountID: "chk", CategoryID: "fun", Date: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-500_00)},
+				domain.Transaction{ID: "nov-fun", AccountID: "chk", CategoryID: "fun", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-500_00)},
+				domain.Transaction{ID: "oct-food", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-300_00)},
+				domain.Transaction{ID: "nov-food", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-300_00)},
+			)
+			if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(2000_00)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Add(t.Context(), budgets.Draft{ID: "fun", CategoryIDs: []string{"fun"}, OwnerID: budgets.Shared, Period: budgets.Quarterly, Amount: usd(900_00), Day: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), CarryOver: true}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Add(t.Context(), budgets.Draft{ID: "food", CategoryIDs: []string{"food"}, OwnerID: budgets.Shared, Period: budgets.Monthly, Amount: usd(300_00), Day: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), CarryOver: true}); err != nil {
+				t.Fatal(err)
+			}
+			return f, api, st.RatesIn("USD")
+		}
+		dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+		t.Run("deleted", func(t *testing.T) {
+			f, api, _ := seedQ(t)
+			octBefore := page(t, api, carryMonthView(2026, 10, ""))
+			novBefore := page(t, api, carryMonthView(2026, 11, ""))
+			fm, err := api.Form(t.Context(), "fun", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+				t.Fatal(err)
+			}
+			for _, when := range []time.Time{dec10, dec14, jan10} {
+				f.Clock.Set(when)
+				dec := page(t, api, carryMonthView(2026, 12, ""))
+				if dec.Unassigned == nil || *dec.Unassigned != usd(1500_00) {
+					t.Errorf("on %s: Dec toplan = %v, want $1,500.00", when.Format(time.DateOnly), dec.Unassigned)
+				}
+				if got := page(t, api, carryMonthView(2026, 10, "")).CarriedIn.Amount; got != octBefore.CarriedIn.Amount {
+					t.Errorf("on %s: Oct CarriedIn = %v, want %v", when.Format(time.DateOnly), got, octBefore.CarriedIn.Amount)
+				}
+				if got := page(t, api, carryMonthView(2026, 11, "")).CarriedIn.Amount; got != novBefore.CarriedIn.Amount {
+					t.Errorf("on %s: Nov CarriedIn = %v, want %v", when.Format(time.DateOnly), got, novBefore.CarriedIn.Amount)
+				}
+			}
+		})
+
+		t.Run("stopped", func(t *testing.T) {
+			f, api, rates := seedQ(t)
+			octBefore := page(t, api, carryMonthView(2026, 10, ""))
+			novBefore := page(t, api, carryMonthView(2026, 11, ""))
+			decBefore := page(t, api, carryMonthView(2026, 12, ""))
+			wantAll := allJobsBase(t, decBefore, rates)
+			fm, err := api.Form(t.Context(), "fun", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fm.Draft.CarryOver = false
+			if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+				t.Fatal(err)
+			}
+			for _, when := range []time.Time{dec10, dec14, jan10} {
+				f.Clock.Set(when)
+				dec := page(t, api, carryMonthView(2026, 12, ""))
+				if gotAll := allJobsBase(t, dec, rates); gotAll != wantAll {
+					t.Errorf("on %s: Dec ALL = %v, want %v", when.Format(time.DateOnly), gotAll, wantAll)
+				}
+				if dec.CarriedIn.Amount != usd(200_00) {
+					t.Errorf("on %s: Dec CarriedIn = %v, want $200.00", when.Format(time.DateOnly), dec.CarriedIn.Amount)
+				}
+				oct := page(t, api, carryMonthView(2026, 10, ""))
+				nov := page(t, api, carryMonthView(2026, 11, ""))
+				if oct.CarriedIn.Amount != octBefore.CarriedIn.Amount || allJobsBase(t, oct, rates) != allJobsBase(t, octBefore, rates) {
+					t.Errorf("on %s: Oct changed: CarriedIn %v->%v", when.Format(time.DateOnly), octBefore.CarriedIn.Amount, oct.CarriedIn.Amount)
+				}
+				if nov.CarriedIn.Amount != novBefore.CarriedIn.Amount || allJobsBase(t, nov, rates) != allJobsBase(t, novBefore, rates) {
+					t.Errorf("on %s: Nov changed: CarriedIn %v->%v", when.Format(time.DateOnly), novBefore.CarriedIn.Amount, nov.CarriedIn.Amount)
+				}
+			}
+			// Stopping then deleting in the same month must equal deleting directly ($1,500 to plan).
+			f.Clock.Set(time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+			fm, err = api.Form(t.Context(), "fun", time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+				t.Fatal(err)
+			}
+			if dec := page(t, api, carryMonthView(2026, 12, "")); dec.Unassigned == nil || *dec.Unassigned != usd(1500_00) {
+				t.Errorf("after stop+remove: Dec toplan = %v, want $1,500.00", dec.Unassigned)
+			}
+		})
+	})
+}

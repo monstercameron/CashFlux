@@ -396,7 +396,7 @@ func TestCutPeriodKeepsStoppedCarryBoundary(t *testing.T) {
 	b.Rollover, b.RolloverStart = true, in2026(time.September, 1)
 	b = StopCarry(b, b, in2026(time.December, 7), time.Sunday, anchor)
 	b.Rollover = false
-	before := ViewInput{Rates: currency.Rates{Base: "USD"}, Base: "USD", Period: ViewPeriod{Anchor: anchor, Now: in2026(time.December, 7), WeekStart: time.Sunday, PayCycleAnchor: anchor}}
+	before := ViewInput{Rates: currency.Rates{Base: "USD"}, Base: "USD", Period: ViewPeriod{Anchor: in2026(time.December, 7), Now: in2026(time.December, 7), WeekStart: time.Sunday, PayCycleAnchor: anchor}}
 	if before.CarriesOn(b, anchor) {
 		t.Fatalf("expected carry off before rhythm change on 2026-11-29")
 	}

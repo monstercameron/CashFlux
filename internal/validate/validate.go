@@ -303,6 +303,11 @@ func ValidateBudget(b domain.Budget) Issues {
 			is.add("carriedUntil", "is invalid")
 		}
 	}
+	for day := range b.ReleasedCarry {
+		if _, err := time.Parse(time.DateOnly, day); err != nil {
+			is.add("releasedCarry", "is invalid")
+		}
+	}
 	if b.TrackingOnly {
 		if b.Limit.Amount < 0 {
 			is.add("limit", "cannot be negative")

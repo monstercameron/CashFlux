@@ -9,8 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // TestRandomDeletingABudgetKeepsEndedMonths deletes a random budget from households with mixed
@@ -80,8 +85,17 @@ func TestRandomDeletingABudgetKeepsEndedMonths(t *testing.T) {
 				}
 			}
 			decAfter := h.page(time.December, "")
-			if decAfter.CarriedIn.Amount != decBefore.CarriedIn.Amount {
-				t.Errorf("December CarriedIn after deleting %s = %v, want %v", target.ID, decAfter.CarriedIn.Amount, decBefore.CarriedIn.Amount)
+			// When leftovers are pooled, what the budget had carried into December (plus the net
+			// plan minus spending from earlier months of a quarterly/yearly period) is released.
+			want := decBefore.CarriedIn.Amount
+			rules, err := h.api.Rules(ctx)
+			h.must(kernel.Receipt{}, err)
+			if rules.PoolLeftover {
+				want = expectedDeleteCarry(t, h, decBefore, target, want)
+			}
+			if decAfter.CarriedIn.Amount != want {
+				t.Errorf("December CarriedIn after deleting %s = %v, want %v (pool=%v, beforeCarriedIn=%v)",
+					target.ID, decAfter.CarriedIn.Amount, want, rules.PoolLeftover, decBefore.CarriedIn.Amount)
 			}
 			for _, b := range decAfter.Budgets {
 				if b.ID == target.ID {
@@ -112,4 +126,65 @@ func TestRandomDeletingABudgetKeepsEndedMonths(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectedDeleteCarry(t *testing.T, h *stepHome, decBefore budgets.Page, target domain.Budget, want money.Money) money.Money {
+	t.Helper()
+	var line budgets.Line
+	found := false
+	for _, l := range decBefore.Budgets {
+		if l.ID == target.ID {
+			line, found = l, true
+			break
+		}
+	}
+	if !found || line.Saving {
+		return want
+	}
+	ctx := t.Context()
+	st, err := kernel.Query(ctx, h.f.Kernel, kernel.Settings)
+	h.must(kernel.Receipt{}, err)
+	rates := st.RatesIn(decBefore.Base)
+	if !line.CarriedIn.IsZero() {
+		conv, err := rates.Convert(line.CarriedIn, decBefore.Base)
+		h.must(kernel.Receipt{}, err)
+		want, err = want.Add(conv)
+		h.must(kernel.Receipt{}, err)
+	}
+	if !(budgeting.ViewInput{HouseholdMethod: budgeting.Methodology(h.method)}).Carries(target) {
+		return want
+	}
+	dec := in2026(time.December, 1)
+	start, end := budgeting.RangeOn(target, dec, time.Sunday, time.Time{})
+	if !start.Before(dec) || !dateutil.AddMonths(start, 1).Before(end) {
+		return want
+	}
+	plan, err := budgeting.PlanOf(target, start, dec, rates)
+	h.must(kernel.Receipt{}, err)
+	txns, err := kernel.Query(ctx, h.f.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) {
+		return kernel.List(r, kernel.Transactions)
+	})
+	h.must(kernel.Receipt{}, err)
+	cats, err := kernel.Query(ctx, h.f.Kernel, func(r kernel.Reader) ([]domain.Category, error) {
+		return kernel.List(r, kernel.Categories)
+	})
+	h.must(kernel.Receipt{}, err)
+	cov := budgeting.CoverageOf([]domain.Budget{target}, cats)
+	spent := money.Zero(decBefore.Base)
+	for _, tx := range txns {
+		if !dateutil.InRange(tx.Date, start, dec) || !tx.CountsInReports() || (!tx.IsExpense() && !tx.IsMoneyBack()) {
+			continue
+		}
+		if cov.Counts(tx, nil) {
+			conv, err := rates.Convert(tx.Amount, decBefore.Base)
+			h.must(kernel.Receipt{}, err)
+			spent, err = spent.Sub(conv)
+			h.must(kernel.Receipt{}, err)
+		}
+	}
+	delta, err := plan.Sub(spent)
+	h.must(kernel.Receipt{}, err)
+	want, err = want.Add(delta)
+	h.must(kernel.Receipt{}, err)
+	return want
 }

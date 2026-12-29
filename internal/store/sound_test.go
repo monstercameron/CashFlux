@@ -39,6 +39,8 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 		},
 		"an earlier amount beyond every sum": func(ds *Dataset) { ds.Budgets[0].LimitHistory = map[string]int64{"2026-01-01": math.MaxInt64} },
 		"an earlier amount from no day on":   func(ds *Dataset) { ds.Budgets[0].LimitHistory = map[string]int64{"12026-01-01": 1} },
+		"released carry beyond every sum":    func(ds *Dataset) { ds.Budgets[0].ReleasedCarry = map[string]int64{"2026-12-01": math.MaxInt64} },
+		"released carry from no day on":      func(ds *Dataset) { ds.Budgets[0].ReleasedCarry = map[string]int64{"bad-date": 1} },
 		"a budget for no time there is":      func(ds *Dataset) { ds.Budgets[0].Period = "blue moon" },
 		"a balance beyond every sum":         func(ds *Dataset) { ds.BalanceSnapshots[0].BalanceMinor = math.MinInt64 },
 		"a saved value of brackets":          func(ds *Dataset) { ds.KV = map[string]string{"cashflux:reports": strings.Repeat("[", 9000)} },

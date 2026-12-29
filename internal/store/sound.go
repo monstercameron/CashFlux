@@ -50,6 +50,11 @@ func (ds Dataset) Sound() error {
 				return fmt.Errorf("%w: budget %q has an amount from %q on", ErrContradiction, budget.ID, day)
 			}
 		}
+		for day := range budget.ReleasedCarry {
+			if _, err := time.Parse(time.DateOnly, day); err != nil {
+				return fmt.Errorf("%w: budget %q has released carry from %q on", ErrContradiction, budget.ID, day)
+			}
+		}
 	}
 	for _, values := range []map[string]string{ds.KV, ds.SettingsKV} {
 		for name, value := range values {
@@ -99,7 +104,7 @@ func soundRecords(records reflect.Value) error {
 }
 
 // amounts are parts of the names of the fields that hold minor units without a currency.
-var amounts = []string{"Minor", "Amount", "Balance", "LimitHistory", "PeriodBoosts", "PeriodTopups", "PeriodCovers", "Entered"}
+var amounts = []string{"Minor", "Amount", "Balance", "LimitHistory", "PeriodBoosts", "PeriodTopups", "PeriodCovers", "ReleasedCarry", "Entered"}
 
 // soundAmounts checks the amounts in a value and in everything it holds.
 func soundAmounts(name string, value reflect.Value) error {

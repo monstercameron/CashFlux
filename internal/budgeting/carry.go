@@ -26,11 +26,42 @@ func carriedThen(b domain.Budget, start time.Time) (was domain.CarriedOver, carr
 	return was, was.Since.Format(time.DateOnly) <= key, true
 }
 
+// carriedAt returns how a budget carried money over in [start, end) as seen from viewDay.
+// When a stop entry records EffectiveMonth, periods ending by EffectiveMonth keep carrying,
+// while periods overlapping EffectiveMonth carry only when viewed in an earlier month.
+func carriedAt(b domain.Budget, start, end, viewDay time.Time) (was domain.CarriedOver, carried, ended bool) {
+	key, next := start.Format(time.DateOnly), ""
+	var viewMonth time.Time
+	if !viewDay.IsZero() {
+		viewMonth = dateutil.MonthStart(dateutil.DayStart(viewDay))
+	}
+	for until, entry := range b.CarriedUntil {
+		if until > key && (next == "" || until < next) {
+			next = until
+		}
+		if until == key && !entry.EffectiveMonth.IsZero() && !viewMonth.IsZero() {
+			eff := dateutil.MonthStart(dateutil.DayStart(entry.EffectiveMonth))
+			if end.After(eff) && viewMonth.Before(eff) {
+				return entry, entry.Since.Before(end), true
+			}
+		}
+	}
+	if next == "" {
+		return domain.CarriedOver{}, false, false
+	}
+	was = b.CarriedUntil[next]
+	return was, was.Since.Before(end), true
+}
+
 // CarriesOn reports whether what is left in the period of a budget with a day, or missing from it, stays in the budget:
 // Carries says it of today, and the past keeps what it was. Each figure of a period asks here.
 func (in ViewInput) CarriesOn(b domain.Budget, day time.Time) bool {
 	start, end := RangeOn(b, day, in.Period.WeekStart, in.Period.PayCycleAnchor)
-	if _, carried, ended := carriedThen(b, start); ended {
+	viewDay := in.Period.Anchor
+	if viewDay.IsZero() {
+		viewDay = day
+	}
+	if _, carried, ended := carriedAt(b, start, end, viewDay); ended {
 		return carried
 	}
 	return in.Carries(b) && b.RolloverStart.Before(end) // From before it began to, nothing stayed in it.
@@ -40,7 +71,9 @@ func (in ViewInput) CarriesOn(b domain.Budget, day time.Time) bool {
 // period that begins on current. When nobody recorded it, that is the period before, and assumed is true.
 func CarriedSince(b domain.Budget, current time.Time, p ViewPeriod) (first time.Time, assumed bool) {
 	first = b.RolloverStart
-	if was, carried, _ := carriedThen(b, current); carried {
+	if was, ok := b.CarriedUntil[current.Format(time.DateOnly)]; ok && !was.EffectiveMonth.IsZero() {
+		first = was.Since
+	} else if was, carried, _ := carriedThen(b, current); carried {
 		first = was.Since
 	}
 	if assumed = first.IsZero(); assumed {
@@ -65,7 +98,7 @@ func carryPeriods(b domain.Budget, start time.Time) int {
 // that the periods before keep what they had and left. was is the budget before the change.
 func StopCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := RangeOn(b, day, weekStart, payAnchor)
-	return carriedLike(b, start, capBefore(was, start))
+	return carriedLike(b, start, capBefore(was, start), dateutil.MonthStart(dateutil.DayStart(day)))
 }
 
 // CapCarry lets a budget that goes on to carry money over do so for another number of periods, from the one that contains day.
@@ -73,7 +106,7 @@ func StopCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payA
 func CapCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) domain.Budget {
 	start, _ := RangeOn(b, day, weekStart, payAnchor)
 	if periods := capBefore(was, start); periods != b.RolloverCapPeriods {
-		return carriedLike(b, start, periods)
+		return carriedLike(b, start, periods, time.Time{})
 	}
 	b.CarriedUntil = carriedBefore(b, start) // as it was before a change in this period
 	return withoutEmptyCarry(b)
@@ -89,10 +122,10 @@ func capBefore(was domain.Budget, start time.Time) int {
 }
 
 // carriedLike writes down that a budget carried money over for some periods until start, if it did before that.
-func carriedLike(b domain.Budget, start time.Time, periods int) domain.Budget {
+func carriedLike(b domain.Budget, start time.Time, periods int, effectiveMonth time.Time) domain.Budget {
 	b.CarriedUntil = carriedBefore(b, start)
 	if dateutil.DayStart(b.RolloverStart).Before(start) {
-		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: periods}
+		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: periods, EffectiveMonth: effectiveMonth}
 	}
 	return withoutEmptyCarry(b)
 }
@@ -105,8 +138,17 @@ func resumeCarry(b domain.Budget, start time.Time) (domain.Budget, time.Time) {
 		b.CarriedUntil = carriedBefore(b, start)
 		return withoutEmptyCarry(b), start
 	}
+	if !was.EffectiveMonth.IsZero() && len(b.ReleasedCarry) > 0 {
+		key := dateutil.MonthStart(dateutil.DayStart(was.EffectiveMonth)).Format(time.DateOnly)
+		released := maps.Clone(b.ReleasedCarry)
+		delete(released, key)
+		if len(released) == 0 {
+			released = nil
+		}
+		b.ReleasedCarry = released
+	}
 	if b.RolloverStart = was.Since; was.CapPeriods != b.RolloverCapPeriods {
-		return carriedLike(b, start, was.CapPeriods), was.Since
+		return carriedLike(b, start, was.CapPeriods, time.Time{}), was.Since
 	}
 	b.CarriedUntil = carriedBefore(b, start)
 	return withoutEmptyCarry(b), was.Since

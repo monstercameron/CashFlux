@@ -142,6 +142,11 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		if in.carries(before) && !in.carries(b) {
+			if b, err = s.recordStoppedCarry(tx, in.calendar, b, before, in.of(before).day); err != nil {
+				return err
+			}
+		}
 		return kernel.Put(tx, kernel.Budgets, b)
 	})
 }
@@ -242,6 +247,13 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 				return err
 			}
 			_, err = kernel.Delete(tx, kernel.Budgets, id)
+			return err
+		}
+		in, err := s.view(tx, tx.Today())
+		if err != nil {
+			return err
+		}
+		if b, err = s.recordRemovedCarry(tx, in, b, tx.Today()); err != nil {
 			return err
 		}
 		b.EndedOn = dateutil.MonthStart(dateutil.DayStart(tx.Today()))

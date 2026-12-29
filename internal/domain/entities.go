@@ -1083,10 +1083,12 @@ type BudgetGrid struct {
 }
 
 // CarriedOver is a time in which a budget carried money over: since the first day of a period, or zero when nobody recorded it,
-// and for how many periods, or zero for good.
+// and for how many periods, or zero for good. EffectiveMonth, when set, is the first day of the month from which the stop
+// takes effect so earlier months inside a multi-month period keep carrying.
 type CarriedOver struct {
-	Since      time.Time `json:"since,omitzero"`
-	CapPeriods int       `json:"capPeriods,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
+	CapPeriods     int       `json:"capPeriods,omitempty"`
+	EffectiveMonth time.Time `json:"effectiveMonth,omitzero"`
 }
 
 // Budget is a spending limit for a category, owned by a member (individual) or
@@ -1113,6 +1115,11 @@ type Budget struct {
 	// Rollover was turned off, the envelope method was left, or RolloverCapPeriods became another number. Without such a day
 	// to come, today's setting holds, also for a budget from an older version. Who looks at a period asks budgeting.ViewInput.CarriesOn.
 	CarriedUntil map[string]CarriedOver `json:"carriedUntil,omitempty"`
+	// ReleasedCarry records the signed minor-unit carry balance (in the budget's currency)
+	// released when the budget ended, stopped carrying over, or left Envelopes in a month,
+	// keyed by the month's first ISO calendar date ("2006-01-02"). Evaluated once on the day
+	// of change so later weeks and views from later months keep the exact released amount.
+	ReleasedCarry map[string]int64 `json:"releasedCarry,omitempty"`
 	// LimitHistory records base limits in force from each ISO calendar date.
 	// Missing history uses Limit; one-off adjustments remain in PeriodBoosts.
 	LimitHistory map[string]int64 `json:"limitHistory,omitempty"`

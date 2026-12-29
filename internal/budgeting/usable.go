@@ -41,6 +41,14 @@ func Unusable(b domain.Budget) error {
 			return fmt.Errorf("budget %q: limit history on %s: %w", b.ID, day, money.ErrOverflow)
 		}
 	}
+	for day, amount := range b.ReleasedCarry {
+		if _, err := time.Parse(dateutil.Layout, day); err != nil {
+			return fmt.Errorf("budget %q: released carry date %q: %w", b.ID, day, err)
+		}
+		if amount > money.MaxKept || amount < -money.MaxKept {
+			return fmt.Errorf("budget %q: released carry on %s: %w", b.ID, day, money.ErrOverflow)
+		}
+	}
 	if b.Limit.Amount > money.MaxKept || b.Limit.Amount < -money.MaxKept {
 		return fmt.Errorf("budget %q: %w", b.ID, money.ErrOverflow)
 	}

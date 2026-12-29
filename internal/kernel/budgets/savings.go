@@ -40,14 +40,14 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 		if err := kernel.PutSettings(tx, household); err != nil {
 			return err
 		}
-		return changeEnvelopes(tx, before, budgeting.Methodology(method))
+		return s.changeEnvelopes(tx, before, budgeting.Methodology(method))
 	})
 }
 
 // changeEnvelopes starts the budgets that a change of the household's method turns into envelopes with the
 // money of their period, so that what was left or overspent long ago does not come back. Those that are none any more keep
 // what they had in the periods before, including budgets already removed so past months never shift.
-func changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
+func (s service) changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
 	all, err := kernelread.BudgetsWithRemoved(tx)
 	if err != nil {
 		return err
@@ -79,8 +79,14 @@ func changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodolog
 			continue
 		}
 		b = b.WithBaseCurrency(before.base)
+		was := b
 		if b, err = now.changeCarry(b, b, carried); err != nil {
 			return err
+		}
+		if carried && !now.carries(b) {
+			if b, err = s.recordStoppedCarry(tx, before, b, was, before.day); err != nil {
+				return err
+			}
 		}
 		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
 			return err
