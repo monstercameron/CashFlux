@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
-	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -149,8 +148,8 @@ func find(using household.Using, id string) household.User {
 	return household.User{}
 }
 
-// button stands in the bar. On a phone it is a symbol.
-func (p *person) button(ctx context.Context) h.Node {
+// button stands in the bar. Where the bar has no room beside "All pages" or on a phone, it is a symbol.
+func (p *person) button(ctx context.Context, room rx.Getter[bool]) h.Node {
 	shown := func(t *rx.Track) bool {
 		using, _ := p.data.Get(t)
 		return len(using.People) > 1 || p.hasLock(t)
@@ -177,10 +176,9 @@ func (p *person) button(ctx context.Context) h.Node {
 		return i18n.T(ctx, "web.person.title")
 	})
 	return h.If(shown, func(ctx context.Context) h.Node {
-		phone := observers.MatchMedia(ctx, ds.BelowMD)
-		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
+		return h.Key(room, func(ctx context.Context, full bool) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
+				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: !full, Variant: kit.Ghost, Leading: iconPerson.Draw,
 				OnClick: func() { p.ask(choosing{open: true}) },
 			})
 		})

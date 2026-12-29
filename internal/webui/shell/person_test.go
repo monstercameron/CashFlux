@@ -393,3 +393,19 @@ func TestTheNameOfThePersonMovesNoOtherButton(t *testing.T) {
 		t.Error("the button with the person stands after Search")
 	}
 }
+
+// Below the rail breakpoint, "All pages" shares the top bar, so the person button stays icon-only
+// like Search; otherwise a long Spanish label wraps the bar onto two lines at 768 px.
+func TestPersonButtonIsIconOnlyBesideAllPages(t *testing.T) {
+	s, _ := frame(t, nil, ana, ben)
+	s.WaitFor("the person and all-pages buttons", func() bool {
+		return len(s.QueryAll("#person")) == 1 && len(s.QueryAll("#all-pages")) == 1
+	})
+	btn := s.QueryAll("#person")[0]
+	if got := strings.TrimSpace(btn.Text()); got != "" {
+		t.Errorf("person button beside All pages shows label %q, want icon-only with aria-label", got)
+	}
+	if label, ok := btn.Attr("aria-label"); !ok || label != "Who is using CashFlux?" {
+		t.Errorf("person button aria-label = %q (%v), want %q", label, ok, "Who is using CashFlux?")
+	}
+}
