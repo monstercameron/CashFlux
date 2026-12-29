@@ -81,8 +81,13 @@ func (s service) Documents(ctx context.Context, accountID string) (Documents, er
 // documentRows describes the files of an account, the one filed last first.
 func documentRows(r kernel.Reader, account domain.Account, now time.Time) ([]DocumentRow, error) {
 	var rows []DocumentRow
+	seen := make(map[string]bool, len(account.DocRefs))
 	today := dateutil.CalendarDayUTC(now)
 	for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
+		if seen[ref.ArtifactID] {
+			continue
+		}
+		seen[ref.ArtifactID] = true
 		file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
 		if err != nil {
 			return nil, err

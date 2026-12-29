@@ -26,23 +26,40 @@ func buildInstitutions(r kernel.Reader) (Institutions, error) {
 	if err != nil {
 		return Institutions{}, err
 	}
+	type bankSlot struct {
+		stored bool
+		key    string
+	}
+	slotOf := func(bank domain.Institution) bankSlot { return bankSlot{stored: bank.ID != "", key: bankKey(bank)} }
+	usedKeys := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		usedKeys[bankKey(entry)] = true
+	}
 	banks := bankbookOf(entries)
-	held, archived := map[string]int{}, map[string]int{}
+	held, archived := map[bankSlot]int{}, map[bankSlot]int{}
 	for _, account := range accounts {
 		bank := banks.of(account)
-		key := bankKey(bank)
-		if bank.ID == "" && bank.Name != "" && held[key] == 0 {
+		slot := slotOf(bank)
+		if !slot.stored && bank.Name != "" && held[slot] == 0 {
 			entries = append(entries, bank)
 		}
-		held[key]++
+		held[slot]++
 		if account.Archived {
-			archived[key]++
+			archived[slot]++
 		}
 	}
 	institution.SortByName(entries)
 	var directory Institutions
 	for _, entry := range entries {
-		row := InstitutionRow{Key: bankKey(entry), Accounts: held[bankKey(entry)], Archived: archived[bankKey(entry)]}
+		slot := slotOf(entry)
+		key := slot.key
+		if !slot.stored {
+			for usedKeys[key] {
+				key = "name:" + key
+			}
+			usedKeys[key] = true
+		}
+		row := InstitutionRow{Key: key, Accounts: held[slot], Archived: archived[slot]}
 		row.InstitutionDraft = draftOf(entry)
 		if entry.ID == "" {
 			row.Known = row.Name
