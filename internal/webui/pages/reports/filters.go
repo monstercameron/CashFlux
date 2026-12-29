@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -99,7 +98,7 @@ func (r *report) views(page rx.Getter[reports.Page]) *design.ViewsOpts {
 			done := kit.Msg("web.reports.saved")
 			for _, other := range page(rx.Untracked()).Views {
 				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
-					done = kit.Msg("web.filter.replaced", i18n.Str("name", trimmed))
+					done = kit.Msg("web.filter.replaced", design.Named("name", trimmed))
 					break
 				}
 			}

@@ -218,7 +218,7 @@ func (p *ledger) saved(ctx context.Context) *design.ViewsOpts {
 			done := kit.Lit(i18n.T(ctx, "web.filter.saved"))
 			for _, other := range p.data.Peek().Views {
 				if strings.EqualFold(strings.TrimSpace(other.Name), trimmed) {
-					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", i18n.Str("name", trimmed)))
+					done = kit.Lit(i18n.T(ctx, "web.filter.replaced", design.Named("name", trimmed)))
 					break
 				}
 			}
