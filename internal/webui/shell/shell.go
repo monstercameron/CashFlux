@@ -118,7 +118,7 @@ func Frame(areas Areas) router.LayoutFunc {
 			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
 			// Alt+1..9 jumps to a pinned favourite or the first nine visible pages (skips fields and open overlays).
 			h.OnDocument("keydown", func(e h.Event) {
-				if side.Peek() || find.open.Peek() || news.open.Peek() || who.open.Peek() || (mine != nil && mine.open.Peek()) {
+				if side.Peek() || find.isOpen() || news.open.Peek() || who.open.Peek() || (mine != nil && mine.open.Peek()) {
 					return
 				}
 				idx, ok := digitSlot(e)
@@ -170,7 +170,7 @@ func closeOnMove(ctx context.Context, rc *router.Context, side *rx.Signal[bool],
 		side.Set(false)
 		who.close()
 		news.open.Set(false)
-		find.open.Set(false)
+		find.close()
 	})
 }
 

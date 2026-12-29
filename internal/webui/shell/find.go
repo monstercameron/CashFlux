@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -52,22 +53,37 @@ type finder struct {
 	own  *design.Data[pages.List]
 	look *design.Data[chosen]
 
-	round *rx.Signal[int]  // how often it was opened
-	open  *rx.Signal[bool] // of the list of this round
-	query string           // what somebody typed last
+	now *rx.Signal[*lookup] // nil until it is opened for the first time
+}
+
+// lookup is one time of searching.
+type lookup struct {
+	open  *rx.Signal[bool]
+	typed atomic.Value // the string that somebody typed last
 }
 
 func newFinder(ctx context.Context, area search.API, own *design.Data[pages.List], look *design.Data[chosen]) *finder {
-	return &finder{rc: router.From(ctx), area: area, own: own, look: look, round: rx.New(0), open: rx.New(false)}
+	return &finder{rc: router.From(ctx), area: area, own: own, look: look, now: rx.New[*lookup](nil)}
+}
+
+func (f *finder) isOpen() bool {
+	now := f.now.Peek()
+	return now != nil && now.open.Peek()
+}
+
+func (f *finder) close() {
+	if now := f.now.Peek(); now != nil {
+		now.open.Set(false)
+	}
 }
 
 // toggle closes the search with the key that opened it.
 func (f *finder) toggle() {
-	if f.open.Peek() {
-		f.open.Set(false)
+	if f.isOpen() {
+		f.close()
 		return
 	}
-	f.round.Set(f.round.Peek() + 1)
+	f.now.Set(&lookup{open: rx.New(true)})
 }
 
 // button says the key where there is room for it.
@@ -85,17 +101,16 @@ func (f *finder) button(ctx context.Context, room rx.Getter[bool]) h.Node {
 
 // window is the list. It is mounted only once opened, and made anew each time because it keeps the entries it began with.
 func (f *finder) window(ctx context.Context) h.Node {
-	return h.If(func(t *rx.Track) bool { return f.round.Get(t) > 0 }, func(context.Context) h.Node {
-		return h.Key(f.round.Get, func(ctx context.Context, _ int) h.Node {
-			f.open, f.query = rx.New(true), ""
-			entries, elsewhere := f.entries(ctx), strings.ToLower(i18n.T(ctx, "web.find.elsewhere"))
+	return h.If(func(t *rx.Track) bool { return f.now.Get(t) != nil }, func(context.Context) h.Node {
+		return h.Key(f.now.Get, func(ctx context.Context, now *lookup) h.Node {
+			entries, elsewhere := f.entries(ctx, now), strings.ToLower(i18n.T(ctx, "web.find.elsewhere"))
 			return widgets.CommandPalette(ctx, widgets.CommandOpts{
-				Common: kit.Common{ID: "find-window", AriaLabel: kit.Msg("web.find")}, Open: f.open, ListHeight: widgets.PopupHeightTall,
+				Common: kit.Common{ID: "find-window", AriaLabel: kit.Msg("web.find")}, Open: now.open, ListHeight: widgets.PopupHeightTall,
 				Placeholder: kit.Msg("web.find.hint"), Empty: kit.Msg("web.find.none"), Commands: entries,
 				Match: func(entry widgets.Command, _, query string) bool {
 					// Whoever picks an entry leaves its label in the field.
 					if query != elsewhere {
-						f.query = query
+						now.typed.Store(query)
 					}
 					if query == "" {
 						return strings.HasPrefix(entry.ID, atOnce)
@@ -113,7 +128,7 @@ const (
 )
 
 // entries are what can be found, the most general first: the list has no other order.
-func (f *finder) entries(ctx context.Context) []widgets.Command {
+func (f *finder) entries(ctx context.Context, now *lookup) []widgets.Command {
 	look, _ := f.look.Get(rx.Untracked())
 	out := f.places(ctx, look)
 	if design.Use(ctx).Kernel.Allows(kernel.EditRecords) {
@@ -134,7 +149,8 @@ func (f *finder) entries(ctx context.Context) []widgets.Command {
 		return out
 	}
 	return append(out, widgets.Command{ID: elsewhereID, Label: kit.Msg("web.find.elsewhere"), OnRun: func() {
-		f.rc.Navigate("/transactions?" + url.Values{"months": {"all"}, design.SearchKey: {f.query}}.Encode())
+		typed, _ := now.typed.Load().(string)
+		f.rc.Navigate("/transactions?" + url.Values{"months": {"all"}, design.SearchKey: {typed}}.Encode())
 	}})
 }
 

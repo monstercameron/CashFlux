@@ -22,7 +22,7 @@ func TestCloseOnMoveClosesShellOverlays(t *testing.T) {
 	side := rx.New(true)
 	who := &person{shown: rx.New(choosing{open: true}), open: rx.New(true)}
 	news := &bell{open: rx.New(true)}
-	find := &finder{open: rx.New(true)}
+	find := &finder{now: rx.New(&lookup{open: rx.New(true)})}
 
 	mux := router.New()
 	mux.Handle("/{rest...}", func(ctx context.Context, rc *router.Context) h.Node {
@@ -34,16 +34,16 @@ func TestCloseOnMoveClosesShellOverlays(t *testing.T) {
 	dom := env.MountApp()
 
 	// Initial mount must not close overlays that opened at start (such as a locked person picker).
-	if !side.Peek() || !who.open.Peek() || !news.open.Peek() || !find.open.Peek() {
+	if !side.Peek() || !who.open.Peek() || !news.open.Peek() || !find.isOpen() {
 		t.Fatalf("initial mount closed overlays: side=%v who=%v news=%v find=%v",
-			side.Peek(), who.open.Peek(), news.open.Peek(), find.open.Peek())
+			side.Peek(), who.open.Peek(), news.open.Peek(), find.isOpen())
 	}
 
 	dom.Router().Navigate("/budgets")
 	env.Flush()
-	if side.Peek() || who.open.Peek() || news.open.Peek() || find.open.Peek() {
+	if side.Peek() || who.open.Peek() || news.open.Peek() || find.isOpen() {
 		t.Fatalf("navigation left overlay open: side=%v who=%v news=%v find=%v",
-			side.Peek(), who.open.Peek(), news.open.Peek(), find.open.Peek())
+			side.Peek(), who.open.Peek(), news.open.Peek(), find.isOpen())
 	}
 
 	// Opening the bell and clicking a notification row (/notifications?open=1) also closes it.
