@@ -60,11 +60,12 @@ type ShowpieceOpts struct {
 }
 
 var (
+	// A name in one long word breaks in the lines around the picture, because what stands beyond the edge is cut off.
 	pieceStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"))
+		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; overflow-wrap: anywhere; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"))
 	}}
 	quietStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); --piece-face: inherit; container-type: inline-size; min-width: 0"))
+		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); --piece-face: inherit; container-type: inline-size; min-width: 0; overflow-wrap: anywhere"))
 	}}
 	slimStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--piece-gap: var(--fw-space-xs); --piece-read: 1.75rem; --strip-height: 4.5rem; --strip-low: 2.5rem"))
