@@ -468,11 +468,11 @@ func TestRateChangeQuestionAndPreview(t *testing.T) {
 
 	// Choosing "The old rate was wrong" shows how many months and how much owed changes.
 	s.Press("radio", "The old rate was wrong")
-	says(t, s, "11 booked months change. What you owe rises by $2,817.41.")
+	says(t, s, "11 recorded months change. What you owe rises by $2,817.41.")
 
 	// Choosing "The rate changed" shows the first-day input defaulted to today and 0-month preview.
 	s.Press("radio", "The rate changed")
-	says(t, s, "First day of the new rate", "No booked months change. What you owe stays the same.")
+	says(t, s, "First day of the new rate", "No recorded months change. What you owe stays the same.")
 	if got := s.Field("First day of the new rate").Value(); got != "2026-12-20" {
 		t.Fatalf("First day defaulted to %q, want 2026-12-20", got)
 	}
@@ -489,8 +489,8 @@ func TestRateChangeQuestionAndPreview(t *testing.T) {
 		prev loans.TermsPreview
 		want string
 	}{
-		{"drops", loans.TermsPreview{Months: 1, OwedChange: money.New(-18_29, "USD")}, "1 booked month changes. What you owe drops by $18.29."},
-		{"same", loans.TermsPreview{Months: 2, OwedChange: money.Zero("USD")}, "2 booked months change. What you owe stays the same."},
+		{"drops", loans.TermsPreview{Months: 1, OwedChange: money.New(-18_29, "USD")}, "1 recorded month changes. What you owe drops by $18.29."},
+		{"same", loans.TermsPreview{Months: 2, OwedChange: money.Zero("USD")}, "2 recorded months change. What you owe stays the same."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &fake{
@@ -520,9 +520,9 @@ func TestALoanPaidAtZeroOffersTheDayOfItsRate(t *testing.T) {
 	}
 	s := open(t, area, "&account=car&edit=car")
 	s.Fill("Interest per year", "6")
-	says(t, s, "Was the old rate wrong, or did the rate change?", "No booked months change. What you owe stays the same.")
+	says(t, s, "Was the old rate wrong, or did the rate change?", "No recorded months change. What you owe stays the same.")
 	s.Press("radio", "The rate changed")
-	says(t, s, "First day of the new rate", "1 booked month changes. What you owe rises by $40.00.")
+	says(t, s, "First day of the new rate", "1 recorded month changes. What you owe rises by $40.00.")
 }
 
 func TestEditDrawerOpensImmediatelyAsForm(t *testing.T) {

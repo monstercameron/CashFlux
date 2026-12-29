@@ -4,9 +4,9 @@ package kerneltext
 
 // loans is what internal/kernel/loans says.
 var loans = texts{
-	// What is booked next to a payment. Name of the loan, then the amount.
-	"loans.notice.interest": "Part of what you paid on %s is interest, about %s. It is booked as an entry of its own.",
-	"loans.notice.included": "Part of what you paid on %s is for taxes and insurance, about %s. It is booked as an entry of its own.",
+	// What is recorded next to a payment. Name of the loan, then the amount.
+	"loans.notice.interest": "Part of what you paid on %s is interest, about %s. It is recorded as an entry of its own.",
+	"loans.notice.included": "Part of what you paid on %s is for taxes and insurance, about %s. It is recorded as an entry of its own.",
 
 	"loans.problem.rate":     "Enter a rate from 0% to 100%.",
 	"loans.problem.rateKind": "Choose whether the old rate was wrong or the rate changed.",

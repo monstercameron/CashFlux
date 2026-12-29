@@ -212,7 +212,7 @@ func TestPayments(t *testing.T) {
 	s.WaitFor("the title", has(s, "Payments found for 42 of 45 due dates"))
 	for _, want := range []string{
 		"In the last 12 months. We can't tell for 1 more due date", "11 of 11", "12 of 12",
-		"We can't tell if this was a payment or a refund: Corner Shop, $50, Nov 3", "Paid for Dec 2, booked 3 days after the due date", "10 of 12", "No payment found for 2 dates, the last on Dec 5",
+		"We can't tell if this was a payment or a refund: Corner Shop, $50, Nov 3", "Paid for Dec 2, recorded 3 days after the due date", "10 of 12", "No payment found for 2 dates, the last on Dec 5",
 		"No payment found for Nov 18", "No due dates to check yet", "No payment day entered",
 	} {
 		if !strings.Contains(s.Text(), want) {
@@ -294,6 +294,21 @@ func TestCreditOffersAskTheAssistant(t *testing.T) {
 	s.WaitFor("Ask the assistant link", has(s, "Ask the assistant"))
 	if !leadsTo(s, "/assistant?about=credit") {
 		t.Error("Cards does not link 'Ask the assistant' to /assistant?about=credit")
+	}
+}
+
+func TestCreditCopyHasNoBookedWording(t *testing.T) {
+	for k, v := range page.Copy.Messages {
+		if strings.Contains(v, "booked") || strings.Contains(v, " book ") {
+			t.Errorf("credit copy %q uses bookkeeper word 'book/booked': %q", k, v)
+		}
+	}
+	for k, forms := range page.Copy.Plurals {
+		for _, v := range []string{forms.One, forms.Other} {
+			if strings.Contains(v, "booked") || strings.Contains(v, " book ") {
+				t.Errorf("credit plural %q uses bookkeeper word 'book/booked': %q", k, v)
+			}
+		}
 	}
 }
 

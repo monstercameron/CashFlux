@@ -80,7 +80,7 @@ func TestAMissingPaymentComesBeforeWhatNobodyCanTell(t *testing.T) {
 	s := open(t, changed(t, "", func(p *credit.Page) {
 		p.Payments = credit.Payments{Months: 5, Paid: 2, Judged: 3, Unsure: 1, Cards: []credit.CardPayments{line}}
 	}), "")
-	for _, want := range []string{"No payment found for Aug 5", "2 payments booked after the due date, the last one 1 day after Oct 5",
+	for _, want := range []string{"No payment found for Aug 5", "2 payments recorded after the due date, the last one 1 day after Oct 5",
 		"We can't tell if this was a payment or a refund: Corner Shop, $40, Nov 3"} {
 		s.WaitFor(want, has(s, want))
 	}

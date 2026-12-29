@@ -219,7 +219,7 @@ func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
 		time.Sleep(350 * time.Millisecond)
 		s.PressInDrawer("Save changes")
 		s.WaitFor("negative refused", has(s, want))
-		if text := s.Text(); strings.Contains(text, "booked month") {
+		if text := s.Text(); strings.Contains(text, "recorded month") {
 			t.Fatalf("negative starting balance produced a bogus interest preview: %s", text)
 		}
 		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {

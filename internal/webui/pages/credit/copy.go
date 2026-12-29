@@ -83,7 +83,7 @@ var Copy = i18n.Catalog{
 		"web.credit.unsure.look":         "See what came in",
 
 		"web.credit.about":        "What lenders look at",
-		"web.credit.about.paid":   "Whether you pay on time usually matters most. CashFlux counts a due date as paid when it finds a payment for it, so a payment you did not record shows as missing. Banks can book a payment some days after you make it. CashFlux waits five days for it, and cannot tell whether it was on time.",
+		"web.credit.about.paid":   "Whether you pay on time usually matters most. CashFlux counts a due date as paid when it finds a payment for it, so a payment you did not record shows as missing. Banks can record a payment some days after you make it. CashFlux waits five days for it, and cannot tell whether it was on time.",
 		"web.credit.about.used":   "How much of your limits you use often comes next. 30% is a rule of thumb, not a limit, and lower is better. Many card companies report the balance on the statement, so a payment before it closes counts sooner.",
 		"web.credit.about.other":  "They also look at how long you have had credit, new applications and other loans. This page does not include those.",
 		"web.credit.about.person": "A credit file belongs to one person, so the cards of a whole household never add up to one. For your real score, ask your bank or a credit bureau.",
@@ -108,12 +108,12 @@ var Copy = i18n.Catalog{
 		"web.credit.paid.unsure":     {One: "We can't tell for {count} more due date", Other: "We can't tell for {count} more due dates"},
 		"web.credit.paid.onlyUnsure": {One: "We can't tell for {count} due date", Other: "We can't tell for {count} due dates"},
 		"web.credit.paid.after": {
-			One:   "Paid for {day}, booked {count} day after the due date",
-			Other: "Paid for {day}, booked {count} days after the due date",
+			One:   "Paid for {day}, recorded {count} day after the due date",
+			Other: "Paid for {day}, recorded {count} days after the due date",
 		},
 		"web.credit.paid.afterMore": {
-			One:   "{payments} payments booked after the due date, the last one {count} day after {day}",
-			Other: "{payments} payments booked after the due date, the last one {count} days after {day}",
+			One:   "{payments} payments recorded after the due date, the last one {count} day after {day}",
+			Other: "{payments} payments recorded after the due date, the last one {count} days after {day}",
 		},
 		"web.credit.unsure": {
 			One:   "We can't tell if this was a payment or a refund: {entry}",

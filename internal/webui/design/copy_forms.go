@@ -12,8 +12,8 @@ var copyForms = i18n.Catalog{
 		"web.rate.wrong":         "The old rate was wrong",
 		"web.rate.changed":       "The rate changed",
 		"web.rate.from":          "First day of the new rate",
-		"web.rate.from.help":     "Booked interest before this day stays as it is.",
-		"web.rate.effect.none":   "No booked months change. What you owe stays the same.",
+		"web.rate.from.help":     "Recorded interest before this day stays as it is.",
+		"web.rate.effect.none":   "No recorded months change. What you owe stays the same.",
 		"web.editor.says":        "What saving does",
 		"web.editor.save":        "Save changes",
 		"web.editor.saved":       "Changes saved",
@@ -159,16 +159,16 @@ var copyForms = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.rate.effect.less": {
-			One:   "{count} booked month changes. What you owe drops by {amount}.",
-			Other: "{count} booked months change. What you owe drops by {amount}.",
+			One:   "{count} recorded month changes. What you owe drops by {amount}.",
+			Other: "{count} recorded months change. What you owe drops by {amount}.",
 		},
 		"web.rate.effect.more": {
-			One:   "{count} booked month changes. What you owe rises by {amount}.",
-			Other: "{count} booked months change. What you owe rises by {amount}.",
+			One:   "{count} recorded month changes. What you owe rises by {amount}.",
+			Other: "{count} recorded months change. What you owe rises by {amount}.",
 		},
 		"web.rate.effect.same": {
-			One:   "{count} booked month changes. What you owe stays the same.",
-			Other: "{count} booked months change. What you owe stays the same.",
+			One:   "{count} recorded month changes. What you owe stays the same.",
+			Other: "{count} recorded months change. What you owe stays the same.",
 		},
 		"web.time.months": {One: "Last month", Other: "Last {count} months"},
 		"web.filter.on":   {One: "{count} filter on", Other: "{count} filters on"},
