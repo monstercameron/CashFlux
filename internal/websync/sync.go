@@ -2812,6 +2812,8 @@ func mapConnectionError(err error, defaultField string) error {
 		return invalid("", settings.ProblemBusy)
 	case connection.ProblemSuspended:
 		return invalid("", settings.ProblemSuspended)
+	case connection.ProblemSignedIn:
+		return invalid("", settings.ProblemSignedIn)
 	case connection.ProblemNotSaved:
 		return invalid("", settings.ProblemNotKept)
 	default:

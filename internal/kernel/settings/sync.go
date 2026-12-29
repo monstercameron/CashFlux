@@ -480,6 +480,8 @@ const (
 	ProblemBusy = "settings.problem.busy"
 	// ProblemSuspended: whoever runs the server has closed the account for now.
 	ProblemSuspended = "settings.problem.suspended"
+	// ProblemSignedIn: somebody has signed in on this device in the meantime, such as in another tab.
+	ProblemSignedIn = "settings.problem.signedIn"
 	// ProblemNotKept: this device could not store the sign-in, so it was ended again.
 	ProblemNotKept = "settings.problem.notKept"
 	// ProblemOtherWay: the server has no names and passwords.

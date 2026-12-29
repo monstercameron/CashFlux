@@ -79,6 +79,7 @@ var settings = texts{
 	"settings.problem.silentStart":      "The server has not answered yet. It may already have your household. Press Start sync to try again; it will not be there twice.",
 	"settings.problem.busy":             "There were too many tries. Wait a minute, then try again.",
 	"settings.problem.suspended":        "Whoever runs this server has closed this account for now. Ask them about it.",
+	"settings.problem.signedIn":         "Somebody is already signed in on this device, perhaps in another tab. Sign out first, then try again.",
 	"settings.problem.notKept":          "This device could not store the sign-in, so you are signed out again. Free up some space, then try again.",
 	"settings.problem.otherWay":         "This server does not take names and passwords.",
 	"settings.problem.codeRefused":      "The user name and the recovery code do not go together. A code works once, and only the newest one counts. If you have just tried this, your new password may already count, so sign in with it.",
