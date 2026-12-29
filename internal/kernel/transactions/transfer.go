@@ -207,6 +207,9 @@ func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transacti
 		if pairing.Received == nil || !pairing.Received.IsPositive() || pairing.Received.Currency != account.Currency {
 			return domain.Transaction{}, problem("received", ProblemReceived)
 		}
+		if pairing.Received.ExceedsMax() {
+			return domain.Transaction{}, problem("received", ProblemTooLarge)
+		}
 		size = *pairing.Received
 	}
 	booked := transfer.Arriving(account, size.Amount)

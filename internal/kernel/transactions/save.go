@@ -383,6 +383,9 @@ func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Dr
 		if d.Received == nil || !d.Received.IsPositive() || d.Received.Currency != other.Amount.Currency {
 			return problem("received", ProblemReceived)
 		}
+		if d.Received.ExceedsMax() {
+			return problem("received", ProblemTooLarge)
+		}
 		other.Amount = b.alike(other, *d.Received)
 	case b.alike(prior, *d.Amount) != prior.Amount:
 		other.Amount = b.alike(other, *d.Amount)

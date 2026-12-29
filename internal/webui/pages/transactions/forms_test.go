@@ -141,3 +141,19 @@ func TestSplitWithoutGroupHidesHouseholdChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestEditTransferReceivedAmountTooLarge(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "euro", Name: "Euro", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(100_00, "EUR")})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "out", AccountID: "checking", TransferAccountID: "euro", Date: march(9), Payee: "Move", Desc: "Move", Amount: usd(-5_00), TransferGroupID: "g", Reviewed: true},
+		domain.Transaction{ID: "in", AccountID: "euro", TransferAccountID: "checking", Date: march(9), Payee: "Move", Desc: "Move", Amount: money.New(4_00, "EUR"), TransferGroupID: "g", Reviewed: true})
+	s := real(t, app, "/transactions?edit=out")
+	waitDialogForm(s)
+	s.Fill("Arrives as", "5000000000000000")
+	press(t, s, "Save changes")
+	s.Rest()
+	if got := stored(t, app, "in").Amount; got.ExceedsMax() {
+		t.Errorf("stored oversized received amount: %v", got)
+	}
+}

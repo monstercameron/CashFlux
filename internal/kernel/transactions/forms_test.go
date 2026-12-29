@@ -11,6 +11,7 @@ import (
 	people "github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestFormOffersEntryOwnArchivedAccount(t *testing.T) {
@@ -50,4 +51,27 @@ func TestSplitAfterMemberLeft(t *testing.T) {
 	bad := splitForm(t, api, "past").Split
 	bad.Lines[1].MemberID = "nobody"
 	refused(t, transactions.ProblemMember)(api.Split(t.Context(), bad))
+}
+
+func TestReceivedAmountTooLarge(t *testing.T) {
+	f, api := household(t)
+	big := money.New(money.MaxKept+1, "EUR")
+	refused(t, transactions.ProblemTooLarge)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes")[0], NewID: "n", AccountID: "euro", Received: &big}))
+	if exists(t, f, kernel.Transactions, "n") {
+		t.Error("oversized transfer leg was saved")
+	}
+	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "shoes")[0], NewID: "ok", AccountID: "euro", Received: eur(10_00)}))
+	edit := form(t, api, "shoes")
+	edit.Received = &big
+	refused(t, transactions.ProblemTooLarge)(api.Edit(t.Context(), edit.Edit))
+	if got := record(t, f, kernel.Transactions, "ok").Amount; got != *eur(10_00) {
+		t.Errorf("oversized edit changed received side to %v", got)
+	}
+	maxOK := money.New(money.MaxMinor, "EUR")
+	edit = form(t, api, "shoes")
+	edit.Received = &maxOK
+	done(t)(api.Edit(t.Context(), edit.Edit))
+	if got := record(t, f, kernel.Transactions, "ok").Amount; got != maxOK {
+		t.Errorf("MaxMinor edit stored %v, want %v", got, maxOK)
+	}
 }
