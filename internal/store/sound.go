@@ -5,11 +5,13 @@ package store
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/jsondepth"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -22,14 +24,20 @@ var ErrContradiction = errors.New("store: the dataset contradicts itself")
 // limit and their files stay readable. Nine hundred amounts of this size can still be added up.
 const largestKept = 100 * money.MaxMinor
 
+// largestPercent is far beyond every rate and share that an account ever took. No interest can be worked out with more.
+const largestPercent = 1_000_000
+
 // Sound refuses a dataset from a file with an error that is an ErrContradiction: an account without a
-// currency or with an opening balance in another one, a budget for a time that there is not, an amount that
+// currency, with an opening balance in another one, or with a rate or a share that nothing can be worked out with, a budget for a time that there is not, an amount that
 // cannot be added up, a saved value that nothing can read, and a record that has no id or the id of another one of its kind. What is only unusual
 // passes, and the app points it out.
 func (ds Dataset) Sound() error {
 	for _, account := range ds.Accounts {
 		if account.Currency == "" || account.OpeningBalance.Currency != account.Currency {
 			return fmt.Errorf("%w: account %q in %q opens in %q", ErrContradiction, account.ID, account.Currency, account.OpeningBalance.Currency)
+		}
+		if !soundPercents(account) {
+			return fmt.Errorf("%w: account %q has a rate or a share that nothing can be worked out with", ErrContradiction, account.ID)
 		}
 	}
 	for _, budget := range ds.Budgets {
@@ -55,6 +63,21 @@ func (ds Dataset) Sound() error {
 		}
 	}
 	return nil
+}
+
+// soundPercents checks the rates of an account and the shares of its owners.
+func soundPercents(account domain.Account) bool {
+	percents := []float64{account.APY, account.ExpectedReturnAPR}
+	if account.InterestRateAPR != nil {
+		percents = append(percents, *account.InterestRateAPR)
+	}
+	for _, change := range account.RateHistory {
+		percents = append(percents, change.APR)
+	}
+	for _, share := range account.OwnershipShares {
+		percents = append(percents, float64(share))
+	}
+	return !slices.ContainsFunc(percents, func(p float64) bool { return math.Abs(p) > largestPercent })
 }
 
 // soundRecords checks the ids of the records of one kind, and every amount.

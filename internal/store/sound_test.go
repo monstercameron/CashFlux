@@ -24,6 +24,9 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 		"an account without a currency":             func(ds *Dataset) { ds.Accounts[0].Currency, ds.Accounts[0].OpeningBalance.Currency = "", "" },
 		"an account that opens in another currency": func(ds *Dataset) { ds.Accounts[0].OpeningBalance.Currency = "EUR" },
 		"an opening balance beyond every sum":       func(ds *Dataset) { ds.Accounts[0].OpeningBalance.Amount = math.MinInt64 },
+		"a rate beyond every sum":                   func(ds *Dataset) { ds.Accounts[0] = ds.Accounts[0].WithRateAPR(1e300) },
+		"an earlier rate beyond every sum":          func(ds *Dataset) { ds.Accounts[0].RateHistory = []domain.RateChange{{APR: -1e300}} },
+		"a share beyond every sum":                  func(ds *Dataset) { ds.Accounts[0].OwnershipShares = map[string]int{"m1": math.MaxInt64} },
 		"an amount beyond every sum":                func(ds *Dataset) { ds.Transactions[0].Amount = usd(math.MaxInt64) },
 		"a part of a payment beyond every sum": func(ds *Dataset) {
 			ds.Transactions[0].Splits = []domain.CategorySplit{{Amount: usd(1)}, {Amount: usd(math.MaxInt64)}}
