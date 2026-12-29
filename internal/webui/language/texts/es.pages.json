@@ -9158,6 +9158,7 @@
 		"web.transactions.review.check": "Por comprobar",
 		"web.transactions.review.known": "{category}, porque CashFlux conoce este comercio",
 		"web.transactions.review.label": "Movimientos que hay que mirar",
+		"web.transactions.review.none": "Ninguna todavía",
 		"web.transactions.review.open": "Sin propuesta",
 		"web.transactions.review.filed.itself": "{category}, elegida por CashFlux, aún sin comprobar",
 		"web.transactions.review.filed.high": "{category}, {count} veces lo que sueles pagar aquí",

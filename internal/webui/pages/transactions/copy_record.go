@@ -104,6 +104,7 @@ var reviewCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.review.sure":          "Suggestions we are sure of",
 	"web.transactions.review.unsure":        "Suggestions to check",
 	"web.transactions.review.check":         "To check",
+	"web.transactions.review.none":          "None yet",
 	"web.transactions.review.open":          "No suggestion",
 	"web.transactions.review.filed.itself":  "{category}, chosen by CashFlux, not checked yet",
 	"web.transactions.review.filed.high":    "{category}, {count} times what you usually pay here",

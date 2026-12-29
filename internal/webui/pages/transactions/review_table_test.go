@@ -242,6 +242,9 @@ func TestViewerReviewTableHasNoBlankCategoryColumn(t *testing.T) {
 			t.Errorf("%s Payee cell = %q, want %q without repeating Dining,", row.payee, payees[idx], row.want)
 		}
 	}
+	if !strings.Contains(cats[1], "None yet") {
+		t.Errorf("row without suggestion or category = %q, want 'None yet'", cats[1])
+	}
 }
 
 func TestReviewPhoneLayoutKeepsGroupsAndOneButton(t *testing.T) {
