@@ -319,3 +319,33 @@ func TestSpreadBillEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestSpreadBillAddedLaterPutsNothingAsideBefore(t *testing.T) {
+	t.Run("zero-based", func(t *testing.T) {
+		_, api, bills := spreadHouse(t, date(time.October, 5))
+		wantMonth(t, api, "before", time.September, 0, 0, 30000)
+		addSpread(t, bills, 120000, date(time.November, 20))
+		wantMonth(t, api, "added in October", time.August, 0, 0, 30000)
+		wantMonth(t, api, "added in October", time.September, 0, 0, 30000)
+	})
+	t.Run("envelope keeps carry-in", func(t *testing.T) {
+		f, api, bills := spreadHouse(t, date(time.October, 5))
+		if _, err := api.SetMethod(t.Context(), budgets.Envelope); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.SetPoolLeftover(t.Context(), false); err != nil {
+			t.Fatal(err)
+		}
+		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "home", Name: "Home", CategoryID: "home", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
+			Period: domain.PeriodMonthly, Limit: usd(30000), EffectiveFrom: date(time.January, 1), RolloverStart: date(time.January, 1)})
+		addSpread(t, bills, 120000, date(time.November, 20))
+		oct, err := api.Page(t.Context(), budgets.View{From: date(time.October, 1), To: date(time.October, 31)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 9 months (Jan-Sep) * $300 = $2,700 carried into October (nothing set aside before October).
+		if got := oct.Budgets[0].CarriedIn; got != usd(270000) {
+			t.Errorf("October carried in %v, want $2,700.00", got)
+		}
+	})
+}

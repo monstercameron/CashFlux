@@ -174,6 +174,9 @@ func setAsideForPeriod(r domain.Recurring, start, end time.Time, code string, ra
 	if !end.After(start) {
 		return money.Zero(code), nil
 	}
+	if !r.CreatedAt.IsZero() && !end.After(dateutil.CalendarDayUTC(r.CreatedAt)) {
+		return money.Zero(code), nil
+	}
 	last := end.AddDate(0, 0, -1)
 	if !splitAcrossMonths(r, start, last) {
 		whole, err := r.AmountOn(last).AbsChecked()
