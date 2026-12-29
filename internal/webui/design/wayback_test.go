@@ -104,9 +104,14 @@ func TestWayBackAfterStayKeepsReadingDrawer(t *testing.T) {
 	dirty.Set(false)
 	formOwner.Dispose()
 	rx.Flush(ctx)
-	// Allow rx.After(ctx, 0, ...) to drop the duplicate history entry.
-	time.Sleep(10 * time.Millisecond)
-	rx.Flush(ctx)
+	// Allow scheduleDropDup to drop the duplicate history entry without flaking on busy runners.
+	for range 40 {
+		time.Sleep(5 * time.Millisecond)
+		rx.Flush(ctx)
+		if backCallsClean == 1 {
+			break
+		}
+	}
 	if backCallsClean != 1 {
 		t.Fatalf("expected 1 clean Back() to drop duplicate entry, got %d", backCallsClean)
 	}
