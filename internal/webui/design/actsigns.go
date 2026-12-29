@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
@@ -302,10 +303,14 @@ func EmptyState(ctx context.Context, o widgets.EmptyOpts) h.Node {
 	return widgets.EmptyState(ctx, o)
 }
 
+var nothingFoundStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere"))
+}}
+
 // NothingFound is the EmptyState of a search or a filter that leaves nothing. It comes while somebody types, so a
 // screen reader says it.
 func NothingFound(ctx context.Context, o widgets.EmptyOpts) h.Node {
-	return h.Div(h.Role("status"), h.Aria("live", "polite"), EmptyState(ctx, o))
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), nothingFoundStyle.Sheet(), EmptyState(ctx, o))
 }
 
 // Conversation is widgets.Conversation with a sign on its send and stop buttons.

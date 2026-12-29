@@ -5,6 +5,7 @@ package categories
 import (
 	"context"
 	"net/url"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -36,11 +37,23 @@ func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 	}})
 }
 
+const maxEchoQueryRunes = 60
+
+// shortQuery clamps long unbroken search terms echoed in the empty-search heading so they never
+// stretch the page horizontally on phone or desktop.
+func shortQuery(q string) string {
+	if utf8.RuneCountInString(q) <= maxEchoQueryRunes {
+		return q
+	}
+	r := []rune(q)
+	return string(r[:maxEchoQueryRunes]) + "…"
+}
+
 func (p *page) noMatch(ctx context.Context) h.Node {
 	return design.NothingFound(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2,
 		Title: kit.Fn(func(t *rx.Track) string {
-			return i18n.T(ctx, "web.categories.none.title", i18n.Str("q", p.loadedSearch.Get(t)))
+			return i18n.T(ctx, "web.categories.none.title", design.Named("q", shortQuery(p.loadedSearch.Get(t))))
 		}),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.categories.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, nil) }}},
 	})
