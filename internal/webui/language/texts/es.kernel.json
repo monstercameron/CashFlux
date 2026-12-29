@@ -1,7 +1,7 @@
 {
 	"kernel": {
 		"accounts.archive": "Archivar",
-		"accounts.debtCredit": "%s a favor",
+		"accounts.debtCredit": "%s a tu favor",
 		"accounts.debtOwed": "%s debidos",
 		"accounts.notice.asideGone": "Los %s apartados en ella ya no cuentan para la meta «%s».",
 		"accounts.notice.asidesGone": "Lo apartado en ella ya no cuenta para %d metas.",

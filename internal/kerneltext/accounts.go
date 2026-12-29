@@ -44,7 +44,7 @@ var accounts = texts{
 	"accounts.problem.noCash":           "%s only has a value. Money cannot be moved into it or out of it. Choose another account.",
 	"accounts.problem.noRate":           "There is no exchange rate from %s to %s. Enter the amount that arrived.",
 	"accounts.debtOwed":                 "%s owed",
-	"accounts.debtCredit":               "%s in credit",
+	"accounts.debtCredit":               "%s in your favor",
 	"accounts.problem.debtUnclear":      "Some entries do not show whether they were money in or money out. Choose which balance is right.",
 	"accounts.problem.debtUnsynced":     "This device has not heard from your other devices since you opened the app. One of them may know that an expense on this debt was a payment. The debt is corrected after the next sync, or now if you say that they are all purchases.",
 	"accounts.problem.debtChecked":      "This would change a balance that was already confirmed. Choose the other answer.",

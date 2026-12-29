@@ -167,7 +167,7 @@ func TestWhatIsSaidAboutADebt(t *testing.T) {
 		"a charge": {domain.Transaction{ID: "late", Amount: usd(1000), Source: domain.TxnSourceScanned},
 			"It shows $720.00 owed now instead of $700.00 owed, because purchases had lowered it. The spending or income of some months counts differently as well."},
 		"a payment": {domain.Transaction{ID: "late", Amount: usd(-90000), TransferAccountID: "checking", TransferGroupID: "pay"},
-			"It shows $190.00 in credit now instead of $1,610.00 owed, because payments had raised it."},
+			"It shows $190.00 in your favor now instead of $1,610.00 owed, because payments had raised it."},
 		"nothing that anybody notices": {domain.Transaction{ID: "late", Amount: usd(0), Source: domain.TxnSourceScanned}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
