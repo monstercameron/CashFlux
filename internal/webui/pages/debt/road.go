@@ -211,7 +211,7 @@ func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code st
 		if strings.TrimSpace(text) == "" {
 			extra, ok = money.Zero(code), true
 		}
-		wrong := !ok || extra.IsNegative()
+		wrong := !ok || extra.IsNegative() || extra.ExceedsMax()
 		if p.invalid.Set(wrong); wrong {
 			p.clearExtra(0)
 			return

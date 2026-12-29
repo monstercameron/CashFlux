@@ -122,3 +122,22 @@ func TestAnotherAmountSaysMonthlyAndLinksAllocate(t *testing.T) {
 		t.Error("the one-time link looks like a button")
 	}
 }
+
+func TestAnotherAmountRejectsOversizedAmount(t *testing.T) {
+	b := household(t)
+	s := b.open(t, "/debt")
+	says(t, s, savedResult)
+
+	asked := b.queries.Load()
+	field := s.Field("Another amount a month ($)")
+	field.Input("99999999999999")
+	field.Change("99999999999999")
+	s.WaitFor("oversized extra marks field invalid", func() bool {
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
+		return invalid == "true"
+	})
+	time.Sleep(450 * time.Millisecond)
+	if got := b.queries.Load() - asked; got != 0 {
+		t.Fatalf("oversized extra triggered %d queries, want 0", got)
+	}
+}
