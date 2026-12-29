@@ -177,6 +177,16 @@ func (k *staying) keep() {
 	}
 }
 
+// holdNow keeps what is drawn immediately, before any reactive flush can unmount it, until release runs.
+func (k *staying) holdNow() (release func()) {
+	if k == nil {
+		return func() {}
+	}
+	k.held.Update(func(n int) int { return n + 1 })
+	var once sync.Once
+	return func() { once.Do(func() { k.held.Update(func(n int) int { return n - 1 }) }) }
+}
+
 // hold keeps what is drawn while busy.
 func (k *staying) hold(ctx context.Context, busy rx.Getter[bool]) {
 	if k == nil {

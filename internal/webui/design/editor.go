@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -194,7 +195,8 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}
 	}
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
-	keptIn(ctx).hold(ctx, func(t *rx.Track) bool { return submitting.Get(t) || leaving(t) || command.IsBusy(t) })
+	stay := keptIn(ctx)
+	stay.hold(ctx, func(t *rx.Track) bool { return submitting.Get(t) || leaving(t) || command.IsBusy(t) })
 	rx.AfterCommit(ctx, e.entered.refocus)
 	giveUp := e.giveUp
 	if giveUp != nil {
@@ -215,6 +217,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 	if e.says != nil {
 		e.saying(ctx, &opts, leaving)
 	}
+	holdOnSubmit := holdOnFormSubmit(ctx, stay, submitting, &opts)
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	room := h.Group()
 	if e.goesOn {
@@ -230,9 +233,46 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.If(func(t *rx.Track) bool { return slowSave.Get(t) && !e.question.open.Get(t) }, func(context.Context) h.Node {
 			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(firstOf(e.slow, kit.Msg("web.editor.savingSlow")).Getter(ctx)))
 		}),
-		h.Div(room, buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
+		h.Div(room, holdOnSubmit, buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
+}
+
+// holdOnFormSubmit holds Anew immediately when a form submits, before widgets.Form's async OnSubmit
+// goroutine starts or any same-batch flush runs, so a concurrent reload cannot unmount the form.
+func holdOnFormSubmit(ctx context.Context, stay *staying, submitting *rx.Signal[bool], opts *widgets.FormOpts[turn]) h.Item {
+	var mu sync.Mutex
+	var rel func()
+	release := func() {
+		mu.Lock()
+		fn := rel
+		rel = nil
+		mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	}
+	rx.OnCleanup(ctx, release)
+	origSubmit := opts.OnSubmit
+	opts.OnSubmit = func(saving context.Context, v turn) error {
+		defer release()
+		return origSubmit(saving, v)
+	}
+	opts.OnInvalid = func([]string) {
+		submitting.Set(false)
+		release()
+	}
+	return h.On("submit", func(h.Event) {
+		if submitting.Peek() || opts.Busy != nil && opts.Busy(rx.Untracked()) {
+			return
+		}
+		mu.Lock()
+		if rel == nil {
+			rel = stay.holdNow()
+		}
+		mu.Unlock()
+		submitting.Set(true)
+	}, h.Capture())
 }
 
 // saying puts what saving would do under the fields of a form.
