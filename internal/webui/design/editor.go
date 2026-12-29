@@ -217,9 +217,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		Busy:          leaving, // until it is gone, or a second press would save twice
 		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, kit.Msg("web.conflict.undecided").Getter(ctx), done),
 	}
-	if s := actSign(e.saveLabel.Getter(ctx)(rx.Untracked())); s != nil && s.glyph == glyph.Trash {
-		opts.SubmitLeading = signFor(ctx, e.saveLabel)
-	}
+	opts.SubmitLeading = deleteSubmitLeading(ctx, e.saveLabel)
 	if e.says != nil {
 		e.saying(ctx, &opts, leaving)
 	}
@@ -242,6 +240,14 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.Div(room, holdOnSubmit, buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
+}
+
+// deleteSubmitLeading gives a form whose submit button deletes the bin icon instead of the default tick.
+func deleteSubmitLeading(ctx context.Context, label kit.Text) func(context.Context) h.Node {
+	if s := actSign(label.Getter(ctx)(rx.Untracked())); s != nil && s.glyph == glyph.Trash {
+		return signFor(ctx, label)
+	}
+	return nil
 }
 
 // holdOnFormSubmit holds Anew immediately when a form submits, before widgets.Form's async OnSubmit

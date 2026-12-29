@@ -306,6 +306,8 @@ Interestmoney.Money
 Duetime.Time
 // SetAside is a part of a bill that falls due in a later period.
 SetAsidebool
+// Whole is the full amount of a bill whose period part is set aside in Amount.
+Wholemoney.Money
 }
 type BudgetAmount struct {
 ID, Namestring

@@ -94,56 +94,8 @@ func (p *plan) follow(ctx context.Context) rx.Getter[record] {
 func (p *plan) drawer(ctx context.Context) h.Node {
 	rt := design.Use(ctx)
 	keptForm, warned := rx.New(""), rx.New("")
-	closeClean := func(now panel) {
-		rx.After(ctx, 0, func() {
-			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
-				if warned.Peek() != now.key() {
-					warned.Set(now.key())
-					rt.Toasts.Show(widgets.Toast{ID: "view-only", Text: kit.Fn(func(t *rx.Track) string {
-						design.Tongue(ctx)(t)
-						return rt.Problem(kernel.ErrForbidden)
-					})})
-				}
-				p.close()
-			}
-		})
-	}
-	drawerState := func(t *rx.Track) (panel, string, bool) {
-		now := p.asked(t).panel
-		page, ok := p.data.Get(t)
-		canEdit := p.canEdit()
-		if ok {
-			canEdit = page.CanEdit
-		}
-		key := now.key()
-		if now.open() && !now.plain() {
-			loaded, _ := p.opened.Get(t)
-			key = loaded.panel.key()
-		}
-		return now, key, canEdit
-	}
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		now, key, canEdit := drawerState(t)
-		if now.open() && now.changes() && !canEdit {
-			if rt.Unsaved() {
-				if keptForm.Peek() != key {
-					keptForm.Set(key)
-				}
-				return
-			}
-			if keptForm.Peek() == key && key != "" {
-				return
-			}
-			if keptForm.Peek() != "" {
-				keptForm.Set("")
-			}
-			closeClean(now)
-			return
-		}
-		if keptForm.Peek() != "" {
-			keptForm.Set("")
-		}
-	})
+	drawerState := func(t *rx.Track) (panel, string, bool) { return p.drawerState(t) }
+	p.watchViewerForm(ctx, rt, drawerState, keptForm, warned)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   func(t *rx.Track) string { return pureDrawerKey(drawerState, keptForm.Get)(t) },
 		Ready: p.data.Ready,
@@ -175,6 +127,60 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 			}
 			return h.Fragment(notice, body)
 		},
+	})
+}
+
+func (p *plan) drawerState(t *rx.Track) (panel, string, bool) {
+	now := p.asked(t).panel
+	page, ok := p.data.Get(t)
+	canEdit := p.canEdit()
+	if ok {
+		canEdit = page.CanEdit
+	}
+	key := now.key()
+	if now.open() && !now.plain() {
+		loaded, _ := p.opened.Get(t)
+		key = loaded.panel.key()
+	}
+	return now, key, canEdit
+}
+
+func (p *plan) watchViewerForm(ctx context.Context, rt *design.Runtime, state func(*rx.Track) (panel, string, bool), keptForm, warned *rx.Signal[string]) {
+	closeClean := func(now panel) {
+		rx.After(ctx, 0, func() {
+			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
+				if warned.Peek() != now.key() {
+					warned.Set(now.key())
+					rt.Toasts.Show(widgets.Toast{ID: "view-only", Text: kit.Fn(func(t *rx.Track) string {
+						design.Tongue(ctx)(t)
+						return rt.Problem(kernel.ErrForbidden)
+					})})
+				}
+				p.close()
+			}
+		})
+	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now, key, canEdit := state(t)
+		if now.open() && now.changes() && !canEdit {
+			if rt.Unsaved() {
+				if keptForm.Peek() != key {
+					keptForm.Set(key)
+				}
+				return
+			}
+			if keptForm.Peek() == key && key != "" {
+				return
+			}
+			if keptForm.Peek() != "" {
+				keptForm.Set("")
+			}
+			closeClean(now)
+			return
+		}
+		if keptForm.Peek() != "" {
+			keptForm.Set("")
+		}
 	})
 }
 

@@ -256,7 +256,7 @@ NeedNeed
 }
 type EarlierBudget struct {
 Namestring
-Monthtime.Time// first day of the earliest finished month that changes
+Monthtime.Time// first day of the latest finished month that changes
 Beforemoney.Money
 Aftermoney.Money
 // Missing lists currencies without an exchange rate when the amounts cannot be compared.
