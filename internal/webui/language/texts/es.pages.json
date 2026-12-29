@@ -318,6 +318,7 @@
 		"web.accounts.match.corrections": "Correcciones",
 		"web.accounts.match.day": "Último día",
 		"web.accounts.match.done": "{account} conciliada hasta {day}",
+		"web.accounts.match.done.off": "{account} conciliada hasta {day}. {amount} sin explicar.",
 		"web.accounts.match.end.less": "El extracto tiene {amount} menos de lo que marcaste.",
 		"web.accounts.match.end.less.debt": "En el extracto debes {amount} más de lo que marcaste.",
 		"web.accounts.match.bare.more": "El extracto tiene {amount} más que CashFlux.",

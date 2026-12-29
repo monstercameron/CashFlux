@@ -107,12 +107,16 @@ func (m *match) adjust(ctx context.Context) {
 // finish records the match. accepted is the difference the person leaves unexplained, if any.
 func (m *match) finish(accepted *money.Money) {
 	now := m.now(rx.Untracked())
+	done, said := "web.accounts.match.done", []i18n.Arg{design.Named("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))}
+	if accepted != nil {
+		done, said = done+".off", append(said, i18n.Str("amount", design.AmountText(accepted.Abs())))
+	}
 	m.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			finished, err := m.page.area.FinishReconciliation(ctx, m.id, accounts.Finish{Statement: now.Statement, Accepted: accepted})
 			return finished.Receipt, err
 		},
-		Done: kit.Msg("web.accounts.match.done", design.Named("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))),
+		Done: kit.Msg(done, said...),
 		Then: func(kernel.Receipt) { m.page.back() },
 	})
 }

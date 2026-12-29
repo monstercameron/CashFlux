@@ -105,6 +105,7 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.gap":         "It does not add up",
 		"web.accounts.match.finish":      "Finish",
 		"web.accounts.match.done":        "{account} matched through {day}",
+		"web.accounts.match.done.off":    "{account} matched through {day}. {amount} stayed unexplained.",
 		"web.accounts.match.reopened":    "Statement reopened",
 		"web.accounts.match.add":         "Add transaction",
 		"web.accounts.match.addText":     "Something on the statement is not in CashFlux.",

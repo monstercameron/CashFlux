@@ -247,6 +247,18 @@ func TestMatchWithNothingToTick(t *testing.T) {
 	leadsTo(t, s, "#look", "/transactions?account=checking&to=2026-03-18")
 }
 
+// The message of a match that does not add up was the one of a match that does.
+func TestWhatStaysUnexplainedIsSaid(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "2,400")
+	s.Press("button", "Next")
+	s.Press("button", "It does not add up")
+	s.Press("button", "Finish anyway")
+	s.WaitFor("the message", has(s, "Everyday Checking matched through Mar 10, 2026. $31.18 stayed unexplained."))
+}
+
 func leadsTo(t *testing.T, s *webuitest.Screen, control, want string) {
 	t.Helper()
 	if got, _ := s.QueryAll(control)[0].Attr("href"); got != want {
