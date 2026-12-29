@@ -39,6 +39,7 @@ const ProblemAutomaticAccount
 const ProblemAutomaticRate
 const ProblemBalanceUnknown
 const ProblemBankGone
+const ProblemComingRate
 const ProblemCurrencyFixed
 const ProblemCustom
 const ProblemDayOfMonth
@@ -902,8 +903,9 @@ Amountmoney.Money
 // Balance is what the account holds today, after the suggestions before this one.
 Balancemoney.Money
 Keepmoney.Money
-// Reserved is what is set aside for goals and other plans.
-Reservedmoney.Money
+// Reserved is what is set aside for goals, and Coming what stays for payments and transfers that are still
+// to come: see dues.Held.
+Reserved, Comingmoney.Money
 }
 type Sweeps struct {
 Suggestions[]SweepSuggestion

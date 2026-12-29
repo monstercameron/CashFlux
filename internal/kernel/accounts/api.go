@@ -276,6 +276,9 @@ const (
 	ProblemOtherCurrency   = "accounts.problem.otherCurrency"
 	ProblemBalanceUnknown  = "accounts.problem.balanceUnknown"
 	ProblemReservedUnknown = "accounts.problem.reservedUnknown"
+	// ProblemComingRate means that the account still has to pay something in currencies without an exchange rate.
+	// Its arguments are the name of the account and the currencies.
+	ProblemComingRate = "accounts.problem.comingRate"
 
 	ProblemAutomaticAccount = "accounts.problem.automaticAccount"
 	ProblemAutomaticRate    = "accounts.problem.automaticRate"

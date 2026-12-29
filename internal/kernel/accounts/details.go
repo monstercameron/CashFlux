@@ -16,10 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
@@ -179,9 +179,6 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	own := ownEntries(account.ID, b.transactions)
 	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
 		b.stored[account.ID] = bal
-		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.accountList, b.transactions, b.rates, b.today); rErr == nil {
-			b.known[account.ID] = holding{balance: bal.Amount, reserved: reserved.Amount}
-		}
 	}
 	b.split(b.accountList)
 	if err := load(r, kernel.Members, &b.members); err != nil {
@@ -195,7 +192,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		}
 	}
 	if !account.Archived && transfer.CanSend(account) {
-		if b.dues, err = b.readDues(); err != nil {
+		if b.dues, err = b.readDues(r, now); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -204,9 +201,8 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		if err != nil {
 			return nil, nil, err
 		}
-		if slices.ContainsFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID == account.ID }) {
-			b.sweeps = suggest(rules, b.holdings, b.today)
-		}
+		rules = slices.DeleteFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID != account.ID })
+		b.sweeps = suggest(rules, b.holdings, b.today)
 	}
 	return b, own, nil
 }
@@ -343,7 +339,7 @@ func (b *books) course(account domain.Account, own []domain.Transaction, months 
 	if !transfer.CanSend(account) {
 		return nil
 	}
-	expected, known, err := b.ahead(account, expectDays)
+	expected, known, err := b.ahead(account, dues.CourseDays)
 	if err != nil || !known {
 		return err
 	}

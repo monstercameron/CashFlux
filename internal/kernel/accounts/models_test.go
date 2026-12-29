@@ -700,7 +700,7 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 		today := func() time.Time { return baseDay.AddDate(0, 0, curDay) }
 		due := func() bool { return curDay-mark >= window }
 		excess := func() int64 {
-			got, err := sweep.Excess(balance, keep, reserved)
+			got, err := sweep.Excess(balance, keep, reserved, 0)
 			if err != nil {
 				t.Fatalf("sweep.Excess(%d, %d, %d): %v", balance, keep, reserved, err)
 			}
@@ -734,9 +734,9 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 			if sweep.Due(rule, today()) != due() {
 				t.Fatalf("%s: sweep.Due(%q, day %d) = %v, want %v (mark %d)", tag, rule.LastProposed, curDay, !due(), due(), mark)
 			}
-			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), kerneltest.All(t, f, kernel.Accounts), kerneltest.All(t, f, kernel.Transactions), currency.Rates{Base: "USD"}, today())
-			if err != nil || gotRes != usd(reserved) {
-				t.Fatalf("%s: sweep.Reserved = %v (%v), want %d", tag, gotRes, err, reserved)
+			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), currency.Rates{Base: "USD"})
+			if err != nil || gotRes != usd(min(reserved, 1_00)) { // the rest waits to be transferred
+				t.Fatalf("%s: sweep.Reserved = %v (%v), want %d at most 100", tag, gotRes, err, reserved)
 			}
 		}
 
@@ -751,7 +751,7 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 				wantExcess := excess()
 				if due() && wantExcess > 0 {
 					if len(got.Suggestions) != 1 || got.Suggestions[0].Amount != usd(wantExcess) ||
-						got.Suggestions[0].Balance != usd(balance) || got.Suggestions[0].Reserved != usd(reserved) {
+						got.Suggestions[0].Balance != usd(balance) || got.Suggestions[0].Reserved.Amount+got.Suggestions[0].Coming.Amount != reserved {
 						t.Fatalf("%s: Look(%d) got %+v, want amount=%d balance=%d reserved=%d", tag, tab, got.Suggestions, wantExcess, balance, reserved)
 					}
 					s := got.Suggestions[0]
@@ -909,7 +909,7 @@ func TestMonthlySweepFollowsTheWindowSpecification(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: RunMonthlySweep: %v", tag, err)
 				}
-				wantExcess, err := sweep.Excess(balance, keep, 0)
+				wantExcess, err := sweep.Excess(balance, keep, 0, 0)
 				if err != nil {
 					t.Fatal(err)
 				}

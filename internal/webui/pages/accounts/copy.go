@@ -70,7 +70,7 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.need.goals":     "Goals have set aside {amount} in {account}, which holds {balance}.",
 		"web.accounts.need.match":     "Matching {account} with its statement of {day} is not finished.",
 		"web.accounts.need.matching":  "Matching {account} with a statement is not finished.",
-		"web.accounts.need.spare":     "{account} holds {amount} more than you want to keep there.",
+		"web.accounts.need.spare":     "{account} has {amount} to spare, after what you keep there and what is still to come.",
 		"web.accounts.act.rate":       "Add rate",
 		"web.accounts.act.goals":      "Review goals",
 		"web.accounts.act.continue":   "Continue",

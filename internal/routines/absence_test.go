@@ -80,9 +80,10 @@ type absence struct {
 
 func someAbsence(rng *rand.Rand) absence {
 	h := absence{due: 1 + rng.Int64N(999), over: 1 + rng.Int64N(999), april: 1 + rng.Int64N(9999), above: 100000 + rng.Int64N(80000),
-		keep: rng.Int64N(90000), last: date(20 + rng.IntN(31))}
+		keep: rng.Int64N(30000), last: date(20 + rng.IntN(31))}
+	most := []int64{12000, 2000}[rng.IntN(2)] // small bills leave something to spare
 	for i := range 1 + rng.IntN(4) {
-		bill := domain.Recurring{ID: fmt.Sprint("bill ", i), Label: fmt.Sprint("bill ", i), Amount: usd(-1 - rng.Int64N(12000)), NextDue: date(10 + rng.IntN(22)),
+		bill := domain.Recurring{ID: fmt.Sprint("bill ", i), Label: fmt.Sprint("bill ", i), Amount: usd(-1 - rng.Int64N(most)), NextDue: date(10 + rng.IntN(22)),
 			AccountID: "checking", CategoryID: "fun", Autopost: true}
 		bill.Cadence = []domain.RecurringCadence{domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceMonthly}[rng.IntN(3)]
 		if rng.IntN(5) == 0 { // nobody pays it, and it stays open
@@ -118,16 +119,38 @@ func (h absence) setUp(t *testing.T, w *window) {
 // comes returns the due dates of a bill until a day.
 func comes(bill domain.Recurring, until time.Time) []time.Time {
 	var out []time.Time
-	for day := bill.NextDue; !day.After(until); {
-		out = append(out, day)
+	first := bill.NextDue
+	for n := 0; ; n++ {
+		day := first.AddDate(0, 0, 7*n)
 		switch bill.Cadence {
-		case domain.CadenceWeekly:
-			day = day.AddDate(0, 0, 7)
 		case domain.CadenceBiweekly:
-			day = day.AddDate(0, 0, 14)
-		default: // one of the end of March is due again after all of this
-			day = day.AddDate(0, 1, 0)
+			day = first.AddDate(0, 0, 14*n)
+		case domain.CadenceMonthly: // the 31st is the last day of a shorter month
+			day = time.Date(first.Year(), first.Month()+time.Month(n), 1, 0, 0, 0, 0, first.Location())
+			day = day.AddDate(0, 0, min(first.Day(), day.AddDate(0, 1, -1).Day())-1)
 		}
+		if day.After(until) {
+			return out
+		}
+		out = append(out, day)
+	}
+}
+
+// stays is what the bills still take out of checking in the ninety days after one, on which its own bills are booked.
+// One that nobody pays is late once, however often it was due, and nothing comes in here.
+func (h absence) stays(today time.Time) int64 {
+	var out int64
+	for _, bill := range h.bills {
+		late := int64(0)
+		for _, day := range comes(bill, today.AddDate(0, 0, 90)) {
+			switch {
+			case day.After(today), day.Equal(today) && !bill.Autopost:
+				out -= bill.Amount.Amount
+			case !bill.Autopost:
+				late = -bill.Amount.Amount
+			}
+		}
+		out += late
 	}
 	return out
 }
@@ -173,9 +196,9 @@ func (h absence) sums(opened []time.Time) (checking int64, dues, overs int) {
 				move(h.april)
 			}
 		}
-		if !swept && checking > h.keep {
+		if stay := h.keep + h.stays(today); !swept && checking > stay {
 			swept = true
-			move(checking - h.keep)
+			move(checking - stay)
 		}
 		if !rounded {
 			rounded = true
@@ -189,7 +212,8 @@ func (h absence) sums(opened []time.Time) (checking int64, dues, overs int) {
 // and every budget over its limit counts, each once, what is moved is what the bills have left, and looking again finds
 // nothing more to do.
 func TestAnAbsenceChangesNothing(t *testing.T) {
-	for seed := range 8 { // 320 have passed
+	spared := 0
+	for seed := range 8 { // 60 have passed
 		rng := rand.New(rand.NewPCG(uint64(seed), 7))
 		h := someAbsence(rng)
 		var daily []time.Time
@@ -213,6 +237,9 @@ func TestAnAbsenceChangesNothing(t *testing.T) {
 			if len(opened) == 1 && dues > 1 && !slices.ContainsFunc(w.notes(t), func(note string) bool { return strings.HasPrefix(note, fmt.Sprintf("“due” ran %d times", dues)) }) {
 				t.Errorf("seed %d: nothing says that it ran %d times: %q", seed, dues, w.notes(t))
 			}
+			if slices.ContainsFunc(w.rows(), func(row string) bool { return strings.Contains(row, "sweep") }) {
+				spared++
+			}
 			n := len(w.rows())
 			if w = w.again(t, h.last, syncs[rng.IntN(len(syncs))]); len(w.rows()) != n {
 				t.Errorf("seed %d: opened again it went on from %d to %d payments", seed, n, len(w.rows()))
@@ -221,6 +248,9 @@ func TestAnAbsenceChangesNothing(t *testing.T) {
 		if counts[0] != counts[1] {
 			t.Errorf("seed %d: the plain sums differ, %v", seed, counts)
 		}
+	}
+	if spared < 3 {
+		t.Errorf("only %d had something to spare", spared)
 	}
 }
 

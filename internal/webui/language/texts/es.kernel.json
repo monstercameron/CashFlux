@@ -53,6 +53,7 @@
 		"accounts.problem.notSpendable": "%s no tiene efectivo, así que no se puede sacar nada de ella de esta manera.",
 		"accounts.problem.otherCurrency": "Elige dos cuentas con la misma moneda.",
 		"accounts.problem.range": "Usa un número de %d a %d.",
+		"accounts.problem.comingRate": "En %s todavía hay algo que pagar en %s y no hay tipo de cambio, así que no se propone nada. Añade el tipo de cambio en Ajustes.",
 		"accounts.problem.reservedUnknown": "No está claro cuánto de %s está apartado para metas, así que no se propone nada. Revisa los tipos de cambio.",
 		"accounts.problem.sameAccount": "Elige dos cuentas distintas.",
 		"accounts.problem.shares": "Las partes suman %d %%. Tienen que sumar 100 %%.",

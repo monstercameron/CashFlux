@@ -4,7 +4,6 @@ package workflows
 
 import (
 	"errors"
-	"maps"
 	"slices"
 	"time"
 
@@ -13,9 +12,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
@@ -201,35 +200,27 @@ func (e *engine) roundUps(_ household, effect workflow.Effect) (int64, string, e
 	return amount, "", nil
 }
 
-// spare works out what an account holds above what it should keep and what is set aside in it.
+// spare works out what an account holds above what it should keep, see dues.Held.
 func (e *engine) spare(h household, effect workflow.Effect) (int64, string, error) {
-	var goals []domain.Goal
-	var earmarks []domain.Earmark
-	all, err := kernel.List(e.tx, kernel.Transactions)
-	if err == nil {
-		goals, err = goalbook.All(e.tx, e.today)
-	}
-	if err == nil {
-		earmarks, err = kernel.List(e.tx, kernel.Earmarks)
-	}
-	if err != nil {
-		return 0, "", err
-	}
 	from := h.accounts[effect.TransferFromAccountID]
 	// The amount to keep is entered in the household's currency.
 	keep, err := h.rates.Convert(money.New(effect.TransferAmount, h.base), from.Currency)
 	if err != nil {
 		return 0, ProblemNoRate, nil
 	}
-	held, err := ledger.BalanceThrough(from, all, dateutil.CalendarDayUTC(e.today))
+	book, err := saving.Read(e.tx, e.now)
 	if err != nil {
+		return 0, "", err
+	}
+	held, err := book.HeldIn(from, book.All, book.Waiting)
+	var rate *dues.NoRateError
+	if errors.Is(err, dues.ErrBalance) || errors.Is(err, dues.ErrReserved) || errors.As(err, &rate) {
 		return 0, ProblemNoBalance, nil
 	}
-	aside, err := sweep.Reserved(from, goals, earmarks, slices.Collect(maps.Values(h.accounts)), all, h.rates, e.today)
 	if err != nil {
-		return 0, ProblemNoBalance, nil
+		return 0, "", err
 	}
-	amount, err := sweep.Excess(held.Amount, keep.Amount, aside.Amount)
+	amount, err := held.Spare(keep.Amount)
 	if err != nil {
 		return 0, ProblemNoBalance, nil
 	}

@@ -39,7 +39,9 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	concerns = withoutNeeded(concerns, len(b.sweeps.Overdrawn) > 0)
+	if len(b.sweeps.Overdrawn) > 0 { // nobody is asked to put spare money elsewhere while an account is below zero
+		concerns = slices.DeleteFunc(concerns, func(c Concern) bool { return c.Kind == Spare })
+	}
 	concerns = toldTo(concerns, canEdit)
 	page.Concerns = concerns[:min(len(concerns), mostConcerns)]
 	if page.Opening, err = b.opening(inUse, concerns, view.MemberID != ""); err != nil {
@@ -59,16 +61,6 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 		page.Archived = found(b.rows(away, nil), search)
 	}
 	return page, nil
-}
-
-// withoutNeeded leaves out spare money that is needed: that of an account which will run short itself, and all of it
-// while another one is overdrawn. Nobody is asked to put it elsewhere then.
-func withoutNeeded(concerns []Concern, overdrawn bool) []Concern {
-	short := map[string]bool{}
-	for _, c := range concerns {
-		short[c.AccountID] = short[c.AccountID] || c.Kind == WillRunShort
-	}
-	return slices.DeleteFunc(concerns, func(c Concern) bool { return c.Kind == Spare && (overdrawn || short[c.AccountID]) })
 }
 
 // found leaves the rows that have the text in their name or bank. It is in small letters, and empty for all of them.

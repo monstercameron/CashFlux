@@ -46,7 +46,7 @@ func TestSweepsSuggestWhatCanLeave(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	want := accounts.SweepSuggestion{ID: got.Suggestions[0].ID, RuleID: "rest", FromAccountID: "checking", From: "Checking",
-		ToAccountID: "savings", To: "savings", Amount: usd(29_00), Balance: usd(86_00), Keep: usd(50_00), Reserved: usd(7_00)}
+		ToAccountID: "savings", To: "savings", Amount: usd(29_00), Balance: usd(86_00), Keep: usd(50_00), Reserved: usd(7_00), Coming: usd(0)}
 	if got.Suggestions[0] != want {
 		t.Errorf("suggested %+v\nwant      %+v", got.Suggestions[0], want)
 	}
@@ -64,7 +64,7 @@ func TestSweepsLeaveWhatIsMeantForAnotherAccount(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 500_00, Enabled: true})
 	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "plan", FromID: "checking", DestinationID: "card", DestinationKind: domain.EarmarkKindDebt, Amount: usd(600_00), Currency: "USD"})
 	got := sweeps(t, api).Suggestions
-	if len(got) != 1 || got[0].Balance != usd(2000_00) || got[0].Reserved != usd(600_00) || got[0].Amount != usd(900_00) {
+	if len(got) != 1 || got[0].Balance != usd(2000_00) || got[0].Coming != usd(600_00) || got[0].Amount != usd(900_00) {
 		t.Errorf("suggested %+v, want 900.00", got)
 	}
 }
@@ -284,7 +284,7 @@ func TestAnAccountThatRunsShortHasNothingToSpare(t *testing.T) {
 	for _, c := range []struct {
 		bill int64
 		want []accounts.ConcernKind
-	}{{-86_00, []accounts.ConcernKind{accounts.Spare}}, {-86_01, []accounts.ConcernKind{accounts.WillRunShort}}} {
+	}{{-28_99, []accounts.ConcernKind{accounts.Spare}}, {-29_00, nil}, {-86_00, nil}, {-86_01, []accounts.ConcernKind{accounts.WillRunShort}}} {
 		bill.Amount.Amount = c.bill
 		kerneltest.Seed(t, f, kernel.Recurring, bill)
 		var got []accounts.ConcernKind

@@ -57,6 +57,7 @@ var accounts = texts{
 	"accounts.problem.otherCurrency":    "Choose two accounts with the same currency.",
 	"accounts.problem.balanceUnknown":   "The balance of %s cannot be worked out, so nothing is suggested.",
 	"accounts.problem.reservedUnknown":  "It is not clear how much of %s is set aside for goals, so nothing is suggested. Check the exchange rates.",
+	"accounts.problem.comingRate":       "%s still has something to pay in %s, for which there is no exchange rate, so nothing is suggested. Add the rate under Settings.",
 	"accounts.problem.automaticAccount": "The monthly transfer did not run, because one of its accounts cannot be used. Choose another one under Workflows.",
 	"accounts.problem.fileEmpty":        "That file is empty, so it cannot be attached.",
 	"accounts.problem.fileTooLarge":     "That file is too large to attach. The limit is %d MB.",

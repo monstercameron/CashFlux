@@ -5,7 +5,9 @@ package accounts
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -13,6 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -52,7 +56,7 @@ type SweepRule struct {
 	Problem *kernel.Problem
 }
 
-// SweepSuggestion is a transfer a rule suggests: Balance less Keep less Reserved.
+// SweepSuggestion is a transfer a rule suggests: Balance less Keep less Reserved less Coming.
 type SweepSuggestion struct {
 	// ID names this one occasion. Approving it twice moves the money once.
 	ID            string
@@ -65,8 +69,9 @@ type SweepSuggestion struct {
 	// Balance is what the account holds today, after the suggestions before this one.
 	Balance money.Money
 	Keep    money.Money
-	// Reserved is what is set aside for goals and other plans.
-	Reserved money.Money
+	// Reserved is what is set aside for goals, and Coming what stays for payments and transfers that are still
+	// to come: see dues.Held.
+	Reserved, Coming money.Money
 }
 
 // SweepDraft is a new rule as filled in on a form.
@@ -113,7 +118,7 @@ func (s service) SweepForm(ctx context.Context) (SweepForm, error) {
 }
 
 func (s service) Sweeps(ctx context.Context) (Sweeps, error) {
-	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Sweeps, error) { return readSweeps(r, s.k.Today()) })
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Sweeps, error) { return readSweeps(r, s.k.Now(), s.k.Today()) })
 	out.CanEdit = s.k.Allows(kernel.EditRecords)
 	return out, err
 }
@@ -171,7 +176,7 @@ func (s service) ApproveSweep(ctx context.Context, suggestion SweepSuggestion, d
 			return err
 		}
 		today := tx.Today()
-		now, err := readSweeps(tx, today)
+		now, err := readSweeps(tx, tx.Now(), today)
 		if err != nil {
 			return err
 		}
@@ -217,7 +222,7 @@ func markSwept(tx *kernel.Tx, ruleID string, day time.Time) error {
 }
 
 // readSweeps works out what every rule suggests today.
-func readSweeps(r kernel.Reader, today time.Time) (Sweeps, error) {
+func readSweeps(r kernel.Reader, now, today time.Time) (Sweeps, error) {
 	rules, err := kernel.List(r, kernel.SweepRules)
 	if err != nil || len(rules) == 0 {
 		return Sweeps{}, err
@@ -226,14 +231,16 @@ func readSweeps(r kernel.Reader, today time.Time) (Sweeps, error) {
 	if err != nil {
 		return Sweeps{}, err
 	}
+	if h.dues, err = h.readDues(r, now); err != nil {
+		return Sweeps{}, err
+	}
 	return suggest(rules, h, today), nil
 }
 
 // suggest works out what rules suggest for the balances in h. Rules that share an account draw on one
 // balance, so together they never move more than it holds.
 func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
-	// What is spoken for by a suggestion counts here only.
-	h.known = map[string]holding{}
+	known := map[string]dues.Held{} // less what a suggestion takes
 	rules = slices.Clone(rules)
 	slices.SortFunc(rules, func(a, b domain.SweepRule) int {
 		return cmp.Or(cmp.Compare(a.SourceAccountID, b.SourceAccountID), cmp.Compare(a.ID, b.ID))
@@ -247,15 +254,20 @@ func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
 		}
 		row := SweepRule{ID: rule.ID, From: from.Name, To: to.Name, Keep: money.New(rule.KeepMinor, code), Cadence: rule.Cadence.Known(), Paused: !rule.Enabled}
 		if row.Problem = sweepProblem(from, to); row.Problem == nil {
-			var held holding
-			held, row.Problem = h.of(from)
+			held, ok := known[from.ID]
+			if !ok {
+				held, row.Problem = h.of(from)
+			}
 			if row.Problem == nil && sweep.Due(rule, today) {
-				if amount, err := sweep.Excess(held.balance, rule.KeepMinor, held.reserved); err == nil && amount >= max(1, rule.MinSweepMinor) {
+				if amount, err := held.Spare(rule.KeepMinor); err == nil && amount >= max(1, rule.MinSweepMinor) {
 					out.Suggestions = append(out.Suggestions, SweepSuggestion{ID: occasion(rule), RuleID: rule.ID,
 						FromAccountID: from.ID, From: from.Name, ToAccountID: to.ID, To: to.Name, Amount: money.New(amount, code),
-						Balance: money.New(held.balance, code), Keep: row.Keep, Reserved: money.New(held.reserved, code)})
-					h.take(from.ID, amount)
+						Balance: money.New(held.Balance, code), Keep: row.Keep, Reserved: money.New(held.Reserved, code), Coming: money.New(held.Coming, code)})
+					held.Balance -= amount
 				}
+			}
+			if row.Problem == nil {
+				known[from.ID] = held
 			}
 		}
 		out.Rules = append(out.Rules, row)
@@ -313,7 +325,7 @@ func sweepProblem(from, to domain.Account) *kernel.Problem {
 	}
 }
 
-// holdings are the balances of accounts and what is reserved in them, worked out when asked for.
+// holdings are the balances of accounts and what has to stay in them, worked out when asked for.
 type holdings struct {
 	accounts     map[string]domain.Account
 	accountList  []domain.Account
@@ -324,15 +336,13 @@ type holdings struct {
 	through      time.Time
 	// stored are the balances through that day as they are booked, of the accounts for which they were
 	// worked out. One whose balance cannot be worked out is missing.
-	stored    map[string]money.Money
-	known     map[string]holding
-	knownOnly bool
+	stored map[string]money.Money
+	// dues is everything that is to come. Not everybody who asks for balances needs it, see readDues.
+	dues dues.Book
 }
 
-type holding struct{ balance, reserved int64 }
-
 func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
-	h := holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
+	h := holdings{accounts: map[string]domain.Account{}, through: dateutil.CalendarDayUTC(today)}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return h, err
@@ -358,33 +368,31 @@ func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
 	return h, err
 }
 
-func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
-	if held, ok := h.known[account.ID]; ok {
-		return held, nil
-	}
-	if h.knownOnly {
-		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
-	}
-	balance, ok := h.stored[account.ID]
-	var err error
-	if !ok {
-		balance, err = ledger.BalanceThrough(account, h.transactions, h.through)
-	}
+// readDues is dues.Read for somebody who has the accounts and the transactions already.
+func (h holdings) readDues(r kernel.Reader, now time.Time) (dues.Book, error) {
+	items, err := kernelread.Recurring(r)
 	if err != nil {
-		return holding{}, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
+		return dues.Book{}, err
 	}
-	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.accountList, h.transactions, h.rates, h.through)
+	debts, err := kernelread.ReadDebtsShared(r, now, h.accountList, h.transactions, items)
 	if err != nil {
-		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
+		return dues.Book{}, err
 	}
-	held := holding{balance: balance.Amount, reserved: reserved.Amount}
-	h.known[account.ID] = held
-	return held, nil
+	return dues.ReadFromDebts(r, now, debts)
 }
 
-// take notes that an amount is spoken for by a suggestion.
-func (h holdings) take(accountID string, amount int64) {
-	held := h.known[accountID]
-	held.balance -= amount
-	h.known[accountID] = held
+// of says what an account holds and what of it has to stay, or why nobody can tell.
+func (h holdings) of(account domain.Account) (dues.Held, *kernel.Problem) {
+	held, err := h.dues.HeldIn(account, h.goals, h.earmarks)
+	var rate *dues.NoRateError
+	switch {
+	case err == nil:
+		return held, nil
+	case errors.As(err, &rate):
+		return held, &kernel.Problem{Field: "from", Code: ProblemComingRate, Args: []any{account.Name, strings.Join(rate.Missing, ", ")}}
+	case errors.Is(err, dues.ErrReserved):
+		return held, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
+	default:
+		return held, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
+	}
 }

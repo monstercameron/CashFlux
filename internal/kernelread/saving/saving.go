@@ -13,8 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -245,66 +243,26 @@ func (b *Book) goals() error {
 	return nil
 }
 
-// going adds up what the household's list of dues takes out of each account until the end of the
-// month, with what is overdue, and what the transfers take that were decided on Allocate. A transfer
-// that pays a debt pays the bill for it too, so that is counted once. A due in a currency without a
-// rate is not known in the currency of the account; nobody can say then what is free, so it counts as
-// everything there is.
+// going is what dues.Book.LeavingThisMonth takes out of each account. A due in a currency without a rate is not
+// known in the currency of the account; nobody can say then what is free, so it counts as everything there is.
 func (b *Book) going() (map[string]money.Money, error) {
-	all, err := b.Ahead(dateutil.MonthStart(b.Today).AddDate(0, 1, -1))
+	leaves, err := b.LeavingThisMonth(b.Waiting)
 	if err != nil {
 		return nil, err
 	}
-	out, forDebt := map[string]money.Money{}, map[[2]string]money.Money{}
-	for _, a := range b.Accounts {
-		out[a.ID] = money.Zero(a.Currency)
-	}
-	for _, due := range all {
-		account, ok := b.Account(due.AccountID)
-		if !ok || !due.Amount.IsNegative() {
-			continue
+	out := make(map[string]money.Money, len(leaves))
+	for id, l := range leaves {
+		if len(l.Missing) > 0 {
+			l.Dues.Amount = unknown
 		}
-		amount, err := due.Amount.NegChecked()
-		if err != nil {
-			return nil, err
-		}
-		amount, err = b.Rates.Convert(amount, account.Currency)
-		if currency.NoRate(err) {
-			amount = money.New(unknown, account.Currency)
-		} else if err != nil {
-			return nil, err
-		}
-		if out[account.ID], err = out[account.ID].Add(amount); err != nil {
-			return nil, err
-		}
-		if due.DebtID == "" {
-			continue
-		}
-		way := [2]string{account.ID, due.DebtID}
-		if forDebt[way].Currency == "" {
-			forDebt[way] = money.Zero(account.Currency)
-		}
-		if forDebt[way], err = forDebt[way].Add(amount); err != nil {
-			return nil, err
-		}
-	}
-	decided, err := waiting.Leaving(b.Waiting, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
-	if err != nil {
-		return nil, err
-	}
-	for id, amount := range decided {
-		so, ok := out[id]
-		if !ok {
-			continue // The account is gone.
-		}
-		if out[id], err = so.Add(amount); err != nil {
+		if out[id], err = l.Total(); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// unknown is more than any account holds, and small enough that a year of dues adds up.
+// unknown is more than any account holds, and small enough that a year of decisions adds up.
 const unknown = int64(1) << 52
 
 // Goal returns a goal about money by its id.

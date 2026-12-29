@@ -373,8 +373,8 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 		}
 	}
 	checking := details(t, api, "checking", 1)
-	if last := checking.Concerns[len(checking.Concerns)-1]; last.Kind != accounts.Spare || last.Amount != usd(36_00) {
-		t.Errorf("spare money: %+v", last)
+	if len(checking.Concerns) != 1 {
+		t.Errorf("an account that runs short has something else to say: %+v", checking.Concerns)
 	}
 	if checking.Worst != accounts.WillRunShort || details(t, api, "savings", 1).Worst != "" {
 		t.Error("a row mentions only what puts its balance in question")

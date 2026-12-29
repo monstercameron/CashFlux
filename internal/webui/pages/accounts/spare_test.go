@@ -65,6 +65,29 @@ func TestAnOverdrawnAccountComesBeforeSpareMoney(t *testing.T) {
 	}
 }
 
+// The suggestion says what stays: the amount to keep, money for goals and what is still to come.
+func TestASuggestionSaysWhatStays(t *testing.T) {
+	rule := domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true}
+	goal := domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(60_00), Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: usd(60_00)}}}
+	rent := domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-200_00), Cadence: domain.CadenceYearly, NextDue: kerneltest.Now, AccountID: "checking"}
+	for want, c := range map[string]struct{ aside, due bool }{
+		"You keep $1,000.": {}, "You keep $1,000, and $60 is set aside.": {aside: true},
+		"You keep $1,000, and $200 stays for payments and transfers still to come.":                   {due: true},
+		"You keep $1,000, $60 is set aside, and $200 stays for payments and transfers still to come.": {aside: true, due: true},
+	} {
+		app, api := household(t, checking(), savings())
+		kerneltest.Seed(t, app.Fixture, kernel.SweepRules, rule)
+		if c.aside {
+			kerneltest.Seed(t, app.Fixture, kernel.Goals, goal)
+		}
+		if c.due {
+			kerneltest.Seed(t, app.Fixture, kernel.Recurring, rent)
+		}
+		s := open(t, app, api, "/accounts?open=spare")
+		s.WaitFor(want, has(s, want))
+	}
+}
+
 // A file from elsewhere can name a cadence nobody knows. Such a rule counts by the month, and says so.
 func TestARuleWithAnUnknownCadenceIsMonthly(t *testing.T) {
 	for _, cadence := range []domain.SweepCadence{"", "yearly"} {

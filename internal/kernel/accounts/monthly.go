@@ -54,7 +54,7 @@ func (s service) RunMonthlySweep(ctx context.Context, description string) (Autom
 	return s.runMonthly(ctx, "accounts.monthly-sweep", func(p prefs.Prefs) automation {
 		return automation{id: transfer.MonthlySweep, field: sweepMonth, description: description, enabled: p.SweepEnabled,
 			from: p.SweepFromAccountID, to: p.SweepToAccountID, last: p.SweepLastPeriod,
-			amount: func(_ *kernel.Tx, h holdings, from domain.Account, _ time.Time) (int64, bool, error) {
+			amount: func(tx *kernel.Tx, h holdings, from domain.Account, _ time.Time) (int64, bool, error) {
 				if !transfer.CanSend(from) {
 					return 0, false, automaticProblem(ProblemAutomaticAccount)
 				}
@@ -63,11 +63,14 @@ func (s service) RunMonthlySweep(ctx context.Context, description string) (Autom
 				if err != nil {
 					return 0, false, automaticProblem(ProblemAutomaticRate, h.rates.Base, from.Currency)
 				}
+				if h.dues, err = h.readDues(tx, tx.Now()); err != nil {
+					return 0, false, err
+				}
 				held, problem := h.of(from)
 				if problem != nil {
 					return 0, false, automaticProblem(problem.Code, problem.Args...)
 				}
-				amount, err := sweep.Excess(held.balance, keep.Amount, held.reserved)
+				amount, err := held.Spare(keep.Amount)
 				return amount, false, err
 			}}
 	})

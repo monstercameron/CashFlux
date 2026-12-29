@@ -83,14 +83,19 @@ func (p *page) overdraft(ctx context.Context, o accounts.Overdraft, canEdit bool
 
 func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit bool) design.Row {
 	amount := i18n.Str("amount", design.AmountText(s.Amount))
-	key := "web.accounts.spare.text"
-	if s.Reserved.IsZero() {
+	key := "web.accounts.spare.textBoth"
+	switch {
+	case s.Reserved.IsZero() && s.Coming.IsZero():
 		key = "web.accounts.spare.textFree"
+	case s.Reserved.IsZero():
+		key = "web.accounts.spare.textComing"
+	case s.Coming.IsZero():
+		key = "web.accounts.spare.text"
 	}
 	row := design.Row{
 		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", design.Named("from", s.From), design.Named("to", s.To)), Total: &kernel.Total{Amount: s.Amount},
 		Detail: i18n.T(ctx, key, design.Named("from", s.From), i18n.Str("balance", design.AmountText(s.Balance)),
-			i18n.Str("keep", design.AmountText(s.Keep)), i18n.Str("reserved", design.AmountText(s.Reserved))),
+			i18n.Str("keep", design.AmountText(s.Keep)), i18n.Str("reserved", design.AmountText(s.Reserved)), i18n.Str("coming", design.AmountText(s.Coming))),
 	}
 	if !canEdit {
 		return row

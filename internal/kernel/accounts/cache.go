@@ -57,7 +57,6 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 	}
 	rooms := map[string]goalplan.Room{}
 	for _, account := range b.inUse {
-		_, _ = b.of(account) // notes in b.known what is reserved
 		if room, ok := b.room(account); ok {
 			rooms[account.ID] = room
 		}
@@ -73,7 +72,6 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 		}
 	}
 	b.cachedPasts, b.cachedShort, b.cachedRooms = b.pasts(b.accountList), short, rooms
-	b.knownOnly = true
 	b.r, b.dues = nil, dues.Book{}
 	b.accountList, b.transactions, b.goals, b.earmarks = nil, nil, nil, nil
 	return *b, nil
@@ -86,7 +84,6 @@ func clonePageBase(in books) books {
 	out.away = slices.Clone(in.away)
 	out.rates.Rates = maps.Clone(in.rates.Rates)
 	out.stored = maps.Clone(in.stored)
-	out.known = maps.Clone(in.known)
 	out.groups = slices.Clone(in.groups)
 	out.banks = maps.Clone(in.banks)
 	out.members = slices.Clone(in.members)

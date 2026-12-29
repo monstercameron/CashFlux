@@ -320,8 +320,24 @@ func (h *amHome) forms(b *amBooks, a domain.Account) {
 	}
 }
 
-// spare checks what the rules for spare money suggest: what is above the amount to keep and what goals have there. A
-// rule that comes later takes from what is left.
+// comes is what has to stay in an account for what is entered for later days: what goes out until the end of the
+// month, or more when the account goes lower than that within ninety days.
+func (b *amBooks) comes(a domain.Account) int64 {
+	leaves, low := int64(0), b.now(a)
+	for i := range 91 {
+		day := b.today.AddDate(0, 0, i)
+		low = min(low, b.held(a, day))
+		for _, t := range b.entries[a.ID] {
+			if i > 0 && t.Date.Equal(day) && day.Month() == b.today.Month() && day.Year() == b.today.Year() {
+				leaves += max(0, -t.Amount.Amount)
+			}
+		}
+	}
+	return max(leaves, b.now(a)-low)
+}
+
+// spare checks what the rules for spare money suggest: what is above the amount to keep, what goals have there and what
+// is still to come. A rule that comes later takes from what is left.
 func (h *amHome) spare(b *amBooks) {
 	h.Helper()
 	list, err := h.host.Accounts.Sweeps(h.ctx)
@@ -331,7 +347,12 @@ func (h *amHome) spare(b *amBooks) {
 		a := b.byID(s.FromAccountID)
 		aside, known := b.set(a)
 		holds := b.now(a) - taken[a.ID]
-		h.is("spare money of "+a.Name, fmt.Sprint(s.Balance.Amount, s.Reserved.Amount, s.Amount.Amount, known), fmt.Sprint(holds, aside, holds-s.Keep.Amount-aside, true))
+		h.is("spare money of "+a.Name, fmt.Sprint(s.Balance.Amount, s.Reserved.Amount, s.Amount.Amount, known), fmt.Sprint(holds, aside, holds-s.Keep.Amount-aside-s.Coming.Amount, true))
+		if comes := b.comes(a); slices.ContainsFunc(b.inUse(""), func(a domain.Account) bool { return a.MinPayment.Amount > 0 }) {
+			h.is("spare money of "+a.Name+" leaves at least what is entered", s.Coming.Amount >= comes, true) // a debt may ask for more
+		} else {
+			h.is("spare money of "+a.Name+" leaves what comes", s.Coming.Amount, comes)
+		}
 		h.is("spare money of "+a.Name+" is above zero", s.Amount.Amount > 0, true)
 		taken[a.ID] += s.Amount.Amount
 	}

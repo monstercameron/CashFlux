@@ -16,12 +16,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-const (
-	// warnDays is how far ahead a shortage is worth telling about.
-	warnDays = 30
-	// expectDays is how far ahead the balance of an account is worked out.
-	expectDays = 90
-)
+// warnDays is how far ahead a shortage is worth telling about.
+const warnDays = 30
 
 // ConcernKind says what needs attention.
 type ConcernKind string
@@ -147,8 +143,8 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 	return out, nil
 }
 
-// room is what goals have set aside in an account and what it holds, as Goals says it. sweep.Reserved is another
-// amount: spare money has to leave alone what waits to be transferred too. It is false when it is not known.
+// room is what goals have set aside in an account and what it holds, as Goals says it. dues.Held is another
+// amount: spare money has to leave alone what is still to come too. It is false when it is not known.
 func (b *books) room(account domain.Account) (goalplan.Room, bool) {
 	if b.cachedRooms != nil {
 		room, ok := b.cachedRooms[account.ID]

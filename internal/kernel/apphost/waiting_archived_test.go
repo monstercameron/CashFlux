@@ -137,8 +137,8 @@ func TestArchivedAccountWaitingTransferIgnoredEverywhereAndRestoredOnUnarchive(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sweeps.Suggestions) != 1 || sweeps.Suggestions[0].Reserved.Amount != 0 {
-		t.Errorf("Sweeps after archive: %+v, want Reserved=0", sweeps.Suggestions)
+	if len(sweeps.Suggestions) != 1 || sweeps.Suggestions[0].Coming.Amount != 0 {
+		t.Errorf("Sweeps after archive: %+v, want Coming=0", sweeps.Suggestions)
 	}
 	buy, err := host.Planning.Purchase(ctx, planning.PurchaseTry{Price: "2000"})
 	if err != nil {
@@ -182,8 +182,8 @@ func checkUnarchiveAndArchivedSource(t *testing.T, host *Host) {
 	if len(allocBack.Waiting) != 1 || allocBack.Spendable.Amount != 1850_00 {
 		t.Errorf("Allocation after unarchiving Card: Waiting=%d Spendable=%v, want 1 and 185000", len(allocBack.Waiting), allocBack.Spendable)
 	}
-	if len(sweepsBack.Suggestions) != 1 || sweepsBack.Suggestions[0].Reserved.Amount != 150_00 {
-		t.Errorf("Sweeps after unarchiving Card: %+v, want Reserved=15000", sweepsBack.Suggestions)
+	if len(sweepsBack.Suggestions) != 1 || sweepsBack.Suggestions[0].Coming.Amount != 150_00 {
+		t.Errorf("Sweeps after unarchiving Card: %+v, want Coming=15000", sweepsBack.Suggestions)
 	}
 
 	// Archiving the source account hides the waiting transfer too and restores Card's full debt owed.

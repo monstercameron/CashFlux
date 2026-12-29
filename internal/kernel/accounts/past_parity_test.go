@@ -44,7 +44,7 @@ func randomBooks(seed uint64) (*books, []domain.Account) {
 	rng := rand.New(rand.NewPCG(seed, 361))
 	now := time.Date(2026, 6, 18, 15, 0, 0, 0, time.FixedZone("here", -5*3600))
 	b := &books{now: now, today: dateutil.CalendarDayUTC(now)}
-	b.known, b.through = map[string]holding{}, b.today
+	b.through = b.today
 	codes := []string{"USD", "EUR", "JPY"}
 	var list []domain.Account
 	for i := range 2 + rng.IntN(6) {
@@ -96,14 +96,12 @@ func TestPastsMatchOneByOne(t *testing.T) {
 				drawn++
 			}
 			// The balances worked out together are those that each account has alone.
-			alone := b.holdings
-			alone.stored, alone.known = nil, map[string]holding{}
-			held, problem := b.of(account)
-			wantHeld, wantProblem := alone.of(account)
-			if held != wantHeld || !reflect.DeepEqual(problem, wantProblem) {
-				t.Fatalf("seed %d, %s holds %v %v, want %v %v", seed, account.ID, held, problem, wantHeld, wantProblem)
+			held, ok := b.stored[account.ID]
+			alone, err := ledger.BalanceThrough(account, b.transactions, b.through)
+			if ok != (err == nil) || ok && held != alone {
+				t.Fatalf("seed %d, %s holds %v %v, want %v %v", seed, account.ID, held, ok, alone, err)
 			}
-			if problem != nil {
+			if !ok {
 				unknown++
 			}
 		}

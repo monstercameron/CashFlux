@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -34,8 +33,6 @@ type books struct {
 	banks       map[string]domain.Institution
 	members     []domain.Member
 	windows     freshness.Windows
-	// dues is everything that is to come.
-	dues        dues.Book
 	sweeps      Sweeps
 	cachedPasts map[string][]DayBalance
 	cachedShort map[string]Concern
@@ -73,7 +70,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	}
 	slices.SortFunc(b.groups, inOrder)
 	b.banks = domain.InstitutionByID(banks)
-	if b.dues, err = b.readDues(); err != nil {
+	if b.dues, err = b.readDues(r, now); err != nil {
 		return nil, err
 	}
 	rules, err := kernel.List(r, kernel.SweepRules)
@@ -110,19 +107,6 @@ func (b *books) split(list []domain.Account) {
 			b.inUse = append(b.inUse, account)
 		}
 	}
-}
-
-// readDues is dues.Read for somebody who has the accounts and the transactions already.
-func (b *books) readDues() (dues.Book, error) {
-	items, err := kernelread.Recurring(b.r)
-	if err != nil {
-		return dues.Book{}, err
-	}
-	debts, err := kernelread.ReadDebtsShared(b.r, b.now, b.accountList, b.transactions, items)
-	if err != nil {
-		return dues.Book{}, err
-	}
-	return dues.ReadFromDebts(b.r, b.now, debts)
 }
 
 // stated returns what an account holds today as a person reads it: money owed is negative.
