@@ -181,7 +181,14 @@ func (s service) MarkAllPaid(ctx context.Context, list ...Bill) (kernel.Receipt,
 				if done, err := payable.Settled(bill.ID, named); err != nil {
 					return err
 				} else if done {
-					continue
+					paidWith, err := payable.PaidWith(bill.ID, named)
+					if err != nil {
+						return err
+					}
+					// Allow marking a due date settled only by a late payment so self-healing can shift it forward.
+					if paidWith.IsZero() || !paidWith.After(named) {
+						continue
+					}
 				}
 			}
 			if err := mark(tx, bill.ID, bill.Due, tx.Now()); err != nil {
