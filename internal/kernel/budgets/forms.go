@@ -291,6 +291,8 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 	}
 	if t.Kind == ByDate && b.TargetDate.IsZero() {
 		problems.Add("targetDate", ProblemTargetDate)
+	} else if t.Kind == ByDate {
+		problems.CheckDay("targetDate", b.TargetDate)
 	}
 	return nil
 }
