@@ -4,6 +4,7 @@ package budgets_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -107,5 +108,29 @@ func TestAddBudgetWithoutCategoryAndZeroAmountFlagsBoth(t *testing.T) {
 	}
 	if !hasCategories || !hasAmount {
 		t.Errorf("problems = %+v, want both categories and amount flagged at once", invalid.Problems)
+	}
+}
+
+func TestAddRefusesMergedCategoryIDAsNewCategory(t *testing.T) {
+	f, api := household(t)
+	f.Store.Write(t, "appkv", kernel.MergesKey, `{"old-food":"groceries"}`)
+	before := f.Store.Dump()
+
+	_, err := api.Add(t.Context(), budgets.Draft{
+		ID:          "merged-cat-budget",
+		OwnerID:     budgets.Shared,
+		NewCategory: "old-food",
+		Period:      budgets.Monthly,
+		Amount:      usd(100_00),
+	})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Add with merged category ID err = %v, want *kernel.InvalidError", err)
+	}
+	if len(invalid.Problems) != 1 || invalid.Problems[0].Field != "categories" || invalid.Problems[0].Code != budgets.ProblemCategory {
+		t.Errorf("problems = %+v, want [{Field:categories Code:ProblemCategory}]", invalid.Problems)
+	}
+	if after := f.Store.Dump(); !reflect.DeepEqual(after, before) {
+		t.Errorf("store changed after refusing merged category ID")
 	}
 }

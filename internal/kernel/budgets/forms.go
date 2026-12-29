@@ -130,7 +130,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if d.Saving {
 		b.Direction = domain.DirectionSave
 	}
-	category, badCategory := in.setCounted(&problems, &b, d, before)
+	category, badCategory := in.setCounted(tx, &problems, &b, d, before)
 	if b.Name == "" {
 		b.Name = in.categoryName(b.CategoryID, category)
 	}
@@ -200,13 +200,18 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 
 // setCounted sets the categories and tags. What the budget counted before is kept even when the
 // category is gone, so an unrelated edit does not fail.
-func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
+func (in saved) setCounted(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
 	var create *domain.Category
 	ids := slices.Clone(d.CategoryIDs)
 	fromNew := false
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
 		found, ok := existingCategory(in.categories, name)
 		if !ok {
+			// Never recreate a merged category ID as a new category named after its ID.
+			if succ, err := kernel.Successor(tx, kernel.Categories.Table(), name); err == nil && succ != "" {
+				problems.Add("categories", ProblemCategory)
+				return nil, true
+			}
 			found = domain.Category{ID: d.ID + "-category", Name: name, Kind: domain.KindExpense}
 			create = &found
 		}

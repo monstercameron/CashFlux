@@ -86,7 +86,7 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 		problems.Add("amount", ProblemTooLarge)
 	}
 	if len(change.AlsoCountIDs) > 0 {
-		in.setCounted(&problems, &b, Draft{
+		in.setCounted(tx, &problems, &b, Draft{
 			CategoryIDs: slices.Concat(b.TrackedCategoryIDs(), change.AlsoCountIDs), Tags: b.TrackedTags, Saving: b.IsSaving(),
 		}, b)
 	}
