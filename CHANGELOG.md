@@ -225,6 +225,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Small things in the forms of Budgets: the right field is marked, all missing fields at once, no old amount on "Move money", and a target day that is over is named.
+- High contrast tells healthy bars from warnings, and amounts over the limit can be read in the year.
+- A category that was deleted meanwhile never shows as an internal code, and does not mark the name of the budget as wrong.
+- A form on Budgets keeps what you typed when the person is changed to somebody who may only look, and says why it cannot be saved.
+- A budget that is nearly used up or heading over says so in words in its drawer and with one amount for everything.
+- The table in Reports sorts amounts as numbers and keeps In, Out and Kept at their place.
+- The cross and Escape of a form lead back to the record it was opened from, as Cancel does, and Back does not open it again.
+- "Finish month" says why what is left cannot go to a goal when your records begin in the middle of that month.
 - A bill remembers the day on which it was paused, so a paused bill of a loan gets no later payments.
 - A budget that cannot be read can be repaired in its form and no longer stops changes for the whole household.
 - An older budget without a start for its carry-over names the right period and offers a day that keeps the money; days to come are refused.

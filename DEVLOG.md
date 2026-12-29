@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Budgets, the page after the second look
+Nine of ten faults came from repairs of the morning: each was right for the case it was made for and wrong beside it. The way back from a form is one rule in the shared parts now, for Accounts, Transactions and Budgets. High contrast has a green of its own for healthy bars. The third pass checks these repairs by somebody else again.
+
 ## 2026-12-29: One history for each bill, and no money without a job
 Months that are over were worked out from the bill as it is today, so each repair of one case broke another. A bill now keeps one list of what it was before each change, written by the command that changes it and taken back by its Undo. What is put aside follows from that list alone, payments never change a part, and what is paid less is free again in the month of the payment. When a bill stops, what is left of the money put aside is free again in that month. The rule is proved in Lean and as a sequence in TLA+, and forty lives of bills worked out by hand are its tests; somebody else checks it now. In "Plan everything" the money to plan and what all budgets allow add up to the same before and after a budget is deleted or stops carrying over: a random test asks that after every such step.
 
