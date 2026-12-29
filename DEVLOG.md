@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Budgets, repairs after the independent check
+
+A second model with exact fractions was run against the app with random households. It had found nine faults that are now repaired, and three more
+afterwards, one of them caused by a repair. The past of a budget is now written down in two more places: whether it carried over, and for how many
+periods. Month amounts come from one function, `budgeting.PlanOf`; the year is exact and names the rest instead of spreading it over the months.
+Loans now follow the same rule as cards for which bill a payment belongs to.
+
+The series after the repairs found no difference any more. Two limits: money that was already saved in the wrong week stays there, and finished
+months that an earlier version changed do not come back, because the old setting was never saved. Nobody has looked at the new sentences in a browser.
+
 ## 2026-12-28: Accounts, what the first pass of garbage and rights had left open
 
 The hard one was an account that two devices used in two currencies. Giving it back to one side works only when the other side recorded nothing. When

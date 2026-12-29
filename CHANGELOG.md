@@ -182,6 +182,17 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Budgets names a missing exchange rate only in months that need it, and the same at the end of a month as in the next.
+- Money cannot be added to a budget for a day before it begins.
+- A month allows the same amount in Budgets and in Year. The year names what rounding leaves over.
+- Turning carry-over off, or changing for how long money is kept, no longer changes finished months.
+- A budget of one person that counts a tag has their part of a split payment.
+- The transactions of a budget add up to what Budgets says was spent.
+- Finishing a month repeats added money in the month that follows, not in the one that ended.
+- A late bill of a loan with several bills counts in its own budget.
+- Health counts two bills of one loan in the budget of each, once.
+- Studio no longer adds a budget without an exchange rate as if it were in the main currency.
+- On the first of a month, weekly and two-weekly budgets show the running week east of Greenwich too.
 - A statement that was not matched yet goes with its account, and Undo brings both back.
 - A damaged balance no longer locks its account.
 - "Update balance" says when an account was archived, and can restore it.
