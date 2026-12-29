@@ -137,3 +137,73 @@ func TestMarkingOnTheDayOfALaterPaymentFreesIt(t *testing.T) {
 		}
 	}
 }
+
+// A card asks for $1,500.00 on March 20, and a bill of $50.00 that pays the card is due on March 20 too.
+// $1,500.00 came on March 20 and $1,409.41 on March 26, of which $50.00 count for the bill.
+// Marking the bill on March 26 gives the same result as marking it on March 27: all of March 26 goes to
+// April, so April asks for $90.59 on the card (and $50.00 on the extra bill), not $140.59.
+func TestMarkingCardBillOnTheDayOfALaterPaymentFreesIt(t *testing.T) {
+	march, april := day(2026, 3, 20), day(2026, 4, 20)
+	card := domain.Account{
+		ID: "card", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+		MinPayment: money.New(1_500_00, "USD"), DueDayOfMonth: 20,
+	}
+	extra := domain.Recurring{ID: "extra", Label: "More for the card", Amount: money.New(-50_00, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: march, AccountID: "checking", PaysAccountID: "card", CreatedAt: day(2026, 3, 1)}
+	rows := []domain.Transaction{payRow("p1", "card", march, 1_500_00), payRow("p2", "card", day(2026, 3, 26), 1_409_41)}
+	billID := bills.RecurringBill("extra")
+
+	// Before the mark: March gets 1,550.00 (1,500.00 + 50.00), April gets 1,359.41 and still asks for 140.59.
+	before := household(day(2026, 3, 26), -2_090_59, nil, rows, []domain.Recurring{extra}, card)
+	before.Now = day(2026, 3, 26).Add(12 * time.Hour)
+	bp, err := before.Payments(card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bMar, err := bp.PaidToward(march); err != nil || bMar != 1_550_00 {
+		t.Fatalf("before mark, march got %d, want 155000, %v", bMar, err)
+	}
+	if bApr, err := bp.PaidToward(april); err != nil || bApr != 1_359_41 {
+		t.Fatalf("before mark, april got %d, want 135941, %v", bApr, err)
+	}
+	if bRest, err := before.Rest(bills.Bill{AccountID: "card", Amount: money.New(1_500_00, "USD"), DueDate: april, Scheduled: april}); err != nil || bRest.Amount != 140_59 {
+		t.Fatalf("before mark, april card rest got %d, want 14059, %v", bRest.Amount, err)
+	}
+
+	for _, today := range []time.Time{day(2026, 3, 26), day(2026, 3, 27)} {
+		h := household(today, -2_090_59, nil, rows, []domain.Recurring{extra}, card)
+		h.Now = today.Add(12 * time.Hour)
+		ok, at, err := h.MarkAt(billID, march)
+		if err != nil || !ok {
+			t.Fatalf("on %s the mark says nothing new: ok=%v err=%v", today.Format(time.DateOnly), ok, err)
+		}
+		h.Dealt = func(id string, due time.Time) (bool, error) { return id == billID && due.Equal(march), nil }
+		h.DealtOn = func(id string, due time.Time) (time.Time, error) {
+			if id == billID && due.Equal(march) {
+				return day(at.Year(), at.Month(), at.Day()), nil
+			}
+			return time.Time{}, nil
+		}
+		payments, err := h.Payments(card)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for due, want := range map[time.Time]int64{march: 1_500_00, april: 1_409_41} {
+			if got, err := payments.PaidToward(due); err != nil || got != want {
+				t.Errorf("marked on %s, %s got %d, want %d, %v", today.Format(time.DateOnly), due.Format(time.DateOnly), got, want, err)
+			}
+		}
+		aprCardRest, err := h.Rest(bills.Bill{AccountID: "card", Amount: money.New(1_500_00, "USD"), DueDate: april, Scheduled: april})
+		if err != nil {
+			t.Fatal(err)
+		}
+		aprExtraRest, err := h.Rest(bills.Bill{AccountID: billID, AnchorAccountID: "card", Amount: money.New(50_00, "USD"), DueDate: april, Scheduled: april})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if aprCardRest.Amount != 90_59 || aprExtraRest.Amount != 50_00 {
+			t.Errorf("marked on %s, april rest card=%d extra=%d, want 9059 and 5000", today.Format(time.DateOnly), aprCardRest.Amount, aprExtraRest.Amount)
+		}
+	}
+}
