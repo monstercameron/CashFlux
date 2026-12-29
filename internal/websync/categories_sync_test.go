@@ -690,3 +690,141 @@ func TestSyncDeleteGrandparentAndParentOfEndedBudgetKeepsConcurrentGrandchild(t 
 		})
 	}
 }
+
+func TestSyncMergeRewritesOfflineConditionOnlyWorkflowAndTilesReverseOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		order []int
+	}{
+		{name: "merger first", order: []int{0, 1}},
+		{name: "refs adder first", order: []int{1, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			homeStory(t, tc.name, 2, func(r *homeRun) {
+				r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+					if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-car", Name: "Car", Kind: domain.KindExpense}); err != nil {
+						return err
+					}
+					return kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-tires", Name: "Tires", Kind: domain.KindExpense})
+				}))
+				r.meet()
+
+				r.must(0, "merge", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					d, err := h.Categories.Category(ctx, "cat-tires")
+					if err != nil {
+						return kernel.Receipt{}, err
+					}
+					m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "cat-tires", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "cat-car"}})
+					return m.Receipt, err
+				})
+				r.must(1, "add wf+tile+cp", homeTalk("test.refs", func(tx *kernel.Tx) error {
+					if err := kernel.Put(tx, kernel.Workflows, workflow.Workflow{
+						ID: "wf-cond", Name: "Tag Tires", Enabled: true,
+						Condition: `txn_category == "Tires"`,
+						Actions:   []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "auto"}},
+					}); err != nil {
+						return err
+					}
+					spec := domain.WidgetSpec{
+						ID: "w1", Title: "Tires", Kind: domain.KindChart,
+						Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Filter: "cat:Tires"}}},
+					}
+					if err := kernel.Put(tx, kernel.Placements, domain.Placement{ID: "pl1", Surface: "studio", Spec: spec}); err != nil {
+						return err
+					}
+					return kernel.Put(tx, kernel.CustomPages, domain.CustomPage{
+						ID: "cp1", Name: "My Page",
+						Widgets: []domain.PageWidget{{ID: "pw1", Title: "TiresW", Spec: &spec}},
+					})
+				}))
+
+				first, second := tc.order[0], tc.order[1]
+				r.devs[first].sync(r.ctx)
+				r.devs[second].sync(r.ctx)
+
+				check := func(stage string, devIdx int) {
+					d := r.devs[devIdx].data()
+					for _, wf := range d.Workflows {
+						if wf.ID == "wf-cond" && wf.Condition != `txn_category == "Car"` {
+							t.Errorf("%s dev %d: wf-cond Condition = %q, want %q", stage, devIdx, wf.Condition, `txn_category == "Car"`)
+						}
+					}
+					for _, pl := range d.Placements {
+						if pl.ID == "pl1" && pl.Spec.Pipeline.Source.Series.Filter != "cat:cat-car" {
+							t.Errorf("%s dev %d: pl1 Filter = %q, want cat:cat-car", stage, devIdx, pl.Spec.Pipeline.Source.Series.Filter)
+						}
+					}
+					for _, cp := range d.CustomPages {
+						if cp.ID == "cp1" && len(cp.Widgets) > 0 && cp.Widgets[0].Spec.Pipeline.Source.Series.Filter != "cat:cat-car" {
+							t.Errorf("%s dev %d: cp1 Filter = %q, want cat:cat-car", stage, devIdx, cp.Widgets[0].Spec.Pipeline.Source.Series.Filter)
+						}
+					}
+				}
+				// The merging device (second to sync) must have all three updated immediately after SyncDone.
+				check("IMMEDIATE", second)
+
+				r.meet(first, second)
+				for i := range r.devs {
+					check("FINAL", i)
+				}
+			})
+		})
+	}
+	t.Run("ambiguous name stays untouched reverse order", func(t *testing.T) {
+		homeStory(t, "ambiguous reverse", 2, func(r *homeRun) {
+			r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+				for _, c := range []domain.Category{
+					{ID: "car", Name: "Car", Kind: domain.KindExpense},
+					{ID: "home", Name: "Home", Kind: domain.KindExpense},
+					{ID: "car-other", Name: "Other", Kind: domain.KindExpense, ParentID: "car"},
+					{ID: "home-other", Name: "Other", Kind: domain.KindExpense, ParentID: "home"},
+				} {
+					if err := kernel.Put(tx, kernel.Categories, c); err != nil {
+						return err
+					}
+				}
+				return nil
+			}))
+			r.meet()
+
+			r.must(0, "merge car-other->car", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+				d, err := h.Categories.Category(ctx, "car-other")
+				if err != nil {
+					return kernel.Receipt{}, err
+				}
+				m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "car-other", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "car"}})
+				return m.Receipt, err
+			})
+			r.must(1, "add ambiguous wf+tile", homeTalk("test.other", func(tx *kernel.Tx) error {
+				if err := kernel.Put(tx, kernel.Workflows, workflow.Workflow{
+					ID: "wf-other", Name: "Tag Other", Enabled: true,
+					Condition: `txn_category == "Other"`,
+					Actions:   []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "misc"}},
+				}); err != nil {
+					return err
+				}
+				spec := domain.WidgetSpec{
+					ID: "w1", Title: "Other", Kind: domain.KindChart,
+					Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Filter: "cat:Other"}}},
+				}
+				return kernel.Put(tx, kernel.Placements, domain.Placement{ID: "pl-other", Surface: "studio", Spec: spec})
+			}))
+			r.devs[1].sync(r.ctx)
+			r.devs[0].sync(r.ctx)
+			r.meet(1, 0)
+
+			for i, d := range r.devs {
+				for _, wf := range d.data().Workflows {
+					if wf.ID == "wf-other" && wf.Condition != `txn_category == "Other"` {
+						t.Errorf("dev %d: ambiguous wf-other rewritten to %q", i, wf.Condition)
+					}
+				}
+				for _, pl := range d.data().Placements {
+					if pl.ID == "pl-other" && pl.Spec.Pipeline.Source.Series.Filter != "cat:Other" {
+						t.Errorf("dev %d: ambiguous pl-other rewritten to %q", i, pl.Spec.Pipeline.Source.Series.Filter)
+					}
+				}
+			}
+		})
+	})
+}

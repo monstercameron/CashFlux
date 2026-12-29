@@ -361,6 +361,45 @@ func namedIn(raw []byte, found func(string)) {
 	}
 }
 
+// goneCategoryNames maps lowercased prior names of gone categories to their keys.
+func goneCategoryNames(gone map[RecordKey]goneRecord) map[string][]RecordKey {
+	catTable := kernel.Categories.Table()
+	out := map[string][]RecordKey{}
+	for key, g := range gone {
+		if key.Table != catTable {
+			continue
+		}
+		var was domain.Category
+		if g.record != nil {
+			_ = json.Unmarshal(g.record, &was)
+		}
+		if name := cmp.Or(was.Name, g.name); name != "" {
+			lower := strings.ToLower(name)
+			out[lower] = append(out[lower], key)
+		}
+	}
+	return out
+}
+
+// markJSONCatNames invokes mark with category names/ids referenced in workflow conditions or
+// Placement/CustomPage cat: filters encoded in raw JSON.
+func markJSONCatNames(table string, raw []byte, mark func(string)) {
+	switch table {
+	case kernel.Workflows.Table():
+		var wf workflow.Workflow
+		if json.Unmarshal(raw, &wf) == nil {
+			for _, name := range workflow.ConditionNames(wf.Condition, "txn_category") {
+				mark(name)
+			}
+		}
+	case kernel.Placements.Table(), kernel.CustomPages.Table():
+		_, _ = categoryids.In(raw, func(idOrName string) string {
+			mark(idOrName)
+			return idOrName
+		})
+	}
+}
+
 // stillNamed returns the records of gone that something in ds names. It looks at everything a command of the
 // kernel could put in order, and leaves out what tells of the past: history, finished runs of workflows and
 // what was said to the assistant.
@@ -369,20 +408,10 @@ func stillNamed(ds *store.Dataset, gone map[RecordKey]goneRecord) (map[RecordKey
 		return nil, nil
 	}
 	byID := make(map[string][]RecordKey, len(gone))
-	byCatName := map[string][]RecordKey{}
-	for key, g := range gone {
+	for key := range gone {
 		byID[key.ID] = append(byID[key.ID], key)
-		if key.Table == categoryTable {
-			var was domain.Category
-			if g.record != nil {
-				_ = json.Unmarshal(g.record, &was)
-			}
-			if name := cmp.Or(was.Name, g.name); name != "" {
-				lower := strings.ToLower(name)
-				byCatName[lower] = append(byCatName[lower], key)
-			}
-		}
 	}
+	byCatName := goneCategoryNames(gone)
 	out := map[RecordKey]goneRecord{}
 	found := func(id string) {
 		for _, key := range byID[id] {
@@ -465,6 +494,12 @@ func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map
 	}
 	named := map[string]bool{}
 	out := map[RecordKey]goneRecord{}
+	byCatName := goneCategoryNames(gone)
+	markCatName := func(name string) {
+		for _, key := range byCatName[strings.ToLower(name)] {
+			out[key] = gone[key]
+		}
+	}
 	for _, c := range changes {
 		key := RecordKey{Table: c.Table, ID: c.ID}
 		if g, ok := gone[key]; ok && c.After == nil {
@@ -472,7 +507,15 @@ func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map
 		}
 		if c.After != nil && c.Table != auditLogTable {
 			named[c.ID[strings.LastIndex(c.ID, ":")+1:]] = true
-			namedIn(c.After, func(id string) { named[id] = true })
+			namedIn(c.After, func(id string) {
+				named[id] = true
+				if len(byCatName) > 0 {
+					markCatName(id)
+				}
+			})
+			if len(byCatName) > 0 {
+				markJSONCatNames(c.Table, c.After, markCatName)
+			}
 		}
 	}
 	for key, g := range gone {
@@ -573,17 +616,31 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 		return nil, err
 	}
 	touched := recordTimes(ds.AuditEntries)
+	byCatName := goneCategoryNames(gone)
 	since := make(map[RecordKey]time.Time, len(changes))
 	for _, c := range changes {
 		key := RecordKey{Table: c.Table, ID: c.ID}
 		last := touched[key]
+		bump := func(k RecordKey) {
+			if g, ok := gone[k]; ok && g.at.After(last) {
+				last = g.at
+			}
+		}
 		namedIn(c.Before, func(id string) {
 			for _, step := range forgetting {
-				if g, ok := gone[RecordKey{Table: step.table, ID: id}]; ok && g.at.After(last) {
-					last = g.at
-				}
+				bump(RecordKey{Table: step.table, ID: id})
+			}
+			for _, k := range byCatName[strings.ToLower(id)] {
+				bump(k)
 			}
 		})
+		if len(byCatName) > 0 {
+			markJSONCatNames(c.Table, c.Before, func(name string) {
+				for _, k := range byCatName[strings.ToLower(name)] {
+					bump(k)
+				}
+			})
+		}
 		since[key] = last
 	}
 	takeOver(ds, repaired)

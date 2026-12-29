@@ -167,3 +167,33 @@ func TestGoneCategoryAncestorCycleTerminates(t *testing.T) {
 		}
 	}
 }
+
+// newlyNamed must keep a gone category referenced only by its prior name (including names with
+// commas or different case) in a condition-only workflow or cat: tile filter.
+func TestNewlyNamedMatchesGoneCategoryNames(t *testing.T) {
+	goneAt := time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC)
+	gone := map[RecordKey]goneRecord{
+		{Table: categoryTable, ID: "cat-tires"}: {
+			key:    RecordKey{Table: categoryTable, ID: "cat-tires"},
+			at:     goneAt,
+			name:   "Tires, Wheels",
+			record: json.RawMessage(`{"id":"cat-tires","name":"Tires, Wheels"}`),
+		},
+	}
+	wfChange := store.RecordChange{
+		Table: kernel.Workflows.Table(),
+		ID:    "wf1",
+		After: json.RawMessage(`{"id":"wf1","condition":"txn_category == \"Tires, Wheels\""}`),
+	}
+	tileChange := store.RecordChange{
+		Table: kernel.Placements.Table(),
+		ID:    "pl1",
+		After: json.RawMessage(`{"id":"pl1","surface":"studio","spec":{"pipeline":{"source":{"series":{"filter":"cat:tires, wheels"}}}}}`),
+	}
+	for name, ch := range map[string]store.RecordChange{"workflow": wfChange, "tile": tileChange} {
+		kept := newlyNamed(gone, []store.RecordChange{ch})
+		if _, ok := kept[RecordKey{Table: categoryTable, ID: "cat-tires"}]; !ok {
+			t.Errorf("%s: newlyNamed dropped cat-tires when referenced only by name: %v", name, kept)
+		}
+	}
+}
