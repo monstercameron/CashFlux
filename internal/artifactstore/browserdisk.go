@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -105,8 +106,17 @@ func isQuotaError(cause js.Value) bool {
 	return strings.Contains(reason(cause), "QuotaExceededError")
 }
 
+const (
+	txWaiting int32 = iota
+	txCommitting
+	txTimedOut
+)
+
 // transaction runs work on the store in one transaction and waits until that is complete.
-func (d *BrowserDisk) transaction(mode string, work func(store js.Value, retain func(js.Func))) (err error) {
+// claim transitions a readwrite transaction past its wait window before it issues a write,
+// so a slow commit is never reported as failed while the browser still saves it, and a late
+// callback after a wait timeout never writes.
+func (d *BrowserDisk) transaction(mode string, work func(store js.Value, retain func(js.Func), claim func() bool)) (err error) {
 	defer func() {
 		if cause := recover(); cause != nil { // the browser throws, for example when the store is closed
 			if strings.Contains(fmt.Sprint(cause), "QuotaExceededError") {
@@ -122,6 +132,7 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value, retain 
 	ch := make(chan error, 1)
 	var once sync.Once
 	settle := func(e error) { once.Do(func() { ch <- e }) }
+	var state atomic.Int32
 	var reqErr js.Value
 	var callbacks []js.Func
 	retain := func(fn js.Func) { callbacks = append(callbacks, fn) }
@@ -159,12 +170,26 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value, retain 
 	tx.Set("oncomplete", complete)
 	tx.Set("onerror", failed)
 	tx.Set("onabort", aborted)
-	work(tx.Call("objectStore", idbStoreName), retain)
+	claim := func() bool {
+		if mode == "readwrite" {
+			return state.CompareAndSwap(txWaiting, txCommitting)
+		}
+		return state.Load() != txTimedOut
+	}
+	work(tx.Call("objectStore", idbStoreName), retain, claim)
+	timer := time.NewTimer(transactionWaitLimit)
+	defer timer.Stop()
 	select {
 	case err = <-ch:
 		release()
 		return err
-	case <-time.After(transactionWaitLimit):
+	case <-timer.C:
+		if mode == "readwrite" && !state.CompareAndSwap(txWaiting, txTimedOut) {
+			err = <-ch
+			release()
+			return err
+		}
+		state.Store(txTimedOut)
 		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
 		go func() { <-ch; release() }()
 		return fmt.Errorf("artifactstore: transaction timed out: %w", context.DeadlineExceeded)
@@ -209,8 +234,11 @@ func toObject(value js.Value, withData bool) (Object, error) {
 func (d *BrowserDisk) Read(id string) (*Object, error) {
 	var out *Object
 	var invalid error
-	err := d.transaction("readonly", func(store js.Value, retain func(js.Func)) {
+	err := d.transaction("readonly", func(store js.Value, retain func(js.Func), claim func() bool) {
 		read := js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if !claim() {
+				return nil
+			}
 			value := args[0].Get("target").Get("result")
 			if !value.Truthy() {
 				return nil
@@ -226,14 +254,21 @@ func (d *BrowserDisk) Read(id string) (*Object, error) {
 		retain(read)
 		store.Call("get", id).Set("onsuccess", read)
 	})
-	return out, errors.Join(err, invalid)
+	if err != nil {
+		return nil, err
+	}
+	return out, invalid
 }
 
 // Swap implements Disk.
 func (d *BrowserDisk) Swap(id string, old, next *Object) (bool, error) {
 	done := false
-	err := d.transaction("readwrite", func(store js.Value, retain func(js.Func)) {
+	err := d.transaction("readwrite", func(store js.Value, retain func(js.Func), claim func() bool) {
 		read := js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if !claim() {
+				func() { defer func() { _ = recover() }(); store.Get("transaction").Call("abort") }()
+				return nil
+			}
 			if !sameAs(args[0].Get("target").Get("result"), old) {
 				return nil
 			}
@@ -273,8 +308,11 @@ func sameAs(value js.Value, old *Object) bool {
 func (d *BrowserDisk) List() (map[string]Object, error) {
 	out := make(map[string]Object)
 	var invalid error
-	err := d.transaction("readonly", func(store js.Value, retain func(js.Func)) {
+	err := d.transaction("readonly", func(store js.Value, retain func(js.Func), claim func() bool) {
 		next := js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if !claim() {
+				return nil
+			}
 			cursor := args[0].Get("target").Get("result")
 			if !cursor.Truthy() {
 				return nil
@@ -296,7 +334,10 @@ func (d *BrowserDisk) List() (map[string]Object, error) {
 		retain(next)
 		store.Call("openCursor").Set("onsuccess", next)
 	})
-	return out, errors.Join(err, invalid)
+	if err != nil {
+		return nil, err
+	}
+	return out, invalid
 }
 
 func storageManager() js.Value {
@@ -351,8 +392,11 @@ func holding(name, mode string, ifAvailable bool, work func(got bool)) error {
 }
 
 // holdingContext is holding bounded by ctx while waiting to acquire the lock. Once the lock is
-// granted, work runs to completion.
-func holdingContext(ctx context.Context, name, mode string, ifAvailable bool, work func(got bool)) error {
+// granted, work runs to completion; a grant that arrives after ctx ended is released at once.
+func holdingContext(ctx context.Context, name, mode string, ifAvailable bool, work func(got bool)) (err error) {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	locks, err := webLocks()
 	if err != nil {
 		return err
@@ -367,14 +411,23 @@ func holdingContext(ctx context.Context, name, mode string, ifAvailable bool, wo
 			options.Set("signal", stop.Get("signal"))
 		}
 	}
-	acquired, settled := make(chan struct{}), make(chan error, 1)
+	acquiredCh, settled := make(chan struct{}), make(chan error, 1)
 	var acqOnce, setOnce sync.Once
+	var stateMu sync.Mutex
+	var acquired, abandoned bool
 	var held js.Func
 	granted := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		stateMu.Lock()
+		if abandoned {
+			stateMu.Unlock()
+			return js.Undefined()
+		}
+		acquired = true
+		stateMu.Unlock()
 		got := len(args) > 0 && args[0].Truthy()
 		held = js.FuncOf(func(_ js.Value, args []js.Value) any {
 			release := args[0]
-			acqOnce.Do(func() { close(acquired) })
+			acqOnce.Do(func() { close(acquiredCh) })
 			go func() {
 				defer release.Invoke()
 				work(got)
@@ -396,9 +449,15 @@ func holdingContext(ctx context.Context, name, mode string, ifAvailable bool, wo
 			held.Release()
 		}
 	}
+	defer func() {
+		if cause := recover(); cause != nil {
+			releaseFuncs()
+			err = fmt.Errorf("artifactstore: %v", cause)
+		}
+	}()
 	locks.Call("request", name, options, granted).Call("then", done, failed)
 	select {
-	case <-acquired:
+	case <-acquiredCh:
 		err = <-settled
 		releaseFuncs()
 		return err
@@ -406,6 +465,15 @@ func holdingContext(ctx context.Context, name, mode string, ifAvailable bool, wo
 		releaseFuncs()
 		return err
 	case <-ctx.Done():
+		stateMu.Lock()
+		if acquired {
+			stateMu.Unlock()
+			err = <-settled
+			releaseFuncs()
+			return err
+		}
+		abandoned = true
+		stateMu.Unlock()
 		if stop.Truthy() {
 			func() { defer func() { _ = recover() }(); stop.Call("abort") }()
 		}
@@ -421,24 +489,53 @@ func attend() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), attendWaitLimit)
 	defer cancel()
-	counted := make(chan struct{})
-	var countOnce sync.Once
-	markCounted := func() { countOnce.Do(func() { close(counted) }) }
+	var mu sync.Mutex
+	var counted, abandoned bool
+	gotOpen := make(chan struct{})
+	openDone := make(chan error, 1)
 	var failed error
 	err := holdingContext(ctx, gateLock, "shared", false, func(bool) {
+		openCtx, cancelOpen := context.WithCancel(ctx)
+		defer cancelOpen()
 		go func() {
-			failed = holdingContext(ctx, openLock, "shared", false, func(bool) {
-				markCounted()
+			openDone <- holdingContext(openCtx, openLock, "shared", false, func(bool) {
+				mu.Lock()
+				if abandoned {
+					mu.Unlock()
+					return
+				}
+				counted = true
+				close(gotOpen)
+				mu.Unlock()
 				select {} // the browser takes the lock back when the window closes
 			})
-			markCounted()
 		}()
 		select {
-		case <-counted:
+		case <-gotOpen:
+		case openErr := <-openDone:
+			failed = openErr
 		case <-ctx.Done():
+			mu.Lock()
+			if !counted {
+				abandoned = true
+				failed = ctx.Err()
+			}
+			mu.Unlock()
 		}
 	})
-	return errors.Join(err, failed)
+	if err != nil {
+		return errors.Join(err, failed)
+	}
+	mu.Lock()
+	ok := counted
+	mu.Unlock()
+	if !ok {
+		if failed != nil {
+			return failed
+		}
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // Alone implements Disk.
