@@ -12066,9 +12066,21 @@
 			"one": "{count} movimiento cuenta para {name}, {spent} en total.",
 			"other": "{count} movimientos cuentan para {name}, {spent} en total."
 		},
+		"web.transactions.answer.budget.noRate": {
+			"one": "{count} movimiento cuenta para {name}.",
+			"other": "{count} movimientos cuentan para {name}."
+		},
 		"web.transactions.answer.event": {
 			"one": "{count} movimiento pertenece a {name}, {spent} en total.",
 			"other": "{count} movimientos pertenecen a {name}, {spent} en total."
+		},
+		"web.transactions.answer.event.back": {
+			"one": "{count} movimiento pertenece a {name}. Volvió más de lo que gastaste, {back} en total.",
+			"other": "{count} movimientos pertenecen a {name}. Volvió más de lo que gastaste, {back} en total."
+		},
+		"web.transactions.answer.event.noRate": {
+			"one": "{count} movimiento pertenece a {name}.",
+			"other": "{count} movimientos pertenecen a {name}."
 		},
 		"web.transactions.cal.days": {
 			"one": "{count} día",

@@ -71,9 +71,21 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} transaction counts toward {name}, {spent} in all.",
 		Other: "{count} transactions count toward {name}, {spent} in all.",
 	},
+	"web.transactions.answer.budget.noRate": {
+		One:   "{count} transaction counts toward {name}.",
+		Other: "{count} transactions count toward {name}.",
+	},
 	"web.transactions.answer.event": {
 		One:   "{count} transaction belongs to {name}, {spent} in all.",
 		Other: "{count} transactions belong to {name}, {spent} in all.",
+	},
+	"web.transactions.answer.event.back": {
+		One:   "{count} transaction belongs to {name}. More came back than you spent, {back} in all.",
+		Other: "{count} transactions belong to {name}. More came back than you spent, {back} in all.",
+	},
+	"web.transactions.answer.event.noRate": {
+		One:   "{count} transaction belongs to {name}.",
+		Other: "{count} transactions belong to {name}.",
 	},
 	"web.transactions.also.left": {
 		One:   "{count} more is listed but left out of your reports.",

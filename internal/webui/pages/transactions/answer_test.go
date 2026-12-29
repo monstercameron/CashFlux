@@ -119,4 +119,28 @@ func TestAnswerAlsoWording(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("event back and unrated budget or event omit zero in all", func(t *testing.T) {
+		evBack := sheet{Page: transactions.Page{
+			Today: today, About: &transactions.About{Kind: transactions.AboutEvent, Name: "Trip"},
+			Answer: transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: usd(0), Back: usd(30_00)},
+		}}
+		if got := answerText(t, evBack); got != "2 transactions belong to Trip. More came back than you spent, $30 in all." {
+			t.Errorf("event back: got %q", got)
+		}
+		evNoRate := sheet{Page: transactions.Page{
+			Today: today, About: &transactions.About{Kind: transactions.AboutEvent, Name: "Trip"},
+			Answer: transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"EUR"}}, Also: transactions.AlsoNoRate, Missing: []string{"EUR"}},
+		}}
+		if got := answerText(t, evNoRate); !strings.HasPrefix(got, "2 transactions belong to Trip.") || strings.Contains(got, "$0 in all") {
+			t.Errorf("event unrated: got %q", got)
+		}
+		budNoRate := sheet{Page: transactions.Page{
+			Today: today, About: &transactions.About{Kind: transactions.AboutBudget, Name: "Groceries"},
+			Answer: transactions.Answer{Case: transactions.OneBudget, Count: 2, Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"EUR"}}, Also: transactions.AlsoNoRate, Missing: []string{"EUR"}},
+		}}
+		if got := answerText(t, budNoRate); !strings.HasPrefix(got, "2 transactions count toward Groceries.") || strings.Contains(got, "$0 in all") {
+			t.Errorf("budget unrated: got %q", got)
+		}
+	})
 }

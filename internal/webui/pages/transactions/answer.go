@@ -75,7 +75,14 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		} else if a.Also == transactions.AlsoLeftOut || a.Also == transactions.AlsoLater {
 			alsoSuffix = ".of"
 		}
-		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), shown, design.Figure("count", design.CountText(shown), design.Plain), name, spent))
+		key := "web.transactions.answer." + string(a.Case)
+		switch {
+		case a.Case == transactions.OneEvent && !a.Back.Amount.IsZero():
+			key += ".back"
+		case a.Spent.Amount.IsZero() && len(a.Spent.Missing) > 0:
+			key += ".noRate"
+		}
+		said = append(said, design.SayCount(key, shown, design.Figure("count", design.CountText(shown), design.Plain), name, spent, back))
 		if a.Case == transactions.OneBudget && a.Aside != nil && !a.Aside.IsZero() {
 			said = append(said, design.Say("web.transactions.answer.aside", design.Figure("amount", design.AmountText(*a.Aside), design.Plain)))
 		}
