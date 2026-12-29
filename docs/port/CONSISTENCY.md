@@ -28,6 +28,8 @@ Guarded: `design.Rows` takes it away (`quietlines.go`).
 An entry of the menu and the drawer that it opens have the same name: "Saved sign-in".
 
 **The menu "More"** (three dots) has what people do less than once a week. First what adds, then what arranges, then the views, then downloads.
+**A long menu**, from about eight entries, is divided by lines into groups of things that belong together, and "Delete" stands in the last one. Two lines
+never meet, and none stands at an end. Still differs: "More" of a transaction.
 
 **A person who can only look** reads "You can look at this page, but not change it." below the title, and sees no button that changes something.
 A list with nothing in it says so to them ("There are no groups yet.") and does not ask them to add one.
@@ -63,7 +65,8 @@ Each line has a box, also before anything is ticked (`design.Ticks`), and a sent
 
 **A row** opens its record with its title. What is done most often is one button on the row, and the rest is in the row's own menu.
 
-**Time.** One control says which time a page is about, and it stands with the scope.
+**Time.** One control says which time a page is about, and it stands with the scope. A calendar on a page that has a month switch shows none of its own.
+Still differs: the calendar of Transactions.
 Still differs: Transactions and Budgets have arrows, Net worth a choice, Reports a menu, Investments and Planning a joined frame. Proposal for the owner.
 
 ## Records and forms
@@ -110,6 +113,7 @@ Tested in `internal/webui/saving`.
 | A bill paid with other values | "Record payment": opens the form | | no |
 | From one place to another | "Move money" | "Transfer funds" | no |
 | Several currencies | "MXN and THB", "EUR, MXN and THB" | "MXN, THB" | yes |
+| A payment that CashFlux has | "added", "recorded" | "booked" | no |
 | Everybody's | "Everyone's", straight apostrophe | "Everyone’s" | yes |
 
 "Late" and "over" are said in words and in colour, never in colour alone.
