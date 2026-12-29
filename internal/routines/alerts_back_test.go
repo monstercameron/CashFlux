@@ -37,7 +37,7 @@ func TestAnUndoBringsTheAlertBack(t *testing.T) {
 		w := c.window(t)
 		w.household(t)
 		w.bill(t, "Gym", "", date(5)) // without an account nothing books it by itself
-		w.own.Look() // no command has made the bill
+		w.own.Look()                  // no command has made the bill
 		c.pass(time.Minute)
 		if len(w.bills(t)) == 0 {
 			t.Fatal("no alert asks for the late bill")

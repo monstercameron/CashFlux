@@ -213,7 +213,9 @@ func (r Recurring) skip(way int, due, day time.Time) (int, time.Time) {
 }
 
 // Ended reports whether the item was cancelled before a day, so that nothing is due on it any more.
-func (r Recurring) Ended(day time.Time) bool { return !r.CancelledOn.IsZero() && day.After(r.lastDay()) }
+func (r Recurring) Ended(day time.Time) bool {
+	return !r.CancelledOn.IsZero() && day.After(r.lastDay())
+}
 
 // lastDay is the day the item was cancelled, up to its last moment, in the time zone of NextDue.
 func (r Recurring) lastDay() time.Time {
