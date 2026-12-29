@@ -9162,6 +9162,8 @@
 		"web.transactions.review.pay": "Es un pago",
 		"web.transactions.review.ready.one": "Tiene una propuesta.",
 		"web.transactions.review.rule": "{category}, por una regla",
+		"web.transactions.review.short.flagged": "Necesita un vistazo",
+		"web.transactions.review.short.itself": "Elegida por CashFlux, aún sin comprobar",
 		"web.transactions.review.short.known": "CashFlux conoce este comercio",
 		"web.transactions.review.short.rule": "Por una regla",
 		"web.transactions.review.short.smart": "Sugerida por Smart+",

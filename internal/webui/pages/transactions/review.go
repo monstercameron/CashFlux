@@ -115,8 +115,18 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
 	if table {
-		if m.Suggested != nil { // the button or the viewer's Category column names the category
+		switch {
+		case m.Suggested != nil: // the button or the viewer's Category column names the category
 			out.Note = because(ctx, "web.transactions.review.short.", *m.Suggested)
+		case !s.CanEdit && m.Category != "": // the viewer's Category column already names the category
+			switch {
+			case m.Times >= 2:
+				out.Note = i18n.T(ctx, "web.transactions.note.high", design.Count("count", m.Times))
+			case m.ByItself:
+				out.Note = i18n.T(ctx, "web.transactions.review.short.itself")
+			default:
+				out.Note = i18n.T(ctx, "web.transactions.review.short.flagged")
+			}
 		}
 		out.Facts = reviewFacts(ctx, m, days, s.CanEdit)
 	} else {

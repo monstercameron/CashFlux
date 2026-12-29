@@ -186,14 +186,61 @@ func TestReviewWideViewerHasNoControls(t *testing.T) {
 
 func TestViewerReviewTableHasNoBlankCategoryColumn(t *testing.T) {
 	f := examples()
-	f.review = func(r *transactions.Review) { r.CanEdit = false }
+	f.review = func(r *transactions.Review) {
+		r.CanEdit = false
+		r.Rows = append(r.Rows, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "pwp", Payee: "City Parking", Category: "Dining", ByItself: true,
+				Transactions: []transactions.Ref{{ID: "p1"}},
+			},
+		}, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "bbc", Payee: "Blue Bottle", Category: "Dining", Times: 9,
+				Transactions: []transactions.Ref{{ID: "b1"}},
+			},
+		}, transactions.ReviewRow{
+			Tier: transactions.TierOpen,
+			Merchant: transactions.Merchant{
+				ID: "flg", Payee: "Flagged Shop", Category: "Dining",
+				Transactions: []transactions.Ref{{ID: "f1"}},
+			},
+		})
+	}
 	f.page = func(p *transactions.Page) { p.CanEdit = false }
 	s := wide(t, f, "/transactions?review=waiting")
-	s.WaitFor("table", has(s, "Corner Market"))
+	s.WaitFor("table", has(s, "Corner Market", "City Parking", "Blue Bottle", "Flagged Shop"))
 	// Viewer has no checkbox column: Day=0, Payee=1, Category=2.
 	cats := column(s, 2)
-	if len(cats) == 0 || !strings.Contains(cats[0], "Groceries") {
+	if len(cats) < 4 || !strings.Contains(cats[0], "Groceries") {
 		t.Errorf("viewer Category column = %q, want Groceries in first row", cats)
+	}
+	payees := column(s, 1)
+	for _, row := range []struct {
+		payee string
+		want  string
+	}{
+		{"City Parking", "Chosen by CashFlux, not checked yet"},
+		{"Blue Bottle", "9 times what you usually pay here"},
+		{"Flagged Shop", "Needs a look"},
+	} {
+		idx := -1
+		for i, p := range payees {
+			if strings.Contains(p, row.payee) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			t.Fatalf("missing payee %q in %q", row.payee, payees)
+		}
+		if !strings.Contains(cats[idx], "Dining") {
+			t.Errorf("%s Category cell = %q, want Dining", row.payee, cats[idx])
+		}
+		if strings.Contains(payees[idx], "Dining,") || !strings.Contains(payees[idx], row.want) {
+			t.Errorf("%s Payee cell = %q, want %q without repeating Dining,", row.payee, payees[idx], row.want)
+		}
 	}
 }
 
