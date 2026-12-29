@@ -172,6 +172,22 @@ func TestFutureDatedPaycheckNotDoubleCounted(t *testing.T) {
 			today: day(time.March, 15), due: day(time.March, 15), paid: day(time.March, 16),
 			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
 		},
+		"future paycheck 5 days away": {
+			today: day(time.March, 10), due: day(time.March, 15), paid: day(time.March, 15),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"future paycheck 10 days away": {
+			today: day(time.March, 10), due: day(time.March, 20), paid: day(time.March, 20),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"future paycheck 10 days away entered 2 days early": {
+			today: day(time.March, 10), due: day(time.March, 20), paid: day(time.March, 18),
+			wantIn: 3000_00, wantEnd: 5500_00, wantEvents: 1, wantCalState: dues.Settled,
+		},
+		"control: future paycheck 5 days late outside window": {
+			today: day(time.March, 14), due: day(time.March, 15), paid: day(time.March, 20),
+			wantIn: 6000_00, wantEnd: 8500_00, wantEvents: 2, wantCalState: dues.Open,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := home(t)
@@ -198,9 +214,73 @@ func TestFutureDatedPaycheckNotDoubleCounted(t *testing.T) {
 			}
 
 			cal := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(time.March, 1), day(time.March, 31)) })
-			if len(cal) != 1 || cal[0].State != c.wantCalState || cal[0].TransactionID != "future-dep" {
-				t.Errorf("March calendar = %+v, want 1 %s row with future-dep", cal, c.wantCalState)
+			wantTxn := "future-dep"
+			if c.wantCalState != dues.Settled {
+				wantTxn = ""
+			}
+			if len(cal) != 1 || cal[0].State != c.wantCalState || cal[0].TransactionID != wantTxn {
+				t.Errorf("March calendar = %+v, want 1 %s row with txn %q", cal, c.wantCalState, wantTxn)
 			}
 		})
 	}
+}
+
+// A far-future deposit (beyond arrivedDays) must not overflow or break matching for nearer paydays,
+// and an entered second biweekly paycheck must leave the first open while settling the second.
+func TestFuturePaycheckBiweeklyAndFarFuture(t *testing.T) {
+	t.Run("biweekly second paycheck entered ahead leaves first open", func(t *testing.T) {
+		f := home(t)
+		f.Clock.Set(day(time.March, 10))
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+		inc := item("pay", usd(2000_00), domain.CadenceBiweekly, day(time.March, 13), "chk")
+		inc.Label, inc.CategoryID = "Paycheck", "pay"
+		dep := spend("dep-27", "chk", day(time.March, 27), usd(2000_00))
+		dep.Payee, dep.CategoryID = "Paycheck", "pay"
+		kerneltest.Seed(t, f, kernel.Recurring, inc)
+		kerneltest.Seed(t, f, kernel.Transactions, dep)
+
+		fc := forecast(t, f, day(time.March, 31))
+		if fc.In.Amount != usd(4000_00) || fc.End != usd(6500_00) || len(fc.Events) != 2 {
+			t.Fatalf("Forecast: In=%s End=%s Events=%d (want $4,000/$6,500/2): %+v", fc.In.Amount, fc.End, len(fc.Events), fc.Events)
+		}
+		if fc.Events[0].State != dues.Open || !fc.Events[0].Day.Equal(day(time.March, 13)) {
+			t.Errorf("first event = %+v, want Open Mar 13", fc.Events[0])
+		}
+		if fc.Events[1].State != dues.Entered || fc.Events[1].TransactionID != "dep-27" {
+			t.Errorf("second event = %+v, want Entered dep-27", fc.Events[1])
+		}
+	})
+
+	t.Run("far future deposit does not overflow or hide nearer paycheck", func(t *testing.T) {
+		f := home(t)
+		f.Clock.Set(day(time.March, 10))
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+		inc := item("pay", usd(3000_00), domain.CadenceMonthly, day(time.March, 20), "chk")
+		inc.Label, inc.CategoryID = "Paycheck", "pay"
+		near := spend("dep-near", "chk", day(time.March, 20), usd(3000_00))
+		near.Payee, near.CategoryID = "Paycheck", "pay"
+		far := spend("dep-far", "chk", day(time.March, 10).AddDate(0, 0, 500), usd(1_00))
+		far.Payee, far.CategoryID = "Far", "pay"
+		kerneltest.Seed(t, f, kernel.Recurring, inc)
+		kerneltest.Seed(t, f, kernel.Transactions, near, far)
+
+		fc := forecast(t, f, day(time.March, 31))
+		if fc.In.Amount != usd(3000_00) || fc.End != usd(5500_00) || len(fc.Events) != 1 {
+			t.Fatalf("Forecast: In=%s End=%s Events=%d (want $3,000/$5,500/1): %+v", fc.In.Amount, fc.End, len(fc.Events), fc.Events)
+		}
+	})
+
+	t.Run("unrelated future small deposit does not swallow scheduled income", func(t *testing.T) {
+		f := home(t)
+		f.Clock.Set(day(time.March, 10))
+		inc := item("interest", usd(6), domain.CadenceMonthly, day(time.March, 20), "chk")
+		dep := spend("refund", "chk", day(time.March, 19), usd(8))
+		kerneltest.Seed(t, f, kernel.Recurring, inc)
+		kerneltest.Seed(t, f, kernel.Transactions, dep)
+
+		fc := forecast(t, f, day(time.March, 31))
+		if fc.In.Amount != usd(14) || len(fc.Events) != 2 {
+			t.Fatalf("Forecast: In=%s Events=%d (want $0.14/2): %+v", fc.In.Amount, len(fc.Events), fc.Events)
+		}
+	})
 }

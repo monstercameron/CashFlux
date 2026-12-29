@@ -14,7 +14,7 @@ import (
 // Incomes lists the income that is open from today up to a day.
 func (b Book) Incomes(to time.Time) ([]Due, error) {
 	var out []Due
-	until := b.Today.AddDate(0, 0, billmatch.DateWindowDays)
+	until := b.arrivalsUntil()
 	for _, item := range b.Items {
 		if item.Paused || !item.Amount.IsPositive() {
 			continue
