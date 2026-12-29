@@ -197,10 +197,13 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	return in.changeCarry(b, before, in.carries(before))
 }
 
-// repairUnusable drops unreadable periods, history dates, and out-of-range limits so saving
-// the edit form leaves a usable budget with the chosen period and amount.
+// repairUnusable drops unreadable periods, directions, history dates, covers, and out-of-range
+// limits so saving the edit form leaves a usable budget with the chosen period and amount.
 func repairUnusable(b domain.Budget, period domain.Period, amount money.Money) domain.Budget {
 	b.Period, b.Limit = period, amount
+	if b.Direction != "" && b.Direction != domain.DirectionSpend && b.Direction != domain.DirectionSave {
+		b.Direction = domain.DirectionSpend
+	}
 	if len(b.PeriodHistory) > 0 {
 		clean := make(map[string]domain.Period, len(b.PeriodHistory))
 		for day, p := range b.PeriodHistory {
@@ -213,19 +216,70 @@ func repairUnusable(b domain.Budget, period domain.Period, amount money.Money) d
 		}
 		b.PeriodHistory = clean
 	}
-	if len(b.LimitHistory) > 0 {
-		clean := make(map[string]int64, len(b.LimitHistory))
-		for day, v := range b.LimitHistory {
-			if _, err := time.Parse(dateutil.Layout, day); err == nil && v <= money.MaxKept && v >= -money.MaxKept {
-				clean[day] = v
+	if len(b.DirectionHistory) > 0 {
+		clean := make(map[string]domain.BudgetDirection, len(b.DirectionHistory))
+		for day, dir := range b.DirectionHistory {
+			if _, err := time.Parse(dateutil.Layout, day); err == nil && (dir == "" || dir == domain.DirectionSpend || dir == domain.DirectionSave) {
+				clean[day] = dir
 			}
 		}
 		if len(clean) == 0 {
 			clean = nil
 		}
-		b.LimitHistory = clean
+		b.DirectionHistory = clean
 	}
+	if len(b.PeriodCovers) > 0 {
+		clean := make(map[string]map[string]int64, len(b.PeriodCovers))
+		for day, covers := range b.PeriodCovers {
+			if _, err := time.Parse(dateutil.Layout, day); err != nil {
+				continue
+			}
+			inner := make(map[string]int64, len(covers))
+			for other, v := range covers {
+				if v != 0 && money.Keepable(v) {
+					inner[other] = v
+				}
+			}
+			if len(inner) > 0 {
+				clean[day] = inner
+			}
+		}
+		if len(clean) == 0 {
+			clean = nil
+		}
+		b.PeriodCovers = clean
+	}
+	if len(b.CarriedUntil) > 0 {
+		clean := make(map[string]domain.CarriedOver, len(b.CarriedUntil))
+		for day, was := range b.CarriedUntil {
+			if _, err := time.Parse(dateutil.Layout, day); err == nil && was.CapPeriods >= 0 {
+				clean[day] = was
+			}
+		}
+		if len(clean) == 0 {
+			clean = nil
+		}
+		b.CarriedUntil = clean
+	}
+	b.LimitHistory = cleanAmounts(b.LimitHistory)
+	b.ReleasedCarry = cleanAmounts(b.ReleasedCarry)
 	return b
+}
+
+func cleanAmounts(values map[string]int64) map[string]int64 {
+	if len(values) == 0 {
+		return nil
+	}
+	clean := make(map[string]int64, len(values))
+	for day, v := range values {
+		if _, err := time.Parse(dateutil.Layout, day); err == nil && money.Keepable(v) {
+			clean[day] = v
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	return clean
 }
 
 func hasEndedMonth(b domain.Budget, today time.Time) bool {
@@ -317,6 +371,13 @@ func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 			if delta == 0 {
 				continue
 			}
+			boost := other.PeriodBoosts[key]
+			otherCovers, ok := otherCoverSum(other.PeriodCovers[key], id)
+			if !money.Keepable(delta) || !ok || (boost == 0 && otherCovers == 0) {
+				other = dropCoverNote(other, key, id)
+				changed = true
+				continue
+			}
 			if other, err = other.WithPeriodMoveChecked(start, -delta); err != nil {
 				return err
 			}
@@ -332,6 +393,40 @@ func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
 		}
 	}
 	return nil
+}
+
+func otherCoverSum(covers map[string]int64, exclude string) (int64, bool) {
+	var sum int64
+	for otherID, amt := range covers {
+		if otherID == exclude {
+			continue
+		}
+		if !money.Keepable(amt) {
+			return 0, false
+		}
+		next, err := money.Add(sum, amt)
+		if err != nil {
+			return 0, false
+		}
+		sum = next
+	}
+	return sum, true
+}
+
+func dropCoverNote(b domain.Budget, key, id string) domain.Budget {
+	covers := maps.Clone(b.PeriodCovers)
+	inner := maps.Clone(covers[key])
+	delete(inner, id)
+	if len(inner) == 0 {
+		delete(covers, key)
+	} else {
+		covers[key] = inner
+	}
+	if len(covers) == 0 {
+		covers = nil
+	}
+	b.PeriodCovers = covers
+	return b
 }
 
 // Forget takes a budget that is being deleted out of everything that refers to it.
