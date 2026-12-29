@@ -47,9 +47,13 @@ func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool, canEdit bo
 		Elapsed: pool.Elapsed, Day: pool.Day, Days: pool.Days, DaysLeft: pool.DaysLeft, Period: budgets.Monthly}
 	if pool.Standing != budgets.Unknown {
 		text, tone := rowReading(ctx, line)
-		row := design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)}
+		row := design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Detail: standingNote(ctx, line.Standing), Tone: tone, Meter: meter(ctx, line, tone)}
 		if pool.OnlyNow {
-			row.Detail = p.exception(ctx, *pool)
+			if row.Detail != "" {
+				row.Detail += " · " + p.exception(ctx, *pool)
+			} else {
+				row.Detail = p.exception(ctx, *pool)
+			}
 		}
 		group.Rows = append(group.Rows, row)
 	}

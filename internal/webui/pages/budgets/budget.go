@@ -258,7 +258,7 @@ func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why], canEd
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.now"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 				line := now(t).Line
 				text, tone := reading(ctx, line)
-				return []design.Row{{ID: "now", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)}}
+				return []design.Row{{ID: "now", Title: progress(ctx, line), Reading: text, Detail: standingNote(ctx, line.Standing), Tone: tone, Meter: meter(ctx, line, tone)}}
 			}})
 		},
 		facts(now, amounts),
