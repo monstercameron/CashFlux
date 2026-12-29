@@ -47,6 +47,27 @@ func TestOneDebt(t *testing.T) {
 	}
 }
 
+func TestOneDebtShowsPayWhenQueryMatchesSavedPlan(t *testing.T) {
+	canPay := func(s *webuitest.Screen) bool {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			if button.Text() == "Pay" {
+				return true
+			}
+		}
+		return false
+	}
+	// Example's saved plan is extra=$200 and by=rate.
+	for _, query := range []string{"?extra=200.00&open=sapphire", "?by=rate&open=sapphire", "?extra=200.00&by=rate&open=sapphire"} {
+		t.Run(query, func(t *testing.T) {
+			s := household(t).open(t, "/debt"+query)
+			says(t, s, "Sapphire Card is paid off in December 2027.")
+			if !canPay(s) {
+				t.Errorf("Pay button hidden when query %q matches saved plan", query)
+			}
+		})
+	}
+}
+
 func TestADebtThatIsNotThere(t *testing.T) {
 	s := household(t).open(t, "/debt?open=nobody")
 	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 })

@@ -39,14 +39,31 @@ type one struct {
 	view debt.View
 }
 
+type oneState struct {
+	detail debt.Detail
+	trying bool
+}
+
 // drawer shows one debt for open=<account id>, over any view.
 func (d *debts) drawer(ctx context.Context) h.Node {
 	at := func(t *rx.Track) one { return one{id: d.rc.Query(t, openKey), view: asked(d.rc)(t)} }
-	data := design.ReadBy(ctx, at, func(ctx context.Context, o one) (debt.Detail, error) {
+	data := design.ReadBy(ctx, at, func(ctx context.Context, o one) (oneState, error) {
 		if o.id == "" || o.id == openCombine || o.id == openEstimate {
-			return debt.Detail{}, nil
+			return oneState{}, nil
 		}
-		return d.area.Detail(ctx, o.id, o.view)
+		detail, err := d.area.Detail(ctx, o.id, o.view)
+		if err != nil {
+			return oneState{}, err
+		}
+		trying := false
+		if o.view != (debt.View{}) {
+			page, err := d.area.Page(ctx, o.view)
+			if err != nil {
+				return oneState{}, err
+			}
+			trying = page.Trying
+		}
+		return oneState{detail: detail, trying: trying}, nil
 	})
 	do := design.NewCommand(ctx)
 	return design.Drawer(ctx, design.DrawerOpts{
@@ -58,7 +75,7 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 				return ok
 			default:
 				now, ok := data.Get(t)
-				return ok && (now.Gone || now.AccountID == id)
+				return ok && (now.detail.Gone || now.detail.AccountID == id)
 			}
 		},
 		Close: func() { design.CloseDrawer(d.rc, openKey) },
@@ -67,8 +84,8 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 				return kit.Msg("web.debt." + id)
 			}
 			return kit.Fn(func(t *rx.Track) string {
-				if now, ok := data.Get(t); ok && now.Name != "" {
-					return now.Name
+				if now, ok := data.Get(t); ok && now.detail.Name != "" {
+					return now.detail.Name
 				}
 				return i18n.T(ctx, "web.debt.title")
 			})
@@ -80,11 +97,12 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 			case openEstimate:
 				return d.estimating(ctx)
 			}
-			gone := design.Field(data, func(now debt.Detail) bool { return now.Gone })
+			gone := design.Field(data, func(now oneState) bool { return now.detail.Gone })
 			return h.IfElse(gone, func(ctx context.Context) h.Node { return design.Gone(ctx, close) }, func(ctx context.Context) h.Node {
-				now := func(t *rx.Track) debt.Detail { detail, _ := data.Get(t); return detail }
-				return h.Key(func(t *rx.Track) shape { return shapeOf(now(t)) }, func(ctx context.Context, _ shape) h.Node {
-					return d.record(ctx, do, now, close)
+				now := func(t *rx.Track) debt.Detail { state, _ := data.Get(t); return state.detail }
+				trying := func(t *rx.Track) bool { state, _ := data.Get(t); return state.trying }
+				return h.Key(func(t *rx.Track) shape { return shapeOf(now(t), trying(t)) }, func(ctx context.Context, s shape) h.Node {
+					return d.record(ctx, do, now, s.trying, close)
 				})
 			})
 		},
@@ -97,13 +115,14 @@ type shape struct {
 	reason        debt.Reason
 	edit, canPlan bool
 	loan, card    bool
+	trying        bool
 }
 
-func shapeOf(now debt.Detail) shape {
-	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard}
+func shapeOf(now debt.Detail, trying bool) shape {
+	return shape{state: now.State, reason: now.Reason, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard, trying: trying}
 }
 
-func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], close func()) h.Node {
+func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], trying bool, close func()) h.Node {
 	is := now(rx.Untracked())
 	o := design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return about(ctx, now(t)) },
@@ -126,7 +145,7 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 	}
 	in := is.State == debt.InPlan || is.State == debt.Endless
 	// The payments of a plan that is only tried are not to be made yet.
-	if trying := asked(d.rc)(rx.Untracked()) != (debt.View{}); is.CanEdit && in && !trying {
+	if is.CanEdit && in && !trying {
 		o.Main = &widgets.Action{ID: "pay-one", Label: kit.Msg("web.debt.pay"), OnClick: func() { d.rc.Navigate(payHref(now(rx.Untracked()).Next)) }}
 	}
 	if is.CanPlan && in {
