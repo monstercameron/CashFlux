@@ -26,6 +26,9 @@ type ShowpieceOpts struct {
 	// Longest is the longest that Title gets while the Control moves. It keeps that much room, so that a
 	// shorter one does not move the slider under the finger. Unset the title has the room it needs.
 	Longest rx.Getter[string]
+	// TitleTells is set when the title says the note of the part at rest already, such as its share. The line
+	// beside it leaves that note out then.
+	TitleTells bool
 	// Note are quiet lines under the picture, such as an account that is left out because its
 	// exchange rate is missing.
 	Note    rx.Getter[[]Sentence]
@@ -153,7 +156,7 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if o.Picture.begin != nil {
 		o.Picture.begin(ctx)
 	}
-	s := &stage{name: o.ID, parts: o.Picture.parts, rest: o.Picture.rest, pointed: o.Pointed, label: o.Title.Getter(ctx), choose: o.chooser(), still: o.Picture.still}
+	s := &stage{name: o.ID, parts: o.Picture.parts, rest: o.Picture.rest, pointed: o.Pointed, label: o.Title.Getter(ctx), choose: o.chooser(), still: o.Picture.still, titled: o.TitleTells}
 	if s.pointed == nil {
 		s.pointed = rx.New("")
 	}
@@ -402,6 +405,12 @@ func (s *stage) readout() h.Node { return s.reads(false) }
 // reads is readout beside the title, or below a control.
 func (s *stage) reads(below bool) h.Node {
 	now := func(t *rx.Track) PicturePart { part, _ := s.active(t); return part }
+	note := func(t *rx.Track) string {
+		if part := now(t); !s.titled || part.ID != s.rest(t) {
+			return part.Note
+		}
+		return ""
+	}
 	worst := s.worstMemo
 	if worst == nil {
 		worst = func(t *rx.Track) PicturePart { return longestPart(s.parts(t)) }
@@ -411,7 +420,7 @@ func (s *stage) reads(below bool) h.Node {
 		h.Div(readStyle.Sheet(), h.Data("reads", ""), h.Data("below", belowText),
 			h.Span(readName.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Name })),
 			h.Span(readValue.Sheet(), toneAttr(func(t *rx.Track) Tone { return now(t).Tone }), unbroken(func(t *rx.Track) string { return now(t).Value })),
-			h.Span(readNote.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Note }))),
+			h.Span(readNote.Sheet(), unbroken(note))),
 		h.Div(readStyle.Sheet(), readGhostStyle.Sheet(), h.Data("below", belowText), h.Data("reads-reserve", ""), h.Aria("hidden", "true"),
 			h.Span(readName.Sheet(), unbroken(func(t *rx.Track) string { return worst(t).Name })),
 			h.Span(readValue.Sheet(), unbroken(func(t *rx.Track) string { return worst(t).Value })),

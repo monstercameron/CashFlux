@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -76,5 +77,22 @@ func TestThePictureOfAMemberDoesNotSayYou(t *testing.T) {
 		if !lacks(s, not)() {
 			t.Errorf("the page about Ana says %q: %s", not, s.Text())
 		}
+	}
+}
+
+// The title says "79% of what you own", and the line beside it said the same again. At rest it has the name and the
+// amount, and the share comes with every other account that is pointed at.
+func TestThePictureDoesNotRepeatItsTitle(t *testing.T) {
+	app, api := household(t, checking(), savings(), sapphire())
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("the picture", has(s, "Rainy Day Savings is 79% of what you own"))
+	beside := func() string { return s.QueryAll("[data-reads]")[0].Text() }
+	if got := beside(); !strings.Contains(got, "Rainy Day Savings") || !strings.Contains(got, "$9,310.00") || strings.Contains(got, "%") {
+		t.Errorf("at rest it reads %q, want the name and the amount", got)
+	}
+	s.Find("slider", "Rainy Day Savings is 79% of what you own").KeyDown("End")
+	s.Flush()
+	if got := beside(); !strings.Contains(got, "100% of what you owe") {
+		t.Errorf("on the card it reads %q, want its share", got)
 	}
 }

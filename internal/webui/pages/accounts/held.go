@@ -33,7 +33,7 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 			}
 		}
 		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID: "held", Pointed: p.pointed,
+			ID: "held", Pointed: p.pointed, TitleTells: true,
 			Title: kit.Fn(func(t *rx.Track) string { return largest(ctx, s(t)) }),
 			Picture: design.HeldPicture(design.HeldOpts{
 				Owned: side("own", func(now sheet) ([]accounts.Share, kernel.Total) { return now.Own, now.Opening.Owned }),

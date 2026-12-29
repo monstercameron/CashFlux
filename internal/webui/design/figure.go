@@ -138,6 +138,7 @@ type stage struct {
 	linked  func(id string) bool
 	stretch *stretching // nil when no stretch can be chosen
 	still   bool        // see Picture
+	titled  bool        // see ShowpieceOpts.TitleTells
 	// finger is true when a finger touched the drawing last. A click does not say what it came from
 	// (monstercameron/GoWebFrameWerks#239).
 	finger bool
