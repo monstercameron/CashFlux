@@ -74,6 +74,7 @@ type CSVAccount struct {
 	ID       string
 	Name     string
 	Currency string
+	Archived bool
 }
 
 // TransactionsFromCSVResilientForAccounts parses amounts using the currency of

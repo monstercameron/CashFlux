@@ -614,3 +614,42 @@ func TestCSVRefusesAmbiguousAccountNamesMistypedYearsAndMinInt64Overflow(t *test
 		}
 	})
 }
+
+func TestCSVHonestFilesArchivedCollisionCapitals1949AndBirthdayNote(t *testing.T) {
+	accts := []CSVAccount{
+		{ID: "old-chk", Name: "Checking", Currency: "USD", Archived: true},
+		{ID: "new-chk", Name: "Checking", Currency: "USD", Archived: false},
+		{ID: "savings", Name: "Primary Savings", Currency: "USD", Archived: false},
+		{ID: "other-sav", Name: "Savings", Currency: "USD", Archived: false},
+	}
+	csv := "date,payee,desc,amount,account\n" +
+		"2026-06-01,Coffee,Morning,-5.00,Checking\n" +
+		"2026-06-02,Tea,Afternoon,-3.00,CHECKING\n" +
+		"1949-12-31,Old Record,Pre-1950 ledger,-12.00,Checking\n" +
+		"2026-06-03,Gift,Mom birthday 1942-05-03,-25.00,Checking\n" +
+		"2026-06-04,ExactArchived,By ID,-7.00,old-chk\n" +
+		"2026-06-05,NameMatchesOtherID,By name,-9.00,Savings\n" +
+		"2026-06-06,ExactIDWins,By ID,-11.00,savings\n"
+	txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("honest rows skipped: %+v", skipped)
+	}
+	if len(txns) != 7 {
+		t.Fatalf("got %d txns, want 7", len(txns))
+	}
+	wantAccounts := []string{"new-chk", "new-chk", "new-chk", "new-chk", "old-chk", "other-sav", "savings"}
+	for i, want := range wantAccounts {
+		if txns[i].AccountID != want {
+			t.Errorf("row %d AccountID = %q, want %q", i+2, txns[i].AccountID, want)
+		}
+	}
+	if txns[2].Date.Year() != 1949 {
+		t.Errorf("1949 row date = %v, want year 1949", txns[2].Date)
+	}
+	if txns[3].Desc != "Mom birthday 1942-05-03" {
+		t.Errorf("birthday note = %q", txns[3].Desc)
+	}
+}

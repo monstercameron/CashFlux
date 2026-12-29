@@ -76,7 +76,7 @@ func (a *App) StageCSVWithSign(data []byte, accountID string, turnSigns bool) (S
 	accounts := a.Accounts()
 	list := make([]store.CSVAccount, 0, len(accounts))
 	for _, ac := range accounts {
-		list = append(list, store.CSVAccount{ID: ac.ID, Name: ac.Name, Currency: ac.Currency})
+		list = append(list, store.CSVAccount{ID: ac.ID, Name: ac.Name, Currency: ac.Currency, Archived: ac.Archived})
 	}
 	base := a.Settings().BaseCurrency
 	if base == "" {
@@ -199,7 +199,14 @@ func (a *App) stageRows(kind domain.DocumentKind, rows []extract.Row, accountID 
 func accountPairs(accounts []domain.Account) [][2]string {
 	pairs := make([][2]string, 0, len(accounts))
 	for _, ac := range accounts {
-		pairs = append(pairs, [2]string{ac.ID, ac.Name})
+		if ac.Archived {
+			pairs = append(pairs, [2]string{ac.ID, ac.Name})
+		}
+	}
+	for _, ac := range accounts {
+		if !ac.Archived {
+			pairs = append(pairs, [2]string{ac.ID, ac.Name})
+		}
 	}
 	return pairs
 }

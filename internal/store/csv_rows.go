@@ -41,9 +41,13 @@ type csvTable struct {
 	currency, account string
 	units             currency.Units
 	// strict files name accounts of the list only.
-	strict       bool
-	byID, byName map[string]CSVAccount
-	ambiguous    map[string]bool
+	strict          bool
+	byID, byIDLower map[string]CSVAccount
+	ambiguousID     map[string]bool
+	activeByName    map[string]CSVAccount
+	activeAmbiguous map[string]bool
+	archivedByName  map[string]CSVAccount
+	archivedAmbig   map[string]bool
 	// signed amounts have a minus somewhere, so they have their own signs, and a column named "type" only
 	// names the kind of entry: a payment to a card of 500 is money in.
 	signed bool
@@ -63,9 +67,15 @@ func newCSVTable(records [][]string, accounts []CSVAccount, units currency.Units
 	for i, name := range records[0] {
 		columns[strings.ToLower(strings.TrimSpace(name))] = i
 	}
-	t := csvTable{rows: make([]csvRow, 0, len(records)-1), units: units, strict: accounts != nil,
-		byID: make(map[string]CSVAccount, len(accounts)), byName: make(map[string]CSVAccount, len(accounts)*2),
-		ambiguous: map[string]bool{}}
+	t := csvTable{
+		rows: make([]csvRow, 0, len(records)-1), units: units, strict: accounts != nil,
+		byID: make(map[string]CSVAccount, len(accounts)), byIDLower: make(map[string]CSVAccount, len(accounts)),
+		ambiguousID:     map[string]bool{},
+		activeByName:    make(map[string]CSVAccount, len(accounts)),
+		activeAmbiguous: map[string]bool{},
+		archivedByName:  map[string]CSVAccount{},
+		archivedAmbig:   map[string]bool{},
+	}
 	for _, cells := range records[1:] {
 		row := csvRow{cells: cells, columns: columns}
 		marker := row.trimmed("cashflux_export")
@@ -74,18 +84,23 @@ func newCSVTable(records [][]string, accounts []CSVAccount, units currency.Units
 		t.signed = t.signed || strings.HasPrefix(row.trimmed(csvAmount...), "-")
 		t.rows = append(t.rows, row)
 	}
+	addName := func(names map[string]CSVAccount, ambig map[string]bool, key string, account CSVAccount) {
+		if prev, exists := names[key]; exists && prev.ID != account.ID {
+			ambig[key] = true
+		} else {
+			names[key] = account
+		}
+	}
 	for _, account := range accounts {
 		t.byID[account.ID] = account
 		if key := strings.ToLower(strings.TrimSpace(account.ID)); key != "" {
-			if _, exists := t.byName[key]; !exists {
-				t.byName[key] = account
-			}
+			addName(t.byIDLower, t.ambiguousID, key, account)
 		}
 		if key := strings.ToLower(strings.TrimSpace(account.Name)); key != "" {
-			if prev, exists := t.byName[key]; exists && prev.ID != account.ID {
-				t.ambiguous[key] = true
+			if account.Archived {
+				addName(t.archivedByName, t.archivedAmbig, key, account)
 			} else {
-				t.byName[key] = account
+				addName(t.activeByName, t.activeAmbiguous, key, account)
 			}
 		}
 	}
@@ -170,7 +185,7 @@ func (t csvTable) transaction(row csvRow) (domain.Transaction, error) {
 			return none, err
 		}
 		if dateutil.Mistyped(date) {
-			return none, fmt.Errorf("date %q is out of range (%d–%d)", written, dateutil.FirstYear, dateutil.LastYear)
+			return none, fmt.Errorf("date %q is out of range (%d–%d); enter a valid 4-digit year", written, dateutil.FirstYear, dateutil.LastYear)
 		}
 	}
 	cleared := false
@@ -216,10 +231,16 @@ func (t csvTable) place(row csvRow) (account, code string, err error) {
 	key := strings.ToLower(strings.TrimSpace(account))
 	if exact, ok := t.byID[account]; ok {
 		account = exact.ID
-	} else if t.ambiguous[key] {
+	} else if t.activeAmbiguous[key] {
 		return "", "", fmt.Errorf("multiple accounts are named %q; choose an account ID or rename one", account)
-	} else if named := t.byName[key]; named.ID != "" {
+	} else if named, ok := t.activeByName[key]; ok {
 		account = named.ID
+	} else if t.archivedAmbig[key] {
+		return "", "", fmt.Errorf("multiple accounts are named %q; choose an account ID or rename one", account)
+	} else if named, ok := t.archivedByName[key]; ok {
+		account = named.ID
+	} else if !t.ambiguousID[key] && t.byIDLower[key].ID != "" {
+		account = t.byIDLower[key].ID
 	} else if t.strict && account != "" {
 		return "", "", fmt.Errorf("unknown account %q; choose an existing account", account)
 	}
@@ -245,7 +266,7 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 		kind := row.trimmed(csvType...)
 		if kind == "" || row.native || t.signed {
 			if !money.Keepable(amount) {
-				return 0, money.ErrOverflow
+				return 0, fmt.Errorf("amount is too large; enter a smaller amount: %w", money.ErrOverflow)
 			}
 			return amount, nil
 		}
@@ -255,11 +276,11 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 		}
 		if direction == amountmath.Out {
 			if amount, err = money.Neg(amount); err != nil {
-				return 0, err
+				return 0, fmt.Errorf("amount is too large; enter a smaller amount: %w", err)
 			}
 		}
 		if !money.Keepable(amount) {
-			return 0, money.ErrOverflow
+			return 0, fmt.Errorf("amount is too large; enter a smaller amount: %w", money.ErrOverflow)
 		}
 		return amount, nil
 	}
@@ -277,10 +298,10 @@ func (t csvTable) amount(row csvRow, decimals int) (int64, error) {
 	}
 	net, err := money.Sub(in, out)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("amount is too large; enter a smaller amount: %w", err)
 	}
 	if !money.Keepable(net) {
-		return 0, money.ErrOverflow
+		return 0, fmt.Errorf("amount is too large; enter a smaller amount: %w", money.ErrOverflow)
 	}
 	return net, nil
 }
