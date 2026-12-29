@@ -169,11 +169,8 @@ func (m *match) past(ctx context.Context) h.Node {
 					var facts []design.Fact
 					if m.debt {
 						amount = absMoney(amount)
-						switch accounts.DebtSideOf(past.Balance) {
-						case accounts.StillOwed:
-							facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.check.owe"), Tone: design.Plain})
-						case accounts.PaidTooMuch:
-							facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.accounts.fact.favor"), Tone: design.Good})
+						if fact, ok := debtSideFact(ctx, past.Balance); ok {
+							facts = append(facts, fact)
 						}
 					}
 					if past.Forced {

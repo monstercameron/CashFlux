@@ -65,6 +65,19 @@ func debtBalance(ctx context.Context, debt bool, balance money.Money, starts, fu
 	}
 }
 
+// debtSideFact returns the fact describing which side of zero a ledger-signed debt balance stands
+// on, or ok=false at exactly zero.
+func debtSideFact(ctx context.Context, balance money.Money) (design.Fact, bool) {
+	switch accounts.DebtSideOf(balance) {
+	case accounts.StillOwed:
+		return design.Fact{Text: i18n.T(ctx, "web.accounts.check.owe"), Tone: design.Plain}, true
+	case accounts.PaidTooMuch:
+		return design.Fact{Text: i18n.T(ctx, "web.accounts.fact.favor"), Tone: design.Good}, true
+	default:
+		return design.Fact{}, false
+	}
+}
+
 // debtMeanwhileProblem reports that an account's balance changed before saving, wording a debt
 // without a minus sign ("you now owe ..." / "you now have ... in your favor").
 func debtMeanwhileProblem(debt bool, fresh money.Money) error {

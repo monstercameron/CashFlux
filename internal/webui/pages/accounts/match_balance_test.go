@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -384,6 +385,37 @@ func TestMatchStartsOnCurrentSideOfDebt(t *testing.T) {
 			s.WaitFor("statement form", has(s, "Balance on that day"))
 			if !s.Find("radio", tc.want).Checked() {
 				t.Errorf("with owed=%d, %q was not selected initially", tc.owed, tc.want)
+			}
+		})
+	}
+}
+
+// "How the balance adds up" in Match with a statement words Before and After on a debt instead of
+// showing a raw minus sign or an unqualified in-credit balance.
+func TestStatementSumsSayDebtBalancesInWords(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		owed       int64
+		txn        int64
+		wantBefore string
+		wantAfter  string
+	}{
+		{"owed to owed", 500_00, -100_00, "You owe $500.00", "You owe $600.00"},
+		{"owed to credit", 100_00, 300_00, "You owe $100.00", "$200.00 in your favor"},
+		{"credit to owed", -200_00, -350_00, "$200.00 in your favor", "You owe $150.00"},
+		{"credit to zero", -100_00, -100_00, "$100.00 in your favor", "$0.00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, api := household(t, card("visa", "Visa", tc.owed))
+			spend(t, app, "entry", "visa", tc.txn, 10)
+			s := open(t, app, api, "/accounts?match=visa")
+			enter(s, "Balance on that day", "0")
+			s.Press("button", "Next")
+			s.WaitFor("sums", has(s, "How the balance adds up"))
+			s.User.Click(s.QueryAll(`#sums summary`)[0])
+			sums := s.QueryAll(`[id="sums"]`)[0].Text()
+			if !strings.Contains(sums, "Before"+tc.wantBefore) || !strings.Contains(sums, "After"+tc.wantAfter) {
+				t.Errorf("sums = %q, want Before=%q and After=%q", sums, tc.wantBefore, tc.wantAfter)
 			}
 		})
 	}

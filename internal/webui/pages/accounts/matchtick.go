@@ -264,15 +264,22 @@ func (m *match) sums(ctx context.Context) h.Node {
 			return h.Key(func(t *rx.Track) accounts.StatementPeriod { return m.now(t).Period }, func(ctx context.Context, period accounts.StatementPeriod) h.Node {
 				var items []widgets.Description
 				for _, line := range []struct {
-					key    string
-					amount money.Money
+					key     string
+					amount  money.Money
+					balance bool
 				}{
-					{"before", period.Opening}, {"in", period.In}, {"out", period.Out}, {"transfers", period.Transfers},
-					{"corrections", period.Corrections}, {"after", period.Closing},
+					{"before", period.Opening, true}, {"in", period.In, false}, {"out", period.Out, false},
+					{"transfers", period.Transfers, false}, {"corrections", period.Corrections, false}, {"after", period.Closing, true},
 				} {
-					items = append(items, widgets.Description{Term: kit.Msg("web.accounts.match." + line.key), Content: func(ctx context.Context) h.Node {
-						return design.Amount(ctx, design.AmountOpts{Value: line.amount})
-					}})
+					item := widgets.Description{Term: kit.Msg("web.accounts.match." + line.key)}
+					if m.debt && line.balance {
+						item.Value = kit.Lit(debtBalance(ctx, true, line.amount, true, true))
+					} else {
+						item.Content = func(ctx context.Context) h.Node {
+							return design.Amount(ctx, design.AmountOpts{Value: line.amount})
+						}
+					}
+					items = append(items, item)
 				}
 				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 			})
