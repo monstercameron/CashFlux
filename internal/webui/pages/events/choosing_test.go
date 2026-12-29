@@ -139,7 +139,7 @@ func TestSomebodyChangedAPayment(t *testing.T) {
 	}}
 	s := open(t, app, m, "/events?choose=room")
 	s.Press("checkbox", "Greengrocer belongs to Nursery")
-	s.Press("checkbox", "Gas Station belongs to Nursery")
+	s.Press("checkbox", "Gas station belongs to Nursery")
 	s.Press("button", "Save with 3 payments")
 	s.WaitFor("the payment that was not taken", has(s, "Not saved for Greengrocer"))
 	stand(t, api, events.Taken, events.Proposed, events.Taken)
@@ -160,7 +160,7 @@ func viewersSeeThePayments(t *testing.T, address string) {
 	app, api := nursery(t)
 	app.Identity.Become(domain.RoleViewer)
 	s := open(t, app, api, address)
-	s.WaitFor("the payment", has(s, "Hardware Store"))
+	s.WaitFor("the payment", has(s, "Hardware store"))
 	if strings.Contains(s.Text(), "Greengrocer") {
 		t.Error("a viewer sees what others could choose")
 	}

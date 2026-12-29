@@ -65,7 +65,7 @@ func TestReviewCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r1.Found) != 1 || r1.Found[0].Name != "Streambox" {
+	if len(r1.Found) != 1 || r1.Found[0].Name != "StreamBox" {
 		t.Fatalf("after transactions change: got found=%+v", r1.Found)
 	}
 	sig := r1.Found[0].Signature
@@ -76,7 +76,7 @@ func TestReviewCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r1Check.Found[0].Name != "Streambox" {
+	if r1Check.Found[0].Name != "StreamBox" {
 		t.Fatalf("caller mutation leaked into cache: got %q", r1Check.Found[0].Name)
 	}
 
@@ -140,7 +140,7 @@ func TestReviewCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rBeforeRate.Found) != 0 || len(r3b.Found) != 1 || r3b.Found[0].Name != "Euronews" {
+	if len(rBeforeRate.Found) != 0 || len(r3b.Found) != 1 || r3b.Found[0].Name != "EuroNews" {
 		t.Fatalf("after Settings FXRates change: before found=%+v, after found=%+v", rBeforeRate.Found, r3b.Found)
 	}
 

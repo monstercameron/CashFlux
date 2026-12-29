@@ -367,7 +367,7 @@ func TestBudgetDrawerCrossLinksAndSetToUsual(t *testing.T) {
 	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?budget=food&from=2026-01-01&to=2026-01-31"]`); len(links) != 1 {
 		t.Errorf("expected 1 earlier period link, got %d", len(links))
 	}
-	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?budget=food&from=2026-02-01&shop=Freshmart&to=2026-02-28"]`); len(links) != 1 {
+	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?budget=food&from=2026-02-01&shop=FreshMart&to=2026-02-28"]`); len(links) != 1 {
 		var got []string
 		for _, a := range s.QueryAll(`[role="dialog"] a`) {
 			if h, ok := a.Attr("href"); ok {

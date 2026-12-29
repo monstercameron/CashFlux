@@ -67,12 +67,12 @@ func TestListsAddUp(t *testing.T) {
 	_, api := household(t)
 	for by, want := range map[reports.By]string{
 		reports.ByCategory: "Home 1000.00 87% more 100.00\n<none> 60.00 5% new 60.00\nFood 60.00 5% less 20.00\nOffice 20.00 2% new 20.00\nGifts 5.00 1% new 5.00\n",
-		reports.ByShop: "Rent 1000.00 87% new 1000.00\nMega Mart 60.00 5% new 60.00\nShoes 60.00 5% new 60.00\nLunch 20.00 2% new 20.00\nOverdraft Fee 5.00 1% new 5.00\n" +
+		reports.ByShop: "Rent 1000.00 87% new 1000.00\nMega Mart 60.00 5% new 60.00\nShoes 60.00 5% new 60.00\nLunch 20.00 2% new 20.00\nOverdraft fee 5.00 1% new 5.00\n" +
 			"Feb-rent 0.00 0% less 900.00\nFeb-food 0.00 0% less 80.00\n",
 		reports.ByMember:  "Ann 550.00 48% more 100.00\nBo 520.00 45% more 70.00\n<none> 75.00 7% less 5.00\n",
 		reports.ByTag:     "<none> 1065.00 93% more 85.00\nTrip 60.00 5% new 60.00\n<severalTags> 20.00 2% new 20.00\n",
 		reports.ByClass:   "<fixed> 1000.00 87% more 100.00\n<flex> 85.00 8% more 5.00\n<none> 60.00 5% new 60.00\n",
-		reports.ByPayment: "Rent 1000.00 87%\nShoes 60.00 5%\nMega Mart 50.00 4%\nLunch 20.00 2%\nMega Mart 10.00 1%\nOverdraft Fee 5.00 1%\n",
+		reports.ByPayment: "Rent 1000.00 87%\nShoes 60.00 5%\nMega Mart 50.00 4%\nLunch 20.00 2%\nMega Mart 10.00 1%\nOverdraft fee 5.00 1%\n",
 		"field:project":   "Garden 1060.00 93% new 1060.00\n<none> 85.00 7% less 895.00\n",
 		"field:work":      "<yes> 1000.00 87% new 1000.00\n<none> 85.00 8% less 895.00\n<no> 60.00 5% new 60.00\n",
 		"field:other":     "Home 1000.00 87% more 100.00\n<none> 60.00 5% new 60.00\nFood 60.00 5% less 20.00\nOffice 20.00 2% new 20.00\nGifts 5.00 1% new 5.00\n",
