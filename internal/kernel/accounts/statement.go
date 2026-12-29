@@ -146,7 +146,8 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	if err != nil {
 		return Reconciliation{}, err
 	}
-	rows := ownEntries(account.ID, all)
+	// What is in another currency is no part of the balance, and its amount would read as one of the account.
+	rows := slices.DeleteFunc(ownEntries(account.ID, all), func(t domain.Transaction) bool { return !ledger.Countable(account, t.Amount) })
 	convention := reconcile.ConventionFor(account)
 	stated := func(minor int64) money.Money { return money.New(reconcile.Stated(minor, convention), account.Currency) }
 	plain := slices.DeleteFunc(slices.Clone(rows), domain.Transaction.IsBalanceCheckpoint)

@@ -146,6 +146,9 @@ func (b books) checkStatements() []Finding {
 			now.add(a.OpeningBalance.Amount)
 			dated := true
 			for _, t := range b.rows[a.ID] {
+				if t.Amount.Currency != "" && t.Amount.Currency != a.Currency { // in no balance, and a finding of its own
+					continue
+				}
 				if !t.Cleared || t.IsBalanceCheckpoint() || dateutil.CalendarDayUTC(t.Date).After(dateutil.CalendarDayUTC(r.Through())) {
 					continue
 				}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 )
 
 // Holds reports whether a finished match is still true: the entries of the account that were ticked at
@@ -17,14 +18,14 @@ import (
 // a check is written in one month and cashed in the next. Entries from before the app noted when they
 // were ticked do not say so. That is why a match also holds when all that are ticked by now add up.
 //
-// Rows of other accounts are ignored.
+// Rows of other accounts are ignored, and so are those in another currency, which no balance counts.
 func Holds(account domain.Account, rows []domain.Transaction, match domain.Reconciliation) bool {
 	if match.StatementBalance.Currency != "" && match.StatementBalance.Currency != account.Currency {
 		return false
 	}
 	then, now := big.NewInt(account.OpeningBalance.Amount), big.NewInt(account.OpeningBalance.Amount)
 	for _, t := range rows {
-		if t.AccountID != account.ID || !Covers(match, t) {
+		if t.AccountID != account.ID || !Covers(match, t) || !ledger.Countable(account, t.Amount) {
 			continue
 		}
 		amount := big.NewInt(t.Amount.Amount)

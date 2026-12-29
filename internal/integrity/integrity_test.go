@@ -155,12 +155,12 @@ func TestExemptions(t *testing.T) {
 
 func TestDeterministicOrder(t *testing.T) {
 	in := cleanInput()
-	in.Transactions[0].Amount = money.New(-2500, "EUR")
+	in.Transactions[0].Amount = money.New(-2500, "EUR") // and the statement that it was matched with adds up no more
 	in.Budgets[0].Limit = money.New(0, "USD")
 	a := Run(in)
 	b := Run(in)
-	if len(a) != len(b) || len(a) != 2 {
-		t.Fatalf("want 2 findings both runs, got %d/%d", len(a), len(b))
+	if len(a) != len(b) || len(a) != 3 {
+		t.Fatalf("want 3 findings both runs, got %d/%d", len(a), len(b))
 	}
 	for i := range a {
 		if a[i].ID != b[i].ID {

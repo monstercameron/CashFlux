@@ -23,6 +23,8 @@ func TestHolds(t *testing.T) {
 	open.Cleared = false
 	correction := entry(3, 3, 999)
 	correction.BalanceCheckpointAt = on(3)
+	euros := entry(3, 3, 999)
+	euros.Amount = money.New(999, "EUR")
 	tests := []struct {
 		name string
 		rows []domain.Transaction
@@ -32,6 +34,7 @@ func TestHolds(t *testing.T) {
 		{"changed since", []domain.Transaction{entry(2, 3, 51)}, false},
 		{"gone since", nil, false},
 		{"what is later, open, a correction or elsewhere", []domain.Transaction{entry(2, 3, 50), entry(16, 16, 7), other, open, correction}, true},
+		{"in another currency, which no balance counts", []domain.Transaction{entry(2, 3, 50), euros}, true},
 		{"ticked after the match", []domain.Transaction{entry(2, 3, 50), entry(4, 25, 7)}, true},
 		{"nobody noted when it was ticked", []domain.Transaction{entry(2, 25, 50)}, true},
 	}
