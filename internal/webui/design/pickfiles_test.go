@@ -95,6 +95,18 @@ func TestPickFilesRefusesAHugeFile(t *testing.T) {
 	expect(t, len(c.tried), 0)
 }
 
+func TestPickFilesAreScreenOnly(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return h.Div(
+			design.PickFiles(ctx, design.PickFilesOpts{Label: kit.Lit("Add files")}),
+			design.PickFilesQuiet(ctx, design.PickFilesOpts{Label: kit.Lit("Add receipt")}),
+		)
+	})
+	if got := len(s.QueryAll("[data-screen]")); got != 2 {
+		t.Fatalf("expected 2 [data-screen] pickers (PickFiles and PickFilesQuiet), got %d", got)
+	}
+}
+
 func TestDropFilesOnAPage(t *testing.T) {
 	c := &cabinet{bad: map[string]bool{"b.pdf": true}, files: map[string]string{}}
 	open := rx.New(false)
