@@ -71,3 +71,77 @@ func TestPayThatCameIsSettled(t *testing.T) {
 		t.Errorf("got %+v", list)
 	}
 }
+
+// Paycheck entered on payday or 1-4 days early is already in today's cash balance: it must be
+// Settled in Calendar and excluded from Forecast.In, Forecast.End, and Forecast.NextIncome.
+func TestPaycheckOnPaydayAndEarlyNotDoubleCounted(t *testing.T) {
+	for name, c := range map[string]struct {
+		today, due, paid time.Time
+		wantIn           int64
+		wantEnd          int64
+		wantNext         time.Time
+	}{
+		"on payday": {
+			today: day(time.March, 15), due: day(time.March, 15), paid: day(time.March, 15),
+			wantIn: 3000_00, wantEnd: 8500_00, wantNext: day(time.April, 15),
+		},
+		"1 day early (today is payday, paid yesterday)": {
+			today: day(time.March, 15), due: day(time.March, 15), paid: day(time.March, 14),
+			wantIn: 3000_00, wantEnd: 8500_00, wantNext: day(time.April, 15),
+		},
+		"1 day early (paid today for tomorrow)": {
+			today: day(time.March, 14), due: day(time.March, 15), paid: day(time.March, 14),
+			wantIn: 0, wantEnd: 5500_00, wantNext: time.Time{},
+		},
+		"4 days early": {
+			today: day(time.March, 11), due: day(time.March, 15), paid: day(time.March, 11),
+			wantIn: 0, wantEnd: 5500_00, wantNext: time.Time{},
+		},
+		"control: 5 days early (outside window)": {
+			today: day(time.March, 10), due: day(time.March, 15), paid: day(time.March, 10),
+			wantIn: 3000_00, wantEnd: 8500_00, wantNext: day(time.March, 15),
+		},
+		"control: 2 days late": {
+			today: day(time.March, 17), due: day(time.March, 15), paid: day(time.March, 17),
+			wantIn: 3000_00, wantEnd: 8500_00, wantNext: day(time.April, 15),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := home(t)
+			f.Clock.Set(c.today)
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Salary", Kind: domain.KindIncome})
+			inc := item("pay", usd(3000_00), domain.CadenceMonthly, c.due, "chk")
+			inc.Label, inc.CategoryID = "Paycheck", "pay"
+			dep := spend("dep1", "chk", c.paid, usd(3000_00))
+			dep.Payee, dep.CategoryID = "Paycheck", "pay"
+			kerneltest.Seed(t, f, kernel.Recurring, inc)
+			kerneltest.Seed(t, f, kernel.Transactions, dep)
+
+			fc := forecast(t, f, c.today.AddDate(0, 0, 31))
+			// home() has chk $2,000 + sav $500 = $2,500; plus dep1 $3,000 = $5,500 start.
+			if fc.Start.Amount != usd(5500_00) {
+				t.Fatalf("Start = %s, want $5,500.00", fc.Start.Amount)
+			}
+			if fc.In.Amount != usd(c.wantIn) || fc.End != usd(c.wantEnd) || !fc.NextIncome.Equal(c.wantNext) {
+				t.Errorf("Forecast: In=%s (want %s) End=%s (want %s) NextIncome=%s (want %s)",
+					fc.In.Amount, usd(c.wantIn), fc.End, usd(c.wantEnd),
+					fc.NextIncome.Format(time.DateOnly), c.wantNext.Format(time.DateOnly))
+			}
+
+			cal := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(time.March, 1), day(time.March, 31)) })
+			if len(cal) != 1 {
+				t.Fatalf("expected 1 calendar entry for March, got %+v", cal)
+			}
+			wantState := dues.Settled
+			if name == "control: 5 days early (outside window)" {
+				wantState = dues.Open
+			}
+			if cal[0].State != wantState {
+				t.Errorf("March calendar state = %s, want %s (txn=%q)", cal[0].State, wantState, cal[0].TransactionID)
+			}
+			if wantState == dues.Settled && cal[0].TransactionID != "dep1" {
+				t.Errorf("March calendar txn = %q, want dep1", cal[0].TransactionID)
+			}
+		})
+	}
+}

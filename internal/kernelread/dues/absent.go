@@ -58,7 +58,7 @@ func (b Book) incomeOn(item domain.Recurring, p domain.Payment) (Due, error) {
 		return Due{}, err
 	}
 	d, err := b.income(item, p, state)
-	if err != nil || state != Overdue {
+	if err != nil || (state != Overdue && state != Open) || p.Day.After(b.Today.AddDate(0, 0, billmatch.DateWindowDays)) {
 		return d, err
 	}
 	came, err := b.arrivals()
@@ -81,12 +81,13 @@ func (b Book) arrivals() (map[string]string, error) {
 		return nil, err
 	}
 	names, from := payeealias.NewResolver(aliases), b.Today.AddDate(0, 0, -arrivedDays)
+	until := b.Today.AddDate(0, 0, billmatch.DateWindowDays)
 	var open []billmatch.Occurrence
 	for _, item := range b.items {
 		if item.Paused || !item.Amount.IsPositive() {
 			continue
 		}
-		for _, p := range item.OpenPayments(from, b.Today) {
+		for _, p := range item.OpenPayments(from, until) {
 			state, err := b.state(bills.Bill{}, item, p)
 			if err != nil {
 				return nil, err

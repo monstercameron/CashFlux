@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
@@ -13,6 +14,7 @@ import (
 // Incomes lists the income that is open from today up to a day.
 func (b Book) Incomes(to time.Time) ([]Due, error) {
 	var out []Due
+	until := b.Today.AddDate(0, 0, billmatch.DateWindowDays)
 	for _, item := range b.Items {
 		if item.Paused || !item.Amount.IsPositive() {
 			continue
@@ -27,6 +29,15 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 			}
 			if state != Open {
 				continue
+			}
+			if !p.Day.After(until) {
+				came, err := b.arrivals()
+				if err != nil {
+					return nil, err
+				}
+				if came[billmatch.Key(item.ID, p.Scheduled)] != "" {
+					continue
+				}
 			}
 			d, err := b.income(item, p, state)
 			if err != nil {
