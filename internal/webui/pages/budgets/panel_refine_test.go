@@ -115,6 +115,18 @@ func TestMoveMoneyTitleLeadAndSourceRows(t *testing.T) {
 	}
 }
 
+func TestMoveMoneyInvalidAmountClearsButtonAmount(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("initial move button", has(s, "Move $38"))
+	enter(s, "Amount", "abc")
+	s.Flush()
+	if strings.Contains(s.Text(), "Move $38") {
+		t.Errorf("submit button kept old amount 'Move $38' while Amount field holds 'abc': %s", s.Text())
+	}
+}
+
 func TestClosingManyOverspentShowsTotalAndMoveAll(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)

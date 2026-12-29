@@ -58,6 +58,7 @@ type mover struct {
 	// live reflects the latest offer to the source rows and the submit button.
 	live      *rx.Signal[budgets.CoverOffer]
 	liveDraft *rx.Signal[move]
+	badAmount *rx.Signal[bool]
 }
 
 func (v *mover) every() bool { return v.asked.panel.id == everyID }
@@ -67,6 +68,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 	v := &mover{
 		plan: p, asked: open.asked, line: open.why.Line,
 		shown: open.offer, live: rx.NewEqual(open.offer, func(a, b budgets.CoverOffer) bool { return reflect.DeepEqual(a, b) }),
+		badAmount: rx.New(false),
 	}
 	start := move{Source: fromOthers, For: once}
 	if line := v.line; !v.every() && line.By.IsPositive() && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) {
@@ -164,6 +166,9 @@ func (v *mover) opening(ctx context.Context, t *rx.Track) []design.Sentence {
 }
 
 func (v *mover) buttonLabel(ctx context.Context, t *rx.Track) string {
+	if !v.every() && v.badAmount.Get(t) {
+		return i18n.T(ctx, "web.budgets.row.move")
+	}
 	d := v.liveDraft.Get(t)
 	offer := v.live.Get(t)
 	if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
@@ -183,8 +188,20 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], offer b
 	if !v.every() {
 		amount := label("amount")
 		amount.Required = true
-		out = append(out, design.AmountInput(m, amount, func(d move) *money.Money { return d.Amount }, func(d *move, a *money.Money) { d.Amount = a },
-			func(move) string { return v.line.Limit.Currency }))
+		field := design.AmountInput(m, amount, func(d move) *money.Money { return d.Amount }, func(d *move, a *money.Money) { d.Amount = a },
+			func(move) string { return v.line.Limit.Currency })
+		origValidate, origRender := field.Field.Validate, field.Field.Render
+		check := func(text string) {
+			bad := origValidate != nil && !origValidate(text, nil).Zero()
+			if v.badAmount.Peek() != bad {
+				v.badAmount.Set(bad)
+			}
+		}
+		field.Field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+			rx.WatchSync(ctx, func(t *rx.Track) { check(b.Value.Get(t)) })
+			return origRender(ctx, b)
+		}
+		out = append(out, field)
 	}
 	where := []string{fromOthers, fromNext, fromNobody}
 	switch {
