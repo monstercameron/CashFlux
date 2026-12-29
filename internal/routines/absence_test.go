@@ -80,7 +80,7 @@ type absence struct {
 
 func someAbsence(rng *rand.Rand) absence {
 	h := absence{due: 1 + rng.Int64N(999), over: 1 + rng.Int64N(999), april: 1 + rng.Int64N(9999), above: 100000 + rng.Int64N(80000),
-		keep: rng.Int64N(30000), last: date(20 + rng.IntN(31))}
+		keep: rng.Int64N(10000), last: date(20 + rng.IntN(31))}
 	most := []int64{12000, 2000}[rng.IntN(2)] // small bills leave something to spare
 	for i := range 1 + rng.IntN(4) {
 		bill := domain.Recurring{ID: fmt.Sprint("bill ", i), Label: fmt.Sprint("bill ", i), Amount: usd(-1 - rng.Int64N(most)), NextDue: date(10 + rng.IntN(22)),
@@ -136,13 +136,17 @@ func comes(bill domain.Recurring, until time.Time) []time.Time {
 	}
 }
 
-// stays is what the bills still take out of checking in the ninety days after one, on which its own bills are booked.
+// stays is what the bills still take out of checking in the ninety days after one, on which its own bills are booked, and
+// what the workflow moves with each of them that is still to come.
 // One that nobody pays is late once, however often it was due, and nothing comes in here.
 func (h absence) stays(today time.Time) int64 {
 	var out int64
 	for _, bill := range h.bills {
 		late := int64(0)
 		for _, day := range comes(bill, today.AddDate(0, 0, 90)) {
+			if day.After(today) {
+				out += h.due
+			}
 			switch {
 			case day.After(today), day.Equal(today) && !bill.Autopost:
 				out -= bill.Amount.Amount
@@ -159,7 +163,7 @@ func (h absence) stays(today time.Time) int64 {
 // limit of $200.00 count, by plain addition.
 func (h absence) sums(opened []time.Time) (checking int64, dues, overs int) {
 	checking = 100000
-	savings, change, swept, scheduled, rounded := int64(100000), int64(0), false, false, false
+	savings, change, swept, scheduled, rounded := int64(100000), map[time.Month]int64{}, false, false, false
 	spent := map[time.Month]int64{}
 	before := date(9)
 	move := func(minor int64) { checking, savings = checking-minor, savings+minor }
@@ -176,9 +180,7 @@ func (h absence) sums(opened []time.Time) (checking int64, dues, overs int) {
 					minor := -bill.Amount.Amount
 					checking -= minor
 					spent[day.Month()] += minor
-					if day.Month() == time.March {
-						change += (100 - minor%100) % 100
-					}
+					change[day.Month()] += (100 - minor%100) % 100
 				}
 			}
 			if was <= 20000 && spent[day.Month()] > 20000 {
@@ -196,13 +198,14 @@ func (h absence) sums(opened []time.Time) (checking int64, dues, overs int) {
 				move(h.april)
 			}
 		}
-		if stay := h.keep + h.stays(today); !swept && checking > stay {
+		// The change of March is moved right after, and that of April on the first of May.
+		if stay := h.keep + h.stays(today) + change[time.March] + change[time.April]; !swept && checking > stay {
 			swept = true
 			move(checking - stay)
 		}
 		if !rounded {
 			rounded = true
-			move(change)
+			move(change[time.March])
 		}
 	}
 	return checking, dues, overs
