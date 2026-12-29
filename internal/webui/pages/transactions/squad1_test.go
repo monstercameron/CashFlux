@@ -7,6 +7,7 @@ package transactions_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -14,11 +15,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
+// dynamicFiling has one more payment to file once another window has added it.
 type dynamicFiling struct {
 	transactions.API
-	calls int
+	more atomic.Bool
 }
 
 func (d *dynamicFiling) Filing(ctx context.Context, id string, view transactions.View) (transactions.Filing, error) {
@@ -26,8 +29,7 @@ func (d *dynamicFiling) Filing(ctx context.Context, id string, view transactions
 	if err != nil {
 		return f, err
 	}
-	d.calls++
-	if d.calls > 1 {
+	if d.more.Load() {
 		f.Place = 2
 		f.Of = 3
 	}
@@ -35,11 +37,12 @@ func (d *dynamicFiling) Filing(ctx context.Context, id string, view transactions
 }
 
 func TestFilingSaysUpdatesReactively(t *testing.T) {
-	api := &dynamicFiling{API: page.Example()}
-	s := open(t, api, "/transactions?review=waiting&categorize=corner")
+	api, app := &dynamicFiling{API: page.Example()}, webuitest.New(t)
+	s := app.Open(t, "/transactions", "/transactions?review=waiting&categorize=corner", page.Page(api), page.Copy)
 	s.WaitFor("initial place", has(s, "This is 1 of 2."))
-	// Re-loading the filing via kernel change refreshes the reactive filingSays sentence.
-	s.Flush()
+	api.more.Store(true)
+	app.Tell(t.Context(), "sync.changed")
+	s.WaitFor("the place after the change", has(s, "This is 2 of 3."))
 }
 
 func TestRuleFactUsesRuleLabel(t *testing.T) {
