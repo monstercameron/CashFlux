@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the seventh look at the numbers
+The faster interest of the night was wrong in rare cases, and the 1,000 loans it had been compared with did not contain them. Two random tests on GitHub had seen it. All of these came from one commit: something worked out for one question was used for the next, although a payment had been added or the terms of the loan were others. New tests ask the same questions in random order and compare with a calculation that keeps nothing. Running the random tests with 120 debts and 60 loans instead of the usual number found four older faults. The change of days of the hour before had moved some confirmations west of London by a day; this is repaired too. One repair was taken back by its author, because "Mark all paid" is meant to repair a mark that got lost. 300 random households show the same figures on six pages.
+
 ## 2026-12-29: Accounts, the eighth look at code and speed
 Five faults of one night had one cause: a plan of a loan was kept, and nine places had to remember to throw it away. It is not kept any more beyond one question, and every other thing that is kept compares all fields of the loan; a test goes through the fields, so a new one cannot be forgotten. No cent changed and the pages are as fast as before. Saving, a second tab, the passcode, closing right after Save and a full disk were tried in Firefox and WebKit too: nothing is lost, and the app says that it could not save. The two folders of the page were read from beginning to end, sixty files, and one line was sent back.
 

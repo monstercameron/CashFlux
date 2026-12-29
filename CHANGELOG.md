@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The proof of loan interest knows a payment that was made in two parts around a confirmed balance, and is compared with the app in 204 cases.
 - "Move money" to a loan says how much interest and how much for taxes and insurance is booked with the payment.
 - The rule for loan interest is compared with its Lean proof in 257 cases and with a second, independent calculation for 500 random loans.
 - Lean proofs for the order of payments within a day, one month of loan interest per month, and the end of a workflow in the days ahead, compared with the app in 352 cases.
@@ -205,6 +206,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The day a balance was confirmed or a bill was settled is the day where the person lives, on every computer.
+- Two payments of a debt on one day share the interest to the exact cent, and what is planned in another currency uses the rate of today.
+- Marking the bill of a loan as paid or skipped books the interest of its due date again when that moves.
+- The interest a payment form shows is the interest that is booked, also for a payment made early for a later month, a second payment on a day, and one that completes a missed month. They differed since the faster calculation of this night.
 - A save in the browser that is given up late no longer can stop the app.
 - Putting spare money away goes on when the drawer is closed in the middle of it.
 - Past statements of a debt say "You owe" or "In your favor" and have no minus.
