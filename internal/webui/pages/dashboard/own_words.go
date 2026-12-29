@@ -46,6 +46,10 @@ func comesTo(a transactions.Answer) *design.Sentence {
 			holds = "web.dashboard.view.owes"
 		case a.Favor:
 			holds = "web.dashboard.view.favor"
+		case a.Overdrawn:
+			holds = "web.dashboard.view.overdrawn"
+		case a.Worth:
+			holds = "web.dashboard.view.worth"
 		}
 		says := design.Say(holds, append(parts, design.Figure("balance", design.AmountText(*a.Balance), design.Plain))...)
 		return &says

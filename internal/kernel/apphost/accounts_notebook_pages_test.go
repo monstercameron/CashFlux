@@ -460,7 +460,7 @@ func (h *notedHousehold) compareTransactions(a paperAccount) {
 		return
 	}
 	has := h.paper.on(a, h.today())
-	if page.Answer.Owed {
+	if page.Answer.Owed || page.Answer.Overdrawn {
 		has = -has
 	}
 	h.same("Transactions: "+a.ID, page.Answer.Balance.Amount, has)

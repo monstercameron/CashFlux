@@ -202,3 +202,23 @@ func TestAPinnedAccountInFavor(t *testing.T) {
 	s := h.openOwn(t, "/")
 	s.WaitFor("in favor wording", has(s, "You have $80 in your favor on this account. In this time $20 went in and $0 went out."))
 }
+
+// The kernel gives the amount without its sign, so the tile has to say what it is.
+func TestAPinnedAccountOverdrawnAndAHouse(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts,
+		domain.Account{ID: "short", Name: "Short", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1000)},
+		domain.Account{ID: "home", Name: "Main house", Type: domain.TypeProperty, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(30000)},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "short", Date: on(3, 10), Payee: "Rent", Amount: usd(-9000)},
+		domain.Transaction{ID: "roof", AccountID: "home", Date: on(3, 10), Payee: "Roof", Amount: usd(-1000)},
+	)
+	for _, id := range []string{"short", "home"} {
+		must(t)(transactions.New(h.Kernel).SaveView(t.Context(), id, id, transactions.View{AccountIDs: []string{id}}))
+		must(t)(h.api.PinView(t.Context(), "us:"+id, id, id))
+	}
+	s := h.openOwn(t, "/")
+	s.WaitFor("overdrawn wording", has(s, "The account is overdrawn by $80. In this time $0 went in and $90 went out."))
+	s.WaitFor("worth wording", has(s, "It is worth $290. In this time $0 went in and $10 went out."))
+}

@@ -202,7 +202,9 @@ func (h *amHome) ledger(b *amBooks, a domain.Account) {
 	h.must(err)
 	held, where := b.now(a), "Transactions of "+a.Name+", "
 	if page.Answer.Balance != nil {
-		h.is(where+"holds", fmt.Sprint(page.Answer.Balance.Amount, page.Answer.Owed), fmt.Sprint(amSaid(a, held), amOwing[a.Type] != "" && held < 0))
+		debt, says := amOwing[a.Type] != "", page.Answer
+		h.is(where+"holds, owed, overdrawn", fmt.Sprint(says.Balance.Amount, says.Owed, says.Overdrawn),
+			fmt.Sprint(max(held, -held), debt && held <= 0, !debt && held < 0))
 	} else if len(b.entries[a.ID]) > 0 {
 		h.Errorf("seed %d, %sno balance", h.seed, where)
 	}

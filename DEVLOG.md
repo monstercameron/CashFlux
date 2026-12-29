@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: An amount without its sign needs its word
+
+The kernel now gives the balance of an overdrawn account without a minus and says "overdrawn" beside it. Transactions knew that, Home did not. Two tests that compare all pages over whole households noticed it (`TestAccountsSayWhatEveryOtherPageSays`, `TestANotebookAgreesWithThePages`); they ask for the word as well now.
+
 ## 2026-12-29: Transactions, pass 1, answers and sums
 
 An independent little calculation now checks the figures of this page over random households in the ordinary tests, 500 of 500 agree (`TestRandomTransactionsAndPagesMatchPencil`). Tests that were missing are there, first of all that somebody who may only look sends no texts to the service. Four of the mistakes were one mistake: a number and the list behind it were worked out in two places. They come from one function now.
