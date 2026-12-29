@@ -148,11 +148,15 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 				items = append(items, item)
 			}
 		}
-		open, err := bills.Outstanding([]domain.Account{account}, items, h.settledApart, today, until, h.Rates)
+		listed := account
+		if h.Lent[account.ID] {
+			listed.DueDayOfMonth, listed.MinPayment = 0, money.Zero(account.Currency) // no list asks for the card itself
+		}
+		open, err := bills.Outstanding([]domain.Account{listed}, items, h.settledApart, today, until, h.Rates)
 		if err != nil {
 			return asked{}, err
 		}
-		late, err := h.behind([]domain.Account{account})
+		late, err := h.behind([]domain.Account{listed})
 		if err != nil {
 			return asked{}, err
 		}

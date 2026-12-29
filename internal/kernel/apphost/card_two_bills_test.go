@@ -45,3 +45,26 @@ func TestTheMonthlyBillOfACardStaysBesideAYearlyOne(t *testing.T) {
 		}
 	}
 }
+
+// TestTheBillsOfASmallCardComeToWhatIsOwed is about a card without a payment of its own, whose bill begins in the next month.
+// The due dates of the bill together pay off exactly what is owed. The card was taken to ask for a payment itself this month,
+// which paid it off in the books alone: the first due dates of the bill were too low, too few or gone.
+func TestTheBillsOfASmallCardComeToWhatIsOwed(t *testing.T) {
+	for _, owed := range []int64{100_00, 347_01, 523_50, 900_00} {
+		for every, most := range map[domain.RecurringCadence]int{domain.CadenceWeekly: 9, domain.CadenceBiweekly: 5, domain.CadenceSemimonthly: 5, domain.CadenceMonthly: 3} {
+			h := newBooks(t)
+			h.now = onDay(2028, 6, 17).Add(9 * time.Hour)
+			h.account("chk", "chk", domain.TypeChecking, "USD", 9_000_000)
+			h.account("visa", "visa", domain.TypeCreditCard, "USD", -owed)
+			_, err := h.h.Recurring.Add(h.ctx, recurring.Draft{ID: "card", Name: "card", Amount: dollars(-174_50), Cadence: every, NextDue: onDay(2028, 7, 23), AccountID: "chk", PaysAccountID: "visa"})
+			h.ok(err)
+			list, sum := h.asked(onDay(2028, 9, 23)), int64(0)
+			for _, d := range list {
+				sum -= d.Amount.Amount
+			}
+			if want := min(owed, int64(most)*174_50); sum != want || len(list) != int((want+174_49)/174_50) {
+				t.Errorf("a card that owes %d with a bill %s: %d due dates come to %d, want %d", owed, every, len(list), sum, want)
+			}
+		}
+	}
+}
