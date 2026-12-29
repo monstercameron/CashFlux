@@ -234,3 +234,52 @@ func TestTransferRefusals(t *testing.T) {
 		t.Errorf("an unreadable list of paid bills was replaced: %v", err)
 	}
 }
+
+// The first payment of a bill that goes to a debt says which debt the bill pays, unless somebody said it already, or
+// the account of the bill is not one that can pay this debt.
+func TestAPaidBillRemembersWhichDebtItPays(t *testing.T) {
+	bill := func(change func(*domain.Recurring)) domain.Recurring {
+		item := domain.Recurring{ID: "rate", Label: "Rate", AccountID: "checking", Amount: usd(-20_00), Cadence: domain.CadenceMonthly, NextDue: day(9)}
+		change(&item)
+		return item
+	}
+	for name, test := range map[string]struct {
+		item domain.Recurring
+		want string
+	}{
+		"nobody said":            {bill(func(*domain.Recurring) {}), "card"},
+		"somebody said it":       {bill(func(r *domain.Recurring) { r.PaysAccountID = "card" }), "card"},
+		"it pays no debt":        {bill(func(r *domain.Recurring) { r.PaysNoDebt = true }), ""},
+		"it is paid by the card": {bill(func(r *domain.Recurring) { r.AccountID = "card" }), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			kerneltest.Seed(t, f, kernel.Recurring, test.item)
+			ask := payCard()
+			ask.Bill = &accounts.BillDue{ID: "recurring:rate", Day: day(9)}
+			if _, err := api.Transfer(t.Context(), ask); err != nil {
+				t.Fatal(err)
+			}
+			if got := record(t, f, kernel.Recurring, "rate").PaysAccountID; got != test.want {
+				t.Errorf("the bill pays %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// Money moves between two accounts, so with one that is in use there is nothing to offer.
+func TestATransferNeedsTwoAccounts(t *testing.T) {
+	f, api := household(t)
+	for _, away := range []string{"savings", "spare", "card"} {
+		page, err := api.Page(t.Context(), accounts.View{})
+		if err != nil || !page.CanTransfer {
+			t.Errorf("before %s is archived: %v, %v", away, page.CanTransfer, err)
+		}
+		account := record(t, f, kernel.Accounts, away)
+		account.Archived = true
+		kerneltest.Seed(t, f, kernel.Accounts, account)
+	}
+	if page, err := api.Page(t.Context(), accounts.View{}); err != nil || page.CanTransfer {
+		t.Errorf("one account is left and a transfer is offered: %v", err)
+	}
+}

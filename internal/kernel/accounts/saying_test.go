@@ -4,10 +4,12 @@ package accounts_test
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -205,6 +207,121 @@ func TestADamagedListOfBalancesDoesNotCloseAnAccount(t *testing.T) {
 				t.Errorf("a balance is refused: %v", err)
 			}
 			balanceIs(t, api, 60_00)
+		})
+	}
+}
+
+// A second tap, or an answer that got lost on the way, says the same balance again. The form still shows the balance
+// from before the first.
+func TestTheSameBalanceSaidTwiceIsNoConflict(t *testing.T) {
+	f, api := household(t, ruled)
+	shown := usd(100_00)
+	update := accounts.BalanceUpdate{EntryID: "said", Target: usd(80_00), Day: day(5), Shown: &shown}
+	if _, err := api.SetBalance(t.Context(), "spare", update); err != nil {
+		t.Fatal(err)
+	}
+	before := f.Store.Dump()
+	if _, err := api.SetBalance(t.Context(), "spare", update); err != nil {
+		t.Errorf("the second time: %v", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Error("the second time changed something")
+	}
+	for name, change := range map[string]func(*accounts.BalanceUpdate){
+		"another form":    func(u *accounts.BalanceUpdate) { u.EntryID = "other" },
+		"another balance": func(u *accounts.BalanceUpdate) { u.Target = usd(70_00) },
+	} {
+		other := update
+		change(&other)
+		if _, err := api.SetBalance(t.Context(), "spare", other); !errors.Is(err, kernel.ErrConflict) {
+			t.Errorf("%s with a balance that is not there any more: %v", name, err)
+		}
+	}
+}
+
+// Who says the balance of an earlier day knows the account since then. A day after the first one changes nothing.
+func TestAnEarlierBalanceMovesTheFirstKnownDay(t *testing.T) {
+	for _, test := range []struct{ said, want int }{{5, 5}, {12, 10}} {
+		f, api := household(t, ruled)
+		account := record(t, f, kernel.Accounts, "spare")
+		account.KnownSince, account.BalanceAsOf = day(10), day(18)
+		kerneltest.Seed(t, f, kernel.Accounts, account)
+		if _, err := api.SetBalance(t.Context(), "spare", accounts.BalanceUpdate{EntryID: "said", Target: usd(80_00), Day: day(test.said)}); err != nil {
+			t.Fatal(err)
+		}
+		got := record(t, f, kernel.Accounts, "spare")
+		if !got.KnownFrom().Equal(day(test.want)) || !got.BalanceAsOf.Equal(day(18)) {
+			t.Errorf("a balance of the %d.: known from %v and confirmed on %v", test.said, got.KnownFrom(), got.BalanceAsOf)
+		}
+	}
+}
+
+// A correction that is moved to another account in the list of transactions says a balance there, and none here.
+func TestACorrectionInAnotherAccountSaysTheBalanceThere(t *testing.T) {
+	f, api, row := said(t)
+	row.AccountID = "savings"
+	writes(t, f, kernel.Transactions, row, true)
+	if _, there := saidOn(t, f, 5); there {
+		t.Error("the first account still remembers the balance")
+	}
+	balanceIs(t, api, 100_00)
+	if s, there := provisional.On(record(t, f, kernel.Accounts, "savings").SaidBalances, day(5)); !there || s.Minor != 80_00 {
+		t.Errorf("the other account remembers %+v, %v", s, there)
+	}
+}
+
+// A correction that only follows a late payment is worked out: after a sync no device has to choose between two of
+// them. One that somebody changed by hand is theirs. A correction
+// of an earlier version stands without a word about it on the account.
+func TestOnlyACorrectionThatFollowsIsWorkedOut(t *testing.T) {
+	workedOut := func(t *testing.T, f *kerneltest.Fixture, id string) bool {
+		t.Helper()
+		entries, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]auditlog.Entry, error) { return kernel.List(r, kernel.History) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.SortFunc(entries, func(a, b auditlog.Entry) int { return a.At.Compare(b.At) })
+		for _, c := range entries[len(entries)-1].Changes {
+			if c.Table == kernel.Transactions.Table() && c.ID == id {
+				return c.WorkedOut
+			}
+		}
+		t.Fatalf("the last command did not change %q", id)
+		return false
+	}
+	for name, test := range map[string]struct {
+		change  func(domain.Transaction) domain.Transaction // of the correction, or another entry
+		earlier bool                                        // the correction is from an earlier version
+		gone    bool                                        // the entry is deleted
+		want    bool
+	}{
+		"a late payment":  {change: func(domain.Transaction) domain.Transaction { return spent }, want: true},
+		"another amount":  {change: func(row domain.Transaction) domain.Transaction { row.Amount = usd(-30_00); return row }},
+		"another day":     {change: func(row domain.Transaction) domain.Transaction { row.Date = day(8); return row }},
+		"another account": {change: func(row domain.Transaction) domain.Transaction { row.AccountID = "savings"; return row }},
+		"a late payment that is all of it": {change: func(domain.Transaction) domain.Transaction {
+			all := spent
+			all.Amount = usd(-20_00)
+			return all
+		}, want: true},
+		"a late payment, earlier version": {change: func(domain.Transaction) domain.Transaction { return spent }, earlier: true, want: true},
+		"deleted":                         {change: func(row domain.Transaction) domain.Transaction { return row }, gone: true},
+		"deleted, earlier version":        {change: func(row domain.Transaction) domain.Transaction { return row }, earlier: true, gone: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _, row := said(t)
+			if test.earlier {
+				account := record(t, f, kernel.Accounts, "spare")
+				account.SaidBalances = nil
+				kerneltest.Seed(t, f, kernel.Accounts, account)
+			}
+			writes(t, f, kernel.Transactions, test.change(row), !test.gone)
+			if got := workedOut(t, f, row.ID); got != test.want {
+				t.Errorf("the correction is worked out: %v, want %v", got, test.want)
+			}
+			if test.change(row).ID == spent.ID && workedOut(t, f, spent.ID) {
+				t.Error("the payment itself is worked out")
+			}
 		})
 	}
 }
