@@ -18,7 +18,7 @@ import (
 // which did not know that, recorded something on it. On one device the form refuses such a change, for the amounts would
 // mean something else and the balance would leave them out. here and there are the accounts of each side, and whole
 // returns everything that they have. When both sides recorded something in different currencies, each gets an account,
-// see partSides. It returns its changes and which accounts these are.
+// see partSides. formal/sync/Turned.tla has the rule. It returns its changes and which accounts these are.
 func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (here, there store.Dataset, err error)) ([]store.RecordChange, []PaidTwice, error) {
 	turned := slices.DeleteFunc(slices.Clone(ds.Accounts), func(now domain.Account) bool {
 		mine, known := domain.AccountByID(here.Accounts, now.ID)
