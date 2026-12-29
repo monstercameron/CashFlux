@@ -390,8 +390,8 @@ func TestAGroupFormHoldsWhatItOffers(t *testing.T) {
 	f, api := organised(t)
 	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{ID: "past", Name: "Past", AccountIDs: []string{"gone", "old", "spare"}})
 	form, err := api.GroupForm(t.Context(), "past")
-	if err != nil || !slices.Equal(form.AccountIDs, []string{"spare"}) {
-		t.Fatalf("the form holds %v, %v", form.AccountIDs, err)
+	if err != nil || !slices.Equal(form.AccountIDs, []string{"spare"}) || form.Archived != 1 {
+		t.Fatalf("the form holds %v and %d archived, %v", form.AccountIDs, form.Archived, err)
 	}
 	if _, err := api.EditGroup(t.Context(), form.GroupEdit); err != nil {
 		t.Fatal(err)

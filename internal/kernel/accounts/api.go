@@ -184,6 +184,8 @@ type GroupRow struct {
 type GroupForm struct {
 	// GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 	GroupEdit
+	// Archived counts the accounts of the group that are not among the choices, because they are archived.
+	Archived int
 	// Choices are the active accounts, by name.
 	Choices []GroupChoice
 	CanEdit bool

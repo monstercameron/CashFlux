@@ -78,6 +78,9 @@ func buildGroupForm(r kernel.Reader, groupID string) (GroupForm, error) {
 	}
 	for _, account := range accounts {
 		if account.Archived {
+			if slices.Contains(form.AccountIDs, account.ID) {
+				form.Archived++
+			}
 			continue
 		}
 		choice := GroupChoice{AccountID: account.ID, Name: account.Name}
