@@ -240,7 +240,7 @@ func reviewSortText(r ReviewRow, by Sort) string {
 		return strings.Join(r.Accounts, ", ")
 	case SortMember:
 		if r.ForOthers {
-			return strings.Join(r.Members, ", ")
+			return memberSortKey(r.Members, r.ForHousehold)
 		}
 	}
 	return ""
@@ -283,19 +283,19 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 		}
 	}
 	canAccept := kind == TierTransfer || (kind == TierCheck && !slices.ContainsFunc(rows, b.lacksCategory))
-	accounts, members, forOthers := b.merchantPeople(rows)
+	accounts, members, forOthers, forHousehold := b.merchantPeople(rows)
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
 		Category: category, ByItself: byItself, Times: times, CanAccept: canAccept,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
 		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && rows[0].HasSplits() && !rows[0].SplitsReconcile(),
 		Unfiled: kind == TierBroken && rows[0].HasSplits() && b.lacksCategory(rows[0]),
-		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers,
+		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers, ForHousehold: forHousehold,
 	}, nil
 }
 
 // merchantPeople returns the sorted unique account names and member names for a shop's waiting rows.
-func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []string, forOthers bool) {
+func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []string, forOthers, forHousehold bool) {
 	seenAcct, seenMember := map[string]bool{}, map[string]bool{}
 	for _, t := range rows {
 		if name := b.account[t.AccountID].Name; name != "" && !seenAcct[name] {
@@ -304,6 +304,9 @@ func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []s
 		}
 		if b.forOthers(t) {
 			forOthers = true
+			if slices.Contains(t.Owners(), domain.GroupOwnerID) {
+				forHousehold = true
+			}
 			for _, name := range b.namesOf(t.Owners()) {
 				if name != "" && !seenMember[name] {
 					seenMember[name] = true
@@ -317,7 +320,7 @@ func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []s
 	}
 	slices.SortFunc(accounts, byName)
 	slices.SortFunc(members, byName)
-	return accounts, members, forOthers
+	return accounts, members, forOthers, forHousehold
 }
 
 // booked adds up amounts as they were booked, whatever they count as.

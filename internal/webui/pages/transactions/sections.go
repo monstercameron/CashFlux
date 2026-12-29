@@ -36,12 +36,17 @@ func listOf(ctx context.Context, values []string) string {
 }
 
 // ownersText writes who a transaction is for, including the household when it shares ownership.
-func ownersText(ctx context.Context, names []string, household bool) string {
+// When midSentence is true, "the household" starts lowercase for phrases such as "For the household".
+func ownersText(ctx context.Context, names []string, household, midSentence bool) string {
 	if !household {
 		return listOf(ctx, names)
 	}
 	if len(names) == 0 {
-		return i18n.T(ctx, "web.transactions.member.household")
+		key := "web.transactions.member.household"
+		if midSentence {
+			key = "web.transactions.member.household.in"
+		}
+		return i18n.T(ctx, key)
 	}
 	all := append(slices.Clone(names), i18n.T(ctx, "web.transactions.member.household.in"))
 	return design.Listed(ctx, all)

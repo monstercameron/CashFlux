@@ -32,7 +32,7 @@ func (e *example) Review(_ context.Context, view transactions.View) (transaction
 		m := transactions.Merchant{
 			ID: r.ID, Payee: r.Payee, Transactions: []transactions.Ref{r.Ref}, From: r.Day, To: r.Day,
 			Total: kernel.Total{Amount: r.Amount}, Suggested: r.Suggested,
-			Accounts: []string{r.Account}, Members: r.Members, ForOthers: r.ForOthers,
+			Accounts: []string{r.Account}, Members: r.Members, ForOthers: r.ForOthers, ForHousehold: r.ForHousehold,
 		}
 		kind := transactions.TierOpen
 		switch {

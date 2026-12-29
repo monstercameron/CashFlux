@@ -691,8 +691,10 @@ Loose, Excess*money.Money
 // Accounts are the distinct account names of Transactions, sorted by name.
 Accounts[]string
 // Members are the distinct member names when ForOthers is true, sorted by name.
+// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership.
 Members[]string
 ForOthersbool
+ForHouseholdbool
 }
 type OldFiled struct {
 Receiptkernel.Receipt

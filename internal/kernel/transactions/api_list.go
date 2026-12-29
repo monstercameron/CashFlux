@@ -494,8 +494,10 @@ type Merchant struct {
 	// Accounts are the distinct account names of Transactions, sorted by name.
 	Accounts []string
 	// Members are the distinct member names when ForOthers is true, sorted by name.
-	Members   []string
-	ForOthers bool
+	// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership.
+	Members      []string
+	ForOthers    bool
+	ForHousehold bool
 }
 
 // Calendar is a month by days.

@@ -83,9 +83,19 @@ func (b *books) sortText(h hit, by Sort) string {
 		if !b.forOthers(h.Transaction) {
 			return ""
 		}
-		return strings.Join(b.namesOf(h.Owners()), " ")
+		return memberSortKey(b.namesOf(h.Owners()), slices.Contains(h.Owners(), domain.GroupOwnerID))
 	}
 	return ""
+}
+
+// memberSortKey returns the locale-neutral sort key for the For column so household-only entries
+// sort among known owners instead of falling last with rows that name nobody.
+func memberSortKey(members []string, household bool) string {
+	names := slices.Clone(members)
+	if household {
+		names = append(names, domain.GroupOwnerID)
+	}
+	return strings.Join(names, " ")
 }
 
 // shownValue is the amount that a row shows, in the household's currency and with the sign it has there.

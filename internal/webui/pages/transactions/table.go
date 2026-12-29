@@ -123,7 +123,7 @@ func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row, 
 		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", design.Named("category", out[categoryFact].Text), design.Named("payee", titleOf(ctx, row)))
 	}
 	if row.ForOthers {
-		out[memberFact].Text = ownersText(ctx, row.Members, row.ForHousehold)
+		out[memberFact].Text = ownersText(ctx, row.Members, row.ForHousehold, false)
 	}
 	if row.Balance != nil {
 		out[balanceFact].Text = design.FullAmount(*row.Balance)

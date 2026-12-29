@@ -165,7 +165,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links
 	if s.forSome {
 		fact := design.Fact{}
 		if row.ForOthers && !transfer {
-			fact.Text = i18n.T(ctx, "web.transactions.for", design.Named("name", ownersText(ctx, row.Members, row.ForHousehold)))
+			fact.Text = i18n.T(ctx, "web.transactions.for", design.Named("name", ownersText(ctx, row.Members, row.ForHousehold, true)))
 		}
 		out = append(out, fact)
 	}

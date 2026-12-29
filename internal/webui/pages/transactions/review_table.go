@@ -101,7 +101,7 @@ func reviewFacts(ctx context.Context, m transactions.Merchant, days string, canE
 		out[reviewAccountFact].Text = design.Plural(ctx, "web.transactions.review.accounts", len(m.Accounts))
 	}
 	if m.ForOthers {
-		out[reviewMemberFact].Text = listOf(ctx, m.Members)
+		out[reviewMemberFact].Text = ownersText(ctx, m.Members, m.ForHousehold, false)
 	}
 	return out
 }
