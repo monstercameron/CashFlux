@@ -193,6 +193,20 @@ func TestEmpty(t *testing.T) {
 	s.Find("button", "Start with a ready set")
 }
 
+func TestEmptyPageAsViewerHidesActionButtons(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		*p = categories.Page{CanEdit: false, Standing: categories.Standing{Case: categories.NoCategories}}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("viewer empty state", has(s, "There are no categories yet."))
+	for _, b := range s.QueryAll("button") {
+		if b.Text() == "Add category" || b.Text() == "Start with a ready set" {
+			t.Errorf("viewer sees action button %q on empty page", b.Text())
+		}
+	}
+}
+
 func TestLists(t *testing.T) {
 	s := open(t, page.Example(), "/categories")
 	s.WaitFor("both lists", has(s, "Spending", "$39,644.05", "Income", "$1,286,192.89",

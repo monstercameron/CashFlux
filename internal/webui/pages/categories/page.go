@@ -83,9 +83,12 @@ func Page(area categories.API) router.PageFunc {
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[categories.Page]{
 						Data: p.data, Lines: 8,
-						Empty:     func(now categories.Page) bool { return now.Standing.Case == categories.NoCategories },
-						EmptyView: p.empty(add),
-						View:      p.lists,
+						View: func(ctx context.Context, now rx.Getter[categories.Page]) h.Node {
+							return h.IfElse(func(t *rx.Track) bool { return now(t).Standing.Case == categories.NoCategories },
+								func(ctx context.Context) h.Node { return p.emptyView(ctx, add) },
+								func(ctx context.Context) h.Node { return p.lists(ctx, now) },
+							)
+						},
 					})
 				},
 			}),
@@ -102,19 +105,24 @@ func (p *page) canEdit(t *rx.Track) bool {
 // startSet is the step of the setup that offers a set of categories.
 const startSet = "/setup?view=categories"
 
-// empty has the buttons only once somebody is known to be allowed to use them. The set is the one that
-// the setup offers, for whoever passed over it there.
-func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
-	add.Href = ""
-	add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
-	add.Disabled, add.Variant = func(t *rx.Track) bool { return !p.canEdit(t) }, kit.Outline
-	return &widgets.EmptyOpts{
-		Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
-		Actions: []widgets.Action{
-			{ID: "set", Label: kit.Msg("web.categories.empty.set"), Disabled: add.Disabled, OnClick: func() { p.rc.Navigate(startSet) }},
-			add,
-		},
-	}
+// emptyView shows the invitation with its actions for editors, or a quiet sentence for viewers.
+func (p *page) emptyView(ctx context.Context, add widgets.Action) h.Node {
+	return h.IfElse(p.canEdit, func(ctx context.Context) h.Node {
+		add.Href = ""
+		add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
+		add.Variant = kit.Outline
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
+			Actions: []widgets.Action{
+				{ID: "set", Label: kit.Msg("web.categories.empty.set"), OnClick: func() { p.rc.Navigate(startSet) }},
+				add,
+			},
+		})
+	}, func(ctx context.Context) h.Node {
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Title: kit.Msg("web.categories.empty.viewer"), HeadingLevel: 2,
+		})
+	})
 }
 
 // more are the things people do here a few times a year, and on a phone the order of the lists.

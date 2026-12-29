@@ -2163,6 +2163,7 @@
 		"web.categories.empty.set": "Empezar con un juego preparado",
 		"web.categories.empty.text": "Categorías como Comida o Alquiler muestran adónde va tu dinero, y los presupuestos y las reglas las usan.",
 		"web.categories.empty.title": "Ponle nombre a aquello en lo que gastas",
+		"web.categories.empty.viewer": "Todavía no hay categorías.",
 		"web.categories.form.add": "Añadir categoría",
 		"web.categories.form.glyph": "Icono",
 		"web.categories.form.glyphAuto": "Elegir automáticamente",
