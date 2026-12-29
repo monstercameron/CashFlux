@@ -2302,6 +2302,8 @@
 		"web.categories.none.clear": "Borrar la búsqueda",
 		"web.categories.none.title": "Ninguna categoría coincide",
 		"web.categories.one": "Categoría",
+		"web.categories.one.allBack": "Todo lo que se gastó en {name} en los últimos 12 meses volvió.",
+		"web.categories.one.allGave": "Todo lo que entró en {name} en los últimos 12 meses se devolvió.",
 		"web.categories.one.back": "A {name} volvieron {amount} más de lo que se gastó en los últimos 12 meses.",
 		"web.categories.one.gave": "De {name} se devolvieron {amount} más de lo que entró en los últimos 12 meses.",
 		"web.categories.one.in": "Contiene",

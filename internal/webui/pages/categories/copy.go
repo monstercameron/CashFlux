@@ -111,6 +111,8 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.one":            "Category",
 	"web.categories.one.in":         "In it",
 	"web.categories.one.used":       "Used by",
+	"web.categories.one.allBack":    "Everything that went to {name} in the last 12 months came back.",
+	"web.categories.one.allGave":    "Everything that came from {name} in the last 12 months was given back.",
 	"web.categories.one.back":       "{amount} more came back to {name} than was spent in the last 12 months.",
 	"web.categories.one.gave":       "{amount} more was given back from {name} than came in during the last 12 months.",
 	"web.categories.one.last":       "Nothing was filed in {name} in the last 12 months. The last time was in {month}.",
