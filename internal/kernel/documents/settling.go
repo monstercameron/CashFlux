@@ -322,7 +322,8 @@ func (in *imported) others(tx *kernel.Tx, now func(string) (string, error)) (map
 }
 
 // giveBack gives one payment the amount that the newest of the other files says, or the one that it had when no file
-// has it. That file is then the one that gave it, and knows what was there before.
+// has it. That file is then the one that gave it, and knows what was there before. A payment that the Undo leaves to
+// nobody, because a person had kept it, is as one that was typed in: a file that only has the same amount gave it none.
 func (done *outcome) giveBack(tx *kernel.Tx, t domain.Transaction, others []word, reverted bool) error {
 	if err := done.bequeath(tx, others); err != nil {
 		return err
@@ -339,7 +340,8 @@ func (done *outcome) giveBack(tx *kernel.Tx, t domain.Transaction, others []word
 	case len(others) > 0:
 		last := slices.MaxFunc(others, newer)
 		want = *last.done.Amount * (is / own)
-		if last.done.State != StateHere || last.done.Settled != nil || t.IsTransfer() && want != is {
+		kept := reverted && was == nil && want == is && t.SourceDocID == ""
+		if kept || last.done.State != StateHere || last.done.Settled != nil || t.IsTransfer() && want != is {
 			break
 		}
 		last.done.Settled = &settled{Was: want, Became: want}

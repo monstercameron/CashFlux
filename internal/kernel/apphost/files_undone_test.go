@@ -64,6 +64,16 @@ func (e *c52Env) imports(id, data string) kernel.Receipt {
 	return receipt
 }
 
+// trail returns what is saved about the lines of an import, which stored leaves out.
+func (e *c52Env) trail(id string) string {
+	e.t.Helper()
+	all, err := e.app.Store().Snapshot()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return all.KV["cashflux:import-lines:"+id]
+}
+
 // booked returns the import of each payment by its text.
 func (e *c52Env) booked() map[string]string {
 	out := map[string]string{}
@@ -309,12 +319,15 @@ func TestDoingATakeBackAgainLeavesAKeptPaymentAlone(t *testing.T) {
 	back, err := e.host.Documents.TakeBack(e.ctx, "one", documents.ChangedKeep)
 	e.done(back, err)
 	e.imports("two", laterFile)
-	kept := e.stored()
+	kept, trail := e.stored(), e.trail("two")
 
 	e.now = e.now.Add(time.Minute)
 	e.undoInActivity(back.EntryID)
 	e.again(back.EntryID, kept, e.stored())
 	e.undoInActivity(back.EntryID)
+	if got := e.trail("two"); got != trail {
+		t.Errorf("the later file says\n%s\nabout its lines, and said\n%s", got, trail)
+	}
 	e.done(e.host.Documents.TakeBack(e.ctx, "two", documents.ChangedRemove))
 	if got, want := e.booked(), (map[string]string{"GYM": ""}); !reflect.DeepEqual(got, want) {
 		t.Errorf("%v is booked, want %v", got, want)
