@@ -5,8 +5,8 @@ package accounts
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -139,8 +139,8 @@ func count(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *i
 	})
 }
 
-// readRate reads a percentage with up to six decimals. One beyond every rate is handed on as it is, for the kernel to say
-// which rates there are.
+// readRate reads a percentage with up to six decimals. One beyond every sum is handed on as a very large one, for
+// the kernel to say which rates there are.
 func readRate(text string) (*float64, error) {
 	if text = strings.TrimSpace(text); text == "" {
 		return nil, nil
@@ -151,8 +151,8 @@ func readRate(text string) (*float64, error) {
 	}
 	steps, err := parsed.Of(1_000_000, money.RoundHalfAwayFromZero)
 	if err != nil {
-		value, err := strconv.ParseFloat(text, 64)
-		return &value, err
+		value := float64(parsed.Sign()) * math.MaxInt64 // float: it only has to be beyond every rate
+		return &value, nil
 	}
 	value := float64(steps) / 1_000_000 // float: accounts.Draft stores rate percentages as float64
 	return &value, nil
