@@ -4,6 +4,8 @@ package settings
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +74,12 @@ func (p *page) act(done kit.Text, command func(context.Context) error, then func
 			}
 		},
 	})
+}
+
+// refusedFor tells whether code is among the reasons of a refusal.
+func refusedFor(err error, code string) bool {
+	var invalid *kernel.InvalidError
+	return errors.As(err, &invalid) && slices.ContainsFunc(invalid.Problems, func(p kernel.Problem) bool { return p.Code == code })
 }
 
 // onDevice makes a command on this device fit a form.

@@ -88,6 +88,8 @@ var settings = texts{
 	"settings.problem.noLock":           "Set a passcode first. It protects what is saved.",
 	"settings.problem.sample":           "The sample household is not sent to a server. Start your own first.",
 	"settings.problem.passcode":         "The passcode is wrong.",
+	"settings.problem.syncPasscode":     "Your passcode is too short or too easy for sync. Choose one with at least %d characters first.",
+	"settings.problem.otherPasscode":    "This household has another passcode on the server. Enter that one.",
 	"settings.problem.weak":             "This passcode is easy to guess. Use at least 4 characters, and not one repeated or a row such as 1234.",
 	"settings.problem.deviceUnlock":     "This device could not be used to unlock CashFlux.",
 	"settings.problem.notHere":          "This version of CashFlux cannot do this yet. Nothing was changed.",

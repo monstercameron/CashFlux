@@ -35,6 +35,9 @@ type BatchKind string
 const (
 	BatchKindRecords  BatchKind = "records"
 	BatchKindSnapshot BatchKind = "snapshot"
+	// BatchKindMark has no records. It stands where a household was sealed with another passcode, so that
+	// every device notices, see Engine.Reseal.
+	BatchKindMark BatchKind = "mark"
 )
 
 // RecordKey uniquely identifies one row in the CashFlux SQLite schema.
@@ -97,6 +100,9 @@ func unitsOf(batches []ChangeBatch) (currency.Units, error) {
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
+	if b.Kind == BatchKindMark {
+		return nil
+	}
 	if b.Version > BatchFormatVersion {
 		return ErrNewerApp
 	}

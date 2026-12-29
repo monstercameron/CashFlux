@@ -135,6 +135,7 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 		return &design.Opening{Attention: []design.Attention{{ID: "sync", Tone: design.Bad, Text: text, Action: action}}}
 	}
 	out := &design.Opening{Answer: []design.Sentence{design.Say(key)}}
+	defer p.protection(out, now)
 	switch now.State {
 	case settings.SyncRunning:
 		out.Answer = []design.Sentence{design.SayCount(key, now.Waiting)}
@@ -169,6 +170,23 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 		out.Links = append([]widgets.Action{action}, out.Links...)
 	}
 	return out
+}
+
+// protection says after everything else that the server's copy could be protected better, and leads to that.
+func (p *page) protection(out *design.Opening, now settings.SyncStatus) {
+	if now.Protection == settings.ProtectionFine {
+		return
+	}
+	out.Answer = append(out.Answer, design.Say("web.settings.sync."+string(now.Protection)))
+	switch {
+	case now.Protection == settings.ProtectionWaits:
+	case now.ShortPasscode:
+		out.Links = append(out.Links, widgets.Action{ID: "longer-passcode", Label: kit.Msg("web.settings.sync.short.do"), Href: at(vault, passcodeDrawer)})
+	default:
+		out.Links = append(out.Links, widgets.Action{ID: "own-passcode", Label: kit.Msg("web.settings.sync.short.own"), Busy: p.run.IsBusy, OnClick: func() {
+			p.act(kit.Msg("web.settings.lock.saved"), p.area.Reprotect, nil)
+		}})
+	}
 }
 
 // reason says why sync failed, when somebody knows.

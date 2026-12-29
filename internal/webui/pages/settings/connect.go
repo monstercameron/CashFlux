@@ -35,7 +35,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		case settings.StepSignIn:
 			form = p.signInStep(ctx, status, close)
 		case settings.StepLock:
-			form = p.passcodeForm(ctx, settings.LockStatus{}, close, true)
+			form = p.lockStep(ctx, close)
 		case settings.StepStart:
 			form = p.startStep(ctx, now, close, retry)
 		default:
@@ -52,6 +52,13 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 func stepOf(ctx context.Context, now settings.SyncStatus) string {
 	return i18n.T(ctx, "web.settings.sync.step", i18n.Int("step", slices.Index(now.Steps, now.Step)+1), design.Count("steps", len(now.Steps)),
 		design.Named("name", i18n.T(ctx, "web.settings.sync.step."+string(now.Step))))
+}
+
+// lockStep sets a passcode that sync can start with, or another one when the present one is short.
+func (p *page) lockStep(ctx context.Context, close func()) h.Node {
+	return design.Load(ctx, design.LoadOpts[settings.LockStatus]{Data: design.Read(ctx, p.area.LockStatus), Lines: 3, View: func(ctx context.Context, now rx.Getter[settings.LockStatus]) h.Node {
+		return p.passcodeForm(ctx, now(rx.Untracked()), close, true)
+	}})
 }
 
 type serverDraft struct{ Address string }
@@ -116,7 +123,8 @@ func (p *page) resetForm(ctx context.Context, name *string, close, back func()) 
 	})
 }
 
-type startDraft struct{ Household string }
+// Passcode is that of the household on the server, when it has another one than this device.
+type startDraft struct{ Household, Passcode string }
 
 type startKey struct {
 	state  settings.HouseholdsState
@@ -175,7 +183,7 @@ func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close 
 	if status.Sample || status.Empty {
 		initial = status.Households[0].ID
 	}
-	chosen := rx.New(initial)
+	chosen, protected := rx.New(initial), rx.New(false) // protected once the household turned out to have another passcode
 	var choices []kit.Option
 	if !status.Sample {
 		choices = append(choices, kit.Option{Value: newHousehold, Label: kit.Msg("web.settings.sync.household.new")})
@@ -184,17 +192,33 @@ func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close 
 		choices = append(choices, kit.Option{Value: there.ID, Label: householdLabel(there)})
 	}
 	form := design.Editor(ctx, design.EditorOpts[startDraft]{
-		Initial: startDraft{initial}, SaveLabel: kit.Msg("web.settings.sync.start"), Slow: kit.Msg("web.editor.slow.sync"), Close: close,
+		Initial: startDraft{Household: initial}, SaveLabel: kit.Msg("web.settings.sync.start"), Slow: kit.Msg("web.editor.slow.sync"), Close: close,
 		Save: onDevice(p, kit.Msg("web.settings.sync.started"), func(ctx context.Context, d startDraft) error {
 			if d.Household == newHousehold {
-				d.Household = ""
+				return p.area.StartSync(ctx, "")
 			}
-			return p.area.StartSync(ctx, d.Household)
+			if protected.Peek() && d.Passcode != "" {
+				return p.area.JoinSync(ctx, d.Household, d.Passcode)
+			}
+			err := p.area.StartSync(ctx, d.Household)
+			if refusedFor(err, settings.ProblemOtherPasscode) {
+				protected.Set(true)
+			}
+			return err
 		}),
 		Fields: func(model *validate.TypedForm[startDraft]) []widgets.FormField[startDraft] {
-			return []widgets.FormField[startDraft]{design.ChosenInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
-				func(d startDraft) string { return d.Household },
-				func(d *startDraft, v string) { d.Household = v; chosen.Set(v) }, choices)}
+			code := widgets.Field{
+				Name: "passcode", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.sync.household.passcode"), Autocomplete: "off",
+				Hidden: func(t *rx.Track, values func(string) string) bool {
+					return !protected.Get(t) || values("household") == newHousehold
+				},
+			}
+			return []widgets.FormField[startDraft]{
+				design.ChosenInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
+					func(d startDraft) string { return d.Household },
+					func(d *startDraft, v string) { d.Household = v; chosen.Set(v); protected.Set(false) }, choices),
+				design.TextInput(model, code, func(d startDraft) string { return d.Passcode }, func(d *startDraft, v string) { d.Passcode = v }),
+			}
 		},
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{

@@ -91,10 +91,12 @@ type Options struct {
 	// Copy puts a password into the clipboard and takes it out again after 30 seconds. Nil means that
 	// this device cannot.
 	Copy func(ctx context.Context, text string) error
-	// Syncing reports whether sync is on, and StopSync ends it, because it needs the passcode. Both or
-	// none may be nil.
-	Syncing  func() bool
-	StopSync func(ctx context.Context) error
+	// Syncing reports whether sync is on for a household of this device, and StopSync ends it for all of them,
+	// because it needs the passcode. PasscodeChanges hears the passcode of before when another one is about to
+	// take its place, so that sync can still open what is on the server. All or none may be nil.
+	Syncing         func() bool
+	StopSync        func(ctx context.Context) error
+	PasscodeChanges func(ctx context.Context, old string) error
 	// Observers are told after each command, so that pages read again.
 	Observers []kernel.Observer
 	// Tell hears when CashFlux asks for the passcode, and when it no longer does. It must not call the
@@ -186,6 +188,20 @@ func (l *Lock) used() string {
 	return l.passcode
 }
 
+func (l *Lock) syncing() bool { return l.o.Syncing != nil && l.o.Syncing() }
+
+// PassphraseProblem is that of settings for the passcode in use. It is empty when there is none or CashFlux is
+// locked. Like Is, it does not wait for a command.
+func (l *Lock) PassphraseProblem() string {
+	if used := l.used(); used != "" {
+		return settings.PassphraseProblem(used)
+	}
+	return ""
+}
+
+// Is reports whether passcode is the one in use.
+func (l *Lock) Is(passcode string) bool { return passcode != "" && passcode == l.used() }
+
 // config reads the settings of the lock.
 func (l *Lock) config() (applock.Config, error) {
 	raw, err := l.o.Place.Get(saved.LockKey)
@@ -226,7 +242,7 @@ func (l *Lock) lockStatus() (settings.LockStatus, error) {
 	if err != nil {
 		return settings.LockStatus{}, err
 	}
-	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.o.Syncing != nil && l.o.Syncing()}
+	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.syncing()}
 	if out.Paused = l.paused(c); out.Paused {
 		out.ClosedSignIns, out.ClosedAIKey, err = l.closed()
 		out.NeedsOld = out.ClosedSignIns || out.ClosedAIKey
@@ -312,6 +328,11 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	if applock.PasscodeStrength(draft.New) == applock.StrengthTooShort || applock.IsTrivial(draft.New) {
 		return invalid("new", settings.ProblemWeak)
 	}
+	if draft.ForSync || l.syncing() {
+		if problem := settings.PassphraseProblem(draft.New); problem != "" {
+			return invalid("new", problem, settings.LeastPassphrase)
+		}
+	}
 	salt, err := l.o.Salt()
 	if err != nil {
 		return fmt.Errorf("lock: prepare a passcode: %w", err)
@@ -320,6 +341,11 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	prepare := prepares(saved.NewLockChange)
 	if forgot {
 		prepare = givesUp
+	}
+	if old := l.used(); old != "" && l.o.PasscodeChanges != nil {
+		if err := l.o.PasscodeChanges(ctx, old); err != nil {
+			return fmt.Errorf("lock: tell sync: %w", named(err))
+		}
 	}
 	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, ""), false, prepare); err != nil {
 		return err

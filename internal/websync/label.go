@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 )
 
@@ -38,7 +39,7 @@ func (s *Sync) clearLabelCacheLocked() {
 	s.householdsFailed = false
 }
 
-func (s *Sync) sealLabel(ctx context.Context, name string) ([]byte, error) {
+func (s *Sync) sealLabel(ctx context.Context, name string, box syncengine.Cipher) ([]byte, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = defaultHouseholdName
@@ -47,7 +48,7 @@ func (s *Sync) sealLabel(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := (passcodeCipher{s: s}).Encrypt(ctx, raw)
+	sealed, err := box.Encrypt(ctx, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +78,9 @@ func (s *Sync) openLabel(ctx context.Context, ws backendrpc.SealedWorkspace) (na
 	s.mu.Unlock()
 
 	plain, err := (passcodeCipher{s: s}).Decrypt(ctx, ws.Label)
+	if err != nil && s.serverCode() != "" { // another household of the account can have this device's passcode
+		plain, err = (ownCipher{s: s}).Decrypt(ctx, ws.Label)
+	}
 	entry := labelCacheEntry{}
 	if err == nil {
 		var payload sealedLabelPayload
@@ -101,7 +105,14 @@ func (s *Sync) openLabel(ctx context.Context, ws backendrpc.SealedWorkspace) (na
 
 func (s *Sync) putSealedWorkspace(ctx context.Context, wsID, devID, name string) error {
 	who := s.o.Tab.Who()
-	label, err := s.sealLabel(ctx, name)
+	label, err := s.sealLabel(ctx, name, passcodeCipher{s: s})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	scope := conflictcheckpoint.Scope{ServerID: s.persisted.Server.ID, AccountID: s.persisted.AccountID, WorkspaceID: wsID}
+	s.mu.Unlock()
+	cursor, err := (drawerStore{drawer: s.o.Drawer}).LoadCursor(scope)
 	if err != nil {
 		return err
 	}
@@ -110,6 +121,7 @@ func (s *Sync) putSealedWorkspace(ctx context.Context, wsID, devID, name string)
 		ID:       wsID,
 		DeviceID: devID,
 		Label:    label,
+		Seen:     cursor.AppliedSeq,
 	}, &out)
 }
 

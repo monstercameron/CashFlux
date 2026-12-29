@@ -146,6 +146,20 @@ type persistedState struct {
 	LastSyncedAt    time.Time         `json:"lastSyncedAt,omitempty"`
 	AgreedLabelName string            `json:"agreedLabelName,omitempty"`
 	Begun           begunHousehold    `json:"begun,omitzero"`
+	// Code is the passcode of the server's copy when that is another than the one of this device. Reseal says
+	// that this device has to seal that copy with its own, see protection.go.
+	Code   string `json:"code,omitempty"`
+	Reseal bool   `json:"reseal,omitempty"`
+}
+
+// stopped is the state once the household is no longer synced. The passcode of one that a server has been told
+// to make is needed to try again.
+func (p persistedState) stopped() persistedState {
+	p.Enabled, p.WorkspaceID, p.AccountID, p.LastSyncedAt = false, "", "", time.Time{}
+	if p.Begun.WorkspaceID == "" {
+		p.Code, p.Reseal = "", false
+	}
+	return p
 }
 
 // begunHousehold is one that this device has told a server to make. It is written down before the server hears of
@@ -182,6 +196,7 @@ type Sync struct {
 	signInLate           bool   // SignIn has said that there is no answer yet, and one can still come
 	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
 	wrongPasscode        bool
+	cannotReseal         bool // the server is of a version that cannot take another passcode
 	caughtUp             bool
 	offline              bool
 	scheduled            bool
@@ -361,12 +376,19 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 	}), nil
 }
 
-// ForgetPasscode clears any cached override sync passcode and opened household names from memory.
+// ForgetPasscode clears any cached override sync passcode, keys and opened household names from memory.
 func (s *Sync) ForgetPasscode() {
+	locked := s.lockLocked()
 	s.mu.Lock()
 	s.passcode = ""
+	if locked {
+		s.persisted.Code, s.persisted.Reseal = "", false // NotifyUnlocked reads them again
+	}
 	s.clearLabelCacheLocked()
 	s.mu.Unlock()
+	if box, ok := s.o.Cipher.(interface{ Forget() }); ok {
+		box.Forget()
+	}
 	s.stopListener()
 }
 
@@ -374,6 +396,7 @@ func (s *Sync) ForgetPasscode() {
 // sync state that could not be read while locked and schedules an immediate sync if active.
 func (s *Sync) NotifyUnlocked() {
 	_ = s.syncBook()
+	s.readProtection()
 	s.mu.Lock()
 	unlocking := s.unlocking > 0
 	s.mu.Unlock()
@@ -520,6 +543,9 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 	if receipt.Command == "lock.set" || receipt.Command == "lock.remove" || receipt.Command == "lock.lock" {
 		s.ForgetPasscode()
+		if receipt.Command == "lock.set" {
+			s.NotifyUnlocked() // the server's copy gets the new passcode as well
+		}
 		return
 	}
 	if receipt.Command == "history.trim" {
@@ -605,6 +631,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	}
 
 	lockOn := s.lockOn(ctx)
+	out.ShortPasscode = lockOn && s.ownPasscodeProblem() != ""
 	sample := s.isSample()
 	out.Sample = sample
 	out.Empty = s.isBareHousehold()
@@ -613,7 +640,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	active := st.Enabled && st.WorkspaceID != ""
 	if !active {
 		steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn}
-		if !lockOn {
+		if !lockOn || out.ShortPasscode {
 			steps = append(steps, settings.StepLock)
 		}
 		steps = append(steps, settings.StepStart)
@@ -629,7 +656,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		case !signedIn:
 			out.Step = settings.StepSignIn
 			out.State = settings.SyncSetup
-		case !lockOn:
+		case !lockOn || out.ShortPasscode:
 			out.Step = settings.StepLock
 			out.State = settings.SyncSetup
 		default:
@@ -645,6 +672,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 
 	// Sync is active for this local household.
 	out.On = true
+	out.Protection = s.protection(st)
 	out.Last = lastSnap.LastSyncedAt
 	if out.Last.IsZero() {
 		out.Last = st.LastSyncedAt
@@ -778,10 +806,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 	changedServer := next.Server.Address != "" && !sameServer(next.Server, srv)
 	next.Server = srv
 	if changedServer {
-		next.Enabled = false
-		next.WorkspaceID = ""
-		next.AccountID = ""
-		next.LastSyncedAt = time.Time{}
+		next = next.stopped()
 	}
 	s.devices = nil
 	s.devicesAt = time.Time{}
@@ -915,10 +940,7 @@ func (s *Sync) signedInTo(ctx context.Context, server connection.Server) error {
 	changedServer := next.Server.Address != "" && !sameServer(next.Server, server)
 	next.Server = server
 	if changedServer {
-		next.Enabled = false
-		next.WorkspaceID = ""
-		next.AccountID = ""
-		next.LastSyncedAt = time.Time{}
+		next = next.stopped()
 	}
 	s.devices = nil
 	s.devicesAt = time.Time{}
@@ -953,6 +975,23 @@ func (s *Sync) signedInTo(ctx context.Context, server connection.Server) error {
 }
 
 func (s *Sync) StartSync(ctx context.Context, householdID string) error {
+	return s.start(ctx, householdID, "")
+}
+
+// JoinSync implements settings.Sync.
+func (s *Sync) JoinSync(ctx context.Context, householdID, passcode string) error {
+	if strings.TrimSpace(householdID) == "" {
+		return kernel.ErrNotFound
+	}
+	if passcode == "" {
+		return invalid("passcode", settings.ProblemPasscode)
+	}
+	return s.start(ctx, householdID, passcode)
+}
+
+// start syncs with a household on the server, or with a new one. code is its passcode when it is another than
+// the one of this device.
+func (s *Sync) start(ctx context.Context, householdID, code string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
@@ -986,8 +1025,15 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	s.mu.Lock()
 	bookID := s.activeBook
-	prev := s.persisted
+	prev, prevCode := s.persisted, s.passcode
 	s.mu.Unlock()
+	if goesOn := prev.Enabled && !creating && prev.WorkspaceID == wsID; !goesOn && s.ownPasscodeProblem() != "" {
+		return invalid("", settings.ProblemSyncPasscode, settings.LeastPassphrase)
+	}
+	_, lockCloses := s.o.Lock.(LockCloser)
+	if !creating && lockCloses {
+		code = cmp.Or(code, prevCode) // somebody entered it after a try without it
+	}
 
 	prevScope := conflictcheckpoint.Scope{
 		ServerID:    prev.Server.ID,
@@ -1030,6 +1076,12 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		WorkspaceID: next.WorkspaceID,
 	}
 	sameActiveScope := prev.Enabled && prevScope == nextScope
+	if !creating && !sameActiveScope {
+		next.Code, next.Reseal = "", false
+	}
+	if code != "" {
+		next.Code, next.Reseal = s.unlessOwn(code), false
+	}
 	// S2: drop any stale unsent/outbox entries left behind from an earlier StopSync/SignOut
 	// BEFORE staging the current household or recording new changes during StartSync.
 	// When sync is already on for the exact same scope, never clear its queue so closing the
@@ -1045,6 +1097,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	startingCopy := next
 	s.mu.Lock()
 	s.persisted = next
+	if lockCloses {
+		s.passcode = "" // next has it
+	}
 	s.starting = &startingCopy
 	s.engine = nil
 	s.wrongPasscode = false
@@ -1054,7 +1109,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	rollbackStart := func() {
 		s.mu.Lock()
-		s.starting = nil
+		s.starting, s.passcode = nil, prevCode
 		s.mu.Unlock()
 		s.restorePersisted(prev)
 		if sameActiveScope {
@@ -1074,7 +1129,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		localName := s.activeHouseholdName()
 		if err := s.putSealedWorkspace(ctx, wsID, devID, localName); err != nil {
 			rollbackStart()
-			return s.startFailed(err)
+			return s.startFailed(err, code)
 		}
 		next.AgreedLabelName = strings.TrimSpace(localName)
 		s.mu.Lock()
@@ -1105,7 +1160,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	if joiningSample {
 		if err := s.joinServerFromSample(ctx, eng, scope, next); err != nil {
 			rollbackStart()
-			return s.startFailed(err)
+			return s.startFailed(err, code)
 		}
 		return nil
 	}
@@ -1132,7 +1187,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
 		rollbackStart()
-		return s.startFailed(err)
+		return s.startFailed(err, code)
 	}
 	if snap := eng.Status(); snap.Phase == syncstate.PhaseSynced && !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt
@@ -1169,15 +1224,19 @@ func (s *Sync) begin(now persistedState, tab connection.State) (persistedState, 
 		return now, nil
 	}
 	now.Begun = begunHousehold{ServerID: tab.Server.ID, AccountID: tab.Account.ID, WorkspaceID: s.o.NewID()}
+	now.Code, now.Reseal = "", false
 	return now, s.savePersisted(now)
 }
 
 // startFailed says why sync could not be started. Without an answer nobody knows how far the server got.
-func (s *Sync) startFailed(err error) error {
+func (s *Sync) startFailed(err error, code string) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return invalid("", settings.ProblemSilentStart)
 	}
-	err = s.classifySyncError(err)
+	otherCode := code == "" && errors.Is(err, syncengine.ErrWrongPasscode)
+	if err = s.classifySyncError(err); otherCode {
+		return invalid("passcode", settings.ProblemOtherPasscode)
+	}
 	if errors.Is(err, syncengine.ErrWorkspaceDeleted) { // somewhere else, so the next try is about a new one
 		s.mu.Lock()
 		next := s.persisted
@@ -1362,6 +1421,11 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 			}
 			return s.classifySyncError(err)
 		}
+		if useOverride && lockCloses {
+			if err := s.keepServerCode(passcode); err != nil {
+				return err
+			}
+		}
 		s.afterSyncRun(eng)
 		s.ensurePolling()
 		s.ensureListening()
@@ -1378,11 +1442,7 @@ func (s *Sync) SignOut(ctx context.Context) (settings.Exit, error) {
 
 	s.mu.Lock()
 	prev := s.persisted
-	next := prev
-	next.Enabled = false
-	next.WorkspaceID = ""
-	next.AccountID = ""
-	next.LastSyncedAt = time.Time{}
+	next := prev.stopped()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return settings.Exit{}, err
@@ -1472,11 +1532,7 @@ func (s *Sync) StopSync(ctx context.Context) error {
 
 	s.mu.Lock()
 	prev := s.persisted
-	next := prev
-	next.Enabled = false
-	next.WorkspaceID = ""
-	next.AccountID = ""
-	next.LastSyncedAt = time.Time{}
+	next := prev.stopped()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -1543,11 +1599,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 
 	// Switch sync off locally FIRST so a later local save failure can never leave sync
 	// enabled to re-upload the deleted household. Roll back if the server refuses.
-	off := prev
-	off.Enabled = false
-	off.WorkspaceID = ""
-	off.AccountID = ""
-	off.LastSyncedAt = time.Time{}
+	off := prev.stopped()
 	if err := s.savePersisted(off); err != nil {
 		return err
 	}
@@ -1738,6 +1790,18 @@ func (s *Sync) recordWholeUnsent(scope conflictcheckpoint.Scope) error {
 // moves UnsentBook into eng's outbox OUTSIDE opMu, and runs eng.SyncOnce. If a local edit
 // arrived concurrently during receive (ErrLocalWaiting), it retries cleanly.
 func (s *Sync) runSyncOnceLocked(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
+	s.readProtection()
+	err := s.syncRoundLocked(ctx, eng, scope)
+	if errors.Is(err, syncengine.ErrWrongPasscode) && s.heardSealLocked(ctx, eng) {
+		err = s.syncRoundLocked(ctx, eng, scope)
+	}
+	if err == nil {
+		err = s.resealLocked(ctx, eng, scope)
+	}
+	return err
+}
+
+func (s *Sync) syncRoundLocked(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
 	for range maxLocalWaitingRetry {
 		if err := s.flushUnsent(ctx, eng, scope); err != nil {
 			return err
@@ -2261,10 +2325,7 @@ func (s *Sync) hasUsablePasscode() bool {
 	if s.lockLocked() {
 		return false
 	}
-	s.mu.Lock()
-	code := s.passcode
-	s.mu.Unlock()
-	if code != "" {
+	if s.serverCode() != "" {
 		return true
 	}
 	if lc, ok := s.o.Lock.(LockCloser); ok && lc.HasPasscode() {

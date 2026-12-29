@@ -64,12 +64,19 @@ type Sync interface {
 	ResetPassword(ctx context.Context, draft ResetDraft) error
 	// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 	// new household on the server; this is refused with ProblemSample for the sample household. With an
-	// existing householdID and the sample open, it fetches the server's household in place of the sample
+	// existing householdID that the passcode of this device does not open it is refused with ProblemOtherPasscode at
+	// "passcode", and JoinSync takes the right one. With an existing householdID and the sample open, it fetches the server's household in place of the sample
 	// and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
-	// ProblemNoLock without a passcode. Without an answer it is refused with ProblemUnreachable when nothing was
+	// ProblemNoLock without a passcode, and with ProblemSyncPasscode when that has a PassphraseProblem. Without an answer it is refused with ProblemUnreachable when nothing was
 	// sent, and with ProblemSilentStart when the server may have got the household. Starting again is then about
 	// the same household on the server.
 	StartSync(ctx context.Context, householdID string) error
+	// JoinSync is StartSync with a household on the server that has another passcode than this device, for example one
+	// from before sync asked for a long one. ProblemPasscode refuses it at "passcode".
+	JoinSync(ctx context.Context, householdID, passcode string) error
+	// Reprotect seals the server's copy with the passcode of this device, for a copy that is ProtectionShort or
+	// ProtectionWaits. It is refused with ProblemSyncPasscode when that passcode has a PassphraseProblem itself.
+	Reprotect(ctx context.Context) error
 	// Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
 	// "passcode".
 	Unlock(ctx context.Context, passcode string) error
@@ -177,6 +184,10 @@ type SyncStatus struct {
 	Reason string
 	// On means that this household is synced, also while sync waits for something.
 	On bool
+	// Protection says how well the server's copy is protected. ShortPasscode means that the passcode of this
+	// device has a PassphraseProblem, so that a longer one is needed first to start sync or to Reprotect.
+	Protection    SyncProtection
+	ShortPasscode bool
 	// Steps are all that this device has to do before the first sync, in order. One that is settled
 	// already, such as the passcode, is left out. Step is the next of them. When sync is On, there is one only in
 	// SyncSignedOut and SyncOther.
@@ -204,6 +215,18 @@ type SyncStatus struct {
 	Household string
 	Here      Amounts
 }
+
+// SyncProtection says how well the server's copy of a household is protected.
+type SyncProtection string
+
+// What the protection of the server's copy can be.
+const (
+	ProtectionFine SyncProtection = ""
+	// ProtectionShort: its passcode is from before sync asked for one without a PassphraseProblem.
+	ProtectionShort SyncProtection = "short"
+	// ProtectionWaits: it opens with the passcode of before until the server has it with the one of this device.
+	ProtectionWaits SyncProtection = "waits"
+)
 
 // HouseholdsState tells whether the list of households on the server has arrived.
 type HouseholdsState string
@@ -358,7 +381,8 @@ type Lock interface {
 	LockStatus(ctx context.Context) (LockStatus, error)
 	// SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
 	// refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
-	// one character repeated and rows such as 1234. Minutes, sign-ins and sync stay.
+	// one character repeated and rows such as 1234, and LockStatus.Syncing says when more is asked. Minutes,
+	// sign-ins and sync stay, and the server's copy is sealed anew.
 	SetPasscode(ctx context.Context, draft PasscodeDraft) error
 	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
 	// LocksLater than now, the passcode is needed as for RemoveLock.
@@ -403,7 +427,8 @@ type LockStatus struct {
 	Minutes                    int
 	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 	DeviceUnlock, CanDeviceUnlock bool
-	// Syncing means that sync is on and would stop with the lock.
+	// Syncing means that sync is on for a household of this device. It would stop with the lock, and SetPasscode
+	// refuses a PassphraseProblem at "new", because what is on the server opens with the passcode too.
 	Syncing bool
 	// SignIns are the accounts that have one saved, by name.
 	SignIns []SavedSignIn
@@ -419,6 +444,8 @@ type PasscodeDraft struct {
 	// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
 	// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
 	Forgot bool
+	// ForSync asks for a passcode that sync can start with, as if LockStatus.Syncing were true.
+	ForSync bool
 }
 
 // SavedSignIn is how to sign in at a bank. HasPassword stands in for the password.
@@ -435,6 +462,8 @@ type SignInOfDraft struct{ AccountID, User, Password, Address, Note string }
 const (
 	ProblemPassphrase       = "settings.problem.passphrase"
 	ProblemPassphraseEasy   = "settings.problem.passphraseEasy"
+	ProblemSyncPasscode     = "settings.problem.syncPasscode"
+	ProblemOtherPasscode    = "settings.problem.otherPasscode"
 	ProblemNeedsPassphrase  = "settings.problem.needsPassphrase"
 	ProblemWrongPassphrase  = "settings.problem.wrongPassphrase"
 	ProblemUnknown          = "settings.problem.unknown"

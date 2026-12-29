@@ -406,8 +406,8 @@ func TestSampleJoinsWrongPasscodeLeavesSampleIntact(t *testing.T) {
 	there := waitServerHouseholds(t, ctx, devB)
 	spy.clear()
 
-	if err := devB.syncer.StartSync(ctx, there[0].ID); sampleProblemCode(err) != settings.ProblemPasscode {
-		t.Fatalf("StartSync with wrong passcode = %v, want ProblemPasscode", err)
+	if err := devB.syncer.StartSync(ctx, there[0].ID); sampleProblemCode(err) != settings.ProblemOtherPasscode {
+		t.Fatalf("StartSync with wrong passcode = %v, want ProblemOtherPasscode", err)
 	}
 	if devB.syncer.Syncing() {
 		t.Fatal("devB Syncing() true after wrong passcode")

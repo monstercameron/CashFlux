@@ -162,14 +162,7 @@ func run() error {
 		}
 		passcode = newLock(
 			state, place, keeper, []kernel.Observer{commits, lateSyncObserver{&syncer}},
-			tellLocked, unsaved.Set,
-			func() bool { return syncer != nil && syncer.Syncing() },
-			func(ctx context.Context) error {
-				if syncer == nil {
-					return nil
-				}
-				return syncer.StopSync(ctx)
-			},
+			tellLocked, unsaved.Set, &syncer,
 		)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
@@ -337,7 +330,7 @@ func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
 
 // newLock is the passcode of this browser. tell hears when it is asked for, and tellUnsaved when
 // locking kept unsaved changes in this window.
-func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observers []kernel.Observer, tell, tellUnsaved func(bool), syncing func() bool, stopSync func(context.Context) error) *lock.Lock {
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observers []kernel.Observer, tell, tellUnsaved func(bool), syncer **websync.Sync) *lock.Lock {
 	box := &webbox.Box{}
 	return lock.New(lock.Options{
 		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
@@ -349,7 +342,20 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observ
 			}
 			return "", false
 		},
-		Copy: browserlock.Copy, Syncing: syncing, StopSync: stopSync, Observers: observers,
+		Copy: browserlock.Copy, Observers: observers,
+		Syncing: func() bool { return *syncer != nil && (*syncer).SyncingAny() },
+		StopSync: func(ctx context.Context) error {
+			if *syncer == nil {
+				return nil
+			}
+			return (*syncer).LockGoes(ctx)
+		},
+		PasscodeChanges: func(ctx context.Context, old string) error {
+			if *syncer == nil {
+				return nil
+			}
+			return (*syncer).PasscodeChanges(ctx, old)
+		},
 		Tell: tell, TellUnsaved: tellUnsaved,
 		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, DeviceUnlock: browserlock.DeviceUnlock{},
 		Now: time.Now, Salt: browserlock.Salt,

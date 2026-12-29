@@ -366,6 +366,18 @@ func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapsho
 	return resp, err
 }
 
+func (t rpcTransport) ResealWorkspace(ctx context.Context, req backendrpc.ResealWorkspaceRequest) (backendrpc.ResealWorkspaceResponse, error) {
+	who, err := t.who(ctx)
+	if err != nil {
+		return backendrpc.ResealWorkspaceResponse{}, err
+	}
+	var resp backendrpc.ResealWorkspaceResponse
+	ctx, enough, calls := t.calls(ctx)
+	defer enough()
+	err = calls.Invoke(ctx, who, backendrpc.MethodBlobSyncReseal, req, &resp)
+	return resp, err
+}
+
 func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
 	who, err := t.who(ctx)
 	if err != nil {
@@ -384,7 +396,7 @@ func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapsho
 
 // passcodeCipher implements syncengine.Cipher. When the device lock itself holds the unlocked
 // passcode (LockCloser), sync uses Lock.Close and Lock.Open directly without asking again (A3).
-// When the server copy uses a different passcode, s.passcode overrides it.
+// When the server copy uses a different passcode, serverCode overrides it.
 type passcodeCipher struct{ s *Sync }
 
 func (c passcodeCipher) Ready() error {
@@ -394,9 +406,7 @@ func (c passcodeCipher) Ready() error {
 	if c.s.lockLocked() {
 		return syncengine.ErrDatasetLocked
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		if c.s.o.Cipher == nil {
 			return syncengine.ErrDataProtectionRequired
@@ -413,9 +423,7 @@ func (c passcodeCipher) Encrypt(_ context.Context, plain []byte) ([]byte, error)
 	if err := c.Ready(); err != nil {
 		return nil, err
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		return c.s.o.Cipher.Close(plain, code)
 	}
@@ -432,9 +440,7 @@ func (c passcodeCipher) Decrypt(_ context.Context, ciphertext []byte) ([]byte, e
 	if c.s.lockLocked() {
 		return nil, syncengine.ErrDatasetLocked
 	}
-	c.s.mu.Lock()
-	code := c.s.passcode
-	c.s.mu.Unlock()
+	code := c.s.serverCode()
 	if code != "" {
 		if c.s.o.Cipher == nil {
 			return nil, syncengine.ErrDataProtectionRequired

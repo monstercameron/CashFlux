@@ -28,6 +28,7 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 		"MethodBlobSyncAppendChanges": true,
 		"MethodBlobSyncPutSnapshot":   true,
 		"MethodBlobSyncDelete":        true,
+		"MethodBlobSyncReseal":        true,
 		"MethodSyncPutWorkspace":      true,
 		"MethodSyncDeleteWorkspace":   true,
 	}
@@ -35,6 +36,7 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 		"AppendChanges":          true,
 		"PutSnapshot":            true,
 		"DeleteWorkspace":        true,
+		"ResealWorkspace":        true,
 		"pushWorkspaceRPC":       true,
 		"pushDatasetToWorkspace": true,
 	}
@@ -47,6 +49,7 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 		// The GoWebFrameWire caller carries what the engine and websync hand it (does not initiate writes itself).
 		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncAppendChanges":                 true,
 		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncDelete":                        true,
+		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncReseal":                        true,
 		"internal/serverlink/wire.go InvokeWithBinaryRequest -> MethodBlobSyncPutSnapshot": true,
 		"internal/serverlink/wire.go InvokeWithBinaryRequest -> PutSnapshot":               true,
 
@@ -55,6 +58,8 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 		"internal/websync/engine.go AppendChanges -> MethodBlobSyncAppendChanges": true,
 		"internal/websync/engine.go PutSnapshot -> MethodBlobSyncPutSnapshot":     true,
 		"internal/websync/sync.go DeleteServerCopy -> MethodBlobSyncDelete":       true,
+		"internal/websync/engine.go ResealWorkspace -> MethodBlobSyncReseal":      true,
+		"internal/syncengine/reseal.go Reseal -> ResealWorkspace":                 true,
 		"internal/syncengine/engine.go pushOutboxLocked -> AppendChanges":         true,
 		"internal/syncengine/engine.go maybeUploadSnapshotLocked -> PutSnapshot":  true,
 	}

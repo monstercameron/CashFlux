@@ -198,7 +198,16 @@ func (p *page) passcodeForm(ctx context.Context, now settings.LockStatus, close 
 }
 
 func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close func(), stays bool) h.Node {
-	text := []kit.Text{kit.Msg("web.settings.lock.text")}
+	text, help := []kit.Text{kit.Msg("web.settings.lock.text")}, "web.settings.lock.new.help"
+	if stays || now.Syncing {
+		help += ".sync"
+	}
+	switch {
+	case stays:
+		text = append(text, kit.Msg("web.settings.lock.for.sync"))
+	case now.Syncing:
+		text = append(text, kit.Msg("web.settings.lock.for.syncing"))
+	}
 	if now.Paused && now.NeedsOld {
 		text = append(text, kit.Msg(pausedOldKey(now)))
 	}
@@ -206,12 +215,12 @@ func (p *page) passcodeEntry(ctx context.Context, now settings.LockStatus, close
 		text: text,
 		save: kit.Msg("web.settings.lock.save"), done: kit.Msg("web.settings.lock.saved"), close: close, stays: stays,
 		do: func(ctx context.Context, d passcodeDraft) error {
-			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New})
+			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New, ForSync: stays})
 		},
 		fields: func(model *validate.TypedForm[passcodeDraft]) []widgets.FormField[passcodeDraft] {
 			again := widgets.Field{Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "new-password", Validate: sameAs("new")}
 			out := []widgets.FormField[passcodeDraft]{
-				secretInput(model, "new", "web.settings.lock.new", "web.settings.lock.new.help", "new-password", func(d passcodeDraft) string { return d.New }, func(d *passcodeDraft, v string) { d.New = v }),
+				secretInput(model, "new", "web.settings.lock.new", help, "new-password", func(d passcodeDraft) string { return d.New }, func(d *passcodeDraft, v string) { d.New = v }),
 				design.TextInput(model, again, func(d passcodeDraft) string { return d.Again }, func(d *passcodeDraft, v string) { d.Again = v }),
 			}
 			if now.NeedsOld {

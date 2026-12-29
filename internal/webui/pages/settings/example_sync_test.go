@@ -108,6 +108,12 @@ func (e *whole) StartSync(context.Context, string) error {
 	})
 }
 
+func (e *whole) JoinSync(ctx context.Context, id, _ string) error { return e.StartSync(ctx, id) }
+
+func (e *whole) Reprotect(context.Context) error {
+	return e.change(func() error { e.sync.Protection = settings.ProtectionFine; return nil })
+}
+
 func (e *whole) Unlock(ctx context.Context, passcode string) error {
 	if passcode == "" {
 		return refused("passcode", settings.ProblemPasscode)
@@ -184,6 +190,8 @@ func (e *whole) SetPasscode(_ context.Context, draft settings.PasscodeDraft) err
 			return refused("old", settings.ProblemPasscode)
 		case len(draft.New) < 4:
 			return refused("new", settings.ProblemWeak)
+		case (draft.ForSync || e.sync.On) && settings.PassphraseProblem(draft.New) != "":
+			return refused("new", settings.PassphraseProblem(draft.New))
 		}
 		if e.lock.Paused && draft.Forgot && e.lock.ClosedSignIns {
 			e.signIns = nil

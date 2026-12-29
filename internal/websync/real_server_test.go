@@ -45,12 +45,13 @@ import (
 
 const (
 	realPassword = "a-very-long-real-sync-password-948271"
-	realPasscode = "blue kite 7"
+	realPasscode = "blue kite 71"
 )
 
 type realSyncServer struct {
 	t        *testing.T
 	store    *server.Store
+	dbPath   string
 	secure   *httptest.Server
 	calls    *realGRPCaller
 	failBlob atomic.Bool
@@ -63,13 +64,14 @@ func forBothWays(t *testing.T, fn func(t *testing.T, useWire bool)) {
 
 func newRealSyncServer(t *testing.T, _ bool) *realSyncServer {
 	t.Helper()
-	st, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
+	dbPath := filepath.Join(t.TempDir(), "server.db")
+	st, err := server.OpenStore(dbPath)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	srv := &realSyncServer{t: t, store: st}
+	srv := &realSyncServer{t: t, store: st, dbPath: dbPath}
 	secure := httptest.NewUnstartedServer(nil)
 	cfg := server.Config{
 		AuthMode:         "token",
@@ -386,6 +388,20 @@ type realDeviceRig struct {
 	tab      connection.Tab
 	syncer   *websync.Sync
 	onSynced atomic.Int32
+	earlier  atomic.Bool // as a version of the app that took any passcode for sync
+}
+
+// agedLock is a lock whose passcode is never too short while earlier is set.
+type agedLock struct {
+	*lock.Lock
+	earlier *atomic.Bool
+}
+
+func (l agedLock) PassphraseProblem() string {
+	if l.earlier.Load() {
+		return ""
+	}
+	return l.Lock.PassphraseProblem()
 }
 
 func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopies bool) *realDeviceRig {
@@ -462,8 +478,9 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 				}
 			}
 		},
-		Syncing:  func() bool { return syncer != nil && syncer.Syncing() },
-		StopSync: func(c context.Context) error { return syncer.StopSync(c) },
+		Syncing:         func() bool { return syncer != nil && !rig.earlier.Load() && syncer.SyncingAny() },
+		StopSync:        func(c context.Context) error { return syncer.LockGoes(c) },
+		PasscodeChanges: func(c context.Context, old string) error { return syncer.PasscodeChanges(c, old) },
 		Observers: []kernel.Observer{obsFunc(func(c context.Context, r kernel.Receipt) {
 			if syncer != nil {
 				syncer.Committed(c, r)
@@ -484,7 +501,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		App:         app,
 		Tab:         tab,
 		Drawer:      place,
-		Lock:        lck,
+		Lock:        agedLock{lck, &rig.earlier},
 		Cipher:      realBoxCipher{},
 		Copies:      copySink,
 		Household:   device.Later{Of: &dev},
