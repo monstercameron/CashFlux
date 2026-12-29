@@ -102,6 +102,9 @@ func (b *books) row(account domain.Account, concerns []Concern) Row {
 		AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
 		Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
 	}
+	if !row.Type.Valid() {
+		row.Type = domain.TypeOther
+	}
 	if amount, ok := b.stated(account); ok {
 		row.Amount = &amount
 		row.InFavor = account.IsLiability() && amount.IsPositive()

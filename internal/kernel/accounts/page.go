@@ -163,9 +163,10 @@ type Group struct {
 type Row struct {
 	AccountID string
 	Name      string
-	Type      domain.AccountType
-	Kind      accountkind.Kind
-	Bank      string
+	// Type is other for one that this version does not know. The form still has the type itself.
+	Type domain.AccountType
+	Kind accountkind.Kind
+	Bank string
 	// Owner is the member it belongs to, or empty when it is shared.
 	Owner string
 	// Amount is nil when the balance cannot be worked out. InBase is it in the household's
