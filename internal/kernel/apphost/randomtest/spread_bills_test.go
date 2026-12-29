@@ -303,7 +303,7 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 	for m := 1; m <= 12; m++ {
 		priceByMonth[m] = baseAmt
 	}
-	var rawSpent, asideOffset [13]int64
+	var rawSpent, asideOffset, txAside [13]int64
 
 	// Random extra spending in Home.
 	for m := 1; m <= 10; m++ {
@@ -354,7 +354,8 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 		}
 		checkUndoRedo(t, f, bAPI, paid.Receipt)
 		rawSpent[paidMonth] += paidAmt
-		asideOffset[paidMonth] += baseAmt // what is paid less is free again
+		asideOffset[paidMonth] += baseAmt           // what is paid less is free again in Budgets
+		txAside[paidMonth] += min(baseAmt, paidAmt) // Transactions caps set-aside note at paid amount (F5)
 		if scenario == 5 {
 			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
 				ID: "dup", AccountID: "chk", CategoryID: "home",
@@ -419,9 +420,9 @@ func runSpreadSeed(t *testing.T, seed int, seen map[string]int) {
 		if txP.Answer.Aside != nil {
 			gotAside = txP.Answer.Aside.Amount
 		}
-		if txP.Answer.Spent.Amount.Amount != rawSpent[m] || money.New(gotAside, "USD") != usd(asideOffset[m]) {
+		if txP.Answer.Spent.Amount.Amount != rawSpent[m] || money.New(gotAside, "USD") != usd(txAside[m]) {
 			t.Fatalf("seed %d txns month %d: spent %v aside %d; want %d %d",
-				seed, m, txP.Answer.Spent.Amount, gotAside, rawSpent[m], asideOffset[m])
+				seed, m, txP.Answer.Spent.Amount, gotAside, rawSpent[m], txAside[m])
 		}
 	}
 }
