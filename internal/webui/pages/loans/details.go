@@ -113,7 +113,7 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 		if l.Checked.IsZero() {
 			return i18n.T(ctx, "web.loans.fact.never")
 		}
-		return design.DayAlone(ctx, l.Checked, today)
+		return design.DayStarts(ctx, l.Checked, today)
 	})
 	add(f.Rate != nil, "rate", func() string { return design.RateText(*f.Rate) })
 	add(f.Next != nil, "nextRate", func() string {

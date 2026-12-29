@@ -184,8 +184,12 @@ func (v *view) twoWeeks(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node 
 	}
 	text := func(t *rx.Track) string {
 		weeks := now(t)
+		saved := design.Whole(weeks.Saves)
+		if weeks.Saves.IsPositive() && saved == design.Whole(money.Zero(weeks.Saves.Currency)) {
+			saved = design.AmountText(weeks.Saves)
+		}
 		parts := []design.Part{
-			design.Word("half", design.AmountText(weeks.Half)), design.Word("saved", design.Whole(weeks.Saves)), design.Word("more", design.AmountText(weeks.MoreAYear)),
+			design.Word("half", design.AmountText(weeks.Half)), design.Word("saved", saved), design.Word("more", design.AmountText(weeks.MoreAYear)),
 		}
 		if weeks.Sooner == (loans.Span{}) {
 			return design.Say("web.loans.more.weeks.cheaper", parts...).String(ctx)

@@ -556,3 +556,34 @@ func TestTheNextPaymentHasItsTaxes(t *testing.T) {
 	says(t, open(t, next(1_300_00, 500_00, 200_00), "&account=car"), "Your next payment is $1,500, due", "$800 of it comes off the loan.")
 	says(t, open(t, next(100_00, 500_00, 200_00), "&account=car"), "Your next payment is $300, due", "None of it comes off the loan.")
 }
+
+func TestTwoWeeksDoesNotClaimSavesZero(t *testing.T) {
+	area := changing(func(p *loans.Page) error {
+		if p.Loan != nil {
+			p.Loan.TwoWeeks = &loans.TwoWeeks{
+				Half:      money.New(25_00, "USD"),
+				Extra:     money.New(4_17, "USD"),
+				MoreAYear: money.New(50_00, "USD"),
+				Sooner:    loans.Span{Months: 1},
+				Saves:     money.New(21, "USD"), // rounds to $0 with design.Whole
+			}
+		}
+		return nil
+	})
+	s := open(t, area, "&account=car")
+	says(t, s, "Paying half, $25, every two weeks ends it 1 month sooner and saves $0.21.")
+	if strings.Contains(s.Text(), "saves $0. ") {
+		t.Errorf("two-weeks suggestion must not say 'saves $0': %s", s.Text())
+	}
+}
+
+func TestLoanDetailsCapitalizesToday(t *testing.T) {
+	area := changing(func(p *loans.Page) error {
+		if p.Loan != nil {
+			p.Loan.Checked = p.Today
+		}
+		return nil
+	})
+	s := open(t, area, "&account=car&details=car")
+	says(t, s, "Last confirmedToday")
+}
