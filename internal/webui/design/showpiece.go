@@ -124,7 +124,8 @@ var (
 	// Prebuilt sheets for Showpiece's "Show the numbers" table so opening the disclosure avoids
 	// widgets.Table's per-cell css.MergeSheets and finalizeSheet work.
 	numTableWrap = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("overflow: auto; max-block-size: 24rem; min-width: 0"))
+		return css.Style(css.Decls("overflow: auto; max-block-size: 24rem; min-width: 0"),
+			css.FocusVisible(css.Decls("outline: 2px solid var(--fw-focus); outline-offset: 2px; border-radius: var(--fw-radius-sm)")))
 	}}
 	numTableStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("width: 100%; border-collapse: collapse; font-size: var(--fw-text-sm); line-height: var(--fw-leading-normal); color: var(--fw-fg)"))
@@ -466,5 +467,6 @@ func (s *stage) table(ctx context.Context, titles [3]kit.Text) h.Node {
 				}),
 			)
 		}))
-	return h.Div(numTableWrap.Sheet(), h.Table(numTableStyle.Sheet(), h.BindAttr("aria-label", s.label), head, body))
+	return h.Div(numTableWrap.Sheet(), h.Attr("role", "region"), h.Attr("tabindex", "0"), h.BindAttr("aria-label", s.label),
+		h.Table(numTableStyle.Sheet(), h.BindAttr("aria-label", s.label), head, body))
 }
