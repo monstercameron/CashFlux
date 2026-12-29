@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 8, look and language
+
+Ten faults repaired. Every sentence about a debt's balance on Accounts now comes from one file, `internal/webui/pages/accounts/debt.go`. A new test fills in every field for every kind of account, saves, and reads it back: 33 forms, and none drops a field. Home, Transactions, Debt, Net worth and Activity still word a debt in credit differently; the taste agent has the list.
+
 ## 2026-12-29: Accounts, the seventh look at use
 Four people lived with the app for some months, each with a paper book beside it: somebody alone who is overdrawn now and then, somebody retired, a couple in Spain on the phone, and somebody with three debts and five years of old data. Everything agreed on Accounts, Home, Debt, Net worth and Bills. Every way out of the page leads back to the same place in it, also with the browser's own button, and an account can be added, updated, matched and deleted with the keyboard alone and with everything twice as large. The one fault was the kind "Other", which can be a thing or a debt: two places took it for a thing.
 
