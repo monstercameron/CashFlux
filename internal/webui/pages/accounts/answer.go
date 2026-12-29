@@ -4,7 +4,6 @@ package accounts
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +36,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
 		out.Attention = append(out.Attention, *need) // first, because the figures of the page depend on it
 	}
-	for _, concern := range concernsFor(s.Concerns, s.CanEdit) {
+	for _, concern := range s.Concerns {
 		out.Attention = append(out.Attention, attention(ctx, concern, s.can(), panelHref))
 	}
 	return out
@@ -134,22 +133,11 @@ func (p *page) inPlace(at panel, action widgets.Action) widgets.Action {
 
 // rights are what the person can do about a concern, and the day to compare its own with.
 type rights struct {
-	today          time.Time
-	edit, transfer bool
+	today    time.Time
+	transfer bool
 }
 
-func (s sheet) can() rights { return rights{s.Today, s.CanEdit, s.CanTransfer} }
-
-// concernsFor leaves out what is only work for others: who may not edit can neither finish matching a statement, nor
-// move spare money, nor add an exchange rate, and the answer speaks of a missing rate.
-func concernsFor(all []accounts.Concern, canEdit bool) []accounts.Concern {
-	if canEdit {
-		return all
-	}
-	return slices.DeleteFunc(slices.Clone(all), func(c accounts.Concern) bool {
-		return c.Kind == accounts.NoRate || c.Kind == accounts.Unfinished || c.Kind == accounts.Spare
-	})
-}
+func (s sheet) can() rights { return rights{s.Today, s.CanTransfer} }
 
 // attention words a concern. Whoever cannot move the money can look at the transactions.
 func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {

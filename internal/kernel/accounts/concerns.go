@@ -56,6 +56,15 @@ func (k ConcernKind) NeedsMoney() bool {
 	return k == Overdrawn || k == OverLimit || k == WillRunShort
 }
 
+// isWork reports that a concern asks for nothing but work: to finish matching a statement, to move spare money, to add
+// an exchange rate. Whoever may not edit is not told, and Opening says which currencies have no rate.
+func (k ConcernKind) isWork() bool { return k == NoRate || k == Unfinished || k == Spare }
+
+// toldTo leaves out what is only work for others.
+func toldTo(concerns []Concern, canEdit bool) []Concern {
+	return slices.DeleteFunc(concerns, func(c Concern) bool { return !canEdit && c.Kind.isWork() })
+}
+
 // Concern is something about accounts that needs attention.
 type Concern struct {
 	Kind      ConcernKind

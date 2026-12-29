@@ -35,11 +35,7 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
 		own: d.CanChooseDefault(), checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
-	shown := 0
-	for _, c := range concernsFor(d.Concerns, out.edit) {
-		if shown++; shown > 3 {
-			break
-		}
+	for _, c := range d.Concerns {
 		switch {
 		case c.Kind.NeedsMoney() && !out.transfer:
 			out.alertTransactions = true
@@ -75,11 +71,11 @@ func (p *page) account(ctx context.Context) h.Node {
 // accountAlerts surfaces urgent account concerns (over-limit, overdrawn, running short, etc.) at
 // the top of the drawer, before the balance trend chart.
 func (p *page) accountAlerts(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(concernsFor(now(t).Concerns, can.edit)) > 0 }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Concerns) > 0 }, func(ctx context.Context) h.Node {
 		return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
 			out := &design.Opening{}
-			r := rights{today: p.today(), edit: can.edit, transfer: can.transfer}
-			for _, concern := range concernsFor(now(t).Concerns, can.edit) {
+			r := rights{p.today(), can.transfer}
+			for _, concern := range now(t).Concerns {
 				item := attention(ctx, concern, r, p.inPlace)
 				item.ID = "drawer-" + item.ID
 				if item.Action.ID != "" {

@@ -381,6 +381,39 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 	}
 }
 
+// Whoever may not edit is told what everybody has to know. What is only work for others does not take its place, not even
+// before the list is cut to three.
+func TestViewersAreToldNoWork(t *testing.T) {
+	f, api := wealthy(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("red", "Red", domain.TypeCash), -30_00))
+	over := in("USD", debt("over", "Over", domain.TypeCreditCard, domain.LiabilityPositiveOwed), 620_00)
+	over.CreditLimit = usd(500_00)
+	kerneltest.Seed(t, f, kernel.Accounts, over)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(150_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(150_00)}}})
+	if _, err := api.KeepStatement(t.Context(), "savings", statement(1_00, 4)); err != nil {
+		t.Fatal(err)
+	}
+	kinds := func(all []accounts.Concern) (out []accounts.ConcernKind) {
+		for _, c := range all {
+			out = append(out, c.Kind)
+		}
+		return out
+	}
+	is := func(what string, got []accounts.Concern, want ...accounts.ConcernKind) {
+		t.Helper()
+		if !slices.Equal(kinds(got), want) {
+			t.Errorf("%s: %v, want %v", what, kinds(got), want)
+		}
+	}
+	is("an editor", page(t, api, accounts.View{}).Concerns, accounts.Overdrawn, accounts.OverLimit, accounts.NoRate)
+	is("savings, for an editor", details(t, api, "savings", 1).Concerns, accounts.Overbooked, accounts.Unfinished)
+	f.Identity.Become(domain.RoleViewer)
+	is("a viewer", page(t, api, accounts.View{}).Concerns, accounts.Overdrawn, accounts.OverLimit, accounts.Overbooked)
+	is("savings, for a viewer", details(t, api, "savings", 1).Concerns, accounts.Overbooked)
+	is("an account without a rate, for a viewer", details(t, api, "isk", 1).Concerns)
+}
+
 // Of two accounts that hold less than goals have set aside there, the one that lacks the most is first, and not the one
 // with the most set aside.
 func TestTheAccountThatLacksTheMostForGoalsIsFirst(t *testing.T) {

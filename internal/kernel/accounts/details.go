@@ -126,6 +126,7 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		if out.Form, err = detailsForm(r, b, account, s.k.Allows(kernel.EditRecords)); err != nil {
 			return Details{}, err
 		}
+		out.Concerns = toldTo(out.Concerns, out.Form.CanEdit)
 		free := out.Form.CanEdit && !account.Archived
 		out.CanMatch = free && account.Type.IsReconcilable() && !account.Type.IsValuation()
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
