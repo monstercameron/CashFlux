@@ -72,6 +72,10 @@
 2 accounts[].reconciliations[].statementBalance.Currency string
 2 accounts[].reconciliations[].statementDate time.Time
 2 accounts[].revalueDays int
+3 accounts[].saidBalances[].day time.Time
+3 accounts[].saidBalances[].entered int64
+3 accounts[].saidBalances[].minor int64
+3 accounts[].saidBalances[].text string
 2 accounts[].scope string
 2 accounts[].stabilityScore int
 2 accounts[].statementDay int
@@ -116,6 +120,7 @@
 3 auditEntries[].Changes[].n string
 3 auditEntries[].Changes[].r json
 3 auditEntries[].Changes[].t string
+3 auditEntries[].Changes[].w bool
 3 auditEntries[].Command string
 2 auditEntries[].Details[].After string
 2 auditEntries[].Details[].Before string
@@ -150,6 +155,8 @@
 2 balanceSnapshots[].id string
 3 budgets[].assumed.Amount int64
 3 budgets[].assumed.Currency string
+3 budgets[].carriedUntil{}.capPeriods int
+3 budgets[].carriedUntil{}.since time.Time
 2 budgets[].categoryId string
 2 budgets[].categoryIds[] string
 2 budgets[].coveredAt time.Time
@@ -288,6 +295,7 @@
 3 conversations[].startedBy string
 2 conversations[].title string
 2 conversations[].tokenBudget int
+3 conversations[].told string
 2 conversations[].updatedAt time.Time
 2 customFieldDefs[].entityType string
 2 customFieldDefs[].id string
