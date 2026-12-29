@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func answerText(t *testing.T, s sheet) string {
+	t.Helper()
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithBundle(context.Background(), bundle)
+	var out []string
+	for _, sent := range answer(ctx, s) {
+		var args []i18n.Arg
+		for _, p := range sent.Parts {
+			args = append(args, i18n.Str(p.Name, p.Text))
+		}
+		if sent.Plural {
+			out = append(out, i18n.Plural(ctx, sent.Key, float64(sent.Count), args...))
+		} else {
+			out = append(out, i18n.T(ctx, sent.Key, args...))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestAnswerAlsoWording(t *testing.T) {
+	usd := func(minor int64) kernel.Total { return kernel.Total{Amount: money.New(minor, "USD")} }
+	today := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
+
+	t.Run("search with future entry says of them", func(t *testing.T) {
+		s := sheet{Page: transactions.Page{Today: today, Answer: transactions.Answer{
+			Case: transactions.FoundSpent, Count: 2, Spent: usd(10_00), Also: transactions.AlsoLater, AlsoCount: 1,
+		}}}
+		got := answerText(t, s)
+		if !strings.Contains(got, "1 of them is dated later and not counted yet.") {
+			t.Errorf("got %q, want '1 of them is dated later and not counted yet.'", got)
+		}
+	})
+
+	t.Run("search with left-out entry says of them", func(t *testing.T) {
+		s := sheet{Page: transactions.Page{Today: today, Answer: transactions.Answer{
+			Case: transactions.FoundSpent, Count: 14, Spent: usd(30_00), Also: transactions.AlsoLeftOut, AlsoCount: 2,
+		}}}
+		got := answerText(t, s)
+		if !strings.Contains(got, "2 of them are listed but left out of your reports.") {
+			t.Errorf("got %q, want '2 of them are listed but left out of your reports.'", got)
+		}
+	})
+
+	t.Run("one budget subtracts AlsoCount and keeps more", func(t *testing.T) {
+		s := sheet{Page: transactions.Page{
+			Today: today,
+			About: &transactions.About{Kind: transactions.AboutBudget, Name: "Fun"},
+			Answer: transactions.Answer{
+				Case: transactions.OneBudget, Count: 5, Spent: usd(40_00), Also: transactions.AlsoLater, AlsoCount: 1,
+			},
+		}}
+		got := answerText(t, s)
+		if !strings.Contains(got, "4 transactions count toward Fun") || !strings.Contains(got, "1 more is dated later") {
+			t.Errorf("got %q, want 4 counted + 1 more later", got)
+		}
+	})
+
+	t.Run("month without count keeps more", func(t *testing.T) {
+		s := sheet{Page: transactions.Page{Today: today, Answer: transactions.Answer{
+			Case: transactions.OnlySpent, Span: transactions.SoFar, From: time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC),
+			Count: 3, Spent: usd(50_00), Also: transactions.AlsoLater, AlsoCount: 1,
+		}}}
+		got := answerText(t, s)
+		if !strings.Contains(got, "1 more is dated later and not counted yet.") {
+			t.Errorf("got %q, want '1 more is dated later and not counted yet.'", got)
+		}
+	})
+}

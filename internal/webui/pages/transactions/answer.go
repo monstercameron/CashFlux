@@ -56,26 +56,31 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	}
 	found := design.SayCount("web.transactions.found", a.Count, count)
 	var said []design.Sentence
+	alsoSuffix := ""
 	switch a.Case {
 	case transactions.NothingListed, transactions.Uncounted:
 		if a.Case == transactions.NothingListed {
 			return nil
 		}
-		said = append(said, found)
+		said, alsoSuffix = append(said, found), ".of"
 	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.CameBack, transactions.OnlyMoved:
 		key, days := span(ctx, a, s.Today)
 		said = append(said, design.Say("web.transactions.answer."+string(a.Case)+key, append(days, spent, in, back, moved)...))
 	case transactions.OneAccount:
 		said = append(said, holding(a, name, in, out))
 	case transactions.OneBudget, transactions.OneEvent:
-		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), a.Count, count, name, spent))
-	case transactions.Found:
-		said = append(said, found)
-	case "":
-		said = append(said, found)
+		shown := a.Count
+		if (a.Also == transactions.AlsoLeftOut || a.Also == transactions.AlsoLater) && a.Count > a.AlsoCount {
+			shown -= a.AlsoCount
+		} else if a.Also == transactions.AlsoLeftOut || a.Also == transactions.AlsoLater {
+			alsoSuffix = ".of"
+		}
+		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), shown, design.Figure("count", design.CountText(shown), design.Plain), name, spent))
+	case transactions.Found, "":
+		said, alsoSuffix = append(said, found), ".of"
 	default:
 		// Only what was spent on them has a plural, "on it" and "on them".
-		said = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back))
+		said, alsoSuffix = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back)), ".of"
 	}
 	switch a.Also {
 	case transactions.AlsoNoRate:
@@ -86,7 +91,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	case transactions.AlsoParts:
 		said = append(said, design.Say("web.transactions.also.parts"))
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		said = append(said, design.SayCount("web.transactions.also."+string(a.Also), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also."+string(a.Also)+alsoSuffix, a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
 	}
 	return said
 }

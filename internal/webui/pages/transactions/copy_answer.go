@@ -69,8 +69,16 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} more is listed but left out of your reports.",
 		Other: "{count} more are listed but left out of your reports.",
 	},
+	"web.transactions.also.left.of": {
+		One:   "{count} of them is listed but left out of your reports.",
+		Other: "{count} of them are listed but left out of your reports.",
+	},
 	"web.transactions.also.later": {
 		One:   "{count} more is dated later and not counted yet.",
 		Other: "{count} more are dated later and not counted yet.",
+	},
+	"web.transactions.also.later.of": {
+		One:   "{count} of them is dated later and not counted yet.",
+		Other: "{count} of them are dated later and not counted yet.",
 	},
 }}
