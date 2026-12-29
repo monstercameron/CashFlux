@@ -31,6 +31,9 @@ const (
 	// WillRunShort: a cash account is expected to be Amount below zero at the end of Day. Cause is
 	// the largest payment of that day, if it has a name.
 	WillRunShort ConcernKind = "willRunShort"
+	// OtherCurrency: Count entries on the account are in the currencies of Missing, which are not its own, and its
+	// balance leaves them out. SeparateCurrencies settles it.
+	OtherCurrency ConcernKind = "otherCurrency"
 	// NoRate: Count accounts are not counted, because the currencies in Missing have no exchange
 	// rate. It is about no single account.
 	NoRate ConcernKind = "noRate"
@@ -44,7 +47,7 @@ const (
 	Spare ConcernKind = "spare"
 )
 
-var concernOrder = []ConcernKind{Overdrawn, OverLimit, WillRunShort, NoRate, Overbooked, Unfinished, Spare}
+var concernOrder = []ConcernKind{Overdrawn, OverLimit, WillRunShort, OtherCurrency, NoRate, Overbooked, Unfinished, Spare}
 
 // NeedsMoney reports that money moved to the account settles the concern. It puts the balance in question, so the row
 // of the account mentions it.
@@ -53,8 +56,11 @@ func (k ConcernKind) NeedsMoney() bool {
 }
 
 // isWork reports that a concern asks for nothing but work: to finish matching a statement, to move spare money, to add
-// an exchange rate. Whoever may not edit is not told, and Opening says which currencies have no rate.
-func (k ConcernKind) isWork() bool { return k == NoRate || k == Unfinished || k == Spare }
+// an exchange rate, to put entries into another account. Whoever may not edit is not told. Opening says which
+// currencies have no rate, and the frame of the app names every entry that a balance leaves out.
+func (k ConcernKind) isWork() bool {
+	return k == OtherCurrency || k == NoRate || k == Unfinished || k == Spare
+}
 
 // toldTo leaves out what is only work for others.
 func toldTo(concerns []Concern, canEdit bool) []Concern {
@@ -128,6 +134,9 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 			add(Concern{Kind: Overbooked, Amount: room.Aside, Balance: balance})
 		}
 	}
+	if c, ok := b.strays[account.ID]; ok {
+		out = append(out, c)
+	}
 	match, started, err := unfinished(b.r, account)
 	if err != nil {
 		return nil, err
@@ -141,6 +150,24 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 		}
 	}
 	return out, nil
+}
+
+// straying finds the entries that the balance of their account leaves out, by account.
+func straying(accounts map[string]domain.Account, transactions []domain.Transaction) map[string]Concern {
+	out := map[string]Concern{}
+	for i := range transactions {
+		t := &transactions[i]
+		if account, ok := accounts[t.AccountID]; ok && strays(t, account) {
+			c := out[account.ID]
+			c.Kind, c.AccountID, c.Account, c.Count = OtherCurrency, account.ID, account.Name, c.Count+1
+			if !slices.Contains(c.Missing, t.Amount.Currency) {
+				c.Missing = append(c.Missing, t.Amount.Currency)
+				slices.Sort(c.Missing)
+			}
+			out[account.ID] = c
+		}
+	}
+	return out
 }
 
 // room is what goals have set aside in an account and what it holds, as Goals says it. dues.Held is another

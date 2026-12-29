@@ -75,6 +75,8 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.act.goals":      "Review goals",
 		"web.accounts.act.continue":   "Continue",
 		"web.accounts.act.review":     "Review",
+		"web.accounts.act.separate":   "Separate by currency",
+		"web.accounts.separate.done":  "Each currency has its own account now",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.accounts.flow.left":    {One: "{count} entry is left out of reports and is not in this.", Other: "{count} entries are left out of reports and are not in this."},
@@ -82,6 +84,10 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.answer.doubt": {
 			One:   "{count} of {total} balances needs confirming, so the real amount may be different.",
 			Other: "{count} of {total} balances need confirming, so the real amounts may be different.",
+		},
+		"web.accounts.need.currency": {
+			One:   "{account} has {count} transaction in {currencies} that its balance leaves out. Separating it puts it into an account of its own, with the same amount.",
+			Other: "{account} has {count} transactions in {currencies} that its balance leaves out. Separating them puts them into an account of their own, with the same amounts.",
 		},
 		"web.accounts.need.rate": {
 			One:   "There is no exchange rate for {currencies}, so {count} account is not counted.",

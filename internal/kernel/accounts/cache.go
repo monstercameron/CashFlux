@@ -93,6 +93,7 @@ func clonePageBase(in books) books {
 			out.cachedPasts[k] = slices.Clone(v)
 		}
 	}
+	out.strays = maps.Clone(in.strays)
 	out.cachedShort = maps.Clone(in.cachedShort)
 	out.cachedRooms = maps.Clone(in.cachedRooms)
 	out.sweeps.Suggestions = slices.Clone(in.sweeps.Suggestions)

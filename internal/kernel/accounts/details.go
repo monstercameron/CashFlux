@@ -184,6 +184,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	if err := load(r, kernel.Members, &b.members); err != nil {
 		return nil, nil, err
 	}
+	b.strays = straying(map[string]domain.Account{account.ID: account}, own)
 	if account.InstitutionID != "" {
 		if bank, ok, err := kernel.Get(r, kernel.Institutions, account.InstitutionID); err != nil {
 			return nil, nil, err
@@ -248,6 +249,8 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 		if out.Concerns, err = b.concerns([]domain.Account{account}); err != nil {
 			return Details{}, err
 		}
+	} else if c, ok := b.strays[account.ID]; ok {
+		out.Concerns = []Concern{c}
 	}
 	out.Row = b.row(account, out.Concerns)
 	if out.Debt {

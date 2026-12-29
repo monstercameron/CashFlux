@@ -13,6 +13,7 @@ var copyKinds = i18n.Catalog{
 		"web.activity.did.accounts.archive":               "Account archived",
 		"web.activity.did.accounts.restore":               "Account in use again",
 		"web.activity.did.accounts.set-balance":           "Balance updated",
+		"web.activity.did.accounts.separate-currencies":   "Account separated by currency",
 		"web.activity.did.accounts.confirm-balances":      "Balance confirmed",
 		"web.activity.did.accounts.transfer":              "Money moved",
 		"web.activity.did.accounts.set-cleared":           "Checked against the statement",

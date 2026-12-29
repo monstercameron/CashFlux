@@ -51,6 +51,10 @@ type API interface {
 	// Remove deletes an account that no transaction uses and in which nothing was sold, with everything
 	// that refers to it.
 	Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
+	// SeparateCurrencies puts the entries that are in another currency than their account, and that its balance
+	// leaves out, into an account of their own for each currency. It begins with nothing, and no amount is
+	// converted. Only two devices that met can leave such entries, see Concern OtherCurrency.
+	SeparateCurrencies(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// ConfirmBalances records that the balances of the accounts are right as of now.
 	ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 	// SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.

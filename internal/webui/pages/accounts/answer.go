@@ -180,6 +180,9 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 		} else {
 			say("short", day, design.Word("cause", c.Cause))
 		}
+	case accounts.OtherCurrency:
+		out.Action = lead(panel{verb: openVerb, id: c.AccountID}, act("act.look"))
+		out.Text = design.SayCount("web.accounts.need.currency", c.Count, account, design.Word("count", design.CountText(c.Count)), design.Word("currencies", design.Listed(ctx, c.Missing)))
 	case accounts.NoRate:
 		out.Action = act("act.rate")
 		out.Action.Href = "/settings?view=currencies"

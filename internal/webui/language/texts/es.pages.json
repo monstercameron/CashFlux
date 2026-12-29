@@ -48,6 +48,7 @@
 		"web.accounts.act.look": "Ver",
 		"web.accounts.act.rate": "Añadir tipo de cambio",
 		"web.accounts.act.review": "Revisar",
+		"web.accounts.act.separate": "Separar por moneda",
 		"web.accounts.act.settle": "Decidir",
 		"web.accounts.add": "Añadir cuenta",
 		"web.accounts.added": "Cuenta añadida",
@@ -387,6 +388,7 @@
 		"web.accounts.remove.done": "Cuenta eliminada",
 		"web.accounts.restore": "Restaurar",
 		"web.accounts.restore.done": "Cuenta restaurada",
+		"web.accounts.separate.done": "Cada moneda tiene ahora su propia cuenta",
 		"web.accounts.rule.add": "Añadir regla",
 		"web.accounts.rule.added": "Regla añadida",
 		"web.accounts.rule.biweekly": "Cada dos semanas",
@@ -529,6 +531,7 @@
 		"web.activity.days.all.7": "Últimos 7 días",
 		"web.activity.did.accounts.adjust-to-statement": "Ajustado al extracto",
 		"web.activity.did.accounts.archive": "Cuenta archivada",
+		"web.activity.did.accounts.separate-currencies": "Cuenta separada por moneda",
 		"web.activity.did.accounts.confirm-balances": "Saldo confirmado",
 		"web.activity.did.accounts.finish-reconciliation": "Conciliado con el extracto",
 		"web.activity.did.accounts.reopen-reconciliation": "Conciliación reabierta",
@@ -9220,6 +9223,10 @@
 		"web.accounts.match.later": {
 			"one": "{count} movimiento posterior no incluido",
 			"other": "{count} movimientos posteriores no incluidos"
+		},
+		"web.accounts.need.currency": {
+			"one": "{account} tiene {count} movimiento en {currencies}, que su saldo no cuenta. Al separarlo, pasa a una cuenta propia por el mismo importe.",
+			"other": "{account} tiene {count} movimientos en {currencies}, que su saldo no cuenta. Al separarlos, pasan a una cuenta propia por los mismos importes."
 		},
 		"web.accounts.need.rate": {
 			"one": "No hay tipo de cambio para {currencies}, así que {count} cuenta no cuenta.",

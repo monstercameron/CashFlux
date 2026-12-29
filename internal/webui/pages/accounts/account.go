@@ -79,6 +79,9 @@ func (p *page) accountAlerts(ctx context.Context, can buttons, d accounts.Detail
 	out := make([]design.Attention, len(d.Concerns))
 	for i, concern := range d.Concerns {
 		out[i] = attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
+		if concern.Kind == accounts.OtherCurrency {
+			out[i].Action = widgets.Action{ID: "act-separate-" + can.id, Label: kit.Msg("web.accounts.act.separate"), OnClick: func() { p.separate(can.id) }}
+		}
 		out[i].ID, out[i].Action.ID = "drawer-"+out[i].ID, "drawer-"+out[i].Action.ID
 	}
 	return out
@@ -203,6 +206,14 @@ func (p *page) setDefault(accountID string, set func(ctx context.Context, accoun
 		done = "web.accounts.default.off"
 	}
 	p.do.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return set(ctx, accountID) }, Done: kit.Msg(done)})
+}
+
+// separate puts the entries that the balance of an account leaves out into accounts of their own.
+func (p *page) separate(accountID string) {
+	p.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.SeparateCurrencies(ctx, accountID) },
+		Done: kit.Msg("web.accounts.separate.done"),
+	})
 }
 
 func (p *page) setArchived(accountID string, archived bool) {

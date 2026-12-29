@@ -159,7 +159,7 @@ func (b *amBooks) concern(a domain.Account) map[accounts.ConcernKind]int64 {
 
 func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account, where string) {
 	h.Helper()
-	order := []accounts.ConcernKind{accounts.Overdrawn, accounts.OverLimit, accounts.WillRunShort, accounts.NoRate, accounts.Overbooked, accounts.Unfinished, accounts.Spare}
+	order := []accounts.ConcernKind{accounts.Overdrawn, accounts.OverLimit, accounts.WillRunShort, accounts.OtherCurrency, accounts.NoRate, accounts.Overbooked, accounts.Unfinished, accounts.Spare}
 	type found struct {
 		rank int
 		size int64

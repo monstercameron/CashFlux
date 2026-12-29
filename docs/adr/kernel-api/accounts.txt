@@ -29,6 +29,7 @@ const OneOverdrawn
 const OnlyOwed
 const OnlyOwned
 const OpenDebts
+const OtherCurrency
 const OverLimit
 const Overbooked
 const Overdrawn
@@ -118,9 +119,12 @@ func Invariants() []kernel.Hook
 func KeepForm(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot) error
 func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
+func Part(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot, uses map[kernel.RecordRef]bool) error
+func PartedFrom(accountID string) (string, bool)
 func Reactions() []kernel.Hook
 func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) error
 func Turned(prior, next domain.Account) bool
+func UsesOf(tx *kernel.Tx, accountID string) (map[kernel.RecordRef]bool, error)
 type API interface {
 // Page returns the page of accounts.
 Page(ctx context.Context, view View) (Page, error)
@@ -161,6 +165,10 @@ SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receip
 // Remove deletes an account that no transaction uses and in which nothing was sold, with everything
 // that refers to it.
 Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
+// SeparateCurrencies puts the entries that are in another currency than their account, and that its balance
+// leaves out, into an account of their own for each currency. It begins with nothing, and no amount is
+// converted. Only two devices that met can leave such entries, see Concern OtherCurrency.
+SeparateCurrencies(ctx context.Context, accountID string) (kernel.Receipt, error)
 // ConfirmBalances records that the balances of the accounts are right as of now.
 ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
 // SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.

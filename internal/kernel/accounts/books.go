@@ -35,6 +35,8 @@ type books struct {
 	members     []domain.Member
 	windows     freshness.Windows
 	sweeps      Sweeps
+	// strays are the entries that no balance counts, by account.
+	strays      map[string]Concern
 	cachedPasts map[string][]DayBalance
 	cachedShort map[string]Concern
 	cachedRooms map[string]goalplan.Room
@@ -59,6 +61,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	// from the map, and shown as unknown.
 	b.stored, _ = ledger.BalancesThrough(all, b.transactions, b.today)
 	maps.DeleteFunc(b.stored, func(_ string, balance money.Money) bool { return !money.Keepable(balance.Amount) })
+	b.strays = straying(b.accounts, b.transactions)
 	b.split(all)
 	var banks []domain.Institution
 	for _, read := range []func() error{
