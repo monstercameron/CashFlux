@@ -474,8 +474,11 @@ func (a *assigning) count(m month, got *monthShare, x piece, inDays bool) (err e
 	if got.own, err = money.Add(got.own, x.own); err != nil {
 		return err
 	}
-	// One that the app booked is counted first, but may have come later.
-	at, _ := slices.BinarySearchFunc(got.pieces, x, func(y, x piece) int { return cmp.Or(y.day.Compare(x.day), cmp.Compare(y.id, x.id)) })
+	// One that the app booked is counted first, but may have come later. Keep the same same-day
+	// order as read() (largest payment first, then id) so got.by and share.ids never depend on UUID order.
+	at, _ := slices.BinarySearchFunc(got.pieces, x, func(y, x piece) int {
+		return cmp.Or(y.day.Compare(x.day), cmp.Compare(x.pay, y.pay), cmp.Compare(y.id, x.id))
+	})
 	got.pieces = slices.Insert(got.pieces, at, x)
 	if inDays {
 		got.inDays += x.own // not more than own

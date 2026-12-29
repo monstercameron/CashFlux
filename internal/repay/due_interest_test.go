@@ -1285,3 +1285,73 @@ func TestMarkPaidRestatesSecondSameDayAnchorWhenEarlierShareShrinks(t *testing.T
 	}
 	expectInterestMap(t, gotAfter, map[string]int64{"2026-06": 5_000, "2026-07": 4_225})
 }
+
+// TestSameDayPartialAndPayoffBooksOneIncludedIndependentOfID pins two invariants when a same-day
+// partial payment is followed by a payoff payment that completes the open due date and spills over
+// into the next due date:
+//  1. Only the completed due date books taxes & insurance (not a second set via isLast on spillover).
+//  2. The result is identical regardless of whether the payoff payment's ID sorts before or after
+//     the earlier partial payment's ID (matching "~planned-0" vs any transfer UUID).
+func TestSameDayPartialAndPayoffBooksOneIncludedIndependentOfID(t *testing.T) {
+	apr := 0.0
+	inc := money.New(10_000, "USD")
+	loan := domain.Account{
+		ID: "loan", Name: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		OpeningBalance: money.New(-500_000, "USD"), InterestRateAPR: &apr,
+		MinPayment: money.New(130_000, "USD"), PaymentIncludes: &inc,
+		PastPayments:  []domain.PastPayment{{Until: day(2026, 4, 16), Amount: money.Zero("USD")}},
+		DueDayOfMonth: 8, TermMonths: 36, OriginationDate: day(2026, 1, 8),
+	}
+	bill := domain.Recurring{
+		ID: "bill", Label: "Loan payment", Amount: money.New(-180_000, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 8), AccountID: "dollars", PaysAccountID: "loan",
+		CreatedAt: day(2026, 3, 1),
+	}
+	existing := []domain.Transaction{
+		payRow("transfer-2492-in", "loan", day(2026, 3, 31), 75_000),
+		payRow("transfer-8c71-in", "loan", day(2026, 5, 1), 75_000),
+		payRow("transfer-b9a0-in", "loan", day(2026, 5, 5), 150_000),
+		{ID: "loan-included-loan-2026-05", AccountID: "loan", Date: day(2026, 5, 5), Amount: money.New(-10_000, "USD")},
+		payRow("transfer-8604-in", "loan", day(2026, 7, 3), 124_730),
+	}
+	home := Household{
+		Accounts: []domain.Account{loan},
+		Items:    []domain.Recurring{bill},
+		Rows:     func(string) []domain.Transaction { return existing },
+		Stated:   func(domain.Account) (int64, bool) { return -85_270, true },
+		Dealt:    func(string, time.Time) (bool, error) { return false, nil },
+		Today:    day(2026, 7, 3), Now: day(2026, 7, 3),
+	}
+	for _, tc := range []struct {
+		name string
+		tx   domain.Transaction
+	}{
+		{"planned", domain.Transaction{ID: "~planned-0", AccountID: "loan", TransferAccountID: "~planned", Date: day(2026, 7, 3), Amount: money.New(95_270, "USD")}},
+		{"id-before", domain.Transaction{ID: "transfer-0000-in", AccountID: "loan", TransferAccountID: "dollars", Date: day(2026, 7, 3), Amount: money.New(95_270, "USD")}},
+		{"id-after", domain.Transaction{ID: "transfer-zzzz-in", AccountID: "loan", TransferAccountID: "dollars", Date: day(2026, 7, 3), Amount: money.New(95_270, "USD")}},
+	} {
+		h := home.Remembering()
+		after, err := PreviewAdded(loan, existing, []domain.Transaction{tc.tx}, day(2026, 7, 3), &h)
+		if err != nil {
+			t.Fatalf("%s: PreviewAdded: %v", tc.name, err)
+		}
+		var julTaxes int64
+		for _, r := range after {
+			if strings.HasPrefix(r.ID, IncludedPrefix+"loan-2026-07") {
+				julTaxes -= r.Amount.Amount
+			}
+		}
+		if julTaxes != 10_000 {
+			t.Errorf("%s: booked July taxes = %d, want 10000", tc.name, julTaxes)
+		}
+	}
+	// Begin must agree: payoff is $852.70 owed + $100.00 taxes = $952.70 total.
+	h := home.Remembering()
+	open, ok, err := h.Begin(loan, money.New(180_000, "USD"))
+	if err != nil || !ok {
+		t.Fatalf("Begin: ok=%v err=%v", ok, err)
+	}
+	if len(open.Lines) != 1 || open.Lines[0].Amount != 95_270 || open.Lines[0].Includes != 10_000 {
+		t.Fatalf("Begin Lines = %+v, want 1 line of Amount=95270 Includes=10000", open.Lines)
+	}
+}

@@ -126,8 +126,21 @@ func (b *Book) paidDues() ([]paidDue, error) {
 		for _, id := range share.ids {
 			paid.from = append(paid.from, b.Rows[b.Find(id)])
 		}
+		var byRow domain.Transaction
+		if share.by != "" {
+			byRow = b.Rows[b.Find(share.by)]
+		}
 		at := slices.IndexFunc(paid.from, func(row domain.Transaction) bool {
-			return row.ID == share.by || !completes(row) && b.isLast(row, b.includedOn(share.due), others(row))
+			if row.ID == share.by {
+				return true
+			}
+			// A partial payment on the same day as the payment that completes this due date does not
+			// claim isLast ahead of share.by (owedBefore includes same-day payments), which would
+			// leave share.by free to claim isLast on the next due date and double-book taxes.
+			if share.by != "" && sameDay(row, byRow) {
+				return false
+			}
+			return !completes(row) && b.isLast(row, b.includedOn(share.due), others(row))
 		})
 		if at < 0 {
 			continue
