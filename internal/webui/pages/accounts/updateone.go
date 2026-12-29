@@ -49,6 +49,22 @@ type reply struct {
 	change *accounts.Balance
 }
 
+// seenOn remembers the balance that the person saw for a day before today, so that a change
+// elsewhere on that day is never replaced silently and saving again after a conflict uses it.
+type seenOn struct {
+	day    time.Time
+	amount money.Money
+	ok     bool
+}
+
+func (s seenOn) forDay(day time.Time) *money.Money {
+	if !s.ok || !s.day.Equal(day) {
+		return nil
+	}
+	v := s.amount
+	return &v
+}
+
 // confirming asks for the balance of an account as long as there is one to confirm.
 func (p *page) confirming(ctx context.Context, accountID string, checks rx.Getter[accounts.Checks]) h.Node {
 	type asked struct {
@@ -109,7 +125,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	}
 	today := design.Today(ctx)
 	start := reading{accounts.Reading{Day: today}, owedWord(check)}
-	unchanged := rx.New(true)
+	unchanged, earlier := rx.New(true), rx.New(seenOn{})
 	stillRight := func(t *rx.Track) bool { return unchanged.Get(t) && !unread.Get(t) }
 	return design.Editor(ctx, design.EditorOpts[reading]{
 		Initial: start, Close: p.back, Unsaid: stillRight,
@@ -121,23 +137,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		}),
 		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			if r.Confirms(today) {
-				return p.area.ConfirmBalances(ctx, check.AccountID)
-			}
-			if r.Amount == nil {
-				return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMissing}}}
-			}
-			u, shown := update(r.question()), seen.Peek()
-			u.EntryID, u.Shown = entry, &shown
-			if !r.OfToday(today) {
-				// For another day the kernel has said what the amount replaces.
-				u.Shown = nil
-				if change := answer(rx.Untracked()); change != nil {
-					u.Shown = &change.Now
-				}
-			}
-			receipt, err := p.area.SetBalance(ctx, check.AccountID, u)
-			return receipt, p.meanwhile(check.AccountID, seen, err)
+			return p.saveOne(ctx, check.AccountID, entry, today, r, update(r.question()), seen, earlier, answer)
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
 			return p.readingFields(ctx, m, check, answer)
@@ -147,6 +147,16 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 				now := m.Value(t)
 				current.Set(now.question())
 				unchanged.Set(now.Confirms(today))
+				if had := earlier.Peek(); had.ok && !had.day.Equal(now.Day) {
+					earlier.Set(seenOn{})
+				}
+			})
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if change := answer(t); change != nil && change.Earlier {
+					if had := earlier.Peek(); !had.ok || !had.day.Equal(change.Day) {
+						earlier.Set(seenOn{day: change.Day, amount: change.Now, ok: true})
+					}
+				}
 			})
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				unread.Set(slices.ContainsFunc(fields, func(f widgets.FormField[reading]) bool {
@@ -157,17 +167,52 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	})
 }
 
+func (p *page) saveOne(ctx context.Context, accountID, entry string, today time.Time, r reading, u accounts.BalanceUpdate,
+	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], answer rx.Getter[*accounts.Balance]) (kernel.Receipt, error) {
+	if r.Confirms(today) {
+		return p.area.ConfirmBalances(ctx, accountID)
+	}
+	if r.Amount == nil {
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMissing}}}
+	}
+	u.EntryID = entry
+	if r.OfToday(today) {
+		shown := seen.Peek()
+		u.Shown = &shown
+	} else if shown := earlier.Peek().forDay(r.Day); shown != nil {
+		u.Shown = shown
+	} else if change := answer(rx.Untracked()); change != nil {
+		u.Shown = &change.Now
+	}
+	receipt, err := p.area.SetBalance(ctx, accountID, u)
+	return receipt, p.meanwhile(ctx, accountID, u, r.OfToday(today), seen, earlier, err)
+}
+
 // meanwhile says that the balance has changed since it was shown, and what it is now. Other errors stay as they are.
-func (p *page) meanwhile(accountID string, seen *rx.Signal[money.Money], err error) error {
+func (p *page) meanwhile(ctx context.Context, accountID string, u accounts.BalanceUpdate, ofToday bool,
+	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], err error) error {
 	if !errors.Is(err, kernel.ErrConflict) {
 		return err
 	}
-	now, ok := p.check(rx.Untracked(), accountID)
-	if !ok {
-		return err
+	var fresh money.Money
+	if ofToday {
+		if b, failed := p.area.Balance(ctx, accountID); failed == nil {
+			fresh = b.Now
+		} else if now, ok := p.check(rx.Untracked(), accountID); ok {
+			fresh = now.Shown
+		} else {
+			return err
+		}
+		seen.Set(fresh) // it is on the screen by now, so the next press may replace it
+	} else {
+		b, failed := p.area.PreviewBalance(ctx, accountID, u)
+		if failed != nil {
+			return err
+		}
+		fresh = b.Now
+		earlier.Set(seenOn{day: b.Day, amount: fresh, ok: true})
 	}
-	seen.Set(now.Shown) // it is on the screen by now, so the next press may replace it
-	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{now.Shown}}}}
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{fresh}}}}
 }
 
 func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading], check accounts.Check, answer rx.Getter[*accounts.Balance]) []widgets.FormField[reading] {

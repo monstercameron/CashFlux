@@ -373,3 +373,32 @@ func TestTheStepsOfAMatchCount(t *testing.T) {
 	s.Press("button", "Next")
 	s.WaitFor("the second step", has(s, "Step 2 of 3: Tick 1 of 3 completed"))
 }
+
+// A conflict while correcting an earlier day must show that day's new balance, not today's, and
+// saving again must apply the typed balance for that day.
+func TestAnEarlierBalanceThatChangedMeanwhile(t *testing.T) {
+	for _, shown := range []bool{false, true} {
+		t.Run(map[bool]string{false: "not reloaded", true: "reloaded"}[shown], func(t *testing.T) {
+			app, api := household(t, old(checking()))
+			// Today's balance is $3,431.18; Mar 10's balance is $2,431.18.
+			spend(t, app, "pay", "checking", 1_000_00, 15)
+			s := open(t, app, api, "/accounts?confirm=checking")
+			s.Field("Day").Change("2026-03-10")
+			enter(s, "Balance of Everyday Checking", "2,500")
+			s.WaitFor("preview of earlier day", has(s, "CashFlux had $2,431.18 on Mar 10."))
+			// Another change lands on Mar 9: Mar 10 becomes $2,381.18, while today becomes $3,381.18.
+			spend(t, app, "groceries", "checking", -50_00, 9)
+			if shown {
+				app.Tell(t.Context(), "sync.changed")
+				s.WaitFor("reloaded preview", has(s, "CashFlux had $2,381.18 on Mar 10."))
+			}
+			inDrawer(s, "Save")
+			s.WaitFor("the warning with Mar 10's balance", has(s, "This changed meanwhile and is now $2,381.18. Save again to use yours."))
+			inDrawer(s, "Save")
+			s.WaitFor("saved", has(s, "Everyday Checking updated"))
+			if got := today(t, api, "checking"); got != usd(3_500_00) {
+				t.Errorf("shown %v: today's balance = %v, want $3,500.00", shown, got)
+			}
+		})
+	}
+}
