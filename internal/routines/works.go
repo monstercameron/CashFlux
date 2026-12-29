@@ -173,7 +173,11 @@ func (r *Routines) failed(ctx context.Context, run workflows.Run) {
 			reason(effect.Reason, effect.Args)
 		}
 	}
-	r.say(ctx, id("workflow", run.ID), kernel.Notice{Code: "routines.workflow", Args: []any{run.Name}}, why)
+	title := kernel.Notice{Code: "routines.workflow", Args: []any{run.Name}}
+	if strings.TrimSpace(run.Name) == "" { // from an earlier version
+		title = kernel.Notice{Code: "routines.workflow.unnamed"}
+	}
+	r.say(ctx, id("workflow", run.ID), title, why)
 }
 
 // id names a message, so that it is there only once however often the work is tried. A dismissed one does not

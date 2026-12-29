@@ -272,9 +272,23 @@ func (e *engine) run(w workflow.Workflow, at occasion) (workflow.Run, error) {
 		return run, err
 	}
 	if slices.ContainsFunc(run.Effects, isFailed) {
-		e.tx.Notify(NoticeFailed, w.Name)
+		e.tellFailed(w)
 	}
 	return run, e.keep(run)
+}
+
+// tellFailed says that a workflow failed by its name, or by what it does when it has none.
+func (e *engine) tellFailed(w workflow.Workflow) {
+	switch {
+	case strings.TrimSpace(w.Name) != "":
+		e.tx.Notify(NoticeFailed, w.Name)
+	case w.ID == SpareMoneyID:
+		e.tx.Notify(NoticeSpareMoneyFailed)
+	case w.ID == RoundUpID:
+		e.tx.Notify(NoticeRoundUpFailed)
+	default:
+		e.tx.Notify(NoticeUnnamedFailed)
+	}
 }
 
 func (e *engine) keep(run workflow.Run) error {
@@ -413,7 +427,7 @@ func (e *engine) refuse(w workflow.Workflow, at occasion) (workflow.Run, error) 
 		return run, err
 	}
 	run.Problem, run.ProblemArgs = known.reason(h, w)
-	e.tx.Notify(NoticeFailed, w.Name)
+	e.tellFailed(w)
 	e.refused = append(e.refused, run)
 	return run, kernel.Put(e.tx, kernel.WorkflowRuns, run)
 }

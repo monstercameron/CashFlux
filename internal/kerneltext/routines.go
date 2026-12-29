@@ -16,8 +16,9 @@ var routines = texts{
 	"routines.leftOut.one":  "The change of your payments in %s was not moved to savings, because a round-up only moves the change of last month. You can still move it yourself with a transfer.",
 	"routines.leftOut.many": "The change of your payments from %s to %s was not moved to savings, because a round-up only moves the change of last month. You can still move it yourself with a transfer.",
 	// %s = name of the workflow. The text is the reason that the workflow gives, or this one.
-	"routines.workflow":      "“%s” did not run",
-	"routines.workflow.text": "Look at its last runs under Workflows to see what went wrong.",
+	"routines.workflow":         "“%s” did not run",
+	"routines.workflow.unnamed": "A workflow without a name did not run",
+	"routines.workflow.text":    "Look at its last runs under Workflows to see what went wrong.",
 	// %s = name of the workflow, %d = how often it ran, 2 at least.
 	"routines.often":      "“%s” ran %d times",
 	"routines.often.text": "It runs once for every bill that comes due, also for those that came while CashFlux was closed. Its last runs are under Workflows.",

@@ -476,6 +476,11 @@ const (
 	// NoticeFailed says that a workflow failed and changed nothing. Its argument is the name of the
 	// workflow.
 	NoticeFailed = "workflows.notice.failed"
+	// NoticeSpareMoneyFailed, NoticeRoundUpFailed and NoticeUnnamedFailed say the same of a workflow without a name:
+	// SpareMoneyID never has one, and RoundUpID and those of earlier versions need not.
+	NoticeSpareMoneyFailed = "workflows.notice.spareMoneyFailed"
+	NoticeRoundUpFailed    = "workflows.notice.roundUpFailed"
+	NoticeUnnamedFailed    = "workflows.notice.unnamedFailed"
 	// NoticeNotCompared says that a workflow left out what was added in a currency without an exchange
 	// rate. Its arguments are the name of the workflow and the currency.
 	NoticeNotCompared = "workflows.notice.notCompared"

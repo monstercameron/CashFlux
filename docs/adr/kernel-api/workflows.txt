@@ -29,6 +29,9 @@ const NoticeFailed
 const NoticeMessage
 const NoticeNotCompared
 const NoticeOften
+const NoticeRoundUpFailed
+const NoticeSpareMoneyFailed
+const NoticeUnnamedFailed
 const Number
 const ProblemAccountGone
 const ProblemAccountUnusable
