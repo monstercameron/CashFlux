@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -88,6 +89,9 @@ func (b *books) merge(ask Merge) (*merging, error) {
 func (b *books) free(name string, from domain.Category) error {
 	if name == "" {
 		return refuse("into", ProblemName)
+	}
+	if utf8.RuneCountInString(name) > maxNameLen {
+		return refuse("into", problemNameTooLong, maxNameLen)
 	}
 	var same []string
 	for _, id := range b.listed() {

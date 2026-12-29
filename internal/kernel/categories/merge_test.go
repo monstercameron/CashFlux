@@ -247,6 +247,19 @@ func TestMergeOfAnUnusedOne(t *testing.T) {
 	}
 }
 
+func TestMergeRefusesLongNewName(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("a", "A", ""))
+	_, err := api.Merge(t.Context(), merge(t, api, "a", categories.MergeTarget{NewName: strings.Repeat("x", 121)}))
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Code != "categories.problem.nameTooLong" || invalid.Problems[0].Field != "into" {
+		t.Fatalf("got %v, want categories.problem.nameTooLong on field into", err)
+	}
+	if _, err := api.Merge(t.Context(), merge(t, api, "a", categories.MergeTarget{NewName: strings.Repeat("x", 120)})); err != nil {
+		t.Fatalf("120-char name refused: %v", err)
+	}
+}
+
 // Budgets of two people for one category are no double count, and neither are two that met before.
 func TestMergeDouble(t *testing.T) {
 	f, api := household(t)
