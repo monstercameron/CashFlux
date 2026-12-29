@@ -142,11 +142,6 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if in.carries(before) && !in.carries(b) {
-			if b, err = s.recordStoppedCarry(tx, in.calendar, b, before, in.of(before).day); err != nil {
-				return err
-			}
-		}
 		return kernel.Put(tx, kernel.Budgets, b)
 	})
 }
@@ -310,10 +305,11 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if b, err = reverseOwnCovers(tx, b, tx.Today()); err != nil {
 			return err
 		}
-		if b, err = s.recordRemovedCarry(tx, in, b, tx.Today()); err != nil {
-			return err
+		month := dateutil.MonthStart(dateutil.DayStart(tx.Today()))
+		if releaseEligible(b, month, dateutil.AddMonths(month, 1)) && in.carries(b) {
+			b = budgeting.StopCarry(b, b, in.of(b).day, in.weekStart, in.payday)
 		}
-		b.EndedOn = dateutil.MonthStart(dateutil.DayStart(tx.Today()))
+		b.EndedOn = month
 		if err := kernel.Put(tx, kernel.Budgets, b); err != nil { // first, because Activity names what is written first
 			return err
 		}

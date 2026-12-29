@@ -64,7 +64,7 @@ func (s service) changeEnvelopes(tx *kernel.Tx, before calendar, method budgetin
 			continue
 		}
 		if !b.EndedOn.IsZero() {
-			if !carried {
+			if !carried || hasStopForMonth(b, dateutil.DayStart(b.EndedOn)) {
 				continue
 			}
 			b = b.WithBaseCurrency(before.base)
@@ -79,14 +79,8 @@ func (s service) changeEnvelopes(tx *kernel.Tx, before calendar, method budgetin
 			continue
 		}
 		b = b.WithBaseCurrency(before.base)
-		was := b
 		if b, err = now.changeCarry(b, b, carried); err != nil {
 			return err
-		}
-		if carried && !now.carries(b) {
-			if b, err = s.recordStoppedCarry(tx, before, b, was, before.day); err != nil {
-				return err
-			}
 		}
 		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
 			return err

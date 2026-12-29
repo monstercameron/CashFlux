@@ -213,3 +213,67 @@ func TestCarryReleasePass4_WeeklyStopResumeStopSameMonth(t *testing.T) {
 		t.Errorf("Dec 24 after 2nd stop: CarriedIn = %v, want $1,700.00", pAfter.CarriedIn.Amount)
 	}
 }
+
+func TestCarryReleasePass4_BackdatedPriorMonthAndFutureStop(t *testing.T) {
+	dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	dec12 := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	dec15 := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	jan5 := time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name   string
+		remove bool
+	}{
+		{"delete then backdated Nov spend", true},
+		{"stop carry then backdated Nov spend", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, api, _ := seedCarryHouse(t, dec10, budgets.ZeroBased, true, true, 100_00, "USD", budgets.Monthly)
+			fm, err := api.Form(t.Context(), "fun", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.remove {
+				if _, err := api.Remove(t.Context(), "fun", fm.Stamp); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				fm.Draft.CarryOver = false
+				if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.Clock.Set(dec12)
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: "nov-late", AccountID: "chk", CategoryID: "fun", Date: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), Amount: usd(-50_00)},
+			)
+			dec := page(t, api, carryMonthView(2026, 12, ""))
+			if dec.CarriedIn.Amount != usd(150_00) {
+				t.Errorf("Dec CarriedIn = %v, want $150.00 after late Nov $50 spend", dec.CarriedIn.Amount)
+			}
+		})
+	}
+
+	t.Run("stop carry while viewing future month reflects later Dec spending", func(t *testing.T) {
+		f, api, _ := seedCarryHouse(t, dec10, budgets.ZeroBased, true, true, 0, "USD", budgets.Monthly)
+		fm, err := api.Form(t.Context(), "fun", jan1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fm.Draft.CarryOver = false
+		if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+			t.Fatal(err)
+		}
+		f.Clock.Set(dec15)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "dec-spend", AccountID: "chk", CategoryID: "fun", Date: dec15, Amount: usd(-100_00)},
+		)
+		f.Clock.Set(jan5)
+		jan := page(t, api, carryMonthView(2027, 1, ""))
+		// Nov ($300) + Dec ($300 - $100) = $500 left entering Jan 2027.
+		if jan.CarriedIn.Amount != usd(500_00) {
+			t.Errorf("Jan CarriedIn = %v, want $500.00 after Dec $100 spend", jan.CarriedIn.Amount)
+		}
+	})
+}
