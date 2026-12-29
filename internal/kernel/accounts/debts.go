@@ -187,16 +187,18 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 			out.Rows = append(out.Rows, row)
 		}
 		slices.SortFunc(out.Rows, func(a, b DebtRepairRow) int {
-			asks := func(row DebtRepairRow) int {
-				if row.State == DebtAsks || row.State == DebtWaits {
-					return 0
-				}
-				return 1
-			}
-			return cmp.Or(asks(a)-asks(b), compareNames(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
+			return cmp.Or(a.turn()-b.turn(), compareNames(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
 		})
 		return out, nil
 	})
+}
+
+// turn puts the debts with a question before those without one.
+func (row DebtRepairRow) turn() int {
+	if row.State == DebtAsks || row.State == DebtWaits {
+		return 0
+	}
+	return 1
 }
 
 // readDebts returns the debts that store, or stored, what is owed as positive, with their records.

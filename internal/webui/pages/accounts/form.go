@@ -172,7 +172,8 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 		})}))
 	}
 	banked := func(d draft) bool { return !f.valued(d) || f.bank() != "" }
-	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp"), Hidden: only(m, banked)},
+	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp"),
+		Hidden: only(m, banked)},
 		func(d draft) string { return d.Bank }, func(d *draft, v string) { d.Bank = v }, f.banks, design.Free))
 	if len(f.Owners) > 2 { // the household and one person need no choice
 		ownerField := widgets.Field{Name: "owner", Label: kit.Msg("web.accounts.form.whose")}

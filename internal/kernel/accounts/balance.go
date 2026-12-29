@@ -210,7 +210,8 @@ func (c *correction) plan(account domain.Account, transactions []domain.Transact
 
 // simulateCorrection returns the account and transaction list that correct would leave in place
 // before loan reactions run, and reports whether any checkpoint rows were added or removed.
-func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Transaction, update BalanceUpdate, now, today time.Time) (domain.Account, []domain.Transaction, bool, error) {
+func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Transaction, update BalanceUpdate,
+	now, today time.Time) (domain.Account, []domain.Transaction, bool, error) {
 	plan, err := planCorrection(account, all, &update, today)
 	if err != nil {
 		return account, all, false, err

@@ -27,7 +27,8 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 				shares, total := pick(s(t))
 				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word+whose(s(t)), i18n.Str("amount", design.AmountText(total.Amount)))}
 				for _, share := range shares.WithRate() {
-					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: accountName(ctx, share.Name), Amount: share.Amount, Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
+					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: accountName(ctx, share.Name), Amount: share.Amount,
+						Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
 				}
 				return out
 			}

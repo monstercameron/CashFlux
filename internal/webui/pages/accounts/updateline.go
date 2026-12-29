@@ -95,14 +95,17 @@ func (l *line) form(ctx context.Context) h.Node {
 	if check.Debt {
 		controls = []func(context.Context) h.Node{func(ctx context.Context) h.Node { return l.way(ctx, accountName(ctx, check.Name)) }, l.button}
 	}
-	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), design.EnterShowsButton(l.field.empty), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+	now := kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) })
+	parts := widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return l.field.draw(ctx, "check-"+l.id, l.label(ctx, check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) }), l.do.IsBusy)
+			return l.field.draw(ctx, "check-"+l.id, l.label(ctx, check), now, l.do.IsBusy)
 		},
 		func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter, JustifyContent: widgets.JustifyEnd, Items: controls})
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter,
+				JustifyContent: widgets.JustifyEnd, Items: controls})
 		},
-	}}))
+	}})
+	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), design.EnterShowsButton(l.field.empty), parts)
 }
 
 func (l *line) label(ctx context.Context, check accounts.Check) kit.Text {

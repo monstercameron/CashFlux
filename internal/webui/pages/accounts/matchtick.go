@@ -49,7 +49,9 @@ func (m *match) ticking(ctx context.Context) h.Node {
 		},
 		m.sums,
 		func(ctx context.Context) h.Node {
-			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart,
+			}))
 		},
 		func(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {

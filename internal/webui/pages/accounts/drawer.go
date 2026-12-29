@@ -125,7 +125,8 @@ func (p *page) drawer(ctx context.Context) h.Node {
 
 // edits reports that this person may change what the drawer is about.
 func (r record) edits() bool {
-	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit || r.group.CanEdit || r.groups.CanEdit || r.banks.CanEdit || r.spare.CanEdit || r.rule.CanEdit
+	return r.form.CanEdit || r.match.CanEdit || r.papers.CanEdit || r.question.edit || r.transfer.CanEdit ||
+		r.group.CanEdit || r.groups.CanEdit || r.banks.CanEdit || r.spare.CanEdit || r.rule.CanEdit
 }
 
 // alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by

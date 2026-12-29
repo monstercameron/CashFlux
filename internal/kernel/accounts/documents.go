@@ -88,7 +88,8 @@ func documentRows(r kernel.Reader, account domain.Account, now time.Time) ([]Doc
 			return nil, err
 		}
 		rows = append(rows, DocumentRow{
-			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: dateutil.RecordedDay(ref.AttachedAt, now), Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
+			FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: dateutil.RecordedDay(ref.AttachedAt, now),
+			Renews: ref.ExpiresAt, RanOut: !ref.ExpiresAt.IsZero() && ref.ExpiresAt.Before(today),
 			CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
 		})
 	}

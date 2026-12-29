@@ -193,27 +193,13 @@ func partsOf(tx *kernel.Tx, accountID string) ([]part, error) {
 	var out []part
 	for _, find := range []func() ([]part, error){
 		func() ([]part, error) { return entriesOn(tx, h.Transactions, accountID), nil },
-		func() ([]part, error) {
-			return naming(tx, kernel.Holdings, h.Holdings, accountID, putIn(kernel.Holdings))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.RealizedSales, h.Sales, accountID, putIn(kernel.RealizedSales))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.Recurring, h.Recurring, accountID, putIn(kernel.Recurring))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.Earmarks, h.Earmarks, accountID, putIn(kernel.Earmarks))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.SweepRules, h.Sweeps, accountID, putIn(kernel.SweepRules))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.Workflows, h.Workflows, accountID, putIn(kernel.Workflows))
-		},
-		func() ([]part, error) {
-			return naming(tx, kernel.DebtPayments, h.DebtPayments, accountID, putIn(kernel.DebtPayments))
-		},
+		keptIn(tx, kernel.Holdings, h.Holdings, accountID),
+		keptIn(tx, kernel.RealizedSales, h.Sales, accountID),
+		keptIn(tx, kernel.Recurring, h.Recurring, accountID),
+		keptIn(tx, kernel.Earmarks, h.Earmarks, accountID),
+		keptIn(tx, kernel.SweepRules, h.Sweeps, accountID),
+		keptIn(tx, kernel.Workflows, h.Workflows, accountID),
+		keptIn(tx, kernel.DebtPayments, h.DebtPayments, accountID),
 		func() ([]part, error) { return naming(tx, kernel.Goals, h.Goals, accountID, goalbook.Put) },
 	} {
 		found, err := find()
@@ -225,6 +211,9 @@ func partsOf(tx *kernel.Tx, accountID string) ([]part, error) {
 	return slices.Concat(out, rulesOn(tx, h.Rules, accountID), templatesOn(tx, h.Templates, accountID), roundUpOf(tx, h.RoundUps, accountID)), nil
 }
 
-func putIn[T any](in kernel.Collection[T]) func(*kernel.Tx, T) error {
-	return func(tx *kernel.Tx, value T) error { return kernel.Put(tx, in, value) }
+// keptIn finds the records of a collection that name the account, and moves them by saving them.
+func keptIn[T any](tx *kernel.Tx, in kernel.Collection[T], all []T, accountID string) func() ([]part, error) {
+	return func() ([]part, error) {
+		return naming(tx, in, all, accountID, func(tx *kernel.Tx, value T) error { return kernel.Put(tx, in, value) })
+	}
 }
