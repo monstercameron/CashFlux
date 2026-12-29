@@ -42,29 +42,29 @@ var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plur
 	"web.recurring.check.missed":     {One: "No payment since {day}, {count} missed", Other: "No payment since {day}, {count} missed"},
 	"web.recurring.price.says":       {One: "{name} cost {new} instead of {old} the last time.", Other: "{name} cost {new} instead of {old}, {count} times in a row."},
 	"web.recurring.seen.monthDay": {
-		One: "{count} payment, {often} around day {day}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {day}, about {amount}. Last on {last}."},
+		One: "{count} payment, {often} around day {day}, about {amount}. Last {last}.", Other: "{count} payments, {often} around day {day}, about {amount}. Last {last}."},
 	"web.recurring.seen.twoDays": {
-		One: "{count} payment, {often} around day {first} and day {second}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {first} and day {second}, about {amount}. Last on {last}."},
+		One: "{count} payment, {often} around day {first} and day {second}, about {amount}. Last {last}.", Other: "{count} payments, {often} around day {first} and day {second}, about {amount}. Last {last}."},
 	"web.recurring.seen.twoDays.in": {
-		One: "Came in {count} time, {often} around day {first} and day {second}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {first} and day {second}, about {amount}. Last on {last}."},
+		One: "Came in {count} time, {often} around day {first} and day {second}, about {amount}. Last {last}.", Other: "Came in {count} times, {often} around day {first} and day {second}, about {amount}. Last {last}."},
 	"web.recurring.seen.dayAndLast": {
-		One: "{count} payment, {often} around day {first} and the last day of the month, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {first} and the last day of the month, about {amount}. Last on {last}."},
+		One: "{count} payment, {often} around day {first} and the last day of the month, about {amount}. Last {last}.", Other: "{count} payments, {often} around day {first} and the last day of the month, about {amount}. Last {last}."},
 	"web.recurring.seen.dayAndLast.in": {
-		One: "Came in {count} time, {often} around day {first} and the last day of the month, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {first} and the last day of the month, about {amount}. Last on {last}."},
+		One: "Came in {count} time, {often} around day {first} and the last day of the month, about {amount}. Last {last}.", Other: "Came in {count} times, {often} around day {first} and the last day of the month, about {amount}. Last {last}."},
 	"web.recurring.seen.weekDay": {
-		One: "{count} payment, {often} on {weekday}, about {amount}. Last on {last}.", Other: "{count} payments, {often} on {weekday}, about {amount}. Last on {last}."},
+		One: "{count} payment, {often} on {weekday}, about {amount}. Last {last}.", Other: "{count} payments, {often} on {weekday}, about {amount}. Last {last}."},
 	"web.recurring.seen.times": {
-		One: "{count} payment, {often}, about {amount}. Last on {last}.", Other: "{count} payments, {often}, about {amount}. Last on {last}."},
+		One: "{count} payment, {often}, about {amount}. Last {last}.", Other: "{count} payments, {often}, about {amount}. Last {last}."},
 	"web.recurring.seen.monthDay.in": {
-		One: "Came in {count} time, {often} around day {day}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {day}, about {amount}. Last on {last}."},
+		One: "Came in {count} time, {often} around day {day}, about {amount}. Last {last}.", Other: "Came in {count} times, {often} around day {day}, about {amount}. Last {last}."},
 	"web.recurring.seen.weekDay.in": {
-		One: "Came in {count} time, {often} on {weekday}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} on {weekday}, about {amount}. Last on {last}."},
+		One: "Came in {count} time, {often} on {weekday}, about {amount}. Last {last}.", Other: "Came in {count} times, {often} on {weekday}, about {amount}. Last {last}."},
 	"web.recurring.seen.times.in": {
-		One: "Came in {count} time, {often}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often}, about {amount}. Last on {last}."},
+		One: "Came in {count} time, {often}, about {amount}. Last {last}.", Other: "Came in {count} times, {often}, about {amount}. Last {last}."},
 	"web.recurring.seen.changed.in": {
-		One: "Came in {count} time, {often}. The amount has changed and is {amount} now. Last on {last}.", Other: "Came in {count} times, {often}. The amount has changed and is {amount} now. Last on {last}."},
+		One: "Came in {count} time, {often}. The amount has changed and is {amount} now. Last {last}.", Other: "Came in {count} times, {often}. The amount has changed and is {amount} now. Last {last}."},
 	"web.recurring.seen.changed": {
-		One: "{count} payment, {often}. The price has changed and is {amount} now. Last on {last}.", Other: "{count} payments, {often}. The price has changed and is {amount} now. Last on {last}."},
+		One: "{count} payment, {often}. The price has changed and is {amount} now. Last {last}.", Other: "{count} payments, {often}. The price has changed and is {amount} now. Last {last}."},
 }}
 
 var pageWords = map[string]string{

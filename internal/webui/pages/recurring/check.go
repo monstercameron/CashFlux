@@ -239,7 +239,7 @@ var weekly = []recurring.Rhythm{"weekly", "biweekly", recurring.EveryFourWeeks}
 // day of the month: over a quarter or a year the day wanders too much to say anything.
 func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	args := []i18n.Arg{
-		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.Day(ctx, f.Last, s.Today)),
+		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.OnDay(ctx, f.Last, s.Today)),
 	}
 	key := "web.recurring.seen.times"
 	switch {
