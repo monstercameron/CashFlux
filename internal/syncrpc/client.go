@@ -178,3 +178,13 @@ func (c *Client) PutWorkspace(ctx context.Context, req backendrpc.PutSealedWorks
 	}
 	return resp, nil
 }
+
+// ResealWorkspace replaces everything of a workspace with the same sealed with another passcode.
+func (c *Client) ResealWorkspace(ctx context.Context, req backendrpc.ResealWorkspaceRequest) (backendrpc.ResealWorkspaceResponse, error) {
+	ctx = c.base.PrepareContext(ctx)
+	resp, err := ResealWorkspace.Call(ctx, req)
+	if err != nil {
+		return backendrpc.ResealWorkspaceResponse{}, c.base.Classify(ctx, err)
+	}
+	return resp, nil
+}

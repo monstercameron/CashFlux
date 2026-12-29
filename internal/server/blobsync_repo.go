@@ -295,6 +295,11 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 			}
 		}
 	}
+	if unseen, sErr := unseenSeal(ctx, conn, userID, workspaceID, expectedHead, baseSeq); sErr != nil {
+		return nil, 0, "", nil, sErr
+	} else if unseen {
+		stale = true
+	}
 	seqs = make([]int64, len(changes))
 	seqHashes = make([]string, len(changes))
 	advanced := false
@@ -337,6 +342,7 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 }
 
 var errHeadChanged = fmt.Errorf("workspace head changed")
+var errSealedAnew = fmt.Errorf("workspace has been sealed with another passcode")
 var errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
 
 func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, string, string, bool, error) {

@@ -16,6 +16,7 @@ const (
 	MethodBlobSyncWatch          = "/cashflux.v2.BlobSync/Watch"
 	MethodBlobSyncListWorkspaces = "/cashflux.v2.BlobSync/ListWorkspaces"
 	MethodBlobSyncPutWorkspace   = "/cashflux.v2.BlobSync/PutWorkspace"
+	MethodBlobSyncReseal         = "/cashflux.v2.BlobSync/ResealWorkspace"
 )
 
 // BlobChange carries one opaque encrypted change and its server-assigned sequence.
@@ -79,6 +80,29 @@ type PutSnapshotRequest struct {
 // PutSnapshotResponse reports whether the snapshot advanced the stored cursor.
 type PutSnapshotResponse struct {
 	Accepted bool `json:"accepted"`
+}
+
+// ResealWorkspaceRequest is a household sealed with another passcode, in place of everything the server has of
+// it. Head and HeadHash are what the device has read, and the server refuses when there is more by now.
+type ResealWorkspaceRequest struct {
+	Workspace string `json:"workspace"`
+	Head      int64  `json:"head"`
+	HeadHash  string `json:"headHash"`
+	// Changes are the last ones up to Head, with only Seq and Blob. Earlier ones are deleted, because
+	// Snapshot has them.
+	Changes []BlobChange `json:"changes,omitempty"`
+	// Mark is the first change with the new seal, so that every device notices. It says nothing itself.
+	Mark BlobChange `json:"mark"`
+	// Snapshot is the household at Head, and Label its name.
+	Snapshot []byte `json:"snapshot"`
+	Label    []byte `json:"label"`
+}
+
+// ResealWorkspaceResponse has the head after it. Stale means that nothing was changed.
+type ResealWorkspaceResponse struct {
+	Stale    bool   `json:"stale,omitempty"`
+	Head     int64  `json:"head,omitempty"`
+	HeadHash string `json:"headHash,omitempty"`
 }
 
 // GetSnapshotRequest asks for the newest snapshot in a workspace.
@@ -195,6 +219,8 @@ type PutSealedWorkspaceRequest struct {
 	ID       string `json:"id"`
 	DeviceID string `json:"deviceId,omitempty"`
 	Label    []byte `json:"label"`
+	// Seen is the last change that the device has read. Before ResealWorkspace's mark its name is refused.
+	Seen int64 `json:"seen,omitempty"`
 }
 
 // PutSealedWorkspaceResponse returns the stored workspace row.

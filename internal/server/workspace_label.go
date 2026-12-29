@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -75,6 +76,11 @@ func (s *Store) migrateTo23() error {
 // an existing row (so old /grpc clients keep comparing against their dataset
 // version) and refuses to write a workspace deleted in workspaces or ws_head.
 func (s *Store) PutSealedWorkspace(userID, workspaceID, deviceID string, label []byte, updatedAt time.Time) (Workspace, error) {
+	return s.putSealedLabel(userID, workspaceID, deviceID, label, math.MaxInt64, updatedAt)
+}
+
+// putSealedLabel is PutSealedWorkspace for a device that has read the changes up to seen, see unseenSeal.
+func (s *Store) putSealedLabel(userID, workspaceID, deviceID string, label []byte, seen int64, updatedAt time.Time) (Workspace, error) {
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(workspaceID) == "" {
 		return Workspace{}, fmt.Errorf("server store: user id and workspace id are required")
 	}
@@ -99,6 +105,11 @@ func (s *Store) PutSealedWorkspace(userID, workspaceID, deviceID string, label [
 	}
 	if headDeleted != "" {
 		return Workspace{}, errWorkspaceDeleted
+	}
+	if unseen, err := unseenSeal(context.Background(), tx, userID, workspaceID, &seen); err != nil {
+		return Workspace{}, err
+	} else if unseen {
+		return Workspace{}, errSealedAnew
 	}
 
 	var version int64
@@ -187,10 +198,13 @@ func (s *BlobSyncService) PutWorkspace(ctx context.Context, req backendrpc.PutSe
 	if err := ensureUserRow(s.store, u); err != nil {
 		return backendrpc.PutSealedWorkspaceResponse{}, err
 	}
-	stored, err := s.store.PutSealedWorkspace(u.ID, wsID, req.DeviceID, req.Label, time.Now().UTC())
+	stored, err := s.store.putSealedLabel(u.ID, wsID, req.DeviceID, req.Label, req.Seen, time.Now().UTC())
 	if err != nil {
 		if errors.Is(err, errWorkspaceDeleted) {
 			return backendrpc.PutSealedWorkspaceResponse{}, status.Error(codes.FailedPrecondition, "workspace has been deleted")
+		}
+		if errors.Is(err, errSealedAnew) {
+			return backendrpc.PutSealedWorkspaceResponse{}, mapBlobSyncError(errSealedAnew)
 		}
 		return backendrpc.PutSealedWorkspaceResponse{}, fmt.Errorf("blob sync: put workspace: %w", err)
 	}

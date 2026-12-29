@@ -86,6 +86,14 @@ and the 1 minute poll remains as a safety net. With step 4:
   enforces same-origin and CSRF checks on every call (reads included), verifies operator authority (including refusing
   non-operators on `ListAuditEvents` and clearing cookies), enforces the procedure's body limit before reading, and
   forwards a bearer-authenticated clone with `Cookie` removed to the same admin Wire handler.
+- **Another passcode (`ResealWorkspace` on `internal/syncrpc`)** puts a household that a device has sealed with another
+  passcode in the place of everything the server has of it, in one transaction. The changes that are handed in keep their
+  numbers, ids and hashes, so other devices read on where they were; earlier changes, all copies, the keys and the name go.
+  A mark at the end of the log is the first change that needs the new passcode. From then on the server takes changes and
+  names only from devices that have read the mark (`baseSeq`, `expectedHead` or `seen`). It answers `stale` without changing
+  anything when there is more in the log than the device has read. The sequence is in `formal/sync/Reseal.tla`.
+- **Deleting (`DeleteWorkspace`)** deletes the contents and the name. The number of the last change and the time stay, so
+  that other devices hear of it and do not send the household again.
 - **Workspace labels (`ListWorkspaces` / `PutWorkspace` on `internal/syncrpc`)** carry the workspace id, version, server
   update time, device id, and a sealed `internal/cryptobox` envelope (checked with `cryptobox.IsSealed`, at most 4 KiB).
   `PutWorkspace` has no `deleted` field and refuses with `FailedPrecondition` if the workspace is deleted in either

@@ -203,6 +203,7 @@ var wireUnaryMethods = map[string]unaryHandler{
 	backendrpc.MethodBlobSyncClaimPair:      syncUnary((*syncrpc.Client).ClaimPairing),
 	backendrpc.MethodBlobSyncListWorkspaces: syncUnary((*syncrpc.Client).ListWorkspaces),
 	backendrpc.MethodBlobSyncPutWorkspace:   syncUnary((*syncrpc.Client).PutWorkspace),
+	backendrpc.MethodBlobSyncReseal:         syncUnary((*syncrpc.Client).ResealWorkspace),
 
 	backendrpc.MethodAuthEnroll:               authUnary((*authrpc.Client).Enroll),
 	backendrpc.MethodAuthRedeemPairingCode:    authUnary((*authrpc.Client).RedeemPairingCode),

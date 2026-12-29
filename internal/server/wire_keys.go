@@ -121,6 +121,20 @@ func syncRPCKeyAndPairingOptions(cfg Config, store *Store, svc *BlobSyncService)
 			}
 			return resp, nil
 		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncPutWorkspace)),
+		wire.WithProcedure(syncrpc.ResealWorkspace, func(ctx context.Context, req backendrpc.ResealWorkspaceRequest) (backendrpc.ResealWorkspaceResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.ResealWorkspaceResponse{}, err
+			}
+			if err := validateNames(req.Workspace, req.Mark.ChangeID, req.Mark.DeviceID); err != nil {
+				return backendrpc.ResealWorkspaceResponse{}, err
+			}
+			resp, err := svc.ResealWorkspace(ctx, req)
+			if err != nil {
+				return backendrpc.ResealWorkspaceResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncReseal)),
 	}
 }
 
