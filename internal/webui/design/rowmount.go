@@ -439,7 +439,14 @@ func (m *rowMount) goOn() {
 	}
 }
 
-func (m *rowMount) stop() { m.pacer.stop() }
+func (m *rowMount) stop() {
+	m.pacer.stop()
+	m.touched.stop()
+}
+
+func (m *rowMount) pending(t *rx.Track) bool {
+	return m.capped(t) && m.budget.Get(t) < m.totalShown(t)
+}
 
 // listeners expands progressive rows immediately before printing, browser Ctrl+F / Cmd+F,
 // hash links, or when keyboard focus reaches the last mounted row so Tab walks through every row.
@@ -448,15 +455,19 @@ func (m *rowMount) listeners() h.Item {
 		return h.Group()
 	}
 	return h.Group(
-		h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
-		h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
-		h.OnWindow("pointerdown", func(h.Event) { m.touched.touch() }, h.Capture()),
-		h.OnWindow("keydown", func(e h.Event) {
-			m.touched.touch()
-			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
-				m.expandAll()
-			}
-		}, h.Capture()),
+		h.If(m.pending, func(context.Context) h.Node {
+			return h.Span(h.Attr("hidden", ""),
+				h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
+				h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
+				h.OnWindow("pointerdown", func(h.Event) { m.touched.touch() }, h.Capture()),
+				h.OnWindow("keydown", func(e h.Event) {
+					m.touched.touch()
+					if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+						m.expandAll()
+					}
+				}, h.Capture()),
+			)
+		}),
 		h.Delegate("focusin", "[data-row]", func(e h.Event) {
 			if !m.capped(rx.Untracked()) || m.limit.list == nil {
 				return

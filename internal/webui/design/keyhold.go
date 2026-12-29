@@ -33,6 +33,14 @@ var (
 	}}
 )
 
+// listen attaches document keydown and pointerdown listeners while a drawer is open.
+func (k *keyHold) listen(ctx context.Context) h.Node {
+	return h.Span(
+		h.OnDocument("keydown", func(e h.Event) { k.onKeyDown(ctx, e) }, h.Capture()),
+		h.OnDocument("pointerdown", func(h.Event) { k.disarm() }, h.Capture()),
+	)
+}
+
 // keyHold preserves keys typed right after opening a new form (before its fields are ready), keeps
 // Space and Enter neutral until the first field receives focus, and honours Escape/Tab pressed in
 // that gap.

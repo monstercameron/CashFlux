@@ -170,15 +170,17 @@ func (s *Stage) Listeners() h.Item {
 	if !s.enabled {
 		return h.Group()
 	}
-	return h.Group(
-		h.OnWindow("beforeprint", func(h.Event) { s.ExpandAll() }),
-		h.OnWindow("hashchange", func(h.Event) { s.ExpandAll() }),
-		h.OnWindow("keydown", func(e h.Event) {
-			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
-				s.ExpandAll()
-			}
-		}),
-	)
+	return h.If(func(t *rx.Track) bool { return !s.all.Get(t) }, func(context.Context) h.Node {
+		return h.Span(h.Attr("hidden", ""),
+			h.OnWindow("beforeprint", func(h.Event) { s.ExpandAll() }),
+			h.OnWindow("hashchange", func(h.Event) { s.ExpandAll() }),
+			h.OnWindow("keydown", func(e h.Event) {
+				if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+					s.ExpandAll()
+				}
+			}),
+		)
+	})
 }
 
 func (s *Stage) finish() {

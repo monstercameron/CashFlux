@@ -44,6 +44,20 @@ func (r *restAfterTouch) resting() bool {
 	return r.quiet != nil
 }
 
+// stop cancels any pending rest timers.
+func (r *restAfterTouch) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.quiet != nil {
+		r.quiet.Stop()
+		r.quiet = nil
+	}
+	if r.latest != nil {
+		r.latest.Stop()
+		r.latest = nil
+	}
+}
+
 func (r *restAfterTouch) end() {
 	r.mu.Lock()
 	r.latest.Stop()

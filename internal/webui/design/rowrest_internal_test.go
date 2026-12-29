@@ -134,4 +134,23 @@ func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 			}
 		})
 	})
+	t.Run("stop cancels pending rest timers", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			resumed := false
+			r := restAfterTouch{resume: func() { resumed = true }, slice: func() { resumed = true }}
+			r.touch()
+			if !r.resting() {
+				t.Fatal("expected resting after touch")
+			}
+			r.stop()
+			if r.resting() {
+				t.Fatal("expected not resting after stop")
+			}
+			time.Sleep(longestRest + time.Second)
+			synctest.Wait()
+			if resumed {
+				t.Fatal("stopped rest timer still fired")
+			}
+		})
+	})
 }

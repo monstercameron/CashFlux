@@ -49,6 +49,14 @@ func (p *presses) second(at time.Duration, x, y float64, on pressed, keep bool) 
 	return false
 }
 
+// mightBeSecond reports whether a press at (x, y) is close enough to the last remembered press to
+// be a double press, letting mousedown skip DOM inspection when no recent press was near this spot.
+func (p *presses) mightBeSecond(x, y float64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.on != nil && math.Abs(x-p.x) <= sameSpot && math.Abs(y-p.y) <= sameSpot
+}
+
 // listen keeps second presses from everything on the page. near is any element of it. A list of choices opens when the
 // button of the mouse goes down, so that is looked at too.
 func (p *presses) listen(near *h.ElRef) h.Item {
@@ -57,8 +65,12 @@ func (p *presses) listen(near *h.ElRef) h.Item {
 			if e.Detail() == 0 { // a key, or a press that another one stands for
 				return
 			}
-			under, at := underPress(near, e.ClientX(), e.ClientY())
-			if under != nil && p.second(at, e.ClientX(), e.ClientY(), under, keep) {
+			x, y := e.ClientX(), e.ClientY()
+			if !keep && !p.mightBeSecond(x, y) {
+				return
+			}
+			under, at := underPress(near, x, y)
+			if under != nil && p.second(at, x, y, under, keep) {
 				e.PreventDefault()
 				e.StopPropagation()
 			}

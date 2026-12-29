@@ -77,13 +77,22 @@ type node[N any] interface {
 }
 
 // underPress is the control at a place of the window, or the element there when it is none, and when the person
-// pressed. A page that is busy hears of a press late.
+// pressed. A page that is busy hears of a press late. Using event.target avoids elementFromPoint's forced layout.
 func underPress(near *h.ElRef, x, y float64) (pressed, time.Duration) {
 	at, ok := near.JS()
 	if !ok {
 		return nil, 0
 	}
 	page := at.Get("ownerDocument")
+	if event := page.Get("defaultView").Get("event"); event.Truthy() {
+		target := event.Get("target")
+		if target.Truthy() && target.Get("nodeType").Int() == 3 {
+			target = target.Get("parentElement")
+		}
+		if target.Truthy() && target.Get("closest").Truthy() {
+			return pressedElement(target, page)
+		}
+	}
 	return pressedElement(page.Call("elementFromPoint", x, y), page)
 }
 

@@ -68,3 +68,17 @@ func TestASecondEnterHitsNothingElse(t *testing.T) {
 		t.Error("a line that somebody went to does not open")
 	}
 }
+
+func TestMightBeSecondSkipsFarPresses(t *testing.T) {
+	var p presses
+	if p.mightBeSecond(100, 200) {
+		t.Fatal("mightBeSecond should be false before any press is recorded")
+	}
+	p.second(time.Minute, 100, 200, thing("Joint Checking"), true)
+	if !p.mightBeSecond(110, 208) {
+		t.Fatal("mightBeSecond should be true within sameSpot of the last press")
+	}
+	if p.mightBeSecond(100, 250) {
+		t.Fatal("mightBeSecond should be false outside sameSpot of the last press")
+	}
+}

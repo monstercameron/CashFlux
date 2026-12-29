@@ -217,10 +217,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		open.Set(key != "")
 	})
 	return h.Fragment(
-		h.Span(h.Attr("hidden", ""), h.Ref(anchor),
-			h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
-			h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
-		),
+		h.Span(h.Attr("hidden", ""), h.Ref(anchor), h.If(open.Get, rt.keys.listen)),
 		drawerSurface(ctx, widgets.DrawerOpts{
 			Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 			SurfaceOpts: widgets.SurfaceOpts{
