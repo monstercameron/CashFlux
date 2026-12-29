@@ -6,11 +6,13 @@ package accounts_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Somebody adds an account with $500 (what the bank shows today), then imports older payments (+$1,000 and -$700).
@@ -187,4 +189,49 @@ func TestMatchStepThreeGivesTrueReasonForBalanceChange(t *testing.T) {
 			t.Errorf("Finish anyway blamed the unticked payment for replacing a balance correction: %s", s.Text())
 		}
 	})
+}
+
+// When booking a statement correction on an earlier day of a loan recalculates later booked
+// interest, Step 3 warns how many later months change and what you owe today before Add correction
+// is pressed.
+func TestMatchAddCorrectionWarnsWhenLoanInterestChanges(t *testing.T) {
+	jan1 := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	feb10 := time.Date(2026, time.February, 10, 0, 0, 0, 0, time.UTC)
+	mar10 := time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC)
+	apr15 := time.Date(2026, time.April, 15, 12, 0, 0, 0, time.UTC)
+
+	app, api := household(t, checking())
+	ctx := t.Context()
+	app.Clock.Set(jan1)
+	form, err := api.Form(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate6 := 6.0
+	ld := form.Draft
+	ld.ID, ld.Name, ld.Type, ld.Currency = "loan", "Car Loan", domain.TypeLoan, "USD"
+	ld.Start = &accounts.Start{Amount: usd(10_000_00), Owed: true}
+	ld.APR, ld.MinPayment, ld.DueDay = &rate6, usd(400_00), 10
+	if _, err := api.Add(ctx, ld); err != nil {
+		t.Fatal(err)
+	}
+	app.Clock.Set(apr15)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "pmt-feb-from", AccountID: "checking", Date: feb10, Payee: "Car Loan", Amount: usd(-400_00), Cleared: true, TransferAccountID: "loan", TransferGroupID: "g-feb"},
+		domain.Transaction{ID: "pmt-feb", AccountID: "loan", Date: feb10, Payee: "Payment", Amount: usd(400_00), Cleared: true, TransferAccountID: "checking", TransferGroupID: "g-feb"},
+		domain.Transaction{ID: repay.ShareID(repay.InterestPrefix, "loan", feb10), AccountID: "loan", Date: feb10, Desc: "Interest", Amount: usd(-100_00), Cleared: true},
+		domain.Transaction{ID: "pmt-mar-from", AccountID: "checking", Date: mar10, Payee: "Car Loan", Amount: usd(-400_00), TransferAccountID: "loan", TransferGroupID: "g-mar"},
+		domain.Transaction{ID: "pmt-mar", AccountID: "loan", Date: mar10, Payee: "Payment", Amount: usd(400_00), TransferAccountID: "checking", TransferGroupID: "g-mar"},
+		domain.Transaction{ID: repay.ShareID(repay.InterestPrefix, "loan", mar10), AccountID: "loan", Date: mar10, Desc: "Interest", Amount: usd(-48_50)},
+	)
+
+	s := open(t, app, api, "/accounts?match=loan")
+	enter(s, "Last day", "2026-02-25")
+	enter(s, "Balance on that day", "9500")
+	s.Press("button", "Next")
+	s.WaitFor("step 2", has(s, "On the statement you owe $200 less than in CashFlux."))
+	s.Press("button", "It does not add up")
+	s.WaitFor("step 3 interest warning", has(s,
+		"Book $200 so that it matches. The interest of 1 later month changes too, so today you owe $9,147.50.",
+	))
 }

@@ -15,13 +15,16 @@ const (
 	AfterOpen AfterReason = "open"
 	// AfterReplaced means finishing removes an earlier provisional balance correction.
 	AfterReplaced AfterReason = "replaced"
+	// AfterInterest means booking the statement adjustment recalculates later booked loan interest.
+	AfterInterest AfterReason = "interest"
 )
 
 // AfterEffect describes how finishing a reconciliation changes today's balance, or stays zero when unchanged.
 type AfterEffect struct {
-	Standing Standing
-	Reason   AfterReason
-	Open     int
+	Standing       Standing
+	Reason         AfterReason
+	Open           int
+	InterestMonths int
 }
 
 // ReadyToFinish reports that the statement already matches with no unticked transactions on or before
@@ -31,16 +34,18 @@ func (r Reconciliation) ReadyToFinish() bool {
 }
 
 // AfterFinish describes how FinishReconciliation changes today's balance when the statement matches.
-func (r Reconciliation) AfterFinish() AfterEffect { return r.afterEffect(r.After, true) }
+func (r Reconciliation) AfterFinish() AfterEffect { return r.afterEffect(r.After, true, 0) }
 
 // AfterAdjusting describes how AdjustToStatement followed by FinishReconciliation changes today's balance.
-func (r Reconciliation) AfterAdjusting() AfterEffect { return r.afterEffect(r.AfterAdjust, true) }
+func (r Reconciliation) AfterAdjusting() AfterEffect {
+	return r.afterEffect(r.AfterAdjust, true, r.AdjustInterestMonths)
+}
 
 // AfterAccepting describes how finishing with an unexplained difference changes today's balance.
 // Because no adjustment is booked, unticked payments do not explain a balance change.
-func (r Reconciliation) AfterAccepting() AfterEffect { return r.afterEffect(r.After, false) }
+func (r Reconciliation) AfterAccepting() AfterEffect { return r.afterEffect(r.After, false, 0) }
 
-func (r Reconciliation) afterEffect(after money.Money, withOpen bool) AfterEffect {
+func (r Reconciliation) afterEffect(after money.Money, withOpen bool, interestMonths int) AfterEffect {
 	if !r.Compared || after == r.Today {
 		return AfterEffect{}
 	}
@@ -50,6 +55,9 @@ func (r Reconciliation) afterEffect(after money.Money, withOpen bool) AfterEffec
 	}
 	if r.ReplacingCorrections {
 		return AfterEffect{Standing: stand, Reason: AfterReplaced}
+	}
+	if interestMonths > 0 && r.Debt {
+		return AfterEffect{Standing: stand, Reason: AfterInterest, InterestMonths: interestMonths}
 	}
 	return AfterEffect{}
 }

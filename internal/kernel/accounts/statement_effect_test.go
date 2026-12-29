@@ -70,6 +70,12 @@ func TestReconciliationAfterEffects(t *testing.T) {
 			call: accounts.Reconciliation.AfterFinish,
 			want: accounts.AfterEffect{Standing: accounts.Standing{Kind: accounts.Owes, Amount: money.New(0, "USD")}, Reason: accounts.AfterReplaced},
 		},
+		{
+			name: "loan adjustment recalculating later interest reports AfterInterest",
+			rec:  accounts.Reconciliation{Compared: true, Debt: true, Today: usd(-9_348_50), AfterAdjust: usd(-9_147_50), AdjustInterestMonths: 1},
+			call: accounts.Reconciliation.AfterAdjusting,
+			want: accounts.AfterEffect{Standing: accounts.Standing{Kind: accounts.Owes, Amount: usd(9_147_50)}, Reason: accounts.AfterInterest, InterestMonths: 1},
+		},
 	}
 
 	for _, tc := range cases {

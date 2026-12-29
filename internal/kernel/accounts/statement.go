@@ -77,11 +77,13 @@ type Reconciliation struct {
 	// FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
 	// its day from provisional corrections, so those corrections stay as cleared statement adjustments.
 	// ReplacingCorrections is set when finishing removes one or more earlier provisional balance corrections.
+	// AdjustInterestMonths is how many later booked loan months change interest if AdjustToStatement runs.
 	Today                money.Money
 	After                money.Money
 	AfterAdjust          money.Money
 	KeepingCorrections   bool
 	ReplacingCorrections bool
+	AdjustInterestMonths int
 
 	Period  StatementPeriod
 	History []Reconciled
@@ -318,7 +320,7 @@ func (r *Reconciliation) projectToday(rd kernel.Reader, account domain.Account, 
 		return nil
 	}
 	r.ReplacingCorrections = !r.KeepingCorrections && len(provisional.SupersededBy(account, rows, r.Statement.Day)) > 0
-	after, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, nil)
+	after, _, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, nil)
 	if err != nil {
 		return unusableBalance()
 	}
@@ -335,16 +337,16 @@ func (r *Reconciliation) projectToday(rd kernel.Reader, account domain.Account, 
 		ID: reconcile.AdjustmentID("preview"), AccountID: account.ID, Date: r.Statement.Day,
 		Amount: money.New(adjMinor, account.Currency), Cleared: true, Source: domain.TxnSourceManual,
 	}
-	if adjusted, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, &extra); err == nil {
-		r.AfterAdjust = adjusted
+	if adjusted, months, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, &extra); err == nil {
+		r.AfterAdjust, r.AdjustInterestMonths = adjusted, months
 	}
 	return nil
 }
 
 // afterFinish simulates the account's balance on today after FinishReconciliation (including loan
 // interest recalculation and holdSaid for any later said balances) runs, optionally with an extra
-// statement adjustment entry.
-func afterFinish(rd kernel.Reader, account domain.Account, rows []domain.Transaction, day, now, today time.Time, keeping bool, extra *domain.Transaction) (money.Money, error) {
+// statement adjustment entry, and returns how many later booked loan months change interest.
+func afterFinish(rd kernel.Reader, account domain.Account, rows []domain.Transaction, day, now, today time.Time, keeping bool, extra *domain.Transaction) (money.Money, int, error) {
 	sim := slices.Clone(rows)
 	if extra != nil {
 		sim = append(sim, *extra)
@@ -366,26 +368,31 @@ func afterFinish(rd kernel.Reader, account domain.Account, rows []domain.Transac
 	afterAcc.SaidBalances = provisional.After(account.SaidBalances, day)
 	saidAfter, err := saidAfterDay(account, rows, day)
 	if err != nil {
-		return money.Money{}, err
+		return money.Money{}, 0, err
 	}
 	if len(saidAfter) > 0 {
 		changes, err := provisional.Hold(afterAcc, saidAfter, sim)
 		if err != nil {
-			return money.Money{}, err
+			return money.Money{}, 0, err
 		}
 		sim = provisional.Kept(sim, changes)
 	}
+	var interestMonths int
 	if removed || extra != nil {
-		sim, _, _, err = followLoanInterest(rd, account, afterAcc, rows, sim, saidAfter, now)
+		var owedDelta int64
+		sim, interestMonths, owedDelta, err = followLoanInterest(rd, account, afterAcc, rows, sim, saidAfter, now)
 		if err != nil {
-			return money.Money{}, err
+			return money.Money{}, 0, err
+		}
+		if owedDelta == 0 {
+			interestMonths = 0
 		}
 	}
 	booked, err := ledger.BalanceThrough(afterAcc, sim, today)
 	if err != nil {
-		return money.Money{}, err
+		return money.Money{}, 0, err
 	}
-	return money.New(reconcile.Stated(booked.Amount, reconcile.ConventionFor(account)), account.Currency), nil
+	return money.New(reconcile.Stated(booked.Amount, reconcile.ConventionFor(account)), account.Currency), interestMonths, nil
 }
 
 // saidAfterDay returns the said balances strictly after day, including any older-version

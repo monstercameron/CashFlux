@@ -210,11 +210,26 @@ func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string
 // afterChange words how finishing a statement changes today's balance, or returns empty when unchanged.
 func (m *match) afterChange(ctx context.Context, effect accounts.AfterEffect) string {
 	arg := i18n.Str("amount", design.AmountText(effect.Standing.Amount))
+	shape := "holds"
+	switch effect.Standing.Kind {
+	case accounts.InFavor:
+		shape = "favor"
+	case accounts.Owes:
+		shape = "owes"
+	case accounts.BelowZero:
+		shape = "overdrawn"
+	}
 	switch effect.Reason {
 	case accounts.AfterOpen:
-		return design.Plural(ctx, "web.accounts.match.after."+string(effect.Standing.Kind)+".open", effect.Open, arg)
+		return design.Plural(ctx, "web.accounts.match.after."+shape+".open", effect.Open, arg)
 	case accounts.AfterReplaced:
-		return i18n.T(ctx, "web.accounts.match.after."+string(effect.Standing.Kind)+".replaced", arg)
+		return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
+	case accounts.AfterInterest:
+		key := "web.accounts.check.interest.owes"
+		if effect.Standing.Kind == accounts.InFavor {
+			key = "web.accounts.check.interest.favor"
+		}
+		return design.Plural(ctx, key, effect.InterestMonths, arg)
 	default:
 		return ""
 	}
