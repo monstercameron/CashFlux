@@ -88,14 +88,22 @@ func (b *books) sortText(h hit, by Sort) string {
 	return ""
 }
 
-// memberSortKey returns the locale-neutral sort key for the For column so household-only entries
-// sort among known owners instead of falling last with rows that name nobody.
+// memberSortKey returns the sort key for the For column. Household-only entries always come first
+// (and last when descending), regardless of any member's name, without depending on the word
+// "group" falling between letters. People follow in name order, and a member combined with the
+// household comes right after that member alone.
 func memberSortKey(members []string, household bool) string {
-	names := slices.Clone(members)
-	if household {
-		names = append(names, domain.GroupOwnerID)
+	if len(members) == 0 {
+		if household {
+			return "\x00"
+		}
+		return ""
 	}
-	return strings.Join(names, " ")
+	key := "\x01" + strings.Join(members, " ")
+	if household {
+		key += " \x00"
+	}
+	return key
 }
 
 // shownValue is the amount that a row shows, in the household's currency and with the sign it has there.
