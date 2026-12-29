@@ -297,11 +297,6 @@ func (q debtQuestion) effect(ctx context.Context, w way) string {
 		i18n.T(ctx, key, i18n.Str("before", owed(ctx, q.Before)), i18n.Str("after", owed(ctx, w.Balance)))
 }
 
-// owed writes the balance of a debt without a minus: "$495 owed".
-func owed(ctx context.Context, balance money.Money) string {
-	return i18n.T(ctx, "web.accounts.settle."+string(accounts.DebtSideOf(balance)), i18n.Str("amount", design.AmountText(absMoney(balance))))
-}
-
 // elsewhere leads to what has to be put right first, when no answer is possible.
 func (s *settling) elsewhere(ctx context.Context) h.Node {
 	stuck := func(t *rx.Track) string {

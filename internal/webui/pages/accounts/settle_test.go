@@ -532,3 +532,27 @@ func TestSettleDrawerExplainsUndoneRepairAndConfirmedMismatch(t *testing.T) {
 		s.WaitFor("confirmed mismatch explanation", has(s, "The entries on Old Card do not fit a balance that was already confirmed, so only a person can say how to count them."))
 	})
 }
+
+// Settling a debt that is in credit or exactly zero says "in your favor" (never "in credit" or a
+// minus) and "nothing owed".
+func TestSettleDebtInCreditAndZeroWords(t *testing.T) {
+	t.Run("in credit to owed", func(t *testing.T) {
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: &shelf{}}, func(old *domain.Account) {
+			old.OpeningBalance = usd(50_00)
+		}, entry("refund", 3, -100_00, domain.TxnSourceImported))
+		s.WaitFor("as now in your favor", has(s, "The balance stays the same: $50 in your favor."))
+		s.WaitFor("as written from favor to owed", has(s, "The balance changes from $50 in your favor to $150 owed."))
+		s.WaitFor("button in your favor", has(s, "Count them as now: $50 in your favor"))
+		if strings.Contains(s.Text(), "in credit") || strings.Contains(s.Text(), "−") {
+			t.Errorf("settle drawer said 'in credit' or minus: %s", s.Text())
+		}
+	})
+
+	t.Run("zero to owed", func(t *testing.T) {
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: &shelf{}}, func(old *domain.Account) {
+			old.OpeningBalance = usd(100_00)
+		}, entry("refund", 3, -100_00, domain.TxnSourceImported))
+		s.WaitFor("as now nothing owed", has(s, "The balance stays the same: nothing owed."))
+		s.WaitFor("as written from nothing to owed", has(s, "The balance changes from nothing owed to $200 owed."))
+	})
+}

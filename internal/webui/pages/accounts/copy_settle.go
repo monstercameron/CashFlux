@@ -40,7 +40,7 @@ var settleCopy = i18n.Catalog{
 		"web.accounts.settle.statements": "See its statements",
 
 		"web.accounts.settle.owed":    "{amount} owed",
-		"web.accounts.settle.credit":  "{amount} in credit",
+		"web.accounts.settle.credit":  "{amount} in your favor",
 		"web.accounts.settle.nothing": "nothing owed",
 
 		"web.accounts.settle.sure":         "Settle this debt?",

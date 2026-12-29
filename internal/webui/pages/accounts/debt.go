@@ -144,3 +144,9 @@ func debtInterest(ctx context.Context, months int, inFavor bool, amount money.Mo
 	}
 	return design.Plural(ctx, key, months, i18n.Str("amount", design.AmountText(absMoney(amount))))
 }
+
+// owed writes a ledger-signed debt balance for settling an old debt: "$495 owed", "$50 in your
+// favor", or "nothing owed".
+func owed(ctx context.Context, balance money.Money) string {
+	return i18n.T(ctx, "web.accounts.settle."+string(accounts.DebtSideOf(balance)), i18n.Str("amount", design.AmountText(absMoney(balance))))
+}
