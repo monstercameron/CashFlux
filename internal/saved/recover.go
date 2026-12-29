@@ -132,16 +132,14 @@ func isNode(key, workspace string) bool {
 }
 
 // lacks reports whether something may be missing in a household that was read up to the generation reached.
-// The record of the generation is written with every save. Without it, anchored says that the checkpoint
-// and its journal name each other. claimed are the records of the journal that are accounted for.
+// The record of the generation is written with every save: when it names the one that was reached, nothing is missing,
+// and any other record of the journal is only left over. Without it, no record may be left, and anchored says that the
+// checkpoint and its journal name each other. claimed are the records of the journal that are accounted for.
 func (s Snapshot) lacks(reached string, anchored bool, claimed map[string]bool) bool {
-	if s.HasUnclaimed(claimed) {
-		return true
-	}
 	if last := s.Values[GenerationKey]; s.Errors[GenerationKey] == nil && last != "" {
 		return reached != last
 	}
-	return !anchored
+	return !anchored || s.HasUnclaimed(claimed)
 }
 
 // Recovered is Recover, which also says whether something may be missing.

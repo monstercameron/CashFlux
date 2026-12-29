@@ -139,7 +139,14 @@ func TestRecover(t *testing.T) {
 		}, everything, false, false, 0},
 		"a record that nobody names": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.WorkspacePrefix(place)+"old:0"] = "{}"
-		}, everything, true, true, 0},
+		}, everything, true, false, 0},
+		"a record that nobody names and nobody can read": {func(_ *testing.T, _ *device, s *saved.Snapshot) {
+			s.Errors[saved.WorkspacePrefix(place)+"old:batch"] = errDamaged
+		}, everything, true, false, 0},
+		"a record that nobody names, and the generation cannot be read": {func(_ *testing.T, d *device, s *saved.Snapshot) {
+			d.values[saved.WorkspacePrefix(place)+"old:batch"] = "{}"
+			s.Errors[saved.GenerationKey] = errDamaged
+		}, everything, true, true, 1},
 		"the head is gone": {func(_ *testing.T, d *device, _ *saved.Snapshot) { d.values[saved.HeadKey] = "" }, everything, true, false, 0},
 		"the head is no text of ours": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.HeadKey] = "{"

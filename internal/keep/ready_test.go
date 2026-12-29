@@ -190,11 +190,7 @@ func TestARepairWaitsForTheStart(t *testing.T) {
 				spoil(d)
 				before := maps.Clone(d.values)
 				w, s, err := starting(t, d, &key{})
-				if name == "something in the journal" {
-					w.decided(t, err)
-				} else {
-					ok(t, err)
-				}
+				ok(t, err)
 				w.shows(t, "journal one")
 				ok(t, w.Elsewhere(t.Context())) // it is not another household
 				w.is(t, settings.SavingStatus{Copied: true})

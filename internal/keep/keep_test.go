@@ -630,7 +630,8 @@ func TestAnEarlierPasscode(t *testing.T) {
 	}
 }
 
-// The current app writes changes one after the other beside the checkpoint. One of them is damaged.
+// The current app writes changes one after the other beside the checkpoint. A damaged one is left over from before, and
+// the last save is there: nobody is asked about it.
 func TestADamagedJournalIsRepaired(t *testing.T) {
 	d := newDisk()
 	w := open(t, d)
@@ -639,8 +640,7 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	stray := saved.WorkspacePrefix(saved.DefaultWorkspace) + "old:batch"
 	d.values[stray], d.damaged[stray] = "x", true
 	w = closed(t, d)
-	w.decided(t, w.open(t))
-	w.clock.ring(t)
+	ok(t, w.open(t))
 	w.shows(t, "one")
 	if _, there := d.values[stray]; there {
 		t.Error("the damaged record is found again at every start")
@@ -652,12 +652,11 @@ func TestADamagedJournalIsRepaired(t *testing.T) {
 	w.clock.ring(t)
 	d.holds(t, "one two")
 
-	// While it is being repaired, another window writes.
+	// While it is being repaired, another window writes, and that one cannot be read: now something is missing.
 	d.values[stray], d.damaged[stray] = "x", true
 	other := closed(t, d)
-	other.decided(t, other.open(t))
 	d.during = func() { d.values[saved.GenerationKey] = "elsewhere" }
-	other.clock.ring(t)
+	other.decided(t, other.open(t))
 	other.shows(t, "one two")
 }
 
