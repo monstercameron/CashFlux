@@ -3,6 +3,10 @@
 package recurring
 
 import (
+	"reflect"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -86,45 +90,132 @@ func setAside(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
+	linkIDs, err := billMatchIDs(tx)
+	if err != nil {
+		return err
+	}
+	paidChanged, err := paidMarksChanged(tx)
+	if err != nil {
+		return err
+	}
+	if len(deltas) == 0 && len(linkIDs) == 0 && !paidChanged {
+		return nil
+	}
 	goals, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
+	if len(deltas) == 0 && !hasSmoothingGoal(goals) {
+		return nil
+	}
+	known, err := readDates(tx)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(deltas))
 	for _, d := range deltas {
-		goal, exists := smoothing.SmoothingGoalFor(goals, d.ID)
-		if d.After == nil || !d.After.RemovedOn.IsZero() || !d.After.Smooths() {
-			if exists {
-				if _, err := goalbook.Delete(tx, goal.ID); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		if !exists {
-			if d.Before != nil && d.Before.Smooths() {
-				continue
-			}
-			goal = domain.Goal{ID: "set-aside-" + d.ID, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
-				CreatedAt: tx.Now(), Custom: map[string]any{smoothing.GoalCustomKey: d.ID}}
-		}
-		if goal, err = saving(tx, goal, *d.After); err != nil {
+		seen[d.ID] = true
+		if err := syncSetAsideGoal(tx, known, goals, d.ID, d.Before, d.After); err != nil {
 			return err
 		}
-		if err := goalbook.Put(tx, goal); err != nil {
+	}
+	if !paidChanged && len(linkIDs) == 0 {
+		return nil
+	}
+	for _, g := range goals {
+		id := smoothing.SmoothingRecurringID(g)
+		if id == "" || seen[id] || (!paidChanged && !slices.Contains(linkIDs, id)) {
+			continue
+		}
+		seen[id] = true
+		item, exists, err := kernel.Get(tx, kernel.Recurring, id)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if err := syncSetAsideGoal(tx, known, goals, id, &item, &item); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+func billMatchIDs(tx *kernel.Tx) ([]string, error) {
+	linkDeltas, err := kernel.Deltas(tx, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, d := range linkDeltas {
+		for _, link := range []*domain.TxnLink{d.Before, d.After} {
+			if link != nil && link.Kind == domain.TxnLinkBillMatch && link.RecurringID != "" {
+				ids = append(ids, link.RecurringID)
+			}
+		}
+	}
+	return ids, nil
+}
+
+func paidMarksChanged(tx *kernel.Tx) (bool, error) {
+	beforePaid, _, err := kernel.Value(tx.Before(), kernel.Values, bills.PaidKey)
+	if err != nil {
+		return false, err
+	}
+	afterPaid, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	if err != nil {
+		return false, err
+	}
+	return beforePaid != afterPaid, nil
+}
+
+func hasSmoothingGoal(goals []domain.Goal) bool {
+	return slices.ContainsFunc(goals, smoothing.IsSmoothingGoal)
+}
+
+func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string, before, after *domain.Recurring) error {
+	goal, exists := smoothing.SmoothingGoalFor(goals, id)
+	if after == nil || !after.RemovedOn.IsZero() || !after.Smooths() {
+		if exists {
+			_, err := goalbook.Delete(tx, goal.ID)
+			return err
+		}
+		return nil
+	}
+	if !exists {
+		if before != nil && before.Smooths() {
+			return nil
+		}
+		goal = domain.Goal{ID: "set-aside-" + id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+			CreatedAt: tx.Now(), Custom: map[string]any{smoothing.GoalCustomKey: id}}
+	}
+	updated, err := saving(tx, known, goal, *after)
+	if err != nil {
+		return err
+	}
+	if exists && reflect.DeepEqual(goal, updated) {
+		return nil
+	}
+	return goalbook.Put(tx, updated)
+}
+
 // saving makes a goal save for a bill. What is saved so far is kept.
-func saving(tx *kernel.Tx, goal domain.Goal, item domain.Recurring) (domain.Goal, error) {
+func saving(tx *kernel.Tx, known dates, goal domain.Goal, item domain.Recurring) (domain.Goal, error) {
 	target, err := item.Amount.AbsChecked()
 	if err != nil {
 		return goal, problem("amount", ProblemAmount)
 	}
+	next := kernelread.ByDay(item)
+	if !next.NextDue.IsZero() {
+		if advanced, err := known.Next(next); err != nil {
+			return goal, err
+		} else if !advanced.NextDue.IsZero() {
+			next = advanced
+		}
+	}
 	goal.Name, goal.IsSinkingFund, goal.CategoryID = "Set aside for "+item.Label, true, item.CategoryID
-	goal.TargetAmount, goal.TargetDate = target, item.DayOf(item.NextDue)
+	goal.TargetAmount, goal.TargetDate = target, next.DayOf(next.NextDue)
 	switch {
 	case goal.CurrentAmount.Currency == target.Currency:
 	case goal.CurrentAmount.IsZero():

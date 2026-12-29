@@ -13,7 +13,7 @@ func Reactions() []kernel.Hook {
 		{Name: "recurring.reopen", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table()}, Run: reopen},
 		{Name: "recurring.match", Tables: []string{kernel.Transactions.Table(), kernel.Recurring.Table()}, Run: matchChanged},
 		{Name: "recurring.rememberDebts", Tables: []string{kernel.TxnLinks.Table()}, Run: rememberDebts},
-		{Name: "recurring.setAside", Tables: []string{kernel.Recurring.Table()}, Run: setAside},
+		{Name: "recurring.setAside", Tables: []string{kernel.Recurring.Table(), kernel.TxnLinks.Table(), kernel.Values.Table()}, Run: setAside},
 	}
 }
 
