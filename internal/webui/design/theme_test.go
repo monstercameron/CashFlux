@@ -51,14 +51,21 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 	}
 }
 
-// TestHighContrastAmberAndTrack pins budgets-1 look F10: in High Contrast, --fw-chart-3 stays
-// amber (matching --fw-amber instead of Widgets' coral red) and the unfilled bar track contrasts
-// with white --fw-fg marks (today/limit).
+// TestHighContrastAmberAndTrack pins budgets-1 look F10 and budgets-2 look F10: in High Contrast,
+// --fw-chart-1 is emerald (distinct from --fw-chart-3 amber), the unfilled bar track contrasts with
+// white --fw-fg marks, drawer meters avoid white fills, and FullMatrix current-month cells stay on
+// a dark surface so red over labels keep >= 4.5:1 contrast. Light and dark stay untouched.
 func TestHighContrastAmberAndTrack(t *testing.T) {
 	theme := design.Theme()
-	var chart3, track string
+	var chart1, chart3, track string
 	for _, tok := range theme.Tokens {
-		if tok.Name == "--fw-chart-3" {
+		switch tok.Name {
+		case "--fw-chart-1":
+			chart1 = tok.Contrast
+			if tok.Light != "#126840" || tok.Dark != "#7EDBA6" {
+				t.Errorf("--fw-chart-1 Light/Dark changed: %q / %q", tok.Light, tok.Dark)
+			}
+		case "--fw-chart-3":
 			chart3 = tok.Contrast
 		}
 	}
@@ -70,11 +77,24 @@ func TestHighContrastAmberAndTrack(t *testing.T) {
 			}
 		}
 	}
+	if chart1 != "var(--fw-emerald)" {
+		t.Errorf("--fw-chart-1 Contrast = %q, want var(--fw-emerald)", chart1)
+	}
 	if chart3 != "var(--fw-amber)" {
 		t.Errorf("--fw-chart-3 Contrast = %q, want var(--fw-amber)", chart3)
 	}
 	if track == "" || track == "#FFFFFF" || track == "var(--fw-border)" || track == "var(--fw-fg)" {
 		t.Errorf("--cf-track Contrast = %q, want a dark contrasting track colour", track)
+	}
+	page := testkit.RenderSSR(t, app.New(router.New(), app.WithGlobalCSS(design.GlobalCSS(theme)...)), "/")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{
+		`[data-theme="contrast"]#modal-root[role="meter"]{--c-area:var(--fw-blue)`,
+		`[data-theme="contrast"][data-matrix="full"]:is([role="columnheader"],[role="gridcell"])[data-current="true"]{background:var(--fw-surface)`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("missing High Contrast rule %s", want)
+		}
 	}
 }
 

@@ -45,7 +45,7 @@ func Theme() ds.Config {
 			{Name: "--fw-bar-accent", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
 			// The inks of charts. Each keeps 3 to 1 against a tint of 30% of any other, so that the edge of a
 			// band can be told from its neighbour by those who see few colours.
-			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6"},
+			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6", Contrast: "var(--fw-emerald)"},
 			{Name: "--fw-chart-2", Light: "#5A45B8", Dark: "#C6B9FF"},
 			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B", Contrast: "var(--fw-amber)"},
 			{Name: "--fw-chart-4", Light: "#8E2F6B", Dark: "#F6A3CC"},

@@ -15,6 +15,8 @@ var ownInk = css.RawDecl("forced-color-adjust", "none")
 func contrast() []css.GlobalRule {
 	const chosen = `[role="group"][data-orientation="horizontal"] > button[aria-pressed="true"]`
 	return []css.GlobalRule{
+		// In High Contrast, drawer meters sit outside [data-area] so areaInk would fall back to white --fw-border-strong.
+		css.Global(css.LayerWhen, `[data-theme="contrast"] #modal-root [role="meter"]`, css.Decls("--c-area: var(--fw-blue)")),
 		// A bar, a mark and a point are elements without words.
 		css.GlobalMedia(css.LayerWhen, forced, `:is(main, [role="dialog"]) :is(span, div):is(:empty, [role="meter"])`, ownInk),
 		// One of a few is in the colour that the system has for what is chosen.

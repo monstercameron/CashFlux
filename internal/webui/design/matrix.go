@@ -43,5 +43,7 @@ func matrixRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, root+` [data-rowhead="true"]`, css.Decls("border-inline-end: var(--fw-line-subtle)")),
 		// Make the current month heading easy to spot alongside the accent tint.
 		css.Global(css.LayerWhen, root+` [role="columnheader"][data-current="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-fg); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")),
+		// Keep the current month column dark in High Contrast so --fw-signal over labels keep >= 4.5:1 contrast.
+		css.Global(css.LayerWhen, `[data-theme="contrast"] `+root+` :is([role="columnheader"], [role="gridcell"])[data-current="true"]`, css.Decls("background: var(--fw-surface)")),
 	}
 }
