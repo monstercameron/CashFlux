@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -20,9 +21,12 @@ import (
 type idbRecords struct{}
 
 func (idbRecords) Read(key string) (value string, present bool, err error) {
-	err = readTransaction(func(os js.Value, retain func(js.Func)) {
-		req := os.Call("get", key)
+	err = recordTransactionActive(context.Background(), false, func(tx js.Value, retain func(js.Func), _ func(error), active func() bool) {
+		req := tx.Call("objectStore", idbStoreName).Call("get", key)
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
+			if !active() {
+				return nil
+			}
 			v := req.Get("result")
 			present = v.Type() == js.TypeString
 			if present {
@@ -33,13 +37,19 @@ func (idbRecords) Read(key string) (value string, present bool, err error) {
 		retain(fn)
 		req.Set("onsuccess", fn)
 	})
-	return
+	if err != nil {
+		return "", false, err
+	}
+	return value, present, nil
 }
 
 func (idbRecords) Keys() (keys []string, err error) {
-	err = readTransaction(func(os js.Value, retain func(js.Func)) {
-		req := os.Call("getAllKeys")
+	err = recordTransactionActive(context.Background(), false, func(tx js.Value, retain func(js.Func), _ func(error), active func() bool) {
+		req := tx.Call("objectStore", idbStoreName).Call("getAllKeys")
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
+			if !active() {
+				return nil
+			}
 			v := req.Get("result")
 			for i := 0; i < v.Length(); i++ {
 				keys = append(keys, v.Index(i).String())
@@ -49,7 +59,10 @@ func (idbRecords) Keys() (keys []string, err error) {
 		retain(fn)
 		req.Set("onsuccess", fn)
 	})
-	return
+	if err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 // ReadAll loads the active string records in a single readonly IndexedDB
@@ -58,9 +71,12 @@ func (idbRecords) Keys() (keys []string, err error) {
 // boot needs only their names: they come back with an empty value.
 func (idbRecords) ReadAll() (records map[string]string, err error) {
 	records = map[string]string{}
-	err = recordTransaction(false, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	err = recordTransactionActive(context.Background(), false, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		req := tx.Call("objectStore", idbStoreName).Call("getAllKeys")
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
+			if !active() {
+				return nil
+			}
 			defer func() {
 				if r := recover(); r != nil {
 					fail(jsPanicError("list protected records", r))
@@ -68,16 +84,19 @@ func (idbRecords) ReadAll() (records map[string]string, err error) {
 				}
 			}()
 			names := req.Get("result")
-			var active []string
+			var activeKeys []string
 			for i := 0; i < names.Length(); i++ {
 				key := names.Index(i).String()
 				if recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
 					records[key] = ""
 					continue
 				}
-				active = append(active, key)
+				activeKeys = append(activeKeys, key)
 			}
-			readRecordRequests(tx, active, retain, fail, func(key string, value js.Value) bool {
+			readRecordRequests(tx, activeKeys, retain, fail, func(key string, value js.Value) bool {
+				if !active() {
+					return false
+				}
 				if value.Type() == js.TypeString {
 					records[key] = value.String()
 				}
@@ -88,13 +107,10 @@ func (idbRecords) ReadAll() (records map[string]string, err error) {
 		retain(fn)
 		req.Set("onsuccess", fn)
 	})
-	return
-}
-
-func readTransaction(issue func(js.Value, func(js.Func))) (err error) {
-	return recordTransaction(false, func(tx js.Value, retain func(js.Func), _ func(error)) {
-		issue(tx.Call("objectStore", idbStoreName), retain)
-	})
+	if err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func (idbRecords) Replace(key, value string, expected *string) error {
@@ -104,7 +120,7 @@ func (idbRecords) Replace(key, value string, expected *string) error {
 func (idbRecords) Delete(key string, expected *string) error { return mutateRecord(key, nil, expected) }
 
 func mutateRecord(key string, value, expected *string) error {
-	return recordTransaction(true, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	return recordTransactionActive(context.Background(), true, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		os := tx.Call("objectStore", idbStoreName)
 		req := os.Call("get", key)
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
@@ -114,6 +130,10 @@ func mutateRecord(key string, value, expected *string) error {
 					tx.Call("abort")
 				}
 			}()
+			if !active() {
+				tx.Call("abort")
+				return nil
+			}
 			v := req.Get("result")
 			present := !v.IsUndefined() && !v.IsNull()
 			if (expected == nil && present) || (expected != nil && (!present || v.Type() != js.TypeString || v.String() != *expected)) {
@@ -141,7 +161,13 @@ func recordTransaction(write bool, issue func(js.Value, func(js.Func), func(erro
 	return recordTransactionContext(context.Background(), write, issue)
 }
 
-func recordTransactionContext(ctx context.Context, write bool, issue func(js.Value, func(js.Func), func(error))) (err error) {
+func recordTransactionContext(ctx context.Context, write bool, issue func(js.Value, func(js.Func), func(error))) error {
+	return recordTransactionActive(ctx, write, func(tx js.Value, retain func(js.Func), fail func(error), _ func() bool) {
+		issue(tx, retain, fail)
+	})
+}
+
+func recordTransactionActive(ctx context.Context, write bool, issue func(js.Value, func(js.Func), func(error), func() bool)) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, transactionWaitLimit)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -152,6 +178,7 @@ func recordTransactionContext(ctx context.Context, write bool, issue func(js.Val
 	}
 	var callbacks []js.Func
 	var abandoned bool
+	var timedOut atomic.Bool
 	release := func() {
 		for _, fn := range callbacks {
 			fn.Release()
@@ -196,11 +223,12 @@ func recordTransactionContext(ctx context.Context, write bool, issue func(js.Val
 		}
 		return nil
 	})
-	issue(tx, retain, func(err error) { failure = err })
+	issue(tx, retain, func(err error) { failure = err }, func() bool { return !timedOut.Load() })
 	select {
 	case result := <-done:
 		return result
 	case <-ctx.Done():
+		timedOut.Store(true)
 		err := fmt.Errorf("IndexedDB transaction did not settle: %w", ctx.Err())
 		// An unknown write outcome must never grant autosave authority. Abort also
 		// releases transactions queued behind this one. A late complete is NOT an

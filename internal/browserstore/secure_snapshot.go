@@ -148,10 +148,13 @@ func readSecureSnapshot(ctx context.Context, keys, prefixes []string) (SecureSna
 	}
 	stored := map[string]string{}
 	slog.Info("dataset hydration stage", "stage", "snapshot read", "status", "started")
-	err := recordTransactionContext(ctx, false, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	err := recordTransactionActive(ctx, false, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		os := tx.Call("objectStore", idbStoreName)
 		req := os.Call("getAllKeys")
 		fn := js.FuncOf(func(js.Value, []js.Value) any {
+			if !active() {
+				return nil
+			}
 			all := req.Get("result")
 			var selectedKeys []string
 			for i := 0; i < all.Length(); i++ {
@@ -165,6 +168,9 @@ func readSecureSnapshot(ctx context.Context, keys, prefixes []string) (SecureSna
 				}
 			}
 			readRecordRequests(tx, selectedKeys, retain, fail, func(key string, value js.Value) bool {
+				if !active() {
+					return false
+				}
 				if value.Type() == js.TypeString {
 					stored[key] = value.String()
 				} else {

@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -85,21 +86,47 @@ func Init() {
 	done := make(chan struct{})
 	var once sync.Once
 	finish := func() { once.Do(func() { close(done) }) }
+	const (
+		openPending int32 = iota
+		openSettled
+		openTimedOut
+	)
+	var openState atomic.Int32
+	var onUpgrade, onError, onSuccess js.Func
+	release := func() {
+		onUpgrade.Release()
+		onError.Release()
+		onSuccess.Release()
+	}
 
-	req.Set("onupgradeneeded", js.FuncOf(func(js.Value, []js.Value) any {
+	onUpgrade = js.FuncOf(func(js.Value, []js.Value) any {
 		d := req.Get("result")
 		if !d.Get("objectStoreNames").Call("contains", idbStoreName).Bool() {
 			d.Call("createObjectStore", idbStoreName)
 		}
 		return nil
-	}))
-	req.Set("onerror", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	onError = js.FuncOf(func(js.Value, []js.Value) any {
+		if !openState.CompareAndSwap(openPending, openSettled) {
+			release()
+			return nil
+		}
 		durable = false
 		mirrorLocalStorage()
 		finish()
 		return nil
-	}))
-	req.Set("onsuccess", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	onSuccess = js.FuncOf(func(js.Value, []js.Value) any {
+		if !openState.CompareAndSwap(openPending, openSettled) {
+			func() {
+				defer func() { _ = recover() }()
+				if opened := req.Get("result"); opened.Truthy() {
+					opened.Call("close")
+				}
+			}()
+			release()
+			return nil
+		}
 		// Any failure here (e.g. a missing object store from an older DB) must fall
 		// back to the localStorage mirror, never crash the app.
 		defer func() {
@@ -124,10 +151,21 @@ func Init() {
 		// clone every recovery blob before hydration even starts.
 		finish()
 		return nil
-	}))
+	})
+	req.Set("onupgradeneeded", onUpgrade)
+	req.Set("onerror", onError)
+	req.Set("onsuccess", onSuccess)
+	timer := time.NewTimer(openWaitLimit)
+	defer timer.Stop()
 	select {
 	case <-done:
-	case <-time.After(openWaitLimit):
+		release()
+	case <-timer.C:
+		if !openState.CompareAndSwap(openPending, openTimedOut) {
+			<-done
+			release()
+			return
+		}
 		secureInitErr = fmt.Errorf("IndexedDB open/load did not finish within %s", openWaitLimit)
 		durable = false
 		slog.Error("protected storage boot paused; saved records were kept", "error", secureInitErr)

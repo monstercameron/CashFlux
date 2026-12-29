@@ -352,13 +352,17 @@ func writeSecureBatchComparedContext(ctx context.Context, values, expected map[s
 			sliceStart = time.Now()
 		}
 	}
-	return recordTransactionContext(ctx, true, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	return recordTransactionActive(ctx, true, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		os := tx.Call("objectStore", idbStoreName)
 		byKey := make(map[string]recordReplacement, len(updates))
 		for _, update := range updates {
 			byKey[update.key] = update
 		}
 		readRecordRequests(tx, keys, retain, fail, func(key string, value js.Value) bool {
+			if !active() {
+				tx.Call("abort")
+				return false
+			}
 			u := byKey[key]
 			present := !value.IsUndefined() && !value.IsNull()
 			if (u.expected == nil && present) || (u.expected != nil && (!present || value.Type() != js.TypeString || value.String() != *u.expected)) {

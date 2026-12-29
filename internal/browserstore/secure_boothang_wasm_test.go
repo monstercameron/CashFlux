@@ -188,3 +188,131 @@ func TestBOOTLateCompletionAfterDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBOOTOpenLateSuccessAfterDeadlineClosesDBAndStaysPaused(t *testing.T) {
+	fixture(t)
+	oldLimit := openWaitLimit
+	openWaitLimit = 30 * time.Millisecond
+	defer func() { openWaitLimit = oldLimit }()
+	js.Global().Set("indexedDB", js.Global().Get("Function").New(`
+		return {
+			open() {
+				const req = {};
+				const fakeDB = {
+					closed: false,
+					close() { this.closed = true; },
+					objectStoreNames: { contains(n) { return n === "kv"; } }
+				};
+				globalThis.__lateBootDB = fakeDB;
+				setTimeout(() => {
+					req.result = fakeDB;
+					if (req.onsuccess) req.onsuccess({ target: req });
+				}, 80);
+				return req;
+			}
+		};
+	`).Invoke())
+	defer js.Global().Delete("__lateBootDB")
+
+	Init()
+	if InitError() == nil || Durable() {
+		t.Fatalf("after open deadline: InitError=%v Durable=%t", InitError(), Durable())
+	}
+	time.Sleep(130 * time.Millisecond)
+	if !js.Global().Get("__lateBootDB").Get("closed").Bool() {
+		t.Fatal("late IndexedDB open after Init deadline did not close database")
+	}
+	if Durable() || db.Truthy() {
+		t.Fatalf("late IndexedDB open mutated storage state: Durable=%t dbTruthy=%t", Durable(), db.Truthy())
+	}
+}
+
+func TestBOOTKeyServiceLateSettleAfterDeadlineDoesNotMutateOrMigrate(t *testing.T) {
+	fixture(t)
+	oldLimit := secureInitWaitLimit
+	secureInitWaitLimit = 30 * time.Millisecond
+	defer func() { secureInitWaitLimit = oldLimit }()
+	factory := js.Global().Get("indexedDB")
+	js.Global().Set("indexedDB", js.Global().Get("Function").New("factory", `
+		return {
+			open(name, ...args) {
+				if (!name.startsWith("cashflux-atrest-keys-v1:")) {
+					return factory.open(name, ...args);
+				}
+				const req = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null };
+				setTimeout(() => {
+					const inner = factory.open(name, ...args);
+					inner.onupgradeneeded = (ev) => {
+						req.result = inner.result;
+						if (req.onupgradeneeded) req.onupgradeneeded({ target: req });
+					};
+					inner.onsuccess = (ev) => {
+						req.result = inner.result;
+						if (req.onsuccess) req.onsuccess({ target: req });
+					};
+					inner.onerror = (ev) => {
+						req.error = inner.error;
+						if (req.onerror) req.onerror({ target: req });
+					};
+				}, 90);
+				return req;
+			}
+		};
+	`).Invoke(factory))
+
+	Init()
+	if InitError() == nil || SecureKeyState() != nil {
+		t.Fatalf("after key deadline: InitError=%v keyState=%v", InitError(), SecureKeyState())
+	}
+	deadline := time.Now().Add(800 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if SecureKeyState() != nil || len(cache) != 0 {
+			t.Fatalf("late key-service open published keys or cache after Init timed out: keyState=%v cache=%d", SecureKeyState(), len(cache))
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func TestBOOTWriteLateGetAfterDeadlineDoesNotPut(t *testing.T) {
+	initFixture(t)
+	put(t, "cashflux:boot-late-write", "original")
+	expected, present, err := (idbRecords{}).Read("cashflux:boot-late-write")
+	if err != nil || !present {
+		t.Fatalf("Read initial = (%q, %t, %v)", expected, present, err)
+	}
+	original := db
+	db = js.Global().Get("Function").New("db", `return new Proxy(db, {
+		get(target, key) {
+			if (key !== "transaction") return Reflect.get(target, key);
+			return (...args) => {
+				const tx = target.transaction(...args);
+				const origStep = tx._step.bind(tx);
+				let delayed = false;
+				tx._step = () => {
+					if (!delayed) {
+						delayed = true;
+						setTimeout(() => origStep(), 80);
+						return;
+					}
+					origStep();
+				};
+				tx.abort = () => {};
+				return tx;
+			};
+		}
+	});`).Invoke(original)
+	oldLimit := transactionWaitLimit
+	transactionWaitLimit = 30 * time.Millisecond
+	err = (idbRecords{}).Replace("cashflux:boot-late-write", "late-overwrite", &expected)
+	transactionWaitLimit = oldLimit
+	db = original
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Replace with stalled get = %v, want DeadlineExceeded", err)
+	}
+	time.Sleep(120 * time.Millisecond)
+	secureInitErr = nil
+	after, present, err := (idbRecords{}).Read("cashflux:boot-late-write")
+	if err != nil || !present || after != expected {
+		t.Fatalf("late get after Replace timeout wrote to IndexedDB: got=%q want=%q err=%v", after, expected, err)
+	}
+}

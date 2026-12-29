@@ -20,8 +20,11 @@ func readSecureBatch(keys []string) (map[string]string, error) {
 
 func readSecureBatchContext(ctx context.Context, keys []string) (map[string]string, error) {
 	values := make(map[string]string, len(keys))
-	err := recordTransactionContext(ctx, false, func(tx js.Value, retain func(js.Func), fail func(error)) {
+	err := recordTransactionActive(ctx, false, func(tx js.Value, retain func(js.Func), fail func(error), active func() bool) {
 		readRecordRequests(tx, keys, retain, fail, func(key string, value js.Value) bool {
+			if !active() {
+				return false
+			}
 			if value.Type() == js.TypeString {
 				values[key] = value.String()
 			} else if !value.IsUndefined() && !value.IsNull() {
@@ -32,7 +35,10 @@ func readSecureBatchContext(ctx context.Context, keys []string) (map[string]stri
 			return true
 		})
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // publishBatch sends one key-only invalidation after the entire cache update.
