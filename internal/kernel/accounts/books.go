@@ -90,7 +90,8 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	return b, err
 }
 
-// readOwnEntries reads the transactions of one account, and copies no others.
+// readOwnEntries reads the transactions of one account. A transaction is large, and copying those of all accounts takes
+// megabytes.
 func readOwnEntries(r kernel.Reader, accountID string) ([]domain.Transaction, error) {
 	var out []domain.Transaction
 	err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
@@ -100,24 +101,6 @@ func readOwnEntries(r kernel.Reader, accountID string) ([]domain.Transaction, er
 		return nil
 	})
 	return out, err
-}
-
-// ownEntries copies the transactions of one account. It counts them first: a transaction is large, and a list with room
-// for those of all accounts takes megabytes.
-func ownEntries(accountID string, all []domain.Transaction) []domain.Transaction {
-	count := 0
-	for i := range all {
-		if all[i].AccountID == accountID {
-			count++
-		}
-	}
-	out := make([]domain.Transaction, 0, count)
-	for i := range all {
-		if all[i].AccountID == accountID {
-			out = append(out, all[i])
-		}
-	}
-	return out
 }
 
 // split tells the accounts in use from those that were put away.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -121,8 +122,17 @@ func TestTheDrawerReadsLessAndShowsTheSame(t *testing.T) {
 
 // A transaction is large: with room for those of all accounts, one drawer took megabytes.
 func TestOwnEntriesTakeRoomForThemselvesOnly(t *testing.T) {
-	all := []domain.Transaction{{ID: "1", AccountID: "a"}, {ID: "2", AccountID: "b"}, {ID: "3", AccountID: "a"}}
-	if own := ownEntries("a", all); len(own) != 2 || cap(own) != 2 || own[1].ID != "3" {
-		t.Errorf("%+v, with room for %d", own, cap(own))
+	f := kerneltest.New(t)
+	for i := range 100 {
+		id := fmt.Sprintf("%02d", i)
+		f.Store.Write(t, kernel.Transactions.Table(), id, domain.Transaction{ID: id, AccountID: "account" + id[:1], Date: f.Today(), Amount: money.New(-100, "USD")})
 	}
+	own, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return readOwnEntries(r, "account3") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) != 10 || cap(own) > 20 || own[0].ID != "30" || own[9].ID != "39" {
+		t.Errorf("%d entries with room for %d: %+v", len(own), cap(own), own)
+	}
+	f.Broken("entries without their accounts, because only the entries are read", integrity.CheckOrphanAccount)
 }

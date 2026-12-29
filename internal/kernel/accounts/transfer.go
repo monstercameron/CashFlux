@@ -295,10 +295,6 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 	arrives := money.New(reconcile.Stated(rows.In.Amount.Amount, reconcile.ConventionFor(to)), to.Currency)
 	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
 		Arrives: arrives, Converted: from.Currency != to.Currency && details.Received == 0}}
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return transferPlan{}, err
-	}
 	through := dateutil.CalendarDayUTC(today)
 	if plan.Later = plan.Day.After(through); plan.Later {
 		through = plan.Day
@@ -307,19 +303,23 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 	if rows.Fee != nil {
 		leaving = append(leaving, *rows.Fee)
 	}
-	if plan.From, err = transferSide(r, from, transactions, leaving, now, through); err != nil {
+	if plan.From, err = transferSide(r, from, leaving, now, through); err != nil {
 		return transferPlan{}, err
 	}
-	plan.To, err = transferSide(r, to, transactions, []domain.Transaction{rows.In}, now, through)
+	plan.To, err = transferSide(r, to, []domain.Transaction{rows.In}, now, through)
 	return plan, err
 }
 
 // transferSide compares the balance of an account with and without the new rows, including any
 // loan interest or escrow entries that saving books or works out anew next to them.
-func transferSide(r kernel.Reader, account domain.Account, transactions, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
+func transferSide(r kernel.Reader, account domain.Account, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
 	convention := reconcile.ConventionFor(account)
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
-	kept := slices.DeleteFunc(ownEntries(account.ID, transactions), func(t domain.Transaction) bool {
+	own, err := readOwnEntries(r, account.ID)
+	if err != nil {
+		return TransferSide{}, err
+	}
+	kept := slices.DeleteFunc(own, func(t domain.Transaction) bool {
 		return slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID })
 	})
 	if err := checkOpening(account, "amount"); err != nil {
