@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -90,16 +91,16 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 	for _, account := range known.Accounts {
 		byID[account.ID] = account
 	}
-	interest := &debtInterest{left: map[string]int64{}, of: func(debtID string) (int64, error) {
-		own, err := one.interestForBills(byID[debtID], recurrings, posted, known, start, end, code, rates)
+	interest := &debtInterest{left: map[string]openInterest{}, of: func(debtID string) (openInterest, error) {
+		charged, err := one.interestToCover(byID[debtID], recurrings, posted, known, start, end, code, rates)
 		if err != nil {
-			return 0, err
+			return openInterest{}, err
 		}
 		waiting, err := one.waiting(byID[debtID], recurrings, known, byID, start, code, rates)
 		if err != nil {
-			return 0, err
+			return openInterest{}, err
 		}
-		return money.Add(own, waiting)
+		return waiting.and(charged)
 	}}
 	var out []countedBill
 	for _, r := range recurrings {
@@ -115,7 +116,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 			if bill.paid, err = one.paidIn(r, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
 				return nil, nil, err
 			}
-			if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards); err != nil {
+			if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards, bill.paid.beyond); err != nil {
 				return nil, nil, err
 			}
 			bill.paid.byTransfer -= bill.paid.interest // it is a part of towards, and that is in byTransfer
@@ -130,12 +131,35 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 // that is also the interest of the weeks before, see billCounter.waiting. What was paid gives it back first, and then what
 // is still open. See withInterest in CashFlux.BillParts.
 type debtInterest struct {
-	left map[string]int64
-	of   func(debtID string) (int64, error)
+	left map[string]openInterest
+	of   func(debtID string) (openInterest, error)
 }
 
-// from takes the interest of a debt off an amount that goes to it, and returns how much that is.
-func (d *debtInterest) from(debtID string, amount int64) (int64, error) {
+// openInterest is interest on a debt that no payment has given back yet: what the bills have to cover, and what the debt asks
+// for itself covers beside them. A budget counts that payment only for a loan, so nothing is for it on a card.
+type openInterest struct{ bills, itself int64 }
+
+func (o openInterest) and(more openInterest) (openInterest, error) {
+	bills, err := money.Add(o.bills, more.bills)
+	if err != nil {
+		return openInterest{}, err
+	}
+	itself, err := money.Add(o.itself, more.itself)
+	return openInterest{bills, itself}, err
+}
+
+// cover gives back what an amount covers, of which so much is for no due date of a bill, and returns how much that is. See
+// loanCounts in CashFlux.BillParts.
+func (o *openInterest) cover(amount, beyond int64) int64 {
+	itself := min(o.itself, beyond, amount)
+	bills := min(o.bills, amount-itself)
+	o.itself, o.bills = o.itself-itself, o.bills-bills
+	return itself + bills
+}
+
+// from takes the interest of a debt off an amount that goes to it, of which so much is beyond the due dates of its bills, and returns
+// how much that is.
+func (d *debtInterest) from(debtID string, amount, beyond int64) (int64, error) {
 	if debtID == "" || amount <= 0 {
 		return 0, nil
 	}
@@ -146,8 +170,8 @@ func (d *debtInterest) from(debtID string, amount int64) (int64, error) {
 			return 0, err
 		}
 	}
-	taken := min(left, amount)
-	d.left[debtID] = left - taken
+	taken := left.cover(amount, beyond)
+	d.left[debtID] = left
 	return taken, nil
 }
 
@@ -175,14 +199,15 @@ func (one billCounter) interestOf(debt domain.Account, posted []domain.Transacti
 	return max(total, 0), nil
 }
 
-// interestForBills is the interest that the bills for a debt have to cover. What the debt asks for itself beside them covers its
+// interestToCover is the interest that the bills for a debt have to cover, and what it asks for itself beside them. That covers the
 // interest first: of $400.00 with $120.00 of interest nothing is left for a bill of $100.00 on top, which counts in full.
 // See interestForBills in CashFlux.BillParts.
-func (one billCounter) interestForBills(debt domain.Account, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (int64, error) {
-	left, err := one.interestOf(debt, posted, known.Categories, start, end, code, rates)
-	if err != nil || left == 0 {
-		return 0, err
+func (one billCounter) interestToCover(debt domain.Account, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (openInterest, error) {
+	charged, err := one.interestOf(debt, posted, known.Categories, start, end, code, rates)
+	if err != nil || charged == 0 {
+		return openInterest{}, err
 	}
+	left := charged
 	payers := bills.PayersOf(known.Accounts, recurrings, rates)
 	for month := dateutil.MonthStart(start); month.Before(end) && left > 0; month = dateutil.AddMonths(month, 1) {
 		asks, beside := payers.BesideIn(debt, month)
@@ -190,11 +215,14 @@ func (one billCounter) interestForBills(debt domain.Account, recurrings []domain
 			continue
 		}
 		if asks, err = rates.Convert(asks, code); err != nil {
-			return 0, fmt.Errorf("what debt %q asks for itself: %w", debt.ID, err)
+			return openInterest{}, fmt.Errorf("what debt %q asks for itself: %w", debt.ID, err)
 		}
 		left = max(left-asks.Amount, 0)
 	}
-	return left, nil
+	if accountkind.OfType(debt.Type) == accountkind.Cards {
+		return openInterest{bills: left}, nil
+	}
+	return openInterest{bills: left, itself: charged - left}, nil
 }
 
 func nameOf(categories []domain.Category, id string) string {

@@ -331,7 +331,7 @@ theorem withInterest_nonneg (interest : Int) (bills : List Int) : ∀ b ∈ with
     · exact ih _ x hx
 
 /-- What the bills of a debt have to cover of its interest, when the debt asks for a payment itself beside them
-(`billCounter.interestForBills`). That payment covers the interest first. -/
+(`billCounter.interestToCover`). That payment covers the interest first. -/
 def interestForBills (interest asks : Int) : Int := max (interest - asks) 0
 
 /-- **Interest leaves once also beside the payment of the debt itself.** What was spent on it, what the bills count, and what the
@@ -352,6 +352,57 @@ theorem extra_counts_in_full (interest asks : Int) (bills : List Int) (hi : inte
 
 /-- The card asks for $400.00 itself, $120.00 of it interest, and a bill of $100.00 comes on top: the budget has $220.00. -/
 example : 12000 + (withInterest (interestForBills 12000 40000) [10000]).sum = 22000 := by decide
+
+/-- What a budget counts for the bills of a loan, the paid ones first. Everything that is paid on a loan counts there, so beside the
+bills `beyond` was paid for the loan itself, or on top: that gives back first the interest that the loan covers itself
+(`openInterest.cover`), and then, with the bills, the interest that is more than that. -/
+def loanCounts (interest asks beyond : Int) (bills : List Int) : List Int :=
+  let covered := min (min interest asks) beyond
+  withInterest (interestForBills interest asks) ((beyond - covered) :: bills)
+
+theorem loan_adds_up (interest asks beyond : Int) (bills : List Int) (hb : ∀ b ∈ bills, 0 ≤ b) :
+    interest + (loanCounts interest asks beyond bills).sum
+      = min interest asks + max (interestForBills interest asks) (beyond - min (min interest asks) beyond + bills.sum) := by
+  have := interest_once (interestForBills interest asks) ((beyond - min (min interest asks) beyond) :: bills)
+    (by unfold interestForBills; omega) (by
+      intro b h
+      rcases List.mem_cons.mp h with h | h
+      · omega
+      · exact hb b h)
+  simp only [List.sum_cons] at this
+  show interest + (withInterest (interestForBills interest asks) ((beyond - min (min interest asks) beyond) :: bills)).sum = _
+  unfold interestForBills at this ⊢
+  omega
+
+/-- **What a loan charges leaves the budget once**, as soon as the loan got what it asks for itself, or only the interest: the budget
+has the larger of what was charged and what was paid and is still due. Interest, fees, taxes and insurance are all in it. -/
+theorem loan_once (interest asks beyond : Int) (bills : List Int)
+    (hb : ∀ b ∈ bills, 0 ≤ b) (h : min interest asks ≤ beyond) :
+    interest + (loanCounts interest asks beyond bills).sum = max interest (beyond + bills.sum) := by
+  have := loan_adds_up interest asks beyond bills hb
+  have := sum_nonneg bills hb
+  unfold interestForBills at *
+  omega
+
+/-- **Nothing that was paid on a loan is hidden**, whatever is still to be paid for the loan itself. -/
+theorem loan_hides_nothing (interest asks beyond : Int) (bills : List Int)
+    (hb : ∀ b ∈ bills, 0 ≤ b) : beyond + bills.sum ≤ interest + (loanCounts interest asks beyond bills).sum := by
+  have := loan_adds_up interest asks beyond bills hb
+  unfold interestForBills at *
+  omega
+
+/-- **Paying more never frees anything**, and takes no more than what is paid. -/
+theorem loan_never_frees (interest asks beyond more : Int) (bills : List Int) (hm : 0 ≤ more)
+    (hb : ∀ b ∈ bills, 0 ≤ b) :
+    (loanCounts interest asks beyond bills).sum ≤ (loanCounts interest asks (beyond + more) bills).sum ∧
+      (loanCounts interest asks (beyond + more) bills).sum ≤ (loanCounts interest asks beyond bills).sum + more := by
+  have := loan_adds_up interest asks beyond bills hb
+  have := loan_adds_up interest asks (beyond + more) bills hb
+  unfold interestForBills at *
+  omega
+
+/-- $120.00 of interest and taxes are in the $400.00 for the loan itself, and $100.00 come on top: $500.00 left, and the budget has them. -/
+example : 12000 + (loanCounts 12000 40000 40000 [10000]).sum = 50000 ∧ 12000 + (loanCounts 12000 40000 0 [10000]).sum = 22000 := by decide
 
 /-- Interest that still waits for a bill after some periods, each with what was charged and what was paid for the bills
 (`billCounter.waiting`). A budget by the week can have the interest in one week and the bill in a later one. What is paid

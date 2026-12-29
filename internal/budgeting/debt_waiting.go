@@ -45,9 +45,9 @@ func shorterThanAMonth(p domain.Period) bool {
 // waiting is the interest and fees on a debt that the periods of a budget before start had in what was spent, and that no
 // payment in them gave back: a week without the bill, or a month whose bill is late. The next payment covers them, or both
 // periods would count them. See waiting in CashFlux.BillParts.
-func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurring, known Known, byID map[string]domain.Account, start time.Time, code string, rates currency.Rates) (int64, error) {
+func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurring, known Known, byID map[string]domain.Account, start time.Time, code string, rates currency.Rates) (openInterest, error) {
 	if known.Earlier == nil {
-		return 0, nil
+		return openInterest{}, nil
 	}
 	starts, oldest := []time.Time{before(one.budget.Period, start)}, start.AddDate(0, 0, -waitsFor)
 	for next := before(one.budget.Period, starts[0]); !next.Before(oldest); next = before(one.budget.Period, next) {
@@ -56,10 +56,10 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 	slices.Reverse(starts)
 	booked := known.Earlier(starts[0], start, func(t *domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
 	if whole, err := one.interestOf(debt, booked, known.Categories, starts[0], start, code, rates); err != nil || whole == 0 {
-		return 0, err
+		return openInterest{}, err
 	}
 	known = known.near(starts[0], start)
-	left := int64(0)
+	left := openInterest{}
 	for i, first := range starts {
 		until := start
 		if i+1 < len(starts) {
@@ -70,14 +70,14 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 			continue
 		}
 		posted := WithWorth(known.Earlier(from, until, nil), code, rates)
-		charged, err := one.interestForBills(debt, recurrings, posted, known, from, until, code, rates)
+		charged, err := one.interestToCover(debt, recurrings, posted, known, from, until, code, rates)
 		if err == nil {
-			left, err = money.Add(left, charged)
+			left, err = left.and(charged)
 		}
 		if err != nil {
-			return 0, err
+			return openInterest{}, err
 		}
-		if left == 0 {
+		if left == (openInterest{}) {
 			continue
 		}
 		claimed := make([]bool, len(posted))
@@ -87,17 +87,17 @@ func (one billCounter) waiting(debt domain.Account, recurrings []domain.Recurrin
 			}
 			bill, err := one.paidIn(r, recurrings, posted, claimed, known, byID, from, until, code, rates)
 			if err != nil {
-				return 0, fmt.Errorf("interest on debt %q that waits for its bill: %w", debt.ID, err)
+				return openInterest{}, fmt.Errorf("interest on debt %q that waits for its bill: %w", debt.ID, err)
 			}
 			if bill.debt.id == debt.ID {
-				left = max(left-bill.towards, 0)
+				left.cover(bill.towards, bill.beyond)
 			}
 		}
 		beyond, err := beyondBills(one.budget, debt.ID, posted, known, code, rates)
 		if err != nil {
-			return 0, err
+			return openInterest{}, err
 		}
-		left = max(left-beyond, 0)
+		left.cover(beyond, 0)
 	}
 	return left, nil
 }

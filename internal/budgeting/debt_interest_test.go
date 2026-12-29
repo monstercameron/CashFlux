@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Two bills of $300.00 and $200.00 pay one card. What a budget has in what was spent of its interest already is not in the
@@ -117,6 +118,45 @@ func TestInterestBesideAPaymentMatchesTheProvedModel(t *testing.T) {
 					t.Fatalf("line %d, %s: %s is not there, want %d of %v", i+1, kind, id, left, v)
 				}
 			}
+		}
+	}
+}
+
+// Everything that is paid on a loan counts in the budget of its bills, also what it asks for itself. So that payment gives back the interest
+// that it covers. Each line has the interest, what the loan asks for itself, what was paid beyond its bills, three bills that are
+// all paid, the largest first, and what each of them counts.
+func TestWhatALoanGotBeyondItsBillsMatchesTheProvedModel(t *testing.T) {
+	on := func(d int) time.Time { return time.Date(2026, 5, d, 0, 0, 0, 0, time.UTC) }
+	usd := func(n int64) money.Money { return money.New(n, "USD") }
+	lines := leanvectors.Lines(t, "bill-loan-interest.tsv")
+	if len(lines) < 300 {
+		t.Fatalf("only %d lines", len(lines))
+	}
+	for i, line := range lines {
+		var v [9]int64
+		for at, field := range strings.Split(line, "\t") {
+			var err error
+			if v[at], err = strconv.ParseInt(field, 10, 64); err != nil {
+				t.Fatal(err)
+			}
+		}
+		paid := repay.Given{Bills: map[string]int64{"bill0": v[2]}, Beyond: map[string]int64{"bill0": v[2]}, Came: v[2]}
+		var bills []domain.Recurring
+		for at, amount := range v[3:6] {
+			if amount > 0 {
+				id := fmt.Sprint("bill", at)
+				bills = append(bills, domain.Recurring{ID: id, Label: id, CategoryID: "debt", PaysAccountID: "loan", AccountID: "chk", Amount: usd(-amount), Cadence: domain.CadenceMonthly, NextDue: on(9 + at)})
+				paid.Bills[id], paid.Came = paid.Bills[id]+amount, paid.Came+amount
+			}
+		}
+		known := Known{Accounts: []domain.Account{{ID: "chk", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+			{ID: "loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", MinPayment: usd(v[1]), DueDayOfMonth: 5}},
+			Given: func() (map[string]repay.Given, error) { return map[string]repay.Given{"paid": paid}, nil }}
+		posted := []domain.Transaction{{ID: "interest", AccountID: "loan", CategoryID: "debt", Date: on(3), Payee: "Interest", Amount: usd(-v[0])},
+			{ID: "paid", AccountID: "chk", TransferAccountID: "loan", Date: on(5), Amount: usd(-paid.Came)}}
+		got, err := AlsoGone(domain.Budget{ID: "debts", CategoryID: "debt"}, bills, posted, known, on(1), on(32), on(20), "USD", currency.Rates{Base: "USD"})
+		if want := v[6] + v[7] + v[8]; err != nil || got.Amount != want {
+			t.Fatalf("line %d: %v is gone besides the interest, want %d of %v: %v", i+1, got, want, v, err)
 		}
 	}
 }

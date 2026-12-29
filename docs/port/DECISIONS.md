@@ -210,7 +210,9 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **A small bill beside the payment of a card is extra, on whatever day and in whatever currency:** the month asks for both, and what only pays the card itself pays
   no bill (`repay.Payments.payRest`; `extra_once` in `BillParts.lean`). Whoever means a part of the payment marks the bill as paid, and that much of the payment is the
   bill then. A bill that is charged to the card, or that pays "No loan or card", is spending, and no payment on the card pays it.
-  The payment of the card itself covers the interest first, so the bill counts in full beside it (`billCounter.interestForBills`; `interest_once_beside`).
+  The payment of the card itself covers the interest first, so the bill counts in full beside it (`billCounter.interestToCover`; `interest_once_beside`).
+  Everything that is paid on a loan is in the budget of its bill, so there the payment of the loan itself gives its interest, fees, taxes and insurance back when
+  it is paid (`repay.Given.Beyond`, `openInterest.cover`; `loan_once`): the budget has the larger of what was charged and what was paid, never both together.
   Nothing in the data tells a part from an extra, so the form of a bill says that it comes on top (`recurring.Choices.Beside`).
 - **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): what the bills that stand for its payment come to, and else the
   payment, also when it follows from the term because nobody saved one. Without either a bill of any size is what is paid.

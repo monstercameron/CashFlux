@@ -6,7 +6,8 @@ five), the payments, zeros up to five, and what is missing for each bill then. A
 for each month, how many months are open, three payments, and what each of them pays of the bills. And for
 `BillParts.settleAsks`: what a card asks for itself, an extra bill, whether that comes first, three payments, and what each of them
 pays of the bill. And for `BillParts.withInterest` after `BillParts.interestForBills`: the interest of a month, what the debt asks for
-itself, three bills beside that, and what each of them counts.
+itself, three bills beside that, and what each of them counts. And for `BillParts.loanCounts`: the same with what was paid on a loan beyond
+its bills, which counts in the first one, and with all bills paid.
 Go: internal/budgeting/debt_payments_test.go, internal/budgeting/debt_interest_test.go and internal/repay/given_test.go.
 -/
 import CashFlux.BillParts
@@ -86,8 +87,29 @@ def interestDrawn : List String :=
     let bill := fun i => if next (s + 5 * i) / 16 % 4 = 0 then 0 else 1 + (if asks = 0 then draw (next (s + 7 * i)) 14 else next (s + 7 * i) / 16 % (asks * 98 / 300))
     interestRow (draw (next (s + 40)) 17) asks [bill 1, bill 2, bill 3]
 
+/-- What is paid beyond the bills of a loan counts in its largest bill, the first one. -/
+def loanRow (interest asks beyond : Nat) (bills : List Nat) : String :=
+  let counts := match loanCounts interest asks beyond (bills.map Int.ofNat) with
+    | over :: first :: rest => (over + first) :: rest
+    | other => other
+  "\t".intercalate ([interest, asks, beyond].map toString ++ bills.map toString ++ counts.map toString)
+
+def loanCases : List String :=
+  [ loanRow 12000 40000 40000 [10000, 0, 0], loanRow 12000 40000 60000 [10000, 0, 0], loanRow 45000 40000 40000 [10000, 0, 0],
+    loanRow 60000 40000 40000 [10000, 5000, 0], loanRow 39999 40000 40000 [10000, 5000, 1000], loanRow 0 40000 40000 [10000, 5000, 0] ]
+
+/-- Every due date is paid, so that at least what the loan asks for itself was paid beside the bills. -/
+def loanDrawn : List String :=
+  (randoms 2614 300).map fun s =>
+    let asks := 1000 + draw (next s) 16
+    let bill := fun i => if next (s + 5 * i) / 16 % 4 = 0 then 0 else 1 + next (s + 7 * i) / 16 % (asks * 98 / 300)
+    let bills := match [bill 1, bill 2, bill 3].mergeSort (fun a b => decide (b ≤ a)) with
+      | 0 :: _ => [1, 0, 0] | sorted => sorted
+    loanRow (draw (next (s + 40)) 17) asks (asks + (if s / 8 % 2 = 0 then 0 else draw (next (s + 41)) 16)) bills
+
 def main (args : List String) : IO Unit := do
   write args "bill-parts.tsv" (cases ++ drawn)
   write args "card-bills.tsv" (cardCases ++ cardDrawn)
   write args "card-extra.tsv" (extraCases ++ extraDrawn)
   write args "bill-interest.tsv" (interestCases ++ interestDrawn)
+  write args "bill-loan-interest.tsv" (loanCases ++ loanDrawn)

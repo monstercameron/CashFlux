@@ -23,6 +23,9 @@ type Given struct {
 	Bills  map[string]int64
 	Itself int64
 	Came   int64
+	// Beyond is the part of Bills that paid no due date of a bill: on a loan what it asks for itself, and more than was asked for,
+	// are in its largest bill.
+	Beyond map[string]int64
 	// Later says that the money came from another debt that has a bill itself. No cash has left yet: what it paid counts
 	// when that debt is paid.
 	Later bool
@@ -73,6 +76,8 @@ type inflow struct {
 type billPart struct {
 	item   string
 	amount int64
+	// beyond says that it is for no due date of the bill: see Given.Beyond.
+	beyond bool
 }
 
 // Given returns what each transfer to a card, or to a loan with several bills, did for bills, by the id of the entry with
@@ -113,19 +118,22 @@ func (h Household) Given() (map[string]Given, error) {
 		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
 		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
 		if !later && !x.byDue {
-			continue // all of it is for the only bill of a loan, or nobody knows the due dates
+			continue // nobody knows the due dates: all that is paid on a loan is for its only bill
 		}
-		given := Given{Entry: x.entry, Bills: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
+		given := Given{Entry: x.entry, Bills: map[string]int64{}, Beyond: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
 		for _, part := range x.bills {
 			if !later {
 				given.Bills[part.item] += part.amount // together no more than what came
+				if part.beyond {
+					given.Beyond[part.item] += part.amount
+				}
 				continue
 			}
 			size, err := money.MulDiv(sizeOf(left.Amount), part.amount, x.came, money.RoundHalfAwayFromZero)
 			if err != nil {
 				return nil, err
 			}
-			moved[from.ID] = append(moved[from.ID], billPart{part.item, size})
+			moved[from.ID] = append(moved[from.ID], billPart{part.item, size, part.beyond})
 		}
 		out[left.ID] = given
 	}
@@ -165,7 +173,7 @@ func lendersFirst(day []inflow) {
 func (x *inflow) pay(moved []billPart) (open []billPart) {
 	for _, bill := range moved {
 		if paid := min(bill.amount, x.rest); paid > 0 {
-			x.bills = append(x.bills, billPart{bill.item, paid})
+			x.bills = append(x.bills, billPart{bill.item, paid, bill.beyond})
 			bill.amount, x.rest = bill.amount-paid, x.rest-paid
 		}
 		if bill.amount > 0 {
@@ -200,7 +208,7 @@ func (h Household) inflows(debt domain.Account, paying []domain.Recurring) ([]in
 		return nil, err
 	}
 	card, list := debt.Type.IsRevolving(), map[string]*inflow{}
-	byDue := card && hasBill(debt) || !card && len(paying) > 1
+	byDue := hasBill(debt) && (card || len(paying) > 0) || !card && len(paying) > 1
 	for _, m := range payments.moves {
 		if m.pay <= 0 {
 			continue
@@ -219,7 +227,7 @@ func (h Household) inflows(debt domain.Account, paying []domain.Recurring) ([]in
 	out := make([]inflow, 0, len(list))
 	for _, x := range list {
 		if over := x.rest + x.itself; !card && over > 0 && len(paying) > 0 {
-			x.bills, x.itself, x.rest = append(x.bills, billPart{largest(paying, x.day), over}), 0, 0
+			x.bills, x.itself, x.rest = append(x.bills, billPart{largest(paying, x.day), over, true}), 0, 0
 		}
 		out = append(out, *x)
 	}
@@ -408,7 +416,7 @@ func pay(bill *cardBill, x *piece, value worth, list map[string]*inflow) error {
 	}
 	x.own, x.code = x.own-paid, ""
 	if bill.item != "" {
-		list[x.id].bills = append(list[x.id].bills, billPart{bill.item, paid})
+		list[x.id].bills = append(list[x.id].bills, billPart{item: bill.item, amount: paid})
 	} else {
 		list[x.id].itself += paid
 	}
