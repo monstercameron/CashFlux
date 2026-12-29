@@ -732,6 +732,19 @@ func (p *parityChecker) compareDebtPayoff() {
 	}
 }
 
+// paidLater reports whether the money that is entered for the days from tomorrow until a bill of a debt is due brings as much
+// to the debt as the bill asks for.
+func (p *parityChecker) paidLater(b bills.Bill) bool {
+	brings := int64(0)
+	for _, t := range p.oldApp.Transactions() {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if t.AccountID == b.AccountID && t.Amount.IsPositive() && day.After(p.today) && !day.After(b.DueDate) && t.Amount.Currency == b.Amount.Currency {
+			brings += t.Amount.Abs().Amount
+		}
+	}
+	return brings >= b.Amount.Abs().Amount
+}
+
 // 7. Bills due (upcoming occurrences in next 30 days, totals, missing currencies).
 func (p *parityChecker) compareBillsDue() {
 	accts := p.oldApp.Accounts()
@@ -773,7 +786,9 @@ func (p *parityChecker) compareBillsDue() {
 		}
 		oldByKey[b.AccountID+"|"+b.Named().Format(time.DateOnly)] = b.Amount.Abs()
 	}
+	listed := map[string]bool{}
 	for _, d := range kRec.Agenda.Dues {
+		listed[d.BillID+"|"+d.Named().Format(time.DateOnly)] = true
 		if d.State == recurring.Nothing {
 			d.Amount = oldByKey[d.BillID+"|"+d.Named().Format(time.DateOnly)].Neg()
 		}
@@ -801,10 +816,22 @@ func (p *parityChecker) compareBillsDue() {
 		kSum += conv.Amount
 		if d.DebtID != "" {
 			if full, ok := oldByKey[d.BillID+"|"+d.Named().Format(time.DateOnly)]; ok && full.Amount > d.Amount.Abs().Amount {
-				if diffConv, err := p.rates.Convert(money.New(full.Amount-d.Amount.Abs().Amount, full.Currency), p.rates.Base); err == nil {
-					settledOrPartialSum += diffConv.Amount
+				// Each sum converts whole amounts, so the difference is one of two converted amounts too.
+				if whole, err := p.rates.Convert(full, p.rates.Base); err == nil {
+					settledOrPartialSum += whole.Amount - conv.Amount
 				}
 			}
+		}
+	}
+
+	// A bill of a debt that is paid by then with money entered for an earlier day is that money in the list.
+	for _, b := range oldOcc {
+		if listed[b.AccountID+"|"+b.Named().Format(time.DateOnly)] || b.DueDate.Before(p.today) || b.DueDate.After(until) || !p.paidLater(b) {
+			continue
+		}
+		settledCount++
+		if conv, err := p.rates.Convert(b.Amount.Abs(), p.rates.Base); err == nil {
+			settledOrPartialSum += conv.Amount
 		}
 	}
 

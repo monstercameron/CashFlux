@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -17,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -50,12 +52,11 @@ func (b Book) coming(to time.Time) ([]Due, error) {
 	if err != nil || len(moves) == 0 {
 		return all, err
 	}
-	all = slices.Clone(all)
+	if all, err = b.onTheirDays(all, moves); err != nil {
+		return nil, err
+	}
 	var lines []Due
 	for _, m := range moves {
-		if err := b.payNext(all, m); err != nil {
-			return nil, err
-		}
 		for _, side := range []struct {
 			account, other string
 			amount         money.Money
@@ -68,48 +69,9 @@ func (b Book) coming(to time.Time) ([]Due, error) {
 			lines = append(lines, line)
 		}
 	}
-	all = slices.DeleteFunc(all, func(d Due) bool { return d.DebtID != "" && d.Amount.IsZero() })
-	all = append(all, lines...)
+	all = append(slices.Clone(all), lines...)
 	byDay(all)
 	return all, nil
-}
-
-// payNext takes a transfer to a debt off the next bill of that debt from its day on, because it pays that, and what it has
-// more than that off the others of the same month. A bill that books itself is booked in full all the same. What the
-// transfer has more than a month asks for pays no later one.
-func (b Book) payNext(list []Due, m move) error {
-	var month time.Time
-	left := m.in
-	for i := range list {
-		d := &list[i]
-		if d.DebtID != m.to || d.PostsItself || d.Day.Before(m.day) {
-			continue
-		}
-		if in := dateutil.MonthStart(d.Named()); month.IsZero() {
-			month = in
-		} else if !in.Equal(month) {
-			return nil
-		}
-		pays, err := b.Rates.Convert(left, d.Amount.Currency)
-		if currency.NoRate(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		rest, err := d.Amount.Add(pays)
-		if err != nil {
-			return err
-		}
-		d.Amount.Amount = min(0, rest.Amount)
-		if d.Value, err = b.Value(d.Amount); err != nil || !rest.IsPositive() {
-			return err
-		}
-		if left, err = b.Rates.Convert(rest, left.Currency); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // automatically returns the moves up to a day, by day.
@@ -238,29 +200,52 @@ func (b Book) turns(w workflow.Workflow, until time.Time) ([]turn, error) {
 	return out, nil
 }
 
-// billTurns returns the runs of a workflow that starts when a bill is due.
+// billTurns returns the runs of a workflow that starts when a bill is due. As in the workflows themselves (dueBills in the
+// kernel), a due date counts until somebody dealt with it on Bills: one that a transfer to the debt has paid still starts it.
 func (b Book) billTurns(w workflow.Workflow, until time.Time) ([]turn, error) {
-	all, err := b.Ahead(until)
-	if err != nil {
-		return nil, err
-	}
-	last, out := map[string]string{}, []turn(nil)
-	for _, d := range all {
-		if d.BillID == "" || d.ItemID == "" || d.State != Open {
+	var out []turn
+	for _, item := range b.Items {
+		if item.Paused || !item.Amount.IsNegative() || item.NextDue.IsZero() || txnclassify.PaysArchived(item, b.Accounts) {
 			continue
 		}
-		handled, known := last[d.ItemID]
-		if !known {
-			if handled, _, err = kernel.Value(b.r, kernel.Values, workflow.HandledKey+w.ID+":"+d.ItemID); err != nil {
+		handled, _, err := kernel.Value(b.r, kernel.Values, workflow.HandledKey+w.ID+":"+item.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range item.Payments(b.Today, until) {
+			if dateutil.FormatDate(p.Scheduled) <= handled || p.Scheduled.Before(item.NextDue) {
+				continue
+			}
+			comes, err := b.comes(item, p)
+			if err != nil {
 				return nil, err
 			}
-			last[d.ItemID] = handled
-		}
-		if dateutil.FormatDate(d.Named()) > handled {
-			out = append(out, turn{d.Day, d.Day})
+			if comes {
+				out = append(out, turn{p.Day, p.Day})
+			}
 		}
 	}
+	slices.SortStableFunc(out, func(x, y turn) int { return x.day.Compare(y.day) })
 	return out, nil
+}
+
+// comes reports whether a bill will be due on the day of a payment for the workflows that wait for it.
+func (b Book) comes(item domain.Recurring, p domain.Payment) (bool, error) {
+	billID := bills.RecurringBill(item.ID)
+	settled, err := b.DueDates.Settled(billID, p.Scheduled)
+	if err != nil {
+		return false, err
+	}
+	if settled {
+		// Matched with a payment that is entered for a day after it.
+		paid, err := b.SettledOn(billID, p.Scheduled, b.Today)
+		return b.Matched[billmatch.Key(item.ID, p.Scheduled)] != "" && paid.After(p.Day), err
+	}
+	if !item.Autopost {
+		return true, nil
+	}
+	over, err := b.payable.NothingLeft(billID, p.Scheduled) // the app passes those over
+	return !over, err
 }
 
 // turn adds what a workflow moves on one of its runs. A scheduled transfer happens once a period. done are the marks of

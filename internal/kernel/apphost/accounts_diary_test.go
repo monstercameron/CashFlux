@@ -163,16 +163,65 @@ func (h *diaryHousehold) lines(until time.Time) []diaryLine {
 	return out
 }
 
-// pays takes a transfer to the card off its next bill, and what is more than that off the others of the same month.
+// pays takes a transfer to the card off the bills of the month that it is for, by day. What is more than those ask for pays
+// no later one.
 func (h *diaryHousehold) pays(asked []diaryLine, flow diaryFlow, day time.Time) {
-	next := slices.IndexFunc(asked, func(bill diaryLine) bool { return bill.To == flow.To && !bill.Day.Before(day) })
-	left := flow.Amount
-	for i := next; next >= 0 && i < len(asked) && asked[i].Day.Month() == asked[next].Day.Month(); i++ {
+	at := slices.IndexFunc(h.d.items, func(item diaryItem) bool { return item.To == flow.To })
+	if at < 0 {
+		return
+	}
+	month, left := h.monthPaidOn(h.d.items[at], day), flow.Amount
+	for i := range asked {
+		if asked[i].To != flow.To || !monthStart(asked[i].Day).Equal(month) || asked[i].Day.Before(day) {
+			continue
+		}
 		paid := min(left, -asked[i].Amount)
 		asked[i].Amount, left = asked[i].Amount+paid, left-paid
 		h.seen["a workflow pays a bill"]++
 	}
 }
+
+// monthPaidOn is the month for whose bills a payment on a day is. The days of a month begin with its first bill, or before
+// that when five days have passed since the last one of the month before.
+func (h *diaryHousehold) monthPaidOn(item diaryItem, day time.Time) time.Time {
+	month := monthsOn(monthStart(day), 1)
+	begins := func() time.Time {
+		first, _ := h.duesIn(item, month)
+		_, last := h.duesIn(item, monthsOn(month, -1))
+		if over := last.AddDate(0, 0, 6); over.Before(first) {
+			return over
+		}
+		return first
+	}
+	for day.Before(begins()) {
+		month = monthsOn(month, -1)
+	}
+	return month
+}
+
+// duesIn are the first and the last day on which a bill for the card is due in a month. In a month before the bill begins
+// that is the last day of its rhythm: nobody saved a day for the card itself.
+func (h *diaryHousehold) duesIn(item diaryItem, month time.Time) (first, last time.Time) {
+	until := monthsOn(month, 1).AddDate(0, 0, -1)
+	in := slices.DeleteFunc(days(item.First, item.Every, until), func(day time.Time) bool { return day.Before(month) })
+	if len(in) > 0 {
+		return in[0], in[len(in)-1]
+	}
+	last = item.First
+	for n := 1; last.After(until); n++ {
+		switch item.Every {
+		case domain.CadenceWeekly:
+			last = item.First.AddDate(0, 0, -7*n)
+		case domain.CadenceBiweekly:
+			last = item.First.AddDate(0, 0, -14*n)
+		default:
+			last = monthsOn(item.First, -n)
+		}
+	}
+	return last, last
+}
+
+func monthStart(day time.Time) time.Time { return day.AddDate(0, 0, 1-day.Day()) }
 
 // course is what an account holds at the end of each day.
 func (h *diaryHousehold) course(id string) []int64 {

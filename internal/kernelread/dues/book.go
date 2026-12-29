@@ -429,6 +429,9 @@ func byDay(list []Due) {
 // into a large debt. Every forecast counts that one payment today. What the biller collects is not late,
 // because nobody has to act, and income that did not come is not waited for.
 //
+// A bill of a debt asks for what is left of it on its day: a transfer to the debt that is entered for a day before it pays it
+// then, and is in the list itself.
+//
 // The last payment of a debt is in it too when the records say that it is missing (#765): Waiting as long
 // as it can still be booked or when a part of it came in, and Overdue after that.
 func (b Book) Ahead(to time.Time) ([]Due, error) {
@@ -479,6 +482,9 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	}
 	entered, err := b.entered(to)
 	if err != nil {
+		return nil, err
+	}
+	if out, err = b.onTheirDays(out, nil); err != nil {
 		return nil, err
 	}
 	out = append(append(out, incomes...), entered...)

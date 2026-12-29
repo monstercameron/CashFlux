@@ -75,8 +75,8 @@ var wantedDifferences = []wantedDifference{
 	{
 		ID:     "W9",
 		Domain: "Bills Due",
-		Figure: "Open upcoming liability bills when overpaid ($0 owed) or already paid/matched",
-		Reason: "Legacy bills.OccurrencesWithin emits a statement bill for every liability with MinPayment > 0 even when overpaid ($0 owed) or already paid by a matching transfer/payment this cycle; the kernel (kernelread/dues + repay.Household) omits $0-owed debts and marks matched payments Settled.",
+		Figure: "Open upcoming liability bills when overpaid ($0 owed), already paid/matched, or paid by then with entered money",
+		Reason: "Legacy bills.OccurrencesWithin emits a statement bill for every liability with MinPayment > 0 even when overpaid ($0 owed) or already paid by a matching transfer/payment this cycle; the kernel (kernelread/dues + repay.Household) omits $0-owed debts and marks matched payments Settled, and lists a bill that money entered for an earlier day pays as that money.",
 		Issue:  "#555, #581, #616, #736",
 	},
 	{

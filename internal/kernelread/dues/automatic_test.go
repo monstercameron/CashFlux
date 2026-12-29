@@ -61,8 +61,9 @@ func TestWhatTheAppMovesByItselfStays(t *testing.T) {
 			w.Actions[0].DedupeKey = ""
 		}),
 			items: []domain.Recurring{item("gym", usd(-30_00), domain.CadenceMonthly, day(3, 25), "chk")}, month: 130_00, most: 390_00},
-		"it pays the bill of a card":           {flow: with20(func(w *workflow.Workflow) { w.Actions[0].TransferToAccountID = "card" }), items: []domain.Recurring{cardBill}, month: 100_00, most: 300_00},
-		"a bill that books itself is paid too": {flow: with20(func(w *workflow.Workflow) { w.Actions[0].TransferToAccountID = "card" }), items: []domain.Recurring{booksItself}, month: 180_00, most: 540_00},
+		"it pays the bill of a card": {flow: with20(func(w *workflow.Workflow) { w.Actions[0].TransferToAccountID = "card" }), items: []domain.Recurring{cardBill}, month: 100_00, most: 300_00},
+		// $300 is owed on the card. After $100, $80 and $100 the bill of April books the last $20 and that of May nothing.
+		"a bill that books itself is paid too": {flow: with20(func(w *workflow.Workflow) { w.Actions[0].TransferToAccountID = "card" }), items: []domain.Recurring{booksItself}, month: 180_00, most: 400_00},
 		"it pays a part of the bill":           {flow: with20(func(w *workflow.Workflow) { w.Actions[0] = gives("card", 50_00) }), items: []domain.Recurring{cardBill}, month: 80_00, most: 240_00},
 		"it does what was decided on Allocate": {flow: monthly(day(3, 20)), decided: []domain.Earmark{{ID: "e", FromID: "chk", DestinationID: "sav", DestinationKind: domain.EarmarkKindAccount, Amount: usd(100_00), Currency: "USD", CreatedAt: day(3, 18)}}, month: 100_00, most: 300_00},
 	} {
