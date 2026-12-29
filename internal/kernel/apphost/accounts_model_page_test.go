@@ -74,6 +74,7 @@ func (h *amHome) groups(b *amBooks, list []domain.Account, page accounts.Page, w
 	}
 	for _, side := range page.Sides {
 		var whole amSum
+		inAny := false
 		sign := int64(1)
 		if side.Kind == accounts.YouOwe {
 			sign = -1
@@ -105,6 +106,7 @@ func (h *amHome) groups(b *amBooks, list []domain.Account, page accounts.Page, w
 				counted = counted || b.worth[a.Currency] != nil
 			}
 			h.is(where+"a total of "+group.ID, group.Total != nil, counted)
+			inAny = inAny || counted
 			if group.Total != nil {
 				h.is(where+group.ID, amTotal(*group.Total), sum.String())
 			}
@@ -114,7 +116,10 @@ func (h *amHome) groups(b *amBooks, list []domain.Account, page accounts.Page, w
 			}
 			h.is(where+"the parts of "+group.ID, fmt.Sprint(got), fmt.Sprint(parts))
 		}
-		h.is(where+string(side.Kind), amTotal(side.Total), whole.String())
+		h.is(where+"a total of "+string(side.Kind), side.Total != nil, inAny)
+		if side.Total != nil {
+			h.is(where+string(side.Kind), amTotal(*side.Total), whole.String())
+		}
 	}
 	h.is(where+"how many are listed", listed, len(list))
 	return old

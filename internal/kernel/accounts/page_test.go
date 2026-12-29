@@ -161,6 +161,21 @@ func TestPageByBankAndByGroup(t *testing.T) {
 	}
 }
 
+// A side of which nothing can be converted would say $0, as if there were nothing.
+func TestASideWithoutARateHasNoTotal(t *testing.T) {
+	f := kerneltest.New(t)
+	api := accounts.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Accounts, in("ISK", asset("isk", "Isk", domain.TypeChecking), 500))
+	if side := page(t, api, accounts.View{By: accounts.ByKind}).Sides[0]; side.Total != nil {
+		t.Errorf("the side has %+v", side.Total)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("usd", "Usd", domain.TypeSavings), 7_00))
+	want := kernel.Total{Amount: usd(7_00), Missing: []string{"ISK"}}
+	if side := page(t, api, accounts.View{By: accounts.ByKind}).Sides[0]; side.Total == nil || !reflect.DeepEqual(*side.Total, want) {
+		t.Errorf("the side has %+v, want %+v", side.Total, want)
+	}
+}
+
 func TestAnAccountLeftOutIsNamed(t *testing.T) {
 	f, api := household(t)
 	apart := asset("apart", "Apart", domain.TypeSavings)

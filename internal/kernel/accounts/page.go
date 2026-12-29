@@ -130,8 +130,9 @@ const (
 // owned and an overdrawn account owed. On YouOwe amounts are what is owed, so they are positive;
 // elsewhere money owed is negative.
 type Side struct {
-	Kind   SideKind
-	Total  kernel.Total
+	Kind SideKind
+	// Total is nil when none of the amounts could be counted: a zero would say that there is nothing.
+	Total  *kernel.Total
 	Groups []Group
 }
 

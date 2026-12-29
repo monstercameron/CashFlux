@@ -115,7 +115,6 @@ func (f TransferForm) DefaultFromID(toID string, amount money.Money) string {
 type TransferChoice struct {
 	AccountID string
 	Name      string
-	Bank      string
 	Kind      accountkind.Kind
 	Currency  string
 	// Balance is nil when it cannot be worked out. Money owed is negative.
@@ -181,7 +180,7 @@ func (b *books) choices(fits func(domain.Account) bool) []TransferChoice {
 	var out []TransferChoice
 	for _, row := range rows {
 		if account := b.accounts[row.AccountID]; fits(account) {
-			out = append(out, TransferChoice{AccountID: account.ID, Name: account.Name, Bank: row.Bank, Kind: row.Kind, Currency: account.Currency, Balance: row.Amount})
+			out = append(out, TransferChoice{AccountID: account.ID, Name: account.Name, Kind: row.Kind, Currency: account.Currency, Balance: row.Amount})
 		}
 	}
 	return out

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -131,5 +130,4 @@ func TestHundredAccountsFiftyThousandTransactions(t *testing.T) {
 	if reads := store.txnLists.Load(); reads != 1 {
 		t.Fatalf("Details re-read transactions table: total %d, want 1", reads)
 	}
-	_ = time.Second
 }

@@ -224,20 +224,9 @@ func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[acco
 	}
 	if kind := side(rx.Untracked()).Kind; kind != accounts.Everything {
 		o.Title = kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.accounts."+string(kind)+whose(s(t))) })
-		o.Total = func(t *rx.Track) *kernel.Total { return sumOf(side(t)) }
+		o.Total = func(t *rx.Track) *kernel.Total { return side(t).Total }
 	}
 	return design.Rows(ctx, o)
-}
-
-// sumOf is the total of a side, or nil when none of its amounts could be counted: $0.00 would say
-// that there is nothing.
-func sumOf(side accounts.Side) *kernel.Total {
-	for _, group := range side.Groups {
-		if group.Total != nil {
-			return &side.Total
-		}
-	}
-	return nil
 }
 
 func (p *page) fold(id string, folded bool) {

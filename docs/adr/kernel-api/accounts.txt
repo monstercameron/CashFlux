@@ -639,6 +639,7 @@ GroupDraft
 Stampkernel.Stamp
 }
 type GroupForm struct {
+// GroupEdit names only accounts of Choices. Archived ones stay in the group, see EditGroup.
 GroupEdit
 // Choices are the active accounts, by name.
 Choices[]GroupChoice
@@ -827,7 +828,8 @@ Oldbool
 }
 type Side struct {
 KindSideKind
-Totalkernel.Total
+// Total is nil when none of the amounts could be counted: a zero would say that there is nothing.
+Total*kernel.Total
 Groups[]Group
 }
 type SideKind string
@@ -878,6 +880,8 @@ Cadencedomain.SweepCadence
 }
 type SweepForm struct {
 From, To[]TransferChoice
+// Cadences are how often a rule can suggest something, the most frequent first.
+Cadences[]domain.SweepCadence
 CanEditbool
 }
 type SweepRule struct {
@@ -951,7 +955,6 @@ InDebtmoney.Money
 type TransferChoice struct {
 AccountIDstring
 Namestring
-Bankstring
 Kindaccountkind.Kind
 Currencystring
 // Balance is nil when it cannot be worked out. Money owed is negative.

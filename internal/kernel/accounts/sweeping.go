@@ -90,6 +90,8 @@ type SweepDraft struct {
 // the other side. Both lists are empty while no two accounts fit together.
 type SweepForm struct {
 	From, To []TransferChoice
+	// Cadences are how often a rule can suggest something, the most frequent first.
+	Cadences []domain.SweepCadence
 	CanEdit  bool
 }
 
@@ -99,20 +101,14 @@ func (s service) SweepForm(ctx context.Context) (SweepForm, error) {
 		if err != nil {
 			return SweepForm{}, err
 		}
-		pairs := func(works func(one, other domain.Account) bool) func(domain.Account) bool {
-			return func(one domain.Account) bool {
-				for _, other := range b.accounts {
-					if works(one, other) {
-						return true
-					}
-				}
-				return false
-			}
-		}
 		return SweepForm{
-			From:    b.choices(pairs(sweep.Fits)),
-			To:      b.choices(pairs(func(to, from domain.Account) bool { return sweep.Fits(from, to) })),
-			CanEdit: s.k.Allows(kernel.EditRecords),
+			From: b.choices(func(from domain.Account) bool {
+				return slices.ContainsFunc(b.inUse, func(to domain.Account) bool { return sweep.Fits(from, to) })
+			}),
+			To: b.choices(func(to domain.Account) bool {
+				return slices.ContainsFunc(b.inUse, func(from domain.Account) bool { return sweep.Fits(from, to) })
+			}),
+			Cadences: domain.SweepCadences(), CanEdit: s.k.Allows(kernel.EditRecords),
 		}, nil
 	})
 }

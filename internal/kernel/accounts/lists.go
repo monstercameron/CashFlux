@@ -226,7 +226,9 @@ func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error
 		}
 		groups[i].Folded = folded == isFolded
 	}
-	out.Total = whole.Total()
+	if slices.ContainsFunc(groups, func(g Group) bool { return g.Total != nil }) {
+		out.Total = new(whole.Total())
+	}
 	return out, nil
 }
 
@@ -267,8 +269,7 @@ func (b *books) addUp(group *Group, whole *kernel.Summer) error {
 		return cmp.Or(rank(x.Currency != b.rates.Base)-rank(y.Currency != b.rates.Base), cmp.Compare(x.Currency, y.Currency))
 	})
 	if counted {
-		total := sum.Total()
-		group.Total = &total
+		group.Total = new(sum.Total())
 	}
 	return nil
 }

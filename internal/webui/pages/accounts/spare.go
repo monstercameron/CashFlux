@@ -142,9 +142,6 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 	return row
 }
 
-// cadences are how often a rule can suggest a transfer.
-var cadences = []string{"weekly", "biweekly", "monthly", "quarterly"}
-
 func (p *page) ruleForm(ctx context.Context, form accounts.SweepForm) h.Node {
 	if len(form.From) == 0 {
 		return design.EmptyState(ctx, widgets.EmptyOpts{
@@ -181,7 +178,7 @@ func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft],
 			func(d accounts.SweepDraft) string { return d.ToAccountID }, func(d *accounts.SweepDraft, v string) { d.ToAccountID = v }, accountOptions(ctx, form.To)),
 		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.accounts.rule.often")},
 			func(d accounts.SweepDraft) string { return string(d.Cadence) }, func(d *accounts.SweepDraft, v string) { setText(&d.Cadence, v) },
-			design.WordOptions("web.accounts.rule.", cadences...)),
+			design.WordOptions("web.accounts.rule.", form.Cadences...)),
 	}
 }
 

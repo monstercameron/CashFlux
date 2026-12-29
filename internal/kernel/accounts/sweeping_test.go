@@ -218,8 +218,14 @@ func TestTheSweepFormOffersWhatARuleAccepts(t *testing.T) {
 	f, api := wealthy(t)
 	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("house", "House", domain.TypeProperty), 300_000_00))
 	form, err := api.SweepForm(t.Context())
-	if err != nil || !form.CanEdit {
+	if err != nil || !form.CanEdit || len(form.Cadences) != 4 {
 		t.Fatalf("got %+v, %v", form, err)
+	}
+	for i, cadence := range form.Cadences {
+		draft := accounts.SweepDraft{ID: string(cadence), FromAccountID: "checking", ToAccountID: "savings", Keep: usd(1_00), Cadence: cadence}
+		if _, err := api.AddSweepRule(t.Context(), draft); err != nil || i > 0 && cadence.CadenceDays() <= form.Cadences[i-1].CadenceDays() {
+			t.Errorf("%s is number %d: %v", cadence, i, err)
+		}
 	}
 	list := kerneltest.All(t, f, kernel.Accounts)
 	from, to := map[string]bool{}, map[string]bool{}
