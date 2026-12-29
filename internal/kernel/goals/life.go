@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -331,7 +332,7 @@ func Forget(tx *kernel.Tx, goalID string) error {
 			return err
 		}
 	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err
 	}

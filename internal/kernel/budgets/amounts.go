@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
 )
@@ -64,6 +65,9 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	if err != nil {
 		return err
 	}
+	if !b.EndedOn.IsZero() {
+		return kernel.ErrNotFound
+	}
 	b = b.WithBaseCurrency(in.base)
 	in.calendar = in.planned(b)
 	current, err := in.standing(b)
@@ -114,6 +118,9 @@ func (s service) AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted
 			if err != nil {
 				return err
 			}
+			if !b.EndedOn.IsZero() {
+				return kernel.ErrNotFound
+			}
 			b = b.WithBaseCurrency(in.base)
 			if adjustment.ForGood {
 				b, err = in.newAmount(b, line.After)
@@ -152,7 +159,7 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	if err != nil {
 		return fail(err)
 	}
-	all, err := kernel.List(r, kernel.Budgets)
+	all, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return fail(err)
 	}
@@ -304,6 +311,9 @@ func (s service) open(tx *kernel.Tx, id string, stamp kernel.Stamp, day time.Tim
 	if err != nil {
 		return b, calendar{}, err
 	}
+	if !b.EndedOn.IsZero() {
+		return b, calendar{}, kernel.ErrNotFound
+	}
 	in, err := s.view(tx, day)
 	return b.WithBaseCurrency(in.base), in.of(b), err
 }
@@ -350,7 +360,7 @@ func (s service) CopyRaises(ctx context.Context, day time.Time, ids []string) (k
 		if err != nil {
 			return err
 		}
-		budgets, err := kernel.List(tx, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(tx)
 		if err != nil {
 			return err
 		}

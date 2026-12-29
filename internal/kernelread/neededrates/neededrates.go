@@ -63,7 +63,7 @@ func Of(r kernel.Reader, now time.Time) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func allRated(r kernel.Reader, rates currency.Rates) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return false, err
 	}

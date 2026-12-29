@@ -106,5 +106,21 @@ func (p *plan) rarer(can buttons) []widgets.MenuEntry {
 	add(can.repeats, "stop", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StopStandingCover(ctx, can.id) }, "stopped", nil)
 	out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.budgets.open.ask"), OnSelect: func() { p.rc.Navigate(pageOf("/assistant", "about", "budget:"+can.id)) }})
 	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, "removed", func(kernel.Receipt) { p.close() })
+	if can.hasPastMonth && can.edit {
+		out = append(out, widgets.MenuEntry{
+			ID:    "remove-history",
+			Label: kit.Msg("web.budgets.open.removeHistory"),
+			Tone:  widgets.ToneDanger,
+			OnSelect: func() {
+				p.do.Run(design.RunOpts{
+					Do: func(ctx context.Context) (kernel.Receipt, error) {
+						return p.area.RemoveWithHistory(ctx, can.id, can.stamp)
+					},
+					Done: kit.Msg("web.budgets.open.removed"),
+					Then: func(kernel.Receipt) { p.close() },
+				})
+			},
+		})
+	}
 	return out
 }

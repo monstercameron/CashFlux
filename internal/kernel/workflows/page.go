@@ -153,7 +153,7 @@ func findNames(r kernel.Reader, now time.Time) (names, error) {
 	if err != nil {
 		return names{}, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return names{}, err
 	}

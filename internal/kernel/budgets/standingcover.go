@@ -54,6 +54,9 @@ func (s service) standingCover(tx *kernel.Tx, id string, history func() ([]audit
 	if err != nil {
 		return err
 	}
+	if !b.EndedOn.IsZero() {
+		return kernel.ErrNotFound
+	}
 	in, err := s.view(tx, time.Time{})
 	if err != nil {
 		return err
@@ -78,7 +81,7 @@ func (s service) standingCover(tx *kernel.Tx, id string, history func() ([]audit
 	if err != nil {
 		return err
 	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err
 	}

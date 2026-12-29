@@ -73,7 +73,7 @@ func (b *books) choicesUncached() (Choices, error) {
 	}
 	out.Members, out.Tags = own.memberChoices(), tags
 	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
-	budgets, err := kernel.List(b.r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(b.r)
 	if err != nil {
 		return Choices{}, err
 	}

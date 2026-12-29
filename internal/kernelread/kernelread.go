@@ -169,7 +169,7 @@ func HeldBudgets(r kernel.Reader) ([]domain.Budget, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := LiveBudgets(r)
 	return budgeting.OneByOne(budgets, method), err
 }
 

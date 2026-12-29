@@ -59,7 +59,7 @@ type place interface {
 
 // places are the uses of a category in the order they are listed.
 var places = []place{
-	records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }},
+	budgetRecords{records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }}},
 	goalRecords{records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }}},
 	billRecords{records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }}},
 	records[rules.Rule]{UsedByRules, kernel.Rules, func(rules.Rule) (string, string) { return "", "" }},
@@ -538,4 +538,38 @@ func (takenOff) moves(b *books, from, to string) ([]write, error) {
 		}
 	}
 	return out, nil
+}
+
+// budgetRecords hides ended budgets from category usage and leaves them alone when a category is
+// deleted without a replacement so past-month budget figures stay intact.
+type budgetRecords struct{ records[domain.Budget] }
+
+func (p budgetRecords) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		if !v.EndedOn.IsZero() {
+			continue
+		}
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p budgetRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	if to == "" {
+		all = slices.DeleteFunc(all, func(v domain.Budget) bool { return !v.EndedOn.IsZero() })
+	}
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Budget) error { return kernel.Put(tx, p.from, next) })
 }

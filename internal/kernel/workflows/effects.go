@@ -208,7 +208,7 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string, at occasion)
 	if err != nil {
 		return err
 	}
-	budgets, err := kernel.List(e.tx, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(e.tx)
 	if err != nil {
 		return err
 	}

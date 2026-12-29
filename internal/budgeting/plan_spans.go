@@ -32,6 +32,14 @@ func PlanLimitSpans(b domain.Budget, monthStart, coveredStart, coveredEnd time.T
 	in := func(day time.Time) time.Time {
 		return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, monthStart.Location())
 	}
+	if !b.EndedOn.IsZero() {
+		if end := in(dateutil.CalendarDayUTC(b.EndedOn)); end.Before(coveredEnd) {
+			coveredEnd = end
+		}
+		if !coveredEnd.After(start) {
+			return nil
+		}
+	}
 	limitAt, ends := monthStart, []time.Time{}
 	if !b.EffectiveFrom.IsZero() {
 		limitAt = latest(limitAt, in(dateutil.CalendarDayUTC(b.EffectiveFrom)))

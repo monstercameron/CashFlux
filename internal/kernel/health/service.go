@@ -104,7 +104,7 @@ func read(r kernel.Reader, now time.Time) (*household, error) {
 		return nil, err
 	}
 	h.rates = h.records.View.Rates
-	h.records.Budgets, h.unread = kernel.List(r, kernel.Budgets)
+	h.records.Budgets, h.unread = kernelread.LiveBudgets(r)
 	// Index enough history for the 12-month sparkline plus a prior-period/quarterly margin.
 	h.records.PrepareIndex(dateutil.AddMonths(dateutil.MonthStart(h.today), -(readings + 6)))
 	month := dateutil.MonthStart(h.today)

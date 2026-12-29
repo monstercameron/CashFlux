@@ -107,7 +107,7 @@ func scan(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgets, err := kernel.List(r, kernel.Budgets)
+	budgets, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return nil, err
 	}

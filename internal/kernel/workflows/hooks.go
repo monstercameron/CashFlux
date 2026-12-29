@@ -181,7 +181,7 @@ func newlyOver(tx *kernel.Tx) ([]crossing, error) {
 	if err != nil {
 		return nil, err
 	}
-	budgetsNow, err := kernel.List(tx, kernel.Budgets)
+	budgetsNow, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return nil, err
 	}

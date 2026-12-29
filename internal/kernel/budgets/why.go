@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -44,6 +45,9 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			return Why{}, err
 		}
 		in.day = in.day.UTC()
+		if !b.EndedOn.IsZero() && !in.day.Before(dateutil.DayStart(b.EndedOn)) {
+			return Why{}, kernel.ErrNotFound
+		}
 		// When opened from an earlier month before the budget starts, show its opening period
 		// instead of a synthetic $0 limit that reports spending as over limit.
 		if !b.EffectiveFrom.IsZero() {
@@ -92,7 +96,9 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 				releaseLeft = left
 			}
 		}
-		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && !b.TrackingOnly && releaseLeft.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		out.CanRelease = s.k.Allows(kernel.EditRecords) && b.EndedOn.IsZero() && !line.Saving && !b.TrackingOnly && releaseLeft.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		out.HasPastMonth = b.EndedOn.IsZero() && hasEndedMonth(b, in.now)
+		out.Ended = !b.EndedOn.IsZero()
 		return out, p.around(r, b, &out)
 	})
 }
@@ -333,10 +339,14 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
-		all, err := kernel.List(r, kernel.Budgets)
+		all, err := kernelread.BudgetsWithRemoved(r)
 		if err != nil {
 			return Year{}, err
 		}
+		yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		all = slices.DeleteFunc(all, func(b domain.Budget) bool {
+			return !b.EndedOn.IsZero() && !dateutil.DayStart(b.EndedOn).After(yearStart)
+		})
 		debts, err := bills.Debts()
 		if err != nil {
 			return Year{}, err

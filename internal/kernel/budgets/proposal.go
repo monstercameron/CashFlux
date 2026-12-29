@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -207,7 +208,7 @@ func (p *planner) load(r kernel.Reader) error {
 			return err
 		}
 	}
-	all, err := kernel.List(r, kernel.Budgets)
+	all, err := kernelread.LiveBudgets(r)
 	if err != nil {
 		return err
 	}

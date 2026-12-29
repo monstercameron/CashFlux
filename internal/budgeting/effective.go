@@ -25,20 +25,29 @@ type PeriodWindow struct {
 }
 
 // ActiveOn reports whether a budget is active on day: true when EffectiveFrom
-// is unset or when day's calendar date is on or after EffectiveFrom.
+// is unset or when day's calendar date is on or after EffectiveFrom, and before
+// EndedOn when set.
 func ActiveOn(b domain.Budget, day time.Time) bool {
+	d := dateutil.CalendarDayUTC(day)
+	if !b.EndedOn.IsZero() && !d.Before(dateutil.CalendarDayUTC(b.EndedOn)) {
+		return false
+	}
 	if b.EffectiveFrom.IsZero() {
 		return true
 	}
-	return !dateutil.CalendarDayUTC(day).Before(dateutil.CalendarDayUTC(b.EffectiveFrom))
+	return !d.Before(dateutil.CalendarDayUTC(b.EffectiveFrom))
 }
 
-// ActiveRange clips [start, end) to the portion on or after b.EffectiveFrom.
-// It returns (end, false) when the window is empty or ends on or before
-// EffectiveFrom, and (max(start, effDay), true) otherwise, preserving start's
-// location.
+// ActiveRange clips [start, end) to the portion on or after b.EffectiveFrom
+// and before b.EndedOn. It returns (end, false) when the window is empty, ends
+// on or before EffectiveFrom, or starts on or after EndedOn, and
+// (max(start, effDay), true) otherwise, preserving start's location.
 func ActiveRange(b domain.Budget, start, end time.Time) (activeStart time.Time, active bool) {
 	if !end.After(start) {
+		return end, false
+	}
+	startUTC := dateutil.CalendarDayUTC(start)
+	if !b.EndedOn.IsZero() && !startUTC.Before(dateutil.CalendarDayUTC(b.EndedOn)) {
 		return end, false
 	}
 	if b.EffectiveFrom.IsZero() {
@@ -49,7 +58,6 @@ func ActiveRange(b domain.Budget, start, end time.Time) (activeStart time.Time, 
 	if !effUTC.Before(endUTC) {
 		return end, false
 	}
-	startUTC := dateutil.CalendarDayUTC(start)
 	if effUTC.After(startUTC) {
 		return time.Date(effUTC.Year(), effUTC.Month(), effUTC.Day(), 0, 0, 0, 0, start.Location()), true
 	}

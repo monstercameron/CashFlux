@@ -24,7 +24,16 @@ func (s service) Names(ctx context.Context) ([]Named, error) {
 		var out []Named
 		for _, read := range []func(kernel.Reader) ([]Named, error){
 			named(kernel.Accounts, func(a domain.Account) Named { return Named{Account, a.ID, a.Name, a.Archived} }),
-			named(kernel.Budgets, func(b domain.Budget) Named { return Named{Kind: Budget, ID: b.ID, Name: b.Name} }),
+			func(r kernel.Reader) ([]Named, error) {
+				all, err := kernel.List(r, kernel.Budgets)
+				var out []Named
+				for _, b := range all {
+					if b.EndedOn.IsZero() {
+						out = append(out, Named{Kind: Budget, ID: b.ID, Name: b.Name})
+					}
+				}
+				return out, err
+			},
 			named(kernel.Goals, func(g domain.Goal) Named { return Named{Goal, g.ID, g.Name, g.Archived} }),
 			named(kernel.Recurring, func(b domain.Recurring) Named { return Named{Kind: Bill, ID: b.ID, Name: b.Label} }),
 			named(kernel.Tasks, openTask),

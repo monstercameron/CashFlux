@@ -148,11 +148,35 @@ type endedPart struct {
 	noRate []string
 }
 
+// monthEndViews includes p.views plus any soft-removed budget that was still active during (after, until].
+func (p picture) monthEndViews(after, until time.Time) []budgeting.ViewBudget {
+	out := slices.Clone(p.views)
+	seen := make(map[string]bool, len(p.views))
+	for _, v := range p.views {
+		seen[v.Budget.ID] = true
+	}
+	for _, b := range p.all {
+		if seen[b.ID] || b.EndedOn.IsZero() || !dateutil.DayStart(b.EndedOn).After(after) {
+			continue
+		}
+		if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(until) {
+			continue
+		}
+		if len(budgeting.ViewBudgets([]domain.Budget{b}, p.member)) == 0 {
+			continue
+		}
+		own := p.figures
+		own.Period, _ = p.figures.Period.For(b, until)
+		out = append(out, p.measured(b, own))
+	}
+	return out
+}
+
 // monthEnd looks at the periods that ended after one day and by another, see budgeting.EndedIn.
 func (p picture) monthEnd(r kernel.Reader, after, until time.Time) (monthEnd, error) {
 	var out monthEnd
 	var stay, goesOn []string
-	for _, v := range p.views {
+	for _, v := range p.monthEndViews(after, until) {
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly {
 			continue
 		}

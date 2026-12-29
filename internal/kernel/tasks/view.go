@@ -215,7 +215,7 @@ func (s service) Targets(ctx context.Context, kind LinkKind) ([]Target, error) {
 				return Target{ID: v.ID, Name: v.Name}, !v.Archived
 			})
 		case ToBudget:
-			return targets(r, kernel.Budgets, func(v domain.Budget) (Target, bool) { return Target{ID: v.ID, Name: v.Name}, true })
+			return targets(r, kernel.Budgets, func(v domain.Budget) (Target, bool) { return Target{ID: v.ID, Name: v.Name}, v.EndedOn.IsZero() })
 		case ToGoal:
 			return targets(r, kernel.Goals, func(v domain.Goal) (Target, bool) {
 				return Target{ID: v.ID, Name: v.Name}, !v.Archived

@@ -143,7 +143,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	p.figures.ShowPrior = true
 	p.figures.Recurring, p.unratedBills = split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
 	p.partitionLedger()
-	if p.all, err = kernel.List(r, kernel.Budgets); err != nil {
+	if p.all, err = kernelread.BudgetsWithRemoved(r); err != nil {
 		return picture{}, err
 	}
 	p.inPlan, _ = split(p.all, p.started)
@@ -204,8 +204,12 @@ func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.Vie
 // one they have only a part of, or nothing of, nobody can know.
 func (p picture) recorded(start time.Time) bool { return cashflow.HasWhole(start, p.began) }
 
-// started reports whether a budget is part of the plan of the view: it began before or during it.
+// started reports whether a budget is part of the plan of the view: it began before or during it
+// and had not already ended before the view started.
 func (p picture) started(b domain.Budget) bool {
+	if !b.EndedOn.IsZero() && !p.from.Before(dateutil.DayStart(b.EndedOn)) {
+		return false
+	}
 	_, ok := p.figures.Period.For(b, p.to)
 	return ok
 }
@@ -340,7 +344,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 		Period: Period(budgeting.RhythmOn(b, v.Start)), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
 		OnlyOwner: b.Scope == domain.ScopeIndividual,
-		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
+		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed, Ended: !b.EndedOn.IsZero(),
 	}
 	if !v.Valid {
 		line.Missing = p.figures.Unrated(v)

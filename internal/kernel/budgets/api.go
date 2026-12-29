@@ -49,8 +49,11 @@ type API interface {
 	// Edit replaces a budget's details. A changed amount counts from the draft's day on; earlier
 	// periods keep theirs and amounts planned for later periods are replaced.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// Remove deletes a budget. Transactions stay.
+	// Remove ends a budget with last month when past months still count it, or deletes it when
+	// no month is over yet. Transactions stay.
 	Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+	// RemoveWithHistory deletes a budget together with its past months. Transactions stay.
+	RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// Proposal works out a plan for a month. Its Plan is ready for SavePlan.
 	Proposal(ctx context.Context, ask PlanAsk) (Proposal, error)

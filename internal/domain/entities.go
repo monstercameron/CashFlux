@@ -1129,6 +1129,11 @@ type Budget struct {
 	// Periods strictly before EffectiveFrom exclude this budget from historical
 	// plan totals and counts (#197). Zero for legacy budgets (applies to all periods).
 	EffectiveFrom time.Time `json:"effectiveFrom,omitempty"`
+	// EndedOn records the exclusive first day of the month in which a budget was removed when
+	// past months still count it (the first day of the current month). Hidden from every list,
+	// form, choice, search, count and notification from then on; returned only by
+	// kernelread.BudgetsWithRemoved for past-month calculations. Zero means still active.
+	EndedOn time.Time `json:"endedOn,omitzero"`
 	// Methodology overrides the household-level budgeting method for this
 	// individual budget. An empty string means "inherit the global method".
 	// Valid values are the budgeting.Method* constants ("simple",

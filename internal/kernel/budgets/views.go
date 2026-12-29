@@ -207,8 +207,9 @@ type Line struct {
 	Previous *Previous
 
 	// JustStarted reports that it is too early in the period to judge, Covered that money was
-	// moved in, and CarryStartAssumed that the first period carried over is a guess.
-	JustStarted, Covered, CarryStartAssumed bool
+	// moved in, CarryStartAssumed that the first period carried over is a guess, and Ended that
+	// the budget was removed after this month ended.
+	JustStarted, Covered, CarryStartAssumed, Ended bool
 }
 
 // Previous is how a budget's period before this one ended.
@@ -383,6 +384,9 @@ type Why struct {
 	OpenTasks int
 	// CanRelease reports that Release would lower the amount to what is spent.
 	CanRelease bool
+	// HasPastMonth reports that Remove will end the budget with last month (preserving history),
+	// so RemoveWithHistory can be offered beside it. Ended reports that the budget was already ended.
+	HasPastMonth, Ended bool
 }
 
 // PastPeriod is how one period of a budget ended.

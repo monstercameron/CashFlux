@@ -283,7 +283,7 @@ func (f *facts) records() (err error) {
 	if f.categories, err = kernel.List(f.r, kernel.Categories); err != nil {
 		return err
 	}
-	if f.budgets, err = kernel.List(f.r, kernel.Budgets); err != nil {
+	if f.budgets, err = kernelread.LiveBudgets(f.r); err != nil {
 		return err
 	}
 	if f.recurring, err = kernelread.Recurring(f.r); err != nil {

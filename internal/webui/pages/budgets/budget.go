@@ -31,6 +31,7 @@ type buttons struct {
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
 	carried                            bool
+	hasPastMonth, ended                bool
 	usual                              string
 	usualAmount                        money.Money
 }
@@ -42,8 +43,11 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
-		on: on, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
+		on: on && !why.Ended, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
+		hasPastMonth: why.HasPastMonth, ended: why.Ended,
 	}
+	out.edit = edit && !why.Ended
+	out.move = out.edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills)
 	if edit && why.OfferUsual && why.Usual != nil {
 		out.usualAmount = *why.Usual
 		out.usual = design.AmountText(*why.Usual)

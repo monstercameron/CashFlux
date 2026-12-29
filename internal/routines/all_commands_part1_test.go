@@ -619,6 +619,12 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Budgets.Remove(t.Context(), "b-fun", st)
 			},
 		},
+		"Budgets.RemoveWithHistory": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				st := stampOf(t, env.host.Kernel, kernel.Budgets, "b-fun")
+				return env.host.Budgets.RemoveWithHistory(t.Context(), "b-fun", st)
+			},
+		},
 		"Budgets.SavePlan": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				st := stampOf(t, env.host.Kernel, kernel.Budgets, "b-fun")

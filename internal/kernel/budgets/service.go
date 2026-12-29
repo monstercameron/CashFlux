@@ -113,6 +113,9 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		if !before.EndedOn.IsZero() {
+			return kernel.ErrNotFound
+		}
 		in, err := s.saved(tx, edit.Day)
 		if err != nil {
 			return err
@@ -163,8 +166,34 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 	return in.changeCarry(b, before, in.carries(before))
 }
 
+func hasEndedMonth(b domain.Budget, today time.Time) bool {
+	month := dateutil.MonthStart(dateutil.DayStart(today))
+	return b.EffectiveFrom.IsZero() || dateutil.DayStart(b.EffectiveFrom).Before(month)
+}
+
 func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.remove", func(tx *kernel.Tx) error {
+		b, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp)
+		if err != nil {
+			return err
+		}
+		if !b.EndedOn.IsZero() {
+			return kernel.ErrNotFound
+		}
+		if err := Forget(tx, id); err != nil {
+			return err
+		}
+		if hasEndedMonth(b, tx.Today()) {
+			b.EndedOn = dateutil.MonthStart(dateutil.DayStart(tx.Today()))
+			return kernel.Put(tx, kernel.Budgets, b)
+		}
+		_, err = kernel.Delete(tx, kernel.Budgets, id)
+		return err
+	})
+}
+
+func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.removeWithHistory", func(tx *kernel.Tx) error {
 		if _, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp); err != nil {
 			return err
 		}
@@ -183,7 +212,7 @@ func Forget(tx *kernel.Tx, id string) error {
 		return err
 	}
 	for _, b := range budgets {
-		if b.RecurringCover == nil {
+		if b.RecurringCover == nil || !b.EndedOn.IsZero() {
 			continue
 		}
 		cover := *b.RecurringCover
@@ -258,6 +287,9 @@ func (s service) change(ctx context.Context, name, id string, change func(*kerne
 		b, err := kernel.Require(tx, kernel.Budgets, id)
 		if err != nil {
 			return err
+		}
+		if !b.EndedOn.IsZero() {
+			return kernel.ErrNotFound
 		}
 		if b, err = change(tx, b); err != nil {
 			return err

@@ -274,7 +274,7 @@ func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, erro
 			in.ReachedGoals = append(in.ReachedGoals, milestones.Goal{ID: st.Goal.ID, Name: st.Goal.Name})
 		}
 	}
-	in.Budgets, err = kernel.List(r, kernel.Budgets)
+	in.Budgets, err = kernelread.LiveBudgets(r)
 	return in, err
 }
 

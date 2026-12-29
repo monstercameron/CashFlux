@@ -34,8 +34,10 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		planned := maps.Clone(stored)
 		touched := make(map[string]bool)
 		for _, move := range cover.Moves {
-			if _, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
+			if b, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
 				return err
+			} else if !b.EndedOn.IsZero() {
+				return kernel.ErrNotFound
 			}
 			if err := applyMove(planned, touched, move, cover.ForGood, figures); err != nil {
 				return err

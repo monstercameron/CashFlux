@@ -47,7 +47,7 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 // money of their period, so that what was left or overspent long ago does not come back. Those that are none any more keep
 // what they had in the periods before.
 func changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
-	all, err := kernel.List(tx, kernel.Budgets)
+	all, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -23,7 +24,7 @@ func (s service) Forms(ctx context.Context, day time.Time) ([]Form, error) {
 		if err != nil {
 			return nil, err
 		}
-		budgets, err := kernel.List(r, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return nil, err
 		}
@@ -46,6 +47,9 @@ func (s service) Form(ctx context.Context, id string, day time.Time) (Form, erro
 		b, err := kernel.Require(r, kernel.Budgets, id)
 		if err != nil {
 			return Form{}, err
+		}
+		if !b.EndedOn.IsZero() {
+			return Form{}, kernel.ErrNotFound
 		}
 		return form(r, b, in)
 	})
@@ -96,7 +100,7 @@ func (s service) saved(tx kernel.Reader, day time.Time) (saved, error) {
 		return saved{}, err
 	}
 	out := saved{calendar: in}
-	if out.budgets, err = kernel.List(tx, kernel.Budgets); err != nil {
+	if out.budgets, err = kernelread.LiveBudgets(tx); err != nil {
 		return saved{}, err
 	}
 	if out.categories, err = kernel.List(tx, kernel.Categories); err != nil {

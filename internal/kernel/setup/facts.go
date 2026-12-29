@@ -141,7 +141,7 @@ func shownCounts(r kernel.Reader) (map[string]int, error) {
 	}
 	out[kernel.Categories.Table()] = len(categories)
 	for _, look := range []func(kernel.Reader, map[string]int) error{
-		lookAt(kernel.Accounts), lookAt(kernel.Recurring), lookAt(kernel.Transactions), lookAt(kernel.Budgets), lookAt(kernel.Goals),
+		lookAt(kernel.Accounts), lookAt(kernel.Recurring), lookAt(kernel.Transactions), liveBudgets, lookAt(kernel.Goals),
 	} {
 		if err := look(r, out); err != nil {
 			return nil, err
@@ -243,4 +243,13 @@ func (f facts) empty() bool {
 		}
 	}
 	return true
+}
+
+func liveBudgets(r kernel.Reader, out map[string]int) error {
+	return kernel.EachRef(r, kernel.Budgets, func(b *domain.Budget) error {
+		if b.EndedOn.IsZero() {
+			out[kernel.Budgets.Table()]++
+		}
+		return nil
+	})
 }

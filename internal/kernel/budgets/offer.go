@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -35,7 +36,7 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if p.figures, err = in.figures(r); err != nil {
 			return CoverOffer{}, err
 		}
-		all, err := kernel.List(r, kernel.Budgets)
+		all, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return CoverOffer{}, err
 		}
@@ -74,8 +75,10 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 	var problems kernel.Problems
 	for id := range ask.To {
 		if !slices.ContainsFunc(all, func(b domain.Budget) bool { return b.ID == id }) {
-			if _, err := kernel.Require(r, kernel.Budgets, id); err != nil {
+			if b, err := kernel.Require(r, kernel.Budgets, id); err != nil {
 				return nil, err
+			} else if !b.EndedOn.IsZero() {
+				return nil, kernel.ErrNotFound
 			}
 			problems.Add("", ProblemSource) // It belongs to somebody else.
 		}

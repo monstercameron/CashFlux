@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -137,7 +138,7 @@ func (f *facts) sharedInUse(personID string) (accounts, budgets int, err error) 
 			accounts++
 		}
 	}
-	allBudgets, err := kernel.List(f.r, kernel.Budgets)
+	allBudgets, err := kernelread.LiveBudgets(f.r)
 	if err != nil {
 		return 0, 0, err
 	}

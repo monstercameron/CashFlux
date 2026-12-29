@@ -55,7 +55,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		for _, c := range categories {
 			out.Categories = append(out.Categories, Choice{ID: c.ID, Name: c.Name})
 		}
-		budgets, err := kernel.List(r, kernel.Budgets)
+		budgets, err := kernelread.LiveBudgets(r)
 		if err != nil {
 			return out, err
 		}
