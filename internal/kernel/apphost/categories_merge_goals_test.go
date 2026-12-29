@@ -290,6 +290,37 @@ func TestMergeFundRefileSingleStillTakes(t *testing.T) {
 	}
 }
 
+// A planned purchase moved into a sinking fund's category leaves the goal alone on the merge day
+// and draws from it on the purchase's day, matching a purchase planned there from the start.
+func TestMergePlannedPurchaseStillDrawsLater(t *testing.T) {
+	for _, merge := range []bool{false, true} {
+		name := "direct"
+		if merge {
+			name = "merged"
+		}
+		t.Run(name, func(t *testing.T) {
+			w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
+			seedInto(w, kernel.Categories, spendCat("car", "Car", ""), spendCat("tires", "Tires", ""))
+			seedInto(w, kernel.Goals, sinkingFund("g", "Car repairs", "car", 500_00))
+			cat := "car"
+			if merge {
+				cat = "tires"
+			}
+			seedInto(w, kernel.Transactions, catTx("plan", catTestDay(2027, 1, 5), cat, -50_00))
+			if merge {
+				w.merge("tires", "car")
+			}
+			if got := w.goalMoney("g"); got != catTestUSD(500_00) {
+				t.Fatalf("on merge day: goal = %v, want $500.00", got)
+			}
+			w.now = catTestDay(2027, 1, 20).Add(12 * time.Hour)
+			if got := w.goalMoney("g"); got != catTestUSD(450_00) {
+				t.Fatalf("on 20 Jan: goal = %v, want $450.00", got)
+			}
+		})
+	}
+}
+
 func TestMergeFundsRandom(t *testing.T) {
 	const seeds = 200
 	for seed := range seeds {

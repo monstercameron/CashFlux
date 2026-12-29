@@ -407,7 +407,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	if all, err := sameAll(before); err != nil || all {
 		return all, err
 	}
-	if len(s.merged) > 0 {
+	// Future purchases have not moved any money yet; let Apply re-point their Pending marks so
+	// they still draw from the merged-into category's goals on their day.
+	if len(s.merged) > 0 && !afterFuture {
 		if all, err := sameAll(s.afterMerge(before)); err != nil {
 			return false, err
 		} else if all {

@@ -49,6 +49,7 @@ type again struct {
 	at      time.Time
 	seen    time.Time // the latest day on which a goal paid or got something back by then, on that device
 	undoes  []string  // the commands that it takes back, newest first, or the Undo that it takes back
+	merges  map[string]string
 	changes []store.RecordChange
 }
 
@@ -222,19 +223,9 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 	}
 	defer db.Close()
 	earliest := goalDay(&store.Dataset{Goals: ds.Goals})
-	// Nobody knows which day it was on the device. It was no earlier one than in the time zone that is furthest behind, and
-	// none before what its goals had paid by then: a refund of that day was there already for the next purchase.
-	day := func(one again) time.Time {
-		at := one.at.UTC().Add(-12 * time.Hour)
-		for _, other := range []time.Time{earliest, one.seen} {
-			if other.After(at) {
-				at = other
-			}
-		}
-		return at
-	}
+	day := func(one again) time.Time { return replayDay(one, earliest) }
 	past, here := takenBackLater(ds.AuditEntries, commands, day)
-	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals, AuditEntries: past}); err != nil {
+	if err := db.Load(replayBase(ds, past)); err != nil {
 		return ds, fmt.Errorf("syncengine: load the household to redo changes: %w", err)
 	}
 	host := &upkeep{db: db}
@@ -242,9 +233,12 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 	if err != nil {
 		return ds, err
 	}
-	deleted := map[string]deletedGoal{}
-	do := func(changes []store.RecordChange) (string, error) {
+	deleted, mergedCats := map[string]deletedGoal{}, categoryMap(merged.Categories)
+	do := func(changes []store.RecordChange, merges map[string]string) (string, error) {
 		receipt, err := k.Do(context.Background(), kernel.Command{Name: repairCommand, Needs: kernel.ManageMembers, Plan: func(tx *kernel.Tx) error {
+			if err := addCategoryMerges(tx, merges, mergedCats); err != nil {
+				return err
+			}
 			for _, c := range changes {
 				if err := redoChange(tx, c, deleted); err != nil {
 					return fmt.Errorf("%s %s: %w", c.Table, c.ID, err)
@@ -263,7 +257,7 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		host.at = day(one)
 		entry, undone, err := undoAgain(k, one, here)
 		if err == nil && !undone {
-			if entry, err = do(one.changes); err != nil {
+			if entry, err = do(one.changes, one.merges); err != nil {
 				return ds, err
 			}
 			// What an Undo puts back is of then, and no reaction ran that knows it (loans.bookShares does for a real one).
@@ -285,7 +279,7 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		return ds, err
 	}
 	if len(left) > 0 {
-		if _, err := do(left); err != nil {
+		if _, err := do(left, nil); err != nil {
 			return ds, err
 		}
 		if done, err = db.Snapshot(); err != nil {
@@ -293,6 +287,37 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 		}
 	}
 	return done, interestAnew(&done, host.at, months)
+}
+
+func replayDay(one again, earliest time.Time) time.Time {
+	// Nobody knows which day it was on the device. It was no earlier one than in the time zone that is furthest behind, and
+	// none before what its goals had paid by then: a refund of that day was there already for the next purchase.
+	at := one.at.UTC().Add(-12 * time.Hour)
+	for _, other := range []time.Time{earliest, one.seen} {
+		if other.After(at) {
+			at = other
+		}
+	}
+	return at
+}
+
+func replayBase(ds store.Dataset, past []auditlog.Entry) store.Dataset {
+	var kv map[string]string
+	if raw := ds.KV[categoryMergesKey]; raw != "" {
+		kv = map[string]string{categoryMergesKey: raw}
+	}
+	return store.Dataset{
+		Settings: ds.Settings, Categories: ds.Categories, Accounts: ds.Accounts,
+		Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals, KV: kv, AuditEntries: past,
+	}
+}
+
+func categoryMap(cats []domain.Category) map[string]domain.Category {
+	out := make(map[string]domain.Category, len(cats))
+	for _, c := range cats {
+		out[c.ID] = c
+	}
+	return out
 }
 
 // takenBackLater returns the entries of a history from the oldest one on that an Undo in commands takes back
@@ -412,6 +437,44 @@ func unlikeIn[T any](in kernel.Collection[T], is, want []T) (out []store.RecordC
 		out = append(out, store.RecordChange{Table: in.Table(), ID: id, Before: has[id]})
 	}
 	return out, nil
+}
+
+func addCategoryMerges(tx *kernel.Tx, add map[string]string, mergedCats map[string]domain.Category) error {
+	if len(add) == 0 {
+		return nil
+	}
+	raw, _, err := kernel.Value(tx, kernel.Values, categoryMergesKey)
+	if err != nil {
+		return err
+	}
+	merges := map[string]string{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &merges)
+	}
+	maps.Copy(merges, add)
+	for from, to := range add {
+		if _, err := kernel.Delete(tx, kernel.Categories, from); err != nil {
+			return err
+		}
+		if to != "" {
+			if _, ok, err := kernel.Get(tx, kernel.Categories, to); err != nil {
+				return err
+			} else if !ok {
+				cat, has := mergedCats[to]
+				if !has {
+					cat = domain.Category{ID: to, Name: to}
+				}
+				if err := kernel.Put(tx, kernel.Categories, cat); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	next, err := json.Marshal(merges)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, categoryMergesKey, string(next))
 }
 
 func redoChange(tx *kernel.Tx, c store.RecordChange, deleted map[string]deletedGoal) error {
@@ -719,17 +782,26 @@ func (o *doneFirst) findLost(ds *store.Dataset, stays func(id string) bool) erro
 // run returns what the records are when all commands that stay are done in this order. What a choice took away from
 // first never happened then, so base goes back to before it, and what came after it is done again as well.
 func (o doneFirst) run(ds *store.Dataset, stays func(id string) bool) (store.Dataset, error) {
-	kept, err := redoing(o.without(o.again), o.base, stays)
+	allMerges := mergesOf(ds)
+	firstEntries := o.without(o.again)
+	kept, err := redoing(firstEntries, o.base, stays)
 	if err != nil {
 		return o.base, err
 	}
-	commands, err := redoing(o.without(o.then), o.last, stays)
+	attachMerges(firstEntries, kept, allMerges)
+	thenEntries := o.without(o.then)
+	commands, err := redoing(thenEntries, o.last, stays)
+	if err != nil {
+		return o.base, err
+	}
+	attachMerges(thenEntries, commands, allMerges)
 	if err != nil {
 		return o.base, err
 	}
 	if err := takeBack(&o.base, o.again); err != nil {
 		return o.base, err
 	}
+	forgetRolledBackMerges(&o.base, o.again)
 	o.base.AuditEntries = onlyIn(onlyIn(ds.AuditEntries, o.then), o.again)
 	done, err := redo(o.base, append(kept, commands...), ds)
 	if err != nil {
@@ -784,6 +856,72 @@ func takeBack(ds *store.Dataset, entries []auditlog.Entry) error {
 		}
 	}
 	return nil
+}
+
+func attachMerges(entries []auditlog.Entry, out []again, allMerges map[string]string) {
+	if len(allMerges) == 0 || len(out) == 0 {
+		return
+	}
+	byID := make(map[string]auditlog.Entry, len(entries))
+	for _, e := range entries {
+		if e.Command == "categories.merge" {
+			byID[e.ID] = e
+		}
+	}
+	if len(byID) == 0 {
+		return
+	}
+	for i := range out {
+		e, ok := byID[out[i].id]
+		if !ok {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == kernel.Categories.Table() && c.Removed() {
+				if to, ok := allMerges[c.ID]; ok {
+					if out[i].merges == nil {
+						out[i].merges = map[string]string{}
+					}
+					out[i].merges[c.ID] = to
+				}
+			}
+		}
+	}
+}
+
+func forgetRolledBackMerges(ds *store.Dataset, entries []auditlog.Entry) {
+	raw := ds.KV[categoryMergesKey]
+	if raw == "" || len(entries) == 0 {
+		return
+	}
+	var merges map[string]string
+	if json.Unmarshal([]byte(raw), &merges) != nil || len(merges) == 0 {
+		return
+	}
+	changed := false
+	for _, e := range entries {
+		if e.Command != "categories.merge" {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == kernel.Categories.Table() && c.Removed() {
+				if _, ok := merges[c.ID]; ok {
+					delete(merges, c.ID)
+					changed = true
+				}
+			}
+		}
+	}
+	if !changed {
+		return
+	}
+	nextKV := maps.Clone(ds.KV)
+	if len(merges) == 0 {
+		delete(nextKV, categoryMergesKey)
+	} else if next, err := json.Marshal(merges); err == nil {
+		nextKV[categoryMergesKey] = string(next)
+	}
+	ds.KV = nextKV
 }
 
 // matters reports whether commands changed something that the app works things out from.
