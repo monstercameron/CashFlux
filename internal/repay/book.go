@@ -196,6 +196,18 @@ func (b *Book) FreeShareID(prefix, month string) string {
 	return id
 }
 
+// ShareCategory returns the category of the latest expense share entry with prefix. An entry that
+// was turned into money coming in (Stated >= 0) says nothing about what is charged.
+func (b *Book) ShareCategory(prefix string) string {
+	var latest domain.Transaction
+	for _, row := range b.Rows {
+		if strings.HasPrefix(row.ID, prefix) && row.CategoryID != "" && b.Stated(row) < 0 && !row.Date.Before(latest.Date) {
+			latest = row
+		}
+	}
+	return latest.CategoryID
+}
+
 // FindShare returns the place of a share entry for a calendar month (exact key first, then a
 // suffixed key created when the canonical id lives on another account), or -1.
 func (b *Book) FindShare(prefix, month string) int {

@@ -36,6 +36,7 @@ func installmentAccountSet(accounts []domain.Account) map[string]domain.Account 
 type loanSide struct {
 	account        domain.Account
 	rows           []domain.Transaction // of the loan
+	home           *repay.Household     // bills of this side, for due-date assignment
 	changes        []repay.Change       // from this side to both, without the entries that the app books itself
 	scope          repay.Scope          // of the terms that are others, and of these entries
 	includedMonths map[string]bool      // months with a differing taxes-and-insurance share
@@ -71,8 +72,14 @@ func loanSideOf(side store.Dataset, account domain.Account, rows []domain.Transa
 				return
 			}
 			month := repay.MonthOf(row.Date)
-			if out.scope.From == "" || month < out.scope.From {
-				out.scope.From = month
+			from := month
+			if shareMonth, ok := repay.ShareMonthOf(repay.InterestPrefix, account.ID, row.ID); ok && shareMonth < from {
+				from = shareMonth
+			} else if shareMonth, ok := repay.ShareMonthOf(repay.IncludedPrefix, account.ID, row.ID); ok && shareMonth < from {
+				from = shareMonth
+			}
+			if out.scope.From == "" || from < out.scope.From {
+				out.scope.From = from
 			}
 			if strings.HasPrefix(row.ID, repay.IncludedPrefix) {
 				if out.includedMonths == nil {
@@ -187,6 +194,13 @@ func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]st
 			return nil, fmt.Errorf("syncengine: bills of loan %s: %w", id, err)
 		}
 		b.AskedBy(home)
+		for i := range compared {
+			sideHome, err := payingHousehold(&sides[i], compared[i].account, now)
+			if err != nil {
+				return nil, fmt.Errorf("syncengine: bills of loan %s: %w", id, err)
+			}
+			compared[i].home = sideHome
+		}
 		save := func(prefix string, booked []repay.Booked, err error) error {
 			for _, one := range booked {
 				if err != nil {
@@ -229,7 +243,7 @@ func repairOneLoan(b *repay.Book, sides []loanSide, touched, back map[string]boo
 	var books []*repay.Book
 	includedTouched := maps.Clone(touched)
 	for _, side := range sides {
-		rows, books = append(rows, side.rows), append(books, repay.NewBook(side.account, side.rows, now))
+		rows, books = append(rows, side.rows), append(books, repay.NewBook(side.account, side.rows, now).AskedBy(side.home))
 		maps.Copy(includedTouched, side.includedMonths)
 	}
 	if err := b.LeavesOut(touched, back, books...); err != nil {
@@ -312,7 +326,7 @@ func saveLoanShare(ds *store.Dataset, b *repay.Book, account domain.Account, pre
 		if booked.Before == nil {
 			entry.Desc, entry.MemberIDs = shareDesc[prefix], slices.Clone(booked.Payment.MemberIDs)
 			if !entry.HasSplits() {
-				entry.CategoryID = latestLoanShareCategory(b, prefix)
+				entry.CategoryID = b.ShareCategory(prefix)
 			}
 		}
 		entry = debtsign.Mark(entry, booked.Before, account)
@@ -331,14 +345,4 @@ func saveLoanShare(ds *store.Dataset, b *repay.Book, account domain.Account, pre
 var shareDesc = map[string]string{
 	repay.InterestPrefix: "Interest, estimated",
 	repay.IncludedPrefix: "Taxes and insurance, estimated",
-}
-
-func latestLoanShareCategory(b *repay.Book, prefix string) string {
-	var latest domain.Transaction
-	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, prefix) && row.CategoryID != "" && !row.Date.Before(latest.Date) {
-			latest = row
-		}
-	}
-	return latest.CategoryID
 }
