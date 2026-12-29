@@ -35,7 +35,11 @@ const (
 // each object that they do not look at. Its methods wait for the browser, so they must not be called
 // from an event callback.
 type BrowserDisk struct {
-	db js.Value
+	mu            sync.Mutex
+	db            js.Value
+	dbClosed      bool
+	explicitClose bool
+	onClose       js.Func
 	// attended says that this window is counted among those that are open.
 	attended bool
 }
@@ -47,9 +51,63 @@ func OpenBrowserDisk() (*BrowserDisk, error) {
 	if err != nil {
 		return nil, err
 	}
-	disk := &BrowserDisk{db: store.db}
+	disk := &BrowserDisk{}
+	disk.mu.Lock()
+	disk.attachLocked(store.db)
+	disk.mu.Unlock()
 	disk.attended = attend() == nil
 	return disk, nil
+}
+
+func (d *BrowserDisk) attachLocked(opened js.Value) {
+	if d.onClose.Truthy() {
+		d.onClose.Release()
+		d.onClose = js.Func{}
+	}
+	d.db = opened
+	d.dbClosed = false
+	if !opened.Truthy() {
+		return
+	}
+	fn := js.FuncOf(func(js.Value, []js.Value) any {
+		d.mu.Lock()
+		if d.db.Equal(opened) {
+			d.dbClosed = true
+		}
+		d.mu.Unlock()
+		return nil
+	})
+	d.onClose = fn
+	func() {
+		defer func() { _ = recover() }()
+		opened.Set("onclose", fn)
+	}()
+}
+
+func (d *BrowserDisk) handle(forceReopen bool) (js.Value, error) {
+	d.mu.Lock()
+	conn, closed, explicit := d.db, d.dbClosed, d.explicitClose
+	d.mu.Unlock()
+	if explicit {
+		return conn, nil
+	}
+	if !forceReopen && !closed && conn.Truthy() {
+		return conn, nil
+	}
+	store, err := OpenIDB()
+	if err != nil {
+		return js.Value{}, err
+	}
+	d.mu.Lock()
+	if d.explicitClose {
+		d.mu.Unlock()
+		func() { defer func() { _ = recover() }(); store.db.Call("close") }()
+		return js.Value{}, errors.New("artifactstore: database closed")
+	}
+	d.attachLocked(store.db)
+	cur := d.db
+	d.mu.Unlock()
+	return cur, nil
 }
 
 // await waits for a promise up to promiseWaitLimit. On timeout, callbacks stay alive until the
@@ -101,11 +159,23 @@ func reason(args ...js.Value) string {
 // Close closes the open database connection. Subsequent operations fail until a
 // new BrowserDisk is opened.
 func (d *BrowserDisk) Close() {
-	if d == nil || !d.db.Truthy() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	conn := d.db
+	d.explicitClose = true
+	d.dbClosed = true
+	if d.onClose.Truthy() {
+		d.onClose.Release()
+		d.onClose = js.Func{}
+	}
+	d.mu.Unlock()
+	if !conn.Truthy() {
 		return
 	}
 	defer func() { _ = recover() }()
-	d.db.Call("close")
+	conn.Call("close")
 }
 
 func isQuotaError(cause js.Value) bool {
@@ -140,6 +210,14 @@ func mapDiskTxError(cause js.Value, recovered any, _ string) error {
 	return fmt.Errorf("artifactstore: the browser gave up: %s", reason(cause))
 }
 
+func isClosingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "InvalidStateError") || strings.Contains(msg, "database connection is closing")
+}
+
 // transaction runs work on the store in one transaction and waits until that is complete.
 // claim transitions a readwrite transaction past its wait window before it issues a write,
 // so a slow commit is never reported as failed while the browser still saves it, and a late
@@ -147,16 +225,35 @@ func mapDiskTxError(cause js.Value, recovered any, _ string) error {
 func (d *BrowserDisk) transaction(mode string, work func(store js.Value, on func(func(js.Value, []js.Value)) js.Func, claim func() bool)) error {
 	ctx, cancel := context.WithTimeout(context.Background(), transactionWaitLimit)
 	defer cancel()
-	err := idbwait.Transaction(ctx, idbwait.TxOpts{
-		DB:         d.db,
-		Store:      idbStoreName,
-		Mode:       mode,
-		Durability: "strict",
-		WaitCommit: true,
-		MapError:   mapDiskTxError,
-	}, func(tx *idbwait.Tx) {
-		work(tx.Store, tx.On, tx.Claim)
-	})
+	conn, err := d.handle(false)
+	if err != nil {
+		return err
+	}
+	run := func(c js.Value) error {
+		return idbwait.Transaction(ctx, idbwait.TxOpts{
+			DB:         c,
+			Store:      idbStoreName,
+			Mode:       mode,
+			Durability: "strict",
+			WaitCommit: true,
+			MapError:   mapDiskTxError,
+		}, func(tx *idbwait.Tx) {
+			work(tx.Store, tx.On, tx.Claim)
+		})
+	}
+	err = run(conn)
+	if err != nil && isClosingError(err) {
+		d.mu.Lock()
+		explicit := d.explicitClose
+		d.mu.Unlock()
+		if !explicit {
+			fresh, reopenErr := d.handle(true)
+			if reopenErr != nil {
+				return reopenErr
+			}
+			err = run(fresh)
+		}
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("artifactstore: transaction timed out: %w", err)
 	}

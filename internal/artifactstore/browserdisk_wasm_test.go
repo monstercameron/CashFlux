@@ -227,6 +227,88 @@ func TestBrowserDiskStorageGone(t *testing.T) {
 			t.Fatalf("Held after clear = %+v, %v", held, err)
 		}
 	})
+
+	t.Run("browser-forced close after clearing site data reopens cleanly", func(t *testing.T) {
+		global := js.Global()
+		origIDB := global.Get("indexedDB")
+		wrappedIDB := global.Get("Function").New("orig", `
+const handles = [];
+function track(db) {
+  if (!db || db.__cfTracked) return;
+  db.__cfTracked = true;
+  db.__cfClosed = false;
+  const origTx = db.transaction.bind(db);
+  db.transaction = function(...args) {
+    if (db.__cfClosed) {
+      throw new DOMException("The database connection is closing.", "InvalidStateError");
+    }
+    return origTx(...args);
+  };
+  handles.push(db);
+}
+return {
+  open(name, version) {
+    const req = orig.open(name, version);
+    const origDesc = Object.getOwnPropertyDescriptor(req, "onsuccess") ||
+      (Object.getPrototypeOf(req) && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(req), "onsuccess"));
+    let userFn = null;
+    const invoke = function(ev) {
+      track(req.result);
+      if (userFn) return userFn.call(this, ev);
+    };
+    if (origDesc && origDesc.set) {
+      Object.defineProperty(req, "onsuccess", {
+        configurable: true,
+        get() { return userFn; },
+        set(fn) { userFn = fn; origDesc.set.call(req, invoke); },
+      });
+    } else {
+      Object.defineProperty(req, "onsuccess", {
+        configurable: true,
+        get() { return invoke; },
+        set(fn) { userFn = fn; },
+      });
+    }
+    return req;
+  },
+  deleteDatabase(name) { return orig.deleteDatabase(name); },
+  forceClose() {
+    while (handles.length) {
+      const db = handles.pop();
+      db.__cfClosed = true;
+      if (typeof db.onclose === "function") {
+        try { db.onclose({ type: "close", target: db }); } catch {}
+      }
+    }
+  },
+};`).Invoke(origIDB)
+		global.Set("indexedDB", wrappedIDB)
+		t.Cleanup(func() { global.Set("indexedDB", origIDB) })
+
+		disk, err := OpenBrowserDisk()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer disk.Close()
+		files := NewFiles(disk, &lockable{}, func() time.Time { return time.UnixMilli(8500) }, nil)
+		if err := files.Put(t.Context(), kernel.FileContents{ID: "doc-before", MIME: "application/pdf", Data: []byte("before")}); err != nil {
+			t.Fatal(err)
+		}
+		rawArtifactOp(t, "readwrite", "clear", "", nil)
+		wrappedIDB.Call("forceClose")
+
+		held, err := files.Held(t.Context())
+		if err != nil || len(held) != 0 {
+			t.Fatalf("Held after browser-forced close = %+v, %v; want empty, nil", held, err)
+		}
+		if err := files.Put(t.Context(), kernel.FileContents{ID: "doc-after", MIME: "application/pdf", Data: []byte("after")}); err != nil {
+			t.Fatalf("Put after browser-forced close = %v, want nil", err)
+		}
+		got, err := files.Get(t.Context(), "doc-after")
+		if err != nil || !bytes.Equal(got.Data, []byte("after")) {
+			t.Fatalf("Get after reopen = %+v, %v", got, err)
+		}
+	})
 }
 
 func TestBrowserDiskDamagedFileIsolatedAndRecoverable(t *testing.T) {
