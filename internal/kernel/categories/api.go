@@ -218,6 +218,10 @@ type Category struct {
 	Own   *kernel.Total
 	// Count is the number of transactions Total is made of, a split once.
 	Count int
+	// AllBack reports that Activity is Active with Count 0 because own-side spending or income in
+	// the last 12 months was fully offset by linked refunds, not only excluded, transfer, zero, or
+	// opposite-kind entries.
+	AllBack bool
 	// LastUsed is the day of the latest transaction up to today, transfers included, however long
 	// ago. It is the zero time when there never was one.
 	LastUsed time.Time

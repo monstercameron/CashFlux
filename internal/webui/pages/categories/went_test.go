@@ -32,6 +32,7 @@ func TestDrawerZeroCountRefundedInFull(t *testing.T) {
 				d.Activity = categories.Active
 				d.Total = kernel.Total{Amount: money.Zero("USD")}
 				d.Count = 0
+				d.AllBack = true
 				d.LastUsed = time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 			}
 			s := open(t, f, "/categories?open=gifts")
@@ -40,5 +41,24 @@ func TestDrawerZeroCountRefundedInFull(t *testing.T) {
 				t.Fatalf("drawer still mentions 0 transactions: %s", s.Text())
 			}
 		})
+	}
+}
+
+func TestDrawerExcludedOnlyIsNotReportedAsRefunded(t *testing.T) {
+	f := examples()
+	f.record = func(d *categories.Details) {
+		d.Name = "Work costs"
+		d.Kind = categories.Spending
+		d.Activity = categories.Active
+		d.Total = kernel.Total{Amount: money.Zero("USD")}
+		d.Count = 0
+		d.AllBack = false
+		d.LastUsed = time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	}
+	s := open(t, f, "/categories?open=work")
+	want := "Nothing counted for Work costs in the last 12 months."
+	s.WaitFor(want, has(s, want))
+	if strings.Contains(s.Text(), "Everything that went to Work costs") || strings.Contains(s.Text(), "was given back") {
+		t.Fatalf("drawer falsely claims entries came back: %s", s.Text())
 	}
 }

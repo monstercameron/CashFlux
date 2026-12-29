@@ -2321,6 +2321,7 @@
 		"web.categories.one.in": "Contiene",
 		"web.categories.one.last": "No se clasificó nada en {name} en los últimos 12 meses. La última vez fue en {month}.",
 		"web.categories.one.never": "Todavía no hay nada clasificado en {name}.",
+		"web.categories.one.noneCounted": "No contó nada para {name} en los últimos 12 meses.",
 		"web.categories.one.own": "{amount} en la propia {name}.",
 		"web.categories.one.otherIn": "Entraron {amount}.",
 		"web.categories.one.otherOut": "Salieron {amount}.",

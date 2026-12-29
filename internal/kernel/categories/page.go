@@ -227,6 +227,7 @@ func (v *viewed) read(out *Category, total, own *sum) error {
 		}
 	}
 	out.Total = v.shown(total)
+	out.AllBack = out.Activity == Active && out.Count == 0 && v.refunded[out.ID]
 	if own != nil {
 		part := v.shown(own)
 		out.Own = &part

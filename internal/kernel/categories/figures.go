@@ -55,6 +55,9 @@ type figures struct {
 	uneven []lookback.Entry
 	// totals memoizes recursive subtree totals so deep trees are summed once.
 	totals map[string]sum
+	// refunded marks categories that had at least one own-side non-excluded transaction participating
+	// in a refund link during the period (so Count == 0 means fully refunded, not excluded-only).
+	refunded map[string]bool
 }
 
 // during adds up what was spent and came in from one day to another.
@@ -252,6 +255,55 @@ func (b *books) lookback(asked lookback.Asked) (*lookback.Book, string, error) {
 	return book, household.BaseCurrency, err
 }
 
+// refundedIn marks categories (and their ancestors) that had an own-side, report-counted,
+// non-transfer transaction participating in a refund link within [from, to].
+func (b *books) refundedIn(from, to time.Time) (map[string]bool, error) {
+	links, err := kernel.List(b.r, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	linked := map[string]bool{}
+	for _, link := range links {
+		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
+			linked[link.TxnIDs[0]], linked[link.TxnIDs[1]] = true, true
+		}
+	}
+	out := map[string]bool{}
+	if len(linked) == 0 {
+		return out, nil
+	}
+	mark := func(id string, amount money.Money) {
+		c, ok := b.byID[id]
+		if !ok || amount.IsZero() {
+			return
+		}
+		if (kindOf(c) == Spending && !amount.IsNegative()) || (kindOf(c) == Income && !amount.IsPositive()) {
+			return
+		}
+		out[id] = true
+		for at := b.parent[id]; at != ""; at = b.parent[at] {
+			out[at] = true
+		}
+	}
+	for _, t := range b.transactions {
+		if !linked[t.ID] || !t.CountsInReports() || t.IsTransfer() || t.CorrectsBalance() {
+			continue
+		}
+		day := dateutil.CalendarDayUTC(t.Date)
+		if day.Before(from) || day.After(to) {
+			continue
+		}
+		if t.HasSplits() && domain.SplitsReconcile(t.Amount, t.Splits) {
+			for _, line := range t.Splits {
+				mark(line.CategoryID, line.Amount)
+			}
+			continue
+		}
+		mark(t.CategoryID, t.Amount)
+	}
+	return out, nil
+}
+
 // since is the first day of the figures.
 func (b *books) since() time.Time { return lookback.LastMonths(b.today, months).From }
 
@@ -276,7 +328,12 @@ func (b *books) lately() (*figures, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.during(book, base, b.since(), b.today)
+	f, err := b.during(book, base, b.since(), b.today)
+	if err != nil {
+		return nil, err
+	}
+	f.refunded, err = b.refundedIn(b.since(), b.today)
+	return f, err
 }
 
 // thisYear adds up what was spent from January 1 to today, for taxes.

@@ -76,10 +76,12 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 		out = append(out, design.Say("web.categories.one.gave", amount, name))
 	case d.Activity == categories.CameBack:
 		out = append(out, design.Say("web.categories.one.back", amount, name))
-	case d.Count == 0 && d.Kind == categories.Income:
+	case d.Count == 0 && d.AllBack && d.Kind == categories.Income:
 		out = append(out, design.Say("web.categories.one.allGave", name))
-	case d.Count == 0:
+	case d.Count == 0 && d.AllBack:
 		out = append(out, design.Say("web.categories.one.allBack", name))
+	case d.Count == 0:
+		out = append(out, design.Say("web.categories.one.noneCounted", name))
 	case d.Kind == categories.Income:
 		out = append(out, design.Say("web.categories.one.earned", amount, name))
 	default:
