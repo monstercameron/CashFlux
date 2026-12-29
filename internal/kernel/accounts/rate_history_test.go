@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,6 +96,13 @@ func TestEditLoanWithoutHistoryRefusesSilentRecalcAndSupportsDatedChange(t *test
 	}
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Fatal("refused edit mutated store")
+	}
+
+	// Nobody is asked since when an impossible rate holds.
+	impossible := e
+	impossible.APR = aprPtr(9000)
+	if _, err := api.Edit(t.Context(), impossible); !slices.Equal(problemCodes(t, err), []string{"apr=" + accounts.ProblemRange}) {
+		t.Fatalf("an impossible rate: %v", err)
 	}
 
 	// Choosing RateChanged from March 1 only affects March (1 month), not Jan/Feb.

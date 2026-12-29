@@ -429,6 +429,9 @@ func TestTheReportTakesRefundsOffTheirPurchases(t *testing.T) {
 		"both read from a statement": {
 			[]domain.Transaction{expense("shop", 2, -50_00, scanned), expense("back", 9, 20_00, scanned, next)}, []domain.TxnLink{pair("shop", "back")},
 			[]accounts.DebtRepairMonth{month(day(1), 0, 30_00, 50_00, 0), month(day(1).AddDate(0, 1, 0), 20_00, 0, 0, 0)}},
+		"money back that turns out to be a purchase": {
+			[]domain.Transaction{expense("shop", 2, 50_00, onAccount("bank")), expense("back", 9, -20_00, scanned)}, []domain.TxnLink{pair("shop", "back")},
+			[]accounts.DebtRepairMonth{month(day(1), 30_00, 70_00, 0, 0)}},
 		"the purchase from the bank": {
 			[]domain.Transaction{expense("shop", 2, 50_00, onAccount("bank")), expense("other", 4, 7_00, onAccount("bank")),
 				expense("back", 9, 20_00, scanned, next)}, []domain.TxnLink{pair("shop", "back")},

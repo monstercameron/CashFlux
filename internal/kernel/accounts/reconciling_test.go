@@ -248,6 +248,15 @@ func TestAStatementCanBeKeptAndReopened(t *testing.T) {
 	if got := resume(); got.Resumed {
 		t.Fatal("a finished reconciliation is still kept as unfinished")
 	}
+	if again, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil || again.Receipt.Changed() {
+		t.Fatalf("finishing the same again changed %v, %v", again.Receipt.Changed(), err)
+	}
+	if _, err := api.KeepStatement(ctx, "checking", s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: s}); err != nil || resume().Resumed || len(resume().History) != 1 {
+		t.Fatalf("the same statement, begun and finished again, stays in work: %+v, %v", resume(), err)
+	}
 	if _, err := api.ReopenReconciliation(ctx, "checking", day(2)); err != nil {
 		t.Fatal(err)
 	}

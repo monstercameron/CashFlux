@@ -239,3 +239,71 @@ func TestHistoryFromAfterTheConversion(t *testing.T) {
 		t.Errorf("the late entry is not asked about: %+v", row)
 	}
 }
+
+// What decides is when the record itself went, and not what happened to others: a recorded balance and an entry that
+// went before the conversion would come back with the old sign, and those that went after it have been converted.
+func TestWhatWentBeforeTheConversionDoesNotComeBack(t *testing.T) {
+	start := domain.BalanceSnapshot{ID: "start", AccountID: "card", BalanceMinor: 1000_00, Currency: "USD", AsOf: day(1)}
+	remove := map[string]func(*kernel.Tx) error{
+		"an entry":  func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.Transactions, "shop"); return err },
+		"a balance": func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.BalanceSnapshots, "start"); return err },
+	}
+	for name, plan := range remove {
+		for _, first := range []bool{true, false} { // removed first, or converted first
+			f, api := oldCard(t, expense("shop", 3, 50_00), expense("other", 4, 10_00))
+			kerneltest.Seed(t, f, kernel.BalanceSnapshots, start)
+			var gone kernel.Receipt
+			steps := []func() error{
+				func() (err error) {
+					gone, err = f.Kernel.Do(t.Context(), kernel.Command{Name: "test.remove", Needs: kernel.EditRecords, Plan: plan})
+					return err
+				},
+				func() error {
+					_, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+					return err
+				},
+			}
+			if !first {
+				slices.Reverse(steps)
+			}
+			steps = append(steps, func() error {
+				_, err := change(t, f, "other", func(t *domain.Transaction) { t.Desc = "Later" })
+				return err
+			})
+			for _, step := range steps {
+				f.Clock.Set(f.Clock.Now().Add(time.Hour))
+				if err := step(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := f.Kernel.Reverse(t.Context(), gone.EntryID, agreed)
+			if !first && err != nil {
+				t.Errorf("%s that went after the conversion stays away: %v", name, err)
+			}
+			if first && !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtRestore}) {
+				t.Errorf("%s that went before the conversion comes back: %v", name, err)
+			}
+		}
+	}
+}
+
+// A debt that was converted, taken back and converted again is not one that somebody took back.
+func TestTheLastConversionDecidesWhetherItWasTakenBack(t *testing.T) {
+	f, api := oldCard(t, expense("shop", 3, 50_00))
+	for _, want := range []accounts.DebtState{accounts.DebtLeft, accounts.DebtLeft} {
+		f.Clock.Set(f.Clock.Now().Add(time.Hour))
+		receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := repairs(t, api)["card"].State; got != accounts.DebtDone {
+			t.Errorf("after the conversion it is %s", got)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+			t.Fatal(err)
+		}
+		if got := repairs(t, api)["card"].State; got != want {
+			t.Errorf("after Undo it is %s, want %s", got, want)
+		}
+	}
+}

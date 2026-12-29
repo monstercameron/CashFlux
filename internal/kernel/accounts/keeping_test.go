@@ -178,3 +178,20 @@ func TestAMatchComesBackWithItsAccount(t *testing.T) {
 		t.Errorf("with another payment before the statement %d matches come back: %v", matches(t, f), err)
 	}
 }
+
+// A match that was taken back can return through the history, while the books have another entry by now.
+func TestAMatchThatReturnsAloneHasToAddUp(t *testing.T) {
+	for want, later := range map[int]bool{1: false, 0: true} {
+		f, _ := withPayment(t)
+		match(t, f, 95_00)
+		spare := record(t, f, kernel.Accounts, "spare")
+		spare.Reconciliations = nil
+		gone := writes(t, f, kernel.Accounts, spare, true)
+		if later {
+			writes(t, f, kernel.Transactions, domain.Transaction{ID: "u", AccountID: "spare", Date: day(11), Payee: "Bakery", Amount: usd(-1_00), Cleared: true}, true)
+		}
+		if err := back(t, f, gone.EntryID); err != nil || matches(t, f) != want {
+			t.Errorf("another payment %v: %d matches come back: %v", later, matches(t, f), err)
+		}
+	}
+}

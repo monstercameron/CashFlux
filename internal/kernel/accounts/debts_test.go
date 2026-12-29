@@ -284,6 +284,8 @@ func withoutHistory(dump map[string]map[string]string) map[string]map[string]str
 // one, and without it the conversion can still be undone.
 func TestAnUndoOfTheConversionWithLaterEntries(t *testing.T) {
 	f, api := oldCard(t, expense("shop", 3, 50_00))
+	kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "start", AccountID: "card", BalanceMinor: 1000_00, Currency: "USD", AsOf: day(1)},
+		domain.BalanceSnapshot{ID: "elsewhere", AccountID: "card2", BalanceMinor: -1_00, Currency: "USD", AsOf: day(1)})
 	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
 	if err != nil {
 		t.Fatal(err)
@@ -311,5 +313,26 @@ func TestAnUndoOfTheConversionWithLaterEntries(t *testing.T) {
 	}
 	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, agreed); err != nil {
 		t.Errorf("without them: %v", err)
+	}
+}
+
+// An entry that came in after the conversion still has the old sign, so the debt can go back to it, also when somebody
+// has given that entry another name meanwhile.
+func TestAConversionCanBeUndoneWithAnEntryThatIsNotConverted(t *testing.T) {
+	f, api := oldCard(t, expense("shop", 3, 50_00))
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(f.Clock.Now().Add(time.Hour))
+	kerneltest.Seed(t, f, kernel.Transactions, expense("late", 5, 7_00))
+	if _, err := change(t, f, "late", func(t *domain.Transaction) { t.Desc = "Bakery" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := back(t, f, receipt.EntryID); err != nil {
+		t.Fatal(err)
+	}
+	if card := record(t, f, kernel.Accounts, "card"); card.DebtRepair != nil || card.LiabilitySign != domain.LiabilityPositiveOwed {
+		t.Errorf("the card is %+v", card)
 	}
 }

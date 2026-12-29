@@ -4,6 +4,8 @@ package accounts_test
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -762,5 +764,121 @@ func TestAmountsOwedNeedNoSign(t *testing.T) {
 	got := against(t, api, "card", bank)
 	if *got.Statement.Balance != usd(-60_00) || got.Statement.Owed || got.Difference != usd(40_00) || bank.Balance.Amount != 60_00 {
 		t.Errorf("statement %+v, difference %v", got.Statement, got.Difference)
+	}
+}
+
+// An account whose entries are too large to add up has no balance. It stands after those that have one, whatever its name.
+func TestAnAccountThatCannotBeAddedUpComesLast(t *testing.T) {
+	f, api := household(t)
+	f.Broken("amounts that are too large to add up", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Accounts, in("USD", asset("vast", "A vast one", domain.TypeChecking), math.MaxInt64))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "more", AccountID: "vast", Date: day(4), Amount: usd(5_00), Desc: "More"})
+	got := page(t, api, accounts.View{By: accounts.ByKind})
+	wantOutline(t, got, "own:cash: savings spare checking vast", "owe:cards: card")
+	if row := got.Sides[0].Groups[0].Rows[3]; row.Amount != nil {
+		t.Errorf("set-up: it can be added up: %+v", row)
+	}
+}
+
+// Looking an account up is offered from the tenth on.
+func TestSearchIsOfferedToAHouseholdWithTenAccounts(t *testing.T) {
+	f, api := household(t) // four in use
+	for i := range 6 {
+		if page(t, api, accounts.View{}).CanSearch {
+			t.Errorf("offered with %d accounts", 4+i)
+		}
+		kerneltest.Seed(t, f, kernel.Accounts, asset(fmt.Sprint("more", i), fmt.Sprint("More ", i), domain.TypeSavings))
+	}
+	if !page(t, api, accounts.View{}).CanSearch {
+		t.Error("not offered with ten accounts")
+	}
+}
+
+// A bank at which nothing can be confirmed has no heading in the list of balances to confirm.
+func TestABankWithoutBalancesToConfirmIsLeftOut(t *testing.T) {
+	f, api := household(t)
+	power := debt("power", "Power", domain.TypeUtilities, domain.LiabilityPositiveOwed)
+	power.Institution = "City works"
+	kerneltest.Seed(t, f, kernel.Accounts, power)
+	got, err := api.Checks(t.Context())
+	if err != nil || len(got.Banks) != 1 || got.Banks[0].Name != "" {
+		t.Errorf("the banks are %+v, %v", got.Banks, err)
+	}
+}
+
+// A bill in another currency is shown as what it takes out of this account.
+func TestWhatComesSoonIsInTheCurrencyOfTheAccount(t *testing.T) {
+	f, api := household(t)
+	setRates(t, f, map[string]float64{"EUR": 1.5})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "abroad", Label: "Abroad", Amount: money.New(-20_00, "EUR"),
+		Cadence: domain.CadenceYearly, NextDue: day(25), AccountID: "checking"})
+	if got := details(t, api, "checking", 1).Soon; len(got) != 1 || got[0].Amount != usd(-30_00) {
+		t.Errorf("soon %+v", got)
+	}
+}
+
+// What a thing gained this month is said about what is valued, and not about money in the bank.
+func TestOnlyWhatIsValuedGains(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
+	for _, id := range []string{"house", "spare"} {
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: id + " before", AccountID: id, Date: day(-9), Amount: usd(1_00), Desc: "Before"},
+			domain.Transaction{ID: id + " now", AccountID: id, Date: day(7), Amount: usd(64_00), Desc: "Now"})
+	}
+	if house, spare := details(t, api, "house", 1).Change, details(t, api, "spare", 1).Change; house == nil || *house != usd(64_00) || spare != nil {
+		t.Errorf("the house gained %v and the account %v", house, spare)
+	}
+}
+
+// The currency of the household is offered first, each one once, and never an empty line.
+func TestTheChoiceOfCurrencies(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, in("ISK", asset("isk", "Iceland", domain.TypeSavings), 84_000))
+	setRates(t, f, map[string]float64{"EUR": 1.5})
+	form, err := api.Form(t.Context(), "isk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, code := range form.Currencies {
+		seen[code]++
+	}
+	if form.Currencies[0] != "USD" || seen["USD"] != 1 || seen["ISK"] != 1 || seen["EUR"] != 1 || seen[""] != 0 {
+		t.Errorf("offered are %q", form.Currencies)
+	}
+}
+
+// An account that an older version saved without a currency is one in the currency of the household.
+func TestAnAccountWithoutACurrencyHasTheOneOfTheHousehold(t *testing.T) {
+	f, api := household(t)
+	f.Broken("an amount without a currency is not counted", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Accounts, in("", asset("bare", "Bare", domain.TypeChecking), 5_00))
+	form, err := api.Form(t.Context(), "bare")
+	if err != nil || form.Currency != "USD" || details(t, api, "bare", 1).Form.Currency != "USD" {
+		t.Errorf("the form has %q, %v", form.Currency, err)
+	}
+}
+
+// An account that nobody has confirmed gets the day on which its starting balance was typed.
+func TestTheHistoryDatesAStartingBalance(t *testing.T) {
+	for _, confirmed := range []time.Time{{}, day(2)} {
+		f, api := household(t)
+		spare := asset("spare", "Spare", domain.TypeChecking)
+		spare.BalanceAsOf = confirmed
+		kerneltest.Seed(t, f, kernel.Accounts, spare)
+		changed := edit(t, api, "spare")
+		changed.Start = &accounts.Start{Amount: usd(500_00)}
+		if _, err := api.Edit(t.Context(), changed); err != nil {
+			t.Fatal(err)
+		}
+		points := kerneltest.All(t, f, kernel.BalanceSnapshots)
+		want := confirmed
+		if want.IsZero() {
+			want = f.Now()
+		}
+		if len(points) != 1 || !points[0].AsOf.Equal(want) {
+			t.Errorf("confirmed %v: the points are %+v", confirmed, points)
+		}
 	}
 }

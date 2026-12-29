@@ -26,6 +26,7 @@ func TestTheLowestPointIsBelowTheBalanceOfToday(t *testing.T) {
 			&accounts.LowPoint{DayBalance: accounts.DayBalance{Day: day(18), Amount: usd(26_00)}, Cause: "Rent"}},
 		"a late bill and a later one": {[]domain.Recurring{bill("Rent", 60_00, 11), bill("Gym", 5_00, 20)},
 			&accounts.LowPoint{DayBalance: accounts.DayBalance{Day: day(20), Amount: usd(21_00)}, Cause: "Gym"}},
+		"only money that comes":                             {[]domain.Recurring{{ID: "Pay", Label: "Pay", AccountID: "checking", Amount: usd(500_00), Cadence: domain.CadenceYearly, NextDue: day(20)}}, nil},
 		"money that comes today and a bill that takes less": {[]domain.Recurring{pay, bill("Gym", 300_00, 20)}, nil},
 	} {
 		f, api := sweeping(t)

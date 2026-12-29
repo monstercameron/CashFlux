@@ -169,6 +169,10 @@ func TestPartTakesWhatWasMadeForTheAccountAsItWas(t *testing.T) {
 		kerneltest.Seed(t, f, kernel.Workflows, workflow.Workflow{ID: "f" + mark, Actions: []workflow.Action{{Kind: workflow.ActionTransfer, TransferFromAccountID: account, TransferToAccountID: "savings", TransferAmount: 3_00}}})
 		kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "u" + mark, SetBillAccountID: account, Conditions: []rules.RuleCondition{{Field: rules.ConditionFieldAccount, Op: rules.ConditionOpIs, Value: account}}})
 	}
+	kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "bill then", SetBillAccountID: "spare"},
+		rules.Rule{ID: "asks then", Conditions: []rules.RuleCondition{{Field: rules.ConditionFieldAccount, Op: rules.ConditionOpIs, Value: "spare"}}},
+		rules.Rule{ID: "other then", SetBillAccountID: "savings"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bill then", AccountID: "checking", BillAccountID: "spare", Date: day(9), Amount: usd(-2_00)})
 	seed(" then", "spare")
 	seed(" now", "spare")
 	kerneltest.Seed(t, f, kernel.DebtPayments, domain.DebtPaymentLink{ID: "l", DebtAccountID: "spare", Currency: "USD", TransactionIDs: []string{"came"}})
@@ -218,6 +222,10 @@ func TestPartTakesWhatWasMadeForTheAccountAsItWas(t *testing.T) {
 		if want := map[bool]string{true: into, false: "spare"}[strings.HasSuffix(name, " then")]; id != want {
 			t.Errorf("%s is on %s, want %s", name, id, want)
 		}
+	}
+	if rule, asks, other := record(t, f, kernel.Rules, "bill then"), record(t, f, kernel.Rules, "asks then"), record(t, f, kernel.Rules, "other then"); rule.SetBillAccountID != into ||
+		asks.Conditions[0].Value != into || other.SetBillAccountID != "savings" || !all[kernel.RefOf(kernel.Transactions, "bill then")] {
+		t.Errorf("the rules are %+v, %+v and %+v", rule, asks, other)
 	}
 	if basis := record(t, f, kernel.Holdings, "h then").CostBasisMinor; basis != 9007199254740993 {
 		t.Errorf("the cost became %d", basis)

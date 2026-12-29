@@ -617,3 +617,17 @@ func TestDetailsAsideSkipsSettledAndArchivedWaitingTransfers(t *testing.T) {
 		t.Fatalf("aside after undoing transfer = %+v, want 1 item", got.Aside)
 	}
 }
+
+// The list of banks says how many accounts each one has, and how many of those are archived.
+func TestABankCountsItsArchivedAccounts(t *testing.T) {
+	f, api := household(t)
+	for id, archived := range map[string]bool{"one": false, "two": false, "three": true} {
+		held := asset(id, id, domain.TypeSavings)
+		held.Institution, held.Archived = "Harbor Bank", archived
+		kerneltest.Seed(t, f, kernel.Accounts, held)
+	}
+	got, err := api.Institutions(t.Context())
+	if err != nil || len(got.Rows) != 1 || got.Rows[0].Accounts != 3 || got.Rows[0].Archived != 1 {
+		t.Errorf("the banks are %+v, %v", got.Rows, err)
+	}
+}

@@ -113,3 +113,20 @@ func TestGroupsListsEveryGroup(t *testing.T) {
 		t.Errorf("a viewer got %+v, %v", got, err)
 	}
 }
+
+// The history and Undo call putting an account away and taking it back by their own names.
+func TestTheHistoryTellsArchivingFromRestoring(t *testing.T) {
+	f, api := household(t)
+	for name, archived := range map[string]bool{"accounts.archive": true, "accounts.restore": false} {
+		spare := asset("spare", "Spare", domain.TypeChecking)
+		spare.Archived = !archived
+		kerneltest.Seed(t, f, kernel.Accounts, spare)
+		receipt, err := api.SetArchived(t.Context(), "spare", archived)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := record(t, f, kernel.History, receipt.EntryID).Command; got != name {
+			t.Errorf("archived %v is called %q", archived, got)
+		}
+	}
+}
