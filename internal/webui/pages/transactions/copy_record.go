@@ -110,6 +110,7 @@ var reviewCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.review.to":            "Looks like a payment to {account}",
 	"web.transactions.review.pay":           "It is a payment",
 	"web.transactions.review.sum":           "The parts do not add up",
+	"web.transactions.suggested":            "{category}, suggested",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.review.title": {One: "{count} transaction needs a look.", Other: "{count} transactions need a look."},
 	"web.transactions.review.all.title": {

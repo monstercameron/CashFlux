@@ -9237,6 +9237,7 @@
 		"web.transactions.strip.in": "Entraron {amount}",
 		"web.transactions.strip.noRate": "Sin tipo de cambio para {currencies}",
 		"web.transactions.strip.without": "sin {currencies}",
+		"web.transactions.suggested": "{category}, propuesta",
 		"web.transactions.sum.back": "{amount} de vuelta",
 		"web.transactions.sum.in": "{amount} de ingresos",
 		"web.transactions.sum.moved": "{amount} movidos",

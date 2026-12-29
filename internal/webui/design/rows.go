@@ -91,6 +91,8 @@ type Fact struct {
 	// reader calls it, beginning with Text. The Tab key passes it by, so the menu of the row has to lead
 	// to the same place.
 	Href, Label string
+	// Paper is plain text shown only when printed in a RecordTable cell whose button is hidden on paper.
+	Paper string
 }
 
 // Tick is a checkbox for a record that gets done. Label says what a press does, such as "Mark Pay

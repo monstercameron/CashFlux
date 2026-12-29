@@ -23,6 +23,7 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"page title in flow":       {`[data-page]>header>h1{position:static!important`, "max-inline-size:none!important"},
 		"print table headers":      {`theadthbutton:not([aria-expanded]){display:inline-flex!important`},
 		"print hides menu buttons": {`button[aria-haspopup]`, `th:has(input[type="checkbox"])`, `[data-has-menu="true"]theadth:last-child`},
+		"print-only text":          {`[data-paper]{display:none}`, `[data-paper]{display:inline!important}`},
 	} {
 		for _, word := range words {
 			if !strings.Contains(strings.ReplaceAll(all, " ", ""), strings.ReplaceAll(word, " ", "")) {

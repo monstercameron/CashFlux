@@ -115,6 +115,9 @@ func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row, 
 	out[dayFact].Text = design.DayStarts(ctx, row.Day, s.Today)
 	out[categoryFact].Text, out[accountFact].Text = categoryOf(ctx, row), row.Account
 	out[categoryFact].Sign = iconOf(row)
+	if row.Suggested != nil && needsCategory(row) {
+		out[categoryFact].Paper = i18n.T(ctx, "web.transactions.suggested", design.Named("category", row.Suggested.Category))
+	}
 	if s.CanEdit {
 		out[categoryFact].Href = p.refile(row, links)
 		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", design.Named("category", out[categoryFact].Text), design.Named("payee", titleOf(ctx, row)))

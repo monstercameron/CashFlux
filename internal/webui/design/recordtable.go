@@ -173,7 +173,8 @@ func (r *recordTable) columns(ctx context.Context) []widgets.Column[string] {
 func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) h.Node {
 	item := liveRow{r.rows, id}
 	shape := func(t *rx.Track) string {
-		return shapeOf(item.Get(t)) + " " + boolText(r.buttonsHere(item.Get(t), column))
+		row := item.Get(t)
+		return shapeOf(row) + " " + boolText(r.buttonsHere(row, column)) + " " + boolText(at(row.Facts, column.Fact).Paper != "")
 	}
 	if column.Part == NamePart {
 		r.focus.watchRowShape(ctx, id, shape)
@@ -189,6 +190,12 @@ func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) 
 			return h.Span(tableFigure.Sheet(), rowEnd(ctx, item))
 		}
 		if r.buttonsHere(item.Peek(), column) {
+			if at(item.Peek().Facts, column.Fact).Paper != "" {
+				return h.Fragment(
+					r.buttons(ctx, item),
+					h.Span(onPaper(), h.Text(func(t *rx.Track) string { return at(item.Get(t).Facts, column.Fact).Paper })),
+				)
+			}
 			return r.buttons(ctx, item)
 		}
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, column.Fact) }

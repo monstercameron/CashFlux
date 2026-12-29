@@ -308,3 +308,52 @@ func TestReviewShowsCategorizedWaitingRows(t *testing.T) {
 	s.Press("menuitem", "Change category")
 	s.WaitFor("filing drawer explains waiting", has(s, "It is filed under Dining, and was marked for a look."))
 }
+
+func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Corner Market", SetCategoryID: "food"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "s1", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market", Amount: usd(-20_00)},
+		domain.Transaction{ID: "f1", AccountID: "checking", CategoryID: "dining", Date: march(11), Payee: "City Parking", Desc: "City Parking", Amount: usd(-14_00), Tags: []string{reviewqueue.ReviewTag}})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("review rows", has(s, "Corner Market", "City Parking"))
+	var reviewPaper []string
+	for _, el := range s.QueryAll("tbody td [data-paper]") {
+		reviewPaper = append(reviewPaper, strings.TrimSpace(el.Text()))
+	}
+	wantReview := []string{"Groceries, suggested", "Dining"}
+	for _, want := range wantReview {
+		found := false
+		for _, got := range reviewPaper {
+			if got == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("review table missing [data-paper]=%q, got %q", want, reviewPaper)
+		}
+	}
+
+	sMain := wideReal(t, app, "/transactions")
+	sMain.WaitFor("main rows", has(sMain, "Corner Market"))
+	var mainPaper []string
+	for _, el := range sMain.QueryAll("tbody td [data-paper]") {
+		mainPaper = append(mainPaper, strings.TrimSpace(el.Text()))
+	}
+	found := false
+	for _, got := range mainPaper {
+		if got == "Groceries, suggested" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("main table missing [data-paper]=%q, got %q", "Groceries, suggested", mainPaper)
+	}
+}
