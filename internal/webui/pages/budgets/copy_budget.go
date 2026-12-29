@@ -66,6 +66,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.targetPassed":         "{day} (passed)",
 		"web.budgets.open.toDos":                "To-dos",
 		"web.budgets.open.edit":                 "Edit",
+		"web.budgets.open.ended":                "You deleted this budget. It stays in the months before.",
 		"web.budgets.open.setUsual":             "Set to your usual ({amount})",
 		"web.budgets.open.setUsualDone":         "Budget set to {amount}",
 		"web.budgets.open.ask":                  "Ask the assistant",

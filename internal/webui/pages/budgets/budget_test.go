@@ -398,3 +398,25 @@ func TestPastTargetDateSaysPassed(t *testing.T) {
 	s := open(t, app, api, "/budgets?open=trip")
 	s.WaitFor("passed target date", has(s, "Jan 1, 2020 (passed)"))
 }
+
+func TestEndedBudgetHidesSetToUsualAndSaysDeleted(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "jan-big", AccountID: "checking", CategoryID: "food", Payee: "Market", Date: date(1, 10), Amount: usd(-80000)},
+	)
+	for _, b := range kerneltest.All(t, app.Fixture, kernel.Budgets) {
+		if b.ID == "food" {
+			b.EndedOn = date(3, 1)
+			kerneltest.Seed(t, app.Fixture, kernel.Budgets, b)
+		}
+	}
+
+	s := open(t, app, api, "/budgets?month=2026-02&open=food")
+	s.WaitFor("drawer loaded", has(s, "Where it went"))
+	if strings.Contains(s.Text(), "Set to your usual") {
+		t.Errorf("ended budget still offers Set to your usual: %s", s.Text())
+	}
+	if !strings.Contains(s.Text(), "You deleted this budget. It stays in the months before.") {
+		t.Errorf("ended budget missing deleted notice: %s", s.Text())
+	}
+}

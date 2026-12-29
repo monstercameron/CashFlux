@@ -1975,6 +1975,7 @@
 		"web.budgets.open.due.passed": "Vencía {day}",
 		"web.budgets.open.earlier": "Periodos anteriores",
 		"web.budgets.open.edit": "Editar",
+		"web.budgets.open.ended": "Eliminaste este presupuesto. Sigue en los meses anteriores.",
 		"web.budgets.open.forget": "Olvidar lo que venía de antes",
 		"web.budgets.open.forgot": "No viene nada de antes. A partir de este periodo se pasa al siguiente.",
 		"web.budgets.open.forLater": "Reservado para facturas futuras",

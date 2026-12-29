@@ -50,7 +50,7 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 	}
 	out.edit = edit && !why.Ended
 	out.move = out.edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills)
-	if edit && why.OfferUsual && why.Usual != nil {
+	if out.edit && why.OfferUsual && why.Usual != nil {
 		out.usualAmount = *why.Usual
 		out.usual = design.AmountText(*why.Usual)
 	}
@@ -166,7 +166,11 @@ func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 		}
 		out = append(out, design.Say(key, design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
 	}
-	return append(append(out, p.cause(ctx, why)...), freed(ctx, why.Freed)...)
+	out = append(append(out, p.cause(ctx, why)...), freed(ctx, why.Freed)...)
+	if why.Ended {
+		out = append(out, design.Say("web.budgets.open.ended"))
+	}
+	return out
 }
 
 // freed says what became of the money for bills that stopped.
