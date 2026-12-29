@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fourth look at look and language
+The five open points of the third look are repaired, and nothing new was found. Checked: all 13 looks for contrast (none below what is asked), 38 rare sentences in both languages, all drawers while look and language change, saving on a slow computer. Two tab crashes from earlier did not come back in 80 openings at a quarter and a sixth of the speed and five minutes of use: memory stays level, so a shortage of memory on the test computer is the likely cause, not a proven one.
+
 ## 2026-12-29: Accounts, the fifth look at the numbers
 Three faults with money, all where the balance of today moved by more than the form had said. The worst was known since the fourth look: an account that began with today's balance, older payments imported, a statement that agrees, and "Finish" threw the correction away. The two others came out of a new test that goes through all commands of the area with 30 random households and 60 steps each and holds that today's balance changes only by what the preview or the message says: interest of a loan that is worked out again for later months was missing in two previews. The third, the period of a statement for an earlier day, came from ten statements in a row worked out on paper.
 
