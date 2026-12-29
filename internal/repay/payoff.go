@@ -130,10 +130,10 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 	}
 	if h.cache != nil {
 		h.cache.mu.Lock()
-		known, ok := h.cache.asked[account.ID]
+		known := h.cache.asked[account.ID]
 		h.cache.mu.Unlock()
-		if ok && (known.over || !known.ends.IsZero() || !known.until.Before(until)) {
-			return known, nil
+		if known != nil && sameDebtTerms(&known.account, &account) && (known.asked.over || !known.asked.ends.IsZero() || !known.asked.until.Before(until)) {
+			return known.asked, nil
 		}
 	}
 	payments, err := h.Payments(account)
@@ -178,7 +178,7 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 	}
 	if h.cache != nil {
 		h.cache.mu.Lock()
-		h.cache.asked[account.ID] = out
+		h.cache.asked[account.ID] = &cachedAsked{account: account, asked: out}
 		h.cache.mu.Unlock()
 	}
 	return out, nil

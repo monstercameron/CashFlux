@@ -37,15 +37,15 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	cKey := chargesKey{accountID: debt.ID, dueDay: debt.DueDayOfMonth, amount: amount.Amount, currency: amount.Currency}
 	if h.cache != nil {
 		h.cache.mu.Lock()
-		cached, ok := h.cache.charges[cKey]
+		cached := h.cache.charges[cKey]
 		h.cache.mu.Unlock()
-		if ok && sameDebtTerms(cached.account, debt) {
+		if cached != nil && sameDebtTerms(&cached.account, &debt) {
 			return cached.charge, nil
 		}
 	}
 	today := dateutil.CalendarDayUTC(h.Today)
 	rows := rowsThrough(h.Rows(debt.ID), today)
-	beforePlan, err := h.baseDuePlan(debt, rows)
+	beforePlan, err := h.baseDuePlan(debt, rows, true)
 	if err != nil {
 		return Charge{}, err
 	}
@@ -100,7 +100,7 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 	out.Taxes.Amount = max(out.Taxes.Amount-taxAhead, 0)
 	if h.cache != nil {
 		h.cache.mu.Lock()
-		h.cache.charges[cKey] = cachedCharge{account: debt, charge: out}
+		h.cache.charges[cKey] = &cachedCharge{account: debt, charge: out}
 		h.cache.mu.Unlock()
 	}
 	return out, nil

@@ -581,6 +581,10 @@ func (p *duePlan) lenderForDue(target, day time.Time, oneMonth, all int64) (own,
 // ratesFor returns the yearly rate of each due date of interest that a payment on day for due will carry.
 // For a loan without a due day it falls back to ratesOn(day).
 func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as the account stores them
+	return b.ratesForPlan(day, due, nil)
+}
+
+func (b *Book) ratesForPlan(day, due time.Time, cached *duePlan) ([]float64, error) { // float: as the account stores them
 	day = dateutil.CalendarDayUTC(day)
 	if !b.byDue() {
 		return b.ratesOn(day)
@@ -590,8 +594,8 @@ func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as th
 	}
 	due = ofDebt(b.Account, dateutil.CalendarDayUTC(due))
 	var plan *duePlan
-	if b.cachedPlan != nil {
-		plan = b.cachedPlan.cloneForRead(b)
+	if cached.matchesBook(b) {
+		plan = cached.cloneForRead(b)
 	} else {
 		var err error
 		if plan, err = b.newDuePlan(); err != nil {

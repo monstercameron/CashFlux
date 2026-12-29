@@ -77,8 +77,6 @@ type Book struct {
 	left leftOut
 	// otherIDs are share ids of this loan that already exist on another account (damaged or moved).
 	otherIDs map[string]bool
-	// cachedPlan is an optional precomputed duePlan for this book's current Rows.
-	cachedPlan *duePlan
 }
 
 // NewBook returns the book of a loan. rows may hold entries of other accounts as well. now is the
@@ -147,7 +145,6 @@ func confirmedOn(account domain.Account, now time.Time) []time.Time {
 // date that a payment is for on every page (Payments.allocate). Without it the loan is taken to have no bill.
 func (b *Book) AskedBy(h *Household) *Book {
 	b.home = h
-	b.cachedPlan = nil
 	return b
 }
 
@@ -281,7 +278,6 @@ func (b *Book) interestOn(day time.Time) (int64, error) {
 func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
 	then := *b
 	then.Account = terms
-	then.cachedPlan = nil
 	amount, err := then.Interest(domain.Transaction{Date: day})
 	return amount <= 0, err
 }

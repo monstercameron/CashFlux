@@ -82,18 +82,11 @@ type purchasesCache struct {
 	moves       map[purchasesKey]cachedMoves
 	payments    map[paymentsKey]*Payments
 	months      map[time.Time]Household // asIn, by the first day of the month
-	asked       map[string]asked        // by the id of the debt
-	standIns    map[standInKey]int      // placeOf
+	asked       map[string]*cachedAsked // by the id of the debt
+	standIns    map[string]*cachedStandIn
 	monthsCache *monthCache
-	charges     map[chargesKey]cachedCharge
-	duePlans    map[string]*duePlan // base duePlan for rows through Today, keyed by account.ID
-}
-
-// standInKey is all of a debt that says which item stands for it.
-type standInKey struct {
-	accountID string
-	dueDay    int
-	least     money.Money
+	charges     map[chargesKey]*cachedCharge
+	duePlans    map[duePlanKey]*duePlan
 }
 
 // Remembering returns a copy of h that caches normalized purchase lookups, computed payment moves,
@@ -106,10 +99,11 @@ func (h Household) Remembering() Household {
 		moves:       make(map[purchasesKey]cachedMoves),
 		payments:    make(map[paymentsKey]*Payments),
 		months:      make(map[time.Time]Household),
-		asked:       make(map[string]asked),
+		asked:       make(map[string]*cachedAsked),
+		standIns:    make(map[string]*cachedStandIn),
 		monthsCache: newMonthCache(),
-		charges:     make(map[chargesKey]cachedCharge),
-		duePlans:    make(map[string]*duePlan),
+		charges:     make(map[chargesKey]*cachedCharge),
+		duePlans:    make(map[duePlanKey]*duePlan),
 	}
 	return h
 }
@@ -169,7 +163,7 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 		h.cache.mu.Lock()
 		cached := h.cache.payments[key]
 		h.cache.mu.Unlock()
-		if cached != nil {
+		if cached != nil && sameDebtTerms(&cached.account, &account) {
 			return cached, nil
 		}
 	}
@@ -192,7 +186,7 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 		return p, nil
 	}
 	h.cache.mu.Lock()
-	if existing := h.cache.payments[key]; existing != nil {
+	if existing := h.cache.payments[key]; existing != nil && sameDebtTerms(&existing.account, &account) {
 		p = existing
 	} else {
 		h.cache.payments[key] = p
@@ -424,7 +418,8 @@ func (h Household) asIn(day time.Time) Household {
 	}
 	out := h
 	out.Accounts, out.Items = bills.AsIn(h.Accounts, h.Items, day)
-	out.cache = &purchasesCache{payers: then}
+	out = out.Remembering()
+	out.cache.payers = then
 	out.cache.once.Do(func() {})
 	if h.cache != nil {
 		h.cache.months[month] = out
@@ -500,20 +495,16 @@ func (h Household) placeOf(account domain.Account) int {
 	if h.cache == nil {
 		return h.findItem(account)
 	}
-	key := standInKey{account.ID, account.DueDayOfMonth, account.MinPayment}
 	h.cache.mu.Lock()
-	place, known := h.cache.standIns[key]
+	got := h.cache.standIns[account.ID]
 	h.cache.mu.Unlock()
-	if known {
-		return place
+	if got != nil && sameDebtTerms(&got.account, &account) {
+		return got.place
 	}
-	place = h.findItem(account)
+	place := h.findItem(account)
 	h.cache.mu.Lock()
 	defer h.cache.mu.Unlock()
-	if h.cache.standIns == nil {
-		h.cache.standIns = map[standInKey]int{}
-	}
-	h.cache.standIns[key] = place
+	h.cache.standIns[account.ID] = &cachedStandIn{account: account, place: place}
 	return place
 }
 

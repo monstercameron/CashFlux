@@ -80,12 +80,11 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 		rows = rowsThrough(h.Rows(account.ID), today)
 		book = newReadBook(account, rows, h.now()).AskedBy(&h)
 		var err error
-		if basePlan, err = h.baseDuePlan(account, rows); err != nil {
+		if basePlan, err = h.baseDuePlan(account, rows, true); err != nil {
 			return Open{}, err
 		}
-		book.cachedPlan = basePlan
 		if outside = book.paidOutside(rows); !outside {
-			if out.Rates, err = book.ratesFor(on, due); err != nil {
+			if out.Rates, err = book.ratesForPlan(on, due, basePlan); err != nil {
 				return Open{}, err
 			}
 			out.MoreMonths = len(out.Rates) - 1

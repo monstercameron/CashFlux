@@ -35,6 +35,10 @@ type Scope struct {
 	// first is how the due dates stood before the command, for when they are read again, and again says that they are.
 	first *standing
 	again bool
+	// wasPlan and outPlan pass a duePlan through a single previewAddedWithPlan call without storing
+	// mutable cache state on Book.
+	wasPlan *duePlan
+	outPlan **duePlan
 }
 
 // standing is how the due dates of a loan stood.
@@ -323,7 +327,6 @@ func (b *Book) pickShare(prefix, month string, edited map[string]bool) int {
 // Release takes back the entry of a month in which nothing is paid any more, or when the lender charged every month that
 // it is for. One that was matched with a statement, corrected by a person, or turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
-	b.cachedPlan = nil
 	if part == InterestPart && b.byDue() {
 		return b.releaseDue(month)
 	}
@@ -339,7 +342,6 @@ func (b *Book) Release(part Part, month string) []Booked {
 // RepairInterest books the interest of a month with a payment when it is missing after a merge, and takes it back
 // from a month without one.
 func (b *Book) RepairInterest(month string) ([]Booked, error) {
-	b.cachedPlan = nil
 	if b.byDue() {
 		return b.repairInterestDue(month)
 	}
@@ -449,9 +451,6 @@ func previewAddedWithPlan(account domain.Account, existing, added []domain.Trans
 		return slices.Concat(existing, added), nil, nil
 	}
 	wasBook := newReadBook(account, existing, now).AskedBy(was)
-	if beforePlan != nil {
-		wasBook.cachedPlan = beforePlan
-	}
 	// Copy only the loan's own entries once into b.Rows, appending added's matching rows.
 	ownRows := make([]domain.Transaction, 0, len(wasBook.Rows)+len(added))
 	ownRows = append(ownRows, wasBook.Rows...)
@@ -479,9 +478,10 @@ func previewAddedWithPlan(account domain.Account, existing, added []domain.Trans
 		confirmations: wasBook.confirmations, convention: wasBook.convention, home: home,
 		otherIDs: otherIDs,
 	}
-	scope := Scope{Was: wasBook}
+	var afterPlan *duePlan
+	scope := Scope{Was: wasBook, wasPlan: beforePlan, outPlan: &afterPlan}
 	if err := b.FollowAll(changes, scope, nil); err != nil {
 		return nil, nil, err
 	}
-	return b.Rows, b.cachedPlan, nil
+	return b.Rows, afterPlan, nil
 }

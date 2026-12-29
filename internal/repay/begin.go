@@ -137,15 +137,14 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	today := dateutil.CalendarDayUTC(h.Today)
 	rows := rowsThrough(h.Rows(account.ID), today)
 	book := newReadBook(account, rows, h.now()).AskedBy(&h)
-	basePlan, err := h.baseDuePlan(account, rows)
+	basePlan, err := h.baseDuePlan(account, rows, true)
 	if err != nil {
 		return err
 	}
-	book.cachedPlan = basePlan
 	outside := book.paidOutside(rows)
 	if !outside {
 		var err error
-		if open.Rates, err = book.ratesFor(open.At, open.Lines[0].Day); err != nil {
+		if open.Rates, err = book.ratesForPlan(open.At, open.Lines[0].Day, basePlan); err != nil {
 			return err
 		}
 		open.MoreMonths = len(open.Rates) - 1

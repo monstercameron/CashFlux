@@ -221,7 +221,7 @@ func TestExtendDuePlanMatchesFreshOnMarkedLaterPayment(t *testing.T) {
 		},
 	}
 	cachedH := baseH.Remembering()
-	basePlan, err := cachedH.baseDuePlan(loan, rows1)
+	basePlan, err := cachedH.baseDuePlan(loan, rows1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +529,7 @@ func TestExtendDuePlanFallsBackWhenPaymentMatchesEarlierMarkedDay(t *testing.T) 
 	baseH.Rows = func(string) []domain.Transaction { return slices.Clone(rows) }
 	cachedH := baseH.Remembering()
 
-	basePlan, err := cachedH.baseDuePlan(loan, rows)
+	basePlan, err := cachedH.baseDuePlan(loan, rows, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,5 +572,217 @@ func TestExtendDuePlanFallsBackWhenPaymentMatchesEarlierMarkedDay(t *testing.T) 
 	bookedDelta := sumInt(wantRows) - sumInt(rows)
 	if *gotOpen.Interest != bookedDelta {
 		t.Fatalf("Begin showed interest %d, booked delta %d", *gotOpen.Interest, bookedDelta)
+	}
+}
+
+// TestRememberingPaymentsAndAskedValidateDebtTerms verifies that Household.Remembering() does not
+// reuse cached Payments, asked, or monthCache entries when called with modified debt terms.
+func TestRememberingPaymentsAndAskedValidateDebtTerms(t *testing.T) {
+	today := day(2026, 4, 15)
+	loan := dueLoan("terms-cache", 10_000_00, 400_00, 6.0, 10)
+	rows := []domain.Transaction{
+		payRow("p1", loan.ID, day(2026, 4, 10), 400_00),
+	}
+	makeH := func() Household {
+		return Household{
+			Accounts: []domain.Account{loan},
+			Rows:     func(id string) []domain.Transaction { return slices.Clone(rows) },
+			Stated:   func(a domain.Account) (int64, bool) { return -9_600_00, true },
+			Today:    today, Now: today,
+			Dealt: func(string, time.Time) (bool, error) { return false, nil },
+		}
+	}
+	cached := makeH().Remembering()
+	plain := makeH()
+
+	// Warm caches with original loan (DueDayOfMonth=10, MinPayment=$400).
+	if _, err := cached.Payments(loan); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cached.Begin(loan, loan.MinPayment); err != nil {
+		t.Fatal(err)
+	}
+
+	// Query with modified terms (same due day 10, higher MinPayment=$800) so Done must be false,
+	// proving Payments cache validates debt terms rather than reusing the $400 Payments.
+	higherMin := loan
+	higherMin.MinPayment = money.New(800_00, "USD")
+	gotHigher, err := cached.Done(higherMin, day(2026, 4, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHigher, err := plain.Done(higherMin, day(2026, 4, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotHigher != wantHigher || gotHigher {
+		t.Fatalf("Done(higherMin) = %v, want %v (false)", gotHigher, wantHigher)
+	}
+
+	// Query with modified terms (DueDayOfMonth=25, MinPayment=$800): cached must match plain.
+	modified := loan
+	modified.DueDayOfMonth = 25
+	modified.MinPayment = money.New(800_00, "USD")
+
+	gotDone, err := cached.Done(modified, day(2026, 4, 25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDone, err := plain.Done(modified, day(2026, 4, 25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDone != wantDone {
+		t.Fatalf("Done(modified) = %v, want %v (stale cached Payments reused)", gotDone, wantDone)
+	}
+
+	gotBegin, okG, err := cached.Begin(modified, modified.MinPayment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBegin, okW, err := plain.Begin(modified, modified.MinPayment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if okG != okW || !reflect.DeepEqual(gotBegin, wantBegin) {
+		t.Fatalf("Begin(modified) mismatch:\ngot  (%+v, %v)\nwant (%+v, %v)", gotBegin, okG, wantBegin, okW)
+	}
+}
+
+// TestBookHasNoStalePlanAfterDirectRowsMutation verifies that mutating Book.Rows directly after
+// Follow never causes a later ratesFor call to read a stale plan.
+func TestBookHasNoStalePlanAfterDirectRowsMutation(t *testing.T) {
+	loan := dueLoan("direct-mut", 10_000_00, 500_00, 12.0, 10)
+	now := day(2026, 5, 1)
+	p1 := payRow("p1", loan.ID, day(2026, 2, 10), 500_00)
+	p2 := payRow("p2", loan.ID, day(2026, 3, 10), 500_00)
+
+	b := NewBook(loan, []domain.Transaction{p1}, now)
+	if _, err := b.Follow(InterestPart, []Change{{After: &p1}}, Scope{}); err != nil {
+		t.Fatal(err)
+	}
+	// Mutate exported Rows directly (no Book method called).
+	b.Rows = append(b.Rows, p2)
+
+	got, err := b.ratesFor(day(2026, 3, 10), day(2026, 3, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := NewBook(loan, b.Rows, now).ratesFor(day(2026, 3, 10), day(2026, 3, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ratesFor after direct Rows mutation = %v, want %v", got, want)
+	}
+}
+
+// TestCanExtendDuePlanChecksAllDebtTerms verifies that extendDuePlan refuses to extend when
+// debt terms (APR, PastPayments.Includes, or row count) differ between before and after.
+func TestCanExtendDuePlanChecksAllDebtTerms(t *testing.T) {
+	loan := dueLoan("ext-terms", 10_000_00, 500_00, 6.0, 10)
+	inc1 := money.New(50_00, "USD")
+	inc2 := money.New(75_00, "USD")
+	loan.PastPayments = []domain.PastPayment{{Until: day(2026, 2, 1), Amount: money.New(500_00, "USD"), Includes: &inc1}}
+	now := day(2026, 5, 1)
+	p1 := payRow("p1", loan.ID, day(2026, 2, 10), 500_00)
+	p2 := payRow("p2", loan.ID, day(2026, 3, 10), 500_00)
+
+	beforeBook := NewBook(loan, []domain.Transaction{p1}, now)
+	beforePlan, err := beforeBook.newDuePlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Changed APR must reject extension.
+	higherAPR := loan.WithRateAPR(18.0)
+	bAPR := NewBook(higherAPR, []domain.Transaction{p1, p2}, now)
+	if _, ok := bAPR.canExtendDuePlan(beforePlan, p2); ok {
+		t.Fatalf("canExtendDuePlan accepted changed APR")
+	}
+
+	// Changed PastPayments.Includes value (even with identical slices length) must reject.
+	diffInc := loan
+	diffInc.PastPayments = []domain.PastPayment{{Until: day(2026, 2, 1), Amount: money.New(500_00, "USD"), Includes: &inc2}}
+	bInc := NewBook(diffInc, []domain.Transaction{p1, p2}, now)
+	if _, ok := bInc.canExtendDuePlan(beforePlan, p2); ok {
+		t.Fatalf("canExtendDuePlan accepted changed PastPayments.Includes")
+	}
+
+	// Same PastPayments.Includes value in a distinct pointer must still be accepted by sameDebtTerms.
+	inc1Copy := money.New(50_00, "USD")
+	sameInc := loan
+	sameInc.PastPayments = []domain.PastPayment{{Until: day(2026, 2, 1), Amount: money.New(500_00, "USD"), Includes: &inc1Copy}}
+	bSame := NewBook(sameInc, []domain.Transaction{p1, p2}, now)
+	if _, ok := bSame.canExtendDuePlan(beforePlan, p2); !ok {
+		t.Fatalf("canExtendDuePlan rejected equal PastPayments.Includes with distinct pointer")
+	}
+}
+
+// TestSameDebtTermsCoversEveryAccountField guarantees that every field on domain.Account is either
+// explicitly checked by sameDebtTerms (verified by mutating it and asserting sameDebtTerms returns
+// false) or explicitly classified as irrelevant to repay calculations. Adding a new field to
+// domain.Account fails this test until it is consciously placed on one side.
+func TestSameDebtTermsCoversEveryAccountField(t *testing.T) {
+	nonRepay := map[string]bool{
+		"Name": true, "OwnerID": true, "OwnershipShares": true, "Scope": true,
+		"Institution": true, "Mask": true, "InstitutionID": true, "DocRefs": true,
+		"BeneficiaryNote": true, "DebtRepair": true, "KnownSince": true, "VarName": true,
+		"CreditLimit": true, "Lender": true, "IncludeInPayoff": true, "APY": true,
+		"ExpectedReturnAPR": true, "LiquidityScore": true, "StabilityScore": true,
+		"LockUntil": true, "MonthlySavings": true, "RevalueDays": true,
+		"SaidBalances": true, "StatementSince": true, "FreshnessExempt": true,
+		"FreshnessSnoozeUntil": true, "ExcludeFromNetWorth": true, "Custom": true, "Notes": true,
+	}
+	base := dueLoan("field-guard", 10_000_00, 500_00, 6.0, 10)
+	base.StatementDay = 1
+	base.TermMonths = 60
+	base.OriginationDate = day(2025, 1, 10)
+	base.BalanceAsOf = day(2026, 1, 10)
+	inc := money.New(50_00, "USD")
+	base.PaymentIncludes = &inc
+	base.PastPayments = []domain.PastPayment{{Until: day(2025, 12, 31), Amount: money.New(450_00, "USD")}}
+	base.RateHistory = []domain.RateChange{{From: day(2025, 6, 1), APR: 7.0}}
+	base.PastConfirmed = []time.Time{day(2025, 6, 10)}
+	base.Reconciliations = []domain.Reconciliation{{At: day(2026, 1, 10), StatementDate: day(2026, 1, 1), StatementBalance: money.New(-9_000_00, "USD")}}
+
+	mutations := map[string]func(*domain.Account){
+		"ID":              func(a *domain.Account) { a.ID = "other" },
+		"Archived":        func(a *domain.Account) { a.Archived = true },
+		"Class":           func(a *domain.Account) { a.Class = domain.ClassAsset },
+		"Type":            func(a *domain.Account) { a.Type = domain.TypeMortgage },
+		"Currency":        func(a *domain.Account) { a.Currency = "EUR" },
+		"LiabilitySign":   func(a *domain.Account) { a.LiabilitySign = domain.LiabilityPositiveOwed },
+		"OpeningBalance":  func(a *domain.Account) { a.OpeningBalance = money.New(-9_000_00, "USD") },
+		"DueDayOfMonth":   func(a *domain.Account) { a.DueDayOfMonth = 15 },
+		"StatementDay":    func(a *domain.Account) { a.StatementDay = 2 },
+		"TermMonths":      func(a *domain.Account) { a.TermMonths = 72 },
+		"MinPayment":      func(a *domain.Account) { a.MinPayment = money.New(600_00, "USD") },
+		"OriginationDate": func(a *domain.Account) { a.OriginationDate = day(2025, 2, 10) },
+		"BalanceAsOf":     func(a *domain.Account) { a.BalanceAsOf = day(2026, 2, 10) },
+		"InterestRateAPR": func(a *domain.Account) { v := 8.0; a.InterestRateAPR = &v },
+		"PaymentIncludes": func(a *domain.Account) { v := money.New(60_00, "USD"); a.PaymentIncludes = &v },
+		"PastPayments":    func(a *domain.Account) { a.PastPayments = nil },
+		"RateHistory":     func(a *domain.Account) { a.RateHistory = nil },
+		"PastConfirmed":   func(a *domain.Account) { a.PastConfirmed = nil },
+		"Reconciliations": func(a *domain.Account) { a.Reconciliations = nil },
+	}
+
+	rt := reflect.TypeFor[domain.Account]()
+	for i := range rt.NumField() {
+		name := rt.Field(i).Name
+		if nonRepay[name] {
+			continue
+		}
+		mutate, ok := mutations[name]
+		if !ok {
+			t.Errorf("domain.Account.%s is neither checked by sameDebtTerms nor listed in nonRepay", name)
+			continue
+		}
+		cp := base
+		mutate(&cp)
+		if sameDebtTerms(&base, &cp) {
+			t.Errorf("sameDebtTerms returned true after mutating domain.Account.%s", name)
+		}
 	}
 }

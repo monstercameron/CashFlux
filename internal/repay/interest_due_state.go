@@ -5,6 +5,7 @@ package repay
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -322,10 +323,19 @@ func (p *duePlan) cloneForRead(b *Book) *duePlan {
 	return out
 }
 
-// baseDuePlan returns a cached read-only duePlan for account and rows (through Today) when h.cache
-// is active, avoiding repeated full Payments.allocate runs across Charges, Begin, Opening, and
-// previewAdded.
-func (h Household) baseDuePlan(account domain.Account, rows []domain.Transaction) (*duePlan, error) {
+// matchesBook reports whether p was built from a Book with the same debt terms, confirmation
+// history, and row count as b.
+func (p *duePlan) matchesBook(b *Book) bool {
+	return p != nil && p.book != nil && b != nil &&
+		len(p.book.Rows) == len(b.Rows) &&
+		sameDebtTerms(&p.book.Account, &b.Account) &&
+		slices.EqualFunc(p.book.confirmations, b.confirmations, time.Time.Equal)
+}
+
+// baseDuePlan returns a cached read-only duePlan for account and rows when h.cache is active,
+// avoiding repeated full Payments.allocate runs across Charges, Begin, Opening, and OnTheirDays.
+// throughToday distinguishes rowsThrough(h.Rows, Today) from full h.Rows so the two never collide.
+func (h Household) baseDuePlan(account domain.Account, rows []domain.Transaction, throughToday bool) (*duePlan, error) {
 	book := newReadBook(account, rows, h.now()).AskedBy(&h)
 	if !book.byDue() {
 		return nil, nil
@@ -333,12 +343,11 @@ func (h Household) baseDuePlan(account domain.Account, rows []domain.Transaction
 	if h.cache == nil {
 		return book.newDuePlan()
 	}
+	key := duePlanKey{accountID: account.ID, throughToday: throughToday}
 	h.cache.mu.Lock()
-	cached := h.cache.duePlans[account.ID]
+	cached := h.cache.duePlans[key]
 	h.cache.mu.Unlock()
-	if cached != nil && len(cached.book.Rows) == len(book.Rows) &&
-		sameDebtTerms(cached.book.Account, account) &&
-		slices.EqualFunc(cached.book.confirmations, book.confirmations, time.Time.Equal) {
+	if cached.matchesBook(book) {
 		return cached.cloneForRead(book), nil
 	}
 	built, err := book.newDuePlan()
@@ -346,8 +355,10 @@ func (h Household) baseDuePlan(account domain.Account, rows []domain.Transaction
 		return nil, err
 	}
 	h.cache.mu.Lock()
-	if h.cache.duePlans[account.ID] == nil {
-		h.cache.duePlans[account.ID] = built
+	if existing := h.cache.duePlans[key]; existing != nil && existing.matchesBook(book) {
+		built = existing
+	} else {
+		h.cache.duePlans[key] = built
 	}
 	h.cache.mu.Unlock()
 	return built.cloneForRead(book), nil
@@ -436,14 +447,9 @@ func (b *Book) canExtendDuePlan(beforePlan *duePlan, added domain.Transaction) (
 		return nil, false
 	}
 	before := beforePlan.book
-	if b.Account.ID != before.Account.ID ||
-		b.Account.DueDayOfMonth != before.Account.DueDayOfMonth ||
-		b.Account.MinPayment != before.Account.MinPayment ||
-		b.Account.StatementDay != before.Account.StatementDay ||
-		b.Account.Type != before.Account.Type ||
-		b.Account.Currency != before.Account.Currency ||
-		!b.Account.OriginationDate.Equal(before.Account.OriginationDate) ||
-		!slices.Equal(b.Account.PastPayments, before.Account.PastPayments) ||
+	if len(b.Rows) != len(before.Rows)+1 ||
+		strings.HasPrefix(added.ID, InterestPrefix+b.Account.ID+"-") ||
+		!sameDebtTerms(&b.Account, &before.Account) ||
 		!slices.EqualFunc(b.confirmations, before.confirmations, time.Time.Equal) {
 		return nil, false
 	}

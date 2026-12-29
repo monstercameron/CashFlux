@@ -24,6 +24,31 @@ type cachedCharge struct {
 	charge  Charge
 }
 
+type cachedAsked struct {
+	account domain.Account
+	asked   asked
+}
+
+type cachedStandIn struct {
+	account domain.Account
+	place   int
+}
+
+type duePlanKey struct {
+	accountID    string
+	throughToday bool
+}
+
+type cachedPaying struct {
+	account domain.Account
+	items   []domain.Recurring
+}
+
+type cachedMonth struct {
+	account domain.Account
+	month   month
+}
+
 func sameFloatPtr(a, b *float64) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
@@ -36,7 +61,21 @@ func samePastPayment(a, b domain.PastPayment) bool {
 	return a.Until.Equal(b.Until) && a.Amount == b.Amount && sameMoneyPtr(a.Includes, b.Includes)
 }
 
-func sameDebtTerms(a, b domain.Account) bool {
+func sameRateChange(a, b domain.RateChange) bool {
+	return a.From.Equal(b.From) && a.APR == b.APR
+}
+
+func sameReconciliation(a, b domain.Reconciliation) bool {
+	return a.At.Equal(b.At) && a.StatementDate.Equal(b.StatementDate) &&
+		a.StatementBalance == b.StatementBalance &&
+		a.DifferenceMinor == b.DifferenceMinor && a.Forced == b.Forced
+}
+
+// sameDebtTerms is the single definition of every domain.Account field that any cached calculation
+// or incremental plan in repay depends on. Every cache in Household, monthCache, and duePlan checks
+// it before reusing an entry, and TestSameDebtTermsCoversEveryAccountField pins it against
+// domain.Account so new debt fields cannot be missed.
+func sameDebtTerms(a, b *domain.Account) bool {
 	return a.ID == b.ID &&
 		a.Archived == b.Archived &&
 		a.Class == b.Class &&
@@ -46,39 +85,38 @@ func sameDebtTerms(a, b domain.Account) bool {
 		a.OpeningBalance == b.OpeningBalance &&
 		a.DueDayOfMonth == b.DueDayOfMonth &&
 		a.StatementDay == b.StatementDay &&
+		a.TermMonths == b.TermMonths &&
 		a.MinPayment == b.MinPayment &&
 		a.OriginationDate.Equal(b.OriginationDate) &&
 		a.BalanceAsOf.Equal(b.BalanceAsOf) &&
 		sameFloatPtr(a.InterestRateAPR, b.InterestRateAPR) &&
 		sameMoneyPtr(a.PaymentIncludes, b.PaymentIncludes) &&
 		slices.EqualFunc(a.PastPayments, b.PastPayments, samePastPayment) &&
-		slices.Equal(a.RateHistory, b.RateHistory) &&
+		slices.EqualFunc(a.RateHistory, b.RateHistory, sameRateChange) &&
 		slices.EqualFunc(a.PastConfirmed, b.PastConfirmed, time.Time.Equal) &&
-		slices.Equal(a.Reconciliations, b.Reconciliations)
+		slices.EqualFunc(a.Reconciliations, b.Reconciliations, sameReconciliation)
 }
 
 type monthCacheKey struct {
 	accountID string
 	due       time.Time
-	dueDay    int
-	least     int64
-	currency  string
 	lent      bool
 }
 
 // monthCache memoizes bill-derived payingBills and monthOf results for a Household's bill state.
+// Every cached entry carries the account it was computed from and validates sameDebtTerms on hit.
 // It is safe to share across Household.on copies that only advance Today/Rows/Stated without
-// changing Items, Dealt, DealtOn, or TakenBack.
+// changing Items, Lent, debt terms, Dealt, DealtOn, or TakenBack.
 type monthCache struct {
 	mu     sync.Mutex
-	paying map[standInKey][]domain.Recurring
-	months map[monthCacheKey]month
+	paying map[string]*cachedPaying
+	months map[monthCacheKey]*cachedMonth
 }
 
 func newMonthCache() *monthCache {
 	return &monthCache{
-		paying: make(map[standInKey][]domain.Recurring),
-		months: make(map[monthCacheKey]month),
+		paying: make(map[string]*cachedPaying),
+		months: make(map[monthCacheKey]*cachedMonth),
 	}
 }
 
@@ -107,19 +145,18 @@ func (mc *monthCache) copyBefore(cutoff time.Time, keepPaying bool) *monthCache 
 }
 
 func (mc *monthCache) payingOf(h Household, account domain.Account) []domain.Recurring {
-	key := standInKey{accountID: account.ID, dueDay: account.DueDayOfMonth, least: account.MinPayment}
 	mc.mu.Lock()
-	got, ok := mc.paying[key]
+	got := mc.paying[account.ID]
 	mc.mu.Unlock()
-	if ok {
-		return got
+	if got != nil && sameDebtTerms(&got.account, &account) {
+		return got.items
 	}
 	built := h.payingBills(account)
 	mc.mu.Lock()
-	if existing, exists := mc.paying[key]; exists {
-		built = existing
+	if existing := mc.paying[account.ID]; existing != nil && sameDebtTerms(&existing.account, &account) {
+		built = existing.items
 	} else {
-		mc.paying[key] = built
+		mc.paying[account.ID] = &cachedPaying{account: account, items: built}
 	}
 	mc.mu.Unlock()
 	return built
@@ -129,17 +166,15 @@ func (mc *monthCache) monthOf(h Household, account domain.Account, due time.Time
 	key := monthCacheKey{
 		accountID: account.ID,
 		due:       due,
-		dueDay:    account.DueDayOfMonth,
-		least:     leastOn(account, due),
-		currency:  account.Currency,
 		lent:      h.Lent[account.ID],
 	}
 	mc.mu.Lock()
-	cached, ok := mc.months[key]
+	cached := mc.months[key]
 	mc.mu.Unlock()
-	if ok {
-		cached.asks = slices.Clone(cached.asks)
-		return cached, nil
+	if cached != nil && sameDebtTerms(&cached.account, &account) {
+		out := cached.month
+		out.asks = slices.Clone(out.asks)
+		return out, nil
 	}
 	built, err := h.monthOf(account, due, paying)
 	if err != nil {
@@ -148,11 +183,11 @@ func (mc *monthCache) monthOf(h Household, account domain.Account, due time.Time
 	stored := built
 	stored.asks = slices.Clone(built.asks)
 	mc.mu.Lock()
-	if existing, exists := mc.months[key]; exists {
-		built = existing
-		built.asks = slices.Clone(existing.asks)
+	if existing := mc.months[key]; existing != nil && sameDebtTerms(&existing.account, &account) {
+		built = existing.month
+		built.asks = slices.Clone(built.asks)
 	} else {
-		mc.months[key] = stored
+		mc.months[key] = &cachedMonth{account: account, month: stored}
 	}
 	mc.mu.Unlock()
 	return built, nil

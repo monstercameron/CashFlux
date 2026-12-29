@@ -144,8 +144,8 @@ func (b *Book) followInterestDue(changes []Change, scope Scope) ([]Booked, error
 	}
 	var beforePlan *duePlan
 	var err error
-	if before.cachedPlan != nil {
-		beforePlan = before.cachedPlan.cloneForRead(before)
+	if scope.Was != nil && scope.wasPlan.matchesBook(before) {
+		beforePlan = scope.wasPlan.cloneForRead(before)
 	} else if beforePlan, err = before.newDuePlan(); err != nil {
 		return nil, err
 	}
@@ -173,7 +173,9 @@ func (b *Book) followInterestDue(changes []Change, scope Scope) ([]Booked, error
 		}
 		done = append(done, got...)
 	}
-	b.cachedPlan = nowPlan
+	if scope.outPlan != nil {
+		*scope.outPlan = nowPlan
+	}
 	return done, nil
 }
 

@@ -38,7 +38,7 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 	slices.SortStableFunc(order, func(x, y int) int {
 		return cmp.Or(ways[x].day.Compare(ways[y].day), first(ways[x].itself, ways[y].itself))
 	})
-	plan, err := h.baseDuePlan(account, rows)
+	plan, err := h.baseDuePlan(account, rows, false)
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +158,12 @@ func (h Household) on(day time.Time, account domain.Account, rows []domain.Trans
 		return reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), err == nil
 	}
 	out = out.Remembering()
-	if h.cache != nil && h.cache.monthsCache != nil {
-		out.cache.monthsCache = h.cache.monthsCache
+	if h.cache != nil && h.cache.monthsCache != nil && out.Lent[account.ID] == h.Lent[account.ID] {
+		orig, okOrig := domain.AccountByID(h.Accounts, account.ID)
+		next, okNext := domain.AccountByID(out.Accounts, account.ID)
+		if okOrig == okNext && (!okOrig || sameDebtTerms(&orig, &next)) {
+			out.cache.monthsCache = h.cache.monthsCache
+		}
 	}
 	return out
 }

@@ -68,8 +68,8 @@ func TestAHouseholdFindsTheBillOfADebtOnce(t *testing.T) {
 		}
 	}
 	// Nobody goes through the bills a second time: the place that is remembered is the answer.
-	for key := range home.cache.standIns {
-		home.cache.standIns[key] = 2
+	for _, entry := range home.cache.standIns {
+		entry.place = 2
 	}
 	if item, _ := home.Item(second); item.ID != "w" {
 		t.Errorf("the bill of the second debt was looked for again, and is %q", item.ID)
