@@ -95,7 +95,7 @@ func rowOf(t domain.Transaction, units currency.Units) ([]string, error) {
 		owner = owners[0]
 	}
 	return []string{
-		t.ID, dateutil.FormatDate(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
+		t.ID, day(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
 		units.Plain(t.Amount), t.Amount.Currency,
 		t.TransferAccountID, strconv.FormatBool(t.Cleared), written["tags"], owner, string(t.Source),
 		t.TransferGroupID, Marker, written["owners"],
@@ -104,6 +104,14 @@ func rowOf(t domain.Transaction, units currency.Units) ([]string, error) {
 		t.Note, t.HoldingID, t.GoalID,
 		t.BillAccountID, t.SubscriptionName, strconv.FormatBool(t.MoneyBack),
 	}, nil
+}
+
+// day writes nothing for a transaction without a day: read back, 0001-01-01 is refused as mistyped.
+func day(on time.Time) string {
+	if on.IsZero() {
+		return ""
+	}
+	return dateutil.FormatDate(on)
 }
 
 func moment(at time.Time) string {

@@ -57,6 +57,14 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// The import refuses 0001-01-01, so a file CashFlux wrote itself must not contain it.
+func TestWriteLeavesAMissingDayEmpty(t *testing.T) {
+	row := read(t, Names{}, domain.Transaction{ID: "t", Amount: money.New(-450, "USD")})[0]
+	if row["date"] != "" {
+		t.Errorf("date %q, want nothing", row["date"])
+	}
+}
+
 // Whatever a person or a bank wrote, a spreadsheet does not run it.
 func TestNoFormulas(t *testing.T) {
 	text := domain.Transaction{ID: formula, AccountID: formula, Payee: formula, Desc: formula, CategoryID: formula, Amount: money.New(-1, formula),
