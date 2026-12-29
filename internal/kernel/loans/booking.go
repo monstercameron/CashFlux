@@ -106,7 +106,7 @@ func bookShares(tx *kernel.Tx) error {
 		}
 		scope.Was = repay.NewBook(prior, b.Before(touched[id]).Rows, tx.Now()).AskedBy(home)
 		if tx.Undoing() {
-			err = b.mend(tx, touched[id], scope)
+			err = b.mend(tx, touched[id], scope, changed)
 		} else {
 			err = b.update(tx, touched[id], scope)
 		}
@@ -128,11 +128,15 @@ func (b book) askedBy(tx *kernel.Tx) error {
 // mend brings the shares up to date after an Undo of an older change. What it takes back or puts back comes with
 // the shares of then: where one is missing it is booked, where nothing is paid it goes, and the interest of what
 // came later is worked out anew. An Undo right after a change is exact and needs none of it, unless what another
-// device did came in between.
-func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) error {
+// device did came in between. One that only takes back what was worked out itself, with the payments and the terms
+// (retermed) as they are, is always exact: the estimates of before are money that somebody has seen.
+func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope, retermed bool) error {
 	if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, b.Account.ID), kernel.Transactions.Table()); err != nil {
 		return err
 	} else if exact {
+		if !retermed && !b.paid(changes) {
+			return nil
+		}
 		if joined, err := b.joined(tx, changes, scope); err != nil || !joined {
 			return err
 		}
@@ -192,7 +196,7 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 	try := book{&repay.Book{}}
 	*try.Book = *b.Book
 	try.Rows = slices.Clone(b.Rows)
-	paid := slices.ContainsFunc(changes, func(c repay.Change) bool { return !repay.IsShare(b.Account.ID, cmp.Or(c.After, c.Before).ID) })
+	paid := b.paid(changes)
 	for _, c := range changes {
 		if !paid || c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
 			continue
@@ -222,6 +226,11 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 		}
 	}
 	return false, nil
+}
+
+// paid reports whether a change is to more than the shares.
+func (b book) paid(changes []repay.Change) bool {
+	return slices.ContainsFunc(changes, func(c repay.Change) bool { return !repay.IsShare(b.Account.ID, cmp.Or(c.After, c.Before).ID) })
 }
 
 // workedOut reports whether the history has the command that booked an entry as it is, or gave it its amount.

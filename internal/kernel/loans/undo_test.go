@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 )
 
 // Random payments of a loan with taxes come and go, and then one of those changes is undone. Interest, taxes and
@@ -256,4 +257,40 @@ func TestAnUndoBringsNoInterestBackWithoutAPayment(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, f, "after the Undo", map[string]int64{})
+}
+
+// A payment of another device comes with a sync, and the app works the interest of later months out again. Taking that
+// back brings the interest of before back, to the cent, also from Activity, and again after putting it back.
+func TestTheInterestOfBeforeComesBack(t *testing.T) {
+	for _, way := range []string{"message", "history"} {
+		t.Run(way, func(t *testing.T) {
+			f := household(t, carLoan())
+			change(t, f, pays("may", "car", on(5, 5), 620_00))
+			change(t, f, pays("june", "car", on(6, 5), 620_00))
+			kerneltest.Seed(t, f, kernel.Transactions, pays("april", "car", on(4, 5), 3000_00)...)
+			rows := func() map[string]string { return f.Store.Dump()["transactions"] }
+			before := rows()
+			settled, err := loans.NewOld(f.Kernel).Settle(t.Context(), []string{"april"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			after := rows()
+			if reflect.DeepEqual(before, after) {
+				t.Fatal("nothing to take back")
+			}
+			if way == "history" {
+				reverse(t, f, settled)
+			} else if settled, err = f.Undo(t.Context(), settled); err != nil {
+				t.Fatal(err)
+			}
+			if got := rows(); !reflect.DeepEqual(got, before) {
+				t.Errorf("after the Undo: %v, want %v", got, before)
+			}
+			if way == "message" {
+				if _, err := f.Undo(t.Context(), settled); err != nil || !reflect.DeepEqual(rows(), after) {
+					t.Errorf("after the Redo: %v, want %v, %v", rows(), after, err)
+				}
+			}
+		})
+	}
 }
