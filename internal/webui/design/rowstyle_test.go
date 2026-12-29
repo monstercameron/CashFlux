@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -229,5 +230,15 @@ func TestMenusReserveColumnWidthBelowWideList(t *testing.T) {
 	row := rules(`<li[^>]*data-row="snacks"[^>]*>`, "")
 	if !strings.Contains(row, "minmax(var(--menu-room,0px),auto)") {
 		t.Errorf("row columns do not reserve --menu-room: %q", row)
+	}
+}
+
+// Nested rows become their own size container on phones so level-2 and level-3 rows trigger narrowList
+// and slimList instead of overflowing the viewport.
+func TestNestedRowsAreSizeContainerOnPhones(t *testing.T) {
+	rules := rowRules(t)
+	nested := rules(`<ul[^>]*aria-label="Food"[^>]*>`, "@media "+ds.BelowMD)
+	if !strings.Contains(nested, "container-type:inline-size") {
+		t.Errorf("nested rows do not set container-type: inline-size on phones: %q", nested)
 	}
 }

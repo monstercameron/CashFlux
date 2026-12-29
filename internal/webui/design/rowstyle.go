@@ -122,6 +122,7 @@ var (
 			// Words at the edge, such as "Moved $7,616,000.00", take two lines before they break a word of the title.
 			css.AttrSel(`[data-words="true"]`, css.Decls("--name-room: min(6.5rem, 36cqi)"), css.Container(narrowList, css.Decls("--name-room: 0px"))),
 			// Long words are divided where people divide them. Shorter ones go to the next line as a whole.
+			css.Container(narrowList, css.Decls("word-break: normal; overflow-wrap: break-word; hyphens: auto"), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			css.Container(slimList, css.Decls("--moved: 1; word-break: normal; overflow-wrap: break-word; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			// The line above a row does not open it, so it does not count.
 			css.Media(ds.Coarse, css.Decls("min-height: calc(var(--fw-touch-target) + var(--fw-border-width)); align-content: center")),
@@ -223,6 +224,7 @@ var (
 	// The rows below a row stand a step to the right of its title, beside a line that comes down from its arrow.
 	rowsBelowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--row-inset: 0px; grid-column: 1 / -1; grid-row: calc(5 + var(--moved, 0)); margin-block: 0 calc(-1 * var(--fw-space-sm)); margin-inline-start: calc(var(--fw-control-icon-sm) / 2); padding-inline-start: calc(var(--fw-control-icon-sm) / 2 + var(--fw-space-lg)); border-inline-start: var(--fw-line-default)"),
+			css.Media(ds.BelowMD, css.Decls("container-type: inline-size; padding-inline-start: calc(var(--fw-control-icon-sm) / 2 + var(--fw-space-sm))")),
 			css.Container(wideList, css.Decls("grid-row: 3; margin-block-start: var(--fw-space-2xs)")))
 	}}
 	rowArrowSpace = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("width: var(--fw-control-icon-sm)")) }}
