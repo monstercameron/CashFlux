@@ -43,3 +43,18 @@ func TestEveryRefusalOfASignInHasWords(t *testing.T) {
 	silent := &kernel.InvalidError{Problems: []kernel.Problem{{Code: connection.ProblemSilent}}}
 	kerneltest.Sentences(t, mapPasswordError(silent))
 }
+
+// plainCipher closes nothing, so that what is sealed is as long as the name.
+type plainCipher struct{}
+
+func (plainCipher) Close(plain []byte, _ string) ([]byte, error) { return plain, nil }
+func (plainCipher) Open(closed []byte, _ string) ([]byte, error) { return closed, nil }
+
+// A household from a file can have a name that the server does not take. Whoever starts sync reads how long it may be.
+func TestANameThatIsTooLongForTheServer(t *testing.T) {
+	s := &Sync{o: Options{Cipher: plainCipher{}}, passcode: "code"}
+	_, err := s.sealLabel(t.Context(), strings.Repeat("Home ", 1000), passcodeCipher{s: s})
+	if said := kerneltest.Sentences(t, err); len(said) != 1 || said[0] != "This is too long. 100 characters is the most." {
+		t.Errorf("got %v, which says %q", err, said)
+	}
+}

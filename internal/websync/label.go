@@ -13,11 +13,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 )
 
 const defaultHouseholdName = "Household"
+
+// mostOfName is how many characters a household can get as its name, as in internal/device. Those of files and of
+// earlier versions can be longer, and up to some thousands the server takes them.
+const mostOfName = 100
 
 type sealedLabelPayload struct {
 	Name string `json:"name"`
@@ -61,7 +66,7 @@ func (s *Sync) sealLabel(ctx context.Context, name string, box syncengine.Cipher
 		return nil, err
 	}
 	if len(sealed) > int(syncrpc.MaxWorkspaceLabelBytes) {
-		return nil, invalid("", "settings.problem.tooLong")
+		return nil, invalid("", settings.ProblemTooLong, mostOfName)
 	}
 	return sealed, nil
 }
