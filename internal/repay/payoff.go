@@ -470,6 +470,9 @@ func (h Household) passedOver(item domain.Recurring, day time.Time) domain.Recur
 	if !item.Active() || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
 		return item
 	}
+	// Preserve existing Moves while advancing NextDue during read-only payoff estimation so
+	// earlier moved due dates do not retroactively shift already-booked past loan interest.
+	moves := item.Moves
 	out, billID, held := item, bills.RecurringBill(item.ID), false
 	for range maxPassed {
 		if item.DayOf(item.NextDue).After(day) || item.Ended(item.NextDue) {
@@ -489,6 +492,7 @@ func (h Household) passedOver(item domain.Recurring, day time.Time) domain.Recur
 			out = item
 		}
 	}
+	out.Moves = moves
 	return out
 }
 

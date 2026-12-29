@@ -50,3 +50,148 @@ func TestOpenBillsMatchTheProvedModel(t *testing.T) {
 		t.Fatalf("%d vectors", seen)
 	}
 }
+
+// Regression test (debt seed 239): passedOver advances an autopost item's NextDue during read-only
+// payoff simulation; it must preserve existing Moves so an earlier moved due date does not
+// retroactively jump a prior payment into the next month and inflate interest.
+func TestPassedOverPreservesMovesDuringPayoffSimulation(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	apr12 := 12.0
+	loan := domain.Account{
+		ID: "debt", Name: "Debt", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OpeningBalance: money.New(-180000, "USD"),
+		InterestRateAPR: &apr12,
+		RateHistory:     []domain.RateChange{{APR: 6.0}, {From: on(7, 28), APR: 12.0}},
+		MinPayment:      money.New(77540, "USD"), DueDayOfMonth: 10,
+		LiabilitySign: domain.LiabilityNegativeOwed,
+	}
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	item := domain.Recurring{
+		ID: "a", Label: "Biweekly", Amount: money.New(-38770, "USD"),
+		Cadence: domain.CadenceBiweekly, NextDue: on(7, 25),
+		Moves:     []domain.DueMove{{From: on(7, 25), To: on(7, 30)}},
+		AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(6, 1), Autopost: true,
+	}
+	rows := []domain.Transaction{
+		{ID: "p1", AccountID: "debt", TransferAccountID: "checking", Date: on(7, 8), Amount: money.New(38770, "USD")},
+		{ID: InterestPrefix + "debt-2026-07", AccountID: "debt", Date: on(7, 8), Amount: money.New(-900, "USD")},
+		{ID: "p2", AccountID: "debt", TransferAccountID: "checking", Date: on(7, 22), Amount: money.New(12923, "USD")},
+		{ID: "p3", AccountID: "debt", TransferAccountID: "checking", Date: on(8, 4), Amount: money.New(77540, "USD")},
+		{ID: "p4", AccountID: "debt", TransferAccountID: "checking", Date: on(8, 5), Amount: money.New(38770, "USD")},
+		{ID: InterestPrefix + "debt-2026-08", AccountID: "debt", Date: on(8, 5), Amount: money.New(-1326, "USD")},
+	}
+	h := Household{
+		Accounts: []domain.Account{chk, loan},
+		Items:    []domain.Recurring{item},
+		Rows: func(id string) []domain.Transaction {
+			if id == "debt" {
+				return rows
+			}
+			return nil
+		},
+		Stated: func(domain.Account) (int64, bool) { return -14223, true },
+		Today:  on(8, 11), Now: on(8, 11),
+		Dealt: func(string, time.Time) (bool, error) { return false, nil },
+	}
+	advanced := h.passedOver(item, on(9, 5))
+	if len(advanced.Moves) != 1 || !advanced.Moves[0].From.Equal(on(7, 25)) || !advanced.Moves[0].To.Equal(on(7, 30)) {
+		t.Fatalf("passedOver dropped Moves: got %+v, want [{2026-07-25 -> 2026-07-30}]", advanced.Moves)
+	}
+	got, err := h.asked(loan, on(9, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Remaining balance is 142.23; final payoff bill on 2026-09-05 (or 2026-08-22) must not
+	// retroactively re-price August interest from 13.26 to 21.01.
+	var total int64
+	for _, b := range got.bills {
+		total += b.Amount.Amount
+	}
+	if total > 150_00 {
+		t.Fatalf("total asked = %d (> 15000, phantom August interest from dropped Moves); bills = %+v", total, got.bills)
+	}
+}
+
+// Regression test (debt seed 259): OnTheirDays must keep overdue autopost bills on their due dates
+// and include missed overdue occurrences omitted by Ahead, so its final payoff bill matches payOff.
+func TestOnTheirDaysPreservesAutopostDatesAndMissedOccurrences(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	apr := 7.25
+	debt := domain.Account{
+		ID: "debt", Name: "Debt", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OpeningBalance: money.New(-113060, "USD"),
+		InterestRateAPR: &apr, MinPayment: money.New(36000, "USD"), DueDayOfMonth: 11,
+		LiabilitySign: domain.LiabilityNegativeOwed,
+	}
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	items := []domain.Recurring{
+		{ID: "a", Label: "First", Amount: money.New(-12000, "USD"), Cadence: domain.CadenceMonthly, NextDue: on(2, 18), AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(2, 1)},
+		{ID: "b", Label: "Second", Amount: money.New(-12000, "USD"), Cadence: domain.CadenceMonthly, NextDue: on(2, 28), AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(2, 1)},
+		{ID: "c", Label: "Third", Amount: money.New(-12000, "USD"), Cadence: domain.CadenceMonthly, NextDue: on(2, 15), AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(2, 1), Autopost: true},
+	}
+	rows := []domain.Transaction{
+		{ID: InterestPrefix + "debt-2026-02", AccountID: "debt", Date: on(3, 10), Desc: "Interest, estimated", Amount: money.New(-683, "USD")},
+		{ID: "p1", AccountID: "debt", TransferAccountID: "checking", TransferGroupID: "g1", Date: on(3, 10), Amount: money.New(12000, "USD")},
+		{ID: "p2", AccountID: "debt", TransferAccountID: "checking", TransferGroupID: "g2", Date: on(4, 4), Amount: money.New(12000, "USD")},
+	}
+	dealt := map[string]time.Time{
+		"recurring:c|2026-02-15": on(3, 10),
+		"recurring:a|2026-02-18": on(4, 4),
+		"recurring:b|2026-02-28": {},
+	}
+	h := Household{
+		Accounts: []domain.Account{chk, debt},
+		Items:    items,
+		Rows: func(id string) []domain.Transaction {
+			if id == "debt" {
+				return rows
+			}
+			return nil
+		},
+		Stated: func(domain.Account) (int64, bool) { return -89743, true },
+		Today:  on(4, 16), Now: on(4, 16).Add(12 * time.Hour),
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			_, ok := dealt[billID+"|"+due.Format(time.DateOnly)]
+			return ok, nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			return dealt[billID+"|"+due.Format(time.DateOnly)], nil
+		},
+		TakenBack: func(itemID string, due time.Time) (bool, error) {
+			return itemID == "a" && due.Equal(on(2, 18)), nil
+		},
+		ByHand: func(billID string, due time.Time) bool {
+			return billID == "recurring:a" && due.Equal(on(2, 18)) || billID == "recurring:c" && due.Equal(on(2, 15))
+		},
+	}
+	for _, cached := range []bool{false, true} {
+		cur := h
+		if cached {
+			cur = h.Remembering()
+		}
+		open, err := bills.Outstanding(cur.Accounts, cur.Items, cur.Settled, on(4, 16), on(5, 21), cur.Rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left, err := cur.OnTheirDays(debt, open, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked, err := cur.asked(debt, on(5, 21))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, b := range open {
+			want, ok := asked.of(b)
+			if !ok {
+				t.Fatalf("cached=%v: asked missing %s %s", cached, b.AccountID, b.DueDate.Format(time.DateOnly))
+			}
+			if left[i].Amount != want.Amount {
+				t.Fatalf("cached=%v: OnTheirDays(%s %s) = %d, want %d", cached, b.AccountID, b.DueDate.Format(time.DateOnly), left[i].Amount, want.Amount)
+			}
+		}
+		if last := left[len(left)-1].Amount; last != 6945 {
+			t.Fatalf("cached=%v: final bill = %d, want 6945", cached, last)
+		}
+	}
+}

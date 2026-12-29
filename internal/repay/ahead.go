@@ -24,20 +24,57 @@ import (
 // for whatever was paid, and added the entries of the transfers to the debt on both sides. On one day the app
 // first books the bills that it books by itself and then the transfers. What is left is paid by somebody after that.
 func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added []domain.Transaction) ([]money.Money, error) {
+	today := dateutil.CalendarDayUTC(h.Today)
 	rows, out := h.Rows(account.ID), make([]money.Money, len(open))
-	h, added = h.sending(account, added)
-	ways, order := make([]planned, len(open)), make([]int, len(open))
 	for i, bill := range open {
-		out[i], order[i] = money.Zero(bill.Amount.Currency), i
+		out[i] = money.Zero(bill.Amount.Currency)
+	}
+	h, added = h.sending(account, added)
+	// Include any earlier missed overdue occurrences of this debt's bills that the caller omitted
+	// (Ahead lists only the first overdue occurrence per bill with Missed > 0), so simulated
+	// autopost catch-up and overdue payments run in the same order and on the same days as payOff.
+	all := slices.Clone(open)
+	outIdx := make([]int, len(open))
+	for i := range open {
+		outIdx[i] = i
+	}
+	var items []domain.Recurring
+	for _, item := range h.Items {
+		if debt, ok := h.owing(bills.RecurringBill(item.ID)); ok && debt.ID == account.ID {
+			items = append(items, item)
+		}
+	}
+	if len(items) > 0 {
+		withExtra, err := h.withMissed(slices.Clone(open), items)
+		if err != nil {
+			return nil, err
+		}
+		for _, bill := range withExtra {
+			if !slices.ContainsFunc(open, func(other bills.Bill) bool {
+				return other.AccountID == bill.AccountID && other.Named().Equal(bill.Named())
+			}) {
+				all = append(all, bill)
+				outIdx = append(outIdx, -1)
+			}
+		}
+	}
+	ways, order := make([]planned, len(all)), make([]int, len(all))
+	for i, bill := range all {
+		order[i] = i
 		var err error
 		if ways[i], err = h.planned(bill); err != nil {
 			return nil, err
 		}
-		ways[i].day = later(ways[i].day, dateutil.CalendarDayUTC(h.Today))
 	}
 	slices.SortStableFunc(order, func(x, y int) int {
 		return cmp.Or(ways[x].day.Compare(ways[y].day), first(ways[x].itself, ways[y].itself))
 	})
+	lastOutPos := -1
+	for pos, i := range order {
+		if outIdx[i] >= 0 {
+			lastOutPos = pos
+		}
+	}
 	var plan *duePlan
 	var planReady bool
 	ensurePlan := func() error {
@@ -50,7 +87,10 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		return err
 	}
 	for pos, i := range order {
-		bill, way := open[i], ways[i]
+		if pos > lastOutPos {
+			break
+		}
+		bill, way := all[i], ways[i]
 		if len(added) > 0 {
 			day := dateutil.CalendarDayUTC(added[0].Date)
 			if !day.After(way.day) && !(way.itself && day.Equal(way.day)) {
@@ -63,20 +103,23 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 				}
 			}
 		}
-		then := h.on(way.day, account, rows)
+		then := h.on(later(way.day, today), account, rows)
 		if done, err := then.Settled(bill.AccountID, bill.Named()); err != nil {
 			return nil, err
 		} else if done {
 			continue
 		}
-		var err error
-		if out[i], err = then.Rest(bill); err != nil {
+		rest, err := then.Rest(bill)
+		if err != nil {
 			return nil, err
 		}
-		if pos == len(order)-1 {
-			break // no later bill needs this payment simulated
+		if outIdx[i] >= 0 {
+			out[outIdx[i]] = rest
 		}
-		pays, known, err := then.in(out[i], account.Currency)
+		if pos == lastOutPos {
+			break // no later caller bill needs this payment simulated
+		}
+		pays, known, err := then.in(rest, account.Currency)
 		if err != nil {
 			return nil, err
 		}
@@ -197,6 +240,7 @@ func (h Household) goneOn(way planned) Household {
 	if at < 0 || !dateutil.CalendarDayUTC(h.Items[at].NextDue).Equal(dateutil.CalendarDayUTC(way.bill.Named())) {
 		return h // something earlier is still open
 	}
+	moves := h.Items[at].Moves
 	item := h.Items[at].Advance()
 	for n := 0; n < maxPassed && !item.Ended(item.NextDue); n++ {
 		if done, err := h.Dealt(way.bill.AccountID, item.NextDue); err != nil || !done {
@@ -204,6 +248,7 @@ func (h Household) goneOn(way planned) Household {
 		}
 		item = item.Advance()
 	}
+	item.Moves = moves
 	prevCache := h.cache
 	h.Items = slices.Clone(h.Items)
 	h.Items[at] = item
