@@ -16,7 +16,7 @@
 		"accounts.problem.rateKind": "Elige si el tipo anterior era erróneo o si el tipo cambió.",
 		"accounts.problem.bankGone": "Este banco ya no está en la lista. Elige otro o escribe su nombre.",
 		"accounts.problem.dayOfMonth": "Escribe un día del 1 al 31, o deja el campo vacío si no hay ninguno.",
-		"accounts.problem.debtChecked": "Esto cambiaría un saldo que ya se confirmó. Elige el saldo que muestra la cuenta ahora.",
+		"accounts.problem.debtChecked": "Esto cambiaría un saldo que ya se confirmó. Elige la otra respuesta.",
 		"accounts.problem.debtCurrency": "Un movimiento de esta cuenta está en otra moneda. Elimínalo y anótalo donde corresponde; después se podrá corregir el saldo.",
 		"accounts.problem.debtBooked": "En %s hay movimientos posteriores a su corrección, así que ya no se puede deshacer. En Ajustes está la copia «Antes de corregir las deudas», con todo como estaba.",
 		"accounts.problem.debtMove": "%s espera una corrección, porque algunos de sus movimientos no están claros. Resuelve eso primero y después mueve este.",

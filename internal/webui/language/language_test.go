@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kerneltext"
 )
 
 func TestWasmTagsMatchTextsDir(t *testing.T) {
@@ -165,5 +167,21 @@ func TestSpanishFitsAroundWhatIsPutIn(t *testing.T) {
 		if got := say.Replace(texts.Messages[key]); got != want {
 			t.Errorf("%s: %q, want %q", key, got, want)
 		}
+	}
+}
+
+// A debt has two answers, and the refused one points at the other. The Spanish text named one of them, "the balance the
+// account shows now", which is not what the English one said.
+func TestARefusedAnswerPointsAtTheOther(t *testing.T) {
+	es, err := Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "accounts.problem.debtChecked"
+	if en := kerneltext.Say(key); !strings.HasSuffix(en, "Choose the other answer.") {
+		t.Errorf("English says %q", en)
+	}
+	if got := es.Kernel[key]; !strings.HasSuffix(got, "Elige la otra respuesta.") {
+		t.Errorf("Spanish says %q", got)
 	}
 }
