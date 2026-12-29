@@ -38,7 +38,7 @@ const (
 	// still half as large again as usual. At its usual size it stays as it is.
 	slimTitle  = "font-size: min(%s, 8cqi)"
 	slimFact   = "font-size: min(var(--fw-text-md), 9cqi)"
-	rowColumns = "grid-template-columns: auto minmax(var(--name-room, 0px), 1fr) auto fit-content(60%) auto auto"
+	rowColumns = "grid-template-columns: auto minmax(var(--name-room, 0px), 1fr) auto fit-content(60%) auto minmax(var(--menu-room, 0px), auto)"
 	// In a wide list the name keeps room for a few words, whatever stands beside it.
 	wideColumns = "grid-template-columns: auto minmax(min(12rem, 26cqi), 1fr) auto fit-content(60%) auto auto"
 	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
@@ -101,7 +101,8 @@ var (
 			css.AttrSel(`[data-plain="true"]`, css.Decls("--row-inset: 0px; margin-block-end: calc(-1 * var(--fw-space-sm))")),
 			// The other controls of a row rest while people select, and keep their room when it is wide.
 			css.AttrSel(`[data-selecting="true"]`, css.Decls("--resting: hidden; --resting-line: none; --title-column: 2")),
-			css.AttrSel(`[data-menus="true"]`, css.Decls("--words-edge: 0px")))
+			css.AttrSel(`[data-menus="true"]`, css.Decls("--words-edge: 0px; --menu-room: calc(var(--fw-control-icon-sm) + var(--fw-space-xs) - min(var(--fw-space-xs), var(--row-inset, 0px)))")),
+			css.Media("print", css.Decls("--menu-room: 0px")))
 	}}
 	gridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Container(wideList, css.Decls("display: grid; "+wideColumns)),

@@ -217,3 +217,17 @@ func TestBriefRowsOwnTheirWideColumns(t *testing.T) {
 		t.Fatalf("brief row did not own its wide columns (subgrid leaks late row widths): %q", got)
 	}
 }
+
+// Below wideList, a list with row menus reserves column 6 width so rows without menus and the group
+// header total keep their figures aligned with rows that have a menu.
+func TestMenusReserveColumnWidthBelowWideList(t *testing.T) {
+	rules := rowRules(t)
+	list := rules(`<div[^>]*data-menus="true"[^>]*>`, "")
+	if !strings.Contains(list, "--menu-room:") {
+		t.Errorf("list with menus does not define --menu-room: %q", list)
+	}
+	row := rules(`<li[^>]*data-row="snacks"[^>]*>`, "")
+	if !strings.Contains(row, "minmax(var(--menu-room,0px),auto)") {
+		t.Errorf("row columns do not reserve --menu-room: %q", row)
+	}
+}
