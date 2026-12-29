@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: The last check of Transactions
+Four faults, two of them ordinary, all about words beside right figures: the arrows and the filter drawer knew only the word for a time in the address, not a date (`1d4e53da0`, `57539c259`, `03ca4701c`, `2f08007e7`). Meanwhile the first pass on Budgets found wrong money in bills that are spread over the months. Decided: a payment matched with such a bill is paid from what was put aside, whatever its day, up to what the bill asked for; only what is more counts as spent.
+
 ## 2026-12-29: Interest of a loan is found by its day, not by its name
 The repair `9aa1d3690` covered matched entries only. The cause was matching interest by name first: older names are the month of the payment, so with two late payments in a row each name fits the next due date. Entries are now matched by day, then by name (`ebcd42116`). The older version charged by calendar month, so one entry can stand for two due dates; its amount tells. A random test that begins with books of the older version fails on 43 of 100 seeds without the repair. Still open: interest that a person deleted can look the same as interest that was never booked.
 
