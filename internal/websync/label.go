@@ -3,6 +3,7 @@
 package websync
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -39,6 +40,10 @@ func (s *Sync) clearLabelCacheLocked() {
 	s.householdsFailed = false
 }
 
+// labelStep is the room that the name of a household takes on the server, short or not. Only a name that needs more
+// takes twice as much.
+const labelStep = 1 << 10
+
 func (s *Sync) sealLabel(ctx context.Context, name string, box syncengine.Cipher) ([]byte, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -47,6 +52,9 @@ func (s *Sync) sealLabel(ctx context.Context, name string, box syncengine.Cipher
 	raw, err := json.Marshal(sealedLabelPayload{Name: name})
 	if err != nil {
 		return nil, err
+	}
+	if over := len(raw) % labelStep; over > 0 {
+		raw = append(raw, bytes.Repeat([]byte{' '}, labelStep-over)...) // which JSON passes over
 	}
 	sealed, err := box.Encrypt(ctx, raw)
 	if err != nil {

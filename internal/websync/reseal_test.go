@@ -410,3 +410,57 @@ func keeps(t *testing.T, rig *realDeviceRig, passcode string) bool {
 	}
 	return strings.Contains(raw, passcode)
 }
+
+// TestTheNameOfAHouseholdTakesTheSameRoom: a short name looks like a long one on the server. One from before is as
+// long as it was written, and it can still be read.
+func TestTheNameOfAHouseholdTakesTheSameRoom(t *testing.T) {
+	ctx, srv := t.Context(), newRealSyncServer(t, true)
+	one := signedInDevice(t, srv, "dev-one", realPasscode, true)
+	if err := one.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	rooms := map[int]string{}
+	const last = "The household of three generations by the lake, with the allotment"
+	for _, name := range []string{"A", "Family Grün", last} {
+		renameActiveBook(t, one, name)
+		syncs(t, one)
+		rooms[len(srv.label())] = name
+	}
+	if len(rooms) != 1 {
+		t.Errorf("the names take different room: %v", rooms)
+	}
+	waitForHouseholdName(t, ctx, signedInDevice(t, srv, "dev-two", realPasscode, false).syncer, last)
+
+	before, err := realBoxCipher{}.Close([]byte(`{"name":"From before"}`), realPasscode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.exec("UPDATE workspaces SET label = ?", before)
+	waitForHouseholdName(t, ctx, signedInDevice(t, srv, "dev-three", realPasscode, false).syncer, "From before")
+}
+
+func (srv *realSyncServer) label() []byte {
+	srv.t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+srv.dbPath)
+	if err != nil {
+		srv.t.Fatal(err)
+	}
+	defer db.Close()
+	var label []byte
+	if err := db.QueryRow("SELECT label FROM workspaces").Scan(&label); err != nil {
+		srv.t.Fatal(err)
+	}
+	return label
+}
+
+func (srv *realSyncServer) exec(query string, args ...any) {
+	srv.t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+srv.dbPath)
+	if err != nil {
+		srv.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(query, args...); err != nil {
+		srv.t.Fatal(err)
+	}
+}
