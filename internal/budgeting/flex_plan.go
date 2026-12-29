@@ -120,11 +120,7 @@ func (p FlexPlan) Over(start, end time.Time, amount func(time.Time) money.Money,
 		if until.After(end) {
 			until = end
 		}
-		monthly, err := rates.ToBase(amount(first))
-		if err != nil {
-			return money.Money{}, err
-		}
-		part, err := monthly.MulDiv(int64(dateutil.DaysBetween(cursor, until)), int64(dateutil.DaysBetween(first, next)), money.RoundHalfAwayFromZero)
+		part, err := flexPart(amount(first), dateutil.DaysBetween(cursor, until), dateutil.DaysBetween(first, next), rates)
 		if err == nil {
 			total, err = total.Add(part)
 		}
@@ -134,4 +130,18 @@ func (p FlexPlan) Over(start, end time.Time, amount func(time.Time) money.Money,
 		cursor = until
 	}
 	return total, nil
+}
+
+// flexPart returns some days of the amount of a month in the main currency, converted and divided exactly and rounded once.
+func flexPart(monthly money.Money, days, ofMonth int, rates currency.Rates) (money.Money, error) {
+	worth, err := rates.Worth(monthly.Currency, rates.Base)
+	if err != nil {
+		return money.Money{}, err
+	}
+	share, err := money.NewRate(int64(days), int64(ofMonth))
+	if err != nil {
+		return money.Money{}, err
+	}
+	part, err := share.Mul(worth).Of(monthly.Amount, money.RoundHalfAwayFromZero)
+	return money.New(part, rates.Base), err
 }
