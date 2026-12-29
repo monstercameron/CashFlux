@@ -278,3 +278,42 @@ func TestStatementOnLaterDayMatchingPageBalanceFromSaidBalance(t *testing.T) {
 		})
 	}
 }
+
+// ReplacingCorrections is set only when finishing the statement removes an earlier provisional
+// balance correction, and stays false when there is no correction or when the statement keeps it.
+func TestReconciliationReplacingCorrections(t *testing.T) {
+	f, api := household(t, ruled)
+	ctx := t.Context()
+	today := f.Clock.Now()
+
+	// Account without provisional corrections: ReplacingCorrections is false even when off.
+	plain := usd(2_441_18)
+	rec, err := api.Reconciliation(ctx, "checking", &accounts.Statement{Balance: &plain, Day: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.ReplacingCorrections {
+		t.Errorf("plain account without corrections: ReplacingCorrections = true, want false")
+	}
+
+	// Account with a provisional correction on today: false when keeping it, true when replacing it.
+	if _, err := api.SetBalance(ctx, "checking", accounts.BalanceUpdate{EntryID: "chk1", Target: usd(2_500_00), Description: "Balance correction"}); err != nil {
+		t.Fatal(err)
+	}
+	same := usd(2_500_00)
+	kept, err := api.Reconciliation(ctx, "checking", &accounts.Statement{Balance: &same, Day: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !kept.KeepingCorrections || kept.ReplacingCorrections {
+		t.Errorf("matching said balance: Keeping=%v Replacing=%v, want true/false", kept.KeepingCorrections, kept.ReplacingCorrections)
+	}
+	other := usd(2_450_00)
+	replaced, err := api.Reconciliation(ctx, "checking", &accounts.Statement{Balance: &other, Day: today})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced.KeepingCorrections || !replaced.ReplacingCorrections {
+		t.Errorf("disagreeing statement: Keeping=%v Replacing=%v, want false/true", replaced.KeepingCorrections, replaced.ReplacingCorrections)
+	}
+}

@@ -209,8 +209,9 @@ func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string
 }
 
 // afterChange says what the account will hold today when finishing (or booking a correction and
-// finishing) changes today's balance, and why. It returns "" when today's balance stays the same.
-func (m *match) afterChange(ctx context.Context, now accounts.Reconciliation, after money.Money) string {
+// finishing) changes today's balance unexpectedly, and why. withOpen is false for "Finish anyway",
+// which books no correction so open payments do not explain a balance change.
+func (m *match) afterChange(ctx context.Context, now accounts.Reconciliation, after money.Money, withOpen bool) string {
 	if !now.Compared || after == now.Today {
 		return ""
 	}
@@ -224,8 +225,13 @@ func (m *match) afterChange(ctx context.Context, now accounts.Reconciliation, af
 		shape, amount = "overdrawn", after.Abs()
 	}
 	arg := i18n.Str("amount", design.AmountText(amount))
-	if n := len(now.Open); n > 0 {
-		return design.Plural(ctx, "web.accounts.match.after."+shape+".open", n, arg)
+	if withOpen {
+		if n := len(now.Open); n > 0 {
+			return design.Plural(ctx, "web.accounts.match.after."+shape+".open", n, arg)
+		}
+	}
+	if !now.ReplacingCorrections {
+		return ""
 	}
 	return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
 }

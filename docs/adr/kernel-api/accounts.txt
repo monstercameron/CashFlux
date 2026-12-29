@@ -870,10 +870,12 @@ BookedIDs[]string
 // FinishReconciliation runs, and AfterAdjust is what it would be after AdjustToStatement and
 // FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
 // its day from provisional corrections, so those corrections stay as cleared statement adjustments.
+// ReplacingCorrections is set when finishing removes one or more earlier provisional balance corrections.
 Todaymoney.Money
 Aftermoney.Money
 AfterAdjustmoney.Money
 KeepingCorrectionsbool
+ReplacingCorrectionsbool
 
 PeriodStatementPeriod
 History[]Reconciled

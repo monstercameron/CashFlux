@@ -37,7 +37,7 @@ func (m *match) ending(ctx context.Context) h.Node {
 				if !now.Matches {
 					return ""
 				}
-				return m.afterChange(ctx, now, now.After)
+				return m.afterChange(ctx, now, now.After, true)
 			}
 			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
 		},
@@ -80,7 +80,7 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 		way("correct", func(t *rx.Track) string {
 			now := m.now(t)
 			text := i18n.T(ctx, "web.accounts.match.correctText", left(t))
-			if note := m.afterChange(ctx, now, now.AfterAdjust); note != "" {
+			if note := m.afterChange(ctx, now, now.AfterAdjust, true); note != "" {
 				return text + " " + note
 			}
 			return text
@@ -88,7 +88,7 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 		way("accept", func(t *rx.Track) string {
 			now := m.now(t)
 			text := i18n.T(ctx, "web.accounts.match.acceptText", size(t))
-			if note := m.afterChange(ctx, now, now.After); note != "" {
+			if note := m.afterChange(ctx, now, now.After, false); note != "" {
 				return text + " " + note
 			}
 			return text

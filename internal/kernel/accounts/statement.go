@@ -76,10 +76,12 @@ type Reconciliation struct {
 	// FinishReconciliation runs, and AfterAdjust is what it would be after AdjustToStatement and
 	// FinishReconciliation. KeepingCorrections is set when the statement agrees with the balance of
 	// its day from provisional corrections, so those corrections stay as cleared statement adjustments.
-	Today              money.Money
-	After              money.Money
-	AfterAdjust        money.Money
-	KeepingCorrections bool
+	// ReplacingCorrections is set when finishing removes one or more earlier provisional balance corrections.
+	Today                money.Money
+	After                money.Money
+	AfterAdjust          money.Money
+	KeepingCorrections   bool
+	ReplacingCorrections bool
 
 	Period  StatementPeriod
 	History []Reconciled
@@ -315,6 +317,7 @@ func (r *Reconciliation) projectToday(rd kernel.Reader, account domain.Account, 
 	if !r.Compared {
 		return nil
 	}
+	r.ReplacingCorrections = !r.KeepingCorrections && len(provisional.SupersededBy(account, rows, r.Statement.Day)) > 0
 	after, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, nil)
 	if err != nil {
 		return unusableBalance()
