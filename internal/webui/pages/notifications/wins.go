@@ -47,7 +47,7 @@ func winRow(ctx context.Context, win notifications.Win) design.Row {
 	}
 	switch win.Kind {
 	case notifications.GoalReached:
-		out.Title, out.Href = i18n.T(ctx, "web.notifications.wins.goal", i18n.Str("goal", win.Name)), "/goals"
+		out.Title, out.Href = i18n.T(ctx, "web.notifications.wins.goal", design.Named("goal", win.Name)), "/goals"
 		if win.GoalID != "" {
 			out.Href = "/goals?open=" + url.QueryEscape(win.GoalID)
 		}

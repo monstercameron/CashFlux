@@ -161,7 +161,7 @@ func row(ctx context.Context, user admin.User, today time.Time) design.Row {
 		add(i18n.T(ctx, "web.admin.role.viewer"))
 	}
 	if user.Plan == admin.PlanOther {
-		add(i18n.T(ctx, "web.admin.plan.other", i18n.Str("name", user.PlanName)))
+		add(i18n.T(ctx, "web.admin.plan.other", design.Named("name", user.PlanName)))
 	} else if key, known := plans[user.Plan]; known {
 		add(i18n.T(ctx, key))
 	}

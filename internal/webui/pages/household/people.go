@@ -26,7 +26,7 @@ func name(ctx context.Context, who household.Who) string {
 	case who.Name == "":
 		return i18n.T(ctx, "web.household.leftUnnamed")
 	case who.Left:
-		return i18n.T(ctx, "web.household.left", i18n.Str("name", who.Name))
+		return i18n.T(ctx, "web.household.left", design.Named("name", who.Name))
 	}
 	return who.Name
 }
@@ -64,7 +64,7 @@ func personRow(ctx context.Context, person household.Person, showRole bool) desi
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.role."+string(person.Role))})
 	}
 	if person.Default {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default", i18n.Str("name", person.Name))})
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.household.default", design.Named("name", person.Name))})
 	}
 	return row
 }

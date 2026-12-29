@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -107,7 +106,7 @@ func (p *page) costFields(ctx context.Context, form household.CostForm) func(cos
 // partsField asks how many parts a person bears. It is there while they share a cost by parts.
 func partsField(ctx context.Context, m costModel, person household.Who) costField {
 	return design.NumberInput(m, widgets.Field{
-		Name: "parts." + person.ID, Label: kit.Msg("web.household.form.partsOf", i18n.Str("name", name(ctx, person))), Placeholder: kit.Lit("1"),
+		Name: "parts." + person.ID, Label: kit.Msg("web.household.form.partsOf", design.Named("name", name(ctx, person))), Placeholder: kit.Lit("1"),
 		Hidden: func(t *rx.Track, _ func(string) string) bool {
 			d := m.Value(t)
 			return d.How != household.ByParts || !slices.Contains(d.SharedBy, person.ID)

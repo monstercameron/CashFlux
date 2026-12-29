@@ -109,10 +109,10 @@ func (p *page) bookRow(ctx context.Context, book settings.Book) design.Row {
 		return row
 	}
 	row.Actions = []widgets.Action{button("open-"+book.ID, "web.settings.book.switch", func() {
-		p.act(kit.Msg("web.settings.book.switched", i18n.Str("name", book.Name)), func(ctx context.Context) error { return p.area.OpenBook(ctx, book.ID) }, nil)
+		p.act(kit.Msg("web.settings.book.switched", design.Named("name", book.Name)), func(ctx context.Context) error { return p.area.OpenBook(ctx, book.ID) }, nil)
 	})}
 	row.Menu = append(row.Menu, widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.settings.book.remove"), Tone: widgets.ToneDanger, OnSelect: func() {
-		p.act(kit.Msg("web.settings.book.removed", i18n.Str("name", book.Name)), func(ctx context.Context) error {
+		p.act(kit.Msg("web.settings.book.removed", design.Named("name", book.Name)), func(ctx context.Context) error {
 			_, err := p.area.RemoveBook(ctx, book.ID)
 			return err
 		}, nil)

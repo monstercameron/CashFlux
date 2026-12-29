@@ -46,7 +46,7 @@ func (p *page) codeFirst(now rx.Getter[settings.SyncStatus], done func(), rest f
 type savedDraft struct{ Saved bool }
 
 func (p *page) newCode(ctx context.Context, code settings.RecoveryCode, signedIn bool, done func()) h.Node {
-	account, server := i18n.Str("account", code.Account), i18n.Str("server", code.Server)
+	account, server := design.Named("account", code.Account), i18n.Str("server", code.Server)
 	paragraph := func(key string, args ...i18n.Arg) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg(key, args...).Node(ctx)) }
 	}
@@ -86,7 +86,7 @@ func (p *page) newCode(ctx context.Context, code settings.RecoveryCode, signedIn
 
 // codeFile is the code as a text that somebody still understands in a few years.
 func codeFile(ctx context.Context, code settings.RecoveryCode) settings.File {
-	text := i18n.T(ctx, "web.settings.sync.recovery.file.text", i18n.Str("account", code.Account), i18n.Str("server", code.Server), i18n.Str("code", code.Code))
+	text := i18n.T(ctx, "web.settings.sync.recovery.file.text", design.Named("account", code.Account), i18n.Str("server", code.Server), i18n.Str("code", code.Code))
 	return settings.File{Name: i18n.T(ctx, "web.settings.sync.recovery.file.name") + ".txt", Type: "text/plain;charset=utf-8", Data: []byte(text)}
 }
 

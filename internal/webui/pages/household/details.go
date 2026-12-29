@@ -210,7 +210,7 @@ func (p *page) personMenu(person household.PersonDetails, page household.Page) [
 		out = append(out, widgets.MenuEntry{ID: "default", Label: kit.Msg("web.household.makeDefault"), OnSelect: func() {
 			p.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.UseForNew(ctx, person.ID) },
-				Done: kit.Msg("web.household.makeDefault.done", i18n.Str("name", person.Name)),
+				Done: kit.Msg("web.household.makeDefault.done", design.Named("name", person.Name)),
 			})
 		}})
 	}

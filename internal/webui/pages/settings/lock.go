@@ -355,7 +355,7 @@ func (p *page) signIn(ctx context.Context, now settings.LockStatus, account stri
 func (p *page) signInForm(ctx context.Context, saved settings.SavedSignIn, close func()) h.Node {
 	forms := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 		return ask(ctx, p, question[settings.SignInOfDraft]{
-			text:    []kit.Text{kit.Msg("web.settings.signIn.for", i18n.Str("account", saved.Account)), kit.Msg("web.settings.signIn.note")},
+			text:    []kit.Text{kit.Msg("web.settings.signIn.for", design.Named("account", saved.Account)), kit.Msg("web.settings.signIn.note")},
 			initial: settings.SignInOfDraft{AccountID: saved.AccountID, User: saved.User, Address: saved.Address, Note: saved.Note},
 			save:    kit.Msg("web.settings.signIn.save"), done: kit.Msg("web.settings.signIn.saved"), do: p.area.SaveSignIn, close: close,
 			fields: func(model *validate.TypedForm[settings.SignInOfDraft]) []widgets.FormField[settings.SignInOfDraft] {

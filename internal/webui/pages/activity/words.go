@@ -23,7 +23,7 @@ func subject(ctx context.Context, change activity.Change) string {
 	case change.Name == "":
 		return happened(ctx, change)
 	case change.Records > 1:
-		return i18n.T(ctx, "web.activity.and", i18n.Str("name", change.Name), i18n.Str("count", design.Decimal(int64(change.Records-1), 0)))
+		return i18n.T(ctx, "web.activity.and", design.Named("name", change.Name), i18n.Str("count", design.Decimal(int64(change.Records-1), 0)))
 	}
 	return change.Name
 }
@@ -34,7 +34,7 @@ func what(ctx context.Context, change activity.Change) string {
 	if change.Name == "" || change.State == activity.EarlierVersion {
 		return subject(ctx, change)
 	}
-	return i18n.T(ctx, "web.activity.what", i18n.Str("what", happened(ctx, change)), i18n.Str("name", subject(ctx, change)))
+	return i18n.T(ctx, "web.activity.what", i18n.Str("what", happened(ctx, change)), design.Named("name", subject(ctx, change)))
 }
 
 // happened says what was done, in the words of the button that did it when there are some: "Money
@@ -78,7 +78,7 @@ func who(ctx context.Context, change activity.Change) string {
 // byWhom puts a person into a message. "You" and nobody have messages of their own, because the
 // words around them change too.
 func byWhom(ctx context.Context, key string, person activity.Person) string {
-	return i18n.T(ctx, personal(key, person), i18n.Str("name", person.Name))
+	return i18n.T(ctx, personal(key, person), design.Named("name", person.Name))
 }
 
 func personal(key string, person activity.Person) string {

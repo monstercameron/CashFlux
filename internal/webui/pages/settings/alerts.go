@@ -127,7 +127,7 @@ func (p *page) ruleRow(ctx context.Context, rule settings.AlertRule, canEdit boo
 		row.Detail = i18n.T(ctx, "web.settings.rhythm."+string(rule.Rhythm))
 	}
 	if rule.Member != "" {
-		row.Note = i18n.T(ctx, "web.settings.alert.for", i18n.Str("name", rule.Member))
+		row.Note = i18n.T(ctx, "web.settings.alert.for", design.Named("name", rule.Member))
 	}
 	if rule.Doubt != nil {
 		row.Note, row.NoteTone = i18n.T(ctx, "web.settings.alert.doubt", i18n.Str("amount", design.AmountText(*rule.Doubt))), design.Watch

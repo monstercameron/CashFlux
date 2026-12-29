@@ -142,7 +142,7 @@ func amountMoves(ctx context.Context, change settings.BaseChange) []widgets.Desc
 	for i, amount := range change.Amounts {
 		term := kit.Msg("web.settings.amount." + string(amount.Kind))
 		if amount.Name != "" {
-			term = kit.Msg("web.settings.amount."+string(amount.Kind), i18n.Str("name", amount.Name), i18n.Str("part", amount.Part))
+			term = kit.Msg("web.settings.amount."+string(amount.Kind), design.Named("name", amount.Name), i18n.Str("part", amount.Part))
 		}
 		out[i] = widgets.Description{
 			Term:  term,

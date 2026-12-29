@@ -74,8 +74,8 @@ func (p *page) debts(ctx context.Context, debts []household.Debt, canEdit bool) 
 				{ID: "other", Label: kit.Msg("web.household.other"), Variant: kit.Ghost, OnClick: func() { p.open(panel{verb: payVerb, id: debt.ID}) }},
 			}
 			rows[i].ActionLabels = []kit.Text{
-				kit.Msg("web.household.paid.for", i18n.Str("who", who)),
-				kit.Msg("web.household.other.for", i18n.Str("who", who)),
+				kit.Msg("web.household.paid.for", design.Named("who", who)),
+				kit.Msg("web.household.other.for", design.Named("who", who)),
 			}
 		}
 	}
@@ -88,7 +88,7 @@ func (p *page) debtRows(ctx context.Context, debts rx.Getter[[]household.Debt], 
 }
 
 func pays(ctx context.Context, debt household.Debt) string {
-	return i18n.T(ctx, "web.household.pays", i18n.Str("from", name(ctx, debt.From)), i18n.Str("to", name(ctx, debt.To)))
+	return i18n.T(ctx, "web.household.pays", design.Named("from", name(ctx, debt.From)), design.Named("to", name(ctx, debt.To)))
 }
 
 func (p *page) markPaid(debtID string) {
@@ -104,7 +104,7 @@ func (p *page) unclear(ctx context.Context, cost household.Entry, now household.
 	}
 	if now.CanEdit {
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.household.remove"), Variant: kit.Outline, OnClick: func() { p.removeEntry(cost, nil) }}}
-		row.ActionLabels = []kit.Text{kit.Msg("web.household.remove.for", i18n.Str("name", row.Title))}
+		row.ActionLabels = []kit.Text{kit.Msg("web.household.remove.for", design.Named("name", row.Title))}
 	}
 	return row
 }
@@ -176,7 +176,7 @@ func entryRow(ctx context.Context, entry household.Entry, now household.Page) de
 func what(ctx context.Context, entry household.Entry) string {
 	switch {
 	case entry.Kind == household.Payment:
-		return i18n.T(ctx, "web.household.payment", i18n.Str("from", name(ctx, entry.From)), i18n.Str("to", name(ctx, entry.To)))
+		return i18n.T(ctx, "web.household.payment", design.Named("from", name(ctx, entry.From)), design.Named("to", name(ctx, entry.To)))
 	case entry.What == "":
 		return i18n.T(ctx, "web.household.cost")
 	}
@@ -184,7 +184,7 @@ func what(ctx context.Context, entry household.Entry) string {
 }
 
 func paidBy(ctx context.Context, cost household.Entry, now household.Page) string {
-	return i18n.T(ctx, "web.household.cost.by", i18n.Str("name", name(ctx, cost.From)), i18n.Str("day", design.Day(ctx, cost.Day, now.Today)))
+	return i18n.T(ctx, "web.household.cost.by", design.Named("name", name(ctx, cost.From)), i18n.Str("day", design.Day(ctx, cost.Day, now.Today)))
 }
 
 // removeEntry removes a cost or a payment at once. Undo brings it back.

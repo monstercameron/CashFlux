@@ -293,5 +293,5 @@ func fixed(options ...kit.Option) func(context.Context, *rx.Track) []kit.Option 
 }
 
 func actionOf(ctx context.Context, action kit.Text, name string) kit.Text {
-	return kit.Msg("web.settings.action.of", i18n.Str("action", action.Resolve(ctx)), i18n.Str("name", name))
+	return kit.Msg("web.settings.action.of", i18n.Str("action", action.Resolve(ctx)), design.Named("name", name))
 }

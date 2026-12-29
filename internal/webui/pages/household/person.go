@@ -148,7 +148,7 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 func pinFields(m *validate.TypedForm[pins], person household.PersonDetails) []widgets.FormField[pins] {
 	next := design.TextInput(m, widgets.Field{
 		Name: "pin", Kind: widgets.FieldPassword, Label: kit.Msg("web.household.pin.new"), Autocomplete: "new-password", Required: true,
-		Help: kit.Msg("web.household.pin.about", i18n.Str("name", person.Name)),
+		Help: kit.Msg("web.household.pin.about", design.Named("name", person.Name)),
 	}, func(f pins) string { return f.next }, func(f *pins, v string) { f.next = v })
 	if !person.AsksPIN {
 		return []widgets.FormField[pins]{next}

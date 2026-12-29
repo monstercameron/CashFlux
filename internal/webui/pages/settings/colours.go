@@ -133,7 +133,7 @@ func colourField(ctx context.Context, b widgets.FieldBinding, mode, name string,
 	value := rx.New(b.Value.Peek())
 	rx.WatchSync(ctx, func(t *rx.Track) { value.Set(b.Value.Get(t)) })
 	label := kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.settings.colours.in."+mode, i18n.Str("name", b.Label.Getter(ctx)(t)))
+		return i18n.T(ctx, "web.settings.colours.in."+mode, design.Named("name", b.Label.Getter(ctx)(t)))
 	})
 	is := func(want func(settings.Contrast) bool) rx.Getter[bool] {
 		return func(t *rx.Track) bool { now, ok := contrast(t); return ok && want(now) }

@@ -108,9 +108,9 @@ func title(ctx context.Context, loaded opened) string {
 	case loaded.panel.verb != undoKey:
 		return subject(ctx, loaded.change.Change)
 	case loaded.plan.PutsBack:
-		return i18n.T(ctx, "web.activity.back.title", i18n.Str("name", subject(ctx, loaded.plan.Change)))
+		return i18n.T(ctx, "web.activity.back.title", design.Named("name", subject(ctx, loaded.plan.Change)))
 	}
-	return i18n.T(ctx, "web.activity.undo.title", i18n.Str("name", subject(ctx, loaded.plan.Change)))
+	return i18n.T(ctx, "web.activity.undo.title", design.Named("name", subject(ctx, loaded.plan.Change)))
 }
 
 // follow draws a change and keeps up with it. While the drawer closes, or another change loads, it

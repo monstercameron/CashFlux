@@ -51,7 +51,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 // stepOf says how far one is: "Step 2 of 4: Sign in".
 func stepOf(ctx context.Context, now settings.SyncStatus) string {
 	return i18n.T(ctx, "web.settings.sync.step", i18n.Int("step", slices.Index(now.Steps, now.Step)+1), design.Count("steps", len(now.Steps)),
-		i18n.Str("name", i18n.T(ctx, "web.settings.sync.step."+string(now.Step))))
+		design.Named("name", i18n.T(ctx, "web.settings.sync.step."+string(now.Step))))
 }
 
 type serverDraft struct{ Address string }
@@ -208,7 +208,7 @@ func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close 
 func startText(ctx context.Context, status settings.SyncStatus, chosen string) string {
 	inside := amounts(ctx, status.Here)
 	if chosen == newHousehold {
-		return i18n.T(ctx, "web.settings.sync.start.text", i18n.Str("name", status.Household), i18n.Str("inside", inside), i18n.Str("server", status.Server))
+		return i18n.T(ctx, "web.settings.sync.start.text", design.Named("name", status.Household), i18n.Str("inside", inside), i18n.Str("server", status.Server))
 	}
 	there := i18n.T(ctx, "web.settings.page.household")
 	for _, item := range status.Households {
@@ -223,7 +223,7 @@ func startText(ctx context.Context, status settings.SyncStatus, chosen string) s
 	case status.Empty:
 		return i18n.T(ctx, "web.settings.sync.start.empty.join", i18n.Str("there", there), i18n.Str("server", status.Server))
 	default:
-		return i18n.T(ctx, "web.settings.sync.start.join", i18n.Str("name", status.Household), i18n.Str("inside", inside),
+		return i18n.T(ctx, "web.settings.sync.start.join", design.Named("name", status.Household), i18n.Str("inside", inside),
 			i18n.Str("there", there), i18n.Str("server", status.Server))
 	}
 }

@@ -52,7 +52,7 @@ func (p *page) leaving(_ context.Context, now rx.Getter[record]) h.Node {
 }
 
 func (p *page) leavingForm(ctx context.Context, l household.Leaving) h.Node {
-	heir, who := rx.New(""), i18n.Str("name", l.Name)
+	heir, who := rx.New(""), design.Named("name", l.Name)
 	remove := widgets.Action{ID: "leave", Label: kit.Msg("web.household.leave.title", who), OnClick: func() {
 		p.do.Run(design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemovePerson(ctx, l.ID, heir.Peek()) },
@@ -97,7 +97,7 @@ func belongings(ctx context.Context, l household.Leaving) []widgets.Description 
 	for i, account := range l.Accounts {
 		accounts[i] = account.Name
 		if account.Percent < 100 {
-			accounts[i] = i18n.T(ctx, "web.household.leave.part", i18n.Int("percent", account.Percent), i18n.Str("account", account.Name))
+			accounts[i] = i18n.T(ctx, "web.household.leave.part", i18n.Int("percent", account.Percent), design.Named("account", account.Name))
 		}
 	}
 	add("accounts", accounts)

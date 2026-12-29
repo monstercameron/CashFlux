@@ -29,7 +29,7 @@ const mainCurrency = "/settings?view=currencies&open=base&back=setup"
 func currencyField[T any](ctx context.Context, m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
-		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(ctx, code)), i18n.Str("code", code))}
+		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", design.Named("name", currencyName(ctx, code)), i18n.Str("code", code))}
 	}
 	help := "web.setup.currency."
 	if page.Currency != "" && !confirmed(page) {

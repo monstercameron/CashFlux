@@ -222,7 +222,7 @@ func deviceSentence(ctx context.Context, lasting settings.Permission, offline st
 
 func (p *page) copyRow(ctx context.Context, kept settings.Copy, all settings.Safety) design.Row {
 	row := design.Row{ID: kept.ID, Title: message(ctx, "copy."+string(kept.Why), kept.Count)}
-	row.Detail = i18n.T(ctx, "web.settings.copy.of", i18n.Str("name", kept.Workspace), i18n.Str("at", design.Moment(ctx, kept.At, all.Today)))
+	row.Detail = i18n.T(ctx, "web.settings.copy.of", design.Named("name", kept.Workspace), i18n.Str("at", design.Moment(ctx, kept.At, all.Today)))
 	save := p.saveFile(func(ctx context.Context) (settings.File, error) { return p.area.CopyFile(ctx, kept.ID) })
 	if !all.CanEdit {
 		row.Menu = []widgets.MenuEntry{{ID: "save", Label: kit.Msg("web.settings.copy.save"), OnSelect: save}}
@@ -302,7 +302,7 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 				done = kit.Msg("web.settings.backup.saved.protected")
 			}
 			if taken && len(file.Left) > 0 {
-				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), i18n.Str("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
+				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), design.Named("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
 			}
 			p.say(done, kit.Text{}, nil)
 			return nil

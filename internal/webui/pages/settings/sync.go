@@ -268,7 +268,7 @@ func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now se
 		return row
 	}
 	row.Actions = []widgets.Action{button("sign-out-"+device.ID, "web.settings.sync.signOut", func() {
-		p.act(kit.Msg("web.settings.sync.device.out", i18n.Str("name", device.Name)), func(ctx context.Context) error { return p.area.SignOutDevice(ctx, device.ID) }, nil)
+		p.act(kit.Msg("web.settings.sync.device.out", design.Named("name", device.Name)), func(ctx context.Context) error { return p.area.SignOutDevice(ctx, device.ID) }, nil)
 	})}
 	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, device.Name)}
 	return row
@@ -407,7 +407,7 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 		return i18n.T(ctx, "web.settings.sync.differs.kind."+dc.Kind)
 	}
 	if dc.Kind == "transfer" || dc.Kind == "payment" {
-		return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("amount", design.AmountText(dc.Amount)), i18n.Str("name", dc.Name),
+		return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("amount", design.AmountText(dc.Amount)), design.Named("name", dc.Name),
 			i18n.Str("day", design.DayAlone(ctx, dc.Day, time.Time{})))
 	}
 	if dc.Kind == "bulk" && dc.Count > 0 {
@@ -415,17 +415,17 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 	}
 	if dc.Kind == "posted-bills" && dc.Name != "" {
 		if dc.Count > 1 {
-			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", i18n.Str("name", dc.Name), design.Count("count", dc.Count-1))
+			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", design.Named("name", dc.Name), design.Count("count", dc.Count-1))
 		}
-		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", i18n.Str("name", dc.Name))
+		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", design.Named("name", dc.Name))
 	}
 	if len(dc.Payments) > 1 {
-		return message(ctx, "sync.drop.payments."+dc.Kind, dc.Count, i18n.Str("names", shortList(ctx, dc.Payments)))
+		return message(ctx, "sync.drop.payments."+dc.Kind, dc.Count, design.Named("names", shortList(ctx, dc.Payments)))
 	}
 	switch dc.Kind {
 	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account", "imported", "conversation":
 		if dc.Name != "" {
-			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("name", dc.Name))
+			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, design.Named("name", dc.Name))
 		}
 	}
 	if dc.Name != "" {
@@ -471,11 +471,11 @@ func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.T
 	for _, bill := range now.PaidTwice {
 		if bill.What == what && (what == settings.TwiceSpare || what == settings.TwiceRun) {
 			out = append(out, i18n.T(ctx, "web.settings.sync.twice.move", i18n.Str("amount", design.AmountText(bill.Amount)),
-				i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
+				design.Named("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
 		} else if bill.What == what && bill.Due.IsZero() {
 			out = append(out, bill.Name)
 		} else if bill.What == what {
-			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
+			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", design.Named("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
 		}
 	}
 	return shortList(ctx, out)

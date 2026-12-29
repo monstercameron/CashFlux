@@ -44,7 +44,7 @@ func course(ctx context.Context, page rx.Getter[household.Page]) h.Node {
 					key += ".nobody"
 				}
 				// A person has the same colour on both sides of the line.
-				out[i] = design.TimeBand{ID: side + "-" + part.Who.ID, Name: i18n.T(ctx, key, i18n.Str("name", who)), Amounts: amounts(part), Ink: design.Ink(i%8 + 1)}
+				out[i] = design.TimeBand{ID: side + "-" + part.Who.ID, Name: i18n.T(ctx, key, design.Named("name", who)), Amounts: amounts(part), Ink: design.Ink(i%8 + 1)}
 			}
 			return out
 		}

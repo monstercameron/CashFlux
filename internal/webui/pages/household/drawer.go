@@ -226,7 +226,7 @@ func (p *page) following(ctx context.Context, first record, show func(context.Co
 }
 
 func heading(ctx context.Context, loaded record) string {
-	named := func(key, name string) string { return i18n.T(ctx, "web.household."+key, i18n.Str("name", name)) }
+	named := func(key, name string) string { return i18n.T(ctx, "web.household."+key, design.Named("name", name)) }
 	switch at := loaded.panel; {
 	case loaded.err != nil || at.id == "":
 		return i18n.T(ctx, "web.household.title")
