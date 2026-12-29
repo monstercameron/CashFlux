@@ -93,12 +93,12 @@ func (p *plan) follow(ctx context.Context) rx.Getter[record] {
 // second has loaded.
 func (p *plan) drawer(ctx context.Context) h.Node {
 	rt := design.Use(ctx)
-	keptForm, warned := "", ""
+	keptForm, warned := rx.New(""), rx.New("")
 	closeClean := func(now panel) {
 		rx.After(ctx, 0, func() {
 			if cur := p.asked(rx.Untracked()).panel; cur == now && !p.canEdit() && !rt.Unsaved() {
-				if warned != now.key() {
-					warned = now.key()
+				if warned.Peek() != now.key() {
+					warned.Set(now.key())
 					rt.Toasts.Show(widgets.Toast{ID: "view-only", Text: kit.Fn(func(t *rx.Track) string {
 						design.Tongue(ctx)(t)
 						return rt.Problem(kernel.ErrForbidden)
@@ -108,34 +108,44 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 			}
 		})
 	}
+	drawerState := func(t *rx.Track) (panel, string, bool) {
+		now := p.asked(t).panel
+		page, ok := p.data.Get(t)
+		canEdit := p.canEdit()
+		if ok {
+			canEdit = page.CanEdit
+		}
+		key := now.key()
+		if now.open() && !now.plain() {
+			loaded, _ := p.opened.Get(t)
+			key = loaded.panel.key()
+		}
+		return now, key, canEdit
+	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now, key, canEdit := drawerState(t)
+		if now.open() && now.changes() && !canEdit {
+			if rt.Unsaved() {
+				if keptForm.Peek() != key {
+					keptForm.Set(key)
+				}
+				return
+			}
+			if keptForm.Peek() == key && key != "" {
+				return
+			}
+			if keptForm.Peek() != "" {
+				keptForm.Set("")
+			}
+			closeClean(now)
+			return
+		}
+		if keptForm.Peek() != "" {
+			keptForm.Set("")
+		}
+	})
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: func(t *rx.Track) string {
-			now := p.asked(t).panel
-			page, ok := p.data.Get(t)
-			canEdit := p.canEdit()
-			if ok {
-				canEdit = page.CanEdit
-			}
-			key := now.key()
-			if now.open() && !now.plain() {
-				loaded, _ := p.opened.Get(t)
-				key = loaded.panel.key()
-			}
-			if now.open() && now.changes() && !canEdit {
-				if rt.Unsaved() {
-					keptForm = key
-					return key
-				}
-				if keptForm == key && key != "" {
-					return key
-				}
-				keptForm = ""
-				closeClean(now)
-				return ""
-			}
-			keptForm = ""
-			return key
-		},
+		Key:   func(t *rx.Track) string { return pureDrawerKey(drawerState, keptForm.Get)(t) },
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
@@ -166,6 +176,21 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 			return h.Fragment(notice, body)
 		},
 	})
+}
+
+// pureDrawerKey reads the current drawer state and any dirty form kept open across a viewer switch
+// without mutating page state, so clicks and watchers may call it concurrently.
+func pureDrawerKey(state func(*rx.Track) (panel, string, bool), kept func(*rx.Track) string) rx.Getter[string] {
+	return func(t *rx.Track) string {
+		now, key, canEdit := state(t)
+		if now.open() && now.changes() && !canEdit {
+			if held := kept(t); held == key && key != "" {
+				return key
+			}
+			return ""
+		}
+		return key
+	}
 }
 
 // alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
