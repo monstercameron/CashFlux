@@ -89,7 +89,8 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 	in, outSum := money.Zero(b.rates.Base), money.Zero(b.rates.Base)
 	inMiss, outMiss := map[string]bool{}, map[string]bool{}
 	for _, h := range hits {
-		if b.later(h.Transaction) {
+		if b.later(h.Transaction) || h.entry.Kind == counted.Nothing {
+			out.Uncounted++
 			continue
 		}
 		if h.entry.Kind == counted.Moved {

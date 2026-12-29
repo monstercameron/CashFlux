@@ -367,6 +367,9 @@ Favorbool
 // AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
 AlsoAlso
 AlsoCountint
+// Uncounted is how many entries did not count as spending, income, or moved (left out of
+// reports, balance corrections, or dated after today).
+Uncountedint
 Missing[]string
 }
 type Belongs struct {

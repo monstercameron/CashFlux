@@ -222,7 +222,9 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.bulk.right":  "Mark as looked at",
 	"web.transactions.bulk.group":  "Count as one purchase",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.transactions.parts": {One: "{count} category", Other: "{count} categories"},
+	"web.transactions.parts":         {One: "{count} category", Other: "{count} categories"},
+	"web.transactions.sum.uncounted": {One: "{count} not counted", Other: "{count} not counted"},
+	"web.transactions.sum.none":      {One: "{count} chosen, does not count as spending", Other: "{count} chosen, none counts as spending"},
 }}
 
 var emptyCopy = i18n.Catalog{Messages: map[string]string{

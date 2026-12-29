@@ -136,6 +136,9 @@ type Answer struct {
 	// AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
 	Also      Also
 	AlsoCount int
+	// Uncounted is how many entries did not count as spending, income, or moved (left out of
+	// reports, balance corrections, or dated after today).
+	Uncounted int
 	Missing   []string
 }
 

@@ -12198,6 +12198,14 @@
 			"one": "{count} movimiento",
 			"other": "{count} movimientos"
 		},
+		"web.transactions.sum.none": {
+			"one": "{count} elegido, no cuenta como gasto",
+			"other": "{count} elegidos, ninguno cuenta como gasto"
+		},
+		"web.transactions.sum.uncounted": {
+			"one": "{count} no cuenta",
+			"other": "{count} no cuentan"
+		},
 		"web.transactions.why.before": {
 			"one": "Lo clasificaste ahí {count} vez.",
 			"other": "Lo clasificaste ahí {count} veces."
