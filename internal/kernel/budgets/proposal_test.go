@@ -116,7 +116,7 @@ func TestProposal(t *testing.T) {
 	}{
 		"another currency":    {budgets.PlanAsk{Kept: map[string]money.Money{"food": money.New(5, "EUR")}}, budgets.ProblemCurrency},
 		"less than nothing":   {budgets.PlanAsk{Kept: map[string]money.Money{"food": usd(-5)}}, budgets.ProblemAmount},
-		"a maximum below 0":   {budgets.PlanAsk{Max: ptr(usd(-1))}, budgets.ProblemAmount},
+		"a maximum below 0":   {budgets.PlanAsk{Max: ptr(usd(-1))}, budgets.ProblemAmountOrZero},
 		"a maximum in euros":  {budgets.PlanAsk{Max: ptr(money.New(1, "EUR"))}, budgets.ProblemCurrency},
 		"a new budget's euro": {budgets.PlanAsk{Kept: map[string]money.Money{"pets": money.New(5, "EUR")}}, budgets.ProblemCurrency},
 	} {
