@@ -241,6 +241,7 @@ func (b *Book) followInterestDue(changes []Change, scope Scope) ([]Booked, error
 		}
 	}
 	d := b.scanInterestChanges(beforePlan, nowPlan, changes, scope)
+	nowPlan.passOn(d)
 	done := append(d.marked, nowPlan.dropUnclaimed(d)...)
 	nowPlan.parkStale(d, scope)
 	hadAny := len(nowPlan.interestIDs) > 0

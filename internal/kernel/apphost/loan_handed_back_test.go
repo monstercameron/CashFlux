@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 )
@@ -80,5 +82,71 @@ func TestInterestOfTwoMonthsIsNotChargedAgain(t *testing.T) {
 	payLoan(t, f, "may", in2026(5, 20), 500_00)
 	if got := interestOn(t, f); !reflect.DeepEqual(got, want) {
 		t.Errorf("after the payment of May the interest is %v, want %v", got, want)
+	}
+}
+
+// The bill comes in two halves, on the 20th by hand and on the 25th by the app. The first half carries the interest of March.
+// The payment of March 31 is for April as long as the app is going to book the second half, and costs 4,275.00 at half a
+// percent. When that half is handed back the payment is for it, and April still has its interest: its payment costs nothing.
+func TestInterestOfAPaymentThatBecomesTheSecondOneIsNotChargedAgain(t *testing.T) {
+	f, _ := bookedLoan(t)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "first", Label: "First half", Amount: dollars(-750_00), Cadence: domain.CadenceMonthly, NextDue: in2026(3, 20), AccountID: "checking", PaysAccountID: "car", CreatedAt: in2026(3, 1)},
+		domain.Recurring{ID: "bill", Label: "Second half", Amount: dollars(-750_00), Cadence: domain.CadenceMonthly, NextDue: in2026(3, 25), AccountID: "checking", PaysAccountID: "car", Autopost: true, CreatedAt: in2026(3, 1)})
+	for id, day := range map[string]time.Time{"a": in2026(3, 20), "b": in2026(3, 31)} {
+		f.Clock.Set(in2026(3, 31).Add(12 * time.Hour))
+		payLoan(t, f, id, day, 750_00)
+	}
+	want := map[string]int64{"2026-03-20": -25_00, "2026-03-31": -21_38}
+	if got := interestOn(t, f); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the interest is %v, want %v", got, want)
+	}
+	payAndTakeBack(t, f, in2026(3, 25))
+	f.Clock.Set(in2026(4, 20).Add(12 * time.Hour))
+	payLoan(t, f, "april", in2026(4, 20), 750_00)
+	if got := interestOn(t, f); !reflect.DeepEqual(got, want) {
+		t.Errorf("after the payment of April the interest is %v, want %v", got, want)
+	}
+}
+
+// An edit is not an Undo: when the second half of March is removed, the payment of March 31 is for March, and the interest
+// of April goes to the payment of April 20 that is left for it, with what somebody noted on it. 5,000.00 costs 25.00, and
+// the 3,525.00 that are owed on April 20 cost 17.63.
+func TestInterestGoesWithItsNoteToThePaymentThatIsLeft(t *testing.T) {
+	f, _ := bookedLoan(t)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "first", Label: "First half", Amount: dollars(-750_00), Cadence: domain.CadenceMonthly, NextDue: in2026(3, 20), AccountID: "checking", PaysAccountID: "car", CreatedAt: in2026(3, 1)},
+		domain.Recurring{ID: "bill", Label: "Second half", Amount: dollars(-750_00), Cadence: domain.CadenceMonthly, NextDue: in2026(3, 25), AccountID: "checking", PaysAccountID: "car", CreatedAt: in2026(3, 1)})
+	f.Clock.Set(in2026(4, 20).Add(12 * time.Hour))
+	payLoan(t, f, "a", in2026(3, 20), 750_00)
+	second := payLoan(t, f, "b", in2026(3, 25), 750_00)
+	payLoan(t, f, "c", in2026(3, 31), 750_00)
+	payLoan(t, f, "d", in2026(4, 20), 750_00)
+	of := func(day time.Time) (out domain.Transaction) {
+		for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+			if row.AccountID == "car" && !row.IsTransfer() && row.Date.Equal(day) {
+				out = row
+			}
+		}
+		return out
+	}
+	april := of(in2026(3, 31))
+	if april.Amount.Amount != -17_63 {
+		t.Fatalf("the interest of March 31 is %v, want -17.63", april.Amount)
+	}
+	april.Note = "asked the bank"
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.note", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, april)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), second); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := interestOn(t, f), map[string]int64{"2026-03-20": -25_00, "2026-04-20": -17_63}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the interest is %v, want %v", got, want)
+	}
+	if moved := of(in2026(4, 20)); moved.ID != april.ID || moved.Note != april.Note {
+		t.Errorf("the interest of April is %+v, want that of before with its note", moved)
 	}
 }

@@ -115,7 +115,7 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 			take(&anchors[i], byDay[dateutil.CalendarDayUTC(row.Date)], whatever)
 		}
 	}
-	older := func(c *claim) bool { return !c.taken && c.named() && part[c.day] }
+	older := func(c *claim) bool { return !c.taken && part[c.day] && (c.named() || !c.protected) }
 	for i := range anchors {
 		take(&anchors[i], byMonth[anchors[i].key], func(c *claim) bool { return !older(c) })
 	}
@@ -326,6 +326,24 @@ func (d *interestDelta) leaves(day time.Time) bool {
 // claimed reports whether an entry has a payment, whatever month is in its name.
 func (p *duePlan) claimed(id string) bool {
 	return slices.Contains(p.extra, id) || slices.ContainsFunc(p.anchors, func(a interestAnchor) bool { return a.entry == id })
+}
+
+// passOn gives an entry whose payment became a second one to the first payment of the due date in its name, with what
+// somebody noted on it. That is for a change that reaches it: after an Undo it stays with its own payment.
+func (p *duePlan) passOn(d interestDelta) {
+	p.extra = slices.DeleteFunc(p.extra, func(id string) bool {
+		entry := p.book.Rows[p.findRow(id)]
+		month, _ := ShareMonthOf(InterestPrefix, p.book.Account.ID, id)
+		if d.leaves(entry.Date) || month == MonthOf(entry.Date) {
+			return false
+		}
+		i := slices.IndexFunc(p.anchors, func(a interestAnchor) bool { return a.key == month && a.entry == "" && !d.skipped[a.due] })
+		if i < 0 {
+			return false
+		}
+		p.anchors[i].entry = id
+		return true
+	})
 }
 
 // protects reports whether an entry of the plan never moves.
