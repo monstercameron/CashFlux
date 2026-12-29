@@ -202,17 +202,11 @@ func (s *Screen) Press(role, name string) {
 		s.WaitFor("the "+role+" "+name+" to take a press", func() bool {
 			return ready(s.ByRole(role, name))
 		})
-		// Batch defers foreign rx.Resource flushes while Click runs so a background reload cannot
-		// unmount the button or its owning form between lookup and submit (GoWebFrameWerks#299).
-		clicked := false
-		s.rt.Batch(func() {
-			s.Flush()
-			if control := s.ByRole(role, name); ready(control) {
-				s.User.Click(control)
-				clicked = true
-			}
-		})
-		if clicked {
+		// It may have been drawn anew since. The press itself is not in a Batch: a form that answers before the end of
+		// one keeps the message of the last time (GoWebFrameWidgets, form.go).
+		s.Flush()
+		if control := s.ByRole(role, name); ready(control) {
+			s.User.Click(control)
 			return
 		}
 	}
@@ -242,15 +236,9 @@ func (s *Screen) PressInDrawer(name string) {
 		s.WaitFor("the button "+name+" of the drawer to take a press", func() bool {
 			return find() != nil
 		})
-		clicked := false
-		s.rt.Batch(func() {
-			s.Flush()
-			if control := find(); control != nil {
-				s.User.Click(control)
-				clicked = true
-			}
-		})
-		if clicked {
+		s.Flush()
+		if control := find(); control != nil {
+			s.User.Click(control)
 			return
 		}
 	}
