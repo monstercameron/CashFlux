@@ -151,18 +151,67 @@ func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
 	return item, err
 }
 
-func (s service) MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error) {
+func (s service) MarkAllPaid(ctx context.Context, list ...Bill) (kernel.Receipt, error) {
 	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error {
-		for _, bill := range bills {
+		for _, bill := range list {
 			if err := there(tx, bill.ID); err != nil {
 				return err
+			}
+		}
+		if _, err := kernelread.MarkedPaid(tx); err != nil {
+			return err
+		}
+		var payable *repay.Household
+		var payers bills.Payers
+		changed := false
+		for _, bill := range list {
+			if payable == nil {
+				h, err := kernelread.Payable(tx, tx.Now())
+				if err != nil {
+					return err
+				}
+				payable = &h
+				payers = bills.PayersOf(h.Accounts, h.Items, h.Rates)
+			}
+			if isDebtBill(*payable, payers, bill.ID) {
+				named, err := kernelread.NamedDay(tx, bill.ID, bill.Due)
+				if err != nil {
+					return err
+				}
+				if done, err := payable.Settled(bill.ID, named); err != nil {
+					return err
+				} else if done {
+					continue
+				}
 			}
 			if err := mark(tx, bill.ID, bill.Due, tx.Now()); err != nil {
 				return err
 			}
+			changed = true
+		}
+		if !changed {
+			return nil
 		}
 		return match(tx) // an older due date that was open can have held up a payment for a later one
 	})
+}
+
+// isDebtBill reports whether billID is a debt account itself or a recurring bill that pays a debt.
+func isDebtBill(h repay.Household, payers bills.Payers, billID string) bool {
+	itemID, repeats := bills.RecurringIDFromAccount(billID)
+	if !repeats {
+		acc, ok := domain.AccountByID(h.Accounts, billID)
+		return ok && acc.IsLiability()
+	}
+	if _, pays := payers.Debt(itemID); pays {
+		return true
+	}
+	for _, item := range h.Items {
+		if item.ID == itemID {
+			return item.PaysAccountID != ""
+		}
+	}
+	return false
 }
 
 func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error) {
