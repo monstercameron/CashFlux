@@ -194,7 +194,10 @@ func TestLists(t *testing.T) {
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
-	app, api := household(t, checking(), sapphire())
+	held := checking()
+	held.InstitutionID = "north"
+	app, api := household(t, held, sapphire())
+	kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "north", Name: "Northern Bank"})
 	build := page.Page(api)
 	s := app.Open(t, "/accounts", "/accounts?view=kind", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)

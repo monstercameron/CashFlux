@@ -52,7 +52,7 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	stage := design.NewStage(ctx, design.StageOptions{Initial: 1})
 	list := []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).CanSearch || s(t).canGroup() && !p.phone(t) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
 		func(context.Context) h.Node { return p.inUse(s, stage) },
 	}
@@ -89,7 +89,7 @@ func (p *page) putAway(s rx.Getter[sheet]) h.Node {
 func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
+			return h.If(func(t *rx.Track) bool { return s(t).canGroup() && !p.phone(t) }, func(ctx context.Context) h.Node { return p.groupings(ctx, s) })
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).CanSearch }, func(ctx context.Context) h.Node {
@@ -102,7 +102,13 @@ func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(s(t).By)) })
-	shape := func(t *rx.Track) string { return strings.Join(s(t).groupings(), ",") }
+	shape := func(t *rx.Track) string {
+		var keys []string
+		for _, by := range s(t).Ways {
+			keys = append(keys, string(by))
+		}
+		return strings.Join(keys, ",")
+	}
 	return h.WithContext(ctx, h.Key(shape, func(ctx context.Context, keys string) h.Node {
 		return design.Segmented(ctx, kit.SegmentedOpts{
 			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
@@ -112,14 +118,9 @@ func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}))
 }
 
-// groupings are the ways this household can put its accounts together.
-func (s sheet) groupings() []string {
-	out := []string{string(accounts.ByKind), string(accounts.ByBank)}
-	if s.HasGroups || s.By == accounts.ByGroup {
-		out = append(out, string(accounts.ByGroup))
-	}
-	return out
-}
+// canGroup reports whether there is a choice of how to put the accounts together. With one way only there is nothing to
+// choose.
+func (s sheet) canGroup() bool { return s.Accounts > 0 && len(s.Ways) > 1 }
 
 func (p *page) groupBy(by string) {
 	design.SetWord(p.rc, viewKey, by)
@@ -131,10 +132,10 @@ func (p *page) groupBy(by string) {
 // groupingEntries are the same choice in the menu of the page.
 func (p *page) groupingEntries(s sheet) []widgets.MenuEntry {
 	out := []widgets.MenuEntry{{Heading: true, Label: kit.Msg("web.accounts.view")}}
-	for _, by := range s.groupings() {
+	for _, by := range s.Ways {
 		out = append(out, widgets.MenuEntry{
-			ID: "by-" + by, Label: kit.Msg("web.accounts.view." + by), Radio: true, Checked: rx.Const(string(s.By) == by),
-			OnSelect: func() { p.groupBy(by) },
+			ID: "by-" + string(by), Label: kit.Msg("web.accounts.view." + string(by)), Radio: true, Checked: rx.Const(s.By == by),
+			OnSelect: func() { p.groupBy(string(by)) },
 		})
 	}
 	return out

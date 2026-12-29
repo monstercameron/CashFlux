@@ -91,7 +91,7 @@ func TestPageByKind(t *testing.T) {
 	wantOutline(t, got,
 		"own:cash: euro held savings spare checking isk", "own:locked: locked", "own:invested: fund", "own:cards: visa",
 		"owe:cards: card", "owe:other: power")
-	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || !got.HasGroups || !got.Today.Equal(day(18)) {
+	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || len(got.Ways) != 3 || !got.Today.Equal(day(18)) {
 		t.Errorf("page = %+v", got)
 	}
 	if len(got.Archived) != 1 || got.Archived[0].AccountID != "old" || got.Archived[0].Old {
@@ -240,7 +240,7 @@ func TestPageOfOneMember(t *testing.T) {
 	if want := []accounts.Owner{{ID: "ana", Name: "Ana"}, {ID: "ben", Name: "Ben"}}; !reflect.DeepEqual(got.Members, want) {
 		t.Errorf("members %v", got.Members)
 	}
-	if got.HasGroups || got.By != accounts.ByKind || got.CanSearch {
+	if len(got.Ways) != 1 || got.By != accounts.ByKind || got.CanSearch {
 		t.Errorf("page = %+v", got)
 	}
 }

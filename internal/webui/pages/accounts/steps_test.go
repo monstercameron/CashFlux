@@ -18,7 +18,9 @@ func TestTheListsComeAfterThePicture(t *testing.T) {
 	old := savings()
 	old.ID, old.Name, old.Archived = "old", putAway, true
 	start := func(steps bool) *webuitest.Screen {
-		app, api := household(t, checking(), savings(), sapphire(), old)
+		held := checking()
+		held.Institution = "Northern Bank" // so that there are two ways to group
+		app, api := household(t, held, savings(), sapphire(), old)
 		app.InSteps = steps
 		return open(t, app, api, address)
 	}

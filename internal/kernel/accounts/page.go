@@ -44,13 +44,14 @@ type Page struct {
 	CanTransfer bool
 	// CanSearch is set once there are enough accounts to lose one.
 	CanSearch bool
-	HasGroups bool
 	// Accounts is how many are in use, whatever the search leaves.
 	Accounts int
 	// PutAway is how many are archived, whether or not Archived lists them.
 	PutAway int
-	// By is the grouping in effect.
-	By      Grouping
+	// By is the grouping in effect, one of Ways.
+	By Grouping
+	// Ways are the groupings to choose from: ByKind, and each other one that gives at least two groups.
+	Ways    []Grouping
 	Members []Owner
 
 	Opening Opening

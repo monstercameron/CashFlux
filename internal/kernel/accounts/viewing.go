@@ -75,20 +75,38 @@ func (s service) SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, 
 
 func (g Grouping) known() bool { return g == ByKind || g == ByBank || g == ByGroup }
 
-// grouping is the way chosen last. Without one, or when the household has no groups any more, it is
-// the household's own groups if there are any, and the kind of account otherwise.
-func (b *books) grouping() (Grouping, error) {
-	saved, _, err := kernel.Value(b.r, kernel.SettingValues, groupingKey)
-	if err != nil {
-		return "", err
+// ways are the groupings that make a difference: one group with everything in it would only repeat the list. They are
+// those of the whole household, so that the choice stays the same for each member.
+func (b *books) ways() []Grouping {
+	out := []Grouping{ByKind}
+	rows, banks := make([]Row, len(b.inUse)), map[string]bool{}
+	for i, account := range b.inUse {
+		rows[i].AccountID = account.ID
+		banks[bankGroupID(b.bank(account))] = true
 	}
-	by := Grouping(saved)
-	switch {
-	case by.known() && (by != ByGroup || len(b.groups) > 0):
-		return by, nil
-	case !by.known() && len(b.groups) > 0:
-		return ByGroup, nil
-	default:
-		return ByKind, nil
+	if len(banks) > 1 {
+		out = append(out, ByBank)
 	}
+	if len(b.byOwnGroup(rows)) > 1 {
+		out = append(out, ByGroup)
+	}
+	return out
+}
+
+// grouping is the way that was asked for, or the one chosen last. Without either it is the household's own groups. When
+// that way is not among those to choose from, it is the kind of account.
+func (b *books) grouping(asked Grouping, ways []Grouping) (Grouping, error) {
+	if asked == "" {
+		saved, _, err := kernel.Value(b.r, kernel.SettingValues, groupingKey)
+		if err != nil {
+			return "", err
+		}
+		if asked = Grouping(saved); !asked.known() {
+			asked = ByGroup
+		}
+	}
+	if slices.Contains(ways, asked) {
+		return asked, nil
+	}
+	return ByKind, nil
 }

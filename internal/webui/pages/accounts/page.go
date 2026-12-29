@@ -140,7 +140,7 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 			entry(spareID, "spare")
 		}
 	}
-	if s.Accounts > 0 && p.phone(t) {
+	if s.canGroup() && p.phone(t) {
 		out = apart(out, p.groupingEntries(s)...)
 	}
 	if archived := p.look(t).archived; archived || s.PutAway > 0 {

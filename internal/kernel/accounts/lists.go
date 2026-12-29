@@ -28,7 +28,7 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	inUse, away := seen(b.inUse), seen(b.away)
 	page := Page{
 		Today: b.today, CanEdit: canEdit, Accounts: len(inUse), CanSearch: len(inUse) >= searchFrom,
-		HasGroups: len(b.groups) > 0, By: view.By, PutAway: len(away),
+		Ways: b.ways(), PutAway: len(away),
 	}
 	page.CanTransfer = canEdit && b.canTransfer()
 	for _, m := range b.members {
@@ -48,10 +48,8 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if page.Own, page.Owe, err = b.shares(inUse); err != nil {
 		return Page{}, err
 	}
-	if page.By == "" {
-		if page.By, err = b.grouping(); err != nil {
-			return Page{}, err
-		}
+	if page.By, err = b.grouping(view.By, page.Ways); err != nil {
+		return Page{}, err
 	}
 	search := strings.ToLower(strings.TrimSpace(view.Search))
 	if page.Sides, err = b.sides(page.By, found(b.rows(inUse, concerns), search), search != ""); err != nil {
