@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Categories, what a merge and a deletion do elsewhere
+The figures of the page were right; the faults were in what hangs on a category. A merge enters nothing, so it takes nothing from a goal: a purchase whose only change is the category that was merged is the same spending for every goal. When a category goes, an ended budget gets its subcategories written in, and a removed bill moves up with its history, so that the months that are over stay. Moving a category may still change earlier months of a budget that runs, and the form says so with the amounts before saving.
+
 ## 2026-12-29: Budgets, the page after the second look
 Nine of ten faults came from repairs of the morning: each was right for the case it was made for and wrong beside it. The way back from a form is one rule in the shared parts now, for Accounts, Transactions and Budgets. High contrast has a green of its own for healthy bars. The third pass checks these repairs by somebody else again.
 

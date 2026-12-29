@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Before a category is moved or merged, the form says which earlier months of a budget change and whether two budgets then count the same spending.
 - Purchases that are entered after the rest of a month went to a goal are named on that month, with both amounts.
 - A budget without a start day for its carry-over says why only this month counts and lets you choose a day.
 - The proof of loan interest knows a payment that was made in two parts around a confirmed balance, and is compared with the app in 204 cases.
@@ -225,6 +226,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Two devices end with the same books after one of them merged two categories.
+- A category whose purchases all came back says so instead of "in 0 transactions", and "Without a category" counts what its list shows.
+- Automations that ask for a category or an account by its name follow when it is renamed or merged.
+- Deleting a category leaves the months that are over as they were, also in budgets and for bills that were removed.
+- Merging categories takes no money from any goal.
 - Small things in the forms of Budgets: the right field is marked, all missing fields at once, no old amount on "Move money", and a target day that is over is named.
 - High contrast tells healthy bars from warnings, and amounts over the limit can be read in the year.
 - A category that was deleted meanwhile never shows as an internal code, and does not mark the name of the budget as wrong.
