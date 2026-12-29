@@ -1990,6 +1990,7 @@
 		"web.budgets.open.pause": "Pausar el objetivo",
 		"web.budgets.open.paused": "En pausa hasta {day}",
 		"web.budgets.open.pausedNow": "Objetivo en pausa",
+		"web.budgets.open.targetPassed": "{day} (ya pasó)",
 		"web.budgets.open.perDay": "Son {amount} al día hasta {day}.",
 		"web.budgets.open.perDay.bills": "Después de las facturas son {amount} al día hasta {day}.",
 		"web.budgets.open.raised": "Añadido en este periodo",

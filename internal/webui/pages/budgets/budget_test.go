@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
@@ -382,4 +383,17 @@ func TestBudgetDrawerCrossLinksAndSetToUsual(t *testing.T) {
 	s.WaitFor("toast", has(s, "Budget set to $1,110"))
 	s.Press("button", "Undo")
 	s.WaitFor("restored", has(s, "Set amount", "$600.00"))
+}
+
+func TestPastTargetDateSaysPassed(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{
+			ID: "trip", Name: "Trip", CategoryID: "car", OwnerID: budgets.Shared,
+			Period: domain.PeriodMonthly, Limit: usd(10000),
+			TargetKind: domain.TargetByDate, TargetAmount: usd(50000),
+			TargetDate: time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC),
+		})
+	s := open(t, app, api, "/budgets?open=trip")
+	s.WaitFor("passed target date", has(s, "Jan 1, 2020 (passed)"))
 }

@@ -72,7 +72,11 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 			add("form.targetAmount", design.AmountText(form.Target.Amount))
 		}
 		if !form.Target.Date.IsZero() {
-			add("form.targetDate", design.DayStarts(ctx, form.Target.Date, today))
+			text := design.DayStarts(ctx, form.Target.Date, today)
+			if form.Target.Date.Before(today) {
+				text = i18n.T(ctx, "web.budgets.open.targetPassed", i18n.Str("day", text))
+			}
+			add("form.targetDate", text)
 		}
 	}
 	if !form.PausedUntil.IsZero() {

@@ -60,6 +60,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.goal":                 "Saves for",
 		"web.budgets.open.target":               "Asking for the target",
 		"web.budgets.open.paused":               "Paused until {day}",
+		"web.budgets.open.targetPassed":         "{day} (passed)",
 		"web.budgets.open.toDos":                "To-dos",
 		"web.budgets.open.edit":                 "Edit",
 		"web.budgets.open.setUsual":             "Set to your usual ({amount})",
