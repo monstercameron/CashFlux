@@ -83,10 +83,10 @@ func (b records) listed(from, to time.Time) ([]dues.Due, error) {
 		return nil, err
 	}
 	all = slices.DeleteFunc(all, func(d dues.Due) bool {
-		return d.State == Open && d.DebtID != "" && !slices.ContainsFunc(ahead, func(a dues.Due) bool { return sameDate(a, d) })
+		return d.State == Open && b.DebtOf(d) != "" && !slices.ContainsFunc(ahead, func(a dues.Due) bool { return sameDate(a, d) })
 	})
 	for i, d := range all {
-		if at := slices.IndexFunc(ahead, func(a dues.Due) bool { return d.State == Open && d.DebtID != "" && sameDate(a, d) }); at >= 0 {
+		if at := slices.IndexFunc(ahead, func(a dues.Due) bool { return d.State == Open && b.DebtOf(d) != "" && sameDate(a, d) }); at >= 0 {
 			all[i].Amount, all[i].Value = ahead[at].Amount, ahead[at].Value
 		}
 	}

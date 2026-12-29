@@ -38,7 +38,20 @@ func (b Book) onTheirDays(list []Due, moves []move) ([]Due, error) {
 			return nil, err
 		}
 	}
-	return slices.DeleteFunc(list, func(d Due) bool { return d.DebtID != "" && d.BillID != "" && d.Amount.IsZero() }), nil
+	return slices.DeleteFunc(list, func(d Due) bool { return d.Amount.IsZero() && b.DebtOf(d) != "" }), nil
+}
+
+// DebtOf returns the id of the debt that a due date of a bill pays, and nothing when it pays none. DebtID of a due date is
+// empty for a debt without a monthly payment, because what is paid on that one counts for no bill.
+func (b Book) DebtOf(d Due) string {
+	switch {
+	case d.BillID == "":
+		return ""
+	case d.DebtID != "":
+		return d.DebtID
+	}
+	debt, _ := b.payable.Owing(d.BillID)
+	return debt.ID
 }
 
 // lower is onTheirDays for the bills of one debt.
@@ -46,7 +59,7 @@ func (b Book) lower(list []Due, debtID string, added []domain.Transaction) error
 	var places []int
 	var open []bills.Bill
 	for i, d := range list {
-		if d.DebtID == debtID && d.BillID != "" {
+		if b.DebtOf(d) == debtID {
 			places, open = append(places, i), append(open, b.whole(d))
 		}
 	}
