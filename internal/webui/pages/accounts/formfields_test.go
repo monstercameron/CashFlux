@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// asked are the names of the fields in the open drawer, in their order. The answers to choose from are no fields.
+func asked(s *webuitest.Screen) []string {
+	var out []string
+	for _, label := range s.QueryAll(`[role="dialog"] label, [role="dialog"] legend`) {
+		name, _, _ := strings.Cut(label.Text(), " *")
+		if id, _ := label.Attr("for"); id != "" && len(s.QueryAll(`[id="`+id+`"][type="radio"]`)) > 0 {
+			continue
+		}
+		out = append(out, strings.TrimSpace(name))
+	}
+	return slices.DeleteFunc(out, func(name string) bool {
+		return slices.Contains([]string{"Everyone's", "Ana", "Ben", "You owe", "In your favor"}, name)
+	})
+}
+
+// The form asks only for what says something about the account: a house has no statement day, and a card is not locked.
+// What somebody has filled in once is shown whatever the kind is, or nobody could take it away again.
+func TestTheFormAsksWhatFitsTheAccount(t *testing.T) {
+	first, always := []string{"Name", "Kind"}, []string{"Days between checks of the balance", "Who inherits it", "Notes"}
+	split := []string{"Share of Ana (%)", "Share of Ben (%)"}
+	with := func(a domain.Account, change func(*domain.Account)) domain.Account { change(&a); return a }
+	house, other := asset("house", "House", domain.TypeProperty, 5_00), asset("other", "Coins", domain.TypeOther, 5_00)
+	for name, c := range map[string]struct {
+		account domain.Account
+		want    [][]string
+	}{
+		"money in the bank": {checking(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always}},
+		"a card": {sapphire(), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment", "Payment day", "Currency",
+			"Statement day", "Lender", "Starting balance", "At the start"}, split, always}},
+		"a card that started with nothing": {card("new", "New card", 0), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment",
+			"Payment day", "Currency", "Statement day", "Lender", "Starting balance"}, split, always}},
+		"a house": {house, [][]string{first, {"Whose", "Currency", "Expected growth per year (%)", "Starting balance"}, split, always}},
+		"a house with everything": {with(house, func(a *domain.Account) {
+			a.Institution, a.APY, a.LockUntil = "Harbor Bank", 2, day(30)
+		}), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Expected growth per year (%)", "Locked until", "Starting balance"}, split, always}},
+		"what can be owned or owed": {other, [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)",
+			"Expected growth per year (%)", "Locked until", "Starting balance"}, split, always}},
+		"of one person": {with(checking(), func(a *domain.Account) { a.OwnerID, a.Scope = "ana", domain.ScopeIndividual }),
+			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, always}},
+		"never asked about": {with(checking(), func(a *domain.Account) { a.FreshnessExempt = true }),
+			[][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always[1:]}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := household(t, c.account)
+			s := open(t, app, api, "/accounts?edit="+c.account.ID)
+			s.Field("Kind")
+			if len(s.QueryAll(`[role="dialog"] textarea`)) == 0 { // nothing in it is filled in, so it opens closed
+				inDrawer(s, "More choices")
+			}
+			s.Field("Notes")
+			if asks := has(s, "I owe this money")(); asks != (c.account.Type == domain.TypeOther) {
+				t.Errorf("it asks whether it is owed: %v", asks)
+			}
+			if got, want := asked(s), slices.Concat(c.want...); !slices.Equal(got, want) {
+				t.Errorf("got  %q\nwant %q", got, want)
+			}
+		})
+	}
+}
+
+// Whose an account is is no question to a household of one. Three can be seen at once, and more are a list.
+func TestWhoseAnAccountIs(t *testing.T) {
+	for members, want := range map[int]string{1: "", 3: "radio", 4: "select"} {
+		app := webuitest.New(t)
+		for _, name := range []string{"Ana", "Ben", "Cleo", "Dan"}[:members] {
+			kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: strings.ToLower(name), Name: name})
+		}
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts, checking())
+		s := open(t, app, accounts.New(app.Kernel), "/accounts?edit=checking")
+		s.Field("Notes")
+		got := ""
+		switch {
+		case !has(s, "Whose")():
+		case len(s.QueryAll(`[role="dialog"] input[type="radio"]`)) == members+1:
+			got = "radio"
+		case slices.ContainsFunc(s.QueryAll(`[role="dialog"] option`), func(one *testkit.TestEl) bool { return one.Text() == "Everyone's" }):
+			got = "select"
+		}
+		if got != want || has(s, "Share of")() != (want != "") {
+			t.Errorf("%d members: %q, want %q, and shares %v", members, got, want, has(s, "Share of")())
+		}
+	}
+}
+
+// What transactions fix can be seen in the form before saving refuses it, and a debt of a kind that can also be owned
+// stays a debt.
+func TestTheFormSaysWhatCannotChange(t *testing.T) {
+	loan := card("lent", "Lent by Sam", 300_00)
+	loan.Type, loan.CreditLimit = domain.TypeOther, usd(0)
+	app, api := household(t, loan)
+	for _, fixed := range []bool{false, true} {
+		if fixed {
+			spend(t, app, "part", "lent", 20_00, 4)
+		}
+		s := open(t, app, api, "/accounts?edit=lent")
+		_, disabled := s.Field("Currency").Attr("disabled")
+		if disabled != fixed || has(s, "It has transactions, so it stays something you own or something you owe.")() != fixed || has(s, "I owe this money")() == fixed {
+			t.Errorf("with a transaction %v: the currency is fixed %v: %s", fixed, disabled, s.Text())
+		}
+		if !fixed {
+			continue
+		}
+		enter(s, "Name", "Lent by Samira")
+		s.Press("button", "Save changes")
+		s.WaitFor("the message", has(s, "Changes saved"))
+		if got := stored(t, app, "lent"); !got.IsLiability() || got.Name != "Lent by Samira" {
+			t.Errorf("it became %+v", got)
+		}
+	}
+}
+
+// A card that began with money of the household on it says so in its form, and saving the form keeps it.
+func TestACardThatBeganInYourFavor(t *testing.T) {
+	app, api := household(t, card("card", "Blue card", -25_00))
+	s := open(t, app, api, "/accounts?edit=card")
+	if way, amount := s.Find("radio", "In your favor"), s.Field("Starting balance").Value(); !way.Checked() || amount != "25.00" {
+		t.Errorf("it began with %s, in your favor %v", amount, way.Checked())
+	}
+	enter(s, "Name", "Green card")
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	if got := today(t, api, "card"); got != usd(25_00) {
+		t.Errorf("the card holds %v", got)
+	}
+}
+
+// A new minimum payment does not change those that were made. The form says so where there is one to change.
+func TestTheMinimumPaymentSaysSinceWhenItCounts(t *testing.T) {
+	for _, amount := range []int64{0, 35_00} {
+		paid := sapphire()
+		paid.MinPayment = usd(amount)
+		app, api := household(t, paid)
+		s := open(t, app, api, "/accounts?edit=sapphire")
+		s.Field("Notes")
+		if says := has(s, "A new amount counts from the next payment on.")(); says != (amount > 0) {
+			t.Errorf("with a minimum of %v it says so: %v", usd(amount), says)
+		}
+	}
+}

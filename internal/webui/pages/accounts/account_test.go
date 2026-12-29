@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// texts are what the elements in the open drawer say.
+func texts(s *webuitest.Screen, elements string) []string {
+	var out []string
+	for _, one := range s.QueryAll(elements) {
+		if text := strings.TrimSpace(one.Text()); text != "" && text != "×" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// An account has a heading for what there is, and none above nothing.
+func TestAnAccountHasNoEmptyParts(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(60_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(60_00)}}})
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{ID: "gym", Label: "Gym", AccountID: "savings", Amount: usd(-20_00), Cadence: domain.CadenceMonthly, NextDue: day(25)})
+	filed := asset("filed", "Filed", domain.TypeSavings, 5_00)
+	filed.DocRefs = []domain.AccountDocRef{{ArtifactID: "policy", Label: "Car policy", AttachedAt: noon(2)}}
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, filed)
+	parts := []string{"Coming up", "Balance over time", "Set aside", "Details", "Documents"}
+	for id, want := range map[string][]string{"checking": {parts[1], parts[3]}, "savings": parts[:4], "filed": {parts[1], parts[3], parts[4]}} {
+		s := open(t, app, api, "/accounts?open="+id)
+		s.WaitFor("the account", has(s, "Details"))
+		others := func(heading string) bool { return !slices.Contains(parts, heading) } // the picture has one of its own
+		if got := slices.DeleteFunc(texts(s, `[role="dialog"] h3`), others); !slices.Equal(got, want) {
+			t.Errorf("%s has %q, want %q", id, got, want)
+		}
+	}
+}
+
+// The details of an account are what somebody has filled in, and nothing else.
+func TestTheDetailsNameOnlyWhatIsKnown(t *testing.T) {
+	bare := card("bare", "Bare card", 0)
+	bare.CreditLimit = usd(0)
+	full := bare.WithRateAPR(19.5)
+	full.ID, full.Name, full.CreditLimit, full.MinPayment = "full", "Full card", usd(5_000_00), usd(35_00)
+	full.DueDayOfMonth, full.StatementDay, full.Lender, full.ExcludeFromNetWorth = 1, 1, "Harbor", true
+	lost := checking()
+	lost.ID, lost.OwnershipShares = "shared", map[string]int{"ana": 100, "ben": 0}
+	app, api := household(t, checking(), bare, full, lost)
+	for id, want := range map[string][]string{
+		"checking": {"Kind", "Whose"},
+		"bare":     {"Kind", "Whose"},
+		"full":     {"Kind", "Whose", "Limit used", "Interest per year", "Minimum payment", "Payment day", "Statement day", "Lender", "Net worth"},
+		"shared":   {"Kind", "Whose"},
+	} {
+		s := open(t, app, api, "/accounts?open="+id)
+		s.WaitFor("the account", has(s, "Details"))
+		if got := texts(s, `[role="dialog"] dt`); !slices.Equal(got, want) {
+			t.Errorf("%s has %q, want %q", id, got, want)
+		}
+		if pays := has(s, "See how to pay it off")(); pays != (id == "bare" || id == "full") {
+			t.Errorf("%s: how to pay it off is offered: %v", id, pays)
+		}
+		if id == "shared" && has(s, "Ben 0")() {
+			t.Errorf("somebody without a share is named: %s", s.Text())
+		}
+	}
+}
+
+// Whoever has no account to move money from looks at the transactions instead. The alert offers them, so that the
+// buttons below it do not do so again.
+func TestAnOverdraftThatNoMoneyCanCover(t *testing.T) {
+	overdrawn := checking()
+	overdrawn.OpeningBalance = usd(-85_00)
+	for alone, want := range map[bool]string{true: "Transactions", false: "Move money"} {
+		list := []domain.Account{overdrawn}
+		if !alone {
+			list = append(list, savings())
+		}
+		app, api := household(t, list...)
+		s := open(t, app, api, "/accounts?open=checking")
+		s.WaitFor("the alert", has(s, "Balance over time"))
+		offered := texts(s, `[role="dialog"] button, [role="dialog"] a`)
+		if n := len(slices.DeleteFunc(slices.Clone(offered), func(name string) bool { return name != want })); n != 1 {
+			t.Errorf("alone %v: %q is offered %d times: %q", alone, want, n, offered)
+		}
+	}
+}
+
+// Setting where new transactions start, and taking it back, each say what they did.
+func TestTheAccountForNewTransactionsIsSetAndTakenBack(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "member-owner", Name: "Sam"})
+	s := open(t, app, api, "/accounts?open=checking")
+	press := func() {
+		t.Helper()
+		inDrawer(s, "More")
+		for _, entry := range s.QueryAll(`[role="menuitemcheckbox"]`) {
+			if strings.Contains(entry.Text(), "Use for my new transactions") {
+				s.User.Click(entry)
+				return
+			}
+		}
+		t.Fatalf("it is not offered: %s", s.Text())
+	}
+	press()
+	s.WaitFor("that it is set", has(s, "Used for new transactions"))
+	press()
+	s.WaitFor("that it is taken back", has(s, "No longer used for new transactions"))
+}
+
+// What is special about an account stands on its line in the list.
+func TestALineSaysWhatIsSpecial(t *testing.T) {
+	left, over := savings(), card("over", "Paid over", -25_00)
+	left.ExcludeFromNetWorth = true
+	app, api := household(t, checking(), left, over)
+	s := open(t, app, api, "/accounts?view=kind")
+	s.WaitFor("the lines", has(s, "Paid over"))
+	for _, line := range s.QueryAll("li") {
+		for name, fact := range map[string]string{"Rainy Day Savings": "Not in the totals", "Paid over": "In your favor"} {
+			if got, want := strings.Contains(line.Text(), fact), strings.HasPrefix(strings.TrimSpace(line.Text()), name); got != want {
+				t.Errorf("%q says %q: %v", line.Text(), fact, got)
+			}
+		}
+	}
+}
+
+// Entries that are left out of reports are named under the figures of the month, when there are any.
+func TestEntriesThatTheMonthLeavesOut(t *testing.T) {
+	app, api := household(t, checking())
+	says := "1 entry is left out of reports and is not in this."
+	for _, there := range []bool{false, true} {
+		if there {
+			kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "gift", AccountID: "checking", Date: day(17), Amount: usd(-5_00), Desc: "Gift", ExcludeFromReports: true})
+		}
+		s := open(t, app, api, "/accounts?open=checking")
+		s.WaitFor("the account", has(s, "Details"))
+		if has(s, says)() != there || has(s, "left out of reports")() != there {
+			t.Errorf("with one %v: %s", there, s.Text())
+		}
+	}
+}
