@@ -95,7 +95,8 @@ func (h Household) settling(amount money.Money, code string) (int64, bool, error
 	return out.Amount, known, err
 }
 
-// How many months before and after its due date a payment is looked for that the app booked for it.
+// How many months before and after its due date a payment is looked for first that the app booked for it. When there is none, the due
+// dates of the bill from ten years before on are gone through: somebody can pay one years later.
 const (
 	bookedEarly = 3
 	bookedLate  = 12
@@ -120,8 +121,7 @@ func bookedDues(paying []domain.Recurring, moves []move) map[string]bookedFor {
 		return nil
 	}
 	out := map[string]bookedFor{}
-	from, to := dateutil.AddMonths(dateutil.MonthStart(first), -bookedLate), dateutil.AddMonths(dateutil.MonthStart(last), bookedEarly+1)
-	for _, item := range paying {
+	look := func(item domain.Recurring, from, to time.Time) {
 		for _, due := range item.DueDates(from, to.AddDate(0, 0, -1)) {
 			due = dateutil.CalendarDayUTC(due)
 			if id := transfer.RowID(bills.BookingID(item.ID, due), "in"); ids[id] {
@@ -129,5 +129,27 @@ func bookedDues(paying []domain.Recurring, moves []move) map[string]bookedFor {
 			}
 		}
 	}
+	from, to := dateutil.AddMonths(dateutil.MonthStart(first), -bookedLate), dateutil.AddMonths(dateutil.MonthStart(last), bookedEarly+1)
+	for _, item := range paying {
+		look(item, from, to)
+	}
+	for _, item := range paying {
+		if begins := listedSince(item); len(out) < len(ids) && begins.Before(from) {
+			look(item, begins, from)
+		}
+	}
 	return out
+}
+
+// tenYears is how many months before its next due date, or before the day on which it was added, a bill is gone through: the next due date
+// moves on with each payment, and a bill can be added with one that has passed.
+const tenYears = 120
+
+// listedSince is a day before everything that a bill can have asked for.
+func listedSince(item domain.Recurring) time.Time {
+	day := item.NextDue
+	if !item.CreatedAt.IsZero() && item.CreatedAt.Before(day) {
+		day = item.CreatedAt
+	}
+	return dateutil.AddMonths(dateutil.MonthStart(dateutil.CalendarDayUTC(day)), -tenYears)
 }
