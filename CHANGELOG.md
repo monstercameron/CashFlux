@@ -200,6 +200,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Documents that stand twice on an account and banks with the same key no longer keep a drawer from opening.
+- Amounts beyond counting cannot turn a balance around when a statement is matched again.
+- Starting no longer waits without end when the download of the app stalls, and a start that was given up writes nothing afterwards.
+- "Undo" disappears from a message when the person loses the right to edit.
+- When somebody else changed the balance of an earlier day meanwhile, the form shows the balance of that day, not of today.
+- The statements of an archived account cannot be changed any more, also not by an old window.
+- PDF files of scanners and banks that begin with a few extra signs are accepted.
+- A full disk while attaching a document no longer stops the app; it says that the file was not saved.
 - At the width of a tablet the bar at the top stays on one line in Spanish, on every page.
 - Adding a correction for a statement of a loan says when it changes the interest of later months, as "Update balance" does.
 - With two rules for spare money on one account, the second suggestion says that it starts after the first.

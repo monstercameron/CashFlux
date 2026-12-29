@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fifth look at garbage and rights
+Eleven faults, most of them rare: storage that fails in the middle of a save, damaged records, a start that is given up. Two would have met ordinary people: scanner files that were refused since the check of a few hours before, and a full disk. The new way of reading the database was compared with the old one in millions of random records and found one difference, in blanks that are not blanks in JSON. In a real browser: two devices over a local sync server, a full disk, broken answers of the server and two other time zones.
+
 ## 2026-12-29: Accounts, the fifth look at look and language
 Two faults. The matching form left out a warning that "Update balance" gives for the same thing, and the top bar took two lines in Spanish at 768 pixels. Seen with fresh eyes in both languages, light and dark, on a laptop and a phone, with an empty, an ordinary and a large household; the whole way from adding to matching and undoing with the keyboard alone, in Spanish; zoom to 400 % and letters twice as large.
 
