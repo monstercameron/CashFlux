@@ -164,6 +164,13 @@ func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
 	rx.OnCleanup(ctx, func() { hold.active.Delete(&busy) })
 }
 
+// shownPanel pairs a drawer key with the opening it belongs to so that reopening the same key
+// before the closing slide-out finishes remounts a fresh body instead of reusing a closed form.
+type shownPanel struct {
+	turn int
+	key  string
+}
+
 // Drawer shows a record or a form beside the page, and from the bottom edge on a phone. Every way
 // to close it goes through Close, so that a form with unsaved changes can ask first and stay.
 func Drawer(ctx context.Context, o DrawerOpts) h.Node {
@@ -176,7 +183,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	rt := Use(ctx)
 	open := rx.New(false)
 	hold.shut = func(t *rx.Track) bool { return !open.Get(t) }
-	shown := rx.New("") // stays while the drawer slides out
+	shown := rx.New(shownPanel{}) // stays while the drawer slides out
 	anchor := &h.ElRef{}
 	leaving := holdWhileLeaving(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -185,7 +192,9 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			key = ""
 		}
 		if key != "" {
+			turn := shown.Peek().turn
 			if !open.Peek() {
+				turn++
 				if !deferDrawerBody(o, key) {
 					if rt.keys.takeCancelled() {
 						rx.After(ctx, 0, o.Close)
@@ -196,9 +205,9 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 					rt.keys.disarm()
 				}
 			}
-			shown.Set(key)
+			shown.Set(shownPanel{turn: turn, key: key})
 		} else if open.Peek() {
-			closedKey := shown.Peek()
+			closedKey := shown.Peek().key
 			rt.keys.disarm()
 			leaving()
 			rx.After(ctx, 0, func() { restoreDrawerFocus(anchor, closedKey) })
@@ -212,7 +221,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
 			h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
 		),
-		widgets.Drawer(ctx, widgets.DrawerOpts{
+		drawerSurface(ctx, widgets.DrawerOpts{
 			Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 			SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
@@ -228,7 +237,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 					}
 					return false
 				},
-				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
+				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t).key).Getter(ctx)(t) }),
 				Body: func(ctx context.Context) h.Node {
 					return drawerBody(ctx, o, rt, shown, hold, holder, narrow)
 				},
@@ -242,6 +251,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 const slowDrawerDelay = 150 * time.Millisecond
 
 var afterDrawerFirstPaint = stopgap.AfterFirstPaint
+var drawerSurface = widgets.Drawer
 
 func deferDrawerBody(o DrawerOpts, key string) bool {
 	if o.IsForm != nil && o.IsForm(key) {
@@ -250,8 +260,8 @@ func deferDrawerBody(o DrawerOpts, key string) bool {
 	return deferRecordBody(o.id, key)
 }
 
-func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal[string], hold *drawerHold, holder *h.ElRef, narrow rx.Getter[bool]) h.Node {
-	isRecord := deferDrawerBody(o, shown.Peek())
+func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal[shownPanel], hold *drawerHold, holder *h.ElRef, narrow rx.Getter[bool]) h.Node {
+	isRecord := deferDrawerBody(o, shown.Peek().key)
 	hold.waitHolder.Store(!isRecord)
 	bodyReady := rx.New(!isRecord)
 	slow := rx.New(false)
@@ -264,9 +274,9 @@ func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal
 		})
 	}
 	content := h.IfElse(bodyReady.Get, func(ctx context.Context) h.Node {
-		return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+		return h.Key(shown.Get, func(ctx context.Context, at shownPanel) h.Node {
 			bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
-			return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+			return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, at.key, o.Close))
 		})
 	}, func(ctx context.Context) h.Node {
 		return h.If(slow.Get, func(ctx context.Context) h.Node {
