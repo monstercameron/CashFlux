@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -77,6 +78,9 @@ func bookShares(tx *kernel.Tx) error {
 			}
 		}
 	}
+	if err := touchBillLoans(tx, touched); err != nil {
+		return err
+	}
 	if len(touched) == 0 {
 		return nil
 	}
@@ -112,6 +116,50 @@ func bookShares(tx *kernel.Tx) error {
 		}
 		if err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// touchBillLoans adds installment loans whose payment-to-due-date assignment can shift when a bill
+// is marked paid, skipped, or edited.
+func touchBillLoans(tx *kernel.Tx, touched map[string][]repay.Change) error {
+	beforePaid, _, err := kernel.Value(tx.Before(), kernel.Values, bills.PaidKey)
+	if err != nil {
+		return err
+	}
+	afterPaid, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
+	if err != nil {
+		return err
+	}
+	paidChanged := beforePaid != afterPaid
+	recDeltas, err := kernel.Deltas(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	if !paidChanged && len(recDeltas) == 0 {
+		return nil
+	}
+	accts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	for _, a := range accts {
+		if !a.IsInstallment() || a.DueDayOfMonth <= 0 {
+			continue
+		}
+		if _, seen := touched[a.ID]; seen {
+			continue
+		}
+		if paidChanged || slices.ContainsFunc(recDeltas, func(d kernel.Delta[domain.Recurring]) bool {
+			for _, item := range []*domain.Recurring{d.Before, d.After} {
+				if item != nil && (item.PaysAccountID == a.ID || item.PaysAccountID == "" && item.Amount.IsNegative()) {
+					return true
+				}
+			}
+			return false
+		}) {
+			touched[a.ID] = nil
 		}
 	}
 	return nil

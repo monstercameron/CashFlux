@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -1207,5 +1208,51 @@ func TestARateDiffersFromTheOneOnRecord(t *testing.T) {
 		if got := form.RateDiffers(test.typed); got != test.want {
 			t.Errorf("%v after %v differs: %v", test.typed, test.now, got)
 		}
+	}
+}
+
+// Marking a loan bill paid can shift an existing payment onto the next due date, so loans.bookShares
+// must rebook interest in the same transaction (and Undo must restore the prior booking).
+func TestMarkingLoanBillPaidRebooksShiftedDueInterest(t *testing.T) {
+	f := household(t, carLoan())
+	// Two payments: 04-05 pays April's due; 06-03 initially pays missed May's due.
+	change(t, f, pays("p1", "car", on(4, 5), 620_00))
+	change(t, f, pays("p2", "car", on(6, 3), 200_00))
+
+	before := extras(t, f, "car")
+	if _, ok := before[may]; !ok {
+		t.Fatalf("expected May interest before marking May paid, got %v", before)
+	}
+	if _, ok := before[june]; ok {
+		t.Fatalf("unexpected June interest before marking May paid, got %v", before)
+	}
+
+	// Mark May 5 paid on June 5 via bills.PaidKey (just as Recurring.MarkPaid does).
+	raw, err := bills.MarkPaid("", "car", on(5, 5), bills.PaidAt(on(6, 5), on(6, 5)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := f.Do(t.Context(), kernel.Command{Name: "test.mark-bill-paid", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	after := extras(t, f, "car")
+	if _, ok := after[may]; ok {
+		t.Fatalf("expected May interest removed after marking May paid, got %v", after)
+	}
+	if _, ok := after[june]; !ok {
+		t.Fatalf("expected June interest booked after marking May paid shifted p2 to June, got %v", after)
+	}
+
+	// Undo restores the prior May interest and removes June interest.
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	undone := extras(t, f, "car")
+	if !reflect.DeepEqual(undone, before) {
+		t.Fatalf("after Undo got %v, want %v", undone, before)
 	}
 }
