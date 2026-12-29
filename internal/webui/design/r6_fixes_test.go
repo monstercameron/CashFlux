@@ -220,9 +220,19 @@ func TestEditorSummaryLinksAndDockAndCategorySignCSS(t *testing.T) {
 	if !strings.Contains(sheetCSS, "@container(max-width:18rem)") {
 		t.Errorf("rowstyle missing 18rem narrow title container query in:\n%s", sheetCSS)
 	}
-	// hyphens:auto must ONLY appear inside @container (max-width: 14rem), not on base rowTitle/Details/BriefFacts.
-	if strings.Count(sheetCSS, "hyphens:auto") != 1 {
-		t.Errorf("expected hyphens:auto only in slimList (1 occurrence), got %d in:\n%s", strings.Count(sheetCSS, "hyphens:auto"), sheetCSS)
+	// hyphens:auto must ONLY appear inside narrowList (18rem, added in 9ebc83e4e for nested rows on phones)
+	// and slimList (14rem), never on base rowTitle/Details/BriefFacts or base rowStyle.
+	if strings.Count(sheetCSS, "hyphens:auto") != 2 {
+		t.Errorf("expected hyphens:auto only in narrowList and slimList (2 occurrences), got %d in:\n%s", strings.Count(sheetCSS, "hyphens:auto"), sheetCSS)
+	}
+	rowClass := rowStyle.Sheet().ClassName()
+	for _, want := range []string{
+		"@container(max-width:18rem){." + rowClass + "{word-break:normal;overflow-wrap:break-word;hyphens:auto;hyphenate-limit-chars:1254}}",
+		"@container(max-width:14rem){." + rowClass + "{--moved:1;word-break:normal;overflow-wrap:break-word;hyphens:auto;",
+	} {
+		if !strings.Contains(sheetCSS, want) {
+			t.Errorf("expected %q in:\n%s", want, sheetCSS)
+		}
 	}
 }
 
