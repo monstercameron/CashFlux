@@ -134,11 +134,13 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 		case AllIncome:
 		case FixedIncome:
 			fields["monthlyIncomeMinor"] = income.Fixed.Amount
-			if err := checkAmount(income.Fixed, household.BaseCurrency); err != nil {
-				return err
-			}
-			if income.Fixed.IsZero() {
+			switch {
+			case income.Fixed.Currency != household.BaseCurrency:
+				problems.Add("amount", ProblemCurrency, household.BaseCurrency)
+			case !income.Fixed.IsPositive():
 				problems.Add("amount", ProblemAmount)
+			case income.Fixed.ExceedsMax():
+				problems.Add("amount", ProblemTooLarge)
 			}
 		case Paychecks:
 			fields["budgetPaycheckMinMinor"] = income.AtLeast.Amount
