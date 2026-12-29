@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -219,11 +220,11 @@ func years(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 			for _, year := range now(t).Years {
 				id := strconv.Itoa(year.Year)
 				group := design.Group{ID: id, Title: id, Folded: open.Get(t) != id, Total: &kernel.Total{Amount: year.Left},
-					Note: i18n.T(ctx, "web.debt.one.paid", i18n.Str("paid", design.Whole(year.Paid)), i18n.Str("interest", design.Whole(year.Interest)))}
+					Note: paidText(ctx, year.Paid, year.Interest, design.Whole)}
 				for _, m := range year.Months {
 					group.Rows = append(group.Rows, design.Row{
 						ID: m.Day.Format("2006-01"), Title: design.Month(m.Day), Total: &kernel.Total{Amount: m.Left},
-						Detail: i18n.T(ctx, "web.debt.one.paid", i18n.Str("paid", design.AmountText(m.Paid)), i18n.Str("interest", design.AmountText(m.Interest))),
+						Detail: paidText(ctx, m.Paid, m.Interest, design.AmountText),
 					})
 				}
 				out = append(out, group)
@@ -231,4 +232,12 @@ func years(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 			return out
 		},
 	})
+}
+
+func paidText(ctx context.Context, paid, interest money.Money, format func(money.Money) string) string {
+	key := "web.debt.one.paid"
+	if interest.Amount > paid.Amount {
+		key = "web.debt.one.paid.grows"
+	}
+	return i18n.T(ctx, key, i18n.Str("paid", format(paid)), i18n.Str("interest", format(interest)))
 }

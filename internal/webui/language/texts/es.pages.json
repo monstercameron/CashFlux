@@ -2917,6 +2917,7 @@
 		"web.debt.one.owed": "Se debe hoy",
 		"web.debt.one.own": "Termina según sus condiciones",
 		"web.debt.one.paid": "{paid} pagados, de ellos {interest} de intereses",
+		"web.debt.one.paid.grows": "{paid} pagados; {interest} de intereses",
 		"web.debt.one.nextRate": "Nuevo tipo",
 		"web.debt.one.nextRate.value": "{rate}, desde {day}",
 		"web.debt.one.rate": "Tipo de interés al año",

@@ -6,10 +6,12 @@ package debt_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -19,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/debt"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -137,5 +140,45 @@ func TestAnotherDebt(t *testing.T) {
 			fill(s, "You owe", "4000", "Interest a year", "22", "You pay a month", "150")
 			says(t, s, want)
 		})
+	}
+}
+
+func TestDebtDrawerYearByYearWordingWhenInterestExceedsPaid(t *testing.T) {
+	b := household(t)
+	api := detailOverride{books: b, edit: func(d *debt.Detail) {
+		*d = debt.Detail{
+			Row:     debt.Row{AccountID: "card", Name: "Growing Card"},
+			Today:   time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC),
+			State:   debt.Endless,
+			CanEdit: true,
+			IsCard:  true,
+			Years: []debt.Year{{
+				Year: 2027, Paid: usd(2640_00), Interest: usd(3911_00), Left: usd(15000_00),
+				Months: []debt.Month{{Day: time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC), Paid: usd(220_00), Interest: usd(293_00), Left: usd(13764_00)}},
+			}},
+		}
+	}}
+	s := b.app.Open(t, "/debt", "/debt?open=card", page.Page(api), page.Copy)
+	says(t, s, "$2,640 paid; $3,911 in interest")
+	if strings.Contains(s.Text(), "of it interest") {
+		t.Errorf("growing year must not say 'of it interest': %s", s.Text())
+	}
+	s.Press("button", "2027")
+	says(t, s, "$220 paid; $293 in interest")
+	if strings.Contains(s.Text(), "of it interest") {
+		t.Errorf("growing month must not say 'of it interest': %s", s.Text())
+	}
+
+	// Verify Spanish translation key avoids "de ellos" when interest exceeds paid.
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	esBundle := i18n.NewBundle("es")
+	esBundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), esBundle), "es")
+	got := i18n.T(esCtx, "web.debt.one.paid.grows", i18n.Str("paid", "$2,640"), i18n.Str("interest", "$3,911"))
+	if got != "$2,640 pagados; $3,911 de intereses" {
+		t.Errorf("es web.debt.one.paid.grows = %q", got)
 	}
 }

@@ -32,6 +32,7 @@ var drawerCopy = i18n.Catalog{
 		"web.debt.one.own":            "Ends by its own terms",
 		"web.debt.one.years":          "Year by year",
 		"web.debt.one.paid":           "{paid} paid, {interest} of it interest",
+		"web.debt.one.paid.grows":     "{paid} paid; {interest} in interest",
 		"web.debt.one.account":        "See account",
 		"web.debt.one.loan":           "See loan",
 		"web.debt.one.card":           "See cards",
