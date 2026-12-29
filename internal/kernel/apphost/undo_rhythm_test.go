@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func (u *undoing) editBudget(id string, change func(*budgets.Draft)) kernel.Receipt {
@@ -103,7 +103,7 @@ func TestNoRhythmBlocksAnUndo(t *testing.T) {
 				receipts = append(receipts, u.editBudget(id, every(rhythms[random.IntN(3)])))
 			}
 			receipts = slices.DeleteFunc(receipts, func(r kernel.Receipt) bool { return r.EntryID == "" }) // Nothing changed.
-			stored, err := kernel.Query(u.ctx, u.h.Kernel, func(r kernel.Reader) ([]domain.Budget, error) { return kernel.List(r, kernel.Budgets) })
+			stored, err := kernel.Query(u.ctx, u.h.Kernel, kernelread.LiveBudgets)
 			u.ok(err)
 			there = map[string]bool{}
 			for _, b := range stored {

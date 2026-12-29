@@ -32,12 +32,12 @@ const (
 // keepApart refuses an Undo that makes two budgets the same where the forms would have refused it, and no other one.
 // Only the form for a new budget refuses a second one for the same spending: another rhythm, owner or category may make
 // two of a kind. So a budget that comes back is refused only beside one that was added since it went. Two that formulas
-// cannot tell apart are refused unless they were so before.
+// cannot tell apart are refused unless they were so before. A removed budget that past months still count is gone here.
 func keepApart(tx *kernel.Tx) error {
 	if !tx.Undoing() {
 		return nil
 	}
-	all, err := kernel.List(tx, kernel.Budgets)
+	all, err := kernelread.LiveBudgets(tx)
 	if err != nil {
 		return err
 	}
@@ -76,6 +76,8 @@ func standingThen(tx *kernel.Tx, a, b domain.Budget) (then, error) {
 	wasB, thereB, errB := kernel.Earlier(tx, kernel.Budgets, b.ID)
 	nowA, isA, errC := kernel.Get(tx.Before(), kernel.Budgets, a.ID)
 	nowB, isB, errD := kernel.Get(tx.Before(), kernel.Budgets, b.ID)
+	thereA, thereB = thereA && wasA.EndedOn.IsZero(), thereB && wasB.EndedOn.IsZero()
+	isA, isB = isA && nowA.EndedOn.IsZero(), isB && nowB.EndedOn.IsZero()
 	return then{
 		addedBeside: !isA && !thereB || !isB && !thereA,
 		sameName:    thereA && thereB && sameFormulaName(wasA, wasB) || isA && isB && sameFormulaName(nowA, nowB),
