@@ -259,12 +259,13 @@ func years(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 					counts[m.Day.Format("2006-01")]++
 				}
 				for _, m := range year.Months {
-					title := design.Month(m.Day)
-					if counts[m.Day.Format("2006-01")] > 1 {
-						title = design.DateText(m.Day, design.DayShort)
+					ym := m.Day.Format("2006-01")
+					id, title := ym, design.Month(m.Day)
+					if counts[ym] > 1 {
+						id, title = m.Day.Format(time.DateOnly), design.DateText(m.Day, design.DayShort)
 					}
 					group.Rows = append(group.Rows, design.Row{
-						ID: m.Day.Format(time.DateOnly), Title: title, Total: &kernel.Total{Amount: m.Left},
+						ID: id, Title: title, Total: &kernel.Total{Amount: m.Left},
 						Detail: paidText(ctx, m.Paid, m.Interest, design.AmountText),
 					})
 				}

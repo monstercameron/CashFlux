@@ -77,9 +77,10 @@ func months(ctx context.Context, year loans.Year, last bool) []design.Row {
 	}
 	rows := make([]design.Row, len(year.Months))
 	for i, month := range year.Months {
-		title := design.DateText(month.Day, design.MonthName)
-		if counts[month.Day.Format("2006-01")] > 1 {
-			title = design.DateText(month.Day, design.DayShort)
+		ym := month.Day.Format("2006-01")
+		id, title := ym, design.DateText(month.Day, design.MonthName)
+		if counts[ym] > 1 {
+			id, title = month.Day.Format(time.DateOnly), design.DateText(month.Day, design.DayShort)
 		}
 		left := i18n.T(ctx, "web.loans.month.left", i18n.Str("amount", design.AmountText(month.Left)))
 		if last && i == len(rows)-1 {
@@ -93,7 +94,7 @@ func months(ctx context.Context, year loans.Year, last bool) []design.Row {
 			off = i18n.T(ctx, "web.loans.month.none")
 		}
 		rows[i] = design.Row{
-			ID: month.Day.Format(time.DateOnly), Title: title, Total: &kernel.Total{Amount: month.Interest},
+			ID: id, Title: title, Total: &kernel.Total{Amount: month.Interest},
 			Facts: []design.Fact{{Text: off}, {Text: left}},
 		}
 	}
