@@ -412,7 +412,7 @@ func (b *books) month(account domain.Account, own []domain.Transaction, out *Det
 			return err
 		}
 	}
-	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
+	if !account.Type.IsValuation() {
 		return nil
 	}
 	if ledger.Begins([]domain.Account{account}, own, b.now).After(first) {

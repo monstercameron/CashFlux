@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // refunds are the pairs of a purchase and the money back for it, with their entries in all accounts.
@@ -90,21 +89,6 @@ func (back refunds) elsewhere(rows []domain.Transaction) []domain.Transaction {
 	return out
 }
 
-// corrected leaves out the links that the conversion of was into now ends, as transactions.unlink does.
-func (back refunds) corrected(was, now, others []domain.Transaction) refunds {
-	byID, turned := make(map[string]domain.Transaction), map[string]bool{}
-	for _, row := range others {
-		byID[row.ID] = row
-	}
-	for i, row := range now {
-		byID[row.ID], turned[row.ID] = row, domain.CorrectsSign(was[i], row)
-	}
-	back.links = slices.DeleteFunc(slices.Clone(back.links), func(link domain.TxnLink) bool {
-		return len(link.TxnIDs) == 2 && (turned[link.TxnIDs[0]] || turned[link.TxnIDs[1]]) && !txnlinks.RefundHolds(byID[link.TxnIDs[0]], byID[link.TxnIDs[1]])
-	})
-	return back
-}
-
 // changedMonths counts the rows that differ, and compares the months whose spending or income they
 // change. A month whose sums are too large to compare is left out.
 func (back refunds) changedMonths(was, now []domain.Transaction, base string) (entries int, months []DebtRepairMonth) {
@@ -118,7 +102,7 @@ func (back refunds) changedMonths(was, now []domain.Transaction, base string) (e
 	}
 	others := back.elsewhere(now)
 	before := back.monthsOf(slices.Concat(was, others), base)
-	after := back.corrected(was, now, others).monthsOf(slices.Concat(now, others), base)
+	after := back.monthsOf(slices.Concat(now, others), base) // a link that the conversion ends takes nothing off any more
 	for month, a := range after {
 		b := before[month]
 		if a.tooLarge || b.tooLarge || a == b {

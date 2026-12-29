@@ -28,7 +28,7 @@ func takenBack(r kernel.Reader) (map[string]bool, error) {
 			continue
 		}
 		for _, change := range e.Changes {
-			if change.Table == kernel.Accounts.Table() && (last[change.ID].ID == "" || e.Later(last[change.ID])) {
+			if change.Table == kernel.Accounts.Table() && e.Later(last[change.ID]) {
 				last[change.ID] = e
 			}
 		}
