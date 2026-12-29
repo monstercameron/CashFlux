@@ -62,7 +62,7 @@ func column(name string, kind ColumnKind) Column {
 func (r result) column(field, name string) (Column, error) {
 	at := slices.IndexFunc(r.columns, func(c Column) bool { return c.Name == name })
 	if at < 0 {
-		return Column{}, badStep(field, ProblemColumn, name)
+		return Column{}, badStep(field, ProblemColumn)
 	}
 	return r.columns[at], nil
 }
@@ -273,7 +273,7 @@ func passing(column Column, test Test, value string) (func(cell) bool, error) {
 		}
 		return func(c cell) bool { return c.value != nil && holds(test, c.value.Compare(want)) }, nil
 	}
-	return nil, badStep("test", ProblemColumn, column.Name)
+	return nil, badStep("test", ProblemColumn)
 }
 
 // passingDay compares days with a day like 2026-12-24 or with a whole month like 2026-12.
@@ -400,7 +400,7 @@ func (m *moment) addUp(in result, s Step) (result, error) {
 			return result{}, err
 		}
 		if counted.Kind != OfAmounts && counted.Kind != OfNumbers {
-			return result{}, badStep("column", ProblemColumn, s.Column)
+			return result{}, badStep("column", ProblemColumn)
 		}
 	default:
 		return result{}, errWaiting
@@ -434,7 +434,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		return result{}, err
 	}
 	if by.Kind != OfWords && by.Kind != OfDays {
-		return result{}, badStep("by", ProblemColumn, s.By)
+		return result{}, badStep("by", ProblemColumn)
 	}
 	keys, sums := map[string]cell{}, map[string]*tally{}
 	var order []string

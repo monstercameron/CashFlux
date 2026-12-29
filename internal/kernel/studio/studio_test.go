@@ -92,6 +92,16 @@ func (h *home) show(t *testing.T, d studio.Draft) studio.Shown {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said kernel.InvalidError // everything that is wrong has to be said in words
+	if shown.Trouble != nil && shown.Trouble.Problem != nil {
+		said.Problems = append(said.Problems, *shown.Trouble.Problem)
+	}
+	for _, step := range shown.Steps {
+		if step.Problem != nil {
+			said.Problems = append(said.Problems, *step.Problem)
+		}
+	}
+	kerneltest.Sentences(t, &said)
 	return shown
 }
 

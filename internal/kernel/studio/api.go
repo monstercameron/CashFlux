@@ -330,7 +330,7 @@ const (
 	ProblemText = "studio.problem.text"
 	// ProblemSteps is a tile that cannot be made of steps, or whose steps show nothing.
 	ProblemSteps = "studio.problem.steps"
-	// ProblemColumn is a step that names a column it does not get.
+	// ProblemColumn is a step with a column that it does not get, or that does not hold what the step needs.
 	ProblemColumn = "studio.problem.column"
 	// ProblemName is a name for formulas with other characters, and ProblemNameTaken one that a
 	// figure has already.

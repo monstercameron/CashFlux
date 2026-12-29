@@ -26,7 +26,7 @@ var studio = texts{
 	"studio.problem.describe":  "Say in a few words what the picture shows.",
 	"studio.problem.text":      "Write something first.",
 	"studio.problem.steps":     "These steps show nothing yet. End with a figure, a list or a chart.",
-	"studio.problem.column":    "This column isn't there. Choose one from the list.",
+	"studio.problem.column":    "This step can't use this column. Choose another one from the list.",
 	"studio.problem.name":      "Use small letters, digits and underscores, and start with a letter.",
 	"studio.problem.nameTaken": "Another figure has this name. Choose a different one.",
 	"studio.problem.builtIn":   "This figure belongs to CashFlux and can't be changed. Make your own from it.",

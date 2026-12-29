@@ -1078,7 +1078,7 @@
 		"studio.problem.builtIn": "Esta cifra es de CashFlux y no se puede cambiar. Haz la tuya a partir de ella.",
 		"studio.problem.choose": "Elige una de la lista.",
 		"studio.problem.circle": "Se usa a sí misma, así que no se puede calcular.",
-		"studio.problem.column": "Esta columna no está. Elige una de la lista.",
+		"studio.problem.column": "Este paso no puede usar esta columna. Elige otra de la lista.",
 		"studio.problem.damaged": "La forma en que se guardó está dañada, así que no se puede mostrar ni cambiar. Solo puedes eliminarlo.",
 		"studio.problem.describe": "Di en pocas palabras qué muestra la imagen.",
 		"studio.problem.failed": "No se pudo leer algo que necesita.",
