@@ -316,7 +316,7 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				}
 				factText := i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.today(rx.Untracked()))))
 				if asTable {
-					factText = design.DayAlone(ctx, shop.Last, p.today(rx.Untracked()))
+					factText = design.DayStarts(ctx, shop.Last, p.today(rx.Untracked()))
 				}
 				row := design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
 					Facts: []design.Fact{{Text: factText}}}
@@ -365,7 +365,7 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 			for i, bill := range now(t).Line.Bills {
 				row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount}}
 				if asTable {
-					row.Facts = []design.Fact{{Text: design.DayAlone(ctx, bill.Due, p.today(rx.Untracked()))}}
+					row.Facts = []design.Fact{{Text: design.DayStarts(ctx, bill.Due, p.today(rx.Untracked()))}}
 					if bill.SetAside {
 						row.Note = i18n.T(ctx, "web.budgets.open.setAside")
 					}
@@ -410,7 +410,11 @@ func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why], phone rx
 			why := now(t)
 			var out []design.Row
 			for i, past := range why.Earlier {
-				spent, limit := design.AmountText(past.Spent), design.AmountText(past.Limit)
+				format := design.AmountText
+				if asTable {
+					format = design.FullAmount
+				}
+				spent, limit := format(past.Spent), format(past.Limit)
 				row := design.Row{
 					ID:    strconv.Itoa(i),
 					Title: p.span(ctx, why.Line.Period, past),
@@ -432,7 +436,7 @@ func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why], phone rx
 				case amount.IsNegative():
 					key, amount, row.Tone = "over", amount.Abs(), design.Bad
 				}
-				row.Reading = i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", design.AmountText(amount)))
+				row.Reading = i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", format(amount)))
 				out = append(out, row)
 			}
 			return out
@@ -463,5 +467,5 @@ func (p *plan) span(ctx context.Context, period budgets.Period, past budgets.Pas
 		return design.Month(past.From)
 	}
 	today := p.today(rx.Untracked())
-	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.DayAlone(ctx, past.From, today)), i18n.Str("to", design.DayAlone(ctx, past.To, today)))
+	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.DayStarts(ctx, past.From, today)), i18n.Str("to", design.DayAlone(ctx, past.To, today)))
 }

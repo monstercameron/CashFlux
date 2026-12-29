@@ -41,7 +41,7 @@ func TestWhyMoneyIsCountedNowhere(t *testing.T) {
 	spend(t, app.Fixture, "ben-cut", "hair", "ben", 3000)
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the reason", has(s, "Ana’s hair counts only what Ana spends"))
-	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00", "Only Ana's spending"))
+	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00", "Only what Ana spends"))
 	s.Press("button", "Count everyone's spending: Haircuts")
 	s.WaitFor("the message", has(s, "Ana’s hair counts what everyone spends"))
 	s.WaitFor("all of it", func() bool { return line(t, api, budgets.View{}, "cuts").Spent == usd(7500) })

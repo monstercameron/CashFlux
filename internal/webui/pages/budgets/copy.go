@@ -69,7 +69,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.every.yearly":      "Each year",
 		"web.budgets.limit.one":         "{base}, {first}",
 		"web.budgets.limit.two":         "{base}, {first}, {second}",
-		"web.budgets.limit.owner":       "Only {name}'s spending",
+		"web.budgets.limit.owner":       "Only what {name} spends",
 		"web.budgets.limit.monthMore":   "plus {amount} left from {month}",
 		"web.budgets.limit.monthLess":   "less {amount} over in {month}",
 		"web.budgets.limit.carriedMore": "plus {amount} from before",

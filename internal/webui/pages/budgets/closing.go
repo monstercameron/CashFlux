@@ -38,7 +38,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		}
 		note := i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
 		if !total.Complete() {
-			note += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, total.Missing)))
+			note += ". " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, total.Missing)))
 		}
 		return note
 	}
@@ -127,7 +127,7 @@ func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
 					func(t *rx.Track) bool { return index.Get(t) == 0 },
 					func(t *rx.Track) string { return item.Get(t).Name },
 					func(t *rx.Track) string {
-						return i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(item.Get(t).Amount)))
+						return i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.FullAmount(item.Get(t).Amount)))
 					},
 					design.Bad,
 					btn,

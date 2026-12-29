@@ -103,7 +103,7 @@ var monthCopy = i18n.Catalog{
 		"web.budgets.rules.settings":   "Week start and pay days",
 		"web.budgets.method.flex":      "One amount: for all everyday spending",
 		"web.budgets.method.flex.name": "One amount",
-		"web.budgets.method.flex.help": "For all everyday spending",
+		"web.budgets.method.flex.help": "For all everyday spending. Your budgets are kept and come back if you switch back.",
 
 		"web.budgets.income.all":           "Everything that came in",
 		"web.budgets.income.paychecks":     "Only larger payments",
