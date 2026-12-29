@@ -40,6 +40,7 @@ type books struct {
 	cachedPasts map[string][]DayBalance
 	cachedShort map[string]Concern
 	cachedRooms map[string]goalplan.Room
+	cachedBills map[string]debtBills
 }
 
 // readBooks loads every record needed by queries that inspect live transactions or dues directly.

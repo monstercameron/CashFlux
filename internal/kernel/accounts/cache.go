@@ -73,7 +73,11 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 			}
 		}
 	}
-	b.cachedPasts, b.cachedShort, b.cachedRooms = b.pasts(b.accountList), short, rooms
+	bills, err := b.billsByDebt()
+	if err != nil {
+		return books{}, err
+	}
+	b.cachedPasts, b.cachedShort, b.cachedRooms, b.cachedBills = b.pasts(b.accountList), short, rooms, bills
 	b.r, b.dues = nil, dues.Book{}
 	b.accountList, b.transactions, b.goals, b.earmarks = nil, nil, nil, nil
 	return *b, nil
@@ -88,11 +92,13 @@ func clonePageBase(in books) books {
 	out.stored = maps.Clone(in.stored)
 	out.groups = slices.Clone(in.groups)
 	out.members = slices.Clone(in.members)
-	if in.cachedPasts != nil {
-		out.cachedPasts = make(map[string][]DayBalance, len(in.cachedPasts))
-		for k, v := range in.cachedPasts {
-			out.cachedPasts[k] = slices.Clone(v)
-		}
+	out.cachedPasts = maps.Clone(in.cachedPasts)
+	for id, past := range out.cachedPasts {
+		out.cachedPasts[id] = slices.Clone(past)
+	}
+	out.cachedBills = maps.Clone(in.cachedBills)
+	for id, bills := range out.cachedBills {
+		out.cachedBills[id] = debtBills{slices.Clone(bills.open), bills.err}
 	}
 	out.strays = maps.Clone(in.strays)
 	out.cachedShort = maps.Clone(in.cachedShort)

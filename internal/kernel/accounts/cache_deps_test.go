@@ -185,7 +185,7 @@ func TestAccountsCacheReusedAcrossChecksAndViewSwitches(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	// Checks, ByBank grouping switch, and Search must all hit accounts.pageBase without reading
+	// Checks, ByBank grouping switch, Search and the form for a transfer must all hit accounts.pageBase without reading
 	// the 3,000-row Transactions table again.
 	checksAllocs := testing.AllocsPerRun(5, func() {
 		if _, err := svc.Checks(ctx); err != nil {
@@ -202,11 +202,35 @@ func TestAccountsCacheReusedAcrossChecksAndViewSwitches(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Logf("listAllocs=%.0f checks=%.0f byBank=%.0f search=%.0f", listAllocs, checksAllocs, switchAllocs, searchAllocs)
+	transferAllocs := testing.AllocsPerRun(5, func() {
+		if _, err := svc.TransferForm(ctx, "chk", "sav"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("listAllocs=%.0f checks=%.0f byBank=%.0f search=%.0f transfer=%.0f", listAllocs, checksAllocs, switchAllocs, searchAllocs, transferAllocs)
 	limit := listAllocs * 0.25
-	for name, got := range map[string]float64{"Checks": checksAllocs, "ByBank": switchAllocs, "Search": searchAllocs} {
+	for name, got := range map[string]float64{"Checks": checksAllocs, "ByBank": switchAllocs, "Search": searchAllocs, "TransferForm": transferAllocs} {
 		if got > limit {
 			t.Fatalf("%s did %.0f allocations (limit %.0f; Transactions list=%.0f)", name, got, limit, listAllocs)
 		}
+	}
+}
+
+// Whoever gets the bill of a debt can change it without changing it for the next one who asks.
+func TestTheBillOfATransferIsACopy(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.April, 15, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(500_000, "USD")},
+		domain.Account{ID: "card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD",
+			OpeningBalance: money.New(90_000, "USD"), MinPayment: money.New(3_500, "USD"), DueDayOfMonth: 20},
+	)
+	svc := New(f.Kernel)
+	for range 2 {
+		form, err := svc.TransferForm(t.Context(), "chk", "card")
+		if err != nil || form.Bill == nil || form.Bill.Amount != money.New(3_500, "USD") {
+			t.Fatalf("the bill is %+v, %v", form.Bill, err)
+		}
+		form.Bill.Amount = money.Zero("USD")
 	}
 }

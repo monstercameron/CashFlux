@@ -5,6 +5,7 @@ package accounts
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -111,7 +112,7 @@ func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money {
 
 func (s service) TransferForm(ctx context.Context, fromID, toID string) (TransferForm, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TransferForm, error) {
-		b, err := readBooks(r, s.k.Now(), s.k.Today())
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return TransferForm{}, err
 		}
@@ -159,8 +160,34 @@ func (b *books) nextBill(debt domain.Account) (*TransferBill, error) {
 	return &open[0], nil
 }
 
+// debtBills are the open bills of a debt, or why they are beyond counting: only who asks for them has to know that.
+type debtBills struct {
+	open []TransferBill
+	err  error
+}
+
+// billsByDebt returns the open bills of every debt, by its id.
+func (b *books) billsByDebt() (map[string]debtBills, error) {
+	out := map[string]debtBills{}
+	for _, account := range b.accountList {
+		if !account.IsLiability() {
+			continue
+		}
+		open, err := b.openBills(account)
+		if err != nil && !errors.Is(err, money.ErrOverflow) {
+			return nil, err
+		}
+		out[account.ID] = debtBills{open, err}
+	}
+	return out, nil
+}
+
 // openBills are the bills of a debt within a month that nobody paid yet, one that is late first.
 func (b *books) openBills(debt domain.Account) ([]TransferBill, error) {
+	if b.cachedBills != nil {
+		bills := b.cachedBills[debt.ID]
+		return bills.open, bills.err
+	}
 	coming, err := b.dues.Ahead(dateutil.AddMonthsClamped(b.today, 1).AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
