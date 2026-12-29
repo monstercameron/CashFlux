@@ -27,7 +27,11 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 		items = append(items, f.views(ctx))
 	}
 	fallback := i18n.BindT(ctx, "web.picture.stop.done")
+	badAmount := func(t *rx.Track) bool { return f.badAmounts != nil && f.badAmounts.Get(t) }
 	doneLabel := func(t *rx.Track) string {
+		if badAmount(t) {
+			return fallback(t)
+		}
 		if f.Matches != nil {
 			if text := f.Matches(t); text != "" {
 				return text
@@ -36,7 +40,7 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 		return fallback(t)
 	}
 	return h.Div(append(items, Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(doneLabel), Block: true, OnClick: close,
+		Common: kit.Common{ID: "filters-done", Disabled: badAmount}, Label: kit.Fn(doneLabel), Block: true, OnClick: close,
 	}))...)
 }
 

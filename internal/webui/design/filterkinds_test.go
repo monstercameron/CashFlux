@@ -108,6 +108,32 @@ func TestFilterByAmountRefusesNegativeAndWarnsOrder(t *testing.T) {
 	s.WaitFor("order warning", func() bool { return strings.Contains(s.Text(), "From must not be more than To.") })
 }
 
+func TestFilterDoneButtonWaitsForValidAmount(t *testing.T) {
+	s := manyFilters(t, "?open=filters&min=20")
+	s.WaitFor("done button", func() bool {
+		btns := s.QueryAll("#filters-done")
+		return len(btns) == 1 && btns[0].Text() == "Show 3"
+	})
+	s.Fill("From", "-7")
+	s.WaitFor("negative refused in From", func() bool { return strings.Contains(s.Text(), "Enter zero or more.") })
+	btn := s.QueryAll("#filters-done")[0]
+	if btn.Text() == "Show 3" {
+		t.Fatalf("done button still shows stale count %q with invalid From", btn.Text())
+	}
+	if _, disabled := btn.Attr("disabled"); !disabled {
+		t.Fatalf("done button should be disabled with invalid From")
+	}
+	s.Fill("From", "25")
+	s.WaitFor("done button re-enabled", func() bool {
+		btns := s.QueryAll("#filters-done")
+		if len(btns) != 1 {
+			return false
+		}
+		_, disabled := btns[0].Attr("disabled")
+		return !disabled && btns[0].Text() == "Show 3"
+	})
+}
+
 // A filter with nothing to choose is not offered, unless it is on and somebody may want to take it off.
 func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
 	s := manyFilters(t, "?open=filters")

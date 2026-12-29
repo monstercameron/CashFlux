@@ -278,8 +278,18 @@ func (f *filters) amounts(ctx context.Context, filter Filter) h.Node {
 		first = false
 	})
 	code := func(amountPair) string { return limits.Currency(rx.Untracked()) }
-	field := func(word, label string, get func(amountPair) *money.Money, set func(*amountPair, *money.Money)) h.Node {
-		return fieldView(ctx, "filter-"+word, plainOf(nonNegativeAmountInput(model, widgets.Field{Name: word, Label: kit.Msg(label)}, get, set, code, kit.Msg("web.filter.negative"))), nil)
+	field := func(word, label string, get func(amountPair) *money.Money, set func(*amountPair, *money.Money)) (plainField, h.Node) {
+		ff := plainOf(nonNegativeAmountInput(model, widgets.Field{Name: word, Label: kit.Msg(label)}, get, set, code, kit.Msg("web.filter.negative")))
+		return ff, fieldView(ctx, "filter-"+word, ff, nil)
+	}
+	fromField, fromNode := field(limits.Min, "web.filter.from", func(p amountPair) *money.Money { return p.Least }, func(p *amountPair, m *money.Money) { p.Least = m })
+	toField, toNode := field(limits.Max, "web.filter.to", func(p amountPair) *money.Money { return p.Most }, func(p *amountPair, m *money.Money) { p.Most = m })
+	if f.badAmounts != nil {
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			bad := !fromField.Validate(fromField.Binding.Value.Get(t), nil).Zero() || !toField.Validate(toField.Binding.Value.Get(t), nil).Zero()
+			f.badAmounts.Set(bad)
+		})
+		rx.OnCleanup(ctx, func() { f.badAmounts.Set(false) })
 	}
 	outOfOrder := h.If(func(t *rx.Track) bool {
 		now := model.Value(t)
@@ -289,9 +299,7 @@ func (f *filters) amounts(ctx context.Context, filter Filter) h.Node {
 	})
 	return h.Div(amountsStyle.Sheet(), h.Role("group"), filter.Label.Attr(ctx, "aria-label"),
 		h.Span(sectionTitleStyle.Sheet(), h.Aria("hidden", "true"), filter.Label.Node(ctx)),
-		h.Div(twoFieldsStyle.Sheet(),
-			field(limits.Min, "web.filter.from", func(p amountPair) *money.Money { return p.Least }, func(p *amountPair, m *money.Money) { p.Least = m }),
-			field(limits.Max, "web.filter.to", func(p amountPair) *money.Money { return p.Most }, func(p *amountPair, m *money.Money) { p.Most = m })),
+		h.Div(twoFieldsStyle.Sheet(), fromNode, toNode),
 		outOfOrder)
 }
 

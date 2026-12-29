@@ -99,12 +99,13 @@ type filters struct {
 	rc *router.Context
 	// typed is what is in the search field. It outlives the drawer, so that closing it in the
 	// middle of a word still searches for that word.
-	typed  *rx.Signal[string]
-	search func()            // at once
-	pause  func(string)      // once typing rests
-	folded rx.Getter[bool]   // the search field is in the drawer
-	active rx.Getter[[]chip] // memoized filters currently on
-	button *h.ElRef
+	typed      *rx.Signal[string]
+	search     func()            // at once
+	pause      func(string)      // once typing rests
+	folded     rx.Getter[bool]   // the search field is in the drawer
+	active     rx.Getter[[]chip] // memoized filters currently on
+	badAmounts *rx.Signal[bool]  // an amount filter field holds an unreadable or negative value
+	button     *h.ElRef
 }
 
 // Filters is one button with the number of filters that are on, and the drawer it opens. Changes
@@ -114,7 +115,7 @@ type filters struct {
 // The FilterBar of Widgets folds as well, but takes no options that load and no range of amounts:
 // monstercameron/GoWebFrameWidgets#317.
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
-	f := &filters{FiltersOpts: o, rc: rc, typed: rx.New(""), button: &h.ElRef{}}
+	f := &filters{FiltersOpts: o, rc: rc, typed: rx.New(""), badAmounts: rx.New(false), button: &h.ElRef{}}
 	f.followSearch(ctx)
 	if o.Search.Zero() || o.KeepSearch {
 		f.folded = rx.Const(false)
