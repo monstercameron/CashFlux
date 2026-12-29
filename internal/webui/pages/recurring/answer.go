@@ -24,7 +24,9 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 	link := func(id string, label kit.Text, at panel) {
 		out.Links = append(out.Links, widgets.Action{ID: id, Label: label, Href: at.href()})
 	}
-	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
+	if s.Opening.Case != recurring.CaseNoCash {
+		link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
+	}
 	if n := rev.Count + len(s.Absent); n > 0 {
 		link("check", kit.Lit(design.Plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
 	}

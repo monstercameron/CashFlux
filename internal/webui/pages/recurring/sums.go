@@ -53,7 +53,19 @@ func (p *page) sum(ctx context.Context) h.Node {
 			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.recurring.link.keep"), Href: p.href(panel{openVerb, keepID})})
 		})
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+	return h.IfElse(func(t *rx.Track) bool { return p.now(t).Opening.Case == recurring.CaseNoCash },
+		func(ctx context.Context) h.Node {
+			return says(ctx, func(t *rx.Track) []design.Sentence {
+				if missing := p.now(t).Opening.Missing; len(missing) > 0 {
+					return []design.Sentence{design.Say("web.recurring.answer.noRate", design.Word("currencies", design.Listed(ctx, missing)))}
+				}
+				return []design.Sentence{design.Say("web.recurring.answer.noCash")}
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+		},
+	)
 }
 
 // reserve is what the household wants to have at all times.
