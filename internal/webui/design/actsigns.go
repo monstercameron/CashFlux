@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -268,13 +269,19 @@ func Button(ctx context.Context, o kit.ButtonOpts) h.Node {
 	if o.Leading == nil && o.Icon == "" && !o.IconOnly && o.Pressed == nil {
 		o.Leading = signFor(ctx, o.Label)
 	}
+	if o.Variant == kit.Ghost {
+		o.Attrs = append(slices.Clone(o.Attrs), h.Data("ghost", ""))
+	}
 	return kit.Button(ctx, o)
 }
 
-// withSign gives an action the sign of its words.
+// withSign gives an action the sign of its words, and marks ghost actions for High Contrast edges.
 func withSign(ctx context.Context, action widgets.Action) widgets.Action {
 	if action.Leading == nil && action.Icon == "" {
 		action.Leading = signFor(ctx, action.Label)
+	}
+	if action.Variant == kit.Ghost {
+		action.Attrs = append(slices.Clone(action.Attrs), h.Data("ghost", ""))
 	}
 	return action
 }

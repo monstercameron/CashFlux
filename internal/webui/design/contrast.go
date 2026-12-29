@@ -17,6 +17,9 @@ func contrast() []css.GlobalRule {
 	return []css.GlobalRule{
 		// In High Contrast, drawer meters sit outside [data-area] so areaInk would fall back to white --fw-border-strong.
 		css.Global(css.LayerWhen, `[data-theme="contrast"] #modal-root [role="meter"]`, css.Decls("--c-area: var(--fw-blue)")),
+		// In High Contrast, every ghost button keeps a visible edge without reaching outside its drawer.
+		css.Global(css.LayerWhen, `[data-theme="contrast"] [data-ghost]`, css.Decls("border-color: var(--fw-border-strong)")),
+		css.Global(css.LayerWhen, `[data-theme="contrast"] [data-bare="true"]`, css.Decls("margin-inline-end: 0")),
 		// A bar, a mark and a point are elements without words.
 		css.GlobalMedia(css.LayerWhen, forced, `:is(main, [role="dialog"]) :is(span, div):is(:empty, [role="meter"])`, ownInk),
 		// One of a few is in the colour that the system has for what is chosen.

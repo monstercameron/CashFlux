@@ -201,7 +201,7 @@ func (v *view) twoWeeks(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node 
 	return h.Div(
 		h.P(ds.Muted, h.Text(text)),
 		design.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: "weeks", Size: kit.SizeSm, Attrs: []h.Item{h.Data("ghost", "")}}, Label: kit.Msg("web.loans.more.try"), Variant: kit.Ghost,
+			Common: kit.Common{ID: "weeks", Size: kit.SizeSm}, Label: kit.Msg("web.loans.more.try"), Variant: kit.Ghost,
 			OnClick: func() { v.try(addressAmount(now(rx.Untracked()).Extra)) },
 		}))
 }
