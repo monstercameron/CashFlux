@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, pass 3: do the repairs hold?
+
+Pass 3 read and tried the 54 commits of pass 2, taking most repairs out to see their tests fail, and walked through an ordinary month in a browser. It found 9 faults, 2 of them ordinary, after 48 and 41. All are repaired except one: the interest of loans whose entries still have the names of an older version. That rule is thought through as a whole now, with a random test that begins with books of the older version, because no test ever did. What has changed since pass 3 gets one more look, then the page closes.
+
 ## 2026-12-29: The proof of Events had an older rule than the code
 
 `Events.lean` proved a cost without days, without entries that are left out and without linked refunds; the code had all of these. It has them now, and four broken rules more than asked for fail as they should. Writing it down showed one thing that nobody had written: a refund still to come keeps its part of the purchase. That stays, and it stands in DECISIONS.md. The random test of loans is an example of the other kind: an exception that let three seeds pass was hiding a fault ("Mark as paid" on the day of a later payment). An exception in a money test now needs a case worked out by hand first.
