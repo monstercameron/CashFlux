@@ -62,7 +62,7 @@ func TestMatchOnStartNowOffersTicksKeepsBalanceAndWarnsOnUntick(t *testing.T) {
 	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[0])
 	s.WaitFor("difference and balance change", has(s,
 		"$1,000 still to explain. The statement has more than you ticked.",
-		"After this the account holds $1,500, because 1 payment is not on this statement.",
+		"After this the account holds $1,500, because 1 transaction is not on this statement.",
 	))
 
 	// Re-tick Employer, go to Step 3, and finish: balance stays $500.
@@ -117,9 +117,9 @@ func TestMatchFinishSaysResultingBalanceAndReasonBeforeFinish(t *testing.T) {
 	s := open(t, app, api, "/accounts?match=bank")
 	enter(s, "Balance on that day", "500")
 	s.Press("button", "Next")
-	s.WaitFor("open-payments warning on step 2", has(s, "After this the account holds $800, because 2 payments are not on this statement."))
+	s.WaitFor("open-payments warning on step 2", has(s, "After this the account holds $800, because 2 transactions are not on this statement."))
 	s.Press("button", "Next")
-	s.WaitFor("open-payments warning before Finish", has(s, "After this the account holds $800, because 2 payments are not on this statement."))
+	s.WaitFor("open-payments warning before Finish", has(s, "After this the account holds $800, because 2 transactions are not on this statement."))
 	s.Press("button", "Finish")
 	s.WaitFor("drawer closed", closed(s))
 	bal, err := api.Balance(ctx, "bank")
@@ -185,7 +185,7 @@ func TestMatchStepThreeGivesTrueReasonForBalanceChange(t *testing.T) {
 		s.WaitFor("step 3", has(s,
 			"Keep a note that $60 is unexplained. After this the account holds $1,060, because this statement replaces an earlier balance correction.",
 		))
-		if has(s, "After this the account holds $1,060, because 1 payment is not on this statement.")() {
+		if has(s, "After this the account holds $1,060, because 1 transaction is not on this statement.")() {
 			t.Errorf("Finish anyway blamed the unticked payment for replacing a balance correction: %s", s.Text())
 		}
 	})
