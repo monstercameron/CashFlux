@@ -236,7 +236,7 @@ func (r *Reading) rest() map[string]float64 {
 	if balancesErr != nil {
 		slog.Warn("engineenv: one or more account balances are unavailable", "err", balancesErr)
 	}
-	clearedBals, clearedBalancesErr := ledger.ClearedBalances(d.Accounts, d.Transactions)
+	clearedBals, clearedBalancesErr := ledger.ClearedBalancesThrough(d.Accounts, d.Transactions, d.Now)
 	if clearedBalancesErr != nil {
 		slog.Warn("engineenv: one or more cleared account balances are unavailable", "err", clearedBalancesErr)
 	}

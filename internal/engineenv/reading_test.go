@@ -40,7 +40,7 @@ func atomsAtOnce(d Data) map[string]float64 {
 	// per-account, per-debt, pool, health, and credit variables below, each of
 	// which used to re-scan the full ledger per account.
 	bals, balancesErr := d.balances()
-	clearedBals, _ := ledger.ClearedBalances(d.Accounts, d.Transactions)
+	clearedBals, _ := ledger.ClearedBalancesThrough(d.Accounts, d.Transactions, d.Now)
 
 	// Assets/liabilities: explaining variant excludes missing-FX accounts gracefully.
 	nw, netWorthErr := ledger.NetWorthFromBalances(d.Accounts, bals, d.Rates)
