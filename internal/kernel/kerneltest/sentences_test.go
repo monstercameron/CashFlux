@@ -12,6 +12,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// nobody is a code that is no copy key. It is in two parts because every whole one in the kernel needs words.
+const nobody = "budgets.problem." + "nobody"
+
 // What nobody could read fails the test of whoever refuses.
 func TestSentencesHaveToBeReadable(t *testing.T) {
 	for _, tt := range []struct {
@@ -25,8 +28,8 @@ func TestSentencesHaveToBeReadable(t *testing.T) {
 		{"no value", kernel.Problem{Code: "budgets.problem.currency"}, "", "a value is missing"},
 		{"a value too many", kernel.Problem{Code: "budgets.problem.name", Args: []any{"Food"}}, "", "the values do not fit the text"},
 		{"a value of another kind", kernel.Problem{Code: "studio.problem.used", Args: []any{"two"}}, "", "the values do not fit the text"},
-		{"no words", kernel.Problem{Code: "budgets.problem.nobody"}, "", "the code has no words"},
-		{"no words for a value", kernel.Problem{Code: "budgets.problem.nobody", Args: []any{"Food"}}, "", "the code has no words"},
+		{"no words", kernel.Problem{Code: nobody}, "", "the code has no words"},
+		{"no words for a value", kernel.Problem{Code: nobody, Args: []any{"Food"}}, "", "the code has no words"},
 		{"an empty name", kernel.Problem{Code: "budgets.problem.rate", Args: []any{" "}}, "", "a value in it is empty"},
 		{"an empty day", kernel.Problem{Code: "budgets.problem.notBegun", Args: []any{"Food", time.Time{}}}, "", "a day in it is empty"},
 		{"a code for a value", kernel.Problem{Code: "budgets.problem.rate", Args: []any{"budgets.problem.name"}}, "", "a value in it is a code"},

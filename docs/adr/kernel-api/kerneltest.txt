@@ -34,6 +34,7 @@ func All[T any](tb testing.TB, f *Fixture, c kernel.Collection[T]) []T
 func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture
 func NewStore() *Store
 func Seed[T any](tb testing.TB, f *Fixture, c kernel.Collection[T], values ...T)
+func Sentences(tb testing.TB, err error) []string
 func WithFiles(files *Files) func(*kernel.Config)
 type Clock struct {
 musync.Mutex
