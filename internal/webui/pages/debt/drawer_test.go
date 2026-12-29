@@ -302,3 +302,37 @@ func TestFutureStartingLoanNotPaidOff(t *testing.T) {
 		t.Errorf("es web.debt.one.notStarted = %q", got)
 	}
 }
+
+func TestDebtDrawerBiweeklyRowIDsAreUnique(t *testing.T) {
+	b := household(t)
+	apr3 := time.Date(2026, time.April, 3, 0, 0, 0, 0, time.UTC)
+	apr17 := time.Date(2026, time.April, 17, 0, 0, 0, 0, time.UTC)
+	api := detailOverride{books: b, edit: func(d *debt.Detail) {
+		*d = debt.Detail{
+			Row:     debt.Row{AccountID: "biweekly", Name: "Biweekly Loan"},
+			Today:   time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+			State:   debt.InPlan,
+			CanEdit: true,
+			IsLoan:  true,
+			Years: []debt.Year{{
+				Year: 2026, Paid: usd(300_00), Interest: usd(50_00), Left: usd(4750_00),
+				Months: []debt.Month{
+					{Day: apr3, Paid: usd(150_00), Interest: usd(50_00), Left: usd(4900_00)},
+					{Day: apr17, Paid: usd(150_00), Interest: usd(0), Left: usd(4750_00)},
+				},
+			}},
+		}
+	}}
+	s := b.app.Open(t, "/debt", "/debt?open=biweekly", page.Page(api), page.Copy)
+	s.Press("button", "2026")
+	says(t, s, "Apr 3", "Apr 17")
+	rows := s.QueryAll(`[role="dialog"] li[data-row]`)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 month rows in drawer, got %d", len(rows))
+	}
+	id0, _ := rows[0].Attr("data-row")
+	id1, _ := rows[1].Attr("data-row")
+	if id0 == id1 || id0 != "2026-04-03" || id1 != "2026-04-17" {
+		t.Errorf("drawer biweekly row IDs = (%q, %q), want (2026-04-03, 2026-04-17)", id0, id1)
+	}
+}

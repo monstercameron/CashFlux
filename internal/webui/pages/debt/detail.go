@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -253,9 +254,17 @@ func years(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 				id := strconv.Itoa(year.Year)
 				group := design.Group{ID: id, Title: id, Folded: open.Get(t) != id, Total: &kernel.Total{Amount: year.Left},
 					Note: paidText(ctx, year.Paid, year.Interest, design.Whole)}
+				counts := map[string]int{}
 				for _, m := range year.Months {
+					counts[m.Day.Format("2006-01")]++
+				}
+				for _, m := range year.Months {
+					title := design.Month(m.Day)
+					if counts[m.Day.Format("2006-01")] > 1 {
+						title = design.DateText(m.Day, design.DayShort)
+					}
 					group.Rows = append(group.Rows, design.Row{
-						ID: m.Day.Format("2006-01"), Title: design.Month(m.Day), Total: &kernel.Total{Amount: m.Left},
+						ID: m.Day.Format(time.DateOnly), Title: title, Total: &kernel.Total{Amount: m.Left},
 						Detail: paidText(ctx, m.Paid, m.Interest, design.AmountText),
 					})
 				}

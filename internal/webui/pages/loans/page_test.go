@@ -393,6 +393,63 @@ func TestSharedOnlyEmptyLoans(t *testing.T) {
 	}
 }
 
+func TestInterestByYearNegativePrincipalAndBiweeklyRowIDs(t *testing.T) {
+	usd := func(c int64) money.Money { return money.New(c, "USD") }
+	apr3 := time.Date(2026, time.April, 3, 0, 0, 0, 0, time.UTC)
+	apr17 := time.Date(2026, time.April, 17, 0, 0, 0, 0, time.UTC)
+	owed := usd(19700_00)
+	area := changing(func(p *loans.Page) error {
+		row := loans.Row{AccountID: "missed", Name: "Missed Loan", State: loans.Ends, Owed: &owed, Ends: apr17}
+		*p = loans.Page{
+			Today:  time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC),
+			Loans:  []loans.Row{row},
+			Answer: loans.Answer{Case: loans.Ends, Loan: "Missed Loan", Last: apr17, Interest: kernel.Total{Amount: usd(394_00)}},
+			Loan: &loans.Loan{
+				Row:   row,
+				Stops: []loans.Stop{{Extra: usd(0), Pays: usd(300_00), Effect: loans.EndsNow, Ends: apr17, Interest: usd(394_00)}},
+				Years: []loans.Year{{
+					Year: 2026, Interest: usd(394_00), Left: usd(0),
+					Months: []loans.Month{
+						{Day: apr3, Payment: usd(300_00), Interest: usd(394_00), Principal: usd(-94_00), Left: usd(19794_00)},
+						{Day: apr17, Payment: usd(300_00), Interest: usd(0), Principal: usd(300_00), Left: usd(0)},
+					},
+				}},
+			},
+		}
+		return nil
+	})
+	s := open(t, area, "&account=missed")
+	says(t, s, "$94 added to the loan", "Apr 3", "Apr 17")
+	if strings.Contains(s.Text(), "-$94 off the loan") {
+		t.Errorf("must not say '-$94 off the loan': %s", s.Text())
+	}
+	seen := map[string]bool{}
+	for _, row := range s.QueryAll("li[data-row]") {
+		id, _ := row.Attr("data-row")
+		if seen[id] {
+			t.Errorf("duplicate data-row ID %q", id)
+		}
+		seen[id] = true
+	}
+	if !seen["2026-04-03"] || !seen["2026-04-17"] {
+		t.Errorf("missing biweekly row IDs 2026-04-03 and 2026-04-17; got %v", seen)
+	}
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.loans.month.added", i18n.Str("amount", "$94")); got != "$94 añadidos al préstamo" {
+		t.Errorf("es web.loans.month.added = %q", got)
+	}
+	if got := i18n.T(esCtx, "web.loans.month.none"); got != "Nada menos del préstamo" {
+		t.Errorf("es web.loans.month.none = %q", got)
+	}
+}
+
 func TestLoanThatIsGone(t *testing.T) {
 	s := open(t, page.Example(), "&account=nothing")
 	says(t, s, "This no longer exists")
