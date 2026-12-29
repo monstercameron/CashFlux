@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 2: code and speed
+Most of the kernel's time went into finding, for every month of every debt, the bill that stands for its payment; a household remembers it
+now (`repay`, `placeOf`). The speed household "many" has forty accounts, and the speed check lists the questions to the kernel with their
+times. All 1,045 conditions of `kernel/accounts` were turned round one at a time: 100 went unnoticed, and 32 of them have a test now. Of the
+752 conditions of the page 205 were tried; the rest is for pass 3. `repay.PastInterest` is the one place that says when a changed rate asks
+since when it counts.
+
 ## 2026-12-28: Accounts, pass 2: look and language
 Ten faults, repaired. The two worst could not be seen in a picture or by axe: where the focus goes when the pressed button leaves. The
 nearest control is a fair guess, but never one that deletes; that rule holds for every page. A timer of no time runs before the browser has

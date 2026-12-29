@@ -8,7 +8,7 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 
 | # | Page | Address | State |
 |---|---|---|---|
-| 1 | Accounts | `/accounts` | open, passes 2 and 3 |
+| 1 | Accounts | `/accounts` | open, pass 3 |
 | 2 | Transactions | `/transactions` | waiting |
 | 3 | Categories | `/categories` | waiting |
 | 4 | Bills | `/recurring` | waiting |
