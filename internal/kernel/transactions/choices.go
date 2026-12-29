@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -23,7 +24,7 @@ func (b *books) choicesUncached() (Choices, error) {
 		return Choices{}, err
 	}
 	var out Choices
-	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
+	used, kinds := map[string]bool{}, map[domain.AccountType]bool{}
 	categories, sources, writtenTags := map[string]bool{}, map[domain.TxnSource]bool{}, map[string]string{}
 	if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
 		used[t.AccountID] = true
@@ -50,9 +51,32 @@ func (b *books) choicesUncached() (Choices, error) {
 	for _, a := range own.accounts {
 		if used[a.ID] {
 			out.Accounts = append(out.Accounts, Choice{a.ID, a.Name})
-			banks[a.InstitutionID], kinds[a.Type] = true, true
+			kinds[a.Type] = true
 		}
 	}
+	institutions, err := kernel.List(b.r, kernel.Institutions)
+	if err != nil {
+		return Choices{}, err
+	}
+	book := newBankBook(institutions)
+	seenBanks := map[string]Choice{}
+	for _, a := range own.accounts {
+		if !used[a.ID] {
+			continue
+		}
+		if bank := book.of(a); bank.ID != "" {
+			seenBanks[bank.ID] = bank
+		}
+	}
+	for _, bank := range seenBanks {
+		out.Banks = append(out.Banks, bank)
+	}
+	slices.SortFunc(out.Banks, func(x, y Choice) int {
+		if c := strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	})
 	for _, c := range own.categories { // a parent is offered for what is in its sub-categories
 		if categories[c.ID] && c.ParentID != "" {
 			categories[c.ParentID] = true
@@ -68,15 +92,6 @@ func (b *books) choicesUncached() (Choices, error) {
 	}
 	out.Members, out.Tags = own.memberChoices(), tags
 	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
-	institutions, err := kernel.List(b.r, kernel.Institutions)
-	if err != nil {
-		return Choices{}, err
-	}
-	for _, bank := range byName(institutions, func(i domain.Institution) (string, string) { return i.Name, i.ID }) {
-		if banks[bank.ID] {
-			out.Banks = append(out.Banks, Choice{bank.ID, bank.Name})
-		}
-	}
 	budgets, err := kernel.List(b.r, kernel.Budgets)
 	if err != nil {
 		return Choices{}, err
@@ -114,6 +129,43 @@ func readChoiceBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		categories: categories,
 		members:    byName(members, func(m domain.Member) (string, string) { return m.Name, m.ID }),
 	}, nil
+}
+
+// bankBook resolves each account's bank by InstitutionID or, when absent, by Account.Institution,
+// merging typed names that match a directory record (same rule as internal/kernel/accounts).
+type bankBook struct {
+	byID   map[string]domain.Institution
+	byName map[string]domain.Institution
+}
+
+func newBankBook(records []domain.Institution) bankBook {
+	sorted := slices.Clone(records)
+	institution.SortByName(sorted)
+	out := bankBook{byID: domain.InstitutionByID(sorted), byName: map[string]domain.Institution{}}
+	for _, record := range sorted {
+		if clean := record.CleanName(); clean != "" {
+			key := institution.GroupID(clean)
+			if _, exists := out.byName[key]; !exists {
+				out.byName[key] = record
+			}
+		}
+	}
+	return out
+}
+
+func (k bankBook) of(account domain.Account) Choice {
+	if record, ok := k.byID[account.InstitutionID]; ok {
+		return Choice{ID: record.ID, Name: record.Name}
+	}
+	name := strings.TrimSpace(account.Institution)
+	if name == "" {
+		return Choice{}
+	}
+	key := institution.GroupID(name)
+	if record, ok := k.byName[key]; ok {
+		return Choice{ID: record.ID, Name: record.Name}
+	}
+	return Choice{ID: key, Name: name}
 }
 
 func (b *books) events() ([]Choice, error) {

@@ -88,6 +88,7 @@ type filter struct {
 	event             map[string]bool
 	bill              map[string]bool
 	budget            *budgetScope
+	banks             bankBook
 	uncompared        int
 	uncomparedMissing []string
 }
@@ -144,6 +145,13 @@ func (b *books) filterOf(view View) (*filter, error) {
 		if f.bill, err = b.billPayments(view.BillID); err != nil {
 			return nil, err
 		}
+	}
+	if view.BankID != "" {
+		institutions, err := kernel.List(b.r, kernel.Institutions)
+		if err != nil {
+			return nil, err
+		}
+		f.banks = newBankBook(institutions)
 	}
 	if view.BudgetID != "" {
 		var err error
@@ -208,7 +216,7 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 	v, account := f.view, f.b.account[t.AccountID]
 	switch {
 	case f.accounts != nil && !f.accounts[t.AccountID] && !f.debts[t.ID] && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
-		v.BankID != "" && account.InstitutionID != v.BankID,
+		v.BankID != "" && f.banks.of(account).ID != v.BankID,
 		v.Kind != "" && account.Type != v.Kind,
 		v.ImportID != "" && t.SourceDocID != v.ImportID,
 		v.Source != "" && t.Source != v.Source,

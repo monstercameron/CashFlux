@@ -87,6 +87,10 @@ func NormalizeColor(raw string) (string, error) {
 	return c, nil
 }
 
+// GroupID returns the stable filter ID for a bank known only by name, matching the format used by
+// Accounts so links and filters agree across pages.
+func GroupID(name string) string { return "bank:" + strings.ToLower(strings.TrimSpace(name)) }
+
 // SortByName orders institutions by trimmed name, case-insensitively, in place.
 // Institutions with a blank name sort last, in their incoming order, whatever
 // placeholder the view shows for them.
