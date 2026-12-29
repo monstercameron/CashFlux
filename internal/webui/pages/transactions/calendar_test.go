@@ -505,3 +505,51 @@ func TestSpanishDayHeadingsAndFutureNoteHaveNoArticle(t *testing.T) {
 		t.Errorf("future note = %q, want 5 ene 2027", got)
 	}
 }
+
+func TestCalendarHidesOwnHeadOnlyWhenPageHasMonthSwitch(t *testing.T) {
+	hasAttr := func(s *webuitest.Screen) bool {
+		els := s.QueryAll("[data-" + design.CalendarDaysAttr + "]")
+		if len(els) != 1 {
+			return false
+		}
+		v, ok := els[0].Attr("data-" + design.CalendarNoHeadAttr)
+		return ok && v == "true"
+	}
+
+	s := openCal(t, "/transactions?view=calendar")
+	s.WaitFor("calendar mounted", func() bool { return len(s.QueryAll(`#month button[aria-label="Previous month"]`)) == 1 })
+	if !hasAttr(s) {
+		t.Error("view=calendar should mark data-" + design.CalendarNoHeadAttr + "=\"true\" so the page switch is the only visible one")
+	}
+	// Page switch stands outside #month.
+	allPrev := s.QueryAll(`button[aria-label="Previous month"]`)
+	calPrev := s.QueryAll(`#month button[aria-label="Previous month"]`)
+	if len(allPrev)-len(calPrev) != 1 {
+		t.Errorf("view=calendar page Previous month buttons = %d, want 1", len(allPrev)-len(calPrev))
+	}
+
+	// All dates, year, and custom date ranges have no month switch of the page: calendar keeps its own.
+	for _, addr := range []string{
+		"/transactions?view=calendar&months=all",
+		"/transactions?view=calendar&year=2026",
+		"/transactions?view=calendar&from=2026-12-01&to=2026-12-15",
+	} {
+		s = openCal(t, addr)
+		s.WaitFor("calendar mounted at "+addr, func() bool { return len(s.QueryAll(`#month button[aria-label="Previous month"]`)) == 1 })
+		if hasAttr(s) {
+			t.Errorf("%s should keep calendar head visible (no page month switch)", addr)
+		}
+		if got := len(s.QueryAll(`button[aria-label="Previous month"]`)); got != 1 {
+			t.Errorf("%s Previous month buttons = %d, want 1 (calendar's own)", addr, got)
+		}
+	}
+
+	// CSS rule is emitted in global stylesheet.
+	mux := router.New()
+	mux.Handle("/transactions", Page(Example()))
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/transactions?view=calendar")
+	compactCSS := strings.ReplaceAll(page.CSS, " ", "")
+	if !strings.Contains(compactCSS, `[data-`+design.CalendarNoHeadAttr+`="true"]`) || !strings.Contains(compactCSS, `div:has(>[id$="-month"])`) {
+		t.Error("calendar no-head CSS rule not present in global CSS")
+	}
+}

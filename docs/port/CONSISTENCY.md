@@ -66,7 +66,6 @@ Each line has a box, also before anything is ticked (`design.Ticks`), and a sent
 **A row** opens its record with its title. What is done most often is one button on the row, and the rest is in the row's own menu.
 
 **Time.** One control says which time a page is about, and it stands with the scope. A calendar on a page that has a month switch shows none of its own.
-Still differs: the calendar of Transactions.
 Still differs: Transactions and Budgets have arrows, Net worth a choice, Reports a menu, Investments and Planning a joined frame. Proposal for the owner.
 
 ## Records and forms

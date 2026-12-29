@@ -130,6 +130,14 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 	})
 	return h.Div(
 		h.Data(design.CalendarDaysAttr, "true"),
+		h.BindAttr("data-"+design.CalendarNoHeadAttr, func(t *rx.Track) string {
+			cur := s(t)
+			kind := cur.look.view().Time.Kind
+			if !cur.Empty && (kind == transactions.ThisMonth || kind == transactions.Month) {
+				return "true"
+			}
+			return ""
+		}),
 		h.On("pointerdown", note, h.Capture()),
 		h.On("keydown", note, h.Capture()),
 		cal,

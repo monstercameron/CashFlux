@@ -8,6 +8,9 @@ const (
 	// CalendarDaysAttr marks the element around widgets.Calendar so Shift+press does not select text
 	// and keyboard/pointer modifiers can be observed.
 	CalendarDaysAttr = "calendar-days"
+	// CalendarNoHeadAttr marks a calendar wrapper whose page already renders a month switch, so the
+	// calendar widget's own month header is hidden by CSS.
+	CalendarNoHeadAttr = "calendar-no-head"
 	// CalendarHelpAttr marks the quiet help sentence under the calendar, shown on devices with a mouse.
 	CalendarHelpAttr = "calendar-help"
 	// ChosenDayAttr marks an element inside a calendar cell that belongs to the chosen day selection.
@@ -21,6 +24,7 @@ const (
 func calendarDayRules() []css.GlobalRule {
 	const (
 		grid   = "[data-" + CalendarDaysAttr + "]"
+		noHead = "[data-" + CalendarNoHeadAttr + `="true"]`
 		help   = grid + " [data-" + CalendarHelpAttr + "]"
 		chosen = "td:has([data-" + ChosenDayAttr + "])"
 	)
@@ -30,6 +34,9 @@ func calendarDayRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, chosen, css.Decls("background: var(--fw-fg); color: var(--fw-bg)")),
 		css.GlobalMedia(css.LayerWhen, "(hover: hover)", chosen+":hover", css.Decls("background: var(--fw-fg); color: var(--fw-bg)")),
 		css.Global(css.LayerWhen, grid, css.Decls("user-select: none; -webkit-user-select: none")),
+		// Hides widgets.Calendar's own month head when the page renders a month switch.
+		// Remove once https://github.com/monstercameron/GoWebFrameWidgets/issues/377 adds HideHeader.
+		css.Global(css.LayerWhen, noHead+` div:has(> [id$="-month"])`, css.Decls("display: none")),
 		css.Global(css.LayerWhen, help, css.Decls("display: none; margin: 0; padding-block-start: var(--fw-space-xs); font-size: var(--fw-text-sm); color: var(--fw-muted)")),
 		css.GlobalMedia(css.LayerWhen, "(hover: hover) and (pointer: fine)", help, css.Decls("display: block")),
 	}
