@@ -370,13 +370,19 @@ func (b *Book) extendDuePlan(beforePlan *duePlan, added domain.Transaction) (*du
 		}
 		names[added.ID] = *named
 	}
+	pDay := dateutil.CalendarDayUTC(added.Date)
+	stated := b.Stated(added)
+	addedMove := move{id: added.ID, day: pDay, in: stated, pay: stated}
+	moves := make([]move, len(snap.p.moves)+1)
+	copy(moves, snap.p.moves)
+	moves[len(snap.p.moves)] = addedMove
 	extP := &Payments{
 		account:    b.Account,
 		confirmed:  b.confirmations,
 		first:      snap.p.first,
 		listedFrom: snap.p.listedFrom,
 		names:      names,
-		moves:      snap.p.moves,
+		moves:      moves,
 	}
 	if b.home != nil {
 		h := *b.home
@@ -389,9 +395,7 @@ func (b *Book) extendDuePlan(beforePlan *duePlan, added domain.Transaction) (*du
 		extP.worthOf = h.worthOf(b.Account, b.Rows)
 	}
 	ext := snap.cloneActive(extP)
-	pDay := dateutil.CalendarDayUTC(added.Date)
-	stated := b.Stated(added)
-	x := piece{move: move{id: added.ID, day: pDay, in: stated, pay: stated}, own: stated}
+	x := piece{move: addedMove, own: stated}
 	var touched []time.Time
 	var err error
 	if named != nil {
@@ -436,6 +440,10 @@ func (b *Book) canExtendDuePlan(beforePlan *duePlan, added domain.Transaction) (
 	if b.Account.ID != before.Account.ID ||
 		b.Account.DueDayOfMonth != before.Account.DueDayOfMonth ||
 		b.Account.MinPayment != before.Account.MinPayment ||
+		b.Account.StatementDay != before.Account.StatementDay ||
+		b.Account.Type != before.Account.Type ||
+		b.Account.Currency != before.Account.Currency ||
+		!b.Account.OriginationDate.Equal(before.Account.OriginationDate) ||
 		!slices.Equal(b.Account.PastPayments, before.Account.PastPayments) ||
 		!slices.EqualFunc(b.confirmations, before.confirmations, time.Time.Equal) {
 		return nil, false
@@ -481,6 +489,9 @@ func (b *Book) extendAnchors(prev []interestAnchor, ext *assigning, touched []ti
 	anchors := make([]interestAnchor, len(prev))
 	for i, a := range prev {
 		a.entry = ""
+		if len(a.from) > 0 {
+			a.payment = a.from[0]
+		}
 		anchors[i] = a
 	}
 	slices.SortFunc(touched, time.Time.Compare)
@@ -511,6 +522,7 @@ func (b *Book) extendAnchors(prev []interestAnchor, ext *assigning, touched []ti
 			payment: added, from: []domain.Transaction{added},
 		})
 	}
+	slices.SortFunc(anchors, compareAnchors)
 	return anchors
 }
 

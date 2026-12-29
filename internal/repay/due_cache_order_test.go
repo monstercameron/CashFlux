@@ -191,3 +191,48 @@ func TestRandomQuestionOrderAgainstFreshBookAndHousehold(t *testing.T) {
 		}
 	}
 }
+
+// TestExtendDuePlanMatchesFreshOnMarkedLaterPayment checks that extendDuePlan includes the newly
+// added payment in extP.moves so paidOnDay sees it when an older due date was marked paid on that day.
+func TestExtendDuePlanMatchesFreshOnMarkedLaterPayment(t *testing.T) {
+	loan := dueLoan("marked", 10_000_00, 500_00, 12.0, 10)
+	now := day(2026, 5, 1)
+	p1 := payRow("p1", "marked", day(2026, 2, 10), 500_00)
+	p2 := payRow("p2", "marked", day(2026, 4, 12), 500_00) // pays late-marked March 10 on April 12
+	rows1, err := PreviewAdded(loan, nil, []domain.Transaction{p1}, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseH := Household{
+		Accounts: []domain.Account{loan},
+		Rows:     func(id string) []domain.Transaction { return rows1 },
+		Stated:   func(domain.Account) (int64, bool) { return -9_600_00, true },
+		Today:    day(2026, 4, 12),
+		Now:      day(2026, 4, 12),
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			return billID == loan.ID && due.Equal(day(2026, 3, 10)), nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			if billID == loan.ID && due.Equal(day(2026, 3, 10)) {
+				return day(2026, 4, 12), nil
+			}
+			return time.Time{}, nil
+		},
+	}
+	cachedH := baseH.Remembering()
+	basePlan, err := cachedH.baseDuePlan(loan, rows1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotRows, _, err := previewAddedWithPlan(loan, rows1, []domain.Transaction{p2}, now, &cachedH, &cachedH, basePlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRows, err := PreviewAdded(loan, rows1, []domain.Transaction{p2}, now, &baseH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotRows, wantRows) {
+		t.Fatalf("extendDuePlan with late-marked due date diverged from fresh:\ngot  %+v\nwant %+v", gotRows, wantRows)
+	}
+}
