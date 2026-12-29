@@ -53,3 +53,26 @@ func TestAnswerDoesNotClaimNothingWhenMissingRate(t *testing.T) {
 		t.Errorf("claims only moved money although CHF 25.00 has no rate: %+v", m)
 	}
 }
+
+func TestNoRateConcernSkipsOneAccountAndUncountedEntries(t *testing.T) {
+	f, api := household(t)
+	p := page(t, api, transactions.View{AccountIDs: []string{"swiss"}})
+	for _, c := range p.Concerns {
+		if c.Kind == transactions.ConcernNoRate {
+			t.Errorf("OneAccount page reports ConcernNoRate: %+v", c)
+		}
+	}
+
+	// On a month view, excluded and future-dated unrated entries do not inflate ConcernNoRate.
+	left := spent("chf-left", "Coop", "fun", day(10), 20_00)
+	left.AccountID, left.Amount.Currency, left.ExcludeFromReports = "swiss", "CHF", true
+	later := spent("chf-later", "Coop", "fun", day(28), 30_00)
+	later.AccountID, later.Amount.Currency = "swiss", "CHF"
+	kerneltest.Seed(t, f, kernel.Transactions, left, later)
+	month := page(t, api, transactions.View{})
+	for _, c := range month.Concerns {
+		if c.Kind == transactions.ConcernNoRate && c.Count != 1 {
+			t.Errorf("month ConcernNoRate Count = %d, want 1 (ignoring left-out and later)", c.Count)
+		}
+	}
+}

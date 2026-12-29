@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -511,15 +512,17 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if copies > 0 {
 		out = append(out, Concern{Kind: ConcernTwice, Count: copies})
 	}
-	missing, n := map[string]bool{}, 0
-	for _, h := range hits {
-		if h.entry.NoRate {
-			missing[h.Amount.Currency] = true
-			n++
+	if f.only() != AboutAccount {
+		missing, n := map[string]bool{}, 0
+		for _, h := range hits {
+			if h.entry.NoRate && !b.later(h.Transaction) && h.entry.Kind != counted.Nothing {
+				missing[h.Amount.Currency] = true
+				n++
+			}
 		}
-	}
-	if n > 0 {
-		out = append(out, Concern{Kind: ConcernNoRate, Count: n, Missing: slices.Sorted(maps.Keys(missing))})
+		if n > 0 {
+			out = append(out, Concern{Kind: ConcernNoRate, Count: n, Missing: slices.Sorted(maps.Keys(missing))})
+		}
 	}
 	return out, nil
 }
