@@ -19,7 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
-	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/worksheet"
 )
 
@@ -373,20 +372,10 @@ func afterFinish(rd kernel.Reader, account domain.Account, rows []domain.Transac
 		}
 		sim = provisional.Kept(sim, changes)
 	}
-	if (removed || extra != nil) && afterAcc.IsInstallment() && repay.HasBookedInterest(afterAcc.ID, rows) {
-		simPrior := account
-		simPrior.BalanceAsOf = time.Time{}
-		home, err := kernelread.PayableFor(rd, afterAcc, now)
+	if removed || extra != nil {
+		sim, _, _, err = followLoanInterest(rd, account, afterAcc, rows, sim, saidAfter, now)
 		if err != nil {
 			return money.Money{}, err
-		}
-		if followed, _, _, err := repay.FollowRows(simPrior, afterAcc, rows, sim, now, home); err == nil {
-			sim = followed
-			if len(saidAfter) > 0 {
-				if changes, err := provisional.Hold(afterAcc, saidAfter, sim); err == nil {
-					sim = provisional.Kept(sim, changes)
-				}
-			}
 		}
 	}
 	booked, err := ledger.BalanceThrough(afterAcc, sim, today)

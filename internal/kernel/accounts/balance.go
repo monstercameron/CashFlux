@@ -101,6 +101,8 @@ func (s service) SetBalance(ctx context.Context, accountID string, update Balanc
 // correction is a balance with what has to be booked to change it.
 type correction struct {
 	Balance
+	account domain.Account
+	rows    []domain.Transaction
 	// said is everything that is said about the balance then, and changes what the corrections need for it.
 	said    []domain.SaidBalance
 	changes []provisional.Correction
@@ -116,11 +118,16 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	if err != nil {
 		return correction{}, err
 	}
-	transactions, err := kernel.List(r, kernel.Transactions)
+	transactions, err := readOwnEntries(r, accountID)
 	if err != nil {
 		return correction{}, err
 	}
-	return planCorrection(account, transactions, update, today)
+	out, err := planCorrection(account, transactions, update, today)
+	if err != nil {
+		return correction{}, err
+	}
+	out.account, out.rows = account, transactions
+	return out, nil
 }
 
 // checkOpening refuses to work with an account whose starting balance is damaged: no entry can make up for it. field is
@@ -225,39 +232,20 @@ func (c *correction) plan(account domain.Account, transactions []domain.Transact
 
 // projectToday computes TodayAfter (and any recalculated later loan interest) for PreviewBalance.
 func (c *correction) projectToday(r kernel.Reader, now, today time.Time) error {
-	account, err := kernel.Require(r, kernel.Accounts, c.AccountID)
-	if err != nil {
-		return err
-	}
-	all, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return err
-	}
-	sim := provisional.Kept(all, c.changes)
+	account, rows := c.account, c.rows
+	sim := provisional.Kept(rows, c.changes)
 	afterAcc, err := c.confirmed(r, account, now)
 	if err != nil {
 		return err
 	}
-	if len(c.changes) > 0 && afterAcc.IsInstallment() && repay.HasBookedInterest(afterAcc.ID, all) {
-		simPrior := account
-		if simPrior.BalanceAsOf.Equal(afterAcc.BalanceAsOf) {
-			simPrior.BalanceAsOf = time.Time{}
-		}
-		home, err := kernelread.PayableFor(r, afterAcc, now)
+	if len(c.changes) > 0 {
+		followed, months, owedDelta, err := followLoanInterest(r, account, afterAcc, rows, sim, c.said, now)
 		if err != nil {
 			return err
 		}
-		followed, months, owedDelta, err := repay.FollowRows(simPrior, afterAcc, all, sim, now, home)
-		if err == nil {
-			sim = followed
-			c.InterestMonths = months
-			c.InterestChange = money.New(owedDelta, account.Currency)
-			if len(c.said) > 0 {
-				if again, err := provisional.Hold(afterAcc, c.said, sim); err == nil {
-					sim = provisional.Kept(sim, again)
-				}
-			}
-		}
+		sim = followed
+		c.InterestMonths = months
+		c.InterestChange = money.New(owedDelta, account.Currency)
 	}
 	booked, err := ledger.BalanceThrough(afterAcc, sim, today)
 	if err != nil {
@@ -265,6 +253,33 @@ func (c *correction) projectToday(r kernel.Reader, now, today time.Time) error {
 	}
 	c.TodayAfter = money.New(reconcile.Stated(booked.Amount, reconcile.ConventionFor(account)), account.Currency)
 	return nil
+}
+
+// followLoanInterest simulates loans.bookShares (and holdSaid for any kept said balances) when a
+// preview changes rows of an installment loan with booked interest.
+func followLoanInterest(r kernel.Reader, prior, after domain.Account, beforeRows, sim []domain.Transaction,
+	said []domain.SaidBalance, now time.Time) ([]domain.Transaction, int, int64, error) {
+	if !after.IsInstallment() || !repay.HasBookedInterest(after.ID, beforeRows) {
+		return sim, 0, 0, nil
+	}
+	simPrior := prior
+	if simPrior.BalanceAsOf.Equal(after.BalanceAsOf) {
+		simPrior.BalanceAsOf = time.Time{}
+	}
+	home, err := kernelread.PayableFor(r, after, now)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	followed, months, owedDelta, err := repay.FollowRows(simPrior, after, beforeRows, sim, now, home)
+	if err != nil {
+		return sim, 0, 0, nil
+	}
+	if len(said) > 0 {
+		if again, err := provisional.Hold(after, said, followed); err == nil {
+			followed = provisional.Kept(followed, again)
+		}
+	}
+	return followed, months, owedDelta, nil
 }
 
 // simulateCorrection returns the account and transaction list that correct would leave in place
