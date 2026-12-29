@@ -224,6 +224,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Removing a bill or a budget and merging a category can be undone from Activity, and after a removal two devices end with the same books.
+- A removed bill or budget no longer appears in search, formulas, choices and saved views, and Activity calls it a removal.
+- Health counts a stopped bill in the months in which it ran, as Budgets does.
+- Deleting an account no longer changes the months in which its bills were paid or put aside.
+- A payment to a loan or a card counts for the bills that there were on its day. A cancelled or removed bill gets no later payments, and its past months stay.
 - Budgets refuses a carry-over limit of 0 in plain words, and one unreadable budget no longer closes the page: Settings names it.
 - A bill of last month without an exchange rate leaves "Spent last month" empty and names the currency.
 - On the last day of a month Budgets names the bills that are still unpaid today, and a year without any exchange rate names the currencies instead of saying $0.

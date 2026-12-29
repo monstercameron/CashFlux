@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Removed bills and budgets
+A bill or a budget with a past stays in the books, marked as removed. About 25 readers had to choose: only live ones for people, all of them for months that are over. For debts there is one rule now, bills.RanOn: a payment is for the bills of its day, and repay.Given looks at each time between two stops with the household as it was then. Sync takes a marked record for gone, and brings a deleted bill back, marked, when the other device had a payment for it. A payment on the day a bill stops is still for that bill, unless another one for the same debt was added that day. Open: a pause has no day yet, and merging two categories still differs between two devices; both belong to the new history of a bill.
+
 ## 2026-12-29: Budgets, the smaller faults of calculation, then speed
 One rule now says how a budget stands (budgeting.StandingOf), and Home asks it as well. The first version of that repair moved budgets close to their limit into "needs a look" and made Home disagree with its own list; "near" follows the limit again and "needs a look" holds only budgets that are otherwise on track. The speed changes avoid copies and questions asked twice; 62 of 213,178 answers differed, all of them forecasts that depend on the time of day, which pass 2 checks again with a fixed clock. Four functions that nothing calls stay because the Lean model tests name them.
 
