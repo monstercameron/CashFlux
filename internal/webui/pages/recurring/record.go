@@ -166,7 +166,7 @@ func (p *page) past(ctx context.Context, s sheet, d recurring.Detail) h.Node {
 			row.Href = transaction(id)
 			if s.CanEdit && due.Matched {
 				row.Menu = []widgets.MenuEntry{{ID: "unmatch", Label: kit.Msg("web.recurring.do.unmatch"), OnSelect: func() {
-					p.run(ctx, "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) {
+					p.run(ctx, "unmatch:"+id+":"+keyOf(due), "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) {
 						return p.area.Unmatch(ctx, recurring.Match{TransactionID: id, ItemID: due.ItemID, Due: due.Named()})
 					})
 				}}}
@@ -257,14 +257,14 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 		add("cancel", func() { p.cancel(ctx, item.Name) })
 	case item.Kind == recurring.Commitment:
 		add("subscription", func() {
-			p.run(ctx, "web.recurring.did.subscription", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Confirm(ctx, item.Name) })
+			p.run(ctx, "confirm:"+item.Name, "web.recurring.did.subscription", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Confirm(ctx, item.Name) })
 		})
 	}
 	if item.Kind != recurring.Income {
 		add("call", func() { p.rc.Navigate(todo(ctx, "web.recurring.todo.call", item.Name)) })
 	}
 	add("remove", func() {
-		p.run(ctx, "web.recurring.did.removed", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, item.ID) })
+		p.run(ctx, "remove:"+item.ID, "web.recurring.did.removed", item.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, item.ID) })
 		p.close()
 	})
 	return out

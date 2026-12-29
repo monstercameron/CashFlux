@@ -11,6 +11,7 @@ package recurring
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -39,7 +40,9 @@ type page struct {
 	whole *rx.Signal[map[string]bool]
 	trial *trial
 	// pointed is the day somebody points at, in the picture or in a list.
-	pointed *rx.Signal[string]
+	pointed  *rx.Signal[string]
+	mu       sync.Mutex
+	inFlight map[string]struct{}
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another month loads, the
@@ -53,7 +56,7 @@ type sheet struct {
 func Page(area recurring.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		always := func(_, _ map[string]bool) bool { return false }
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New(""), inFlight: map[string]struct{}{}}
 		p.look = rx.NewMemo(ctx, lookAt(rc, design.Use(ctx).Today)).Get
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			view := asked.view()

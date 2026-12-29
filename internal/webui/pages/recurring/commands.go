@@ -18,9 +18,38 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// queue runs a command unless the same action on the same subject is already in flight.
+func (p *page) queue(key string, o design.RunOpts) {
+	if !p.claim(key) {
+		return
+	}
+	do := o.Do
+	o.Do = func(ctx context.Context) (kernel.Receipt, error) {
+		defer p.release(key)
+		return do(ctx)
+	}
+	p.do.Queue(o)
+}
+
+func (p *page) claim(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, busy := p.inFlight[key]; busy {
+		return false
+	}
+	p.inFlight[key] = struct{}{}
+	return true
+}
+
+func (p *page) release(key string) {
+	p.mu.Lock()
+	delete(p.inFlight, key)
+	p.mu.Unlock()
+}
+
 // run starts a change and says its message, with the name of what it was about.
-func (p *page) run(ctx context.Context, done, name string, do func(context.Context) (kernel.Receipt, error)) {
-	p.do.Queue(design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, design.Named("name", name)))})
+func (p *page) run(ctx context.Context, key, done, name string, do func(context.Context) (kernel.Receipt, error)) {
+	p.queue(key, design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, design.Named("name", name)))})
 }
 
 // dueActions are the button of a due date and what else can be done with it. It has a button when
@@ -116,7 +145,7 @@ func (p *page) pay(ctx context.Context, due recurring.Due) {
 	if isIncome(due) {
 		done = "web.recurring.did.arrived"
 	}
-	p.do.Queue(design.RunOpts{
+	p.queue("pay:"+keyOf(due), design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.book(ctx, due.Name, recurring.Payment{ID: due.ItemID, Due: due.Day})
 		},
@@ -136,7 +165,7 @@ func (p *page) payAll(ctx context.Context, s sheet, dues []recurring.Due) *widge
 		return nil
 	}
 	return &widgets.Action{ID: "all-paid", Label: kit.Lit(design.Plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
-		p.do.Queue(design.RunOpts{
+		p.queue("payAll", design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.MarkAllPaid(ctx, bills...) },
 			Done: kit.Lit(design.Plural(ctx, "web.recurring.did.all", len(bills))),
 		})
@@ -161,7 +190,7 @@ func (p *page) download(ctx context.Context) func() {
 
 // markPaid says that a bill is paid without booking anything.
 func (p *page) markPaid(ctx context.Context, due recurring.Due) {
-	p.run(ctx, "web.recurring.did.marked", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
+	p.run(ctx, "markPaid:"+keyOf(due), "web.recurring.did.marked", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.MarkPaid(ctx, due.BillID, due.Day)
 	})
 }
@@ -184,34 +213,34 @@ func (p *page) pause(ctx context.Context, id, name string, paused bool) {
 	if paused {
 		done = "web.recurring.did.paused"
 	}
-	p.run(ctx, done, name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Pause(ctx, id, paused) })
+	p.run(ctx, "pause:"+id, done, name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Pause(ctx, id, paused) })
 }
 
 func (p *page) cancel(ctx context.Context, name string) {
-	p.run(ctx, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Cancel(ctx, name) })
+	p.run(ctx, "cancel:"+name, "web.recurring.did.cancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Cancel(ctx, name) })
 }
 
 func (p *page) uncancel(ctx context.Context, name string) {
-	p.run(ctx, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, name) })
+	p.run(ctx, "uncancel:"+name, "web.recurring.did.uncancelled", name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Uncancel(ctx, name) })
 }
 
-func (p *page) track(ctx context.Context, found recurring.Found, then func(kernel.Receipt)) {
+func (p *page) track(ctx context.Context, key string, found recurring.Found, then func(kernel.Receipt)) {
 	id := kernel.NewID()
-	p.do.Queue(design.RunOpts{
+	p.queue("track:"+key, design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Track(ctx, found.Charge(id)) },
 		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.added", design.Named("name", found.Name))), Then: then,
 	})
 }
 
 func (p *page) dismiss(ctx context.Context, signature, name string, then func(kernel.Receipt)) {
-	p.do.Queue(design.RunOpts{
+	p.queue("dismiss:"+signature, design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Dismiss(ctx, signature, name) },
 		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", design.Named("name", name))), Then: then,
 	})
 }
 
 func (p *page) useCard(ctx context.Context, offer recurring.CardOffer) {
-	p.do.Queue(design.RunOpts{
+	p.queue("useCard:"+offer.ItemID, design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.area.UseCard(ctx, offer.ItemID, offer.CardID)
 		},
@@ -220,7 +249,7 @@ func (p *page) useCard(ctx context.Context, offer recurring.CardOffer) {
 }
 
 func (p *page) dismissCard(ctx context.Context, offer recurring.CardOffer) {
-	p.run(ctx, "web.recurring.check.cardKept", offer.Name, func(ctx context.Context) (kernel.Receipt, error) {
+	p.run(ctx, "dismissCard:"+offer.ItemID, "web.recurring.check.cardKept", offer.Name, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.DismissCardOffer(ctx, offer.ItemID)
 	})
 }

@@ -143,7 +143,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		row := design.Row{ID: "hidden-" + d.Signature, Title: d.Name}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
-				p.run(ctx, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
+				p.run(ctx, "restore:"+d.Signature, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
 			}}}
 			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", design.Named("name", d.Name))}
 		}
@@ -221,7 +221,7 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key stri
 	out := design.Row{ID: "found-" + key, Title: f.Name, Href: panel{foundVerb, key}.href(), Detail: evidence(ctx, s, f)}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
-			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
+			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, key, f, nil) }},
 			{ID: "no-" + key, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
 		}
 		out.ActionLabels = []kit.Text{
@@ -280,7 +280,7 @@ func (p *page) found(ctx context.Context, signature string) h.Node {
 		}}},
 	}
 	if s.CanEdit {
-		o.Main = &widgets.Action{ID: "track", Label: kit.Msg("web.recurring.check.add"), OnClick: func() { p.track(ctx, *f, back) }}
+		o.Main = &widgets.Action{ID: "track", Label: kit.Msg("web.recurring.check.add"), OnClick: func() { p.track(ctx, signature, *f, back) }}
 		o.Actions = []widgets.Action{{ID: "dismiss", Label: kit.Msg("web.recurring.check.no"), OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, back) }}}
 	}
 	return design.Record(ctx, o)

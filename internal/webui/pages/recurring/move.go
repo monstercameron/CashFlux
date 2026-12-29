@@ -64,14 +64,14 @@ func (p *page) moveEntries(ctx context.Context, due recurring.Due) []widgets.Men
 
 // skip leaves a payment out: nothing is paid for it, or it never came.
 func (p *page) skip(ctx context.Context, due recurring.Due) {
-	p.run(ctx, "web.recurring.did.skipped", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
+	p.run(ctx, "skip:"+keyOf(due), "web.recurring.did.skipped", due.Name, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.Skip(ctx, due.ItemID, due.Day)
 	})
 }
 
 // move puts a payment on another day and says so.
 func (p *page) move(ctx context.Context, due recurring.Due, to time.Time, done string, then func(kernel.Receipt)) {
-	p.do.Queue(design.RunOpts{
+	p.queue("move:"+keyOf(due), design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Move(ctx, due.ItemID, due.Day, to) },
 		Done: kit.Lit(i18n.T(ctx, done, design.Named("name", due.Name), i18n.Str("day", design.Day(ctx, to, design.Today(ctx))))),
 		Then: then,
