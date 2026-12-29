@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Lean proofs for the order of payments within a day, one month of loan interest per month, and the end of a workflow in the days ahead, compared with the app in 352 cases.
 - The question about different changes says when a backup was put back, and on which device.
 - Settings, Sync says what whoever runs the server can see, and what not.
 - Sync asks for a passcode of at least 12 characters. Whoever syncs with a shorter one is led to a longer one, and the server's copy is written again with it.
@@ -75,6 +76,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- When finishing a statement or adding a correction will change today's balance, the form says so first, with the amount afterwards and the reason.
 - Accounts: opening one account after another, ticking a statement and typing a transfer no longer read all transactions each time.
 - Accounts: a missing exchange rate is explained once, finishing a statement says what stayed unexplained, a correction of this month is named, and people who may only look are not asked to do anything.
 - Accounts opens faster with many accounts and payments, and the form for a transfer opens from what the page already knows.
@@ -196,6 +198,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A statement for a day before one that is already matched shows the right period and the right balance to start from.
+- The preview of "Update balance" and of a statement for a loan includes the interest of later months that changes with it.
+- Matching a statement that agrees with the balance you gave for its day keeps that balance. Before, finishing could move today's balance ($500 became $800) without a word.
 - An entry in another currency, which a statement leaves out, can no longer be ticked for it.
 - Names with signs that turn the direction of writing leave the amounts beside them alone.
 - An account whose name is only spaces is shown as "Account without a name".

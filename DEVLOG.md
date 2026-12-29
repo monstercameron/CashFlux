@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the fifth look at the numbers
+Three faults with money, all where the balance of today moved by more than the form had said. The worst was known since the fourth look: an account that began with today's balance, older payments imported, a statement that agrees, and "Finish" threw the correction away. The two others came out of a new test that goes through all commands of the area with 30 random households and 60 steps each and holds that today's balance changes only by what the preview or the message says: interest of a loan that is worked out again for later months was missing in two previews. The third, the period of a statement for an earlier day, came from ten statements in a row worked out on paper.
+
 ## 2026-12-29: Accounts, the fourth look at garbage and rights
 Nine faults, each repaired with a test that fails without it. Four of them were about starting: the stores for files and for signing in waited for the browser without a limit, and a storage that refuses at once stopped the whole app. 64 starts in a real browser with stalled, slow, refused and locked storage all came through. New fuzz tests cover file headers and names with direction signs. Also walked through: 250 statements, the turn of the year in five time zones, summer time, hand-made CSV files, a backup restored over a household in use.
 
