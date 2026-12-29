@@ -153,8 +153,13 @@ func (m *match) list(ctx context.Context) h.Node {
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(rows.Get(t)) > 0 && m.now(t).CanEdit }, func(ctx context.Context) h.Node {
+				return quiet(kit.Msg("web.accounts.match.what").Getter(ctx))
+			})
+		},
 		func(ctx context.Context) h.Node {
-			return h.Div(h.Ref(&list), design.Anew(ctx, rows.Get, slices.Equal[[]accounts.StatementRow], func(ctx context.Context, rows []accounts.StatementRow) h.Node {
+			return h.Div(h.Ref(&list), design.Ticks(), design.Anew(ctx, rows.Get, slices.Equal[[]accounts.StatementRow], func(ctx context.Context, rows []accounts.StatementRow) h.Node {
 				// A list box to choose from must have a choice, or a screen reader has nothing to say about it.
 				if len(rows) == 0 {
 					return quiet(kit.Msg("web.accounts.match.nothing").Getter(ctx))

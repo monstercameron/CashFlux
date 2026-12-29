@@ -57,6 +57,8 @@ type EditorOpts[T any] struct {
 	// form, "Add goal" and "Goal added". Left out, they are "Save changes" and "Changes saved", for a record that exists.
 	SaveLabel kit.Text
 	Saved     kit.Text
+	// GoesOn is for a form that is one of several steps, with "Next" for its button.
+	GoesOn bool
 	// Slow says what the form waits for when Save takes long. Unset it says that saving does, so a form
 	// that asks a server or reads a file has to say so here.
 	Slow kit.Text
@@ -117,7 +119,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		},
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, slow: o.Slow, headingLevel: o.HeadingLevel,
-		brought: o.Brought, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
+		brought: o.Brought, goesOn: o.GoesOn, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
@@ -143,7 +145,7 @@ type editor struct {
 	saved, removed, slow                kit.Text
 	links, actions                      []widgets.Action
 	saysFirst, history, final, closes   bool
-	brought                             bool
+	brought, goesOn                     bool
 	headingLevel                        int
 	close, giveUp                       func()
 }
@@ -209,6 +211,10 @@ func (e editor) draw(ctx context.Context) h.Node {
 		e.saying(ctx, &opts, leaving)
 	}
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
+	room := h.Group()
+	if e.goesOn {
+		room = h.Group(h.Data("goes-on", ""))
+	}
 	// The question is put up only when it is asked, or it would open under the drawer.
 	opts.Actions = e.beside(ctx, command, done)
 	items = append(items,
@@ -219,7 +225,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.If(func(t *rx.Track) bool { return slowSave.Get(t) && !e.question.open.Get(t) }, func(context.Context) h.Node {
 			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(firstOf(e.slow, kit.Msg("web.editor.savingSlow")).Getter(ctx)))
 		}),
-		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
+		h.Div(room, buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
 }

@@ -102,7 +102,7 @@ func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node
 	}
 	next, kept := stepTick, false
 	return design.Editor(ctx, design.EditorOpts[reading]{
-		Initial: start, SaveLabel: kit.Msg("web.accounts.match.next"),
+		Initial: start, SaveLabel: kit.Msg("web.accounts.match.next"), GoesOn: true,
 		Close: func() {
 			if kept {
 				m.step.Set(next)

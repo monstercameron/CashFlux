@@ -72,6 +72,7 @@ var matchCopy = i18n.Catalog{
 		"web.accounts.match.next":    "Next",
 		"web.accounts.match.back":    "Back",
 		"web.accounts.match.list":    "Tick what is on the statement",
+		"web.accounts.match.what":    "Tick what is on the statement.",
 		"web.accounts.match.nothing": "There is nothing left to tick up to this day.",
 		"web.accounts.match.unnamed": "Transaction without a name",
 

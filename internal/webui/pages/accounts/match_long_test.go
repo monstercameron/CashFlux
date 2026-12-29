@@ -67,3 +67,18 @@ func TestTicksOutOfSightStay(t *testing.T) {
 	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[3])
 	s.WaitFor("one tick less", func() bool { return ticked() == 119 })
 }
+
+// Step 2 is called "Tick" and did not say what to tick.
+func TestTheStatementSaysWhatToTick(t *testing.T) {
+	const what = "Tick what is on the statement."
+	s, _ := longMatch(t, 3, 0)
+	s.WaitFor("what to do", has(s, what))
+	if len(s.QueryAll(`[data-ticks] #ticks`)) != 1 {
+		t.Error("the lines have no boxes")
+	}
+	s, _ = longMatch(t, 0, 0)
+	s.WaitFor("nothing to tick", has(s, "There is nothing left to tick up to this day."))
+	if has(s, what)() {
+		t.Error("somebody is told to tick, and there is nothing")
+	}
+}

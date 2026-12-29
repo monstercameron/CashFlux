@@ -91,8 +91,8 @@ var actSigns = []labelSign{
 		"es": {"cómo", "ayuda", "no lo sé"},
 	}},
 	{sign{glyph: glyph.ArrowRight}, map[string][]string{
-		"en": {"open", "go", "start", "continue", "next", "all", "full", "turn on", "resume", "try a payment", "decide", "more to", "debts", "run"},
-		"es": {"abrir", "ir", "empezar", "continuar", "seguir", "siguiente", "toda", "activar", "reanudar", "probar un pago", "decidir", "todo", "todos", "todas", "más para empezar", "deudas", "ejecutar"},
+		"en": {"it does not add up", "open", "go", "start", "continue", "next", "all", "full", "turn on", "resume", "try a payment", "decide", "more to", "debts", "run"},
+		"es": {"no cuadra", "abrir", "ir", "empezar", "continuar", "seguir", "siguiente", "toda", "activar", "reanudar", "probar un pago", "decidir", "todo", "todos", "todas", "más para empezar", "deudas", "ejecutar"},
 	}},
 	{sign{glyph: glyph.Download}, map[string][]string{
 		"en": {"download", "export", "save a backup", "back up"},
@@ -147,8 +147,8 @@ var actSigns = []labelSign{
 		"es": {"facturas y pagos fijos", "planificar", "calendario", "mes", "programar", "periodo"},
 	}},
 	{sign{glyph: glyph.Branch}, map[string][]string{
-		"en": {"split", "rules", "always file it like this"},
-		"es": {"dividir", "reglas", "clasificarlo siempre así"},
+		"en": {"split", "separate", "rules", "always file it like this"},
+		"es": {"dividir", "separar por moneda", "reglas", "clasificarlo siempre así"},
 	}},
 	{sign{picture: picMerge}, map[string][]string{
 		"en": {"merge", "count as one", "combine"},
@@ -320,14 +320,16 @@ func Conversation(ctx context.Context, o widgets.ConversationOpts) h.Node {
 }
 
 // formSigns are the signs of the buttons a form draws itself, which take none: a tick to save and a cross to
-// give up. They are drawn with lines, because there is no element to put a picture in.
+// give up. A form that leads on has a pointer instead of the tick. They are drawn with lines, because there is no element to put a picture in.
 func formSigns() []css.GlobalRule {
 	const (
 		save   = `form button[type="submit"]:not(:has(svg)):not([data-icon="true"])::before`
+		goesOn = `[data-goes-on] ` + save
 		giveUp = `form > div > button[type="button"]:not(:has(svg)):has(+ button[type="submit"])::before`
 	)
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, save, css.Decls(`content: ""; flex: none; box-sizing: border-box; inline-size: 0.45em; block-size: 0.85em; margin-inline: 0.25em; border: solid currentColor; border-width: 0 0.11em 0.11em 0; transform: translateY(-0.1em) rotate(45deg)`)),
+		css.Global(css.LayerWhen, goesOn, css.Decls("inline-size: 0.6em; block-size: 0.6em; border-width: 0.11em 0.11em 0 0; transform: rotate(45deg)")),
 		css.Global(css.LayerWhen, giveUp, css.Decls(`content: ""; flex: none; inline-size: 0.8em; block-size: 0.8em; margin-inline: 0.1em; background: currentColor; clip-path: polygon(8% 0, 50% 42%, 92% 0, 100% 8%, 58% 50%, 100% 92%, 92% 100%, 50% 58%, 8% 100%, 0 92%, 42% 50%, 0 8%)`)),
 		// The cross is a background, which a system that chooses the colours takes away.
 		css.GlobalMedia(css.LayerWhen, forced, giveUp, ownInk, css.Decls("background: ButtonText")),

@@ -93,7 +93,7 @@ func Tabs(ctx context.Context, o widgets.TabsOpts) h.Node {
 	return node
 }
 
-// Stepper is widgets.Stepper without its fade.
+// Stepper is widgets.Stepper without its fade. See tickRules for the room below the line that names the step.
 func Stepper(ctx context.Context, o widgets.StepperOpts) h.Node {
 	atOnce(&o.Common)
 	return widgets.Stepper(ctx, o)
