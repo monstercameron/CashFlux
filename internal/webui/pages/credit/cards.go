@@ -66,6 +66,14 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.credit.favor", i18n.Str("amount", design.AmountText(card.Favor)))})
 	}
 	advise(ctx, p, card, &row)
+	if card.MissingMinimum {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.credit.missingMinimum"), Tone: design.Watch})
+		if p.CanEdit && !slices.ContainsFunc(row.Actions, func(a widgets.Action) bool { return a.ID == "edit" }) {
+			act := edit("addMinimum", card.AccountID)
+			act.ID = "minimum"
+			row.Actions = append(row.Actions, act)
+		}
+	}
 	if len(card.DueUnsure) > 0 {
 		row.Facts = append(row.Facts, design.Fact{Text: unsure(ctx, p, card.DueUnsure)})
 		row.Actions = append(row.Actions, came(card.AccountID, card.DueUnsure))

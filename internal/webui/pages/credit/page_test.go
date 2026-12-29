@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -23,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/credit"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -393,5 +395,49 @@ func TestCreditHidesPayWithoutFundingAccount(t *testing.T) {
 		if el.Text() == "Pay" || el.Text() == "Record payment" {
 			t.Errorf("Cards must not offer %q when CanEdit=true and CanPay=false", el.Text())
 		}
+	}
+}
+
+func TestCardMissingMinimumShowsWarningAndAction(t *testing.T) {
+	area := changed(t, "", func(p *credit.Page) {
+		for i := range p.Cards {
+			if p.Cards[i].AccountID == "everyday" {
+				p.Cards[i].MissingMinimum = true
+			}
+		}
+	})
+	s := open(t, area, "")
+	s.WaitFor("missing minimum warning", has(s, "Minimum payment missing"))
+	if href, _ := s.Find("link", "Add minimum").Attr("href"); href != "/accounts?edit=everyday" {
+		t.Errorf("Add minimum link = %q, want /accounts?edit=everyday", href)
+	}
+
+	// Viewer sees the warning without the edit button.
+	viewer := changed(t, "", func(p *credit.Page) {
+		p.CanEdit, p.CanPay = false, false
+		for i := range p.Cards {
+			if p.Cards[i].AccountID == "everyday" {
+				p.Cards[i].MissingMinimum = true
+			}
+		}
+	})
+	sv := open(t, viewer, "")
+	sv.WaitFor("viewer missing minimum warning", has(sv, "Minimum payment missing"))
+	if strings.Contains(sv.Text(), "Add minimum") {
+		t.Errorf("viewer must not see Add minimum action")
+	}
+
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := i18n.NewBundle("es")
+	bundle.AddCatalog("es", i18n.Catalog{Messages: es.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+	if got := i18n.T(esCtx, "web.credit.missingMinimum"); got != "Falta el pago mínimo" {
+		t.Errorf("es web.credit.missingMinimum = %q", got)
+	}
+	if got := i18n.T(esCtx, "web.credit.addMinimum"); got != "Añadir el mínimo" {
+		t.Errorf("es web.credit.addMinimum = %q", got)
 	}
 }

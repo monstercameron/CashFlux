@@ -65,9 +65,11 @@ var Copy = i18n.Catalog{
 		"web.credit.owes.member":       "{member} owes {amount}",
 		"web.credit.noLimit":           "No limit yet",
 		"web.credit.noRate":            "Needs an exchange rate for {currencies}",
+		"web.credit.missingMinimum":    "Minimum payment missing",
 		"web.credit.unbalanced":        "The balance cannot be worked out",
 		"web.credit.pay":               "Pay",
 		"web.credit.addLimit":          "Add limit",
+		"web.credit.addMinimum":        "Add minimum",
 		"web.credit.addRate":           "Add rate",
 
 		"web.credit.paid.none":    "Payments found",
