@@ -218,3 +218,100 @@ func TestClosingMovedIgnoresExchangeRateChangeAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestClosingMovedDeleteHistoryAndCurrencyChange(t *testing.T) {
+	jun := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	setup := func(t *testing.T, budgetCur, goalCur string) (*kerneltest.Fixture, budgets.API, func(string, float64)) {
+		t.Helper()
+		f := kerneltest.New(t)
+		f.Clock.Set(time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC))
+		api := budgets.New(f.Kernel)
+		set := func(base string, v float64) {
+			q := map[string]float64{"EUR": v}
+			if base == "EUR" {
+				q = map[string]float64{"USD": 1 / v}
+			}
+			if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				return kernel.PutSettings(tx, settings.Settings{BaseCurrency: base, FXRates: currency.Quotes(q)})
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		set("USD", 1.10)
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense})
+		kerneltest.Seed(t, f, kernel.Accounts,
+			domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, OpeningBalance: usd(500000)},
+			domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: goalCur, OwnerID: budgets.Shared, OpeningBalance: money.New(100000, goalCur)})
+		kerneltest.Seed(t, f, kernel.Budgets,
+			domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(40000, budgetCur), OwnerID: budgets.Shared, Scope: domain.ScopeShared, EffectiveFrom: jun},
+			domain.Budget{ID: "fun", Name: "Fun", CategoryID: "fun", Period: domain.PeriodMonthly, Limit: usd(10000), OwnerID: budgets.Shared, Scope: domain.ScopeShared, EffectiveFrom: jun})
+		kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", AccountID: "sav", TargetAmount: money.New(200000, goalCur)})
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "jun-food", AccountID: "chk", CategoryID: "food", Date: jun, Amount: usd(-14000)})
+		if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"food"}}); err != nil {
+			t.Fatal(err)
+		}
+		lo, err := api.Leftover(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.MoveLeftover(t.Context(), budgets.MoveLeftover{Month: lo.Month, Amount: lo.Amount}); err != nil {
+			t.Fatal(err)
+		}
+		return f, api, set
+	}
+
+	t.Run("R8 delete with history stays silent", func(t *testing.T) {
+		f, api, _ := setup(t, "USD", "USD")
+		fm, err := api.Form(t.Context(), "food", f.Clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.RemoveWithHistory(t.Context(), "food", fm.Stamp); err != nil {
+			t.Fatal(err)
+		}
+		cl, err := api.Closing(t.Context(), jun.AddDate(0, 0, 14), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cl.Moved != nil {
+			t.Errorf("Closing.Moved = %+v, want nil", cl.Moved)
+		}
+	})
+
+	t.Run("R9 EUR budget rate change stays silent", func(t *testing.T) {
+		_, api, set := setup(t, "EUR", "USD")
+		set("USD", 1.00)
+		cl, err := api.Closing(t.Context(), jun.AddDate(0, 0, 14), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cl.Moved != nil {
+			t.Errorf("Closing.Moved = %+v, want nil", cl.Moved)
+		}
+	})
+
+	t.Run("R9 base currency changed to EUR stays silent without extra spend", func(t *testing.T) {
+		_, api, set := setup(t, "USD", "EUR")
+		set("EUR", 1.25)
+		cl, err := api.Closing(t.Context(), jun.AddDate(0, 0, 14), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cl.Moved != nil {
+			t.Errorf("Closing.Moved = %+v, want nil", cl.Moved)
+		}
+	})
+
+	t.Run("R9 base currency changed to EUR still flags real USD spend", func(t *testing.T) {
+		f, api, set := setup(t, "USD", "EUR")
+		set("EUR", 1.25)
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "jun-late", AccountID: "chk", CategoryID: "food", Date: jun.AddDate(0, 0, 27), Amount: usd(-3500)})
+		cl, err := api.Closing(t.Context(), jun.AddDate(0, 0, 14), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cl.Moved == nil || cl.Moved.Moved != usd(26000) || cl.Moved.SpentMore != usd(3500) || cl.Moved.Left != usd(22500) {
+			t.Errorf("Closing.Moved = %+v, want $260 / $35 / $225 USD", cl.Moved)
+		}
+	})
+}

@@ -6,8 +6,10 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -162,10 +164,10 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 	}
 	var movedBase money.Money
 	switch {
+	case movedRecordedBase.IsPositive() && movedRecordedBase.Currency != "":
+		movedBase = movedRecordedBase
 	case moved.Currency == p.base:
 		movedBase = moved
-	case movedRecordedBase.Currency == p.base && movedRecordedBase.IsPositive():
-		movedBase = movedRecordedBase
 	default:
 		// Legacy cross-currency move without a saved base amount: do not let a new rate look like spending.
 		return nil, nil
@@ -180,21 +182,12 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 			given = append(given, o)
 		}
 	}
-	if !end.goes.Complete() {
-		return nil, nil
+	if missing, err := missingMarkedBudget(r, month, given); err != nil || missing {
+		return nil, err
 	}
-	nowLeft := end.goes.Amount
-	if len(given) > 0 {
-		sub, err := p.leftTogether(r, given)
-		if err != nil {
-			return nil, err
-		}
-		if !sub.Complete() {
-			return nil, nil
-		}
-		// Like canMove, cap at what all budgets hand on together so overspending in
-		// another budget still lowers what was actually left to move.
-		nowLeft = money.New(min(sub.Amount.Amount, end.goes.Amount.Amount), p.base)
+	nowLeft, ok, err := movedNowLeft(r, p, month, end, given, movedBase.Currency)
+	if err != nil || !ok {
+		return nil, err
 	}
 	if !nowLeft.IsNegative() && nowLeft.Amount >= movedBase.Amount {
 		return nil, nil
@@ -207,6 +200,92 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 		GoalID: goal.ID, GoalName: goal.Name,
 		Moved: movedBase, SpentMore: more, Left: notBelowZero(nowLeft),
 	}, nil
+}
+
+// missingMarkedBudget reports whether any budget recorded as having given leftover for month is no
+// longer present (for example after RemoveWithHistory), so we never compare against unrelated budgets.
+func missingMarkedBudget(r kernel.Reader, month time.Time, given []endedPart) (bool, error) {
+	present := make(map[string]bool, len(given))
+	for _, o := range given {
+		present[budgetMonthKey(month, o.budget.ID)] = true
+	}
+	prefix := leftoverBudgetKey + month.Format("2006-01") + ":"
+	names, err := kernel.Names(r, kernel.Values)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, prefix) || present[name] {
+			continue
+		}
+		if mark, _, err := kernel.Value(r, kernel.Values, name); err != nil {
+			return false, err
+		} else if mark == leftoverMoved {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// movedNowLeft returns what the budgets that gave still have left in currency, or ok=false when
+// comparing would require an FX rate that was not saved at the time of the move.
+func movedNowLeft(r kernel.Reader, p picture, month time.Time, end monthEnd, given []endedPart, cur string) (money.Money, bool, error) {
+	if len(given) == 0 {
+		if cur != p.base || !end.goes.Complete() {
+			return money.Money{}, false, nil
+		}
+		return end.goes.Amount, true, nil
+	}
+	if !sameMoveCurrency(p, given, cur) {
+		return money.Money{}, false, nil
+	}
+	if cur != p.base {
+		total := money.Zero(cur)
+		for _, o := range given {
+			var err error
+			if total, err = total.Add(o.left); err != nil {
+				return money.Money{}, false, err
+			}
+		}
+		return total, true, nil
+	}
+	if !end.goes.Complete() {
+		return money.Money{}, false, nil
+	}
+	sub, err := p.leftTogether(r, given)
+	if err != nil || !sub.Complete() {
+		return money.Money{}, false, err
+	}
+	// Like canMove, cap at what all budgets hand on together so overspending in
+	// another budget still lowers what was actually left to move.
+	return money.New(min(sub.Amount.Amount, end.goes.Amount.Amount), p.base), true, nil
+}
+
+func sameMoveCurrency(p picture, given []endedPart, cur string) bool {
+	budgets := make([]domain.Budget, len(given))
+	for i, o := range given {
+		if o.left.Currency != cur || o.budget.WithBaseCurrency(p.base).Limit.Currency != cur {
+			return false
+		}
+		budgets[i] = o.budget
+	}
+	seen := budgeting.CoverageOf(budgets, p.figures.Categories)
+	for _, t := range p.figures.Transactions {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
+			continue
+		}
+		inSpan := false
+		for _, o := range given {
+			if dateutil.InRange(t.Date, o.start, o.end) {
+				inSpan = true
+				break
+			}
+		}
+		if inSpan && t.Amount.Currency != cur && seen.Counts(t, nil) {
+			return false
+		}
+	}
+	return true
 }
 
 // raisePeriods returns the starts of the last period of a budget that ended in the month, and of the one after it. They are zero
