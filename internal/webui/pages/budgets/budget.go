@@ -166,7 +166,23 @@ func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 		}
 		out = append(out, design.Say(key, design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
 	}
-	return append(out, p.cause(ctx, why)...)
+	return append(append(out, p.cause(ctx, why)...), freed(ctx, why.Freed)...)
+}
+
+// freed says what became of the money for bills that stopped.
+func freed(ctx context.Context, bills []budgets.Bill) []design.Sentence {
+	var out []design.Sentence
+	for _, bill := range bills {
+		key, name := "web.budgets.open.freed", bill.Name
+		if bill.Amount.IsNegative() {
+			key = "web.budgets.open.paidAhead"
+		}
+		if name == "" {
+			name = i18n.T(ctx, "web.budgets.open.aBill")
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(bill.Amount.Abs())), design.Word("bill", name)))
+	}
+	return out
 }
 
 // cause says why a budget is over or will be, when the figures name a reason.

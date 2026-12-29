@@ -321,6 +321,11 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 			RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Interest: bill.Interest, Due: bill.Due,
 		})
 	}
+	for _, bill := range v.LandingItems {
+		if bill.Freed {
+			out.Freed = append(out.Freed, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount})
+		}
+	}
 	slices.SortFunc(out.TransferBills, func(a, b Bill) int {
 		return cmp.Or(cmp.Compare(b.Amount.Amount, a.Amount.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.RecurringID, b.RecurringID))
 	})

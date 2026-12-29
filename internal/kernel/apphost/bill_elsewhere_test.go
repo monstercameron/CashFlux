@@ -117,3 +117,39 @@ func TestACoverCountsABillAsBudgetsDoes(t *testing.T) {
 		}
 	}
 }
+
+// $1,200.00 a year are due on December 20, so January and February put $100.00 aside each. What a stop in March does with
+// that money is named in March, and in no month before.
+func TestABudgetNamesWhatAStoppedBillFreed(t *testing.T) {
+	jan, feb, mar, dec := time.January, time.February, time.March, time.December
+	for name, test := range map[string]struct {
+		ahead bool
+		want  int64
+	}{
+		"not paid":   {false, 200_00},
+		"paid ahead": {true, -1000_00}, // $1,200.00 were paid, and only $200.00 of them will ever be put aside
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := openLife(t, on2026(jan, 2), budgets.Simple, budgets.Monthly)
+			l.spread("Insurance", 1200_00, lifeYearly, on2026(dec, 20))
+			if l.on(jan, 10); test.ahead {
+				l.pay("Insurance", on2026(dec, 20), 1200_00)
+			}
+			l.on(mar, 10)
+			l.remove("Insurance")
+			for _, month := range []time.Month{jan, feb, mar} {
+				why, err := l.host.Budgets.Why(t.Context(), "Home", on2026(month, 10))
+				l.ok(kernel.Receipt{}, err)
+				if month != mar {
+					if len(why.Freed) != 0 {
+						t.Errorf("%s names %+v", month, why.Freed)
+					}
+					continue
+				}
+				if len(why.Freed) != 1 || why.Freed[0].Name != "Insurance" || why.Freed[0].Amount != lifeUSD(test.want) {
+					t.Errorf("March names %+v, by hand %d", why.Freed, test.want)
+				}
+			}
+		})
+	}
+}

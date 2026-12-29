@@ -363,6 +363,9 @@ type Why struct {
 	Shops []Shop
 	// TransferBills are recurring bills paid by outgoing transfer in this period, the largest first.
 	TransferBills []Bill
+	// Freed are the bills that stopped in this period, with what was put aside for them and is free again. Below zero it
+	// was paid ahead and will not be put aside any more, so it counts as spent.
+	Freed []Bill
 	// TransactionIDs are the ids of what the budget counted, the newest first.
 	TransactionIDs []string
 
