@@ -20,11 +20,36 @@ import (
 
 type draft = categories.Draft
 
-// adding is the form for a new category.
+// adding is the form for a new category. After saving it unfolds any parent categories and focuses the new row.
 func (p *page) adding(ctx context.Context, form categories.Form) h.Node {
 	form.Draft.ID = kernel.NewID()
+	var added *draft
+	save := func(ctx context.Context, d draft) (kernel.Receipt, error) {
+		receipt, err := p.area.Add(ctx, d)
+		if err == nil {
+			cp := d
+			added = &cp
+		}
+		return receipt, err
+	}
+	done := func() {
+		if added == nil {
+			p.close()
+			return
+		}
+		d := *added
+		added = nil
+		var openIDs []string
+		if d.PartOfID != "" {
+			now, _ := p.data.Get(rx.Untracked())
+			openIDs = append(ancestorsOf(now, d.PartOfID), d.PartOfID)
+		}
+		p.focusRow(d.ID)
+		p.leaveAndUnfold(openIDs)
+		p.data.Reload()
+	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: form.Draft, Fields: p.fields(form), Close: p.close, Save: p.area.Add,
+		Initial: form.Draft, Fields: p.fields(form), Close: done, Save: save,
 		SaveLabel: kit.Msg("web.categories.form.add"), Saved: kit.Msg("web.categories.did.add"),
 	})
 }

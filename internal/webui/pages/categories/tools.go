@@ -31,7 +31,7 @@ func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 			}})
 		},
 		func(context.Context) h.Node {
-			return h.IfElse(nothing, p.noMatch, func(ctx context.Context) h.Node { return p.sides(ctx, now) })
+			return h.IfElse(nothing, p.noMatch, func(ctx context.Context) h.Node { return h.Div(h.Ref(p.listRef), p.sides(ctx, now)) })
 		},
 	}})
 }

@@ -166,6 +166,8 @@ func (p *page) remove(ctx context.Context, c categories.Category) {
 		return
 	}
 	movedUp := rx.New("")
+	now, _ := p.data.Get(rx.Untracked())
+	nextID := nextTitleID(now, p.unfolded(rx.Untracked()), c.ID)
 	p.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			removed, err := p.area.Remove(ctx, c.ID, c.Stamp)
@@ -178,7 +180,10 @@ func (p *page) remove(ctx context.Context, c categories.Category) {
 			}
 			return i18n.T(ctx, "web.categories.did.delete")
 		}),
-		Then: func(kernel.Receipt) { p.leaveRecord(c.ID) },
+		Then: func(kernel.Receipt) {
+			p.leaveRecord(c.ID)
+			p.focusRow(nextID)
+		},
 	})
 }
 

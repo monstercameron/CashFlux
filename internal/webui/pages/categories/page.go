@@ -36,12 +36,14 @@ type page struct {
 	wayBack  *design.WayBack
 	phone    rx.Getter[bool]
 	unfoldAt *rx.Signal[string]
+	listRef  *h.ElRef
+	focusID  *rx.Signal[string]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), listRef: &h.ElRef{}, focusID: rx.New("")}
 		p.unfoldAt = rx.New(unfoldedParam(rc.Location(rx.Untracked()).RawQuery))
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			p.unfoldAt.Set(unfoldedParam(rc.Location(t).RawQuery))
@@ -52,6 +54,7 @@ func Page(area categories.API) router.PageFunc {
 		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
+		p.watchFocus(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

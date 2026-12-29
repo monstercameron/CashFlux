@@ -39,9 +39,13 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	})
 	initial := merge{FromID: from.ID, Stamp: from.Stamp, Into: categories.MergeTarget{ID: open.panel.into}, NewID: kernel.NewID()}
 	var refused merge
+	var mergedID, mergedFrom string
 	save := func(ctx context.Context, m merge) (kernel.Receipt, error) {
 		merged, err := p.area.Merge(ctx, m)
 		into.Set(merged.Name)
+		if err == nil {
+			mergedID, mergedFrom = merged.ID, m.FromID
+		}
 		var inUse *categories.NameInUseError
 		if errors.As(err, &inUse) {
 			refused = m
@@ -50,6 +54,11 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 			taken.Set(nil)
 		}
 		return merged.Receipt, err
+	}
+	done := func() {
+		target, gone := mergedID, mergedFrom
+		mergedID, mergedFrom = "", ""
+		p.finishMerge(target, gone)
 	}
 	var drafts []*validate.TypedForm[merge] // Editor asks for the fields of drafts nobody sees as well
 	form := func(ctx context.Context) h.Node {
@@ -63,7 +72,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 				}
 				return fields
 			},
-			Says: p.saysMerge, Close: p.close, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
+			Says: p.saysMerge, Close: done, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
 		})
 	}
 	instead := func(ctx context.Context) h.Node {
@@ -82,7 +91,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 							// Or the page asks whether to give the form up. Reset would never return.
 							draft.Store().Set(initial)
 						}
-						p.close()
+						done()
 					},
 				})
 			})
@@ -91,6 +100,17 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
 	}})
+}
+
+func (p *page) finishMerge(target, gone string) {
+	if target == "" {
+		p.close()
+		return
+	}
+	now, _ := p.data.Get(rx.Untracked())
+	openIDs := slices.DeleteFunc(ancestorsOf(now, target), func(id string) bool { return id == gone })
+	p.focusRow(target)
+	p.leaveAndUnfold(openIDs)
 }
 
 // saysMerge is what a merge changes besides the two categories, in the order listed in the design.
