@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, the look for taste
+
+The agent for taste looked at the page beside its neighbours and decided the 26 small notes of the three passes: 16 are changed, 10 stay. It also found four things that three passes had missed, because each of them looks right alone: two month switches one above the other, a menu of 14 without order, a strip of nothing that Review leaves behind, and names of shops that lose their spelling. The Widgets calendar cannot hide its head yet (GoWebFrameWidgets#377); a rule in CSS does it until then.
+
 ## 2026-12-29: Transactions, pass 3: do the repairs hold?
 
 Pass 3 read and tried the 54 commits of pass 2, taking most repairs out to see their tests fail, and walked through an ordinary month in a browser. It found 9 faults, 2 of them ordinary, after 48 and 41. All are repaired except one: the interest of loans whose entries still have the names of an older version. That rule is thought through as a whole now, with a random test that begins with books of the older version, because no test ever did. What has changed since pass 3 gets one more look, then the page closes.

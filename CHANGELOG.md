@@ -79,6 +79,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- **Phone:** whoever may only look has no "Add" in the bar at the bottom (`0b4b723a0`).
+- **Transactions:** after editing an entry from its drawer you are back at the entry (`66b031b88`); a balance correction no longer offers what makes no sense for it (`90faa4790`); clearer words in many places, English and Spanish (`70d81ca84`).
 - **Debts, speed:** finding which transfers went to a debt looks at each entry once (`053a7b6a9`).
 - **Proof of what an event costs:** it covers days, entries left out, corrections and linked refunds, and is compared with the code in 496 households (`2eac20c1a`).
 - **Transactions and others:** which bank an account belongs to and what counts in an event are one function each, asked by every page (`41bbe9bf4`, `7e857d4b5`); a save copies a third less memory with 50,000 entries (`37824ba27`).
@@ -216,6 +218,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- **Transactions, look:** no empty strip above the month after Review (`a32e18727`); one month switch above the calendar (`0e4b9cea6`); "More" of an entry has four groups (`a031c4b52`); a purchase that a goal paid by its category names the goal (`0bf142faf`).
+- **Shops from a bank file** keep their own spelling, "McDonald's" and not "Mcdonald's"; names all in capitals are still made readable (`048004a5b`).
 - **Transactions, refund in another currency:** the form has the "Money back" switch that the drawer asks for (`a290fc099`).
 - **Own fields:** old text in a number field no longer keeps a record from being saved (`f1bd16662`). **Tags:** adding a tag that the app keeps for itself changes nothing (`a732a248a`). **Home:** a pinned view whose entries all count later says "It is" or "They are" (`8cb959853`).
 - **Transactions, Review:** it becomes a list as soon as its table does not fit (`3495d63f4`); it names the household and says "None yet" on paper (`a7a9633ab`, `6d3c7d3df`).
