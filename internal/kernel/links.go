@@ -91,8 +91,8 @@ var links = []link{
 	linked(Documents, Accounts, func(v domain.Document) []string { return []string{v.AccountID} }),
 	linked(Documents, Members, func(v domain.Document) []string { return owner(v.MemberID) }),
 	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID, v.PaysAccountID} }),
-	linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} }),
-	linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) }),
+	staying(linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} })),                      // removed bills keep a deleted category
+	staying(linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) })), // ended budgets keep a deleted category
 	linked(Budgets, Members, func(v domain.Budget) []string { return owner(v.OwnerID) }),
 	linked(Budgets, Goals, func(v domain.Budget) []string { return []string{v.LinkedGoalID} }),
 	linked(Budgets, Budgets, func(v domain.Budget) []string {

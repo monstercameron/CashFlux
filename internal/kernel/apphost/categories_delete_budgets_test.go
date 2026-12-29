@@ -366,11 +366,18 @@ func TestDeleteParentWithRemovedBillAndEndedBudget(t *testing.T) {
 	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
 		t.Fatalf("after delete nov = %+v, want $180.00", l)
 	}
-	if _, err := w.h.Kernel.Undo(t.Context(), rem.Receipt); err != nil {
+	undo, err := w.h.Kernel.Undo(t.Context(), rem.Receipt)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
 		t.Fatalf("after undo nov = %+v, want $180.00", l)
+	}
+	if _, err := w.h.Kernel.Undo(t.Context(), undo); err != nil {
+		t.Fatalf("redo failed: %v", err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after redo nov = %+v, want $180.00", l)
 	}
 }
 
@@ -415,7 +422,8 @@ func TestDeleteSubcategoryWithRemovedBillAndTwoBudgets(t *testing.T) {
 	if l := w.budgetLine("i", nov); l == nil || l.Gone() != catTestUSD(100_00) {
 		t.Fatalf("after delete child nov = %+v, want $100.00", l)
 	}
-	if _, err := w.h.Kernel.Undo(t.Context(), rem.Receipt); err != nil {
+	undo, err := w.h.Kernel.Undo(t.Context(), rem.Receipt)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
@@ -423,5 +431,56 @@ func TestDeleteSubcategoryWithRemovedBillAndTwoBudgets(t *testing.T) {
 	}
 	if l := w.budgetLine("i", nov); l == nil || l.Gone() != catTestUSD(100_00) {
 		t.Fatalf("after undo child nov = %+v, want $100.00", l)
+	}
+	if _, err := w.h.Kernel.Undo(t.Context(), undo); err != nil {
+		t.Fatalf("redo failed: %v", err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after redo parent nov = %+v, want $180.00", l)
+	}
+	if l := w.budgetLine("i", nov); l == nil || l.Gone() != catTestUSD(100_00) {
+		t.Fatalf("after redo child nov = %+v, want $100.00", l)
+	}
+}
+
+// Redo of a leaf category deletion must succeed when an ended budget or removed bill still names it,
+// restoring the exact state left by Delete.
+func TestRedoDeleteLeafWithEndedBudgetOrRemovedBill(t *testing.T) {
+	for _, how := range []string{"plain", "ended budget", "removed bill"} {
+		t.Run(how, func(t *testing.T) {
+			w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
+			seedInto(w, kernel.Categories, spendCat("car", "Car", ""))
+			if how == "ended budget" {
+				seedInto(w, kernel.Budgets, domain.Budget{
+					ID: "b", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly,
+					Limit: catTestUSD(200_00), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+					EffectiveFrom: catTestDay(2026, 9, 1), EndedOn: catTestDay(2026, 12, 1),
+				})
+			}
+			if how == "removed bill" {
+				seedInto(w, kernel.Recurring, domain.Recurring{
+					ID: "y", Label: "Insurance", Amount: catTestUSD(-1200_00), Cadence: domain.CadenceYearly,
+					NextDue: catTestDay(2027, 5, 1), AccountID: "chk", CategoryID: "car", SmoothIntoBudgets: true,
+				})
+				if _, err := w.h.Recurring.Remove(t.Context(), "y"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rem, err := w.removeCategory("car")
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterDelete := readAll(w, kernel.Categories)
+			undo, err := w.h.Kernel.Undo(t.Context(), rem.Receipt)
+			if err != nil {
+				t.Fatalf("undo: %v", err)
+			}
+			if _, err := w.h.Kernel.Undo(t.Context(), undo); err != nil {
+				t.Fatalf("redo: %v", err)
+			}
+			if got := readAll(w, kernel.Categories); !reflect.DeepEqual(got, afterDelete) {
+				t.Fatalf("after redo categories = %+v, want %+v", got, afterDelete)
+			}
+		})
 	}
 }
