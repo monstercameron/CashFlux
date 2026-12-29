@@ -18,7 +18,7 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 		"the page behind a drawer": {`:root:has([role="dialog"][data-side])#app,:has(>[role="dialog"][data-side])>:not([role="dialog"][data-side]),`, "display:none"},
 		"what is chosen":           {`[aria-pressed="true"],[aria-pressed="true"]*{color:inherit!important;`},
 		"a drawer":                 {`[role="dialog"][data-side]{position:static`, "max-block-size:none"},
-		"no search or choices":     {`[data-screen],[data-toast-width],[data-scope],[role="search"],[role="group"]:has(>[aria-pressed]),details:not([open]),[data-text-link],button:not([aria-expanded]){display:none!important}`},
+		"no search or choices":     {`[data-screen],[data-toast-width],[data-over]:has(input[type="file"]),[data-scope],[role="search"],[role="group"]:has(>[aria-pressed]),details:not([open]),[data-text-link],button:not([aria-expanded]){display:none!important}`},
 		"no empty screen sections": {`section:not(:has(>:not(h3):not([data-screen])))`},
 		"no focus ring":            {`*:focus,*:focus-visible{outline:none!important;box-shadow:none!important}`},
 		"page title in flow":       {`[data-page]>header>h1{position:static!important`, "max-inline-size:none!important"},
