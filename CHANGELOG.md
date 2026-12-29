@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- "Move money" to a loan says how much interest and how much for taxes and insurance is booked with the payment.
 - The rule for loan interest is compared with its Lean proof in 257 cases and with a second, independent calculation for 500 random loans.
 - Lean proofs for the order of payments within a day, one month of loan interest per month, and the end of a workflow in the days ahead, compared with the app in 352 cases.
 - The question about different changes says when a backup was put back, and on which device.
@@ -203,6 +204,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A matched statement that is opened again because the account was changed says so. It blamed one of its entries.
+- Changing a card to another kind of debt keeps the questions about the debt and forgets the credit limit.
+- Matching a card that was paid in full offers to tick all entries, also when the balance was zero before and after, and says so when open entries are left.
 - Matching an account with a damaged starting balance says what to correct.
 - An account whose currency was lost can be repaired under "Edit account".
 - A balance confirmed at the very second of midnight in world time stays on the day of the person, and not on tomorrow.

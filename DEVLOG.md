@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the sixth look at use
+One family was played for six months in the browser: two people, seven accounts, a mortgage, a card and an account in euros, 36 files of the banks, 42 matched statements and one mistake a month. A paper ledger kept beside it agreed to the cent with every balance on Accounts, Home, Debt and Bills. The four faults were in what is rare: a card paid in full every month begins and ends at zero, so nothing had to be ticked and nobody was told; and a payment on a loan lowered it by less than was paid without saying why.
+
 ## 2026-12-29: Accounts, the sixth look at garbage and rights
 The worst fault was no garbage at all: banks show a debt as -$500.00, and somebody who pastes that while "You owe" is chosen got a card $500 in their favor. The form refuses it now and says why. The other faults came from damaged households: three random damages in each of 300 households, loans with entries moved by hand, rows without a day. Ten years of payments entered in random order end at the same cent as in the right order. Two windows and two devices were tried for real: both finish the same statement, one deletes what the other matches, one becomes a person who may only look in the middle of typing. Every message read there was true, except two under Settings, which are on the list of that page.
 
