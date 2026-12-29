@@ -117,15 +117,38 @@ func (s *Screen) Text() string { return PlainText(s.TestDOM.Text()) }
 // Open opens a page at address, which may have a query. path is where the page lives.
 func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, copy i18n.Catalog) *Screen {
 	tb.Helper()
+	return a.open(tb, address, copy, func(mux *router.Mux, frame router.LayoutFunc) {
+		mux.Layout(frame, func(mux *router.Mux) { mux.Handle(path, page) })
+	})
+}
+
+// OpenAmong is Open with several pages by their paths, for what leads from one to another. As in the app, what stands
+// around the page is kept while one page takes the place of another.
+func (a *App) OpenAmong(tb testing.TB, pages map[string]router.PageFunc, address string, copy i18n.Catalog) *Screen {
+	tb.Helper()
+	return a.open(tb, address, copy, func(mux *router.Mux, frame router.LayoutFunc) {
+		mux.Handle("/{rest...}", func(ctx context.Context, rc *router.Context) h.Node {
+			var all []h.Item
+			for path, page := range pages {
+				all = append(all, h.If(func(t *rx.Track) bool { return rc.Path(t) == path }, func(ctx context.Context) h.Node { return page(ctx, rc) }))
+			}
+			return frame(ctx, rc, h.Div(all...))
+		}, router.KeepAlive())
+	})
+}
+
+func (a *App) open(tb testing.TB, address string, copy i18n.Catalog, mount func(*router.Mux, router.LayoutFunc)) *Screen {
+	tb.Helper()
 	// CashFlux starts in the browser, and testkit can only mount an app over what a server rendered.
 	// So the server renders nothing (monstercameron/GoWebFrameWerks#211).
 	started := rx.New(false)
 	mux := router.New()
-	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+	mount(mux, func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
+		design.FollowAddress(ctx, rc)
 		return h.Div(h.If(started.Get, func(ctx context.Context) h.Node {
 			return h.Div(outlet, design.Messages(ctx))
 		}), h.Div(h.ID("modal-root")))
-	}, func(mux *router.Mux) { mux.Handle(path, page) })
+	})
 	translate := kerneltext.Say
 	ui := app.New(mux,
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),

@@ -82,7 +82,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 	}
 	v.of = start
 	v.liveDraft = rx.NewEqual(start, func(a, b move) bool { return reflect.DeepEqual(a, b) })
-	back := func() { p.open(panel{verb: openVerb, id: open.panel.id}) }
+	back := design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: open.panel.id}) })
 	if v.every() {
 		back = p.close
 	}

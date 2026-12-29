@@ -83,6 +83,7 @@ type Areas struct {
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
+		design.FollowAddress(ctx, rc)
 		speak(ctx, areas.Settings, areas.LoadLanguage)
 		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)

@@ -77,7 +77,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			return loaded.panel.key()
 		},
 		Ready: p.data.Ready,
-		Close: func() { p.done(panelAt(p.rc, rx.Untracked()))() },
+		Close: func() { p.done(ctx, panelAt(p.rc, rx.Untracked()))() },
 		Title: func(key string) kit.Text { return p.title(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
 			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })

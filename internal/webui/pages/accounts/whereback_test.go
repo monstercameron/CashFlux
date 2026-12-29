@@ -5,12 +5,18 @@
 package accounts_test
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -101,4 +107,60 @@ func TestAFormKeepsHowLongTheHistoryIs(t *testing.T) {
 	s.WaitFor("the form", func() bool { return title(s) == "Edit Rainy Day Savings" })
 	inDrawer(s, "Cancel")
 	s.WaitFor("still a year", has(s, "Rainy Day Savings holds", "Balance since Mar 18, 2025"))
+}
+
+// Whoever changed the minimum payment of a card from Debt was left in the drawer of the card on Accounts, and whoever
+// confirmed its balance on Accounts itself.
+func TestAFormLeadsBackToThePageItCameFrom(t *testing.T) {
+	for name, c := range map[string]struct{ form, press string }{
+		"changed":     {"edit=savings", "Save changes"},
+		"cancelled":   {"edit=savings", "Cancel"},
+		"closed":      {"edit=savings", "Close"},
+		"confirmed":   {"confirm=savings", "Still right"},
+		"not matched": {"match=savings", "Cancel"},
+		"not moved":   {"open=transfer&to=savings", "Cancel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := household(t, checking(), savings())
+			s := app.OpenAmong(t, map[string]router.PageFunc{
+				"/accounts": page.Page(api),
+				"/debt": func(context.Context, *router.Context) h.Node {
+					return h.P(h.T("Everything you owe"))
+				},
+			}, "/debt?extra=50", page.Copy)
+			s.Router().Navigate("/accounts?" + c.form)
+			s.WaitFor("the form", func() bool { return title(s) != "" })
+			if c.form == "edit=savings" && c.press == "Save changes" {
+				enter(s, "Name", "Nest egg")
+			}
+			if c.press == "Close" {
+				s.Press("button", "Close")
+			} else {
+				inDrawer(s, c.press)
+			}
+			s.WaitFor("the page it came from", has(s, "Everything you owe"))
+			if at := s.Router().Location(rx.Untracked()); at.RawQuery != "extra=50" {
+				t.Errorf("it is at %+v", at)
+			}
+		})
+	}
+}
+
+// A drawer to read stays on its page when it is closed, and so does a form whose address somebody typed.
+func TestWhatWasNotAFormFromAnotherPageStaysHere(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := app.OpenAmong(t, map[string]router.PageFunc{
+		"/accounts": page.Page(api),
+		"/debt": func(context.Context, *router.Context) h.Node {
+			return h.P(h.T("Everything you owe"))
+		},
+	}, "/debt", page.Copy)
+	s.Router().Navigate("/accounts?open=savings")
+	s.WaitFor("the account", has(s, "Rainy Day Savings holds"))
+	s.Press("button", "Close")
+	s.WaitFor("the page of the accounts", func() bool { return closed(s)() && has(s, "Everyday Checking")() })
+	s = open(t, app, api, "/accounts?edit=savings")
+	s.WaitFor("the form", func() bool { return title(s) != "" })
+	inDrawer(s, "Cancel")
+	s.WaitFor("the account", has(s, "Rainy Day Savings holds"))
 }

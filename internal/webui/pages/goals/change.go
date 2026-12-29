@@ -26,7 +26,7 @@ type pause struct{ Until time.Time }
 func (p *page) pausing(ctx context.Context, open record) h.Node {
 	g, until := open.goal, rx.New(open.goal.PausedUntil)
 	return design.Editor(ctx, design.EditorOpts[pause]{
-		Initial: pause{g.PausedUntil}, Stored: true, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.pause"),
+		Initial: pause{g.PausedUntil}, Stored: true, Close: p.done(ctx, open.panel), SaveLabel: kit.Msg("web.goals.pause"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			return i18n.T(ctx, "web.goals.pause.done", with("goal", g.Name), with("day", design.Day(ctx, until.Get(t), g.Today)))
 		}),

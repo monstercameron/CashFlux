@@ -35,7 +35,7 @@ func (p *page) editing(ctx context.Context, form categories.Form) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: form.Draft, Fields: p.fields(form), Save: p.area.Edit, Stored: true,
 		SaveLabel: kit.Msg("web.categories.form.save"), Saved: kit.Msg("web.categories.did.save"),
-		Close: func() { p.open(panel{verb: openVerb, id: id}) },
+		Close: design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: id}) }),
 	})
 }
 

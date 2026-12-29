@@ -63,7 +63,7 @@ func (p *page) editing(ctx context.Context, form rules.Form) h.Node {
 			return draftOf(newest), save, err
 		},
 		Says:  tryOut.rule,
-		Close: func() { p.open(panel{verb: openVerb, id: id}) },
+		Close: design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: id}) }),
 	})
 }
 

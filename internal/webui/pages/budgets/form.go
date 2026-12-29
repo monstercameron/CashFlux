@@ -142,7 +142,7 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(form.Draft), Save: save(form.Stamp),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, false) },
-		Close:  func() { p.open(panel{verb: openVerb, id: form.ID}) },
+		Close:  design.LeaveForm(ctx, func() { p.open(panel{verb: openVerb, id: form.ID}) }),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, form.ID, open.day)
 			return draftOf(newest.Draft), save(newest.Stamp), err

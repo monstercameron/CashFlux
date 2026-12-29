@@ -71,7 +71,7 @@ func (p *page) settingAside(ctx context.Context, open record) h.Node {
 	reached, id := rx.New(false), kernel.NewID()
 	ask := func(d asideDraft) goals.SetAside { return asideAsk(id, g, d) }
 	return design.Editor(ctx, design.EditorOpts[asideDraft]{
-		Initial: start, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.aside.save"),
+		Initial: start, Close: p.done(ctx, open.panel), SaveLabel: kit.Msg("web.goals.aside.save"),
 		Saved: kit.Fn(func(t *rx.Track) string {
 			if reached.Get(t) {
 				return i18n.T(ctx, "web.goals.aside.reached", with("goal", g.Name))
@@ -145,7 +145,7 @@ func (p *page) takingOut(ctx context.Context, open record) h.Node {
 	all := has[start.Place]
 	start.Amount = &all
 	return design.Editor(ctx, design.EditorOpts[part]{
-		Initial: start, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.take"), Saved: kit.Msg("web.goals.take.done", with("goal", g.Name)),
+		Initial: start, Close: p.done(ctx, open.panel), SaveLabel: kit.Msg("web.goals.take"), Saved: kit.Msg("web.goals.take.done", with("goal", g.Name)),
 		Save: func(ctx context.Context, d part) (kernel.Receipt, error) {
 			return p.area.TakeOut(ctx, goals.TakeOut{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount})
 		},
@@ -172,7 +172,7 @@ func (p *page) locating(ctx context.Context, open record) h.Node {
 	}
 	return stacked(ctx, said(ctx, kit.Msg("web.goals.locate.text")), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[part]{
-			Initial: part{Amount: g.Loose, Place: g.Holders[0].AccountID}, Close: p.done(open.panel),
+			Initial: part{Amount: g.Loose, Place: g.Holders[0].AccountID}, Close: p.done(ctx, open.panel),
 			SaveLabel: kit.Msg("web.goals.locate.save"), Saved: kit.Msg("web.goals.locate.done"),
 			Save: func(ctx context.Context, d part) (kernel.Receipt, error) {
 				return p.area.Locate(ctx, goals.Locate{ID: id, GoalID: g.ID, AccountID: d.Place, Amount: d.Amount})

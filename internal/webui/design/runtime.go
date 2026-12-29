@@ -50,6 +50,8 @@ type Runtime struct {
 	motions *motions
 	// singleKey controls whether single-key shortcuts (n, /, g, ?, [, ]) are active for this browser.
 	singleKey *storage.StoredSignal[bool]
+	// trail knows the page that somebody came from.
+	trail *trail
 	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
 	keys *keyHold
 	// CannotSave reports that this window cannot save at the moment, so that no message says that a change is
@@ -74,7 +76,7 @@ func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.refresh = newRefresh(ctx, r)
 	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
-	r.keys = &keyHold{}
+	r.keys, r.trail = &keyHold{}, &trail{}
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	r.app = ctx
 	r.followSaving(ctx)

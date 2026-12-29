@@ -88,6 +88,11 @@ type drawerHold struct {
 	active     sync.Map
 	onLoaded   sync.Map
 	waitHolder atomic.Bool
+	// forms is how many forms are in the drawer.
+	forms atomic.Int32
+	// wanted reports that the address still has something for the drawer. While a press is being worked on it knows that
+	// before shut does.
+	wanted func() bool
 	// shut reports that the drawer was closed, which its body outlives while it slides out.
 	shut   rx.Getter[bool]
 	holder *h.ElRef
@@ -142,6 +147,14 @@ func drawerShut(ctx context.Context) rx.Getter[bool] {
 	return rx.Const(false)
 }
 
+// holdForm says that a form is in the drawer around ctx, so that closing it leads back to where the form was opened.
+func holdForm(ctx context.Context) {
+	if hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold); hold != nil {
+		hold.forms.Add(1)
+		rx.OnCleanup(ctx, func() { hold.forms.Add(-1) })
+	}
+}
+
 func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
 	hold, ok := ctx.Value(drawerHoldKey{}).(*drawerHold)
 	if !ok || hold == nil || busy == nil {
@@ -158,7 +171,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		o.id = recordID
 	}
 	holder := &h.ElRef{}
-	hold := &drawerHold{holder: holder}
+	hold := &drawerHold{holder: holder, wanted: func() bool { return o.Key(rx.Untracked()) != "" }}
 	narrow := observers.MatchMedia(ctx, ds.BelowMD)
 	rt := Use(ctx)
 	open := rx.New(false)
@@ -208,7 +221,11 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 					if hold.busy() {
 						return false
 					}
-					o.Close()
+					if hold.forms.Load() > 0 {
+						homeward(context.WithValue(ctx, drawerHoldKey{}, hold), o.Close)()
+					} else {
+						o.Close()
+					}
 					return false
 				},
 				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),

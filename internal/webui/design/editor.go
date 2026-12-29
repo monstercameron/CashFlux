@@ -151,6 +151,10 @@ type editor struct {
 }
 
 func (e editor) draw(ctx context.Context) h.Node {
+	if e.closes {
+		holdForm(ctx)
+		e.close, e.giveUp = homeward(ctx, e.close), homeward(ctx, e.giveUp)
+	}
 	saved, submitting, slowSave, formErr := rx.New(false), rx.New(false), rx.New(false), rx.New("")
 	area, fields := &h.ElRef{}, e.fields()
 	e.entered.fill(ctx, area, fields)

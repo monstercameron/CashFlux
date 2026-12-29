@@ -71,7 +71,7 @@ func (p *page) editing(ctx context.Context, open record) h.Node {
 			newest, err := p.area.Goal(ctx, open.goal.ID)
 			return newest.Form.Draft, saveOn(newest.Form.Stamp), err
 		},
-		Close: p.done(open.panel),
+		Close: p.done(ctx, open.panel),
 	})
 }
 
