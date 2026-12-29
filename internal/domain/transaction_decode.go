@@ -3,12 +3,8 @@
 package domain
 
 import (
-	"strconv"
-	"time"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // fastDecodeTransaction decodes standard Transaction JSON without reflection.
@@ -16,7 +12,11 @@ import (
 // or syntax error so the caller falls back to encoding/json with identical
 // semantics for every edge case, legacy key, and error message.
 func fastDecodeTransaction(data []byte, dst *Transaction) bool {
-	p := jsonScanner{b: data}
+	return fastDecodeTransactionWith(nil, "", data, dst)
+}
+
+func fastDecodeTransactionWith(dec *TransactionDecoder, knownID string, data []byte, dst *Transaction) bool {
+	p := jsonScanner{b: data, dec: dec, knownID: knownID}
 	p.ws()
 	if !p.take('{') {
 		return false
@@ -28,7 +28,7 @@ func fastDecodeTransaction(data []byte, dst *Transaction) bool {
 		if p.i != len(p.b) {
 			return false
 		}
-		out.NormalizeOwners()
+		out.MemberIDs = emptyOwners
 		*dst = out
 		return true
 	}
@@ -59,7 +59,11 @@ func fastDecodeTransaction(data []byte, dst *Transaction) bool {
 	if p.i != len(p.b) {
 		return false
 	}
-	out.NormalizeOwners()
+	if len(out.MemberIDs) == 0 && out.MemberID == "" {
+		out.MemberIDs = emptyOwners
+	} else {
+		out.NormalizeOwners()
+	}
 	*dst = out
 	return true
 }
@@ -67,23 +71,23 @@ func fastDecodeTransaction(data []byte, dst *Transaction) bool {
 func applyTxnField(p *jsonScanner, out *Transaction, key []byte) bool {
 	switch string(key) {
 	case "id":
-		return p.readStr(&out.ID)
+		return p.readID(&out.ID)
 	case "accountId":
-		return p.readStr(&out.AccountID)
+		return p.readInterned(&out.AccountID)
 	case "date":
 		return p.readTime(&out.Date)
 	case "payee":
-		return p.readStr(&out.Payee)
+		return p.readInterned(&out.Payee)
 	case "desc":
-		return p.readStr(&out.Desc)
+		return p.readInterned(&out.Desc)
 	case "categoryId":
-		return p.readStr(&out.CategoryID)
+		return p.readInterned(&out.CategoryID)
 	case "amount":
 		return p.readMoney(&out.Amount)
 	case "splits":
 		return p.readSplits(&out.Splits)
 	case "transferAccountId":
-		return p.readStr(&out.TransferAccountID)
+		return p.readInterned(&out.TransferAccountID)
 	case "transferGroupId":
 		return p.readStr(&out.TransferGroupID)
 	case "cleared":
@@ -95,12 +99,12 @@ func applyTxnField(p *jsonScanner, out *Transaction, key []byte) bool {
 	case "memberIds":
 		return p.readStrings(&out.MemberIDs)
 	case "memberId":
-		return p.readStr(&out.MemberID)
+		return p.readInterned(&out.MemberID)
 	case "sourceDocId":
-		return p.readStr(&out.SourceDocID)
+		return p.readInterned(&out.SourceDocID)
 	case "source":
 		var s string
-		if !p.readStr(&s) {
+		if !p.readInterned(&s) {
 			return false
 		}
 		out.Source = TxnSource(s)
@@ -114,16 +118,16 @@ func applyTxnField(p *jsonScanner, out *Transaction, key []byte) bool {
 	case "note":
 		return p.readStr(&out.Note)
 	case "holdingId":
-		return p.readStr(&out.HoldingID)
+		return p.readInterned(&out.HoldingID)
 	case "goalId":
-		return p.readStr(&out.GoalID)
+		return p.readInterned(&out.GoalID)
 	case "billAccountId":
-		return p.readStr(&out.BillAccountID)
+		return p.readInterned(&out.BillAccountID)
 	case "subscriptionName":
-		return p.readStr(&out.SubscriptionName)
+		return p.readInterned(&out.SubscriptionName)
 	case "filing":
 		var s string
-		if !p.readStr(&s) {
+		if !p.readInterned(&s) {
 			return false
 		}
 		out.Filing = Filing(s)
@@ -136,8 +140,10 @@ func applyTxnField(p *jsonScanner, out *Transaction, key []byte) bool {
 }
 
 type jsonScanner struct {
-	b []byte
-	i int
+	b       []byte
+	i       int
+	dec     *TransactionDecoder
+	knownID string
 }
 
 func (p *jsonScanner) ws() {
@@ -185,10 +191,31 @@ func (p *jsonScanner) key() ([]byte, bool) {
 	return nil, false
 }
 
-// str scans a JSON string. Most have neither escapes nor letters outside ASCII.
-func (p *jsonScanner) str() (string, bool) {
+func (d *TransactionDecoder) internBytes(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	if d == nil || len(b) > 64 {
+		return string(b)
+	}
+	var h uint32 = 2166136261
+	for _, c := range b {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	slot := &d.intern[h&511]
+	if len(*slot) == len(b) && *slot == string(b) {
+		return *slot
+	}
+	s := string(b)
+	*slot = s
+	return s
+}
+
+// strBytes scans an unescaped JSON string as a slice of p.b. Returns escaped=true when a backslash is seen.
+func (p *jsonScanner) strBytes() (raw []byte, escaped bool, ok bool) {
 	if !p.take('"') {
-		return "", false
+		return nil, false, false
 	}
 	start, plain := p.i, true
 	for ; p.i < len(p.b); p.i++ {
@@ -197,18 +224,77 @@ func (p *jsonScanner) str() (string, bool) {
 			p.i++
 			text := p.b[start : p.i-1]
 			if !plain && !utf8.Valid(text) {
-				return "", false
+				return nil, false, false
 			}
-			return string(text), true
+			return text, false, true
 		case c == '\\':
-			return p.escaped(start)
+			return p.b[start:p.i], true, true
 		case c < 0x20:
-			return "", false
+			return nil, false, false
 		case c >= 0x80:
 			plain = false
 		}
 	}
-	return "", false
+	return nil, false, false
+}
+
+// str scans a JSON string. Most have neither escapes nor letters outside ASCII.
+func (p *jsonScanner) str() (string, bool) {
+	text, escaped, ok := p.strBytes()
+	if !ok {
+		return "", false
+	}
+	if escaped {
+		return p.escaped(p.i - len(text))
+	}
+	return string(text), true
+}
+
+func (p *jsonScanner) internedStr() (string, bool) {
+	text, escaped, ok := p.strBytes()
+	if !ok {
+		return "", false
+	}
+	if escaped {
+		return p.escaped(p.i - len(text))
+	}
+	return p.dec.internBytes(text), true
+}
+
+func (p *jsonScanner) readID(dst *string) bool {
+	if p.takeNull() {
+		return true
+	}
+	text, escaped, ok := p.strBytes()
+	if !ok {
+		return false
+	}
+	if escaped {
+		s, ok := p.escaped(p.i - len(text))
+		if !ok {
+			return false
+		}
+		*dst = s
+		return true
+	}
+	if p.knownID != "" && len(p.knownID) == len(text) && p.knownID == string(text) {
+		*dst = p.knownID
+		return true
+	}
+	*dst = string(text)
+	return true
+}
+
+func (p *jsonScanner) readInterned(dst *string) bool {
+	if p.takeNull() {
+		return true
+	}
+	s, ok := p.internedStr()
+	if !ok {
+		return false
+	}
+	*dst = s
+	return true
 }
 
 // escaped goes on with a string at its first escape. Go writes an ampersand as one, so they are common.
@@ -302,263 +388,4 @@ func (p *jsonScanner) readStr(dst *string) bool {
 	}
 	*dst = s
 	return true
-}
-
-func (p *jsonScanner) readBool(dst *bool) bool {
-	if p.takeNull() {
-		return true
-	}
-	if p.i+4 <= len(p.b) && p.b[p.i] == 't' && p.b[p.i+1] == 'r' && p.b[p.i+2] == 'u' && p.b[p.i+3] == 'e' {
-		p.i += 4
-		*dst = true
-		return true
-	}
-	if p.i+5 <= len(p.b) && p.b[p.i] == 'f' && p.b[p.i+1] == 'a' && p.b[p.i+2] == 'l' && p.b[p.i+3] == 's' && p.b[p.i+4] == 'e' {
-		p.i += 5
-		*dst = false
-		return true
-	}
-	return false
-}
-
-func (p *jsonScanner) readInt64(dst *int64) bool {
-	if p.takeNull() {
-		return true
-	}
-	start := p.i
-	if p.i < len(p.b) && p.b[p.i] == '-' {
-		p.i++
-	}
-	digits := p.i
-	for p.i < len(p.b) && p.b[p.i] >= '0' && p.b[p.i] <= '9' {
-		p.i++
-	}
-	if p.i == digits {
-		return false
-	}
-	// Leading zero before another digit, fraction, or exponent falls back.
-	if p.b[digits] == '0' && p.i-digits > 1 {
-		return false
-	}
-	if p.i < len(p.b) && (p.b[p.i] == '.' || p.b[p.i] == 'e' || p.b[p.i] == 'E') {
-		return false
-	}
-	v, err := strconv.ParseInt(string(p.b[start:p.i]), 10, 64)
-	if err != nil {
-		return false
-	}
-	*dst = v
-	return true
-}
-
-func (p *jsonScanner) readTime(dst *time.Time) bool {
-	if p.takeNull() {
-		return true
-	}
-	s, ok := p.str()
-	if !ok {
-		return false
-	}
-	t, ok := parseRFC3339UTC(s)
-	if !ok {
-		return false
-	}
-	*dst = t
-	return true
-}
-
-// parseRFC3339UTC parses exact "YYYY-MM-DDTHH:MM:SSZ" timestamps directly.
-func parseRFC3339UTC(s string) (time.Time, bool) {
-	if len(s) != 20 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':' || s[19] != 'Z' {
-		return time.Time{}, false
-	}
-	y, ok := two(s, 0)
-	if !ok {
-		return time.Time{}, false
-	}
-	y2, ok := two(s, 2)
-	if !ok {
-		return time.Time{}, false
-	}
-	mo, ok := two(s, 5)
-	if !ok || mo < 1 || mo > 12 {
-		return time.Time{}, false
-	}
-	d, ok := two(s, 8)
-	if !ok || d < 1 || d > 31 {
-		return time.Time{}, false
-	}
-	h, ok := two(s, 11)
-	if !ok || h > 23 {
-		return time.Time{}, false
-	}
-	mi, ok := two(s, 14)
-	if !ok || mi > 59 {
-		return time.Time{}, false
-	}
-	sec, ok := two(s, 17)
-	if !ok || sec > 59 {
-		return time.Time{}, false
-	}
-	year := y*100 + y2
-	t := time.Date(year, time.Month(mo), d, h, mi, sec, 0, time.UTC)
-	if t.Year() != year || int(t.Month()) != mo || t.Day() != d {
-		return time.Time{}, false
-	}
-	return t, true
-}
-
-func two(s string, off int) (int, bool) {
-	a, b := s[off], s[off+1]
-	if a < '0' || a > '9' || b < '0' || b > '9' {
-		return 0, false
-	}
-	return int(a-'0')*10 + int(b-'0'), true
-}
-
-func (p *jsonScanner) readMoney(dst *money.Money) bool {
-	if p.takeNull() {
-		return true
-	}
-	if !p.take('{') {
-		return false
-	}
-	p.ws()
-	if p.take('}') {
-		return true
-	}
-	for {
-		p.ws()
-		key, ok := p.key()
-		if !ok {
-			return false
-		}
-		p.ws()
-		if !p.take(':') {
-			return false
-		}
-		p.ws()
-		switch string(key) {
-		case "Amount":
-			if !p.readInt64(&dst.Amount) {
-				return false
-			}
-		case "Currency":
-			if !p.readStr(&dst.Currency) {
-				return false
-			}
-		default:
-			return false
-		}
-		p.ws()
-		if p.take(',') {
-			continue
-		}
-		return p.take('}')
-	}
-}
-
-func (p *jsonScanner) readStrings(dst *[]string) bool {
-	if p.takeNull() {
-		*dst = nil
-		return true
-	}
-	if !p.take('[') {
-		return false
-	}
-	p.ws()
-	if p.take(']') {
-		*dst = []string{}
-		return true
-	}
-	var out []string
-	for {
-		p.ws()
-		s, ok := p.str()
-		if !ok {
-			return false
-		}
-		out = append(out, s)
-		p.ws()
-		if p.take(',') {
-			continue
-		}
-		if !p.take(']') {
-			return false
-		}
-		*dst = out
-		return true
-	}
-}
-
-func (p *jsonScanner) readSplits(dst *[]CategorySplit) bool {
-	if p.takeNull() {
-		*dst = nil
-		return true
-	}
-	if !p.take('[') {
-		return false
-	}
-	p.ws()
-	if p.take(']') {
-		*dst = []CategorySplit{}
-		return true
-	}
-	var out []CategorySplit
-	for {
-		p.ws()
-		if !p.take('{') {
-			return false
-		}
-		var sp CategorySplit
-		p.ws()
-		if !p.take('}') {
-			for {
-				p.ws()
-				key, ok := p.key()
-				if !ok {
-					return false
-				}
-				p.ws()
-				if !p.take(':') {
-					return false
-				}
-				p.ws()
-				switch string(key) {
-				case "categoryId":
-					if !p.readStr(&sp.CategoryID) {
-						return false
-					}
-				case "amount":
-					if !p.readMoney(&sp.Amount) {
-						return false
-					}
-				case "memberId":
-					if !p.readStr(&sp.MemberID) {
-						return false
-					}
-				default:
-					return false
-				}
-				p.ws()
-				if p.take(',') {
-					continue
-				}
-				if !p.take('}') {
-					return false
-				}
-				break
-			}
-		}
-		out = append(out, sp)
-		p.ws()
-		if p.take(',') {
-			continue
-		}
-		if !p.take(']') {
-			return false
-		}
-		*dst = out
-		return true
-	}
 }

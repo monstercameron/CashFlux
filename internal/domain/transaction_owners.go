@@ -62,7 +62,18 @@ func (t *Transaction) SetOwners(owners []string) {
 	t.MemberID = ""
 }
 
+var emptyOwners = []string{} // cap 0: appending always allocates its own backing array
+
 func uniqueOwnerIDs(owners []string) []string {
+	if len(owners) == 0 {
+		return emptyOwners
+	}
+	if len(owners) == 1 {
+		if owners[0] == "" {
+			return emptyOwners
+		}
+		return []string{owners[0]}
+	}
 	seen := make(map[string]struct{}, len(owners))
 	out := make([]string, 0, len(owners))
 	for _, owner := range owners {
@@ -89,7 +100,25 @@ func (t Transaction) MarshalJSON() ([]byte, error) {
 // DecodeTransaction decodes a Transaction using a non-reflecting fast path and
 // falls back to encoding/json for uncommon fields, escapes, unknown keys, or errors.
 func DecodeTransaction(data []byte, dst *Transaction) error {
-	if fastDecodeTransaction(data, dst) {
+	return (*TransactionDecoder)(nil).DecodeWithID("", data, dst)
+}
+
+// TransactionDecoder decodes a batch of Transactions while reusing immutable string
+// values across rows. Create one per decode pass and discard it afterwards; it is
+// not safe for concurrent use.
+type TransactionDecoder struct {
+	intern [512]string
+}
+
+// Decode decodes one Transaction JSON record into dst.
+func (d *TransactionDecoder) Decode(data []byte, dst *Transaction) error {
+	return d.DecodeWithID("", data, dst)
+}
+
+// DecodeWithID decodes one Transaction JSON record into dst, reusing id when the
+// record's "id" field matches it.
+func (d *TransactionDecoder) DecodeWithID(id string, data []byte, dst *Transaction) error {
+	if fastDecodeTransactionWith(d, id, data, dst) {
 		return nil
 	}
 	var decoded transactionJSON

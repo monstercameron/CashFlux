@@ -157,3 +157,43 @@ func TestDecodeReadsTextTheFastWay(t *testing.T) {
 		assertDecodeParity(t, text, []byte(`{"id":"t","desc":"`+text+`","tags":["`+text+`"]}`))
 	}
 }
+
+func TestTransactionDecoderInterningAndDates(t *testing.T) {
+	var dec TransactionDecoder
+	// Verify fractional UTC timestamps use the fast path and match encoding/json.
+	for _, ts := range []string{
+		"0001-01-01T00:00:00Z",
+		"1900-02-28T23:59:59Z",
+		"1969-12-31T23:59:59.9Z",
+		"1970-01-01T00:00:00.000000001Z",
+		"2000-02-29T12:34:56.789Z",
+		"2026-06-15T12:34:56.123456789Z",
+		"2100-02-28T00:00:00Z",
+		"9999-12-31T23:59:59Z",
+	} {
+		raw := []byte(`{"id":"d1","accountId":"a1","date":"` + ts + `","amount":{"Amount":-100,"Currency":"USD"}}`)
+		want, err := stdDecodeTxn(raw)
+		if err != nil {
+			t.Fatalf("%s: stdDecodeTxn: %v", ts, err)
+		}
+		var got Transaction
+		if !fastDecodeTransactionWith(&dec, "d1", raw, &got) {
+			t.Fatalf("%s: did not use fast path", ts)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got=%+v want=%+v", ts, got, want)
+		}
+	}
+	// Mutating one decoded record's empty MemberIDs via append must never affect another.
+	var a, b Transaction
+	if err := dec.DecodeWithID("a", []byte(`{"id":"a","accountId":"chk","amount":{"Amount":-5,"Currency":"USD"}}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.DecodeWithID("b", []byte(`{"id":"b","accountId":"chk","amount":{"Amount":-5,"Currency":"USD"}}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	a.MemberIDs = append(a.MemberIDs, "priya")
+	if len(b.MemberIDs) != 0 {
+		t.Fatalf("appending to a.MemberIDs affected b.MemberIDs: %v", b.MemberIDs)
+	}
+}
