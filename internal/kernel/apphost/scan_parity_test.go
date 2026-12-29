@@ -43,7 +43,9 @@ func (c fixedClock) Now() time.Time { return time.Time(c) }
 
 type editorIdentity struct{}
 
-func (editorIdentity) Actor() kernel.Actor { return kernel.Actor{MemberID: "m1", Role: domain.RoleOwner} }
+func (editorIdentity) Actor() kernel.Actor {
+	return kernel.Actor{MemberID: "m1", Role: domain.RoleOwner}
+}
 
 func newParityKernel(t *testing.T, st kernel.Storage, verify bool) *kernel.Kernel {
 	t.Helper()
