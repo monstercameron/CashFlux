@@ -60,11 +60,15 @@ func WithDraft(raw string, since time.Time, draft string) (string, error) {
 	return string(out), nil
 }
 
-// NextForm is when the form after the present one begins: now, or just after every form there is.
+// lastYear is the last one after which there still is a time that can be saved.
+const lastYear = 9998
+
+// NextForm is when the form after the present one begins: now, or just after every form there is. Damaged ones at the
+// end of time do not count, for nothing that can be saved comes after them.
 func NextForm(raw string, since, now time.Time) time.Time {
-	last := since
-	for _, f := range forms(raw) {
-		if f.Since.After(last) {
+	var last time.Time
+	for _, f := range append(forms(raw), form{Since: since}) {
+		if f.Since.After(last) && f.Since.Year() <= lastYear {
 			last = f.Since
 		}
 	}
