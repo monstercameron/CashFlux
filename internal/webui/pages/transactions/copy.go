@@ -54,6 +54,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	},
 	"web.transactions.alert.waiting.sure":     {One: "{count} transaction can be filed now.", Other: "{count} transactions can be filed now."},
 	"web.transactions.alert.waiting.unsure":   {One: "{count} transaction has a suggestion to check.", Other: "{count} transactions have a suggestion to check."},
+	"web.transactions.alert.waiting.check":    {One: "{count} transaction needs a check.", Other: "{count} transactions need a check."},
 	"web.transactions.alert.waiting.open":     {One: "{count} transaction of any date has no category.", Other: "{count} transactions of any date have no category."},
 	"web.transactions.alert.waiting.transfer": {One: "{count} transaction may be a transfer.", Other: "{count} transactions may be transfers."},
 	"web.transactions.alert.waiting.broken":   {One: "{count} transaction does not add up.", Other: "{count} transactions do not add up."},

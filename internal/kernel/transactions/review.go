@@ -13,7 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-var tiers = []TierKind{TierSure, TierUnsure, TierOpen, TierTransfer, TierBroken}
+var tiers = []TierKind{TierSure, TierUnsure, TierCheck, TierOpen, TierTransfer, TierBroken}
 
 // pile is what waits of one payee for the same reason, the newest first.
 type pile struct {
@@ -274,7 +274,7 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 	var category string
 	var byItself bool
 	var times int
-	if kind == TierOpen && !rows[0].HasSplits() && !rows[0].IsTransfer() {
+	if kind == TierCheck && !rows[0].HasSplits() && !rows[0].IsTransfer() {
 		if catID := b.categoryInUse(rows[0].CategoryID); catID != "" {
 			category = b.category[catID].Name
 			byItself = slices.ContainsFunc(rows, b.byItself)
@@ -283,7 +283,7 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 			}
 		}
 	}
-	canAccept := kind == TierTransfer || (kind == TierOpen && !slices.ContainsFunc(rows, b.lacksCategory))
+	canAccept := kind == TierTransfer || (kind == TierCheck && !slices.ContainsFunc(rows, b.lacksCategory))
 	accounts, members, forOthers := b.merchantPeople(rows)
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,

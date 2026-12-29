@@ -70,7 +70,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	out.CanMakeTemplate = out.CanCategorize
 	out.CanAccept = out.ByItself || out.Waiting && (!b.lacksCategory(h.Transaction) || tier == TierTransfer)
 	if out.Waiting {
-		if tier == TierSure || tier == TierUnsure || tier == TierOpen {
+		if tier == TierSure || tier == TierUnsure || tier == TierCheck || tier == TierOpen {
 			out.Suggested = suggested
 		} else if out.Suggested, err = b.suggest(h.Transaction); err != nil {
 			return Row{}, err

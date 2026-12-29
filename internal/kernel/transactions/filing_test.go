@@ -90,10 +90,19 @@ func TestReviewCategorizedWaitingRowMetadata(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions, c1, c2, c3, high, flagged, self)
 
 	r := review(t, api, everything)
-	byID := map[string]transactions.Merchant{}
+	byID := map[string]transactions.ReviewRow{}
 	for _, row := range r.Rows {
-		byID[row.Transactions[0].ID] = row.Merchant
+		byID[row.Transactions[0].ID] = row
 	}
+	same(t, "tiers", []transactions.TierKind{byID["bb-high"].Tier, byID["park"].Tier, byID["self"].Tier, byID["mystery"].Tier},
+		[]transactions.TierKind{transactions.TierCheck, transactions.TierCheck, transactions.TierCheck, transactions.TierOpen})
+	var order []transactions.TierKind
+	for _, tier := range r.Tiers {
+		order = append(order, tier.Kind)
+	}
+	same(t, "order", order, []transactions.TierKind{
+		transactions.TierSure, transactions.TierCheck, transactions.TierOpen, transactions.TierTransfer, transactions.TierBroken,
+	})
 	same(t, "high", []any{byID["bb-high"].Category, byID["bb-high"].Times, byID["bb-high"].ByItself, byID["bb-high"].CanAccept}, []any{"Eating", 9, false, true})
 	same(t, "flagged", []any{byID["park"].Category, byID["park"].Times, byID["park"].ByItself, byID["park"].CanAccept}, []any{"Eating", 0, false, true})
 	same(t, "self", []any{byID["self"].Category, byID["self"].Times, byID["self"].ByItself, byID["self"].CanAccept}, []any{"Eating", 0, true, true})

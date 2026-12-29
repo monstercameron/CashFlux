@@ -404,3 +404,45 @@ func TestReviewAndMainTableIncludePaperCategoryText(t *testing.T) {
 		t.Errorf("main table missing [data-paper]=%q, got %q", "Groceries, suggested", mainPaper)
 	}
 }
+
+func TestPhoneReviewCategorizedWaitingRowsNotUnderNoSuggestion(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "c1", AccountID: "checking", CategoryID: "dining", Date: march(1), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c2", AccountID: "checking", CategoryID: "dining", Date: march(2), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "c3", AccountID: "checking", CategoryID: "dining", Date: march(3), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-6_00), Reviewed: true},
+		domain.Transaction{ID: "high", AccountID: "checking", CategoryID: "dining", Date: march(10), Payee: "Blue Bottle", Desc: "Blue Bottle", Amount: usd(-54_00), Tags: []string{reviewqueue.ReviewTag}},
+		domain.Transaction{ID: "open", AccountID: "checking", Date: march(11), Payee: "Zzz Unknown Shop", Desc: "Zzz Unknown Shop", Amount: usd(-14_00)})
+
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(transactions.New(app.Kernel))
+	s := app.Open(t, "/transactions", "/transactions?review=waiting", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("phone review groups", has(s, "Blue Bottle", "Zzz Unknown Shop", "No suggestion"))
+	text := s.Text()
+	checkAt := strings.Index(text, "To check")
+	openAt := strings.Index(text, "No suggestion")
+	blueAt := strings.Index(text, "Blue Bottle")
+	unknownAt := strings.Index(text, "Zzz Unknown Shop")
+	if checkAt < 0 {
+		t.Fatalf("missing 'To check' heading in phone review: %s", text)
+	}
+	if !(checkAt < blueAt && blueAt < openAt && openAt < unknownAt) {
+		t.Errorf("wrong order in phone review (want To check -> Blue Bottle -> No suggestion -> Zzz Unknown Shop): %s", text)
+	}
+
+	// Attention banner on /transactions uses the first non-empty tier's wording.
+	sHome := app.Open(t, "/transactions", "/transactions", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	sHome.WaitFor("attention banner", has(sHome, "Review"))
+	if !strings.Contains(sHome.Text(), "1 transaction needs a check.") {
+		t.Errorf("attention banner missing check tier wording: %s", sHome.Text())
+	}
+}

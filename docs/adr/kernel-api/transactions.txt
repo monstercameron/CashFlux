@@ -146,6 +146,7 @@ const SourceScanned
 const SpentAndIn
 const ThisMonth
 const TierBroken
+const TierCheck
 const TierOpen
 const TierSure
 const TierTransfer

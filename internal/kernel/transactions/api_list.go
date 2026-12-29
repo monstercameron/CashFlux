@@ -443,6 +443,7 @@ type TierKind string
 const (
 	TierSure     TierKind = "sure"
 	TierUnsure   TierKind = "unsure"
+	TierCheck    TierKind = "check"
 	TierOpen     TierKind = "open"
 	TierTransfer TierKind = "transfer"
 	TierBroken   TierKind = "broken"

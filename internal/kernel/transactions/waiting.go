@@ -123,11 +123,13 @@ func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion,
 	switch {
 	case err != nil:
 		return "", nil, err
-	case suggested == nil:
-		return TierOpen, nil, nil
-	case suggested.Sure:
+	case suggested != nil && suggested.Sure:
 		return TierSure, suggested, nil
-	default:
+	case suggested != nil:
 		return TierUnsure, suggested, nil
+	case !b.unfiled(t):
+		return TierCheck, nil, nil
+	default:
+		return TierOpen, nil, nil
 	}
 }

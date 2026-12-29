@@ -9153,6 +9153,7 @@
 		"web.transactions.receipt.off": "Separar",
 		"web.transactions.refile": "{category}, cámbiala para {payee}",
 		"web.transactions.review.broken": "Algo no encaja",
+		"web.transactions.review.check": "Por comprobar",
 		"web.transactions.review.known": "{category}, porque CashFlux conoce este comercio",
 		"web.transactions.review.label": "Movimientos que hay que mirar",
 		"web.transactions.review.open": "Sin propuesta",
@@ -12047,6 +12048,10 @@
 		"web.transactions.alert.waiting.broken": {
 			"one": "{count} movimiento no cuadra.",
 			"other": "{count} movimientos no cuadran."
+		},
+		"web.transactions.alert.waiting.check": {
+			"one": "{count} movimiento está por comprobar.",
+			"other": "{count} movimientos están por comprobar."
 		},
 		"web.transactions.alert.waiting.open": {
 			"one": "{count} movimiento de cualquier fecha no tiene categoría.",
