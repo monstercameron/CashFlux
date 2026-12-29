@@ -80,6 +80,14 @@ type purchasesCache struct {
 	payments map[paymentsKey]*Payments
 	months   map[time.Time]Household // asIn, by the first day of the month
 	asked    map[string]asked        // by the id of the debt
+	standIns map[standInKey]int      // placeOf
+}
+
+// standInKey is all of a debt that says which item stands for it.
+type standInKey struct {
+	accountID string
+	dueDay    int
+	least     money.Money
 }
 
 // Remembering returns a copy of h that caches normalized purchase lookups, computed payment moves,
@@ -462,46 +470,73 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 	if !hasBill(account) {
 		return domain.Recurring{}, false
 	}
-	payers := h.payers()
-	if payers.Covered(account.ID) {
+	if payers := h.payers(); payers.Covered(account.ID) {
 		return payers.StandIn(account.ID)
 	}
-	// named returns the item that says that it pays a debt.
-	named := func(debt *domain.Account) (domain.Recurring, bool) {
-		for i := range h.Items {
-			if to, ok := payers.Debt(h.Items[i].ID); ok && to.ID == debt.ID && stands(&h.Items[i], debt) {
-				return h.Items[i], true
-			}
-		}
+	place := h.placeOf(account)
+	if place < 0 {
 		return domain.Recurring{}, false
 	}
-	if item, ok := named(&account); ok {
-		return item, true
+	return h.Items[place], true
+}
+
+// placeOf returns where the item that stands for a debt is among all of them, and -1 without one. A household that
+// remembers looks for it once: every month of every debt asks.
+func (h Household) placeOf(account domain.Account) int {
+	if h.cache == nil {
+		return h.findItem(account)
 	}
-	var alike []domain.Recurring
+	key := standInKey{account.ID, account.DueDayOfMonth, account.MinPayment}
+	h.cache.mu.Lock()
+	place, known := h.cache.standIns[key]
+	h.cache.mu.Unlock()
+	if known {
+		return place
+	}
+	place = h.findItem(account)
+	h.cache.mu.Lock()
+	defer h.cache.mu.Unlock()
+	if h.cache.standIns == nil {
+		h.cache.standIns = map[standInKey]int{}
+	}
+	h.cache.standIns[key] = place
+	return place
+}
+
+func (h Household) findItem(account domain.Account) int {
+	payers := h.payers()
+	// named returns the item that says that it pays a debt.
+	named := func(debt *domain.Account) int {
+		return slices.IndexFunc(h.Items, func(item domain.Recurring) bool {
+			to, ok := payers.Debt(item.ID)
+			return ok && to.ID == debt.ID && stands(&item, debt)
+		})
+	}
+	if place := named(&account); place >= 0 {
+		return place
+	}
+	var alike []int
 	for i := range h.Items {
 		item := &h.Items[i]
 		if _, says := payers.Debt(item.ID); !says && !item.PaysNoDebt && item.PaysAccountID == "" && stands(item, &account) {
-			alike = append(alike, *item)
+			alike = append(alike, i)
 		}
 	}
 	if len(alike) == 0 {
-		return domain.Recurring{}, false
+		return -1
 	}
 	before := 0
 	for i := range h.Accounts {
 		other := &h.Accounts[i]
-		if other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && hasBill(*other) && least(*other) == least(account) && !payers.Covered(other.ID) {
-			if _, ok := named(other); !ok {
-				before++
-			}
+		if other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && hasBill(*other) && least(*other) == least(account) && !payers.Covered(other.ID) && named(other) < 0 {
+			before++
 		}
 	}
-	slices.SortFunc(alike, func(a, b domain.Recurring) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(alike, func(a, b int) int { return cmp.Compare(h.Items[a].ID, h.Items[b].ID) })
 	if before >= len(alike) {
-		return domain.Recurring{}, false
+		return -1
 	}
-	return alike[before], true
+	return alike[before]
 }
 
 // payers says which items pay which debts.
