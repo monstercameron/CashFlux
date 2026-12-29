@@ -43,4 +43,10 @@ func TestLargeTextLeavesRoomForWords(t *testing.T) {
 	if !strings.Contains(narrowButtons, ":not([data-dock] *)") {
 		t.Error("the buttons of the dock lose their own rule, which never breaks a word")
 	}
+	// At 320 px the headings of the groups and "Open Checking" stood 13 px further in than everything around them.
+	for _, words := range []string{`:not([data-control="heading"])`, ":not([data-text-link])"} {
+		if !strings.Contains(narrowButtons, words) {
+			t.Errorf("what looks like words gets the room of a button: %s is missing", words)
+		}
+	}
 }

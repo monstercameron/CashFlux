@@ -264,7 +264,7 @@ func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
 		if first.Disabled != nil {
 			items = append(items, h.BindBoolAttr("disabled", isDisabled))
 		}
-		return h.Button(append(items, h.Type("button"))...)
+		return h.Button(append(items, h.Type("button"), h.Data("text-link", ""))...)
 	}
 	if first.Disabled != nil {
 		items = append(items, h.BindAttr("aria-disabled", said(isDisabled)), h.BindAttr("tabindex", func(t *rx.Track) string {

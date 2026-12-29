@@ -88,9 +88,10 @@ func oneLook() []css.GlobalRule {
 }
 
 // layout keeps the menu in sight and the controls of a page head at one height.
-// The buttons of a page on a narrow phone.
+// The buttons of a page on a narrow phone, without those that look like words and have no room around them: the
+// heading of a group and a link.
 const (
-	narrowButtons    = `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end]):not([data-dock] *)`
+	narrowButtons    = `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end]):not([data-dock] *):not([data-control="heading"]):not([data-text-link])`
 	narrowButtonLook = "min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; padding-inline: min(var(--fw-space-md), 4vw); gap: min(var(--fw-space-xs), 2vw)"
 )
 
