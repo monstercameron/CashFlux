@@ -56,7 +56,7 @@ func questions() map[string]func(context.Context, accounts.API) error {
 			_, err := a.Page(ctx, accounts.View{MemberID: "ana"})
 			return err
 		},
-		"details":           func(ctx context.Context, a accounts.API) error { _, err := a.Details(ctx, "checking", 90); return err },
+		"details":           func(ctx context.Context, a accounts.API) error { _, err := a.Details(ctx, "checking", 3); return err },
 		"details of a debt": func(ctx context.Context, a accounts.API) error { _, err := a.Details(ctx, "card", 0); return err },
 		"checks":            func(ctx context.Context, a accounts.API) error { _, err := a.Checks(ctx); return err },
 		"form":              func(ctx context.Context, a accounts.API) error { _, err := a.Form(ctx, "card"); return err },

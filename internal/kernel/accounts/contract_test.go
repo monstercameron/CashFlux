@@ -47,7 +47,7 @@ func TestEmptyHouseholdQueries(t *testing.T) {
 		t.Errorf("empty institutions: %+v, %v", inst, err)
 	}
 	for name, err := range map[string]error{
-		"details": func() error { _, err := api.Details(ctx, "missing", 30); return err }(),
+		"details": func() error { _, err := api.Details(ctx, "missing", 1); return err }(),
 		"balance": func() error { _, err := api.Balance(ctx, "missing"); return err }(),
 		"previewBalance": func() error {
 			_, err := api.PreviewBalance(ctx, "missing", accounts.BalanceUpdate{Target: usd(0)})
@@ -161,7 +161,7 @@ func TestViewerQueriesAndMonthlySweep(t *testing.T) {
 	if p := page(t, api, accounts.View{}); p.CanEdit || p.CanTransfer {
 		t.Errorf("viewer Page: %+v", p)
 	}
-	if d, err := api.Details(ctx, "checking", 30); err != nil || d.Form.CanEdit || d.CanMatch || d.CanTransfer {
+	if d, err := api.Details(ctx, "checking", 1); err != nil || d.Form.CanEdit || d.CanMatch || d.CanTransfer {
 		t.Errorf("viewer Details: %+v, %v", d, err)
 	}
 	if ch, err := api.Checks(ctx); err != nil || ch.CanEdit {

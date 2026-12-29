@@ -229,7 +229,7 @@ func TestAMatchThatCannotBeReadKeepsThePageOpen(t *testing.T) {
 		if got := page(t, api, accounts.View{}); len(got.Sides) == 0 {
 			t.Errorf("%.40q: the page is empty", saved)
 		}
-		if _, err := api.Details(t.Context(), "checking", 90); err != nil {
+		if _, err := api.Details(t.Context(), "checking", 3); err != nil {
 			t.Errorf("%.40q: the account does not open: %v", saved, err)
 		}
 		if _, err := api.Reconciliation(t.Context(), "checking", nil); err != nil {

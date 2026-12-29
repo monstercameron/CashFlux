@@ -45,7 +45,7 @@ func (e *c52Env) spentAndCame() (spent, came map[string]int64) {
 	home, err := e.host.Dashboard.Page(e.ctx, dashboard.View{})
 	fail(err)
 	spent["Home"], came["Home"] = home.Tiles.Month.Spending.Amount.Amount, home.Tiles.Month.Income.Amount.Amount
-	drawer, err := e.host.Accounts.Details(e.ctx, "a", 30)
+	drawer, err := e.host.Accounts.Details(e.ctx, "a", 1)
 	fail(err)
 	spent["Accounts"], came["Accounts"] = drawer.Out.Amount, drawer.In.Amount
 	filed, err := e.host.Categories.Page(e.ctx, categories.View{})

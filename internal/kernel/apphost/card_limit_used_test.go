@@ -58,7 +58,7 @@ func TestCardLimitUtilizationAgreesAcrossAccountsCreditAccountViewAndCreditHealt
 			if err != nil {
 				t.Fatal(err)
 			}
-			ad, err := h.Accounts.Details(t.Context(), "card", 30)
+			ad, err := h.Accounts.Details(t.Context(), "card", 1)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -22,17 +22,17 @@ import (
 func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		word := allDays
-		if days := daysAt(p.rc)(t); days > 0 {
-			word = strconv.Itoa(days)
+		word := allMonths
+		if months := monthsAt(p.rc)(t); months > 0 {
+			word = strconv.Itoa(months)
 		}
 		chosen.Set(word)
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{
-				Common: kit.Common{ID: "days"}, Label: kit.Msg("web.accounts.days"), Value: chosen,
-				Options: design.WordOptions("web.accounts.days.", strconv.Itoa(quarter), strconv.Itoa(year), allDays), OnChange: func(days string) { design.SetWord(p.rc, daysKey, days) },
+				Common: kit.Common{ID: "months"}, Label: kit.Msg("web.accounts.months"), Value: chosen,
+				Options: design.WordOptions("web.accounts.months.", strconv.Itoa(halfYear), strconv.Itoa(year), allMonths), OnChange: func(months string) { design.SetWord(p.rc, monthsKey, months) },
 			})
 		},
 		func(ctx context.Context) h.Node {

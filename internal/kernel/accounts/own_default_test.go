@@ -21,7 +21,7 @@ func TestEverybodyChoosesTheirOwnDefault(t *testing.T) {
 			f.Identity.Become(role)
 			before := f.Store.Dump()
 			details := func() accounts.Details {
-				got, err := api.Details(t.Context(), "savings", 30)
+				got, err := api.Details(t.Context(), "savings", 1)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -55,7 +55,7 @@ func TestEverybodyChoosesTheirOwnDefault(t *testing.T) {
 // Somebody who is no member of the household was offered a choice that could only fail.
 func TestOnlyAMemberIsOfferedAnOwnDefault(t *testing.T) {
 	_, api := household(t)
-	got, err := api.Details(t.Context(), "savings", 30)
+	got, err := api.Details(t.Context(), "savings", 1)
 	if err != nil || got.CanBeMine() || !got.CanBeEveryones() {
 		t.Errorf("for me %v, for everybody %v, %v", got.CanBeMine(), got.CanBeEveryones(), err)
 	}

@@ -167,7 +167,7 @@ func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account,
 	}
 	codes, count := map[string]bool{}, 0
 	for _, a := range list {
-		details, err := h.host.Accounts.Details(h.ctx, a.ID, 90)
+		details, err := h.host.Accounts.Details(h.ctx, a.ID, 3)
 		h.must(err)
 		want, got := b.concern(a), map[accounts.ConcernKind]int64{}
 		short := slices.ContainsFunc(details.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.WillRunShort })
@@ -216,7 +216,7 @@ func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account,
 // theDrawer holds the drawer of one account against the books.
 func (h *amHome) theDrawer(b *amBooks, a domain.Account) {
 	h.Helper()
-	d, err := h.host.Accounts.Details(h.ctx, a.ID, 90)
+	d, err := h.host.Accounts.Details(h.ctx, a.ID, 3)
 	h.must(err)
 	where, sign, first := "the drawer of "+a.Name+", ", int64(1), mcDay(b.today.Year(), b.today.Month(), 1)
 	if amOwing[a.Type] != "" {

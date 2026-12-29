@@ -291,7 +291,7 @@ func runRandomDebtHousehold(t *testing.T, seed uint64, rng *rand.Rand) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adCard, err := h.Accounts.Details(t.Context(), "card-over", 30)
+	adCard, err := h.Accounts.Details(t.Context(), "card-over", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func runRandomDebtHousehold(t *testing.T, seed uint64, rng *rand.Rand) {
 	if adCard.LimitUsed == nil || *adCard.LimitUsed != wantCardPct || cp.Cards[0].Percent != wantCardPct || wantCardPct <= 100 {
 		t.Errorf("seed=%d over-limit card util mismatch: Credit=%d%% Accounts=%v carduse=%d%%", seed, cp.Cards[0].Percent, adCard.LimitUsed, wantCardPct)
 	}
-	adLOC, err := h.Accounts.Details(t.Context(), "loc", 30)
+	adLOC, err := h.Accounts.Details(t.Context(), "loc", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

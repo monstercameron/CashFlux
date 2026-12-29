@@ -570,9 +570,9 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 	}
 }
 
-func details(t *testing.T, api accounts.API, id string, days int) accounts.Details {
+func details(t *testing.T, api accounts.API, id string, months int) accounts.Details {
 	t.Helper()
-	got, err := api.Details(t.Context(), id, days)
+	got, err := api.Details(t.Context(), id, months)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,7 +620,7 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || !got.Everyones || got.Form.Stamp == "" {
 		t.Errorf("details = %+v", got)
 	}
-	if spare := details(t, api, "spare", 90); len(spare.Past) != 1 || spare.Ahead != nil || spare.Everyones {
+	if spare := details(t, api, "spare", 3); len(spare.Past) != 1 || spare.Ahead != nil || spare.Everyones {
 		t.Errorf("an account where nothing happens: %+v", spare)
 	}
 }
@@ -634,18 +634,18 @@ func TestDetailsOfDebtsAndThings(t *testing.T) {
 		domain.Transaction{ID: "charge", AccountID: "card", Date: day(5), Amount: usd(40_00), Desc: "Shoes"},
 		domain.Transaction{ID: "back", AccountID: "card", Date: day(6), Amount: usd(-10_00), Desc: "Refund"},
 		domain.Transaction{ID: "gain", AccountID: "fund", Date: day(7), Amount: usd(64_00), Desc: "Gain"})
-	got := details(t, api, "card", 30)
+	got := details(t, api, "card", 1)
 	if *got.Amount != usd(130_00) || !got.Debt || got.LimitUsed == nil || *got.LimitUsed != 33 || got.Ahead != nil {
 		t.Errorf("card = %+v", got)
 	}
 	if got.In != usd(10_00) || got.Out != usd(40_00) || len(got.Past) != 14 || got.Past[13].Amount != usd(130_00) || got.Past[0] != (accounts.DayBalance{Day: day(5), Amount: usd(140_00)}) {
 		t.Errorf("a charge is money out: in %v, out %v, past %+v", got.In, got.Out, got.Past)
 	}
-	if fund := details(t, api, "fund", 30); fund.Change != nil {
+	if fund := details(t, api, "fund", 1); fund.Change != nil {
 		t.Errorf("nobody knows what the fund was worth before the seventh: %v", fund.Change)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bought", AccountID: "fund", Date: day(-9), Amount: usd(1_00), Desc: "Bought"})
-	fund := details(t, api, "fund", 30)
+	fund := details(t, api, "fund", 1)
 	if fund.Change == nil || *fund.Change != usd(64_00) {
 		t.Errorf("the fund gained %v", fund.Change)
 	}

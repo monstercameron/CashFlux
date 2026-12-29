@@ -18,7 +18,7 @@ import (
 const (
 	viewKey     = "view"
 	archivedKey = "archived"
-	daysKey     = "days"
+	monthsKey   = "months"
 )
 
 // look is what the address asks the page to list.
@@ -81,7 +81,7 @@ const (
 )
 
 // drawerWords are all the words of a drawer, which leave the address with it.
-var drawerWords = append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...)
+var drawerWords = append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, monthsKey}, verbs...)
 
 // panel says which drawer is open and for what.
 type panel struct {
@@ -186,34 +186,34 @@ func panelIn(word func(string) string) panel {
 	return panel{}
 }
 
-// asked is what a drawer needs to load: its panel, and how many days of an account to show.
+// asked is what a drawer needs to load: its panel, and how many months of an account to show.
 type asked struct {
-	panel panel
-	days  int
+	panel  panel
+	months int
 }
 
-// The days of history an account can show. All of it is 0 for the kernel.
+// The months of history an account can show. All of it is 0 for the kernel.
 const (
-	quarter = 90
-	year    = 365
-	allDays = "all"
+	halfYear  = 6
+	year      = 12
+	allMonths = "all"
 )
 
-func daysAt(rc *router.Context) rx.Getter[int] {
+func monthsAt(rc *router.Context) rx.Getter[int] {
 	return func(t *rx.Track) int {
-		switch word := rc.Query(t, daysKey); word {
-		case allDays:
+		switch word := rc.Query(t, monthsKey); word {
+		case allMonths:
 			return 0
 		case strconv.Itoa(year):
 			return year
 		}
-		return quarter
+		return halfYear
 	}
 }
 
 func askedAt(rc *router.Context) rx.Getter[asked] {
-	at, days := panelAt(rc), daysAt(rc)
-	return func(t *rx.Track) asked { return asked{at(t), days(t)} }
+	at, months := panelAt(rc), monthsAt(rc)
+	return func(t *rx.Track) asked { return asked{at(t), months(t)} }
 }
 
 func (p *page) asked(t *rx.Track) panel { return panelAt(p.rc)(t) }

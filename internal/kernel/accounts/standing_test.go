@@ -29,7 +29,7 @@ func TestWhatAnAccountComesTo(t *testing.T) {
 		"nothing": {Kind: accounts.Holds, Amount: usd(0)},
 		"paid":    {Kind: accounts.Owes, Amount: usd(0)},
 	} {
-		if got := details(t, api, id, 30).Standing; got == nil || *got != want {
+		if got := details(t, api, id, 1).Standing; got == nil || *got != want {
 			t.Errorf("%s: %+v, want %+v", id, got, want)
 		}
 	}
@@ -46,7 +46,7 @@ func TestWhatIsPast(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Recurring,
 		domain.Recurring{ID: "a", Label: "missed", Amount: usd(-1_00), Cadence: domain.CadenceYearly, NextDue: day(17), AccountID: "daily"},
 		domain.Recurring{ID: "b", Label: "due", Amount: usd(-1_00), Cadence: domain.CadenceYearly, NextDue: day(18), AccountID: "daily"})
-	got := details(t, api, "daily", 30)
+	got := details(t, api, "daily", 1)
 	late, over := map[string]bool{}, map[string]bool{}
 	for _, coming := range got.Soon {
 		late[coming.Name] = coming.Late

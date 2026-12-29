@@ -30,7 +30,7 @@ func TestDetailsLimitUsedUsesCarduseAndRemoveClearsGoalDebtStart(t *testing.T) {
 			DebtStart: &domain.GoalDebtStart{At: now}},
 	)
 	svc := accounts.New(f.Kernel)
-	det, err := svc.Details(t.Context(), "card", 30)
+	det, err := svc.Details(t.Context(), "card", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

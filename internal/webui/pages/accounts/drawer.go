@@ -77,7 +77,7 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 			out.rule, out.err = p.area.SweepForm(ctx)
 		}
 	default:
-		out.details, out.err = p.area.Details(ctx, at.id, want.days)
+		out.details, out.err = p.area.Details(ctx, at.id, want.months)
 	}
 	return out, nil
 }

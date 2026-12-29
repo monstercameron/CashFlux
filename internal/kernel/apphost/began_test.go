@@ -141,7 +141,7 @@ func (a *anyone) pagesSince(first time.Time) {
 func (a *anyone) moneySince(first time.Time) {
 	ctx := a.t.Context()
 	for i := range 5 {
-		account, err := accounts.New(a.Kernel).Details(ctx, fmt.Sprint("a", i), 90)
+		account, err := accounts.New(a.Kernel).Details(ctx, fmt.Sprint("a", i), 3)
 		read(a, account, err)
 		for _, balance := range account.Past {
 			a.not(balance.Day.Before(first), "an account's balance", balance.Day)

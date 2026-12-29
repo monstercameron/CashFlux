@@ -611,7 +611,7 @@ func (r *randomFunds) compare() {
 		}
 	}
 	for _, account := range []string{"checking", "savings", "euro"} {
-		details, err := r.host.Accounts.Details(r.ctx, account, 30)
+		details, err := r.host.Accounts.Details(r.ctx, account, 1)
 		r.ok(err)
 		held := map[string]int64{}
 		for _, a := range details.Aside {

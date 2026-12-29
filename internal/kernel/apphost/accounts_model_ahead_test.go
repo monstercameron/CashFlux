@@ -40,7 +40,7 @@ func TestTheExpectedCourseOfAnAccountAddsUp(t *testing.T) {
 			if kind := b.kind(a); kind != "cash" && kind != "locked" {
 				continue
 			}
-			got, err := h.host.Accounts.Details(h.ctx, a.ID, 30)
+			got, err := h.host.Accounts.Details(h.ctx, a.ID, 1)
 			h.must(err)
 			if len(coming[a.ID]) == 0 {
 				h.is(a.Name+", nothing expected", len(got.Ahead)+len(got.Soon), 0)

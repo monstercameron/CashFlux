@@ -50,7 +50,7 @@ func TestDetailsOptParityAndPrealloc(t *testing.T) {
 		})
 	}
 
-	got, err := api.Details(t.Context(), "chk", 30)
+	got, err := api.Details(t.Context(), "chk", 1)
 	if err != nil {
 		t.Fatalf("Details: %v", err)
 	}

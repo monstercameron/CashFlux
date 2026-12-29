@@ -42,10 +42,10 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 		ID: "t1", AccountID: "checking", Date: now.AddDate(0, 0, -5), Payee: "Market", Amount: money.New(-5000, "USD"),
 	})
 	for _, id := range []string{"checking", "card", "arch"} {
-		for _, days := range []int{90, 0} {
-			got, err := api.Details(t.Context(), id, days)
+		for _, months := range []int{3, 0} {
+			got, err := api.Details(t.Context(), id, months)
 			if err != nil {
-				t.Fatalf("Details(%s, %d): %v", id, days, err)
+				t.Fatalf("Details(%s, %d): %v", id, months, err)
 			}
 			_, err = kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
 				account, err := kernel.Require(r, kernel.Accounts, id)
@@ -62,7 +62,7 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 						own = append(own, tx)
 					}
 				}
-				want, err := full.details(account, own, days)
+				want, err := full.details(account, own, months)
 				if err != nil {
 					return struct{}{}, err
 				}
@@ -77,24 +77,24 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 					return struct{}{}, err
 				}
 				if !reflect.DeepEqual(got.Row, want.Row) {
-					t.Errorf("%s/%d Row mismatch:\n got=%+v\nwant=%+v", id, days, got.Row, want.Row)
+					t.Errorf("%s/%d Row mismatch:\n got=%+v\nwant=%+v", id, months, got.Row, want.Row)
 				}
 				if !reflect.DeepEqual(got.Concerns, want.Concerns) {
-					t.Errorf("%s/%d Concerns mismatch:\n got=%+v\nwant=%+v", id, days, got.Concerns, want.Concerns)
+					t.Errorf("%s/%d Concerns mismatch:\n got=%+v\nwant=%+v", id, months, got.Concerns, want.Concerns)
 				}
 				if !reflect.DeepEqual(got.Past, want.Past) || !reflect.DeepEqual(got.Ahead, want.Ahead) {
-					t.Errorf("%s/%d Past/Ahead mismatch", id, days)
+					t.Errorf("%s/%d Past/Ahead mismatch", id, months)
 				}
 				if got.Form.Stamp != want.Form.Stamp || !reflect.DeepEqual(got.Form.Details, want.Form.Details) || !reflect.DeepEqual(got.Form.Owners, want.Form.Owners) {
-					t.Errorf("%s/%d Form mismatch:\n got=%+v\nwant=%+v", id, days, got.Form, want.Form)
+					t.Errorf("%s/%d Form mismatch:\n got=%+v\nwant=%+v", id, months, got.Form, want.Form)
 				}
 				if got.Form.CanEdit != want.Form.CanEdit || !reflect.DeepEqual(got.Form.Fields, want.Form.Fields) {
-					t.Errorf("%s/%d Form CanEdit/Fields mismatch", id, days)
+					t.Errorf("%s/%d Form CanEdit/Fields mismatch", id, months)
 				}
 				for _, inst := range want.Form.Institutions {
 					if inst.ID == want.Form.InstitutionID {
 						if len(got.Form.Institutions) != 1 || !reflect.DeepEqual(got.Form.Institutions[0], inst) {
-							t.Errorf("%s/%d Institution mismatch:\n got=%+v\nwant=%+v", id, days, got.Form.Institutions, inst)
+							t.Errorf("%s/%d Institution mismatch:\n got=%+v\nwant=%+v", id, months, got.Form.Institutions, inst)
 						}
 					}
 				}

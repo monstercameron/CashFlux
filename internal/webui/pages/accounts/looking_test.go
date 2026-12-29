@@ -27,7 +27,7 @@ func TestAViewerChoosesTheirOwnDefault(t *testing.T) {
 	}
 	s.Press("menuitemcheckbox", "Use for my new transactions")
 	s.WaitFor("the choice", func() bool {
-		d, err := api.Details(t.Context(), "savings", 30)
+		d, err := api.Details(t.Context(), "savings", 1)
 		return err == nil && d.Mine
 	})
 }

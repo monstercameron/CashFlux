@@ -50,7 +50,7 @@ func (m matching) rename(name string) kernel.Receipt {
 // through is the day of the newest statement that the account counts as matched with, 0 for none.
 func (m matching) through() int {
 	m.t.Helper()
-	d, err := m.h.Accounts.Details(m.ctx, "a", 10)
+	d, err := m.h.Accounts.Details(m.ctx, "a", 1)
 	m.ok(err)
 	if d.Matched.IsZero() {
 		return 0

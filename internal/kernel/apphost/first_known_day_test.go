@@ -70,7 +70,7 @@ func (e *mcEnv) past(ids ...string) map[string]string {
 	e.must(err)
 	say("Studio", chart.Points)
 	for _, id := range ids {
-		account, err := e.host.Accounts.Details(e.ctx, id, 90)
+		account, err := e.host.Accounts.Details(e.ctx, id, 3)
 		e.must(err)
 		say("Account "+id, account.Past, account.Change)
 	}

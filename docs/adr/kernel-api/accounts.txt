@@ -122,8 +122,8 @@ func Turned(prior, next domain.Account) bool
 type API interface {
 // Page returns the page of accounts.
 Page(ctx context.Context, view View) (Page, error)
-// Details returns one account with its balance of the last days, or of all of them for 0.
-Details(ctx context.Context, accountID string, days int) (Details, error)
+// Details returns one account with its balance of the last calendar months, or of all of them for 0.
+Details(ctx context.Context, accountID string, months int) (Details, error)
 // Checks returns the balances of all accounts in use, to go through with the banks at hand.
 Checks(ctx context.Context) (Checks, error)
 // SetFolded folds a group of the page or unfolds it.

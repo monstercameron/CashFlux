@@ -129,7 +129,7 @@ type Aside struct {
 	NoRate bool
 }
 
-func (s service) Details(ctx context.Context, accountID string, days int) (Details, error) {
+func (s service) Details(ctx context.Context, accountID string, months int) (Details, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
 		account, err := kernel.Require(r, kernel.Accounts, accountID)
 		if err != nil {
@@ -142,7 +142,7 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		if err != nil {
 			return Details{}, err
 		}
-		out, err := b.details(account, own, days)
+		out, err := b.details(account, own, months)
 		if err != nil {
 			return Details{}, err
 		}
@@ -248,7 +248,7 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	return out, err
 }
 
-func (b *books) details(account domain.Account, own []domain.Transaction, days int) (Details, error) {
+func (b *books) details(account domain.Account, own []domain.Transaction, months int) (Details, error) {
 	out := Details{Archived: account.Archived, Debt: account.IsLiability()}
 	var err error
 	if !account.Archived {
@@ -274,7 +274,7 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 		out.Matched = through
 	}
 	if out.Row.Amount != nil {
-		if err := b.course(account, own, days, &out); err != nil {
+		if err := b.course(account, own, months, &out); err != nil {
 			return Details{}, err
 		}
 	}
@@ -316,10 +316,12 @@ func standing(row Row, debt bool) (*Standing, error) {
 	return out, nil
 }
 
-// course fills in how the balance came about and where it goes.
-func (b *books) course(account domain.Account, own []domain.Transaction, days int, out *Details) error {
+// course fills in how the balance came about and where it goes. Six months begin on the day of the same number six
+// months ago, or on the last day of a shorter month.
+func (b *books) course(account domain.Account, own []domain.Transaction, months int, out *Details) error {
 	history := accountview.PrepareHistory(account, own)
-	if days <= 0 {
+	days := dateutil.DaysBetween(dateutil.AddMonthsClamped(b.today, -months), b.today) + 1
+	if months <= 0 {
 		days = 1
 		for _, t := range own {
 			if !t.Date.After(b.today) {

@@ -235,11 +235,11 @@ func everyPageOpens(t *testing.T, onlyMoved bool) {
 		fails("Loans, "+loan, err)
 		_, err = h.Debt.Detail(ctx, loan, debt.View{})
 		fails("Debt, "+loan, err)
-		_, err = h.Accounts.Details(ctx, loan, 30)
+		_, err = h.Accounts.Details(ctx, loan, 1)
 		fails("Accounts, "+loan, err)
 		for _, kind := range []domain.AccountType{domain.TypeChecking, domain.TypeSavings, domain.TypeCreditCard} {
 			account := fmt.Sprint(kind, " ", code)
-			_, err := h.Accounts.Details(ctx, account, 30)
+			_, err := h.Accounts.Details(ctx, account, 1)
 			fails("Accounts, "+account, err)
 			for _, to := range threeCurrencies {
 				_, err = h.Accounts.TransferForm(ctx, fmt.Sprint(domain.TypeChecking, " ", code), fmt.Sprint(domain.TypeLoan, " ", to))
