@@ -184,6 +184,12 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 		owed := money.New(d.Terms.Owed, d.Account.Currency)
 		out.Owed = &owed
 	}
+	if missing, err := b.Unbooked(d.Account); err != nil {
+		return Row{}, err
+	} else if missing > 0 {
+		wrong := money.New(missing, d.Account.Currency)
+		out.WrongBalance = &wrong
+	}
 	if apr, known := d.Account.RateAPROn(b.Today); known {
 		rate, err := money.Percent(apr)
 		if err != nil {

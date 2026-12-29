@@ -383,6 +383,9 @@ type Row struct {
 	// an exchange rate, for ExchangeMissing.
 	Reason   Reason
 	Currency string
+	// WrongBalance is about how much more is owed on a loan than its balance says when payments lowered
+	// it by their interest too. Unlike Page.Concerns (capped at three), every affected row carries it.
+	WrongBalance *money.Money
 }
 
 // Late is a payment that is late.
