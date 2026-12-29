@@ -32,7 +32,11 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	}
 	out := &design.Opening{Answer: []design.Sentence{count(title, review.Count)}}
 	if review.Ready > 0 {
-		out.Answer = append(out.Answer, count("ready", review.Ready))
+		if review.Count == 1 && review.Ready == 1 {
+			out.Answer = append(out.Answer, design.Say("web.transactions.review.ready.one"))
+		} else {
+			out.Answer = append(out.Answer, count("ready", review.Ready))
+		}
 	}
 	switch {
 	case !review.CanEdit:

@@ -69,12 +69,11 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	case transactions.OneAccount:
 		said = append(said, holding(a, name, in, out))
 	case transactions.OneBudget, transactions.OneEvent:
-		shown := a.Count
-		if a.Count > a.Uncounted {
-			shown -= a.Uncounted
-		} else if a.Also == transactions.AlsoLeftOut || a.Also == transactions.AlsoLater || a.LeftOut > 0 || a.Later > 0 || a.Uncounted > 0 {
-			alsoSuffix = ".of"
+		if a.Count <= a.Uncounted {
+			said, alsoSuffix = append(said, found), ".of"
+			break
 		}
+		shown := a.Count - a.Uncounted
 		key := "web.transactions.answer." + string(a.Case)
 		switch {
 		case a.Case == transactions.OneEvent && !a.Back.Amount.IsZero() && len(a.Spent.Missing) > 0:
@@ -99,6 +98,12 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 
 func alsoSaid(ctx context.Context, s sheet, alsoSuffix string) []design.Sentence {
 	a := s.Answer
+	suffixFor := func(n int) string {
+		if alsoSuffix == ".of" && a.Count > 0 && n == a.Count {
+			return ".all"
+		}
+		return alsoSuffix
+	}
 	var said []design.Sentence
 	namedLeft, namedLater := 0, 0
 	switch a.Also {
@@ -109,20 +114,20 @@ func alsoSaid(ctx context.Context, s sheet, alsoSuffix string) []design.Sentence
 	case transactions.AlsoParts:
 		said = append(said, design.Say("web.transactions.also.parts"))
 	case transactions.AlsoLeftOut:
-		said = append(said, design.SayCount("web.transactions.also.left"+alsoSuffix, a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also.left"+suffixFor(a.AlsoCount), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
 		namedLeft = a.AlsoCount
 	case transactions.AlsoLater:
-		said = append(said, design.SayCount("web.transactions.also.later"+alsoSuffix, a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also.later"+suffixFor(a.AlsoCount), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
 		namedLater = a.AlsoCount
 	}
 	if restLeft := a.LeftOut - namedLeft; a.Case != transactions.OneAccount && restLeft > 0 {
-		said = append(said, design.SayCount("web.transactions.also.left"+alsoSuffix, restLeft, design.Figure("count", design.CountText(restLeft), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also.left"+suffixFor(restLeft), restLeft, design.Figure("count", design.CountText(restLeft), design.Plain)))
 	}
 	if restLater := a.Later - namedLater; restLater > 0 {
-		said = append(said, design.SayCount("web.transactions.also.later"+alsoSuffix, restLater, design.Figure("count", design.CountText(restLater), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also.later"+suffixFor(restLater), restLater, design.Figure("count", design.CountText(restLater), design.Plain)))
 	}
 	if rest := a.Uncounted - max(namedLeft, a.LeftOut) - max(namedLater, a.Later); a.Case != transactions.OneAccount && rest > 0 {
-		said = append(said, design.SayCount("web.transactions.also.uncounted"+alsoSuffix, rest, design.Figure("count", design.CountText(rest), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also.uncounted"+suffixFor(rest), rest, design.Figure("count", design.CountText(rest), design.Plain)))
 	}
 	return said
 }

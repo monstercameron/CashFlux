@@ -107,6 +107,10 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} of them is listed but left out of your reports.",
 		Other: "{count} of them are listed but left out of your reports.",
 	},
+	"web.transactions.also.left.all": {
+		One:   "It is listed but left out of your reports.",
+		Other: "They are listed but left out of your reports.",
+	},
 	"web.transactions.also.later": {
 		One:   "{count} more is dated later and not counted yet.",
 		Other: "{count} more are dated later and not counted yet.",
@@ -115,6 +119,10 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} of them is dated later and not counted yet.",
 		Other: "{count} of them are dated later and not counted yet.",
 	},
+	"web.transactions.also.later.all": {
+		One:   "It is dated later and not counted yet.",
+		Other: "They are dated later and not counted yet.",
+	},
 	"web.transactions.also.uncounted": {
 		One:   "{count} more is listed and not counted.",
 		Other: "{count} more are listed and not counted.",
@@ -122,5 +130,9 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.also.uncounted.of": {
 		One:   "{count} of them is listed and not counted.",
 		Other: "{count} of them are listed and not counted.",
+	},
+	"web.transactions.also.uncounted.all": {
+		One:   "It is listed and not counted.",
+		Other: "They are listed and not counted.",
 	},
 }}

@@ -91,6 +91,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 
 var reviewCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.review.label":         "Transactions that need a look",
+	"web.transactions.review.ready.one":     "It has a suggestion.",
 	"web.transactions.review.start":         "One at a time",
 	"web.transactions.review.rule":          "{category}, because of a rule",
 	"web.transactions.review.known":         "{category}, because CashFlux knows this shop",

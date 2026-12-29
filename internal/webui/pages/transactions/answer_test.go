@@ -193,7 +193,13 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			name:  "budget only one left out",
 			about: budget,
 			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 1, Uncounted: 1, LeftOut: 1, Spent: usd(0), Also: transactions.AlsoLeftOut, AlsoCount: 1},
-			want:  "1 transaction counts toward Fun, $0 in all. 1 of them is listed but left out of your reports.",
+			want:  "1 transaction matches. It is listed but left out of your reports.",
+		},
+		{
+			name:  "budget only one dated later",
+			about: budget,
+			ans:   transactions.Answer{Case: transactions.OneBudget, Count: 1, Uncounted: 1, Later: 1, Spent: usd(0), Also: transactions.AlsoLater, AlsoCount: 1},
+			want:  "1 transaction matches. It is dated later and not counted yet.",
 		},
 		{
 			name:  "event left and later with counted",
@@ -205,7 +211,7 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			name:  "event left and later nothing counts",
 			about: event,
 			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 2, Uncounted: 2, LeftOut: 1, Later: 1, Spent: usd(0), Also: transactions.AlsoLeftOut, AlsoCount: 1},
-			want:  "2 transactions belong to Trip, $0 in all. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
+			want:  "2 transactions match. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
 		},
 		{
 			name:  "event with balance correction",
@@ -228,6 +234,31 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			name: "search with uncounted only uses of them",
 			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2, LeftOut: 1, Later: 1, Also: transactions.AlsoLeftOut, AlsoCount: 1},
 			want: "2 transactions match. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
+		},
+		{
+			name: "single uncounted later says it is",
+			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 1, Uncounted: 1, Later: 1, Also: transactions.AlsoLater, AlsoCount: 1},
+			want: "1 transaction matches. It is dated later and not counted yet.",
+		},
+		{
+			name: "all uncounted later say they are",
+			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2, Later: 2, Also: transactions.AlsoLater, AlsoCount: 2},
+			want: "2 transactions match. They are dated later and not counted yet.",
+		},
+		{
+			name: "single found left out says it is",
+			ans:  transactions.Answer{Case: transactions.Found, Count: 1, LeftOut: 1, Also: transactions.AlsoLeftOut, AlsoCount: 1},
+			want: "1 transaction matches. It is listed but left out of your reports.",
+		},
+		{
+			name: "all found left out say they are",
+			ans:  transactions.Answer{Case: transactions.Found, Count: 3, LeftOut: 3, Also: transactions.AlsoLeftOut, AlsoCount: 3},
+			want: "3 transactions match. They are listed but left out of your reports.",
+		},
+		{
+			name: "all uncounted balance corrections say they are",
+			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2},
+			want: "2 transactions match. They are listed and not counted.",
 		},
 		{
 			name: "month money back with missing spending rate",
@@ -259,5 +290,17 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReviewOpeningSingleReadyWording(t *testing.T) {
+	p := &ledger{}
+	s := sheet{review: transactions.Review{Count: 1, Ready: 1}}
+	got := p.reviewOpening(s)
+	if got == nil || len(got.Answer) != 2 {
+		t.Fatalf("expected 2 sentences, got %#v", got)
+	}
+	if got.Answer[1].Key != "web.transactions.review.ready.one" {
+		t.Errorf("got key %q, want %q", got.Answer[1].Key, "web.transactions.review.ready.one")
 	}
 }

@@ -9160,6 +9160,7 @@
 		"web.transactions.review.filed.high": "{category}, {count} veces lo que sueles pagar aquí",
 		"web.transactions.review.filed.flagged": "{category}, necesita un vistazo",
 		"web.transactions.review.pay": "Es un pago",
+		"web.transactions.review.ready.one": "Tiene una propuesta.",
 		"web.transactions.review.rule": "{category}, por una regla",
 		"web.transactions.review.short.known": "CashFlux conoce este comercio",
 		"web.transactions.review.short.rule": "Por una regla",
@@ -12072,6 +12073,10 @@
 			"one": "{count} de ellos tiene fecha posterior y aún no cuenta.",
 			"other": "{count} de ellos tienen fecha posterior y aún no cuentan."
 		},
+		"web.transactions.also.later.all": {
+			"one": "Tiene fecha posterior y aún no cuenta.",
+			"other": "Tienen fecha posterior y aún no cuentan."
+		},
 		"web.transactions.also.left": {
 			"one": "{count} más está en la lista pero fuera de tus informes.",
 			"other": "{count} más están en la lista pero fuera de tus informes."
@@ -12080,6 +12085,10 @@
 			"one": "{count} de ellos está en la lista pero fuera de tus informes.",
 			"other": "{count} de ellos están en la lista pero fuera de tus informes."
 		},
+		"web.transactions.also.left.all": {
+			"one": "Está en la lista pero fuera de tus informes.",
+			"other": "Están en la lista pero fuera de tus informes."
+		},
 		"web.transactions.also.uncounted": {
 			"one": "{count} más está en la lista y no cuenta.",
 			"other": "{count} más están en la lista y no cuentan."
@@ -12087,6 +12096,10 @@
 		"web.transactions.also.uncounted.of": {
 			"one": "{count} de ellos está en la lista y no cuenta.",
 			"other": "{count} de ellos están en la lista y no cuentan."
+		},
+		"web.transactions.also.uncounted.all": {
+			"one": "Está en la lista y no cuenta.",
+			"other": "Están en la lista y no cuentan."
 		},
 		"web.transactions.answer.budget": {
 			"one": "{count} movimiento cuenta para {name}, {spent} en total.",
