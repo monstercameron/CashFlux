@@ -21,9 +21,11 @@ import (
 // plan is the view of the plan while it is shown.
 type plan struct {
 	*debts
-	data    *design.Data[debt.Page]
-	do      *design.Command
-	invalid *rx.Signal[bool]
+	data        *design.Data[debt.Page]
+	do          *design.Command
+	invalid     *rx.Signal[bool]
+	amountWrap  *h.ElRef
+	focusAmount *rx.Signal[bool]
 
 	extraMu      sync.Mutex
 	pendingExtra *money.Money
@@ -76,7 +78,20 @@ func (p *plan) goBack() {
 }
 
 func (d *debts) plan(ctx context.Context) h.Node {
-	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false)}
+	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false), amountWrap: &h.ElRef{}, focusAmount: rx.New(false)}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if !p.focusAmount.Get(t) {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			if p.focusAmount.Peek() {
+				if el := p.amountWrap.Find("#amount"); el != nil {
+					el.Focus()
+				}
+				p.focusAmount.Set(false)
+			}
+		})
+	})
 	language, say, next := design.Tongue(ctx), d.planOpening.From(ctx), d.next.From(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		_ = language(t)

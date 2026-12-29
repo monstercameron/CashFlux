@@ -35,7 +35,7 @@ func (v *view) list(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 		return func(t *rx.Track) bool { return len(pick(page(t))) > 0 }
 	}
 	folded := rx.New(true)
-	return stack(ctx,
+	return h.Div(h.Ref(v.listRef), stack(ctx,
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(drawable(page(t))) > 0 }, func(ctx context.Context) h.Node { return v.ways(ctx, page) })
 		},
@@ -59,7 +59,7 @@ func (v *view) list(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 				})
 			})
 		},
-	)
+	))
 }
 
 func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {

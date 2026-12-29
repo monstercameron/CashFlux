@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -21,7 +22,7 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 		o.Attention = append(o.Attention, design.LateAttention(ctx, latePayment(late), page.Today, page.CanEdit, ""))
 	}
 	if page.Loan != nil && len(page.Loans)+len(page.PaidOff) > 1 {
-		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave})
+		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave, Attrs: []h.Item{h.ID("all-loans"), h.Ref(v.allRef)}})
 	}
 	if page.Loan != nil && hasCourse(*page.Loan) {
 		o.Links = append(o.Links, widgets.Action{ID: "details", Label: kit.Msg("web.loans.details"), OnClick: func() { v.rc.SetQuery(detailsKey, page.Loan.AccountID) }})

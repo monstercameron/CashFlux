@@ -34,10 +34,15 @@ const (
 
 // view is the view while it is open.
 type view struct {
-	area loans.API
-	rc   *router.Context
-	data *design.Data[loans.Page]
-	lift bool
+	area        loans.API
+	rc          *router.Context
+	data        *design.Data[loans.Page]
+	lift        bool
+	allRef      *h.ElRef
+	listRef     *h.ElRef
+	focusTarget *rx.Signal[string]
+	prevAccount string
+	leaveID     string
 }
 
 // View returns the loans, for the Debt page to put below its head. It has its own answer, and draws
@@ -52,7 +57,45 @@ func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening
 	asked := func(t *rx.Track) loans.View {
 		return loans.View{MemberID: rc.Query(t, design.MemberKey), AccountID: rc.Query(t, accountKey), Extra: rc.Query(t, extraKey)}
 	}
-	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil}
+	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil, allRef: &h.ElRef{}, listRef: &h.ElRef{}, focusTarget: rx.New("")}
+	v.prevAccount = rc.PeekQuery(accountKey)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		p, ok := v.data.Get(t)
+		now := rc.Query(t, accountKey)
+		prev := v.prevAccount
+		v.prevAccount = now
+		if now != "" && prev == "" && now != prev {
+			v.focusTarget.Set("all")
+		} else if now == "" && v.leaveID != "" && ok && p.Loan == nil {
+			v.focusTarget.Set("row:" + v.leaveID)
+			v.leaveID = ""
+		}
+		target := v.focusTarget.Get(t)
+		if target == "" || !ok {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			if v.focusTarget.Peek() != target {
+				return
+			}
+			if target == "all" {
+				if p, ok := v.data.Get(rx.Untracked()); !ok || p.Loan == nil {
+					return
+				}
+				v.allRef.Focus()
+				v.focusTarget.Set("")
+				return
+			}
+			want := target[len("row:"):]
+			for _, el := range v.listRef.FindAll(`[data-control="title"]`) {
+				if row := el.Closest("[data-row]"); row != nil && row.Data("row") == want {
+					el.Focus()
+					v.focusTarget.Set("")
+					return
+				}
+			}
+		})
+	})
 	if onOpening != nil {
 		language := design.Tongue(ctx)
 		rx.WatchSync(ctx, func(t *rx.Track) {
@@ -170,6 +213,7 @@ func confirmBalance(id string) string { return "/accounts?confirm=" + url.QueryE
 
 // leave goes back to the list. An extra amount belongs to the loan it was tried on.
 func (v *view) leave() {
+	v.leaveID = v.rc.PeekQuery(accountKey)
 	v.rc.SetQuery(extraKey, "", router.WithReplace())
 	v.rc.SetQuery(accountKey, "")
 }

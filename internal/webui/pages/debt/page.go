@@ -66,6 +66,11 @@ func With(area debt.API, views Views) router.PageFunc {
 			MainWhen: func(t *rx.Track) bool { return d.next.Get(t) != "" },
 			MoreFn:   design.Field(d.frame, more),
 			OnMore:   d.chosen,
+			Keys: map[string]func(){design.KeyAdd: func() {
+				if f, ok := d.frame.Get(rx.Untracked()); ok && f.CanEdit {
+					rc.Navigate(addDebt)
+				}
+			}},
 			ViewOnly: func(t *rx.Track) bool { f, ok := d.frame.Get(t); return ok && !f.CanEdit },
 			Body:     d.body,
 		}), d.drawer(ctx))

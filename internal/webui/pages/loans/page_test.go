@@ -199,6 +199,31 @@ func TestListOpensALoanAndBack(t *testing.T) {
 	s.WaitFor("the address of the list", at(s, "member=maya&view=loans"))
 }
 
+func TestLoansFocusOnOpenAndAllLoans(t *testing.T) {
+	s := open(t, page.Example(), "")
+	says(t, s, "You still owe")
+	focusedText := func() string {
+		id := s.FocusedID()
+		if id == "" {
+			return ""
+		}
+		if els := s.QueryAll("#" + id); len(els) > 0 {
+			return els[0].Text()
+		}
+		return ""
+	}
+	s.Press("link", "Car loan")
+	says(t, s, "Until then it costs $1,520 in interest.")
+	s.WaitFor("opening a single loan focuses All loans", func() bool {
+		return focusedText() == "All loans"
+	})
+	s.Press("button", "All loans")
+	says(t, s, "You still owe")
+	s.WaitFor("returning via All loans focuses the loan row", func() bool {
+		return focusedText() == "Car loan"
+	})
+}
+
 func TestPaidOffLoansAreFolded(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.Find("button", "Paid off 2")

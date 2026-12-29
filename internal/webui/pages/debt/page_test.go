@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -347,4 +348,31 @@ func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
 	if len(emptyScreen.QueryAll("[data-answer], header [data-lead]")) != 0 {
 		t.Error("empty Debt page must not render a stale or empty opening")
 	}
+}
+
+func TestDebtKeyboardShortcutAndKeepFocus(t *testing.T) {
+	b := household(t)
+	var at *router.Context
+	wrapped := func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return page.Page(b)(ctx, rc)
+	}
+	s := b.app.Open(t, "/debt", "/debt", wrapped, page.Copy)
+	says(t, s, savedResult)
+
+	// Pressing 'n' on /debt opens Add account for an editor.
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: design.KeyAdd})
+	s.WaitFor("n shortcut navigates to Add account", func() bool {
+		return at != nil && at.Location(rx.Untracked()).Path == "/accounts"
+	})
+
+	// After Keep this plan, focus returns to #amount instead of falling to /allocate.
+	b2 := household(t)
+	s2 := b2.open(t, "/debt?extra=300")
+	says(t, s2, triedResult)
+	s2.Press("button", "Keep this plan")
+	says(t, s2, "Plan saved")
+	s2.WaitFor("focus returns to #amount after Keep", func() bool {
+		return s2.FocusedID() == "amount"
+	})
 }
