@@ -88,6 +88,8 @@ func New(area accounts.API, device Device) router.PageFunc {
 				Scope: func(ctx context.Context) h.Node {
 					return design.MemberFilter(ctx, rc, design.Field(p.data, members))
 				},
+				// A new account stands beside it: whoever looks for it finds it without opening a menu.
+				Second:   &widgets.Action{ID: "add", Label: kit.Msg("web.accounts.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()},
 				Main:     &widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update.all"), Href: panel{verb: openVerb, id: confirmID}.href()},
 				MainWhen: p.canUpdate,
 				MoreFn:   p.more,
@@ -129,7 +131,9 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 		entry(transferID, "transfer")
 	}
 	if s.CanEdit {
-		entry(design.OpenNew, "add")
+		if s.Accounts == 0 && s.PutAway > 0 { // the button beside the main one is there with an account to update
+			entry(design.OpenNew, "add")
+		}
 		entry(groupsID, "groups")
 		entry(banksID, "banks")
 		if s.CanTransfer {
