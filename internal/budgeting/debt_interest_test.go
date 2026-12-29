@@ -3,11 +3,15 @@
 package budgeting
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -63,6 +67,56 @@ func TestBillsForADebtCountLessTheInterestThatIsSpent(t *testing.T) {
 		}
 		if gone, err := AlsoGone(c.budgets[0], bills, c.posted, known, on(1), on(32), on(20), "USD", currency.Rates{Base: "USD"}); err != nil || gone.Amount != c.transfer {
 			t.Errorf("%s: %v is gone besides what was spent: %v", name, gone, err)
+		}
+	}
+}
+
+// A card or loan asks for a payment itself, and up to three smaller bills come on top. That payment covers the interest first, so the
+// bills count less only for what is more than it, one after the other. An amount of zero is no bill.
+func TestInterestBesideAPaymentMatchesTheProvedModel(t *testing.T) {
+	on := func(d int) time.Time { return time.Date(2026, 5, d, 0, 0, 0, 0, time.UTC) }
+	usd := func(n int64) money.Money { return money.New(n, "USD") }
+	budget := domain.Budget{ID: "debts", CategoryID: "debt"}
+	lines := leanvectors.Lines(t, "bill-interest.tsv")
+	if len(lines) < 300 {
+		t.Fatalf("only %d lines", len(lines))
+	}
+	for i, line := range lines {
+		var v [8]int64
+		for at, field := range strings.Split(line, "\t") {
+			var err error
+			if v[at], err = strconv.ParseInt(field, 10, 64); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, kind := range []domain.AccountType{domain.TypeCreditCard, domain.TypeLoan} {
+			known := Known{Accounts: []domain.Account{{ID: "chk", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+				{ID: "owed", Type: kind, Class: domain.ClassLiability, Currency: "USD", MinPayment: usd(v[1]), DueDayOfMonth: 5}}}
+			var bills []domain.Recurring
+			want := map[string]int64{}
+			for at, amount := range v[2:5] {
+				if amount > 0 {
+					id := fmt.Sprint("bill", at)
+					bills = append(bills, domain.Recurring{ID: id, Label: id, CategoryID: "debt", PaysAccountID: "owed", AccountID: "chk", Amount: usd(-amount), Cadence: domain.CadenceMonthly, NextDue: on(9 + at)})
+					want[id] = v[5+at]
+				}
+			}
+			posted := []domain.Transaction{{ID: "interest", AccountID: "owed", CategoryID: "debt", Date: on(3), Payee: "Interest", Amount: usd(-v[0])}}
+			got, err := CommittedWithAccounts(budget, bills, posted, known, usd(1_000_000_00), on(1), on(32), currency.Rates{Base: "USD"}, nil)
+			if err != nil {
+				t.Fatalf("line %d: %v", i+1, err)
+			}
+			for _, item := range got.Items {
+				if want[item.RecurringID] != item.Amount.Amount {
+					t.Fatalf("line %d, %s: %s counts %v, want %d of %v", i+1, kind, item.RecurringID, item.Amount, want[item.RecurringID], v)
+				}
+				delete(want, item.RecurringID)
+			}
+			for id, left := range want {
+				if left != 0 {
+					t.Fatalf("line %d, %s: %s is not there, want %d of %v", i+1, kind, id, left, v)
+				}
+			}
 		}
 	}
 }

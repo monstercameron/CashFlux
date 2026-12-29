@@ -5,8 +5,9 @@ Writes test numbers for `BillParts.after`: three bills of a month, the largest f
 five), the payments, zeros up to five, and what is missing for each bill then. And for `BillParts.settle`: what a card asks
 for each month, how many months are open, three payments, and what each of them pays of the bills. And for
 `BillParts.settleAsks`: what a card asks for itself, an extra bill, whether that comes first, three payments, and what each of them
-pays of the bill.
-Go: internal/budgeting/debt_payments_test.go and internal/repay/given_test.go.
+pays of the bill. And for `BillParts.withInterest` after `BillParts.interestForBills`: the interest of a month, what the debt asks for
+itself, three bills beside that, and what each of them counts.
+Go: internal/budgeting/debt_payments_test.go, internal/budgeting/debt_interest_test.go and internal/repay/given_test.go.
 -/
 import CashFlux.BillParts
 import CashFlux.Testing
@@ -70,7 +71,23 @@ def extraDrawn : List String :=
       | 0 => itself | 1 => extra | 2 => itself + extra | _ => 1 + draw (next (s + 13 * i)) 16
     extraRow itself extra (s / 8 % 2 == 0) [pay 1, pay 2, pay 3]
 
+def interestRow (interest asks : Nat) (bills : List Nat) : String :=
+  let counts := withInterest (interestForBills interest asks) (bills.map Int.ofNat)
+  "\t".intercalate ([interest, asks].map toString ++ bills.map toString ++ counts.map toString)
+
+def interestCases : List String :=
+  [ interestRow 12000 40000 [10000, 0, 0], interestRow 40000 40000 [10000, 0, 0], interestRow 40001 40000 [10000, 0, 0],
+    interestRow 60000 40000 [10000, 5000, 0], interestRow 45000 40000 [10000, 5000, 1000], interestRow 12000 0 [10000, 5000, 0] ]
+
+/-- Bills that come on top are together at most 98 % of what the debt asks for itself: any more would be that payment. -/
+def interestDrawn : List String :=
+  (randoms 2613 300).map fun s =>
+    let asks := if s / 8 % 5 = 0 then 0 else 1000 + draw (next s) 16
+    let bill := fun i => if next (s + 5 * i) / 16 % 4 = 0 then 0 else 1 + (if asks = 0 then draw (next (s + 7 * i)) 14 else next (s + 7 * i) / 16 % (asks * 98 / 300))
+    interestRow (draw (next (s + 40)) 17) asks [bill 1, bill 2, bill 3]
+
 def main (args : List String) : IO Unit := do
   write args "bill-parts.tsv" (cases ++ drawn)
   write args "card-bills.tsv" (cardCases ++ cardDrawn)
   write args "card-extra.tsv" (extraCases ++ extraDrawn)
+  write args "bill-interest.tsv" (interestCases ++ interestDrawn)
