@@ -90,7 +90,7 @@ func TestPageByKind(t *testing.T) {
 	got := page(t, api, accounts.View{By: accounts.ByKind, Archived: true})
 	wantOutline(t, got,
 		"own:cash: euro held savings spare checking isk", "own:locked: locked", "own:invested: fund", "own:cards: visa",
-		"owe:other: power", "owe:cards: card")
+		"owe:cards: card", "owe:other: power")
 	if got.Accounts != 11 || !got.CanSearch || !got.CanEdit || !got.CanTransfer || !got.HasGroups || !got.Today.Equal(day(18)) {
 		t.Errorf("page = %+v", got)
 	}

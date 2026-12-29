@@ -28,8 +28,9 @@ const (
 	Loans    Kind = "loans"
 )
 
-// All returns the kinds in the order every page shows them: what people own, then what they owe.
-func All() []Kind { return []Kind{Cash, Locked, Invested, Property, Other, Cards, Loans} }
+// All returns the kinds in the order every page shows them: what people own, then what they owe, and at the end Other,
+// which is what is left over.
+func All() []Kind { return []Kind{Cash, Locked, Invested, Property, Cards, Loans, Other} }
 
 // OfType returns the kind of a type of account. It is never Locked, which depends on the account and
 // the day. A type that is not known is Other.
