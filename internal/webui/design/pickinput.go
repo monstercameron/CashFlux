@@ -63,7 +63,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			}
 			again()
 		})
-		p := newPicker(ctx, b, found, free, &selfDepth)
+		p := newPicker(ctx, field.Name, b, found, free, &selfDepth)
 		common := controlOf(b)
 		ref := b.Ref
 		if ref == nil {
@@ -132,12 +132,12 @@ type picker struct {
 	wrong *rx.Signal[kit.Text]
 }
 
-func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
+func newPicker(ctx context.Context, name string, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
 	p := &picker{ctx: ctx, b: b, found: found, free: free, selfDepth: selfDepth, typed: rx.New(""), shown: rx.New(""), wrong: rx.NewEqual(kit.Text{}, nil)}
 	p.fits = matching(ctx, found, p.typed)
 	searching(ctx, p.typed)
 	known := ""
-	seenIDs := map[string]bool{}
+	seenIDs := Remembered(ctx, "pick-seen-"+name, func() map[string]bool { return map[string]bool{} })
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		all, ok := found.Data(t)
 		if ok {

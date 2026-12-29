@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -163,4 +164,42 @@ func TestFreePickInputShowsNewChoiceWhileTyping(t *testing.T) {
 			t.Errorf("strict PickInput unexpectedly showed New label: %s", s.Text())
 		}
 	})
+}
+
+// When Anew remounts a form after a previously chosen option is deleted, a Free PickInput must
+// remember that the ID belonged to an option, hide the raw ID, and say the choice is gone.
+func TestFreePickInputHidesDeletedIDAfterRemount(t *testing.T) {
+	const goneID = "58383e0212d447ae352b3b7c53bb227d"
+	options := rx.NewEqual([]kit.Option{
+		{Value: goneID, Label: kit.Lit("AaaGoneRule")},
+		{Value: "food", Label: kit.Lit("Food")},
+	}, nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Anew(ctx, options.Get, func(a, b []kit.Option) bool { return len(a) == len(b) }, func(ctx context.Context, list []kit.Option) h.Node {
+			return design.Editor(ctx, design.EditorOpts[record]{
+				Initial: record{}, Save: (&saver{}).save, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: func() {},
+				Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+					return []widgets.FormField[record]{design.PickInput(m, field("bank", "File it into"), func(r record) string { return r.Bank }, func(r *record, v string) { r.Bank = v },
+						func(context.Context, record) ([]kit.Option, error) { return list, nil }, design.Free)}
+				},
+			})
+		})
+	})
+	s.User.Press(s.Field("File it into"), "ArrowDown")
+	s.WaitFor("gone option", func() bool { return strings.Contains(s.Text(), "AaaGoneRule") })
+	s.User.Click(s.Find("option", "AaaGoneRule"))
+	s.WaitFor("chosen label", func() bool { return s.Field("File it into").Value() == "AaaGoneRule" })
+
+	// Delete the option and trigger an Anew remount (matching rules/form.go on data refresh).
+	options.Set([]kit.Option{{Value: "food", Label: kit.Lit("Food")}})
+	s.Flush()
+	s.WaitFor("raw id never shown", func() bool {
+		return s.Field("File it into").Value() != goneID
+	})
+	if got := s.Field("File it into").Value(); got != "" {
+		t.Errorf("File it into = %q, want empty", got)
+	}
+	if !strings.Contains(s.Text(), "gone") {
+		t.Errorf("expected gone-choice message, got: %s", s.Text())
+	}
 }
