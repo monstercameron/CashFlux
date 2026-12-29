@@ -212,3 +212,48 @@ func TestAnAccountWithThreeCurrenciesBecomesThree(t *testing.T) {
 		})
 	}
 }
+
+// One device turns an account and removes it, for nothing is recorded there. Another one, which has not heard of it,
+// records something. The account stays for that, as it was on the device that recorded it and not as it was turned before
+// it went: whatever is recorded counts in its balance.
+func TestAnAccountThatWasTurnedAndRemovedComesBackAsItWasUsed(t *testing.T) {
+	turn := func(code string) homeDo {
+		return homeAccount(func(e *accounts.Edit) {
+			e.Details.Currency, e.Details.Opening, e.Start = code, money.New(400_00, code), nil
+		})
+	}
+	remove := func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+		return h.Accounts.Remove(ctx, "spare")
+	}
+	for _, used := range []string{"USD", "JPY"} {
+		for _, how := range []settings.Resolution{settings.ResolveCombine, settings.ResolveHere, settings.ResolveServer} {
+			for _, order := range [][]int{{0, 1, 2}, {1, 0, 2}, {2, 1, 0}} {
+				homeStory(t, fmt.Sprintf("used in %s, %s, %v", used, how, order), 3, func(r *homeRun) {
+					r.choose = func() settings.Resolution { return how }
+					r.must(0, "turns", turn("EUR"))
+					r.must(0, "removes", remove)
+					want := int64(500_00)
+					if used != "USD" {
+						r.must(1, "turns", turn(used))
+						want = 400_00
+					}
+					r.must(1, "buys", homeBuy("late", "spare", used, "c0", 7_00, r.first))
+					r.meet(order...)
+					r.meet()
+					for i, d := range r.devs {
+						ds := d.data()
+						if amountOf(ds, "late") == 0 {
+							if how == settings.ResolveCombine {
+								r.t.Errorf("device %c has no purchase", 'a'+i)
+							}
+							continue // somebody chose the copy without it
+						}
+						if b, err := d.host.Accounts.Balance(r.ctx, "spare"); err != nil || b.Now != money.New(want-7_00, used) {
+							r.t.Errorf("device %c has %v, want %v (%v)", 'a'+i, b.Now, money.New(want-7_00, used), err)
+						}
+					}
+				})
+			}
+		}
+	}
+}

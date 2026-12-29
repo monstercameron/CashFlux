@@ -21,9 +21,7 @@ import (
 // see partSides. formal/sync/Turned.tla has the rule. It returns its changes and which accounts these are.
 func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (here, there store.Dataset, err error)) ([]store.RecordChange, []PaidTwice, error) {
 	turned := slices.DeleteFunc(slices.Clone(ds.Accounts), func(now domain.Account) bool {
-		mine, known := domain.AccountByID(here.Accounts, now.ID)
-		theirs, knownThere := domain.AccountByID(there.Accounts, now.ID)
-		return !known || !knownThere || !accounts.Turned(mine, theirs)
+		return !turnedOnOneSide(now, here, there)
 	})
 	if len(turned) == 0 {
 		return nil, nil, nil
@@ -65,6 +63,17 @@ func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (he
 	out, err := addRepairEntries(ds, sortedChanges(changes), func(RecordKey) time.Time { return newest })
 	did := RepairsIn(out)
 	return out, slices.Concat(TurnedBackIn(did), PartedIn(did)), err
+}
+
+// turnedOnOneSide reports whether the sides do not agree on what an account of the merged household is. A side that
+// removed the account says nothing, and the account can still have come back as that side had turned it before.
+func turnedOnOneSide(now domain.Account, here, there store.Dataset) bool {
+	mine, known := domain.AccountByID(here.Accounts, now.ID)
+	theirs, knownThere := domain.AccountByID(there.Accounts, now.ID)
+	if known && knownThere {
+		return accounts.Turned(mine, theirs)
+	}
+	return known && accounts.Turned(mine, now) || knownThere && accounts.Turned(theirs, now)
 }
 
 // takesBack reports whether now, an account of ds, has to be what it is for the side that recorded something on it. The
