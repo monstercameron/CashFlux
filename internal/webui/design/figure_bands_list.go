@@ -74,7 +74,7 @@ func (b *bandsPicture) legend(picked *rx.Signal[string]) h.Node {
 		return h.Ul(bandList.Sheet(), h.Role("list"), kit.Msg("web.picture.bands").Attr(ctx, "aria-label"), h.Data("bands", ""),
 			h.ForSlice(b.entries, func(e bandEntry) string { return e.id }, func(a, z bandEntry) bool { return a == z }, func(_ context.Context, item rx.Read[bandEntry], _ rx.Read[int]) h.Node {
 				id := item.Peek().id
-				return h.Li(h.Button(bandButton.Sheet(), h.Type("button"), h.BindAttr("aria-pressed", func(t *rx.Track) string { return boolText(picked.Get(t) == id) }),
+				return h.Li(h.Button(bandButton.Sheet(), h.Type("button"), keepOnPaper(), h.BindAttr("aria-pressed", func(t *rx.Track) string { return boolText(picked.Get(t) == id) }),
 					h.OnClick(func(h.Event) {
 						if picked.Peek() == id {
 							picked.Set("")

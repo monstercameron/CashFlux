@@ -196,5 +196,5 @@ func (o ReasonsOpts) reason(ctx context.Context, s *stage, item rx.Read[step]) h
 	if s.choose == nil || id == fromID || id == toID {
 		return h.Div(items...)
 	}
-	return h.Button(append(items, h.Type("button"), h.OnClick(func(h.Event) { s.choose(id) }))...)
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.OnClick(func(h.Event) { s.choose(id) }))...)
 }

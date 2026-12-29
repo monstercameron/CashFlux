@@ -17,6 +17,9 @@ func onScreen() h.Item { return h.Data("screen", "") }
 // onPaper marks plain text that replaces an interactive control when printed.
 func onPaper() h.Item { return h.Group(h.Data("print-only", ""), h.Aria("hidden", "true")) }
 
+// keepOnPaper marks a button that carries content rather than an action, such as a bar in a picture.
+func keepOnPaper() h.Item { return h.Data("paper-keep", "") }
+
 // paperCSS are the styles for printing: the page without the ways to other pages and without its
 // buttons, in the light colours whatever the screen shows, because a browser leaves out dark
 // backgrounds. A panel stays in one piece where it fits on a sheet. A picture keeps its colours, or its bars would be
@@ -40,11 +43,10 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, "print", drawer, css.Decls("position: static !important; inline-size: auto !important; max-inline-size: none !important; block-size: auto !important; max-block-size: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > *", css.Decls("overflow: visible !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer+" > :first-child > button", css.Decls("display: none !important")),
-		css.GlobalMedia(css.LayerBase, "print", `nav, header[data-sticky], [data-screen], [data-toast-width], [data-over]:has(input[type="file"]), [data-scope], [role="search"], [role="group"]:has(> [aria-pressed]), details:not([open]), [data-text-link], button:not([aria-expanded])`, css.Decls("display: none !important")),
+		css.GlobalMedia(css.LayerBase, "print", `nav, header[data-sticky], [data-screen], [data-toast-width], [data-over]:has(input[type="file"]), [data-scope], [role="search"], [role="group"]:has(> [aria-pressed]), details:not([open]), [data-text-link], button:not([aria-expanded]):not([data-paper-keep])`, css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `section:not(:has(> :not(h3):not([data-screen])))`, css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `button[aria-haspopup], thead th button :is(svg, [aria-hidden="true"]), [role="columnheader"] button :is(svg, [aria-hidden="true"]), th:has(input[type="checkbox"]), td:has(input[type="checkbox"]), [data-has-menu="true"] thead th:last-child, [data-has-menu="true"] tbody td:last-child`, css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", `thead th button:not([aria-expanded]), [role="columnheader"] button:not([aria-expanded])`, css.Decls("display: inline-flex !important; color: inherit !important; padding: 0 !important; margin: 0 !important")),
-		css.GlobalMedia(css.LayerBase, "print", `button[data-print-keep="row"]:not([aria-expanded])`, css.Decls("display: grid !important; color: inherit !important")),
 		// On desktop the title is fixed inside the sticky bar, which print hides; put it back in flow above the content.
 		css.GlobalMedia(css.LayerWhen, "print", `[data-page] > header > h1`, css.Decls("position: static !important; block-size: auto !important; max-inline-size: none !important; white-space: normal !important; overflow: visible !important; padding-block: 0 !important; margin-block-end: var(--fw-space-sm) !important; flex: 1 0 100% !important")),
 		css.GlobalMedia(css.LayerBase, "print", "*:focus, *:focus-visible", css.Decls("outline: none !important; box-shadow: none !important")),

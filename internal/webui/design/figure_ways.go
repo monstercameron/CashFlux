@@ -364,7 +364,7 @@ func (o WaysOpts) wayOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h
 		return h.Div(items...)
 	}
 	id := item.Peek().ID
-	return h.Button(append(items, h.Type("button"), h.BindAttr("aria-current", func(t *rx.Track) string { return boolText(item.Get(t).Chosen) }),
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.BindAttr("aria-current", func(t *rx.Track) string { return boolText(item.Get(t).Chosen) }),
 		h.OnClick(func(h.Event) { s.choose(id) }))...)
 }
 

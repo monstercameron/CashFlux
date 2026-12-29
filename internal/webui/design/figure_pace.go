@@ -297,7 +297,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		return h.Div(items...)
 	}
 	id := item.Peek().ID
-	return h.Button(append(items, h.Type("button"), h.Data("print-keep", "row"), h.OnClick(func(h.Event) { s.choose(id) }))...)
+	return h.Button(append(items, h.Type("button"), keepOnPaper(), h.OnClick(func(h.Event) { s.choose(id) }))...)
 }
 
 // pour is money that has just gone from one limit to another.

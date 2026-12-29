@@ -427,7 +427,7 @@ func (s *stage) flowEnd(item rx.Read[ribbon], from bool) h.Node {
 		}
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s.choose != nil && end(t).Opens }, func(context.Context) h.Node {
-		return h.Button(append(items(), h.Type("button"), h.Data("end", id), h.OnClick(func(h.Event) { s.choose(id) }),
+		return h.Button(append(items(), h.Type("button"), keepOnPaper(), h.Data("end", id), h.OnClick(func(h.Event) { s.choose(id) }),
 			h.OnFocus(func(h.Event) { s.pointed.Set(id) }), h.OnBlur(func(h.Event) { s.pointed.Set("") }))...)
 	}, func(context.Context) h.Node { return h.Div(items()...) })
 }
