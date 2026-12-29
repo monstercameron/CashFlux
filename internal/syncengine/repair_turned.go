@@ -17,8 +17,8 @@ import (
 // repairTurned gives an account back what it was when one side changed its currency or its kind, and the other side,
 // which did not know that, recorded something on it. On one device the form refuses such a change, for the amounts would
 // mean something else and the balance would leave them out. here and there are the accounts of each side, and whole
-// returns everything that they have. When both sides recorded something, nobody can say which of the two is right, and
-// the account stays as it is. It returns its changes and which accounts these are.
+// returns everything that they have. When both sides recorded something in different currencies, each gets an account,
+// see partSides. It returns its changes and which accounts these are.
 func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (here, there store.Dataset, err error)) ([]store.RecordChange, []PaidTwice, error) {
 	turned := slices.DeleteFunc(slices.Clone(ds.Accounts), func(now domain.Account) bool {
 		mine, known := domain.AccountByID(here.Accounts, now.ID)
@@ -34,6 +34,7 @@ func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (he
 	}
 	var changes []store.RecordChange
 	for _, now := range turned {
+		given := false
 		for _, sides := range [][2]store.Dataset{{here, there}, {there, here}} {
 			back, err := takesBack(*ds, now, sides[0], sides[1])
 			if err != nil {
@@ -48,13 +49,22 @@ func repairTurned(ds *store.Dataset, here, there store.Dataset, whole func() (he
 				return nil, nil, err
 			}
 			ds.Accounts, ds.BalanceSnapshots = repaired.Accounts, repaired.BalanceSnapshots
-			changes = append(changes, more...)
+			changes, given = append(changes, more...), true
 			break
 		}
+		if given {
+			continue
+		}
+		parted, err := partSides(ds, now, here, there)
+		if err != nil {
+			return nil, nil, err
+		}
+		changes = append(changes, parted...)
 	}
 	newest := maxAuditEntryTime(ds.AuditEntries)
 	out, err := addRepairEntries(ds, sortedChanges(changes), func(RecordKey) time.Time { return newest })
-	return out, TurnedBackIn(RepairsIn(out)), err
+	did := RepairsIn(out)
+	return out, slices.Concat(TurnedBackIn(did), PartedIn(did)), err
 }
 
 // takesBack reports whether now, an account of ds, has to be what it is for the side that recorded something on it. The
@@ -70,11 +80,7 @@ func takesBack(ds store.Dataset, now domain.Account, recorded, other store.Datas
 		account, next domain.Account
 		want          bool
 	}{{recorded, was, now, true}, {ds, was, now, true}, {other, turned, was, false}} {
-		var holds bool
-		_, _, err := inKernel(side.ds, func(tx *kernel.Tx) (err error) {
-			holds, err = accounts.HoldsForm(tx, side.account, side.next)
-			return err
-		})
+		holds, err := holdsForm(side.ds, side.account, side.next)
 		if err != nil || holds != side.want {
 			return false, err
 		}

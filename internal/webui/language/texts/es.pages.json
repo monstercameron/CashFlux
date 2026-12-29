@@ -7722,6 +7722,7 @@
 		"web.settings.sync.twice.account": "Un dispositivo cambió la moneda o el tipo de una cuenta y otro anotó algo en ella antes de sincronizarse: {bills}. Lo anotado se queda, así que la cuenta vuelve a tener la moneda, el tipo y el saldo inicial de antes.",
 		"web.settings.sync.accounts": "Abrir Cuentas",
 		"web.settings.sync.categories": "Abrir Categorías",
+		"web.settings.sync.twice.parted": "Un dispositivo cambió la moneda de una cuenta y otro la siguió usando en la moneda de antes. Lo anotado en esa moneda está ahora en una cuenta propia: {bills}. Las dos cuentas empiezan con el saldo que tenían en cada dispositivo. Revísalas en Cuentas y elimina lo que sobre.",
 		"web.settings.sync.twice.bill": "{name} ({day})",
 		"web.settings.sync.twice.both": "Una factura se pagó con Pagar en un dispositivo y se anotó a mano en otro: {bills}. Los dos pagos siguen ahí. Si solo se pagó una vez, únelos en Duplicados.",
 		"web.settings.sync.twice.gone": "Alguien anotó el pago de una factura que CashFlux ya había añadido por su cuenta: {bills}. Se queda el que se anotó y el de CashFlux ya no está.",

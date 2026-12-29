@@ -448,10 +448,6 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 	if err != nil || len(changes) == 0 {
 		return nil, err
 	}
-	repaired.AuditEntries = ds.AuditEntries
-	settings := ds.Settings
-	settings.DefaultAccountID = repaired.Settings.DefaultAccountID
-	repaired.Settings = settings
 	touched := recordTimes(ds.AuditEntries)
 	since := make(map[RecordKey]time.Time, len(changes))
 	for _, c := range changes {
@@ -466,8 +462,17 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 		})
 		since[key] = last
 	}
-	*ds = repaired
+	takeOver(ds, repaired)
 	return addRepairEntries(ds, sortedChanges(changes), func(k RecordKey) time.Time { return since[k] })
+}
+
+// takeOver makes ds the household that inKernel returned. The history and the settings of the device are not in it.
+func takeOver(ds *store.Dataset, repaired store.Dataset) {
+	repaired.AuditEntries = ds.AuditEntries
+	settings := ds.Settings
+	settings.DefaultAccountID = repaired.Settings.DefaultAccountID
+	repaired.Settings = settings
+	*ds = repaired
 }
 
 // paymentsForGoals returns the payments of gone as they were. The repair removes them once more, so that
@@ -638,6 +643,7 @@ func inferMergeTarget(changes auditlog.Changes, from string) string {
 // repairPostMerge makes the records fit together again after two whole households were merged. It returns its changes and the
 // bills that were paid twice.
 func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, localPending []store.RecordChange, refTime time.Time) ([]store.RecordChange, []PaidTwice, error) {
+	news := onlyIn(mergedDS.AuditEntries, localDS.AuditEntries) // what others did to an account is also news here
 	turnedRepairs, turned, err := repairForms(mergedDS, localDS, serverDS, func() (store.Dataset, store.Dataset, error) { return localDS, serverDS, nil })
 	if err != nil {
 		return nil, nil, err
@@ -699,5 +705,5 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(turnedRepairs, goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened), slices.Concat(turned, way.twice, twice, statements), nil
+	return slices.Concat(turnedRepairs, goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened), slices.Concat(TurnedBackIn(news), PartedIn(news), turned, way.twice, twice, statements), nil
 }

@@ -224,6 +224,7 @@ const TwiceBoth
 const TwiceCategory
 const TwiceGone
 const TwiceLess
+const TwiceParted
 const TwiceRun
 const TwiceSpare
 const TwiceStatement

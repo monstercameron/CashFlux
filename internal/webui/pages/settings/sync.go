@@ -154,7 +154,7 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
-		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun, settings.TwiceStatement, settings.TwiceAccount, settings.TwiceCategory} {
+		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun, settings.TwiceStatement, settings.TwiceAccount, settings.TwiceParted, settings.TwiceCategory} {
 			if named := paidTwiceText(ctx, now, what); named != "" {
 				out.Answer = append(out.Answer, design.Say("web.settings.sync.twice."+string(what), design.Word("bills", named)))
 				if link := twiceLink(what); link.ID != "" && !slices.ContainsFunc(out.Links, func(a widgets.Action) bool { return a.ID == link.ID }) {
@@ -459,7 +459,7 @@ func twiceLink(what settings.Twice) widgets.Action {
 		return widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"}
 	case settings.TwiceBoth:
 		return widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"}
-	case settings.TwiceStatement, settings.TwiceAccount:
+	case settings.TwiceStatement, settings.TwiceAccount, settings.TwiceParted:
 		return widgets.Action{ID: "sync-accounts", Label: kit.Msg("web.settings.sync.accounts"), Href: "/accounts"}
 	case settings.TwiceCategory:
 		return widgets.Action{ID: "sync-categories", Label: kit.Msg("web.settings.sync.categories"), Href: "/categories"}
