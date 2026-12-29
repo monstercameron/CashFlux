@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -250,6 +252,16 @@ func words(all []string) []kit.Option {
 func (f budgetForm) carrying(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	most := field("carryPeriods", "carryMax")
 	most.Help = kit.Msg("web.budgets.form.carryMaxHelp")
+	most.Validate = func(text string, _ func(string) string) kit.Text {
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			return kit.Text{}
+		}
+		if n, err := strconv.Atoi(trimmed); err != nil || n < 1 {
+			return kit.Msg("web.budgets.form.carryMaxMin")
+		}
+		return kit.Text{}
+	}
 	envelope := func(d draft) bool { return cmp.Or(d.Method, f.method) == budgets.Envelope }
 	most.Hidden = only(m, func(d draft) bool { return d.CarryOver || envelope(d) })
 	carry := field("carry", "carry")

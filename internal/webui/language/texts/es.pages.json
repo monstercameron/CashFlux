@@ -1787,6 +1787,7 @@
 		"web.budgets.form.carry": "Pasar al siguiente periodo lo que sobra",
 		"web.budgets.form.carryMax": "Como mucho, este número de periodos",
 		"web.budgets.form.carryMaxHelp": "Déjalo vacío si no hay límite.",
+		"web.budgets.form.carryMaxMin": "Escribe 1 o más, o déjalo vacío si no hay límite.",
 		"web.budgets.form.category": "¿Para qué es?",
 		"web.budgets.form.categoryHelp": "Elige una categoría o escribe un nombre nuevo.",
 		"web.budgets.form.categoryGone": "Esa categoría ya no existe. Elige otra.",

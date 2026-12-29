@@ -24,7 +24,7 @@ var budgets = texts{
 	"budgets.problem.tooSmall":    "That amount is too small to add anything in the account's currency. Enter a larger amount.",
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
-	"budgets.problem.carryPeriods": "Enter zero or more periods to carry over.",
+	"budgets.problem.carryPeriods": "Enter 1 or more, or leave it empty for no limit.",
 	"budgets.problem.target":       "Choose a kind of target from the list.",
 	"budgets.problem.targetAmount": "Enter a target amount above zero.",
 	"budgets.problem.targetDate":   "Choose the date by which the target should be reached.",

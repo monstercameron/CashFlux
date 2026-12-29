@@ -41,6 +41,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.carry":          "Carry over what is left",
 		"web.budgets.form.carryMax":       "At most this many periods",
 		"web.budgets.form.carryMaxHelp":   "Leave empty for no limit.",
+		"web.budgets.form.carryMaxMin":    "Enter 1 or more, or leave it empty for no limit.",
 		"web.budgets.form.target":         "Target",
 		"web.budgets.form.targetAmount":   "Target amount",
 		"web.budgets.form.targetDate":     "Reach it by",
