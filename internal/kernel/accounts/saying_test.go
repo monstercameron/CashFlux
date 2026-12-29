@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -174,5 +175,36 @@ func TestACorrectionGoesOnlyIntoACategoryOfItsKind(t *testing.T) {
 	}
 	if got := correction(t, f).CategoryID; got != "food" {
 		t.Errorf("the correction is in %q", got)
+	}
+}
+
+// Somebody changed a file by hand, or the storage of a device was damaged: the account takes entries as before.
+func TestADamagedListOfBalancesDoesNotCloseAnAccount(t *testing.T) {
+	at := func(on int, minor int64) domain.SaidBalance { return domain.SaidBalance{Day: day(on), Minor: minor} }
+	for name, list := range map[string][]domain.SaidBalance{
+		"in another order":   {at(8, 90_00), at(5, 80_00)},
+		"a day twice":        {at(5, 80_00), at(5, 70_00), at(8, 90_00)},
+		"a day of no year":   {{Minor: 5}, at(5, 80_00), at(8, 90_00)},
+		"a day of year 9999": {at(5, 80_00), at(8, 90_00), {Day: time.Date(9999, 1, 2, 0, 0, 0, 0, time.UTC), Minor: 5}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t, ruled)
+			account := record(t, f, kernel.Accounts, "spare")
+			account.SaidBalances = list
+			kerneltest.Seed(t, f, kernel.Accounts, account)
+			if _, err := f.Do(t.Context(), kernel.Command{Name: "test.pay", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				return kernel.Put(tx, kernel.Transactions, spent)
+			}}); err != nil {
+				t.Fatalf("a payment is refused: %v", err)
+			}
+			balanceIs(t, api, 90_00)
+			if got, err := api.PreviewBalance(t.Context(), "spare", accounts.BalanceUpdate{Target: usd(1), Day: day(5)}); err != nil || got.Now != usd(80_00) {
+				t.Errorf("on the 5th it held %v, %v", got.Now, err)
+			}
+			if _, err := api.SetBalance(t.Context(), "spare", accounts.BalanceUpdate{EntryID: "now", Target: usd(60_00)}); err != nil {
+				t.Errorf("a balance is refused: %v", err)
+			}
+			balanceIs(t, api, 60_00)
+		})
 	}
 }

@@ -142,3 +142,43 @@ func TestHoldRefusesWhatCannotBeAdded(t *testing.T) {
 		t.Error("Days added them")
 	}
 }
+
+// A list from a file that somebody changed, or from a damaged device: the corrections were wrong when its days were in
+// another order, and with a day that was there twice, or that no calendar has, the account took no entry any more.
+func TestHoldTakesADamagedList(t *testing.T) {
+	random := rand.New(rand.NewPCG(3, 5))
+	for range 300 {
+		var list []domain.SaidBalance
+		want := map[int]int64{}
+		for range random.IntN(12) {
+			on, minor := 1+random.IntN(9), int64(random.IntN(2000))-1000
+			if _, there := want[on]; !there {
+				want[on] = minor // what On finds counts
+			}
+			list = append(list, said(on, minor))
+			if random.IntN(4) == 0 {
+				impossible := []time.Time{{}, time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC), time.Date(9999, 1, 2, 0, 0, 0, 0, time.UTC)}
+				list = append(list, domain.SaidBalance{Day: impossible[random.IntN(3)], Minor: 5})
+			}
+		}
+		account := bank(100_00)
+		account.SaidBalances = list
+		given := slices.Clone(list)
+		rows := held(t, account, list, []domain.Transaction{entry("A", 1+random.IntN(9), 700, domain.TxnSourceImported)})
+		if len(amounts(rows)) != len(Of("a", rows)) {
+			t.Fatalf("a correction is there twice: %+v", Of("a", rows))
+		}
+		for on, minor := range want {
+			if through, err := ledger.BalanceThrough(account, rows, day(on)); err != nil || through.Amount != minor {
+				t.Fatalf("day %d holds %v, want %d, %v, of %+v", on, through, minor, err, list)
+			}
+		}
+		days, err := Days(account, rows)
+		if err != nil || len(days) != len(want) || !slices.IsSortedFunc(days, func(a, b domain.SaidBalance) int { return a.Day.Compare(b.Day) }) {
+			t.Fatalf("the days are %+v, %v", days, err)
+		}
+		if !slices.Equal(list, given) {
+			t.Fatal("the list that was given is another one now")
+		}
+	}
+}

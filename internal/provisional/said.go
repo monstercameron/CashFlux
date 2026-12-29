@@ -40,7 +40,7 @@ func Said(account domain.Account, rows []domain.Transaction, day time.Time, onTh
 // Days returns everything that was said about the balance of an account, oldest first. An earlier version of the app
 // kept only the correction. Its day then had the balance that rows give, on the day itself: that is when most say it.
 func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalance, error) {
-	out := slices.Clone(account.SaidBalances)
+	out := inOrder(account.SaidBalances)
 	for _, row := range Of(account.ID, rows) {
 		if _, named := On(out, row.Date); named {
 			continue
@@ -54,6 +54,17 @@ func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalan
 	}
 	slices.SortStableFunc(out, func(a, b domain.SaidBalance) int { return a.Day.Compare(b.Day) })
 	return out, nil
+}
+
+// inOrder returns a list that somebody changed by hand, or that was damaged, as the app writes it: oldest first, each
+// day once with what On finds for it, and without days that no calendar of a household has. The corrections are worked
+// out one after the other, so in another order they would give wrong balances, and with a day that is there twice none.
+func inOrder(said []domain.SaidBalance) []domain.SaidBalance {
+	out := only(said, func(s domain.SaidBalance) bool { return !s.Day.IsZero() && !dateutil.Mistyped(s.Day) })
+	slices.SortStableFunc(out, func(a, b domain.SaidBalance) int {
+		return dateutil.CalendarDayUTC(a.Day).Compare(dateutil.CalendarDayUTC(b.Day))
+	})
+	return slices.CompactFunc(out, func(a, b domain.SaidBalance) bool { return sameDay(a.Day, b.Day) })
 }
 
 // On returns what was said for a day.
@@ -117,7 +128,7 @@ func Hold(account domain.Account, said []domain.SaidBalance, rows []domain.Trans
 	}
 	convention, booked := reconcile.ConventionFor(account), int64(0)
 	var out []Correction
-	for _, s := range said {
+	for _, s := range inOrder(said) {
 		day := dateutil.CalendarDayUTC(s.Day)
 		amount, err := missing(account, plain, s, convention, booked)
 		if err == nil {
