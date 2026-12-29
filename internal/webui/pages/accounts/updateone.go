@@ -78,7 +78,7 @@ func (p *page) confirming(ctx context.Context, accountID string, checks rx.Gette
 	same := func(a, b asked) bool {
 		x, y := a.check, b.check
 		return a.there == b.there && a.edit == b.edit && x.Name == y.Name && x.Debt == y.Debt && x.Valued == y.Valued &&
-			x.Shown.Currency == y.Shown.Currency && owedWord(x) == owedWord(y)
+			x.Shown.Currency == y.Shown.Currency && debtWay(x.Shown) == debtWay(y.Shown)
 	}
 	seen := rx.New(now(rx.Untracked()).check.Shown)
 	return design.Anew(ctx, now, same, func(ctx context.Context, open asked) h.Node {
@@ -124,7 +124,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		return nil
 	}
 	today := design.Today(ctx)
-	start := reading{accounts.Reading{Day: today}, owedWord(check)}
+	start := reading{accounts.Reading{Day: today}, debtWay(check.Shown)}
 	unchanged, earlier := rx.New(true), rx.New(seenOn{})
 	stillRight := func(t *rx.Track) bool { return unchanged.Get(t) && !unread.Get(t) }
 	return design.Editor(ctx, design.EditorOpts[reading]{
@@ -165,14 +165,6 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			})
 		},
 	})
-}
-
-// unsignedDebt refuses a minus sign on a debt form that already asks "You owe" / "In your favor".
-func unsignedDebt(debt bool, field string, amount *money.Money) error {
-	if debt && amount != nil && amount.IsNegative() {
-		return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: accounts.ProblemDebtSign}}}
-	}
-	return nil
 }
 
 func (p *page) saveOne(ctx context.Context, accountID string, debt bool, entry string, today time.Time, r reading, u accounts.BalanceUpdate,
@@ -286,11 +278,7 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 	case !change.Until.IsZero():
 		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
 	case change.InterestMonths > 0 && !change.InterestChange.IsZero():
-		key, amount := "interest.owes", absMoney(change.TodayAfter)
-		if accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch {
-			key, amount = "interest.favor", change.TodayAfter
-		}
-		out = append(out, design.Plural(ctx, "web.accounts.check."+key, change.InterestMonths, i18n.Str("amount", design.AmountText(amount))))
+		out = append(out, debtInterest(ctx, change.InterestMonths, accounts.DebtSideOf(change.TodayAfter) == accounts.PaidTooMuch, change.TodayAfter))
 	case change.Earlier:
 		say("after")
 	}

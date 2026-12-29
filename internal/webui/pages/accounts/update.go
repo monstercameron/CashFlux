@@ -140,7 +140,7 @@ func (r *round) line(check accounts.Check) *line {
 		return before
 	}
 	l := &line{round: r, id: check.AccountID, name: check.Name, old: check.Old,
-		seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(r.ctx)}
+		seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(debtWay(check.Shown)), do: design.NewCommand(r.ctx)}
 	l.field = newAmountField(r.ctx, nil, check.Shown.Currency)
 	r.all[l.id] = l
 	if before != nil && !before.field.empty(rx.Untracked()) {

@@ -36,20 +36,6 @@ type line struct {
 	do    *design.Command
 }
 
-// Which way a debt stands.
-const (
-	owedWay  = "owe"
-	favorWay = "favor"
-)
-
-// owedWord is the way that a debt stands now, with which its form begins.
-func owedWord(check accounts.Check) string {
-	if check.Side() == accounts.PaidTooMuch {
-		return favorWay
-	}
-	return owedWay
-}
-
 func (l *line) check(t *rx.Track) accounts.Check {
 	check, _ := l.round.page.check(t, l.id)
 	return check
@@ -121,8 +107,6 @@ func (l *line) way(ctx context.Context, name string) h.Node {
 		Common: kit.Common{ID: "way-" + l.id, Size: kit.SizeSm}, Label: kit.Lit(name), Value: l.owed, Options: ways(),
 	})
 }
-
-func ways() []kit.Option { return design.WordOptions("web.accounts.check.", owedWay, favorWay) }
 
 func (l *line) button(ctx context.Context) h.Node {
 	name := design.Named("account", accountName(ctx, l.check(rx.Untracked()).Name))

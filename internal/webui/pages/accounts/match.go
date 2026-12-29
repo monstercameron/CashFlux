@@ -101,16 +101,20 @@ func (m *match) statement(ctx context.Context) h.Node {
 
 func (m *match) statementForm(ctx context.Context) h.Node {
 	return design.Anew(ctx, m.now, func(a, b accounts.Reconciliation) bool {
-		return a.Currency == b.Currency && design.Same(a.Statement, b.Statement)
+		return a.Currency == b.Currency && design.Same(a.Statement, b.Statement) &&
+			(a.Statement.Balance != nil || !m.debt || debtWay(a.Today) == debtWay(b.Today))
 	}, m.reading)
 }
 
 func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node {
-	start := reading{accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, owedWay}
-	if typed, err := now.Statement.AsTyped(); m.debt && err == nil {
-		if start.Amount = typed.Balance; typed.Balance != nil && !typed.Owed {
-			start.Way = favorWay
-		}
+	way := owedWay
+	if m.debt {
+		way = debtWay(now.Today)
+	}
+	start := reading{accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, way}
+	if typed, err := now.Statement.AsTyped(); m.debt && err == nil && typed.Balance != nil {
+		start.Amount = typed.Balance
+		start.Way = debtWay(*now.Statement.Balance)
 	}
 	next, kept := stepTick, false
 	return design.Editor(ctx, design.EditorOpts[reading]{
@@ -254,11 +258,7 @@ func (m *match) afterChange(ctx context.Context, effect accounts.AfterEffect) st
 	case accounts.AfterReplaced:
 		return i18n.T(ctx, "web.accounts.match.after."+shape+".replaced", arg)
 	case accounts.AfterInterest:
-		key := "web.accounts.check.interest.owes"
-		if effect.Standing.Kind == accounts.InFavor {
-			key = "web.accounts.check.interest.favor"
-		}
-		return design.Plural(ctx, key, effect.InterestMonths, arg)
+		return debtInterest(ctx, effect.InterestMonths, effect.Standing.Kind == accounts.InFavor, effect.Standing.Amount)
 	default:
 		return ""
 	}

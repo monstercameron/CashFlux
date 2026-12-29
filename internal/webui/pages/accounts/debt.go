@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// Which way a debt stands in forms that ask without a minus sign.
+const (
+	owedWay  = "owe"
+	favorWay = "favor"
+)
+
+// ways are the two choices for a debt balance: "You owe" and "In your favor".
+func ways() []kit.Option { return design.WordOptions("web.accounts.check.", owedWay, favorWay) }
+
+// debtWay returns the side a debt form starts on for a ledger-signed balance (money owed is negative).
+func debtWay(balance money.Money) string {
+	if accounts.DebtSideOf(balance) == accounts.PaidTooMuch {
+		return favorWay
+	}
+	return owedWay
+}
+
+// unsignedDebt refuses a minus sign on a debt form that already asks "You owe" / "In your favor".
+func unsignedDebt(debt bool, field string, amount *money.Money) error {
+	if debt && amount != nil && amount.IsNegative() {
+		return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: accounts.ProblemDebtSign}}}
+	}
+	return nil
+}
+
+// debtInterest explains how many later loan months change interest and the resulting balance today.
+func debtInterest(ctx context.Context, months int, inFavor bool, amount money.Money) string {
+	key := "web.accounts.check.interest.owes"
+	if inFavor {
+		key = "web.accounts.check.interest.favor"
+	}
+	return design.Plural(ctx, key, months, i18n.Str("amount", design.AmountText(absMoney(amount))))
+}

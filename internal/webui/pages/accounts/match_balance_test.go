@@ -365,3 +365,26 @@ func TestMatchPaidInFullCardOffersTickAllAndNotesUntickedRows(t *testing.T) {
 		}
 	}
 }
+
+// Match with a statement starts on the side the debt stands on now ("In your favor" when in credit,
+// "You owe" when owing or at zero), matching Update balance.
+func TestMatchStartsOnCurrentSideOfDebt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		owed int64
+		want string
+	}{
+		{"owed", 500_00, "You owe"},
+		{"zero", 0, "You owe"},
+		{"in credit", -200_00, "In your favor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, api := household(t, card("visa", "Visa", tc.owed))
+			s := open(t, app, api, "/accounts?match=visa")
+			s.WaitFor("statement form", has(s, "Balance on that day"))
+			if !s.Find("radio", tc.want).Checked() {
+				t.Errorf("with owed=%d, %q was not selected initially", tc.owed, tc.want)
+			}
+		})
+	}
+}
