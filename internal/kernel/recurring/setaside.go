@@ -5,8 +5,10 @@ package recurring
 import (
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -82,11 +84,28 @@ func Forget(tx *kernel.Tx, gone map[string]string) error {
 	return nil
 }
 
+// pausedForever marks a set-aside goal whose bill is paused or cancelled while saved money
+// remains, so it stops demanding monthly contributions without losing what was saved.
+var pausedForever = time.Date(dateutil.LastYear, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // setAside keeps the goal that saves for a quarterly or yearly bill in step with it. The goal
-// starts when saving is switched on and goes away with the bill or the switch. One that somebody
-// has deleted stays deleted until saving is switched on again.
+// starts when saving is switched on and goes away with the bill or the switch. Pausing stops it
+// without dropping saved money; cancelling removes an empty one or stops one that holds money.
+// One that somebody has deleted stays deleted until saving is switched on again.
+func markItem(item *domain.Recurring, cancelled []domain.SubscriptionCancellation) *domain.Recurring {
+	if item == nil {
+		return nil
+	}
+	out := marked(*item, cancelled)
+	return &out
+}
+
 func setAside(tx *kernel.Tx) error {
 	deltas, err := kernel.Deltas(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	cancelDeltas, err := kernel.Deltas(tx, kernel.Cancellations)
 	if err != nil {
 		return err
 	}
@@ -95,27 +114,30 @@ func setAside(tx *kernel.Tx) error {
 		return err
 	}
 	paidChanged, err := paidMarksChanged(tx)
-	if err != nil {
+	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && len(linkIDs) == 0 && !paidChanged) {
 		return err
-	}
-	if len(deltas) == 0 && len(linkIDs) == 0 && !paidChanged {
-		return nil
 	}
 	goals, err := goalbook.All(tx, tx.Today())
+	if err != nil || (len(deltas) == 0 && len(cancelDeltas) == 0 && !hasSmoothingGoal(goals)) {
+		return err
+	}
+	known, err := readDates(tx)
 	if err != nil {
 		return err
 	}
-	if len(deltas) == 0 && !hasSmoothingGoal(goals) {
-		return nil
-	}
-	known, err := readDates(tx)
+	nowCancel, beforeCancel, err := cancellations(tx)
 	if err != nil {
 		return err
 	}
 	seen := make(map[string]bool, len(deltas))
 	for _, d := range deltas {
 		seen[d.ID] = true
-		if err := syncSetAsideGoal(tx, known, goals, d.ID, d.Before, d.After); err != nil {
+		if err := syncSetAsideGoal(tx, known, goals, d.ID, markItem(d.Before, beforeCancel), markItem(d.After, nowCancel)); err != nil {
+			return err
+		}
+	}
+	if len(cancelDeltas) > 0 {
+		if err := syncCancelledSetAside(tx, known, goals, seen, beforeCancel, nowCancel); err != nil {
 			return err
 		}
 	}
@@ -132,10 +154,30 @@ func setAside(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		if !exists {
+		if exists {
+			if err := syncSetAsideGoal(tx, known, goals, id, markItem(&item, beforeCancel), markItem(&item, nowCancel)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func syncCancelledSetAside(tx *kernel.Tx, known dates, goals []domain.Goal, seen map[string]bool, beforeCancel, nowCancel []domain.SubscriptionCancellation) error {
+	items, err := kernel.List(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if seen[item.ID] {
 			continue
 		}
-		if err := syncSetAsideGoal(tx, known, goals, id, &item, &item); err != nil {
+		then, now := marked(item, beforeCancel), marked(item, nowCancel)
+		if then.CancelledOn.Equal(now.CancelledOn) {
+			continue
+		}
+		seen[item.ID] = true
+		if err := syncSetAsideGoal(tx, known, goals, item.ID, &then, &now); err != nil {
 			return err
 		}
 	}
@@ -183,8 +225,15 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string
 		}
 		return nil
 	}
+	cancelled := !after.CancelledOn.IsZero()
+	stopped := after.Paused || cancelled
+	if cancelled && exists && goal.CurrentAmount.IsZero() {
+		_, err := goalbook.Delete(tx, goal.ID)
+		return err
+	}
 	if !exists {
-		if before != nil && before.Smooths() {
+		wasUncancelled := before != nil && !before.CancelledOn.IsZero() && after.CancelledOn.IsZero()
+		if stopped || (before != nil && before.Smooths() && !wasUncancelled) {
 			return nil
 		}
 		goal = domain.Goal{ID: "set-aside-" + id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
@@ -193,6 +242,11 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, goals []domain.Goal, id string
 	updated, err := saving(tx, known, goal, *after)
 	if err != nil {
 		return err
+	}
+	if stopped {
+		updated.PausedUntil = pausedForever
+	} else if updated.PausedUntil.Equal(pausedForever) {
+		updated.PausedUntil = time.Time{}
 	}
 	if exists && reflect.DeepEqual(goal, updated) {
 		return nil

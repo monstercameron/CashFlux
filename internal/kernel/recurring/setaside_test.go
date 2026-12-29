@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func TestSetAsideGoalAdvancesAfterAutoMatchMarkPaidAndSkip(t *testing.T) {
@@ -106,4 +108,139 @@ func TestSetAsideGoalAdvancesAfterAutoMatchMarkPaidAndSkip(t *testing.T) {
 			t.Fatalf("after Undo TargetDate = %s, want 2026-06-15", got.Format(time.DateOnly))
 		}
 	})
+}
+
+func TestSetAsideGoalPausesOnBillPauseAndCancel(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 15)))
+	f.Clock.Set(day(3, 18))
+	if _, err := api.Add(t.Context(), Draft{
+		ID: "car-ins", Name: "Car Insurance", Amount: usd(-1200_00),
+		Cadence: domain.CadenceYearly, NextDue: day(9, 15),
+		AccountID: "chk", CategoryID: "fun", SetAside: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertActive := func(step string, wantCurrent int64) {
+		t.Helper()
+		all := goals(t, f)
+		if len(all) != 1 {
+			t.Fatalf("%s: got %d goals, want 1", step, len(all))
+		}
+		g := all[0]
+		if g.CurrentAmount != usd(wantCurrent) {
+			t.Fatalf("%s: CurrentAmount = %s, want %s", step, g.CurrentAmount, usd(wantCurrent))
+		}
+		hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gp, err := goalplan.Of(g, kernelread.Rates(hh), f.Today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gp.Paused || gp.Needs.IsZero() {
+			t.Fatalf("%s: expected active goal demanding monthly contribution, got Paused=%v Needs=%s", step, gp.Paused, gp.Needs)
+		}
+	}
+	assertStopped := func(step string, wantCurrent int64) {
+		t.Helper()
+		all := goals(t, f)
+		if wantCurrent == 0 && len(all) == 0 {
+			return
+		}
+		if len(all) != 1 {
+			t.Fatalf("%s: got %d goals, want 1 (preserving %s)", step, len(all), usd(wantCurrent))
+		}
+		g := all[0]
+		if g.CurrentAmount != usd(wantCurrent) {
+			t.Fatalf("%s: CurrentAmount = %s, want %s", step, g.CurrentAmount, usd(wantCurrent))
+		}
+		hh, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gp, err := goalplan.Of(g, kernelread.Rates(hh), f.Today())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !gp.Paused || !gp.Needs.IsZero() {
+			t.Fatalf("%s: expected paused goal with $0 need, got Paused=%v Needs=%s", step, gp.Paused, gp.Needs)
+		}
+	}
+
+	assertActive("initial", 0)
+
+	// 1. Pause empty bill -> stopped ($0 need), resume -> active again.
+	recPause, err := api.Pause(t.Context(), "car-ins", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStopped("paused (empty)", 0)
+	if _, err := f.Kernel.Undo(t.Context(), recPause); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("undo pause", 0)
+	if _, err := api.Pause(t.Context(), "car-ins", true); err != nil {
+		t.Fatal(err)
+	}
+	assertStopped("paused again", 0)
+	if _, err := api.Pause(t.Context(), "car-ins", false); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("resumed", 0)
+
+	// 2. Cancel empty bill -> goal removed, undo/uncancel -> restored.
+	recCancel, err := api.Cancel(t.Context(), "Car Insurance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := goals(t, f); len(got) != 0 {
+		t.Fatalf("cancelled (empty): got %d goals, want 0", len(got))
+	}
+	if _, err := f.Kernel.Undo(t.Context(), recCancel); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("undo cancel (empty)", 0)
+	if _, err := api.Cancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Uncancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("uncancel (empty)", 0)
+
+	// 3. Seed saved money ($300), pause and cancel -> money preserved and $0 need!
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		g, ok, err := kernel.Get(tx, kernel.Goals, "set-aside-car-ins")
+		if err != nil || !ok {
+			t.Fatalf("missing goal: ok=%v err=%v", ok, err)
+		}
+		g.CurrentAmount = usd(300_00)
+		return kernel.Put(tx, kernel.Goals, g)
+	})
+	if _, err := api.Pause(t.Context(), "car-ins", true); err != nil {
+		t.Fatal(err)
+	}
+	assertStopped("paused ($300 saved)", 300_00)
+	if _, err := api.Pause(t.Context(), "car-ins", false); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("resumed ($300 saved)", 300_00)
+	recCancelSaved, err := api.Cancel(t.Context(), "Car Insurance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStopped("cancelled ($300 saved)", 300_00)
+	if _, err := f.Kernel.Undo(t.Context(), recCancelSaved); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("undo cancel ($300 saved)", 300_00)
+	if _, err := api.Cancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	assertStopped("cancelled again ($300 saved)", 300_00)
+	if _, err := api.Uncancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	assertActive("uncancel ($300 saved)", 300_00)
 }
