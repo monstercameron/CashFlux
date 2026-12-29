@@ -132,6 +132,15 @@ func TestBOOTOpenDeadlineDoesNotSeedReplacement(t *testing.T) {
 	}
 }
 
+func TestBOOTOpenThrowDoesNotCrash(t *testing.T) {
+	fixture(t)
+	js.Global().Set("indexedDB", js.Global().Get("Function").New(`return {open(){ throw new DOMException("The operation is insecure.", "SecurityError"); }}`).Invoke())
+	Init()
+	if InitError() == nil || Durable() || SecureKeyState() != nil {
+		t.Fatalf("thrown SecurityError: InitError=%v Durable=%t", InitError(), Durable())
+	}
+}
+
 func TestBOOTKeyServiceDeadlineDoesNotSeedReplacement(t *testing.T) {
 	fixture(t)
 	oldLimit := secureInitWaitLimit

@@ -69,8 +69,15 @@ func Init() {
 	// Start listening before the load, so a write another tab makes while this
 	// one is still opening IndexedDB is not missed.
 	StartCrossTab()
-	idb := js.Global().Get("indexedDB")
-	if !idb.Truthy() {
+	req, openErr := openIDBRequest()
+	if openErr != nil {
+		secureInitErr = openErr
+		durable = false
+		mirrorLocalStorage()
+		slog.Error("protected storage refused by browser", "error", openErr)
+		return
+	}
+	if !req.Truthy() {
 		durable = false
 		mirrorLocalStorage()
 		return
@@ -79,7 +86,6 @@ func Init() {
 	var once sync.Once
 	finish := func() { once.Do(func() { close(done) }) }
 
-	req := idb.Call("open", idbName, 1)
 	req.Set("onupgradeneeded", js.FuncOf(func(js.Value, []js.Value) any {
 		d := req.Get("result")
 		if !d.Get("objectStoreNames").Call("contains", idbStoreName).Bool() {
@@ -128,6 +134,23 @@ func Init() {
 	}
 }
 
+// openIDBRequest opens idbName without panicking when the browser refuses IndexedDB synchronously
+// (such as SecurityError in strict privacy modes). It returns a zero value with nil error when
+// indexedDB is absent.
+func openIDBRequest() (req js.Value, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			req = js.Value{}
+			err = jsPanicError("open IndexedDB", r)
+		}
+	}()
+	idb := js.Global().Get("indexedDB")
+	if !idb.Truthy() {
+		return js.Value{}, nil
+	}
+	return idb.Call("open", idbName, 1), nil
+}
+
 // Durable reports whether IndexedDB is available as the persistence backend.
 // It is false after Init falls back to the in-memory/localStorage mirror, where
 // writes cannot be acknowledged as durable.
@@ -139,6 +162,7 @@ func mirrorLocalStorage() {
 	if idbName != "cashflux-kv" {
 		return
 	}
+	defer func() { _ = recover() }()
 	ls := js.Global().Get("localStorage")
 	if !ls.Truthy() {
 		return
