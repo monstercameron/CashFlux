@@ -89,7 +89,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 }
 
 // rarer is what people do with a budget once in a while.
-func (p *plan) rarer(can buttons) []widgets.MenuEntry {
+func (p *plan) rarer(ctx context.Context, can buttons) []widgets.MenuEntry {
 	var out []widgets.MenuEntry
 	add := func(when bool, id string, do func(context.Context) (kernel.Receipt, error), done string, then func(kernel.Receipt)) {
 		if when && can.edit {
@@ -107,9 +107,16 @@ func (p *plan) rarer(can buttons) []widgets.MenuEntry {
 	out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.budgets.open.ask"), OnSelect: func() { p.rc.Navigate(pageOf("/assistant", "about", "budget:"+can.id)) }})
 	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, "removed", func(kernel.Receipt) { p.close() })
 	if can.hasPastMonth && can.edit {
+		label := kit.Msg("web.budgets.open.removeHistory")
+		switch {
+		case can.carriedAmount.IsPositive():
+			label = kit.Lit(i18n.T(ctx, "web.budgets.open.removeHistory.carried", i18n.Str("amount", design.AmountText(can.carriedAmount))))
+		case can.carriedAmount.IsNegative():
+			label = kit.Lit(i18n.T(ctx, "web.budgets.open.removeHistory.over", i18n.Str("amount", design.AmountText(can.carriedAmount.Abs()))))
+		}
 		out = append(out, widgets.MenuEntry{
 			ID:    "remove-history",
-			Label: kit.Msg("web.budgets.open.removeHistory"),
+			Label: label,
 			Tone:  widgets.ToneDanger,
 			OnSelect: func() {
 				p.do.Run(design.RunOpts{

@@ -1998,6 +1998,8 @@
 		"web.budgets.open.released": "Presupuesto bajado",
 		"web.budgets.open.remove": "Eliminar presupuesto",
 		"web.budgets.open.removeHistory": "Eliminar con su historial. Los meses anteriores también cambian.",
+		"web.budgets.open.removeHistory.carried": "Eliminar con su historial. Los meses anteriores también cambian, y los {amount} que arrastró se van con él.",
+		"web.budgets.open.removeHistory.over": "Eliminar con su historial. Los meses anteriores también cambian, y los {amount} que se pasó se van con él.",
 		"web.budgets.open.removed": "Presupuesto eliminado. Sus movimientos se quedan.",
 		"web.budgets.open.resume": "Reanudar el objetivo",
 		"web.budgets.open.resumed": "Objetivo reanudado",

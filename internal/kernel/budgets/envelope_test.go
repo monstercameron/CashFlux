@@ -216,8 +216,13 @@ func TestWhatAMonthHandsOnLacksIsTheSameInTheNext(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(closing.Goes.Missing) != lacks || !slices.Equal(next.CarriedIn.Missing, closing.Goes.Missing) {
-					t.Errorf("%s hands on without %v, and the next month has it without %v, want %d", month.Month(), closing.Goes.Missing, next.CarriedIn.Missing, lacks)
+				wantCarried := closing.Goes.Missing
+				if tt.carried && month.Month() == time.February {
+					// Food stops carrying in March, so its unrated February balance is released into March's CarriedIn.
+					wantCarried = closing.Stays.Missing
+				}
+				if len(closing.Goes.Missing) != lacks || !slices.Equal(next.CarriedIn.Missing, wantCarried) {
+					t.Errorf("%s hands on without %v (stays %v), and the next month has it without %v, want %d", month.Month(), closing.Goes.Missing, closing.Stays.Missing, next.CarriedIn.Missing, lacks)
 				}
 			}
 		})

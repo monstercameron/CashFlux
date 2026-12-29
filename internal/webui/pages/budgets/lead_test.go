@@ -85,3 +85,15 @@ func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
 		t.Errorf("same year should omit year in carry note: %s", s.Text())
 	}
 }
+
+func TestDeleteWithHistoryNamesCarriedAmount(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "fun", Name: "Fun", CategoryID: "fun", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(30000), Rollover: true, RolloverStart: date(time.February, 1), EffectiveFrom: date(time.February, 1)})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "feb-fun", Date: date(time.February, 5), CategoryID: "fun", AccountID: "checking", Amount: usd(-10000)})
+	s := open(t, app, api, "/budgets?open=fun")
+	s.WaitFor("carried in", has(s, "Left from February", "$200.00"))
+	inDrawer(s, "More")
+	s.WaitFor("history warning", has(s, "Delete with its history. The months before change too, and the $200 it carried over goes with it."))
+}

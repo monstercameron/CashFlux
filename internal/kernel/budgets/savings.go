@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -45,17 +46,33 @@ func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, 
 
 // changeEnvelopes starts the budgets that a change of the household's method turns into envelopes with the
 // money of their period, so that what was left or overspent long ago does not come back. Those that are none any more keep
-// what they had in the periods before.
+// what they had in the periods before, including budgets already removed so past months never shift.
 func changeEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
-	all, err := kernelread.LiveBudgets(tx)
+	all, err := kernelread.BudgetsWithRemoved(tx)
 	if err != nil {
 		return err
 	}
 	now := before
 	now.method = method
+	month := dateutil.MonthStart(dateutil.DayStart(before.day))
 	for _, b := range all {
 		carried := before.carries(b)
 		if carried == now.carries(b) {
+			continue
+		}
+		if !b.EndedOn.IsZero() {
+			if !carried {
+				continue
+			}
+			b = b.WithBaseCurrency(before.base)
+			stopDay := now.of(b).day
+			if ended := dateutil.DayStart(b.EndedOn); ended.Before(month) {
+				stopDay = ended
+			}
+			b = budgeting.StopCarry(b, b, stopDay, now.weekStart, now.payday)
+			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+				return err
+			}
 			continue
 		}
 		b = b.WithBaseCurrency(before.base)

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -355,15 +356,120 @@ func (p picture) scaleSavings(page *Page, savingTotal kernel.Total) error {
 	return err
 }
 
-// carriedIn is what the month before handed on to the income of this one, exactly as Closing says it. In the view of
-// one member it is nothing: it is part of the income of the household.
+// carriedIn is what the month before handed on to the income of this one, exactly as Closing says it,
+// plus what had stayed in budgets that stopped carrying it or ended by this month. In the view of
+// one member, or when leftovers are not pooled, it is nothing.
 func (p picture) carriedIn(r kernel.Reader) (kernel.Total, error) {
 	if !p.pooled || p.member != "" {
 		return kernel.Total{Amount: money.Zero(p.base)}, nil
 	}
 	month := dateutil.MonthStart(dateutil.DayStart(p.day))
 	end, err := p.monthEnd(r, dateutil.AddMonths(month, -1), month)
-	return end.goes, err
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	released, err := p.releasedCarry(month)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	sum, err := end.goes.Amount.Add(released.Amount)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	return kernel.Total{Amount: sum, Missing: p.missing(append(end.goes.Missing, released.Missing...))}, nil
+}
+
+// releasedCarry is what had stayed in budgets that no longer carry it into this month:
+// either they stopped carrying in this month or period, or they ended by this month's first day.
+func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
+	next := dateutil.AddMonths(month, 1)
+	sum := money.Zero(p.base)
+	var missing []string
+	for _, b := range p.all {
+		if b.IsSaving() || b.TrackingOnly || budgeting.Unusable(b) != nil {
+			continue
+		}
+		if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(next) {
+			continue
+		}
+		endedNow := !b.EndedOn.IsZero() && dateutil.DayStart(b.EndedOn).Equal(month)
+		if !b.EndedOn.IsZero() && !endedNow {
+			continue
+		}
+		own := p.figures
+		own.ShowPrior, own.PeriodIndex = false, nil
+		own.Period, _ = p.figures.Period.For(b, p.to)
+		curStart, _ := budgeting.RangeOn(b, own.Period.Anchor, p.weekStart, p.payday)
+
+		var prev domain.Budget
+		var at time.Time
+		if until, was, ok := stoppedCarryIn(b, month, next, curStart, p.figures); ok {
+			prev, at = priorCarryBudget(b, until, was), until
+		} else if endedNow && p.figures.CarriesOn(b, curStart) {
+			prev, at = b, curStart
+		} else {
+			continue
+		}
+		prev.EndedOn = time.Time{} // evaluate what b carried before removal ended it
+		own.Period.Anchor = at
+		v := p.measured(prev, own)
+		if !v.Valid {
+			missing = append(missing, p.figures.Unrated(v)...)
+			continue
+		}
+		if !v.HasCarry || v.Carry.IsZero() {
+			continue
+		}
+		conv, err := p.rates.Convert(v.Carry, p.base)
+		if currency.NoRate(err) {
+			missing = append(missing, v.Carry.Currency)
+			continue
+		}
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if sum, err = sum.Add(conv); err != nil {
+			return kernel.Total{}, err
+		}
+	}
+	return kernel.Total{Amount: sum, Missing: p.missing(missing)}, nil
+}
+
+func stoppedCarryIn(b domain.Budget, month, next, curStart time.Time, figures budgeting.ViewInput) (time.Time, domain.CarriedOver, bool) {
+	if len(b.CarriedUntil) == 0 || figures.CarriesOn(b, curStart) {
+		return time.Time{}, domain.CarriedOver{}, false
+	}
+	var best time.Time
+	var bestWas domain.CarriedOver
+	var found bool
+	for key, was := range b.CarriedUntil {
+		day, err := time.Parse(time.DateOnly, key)
+		if err != nil || day.After(curStart) {
+			continue
+		}
+		if !day.Equal(curStart) && !dateutil.InRange(day, month, next) {
+			continue
+		}
+		if !found || day.After(best) {
+			best, bestWas, found = day, was, true
+		}
+	}
+	return best, bestWas, found
+}
+
+func priorCarryBudget(b domain.Budget, until time.Time, was domain.CarriedOver) domain.Budget {
+	key := until.Format(time.DateOnly)
+	prev := b
+	prev.Rollover = true
+	prev.RolloverStart = was.Since
+	prev.RolloverCapPeriods = was.CapPeriods
+	prev.CarriedUntil = make(map[string]domain.CarriedOver, len(b.CarriedUntil))
+	maps.Copy(prev.CarriedUntil, b.CarriedUntil)
+	maps.DeleteFunc(prev.CarriedUntil, func(k string, _ domain.CarriedOver) bool { return k >= key })
+	if len(prev.CarriedUntil) == 0 {
+		prev.CarriedUntil = nil
+	}
+	return prev
 }
 
 // unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.
