@@ -42,9 +42,10 @@ type Overdraft struct {
 type SweepRule struct {
 	ID string
 	// From and To are the names of the accounts, or "" for one that is gone.
-	From    string
-	To      string
-	Keep    money.Money
+	From string
+	To   string
+	Keep money.Money
+	// Cadence is monthly for a rule that says nothing or something nobody knows, because that is how it works.
 	Cadence domain.SweepCadence
 	Paused  bool
 	// Problem says why the rule cannot suggest anything as it is. It is nil for a working rule.
@@ -244,7 +245,7 @@ func suggest(rules []domain.SweepRule, h holdings, today time.Time) Sweeps {
 		if code == "" {
 			code = h.rates.Base
 		}
-		row := SweepRule{ID: rule.ID, From: from.Name, To: to.Name, Keep: money.New(rule.KeepMinor, code), Cadence: rule.Cadence, Paused: !rule.Enabled}
+		row := SweepRule{ID: rule.ID, From: from.Name, To: to.Name, Keep: money.New(rule.KeepMinor, code), Cadence: rule.Cadence.Known(), Paused: !rule.Enabled}
 		if row.Problem = sweepProblem(from, to); row.Problem == nil {
 			var held holding
 			held, row.Problem = h.of(from)

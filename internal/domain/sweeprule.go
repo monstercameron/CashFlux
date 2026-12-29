@@ -65,6 +65,14 @@ func (c SweepCadence) CadenceDays() int {
 	}
 }
 
+// Known is the cadence that CadenceDays counts with: monthly for an unknown or empty one.
+func (c SweepCadence) Known() SweepCadence {
+	if c.Valid() {
+		return c
+	}
+	return SweepMonthly
+}
+
 // Valid reports whether the cadence is one of the known values.
 func (c SweepCadence) Valid() bool {
 	switch c {

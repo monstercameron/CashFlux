@@ -120,11 +120,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		}
 		return account
 	}
-	often := string(r.Cadence)
-	if often == "" {
-		often = "monthly" // as the kernel reads a rule that does not say
-	}
-	row := design.Row{ID: r.ID, Title: i18n.T(ctx, "web.accounts.spare."+often,
+	row := design.Row{ID: r.ID, Title: i18n.T(ctx, "web.accounts.spare."+string(r.Cadence),
 		i18n.Str("keep", design.AmountText(r.Keep)), design.Named("from", named(r.From)), design.Named("to", named(r.To)))}
 	if r.Paused {
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.rule.paused")}}

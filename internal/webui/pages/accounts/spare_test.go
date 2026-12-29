@@ -64,3 +64,13 @@ func TestAnOverdrawnAccountComesBeforeSpareMoney(t *testing.T) {
 		t.Errorf("%q go to %q", amount, to)
 	}
 }
+
+// A file from elsewhere can name a cadence nobody knows. Such a rule counts by the month, and says so.
+func TestARuleWithAnUnknownCadenceIsMonthly(t *testing.T) {
+	for _, cadence := range []domain.SweepCadence{"", "yearly"} {
+		app, api := household(t, checking(), savings())
+		kerneltest.Seed(t, app.Fixture, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 1_000_00, Cadence: cadence, Enabled: true})
+		s := open(t, app, api, "/accounts?open=spare")
+		s.WaitFor("the rule", has(s, "in Everyday Checking and move the rest to Rainy Day Savings every month"))
+	}
+}
