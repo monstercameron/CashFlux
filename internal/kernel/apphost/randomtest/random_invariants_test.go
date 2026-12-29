@@ -814,7 +814,6 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 			if home.Tiles.Budgets.Total != len(budLines) {
 				return fmt.Errorf("cross-page (%q): budget count Home=%d, Budgets=%d", member, home.Tiles.Budgets.Total, len(budLines))
 			}
-			words := map[budgets.State]string{budgets.OnTrack: "ok"}
 			for _, row := range home.Tiles.Budgets.Rows {
 				line, ok := budLines[row.ID]
 				if !ok {
@@ -831,7 +830,7 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 					return fmt.Errorf("cross-page (%q): budget %s Home=(spent %v, limit %v), Budgets=(spent and paid by transfer %v, limit %v)",
 						member, row.ID, row.Spent, row.Limit, spent, line.Limit)
 				}
-				wantState := cmp.Or(words[line.State], string(line.State))
+				wantState := homeWord(line)
 				if string(row.State) != wantState || row.Percent != line.Percent {
 					return fmt.Errorf("cross-page (%q): budget %s state Home=(%s %d%%), Budgets=(%s %d%%)",
 						member, row.ID, row.State, row.Percent, wantState, line.Percent)
@@ -1203,6 +1202,19 @@ func clampMinor(v int64) int64 {
 	return v
 }
 
+// homeStates are Home's words for the standings of a budget for spending that Budgets lists under "needs a look".
+var homeStates = map[budgets.Standing]string{
+	budgets.OverLimit: "over", budgets.ShortForBills: "near", budgets.HeadingOver: "near", budgets.NearlyUsed: "near",
+}
+
+// homeWord is what Home calls the standing of a line.
+func homeWord(line budgets.Line) string {
+	if line.Saving || line.Standing == budgets.Unknown {
+		return cmp.Or(map[budgets.State]string{budgets.OnTrack: "ok"}[line.State], string(line.State))
+	}
+	return cmp.Or(homeStates[line.Standing], "ok")
+}
+
 // sameEveryday holds what Home says with the flex method against Budgets: the everyday amount is the only budget.
 func sameEveryday(home *dashboard.Budgets, pool *budgets.Pool) error {
 	want := 0
@@ -1212,10 +1224,9 @@ func sameEveryday(home *dashboard.Budgets, pool *budgets.Pool) error {
 	if !home.Everyday || home.Total != want {
 		return fmt.Errorf("with flex Home counts %d budgets (everyday %v), want %d for %+v", home.Total, home.Everyday, want, pool)
 	}
-	states := map[budgets.Standing]string{budgets.OverLimit: "over", budgets.ShortForBills: "near", budgets.HeadingOver: "near", budgets.NearlyUsed: "near"}
 	for _, row := range home.Rows {
 		if row.ID != budgets.EverydayID || row.Spent != pool.Spent || row.Limit != pool.Target || row.Percent != pool.Percent ||
-			string(row.State) != cmp.Or(states[pool.Standing], "ok") {
+			string(row.State) != cmp.Or(homeStates[pool.Standing], "ok") {
 			return fmt.Errorf("everyday amount Home=%+v, Budgets=%+v", row, pool)
 		}
 	}

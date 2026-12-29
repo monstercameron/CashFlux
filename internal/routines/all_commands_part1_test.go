@@ -723,7 +723,7 @@ func commandCasesPart1() map[string]cmdCase {
 		},
 		"Budgets.StartCarryOver": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Budgets.StartCarryOver(t.Context(), "b-food", today)
+				return env.host.Budgets.StartCarryOver(t.Context(), "b-food", today.AddDate(0, -1, 0))
 			},
 		},
 		"Budgets.SetLeftoverRule": {
