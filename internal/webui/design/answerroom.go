@@ -21,17 +21,25 @@ type answerRoom struct {
 	// width and height are what the answer takes now. shown says that it is one, and not the room for one.
 	width, height float64
 	shown         bool
+	subject       string
 }
 
 func newAnswerRoom(ctx context.Context, now rx.Getter[Opening]) *answerRoom {
 	l := &answerRoom{room: rx.New(0.0)}
-	rx.WatchSync(ctx, func(t *rx.Track) { l.changes(!now(t).Pending) })
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		cur := now(t)
+		l.changes(!cur.Pending, cur.Subject)
+	})
 	return l
 }
 
 // changes hears that another answer comes, before it is drawn.
-func (l *answerRoom) changes(shown bool) {
-	if l.shown && l.height > l.room.Peek() {
+func (l *answerRoom) changes(shown bool, subject string) {
+	if shown && subject != l.subject {
+		l.subject = subject
+		l.height = 0
+		l.room.Set(0)
+	} else if l.shown && l.height > l.room.Peek() {
 		l.room.Set(l.height)
 	}
 	l.shown = shown

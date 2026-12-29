@@ -58,3 +58,34 @@ func TestTheRoomStaysWhenThereIsNoAnswerForAMoment(t *testing.T) {
 		t.Error("the room went with the answer")
 	}
 }
+
+// Review, one account and a search have longer answers than the month list. Leaving them for another subject
+// drops the held room instead of leaving an empty strip above the month switch.
+func TestTheRoomGoesWithTheSubject(t *testing.T) {
+	ctx, owner := rx.NewRootContext(context.Background())
+	defer owner.Dispose()
+	now := rx.NewEqual(Opening{Subject: "review"}, nil)
+	l := newAnswerRoom(ctx, now.Get)
+	l.measured(700, 126)
+
+	// Turning months on the same subject keeps the room, even across a pending flash without a subject.
+	now.Set(Opening{Pending: true})
+	if got := l.room.Peek(); got != 126 {
+		t.Fatalf("while turning months inside review the room = %v, want 126", got)
+	}
+	now.Set(Opening{Subject: "review"})
+	if got := l.room.Peek(); got != 126 {
+		t.Fatalf("after turning months inside review the room = %v, want 126", got)
+	}
+
+	// Switching to another subject drops the room and forgets the previous height.
+	now.Set(Opening{Subject: ""})
+	if got := l.room.Peek(); got != 0 {
+		t.Errorf("after leaving review for the list the room = %v, want 0", got)
+	}
+	l.measured(700, 90)
+	now.Set(Opening{Subject: "", Notes: 1})
+	if got := l.room.Peek(); got != 90 {
+		t.Errorf("on the next month of the list the room = %v, want 90 (not 126)", got)
+	}
+}

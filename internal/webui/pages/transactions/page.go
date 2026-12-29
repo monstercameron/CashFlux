@@ -171,12 +171,13 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					}
 					s.Sorted = p.quiet.says(s.look, s.Sorted)
 					out := p.opening(ctx, s)
+					if out == nil {
+						out = &design.Opening{}
+					}
 					if p.memberGone.Get(t) {
-						if out == nil {
-							out = &design.Opening{}
-						}
 						out.Attention = append([]design.Attention{{ID: "member-gone", Tone: design.Watch, Text: design.Say("web.transactions.saved.memberGone")}}, out.Attention...)
 					}
+					out.Subject = answerSubject(s.look)
 					return out
 				},
 				Body: func(ctx context.Context) h.Node { return p.body(ctx, frameW) },

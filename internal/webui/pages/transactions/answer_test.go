@@ -304,3 +304,17 @@ func TestReviewOpeningSingleReadyWording(t *testing.T) {
 		t.Errorf("got key %q, want %q", got.Answer[1].Key, "web.transactions.review.ready.one")
 	}
 }
+
+func TestAnswerSubjectDropsOnlyMonth(t *testing.T) {
+	if got := answerSubject(look{words: "month=2026-11"}); got != "" {
+		t.Errorf("month only = %q, want empty", got)
+	}
+	a := answerSubject(look{words: "account=chk&month=2026-11"})
+	b := answerSubject(look{words: "account=chk&month=2026-12"})
+	if a != b || a != "account=chk" {
+		t.Errorf("same account across months = %q vs %q, want account=chk", a, b)
+	}
+	if rev := answerSubject(look{words: "review=1"}); rev == "" || rev == a {
+		t.Errorf("review subject = %q, want distinct non-empty subject", rev)
+	}
+}

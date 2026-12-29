@@ -17,6 +17,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// answerSubject names what the answer is about without its month, so turning months keeps the
+// held height while switching to Review, an account or a search drops it.
+func answerSubject(l look) string {
+	words := l.values()
+	words.Del(monthKey)
+	return words.Encode()
+}
+
 // opening says what the listed transactions come to, and what needs a decision. Nothing to list has
 // no answer: the empty view speaks for it.
 func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {

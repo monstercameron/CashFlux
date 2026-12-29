@@ -45,6 +45,9 @@ type Opening struct {
 	// Notes is how many lines of smaller text usually follow the first sentence. Pending keeps room for
 	// them as well, so that the filters below the answer of a wide page stay where they are.
 	Notes int
+	// Subject names what the answer is about, without its month. When it changes,
+	// answerRoom forgets the height held from the previous answer.
+	Subject string
 }
 
 const (
