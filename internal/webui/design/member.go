@@ -67,7 +67,7 @@ func MemberFilter(ctx context.Context, rc *router.Context, members rx.Getter[[]M
 	// member left there would be no way to see why.
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
 		id, all := rc.Query(t, MemberKey), members(t)
-		if id != "" && len(all) > 0 && !slices.ContainsFunc(all, func(m MemberChoice) bool { return m.ID == id }) {
+		if id != "" && all != nil && !slices.ContainsFunc(all, func(m MemberChoice) bool { return m.ID == id }) {
 			SetWord(rc, MemberKey, "")
 		}
 	})
