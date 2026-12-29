@@ -16,7 +16,8 @@ import (
 )
 
 // R7-14-2: three late bills ($2,010) with Joint Checking at $485.64 must not push
-// "Joint Checking may be short by $1,524.36 today" and its "Move money" button off Bills.
+// "Joint Checking may be short by $1,524.36 today" off Bills. With only one account,
+// it offers "Transactions" instead of dead-end "Move money" (use F3, numbers F13).
 func TestShortAccountStaysVisibleWithThreeLateBills(t *testing.T) {
 	app := webuitest.New(t)
 	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
@@ -31,7 +32,7 @@ func TestShortAccountStaysVisibleWithThreeLateBills(t *testing.T) {
 	)
 
 	s := open(t, app, "/recurring")
-	s.WaitFor("short account alert", has(s, "Joint Checking may be short by $1,524.36 today", "Move money"))
+	s.WaitFor("short account alert", has(s, "Joint Checking may be short by $1,524.36 today", "Transactions"))
 }
 
 // R7-14-5: an overdrawn account that pays a bill must be surfaced first on Bills with "Move money".
