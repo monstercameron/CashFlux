@@ -176,6 +176,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The largest debt comes first, Home shows the accounts that hold the most, and equal accounts have the same order on Accounts and Net worth.
+- Credit, Loans and Debt no longer ask for an exchange rate when nothing is owed.
+- A transfer too small for the other currency asks for what arrived.
+- An account that will run short is no longer asked to give away spare money.
+- The expected balance of an account names the currencies it leaves out.
+- A correction that an earlier version filed as income no longer blocks new entries.
+- A balance entered for today stays right when a payment from before is deleted, corrected or moved to another day.
 - Undo of a budget change on Activity also brings back until when it carried over.
 - A category keeps its kind when another device used it.
 - A dropped change to several payments names all of them.

@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 1: numbers
+
+A second calculation in whole numbers now follows random households through every change and holds Accounts, thirteen other areas and the assistant to
+it: about 2,700 households with 30 actions each. It found nine faults. The worst was in the new rules for balances of single days: deleting a payment
+that was already in today's balance moved that balance (800 became 850). The account now remembers which entries were there.
+
+The month in the drawer of an account has a Lean proof. Decided: spare money waits for the bills still to come this month, as Goals does already,
+because moving it could make an account run short.
+
 ## 2026-12-28: What the independent check found in sync, saving and Undo
 
 Eleven faults are repaired. Several had one cause: a rule that only the commands of one device applied, so the sync now calls the same functions as
