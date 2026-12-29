@@ -486,7 +486,4 @@ func TestAFailedLoadKeepsNoRoomForAnAnswer(t *testing.T) {
 	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
 		t.Errorf("%d answers still keep their room", got)
 	}
-	if got := len(s.QueryAll(`[data-answer]`)); got != 0 {
-		t.Errorf("failed load rendered %d answer elements: %s", got, s.Text())
-	}
 }

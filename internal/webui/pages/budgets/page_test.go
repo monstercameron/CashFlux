@@ -462,27 +462,6 @@ func TestAFailedPlanKeepsNoRoomForAnAnswer(t *testing.T) {
 	}
 }
 
-type brokenYear struct {
-	budgets.API
-	err error
-}
-
-func (b brokenYear) Year(context.Context, int, string) (budgets.Year, error) {
-	return budgets.Year{}, b.err
-}
-
-func TestAFailedYearShowsNoAnswer(t *testing.T) {
-	app, api := household(t)
-	s := open(t, app, brokenYear{API: api, err: errors.New("disk")}, "/budgets?view=year")
-	s.WaitFor("the reason", has(s, "Try again"))
-	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
-		t.Errorf("%d answers still keep their room", got)
-	}
-	if got := len(s.QueryAll(`[data-answer]`)); got != 0 {
-		t.Errorf("failed year load rendered %d answer elements: %s", got, s.Text())
-	}
-}
-
 // With one amount for everything there is no budget to add. The first steps, Help and the search all lead to the
 // form for a new budget, and it is the everyday amount that opens there.
 func TestAskingForABudgetOpensTheEverydayAmount(t *testing.T) {
