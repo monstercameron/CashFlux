@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The rule for loan interest is compared with its Lean proof in 257 cases and with a second, independent calculation for 500 random loans.
 - Lean proofs for the order of payments within a day, one month of loan interest per month, and the end of a workflow in the days ahead, compared with the app in 352 cases.
 - The question about different changes says when a backup was put back, and on which device.
 - Settings, Sync says what whoever runs the server can see, and what not.
@@ -201,6 +202,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Matching a statement again for the same last day shows its own days again, not an empty time.
+- Interest that was booked for two months at once before the change to due dates stays as it is, also when an older payment is entered later.
+- Confirming the balance of a loan on the day its payment is due keeps the interest of that day. It was taken away, or never charged for a loan added on such a day.
 - A form that refuses to be sent, because something is missing or it is busy, is never held for good.
 - Documents that stand twice on an account and banks with the same key no longer keep a drawer from opening.
 - Amounts beyond counting cannot turn a balance around when a statement is matched again.

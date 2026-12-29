@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the sixth look at the numbers
+The interest rule of a few hours before was checked by somebody who did not trust it: eleven loans on paper before reading any code, then a second calculation written from the sentence in DECISIONS.md. It disagreed for 28 of 500 random loans, all with a balance confirmed on a due date: two places in the code meant "from that day" and one meant "after it". Households that began under the old rule had two more gaps. The start of a statement's period had been changed back and forth in the night, because the proof still said the older thing; the five cases at the edges were decided on paper, and code and proof say the same now. 300 random households with 13 kinds of accounts and three currencies agree with a second calculation on six pages.
+
 ## 2026-12-29: Accounts, the fifth look at code and speed
 The new direct reading from the database was read line by line by somebody who had not written it, and compared with the old way over 31 households, with damaged records and writes in between: no difference. What finishing a statement does to the balance was decided in the page; it is decided in the kernel now. A tap ran seven listeners for the whole document, one of which asked the browser what lies under the finger each time. Three pairs of runs on the same computer, slowed down four times, with 10,000 transactions: the tap went from 520 to 320 ms, the longest pause while opening from 2,091 to 1,683 ms. GitHub measures it next on its own machines.
 
