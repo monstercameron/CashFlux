@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 2: look and language
+Ten faults, repaired. The two worst could not be seen in a picture or by axe: where the focus goes when the pressed button leaves. The
+nearest control is a fair guess, but never one that deletes; that rule holds for every page. A timer of no time runs before the browser has
+drawn a change, and after it in the test kit, so a test of the page passed with the fault. A rule over the source holds it now
+(`rx.AfterCommit`). The page was opened 42 times with the console open, in all sizes and ten households: no crash and no error. Names in
+Hebrew, Arabic and Chinese, all themes and 400 % zoom were clean. Two gaps are filed: GoWebFrameWidgets #371 and #373.
+
 ## 2026-12-28: Accounts, pass 2: numbers
 A notebook and a diary beside the app work out the same households a second way, 910 and 620 random ones, and eleven households are worked
 out by hand; the real page prints what stands on paper. They found six faults. Two rules that were broken on purpose went unnoticed at
