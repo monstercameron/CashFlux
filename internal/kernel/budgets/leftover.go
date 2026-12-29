@@ -241,11 +241,15 @@ func (s service) canMove(r kernel.Reader, month time.Time, memberID string, from
 // recordsStart returns the first recorded transaction day and whether the records cover month
 // from its first day on. What is left of a month they have only a part of, or nothing, nobody can know.
 func recordsStart(r kernel.Reader, month time.Time) (time.Time, bool, error) {
-	booked, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
+	first := time.Time{}
+	err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error { // no copy of them all for one day
+		first = cashflow.Earlier(first, t.Date)
+		return nil
+	})
+	if err != nil || first.IsZero() {
 		return time.Time{}, false, err
 	}
-	first, _ := cashflow.FirstDay(booked)
+	first = dateutil.CalendarDayUTC(first)
 	return first, cashflow.HasWhole(month, first), nil
 }
 

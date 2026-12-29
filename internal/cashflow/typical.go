@@ -173,11 +173,17 @@ func WholeMonths(first, day time.Time, most int) (from, end time.Time, months in
 func FirstDay(transactions []domain.Transaction) (time.Time, bool) {
 	var first time.Time
 	for i := range transactions {
-		if day := transactions[i].Date; !day.IsZero() && (first.IsZero() || day.Before(first)) {
-			first = day
-		}
+		first = Earlier(first, transactions[i].Date)
 	}
 	return dateutil.CalendarDayUTC(first), !first.IsZero()
+}
+
+// Earlier returns the earlier of two times, and the other one when one of them is zero.
+func Earlier(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // MonthsCovered returns for how many tenths of a month cash lasts when a month costs that much, cut
