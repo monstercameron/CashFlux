@@ -47,7 +47,7 @@ func (p *todo) adder(ctx context.Context, label, placeholder kit.Text, parentID 
 		},
 	}
 	if parentID != "" {
-		o.Added = kit.Msg("web.todo.did.step")
+		o.Added, o.Beside = kit.Msg("web.todo.did.step"), true
 		o.Details = func(line string) { p.open(panel{stepVerb, parentID}, lineKey, line) }
 	}
 	return design.QuickAdd(ctx, o)

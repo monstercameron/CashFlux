@@ -141,8 +141,10 @@ func (r *pricing) behind(ctx context.Context) h.Node {
 	}, func(ctx context.Context, _ string) h.Node {
 		var alerts []func(context.Context) h.Node
 		for _, item := range attention(ctx, investments.Page{CanEdit: true, Behind: r.current(rx.Untracked()).Behind}) {
+			action := item.Action
+			action.Variant = kit.Secondary // the page has its main button, and there may be several of these
 			alerts = append(alerts, func(ctx context.Context) h.Node {
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(item.Text.String(ctx)), Actions: []widgets.Action{item.Action}})
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(item.Text.String(ctx)), Actions: []widgets.Action{action}})
 			})
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: alerts, Gap: widgets.GapSM})
