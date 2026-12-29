@@ -315,21 +315,15 @@ func standing(row Row, debt bool) (*Standing, error) {
 }
 
 // course fills in how the balance came about and where it goes. Six months begin on the day of the same number six
-// months ago, or on the last day of a shorter month.
+// months ago, or on the last day of a shorter month, and without months it is everything since the account is known.
 func (b *books) course(account domain.Account, own []domain.Transaction, months int, out *Details) error {
 	history := accountview.PrepareHistory(account, own)
-	days := dateutil.DaysBetween(dateutil.AddMonthsClamped(b.today, -months), b.today) + 1
-	if months <= 0 {
-		days = 1
-		for _, t := range own {
-			if !t.Date.After(b.today) {
-				days = max(days, dateutil.DaysBetween(t.Date, b.today)+1)
-			}
-		}
-	}
 	if !history.Overflowed() {
-		began := ledger.Begins([]domain.Account{account}, own, b.now)
-		days = min(days, dateutil.DaysBetween(began, b.today)+1)
+		first := ledger.Begins([]domain.Account{account}, own, b.now)
+		if from := dateutil.AddMonthsClamped(b.today, -months); months > 0 && from.After(first) {
+			first = from
+		}
+		days := dateutil.DaysBetween(first, b.today) + 1
 		for i, minor := range history.Series(b.today, days) {
 			amount, err := b.listed(account, minor)
 			if err != nil {
