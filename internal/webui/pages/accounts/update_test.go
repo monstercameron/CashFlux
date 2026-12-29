@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,24 @@ func TestALineKeepsItsPlaceWhenItIsConfirmed(t *testing.T) {
 	}
 }
 
+// The list named the bank of each account, or said that there is none, only when some account has a bank.
+func TestBanksAreNamedWhenThereAreAny(t *testing.T) {
+	banked := checking()
+	banked.Institution = "First Bank"
+	for want, list := range map[string][]domain.Account{"First Bank": {banked, savings()}, "": {checking(), savings()}} {
+		app, api := household(t, list...)
+		s := open(t, app, api, "/accounts?open=confirm")
+		s.WaitFor("the lines", has(s, "Rainy Day Savings"))
+		var banks []string
+		for _, name := range s.QueryAll(`[role="dialog"] h3`) {
+			banks = append(banks, name.Text())
+		}
+		if named := len(banks) == 2 && slices.Contains(banks, want); named != (want != "") {
+			t.Errorf("the banks are %q, want %q", banks, want)
+		}
+	}
+}
+
 func TestAllAreStillRight(t *testing.T) {
 	app, api := household(t, old(checking()), savings())
 	s := open(t, app, api, "/accounts")
@@ -112,17 +131,24 @@ func TestAllAreStillRight(t *testing.T) {
 	s.WaitFor("the answer before", has(s, "so the real amounts may be different"))
 }
 
+// Whoever types looks at the field. That the line shows the other balance by now does not mean that somebody saw it.
 func TestABalanceThatChangedMeanwhile(t *testing.T) {
-	app, api := household(t, old(checking()))
-	s := open(t, app, api, "/accounts?open=confirm")
-	enter(s, "Everyday Checking", "2,500")
-	spend(t, app, "lunch", "checking", -10_00, 18)
-	s.Press("button", "Save Everyday Checking")
-	s.WaitFor("the warning", has(s, "This changed meanwhile and is now $2,421.18. Save again to use yours."))
-	s.Press("button", "Save Everyday Checking")
-	s.WaitFor("the line to close", has(s, "Everyday Checking: now $2,500"))
-	if got := today(t, api, "checking"); got != usd(2_500_00) {
-		t.Errorf("the account holds %v", got)
+	for _, shown := range []bool{false, true} {
+		app, api := household(t, old(checking()))
+		s := open(t, app, api, "/accounts?open=confirm")
+		enter(s, "Everyday Checking", "2,500")
+		spend(t, app, "lunch", "checking", -10_00, 18)
+		if shown {
+			app.Tell(t.Context(), "sync.changed")
+			s.WaitFor("the other balance", has(s, "$2,421.18, "))
+		}
+		s.Press("button", "Save Everyday Checking")
+		s.WaitFor("the warning", has(s, "This changed meanwhile and is now $2,421.18. Save again to use yours."))
+		s.Press("button", "Save Everyday Checking")
+		s.WaitFor("the line to close", has(s, "Everyday Checking: now $2,500"))
+		if got := today(t, api, "checking"); got != usd(2_500_00) {
+			t.Errorf("shown %v: the account holds %v", shown, got)
+		}
 	}
 }
 

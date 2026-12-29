@@ -38,8 +38,19 @@ func TestPictureOpensAnAccount(t *testing.T) {
 	if got, _ := slider.Attr("aria-valuetext"); got != "Sapphire Card: $612.40, 100% of what you owe" {
 		t.Errorf("the last part says %q", got)
 	}
+	s.WaitFor("the button to follow", has(s, "Open Sapphire Card"))
 	slider.KeyDown("Enter")
-	s.WaitFor("the account", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	s.WaitFor("the account", has(s, "You owe $612.40 on Sapphire Card."))
+}
+
+// The picture says what is missing in it, and nothing when nothing is.
+func TestAPictureOfEverythingNamesNothingThatIsMissing(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("the picture", has(s, "Rainy Day Savings is 79% of what you own"))
+	if has(s, "Not in the picture")() {
+		t.Errorf("something is missing: %s", s.Text())
+	}
 }
 
 func TestOneAccountNeedsNoPicture(t *testing.T) {

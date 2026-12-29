@@ -165,6 +165,9 @@ func TestAnswer(t *testing.T) {
 			app, api := household(t, tc.list...)
 			s := open(t, app, api, tc.address)
 			s.WaitFor("the answer", has(s, tc.want))
+			if strings.Contains(tc.want, "overdrawn") && has(s, "Every balance is confirmed")() {
+				t.Errorf("it goes on about something else: %s", s.Text())
+			}
 			if s.Title() != "Accounts" {
 				t.Errorf("title %q", s.Title())
 			}

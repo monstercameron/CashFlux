@@ -164,8 +164,9 @@ func TestMoveToDebtDeepLinkPreservesAmountAndDefaultsCashSource(t *testing.T) {
 // The way out of an overdraft proposed the largest cash account as it was: the next one that is overdrawn.
 func TestMoveMoneyDoesNotOverdrawAnotherAccount(t *testing.T) {
 	app, api := household(t, checking(), savings(), sapphire())
-	for amount, want := range map[string]string{"2431.18": "savings", "9000000.00": ""} {
-		s := open(t, app, api, "/accounts?open=transfer&to=checking&amount="+amount)
+	for asked, want := range map[string]string{"2431.18": "savings", "9000000.00": "", "9000000.00&account=savings": "savings"} {
+		amount, _, _ := strings.Cut(asked, "&")
+		s := open(t, app, api, "/accounts?open=transfer&to=checking&amount="+asked)
 		if got := s.Field("From").Value(); got != want {
 			t.Errorf("$%s comes from %q, want %q", amount, got, want)
 		}
