@@ -82,7 +82,7 @@ func keepVersion(tx *kernel.Tx, before, after domain.Recurring) error {
 	if before.ID == "" && after.CreatedAt.IsZero() {
 		return nil // it is an old one that nobody saw being added, so the history begins with its first change
 	}
-	if !before.RemovedOn.IsZero() && !after.RemovedOn.IsZero() || !before.EverSpread() && !after.EverSpread() && !turned(before, after) {
+	if !before.RemovedOn.IsZero() && !after.RemovedOn.IsZero() && before.CancelledOn.Equal(after.CancelledOn) || !before.EverSpread() && !after.EverSpread() && !turned(before, after) {
 		return nil
 	}
 	if !after.RemovedOn.IsZero() {

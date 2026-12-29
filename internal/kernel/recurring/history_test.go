@@ -118,3 +118,36 @@ func TestAChangeWhoseReadsFail(t *testing.T) {
 		})
 	}
 }
+
+// TestUncancelRemovedBillKeepsCancellationBoundary (F10): taking back a cancellation while a bill
+// is removed must keep the earlier cancellation boundary in History so ended months do not change.
+func TestUncancelRemovedBillKeepsCancellationBoundary(t *testing.T) {
+	ins := bill("ins", day(4, 15))
+	ins.Label, ins.Amount, ins.Cadence = "Insurance", usd(-600_00), domain.CadenceYearly
+	ins.SmoothIntoBudgets, ins.FirstDue, ins.CreatedAt = true, day(4, 15), day(1, 2)
+	ins.RemovedOn = day(2, 11)
+	f, api := setup(t, ins)
+	// Seed an older cancellation from before removal (as left by Activity undo + remove).
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		return kernel.Create(tx, kernel.Cancellations, domain.SubscriptionCancellation{
+			ID: "c1", SubName: "Insurance", CancelledOn: day(1, 2),
+		})
+	})
+	f.Clock.Set(day(2, 12).Add(12 * time.Hour))
+	// Clear history on the removed item to simulate the state where only CancelledOn marked Jan 2.
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		got, err := kernel.Require(tx, kernel.Recurring, "ins")
+		if err != nil {
+			return err
+		}
+		got.History = nil
+		return kernel.Put(tx, kernel.Recurring, got)
+	})
+	if _, err := api.Uncancel(t.Context(), "Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	got := item(t, f, "ins")
+	if len(got.History) == 0 || !got.History[0].Until.Equal(day(1, 1)) {
+		t.Fatalf("expected cancellation boundary Until=2026-01-01 preserved in history, got %+v", got.History)
+	}
+}
