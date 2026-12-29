@@ -57,7 +57,7 @@ type Page struct {
 	Opening Opening
 	// Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 	// follow neither the grouping nor the search.
-	Own, Owe []Share
+	Own, Owe Shares
 	// Concerns are what needs attention, worst first, three at most. Spare money is none while an account of the
 	// view is overdrawn, and whoever may not edit is told of no work.
 	Concerns []Concern
@@ -115,6 +115,9 @@ type Opening struct {
 	// counted in the opening figure.
 	IncludesShared bool
 }
+
+// HasCash reports whether there is money to spend today, as beside an account that is overdrawn.
+func (o Opening) HasCash() bool { return o.Cash.Amount.IsPositive() }
 
 // SideKind says what the accounts of a side have in common.
 type SideKind string

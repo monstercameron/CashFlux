@@ -62,7 +62,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	case accounts.OneOverdrawn:
 		answer = append(answer, design.Say("web.accounts.standing.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
-		if o.Cash.Amount.IsPositive() {
+		if o.HasCash() {
 			say("elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount)))
 		}
 		return answer, o.Cash.Missing
@@ -209,7 +209,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	case accounts.Overbooked:
 		out.Action = act("act.goals")
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
-		if c.Balance.IsNegative() {
+		if c.BelowZero() {
 			say("goals.overdrawn")
 		} else {
 			say("goals", design.Word("balance", design.AmountText(c.Balance)))

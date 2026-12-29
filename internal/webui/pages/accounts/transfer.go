@@ -299,10 +299,7 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 func (f *transfer) nowhere(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		now := f.now.Get(t)
-		if now.From != "" || now.To == "" || now.Amount == nil || !now.Amount.IsPositive() {
-			return ""
-		}
-		if source := f.initialForm.SourceFor(now.To, *now.Amount); source.AccountID != "" || source.Unsure {
+		if now.From != "" || now.To == "" || now.Amount == nil || !f.initialForm.NobodyHas(now.To, *now.Amount) {
 			return ""
 		}
 		return i18n.T(ctx, "web.accounts.move.nowhere", i18n.Str("amount", design.AmountText(*now.Amount)))

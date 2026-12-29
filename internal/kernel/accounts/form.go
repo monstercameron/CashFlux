@@ -121,6 +121,17 @@ type Form struct {
 	CanEdit bool
 }
 
+// Bank reads what was typed or chosen for the bank: one of Institutions by its id or its name, or else a name of its own.
+func (f Form) Bank(text string) (institutionID, name string) {
+	name = strings.TrimSpace(text)
+	for _, known := range f.Institutions {
+		if known.ID != "" && name != "" && (known.ID == name || bankGroupID(strings.TrimSpace(known.Name)) == bankGroupID(name)) {
+			return known.ID, ""
+		}
+	}
+	return "", name
+}
+
 // RateDiffers reports whether a rate is another one than the account has now. No rate is not a rate of zero.
 func (f Form) RateDiffers(apr *float64) bool { // float: Draft keeps rates as they are stored
 	if apr == nil || f.APR == nil {

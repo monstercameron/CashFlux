@@ -2,6 +2,7 @@ The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelg
 
 const AllDebts
 const BelowZero
+const BothWays
 const ByBank
 const ByGroup
 const ByHand
@@ -21,6 +22,7 @@ const Everything
 const Holds
 const Household
 const InFavor
+const InOnly
 const Less
 const MaxDocumentBytes
 const More
@@ -28,6 +30,7 @@ const NoAccounts
 const NoRate
 const NoRates
 const NoShift
+const NoWay
 const NothingOwed
 const NoticeAsideGone
 const NoticeAsidesGone
@@ -41,6 +44,7 @@ const OnlyOwed
 const OnlyOwned
 const OpenDebts
 const OtherCurrency
+const OutOnly
 const OverLimit
 const Overbooked
 const Overdrawn
@@ -122,18 +126,28 @@ func (b Balance) Side() DebtSide
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (b TransferBill) PaidBy(day time.Time) bool
 func (c Check) Side() DebtSide
+func (c Concern) BelowZero() bool
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
 func (d Details) Correction() Shift
+func (d Details) Flow() Ways
 func (d Details) Gain() Shift
 func (d Details) Invested() bool
+func (d Details) Transfers() Ways
 func (d Draft) Debt() bool
+func (d InstitutionDraft) Site() *url.URL
+func (f Form) Bank(text string) (institutionID, name string)
 func (f Form) RateDiffers(apr *float64) bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
+func (f TransferForm) NobodyHas(toID string, amount money.Money) bool
 func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
 func (k ConcernKind) NeedsMoney() bool
+func (o Opening) HasCash() bool
 func (r Reconciliation) Shift() Shift
+func (r StatementRow) Name() string
+func (r StatementRow) TakesOut() bool
+func (s Shares) WithRate() Shares
 func (s Start) Signed() (money.Money, error)
 func (s Statement) AsTyped() (Statement, error)
 func DebtSideOf(balance money.Money) DebtSide
@@ -772,7 +786,7 @@ Members[]Owner
 OpeningOpening
 // Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 // follow neither the grouping nor the search.
-Own, Owe[]Share
+Own, OweShares
 // Concerns are what needs attention, worst first, three at most. Spare money is none while an account of the
 // view is overdrawn, and whoever may not edit is told of no work.
 Concerns[]Concern
@@ -868,6 +882,7 @@ Percentint
 // Old is set when the balance needs confirming, as Row.Old.
 Oldbool
 }
+type Shares []Share
 type Shift struct {
 KindShiftKind
 Amountmoney.Money
@@ -1086,3 +1101,4 @@ Searchstring
 // Archived adds the accounts that were put away.
 Archivedbool
 }
+type Ways string

@@ -21,12 +21,12 @@ import (
 // held is the picture of the page: what is owned and what is owed as two bars, each made of its
 // accounts. One account alone needs no picture.
 func (p *page) held(s rx.Getter[sheet]) h.Node {
-	return h.If(func(t *rx.Track) bool { return len(drawn(s(t).Own))+len(drawn(s(t).Owe)) > 1 }, func(ctx context.Context) h.Node {
-		side := func(word string, pick func(sheet) ([]accounts.Share, kernel.Total)) rx.Getter[design.HeldSide] {
+	return h.If(func(t *rx.Track) bool { return len(s(t).Own.WithRate())+len(s(t).Owe.WithRate()) > 1 }, func(ctx context.Context) h.Node {
+		side := func(word string, pick func(sheet) (accounts.Shares, kernel.Total)) rx.Getter[design.HeldSide] {
 			return func(t *rx.Track) design.HeldSide {
 				shares, total := pick(s(t))
 				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word+whose(s(t)), i18n.Str("amount", design.AmountText(total.Amount)))}
-				for _, share := range drawn(shares) {
+				for _, share := range shares.WithRate() {
 					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
 				}
 				return out
@@ -36,8 +36,8 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 			ID: "held", Pointed: p.pointed, TitleTells: true,
 			Title: kit.Fn(func(t *rx.Track) string { return largest(ctx, s(t)) }),
 			Picture: design.HeldPicture(design.HeldOpts{
-				Owned: side("own", func(now sheet) ([]accounts.Share, kernel.Total) { return now.Own, now.Opening.Owned }),
-				Owed:  side("owe", func(now sheet) ([]accounts.Share, kernel.Total) { return now.Owe, now.Opening.Owed }),
+				Owned: side("own", func(now sheet) (accounts.Shares, kernel.Total) { return now.Own, now.Opening.Owned }),
+				Owed:  side("owe", func(now sheet) (accounts.Shares, kernel.Total) { return now.Owe, now.Opening.Owed }),
 			}),
 			Choose: func(id string) { p.open(panel{verb: openVerb, id: id}) },
 			ChooseLabel: kit.Fn(func(t *rx.Track) string {
@@ -57,19 +57,11 @@ func whose(s sheet) string {
 	return ".member"
 }
 
-// drawn are the shares that can be compared. Those without an exchange rate are at the end.
-func drawn(shares []accounts.Share) []accounts.Share {
-	if i := slices.IndexFunc(shares, func(share accounts.Share) bool { return share.NoRate }); i >= 0 {
-		return shares[:i]
-	}
-	return shares
-}
-
 // largest is the message of the picture: the account that matters most.
 func largest(ctx context.Context, s sheet) string {
-	word, shares := "own", drawn(s.Own)
+	word, shares := "own", s.Own.WithRate()
 	if len(shares) == 0 {
-		word, shares = "owe", drawn(s.Owe)
+		word, shares = "owe", s.Owe.WithRate()
 	}
 	if len(shares) == 0 {
 		return ""
@@ -83,7 +75,7 @@ func largest(ctx context.Context, s sheet) string {
 
 // readOut is the account the picture speaks of: the one that is pointed at, or the one its title is about.
 func readOut(s sheet, pointed string) accounts.Share {
-	all := slices.Concat(drawn(s.Own), drawn(s.Owe))
+	all := slices.Concat(s.Own.WithRate(), s.Owe.WithRate())
 	if i := slices.IndexFunc(all, func(share accounts.Share) bool { return share.AccountID == pointed }); i >= 0 {
 		return all[i]
 	}

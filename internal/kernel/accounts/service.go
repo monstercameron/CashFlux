@@ -135,7 +135,7 @@ func (d Details) CanBeEveryones() bool { return d.Form.CanEdit && d.canStart(d.E
 // canStart reports whether new transactions can start with the account, or have done so until now: an account that
 // takes no transactions can still be the choice of an earlier day.
 func (d Details) canStart(chosen bool) bool {
-	return !d.Archived && (chosen || d.Kind != accountkind.Property)
+	return !d.Archived && (chosen || transfer.CanReceive(domain.Account{Type: d.Type}))
 }
 
 // requireDefault checks that new transactions can start on an account. No account is fine.

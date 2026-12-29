@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,7 +88,7 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 		if bank.ID != form.InstitutionID {
 			continue
 		}
-		if site := safeSite(bank.SupportURL); site != nil {
+		if site := bank.Site(); site != nil {
 			out = append(out, particular{i18n.T(ctx, "web.accounts.bank.site"), site.Hostname(), site.String()})
 		}
 		add("bank.phone", bank.SupportPhone)
@@ -165,20 +164,4 @@ func owners(ctx context.Context, form accounts.Form) string {
 		}
 	}
 	return design.Listed(ctx, parts)
-}
-
-// safeSite reads the address of a bank's website. People leave out the scheme, and nothing but a
-// website may become a link.
-func safeSite(text string) *url.URL {
-	if text == "" {
-		return nil
-	}
-	if !strings.Contains(text, "://") {
-		text = "https://" + text
-	}
-	site, err := url.Parse(text)
-	if err != nil || site.Scheme != "https" && site.Scheme != "http" || site.Hostname() == "" {
-		return nil
-	}
-	return site
 }

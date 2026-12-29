@@ -82,6 +82,35 @@ type Details struct {
 	Documents []DocumentRow
 }
 
+// Ways says in which directions money went.
+type Ways string
+
+// The directions.
+const (
+	NoWay    Ways = ""
+	InOnly   Ways = "in"
+	OutOnly  Ways = "out"
+	BothWays Ways = "both"
+)
+
+func waysOf(in, out money.Money) Ways {
+	switch {
+	case in.IsZero() && out.IsZero():
+		return NoWay
+	case out.IsZero():
+		return InOnly
+	case in.IsZero():
+		return OutOnly
+	}
+	return BothWays
+}
+
+// Flow says whether money came in or went out this month, besides transfers.
+func (d Details) Flow() Ways { return waysOf(d.In, d.Out) }
+
+// Transfers says whether transfers brought or took money this month.
+func (d Details) Transfers() Ways { return waysOf(d.Brought, d.Took) }
+
 // Standing is what an account comes to in the words of a person. Kind says which side of zero is meant, so
 // Amount is never below it.
 type Standing struct {

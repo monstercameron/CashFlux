@@ -29,6 +29,17 @@ type Share struct {
 	Old bool
 }
 
+// Shares are the accounts of one side, the largest first and those without an exchange rate last.
+type Shares []Share
+
+// WithRate are the shares whose amounts can be compared.
+func (s Shares) WithRate() Shares {
+	if i := slices.IndexFunc(s, func(share Share) bool { return share.NoRate }); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 // Row.Past has one balance a week for half a year.
 const (
 	pastWeeks = 26
@@ -37,7 +48,7 @@ const (
 
 // shares takes what is owned and what is owed apart into accounts, the largest first and those
 // without a rate last. The others add up to Opening.Owned and Opening.Owed.
-func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
+func (b *books) shares(inUse []domain.Account) (own, owe Shares, err error) {
 	for _, account := range inUse {
 		amount, known := b.stated(account)
 		if !known || amount.IsZero() || !accountkind.Counts(account) {
@@ -60,7 +71,7 @@ func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
 			owe = append(owe, share)
 		}
 	}
-	for _, side := range [][]Share{own, owe} {
+	for _, side := range []Shares{own, owe} {
 		slices.SortStableFunc(side, func(x, y Share) int {
 			if x.NoRate || y.NoRate {
 				return rank(x.NoRate) - rank(y.NoRate)

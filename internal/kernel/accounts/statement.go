@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -84,6 +85,12 @@ type StatementRow struct {
 	// Amount is what it does to the balance as a person reads it.
 	Amount money.Money
 }
+
+// Name is what the transaction is known by: who was paid, or else what was written about it. It is empty without either.
+func (r StatementRow) Name() string { return cmp.Or(r.Payee, r.Description) }
+
+// TakesOut reports that the transaction lowers the balance.
+func (r StatementRow) TakesOut() bool { return r.Amount.IsNegative() }
 
 // StatementPeriod explains the balance of everything that is recorded, ticked or not, from the last
 // reconciliation to the day of the statement: Opening + In - Out + Transfers + Corrections = Closing.

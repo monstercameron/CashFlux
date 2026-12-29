@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -231,18 +232,16 @@ func (m *match) forget(wanted *rx.Signal[map[string]bool], ids []string) {
 	})
 }
 
+// nameOf is what a transaction is called in a list.
+func nameOf(ctx context.Context, row accounts.StatementRow) string {
+	return cmp.Or(row.Name(), i18n.T(ctx, "web.accounts.match.unnamed"))
+}
+
 func (m *match) items(ctx context.Context, rows []accounts.StatementRow) []widgets.ListItem {
 	var out []widgets.ListItem
 	for i, row := range rows {
-		name := row.Payee
-		if name == "" {
-			name = row.Description
-		}
-		if name == "" {
-			name = i18n.T(ctx, "web.accounts.match.unnamed")
-		}
 		out = append(out, widgets.ListItem{
-			ID: row.ID, Label: kit.Lit(name), Text: kit.Lit(design.DayStarts(ctx, row.Day, m.page.today())),
+			ID: row.ID, Label: kit.Lit(nameOf(ctx, row)), Text: kit.Lit(design.DayStarts(ctx, row.Day, m.page.today())),
 			Trailing: func(ctx context.Context) h.Node {
 				return h.Span(h.Data("line", strconv.Itoa(i)), design.Amount(ctx, design.AmountOpts{Value: row.Amount, Signed: true}))
 			},

@@ -81,6 +81,9 @@ type Concern struct {
 	Missing   []string
 }
 
+// BelowZero reports that the account of Overbooked holds less than nothing, so that no amount can be said to be there.
+func (c Concern) BelowZero() bool { return c.Balance.IsNegative() }
+
 // concerns are what needs attention in some of the accounts in use: by kind, the largest amounts
 // first.
 func (b *books) concerns(list []domain.Account) ([]Concern, error) {

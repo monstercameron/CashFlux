@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -131,7 +130,7 @@ func (f accountForm) filledIn(d draft) accounts.Draft {
 	}
 	out.Start = &start
 	if d.Bank != f.bank() {
-		out.InstitutionID, out.Institution = f.held(d.Bank)
+		out.InstitutionID, out.Institution = f.Form.Bank(d.Bank)
 	}
 	return out
 }
@@ -142,16 +141,6 @@ func (f accountForm) bank() string {
 		return f.InstitutionID
 	}
 	return f.Institution
-}
-
-// held reads the bank field: one of the directory, chosen or typed, or a name of its own.
-func (f accountForm) held(bank string) (id, name string) {
-	for _, known := range f.Institutions {
-		if known.ID != "" && (known.ID == bank || strings.EqualFold(strings.TrimSpace(known.Name), strings.TrimSpace(bank))) {
-			return known.ID, ""
-		}
-	}
-	return "", strings.TrimSpace(bank)
 }
 
 func (f accountForm) fields(ctx context.Context) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {

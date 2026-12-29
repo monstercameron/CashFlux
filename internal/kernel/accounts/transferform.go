@@ -69,6 +69,13 @@ func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource 
 	return abroad
 }
 
+// NobodyHas reports that no cash account has an amount to send to toID. While one of them could have it, because its
+// currency has no rate, nobody knows.
+func (f TransferForm) NobodyHas(toID string, amount money.Money) bool {
+	source := f.SourceFor(toID, amount)
+	return amount.IsPositive() && source.AccountID == "" && !source.Unsure
+}
+
 // TransferChoice is one account of a transfer.
 type TransferChoice struct {
 	AccountID string

@@ -83,7 +83,7 @@ func flow(ctx context.Context, d accounts.Details) string {
 }
 
 func flowSays(ctx context.Context, d accounts.Details) []string {
-	quiet, moved := d.In.IsZero() && d.Out.IsZero(), !d.Brought.IsZero() || !d.Took.IsZero()
+	quiet, moved := d.Flow() == accounts.NoWay, d.Transfers() != accounts.NoWay
 	brought, took := i18n.Str("in", design.AmountText(d.Brought)), i18n.Str("out", design.AmountText(d.Took))
 	var out []string
 	switch in, went := i18n.Str("in", design.AmountText(d.In)), i18n.Str("out", design.AmountText(d.Out)); {
@@ -94,12 +94,12 @@ func flowSays(ctx context.Context, d accounts.Details) []string {
 	case !moved && d.LeftOut == 0:
 		out = append(out, i18n.T(ctx, "web.accounts.flow.none"))
 	}
-	switch {
-	case !d.Brought.IsZero() && !d.Took.IsZero():
+	switch d.Transfers() {
+	case accounts.BothWays:
 		out = append(out, i18n.T(ctx, "web.accounts.flow.moved", brought, took))
-	case !d.Brought.IsZero():
+	case accounts.InOnly:
 		out = append(out, i18n.T(ctx, "web.accounts.flow.brought", brought))
-	case !d.Took.IsZero():
+	case accounts.OutOnly:
 		out = append(out, i18n.T(ctx, "web.accounts.flow.took", took))
 	}
 	if by := d.Correction(); by.Kind != accounts.NoShift {

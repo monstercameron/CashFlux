@@ -5,8 +5,11 @@ package accounts
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/institution"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -211,6 +214,23 @@ type InstitutionDraft struct {
 	Note         string
 	// Known is the name that accounts have the institution under, when it was only a name until now.
 	Known string
+}
+
+// Site is the website as a link, or nil. A record from elsewhere can hold any text there, and nothing but a website may
+// become a link.
+func (d InstitutionDraft) Site() *url.URL {
+	text, err := institution.NormalizeURL(d.SupportURL)
+	if err != nil || text == "" {
+		return nil
+	}
+	if !strings.Contains(text, "://") {
+		text = "https://" + text // people leave out the scheme
+	}
+	site, err := url.Parse(text)
+	if err != nil {
+		return nil
+	}
+	return site
 }
 
 // InstitutionEdit is a changed institution. Stamp is the one the form was opened with.

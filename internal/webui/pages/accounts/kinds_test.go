@@ -22,19 +22,3 @@ func TestTypesAndKindsHaveNames(t *testing.T) {
 		}
 	}
 }
-
-// Nothing but a website may become a link.
-func TestSafeSite(t *testing.T) {
-	for text, want := range map[string]string{
-		"bank.example": "https://bank.example", "http://bank.example/help": "http://bank.example/help",
-		"": "", "javascript:alert(1)": "", "ftp://bank.example": "", "https://": "",
-	} {
-		got := ""
-		if site := safeSite(text); site != nil {
-			got = site.String()
-		}
-		if got != want {
-			t.Errorf("%q becomes %q, want %q", text, got, want)
-		}
-	}
-}

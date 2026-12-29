@@ -210,18 +210,12 @@ func (s *settling) list(title string, pick func(debtQuestion) []accounts.Stateme
 }
 
 func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) design.Row {
-	name, written := entry.Payee, "web.accounts.settle.in"
-	if name == "" {
-		name = entry.Description
-	}
-	if name == "" {
-		name = i18n.T(ctx, "web.accounts.match.unnamed")
-	}
-	if entry.Amount.IsNegative() {
+	written := "web.accounts.settle.in"
+	if entry.TakesOut() {
 		written = "web.accounts.settle.out"
 	}
 	return design.Row{
-		ID: entry.ID, Title: name, Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: entry.Amount.Abs()},
+		ID: entry.ID, Title: nameOf(ctx, entry), Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: entry.Amount.Abs()},
 		Facts: []design.Fact{{Text: design.DayStarts(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
 	}
 }
