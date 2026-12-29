@@ -118,38 +118,54 @@ func paymentsFor(tx *kernel.Tx, open []billmatch.Occurrence, names *payeealias.R
 	items = slices.DeleteFunc(slices.Clone(items), func(item domain.Recurring) bool {
 		return !item.Amount.IsNegative() || paysFollowedDebt(item, accounts)
 	})
-	all, err := kernel.List(tx, kernel.Transactions)
-	if err != nil {
-		return nil, err
+	type needLeg struct {
+		idx  int
+		code string
+		out  domain.Transaction
 	}
 	var out []billmatch.Txn
-	for _, t := range all {
+	var needLegs []needLeg
+	if err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
 		if t.Date.Before(from) || t.Date.After(to) {
-			continue
+			return nil
 		}
 		payment := billmatch.Txn{ID: t.ID, AccountID: t.AccountID, Date: t.Date, CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency}
 		switch {
-		case canPay(t):
+		case canPay(*t):
 			payment.Payee = names.Resolve(cmp.Or(t.Payee, t.Desc))
-			payment.Charge = lookback.PaidWithDebt(byID[t.AccountID], t, nameOf[t.CategoryID])
-		case canPayFromTransfer(t):
+			payment.Charge = lookback.PaidWithDebt(byID[t.AccountID], *t, nameOf[t.CategoryID])
+		case canPayFromTransfer(*t):
 			payment.Transfer = true
 			code := ""
 			for _, item := range items {
-				if pays, _ := txnclassify.TransferPays(item, t, byID); pays {
+				if pays, _ := txnclassify.TransferPays(item, *t, byID); pays {
 					payment.Pays, code = append(payment.Pays, item.ID), item.Amount.Currency
 				}
 			}
 			if len(payment.Pays) == 0 {
-				continue
+				return nil
 			}
-			if leg, ok := budgeting.ArrivingLeg(t, all); ok && code != t.Amount.Currency && code == leg.Amount.Currency {
-				payment.AmountMinor, payment.Currency = -leg.Amount.Amount, code
+			if code != t.Amount.Currency {
+				needLegs = append(needLegs, needLeg{idx: len(out), code: code, out: *t})
 			}
 		default:
-			continue
+			return nil
 		}
 		out = append(out, payment)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if len(needLegs) > 0 {
+		all, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		for _, nl := range needLegs {
+			if leg, ok := budgeting.ArrivingLeg(nl.out, all); ok && nl.code == leg.Amount.Currency {
+				out[nl.idx].AmountMinor, out[nl.idx].Currency = -leg.Amount.Amount, nl.code
+			}
+		}
 	}
 	return out, nil
 }
