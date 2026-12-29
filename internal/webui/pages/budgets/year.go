@@ -85,6 +85,11 @@ func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 	if len(year.Budgets) == 0 {
 		return nil
 	}
+	if missing := allUnratedYear(year); len(missing) > 0 {
+		return &design.Opening{Subject: "year", Answer: []design.Sentence{
+			design.Say("web.budgets.answer.unknown", design.Word("currencies", design.Listed(ctx, missing))),
+		}}
+	}
 	out := &design.Opening{Subject: "year", Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
 		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
 	if key := "web.budgets.year.rest.less"; !year.Rest.IsZero() {
@@ -103,6 +108,22 @@ func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 }
 
 func yearName(year budgets.Year) string { return monthOf(year, 0).Format("2006") }
+
+// allUnratedYear returns the sorted missing currencies when every budget in the year lacks an
+// exchange rate, or nil when at least one budget has figures.
+func allUnratedYear(year budgets.Year) []string {
+	if len(year.Budgets) == 0 {
+		return nil
+	}
+	var codes []string
+	for _, line := range year.Budgets {
+		if len(line.Missing) == 0 {
+			return nil
+		}
+		codes = append(codes, line.Missing...)
+	}
+	return design.Together(year.Missing, codes)
+}
 
 func monthOf(year budgets.Year, i int) time.Time {
 	return time.Date(year.Year, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
@@ -173,6 +194,9 @@ func yearRows(ctx context.Context, year budgets.Year) []widgets.MatrixRow {
 			continue
 		}
 		out = append(out, row(line.ID, kit.Lit(line.Name), line.Months))
+	}
+	if len(allUnratedYear(year)) > 0 {
+		return out
 	}
 	total := row(totalRow, kit.Msg("web.budgets.year.total"), year.Months)
 	total.Total = true

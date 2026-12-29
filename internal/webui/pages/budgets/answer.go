@@ -122,8 +122,14 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 		return []design.Sentence{say("spent", day)}
 	case whole.DaysLeft == 0:
 		out := []design.Sentence{say("whole.last", left)}
-		if whole.PaidByTransfer.IsPositive() {
+		bills := design.Word("bills", design.AmountText(whole.Bills.Amount))
+		switch {
+		case whole.PaidByTransfer.IsPositive() && whole.Bills.Amount.IsPositive():
+			out = append(out, say("whole.paidAndBills", paid, bills))
+		case whole.PaidByTransfer.IsPositive():
 			out = append(out, say("whole.paid", paid))
+		case whole.Bills.Amount.IsPositive():
+			out = append(out, say("whole.bills", bills))
 		}
 		return out
 	}
