@@ -284,7 +284,7 @@ func (v view) choices(form *Form) error {
 	}
 	seen := map[string]bool{}
 	if err := kernel.Each(v.r, kernel.Transactions, func(txn domain.Transaction) error {
-		for _, tag := range txn.Tags {
+		for _, tag := range domain.PersonTags(txn.Tags) {
 			if tag = strings.TrimSpace(tag); tag != "" && !seen[tag] {
 				seen[tag] = true
 				form.Tags = append(form.Tags, tag)

@@ -182,7 +182,7 @@ func (d Draft) names(id string) bool {
 func tags(transactions []domain.Transaction) []string {
 	seen := map[string]string{}
 	for _, t := range transactions {
-		for _, tag := range t.Tags {
+		for _, tag := range domain.PersonTags(t.Tags) {
 			tag = strings.TrimSpace(tag)
 			if key := strings.ToLower(tag); key != "" && seen[key] == "" {
 				seen[key] = tag
