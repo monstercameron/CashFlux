@@ -22,7 +22,11 @@ func TestViewBudgetOutsideTheCurrentPeriod(t *testing.T) {
 		name         string
 		month        time.Month
 		perDay, bill int64
-	}{{"over", time.February, 0, 0}, {"future", time.April, 1000, 9000}} {
+	}{
+		{"over", time.February, 0, 0},
+		// April has 30 days and a 9000 bill, so what is free is (30000 - 9000) / 30 = 700 a day.
+		{"future", time.April, 700, 9000},
+	} {
 		in.Period = ViewPeriod{Anchor: time.Date(2026, tc.month, 1, 0, 0, 0, 0, time.UTC), Now: time.Date(2026, 3, 18, 12, 0, 0, 0, time.UTC)}
 		v := EvaluateViewBudget(b, in)
 		if v.RestPerDay != tc.perDay || v.Committed.Required.Amount != tc.bill || v.FreeAfterCommitted.Amount != 30000-tc.bill {

@@ -144,7 +144,11 @@ func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 		out = append(out, design.SayCount("web.budgets.open.days", line.DaysLeft, figure))
 	}
 	if line.PerDay.IsPositive() && line.DaysLeft > 0 {
-		out = append(out, design.Say("web.budgets.open.perDay", design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
+		key := "web.budgets.open.perDay"
+		if line.BillsDue.Amount.IsPositive() {
+			key = "web.budgets.open.perDay.bills"
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
 	}
 	return append(out, p.cause(ctx, why)...)
 }

@@ -220,17 +220,13 @@ func (v *ViewBudget) pace(st Status, d viewDays, in ViewInput) Pace {
 	return ProjectBudgetPace(st, posted, scheduled, days, d.start, d.end, in.Period.Now)
 }
 
-// perDay spreads what is left over the days that remain. A period that has not begun is spread over all days
-// on which the budget counts.
+// perDay spreads what is free after bills over the days that remain. A period that has not begun is spread over
+// all days on which the budget counts.
 func (v *ViewBudget) perDay(d viewDays, now time.Time) {
 	const operation = "calculate remaining budget per day"
 	left := v.Status.Remaining
-	if !v.Budget.IsSaving() && v.CommitmentError == nil {
-		var err error
-		if left, err = PeriodLeft(left, v.Committed.PaidByTransfer); err != nil {
-			v.issue(operation, err)
-			return
-		}
+	if !v.Budget.IsSaving() && !v.Budget.TrackingOnly && v.CommitmentError == nil {
+		left = v.FreeAfterCommitted
 	}
 	if now.Before(d.start) {
 		now = d.start
