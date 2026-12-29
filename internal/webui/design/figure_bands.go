@@ -238,7 +238,7 @@ func (b *bandsPicture) parts(t *rx.Track) []PicturePart {
 		}
 		for _, band := range bands {
 			if i < len(band.Amounts) && !band.Amounts[i].IsZero() {
-				note = append(note, band.Name+" "+FullAmount(band.Amounts[i]))
+				note = append(note, Isolated(band.Name)+" "+FullAmount(band.Amounts[i]))
 			}
 		}
 		out[i] = PicturePart{ID: dayID(p.Day), Name: b.line.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(note, ", "), at: place(p.Day, i)}

@@ -205,3 +205,19 @@ func TestBandsLegendOmitsOtherWhenEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestBandsNoteIsolatesRTLName(t *testing.T) {
+	name := "بطاقة ائتمان العائلة الذهبية"
+	days := []design.DayAmount{onDay(22, 420000), onDay(23, 0)}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
+		Line:  rx.Const(days),
+		Today: rx.Const(onDay(22, 0).Day),
+		Bands: rx.Const([]design.TimeBand{
+			{ID: "rtl", Name: name, Amounts: []money.Money{money.New(420000, "USD"), money.New(0, "USD")}},
+		}),
+	})})
+	want := "\u2068" + name + "\u2069 $4,200.00"
+	if !strings.Contains(s.Text(), want) {
+		t.Errorf("bands readout must isolate RTL band name: want %q in %q", want, s.Text())
+	}
+}
