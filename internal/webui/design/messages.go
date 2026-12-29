@@ -54,6 +54,8 @@ type Toaster struct {
 	saysID string
 	// offer is the Undo in it, or nil.
 	offer *offer
+	// replacing counts in-flight commands that will show a new outcome message.
+	replacing int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// pointerDown tracks whether a pointer press is active. keyNav is true after a real keyboard

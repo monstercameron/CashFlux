@@ -84,10 +84,12 @@ func (c *Command) start(o RunOpts, waits bool) {
 	app.Go(c.runtime.app, func(ctx context.Context) {
 		for more := true; more; {
 			release := c.runtime.refresh.hold()
+			endOutcome := c.beginOutcome(o)
 			receipt, err := o.Do(ctx)
 			var next RunOpts
 			next, more = c.next()
 			c.report(o, receipt, err)
+			endOutcome()
 			release()
 			o = next
 		}
@@ -147,10 +149,18 @@ func kept(receipt kernel.Receipt) []string {
 	return ids
 }
 
+func (c *Command) beginOutcome(o RunOpts) func() {
+	if o.Done.Zero() {
+		return func() {}
+	}
+	return c.runtime.Toasts.beginOutcome()
+}
+
 // Submit runs a command for widgets.Form, which waits for it, keeps the person's input when it
 // fails and shows rejected inputs at their fields. Use it as the form's OnSubmit.
 func (c *Command) Submit(ctx context.Context, o RunOpts) error {
 	defer c.runtime.refresh.hold()()
+	defer c.beginOutcome(o)()
 	receipt, err := o.Do(ctx)
 	if err != nil {
 		var invalid *kernel.InvalidError

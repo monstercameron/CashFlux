@@ -8,10 +8,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -88,5 +91,70 @@ func TestAnUndoThatComesTooLateLeadsToActivity(t *testing.T) {
 	s.WaitFor("the refusal", func() bool { return strings.Contains(s.Text(), "Open Activity") })
 	if got := kerneltest.All(t, app.Fixture, kernel.Categories); len(got) != 1 || got[0].Name != "Meals" {
 		t.Errorf("it changed something: %v", got)
+	}
+}
+
+// Attaching a second document, or saving a second edit to the same record through a form, must not
+// turn the older message into "Something else has changed it since…": while the newer save commits
+// and finishes writing, the older message stays quiet or simply goes before the new one replaces it.
+func TestANewerSaveDoesNotWarnAboutTheOlderMessage(t *testing.T) {
+	app := webuitest.New(t)
+	type draft struct{ Name string }
+	step := 0
+	finishSecond := make(chan struct{})
+	secondCommitted := make(chan struct{})
+	named := func(name string) kernel.Command {
+		return kernel.Command{Name: "test.name", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "food", Name: name, Kind: domain.KindExpense})
+		}}
+	}
+	s := draw(t, app, func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[draft]{
+			Initial:   draft{Name: "Food"},
+			SaveLabel: kit.Lit("Attach document"),
+			Saved:     kit.Lit("Document attached"),
+			Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
+				step++
+				name := "First"
+				if step > 1 {
+					name = "Second"
+				}
+				receipt, err := app.Kernel.Do(ctx, named(name))
+				if step > 1 {
+					close(secondCommitted)
+					<-finishSecond
+				}
+				return receipt, err
+			},
+			Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+				return []widgets.FormField[draft]{
+					design.TextInput(m, widgets.Field{Name: "name", Label: kit.Lit("Name")},
+						func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
+				}
+			},
+		})
+	})
+	s.Press("button", "Attach document")
+	s.WaitFor("first message", func() bool { return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo") })
+
+	s.Press("button", "Attach document")
+	<-secondCommitted
+	s.Flush()
+	if text := s.Text(); strings.Contains(text, "Something else has changed it since") || strings.Contains(text, "Open Activity") {
+		close(finishSecond)
+		t.Fatalf("during a newer save of the same kind, the older message said: %q", text)
+	}
+	// Even after refresh's longestHold (1 s) fires while the second save still writes to disk, the
+	// older message simply goes instead of warning that something else changed it.
+	time.Sleep(1150 * time.Millisecond)
+	s.Flush()
+	if text := s.Text(); strings.Contains(text, "Something else has changed it since") || strings.Contains(text, "Open Activity") || strings.Contains(text, "Undo") {
+		close(finishSecond)
+		t.Fatalf("while a slow newer save still ran, the older message stayed or warned: %q", text)
+	}
+	close(finishSecond)
+	s.WaitFor("second message", func() bool { return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo") })
+	if text := s.Text(); strings.Contains(text, "Something else has changed it since") || strings.Contains(text, "Open Activity") {
+		t.Fatalf("after the second save, the message said: %q", text)
 	}
 }

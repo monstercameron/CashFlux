@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -44,6 +45,10 @@ func (r *Runtime) followOffer(ctx context.Context) {
 		}
 		app.Go(r.app, func(ctx context.Context) {
 			if refusedForGood(r.Kernel.Undoable(ctx, o.receipt)) && r.Toasts.offered() == o && !o.gone.Swap(true) {
+				if r.Toasts.isReplacing() {
+					r.Toasts.Dismiss(outcome)
+					return
+				}
 				r.Toasts.reword()
 			}
 		})
@@ -61,6 +66,29 @@ func (m *Toaster) offered() *offer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.offer
+}
+
+// beginOutcome marks that a newer change with its own outcome message is in flight. While it runs,
+// an older Undo invalidated by that change simply disappears instead of warning that something else
+// changed the record.
+func (m *Toaster) beginOutcome() func() {
+	m.mu.Lock()
+	m.replacing++
+	m.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			m.mu.Lock()
+			m.replacing--
+			m.mu.Unlock()
+		})
+	}
+}
+
+func (m *Toaster) isReplacing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.replacing > 0
 }
 
 // elsewhere is what stands in a message in place of Undo when the change cannot be taken back alone any more: the

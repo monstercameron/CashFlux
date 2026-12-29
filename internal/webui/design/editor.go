@@ -293,6 +293,8 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 		}()
 		// Closing the drawer after slowSaveAfter must not abort an in-flight write.
 		saveCtx := context.WithoutCancel(saving)
+		defer command.runtime.refresh.hold()()
+		defer command.beginOutcome(RunOpts{Done: e.saved})()
 		receipt, refused := e.save(saveCtx)
 		switch {
 		case errors.Is(refused, errTheirs):
