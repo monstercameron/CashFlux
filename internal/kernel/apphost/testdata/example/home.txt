@@ -45,7 +45,7 @@ breakdown of 391200 USD
   "Utilities" 27300 USD 7%
   "Dining" 24330 USD 6%
   "" 44861 USD 11%
-budgets: 10, 4 over, 0 behind, 2 near, 4 fine
+budgets: 10, 4 over, 0 behind, 2 near, 3 fine
   Groceries: over, 29709 USD of 20520 USD, 144%
   Entertainment: over, 10200 USD of 2500 USD, 408%
   Subscriptions: over, 8997 USD of 4000 USD, 224%

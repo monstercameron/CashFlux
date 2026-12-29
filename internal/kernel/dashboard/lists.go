@@ -147,7 +147,7 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 			out.Over++
 		case saving && status.State == budgeting.StateOver:
 			out.Behind++
-		case !saving && standing == budgeting.NearlyUsed:
+		case !saving && status.State == budgeting.StateNear:
 			out.Near++
 		case !saving && budgeting.NeedsLook(standing):
 			out.Look++

@@ -77,8 +77,8 @@ func TestDashboardBudgetsCountTransferPaidBills(t *testing.T) {
 		domain.Budget{ID: "bud-transport", Name: "Transportation", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, CategoryID: "cat-transport", Period: domain.PeriodMonthly, Limit: usd(150000)},
 	)
 	nearPage := home(t, api, "", dashboard.TileBudgets)
-	// Without billmatch links, Budgets reports the two recurring bills as still due (short-for-bills), so Home counts Look: 1.
-	if nb := nearPage.Tiles.Budgets; nb.Over != 0 || nb.Look != 1 || nb.Near != 0 || nb.Rows[0].State != budgeting.StateNear {
-		t.Errorf("near-limit transfer budget = %+v, want {Over:0 Look:1 Near:0 State:near}", nb)
+	// $1,305.14 of $1,500 (87%) is near its limit, so Home counts Near: 1 (even though Budgets also flags short-for-bills).
+	if nb := nearPage.Tiles.Budgets; nb.Over != 0 || nb.Look != 0 || nb.Near != 1 || nb.Rows[0].State != budgeting.StateNear {
+		t.Errorf("near-limit transfer budget = %+v, want {Over:0 Look:0 Near:1 State:near}", nb)
 	}
 }
