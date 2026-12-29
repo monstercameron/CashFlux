@@ -170,6 +170,10 @@ func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuE
 func menuSignRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, `[data-entry-sign] + span:empty`, css.Decls("display: none")),
+		// A long entry goes on in the next line on a phone. The widget cuts it off at the edge of the menu
+		// (monstercameron/GoWebFrameWidgets#373).
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, `[role="menu"]`, css.Decls("inline-size: max-content")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, `[role="menu"] > [role^="menuitem"]`, css.Decls("white-space: normal; overflow-wrap: anywhere")),
 		css.Global(css.LayerWhen, `[role="menuitem"][data-smart="true"] [data-entry-sign]`, css.Decls("position: relative")),
 		css.Global(css.LayerWhen, `[role="menuitem"][data-smart="true"] [data-entry-sign]::after`, css.Decls(
 			`content: "+" / ""; position: absolute; inset-block-start: calc(-0.5 * var(--fw-space-xs)); inset-inline-end: calc(-0.5 * var(--fw-space-xs)); `+
