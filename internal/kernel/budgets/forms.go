@@ -130,7 +130,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if d.Saving {
 		b.Direction = domain.DirectionSave
 	}
-	category := in.setCounted(&problems, &b, d, before)
+	category, badCategory := in.setCounted(&problems, &b, d, before)
 	if b.Name == "" {
 		b.Name = in.categoryName(b.CategoryID, category)
 	}
@@ -145,7 +145,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if before.ID != "" || b.CategoryID == "" {
 		dupConflict = false
 	}
-	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
+	if b.Name == "" && !badCategory && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
 		problems.Add("name", ProblemName)
 	} else if b.Name != "" && !dupConflict {
 		if other, taken := kernel.Twin(kernel.Budgets, before, b, in.budgets, sameFormulaName); taken && !in.lenient {
@@ -200,7 +200,7 @@ func setOwner(tx *kernel.Tx, problems *kernel.Problems, b *domain.Budget, owner 
 
 // setCounted sets the categories and tags. What the budget counted before is kept even when the
 // category is gone, so an unrelated edit does not fail.
-func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) *domain.Category {
+func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft, before domain.Budget) (*domain.Category, bool) {
 	var create *domain.Category
 	ids := slices.Clone(d.CategoryIDs)
 	if name := strings.TrimSpace(d.NewCategory); name != "" {
@@ -212,6 +212,7 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 		ids = append([]string{found.ID}, ids...)
 	}
 	var counted []string
+	var bad bool
 	for _, id := range ids {
 		if id == "" || slices.Contains(counted, id) {
 			continue
@@ -223,6 +224,7 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 		i := slices.IndexFunc(in.categories, func(c domain.Category) bool { return c.ID == id })
 		if i < 0 || !d.Saving && in.categories[i].Kind != domain.KindExpense {
 			problems.Add("categories", ProblemCategory)
+			bad = true
 			break
 		}
 	}
@@ -237,7 +239,7 @@ func (in saved) setCounted(problems *kernel.Problems, b *domain.Budget, d Draft,
 	if len(counted) == 0 && len(b.TrackedTags) == 0 {
 		problems.Add("categories", ProblemCounts)
 	}
-	return create
+	return create, bad
 }
 
 // existingCategory finds the category a typed name means: a top-level one first, then the only one

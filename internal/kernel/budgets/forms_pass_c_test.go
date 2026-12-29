@@ -38,3 +38,33 @@ func TestAddBudgetWithoutCategoryFlagsOnlyCategories(t *testing.T) {
 		t.Errorf("problems = %+v, must not flag optional name when no category is chosen", invalid.Problems)
 	}
 }
+
+func TestAddBudgetWithDeletedCategoryFlagsOnlyCategories(t *testing.T) {
+	_, api := household(t)
+	_, err := api.Add(t.Context(), budgets.Draft{
+		ID:          "gone-cat",
+		OwnerID:     budgets.Shared,
+		CategoryIDs: []string{"gone"},
+		Period:      budgets.Monthly,
+		Amount:      usd(75_00),
+	})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Add with gone category err = %v, want *kernel.InvalidError", err)
+	}
+	var hasCategories, hasName bool
+	for _, p := range invalid.Problems {
+		if p.Code == budgets.ProblemCategory {
+			hasCategories = true
+		}
+		if p.Code == budgets.ProblemName {
+			hasName = true
+		}
+	}
+	if !hasCategories {
+		t.Errorf("problems = %+v, want ProblemCategory", invalid.Problems)
+	}
+	if hasName {
+		t.Errorf("problems = %+v, must not flag optional name when the category is gone", invalid.Problems)
+	}
+}
