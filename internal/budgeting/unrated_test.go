@@ -32,27 +32,31 @@ func TestUnratedNamesOnlyWhatTheBudgetCounts(t *testing.T) {
 	carries, francs := shared, shared
 	carries.Rollover, francs.Limit = true, money.New(1000, "CHF")
 
+	later := day(11, 10)
 	for _, c := range []struct {
 		name   string
 		budget domain.Budget
 		paid   domain.Transaction
 		want   []string
+		in     time.Time // a day of the period in view, today when empty
 	}{
-		{"this month", shared, paid("JPY", day(10, 3), nil), []string{"JPY"}},
-		{"its own limit", francs, paid("USD", day(10, 3), nil), []string{"CHF"}},
-		{"with a rate", shared, paid("EUR", day(10, 3), nil), nil},
-		{"last month", shared, paid("JPY", day(9, 3), nil), nil},
-		{"last month, which is carried over", carries, paid("JPY", day(9, 3), nil), []string{"JPY"}},
-		{"before anything is carried over", carries, paid("JPY", day(7, 3), nil), nil},
-		{"dated ahead", shared, paid("JPY", day(10, 20), nil), nil},
-		{"left out of reports", shared, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.ExcludeFromReports = true }), nil},
-		{"another category", shared, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.CategoryID = "fun" }), nil},
+		{"this month", shared, paid("JPY", day(10, 3), nil), []string{"JPY"}, time.Time{}},
+		{"its own limit", francs, paid("USD", day(10, 3), nil), []string{"CHF"}, time.Time{}},
+		{"with a rate", shared, paid("EUR", day(10, 3), nil), nil, time.Time{}},
+		{"last month", shared, paid("JPY", day(9, 3), nil), nil, time.Time{}},
+		{"last month, which is carried over", carries, paid("JPY", day(9, 3), nil), []string{"JPY"}, time.Time{}},
+		{"before anything is carried over", carries, paid("JPY", day(7, 3), nil), nil, time.Time{}},
+		{"dated ahead", shared, paid("JPY", day(10, 20), nil), nil, time.Time{}},
+		{"left out of reports", shared, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.ExcludeFromReports = true }), nil, time.Time{}},
+		{"another category", shared, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.CategoryID = "fun" }), nil, time.Time{}},
 		{"a part of a split payment", shared, paid("JPY", day(10, 3), func(x *domain.Transaction) {
 			x.CategoryID, x.Splits = "", []domain.CategorySplit{{CategoryID: "fun", Amount: money.New(-40, "JPY")}, {CategoryID: "food", Amount: money.New(-60, "JPY")}}
-		}), []string{"JPY"}},
-		{"somebody else's", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.MemberID = "ben" }), nil},
-		{"from the owner's account", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.AccountID = "anas" }), []string{"JPY"}},
-		{"by its tag", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.CategoryID, x.Tags, x.MemberID = "fun", []string{"trip"}, "ana" }), []string{"JPY"}},
+		}), []string{"JPY"}, time.Time{}},
+		{"somebody else's", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.MemberID = "ben" }), nil, time.Time{}},
+		{"from the owner's account", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.AccountID = "anas" }), []string{"JPY"}, time.Time{}},
+		{"by its tag", anas, paid("JPY", day(10, 3), func(x *domain.Transaction) { x.CategoryID, x.Tags, x.MemberID = "fun", []string{"trip"}, "ana" }), []string{"JPY"}, time.Time{}},
+		{"dated ahead, for the month after", carries, paid("JPY", day(10, 20), nil), nil, later},
+		{"this month, for the month after", carries, paid("JPY", day(10, 3), nil), []string{"JPY"}, later},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := ViewInput{
@@ -61,6 +65,9 @@ func TestUnratedNamesOnlyWhatTheBudgetCounts(t *testing.T) {
 				Accounts:   []domain.Account{{ID: "joint", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}, {ID: "anas", OwnerID: "ana", Scope: domain.ScopeIndividual}},
 				Categories: []domain.Category{{ID: "food"}, {ID: "fun"}},
 				Period:     ViewPeriod{Anchor: day(10, 10), Now: day(10, 10).Add(12 * time.Hour), WeekStart: time.Monday},
+			}
+			if !c.in.IsZero() {
+				in.Period.Anchor = c.in
 			}
 			v := EvaluateViewBudget(c.budget, in)
 			if got := in.Unrated(v); !slices.Equal(got, c.want) {

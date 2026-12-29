@@ -21,7 +21,7 @@ func (in ViewInput) Unrated(v ViewBudget) []string {
 	if in.CarriesOn(v.Budget, v.Start) {
 		from, _ = CarriedSince(v.Budget, v.Start, in.Period)
 	}
-	return in.UnratedBetween(v, from, CountedUntil(v.Start, v.End, dateutil.WallClockUTC(in.Period.Now)))
+	return in.UnratedBetween(v, from, CountedUntil(from, v.End, dateutil.WallClockUTC(in.Period.Now)))
 }
 
 // Lacking names the currencies without an exchange rate, sorted, that keep the budgets of the period from
