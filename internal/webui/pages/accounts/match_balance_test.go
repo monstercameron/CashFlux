@@ -251,7 +251,7 @@ func TestMatchAddCorrectionWarnsWhenLoanInterestChanges(t *testing.T) {
 	s.WaitFor("step 2", has(s, "On the statement you owe $200 less than in CashFlux."))
 	s.Press("button", "It does not add up")
 	s.WaitFor("step 3 interest warning", has(s,
-		"Book $200 so that it matches. The interest of 1 later month changes too, so today you owe $9,147.50.",
+		"Book $200 less owed so that it matches. The interest of 1 later month changes too, so today you owe $9,147.50.",
 	))
 }
 
@@ -416,6 +416,42 @@ func TestStatementSumsSayDebtBalancesInWords(t *testing.T) {
 			sums := s.QueryAll(`[id="sums"]`)[0].Text()
 			if !strings.Contains(sums, "Before"+tc.wantBefore) || !strings.Contains(sums, "After"+tc.wantAfter) {
 				t.Errorf("sums = %q, want Before=%q and After=%q", sums, tc.wantBefore, tc.wantAfter)
+			}
+		})
+	}
+}
+
+// Step 3 "Add correction" on a debt explains which way the correction moves the debt in words
+// rather than saying "Book −$200 so that it matches.".
+func TestMatchStepThreeDebtCorrectionSaysWordsNotMinus(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		owed      int64
+		statement string
+		way       string
+		want      string
+	}{
+		{"owe more", 500_00, "700", "You owe", "Book $200 more owed so that it matches."},
+		{"owe less", 500_00, "300", "You owe", "Book $200 less owed so that it matches."},
+		{"more in favor", -100_00, "250", "In your favor", "Book $150 more in your favor so that it matches."},
+		{"less in favor", -250_00, "100", "In your favor", "Book $150 less in your favor so that it matches."},
+		{"owed to credit", 100_00, "50", "In your favor", "Book $150 more in your favor so that it matches."},
+		{"credit to owed", -50_00, "100", "You owe", "Book $150 more owed so that it matches."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, api := household(t, card("visa", "Visa", tc.owed))
+			s := open(t, app, api, "/accounts?match=visa")
+			enter(s, "Balance on that day", tc.statement)
+			s.Find("radio", tc.way).Click()
+			s.Press("button", "Next")
+			s.WaitFor("step 2", has(s, "It does not add up"))
+			s.Press("button", "It does not add up")
+			s.WaitFor("step 3", has(s, "Add correction"))
+			if !has(s, tc.want)() {
+				t.Errorf("step 3 = %q, want %q", s.Text(), tc.want)
+			}
+			if has(s, "Book −")() {
+				t.Errorf("step 3 showed a minus sign: %q", s.Text())
 			}
 		})
 	}

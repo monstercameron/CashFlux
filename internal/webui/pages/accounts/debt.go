@@ -93,6 +93,49 @@ func debtMeanwhileProblem(debt bool, fresh money.Money) error {
 	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: code, Args: []any{amount}}}}
 }
 
+// debtMatchCorrection words Step 3's "Add correction" explanation without a raw minus sign on debts.
+func debtMatchCorrection(ctx context.Context, now accounts.Reconciliation) string {
+	if !now.Debt {
+		return i18n.T(ctx, "web.accounts.match.correctText", i18n.Str("amount", design.AmountText(now.Difference)))
+	}
+	by := now.Shift()
+	var key string
+	switch by.Kind {
+	case accounts.OwesMore:
+		key = "web.accounts.match.correctText.more.debt"
+	case accounts.OwesLess:
+		key = "web.accounts.match.correctText.less.debt"
+	case accounts.FavorMore:
+		key = "web.accounts.match.correctText.more.favor"
+	case accounts.FavorLess:
+		key = "web.accounts.match.correctText.less.favor"
+	default:
+		return i18n.T(ctx, "web.accounts.match.correctText", i18n.Str("amount", design.AmountText(now.Difference)))
+	}
+	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(by.Amount)))
+}
+
+// becomes says what one account holds before and after a transfer. What is owed or in your favor on
+// a debt is said in words, not with a minus.
+func becomes(ctx context.Context, side accounts.TransferSide) string {
+	key, before, after := "web.accounts.move.after", side.Before, side.After
+	if side.Debt {
+		before, after = absMoney(before), absMoney(after)
+		beforeSide, afterSide := accounts.DebtSideOf(side.Before), accounts.DebtSideOf(side.After)
+		switch {
+		case side.Owing:
+			key = "web.accounts.move.debt"
+		case beforeSide == accounts.StillOwed && afterSide == accounts.PaidTooMuch:
+			key = "web.accounts.move.debt.toFavor"
+		case beforeSide == accounts.PaidTooMuch && afterSide == accounts.StillOwed:
+			key = "web.accounts.move.debt.toOwed"
+		default:
+			key = "web.accounts.move.debt.favor"
+		}
+	}
+	return i18n.T(ctx, key, design.Named("account", accountName(ctx, side.Account)), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
+}
+
 // debtInterest explains how many later loan months change interest and the resulting balance today.
 func debtInterest(ctx context.Context, months int, inFavor bool, amount money.Money) string {
 	key := "web.accounts.check.interest.owes"

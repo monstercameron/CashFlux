@@ -53,7 +53,6 @@ func (m *match) ending(ctx context.Context) h.Node {
 // waysOut are what can explain a difference: a missing transaction, one that is wrong, a correction, or a
 // note that it stays unexplained.
 func (m *match) waysOut(ctx context.Context) h.Node {
-	left := func(t *rx.Track) i18n.Arg { return i18n.Str("amount", design.AmountText(m.now(t).Difference)) }
 	size := func(t *rx.Track) i18n.Arg {
 		return i18n.Str("amount", design.AmountText(absMoney(m.now(t).Difference)))
 	}
@@ -75,7 +74,7 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 			kit.ButtonOpts{Href: m.covered(now)}),
 		way("correct", func(t *rx.Track) string {
 			now := m.now(t)
-			text := i18n.T(ctx, "web.accounts.match.correctText", left(t))
+			text := debtMatchCorrection(ctx, now)
 			if note := m.afterChange(ctx, now.AfterAdjusting()); note != "" {
 				return text + " " + note
 			}
