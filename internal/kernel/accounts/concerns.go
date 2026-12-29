@@ -41,7 +41,7 @@ const (
 	// Unfinished: comparing the account with its statement of Day was started and not finished.
 	// Day is zero when it was not filled in.
 	Unfinished ConcernKind = "unfinished"
-	// Spare: a rule suggests to move Amount out of the account.
+	// Spare: the rules together suggest to move Amount out of the account.
 	Spare ConcernKind = "spare"
 )
 
@@ -145,12 +145,30 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 	if started {
 		add(Concern{Kind: Unfinished, Day: match.Statement.Day})
 	}
-	for _, suggestion := range b.sweeps.Suggestions {
-		if suggestion.FromAccountID == account.ID {
-			add(Concern{Kind: Spare, Amount: suggestion.Amount})
-		}
+	spare, err := b.spare(account)
+	if err != nil {
+		return nil, err
+	}
+	if spare.IsPositive() {
+		add(Concern{Kind: Spare, Amount: spare})
 	}
 	return out, nil
+}
+
+// spare is what all rules together suggest to move out of an account. Each suggestion starts from what the ones
+// before it leave there.
+func (b *books) spare(account domain.Account) (money.Money, error) {
+	sum := money.Zero(account.Currency)
+	for _, suggestion := range b.sweeps.Suggestions {
+		if suggestion.FromAccountID != account.ID {
+			continue
+		}
+		var err error
+		if sum, err = sum.Add(suggestion.Amount); err != nil {
+			return money.Money{}, err
+		}
+	}
+	return sum, nil
 }
 
 // straying finds the entries that the balance of their account leaves out, by account.

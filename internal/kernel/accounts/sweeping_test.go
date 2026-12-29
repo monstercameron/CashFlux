@@ -56,6 +56,36 @@ func TestSweepsSuggestWhatCanLeave(t *testing.T) {
 	}
 }
 
+// Two rules for one account made two messages with the same key, and the page showed the smaller amount alone. Of the
+// 86.00 the first rule moves 29.00 and the second another 30.00, down to its 20.00 and the 7.00 set aside.
+func TestAnAccountHasSpareMoneyOnce(t *testing.T) {
+	f, api := sweeping(t)
+	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest too", SourceAccountID: "checking", DestAccountID: "spare",
+		KeepMinor: 20_00, Cadence: domain.SweepMonthly, Enabled: true})
+	if n := len(sweeps(t, api).Suggestions); n != 2 {
+		t.Fatalf("%d suggestions", n)
+	}
+	page, err := api.Page(t.Context(), accounts.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := api.Details(t.Context(), "checking", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, concerns := range map[string][]accounts.Concern{"page": page.Concerns, "account": details.Concerns} {
+		var spare []accounts.Concern
+		for _, c := range concerns {
+			if c.Kind == accounts.Spare {
+				spare = append(spare, c)
+			}
+		}
+		if len(spare) != 1 || spare[0].Amount != usd(59_00) {
+			t.Errorf("%s: %+v", where, spare)
+		}
+	}
+}
+
 // Of 2,000.00 with 500.00 to keep, 600.00 is for the card and only waits for the transfer. The sweep
 // offered 1,500.00, so that paying the card took what was to be kept (#690).
 func TestSweepsLeaveWhatIsMeantForAnotherAccount(t *testing.T) {
