@@ -423,4 +423,9 @@ func TestWhatPayingABillOfADebtRefuses(t *testing.T) {
 	if err != nil || !paid.Already || len(booked(t, f)) != before {
 		t.Errorf("already paid: %v, %v, %d entries more", paid.Already, err, len(booked(t, f))-before)
 	}
+	dump := f.Store.Dump()
+	marked, err := api.MarkPaid(t.Context(), bills.RecurringBill("car-bill"), day(3, 17))
+	if err != nil || marked.Changed() || !reflect.DeepEqual(dump, f.Store.Dump()) {
+		t.Errorf("MarkPaid on already-paid due date changed store: changed=%v err=%v", marked.Changed(), err)
+	}
 }
