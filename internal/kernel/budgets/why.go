@@ -401,6 +401,12 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		plan, actual := grid.MonthPlanTotals[m], grid.MonthActualTotals[m]
 		out.Months[m] = month(budgeting.AnnualGridCell{Plan: plan, Actual: actual, Over: actual.Amount > plan.Amount}, ahead.Totals[m])
 	}
+	out.Rest = out.Planned
+	for _, m := range out.Months {
+		if out.Rest, err = out.Rest.Sub(m.Planned); err != nil {
+			return Year{}, err
+		}
+	}
 	return out, nil
 }
 

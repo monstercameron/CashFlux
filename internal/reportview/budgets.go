@@ -234,78 +234,16 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 	}
 }
 
-// budgetPlanForWindow sums a budget's planned limit over [from, to) in rates.Base,
-// using the same cumulative monthly telescoping as budgeting.BuildAnnualGrid so
-// whole months add up to exact period equivalents without penny drift and partial
-// months are prorated by calendar days (#547).
+// budgetPlanForWindow returns a budget's planned limit over [from, to) in rates.Base, as Budgets does (#547).
 func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rates) (money.Money, error) {
-	cur := rates.Base
-	if cur == "" {
-		cur = "USD"
+	if rates.Base == "" {
+		rates.Base = "USD"
 	}
-	fromDay := dateutil.CalendarDayUTC(from)
-	toDay := dateutil.CalendarDayUTC(to)
-	if !toDay.After(fromDay) {
-		return money.Zero(cur), fmt.Errorf("report budget %q: window must end after it starts", b.ID)
+	from, to = dateutil.CalendarDayUTC(from), dateutil.CalendarDayUTC(to)
+	if !to.After(from) {
+		return money.Zero(rates.Base), fmt.Errorf("report budget %q: window must end after it starts", b.ID)
 	}
-	firstMonth := time.Date(fromDay.Year(), fromDay.Month(), 1, 0, 0, 0, 0, time.UTC)
-	total := money.Zero(cur)
-	for m, monthStart := 0, firstMonth; monthStart.Before(toDay); m, monthStart = m+1, monthStart.AddDate(0, 1, 0) {
-		monthEnd := monthStart.AddDate(0, 1, 0)
-		coveredStart := monthStart
-		if fromDay.After(coveredStart) {
-			coveredStart = fromDay
-		}
-		coveredEnd := monthEnd
-		if toDay.Before(coveredEnd) {
-			coveredEnd = toDay
-		}
-		if !coveredEnd.After(coveredStart) {
-			continue
-		}
-		monthDays := int64(dateutil.DaysBetween(monthStart, monthEnd))
-		for _, span := range budgeting.PlanLimitSpans(b, monthStart, coveredStart, coveredEnd) {
-			baseLimit, err := budgeting.BudgetBaseAt(b, span.LimitAt)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			if baseLimit.Currency == "" {
-				baseLimit.Currency = cur
-			}
-			yearly, err := budgeting.PeriodEquivalent(baseLimit, budgeting.RhythmOn(b, span.LimitAt), domain.PeriodYearly)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			yearlyBase, err := rates.Convert(yearly, cur)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			prevCum, err := money.MulDiv(yearlyBase.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			currCum, err := money.MulDiv(yearlyBase.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			diff, err := money.Sub(currCum, prevCum)
-			if err != nil {
-				return money.Zero(cur), err
-			}
-			planBase := money.New(diff, cur)
-			spanDays := int64(dateutil.DaysBetween(span.Start, span.End))
-			if spanDays < monthDays {
-				planBase, err = planBase.MulDiv(spanDays, monthDays, money.RoundHalfAwayFromZero)
-				if err != nil {
-					return money.Zero(cur), err
-				}
-			}
-			if total, err = total.Add(planBase); err != nil {
-				return money.Zero(cur), err
-			}
-		}
-	}
-	return total, nil
+	return budgeting.PlanOf(b, from, to, rates)
 }
 
 // annualPercent returns the clamped whole-percent [0, 100] progress of spent

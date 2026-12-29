@@ -406,13 +406,16 @@ type Year struct {
 	// Months are the totals of the spending budgets that have figures.
 	Months         [12]Month
 	Planned, Spent money.Money
+	// Rest is what Planned has more than the plans of the Months together, because each of those is rounded. It is
+	// negative when they have more.
+	Rest money.Money
 	// LeftOut names the budgets without figures, which are not in the totals.
 	LeftOut []string
 	// Missing are the currencies without an exchange rate in bills and goals ahead.
 	Missing []string
 }
 
-// YearLine is one budget over a year.
+// YearLine is one budget over a year. Planned is exact, see Year.Rest.
 type YearLine struct {
 	ID, Name       string
 	Saving         bool

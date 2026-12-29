@@ -6,7 +6,7 @@ Writes proved test vectors for CashFlux.BudgetMoves:
   rate < 0.001, missing PLN), Cover + Undo conservation, and StandingCoverShares.
 - budget-moves-adjust.tsv: AdjustAll / AdjustPreview, SpreadSavings, Raise, Release,
   planner.within across cadences & currencies, and FlexPlan.Over.
-- budget-moves-annual.tsv: BuildAnnualGrid 12-month telescoping across all 6 cadences,
+- budget-moves-annual.tsv: BuildAnnualGrid months and exact years across all 6 cadences,
   currencies, TrackingOnly, EffectiveFrom (including mid-month and day 31), shared-category
   deduplication, and FutureMonth.
 - budget-moves-explain.tsv: whyover.Explain (including 1e15 amounts), SuggestTrueUps,
@@ -323,19 +323,21 @@ def monthDaysOf (year m : Nat) : Nat :=
   | 8 => 30 | 9 => 31 | 10 => 30 | _ => 31
 
 /-- Kind 0 (21 fields): BuildAnnualGrid single-row 12-month plans across all cadences, currencies,
-TrackingOnly, EffectiveFrom (including mid-month and day 31), and leap/non-leap years. -/
+TrackingOnly, EffectiveFrom (including mid-month and day 31), and leap/non-leap years. The last field is
+the plan of the year, which the rounded months do not always come to. -/
 def annualRowStr (year curId periodCode base startMonth startDay : Nat) (trk : Bool) : String :=
   let k := curOf curId
   let (p, q) := toBaseRatio k
   let cells := (List.range 12).map fun m =>
     annualCellPlan base periodCode m startMonth startDay (monthDaysOf year m) p q trk
-  let tot := cells.sum
+  let tot := annualYearPlan base periodCode startMonth startDay (monthDaysOf year) p q trk
   "\t".intercalate (([0, year, curId, periodCode, base, startMonth, startDay, b01 trk] ++ cells ++ [tot]).map toString)
 
 /-- Kind 1 (12 fields): Multi-row annual grid with 2 spending budgets sharing a category,
 1 saving budget, and FutureMonth. -/
 def annualMultiRow (gridYear nowYear nowMonth lim0 lim1 savLim sharedSpend onlySpend0 : Nat) : String :=
-  let grandPlan := (annualRowCellsBase lim0 0).sum + (annualRowCellsBase lim1 0).sum
+  let year (limit : Nat) := planOf limit 0 (12 * BudgetsWhole.monthParts) 1 1
+  let grandPlan := year lim0 + year lim1
   let grandActual := sharedSpend + onlySpend0
   let fm := futureMonthModel gridYear nowYear nowMonth
   "\t".intercalate ([1, gridYear, nowYear, nowMonth, lim0, lim1, savLim,
@@ -343,7 +345,7 @@ def annualMultiRow (gridYear nowYear nowMonth lim0 lim1 savLim sharedSpend onlyS
 
 def annualVectors : List String :=
   let fixedRows : List (Nat × Nat × Nat × Nat × Nat × Nat × Bool) := [
-    -- All 6 cadences in USD (full year: exact telescoping!)
+    -- All 6 cadences in USD (full year: the exact amount)
     (2026, 0, 0, 40000, 0, 1, false), -- monthly: 480,000
     (2026, 0, 1, 10000, 0, 1, false), -- weekly: 520,000
     (2026, 0, 2, 15000, 0, 1, false), -- biweekly: 390,000

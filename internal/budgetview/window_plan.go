@@ -8,14 +8,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// WindowPlan totals each spending budget's history-aware monthly plan over
-// the same calendar window used by the headline spend. Partial months are
-// prorated by their covered calendar days. For budgets shorter than a month,
-// each part of the month counts with the limit in force during that part.
+// WindowPlan totals each spending budget's plan over the same calendar window used by
+// the headline spend. Each month of the window counts with budgeting.PlanOf, so
+// it is the same month as on every other page.
 func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currency.Rates) (int64, int, []budgeting.ViewIssue) {
 	return windowPlanFiltered(statuses, start, end, rates, false)
 }
@@ -30,76 +28,29 @@ func windowPlanFiltered(statuses []budgeting.Status, start, end time.Time, rates
 	if !end.After(start) {
 		return 0, 0, []budgeting.ViewIssue{{Operation: "resolve headline budget window", Err: fmt.Errorf("the window must end after it starts")}}
 	}
-	firstMonth := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location())
 	var total int64
 	excluded := 0
 	var issues []budgeting.ViewIssue
-	for monthStart := firstMonth; monthStart.Before(end); monthStart = monthStart.AddDate(0, 1, 0) {
-		monthEnd := monthStart.AddDate(0, 1, 0)
-		coveredStart := later(start, monthStart)
-		coveredEnd := earlier(end, monthEnd)
-		if !coveredEnd.After(coveredStart) {
+	for _, status := range statuses {
+		if status.Error != nil || status.Budget.IsSaving() != wantSaving {
 			continue
 		}
-		monthDays := daysBetween(monthStart, monthEnd)
-		for _, status := range statuses {
-			if status.Error != nil || status.Budget.IsSaving() != wantSaving {
-				continue
+		for from := start; from.Before(end); {
+			next := time.Date(from.Year(), from.Month()+1, 1, 0, 0, 0, 0, start.Location())
+			plan, err := budgeting.PlanOf(status.Budget, from, earlier(end, next), rates)
+			if err != nil {
+				excluded++
+				issues = append(issues, budgeting.ViewIssue{BudgetID: status.Budget.ID, Operation: "plan the viewed days", Err: err})
+				break
 			}
-			budget := status.Budget
-			spans := budgeting.PlanLimitSpans(budget, monthStart, coveredStart, coveredEnd)
-			budgetExcluded := false
-			for _, span := range spans {
-				base, err := budgeting.BudgetBaseAt(budget, span.LimitAt)
-				if err != nil {
-					if !budgetExcluded {
-						excluded++
-						budgetExcluded = true
-					}
-					issues = append(issues, budgeting.ViewIssue{BudgetID: budget.ID, Operation: "resolve viewed-period budget limit", Err: err})
-					continue
-				}
-				segBudget := budgeting.WithRhythmOf(budget, span.LimitAt)
-				segBudget.Limit = base
-				normalized, normalizeErr := budgeting.NormalizeBudgets([]domain.Budget{segBudget}, domain.PeriodMonthly, rates)
-				if normalized.Excluded > 0 {
-					if !budgetExcluded {
-						excluded += normalized.Excluded
-						budgetExcluded = true
-					}
-					issues = append(issues, normalized.Issues...)
-					continue
-				}
-				issues = append(issues, normalized.Issues...)
-				spanPlan := normalized.Total
-				spanDays := daysBetween(span.Start, span.End)
-				if spanDays < monthDays {
-					spanPlan, normalizeErr = spanPlan.MulDiv(spanDays, monthDays, money.RoundHalfAwayFromZero)
-				}
-				if normalizeErr != nil {
-					if !budgetExcluded {
-						excluded++
-						budgetExcluded = true
-					}
-					issues = append(issues, budgeting.ViewIssue{BudgetID: budget.ID, Operation: "scale headline plan to viewed window", Err: normalizeErr})
-					continue
-				}
-				total, normalizeErr = money.Add(total, spanPlan.Amount)
-				if normalizeErr != nil {
-					issues = append(issues, budgeting.ViewIssue{Operation: "sum headline budget plan", Err: normalizeErr})
-					return 0, excluded + 1, budgeting.DeduplicateViewIssues(issues)
-				}
+			if total, err = money.Add(total, plan.Amount); err != nil {
+				issues = append(issues, budgeting.ViewIssue{Operation: "sum headline budget plan", Err: err})
+				return 0, excluded + 1, budgeting.DeduplicateViewIssues(issues)
 			}
+			from = next
 		}
 	}
 	return total, excluded, budgeting.DeduplicateViewIssues(issues)
-}
-
-func later(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
 }
 
 func earlier(a, b time.Time) time.Time {
@@ -107,10 +58,4 @@ func earlier(a, b time.Time) time.Time {
 		return a
 	}
 	return b
-}
-
-func daysBetween(start, end time.Time) int64 {
-	startDate := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	endDate := time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
-	return int64(endDate.Sub(startDate) / (24 * time.Hour))
 }

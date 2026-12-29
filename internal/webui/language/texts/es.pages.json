@@ -2039,6 +2039,8 @@
 		"web.budgets.year.missing": "Lo que esperan facturas y metas no incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.budgets.year.month": "Mes",
 		"web.budgets.year.reports": "Ver los gastos por categoría",
+		"web.budgets.year.rest.less": "Cada mes está redondeado. En todo el año faltan así {amount}, que el total sí incluye.",
+		"web.budgets.year.rest.more": "Cada mes está redondeado. En todo el año sobran así {amount}, que el total no incluye.",
 		"web.budgets.year.title": "Presupuestos en {year}",
 		"web.budgets.year.total": "Todos los presupuestos",
 		"web.budgets.year.view": "Mostrar",

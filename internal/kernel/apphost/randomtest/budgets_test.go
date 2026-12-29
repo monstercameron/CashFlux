@@ -334,9 +334,7 @@ func (h *randomHome) year(pages []budgets.Page) {
 	}
 	for _, p := range pages[:3] {
 		month, name := got.Months[p.From.Month()-1], p.From.Format("January in the year")
-		if off := month.Planned.Amount - p.Planned.Amount.Amount; off < -6 || off > 6 || h.monthly && off != 0 {
-			h.same(name+": planned", month.Planned, p.Planned.Amount) // other periods are a twelfth of a year, a cent off at most
-		}
+		h.same(name+": planned", month.Planned, p.Planned.Amount)
 		var in []string
 		for _, l := range p.Budgets {
 			if !l.Saving {

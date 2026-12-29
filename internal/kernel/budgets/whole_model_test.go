@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
@@ -206,7 +207,7 @@ func checkRaiseVector(t *testing.T, row int, v []int64) {
 	if v[6] == 1 {
 		b.Period, b.PeriodHistory = domain.PeriodSemimonthly, map[string]domain.Period{"2026-01-01": rhythm, day(v[3]).Format(time.DateOnly): domain.PeriodSemimonthly}
 	}
-	got, err := budgeting.RaiseInWindow(b, money.New(v[7], cur), day(v[2]), day(v[3]), day(v[4]), day(v[5]))
+	got, err := budgeting.RaiseInWindow(b, money.New(v[7], cur), day(v[2]), day(v[3]), day(v[4]), day(v[5]), currency.Rates{Base: cur})
 	if err != nil || got != money.New(v[8], cur) {
 		t.Fatalf("row %d (%s, %s): %v, %v, want %d", row, rhythm, cur, got, err, v[8])
 	}

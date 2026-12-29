@@ -150,7 +150,7 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 // is the first one. Both count as the limit does.
 func (p picture) periodExtra(v budgeting.ViewBudget, first bool) (money.Money, error) {
 	inView := func(by money.Money) (money.Money, error) {
-		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to)
+		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to, p.rates)
 	}
 	added, err := inView(money.New(v.Boost, v.Status.Limit.Currency))
 	if err != nil || !first || !v.HasCarry {

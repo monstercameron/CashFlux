@@ -12,11 +12,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestDaysBetweenIgnoresClockChanges(t *testing.T) {
+func TestWindowPlanIgnoresClockChanges(t *testing.T) {
 	start := time.Date(2026, time.March, 8, 0, 0, 0, 0, time.FixedZone("EST", -5*60*60))
 	end := time.Date(2026, time.March, 15, 0, 0, 0, 0, time.FixedZone("EDT", -4*60*60))
-	if got := daysBetween(start, end); got != 7 {
-		t.Fatalf("got %d days across the spring clock change, want 7", got)
+	monthly := []budgeting.Status{{Budget: domain.Budget{ID: "m", Period: domain.PeriodMonthly, Limit: money.New(31000, "USD")}}}
+	if got, _, issues := WindowPlan(monthly, start, end, currency.Rates{Base: "USD"}); got != 7000 || len(issues) != 0 {
+		t.Fatalf("got %d, %v for a week across the spring clock change, want 7000", got, issues)
 	}
 }
 

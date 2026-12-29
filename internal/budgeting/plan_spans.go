@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -84,14 +85,12 @@ func sameAmount(b domain.Budget, one, other time.Time) bool {
 	return err == nil && first == second
 }
 
-// monthParts is divided by the days of every month, so that parts of different months add up exactly.
-const monthParts = 28 * 29 * 30 * 31 / 2
-
 // RaiseInWindow returns how much of what was added to one period of a budget, taken from it or carried into it belongs to
-// the days from one day to before another. It counts as the limit of the period does in the plan of a month: every month has the same
+// the days from one day to before another, in the main currency, or in that of the budget when there is no exchange
+// rate for it. It counts as the limit of the period does in the plan of a month: every month has the same
 // part of a year, and the days of a month have equal parts of that. A period that was cut short has its limit for its
 // days, but all that was added to it, so that counts for as many days as a whole one has.
-func RaiseInWindow(b domain.Budget, by money.Money, start, end, from, to time.Time) (money.Money, error) {
+func RaiseInWindow(b domain.Budget, by money.Money, start, end, from, to time.Time, rates currency.Rates) (money.Money, error) {
 	active, begun := ActiveRange(b, start, end)
 	if !begun {
 		active = start
@@ -110,7 +109,15 @@ func RaiseInWindow(b domain.Budget, by money.Money, start, end, from, to time.Ti
 		day = next
 	}
 	days, whole := dateutil.DaysBetween(active, end), wholeDays(b, start, end)
-	return by.MulDiv(int64(perYear)*int64(whole)*int64(parts), 12*int64(days)*monthParts, money.RoundHalfAwayFromZero)
+	share, err := money.NewRate(int64(perYear)*int64(whole)*int64(parts), 12*int64(days)*monthParts)
+	if err != nil {
+		return money.Money{}, err
+	}
+	if worth, err := rates.Worth(by.Currency, rates.Base); err == nil && by.Currency != "" {
+		share, by.Currency = share.Mul(worth), rates.Base
+	}
+	amount, err := share.Of(by.Amount, money.RoundHalfAwayFromZero)
+	return money.New(amount, by.Currency), err
 }
 
 func earliest(a, b time.Time) time.Time {

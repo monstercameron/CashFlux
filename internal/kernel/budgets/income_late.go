@@ -87,7 +87,7 @@ func (p picture) partInView(b domain.Budget, day time.Time, by int64) (money.Mon
 	if start.Format(time.DateOnly) != day.Format(time.DateOnly) || !start.Before(p.to) || !end.After(p.from) {
 		return money.Zero(b.Limit.Currency), nil
 	}
-	return budgeting.RaiseInWindow(b, money.New(by, b.Limit.Currency), start, end, p.from, p.to)
+	return budgeting.RaiseInWindow(b, money.New(by, b.Limit.Currency), start, end, p.from, p.to, p.rates)
 }
 
 // cutFor returns the change for AdjustAll, in hundredths of a percent and for this period only, after which

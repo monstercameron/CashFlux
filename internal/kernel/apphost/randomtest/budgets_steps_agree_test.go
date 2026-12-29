@@ -105,7 +105,7 @@ func (h *stepHome) inYear(page budgets.Page, member string) {
 	year, err := h.api.Year(h.t.Context(), 2026, member)
 	h.must(kernel.Receipt{}, err)
 	if len(year.LeftOut) == 0 && page.Method != budgets.Flex { // the year leaves a budget without figures out
-		if off := year.Months[11].Planned.Amount - page.Planned.Amount.Amount; off < -6 || off > 6 {
+		if year.Months[11].Planned != page.Planned.Amount {
 			h.fail("%q: December in the year plans %v, and the page %v", member, year.Months[11].Planned, page.Planned.Amount)
 		}
 	}

@@ -9,9 +9,10 @@ Calculations of Budgets (slice 7):
 2. Moving, spreading, and raising (`AdjustAll` / `AdjustPreview`, `SpreadSavings` / `spread`,
    `Raise`, `Release`, `planner.within`, `FlexPlan.With` / `FlexPlan.Over`): parts add up to
    the whole, limits and refusals hold, and undo restores exact prior state.
-3. The year plan / annual grid (`BuildAnnualGrid`, `buildAnnualRow`, `annualMonthPlan`,
-   `addAnnualActuals`, `FutureMonth`, `SummarizeAnnual`): the 12 months telescope to the exact
-   year for weekly, biweekly, semimonthly, monthly, quarterly, and yearly cadences; tracking-only
+3. The year plan / annual grid (`BuildAnnualGrid`, `buildAnnualRow`, `PlanOf`,
+   `addAnnualActuals`, `FutureMonth`, `SummarizeAnnual`): a month is the same in every month and the
+   same as in the plan of one month, the year has its exact amount, and what the rounded months leave
+   out or add is at most 6 minor units for each budget; tracking-only
    rows have zero plan and never flag over; pre-start months are zero; mid-month starts (including
    day 31) prorate cleanly; and shared-category actuals are counted once.
 4. Zero-based ("Plan everything") remainder completion (`planExactRest`) and AI monthly cap
@@ -24,6 +25,7 @@ Calculations of Budgets (slice 7):
 import CashFlux.Budgets
 import CashFlux.BudgetsTotals
 import CashFlux.BudgetsClosing
+import CashFlux.BudgetsWhole
 import CashFlux.CurrencyConvert
 import CashFlux.Allocation
 
@@ -972,18 +974,51 @@ def periodsPerYear (periodCode : Nat) : Nat :=
 theorem periodsPerYear_pos (code : Nat) : 0 < periodsPerYear code := by
   unfold periodsPerYear; split <;> decide
 
-/-- Monthly equivalent in base currency for a budget of period `periodCode` and currency ratio
-`p / q` (own -> base), matching `(*planner).perMonth` (`internal/kernel/budgets/proposal.go:315`). -/
+/-- `budgeting.PlanOf`: what an amount of `base` allows for `parts` of `monthParts` of a month, in the currency of the
+ratio `p / q`, rounded once. A whole month has all `monthParts`, and a year twelve times as many. -/
+def planOf (base periodCode parts p q : Nat) : Nat :=
+  roundNat (base * periodsPerYear periodCode * parts * p) (12 * BudgetsWhole.monthParts * q)
+
+/-- A common factor changes no rounding. -/
+private theorem roundNat_scale (n d k : Nat) (hk : 0 < k) : roundNat (n * k) (d * k) = roundNat n d := by
+  unfold roundNat
+  have h1 : 2 * (n * k) + d * k = (2 * n + d) * k := by rw [Nat.add_mul, Nat.mul_assoc]
+  have h2 : 2 * (d * k) = 2 * d * k := by rw [Nat.mul_assoc]
+  rw [h1, h2, Nat.mul_div_mul_right _ _ hk]
+
+/-- What a budget of period `periodCode` allows in one month in base currency, with the ratio `p / q`
+(own -> base): `budgetview.WindowPlan` of one month, which `(*planner).rowMonthly` asks. -/
 def rowMonthlyBase (periodCode p q ownAmt : Nat) : Nat :=
-  let ownMonthly := roundNat (ownAmt * periodsPerYear periodCode) 12
-  convNat p q ownMonthly
+  roundNat (ownAmt * periodsPerYear periodCode * p) (12 * q)
+
+/-- **Year, Budgets and "Plan everything" have the same month**: a whole month of `planOf` is that of the planner,
+and it does not say which month it is. -/
+theorem planOf_whole_month (base periodCode p q : Nat) :
+    planOf base periodCode BudgetsWhole.monthParts p q = rowMonthlyBase periodCode p q base := by
+  unfold planOf rowMonthlyBase
+  have h1 : base * periodsPerYear periodCode * BudgetsWhole.monthParts * p =
+      base * periodsPerYear periodCode * p * BudgetsWhole.monthParts := by ac_rfl
+  have h2 : 12 * BudgetsWhole.monthParts * q = 12 * q * BudgetsWhole.monthParts := by ac_rfl
+  rw [h1, h2]
+  exact roundNat_scale _ _ _ (by decide)
+
+/-- **A year has all of its amount**: nothing is lost to the rounding of its months. -/
+theorem planOf_whole_year (base periodCode : Nat) :
+    planOf base periodCode (12 * BudgetsWhole.monthParts) 1 1 = base * periodsPerYear periodCode := by
+  unfold planOf roundNat
+  simp only [Nat.mul_one]
+  generalize base * periodsPerYear periodCode = y
+  have h : 0 < 12 * BudgetsWhole.monthParts := by decide
+  generalize 12 * BudgetsWhole.monthParts = d at h ⊢
+  have h1 : 2 * (y * d) + d = d + y * (2 * d) := by
+    rw [Nat.mul_left_comm y 2 d]; omega
+  rw [h1, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt (by omega), Nat.zero_add]
 
 theorem rowMonthlyBase_zero (periodCode p q : Nat) (hq : 0 < q) :
     rowMonthlyBase periodCode p q 0 = 0 := by
-  unfold rowMonthlyBase
-  have h0 : roundNat (0 * periodsPerYear periodCode) 12 = 0 := by
-    unfold roundNat; simp
-  rw [h0, convNat_zero p q hq]
+  unfold rowMonthlyBase roundNat
+  rw [Nat.zero_mul, Nat.zero_mul]
+  exact Nat.div_eq_of_lt (by omega)
 
 /-- Step-down loop of `(*planner).within` (`internal/kernel/budgets/proposal.go:326`). -/
 def withinLoop (periodCode p q target : Nat) : Nat → Nat
@@ -1055,131 +1090,141 @@ theorem flexOver_whole_months (segs : List (Int × Nat × Nat))
 
 /-! ### 3. The Year Plan / Annual Grid (`BuildAnnualGrid`, `annualMonthPlan`, `FutureMonth`) -/
 
-/-- Cumulative month plan cell in the budget's own currency for month `m ∈ 0..11`,
-mirroring `annualMonthPlan` (`internal/budgeting/annualgrid.go:114`). -/
-def annualFullMonthOwn (base periodCode m : Nat) : Nat :=
-  let yearly := base * periodsPerYear periodCode
-  roundNat (yearly * (m + 1)) 12 - roundNat (yearly * m) 12
+/-- How many `monthParts` of month `m` count, honoring `trackingOnly`, `startMonth` (0..12; 12 means
+starts after year), `startDay` (1..monthDays; 1 means full month) and `monthDays` (28..31). -/
+def annualCellParts (m startMonth startDay monthDays : Nat) (trackingOnly : Bool) : Nat :=
+  if trackingOnly || decide (m < startMonth) then 0
+  else if m = startMonth ∧ 1 < startDay ∧ startDay ≤ monthDays then
+    (monthDays + 1 - startDay) * (BudgetsWhole.monthParts / monthDays)
+  else BudgetsWhole.monthParts
 
-/-- Month `m` plan cell in base currency, honoring `trackingOnly`, `startMonth` (0..12; 12 means
-starts after year), `startDay` (1..monthDays; 1 means full month), `monthDays` (28..31), and
-FX ratio `p / q` (own -> base). -/
+/-- Month `m` plan cell in base currency, with the FX ratio `p / q` (own -> base). -/
 def annualCellPlan (base periodCode m startMonth startDay monthDays p q : Nat)
     (trackingOnly : Bool) : Nat :=
-  if trackingOnly || decide (m < startMonth) then 0
-  else
-    let fullOwn := annualFullMonthOwn base periodCode m
-    let own :=
-      if m = startMonth ∧ 1 < startDay ∧ startDay ≤ monthDays then
-        roundNat (fullOwn * (monthDays + 1 - startDay)) monthDays
-      else
-        fullOwn
-    convNat p q own
+  planOf base periodCode (annualCellParts m startMonth startDay monthDays trackingOnly) p q
 
-/-- All 12 monthly plan cells of a constant-limit row in base currency (`p = q = 1`). -/
-def annualRowCellsBase (base periodCode : Nat) : List Nat :=
-  (List.range 12).map fun m => annualFullMonthOwn base periodCode m
+/-- The plan of the whole year: all of its months together, rounded once. `monthDays` gives the days of a month. -/
+def annualYearPlan (base periodCode startMonth startDay : Nat) (monthDays : Nat → Nat) (p q : Nat)
+    (trackingOnly : Bool) : Nat :=
+  planOf base periodCode
+    ((List.range 12).map fun m => annualCellParts m startMonth startDay (monthDays m) trackingOnly).sum p q
 
 private theorem roundNat_mono_bm {a b : Nat} (d : Nat) (h : a ≤ b) :
     roundNat a d ≤ roundNat b d := by
   unfold roundNat
   exact Nat.div_le_div_right (by omega)
 
-private theorem annualFullMonthOwn_telescope (yearly : Nat) :
-    ∀ k, ((List.range k).map fun m => roundNat (yearly * (m + 1)) 12 - roundNat (yearly * m) 12).sum =
-      roundNat (yearly * k) 12 := by
-  intro k
-  induction k with
-  | zero =>
-    simp [roundNat]
-  | succ n ih =>
-    rw [List.range_succ, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton, ih]
-    have hmono : roundNat (yearly * n) 12 ≤ roundNat (yearly * (n + 1)) 12 :=
-      roundNat_mono_bm 12 (Nat.mul_le_mul_left yearly (Nat.le_succ n))
+theorem planOf_zero (base periodCode p q : Nat) (hq : 0 < q) : planOf base periodCode 0 p q = 0 := by
+  unfold planOf roundNat
+  have h : 0 < 12 * BudgetsWhole.monthParts * q := Nat.mul_pos (by decide) hq
+  rw [Nat.mul_zero, Nat.zero_mul]
+  exact Nat.div_eq_of_lt (by omega)
+
+theorem planOf_mono (base periodCode p q : Nat) {a b : Nat} (h : a ≤ b) :
+    planOf base periodCode a p q ≤ planOf base periodCode b p q :=
+  roundNat_mono_bm _ (Nat.mul_le_mul_right p (Nat.mul_le_mul_left _ h))
+
+/-- **Every month of a budget that has begun is the same**, so a plan that takes up all income does so in each month. -/
+theorem annualCellPlan_same (base periodCode m k startMonth startDay d e p q : Nat)
+    (hm : startMonth < m) (hk : startMonth < k) :
+    annualCellPlan base periodCode m startMonth startDay d p q false =
+      annualCellPlan base periodCode k startMonth startDay e p q false := by
+  have h1 : ¬(m < startMonth) := by omega
+  have h2 : ¬(k < startMonth) := by omega
+  have h3 : m ≠ startMonth := by omega
+  have h4 : k ≠ startMonth := by omega
+  simp [annualCellPlan, annualCellParts, h1, h2, h3, h4]
+
+/-- **What twelve rounded months leave out of a year, or add to it, is at most 6 minor units**, in every currency. The
+page names it, so that months and rest come to the total. -/
+theorem year_rest_small (base periodCode p q : Nat) (hq : 0 < q) :
+    let month := planOf base periodCode BudgetsWhole.monthParts p q
+    let year := planOf base periodCode (12 * BudgetsWhole.monthParts) p q
+    year ≤ 12 * month + 6 ∧ 12 * month ≤ year + 6 := by
+  intro month year
+  have hD : 0 < 12 * BudgetsWhole.monthParts * q := Nat.mul_pos (by decide) hq
+  obtain ⟨a1, a2⟩ := roundNat_bounds
+    (base * periodsPerYear periodCode * BudgetsWhole.monthParts * p) (12 * BudgetsWhole.monthParts * q) hD
+  obtain ⟨b1, b2⟩ := roundNat_bounds
+    (base * periodsPerYear periodCode * (12 * BudgetsWhole.monthParts) * p) (12 * BudgetsWhole.monthParts * q) hD
+  have hn : base * periodsPerYear periodCode * (12 * BudgetsWhole.monthParts) * p =
+      12 * (base * periodsPerYear periodCode * BudgetsWhole.monthParts * p) := by ac_rfl
+  change 2 * _ * month ≤ _ at a1
+  change _ < 2 * _ * month + _ at a2
+  change 2 * _ * year ≤ _ at b1
+  change _ < 2 * _ * year + _ at b2
+  rw [hn] at b1 b2
+  generalize base * periodsPerYear periodCode * BudgetsWhole.monthParts * p = n at a1 a2 b1 b2
+  generalize 12 * BudgetsWhole.monthParts * q = D at hD a1 a2 b1 b2
+  constructor
+  · -- 2D·year ≤ 24n + D < 24D·month + 13D
+    have h : 2 * D * year < 2 * D * (12 * month + 7) := by
+      have e : 2 * D * (12 * month + 7) = 12 * (2 * D * month) + 14 * D := by
+        rw [Nat.mul_add, Nat.mul_left_comm]; omega
+      omega
+    have := Nat.lt_of_mul_lt_mul_left h
     omega
-
-/-- **The 12 monthly plan cells telescope to the exact yearly total for every cadence**
-(weekly ×52, biweekly ×26, semimonthly ×24, monthly ×12, quarterly ×4, yearly ×1), with zero
-penny drift! -/
-theorem annualRowCellsBase_telescopes (base periodCode : Nat) :
-    (annualRowCellsBase base periodCode).sum = base * periodsPerYear periodCode := by
-  unfold annualRowCellsBase annualFullMonthOwn
-  rw [annualFullMonthOwn_telescope]
-  unfold roundNat
-  have h1 : 2 * (base * periodsPerYear periodCode * 12) + 12 =
-      12 + (base * periodsPerYear periodCode) * 24 := by omega
-  rw [h1, Nat.add_mul_div_right 12 _ (by decide : 0 < 24)]
-  have h0 : 12 / 24 = 0 := by decide
-  omega
-
-/-- **Every full month cell lies within 1 minor unit of `yearly / 12`.** -/
-theorem annualFullMonthOwn_near_twelfth (base periodCode m : Nat) :
-    let yearly := base * periodsPerYear periodCode
-    let cell := annualFullMonthOwn base periodCode m
-    12 * cell ≤ yearly + 12 ∧ yearly ≤ 12 * cell + 12 := by
-  unfold annualFullMonthOwn
-  dsimp only
-  generalize hy : base * periodsPerYear periodCode = y
-  obtain ⟨a1, a2⟩ := roundNat_bounds (y * m) 12 (by decide)
-  obtain ⟨b1, b2⟩ := roundNat_bounds (y * (m + 1)) 12 (by decide)
-  have hmono : roundNat (y * m) 12 ≤ roundNat (y * (m + 1)) 12 :=
-    roundNat_mono_bm 12 (Nat.mul_le_mul_left y (Nat.le_succ m))
-  have hmul : y * (m + 1) = y * m + y := by rw [Nat.mul_add, Nat.mul_one]
-  rw [Nat.mul_sub]
-  omega
+  · have h : 2 * D * (12 * month) < 2 * D * (year + 7) := by
+      have e : 2 * D * (12 * month) = 12 * (2 * D * month) := by rw [Nat.mul_left_comm]
+      have f : 2 * D * (year + 7) = 2 * D * year + 14 * D := by rw [Nat.mul_add]; omega
+      omega
+    have := Nat.lt_of_mul_lt_mul_left h
+    omega
 
 /-- **Tracking-only rows always have plan 0, and pre-start months always have plan 0.** -/
 theorem annualCellPlan_zero_when_tracking_or_prestart
-    (base periodCode m startMonth startDay monthDays p q : Nat) (trackingOnly : Bool)
+    (base periodCode m startMonth startDay monthDays p q : Nat) (trackingOnly : Bool) (hq : 0 < q)
     (h : trackingOnly = true ∨ m < startMonth) :
     annualCellPlan base periodCode m startMonth startDay monthDays p q trackingOnly = 0 := by
+  have h0 : annualCellParts m startMonth startDay monthDays trackingOnly = 0 := by
+    unfold annualCellParts
+    rcases h with ht | hlt
+    · simp [ht]
+    · simp [decide_eq_true hlt]
   unfold annualCellPlan
-  rcases h with ht | hlt
-  · simp [ht]
-  · simp [decide_eq_true hlt]
+  rw [h0, planOf_zero base periodCode p q hq]
 
 /-- **Mid-month start proration (including day 31) is always bounded by the full month plan**,
 and reduces identically to the full month when `startDay = 1`. -/
 theorem annualCellPlan_midMonth_bounds
-    (base periodCode m startMonth startDay monthDays p q : Nat)
-    (hmd : 0 < monthDays) (hd2 : startDay ≤ monthDays) :
+    (base periodCode m startMonth startDay monthDays p q : Nat) :
     annualCellPlan base periodCode m startMonth startDay monthDays p q false ≤
-      convNat p q (annualFullMonthOwn base periodCode m) ∧
+      rowMonthlyBase periodCode p q base ∧
     (startDay = 1 → startMonth ≤ m →
       annualCellPlan base periodCode m startMonth startDay monthDays p q false =
-        convNat p q (annualFullMonthOwn base periodCode m)) := by
+        rowMonthlyBase periodCode p q base) := by
+  rw [← planOf_whole_month]
   constructor
-  · unfold annualCellPlan
-    simp only [Bool.false_or]
+  · apply planOf_mono
+    unfold annualCellParts
     split
     · exact Nat.zero_le _
     · split
-      · apply roundNat_mono_bm q
-        apply Nat.mul_le_mul_right p
-        have hfrac : monthDays + 1 - startDay ≤ monthDays := by omega
-        have hle : annualFullMonthOwn base periodCode m * (monthDays + 1 - startDay) ≤
-            monthDays * annualFullMonthOwn base periodCode m := by
-          rw [Nat.mul_comm monthDays]
-          exact Nat.mul_le_mul_left _ hfrac
-        exact Budgets.roundNat_le _ monthDays _ hmd hle
+      · rename_i h
+        have hle : (monthDays + 1 - startDay) * (BudgetsWhole.monthParts / monthDays) ≤
+            monthDays * (BudgetsWhole.monthParts / monthDays) := Nat.mul_le_mul_right _ (by omega)
+        exact Nat.le_trans hle (Nat.mul_div_le _ _)
       · exact Nat.le_refl _
   · intro hs1 hge
-    unfold annualCellPlan
     have hnotlt : ¬(m < startMonth) := by omega
-    simp [decide_eq_false hnotlt, hs1]
+    simp [annualCellPlan, annualCellParts, hnotlt, hs1]
 
-/-- One evaluated row of an annual grid (12 months of `(plan, actual)`). -/
+/-- One evaluated row of an annual grid (12 months of `(plan, actual)`, and the plan of the year). -/
 structure GridRow where
   saving : Bool
   trackingOnly : Bool
   hasError : Bool
   plans : List Nat
+  year : Nat
   actuals : List Nat
   deriving DecidableEq, Repr
 
 /-- Grand plan total across valid non-saving rows. -/
 def gridGrandPlan (rows : List GridRow) : Nat :=
-  ((rows.filter fun r => !r.saving && !r.hasError).map fun r => r.plans.sum).sum
+  ((rows.filter fun r => !r.saving && !r.hasError).map fun r => r.year).sum
+
+/-- What the rounded months of a row leave out of its year; negative when they add to it. -/
+def GridRow.rest (r : GridRow) : Int := (r.year : Int) - (r.plans.sum : Int)
 
 /-- Month `m` column plan total across valid non-saving rows. -/
 def gridMonthPlan (rows : List GridRow) (m : Nat) : Nat :=
@@ -1218,11 +1263,12 @@ private theorem sum_swap_range (rows : List (List Nat)) (k : Nat)
     simp only [List.map_cons, List.sum_cons]
     rw [hadd, hrest, ← hr, sum_range_getD]
 
-/-- **The 12 monthly column plan totals always add up to `GrandPlan`**, and saving/errored rows
-are completely isolated from `GrandPlan`. -/
-theorem annualGrid_monthPlans_sum_to_grand (rows : List GridRow)
+/-- **The 12 monthly column plan totals and the rest of each row always add up to `GrandPlan`**, and
+saving/errored rows are completely isolated from it. So one sentence with the sum of the rests explains the total. -/
+theorem annualGrid_months_and_rest_make_grand (rows : List GridRow)
     (hlen : ∀ r ∈ rows, r.plans.length = 12) :
-    ((List.range 12).map fun m => gridMonthPlan rows m).sum = gridGrandPlan rows := by
+    (((List.range 12).map fun m => gridMonthPlan rows m).sum : Int) +
+      ((rows.filter fun r => !r.saving && !r.hasError).map GridRow.rest).sum = (gridGrandPlan rows : Int) := by
   unfold gridMonthPlan gridGrandPlan
   let kept := rows.filter fun r => !r.saving && !r.hasError
   have hkept : ∀ xs ∈ kept.map GridRow.plans, xs.length = 12 := by
@@ -1231,7 +1277,17 @@ theorem annualGrid_monthPlans_sum_to_grand (rows : List GridRow)
     obtain ⟨r, hr, rfl⟩ := hxs
     exact hlen r (List.mem_filter.mp hr).1
   have h1 := sum_swap_range (kept.map GridRow.plans) 12 hkept
-  simpa [kept, List.map_map, Function.comp_def] using h1
+  have h2 : ∀ l : List GridRow,
+      (((l.map GridRow.plans).map List.sum).sum : Int) + (l.map GridRow.rest).sum = ((l.map fun r => r.year).sum : Nat) := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons r rest ih =>
+      simp only [List.map_cons, List.sum_cons, Int.natCast_add, GridRow.rest] at ih ⊢
+      omega
+  have h3 := h2 kept
+  rw [← h1] at h3
+  simpa [kept, List.map_map, Function.comp_def] using h3
 
 /-- Exact model of `budgetview.FutureMonth` (`internal/budgetview/annual.go:54`). -/
 def futureMonthModel (gridYear nowYear nowMonth : Nat) : Nat :=
@@ -1746,39 +1802,39 @@ theorem activePeriodBase_bounds (base periodDays activeDays : Nat) :
 /-- **For a monthly budget in base currency, `ActivePeriod` equals `BuildAnnualGrid`'s
 `annualCellPlan` to the last minor unit** for day 1, mid-month, and last-day starts alike. -/
 theorem activePeriodBase_matches_annualMonthly (base m startDay monthDays : Nat)
-    (hmd : 0 < monthDays) (hd1 : 1 ≤ startDay) (hd2 : startDay ≤ monthDays) :
+    (hmd : monthDays ∣ BudgetsWhole.monthParts) (hd1 : 1 ≤ startDay) (hd2 : startDay ≤ monthDays) :
     activePeriodBase base monthDays (monthDays + 1 - startDay) =
       annualCellPlan base 0 m m startDay monthDays 1 1 false := by
-  have hfull : annualFullMonthOwn base 0 m = base := by
-    have hmul : ∀ k, roundNat (base * 12 * k) 12 = base * k := by
-      intro k
-      unfold roundNat
-      have hassoc : base * 12 * k = (base * k) * 12 := by
-        rw [Nat.mul_right_comm]
-      have h1 : 2 * (base * 12 * k) + 12 = 12 + (base * k) * 24 := by
-        rw [hassoc]; omega
-      rw [h1, Nat.add_mul_div_right 12 _ (by decide : 0 < 24)]
-      have h0 : 12 / 24 = 0 := by decide
-      omega
-    change roundNat (base * 12 * (m + 1)) 12 - roundNat (base * 12 * m) 12 = base
-    rw [hmul (m + 1), hmul m, Nat.mul_add, Nat.mul_one]
+  have hpos : 0 < monthDays := by omega
+  have hrow : rowMonthlyBase 0 1 1 base = base := by
+    change roundNat (base * 12 * 1) (12 * 1) = base
+    unfold roundNat
     omega
-  have hconv : ∀ n, convNat 1 1 n = n := by
-    intro n
-    unfold convNat roundNat
-    omega
-  unfold annualCellPlan
-  simp only [Bool.false_or, Nat.lt_irrefl, decide_false, hfull, hconv]
   unfold activePeriodBase
   have hnz : ¬(monthDays = 0 ∨ monthDays + 1 - startDay = 0) := by omega
   simp only [hnz, ↓reduceIte]
   by_cases h1 : startDay = 1
-  · subst h1
-    simp
+  · rw [(annualCellPlan_midMonth_bounds base 0 m m startDay monthDays 1 1).2 h1 (Nat.le_refl m), hrow]
+    simp [h1]
   · have hgt : 1 < startDay := by omega
     have hnotge : ¬(monthDays ≤ monthDays + 1 - startDay) := by omega
-    have hnotgt : ¬(monthDays < startDay) := by omega
-    simp [hgt, hnotge, hnotgt]
+    simp only [hnotge, ↓reduceIte]
+    unfold annualCellPlan annualCellParts
+    simp only [Bool.false_or, Nat.lt_irrefl, decide_false, Bool.false_eq_true, ↓reduceIte, hgt, hd2, and_self]
+    obtain ⟨k, hk⟩ := hmd
+    have hk0 : 0 < k := by
+      rcases Nat.eq_zero_or_pos k with h | h
+      · subst h; simp [BudgetsWhole.monthParts] at hk
+      · exact h
+    have hdiv : BudgetsWhole.monthParts / monthDays = k := by
+      rw [hk]; exact Nat.mul_div_cancel_left k hpos
+    unfold planOf
+    change _ = roundNat (base * 12 * _ * 1) _
+    rw [hdiv, hk]
+    have e1 : base * 12 * ((monthDays + 1 - startDay) * k) * 1 = base * (monthDays + 1 - startDay) * (12 * k) := by
+      rw [Nat.mul_one]; ac_rfl
+    have e2 : 12 * (monthDays * k) * 1 = monthDays * (12 * k) := by rw [Nat.mul_one]; ac_rfl
+    rw [e1, e2, roundNat_scale _ _ _ (by omega)]
 
 /-- **A pre-start transaction (`day < startDay`) never changes period spend or next-period carry.** -/
 theorem activePeriodSpend_ignores_prestart (base periodDays activeDays startDay txDay amt : Nat)

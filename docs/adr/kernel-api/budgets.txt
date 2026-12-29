@@ -979,6 +979,9 @@ Budgets[]YearLine
 // Months are the totals of the spending budgets that have figures.
 Months[12]Month
 Planned, Spentmoney.Money
+// Rest is what Planned has more than the plans of the Months together, because each of those is rounded. It is
+// negative when they have more.
+Restmoney.Money
 // LeftOut names the budgets without figures, which are not in the totals.
 LeftOut[]string
 // Missing are the currencies without an exchange rate in bills and goals ahead.

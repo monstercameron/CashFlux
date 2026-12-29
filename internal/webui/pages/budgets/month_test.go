@@ -188,6 +188,27 @@ func TestAWholeYear(t *testing.T) {
 	s.WaitFor("the budget as it was", has(s, "$38 over."))
 }
 
+// The total of a year is exact. When its rounded months come to less or more, one sentence below it names the difference: ten
+// dollars a week are $43.33 a month and $520 a year, and twenty are $86.67 and $1,040.
+func TestAYearNamesWhatItsRoundedMonthsLeaveOut(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?view=year&year=2026")
+	s.WaitFor("the year", has(s, "Your budgets allow $21,600 in 2026"))
+	if strings.Contains(s.Text(), "Each month is rounded") {
+		t.Error("there is a sentence although nothing is left out")
+	}
+	for amount, want := range map[int64]string{
+		10_00: "Your budgets allow $22,120 in 2026, and |Each month is rounded. Over the year that leaves out $0.04, which the total includes.",
+		20_00: "Your budgets allow $22,640 in 2026, and |Each month is rounded. Over the year that adds $0.04, which the total leaves out.",
+	} {
+		app, api := household(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+			domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodWeekly, Limit: usd(amount)})
+		s := open(t, app, api, "/budgets?view=year&year=2026")
+		s.WaitFor("the total and the difference", has(s, strings.Split(want, "|")...))
+	}
+}
+
 func TestCoverAllUsesPeriodStartAndOffersOnlyWhatCanGive(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)

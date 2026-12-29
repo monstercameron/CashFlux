@@ -41,7 +41,7 @@ func TestOnlyAnotherAmountSplitsAMonth(t *testing.T) {
 	for amount := int64(1_00); amount < 400_00; amount += 37 {
 		b := weekly(map[string]int64{"2026-09-06": amount})
 		b.Limit.Amount = amount
-		before, err := annualMonthPlan(b, 10, november, december, "USD", currency.Rates{Base: "USD"})
+		before, err := PlanOf(b, november, december, currency.Rates{Base: "USD"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestOnlyAnotherAmountSplitsAMonth(t *testing.T) {
 			t.Fatal(err)
 		}
 		next.LimitHistory["2026-11-29"] = amount // as a change of what had no history notes it
-		if after, err := annualMonthPlan(next, 10, november, december, "USD", currency.Rates{Base: "USD"}); err != nil || after != before {
+		if after, err := PlanOf(next, november, december, currency.Rates{Base: "USD"}); err != nil || after != before {
 			t.Fatalf("November of %d a week was %v and is %v, %v", amount, before, after, err)
 		}
 	}

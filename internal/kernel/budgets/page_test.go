@@ -484,8 +484,9 @@ func TestYear(t *testing.T) {
 			t.Errorf("month %d: the budgets plan %d, the total is %v", m+1, rows, month.Planned)
 		}
 	}
-	if planned != year.Planned.Amount || spent != year.Spent.Amount {
-		t.Errorf("months add up to %d and %d, the year to %v and %v", planned, spent, year.Planned, year.Spent)
+	// Forty euros a week are $346.67 a month. Twelve of those are $0.04 more than the $4,160.00 of the year.
+	if planned+year.Rest.Amount != year.Planned.Amount || year.Rest != usd(-4) || spent != year.Spent.Amount {
+		t.Errorf("months add up to %d and %d and the rest is %v, the year to %v and %v", planned, spent, year.Rest, year.Planned, year.Spent)
 	}
 	if got := year.Months[3].Expected; got != usd(124500) {
 		t.Errorf("April expects %v, want rent and water", got)

@@ -257,8 +257,8 @@ func sameBefore(t *testing.T, story string, before, after domain.Budget, month t
 		if !ActiveOn(before, until.AddDate(0, 0, -1)) {
 			continue
 		}
-		was, errA := annualMonthPlan(before, int(from.Month())-1, from, until, "USD", rates)
-		is, errB := annualMonthPlan(after, int(from.Month())-1, from, until, "USD", rates)
+		was, errA := PlanOf(before, from, until, rates)
+		is, errB := PlanOf(after, from, until, rates)
 		if errA != nil || errB != nil || was != is {
 			t.Fatalf("%s\n%s allowed %v (%v), and now %v (%v)\n%+v\n%+v", story, from.Format("January 2006"), was, errA, is, errB, before, after)
 		}
