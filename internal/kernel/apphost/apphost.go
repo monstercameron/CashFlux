@@ -345,6 +345,39 @@ func (s storage) ListPage(ctx context.Context, at kernel.Version, table, afterID
 	return records, more, nil
 }
 
+func (s storage) Count(ctx context.Context, at kernel.Version, table string) (int, error) {
+	n, cursor, err := s.db.CountRecords(ctx, table)
+	if err != nil {
+		return 0, err
+	}
+	if kernel.Version(cursor) != at {
+		return 0, kernel.ErrStale
+	}
+	return n, nil
+}
+
+func (s storage) Scan(ctx context.Context, at kernel.Version, table string, visit func(id string, data []byte) error) error {
+	cursor, err := s.db.ScanRecords(ctx, table, visit)
+	if err != nil {
+		return err
+	}
+	if kernel.Version(cursor) != at {
+		return kernel.ErrStale
+	}
+	return nil
+}
+
+func (s storage) ScanPage(ctx context.Context, at kernel.Version, table, afterID string, limit int, visit func(id string, data []byte) error) (string, bool, error) {
+	lastID, cursor, more, err := s.db.ScanRecordsPage(ctx, table, afterID, limit, visit)
+	if err != nil {
+		return "", false, err
+	}
+	if kernel.Version(cursor) != at {
+		return "", false, kernel.ErrStale
+	}
+	return lastID, more, nil
+}
+
 func (s storage) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {
 	row, cursor, err := s.db.GetRecord(ctx, table, id)
 	if err != nil {

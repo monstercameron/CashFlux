@@ -345,6 +345,11 @@ func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, 
 // decodedTable returns the records of a table, decoded once for all readers of the same version. A long
 // table is decoded in pieces, and readers who come meanwhile wait for it. A command never waits.
 func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
+	if v := viewOf(r); v != nil {
+		if data, values, handled, err := loadDecoded(v, c); handled {
+			return data, values, err
+		}
+	}
 	data, err := r.table(c.table)
 	if err != nil {
 		return nil, nil, err
@@ -383,13 +388,21 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	data.mu.Unlock()
 
 	values := make([]T, len(raw))
+	var dec domain.TransactionDecoder
+	isTxn := c.table == Transactions.table
 	for i, record := range raw {
-		if chunkReadsEnabled && view != nil && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
+		if chunkReadsEnabled && view != nil && isTxn && i > 0 && i%listChunkSize == 0 {
 			if err := view.yield(view.ctx); err != nil {
 				return nil, nil, err
 			}
 		}
-		if err := unmarshalWith(c, record.Data, &values[i]); err != nil {
+		var err error
+		if isTxn {
+			err = dec.DecodeWithID(record.ID, record.Data, any(&values[i]).(*domain.Transaction))
+		} else {
+			err = unmarshalWith(c, record.Data, &values[i])
+		}
+		if err != nil {
 			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
