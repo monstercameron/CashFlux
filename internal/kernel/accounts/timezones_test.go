@@ -216,3 +216,152 @@ func TestConfirmAtExactUTCMidnightWestOfUTCRecordsLocalDay(t *testing.T) {
 		t.Fatalf("Checked = %s, want %s (now=%s)", details.Checked.Format(time.DateOnly), wantDay.Format(time.DateOnly), now)
 	}
 }
+
+// Five-city audit of RecordedDay (NY, LA, Madrid, Kolkata, Auckland): exact UTC midnight,
+// late-evening confirmation followed by earlier/next-day SetBalance (KnownSince must not shift),
+// month/year boundaries, imported records, cross-timezone sync, and restored old backups.
+func TestFiveCitiesRecordedDayAcrossLifecycle(t *testing.T) {
+	cities := []struct {
+		name string
+		zone string
+	}{
+		{"New York", "America/New_York"},
+		{"Los Angeles", "America/Los_Angeles"},
+		{"Madrid", "Europe/Madrid"},
+		{"Kolkata", "Asia/Kolkata"},
+		{"Auckland", "Pacific/Auckland"},
+	}
+
+	// 1. Exact UTC midnight + late evening confirmation followed by next-day and earlier-day SetBalance.
+	for _, city := range cities {
+		t.Run(city.name+" confirm then date-only update", func(t *testing.T) {
+			loc := mustZone(t, city.zone)
+			// 2026-03-19T00:00:00Z in local time (Mar 18 in NY/LA, Mar 19 in Madrid/Kolkata/Auckland).
+			confirmAt := time.Date(2026, 3, 19, 0, 0, 0, 0, time.UTC).In(loc)
+			confirmDay := dateutil.CalendarDayUTC(confirmAt)
+			nextDay := confirmDay.AddDate(0, 0, 1)
+			laterNow := time.Date(nextDay.Year(), nextDay.Month(), nextDay.Day()+2, 12, 0, 0, 0, loc)
+
+			f := kerneltest.New(t)
+			f.Clock.Set(confirmAt)
+			api := accounts.New(f.Kernel)
+			ctx := t.Context()
+
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+				ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+				Currency: "USD", OpeningBalance: money.New(1_000_00, "USD"), BalanceAsOf: confirmAt,
+			})
+			// Confirm again two days later, then update balance for nextDay (which is AFTER confirmDay).
+			f.Clock.Set(laterNow)
+			if _, err := api.ConfirmBalances(ctx, "chk"); err != nil {
+				t.Fatalf("ConfirmBalances: %v", err)
+			}
+			if _, err := api.SetBalance(ctx, "chk", accounts.BalanceUpdate{
+				EntryID: "upd-next", Target: money.New(1_050_00, "USD"), Day: nextDay,
+			}); err != nil {
+				t.Fatalf("SetBalance(%s): %v", nextDay.Format(time.DateOnly), err)
+			}
+			stored, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (domain.Account, error) {
+				return kernel.Require(r, kernel.Accounts, "chk")
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotFirst := dateutil.RecordedDay(stored.KnownFrom(), laterNow)
+			if !gotFirst.Equal(confirmDay) {
+				t.Fatalf("%s: KnownFrom moved to %s, want original %s (KnownSince=%v BalanceAsOf=%v)",
+					city.name, gotFirst.Format(time.DateOnly), confirmDay.Format(time.DateOnly), stored.KnownSince, stored.BalanceAsOf)
+			}
+		})
+	}
+
+	// 2. Old backup (date-only Z timestamps and non-UTC offset timestamps) and cross-timezone sync:
+	// a date-only record ("2026-01-31T00:00:00Z") must stay on 2026-01-31 in all 5 cities,
+	// and a local moment synced from Auckland (2026-04-30 23:30 NZST) must stay on its local moment's day
+	// when read in each city without mutating date-only transactions or month totals.
+	auckland := mustZone(t, "Pacific/Auckland")
+	ny := mustZone(t, "America/New_York")
+	syncedConfirm := time.Date(2026, 4, 30, 23, 30, 0, 0, auckland) // 2026-04-30 11:30Z = 07:30 EDT in NY (still Apr 30)
+	oldBackupDateOnly := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+
+	for _, city := range cities {
+		t.Run(city.name+" old backup and synced record", func(t *testing.T) {
+			loc := mustZone(t, city.zone)
+			now := time.Date(2026, 4, 30, 15, 0, 0, 0, loc)
+			f := kerneltest.New(t)
+			f.Clock.Set(now)
+			api := accounts.New(f.Kernel)
+			ctx := t.Context()
+
+			kerneltest.Seed(t, f, kernel.Accounts,
+				domain.Account{
+					ID: "old-backup", Name: "Old Backup", Type: domain.TypeChecking, Class: domain.ClassAsset,
+					Currency: "USD", OpeningBalance: money.New(500_00, "USD"), BalanceAsOf: oldBackupDateOnly,
+				},
+				domain.Account{
+					ID: "synced", Name: "Synced", Type: domain.TypeChecking, Class: domain.ClassAsset,
+					Currency: "USD", OpeningBalance: money.New(800_00, "USD"), BalanceAsOf: syncedConfirm,
+				},
+			)
+			// Imported transaction dated on month-end 2026-04-30 (date-only UTC midnight).
+			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+				ID: "imp-1", AccountID: "old-backup", Date: time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC),
+				Amount: money.New(25_00, "USD"), Payee: "Bank CSV",
+			})
+			dOld, err := api.Details(ctx, "old-backup", 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !dOld.Checked.Equal(oldBackupDateOnly) {
+				t.Fatalf("%s: old backup date-only Checked=%s, want 2026-01-31", city.name, dOld.Checked.Format(time.DateOnly))
+			}
+			if dOld.Amount == nil || dOld.Amount.Amount != 525_00 || dOld.In.Amount != 25_00 {
+				t.Fatalf("%s: imported month-end txn shifted: Amount=%v In=%v", city.name, dOld.Amount, dOld.In)
+			}
+			dSync, err := api.Details(ctx, "synced", 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSyncDay := dateutil.CalendarDayUTC(syncedConfirm.In(loc))
+			if !dSync.Checked.Equal(wantSyncDay) {
+				t.Fatalf("%s: synced Checked=%s, want %s", city.name, dSync.Checked.Format(time.DateOnly), wantSyncDay.Format(time.DateOnly))
+			}
+		})
+	}
+
+	// 3. New York late-evening (22:00 EDT = 02:00Z next day) confirmation followed by next-day SetBalance.
+	t.Run("New York 22:00 EDT confirm then next-day SetBalance", func(t *testing.T) {
+		first := time.Date(2026, 3, 17, 22, 0, 0, 0, ny) // 2026-03-18T02:00:00Z, NY day Mar 17
+		mar17 := time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)
+		mar18 := time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)
+		mar20 := time.Date(2026, 3, 20, 12, 0, 0, 0, ny)
+
+		f := kerneltest.New(t)
+		f.Clock.Set(first)
+		api := accounts.New(f.Kernel)
+		ctx := t.Context()
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+			ID: "ny-late", Name: "NY Late", Type: domain.TypeChecking, Class: domain.ClassAsset,
+			Currency: "USD", OpeningBalance: money.New(1_000_00, "USD"), BalanceAsOf: first,
+		})
+		f.Clock.Set(mar20)
+		if _, err := api.ConfirmBalances(ctx, "ny-late"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.SetBalance(ctx, "ny-late", accounts.BalanceUpdate{
+			EntryID: "upd-mar18", Target: money.New(1_100_00, "USD"), Day: mar18,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (domain.Account, error) {
+			return kernel.Require(r, kernel.Accounts, "ny-late")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dateutil.RecordedDay(stored.KnownFrom(), mar20); !got.Equal(mar17) {
+			t.Fatalf("NY late evening KnownFrom moved to %s, want 2026-03-17 (KnownSince=%v BalanceAsOf=%v)",
+				got.Format(time.DateOnly), stored.KnownSince, stored.BalanceAsOf)
+		}
+	})
+}

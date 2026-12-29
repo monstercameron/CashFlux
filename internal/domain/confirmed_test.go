@@ -60,3 +60,29 @@ func TestAnAccountKeepsTheFirstDayItsBalanceWasKnown(t *testing.T) {
 		t.Error("a balance stated for an earlier day is known from that day on")
 	}
 }
+
+// Confirming a balance west of UTC at exact UTC midnight (or late evening) followed by a date-only
+// update for the next calendar day must keep the first-known day on the earlier local day.
+func TestConfirmedAtKeepsLocalFirstDayAcrossDateOnlyUpdate(t *testing.T) {
+	edt := time.FixedZone("EDT", -4*60*60)
+	// 2026-03-17 20:00:00 EDT == 2026-03-18 00:00:00 UTC (exact UTC midnight).
+	atMidnightUTC := time.Date(2026, 3, 17, 20, 0, 0, 0, edt)
+	// 2026-03-17 22:00:00 EDT == 2026-03-18 02:00:00 UTC.
+	lateEvening := time.Date(2026, 3, 17, 22, 0, 0, 0, edt)
+	mar18DateOnly := time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 3, 18, 12, 0, 0, 0, edt)
+
+	for name, first := range map[string]time.Time{
+		"exact UTC midnight": atMidnightUTC,
+		"late evening EDT":   lateEvening,
+	} {
+		a := Account{Type: TypeChecking, BalanceAsOf: first}
+		updated := a.ConfirmedAt(mar18DateOnly, now)
+		if got := updated.KnownFrom(); got.Equal(mar18DateOnly) && got.Location() == time.UTC {
+			t.Errorf("%s: ConfirmedAt(2026-03-18) moved KnownFrom to date-only 2026-03-18 (KnownSince=%v, BalanceAsOf=%v)", name, updated.KnownSince, updated.BalanceAsOf)
+		}
+		if updated.KnownSince.IsZero() {
+			t.Errorf("%s: ConfirmedAt(2026-03-18) cleared KnownSince", name)
+		}
+	}
+}

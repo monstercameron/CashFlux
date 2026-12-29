@@ -425,7 +425,8 @@ func confirmedOn(r kernel.Reader, account domain.Account, day, now time.Time) (d
 		return confirmed(r, account, day, now)
 	}
 	account, err := kernelread.KnownSince(r, account)
-	if day.Before(account.KnownFrom()) {
+	first := dateutil.RecordedDay(account.KnownFrom(), now)
+	if first.IsZero() || day.Before(first) {
 		account.KnownSince = day
 	}
 	return account, err

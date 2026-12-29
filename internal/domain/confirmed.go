@@ -12,10 +12,36 @@ import (
 // one: how old a balance is depends on it, but not how far back the past of the account goes. It is zero when nobody
 // ever said.
 func (a Account) KnownFrom() time.Time {
-	if a.KnownSince.IsZero() || !a.BalanceAsOf.IsZero() && a.BalanceAsOf.Before(a.KnownSince) {
+	if a.KnownSince.IsZero() {
+		return a.BalanceAsOf
+	}
+	if a.BalanceAsOf.IsZero() {
+		return a.KnownSince
+	}
+	if earlierRecorded(a.BalanceAsOf, a.KnownSince) {
 		return a.BalanceAsOf
 	}
 	return a.KnownSince
+}
+
+// isDateOnly reports whether t is a date-only calendar day stored at 00:00:00 UTC with zero zone offset.
+func isDateOnly(t time.Time) bool {
+	_, offset := t.Zone()
+	return offset == 0 && t.Equal(dateutil.CalendarDayUTC(t))
+}
+
+// earlierRecorded reports whether a represents an earlier day or moment than b. When one is a
+// date-only UTC midnight and the other carries a non-UTC offset, compare their calendar days so a
+// late-evening local confirmation west of UTC is not misordered after the next date-only day.
+func earlierRecorded(a, b time.Time) bool {
+	if isDateOnly(a) != isDateOnly(b) {
+		_, offA := a.Zone()
+		_, offB := b.Zone()
+		if offA != 0 || offB != 0 {
+			return dateutil.CalendarDayUTC(a).Before(dateutil.CalendarDayUTC(b))
+		}
+	}
+	return a.Before(b)
 }
 
 // ConfirmedAt returns the account with its balance confirmed at a moment, or as of a day. It keeps the first day on which
@@ -28,7 +54,15 @@ func (a Account) ConfirmedAt(at, now time.Time) Account {
 			a.PastConfirmed = append(a.PastConfirmed[:n:n], day)
 		}
 	}
-	if a.KnownSince = a.KnownFrom(); a.KnownSince.Equal(at) {
+	first := a.KnownFrom()
+	if !a.KnownSince.IsZero() && !a.BalanceAsOf.IsZero() {
+		if dateutil.RecordedDay(a.BalanceAsOf, now).Before(dateutil.RecordedDay(a.KnownSince, now)) {
+			first = a.BalanceAsOf
+		} else {
+			first = a.KnownSince
+		}
+	}
+	if a.KnownSince = first; a.KnownSince.Equal(at) && dateutil.RecordedDay(a.KnownSince, now).Equal(dateutil.RecordedDay(at, now)) {
 		a.KnownSince = time.Time{} // BalanceAsOf says it
 	}
 	a.BalanceAsOf = at

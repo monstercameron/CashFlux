@@ -142,7 +142,11 @@ func LiquidFromBalances(accounts []domain.Account, balances map[string]money.Mon
 func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) time.Time {
 	dated := slices.Clone(accounts)
 	for i := range dated {
-		dated[i].BalanceAsOf, dated[i].KnownSince = dateutil.RecordedDay(dated[i].KnownFrom(), now), time.Time{}
+		first := dateutil.RecordedDay(dated[i].BalanceAsOf, now)
+		if since := dateutil.RecordedDay(dated[i].KnownSince, now); !since.IsZero() && (first.IsZero() || since.Before(first)) {
+			first = since
+		}
+		dated[i].BalanceAsOf, dated[i].KnownSince = first, time.Time{}
 	}
 	today := dateutil.CalendarDayUTC(now)
 	if first, ok := FirstDay(dated, all); ok && first.Before(today) {
