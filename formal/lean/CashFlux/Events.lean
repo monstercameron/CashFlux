@@ -1,66 +1,103 @@
 /-
 SPDX-License-Identifier: MIT
 
-The arithmetic of events: net spending and refunds across linked transactions, excluding transfers
-and unchosen entries, missing-rate tracking, planned budget conservation and percent used, focus
-display sign, and day-by-day course rollups.
+The figures of an event: what its transactions cost, which of them count today, the plan with what is
+left of it, the figure at the top of the page and the days of the course.
 Go: internal/kernel/events (view.go, plan.go, course.go, choose.go).
+
+What linked refunds take off a purchase is in `EventsRefunds.lean`. The lists here have the amounts
+after that. Days are numbers, one more for each day.
 -/
+import CashFlux.Conversion
+
 namespace CashFlux.Events
 
-/-- One transaction considered for an event, already expressed in the household's base currency
-when a rate is available. Following ADR 0002 Rule 1, `amount` is negative for spending (outflow)
-and positive for refunds or inflows. -/
+/-- What counts of a transaction. `own` is in minor units of its currency: negative for money out, as
+ADR 0002, rule 1, has it. `rate` is what one of these is worth in minor units of the household's
+currency, numerator and divisor, and `none` without an exchange rate. `taken` says that the event has it,
+`leftOut` that it is left out of reports, and `correction` that it only corrects a balance. -/
 structure Entry where
-  amount : Int
+  id : Nat
+  own : Int
+  currency : Nat
+  rate : Option (Nat × Nat)
+  day : Int
   taken : Bool
   transfer : Bool
-  knownRate : Bool
+  leftOut : Bool
+  correction : Bool
   deriving DecidableEq, Repr
 
-/-- Whether `e` contributes to the event's base-currency total: it must be taken into the event,
-not a transfer between the household's own accounts, and have an exchange rate. -/
-def Entry.counts (e : Entry) : Bool := e.taken && !e.transfer && e.knownRate
+/-- The amount in the household's currency, rounded once. Without a rate it is nothing. -/
+def Entry.value (e : Entry) : Int :=
+  match e.rate with
+  | some (num, den) => convert num den e.own
+  | none => 0
 
-/-- What `e` adds to `net`. Excluded entries contribute nothing. -/
-def Entry.counted (e : Entry) : Int := if e.counts then e.amount else 0
+/-- Whether the event has `e` in its list: transfers between own accounts are not in it. -/
+def Entry.listed (e : Entry) : Bool := e.taken && !e.transfer
 
-/-- Whether `e` causes the event's total to be incomplete: taken, not a transfer, non-zero, and
-lacking an exchange rate. Matches `kernel.Summer.Add` (zero amounts need no rate). -/
-def Entry.missingRate (e : Entry) : Bool :=
-  e.taken && !e.transfer && !e.knownRate && decide (e.amount ≠ 0)
+/-- Whether `e` counts today: listed, its day has come, not left out of reports and no correction. -/
+def Entry.counts (e : Entry) (today : Int) : Bool :=
+  e.listed && decide (e.day ≤ today) && !e.leftOut && !e.correction
 
-/-- Signed net total in base currency (`Row.Net.Amount` and `Cost`): negative for typical spending,
-positive when refunds or inflows exceed expenses. -/
-def net (entries : List Entry) : Int := (entries.map Entry.counted).sum
+/-- What `e` adds to `net`. -/
+def Entry.counted (e : Entry) (today : Int) : Int := if e.counts today then e.value else 0
 
-/-- Net event cost (`costOf(Row.Net)` and `CourseDay.Total`): positive for spending, negative when
+/-- Whether `e` makes the total incomplete: it counts, is not zero and has no exchange rate. Matches
+`kernel.Summer.Add` (zero needs no rate). -/
+def Entry.missingRate (e : Entry) (today : Int) : Bool :=
+  e.counts today && e.rate.isNone && decide (e.own ≠ 0)
+
+/-- Signed total in the household's currency (`Row.Net.Amount` and `Cost`): negative for spending, positive
+when more came in than went out. -/
+def net (today : Int) (entries : List Entry) : Int := (entries.map (·.counted today)).sum
+
+/-- What the event cost (`costOf(Row.Net)` and `CourseDay.Total`): positive for spending, negative when
 more came back than went out. -/
-def cost (entries : List Entry) : Int := -(net entries)
+def cost (today : Int) (entries : List Entry) : Int := -(net today entries)
 
-/-- Whether any taken non-transfer non-zero entry lacked an exchange rate (`!Row.Net.Complete()`). -/
-def incomplete (entries : List Entry) : Bool := entries.any Entry.missingRate
+/-- Whether an exchange rate is missing (`!Row.Net.Complete()`). -/
+def incomplete (today : Int) (entries : List Entry) : Bool := entries.any (·.missingRate today)
 
-/-- Total positive magnitude of counted expenses (entries with `amount < 0`). -/
-def expenses (entries : List Entry) : Int :=
-  (entries.map fun e => if e.counts && decide (e.amount < 0) then -e.amount else 0).sum
+/-- What went out, as a positive number. -/
+def expenses (today : Int) (entries : List Entry) : Int :=
+  (entries.map fun e => if e.counts today && decide (e.value < 0) then -e.value else 0).sum
 
-/-- Total positive magnitude of counted refunds and inflows (entries with `0 ≤ amount`). -/
-def refunds (entries : List Entry) : Int :=
-  (entries.map fun e => if e.counts && decide (0 ≤ e.amount) then e.amount else 0).sum
+/-- What came in. -/
+def refunds (today : Int) (entries : List Entry) : Int :=
+  (entries.map fun e => if e.counts today && decide (0 ≤ e.value) then e.value else 0).sum
+
+/-- How many transactions the event has (`Row.Transactions`). -/
+def tagged (entries : List Entry) : Nat := entries.countP (·.listed)
+
+/-- How many of them count today. -/
+def countedNow (today : Int) (entries : List Entry) : Nat := entries.countP (·.counts today)
+
+/-- How many wait for their day (`Row.Later`), also when they are left out of reports. -/
+def later (today : Int) (entries : List Entry) : Nat :=
+  entries.countP fun e => e.listed && decide (today < e.day)
+
+/-- How many are left out of reports (`Row.LeftOut`). A correction is not one of them. -/
+def leftOutNow (today : Int) (entries : List Entry) : Nat :=
+  entries.countP fun e => e.listed && decide (e.day ≤ today) && e.leftOut && !e.correction
+
+/-- How many only correct a balance. The page does not name them. -/
+def corrections (today : Int) (entries : List Entry) : Nat :=
+  entries.countP fun e => e.listed && decide (e.day ≤ today) && e.correction
 
 /-- Clamped non-negative net spending (refunds reduce `spent` without pushing it below 0). -/
-def spent (entries : List Entry) : Int := max (cost entries) 0
+def spent (today : Int) (entries : List Entry) : Int := max (cost today entries) 0
 
 /-- Clamped non-negative net gain when refunds or inflows exceed expenses. -/
-def gained (entries : List Entry) : Int := max (net entries) 0
+def gained (today : Int) (entries : List Entry) : Int := max (net today entries) 0
 
 /-- Whether the event brought in more than it cost (`Focus.Gained`). -/
-def focusGained (entries : List Entry) : Bool := decide (0 < net entries)
+def focusGained (today : Int) (entries : List Entry) : Bool := decide (0 < net today entries)
 
 /-- Non-negative focus headline figure (`Focus.Amount`): net gain when `focusGained`, else cost. -/
-def focusAmount (entries : List Entry) : Int :=
-  if 0 < net entries then net entries else -(net entries)
+def focusAmount (today : Int) (entries : List Entry) : Int :=
+  if 0 < net today entries then net today entries else -(net today entries)
 
 /-- Signed remainder of the planned budget in base currency (`Row.Left`): positive when under plan,
 negative when over plan. -/
@@ -88,79 +125,129 @@ def usedPct (planned c : Int) : Nat :=
 
 /-! ### Filtering, netting, and order independence -/
 
-theorem net_cons (e : Entry) (rest : List Entry) :
-    net (e :: rest) = e.counted + net rest := by
+theorem net_cons (today : Int) (e : Entry) (rest : List Entry) :
+    net today (e :: rest) = e.counted today + net today rest := by
   simp [net]
 
-theorem cost_cons (e : Entry) (rest : List Entry) :
-    cost (e :: rest) = -e.counted + cost rest := by
+theorem cost_cons (today : Int) (e : Entry) (rest : List Entry) :
+    cost today (e :: rest) = -e.counted today + cost today rest := by
   unfold cost
   rw [net_cons]
   omega
 
-theorem net_append (a b : List Entry) :
-    net (a ++ b) = net a + net b := by
+theorem net_append (today : Int) (a b : List Entry) :
+    net today (a ++ b) = net today a + net today b := by
   unfold net
   rw [List.map_append, List.sum_append]
 
-theorem cost_append (a b : List Entry) :
-    cost (a ++ b) = cost a + cost b := by
+theorem cost_append (today : Int) (a b : List Entry) :
+    cost today (a ++ b) = cost today a + cost today b := by
   unfold cost
   rw [net_append]
   omega
 
-/-- **Transfers never count**: a transfer between own accounts leaves net, cost, spent, and
-completeness unchanged, even if linked. -/
-theorem transfer_excluded (e : Entry) (h : e.transfer = true) (rest : List Entry) :
-    net (e :: rest) = net rest ∧ cost (e :: rest) = cost rest ∧
-    spent (e :: rest) = spent rest ∧ incomplete (e :: rest) = incomplete rest := by
-  have hc : e.counts = false := by simp [Entry.counts, h]
-  have hm : e.missingRate = false := by simp [Entry.missingRate, h]
-  have hv : e.counted = 0 := by simp [Entry.counted, hc]
-  have hn : net (e :: rest) = net rest := by rw [net_cons, hv]; omega
-  have hcost : cost (e :: rest) = cost rest := by unfold cost; rw [hn]
-  have hsp : spent (e :: rest) = spent rest := by unfold spent; rw [hcost]
-  have hi : incomplete (e :: rest) = incomplete rest := by
-    unfold incomplete
-    simp [hm]
-  exact ⟨hn, hcost, hsp, hi⟩
+/-- Zero is worth zero at any rate. -/
+theorem round_zero (d : Nat) : round 0 d = 0 := by
+  have h := round_neg 0 d
+  simp only [Int.neg_zero] at h
+  omega
 
-/-- **Unchosen or left-out transactions never count**: an untaken entry leaves net, cost, spent,
-and completeness unchanged. -/
-theorem untaken_excluded (e : Entry) (h : e.taken = false) (rest : List Entry) :
-    net (e :: rest) = net rest ∧ cost (e :: rest) = cost rest ∧
-    spent (e :: rest) = spent rest ∧ incomplete (e :: rest) = incomplete rest := by
-  have hc : e.counts = false := by simp [Entry.counts, h]
-  have hm : e.missingRate = false := by simp [Entry.missingRate, h]
-  have hv : e.counted = 0 := by simp [Entry.counted, hc]
-  have hn : net (e :: rest) = net rest := by rw [net_cons, hv]; omega
-  have hcost : cost (e :: rest) = cost rest := by unfold cost; rw [hn]
-  have hsp : spent (e :: rest) = spent rest := by unfold spent; rw [hcost]
-  have hi : incomplete (e :: rest) = incomplete rest := by
-    unfold incomplete
-    simp [hm]
-  exact ⟨hn, hcost, hsp, hi⟩
+/-- A larger amount is never worth less. -/
+theorem convert_mono (num den : Nat) {a b : Int} (h : a ≤ b) : convert num den a ≤ convert num den b :=
+  round_mono den (Int.mul_le_mul_of_nonneg_right h (Int.natCast_nonneg num))
 
-/-- **Missing exchange rates are never counted at face value and never dropped silently** (ADR 0002
-Rule 6): an unrated entry adds nothing to net/cost and marks the total incomplete when taken,
-non-transfer, and non-zero. -/
-theorem unrated_excluded (e : Entry) (h : e.knownRate = false) (rest : List Entry) :
-    net (e :: rest) = net rest ∧ cost (e :: rest) = cost rest ∧
-    (e.taken = true → e.transfer = false → e.amount ≠ 0 → incomplete (e :: rest) = true) := by
-  have hc : e.counts = false := by simp [Entry.counts, h]
-  have hv : e.counted = 0 := by simp [Entry.counted, hc]
-  have hn : net (e :: rest) = net rest := by rw [net_cons, hv]; omega
-  have hcost : cost (e :: rest) = cost rest := by unfold cost; rw [hn]
-  refine ⟨hn, hcost, ?_⟩
-  intro ht htr hnz
-  have hm : e.missingRate = true := by simp [Entry.missingRate, ht, htr, h, hnz]
-  unfold incomplete
-  simp [hm]
+theorem convert_nothing (num den : Nat) : convert num den 0 = 0 := by
+  simp [convert, round_zero]
+
+/-- Money out is worth nothing or less, and money in nothing or more. -/
+theorem value_direction (e : Entry) : (e.own ≤ 0 → e.value ≤ 0) ∧ (0 ≤ e.own → 0 ≤ e.value) := by
+  unfold Entry.value
+  split
+  · rename_i num den _
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · have := convert_mono num den h; rw [convert_nothing] at this; exact this
+    · have := convert_mono num den h; rw [convert_nothing] at this; exact this
+  · omega
+
+/-- **What does not count changes nothing**, neither a figure nor whether the total is whole. -/
+theorem uncounted_excluded (today : Int) (e : Entry) (h : e.counts today = false) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest := by
+  have hv : e.counted today = 0 := by simp [Entry.counted, h]
+  have hn : net today (e :: rest) = net today rest := by rw [net_cons, hv]; omega
+  have hcost : cost today (e :: rest) = cost today rest := by unfold cost; rw [hn]
+  refine ⟨hn, hcost, by unfold spent; rw [hcost], ?_⟩
+  simp [incomplete, Entry.missingRate, h]
+
+/-- **Transfers never count**, also when the event has them. -/
+theorem transfer_excluded (today : Int) (e : Entry) (h : e.transfer = true) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest :=
+  uncounted_excluded today e (by simp [Entry.counts, Entry.listed, h]) rest
+
+/-- **What the event does not have never counts.** -/
+theorem untaken_excluded (today : Int) (e : Entry) (h : e.taken = false) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest :=
+  uncounted_excluded today e (by simp [Entry.counts, Entry.listed, h]) rest
+
+/-- **What is left out of reports does not count.** -/
+theorem left_out_excluded (today : Int) (e : Entry) (h : e.leftOut = true) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest :=
+  uncounted_excluded today e (by simp [Entry.counts, h]) rest
+
+/-- **What is dated after today does not count yet.** -/
+theorem later_excluded (today : Int) (e : Entry) (h : today < e.day) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest :=
+  uncounted_excluded today e (by simp [Entry.counts, show ¬ e.day ≤ today by omega]) rest
+
+/-- **The correction of a balance is no spending.** -/
+theorem correction_excluded (today : Int) (e : Entry) (h : e.correction = true) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    spent today (e :: rest) = spent today rest ∧ incomplete today (e :: rest) = incomplete today rest :=
+  uncounted_excluded today e (by simp [Entry.counts, h]) rest
+
+/-- **An amount without an exchange rate is never counted at face value and never dropped silently** (ADR
+0002, rule 6): it adds nothing, and the total says that it is incomplete. -/
+theorem unrated_excluded (today : Int) (e : Entry) (h : e.rate = none) (rest : List Entry) :
+    net today (e :: rest) = net today rest ∧ cost today (e :: rest) = cost today rest ∧
+    (e.counts today = true → e.own ≠ 0 → incomplete today (e :: rest) = true) := by
+  have hv : e.counted today = 0 := by simp [Entry.counted, Entry.value, h]
+  have hn : net today (e :: rest) = net today rest := by rw [net_cons, hv]; omega
+  refine ⟨hn, by unfold cost; rw [hn], ?_⟩
+  intro hc hnz
+  simp [incomplete, Entry.missingRate, hc, h, hnz]
+
+/-- **Nobody is lost**: what counts, what is left out, what comes later and the corrections are all that the
+event has. -/
+theorem tally_parts (today : Int) (entries : List Entry) :
+    countedNow today entries + leftOutNow today entries + later today entries +
+      corrections today entries = tagged entries := by
+  unfold countedNow leftOutNow later corrections tagged Entry.counts
+  induction entries with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [List.countP_cons]
+    cases e.listed <;> cases e.leftOut <;> cases e.correction <;> by_cases hd : e.day ≤ today <;>
+      simp [hd, Int.not_lt.mpr, show today < e.day ↔ ¬ e.day ≤ today by omega] at ih ⊢ <;> omega
+
+/-- **The three numbers of the page are the whole** when nothing corrects a balance. -/
+theorem tally_whole (today : Int) (entries : List Entry) (h : ∀ e ∈ entries, e.correction = false) :
+    countedNow today entries + leftOutNow today entries + later today entries = tagged entries := by
+  have hz : corrections today entries = 0 := by
+    unfold corrections
+    rw [List.countP_eq_zero]
+    intro e he
+    simp [h e he]
+  have := tally_parts today entries
+  omega
 
 /-- **Event cost is net linked expenses minus linked refunds** (excluding transfers, untaken items,
 and unrated currencies). -/
-theorem cost_eq_expenses_minus_refunds (entries : List Entry) :
-    cost entries = expenses entries - refunds entries := by
+theorem cost_eq_expenses_minus_refunds (today : Int) (entries : List Entry) :
+    cost today entries = expenses today entries - refunds today entries := by
   induction entries with
   | nil => simp [cost, net, expenses, refunds]
   | cons e rest ih =>
@@ -168,47 +255,47 @@ theorem cost_eq_expenses_minus_refunds (entries : List Entry) :
     rw [cost_cons]
     simp only [List.map_cons, List.sum_cons]
     unfold Entry.counted
-    by_cases hc : e.counts = true
-    · by_cases hlt : e.amount < 0
-      · have h1 : (e.counts && decide (e.amount < 0)) = true := by simp [hc, hlt]
-        have h2 : ¬ ((e.counts && decide (0 ≤ e.amount)) = true) := by simp [hc]; omega
+    by_cases hc : e.counts today = true
+    · by_cases hlt : e.value < 0
+      · have h1 : (e.counts today && decide (e.value < 0)) = true := by simp [hc, hlt]
+        have h2 : ¬ ((e.counts today && decide (0 ≤ e.value)) = true) := by simp [hc]; omega
         rw [ite_eq_left hc, ite_eq_left h1, ite_eq_right h2]; omega
-      · have h1 : ¬ ((e.counts && decide (e.amount < 0)) = true) := by simp [hc, hlt]
-        have h2 : (e.counts && decide (0 ≤ e.amount)) = true := by simp [hc]; omega
+      · have h1 : ¬ ((e.counts today && decide (e.value < 0)) = true) := by simp [hc, hlt]
+        have h2 : (e.counts today && decide (0 ≤ e.value)) = true := by simp [hc]; omega
         rw [ite_eq_left hc, ite_eq_right h1, ite_eq_left h2]; omega
-    · have hcf : e.counts = false := by
-        cases h : e.counts
+    · have hcf : e.counts today = false := by
+        cases h : e.counts today
         · rfl
         · exact absurd h hc
-      have h1 : ¬ ((e.counts && decide (e.amount < 0)) = true) := by simp [hcf]
-      have h2 : ¬ ((e.counts && decide (0 ≤ e.amount)) = true) := by simp [hcf]
+      have h1 : ¬ ((e.counts today && decide (e.value < 0)) = true) := by simp [hcf]
+      have h2 : ¬ ((e.counts today && decide (0 ≤ e.value)) = true) := by simp [hcf]
       rw [ite_eq_right hc, ite_eq_right h1, ite_eq_right h2]; omega
 
 /-- Both expense and refund totals are non-negative. -/
-theorem expenses_refunds_nonneg (entries : List Entry) :
-    0 ≤ expenses entries ∧ 0 ≤ refunds entries := by
+theorem expenses_refunds_nonneg (today : Int) (entries : List Entry) :
+    0 ≤ expenses today entries ∧ 0 ≤ refunds today entries := by
   induction entries with
   | nil => simp [expenses, refunds]
   | cons e rest ih =>
     unfold expenses refunds at *
     simp only [List.map_cons, List.sum_cons]
-    by_cases hc : e.counts = true
-    · by_cases hlt : e.amount < 0
-      · have h1 : (e.counts && decide (e.amount < 0)) = true := by simp [hc, hlt]
-        have h2 : ¬ ((e.counts && decide (0 ≤ e.amount)) = true) := by simp [hc]; omega
+    by_cases hc : e.counts today = true
+    · by_cases hlt : e.value < 0
+      · have h1 : (e.counts today && decide (e.value < 0)) = true := by simp [hc, hlt]
+        have h2 : ¬ ((e.counts today && decide (0 ≤ e.value)) = true) := by simp [hc]; omega
         rw [ite_eq_left h1, ite_eq_right h2]; omega
-      · have h1 : ¬ ((e.counts && decide (e.amount < 0)) = true) := by simp [hc, hlt]
-        have h2 : (e.counts && decide (0 ≤ e.amount)) = true := by simp [hc]; omega
+      · have h1 : ¬ ((e.counts today && decide (e.value < 0)) = true) := by simp [hc, hlt]
+        have h2 : (e.counts today && decide (0 ≤ e.value)) = true := by simp [hc]; omega
         rw [ite_eq_right h1, ite_eq_left h2]; omega
-    · have hcf : e.counts = false := by
-        cases h : e.counts
+    · have hcf : e.counts today = false := by
+        cases h : e.counts today
         · rfl
         · exact absurd h hc
-      have h1 : ¬ ((e.counts && decide (e.amount < 0)) = true) := by simp [hcf]
-      have h2 : ¬ ((e.counts && decide (0 ≤ e.amount)) = true) := by simp [hcf]
+      have h1 : ¬ ((e.counts today && decide (e.value < 0)) = true) := by simp [hcf]
+      have h2 : ¬ ((e.counts today && decide (0 ≤ e.value)) = true) := by simp [hcf]
       rw [ite_eq_right h1, ite_eq_right h2]; omega
 
-theorem net_perm {a b : List Entry} (h : a.Perm b) : net a = net b := by
+theorem net_perm (today : Int) {a b : List Entry} (h : a.Perm b) : net today a = net today b := by
   induction h with
   | nil => rfl
   | cons _ _ ih => rw [net_cons, net_cons, ih]
@@ -217,11 +304,11 @@ theorem net_perm {a b : List Entry} (h : a.Perm b) : net a = net b := by
 
 /-- **Summation order does not affect event totals**: Page (sorted by ID), Choosing, Cost, and
 Course (grouped by day) always agree on net, cost, and spent. -/
-theorem order_does_not_matter {a b : List Entry} (h : a.Perm b) :
-    net a = net b ∧ cost a = cost b ∧ spent a = spent b := by
-  have hn := net_perm h
-  have hc : cost a = cost b := by unfold cost; rw [hn]
-  have hs : spent a = spent b := by unfold spent; rw [hc]
+theorem order_does_not_matter (today : Int) {a b : List Entry} (h : a.Perm b) :
+    net today a = net today b ∧ cost today a = cost today b ∧ spent today a = spent today b := by
+  have hn := net_perm today h
+  have hc : cost today a = cost today b := by unfold cost; rw [hn]
+  have hs : spent today a = spent today b := by unfold spent; rw [hc]
   exact ⟨hn, hc, hs⟩
 
 /-! ### Plan conservation, remaining/over-budget, and focus sign -/
@@ -231,8 +318,8 @@ theorem left_conserves (planned c : Int) : c + left planned c = planned := by
   unfold left; omega
 
 /-- Signed left equals planned budget plus signed net total. -/
-theorem left_eq_planned_add_net (planned : Int) (entries : List Entry) :
-    left planned (cost entries) = planned + net entries := by
+theorem left_eq_planned_add_net (today : Int) (planned : Int) (entries : List Entry) :
+    left planned (cost today entries) = planned + net today entries := by
   unfold left cost; omega
 
 /-- **Remaining and over-budget reconcile**: `remaining - over = planned - cost = left`. -/
@@ -248,19 +335,19 @@ theorem remaining_over_bounds (planned c : Int) :
   unfold remaining over; omega
 
 /-- Clamped spent and gained reconcile to signed net cost and are mutually exclusive. -/
-theorem spent_sub_gained (entries : List Entry) :
-    spent entries - gained entries = cost entries ∧
-    0 ≤ spent entries ∧ 0 ≤ gained entries ∧
-    (spent entries = 0 ∨ gained entries = 0) := by
+theorem spent_sub_gained (today : Int) (entries : List Entry) :
+    spent today entries - gained today entries = cost today entries ∧
+    0 ≤ spent today entries ∧ 0 ≤ gained today entries ∧
+    (spent today entries = 0 ∨ gained today entries = 0) := by
   unfold spent gained cost; omega
 
 /-- Focus amount is never negative and recovers net gain or cost according to `focusGained`. -/
-theorem focus_nonneg_and_recovers (entries : List Entry) :
-    0 ≤ focusAmount entries ∧
-    (focusGained entries = true → focusAmount entries = net entries) ∧
-    (focusGained entries = false → focusAmount entries = cost entries) := by
+theorem focus_nonneg_and_recovers (today : Int) (entries : List Entry) :
+    0 ≤ focusAmount today entries ∧
+    (focusGained today entries = true → focusAmount today entries = net today entries) ∧
+    (focusGained today entries = false → focusAmount today entries = cost today entries) := by
   unfold focusAmount focusGained cost
-  by_cases h : 0 < net entries
+  by_cases h : 0 < net today entries
   · rw [ite_eq_left h]
     refine ⟨by omega, fun _ => rfl, ?_⟩
     intro hf
@@ -331,47 +418,49 @@ theorem usedPct_under_plan (planned c : Int) (hp : 0 < planned) (h : c < planned
       omega
     omega
 
-theorem counted_expense_nonpos (e : Entry) (h : e.amount ≤ 0) : e.counted ≤ 0 := by
+theorem counted_expense_nonpos (today : Int) (e : Entry) (h : e.own ≤ 0) : e.counted today ≤ 0 := by
+  have hv := (value_direction e).1 h
   unfold Entry.counted
-  by_cases hc : e.counts = true
+  by_cases hc : e.counts today = true
   · rw [ite_eq_left hc]; omega
   · rw [ite_eq_right hc]; omega
 
-theorem counted_refund_nonneg (e : Entry) (h : 0 ≤ e.amount) : 0 ≤ e.counted := by
+theorem counted_refund_nonneg (today : Int) (e : Entry) (h : 0 ≤ e.own) : 0 ≤ e.counted today := by
+  have hv := (value_direction e).2 h
   unfold Entry.counted
-  by_cases hc : e.counts = true
+  by_cases hc : e.counts today = true
   · rw [ite_eq_left hc]; omega
   · rw [ite_eq_right hc]; omega
 
-/-- **Adding an expense** (`e.amount ≤ 0`) never decreases `cost`, `spent`, `over`, or `usedPct`,
+/-- **Adding an expense** (`e.own ≤ 0`) never decreases `cost`, `spent`, `over`, or `usedPct`,
 and never increases `left` or `remaining`. -/
-theorem add_expense_mono (planned : Int) (e : Entry) (he : e.amount ≤ 0) (entries : List Entry) :
-    cost entries ≤ cost (e :: entries) ∧
-    spent entries ≤ spent (e :: entries) ∧
-    left planned (cost (e :: entries)) ≤ left planned (cost entries) ∧
-    remaining planned (cost (e :: entries)) ≤ remaining planned (cost entries) ∧
-    over planned (cost entries) ≤ over planned (cost (e :: entries)) ∧
-    usedPct planned (cost entries) ≤ usedPct planned (cost (e :: entries)) := by
-  have hcnt := counted_expense_nonpos e he
-  have hcost : cost entries ≤ cost (e :: entries) := by rw [cost_cons]; omega
+theorem add_expense_mono (today : Int) (planned : Int) (e : Entry) (he : e.own ≤ 0) (entries : List Entry) :
+    cost today entries ≤ cost today (e :: entries) ∧
+    spent today entries ≤ spent today (e :: entries) ∧
+    left planned (cost today (e :: entries)) ≤ left planned (cost today entries) ∧
+    remaining planned (cost today (e :: entries)) ≤ remaining planned (cost today entries) ∧
+    over planned (cost today entries) ≤ over planned (cost today (e :: entries)) ∧
+    usedPct planned (cost today entries) ≤ usedPct planned (cost today (e :: entries)) := by
+  have hcnt := counted_expense_nonpos today e he
+  have hcost : cost today entries ≤ cost today (e :: entries) := by rw [cost_cons]; omega
   refine ⟨hcost, ?_, ?_, ?_, ?_, usedPct_mono planned _ _ hcost⟩
   · unfold spent; omega
   · unfold left; omega
   · unfold remaining; omega
   · unfold over; omega
 
-/-- **Adding a linked refund** (`0 ≤ e.amount`) never increases `cost`, `spent`, `over`, or
+/-- **Adding a linked refund** (`0 ≤ e.own`) never increases `cost`, `spent`, `over`, or
 `usedPct`, keeps `0 ≤ spent` (never going below 0), and never decreases `left` or `remaining`. -/
-theorem add_refund_mono (planned : Int) (e : Entry) (he : 0 ≤ e.amount) (entries : List Entry) :
-    cost (e :: entries) ≤ cost entries ∧
-    spent (e :: entries) ≤ spent entries ∧
-    0 ≤ spent (e :: entries) ∧
-    left planned (cost entries) ≤ left planned (cost (e :: entries)) ∧
-    remaining planned (cost entries) ≤ remaining planned (cost (e :: entries)) ∧
-    over planned (cost (e :: entries)) ≤ over planned (cost entries) ∧
-    usedPct planned (cost (e :: entries)) ≤ usedPct planned (cost entries) := by
-  have hcnt := counted_refund_nonneg e he
-  have hcost : cost (e :: entries) ≤ cost entries := by rw [cost_cons]; omega
+theorem add_refund_mono (today : Int) (planned : Int) (e : Entry) (he : 0 ≤ e.own) (entries : List Entry) :
+    cost today (e :: entries) ≤ cost today entries ∧
+    spent today (e :: entries) ≤ spent today entries ∧
+    0 ≤ spent today (e :: entries) ∧
+    left planned (cost today entries) ≤ left planned (cost today (e :: entries)) ∧
+    remaining planned (cost today entries) ≤ remaining planned (cost today (e :: entries)) ∧
+    over planned (cost today (e :: entries)) ≤ over planned (cost today entries) ∧
+    usedPct planned (cost today (e :: entries)) ≤ usedPct planned (cost today entries) := by
+  have hcnt := counted_refund_nonneg today e he
+  have hcost : cost today (e :: entries) ≤ cost today entries := by rw [cost_cons]; omega
   refine ⟨hcost, ?_, ?_, ?_, ?_, ?_, usedPct_mono planned _ _ hcost⟩
   · unfold spent; omega
   · unfold spent; omega
@@ -380,31 +469,36 @@ theorem add_refund_mono (planned : Int) (e : Entry) (he : 0 ≤ e.amount) (entri
   · unfold over; omega
 
 /-- **A matching refund cancels its expense**, restoring exact net, cost, left, and percent used. -/
-theorem refund_cancels_expense (planned : Int) (e : Entry) (entries : List Entry) :
-    let refund : Entry := { e with amount := -e.amount }
-    net (refund :: e :: entries) = net entries ∧
-    cost (refund :: e :: entries) = cost entries ∧
-    left planned (cost (refund :: e :: entries)) = left planned (cost entries) ∧
-    usedPct planned (cost (refund :: e :: entries)) = usedPct planned (cost entries) := by
+theorem refund_cancels_expense (today : Int) (planned : Int) (e : Entry) (entries : List Entry) :
+    let refund : Entry := { e with own := -e.own }
+    net today (refund :: e :: entries) = net today entries ∧
+    cost today (refund :: e :: entries) = cost today entries ∧
+    left planned (cost today (refund :: e :: entries)) = left planned (cost today entries) ∧
+    usedPct planned (cost today (refund :: e :: entries)) = usedPct planned (cost today entries) := by
   intro refund
-  have hcounts : refund.counts = e.counts := rfl
-  have hamt : refund.amount = -e.amount := rfl
-  have hsum : refund.counted + e.counted = 0 := by
+  have hcounts : refund.counts today = e.counts today := rfl
+  have hamt : refund.value = -e.value := by
+    show Entry.value { e with own := -e.own } = _
+    unfold Entry.value
+    cases hr : e.rate with
+    | none => simp
+    | some r => simp [convert, Int.neg_mul, round_neg]
+  have hsum : refund.counted today + e.counted today = 0 := by
     unfold Entry.counted
     rw [hcounts, hamt]
-    by_cases hc : e.counts = true
+    by_cases hc : e.counts today = true
     · rw [ite_eq_left hc, ite_eq_left hc]; omega
     · rw [ite_eq_right hc, ite_eq_right hc]; omega
-  have hn : net (refund :: e :: entries) = net entries := by
+  have hn : net today (refund :: e :: entries) = net today entries := by
     rw [net_cons, net_cons]; omega
-  have hc : cost (refund :: e :: entries) = cost entries := by
+  have hc : cost today (refund :: e :: entries) = cost today entries := by
     unfold cost; rw [hn]
   exact ⟨hn, hc, by rw [hc], by rw [hc]⟩
 
 /-! ### Day-by-day course rollup conservation -/
 
 /-- Daily cost of one day's entries (`CourseDay.Cost`). -/
-def dayCost (day : List Entry) : Int := cost day
+def dayCost (today : Int) (day : List Entry) : Int := cost today day
 
 /-- Flattens day buckets into a single list of entries. -/
 def allEntries : List (List Entry) → List Entry
@@ -412,14 +506,14 @@ def allEntries : List (List Entry) → List Entry
   | d :: ds => d ++ allEntries ds
 
 /-- Cumulative event cost after each day, starting from `acc`. -/
-def runningCostsFrom (acc : Int) : List (List Entry) → List Int
+def runningCostsFrom (today acc : Int) : List (List Entry) → List Int
   | [] => []
   | d :: ds =>
-    let next := acc + dayCost d
-    next :: runningCostsFrom next ds
+    let next := acc + dayCost today d
+    next :: runningCostsFrom today next ds
 
 /-- Day-by-day cumulative event cost (`CourseDay.Total`). -/
-def runningCosts (days : List (List Entry)) : List Int := runningCostsFrom 0 days
+def runningCosts (today : Int) (days : List (List Entry)) : List Int := runningCostsFrom today 0 days
 
 /-- Last element of a list, or 0 when empty. -/
 def lastOrZero : List Int → Int
@@ -431,48 +525,103 @@ theorem lastOrZero_cons_cons (x y : Int) (ys : List Int) :
     lastOrZero (x :: y :: ys) = lastOrZero (y :: ys) := rfl
 
 /-- **Daily course conservation**: the sum of daily costs equals the event's total cost. -/
-theorem days_sum_eq_allEntries_cost (days : List (List Entry)) :
-    (days.map dayCost).sum = cost (allEntries days) := by
+theorem days_sum_eq_allEntries_cost (today : Int) (days : List (List Entry)) :
+    (days.map (dayCost today)).sum = cost today (allEntries days) := by
   induction days with
   | nil => simp [allEntries, cost, net]
   | cons d ds ih =>
     have ha : allEntries (d :: ds) = d ++ allEntries ds := rfl
-    have hd : dayCost d = cost d := rfl
+    have hd : dayCost today d = cost today d := rfl
     rw [List.map_cons, List.sum_cons, ha, cost_append, hd, ih]
 
-theorem lastOrZero_runningCostsFrom (acc : Int) (d : List Entry) (ds : List (List Entry)) :
-    lastOrZero (runningCostsFrom acc (d :: ds)) = acc + ((d :: ds).map dayCost).sum := by
+theorem lastOrZero_runningCostsFrom (today : Int) (acc : Int) (d : List Entry) (ds : List (List Entry)) :
+    lastOrZero (runningCostsFrom today acc (d :: ds)) = acc + ((d :: ds).map (dayCost today)).sum := by
   induction ds generalizing acc d with
   | nil =>
     simp [runningCostsFrom, lastOrZero]
   | cons d2 rest ih =>
-    have h1 : runningCostsFrom acc (d :: d2 :: rest) =
-        (acc + dayCost d) :: (acc + dayCost d + dayCost d2) ::
-          runningCostsFrom (acc + dayCost d + dayCost d2) rest := rfl
-    have h2 : runningCostsFrom (acc + dayCost d) (d2 :: rest) =
-        (acc + dayCost d + dayCost d2) ::
-          runningCostsFrom (acc + dayCost d + dayCost d2) rest := rfl
-    rw [h1, lastOrZero_cons_cons, ← h2, ih (acc + dayCost d) d2]
+    have h1 : runningCostsFrom today acc (d :: d2 :: rest) =
+        (acc + dayCost today d) :: (acc + dayCost today d + dayCost today d2) ::
+          runningCostsFrom today (acc + dayCost today d + dayCost today d2) rest := rfl
+    have h2 : runningCostsFrom today (acc + dayCost today d) (d2 :: rest) =
+        (acc + dayCost today d + dayCost today d2) ::
+          runningCostsFrom today (acc + dayCost today d + dayCost today d2) rest := rfl
+    rw [h1, lastOrZero_cons_cons, ← h2, ih (acc + dayCost today d) d2]
     simp only [List.map_cons, List.sum_cons]
     omega
 
 /-- **The course ends with the event's cost**: the last cumulative total equals `-Row.Net`. -/
-theorem runningCosts_last (days : List (List Entry)) :
-    lastOrZero (runningCosts days) = cost (allEntries days) := by
+theorem runningCosts_last (today : Int) (days : List (List Entry)) :
+    lastOrZero (runningCosts today days) = cost today (allEntries days) := by
   cases days with
   | nil => simp [runningCosts, runningCostsFrom, lastOrZero, allEntries, cost, net]
   | cons d ds =>
-    have h := lastOrZero_runningCostsFrom 0 d ds
-    have hd := days_sum_eq_allEntries_cost (d :: ds)
+    have h := lastOrZero_runningCostsFrom today 0 d ds
+    have hd := days_sum_eq_allEntries_cost today (d :: ds)
     unfold runningCosts
     omega
 
 /-- **Empty days are neutral**: adding a day with no entries does not change total daily cost. -/
-theorem empty_day_neutral (before after : List (List Entry)) :
-    ((before ++ [] :: after).map dayCost).sum = ((before ++ after).map dayCost).sum := by
-  have he : dayCost [] = 0 := by simp [dayCost, cost, net]
+theorem empty_day_neutral (today : Int) (before after : List (List Entry)) :
+    ((before ++ [] :: after).map (dayCost today)).sum = ((before ++ after).map (dayCost today)).sum := by
+  have he : dayCost today [] = 0 := by simp [dayCost, cost, net]
   rw [List.map_append, List.sum_append, List.map_cons, List.sum_cons, he,
       List.map_append, List.sum_append]
   omega
+
+/-- What the event cost on one day. -/
+def costOn (today : Int) (entries : List Entry) (d : Int) : Int := cost today (entries.filter (·.day == d))
+
+theorem costOn_cons (today : Int) (e : Entry) (rest : List Entry) (d : Int) :
+    costOn today (e :: rest) d = (if e.day = d then -e.counted today else 0) + costOn today rest d := by
+  unfold costOn
+  by_cases h : e.day = d
+  · simp [h, cost_cons]
+  · simp [h]
+
+theorem sum_only (x day : Int) (days : List Int) (hd : days.Nodup) :
+    (days.map fun d => if day = d then x else 0).sum = if day ∈ days then x else 0 := by
+  induction days with
+  | nil => simp
+  | cons d rest ih =>
+    obtain ⟨hn, hr⟩ := List.nodup_cons.mp hd
+    simp only [List.map_cons, List.sum_cons, ih hr, List.mem_cons]
+    by_cases h : day = d
+    · subst h; simp [hn]
+    · simp [h]
+
+theorem sum_add {α : Type} (l : List α) (f g : α → Int) :
+    (l.map fun a => f a + g a).sum = (l.map f).sum + (l.map g).sum := by
+  induction l with
+  | nil => simp
+  | cons a rest ih => simp only [List.map_cons, List.sum_cons, ih]; omega
+
+/-- **The days of the course add up to the cost.** The course may leave out only days on which nothing
+counts. -/
+theorem course_total (today : Int) (days : List Int) (hd : days.Nodup) (entries : List Entry)
+    (h : ∀ e ∈ entries, e.counts today = true → e.day ∈ days) :
+    (days.map (costOn today entries)).sum = cost today entries := by
+  induction entries with
+  | nil =>
+    have hz : costOn today [] = fun _ => 0 := by funext d; simp [costOn, cost, net]
+    have : ∀ l : List Int, (l.map fun _ => (0 : Int)).sum = 0 := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons _ _ ih => simp only [List.map_cons, List.sum_cons, ih]; omega
+    rw [hz, this]; simp [cost, net]
+  | cons e rest ih =>
+    have hf : costOn today (e :: rest) =
+        fun d => (if e.day = d then -e.counted today else 0) + costOn today rest d := by
+      funext d; exact costOn_cons today e rest d
+    rw [hf, sum_add, sum_only _ _ _ hd, ih fun x hx => h x (List.mem_cons_of_mem _ hx), cost_cons]
+    split
+    · rfl
+    · rename_i hout
+      have hc : e.counts today = false := by
+        cases hcc : e.counts today
+        · rfl
+        · exact absurd (h e List.mem_cons_self hcc) hout
+      simp [Entry.counted, hc]
 
 end CashFlux.Events
