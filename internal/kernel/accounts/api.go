@@ -256,6 +256,9 @@ const (
 	ProblemTaxKindFixed  = "accounts.problem.taxKindFixed"
 	ProblemArchived      = "accounts.problem.archived"
 	ProblemFutureBalance = "accounts.problem.futureBalance"
+	// ProblemMeanwhile is for a form whose balance is another one by now, which is its argument. What was typed can
+	// be saved over it.
+	ProblemMeanwhile = "accounts.problem.meanwhile"
 
 	// ProblemNotOnStatement has the description of the transaction as its argument,
 	// ProblemDifference the money that is unexplained.

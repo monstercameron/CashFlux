@@ -67,6 +67,7 @@ const ProblemInstitutionColor
 const ProblemInstitutionName
 const ProblemInstitutionSite
 const ProblemKindFixed
+const ProblemMeanwhile
 const ProblemMissing
 const ProblemNameTaken
 const ProblemNegative

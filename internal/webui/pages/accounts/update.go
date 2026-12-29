@@ -46,6 +46,7 @@ type round struct {
 
 	old, lately []bank
 	lines       []*line // the old ones, from top to bottom
+	left        []*line // those whose account is away, with an amount that was typed and not saved
 	named       bool    // some account has a bank, so the others say that they have none
 	do          *design.Command
 	done        h.ElRef
@@ -65,7 +66,7 @@ func (p *page) update(ctx context.Context, at panel) h.Node {
 	r := &round{page: p, ctx: ctx, all: map[string]*line{}, do: design.NewCommand(ctx)}
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
 		checks(t) // the lines can be others by now
-		return slices.ContainsFunc(r.lines, func(l *line) bool { return l.waits(t) && !l.field.empty(t) })
+		return slices.ContainsFunc(slices.Concat(r.lines, r.left), func(l *line) bool { return !l.field.empty(t) })
 	})
 	return design.Anew(ctx, checks, sameLines, func(ctx context.Context, now accounts.Checks) h.Node {
 		return p.ifCanEdit(ctx, now.CanEdit, func() h.Node { r.arrange(now); return r.draw(ctx) })
@@ -95,9 +96,10 @@ func accountsIn(all accounts.Checks) map[string]identified {
 	return out
 }
 
-// arrange puts the lines under their banks. One that waited when it was first there stays among the old ones.
+// arrange puts the lines under their banks. One that waited when it was first there stays among the old ones. An
+// account that is away takes no amount with it that somebody typed.
 func (r *round) arrange(now accounts.Checks) {
-	r.old, r.lately, r.lines, r.named = nil, nil, nil, false
+	r.old, r.lately, r.lines, r.left, r.named = nil, nil, nil, nil, false
 	for _, held := range now.Banks {
 		r.named = r.named || held.Name != ""
 		old, lately := bank{name: held.Name}, bank{name: held.Name}
@@ -116,17 +118,29 @@ func (r *round) arrange(now accounts.Checks) {
 			r.lately = append(r.lately, lately)
 		}
 	}
+	there := accountsIn(now)
+	for _, id := range slices.Sorted(maps.Keys(r.all)) {
+		if _, stays := there[id]; !stays && !r.all[id].field.empty(rx.Untracked()) {
+			r.left = append(r.left, r.all[id])
+		}
+	}
 }
 
-// line is the one for an account, with what somebody typed there. In another currency that would be another
-// amount, so it begins anew.
+// line is the one for an account, with what somebody typed there. In another currency that is another amount, so the
+// line begins anew and says why the figure has to be looked at again.
 func (r *round) line(check accounts.Check) *line {
-	if l := r.all[check.AccountID]; l != nil && l.seen.Peek().Currency == check.Shown.Currency {
-		return l
+	before := r.all[check.AccountID]
+	if before != nil && before.seen.Peek().Currency == check.Shown.Currency {
+		before.name = check.Name
+		return before
 	}
-	l := &line{round: r, id: check.AccountID, old: check.Old, seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(r.ctx)}
+	l := &line{round: r, id: check.AccountID, name: check.Name, old: check.Old, seen: rx.New(check.Shown), again: rx.New(false), owed: rx.New(owedWord(check)), do: design.NewCommand(r.ctx)}
 	l.field = newAmountField(r.ctx, nil, check.Shown.Currency)
 	r.all[l.id] = l
+	if before != nil && !before.field.empty(rx.Untracked()) {
+		l.field.set(before.field.text.Peek())
+		l.field.why.Set(kit.Msg("web.accounts.check.currency", i18n.Str("currency", check.Shown.Currency)))
+	}
 	return l
 }
 
@@ -138,6 +152,11 @@ func (r *round) draw(ctx context.Context) h.Node {
 		}
 		return h.P(ds.Muted, kit.Msg(key).Node(ctx))
 	}}
+	for _, l := range r.left {
+		items = append(items, func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return !l.field.empty(t) }, l.leftOver)
+		})
+	}
 	for _, held := range r.old {
 		items = append(items, func(ctx context.Context) h.Node { return r.bank(ctx, held) })
 	}
@@ -226,7 +245,8 @@ func (r *round) next(after *line) {
 type line struct {
 	round *round
 	id    string
-	old   bool // nobody had confirmed the balance for long when it was first there
+	name  string // of the account, as it was there last
+	old   bool   // nobody had confirmed the balance for long when it was first there
 	field *amountField
 	owed  *rx.Signal[string]
 	// seen is the balance on the screen when the person began to type. The kernel refuses to replace
@@ -254,8 +274,11 @@ func (l *line) check(t *rx.Track) accounts.Check {
 	return check
 }
 
-// waits reports that nobody has dealt with the balance today.
-func (l *line) waits(t *rx.Track) bool { return !l.check(t).CheckedToday || l.again.Get(t) }
+// waits reports that nobody has dealt with the balance today, or that an amount is typed and not saved. Another device
+// can confirm the balance while somebody types here.
+func (l *line) waits(t *rx.Track) bool {
+	return !l.check(t).CheckedToday || l.again.Get(t) || !l.field.empty(t)
+}
 
 func (l *line) draw(context.Context) h.Node {
 	return h.IfElse(l.waits, l.form, func(ctx context.Context) h.Node {

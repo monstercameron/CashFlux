@@ -68,7 +68,7 @@ func (p *page) confirming(ctx context.Context, accountID string, checks rx.Gette
 	return design.Anew(ctx, now, same, func(ctx context.Context, open asked) h.Node {
 		return p.ifCanEdit(ctx, open.edit, func() h.Node {
 			if !open.there {
-				return design.Gone(ctx, p.close)
+				return p.notConfirmed(ctx, accountID)
 			}
 			return p.updateOne(ctx, open.check, seen)
 		})
@@ -133,7 +133,8 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			receipt, err := p.area.SetBalance(ctx, check.AccountID, u)
 			if errors.Is(err, kernel.ErrConflict) {
 				if now, ok := p.check(rx.Untracked(), check.AccountID); ok {
-					seen.Set(now.Shown) // it is on the screen by now
+					seen.Set(now.Shown) // it is on the screen by now, so the next press may replace it
+					return receipt, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{now.Shown}}}}
 				}
 			}
 			return receipt, err
