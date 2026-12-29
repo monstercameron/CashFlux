@@ -235,7 +235,7 @@ func oldMovers(listed []OldAccount) []OldAccount {
 
 // assess works out what the balance sheet says about the household, and how far to trust it.
 func (f *facts) assess(out *OldPage, now balancesheet.Point) error {
-	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.transactions, f.today, f.links), f.accounts, f.rates, f.today, typicalMonths, f.bills)
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.transactions, f.today, f.links), f.accounts, f.rates, f.today, typicalMonths, f.onCards)
 	if err != nil {
 		return err
 	}

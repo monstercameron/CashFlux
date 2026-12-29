@@ -173,7 +173,7 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 		// Also verify cashflow.MonthSummary + AverageMonths matches cashflow.Typical directly.
 		end := dateutil.MonthStart(today)
 		start := dateutil.AddMonths(end, -3)
-		wantTyp, wantErr := cashflow.Typical(netted, accts, rates, today, 3, nil)
+		wantTyp, wantErr := cashflow.Typical(netted, accts, rates, today, 3, cashflow.Cards{})
 		if wantErr == nil {
 			first, ok := cashflow.FirstWholeMonth(netted)
 			if ok && first.After(start) {
@@ -191,7 +191,7 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 					miss = append(miss, ms...)
 				}
 			}
-			off, err := cashflow.PaidOffCards(netted, accts, rates, start, end, nil)
+			off, err := cashflow.PaidOffCards(netted, accts, rates, start, end, cashflow.Cards{})
 			if err != nil {
 				t.Fatalf("seed %d PaidOffCards: %v", seed, err)
 			}

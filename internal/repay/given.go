@@ -29,7 +29,7 @@ type Given struct {
 }
 
 // CardBills returns how much of each payment that cash made on a card paid what is asked for every month, bills and the payment of
-// the card itself, by the id of the entry on the card and in its currency, as cashflow.Bills. It asks for what the transfers did when somebody asks for it.
+// the card itself, by the id of the entry on the card and in its currency, as cashflow.Cards.Bills. It asks for what the transfers did when somebody asks for it.
 func CardBills(given func() (map[string]Given, error)) func() (map[string]int64, error) {
 	if given == nil {
 		return nil

@@ -22,7 +22,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
@@ -165,9 +164,12 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 }
 
 func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.Debts) error {
-	var err error
+	onCards, err := kernelread.OnCards(r, debts.Given)
+	if err != nil {
+		return err
+	}
 	b.netted = budgeting.NewNettedLedgerAsOf(b.Transactions, b.Today, links)
-	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths, repay.CardBills(debts.Given)); err != nil {
+	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths, onCards); err != nil {
 		return err
 	}
 	if b.Month.Known() {

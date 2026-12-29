@@ -273,7 +273,7 @@ func (b Book) Everyday() (*money.Money, error) {
 		}
 		rest = append(rest, *t)
 	}
-	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths, nil) // only what was spent
+	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths, cashflow.Cards{}) // only what was spent
 	if err != nil {
 		return nil, err
 	}

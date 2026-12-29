@@ -265,7 +265,7 @@ func (c *seriesCache) typicalFor(through time.Time) (cashflow.TypicalMonth, erro
 		flows = append(flows, part.flow)
 		missing = append(missing, part.missing...)
 	}
-	off, err := cashflow.PaidOffCards(c.onCards(), c.inUse, c.rates, start, end, repay.CardBills(c.records.View.Given))
+	off, err := cashflow.PaidOffCards(c.onCards(), c.inUse, c.rates, start, end, c.records.onCards())
 	if err != nil {
 		return cashflow.TypicalMonth{}, err
 	}
@@ -352,12 +352,17 @@ func MeasureKeptFromTypical(typical cashflow.TypicalMonth, rates currency.Rates,
 	return m.Measures
 }
 
+// onCards is what tells the entries on cards apart.
+func (r Records) onCards() cashflow.Cards {
+	return cashflow.Cards{Bills: repay.CardBills(r.View.Given), Categories: r.View.Categories}
+}
+
 // MeasureKept works out only the Typical month and Kept (savings rate) measure, reusing the same
 // rule as MeasureOn without computing balances, budgets, cards, or net worth history.
 func MeasureKept(records Records, day time.Time, closed bool) Measures {
 	m := newGauge(records.View.Rates, day)
 	var err error
-	if m.Typical, err = cashflow.Typical(records.refunded(), records.inUse(), m.rates, m.through(closed), averageMonths, repay.CardBills(records.View.Given)); err != nil {
+	if m.Typical, err = cashflow.Typical(records.refunded(), records.inUse(), m.rates, m.through(closed), averageMonths, records.onCards()); err != nil {
 		m.Kept.fail(err)
 		return m.Measures
 	}
@@ -382,7 +387,7 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 		m.Typical, err = shared.typicalFor(m.through(closed))
 	} else {
 		inUse = records.inUse()
-		m.Typical, err = cashflow.Typical(records.refunded(), inUse, m.rates, m.through(closed), averageMonths, repay.CardBills(records.View.Given))
+		m.Typical, err = cashflow.Typical(records.refunded(), inUse, m.rates, m.through(closed), averageMonths, records.onCards())
 	}
 	if err != nil {
 		for _, measure := range []*Measure{&m.Kept, &m.Reserve, &m.Payments} {

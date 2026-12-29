@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT
 
 What a usual month pays to a card beyond what was bought with it.
-Go: internal/cashflow/cards.go (`BeyondBought`).
+Go: internal/cashflow/cards.go (`BeyondBought`, `PaidOffCards`).
 
 What was bought is spending on the day it was bought. Paying for it later is none, so it adds nothing. The
 rest pays off what was owed before, and counts as something that a month takes out of the accounts.
@@ -133,5 +133,48 @@ theorem no_bills (owed paid bought : Int) (ps : List Nat) :
   have := beyond_nonneg owed paid bought ps
   unfold withBills
   omega
+
+/-- What the spending of some months has of a card, and its payments may be for: what was bought `before` is in the month before
+the first of them, `last` in the last one, and `between` in the others. Many pay for a month in the next one, so it is the larger
+of what was bought in these months and in those that began one month earlier. The interest and fees that are `charged` are a part of
+the payment of their own month, so nobody looks for them a month earlier. -/
+def spent (before between last charged : Int) : Int := max (between + last) (before + between) + charged
+
+/-- What goes on of the payments of some months. Go: `PaidOffCards`. -/
+def usual (owed paid before between last charged : Int) (payments : List Nat) (bills : Int) : Int :=
+  withBills owed paid (spent before between last charged) payments bills
+
+/-- **A month costs what the cash paid**, however uneven the interest is: what was bought and charged is spending, and what goes on of
+the payments is the rest of them. This holds when what was paid beyond that was for bills and was owed, and no more was bought a
+month earlier. -/
+theorem costs_what_is_paid (owed paid before between last charged bills : Int) (ps : List Nat) (hl : before ≤ last)
+    (hs : 0 ≤ between + last + charged) (h : between + last + charged ≤ paid) (ho : paid - (between + last + charged) ≤ owed)
+    (hb : paid - (between + last + charged) ≤ bills) :
+    between + last + charged + usual owed paid before between last charged ps bills = paid := by
+  have e : once [] = 0 := by simp [once, top]
+  have hw : whole owed paid (spent before between last charged) = paid - (between + last + charged) := by
+    unfold whole beyond spent
+    rw [e]
+    omega
+  have := beyond_le_whole owed paid (spent before between last charged) ps
+  unfold usual withBills
+  omega
+
+/-- **Who pays for a month in the next one pays off nothing**, also with the interest of these months beside it. -/
+theorem paid_a_month_later (owed before between last charged bills : Int) (ps : List Nat)
+    (hs : 0 ≤ max (between + last) (before + between) + charged) :
+    usual owed (before + between + charged) before between last charged ps bills = 0 := by
+  have := bills_between owed (before + between + charged) (spent before between last charged) ps bills
+  have := beyond_nonneg owed (before + between + charged) (spent before between last charged) ps
+  have e : once [] = 0 := by simp [once, top]
+  have : whole owed (before + between + charged) (spent before between last charged) = 0 := by
+    unfold whole beyond spent
+    rw [e]
+    omega
+  unfold usual
+  omega
+
+/-- $25.00 of interest in January and $245.00 paid in each month from February to April: all of the $735.00 goes on. -/
+example : usual 600000 73500 0 0 0 0 [24500, 24500, 24500] 73500 = 73500 := by decide
 
 end CashFlux.CardPayoff

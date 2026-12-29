@@ -48,8 +48,8 @@ func (m TypicalMonth) Known() bool { return m.Months > 0 }
 // month of the first record counts only when that record is from its first day: rent and salary may
 // be missing in any other. Pass transactions after refunds.
 //
-// A bill counts once in the cost, when cash pays it: one that a card paid counts when cash pays that card. bills is for this.
-func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int, bills Bills) (TypicalMonth, error) {
+// A bill counts once in the cost, when cash pays it: one that a card paid counts when cash pays that card. known is for this.
+func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int, known Cards) (TypicalMonth, error) {
 	zero := money.Zero(rates.Base)
 	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero}
 	first, _ := FirstDay(transactions)
@@ -67,7 +67,7 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		}
 		flows = append(flows, flow)
 	}
-	off, err := PaidOffCards(transactions, accounts, rates, start, end, bills)
+	off, err := PaidOffCards(transactions, accounts, rates, start, end, known)
 	if err != nil {
 		return TypicalMonth{}, err
 	}

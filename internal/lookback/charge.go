@@ -58,5 +58,10 @@ func PaidWithDebt(debt domain.Account, t domain.Transaction, category string) bo
 	if t.AccountID != debt.ID || !debt.IsLiability() || t.IsTransfer() || t.OnlyCorrects() {
 		return false
 	}
-	return debt.IsInstallment() || ChargeOf(t.Payee, t.Desc, category) != NoCharge
+	return debt.IsInstallment() || IsCharge(t, category)
+}
+
+// IsCharge reports whether an entry on a card is interest or a fee, or one that was given back, and nothing that was bought.
+func IsCharge(t domain.Transaction, category string) bool {
+	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && ChargeOf(t.Payee, t.Desc, category) != NoCharge
 }

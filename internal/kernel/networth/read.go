@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 const (
@@ -41,7 +40,7 @@ type facts struct {
 	spent     []domain.Transaction
 	member    string
 	members   []MemberChoice
-	bills     cashflow.Bills
+	onCards   cashflow.Cards
 }
 
 func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
@@ -51,7 +50,7 @@ func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
 	}
 	f := &facts{
 		now: now, today: dateutil.DayStart(now), view: view,
-		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings), bills: repay.CardBills(kernelread.GivenLater(r, now)),
+		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings),
 	}
 	if err := f.people(r); err != nil {
 		return nil, err
@@ -81,6 +80,9 @@ func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
 	f.spent = f.transactions
 	if f.view.MemberID != "" {
 		f.spent = slices.DeleteFunc(slices.Clone(f.transactions), func(t domain.Transaction) bool { return !inView[t.AccountID] })
+	}
+	if f.onCards, err = kernelread.OnCards(r, kernelread.GivenLater(r, now)); err != nil {
+		return nil, err
 	}
 	f.links, err = kernel.List(r, kernel.TxnLinks)
 	return f, err

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -25,10 +26,15 @@ type PaidOff struct {
 	Missing []string
 }
 
-// Bills says how much of the payments on cards paid bills, or what a card asks for itself every month, by the id of the entry on the card and in its currency. A payment for
-// several bills at once looks like a single payoff, and only the bills tell them apart. It is asked for nothing else, and nil
-// when nobody knows the bills.
-type Bills func() (map[string]int64, error)
+// Cards is what tells the entries on cards apart.
+type Cards struct {
+	// Bills says how much of the payments on cards paid bills, or what a card asks for itself every month, by the id of the
+	// entry on the card and in its currency. A payment for several bills at once looks like a single payoff, and only the bills
+	// tell them apart. It is asked for nothing else, and nil when nobody knows the bills.
+	Bills func() (map[string]int64, error)
+	// Categories have the names that tell interest and fees from what was bought.
+	Categories []domain.Category
+}
 
 // cardMonths is one card in some months, in its own currency.
 type cardMonths struct {
@@ -37,15 +43,16 @@ type cardMonths struct {
 	owed int64
 	// paid is what came from accounts that are no debt, less what was taken out to them.
 	paid int64
-	// bought is what was bought in the months, and earlier the same one month before.
-	bought, earlier int64
-	days            map[time.Time]int64 // the payments of a day
-	payments        []string            // the ids of them all
+	// bought is what was bought in the months, and earlier the same one month before, because many pay for a month in the
+	// next. charged are the interest and fees of the months. They are a part of the payment of their own month.
+	bought, earlier, charged int64
+	days                     map[time.Time]int64 // the payments of a day
+	payments                 []string            // the ids of them all
 }
 
 // PaidOffCards works out PaidOff for the whole months from start to before end. Pass transactions after
 // refunds, from the first one on. Only the entries of the cards are looked at.
-func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, start, end time.Time, bills Bills) (PaidOff, error) {
+func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, start, end time.Time, known Cards) (PaidOff, error) {
 	out := PaidOff{Total: money.Zero(rates.Base)}
 	debts, cards := map[string]bool{}, map[string]*cardMonths{}
 	for _, a := range accounts {
@@ -63,6 +70,10 @@ func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, 
 	if len(cards) == 0 {
 		return out, nil
 	}
+	names := make(map[string]string, len(known.Categories))
+	for _, category := range known.Categories {
+		names[category.ID] = category.Name
+	}
 	shift := dateutil.AddMonths(start, -1)
 	until := dateutil.AddMonths(end, -1)
 	for i := range transactions {
@@ -71,7 +82,8 @@ func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, 
 		if card == nil || !t.Date.Before(end) {
 			continue
 		}
-		if err := card.add(t, start, shift, until, debts[t.TransferAccountID]); err != nil {
+		charge := !t.Date.Before(shift) && lookback.IsCharge(*t, names[t.CategoryID])
+		if err := card.add(t, start, shift, until, charge, debts[t.TransferAccountID]); err != nil {
 			return out, err
 		}
 	}
@@ -80,7 +92,7 @@ func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, 
 		if card == nil {
 			continue
 		}
-		beyond, err := card.beyond(bills)
+		beyond, err := card.beyond(known.Bills)
 		if err != nil {
 			return out, err
 		}
@@ -109,14 +121,14 @@ func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, 
 	return out, nil
 }
 
-// add takes one entry of the card that lies before the end of the months.
-func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, fromDebt bool) error {
+// add takes one entry of the card that lies before the end of the months. charge says that it is interest or a fee.
+func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, charge, fromDebt bool) error {
 	adds, err := money.Mul(t.Amount.Amount, c.sign)
 	if err != nil {
 		return err
 	}
 	purchase := !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.CountsInReports() && (adds > 0 || t.IsMoneyBack())
-	if purchase && !t.Date.Before(shift) && t.Date.Before(until) {
+	if purchase && !charge && !t.Date.Before(shift) && t.Date.Before(until) {
 		if c.earlier, err = money.Add(c.earlier, adds); err != nil {
 			return err
 		}
@@ -124,6 +136,8 @@ func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, f
 	switch {
 	case t.Date.Before(start):
 		c.owed, err = money.Add(c.owed, adds)
+	case purchase && charge:
+		c.charged, err = money.Add(c.charged, adds)
 	case purchase:
 		c.bought, err = money.Add(c.bought, adds)
 	case t.IsTransfer() && !fromDebt:
@@ -139,17 +153,20 @@ func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, f
 }
 
 // beyond is what goes on of the payments. What paid bills does, however large the payment was.
-func (c *cardMonths) beyond(bills Bills) (int64, error) {
+func (c *cardMonths) beyond(bills func() (map[string]int64, error)) (int64, error) {
 	payments := make([]int64, 0, len(c.days))
 	for _, paid := range c.days {
 		payments = append(payments, paid)
 	}
-	bought := max(c.bought, c.earlier)
-	goesOn, err := BeyondBought(c.owed, c.paid, bought, payments)
+	spent, err := money.Add(max(c.bought, c.earlier), c.charged) // see spent in CashFlux.CardPayoff
+	if err != nil {
+		return 0, err
+	}
+	goesOn, err := BeyondBought(c.owed, c.paid, spent, payments)
 	if err != nil || bills == nil {
 		return goesOn, err
 	}
-	whole, err := BeyondBought(c.owed, c.paid, bought, nil)
+	whole, err := BeyondBought(c.owed, c.paid, spent, nil)
 	if err != nil || whole == goesOn {
 		return goesOn, err
 	}
@@ -171,7 +188,7 @@ func (c *cardMonths) beyond(bills Bills) (int64, error) {
 func withBills(goesOn, whole, bills int64) int64 { return max(goesOn, min(whole, bills)) }
 
 // BeyondBought returns how much of what was paid to a card in some months is no payment for what was bought
-// with it, and goes on. owed is what was owed before, and what is paid beyond that is for things that will be
+// with it, and goes on. The interest and fees of those months are in bought too, for they are spending as well. owed is what was owed before, and what is paid beyond that is for things that will be
 // bought and count then. payments are those of each day: one that is more than twice as large as every other
 // is a single payoff, and goes on only as much as the next largest. Nothing goes on after one payment. See
 // CashFlux.CardPayoff in formal/lean.

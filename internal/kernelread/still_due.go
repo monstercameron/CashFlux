@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -116,6 +117,12 @@ func GivenLater(r kernel.Reader, now time.Time) func() (map[string]repay.Given, 
 		}
 		return debts.Given()
 	}
+}
+
+// OnCards returns what tells the entries on cards apart, for a usual month. given says what every transfer to a debt paid.
+func OnCards(r kernel.Reader, given func() (map[string]repay.Given, error)) (cashflow.Cards, error) {
+	categories, err := kernel.List(r, kernel.Categories)
+	return cashflow.Cards{Bills: repay.CardBills(given), Categories: categories}, err
 }
 
 // Asks is a budgeting.Asks: what was skipped is no payment, and neither is a day before the bill began.
