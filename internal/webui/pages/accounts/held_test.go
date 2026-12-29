@@ -72,7 +72,7 @@ func TestThePictureOfAMemberDoesNotSayYou(t *testing.T) {
 	s := open(t, app, api, "/accounts")
 	s.WaitFor("everybody's", has(s, "You own $11,741.18", "You owe $612.40"))
 	s.Find("combobox", "Whose").Change("ana")
-	s.WaitFor("those of Ana and the shared one", has(s, "Owned: $11,741.18", "Owed: $612.40", "Rainy Day Savings is 79% of what is owned"))
+	s.WaitFor("those of Ana and the shared one", has(s, "Owned: $11,741.18", "Debts: $612.40", "Rainy Day Savings is 79% of what is owned"))
 	for _, not := range []string{"You own", "You owe", "of what you"} {
 		if !lacks(s, not)() {
 			t.Errorf("the page about Ana says %q: %s", not, s.Text())

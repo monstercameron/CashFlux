@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -36,4 +39,27 @@ func TestAnotherAccountHasNoQuestion(t *testing.T) {
 	if got := inTheDrawer(s); strings.Contains(got, needsAnswer) {
 		t.Errorf("the drawer of another account asks about the old card: %s", got)
 	}
+}
+
+// Beside "24.99%" stood "Interest per year (%)". The sign belongs to the field, which has no other place for it.
+func TestAPercentIsSaidOnce(t *testing.T) {
+	loan := sapphire()
+	loan.InterestRateAPR = new(24.99)
+	app, api := household(t, checking(), loan)
+	s := open(t, app, api, "/accounts?open=sapphire")
+	s.WaitFor("the rate", has(s, "Interest per year", "24.99%"))
+	if got := inTheDrawer(s); strings.Contains(got, "(%)") {
+		t.Errorf("the percent sign is there twice: %s", got)
+	}
+}
+
+// "Goals have set aside $60 in Rainy Day Savings, which holds −$100." followed "is overdrawn by $100".
+func TestAnOverdrawnAccountHoldsNothing(t *testing.T) {
+	short := savings()
+	short.OpeningBalance = usd(-100_00)
+	app, api := household(t, checking(), short)
+	kerneltest.Seed(t, app.Fixture, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(60_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(60_00)}}})
+	s := open(t, app, api, "/accounts?open=savings")
+	s.WaitFor("the goals", has(s, "Goals have set aside $60 in Rainy Day Savings, which is overdrawn."))
 }

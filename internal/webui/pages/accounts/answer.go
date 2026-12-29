@@ -190,7 +190,11 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	case accounts.Overbooked:
 		out.Action = act("act.goals")
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
-		say("goals", design.Word("balance", design.AmountText(c.Balance)))
+		if c.Balance.IsNegative() {
+			say("goals.overdrawn")
+		} else {
+			say("goals", design.Word("balance", design.AmountText(c.Balance)))
+		}
 	case accounts.Unfinished:
 		out.Action = lead(panel{verb: matchVerb, id: c.AccountID}, act("act.continue"))
 		if c.Day.IsZero() {

@@ -9,7 +9,7 @@ var heldCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.held.own":               "You own {amount}",
 	"web.accounts.held.own.member":        "Owned: {amount}",
 	"web.accounts.held.owe":               "You owe {amount}",
-	"web.accounts.held.owe.member":        "Owed: {amount}",
+	"web.accounts.held.owe.member":        "Debts: {amount}",
 	"web.accounts.held.most.own":          "{account} is {percent}% of what you own",
 	"web.accounts.held.most.own.member":   "{account} is {percent}% of what is owned",
 	"web.accounts.held.most.owe":          "{account} is {percent}% of what you owe",

@@ -63,7 +63,11 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	var out []particular
 	add := func(key, value string) {
 		if value != "" {
-			out = append(out, particular{term: i18n.T(ctx, "web.accounts."+key), value: value})
+			term := i18n.T(ctx, "web.accounts."+key)
+			if strings.HasSuffix(value, "%") {
+				term = strings.TrimSuffix(term, " (%)") // the field has no other place for the sign, the value has it
+			}
+			out = append(out, particular{term: term, value: value})
 		}
 	}
 	day := func(key string, day time.Time) {
