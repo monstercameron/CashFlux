@@ -165,6 +165,7 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 }
 
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
+	o = quietLines(o)
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
 	if !o.Title.Zero() {
