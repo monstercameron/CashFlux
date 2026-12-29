@@ -72,6 +72,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The expected balance of an account and what is free for goals count what workflows and the monthly round-up will move.
+- Spare money waits for what is still to come: bills, card payments and planned transfers of the next 90 days stay in the account, and the suggestion says how much.
 - The check for data races deals the tests of the whole app out over eight jobs.
 - Budgets opens much faster with years of entries.
 - Accounts and Loans ask about a changed yearly rate in the same way and with the same words.
@@ -186,6 +188,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A transfer that was decided on Allocate and entered for a later day counts once.
+- The Undo in a message takes back what Activity can take back, and is not offered when it would be refused.
+- An account that is expected to run short no longer suggests spare money, and somebody else's overdrawn account no longer hides yours.
 - The summary of the page speed check names pages without figures, and a shard that measured nothing turns red.
 - Whoever asks for something while the renewal of a sign-in hangs is told that the server does not answer.
 - A refused answer about an old debt points at the other answer, in English and in Spanish.

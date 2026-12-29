@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Spare money, Goals and the look ahead share one list
+
+What is still to come has one function now (`dues.Book.coming`): bills, card payments, transfers entered for later, scheduled workflows and the
+round-up. A test lets the app live through 90 days in 24 households and compares every balance with what the page had expected; it found that a
+transfer to a card does not make a bill smaller that books itself. The Undo of a message follows the history, specified in `HistoryFollows.tla`.
+What a balance for a day knows and the course of an account are proved in Lean and compared with the Go code.
+
+Left out on purpose: a workflow with a condition, because nobody knows whether it will run. Not run: the 300 new households after these changes; they
+belong to the next round.
+
 ## 2026-12-28: The full runs on GitHub
 
 Most red tests in the full runs of round 8 had not followed a change in the app. Two jobs could not be trusted: page speed was green without measuring
