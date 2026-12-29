@@ -70,6 +70,9 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 	f := accountForm{Form: form}
 	save := func(f accountForm) func(context.Context, draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
+			if err := unsignedDebt(d.Debt(), "opening", d.Amount); err != nil {
+				return kernel.Receipt{}, err
+			}
 			return p.area.Edit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
 		}
 	}

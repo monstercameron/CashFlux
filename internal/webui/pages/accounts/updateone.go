@@ -102,7 +102,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	// unread is set while a field holds something that is no amount or no day, or no day at all.
 	current, unread := rx.New(question{}), rx.New(false)
 	answered := design.ReadBy(ctx, current.Get, func(ctx context.Context, asked question) (reply, error) {
-		if asked == (question{}) {
+		if asked == (question{}) || debt && asked.amount.IsNegative() {
 			return reply{}, nil
 		}
 		change, err := p.area.PreviewBalance(ctx, check.AccountID, update(asked))
@@ -137,7 +137,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		}),
 		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			return p.saveOne(ctx, check.AccountID, entry, today, r, update(r.question()), seen, earlier, answer)
+			return p.saveOne(ctx, check.AccountID, debt, entry, today, r, update(r.question()), seen, earlier, answer)
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
 			return p.readingFields(ctx, m, check, answer)
@@ -167,13 +167,24 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	})
 }
 
-func (p *page) saveOne(ctx context.Context, accountID, entry string, today time.Time, r reading, u accounts.BalanceUpdate,
+// unsignedDebt refuses a minus sign on a debt form that already asks "You owe" / "In your favor".
+func unsignedDebt(debt bool, field string, amount *money.Money) error {
+	if debt && amount != nil && amount.IsNegative() {
+		return &kernel.InvalidError{Problems: []kernel.Problem{{Field: field, Code: accounts.ProblemNegative}}}
+	}
+	return nil
+}
+
+func (p *page) saveOne(ctx context.Context, accountID string, debt bool, entry string, today time.Time, r reading, u accounts.BalanceUpdate,
 	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], answer rx.Getter[*accounts.Balance]) (kernel.Receipt, error) {
 	if r.Confirms(today) {
 		return p.area.ConfirmBalances(ctx, accountID)
 	}
 	if r.Amount == nil {
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMissing}}}
+	}
+	if err := unsignedDebt(debt, "balance", r.Amount); err != nil {
+		return kernel.Receipt{}, err
 	}
 	u.EntryID = entry
 	if r.OfToday(today) {

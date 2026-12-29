@@ -418,22 +418,26 @@ func saidAfterDay(account domain.Account, rows []domain.Transaction, day time.Ti
 // check refuses a statement that cannot be about this account.
 func (s *Statement) check(account domain.Account, today time.Time) error {
 	var problems kernel.Problems
-	if s.Balance != nil && s.Owed {
-		balance, err := s.Balance.NegChecked()
-		if err != nil {
-			problems.Add("balance", ProblemTooLarge)
-			return problems.Err()
-		}
-		s.Balance, s.Owed = &balance, false
-	}
 	if s.Balance != nil {
-		if s.Balance.Currency != "" && s.Balance.Currency != account.Currency {
+		switch {
+		case s.Balance.Currency != "" && s.Balance.Currency != account.Currency:
 			problems.Add("balance", ProblemUnusable)
-		}
-		balance := money.New(s.Balance.Amount, account.Currency)
-		s.Balance = &balance
-		if balance.ExceedsMax() {
+		case s.Balance.ExceedsMax():
 			problems.Add("balance", ProblemTooLarge)
+		case s.Owed && s.Balance.IsNegative():
+			problems.Add("balance", ProblemNegative)
+		default:
+			balance := money.New(s.Balance.Amount, account.Currency)
+			if s.Owed {
+				negated, err := balance.NegChecked()
+				if err != nil {
+					problems.Add("balance", ProblemTooLarge)
+				} else {
+					balance = negated
+				}
+				s.Owed = false
+			}
+			s.Balance = &balance
 		}
 	}
 	if problems.CheckDay("day", s.Day); !dateutil.Mistyped(s.Day) && s.Day.After(dateutil.CalendarDayUTC(today)) {

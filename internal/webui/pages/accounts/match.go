@@ -123,6 +123,9 @@ func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node
 			m.page.back()
 		},
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
+			if err := unsignedDebt(m.debt, "balance", r.Amount); err != nil {
+				return kernel.Receipt{}, err
+			}
 			receipt, err := m.page.area.KeepStatement(ctx, m.id, accounts.Statement{Balance: r.Amount, Owed: m.debt && r.Way == owedWay, Day: r.Day})
 			if err != nil {
 				return receipt, err

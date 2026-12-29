@@ -154,6 +154,11 @@ func (l *line) save(ctx context.Context) {
 		return
 	}
 	check, seen := l.check(rx.Untracked()), l.seen.Peek()
+	if err := unsignedDebt(check.Debt, "balance", amount); err != nil {
+		l.field.why.Set(kit.Lit(design.Use(ctx).Problem(err)))
+		l.field.ref.Focus()
+		return
+	}
 	update := accounts.BalanceUpdate{
 		EntryID: kernel.NewID(), Target: *amount, Owed: check.Debt && l.owed.Peek() == owedWay,
 		Description: i18n.T(ctx, "web.accounts.check.entry"), Shown: &seen,

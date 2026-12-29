@@ -99,3 +99,54 @@ func TestAnAmountThatIsTooLargeIsSaidInWords(t *testing.T) {
 		s.WaitFor("too large message", has(s, want))
 	})
 }
+
+// Pasting a negative balance such as "-$500.00" from a bank onto a debt form that already asks
+// "You owe" / "In your favor" must be refused rather than silently flipping the sign.
+func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
+	const want = "Enter zero or more."
+
+	t.Run("update one balance while You owe", func(t *testing.T) {
+		app, api := household(t, sapphire())
+		s := open(t, app, api, "/accounts?confirm=sapphire")
+		enter(s, "Balance of Sapphire Card", "-$500.00")
+		s.PressInDrawer("Save")
+		s.WaitFor("negative refused", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative debt balance was saved: %+v", entries)
+		}
+	})
+
+	t.Run("update one balance while In your favor", func(t *testing.T) {
+		app, api := household(t, sapphire())
+		s := open(t, app, api, "/accounts?confirm=sapphire")
+		s.Find("radio", "In your favor").Click()
+		enter(s, "Balance of Sapphire Card", "-$500.00")
+		s.PressInDrawer("Save")
+		s.WaitFor("negative refused", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative in-favor debt balance was saved: %+v", entries)
+		}
+	})
+
+	t.Run("update balances list", func(t *testing.T) {
+		app, api := household(t, checking(), sapphire())
+		s := open(t, app, api, "/accounts?open=confirm")
+		enter(s, "Sapphire Card", "-$500.00")
+		s.Press("button", "Save Sapphire Card")
+		s.WaitFor("negative refused", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative debt balance in list was saved: %+v", entries)
+		}
+	})
+
+	t.Run("match with a statement", func(t *testing.T) {
+		app, api := household(t, sapphire())
+		s := open(t, app, api, "/accounts?match=sapphire")
+		enter(s, "Balance on that day", "-$500.00")
+		s.PressInDrawer("Next")
+		s.WaitFor("negative refused", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative debt statement was kept: %+v", entries)
+		}
+	})
+}

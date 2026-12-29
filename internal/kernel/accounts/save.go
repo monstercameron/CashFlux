@@ -224,6 +224,8 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
 	case opening.ExceedsMax():
 		problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
+	case d.Start != nil && d.Start.Owed && opening.IsNegative():
+		problems.Add(string(accountedit.FieldOpening), ProblemNegative)
 	}
 	if account.CreditLimit.ExceedsMax() {
 		problems.Add(string(accountedit.FieldCreditLimit), ProblemTooLarge)

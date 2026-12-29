@@ -141,6 +141,20 @@ func checkOpening(account domain.Account, field string) error {
 	return problems.Err()
 }
 
+// checkUnsigned refuses an amount typed for an unsigned "You owe" field when it has the wrong
+// currency, exceeds the limit, or carries a minus sign (which would otherwise double-negate into credit).
+func checkUnsigned(field, currency string, amount money.Money) error {
+	switch {
+	case amount.Currency != "" && amount.Currency != currency:
+		return refuse(field, ProblemUnusable)
+	case amount.ExceedsMax():
+		return refuse(field, ProblemTooLarge)
+	case amount.IsNegative():
+		return refuse(field, ProblemNegative)
+	}
+	return nil
+}
+
 // planCorrection computes the balance correction for account against transactions without reading
 // from storage, so PreviewEdit can simulate the exact effect of correct before saving.
 func planCorrection(account domain.Account, transactions []domain.Transaction, update *BalanceUpdate, today time.Time) (correction, error) {
@@ -149,6 +163,9 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 	if update != nil {
 		signed := *update
 		if update = &signed; update.Owed {
+			if err := checkUnsigned("balance", account.Currency, update.Target); err != nil {
+				return correction{}, err
+			}
 			negated, err := update.Target.NegChecked()
 			if err != nil {
 				return correction{}, refuse("balance", ProblemTooLarge)
