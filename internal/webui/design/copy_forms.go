@@ -132,6 +132,7 @@ var copyForms = i18n.Catalog{
 		"web.form.whole":         "Use a whole number, without decimals",
 		"web.form.otherMoney":    "This account keeps its money in {currency}. Type the amount again.",
 		"web.form.tooLarge":      "This number is too large",
+		"web.form.noDay":         "This is no day in the calendar. Write the year with four digits.",
 		"web.form.choose":        "Choose one",
 		"web.form.pick":          "Type to search",
 		"web.form.pickMany":      "Choose one or more",

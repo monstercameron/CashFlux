@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
@@ -19,10 +20,21 @@ func TextInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		typed.StringAdapter(same, func(s string) string { return s }))}
 }
 
-// DayInput returns a form field for a day. An empty field is the zero time.
+// DayInput returns a form field for a day. An empty field is the zero time. A browser also hands on a year of five or six
+// digits, which is no day here.
 func DayInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) time.Time, set func(*T, time.Time)) widgets.FormField[T] {
 	typed := validate.RegisterFieldEqual(model, field.Name, rx.NewLens(get, set), time.Time.Equal)
 	field.Kind = widgets.FieldDate
+	more := field.Validate
+	field.Validate = func(text string, values func(string) string) kit.Text {
+		if _, err := parseDay(text); err != nil {
+			return kit.Msg("web.form.noDay")
+		}
+		if more == nil {
+			return kit.Text{}
+		}
+		return more(text, values)
+	}
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(parseDay, writeDay))}
 }
 

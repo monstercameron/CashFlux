@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+
+package accounts_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+// What a field cannot read is refused in the words of the app. "money: apply a rate to 1000000: money: amount overflow"
+// and "parsing time "20266-03-04" as "2006-01-02"" stood there, and three spaces were no empty field.
+func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
+	const noDay = "This is no day in the calendar. Write the year with four digits."
+	for _, c := range []struct{ address, field, typed, press, says string }{
+		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save account", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "-9999999999999999999", "Save account", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save account", "Enter a number."},
+		{"?open=transfer&account=checking&to=savings", "Day", "20266-03-04", "Move money", noDay},
+		{"?match=checking", "Last day", "20266-03-04", "Next", noDay},
+		{"?attach=checking", "Runs out on", "2026-02-31", "Attach document", noDay},
+	} {
+		t.Run(c.field+" "+c.typed, func(t *testing.T) {
+			app, api := household(t, checking(), savings(), sapphire())
+			s := open(t, app, api, "/accounts"+c.address)
+			s.Field(c.field).Input(c.typed)
+			s.PressInDrawer(c.press)
+			s.WaitFor("why it is refused", has(s, c.says))
+			for _, raw := range []string{"money:", "parsing time", "cannot parse"} {
+				if text := s.Text(); strings.Contains(text, raw) {
+					t.Errorf("the page has %q: %s", raw, text)
+				}
+			}
+			if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+				t.Errorf("something was saved: %+v", entries)
+			}
+		})
+	}
+	app, api := household(t, sapphire())
+	s := open(t, app, api, "/accounts?edit=sapphire")
+	s.Field("Interest per year (%)").Input("   ")
+	s.PressInDrawer("Save account")
+	s.WaitFor("the form to close", lacks(s, "Save account"))
+	if rate := stored(t, app, "sapphire").InterestRateAPR; rate != nil {
+		t.Errorf("spaces are a rate of %v", *rate)
+	}
+}

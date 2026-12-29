@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,27 +139,38 @@ func count(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *i
 	})
 }
 
+// readRate reads a percentage with up to six decimals. One beyond every rate is handed on as it is, for the kernel to say
+// which rates there are.
+func readRate(text string) (*float64, error) {
+	if text = strings.TrimSpace(text); text == "" {
+		return nil, nil
+	}
+	parsed, err := money.ParseRate(text)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := parsed.Of(1_000_000, money.RoundHalfAwayFromZero)
+	if err != nil {
+		value, err := strconv.ParseFloat(text, 64)
+		return &value, err
+	}
+	value := float64(steps) / 1_000_000 // float: accounts.Draft stores rate percentages as float64
+	return &value, nil
+}
+
 // rate is a percentage a year with all its decimals: banks quote 4.125%, and design.PercentInput
 // keeps two.
 func rate(m *validate.TypedForm[draft], field widgets.Field, get func(draft) *float64, set func(*draft, *float64)) widgets.FormField[draft] {
 	field.Kind = widgets.FieldNumber
+	field.Validate = func(text string, _ func(string) string) kit.Text {
+		if _, err := readRate(text); err != nil {
+			return kit.Msg("wg.err.number")
+		}
+		return kit.Text{}
+	}
 	typed := validate.RegisterFieldEqual(m, field.Name, rx.NewLens(get, set), func(a, b *float64) bool { return a == b || a != nil && b != nil && *a == *b })
 	return widgets.FormField[draft]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(
-		func(text string) (*float64, error) {
-			if text == "" {
-				return nil, nil
-			}
-			parsed, err := money.ParseRate(strings.TrimSpace(text))
-			if err != nil {
-				return nil, err
-			}
-			steps, err := parsed.Of(1_000_000, money.RoundHalfAwayFromZero)
-			if err != nil {
-				return nil, err
-			}
-			value := float64(steps) / 1_000_000 // float: accounts.Draft stores rate percentages as float64
-			return &value, nil
-		},
+		readRate,
 		func(value *float64) string {
 			if value == nil {
 				return ""

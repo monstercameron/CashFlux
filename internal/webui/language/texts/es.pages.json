@@ -8512,6 +8512,7 @@
 		"web.time.shows": "Muestra {days}.",
 		"web.time.thisMonth": "Este mes",
 		"web.time.thisYear": "Este año",
+		"web.form.noDay": "Ese día no está en el calendario. Escribe el año con cuatro cifras.",
 		"web.time.to": "Hasta",
 		"web.todo.about": "Acerca de",
 		"web.todo.about.account": "Cuentas",
