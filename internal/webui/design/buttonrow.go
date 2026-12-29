@@ -55,6 +55,17 @@ func buttonRow(buttons ...h.Item) h.Node {
 	return h.Div(buttonRoomStyle.Sheet(), h.Div(append([]h.Item{filterRowStyle.Sheet(), h.Data("button-row", "")}, buttons...)...))
 }
 
+// withMoreStyle is no box of its own where there is room, so that all buttons of the row are alike.
+var withMoreStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("display: contents"),
+		css.Container(slimRow, css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)")))
+}}
+
+// withMore keeps More on the line of the last action, so that it never has a line for itself on a phone.
+func withMore(last h.Item, more h.Node) h.Node {
+	return h.Span(withMoreStyle.Sheet(), h.Data("with-more", ""), last, more)
+}
+
 // buttonRowRules are for the rows that a widget draws: the buttons of a form and of a notice.
 func buttonRowRules() []css.GlobalRule {
 	const (
@@ -67,10 +78,13 @@ func buttonRowRules() []css.GlobalRule {
 			css.Decls("inset-block-end: calc(-1 * "+ringPad+"); background: var(--fw-bg); padding-inline: var(--fw-space-xs); padding-block-end: calc(var(--fw-space-sm) + "+ringPad+"); margin-inline: calc(-1 * var(--fw-space-xs)); margin-block-end: calc(-1 * "+ringPad+")"),
 			css.Media(ds.Short, css.Decls("padding-inline: 0; padding-block-end: 0; margin-inline: 0; margin-block-end: 0"))),
 		css.Global(css.LayerWhen, "[data-button-row] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
+		css.Global(css.LayerWhen, "[data-with-more] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
+		// Two more words fit on a line with less room beside them.
+		css.Global(css.LayerWhen, "[data-button-row] :is(button, a)", css.Container(slimRow, css.Decls("padding-inline: var(--fw-space-xs)"))),
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
 		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.
-		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
-		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),
+		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))")), css.Media(forced, css.Decls("margin-inline-start: 0"))),
+		css.Global(css.LayerWhen, "[data-button-row] :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),
 		css.Global(css.LayerWhen, formRow+" > button", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// What is not about saving stands at the other end.
 		css.Global(css.LayerWhen, formRow+" > button[data-aside]:has(+ :not([data-aside]))", css.Decls("margin-inline-end: auto")),

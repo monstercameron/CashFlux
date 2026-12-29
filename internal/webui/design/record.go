@@ -141,7 +141,12 @@ func recordActions(ctx context.Context, o RecordOpts) h.Node {
 		buttons = append(buttons, recordButton(ctx, action, kit.Outline))
 	}
 	if len(o.More) > 0 {
-		buttons = append(buttons, Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost, Placement: a11y.BottomEnd}))
+		more := Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost, Placement: a11y.BottomEnd})
+		if last := len(buttons) - 1; last >= 0 {
+			buttons[last] = withMore(buttons[last], more)
+		} else {
+			buttons = append(buttons, more)
+		}
 	}
 	if len(buttons) == 0 {
 		return h.Fragment()
