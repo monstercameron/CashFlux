@@ -81,7 +81,7 @@ func flow(ctx context.Context, d accounts.Details) string {
 	case d.Change.IsPositive():
 		return i18n.T(ctx, "web.accounts.change.up", i18n.Str("amount", design.AmountText(*d.Change)))
 	case d.Change.IsNegative():
-		return i18n.T(ctx, "web.accounts.change.down", i18n.Str("amount", design.AmountText(negOf(*d.Change))))
+		return i18n.T(ctx, "web.accounts.change.down", i18n.Str("amount", design.AmountText(d.Change.Abs())))
 	}
 	return i18n.T(ctx, "web.accounts.change.none")
 }

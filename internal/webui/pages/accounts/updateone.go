@@ -186,11 +186,10 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 func (p *page) corrects(ctx context.Context, change accounts.Balance, debt bool) string {
 	var out []string
 	say := func(key string, args ...i18n.Arg) { out = append(out, i18n.T(ctx, "web.accounts.check."+key, args...)) }
-	earlier := change.Day.Before(p.today())
-	if earlier {
+	if change.Earlier {
 		key, had := "then", change.Now
 		if debt && !had.IsPositive() {
-			key, had = "then.debt", negOf(had)
+			key, had = "then.debt", had.Abs()
 		}
 		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
 	}
@@ -201,7 +200,7 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance, debt bool)
 		out = append(out, differs(ctx, change.Difference, debt))
 		if !change.Until.IsZero() {
 			say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
-		} else if earlier {
+		} else if change.Earlier {
 			say("after")
 		}
 	}

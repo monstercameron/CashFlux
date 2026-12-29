@@ -99,12 +99,15 @@ const Worth
 const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
+func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
 func (d Draft) Debt() bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
 func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
 func (k ConcernKind) NeedsMoney() bool
+func (s Start) Signed() (money.Money, error)
+func (s Statement) AsTyped() (Statement, error)
 func Forget(tx *kernel.Tx, accountID string) error
 func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
 func HoldsForm(tx *kernel.Tx, account, next domain.Account) (bool, error)
@@ -279,8 +282,9 @@ LeftOut[]time.Time
 type Balance struct {
 AccountIDstring
 Accountstring
-// Day is the day the amounts are for. Transactions after it do not count.
+// Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 Daytime.Time
+Earlierbool
 Nowmoney.Money
 // Target and Difference are what a correction leads to and by how much it moves the balance.
 // They repeat Now and zero when nothing is asked for.
@@ -757,11 +761,12 @@ Matchesbool
 
 // Open are the transactions up to the day that are not ticked yet, oldest first, Outstanding
 // is what they add up to, and Later is how many come after the day. DifferenceIfAll is what
-// would remain with all of Open ticked.
+// would remain with all of Open ticked, and AllFit is set when that is nothing and there are several to tick.
 Open[]StatementRow
 Outstandingmoney.Money
 Laterint
 DifferenceIfAllmoney.Money
+AllFitbool
 // Ticked and BookedIDs are the transactions that were ticked and the adjustments that were
 // booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
 Ticked[]StatementRow
@@ -875,6 +880,7 @@ IDstring
 Fromstring
 Tostring
 Keepmoney.Money
+// Cadence is monthly for a rule that says nothing or something nobody knows, because that is how it works.
 Cadencedomain.SweepCadence
 Pausedbool
 // Problem says why the rule cannot suggest anything as it is. It is nil for a working rule.
@@ -976,6 +982,8 @@ Debtbool
 Beforemoney.Money
 Changemoney.Money
 Aftermoney.Money
+// Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
+Owingbool
 }
 type Transferred struct {
 kernel.Receipt

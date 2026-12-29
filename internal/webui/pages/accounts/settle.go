@@ -37,14 +37,6 @@ type Device struct {
 
 func (d Device) unsynced() bool { return d.Unsynced != nil && d.Unsynced() }
 
-// waiting are the debts that need a person (#530). The others are corrected without one.
-func waiting(all accounts.DebtRepairs) []accounts.DebtRepairRow {
-	pick := func(state accounts.DebtState) []accounts.DebtRepairRow {
-		return slices.DeleteFunc(slices.Clone(all.Rows), func(row accounts.DebtRepairRow) bool { return row.State != state })
-	}
-	return slices.Concat(pick(accounts.DebtAsks), pick(accounts.DebtWaits), pick(accounts.DebtLeft))
-}
-
 // debtNeed asks about the debts that wait for a person, or returns nil when there are none. It leads to
 // the first, and when that is settled it asks about the next.
 func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool) *design.Attention {
@@ -91,7 +83,7 @@ func (p *page) question(ctx context.Context, accountID string) (debtQuestion, er
 	if err != nil {
 		return debtQuestion{}, err
 	}
-	debts := waiting(all)
+	debts := all.Waiting()
 	i := slices.IndexFunc(debts, func(row accounts.DebtRepairRow) bool { return row.AccountID == accountID })
 	if i < 0 {
 		return debtQuestion{}, kernel.ErrNotFound

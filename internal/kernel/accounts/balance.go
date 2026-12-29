@@ -23,9 +23,10 @@ import (
 type Balance struct {
 	AccountID string
 	Account   string
-	// Day is the day the amounts are for. Transactions after it do not count.
-	Day time.Time
-	Now money.Money
+	// Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
+	Day     time.Time
+	Earlier bool
+	Now     money.Money
 	// Target and Difference are what a correction leads to and by how much it moves the balance.
 	// They repeat Now and zero when nothing is asked for.
 	Target     money.Money
@@ -127,6 +128,7 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 		}
 		if !update.Day.IsZero() {
 			out.Day = dateutil.DayStart(update.Day)
+			out.Earlier = out.Day.Before(dateutil.DayStart(today))
 		}
 	}
 	booked, err := ledger.BalanceThrough(account, transactions, out.Day)

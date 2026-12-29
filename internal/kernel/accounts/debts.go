@@ -80,6 +80,19 @@ const (
 	DebtLeft DebtState = "left"
 )
 
+// Waiting are the debts that need a person (#530), those with a question first. The others are corrected without one.
+func (d DebtRepairs) Waiting() []DebtRepairRow {
+	var out []DebtRepairRow
+	for _, state := range []DebtState{DebtAsks, DebtWaits, DebtLeft} {
+		for _, row := range d.Rows {
+			if row.State == state {
+				out = append(out, row)
+			}
+		}
+	}
+	return out
+}
+
 // DebtRepairs are the debts that stored, or still store, what is owed as a positive number.
 type DebtRepairs struct {
 	// Rows are in the order of names, those with a question first.

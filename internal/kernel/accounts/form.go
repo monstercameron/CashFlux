@@ -42,6 +42,14 @@ type Start struct {
 	Owed bool
 }
 
+// Signed is the balance with a minus for what is owed, for a form that does not ask which way it is meant.
+func (s Start) Signed() (money.Money, error) {
+	if s.Owed {
+		return s.Amount.NegChecked()
+	}
+	return s.Amount, nil
+}
+
 // RateKind says why a loan's interest rate is being changed when interest has already been booked.
 type RateKind string
 

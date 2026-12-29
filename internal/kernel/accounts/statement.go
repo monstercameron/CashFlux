@@ -29,6 +29,15 @@ type Statement struct {
 	Day  time.Time
 }
 
+// AsTyped returns the statement as a person types it for a debt: without a sign, and Owed unless they have money there.
+func (s Statement) AsTyped() (Statement, error) {
+	if s.Owed || s.Balance == nil {
+		return s, nil
+	}
+	size, err := s.Balance.AbsChecked()
+	return Statement{Balance: &size, Owed: !s.Balance.IsPositive(), Day: s.Day}, err
+}
+
 // Reconciliation compares an account with a statement.
 type Reconciliation struct {
 	AccountID string
@@ -48,11 +57,12 @@ type Reconciliation struct {
 
 	// Open are the transactions up to the day that are not ticked yet, oldest first, Outstanding
 	// is what they add up to, and Later is how many come after the day. DifferenceIfAll is what
-	// would remain with all of Open ticked.
+	// would remain with all of Open ticked, and AllFit is set when that is nothing and there are several to tick.
 	Open            []StatementRow
 	Outstanding     money.Money
 	Later           int
 	DifferenceIfAll money.Money
+	AllFit          bool
 	// Ticked and BookedIDs are the transactions that were ticked and the adjustments that were
 	// booked since the statement was kept, whoever did it. CancelReconciliation takes them back.
 	Ticked    []StatementRow
@@ -197,6 +207,7 @@ func (r *Reconciliation) measure() error {
 	}
 	r.Difference, r.DifferenceIfAll = difference, rest
 	r.Compared, r.Matches = true, difference.IsZero()
+	r.AllFit = !r.Matches && len(r.Open) > 1 && rest.IsZero()
 	return nil
 }
 

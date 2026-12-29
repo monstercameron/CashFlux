@@ -94,16 +94,11 @@ func (m *match) statementForm(ctx context.Context) h.Node {
 }
 
 func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node {
-	start := reading{Way: owedWay, Day: now.Statement.Day}
-	if balance := now.Statement.Balance; balance != nil {
-		amount := *balance
-		switch {
-		case m.debt && amount.IsNegative():
-			amount = negOf(amount)
-		case m.debt && amount.IsPositive():
+	start := reading{Amount: now.Statement.Balance, Way: owedWay, Day: now.Statement.Day}
+	if typed, err := now.Statement.AsTyped(); m.debt && err == nil {
+		if start.Amount = typed.Balance; typed.Balance != nil && !typed.Owed {
 			start.Way = favorWay
 		}
-		start.Amount = &amount
 	}
 	next, kept := stepTick, false
 	return design.Editor(ctx, design.EditorOpts[reading]{

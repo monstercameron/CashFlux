@@ -79,6 +79,8 @@ type TransferSide struct {
 	Before money.Money
 	Change money.Money
 	After  money.Money
+	// Owing is set for a debt that nobody has paid too much on, before or after: both amounts are what is owed.
+	Owing bool
 }
 
 // Transferred is the outcome of a transfer: the ids of the two transactions.
@@ -342,6 +344,7 @@ func transferSide(r kernel.Reader, account domain.Account, transactions, added [
 	}
 	side.Before = money.New(reconcile.Stated(before.Amount, convention), account.Currency)
 	side.After = money.New(reconcile.Stated(after.Amount, convention), account.Currency)
+	side.Owing = side.Debt && !side.Before.IsPositive() && !side.After.IsPositive()
 	if side.Change, err = side.After.Sub(side.Before); err != nil {
 		return TransferSide{}, amountProblem(err)
 	}

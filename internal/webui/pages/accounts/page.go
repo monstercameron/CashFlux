@@ -71,7 +71,7 @@ func New(area accounts.API, device Device) router.PageFunc {
 				return sheet{}, err
 			}
 			debts, err := area.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts, Unsynced: device.unsynced()})
-			return sheet{asked, out, waiting(debts)}, err
+			return sheet{asked, out, debts.Waiting()}, err
 		})
 		p.checks = design.Read(ctx, area.Checks)
 		p.opened = design.ReadBy(ctx, askedAt(rc), p.record)

@@ -308,8 +308,8 @@ func (f *transfer) rate(ctx context.Context) kit.Text {
 // minus.
 func becomes(ctx context.Context, side accounts.TransferSide) string {
 	key, before, after := "web.accounts.move.after", side.Before, side.After
-	if side.Debt && !before.IsPositive() && !after.IsPositive() {
-		key, before, after = "web.accounts.move.debt", negOf(before), negOf(after)
+	if side.Owing {
+		key, before, after = "web.accounts.move.debt", before.Abs(), after.Abs()
 	}
 	return i18n.T(ctx, key, design.Named("account", side.Account), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
 }

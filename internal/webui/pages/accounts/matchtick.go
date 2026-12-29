@@ -34,7 +34,9 @@ func (m *match) ticking(ctx context.Context) h.Node {
 				return m.gap(ctx, now, "tick")
 			})
 		},
-		func(context.Context) h.Node { return h.If(m.allFits, m.tickAll) },
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return m.now(t).AllFit }, m.tickAll)
+		},
 		m.list,
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return m.now(t).Later > 0 }, func(ctx context.Context) h.Node {
@@ -62,12 +64,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 	}})
 }
 
-// allFits reports that ticking everything makes the account match.
-func (m *match) allFits(t *rx.Track) bool {
-	now := m.now(t)
-	return !now.Matches && now.Compared && len(now.Open) > 1 && now.DifferenceIfAll.IsZero()
-}
-
+// tickAll is there when ticking everything makes the account match.
 func (m *match) tickAll(ctx context.Context) h.Node {
 	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "tick-all", Disabled: m.do.IsBusy}, Variant: kit.Secondary,

@@ -125,11 +125,12 @@ func (f accountForm) draft() draft {
 	if out.Debt() && !start.Owed {
 		out.Way = favorWay
 	}
-	if !out.Debt() && start.Owed {
-		start.Amount = negOf(start.Amount)
+	amount := start.Amount
+	if signed, err := start.Signed(); !out.Debt() && err == nil {
+		amount = signed
 	}
-	if !start.Amount.IsZero() {
-		out.Amount = &start.Amount // an account that started with nothing leaves the field empty
+	if !amount.IsZero() {
+		out.Amount = &amount // an account that started with nothing leaves the field empty
 	}
 	return out
 }
