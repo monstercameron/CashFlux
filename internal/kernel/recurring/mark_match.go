@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+type markedDue struct {
+	item     domain.Recurring
+	due      time.Time
+	expected money.Money
+}
+
+// matchMarkedSpread links a marked-as-paid due date of a spread bill to an unmatched manual
+// spending transaction of the same category and amount within ±matchBefore days (F4). This
+// runs after billmatch.Assign so open due dates and exact payee matches always win first.
+func matchMarkedSpread(tx *kernel.Tx, items []domain.Recurring) error {
+	spread := make(map[string]domain.Recurring)
+	for _, item := range items {
+		if item.EverSpread() && item.Amount.IsNegative() {
+			spread[item.ID] = item
+		}
+	}
+	if len(spread) == 0 {
+		return nil
+	}
+	known, err := readDates(tx)
+	if err != nil {
+		return err
+	}
+	dues, from, to, err := unmatchedMarkedSpread(known, spread)
+	if err != nil || len(dues) == 0 {
+		return err
+	}
+	refused, err := refusedPairs(tx)
+	if err != nil {
+		return err
+	}
+	txns, err := candidatesInRange(tx, known.Taken, from, to)
+	if err != nil || len(txns) == 0 {
+		return err
+	}
+	taken := make(map[string]bool)
+	for _, md := range dues {
+		best, ok := pickMarkedCandidate(md, txns, taken, refused)
+		if !ok {
+			continue
+		}
+		taken[best.ID] = true
+		if err := kernel.Put(tx, kernel.TxnLinks, matched(md.item.ID, md.due, best.ID, tx.Now())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func unmatchedMarkedSpread(known dates, spread map[string]domain.Recurring) (out []markedDue, from, to time.Time, err error) {
+	for key, at := range known.Marked {
+		if bills.Skipped(at) {
+			continue
+		}
+		billID, dueText, ok := strings.Cut(key, "|")
+		if !ok {
+			continue
+		}
+		itemID, repeats := bills.RecurringIDFromAccount(billID)
+		if !repeats {
+			continue
+		}
+		item, isSpread := spread[itemID]
+		if !isSpread {
+			continue
+		}
+		due, parseErr := time.Parse(dateutil.Layout, dueText)
+		if parseErr != nil {
+			continue
+		}
+		if _, linked := known.Matched[billmatch.Key(itemID, due)]; linked {
+			continue
+		}
+		if booked, bErr := known.Booked(itemID, due); bErr != nil {
+			return nil, time.Time{}, time.Time{}, bErr
+		} else if booked {
+			continue
+		}
+		expected, aErr := item.AmountOn(due).AbsChecked()
+		if aErr != nil || expected.IsZero() {
+			continue
+		}
+		out = append(out, markedDue{item: item, due: due, expected: expected})
+		early, late := due.AddDate(0, 0, -matchBefore), due.AddDate(0, 0, matchBefore)
+		if from.IsZero() || early.Before(from) {
+			from = early
+		}
+		if to.IsZero() || late.After(to) {
+			to = late
+		}
+	}
+	slices.SortFunc(out, func(a, b markedDue) int {
+		return cmp.Or(a.due.Compare(b.due), cmp.Compare(a.item.ID, b.item.ID))
+	})
+	return out, from, to, nil
+}
+
+func candidatesInRange(tx *kernel.Tx, alreadyTaken map[string]bool, from, to time.Time) ([]domain.Transaction, error) {
+	var out []domain.Transaction
+	err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
+		if alreadyTaken[t.ID] || !canPay(*t) || t.IsMoneyBack() {
+			return nil
+		}
+		day := dateutil.CalendarDayUTC(t.Date)
+		if day.Before(from) || day.After(to) {
+			return nil
+		}
+		out = append(out, *t)
+		return nil
+	})
+	return out, err
+}
+
+func pickMarkedCandidate(md markedDue, txns []domain.Transaction, taken map[string]bool, refused []string) (domain.Transaction, bool) {
+	var best domain.Transaction
+	bestDist := int64(matchBefore) + 1
+	found := false
+	for _, t := range txns {
+		if taken[t.ID] || t.Amount.Currency != md.expected.Currency {
+			continue
+		}
+		if isRefusedFor(refused, md.item.ID, t.ID) {
+			continue
+		}
+		day := dateutil.CalendarDayUTC(t.Date)
+		dist := dayDist(day, md.due)
+		if dist > matchBefore {
+			continue
+		}
+		if t.CategoryID != md.item.ForHistoryOn(day).CategoryID {
+			continue
+		}
+		paid, err := t.Amount.AbsChecked()
+		if err != nil || !billmatch.CloseAmount(md.expected.Amount, paid.Amount) {
+			continue
+		}
+		if !found || dist < bestDist || (dist == bestDist && (day.Before(dateutil.CalendarDayUTC(best.Date)) || (day.Equal(dateutil.CalendarDayUTC(best.Date)) && t.ID < best.ID))) {
+			best, bestDist, found = t, dist, true
+		}
+	}
+	return best, found
+}
+
+func dayDist(a, b time.Time) int64 {
+	d := int64(a.Sub(b) / (24 * time.Hour))
+	if d < 0 {
+		return -d
+	}
+	return d
+}
+
+func isRefusedFor(refused []string, itemID, txnID string) bool {
+	return slices.ContainsFunc(refused, func(pair string) bool {
+		id, ok := billmatch.RefusedTxn(pair, itemID)
+		return ok && id == txnID
+	})
+}

@@ -80,20 +80,22 @@ func match(tx *kernel.Tx) error {
 	}
 	names := payeealias.NewResolver(aliases)
 	open, err := openDates(tx, known, names, items)
-	if err != nil || len(open) == 0 {
-		return err
-	}
-	payments, err := paymentsFor(tx, open, names, items)
 	if err != nil {
 		return err
 	}
-	payments = slices.DeleteFunc(payments, func(t billmatch.Txn) bool { return known.Taken[t.ID] })
-	for _, m := range billmatch.Assign(open, payments, known.Matched, tx.Today()) {
-		if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {
+	if len(open) > 0 {
+		payments, err := paymentsFor(tx, open, names, items)
+		if err != nil {
 			return err
 		}
+		payments = slices.DeleteFunc(payments, func(t billmatch.Txn) bool { return known.Taken[t.ID] })
+		for _, m := range billmatch.Assign(open, payments, known.Matched, tx.Today()) {
+			if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {
+				return err
+			}
+		}
 	}
-	return nil
+	return matchMarkedSpread(tx, items)
 }
 
 // paymentsFor returns the transactions of the days around the due dates that can be a payment of one.
