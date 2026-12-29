@@ -17,7 +17,7 @@ type Icon string
 // The icons of the bottom bar and the head, as paths on a 24 by 24 grid.
 const (
 	IconHome         Icon = "M4 11 12 4l8 7M6 9.5V20h12V9.5"
-	IconTransactions Icon = registerLines + registerSums
+	IconTransactions Icon = receipt + receiptLines
 	IconAdd          Icon = "M12 5v14M5 12h14"
 	IconBudgets      Icon = mostOfIt + slice
 	IconMore         Icon = "M4 7h16M4 12h16M4 17h16"
