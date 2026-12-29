@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 1, use
+Most faults were sentences or choices that were right for the usual case only: forms that offered what the command refuses, lists made from
+what the page shows, "you" about somebody else. Offers now come from the kernel, picked by the function that also refuses. The `%!(EXTRA` in
+refusals was found by looking in the browser: tests compared codes and never read the words. They do now, for Accounts.
+
 ## 2026-12-28: The small bill beside a card's own payment
 The reported fault was in `repay.Household.Given`: a card's own payment was money "beyond the bills". Extra bills in the random year found the
 single-payoff fault. Interest in it found two more: the matcher took interest for the payment of a bill of about the same size, and a budget

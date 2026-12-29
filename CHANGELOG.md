@@ -71,6 +71,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Accounts: a house is asked what it is worth and is no account for new transactions; "I owe this money" stands below "Other"; the dotted part of a balance is explained.
+- Accounts: the search finds archived accounts; they are offered only when there are any and say what they are; groups without accounts stay in the list.
 - A new password has 12 to 72 characters. Letters with accents, other alphabets and emoji take the room of two or more.
 - One agent for taste stays through all page rounds and keeps the pages consistent with each other.
 - "Move money" fills in the amount for an overdrawn account on Debt and Fix my finances too.
@@ -170,6 +172,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Accounts: viewers get no work that they cannot do, and with a member chosen the page does not say "you".
+- Accounts: correcting an earlier day says what CashFlux had then, and a statement with nothing left to tick is worded right.
+- Accounts: "Delete account" says why it cannot, and refusals no longer end in signs that nobody can read.
+- Accounts: the rule for spare money offers only accounts that work, and an overdrawn account comes first.
 - Interest, fees and purchases on a card are no longer taken for the payment of a card bill.
 - What is left for goals, and what a month costs on Planning, Health and Net worth, include a card's own payment also when several are paid at once.
 - A card bill that CashFlux records by itself is no longer counted as paid by money sent before.
