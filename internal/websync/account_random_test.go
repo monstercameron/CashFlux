@@ -85,7 +85,7 @@ func (r *homeRun) useAccount(rng *rand.Rand, dev int) {
 	plain := func(what string, do func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error)) {
 		r.on(dev, id+": "+what+" "+of.ID, do)
 	}
-	switch rng.IntN(16) {
+	switch rng.IntN(18) {
 	case 0, 1, 2:
 		code := pickOne(rng, []string{"EUR", "USD", "JPY"})
 		edit(code, func(e *accounts.Edit) {
@@ -126,6 +126,12 @@ func (r *homeRun) useAccount(rng *rand.Rand, dev int) {
 			return h.Accounts.SetHouseholdDefault(ctx, of.ID)
 		})
 	case 14:
+		edit(fmt.Sprintf("begin with %d", amount), func(e *accounts.Edit) {
+			e.Start = &accounts.Start{Amount: money.New(amount, of.Currency)}
+		})
+	case 15:
+		edit(fmt.Sprintf("a limit of %d", amount), func(e *accounts.Edit) { e.Details.CreditLimit = money.New(amount, of.Currency) })
+	case 16:
 		plain("match", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) { return homeFinishOf(ctx, h, of.ID) })
 	default:
 		for _, s := range slices.Backward(r.steps) {
@@ -194,6 +200,11 @@ func (r *homeRun) accountsWrong() (out []string) {
 			for _, said := range a.SaidBalances {
 				if held, entered := heldOn(a, ds.Transactions, said.Day); said.Entered == nil && held != said.Minor || said.Entered != nil && !entered && held != said.Minor {
 					say("%s held %d on %s, and somebody said %d", a.ID, held, said.Day.Format("01-02"), said.Minor)
+				}
+			}
+			for _, amount := range []money.Money{a.OpeningBalance, a.CreditLimit, a.MinPayment} {
+				if amount.Currency != a.Currency && !amount.IsZero() {
+					say("%s is in %s and has %v", a.ID, a.Currency, amount)
 				}
 			}
 			if _, err := d.host.Accounts.Details(r.ctx, a.ID, 3); err != nil {
