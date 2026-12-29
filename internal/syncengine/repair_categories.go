@@ -197,9 +197,10 @@ func applyCategoryRevival(tx *kernel.Tx, rev categoryRevival) error {
 }
 
 // keepEndedBudgetChildren adds any live subcategory whose parent was deleted offline to ended
-// budgets that still track that parent or whose audit history shows it was expanded away during
-// categories.remove, so a concurrent subcategory's past spending stays counted in the ended budget.
-func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID string) error {
+// budgets that still track that parent (or any deleted ancestor along goneParent) or whose audit
+// history shows it was expanded away during categories.remove, so a concurrent subcategory's past
+// spending stays counted in the ended budget.
+func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID string, goneParent map[string]string) error {
 	cats, err := kernel.List(tx, kernel.Categories)
 	if err != nil {
 		return err
@@ -214,13 +215,34 @@ func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID 
 		return nil
 	}
 	slices.Sort(children)
-	replaced := endedBudgetsThatReplaced(entries, deletedID)
+	// Stop at a live ancestor: children reparent there, so budgets tracking it already cover them.
+	var ancestors []string
+	seen := map[string]bool{}
+	for cur := deletedID; cur != "" && !seen[cur]; cur = goneParent[cur] {
+		seen[cur] = true
+		if cur != deletedID {
+			if _, here, err := kernel.Get(tx, kernel.Categories, cur); err != nil {
+				return err
+			} else if here {
+				break
+			}
+		}
+		ancestors = append(ancestors, cur)
+	}
+	replaced := map[string]bool{}
+	for _, anc := range ancestors {
+		maps.Copy(replaced, endedBudgetsThatReplaced(entries, anc))
+	}
 	budgets, err := kernel.List(tx, kernel.Budgets)
 	if err != nil {
 		return err
 	}
 	for _, bud := range budgets {
-		if bud.EndedOn.IsZero() || (!bud.TracksCategory(deletedID) && !replaced[bud.ID]) {
+		if bud.EndedOn.IsZero() {
+			continue
+		}
+		tracks := replaced[bud.ID] || slices.ContainsFunc(ancestors, bud.TracksCategory)
+		if !tracks {
 			continue
 		}
 		tracked := slices.Clone(bud.TrackedCategoryIDs())

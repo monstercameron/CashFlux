@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -126,5 +128,42 @@ func TestAKeptNameNeedsNoRepair(t *testing.T) {
 	changes, err := repairGone(&ds, goneFrom(&ds, gone))
 	if err != nil || len(changes) > 0 || string(raw2JSON(t, ds)) != string(before) {
 		t.Errorf("the repair changed %v, %v", changes, err)
+	}
+}
+
+// A cycle in deleted categories' ParentID links must terminate cleanly without hanging or dropping
+// ended-budget tracking for a concurrent child.
+func TestGoneCategoryAncestorCycleTerminates(t *testing.T) {
+	ds := household()
+	ds.Categories = append(ds.Categories, domain.Category{ID: "child", Name: "Child", Kind: domain.KindExpense, ParentID: "a"})
+	ds.Budgets = append(ds.Budgets, domain.Budget{
+		ID: "b1", Name: "B", CategoryID: "b", OwnerID: domain.GroupOwnerID,
+		Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(100_00, "USD"),
+		EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		EndedOn:       time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+	})
+	gone := goneFrom(&ds, []store.RecordChange{
+		{Table: categoryTable, ID: "a", Before: json.RawMessage(`{"id":"a","name":"A","parentId":"b"}`)},
+		{Table: categoryTable, ID: "b", Before: json.RawMessage(`{"id":"b","name":"B","parentId":"a"}`)},
+	})
+	// Check newlyNamed also handles cycles without looping.
+	kept := newlyNamed(gone, []store.RecordChange{
+		{Table: categoryTable, ID: "child", After: json.RawMessage(`{"id":"child","name":"Child","parentId":"a"}`)},
+	})
+	if _, ok := kept[RecordKey{Table: categoryTable, ID: "b"}]; !ok {
+		t.Fatalf("newlyNamed dropped deleted ancestor b: %v", kept)
+	}
+	if _, err := repairGone(&ds, kept); err != nil {
+		t.Fatalf("repairGone failed on cyclic deleted ancestors: %v", err)
+	}
+	for _, c := range ds.Categories {
+		if c.ID == "child" && c.ParentID != "" {
+			t.Errorf("child.ParentID = %q, want empty after cyclic deleted ancestors", c.ParentID)
+		}
+	}
+	for _, b := range ds.Budgets {
+		if b.ID == "b1" && !slices.Contains(b.TrackedCategoryIDs(), "child") {
+			t.Errorf("ended budget b1 tracked = %v, want child", b.TrackedCategoryIDs())
+		}
 	}
 }

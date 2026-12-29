@@ -81,20 +81,7 @@ var forgetting = []struct {
 		return people.Forget(tx, g.key.ID, heir, g.name)
 	})},
 	{kernel.Categories.Table(), func(tx *kernel.Tx, gone []goneRecord, merges map[string]string) error {
-		for _, g := range gone {
-			into, err := mergedInto(tx, g.key.ID, merges)
-			if err != nil {
-				return err
-			}
-			var was domain.Category
-			if g.record != nil && json.Unmarshal(g.record, &was) != nil {
-				was = domain.Category{}
-			}
-			if err := categories.ForgetNamed(tx, g.key.ID, into, was.ParentID, cmp.Or(was.Name, g.name)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return forgetCategories(tx, gone, merges, nil)
 	}},
 	{kernel.Institutions.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
 		return accounts.ForgetInstitution(tx, g.key.ID, g.name)
@@ -148,6 +135,57 @@ func canBeNamed(table string) bool {
 	}) bool {
 		return f.table == table
 	}) >= 0
+}
+
+func forgetCategories(tx *kernel.Tx, gone []goneRecord, merges, goneParent map[string]string) error {
+	for _, g := range gone {
+		into, err := mergedInto(tx, g.key.ID, merges)
+		if err != nil {
+			return err
+		}
+		var was domain.Category
+		if g.record != nil && json.Unmarshal(g.record, &was) != nil {
+			was = domain.Category{}
+		}
+		parent, err := liveParentOf(tx, was.ParentID, goneParent)
+		if err != nil {
+			return err
+		}
+		if err := categories.ForgetNamed(tx, g.key.ID, into, parent, cmp.Or(was.Name, g.name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// goneCategoryParents decodes ParentID for every deleted category in gone.
+func goneCategoryParents(gone map[RecordKey]goneRecord) map[string]string {
+	catTable := kernel.Categories.Table()
+	out := map[string]string{}
+	for key, g := range gone {
+		if key.Table != catTable || len(g.record) == 0 {
+			continue
+		}
+		var was domain.Category
+		if json.Unmarshal(g.record, &was) == nil && was.ParentID != "" {
+			out[key.ID] = was.ParentID
+		}
+	}
+	return out
+}
+
+// liveParentOf follows parent upward past deleted categories in goneParent until it reaches a live
+// category or "". It guards against cycles in conflicting or damaged parent links.
+func liveParentOf(tx *kernel.Tx, parent string, goneParent map[string]string) (string, error) {
+	seen := map[string]bool{}
+	for parent != "" && !seen[parent] {
+		seen[parent] = true
+		if _, here, err := kernel.Get(tx, kernel.Categories, parent); err != nil || here {
+			return parent, err
+		}
+		parent = goneParent[parent]
+	}
+	return "", nil
 }
 
 // mergedInto follows the merges of a category to one that is still there, or to "" when it was removed.
@@ -442,6 +480,23 @@ func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map
 			out[key] = g
 		}
 	}
+	// Keep deleted ancestor categories of any kept category so ended-budget retention and
+	// reparenting can walk the full deleted chain even when the deletion was not in changes.
+	catTable := kernel.Categories.Table()
+	goneParent := goneCategoryParents(gone)
+	for _, key := range sortedKeys(out) {
+		if key.Table != catTable {
+			continue
+		}
+		seen := map[string]bool{key.ID: true}
+		for p := goneParent[key.ID]; p != "" && !seen[p]; p = goneParent[p] {
+			seen[p] = true
+			pkey := RecordKey{Table: catTable, ID: p}
+			if g, ok := gone[pkey]; ok {
+				out[pkey] = g
+			}
+		}
+	}
 	return out
 }
 
@@ -449,6 +504,7 @@ func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map
 // Activity, so that every device ends with the same books and the same report.
 func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.RecordChange, error) {
 	allGone := gone
+	goneParent := goneCategoryParents(allGone)
 	gone, err := stillNamed(ds, gone)
 	if err != nil {
 		return nil, err
@@ -491,13 +547,15 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 						return err
 					}
 					if into == "" {
-						if err := keepEndedBudgetChildren(tx, ds.AuditEntries, g.key.ID); err != nil {
+						if err := keepEndedBudgetChildren(tx, ds.AuditEntries, g.key.ID, goneParent); err != nil {
 							return fmt.Errorf("syncengine: keep concurrent subcategories in ended budgets: %w", err)
 						}
 					}
 				}
-			}
-			if err := step.forget(tx, here, merges); err != nil {
+				if err := forgetCategories(tx, here, merges, goneParent); err != nil {
+					return fmt.Errorf("syncengine: take %s that are gone out of other records: %w", step.table, err)
+				}
+			} else if err := step.forget(tx, here, merges); err != nil {
 				return fmt.Errorf("syncengine: take %s that are gone out of other records: %w", step.table, err)
 			}
 			for _, g := range here {

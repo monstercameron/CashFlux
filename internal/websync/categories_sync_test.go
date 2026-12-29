@@ -584,3 +584,109 @@ func TestSyncMergeRewritesOfflineNameBasedTile(t *testing.T) {
 		}
 	})
 }
+
+func TestSyncDeleteGrandparentAndParentOfEndedBudgetKeepsConcurrentGrandchild(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		order     []int
+		withRoot  bool
+		wantParen string
+	}{
+		{name: "deleter first", order: []int{0, 1}},
+		{name: "child adder first", order: []int{1, 0}},
+		{name: "with surviving root deleter first", order: []int{0, 1}, withRoot: true, wantParen: "root"},
+		{name: "with surviving root adder first", order: []int{1, 0}, withRoot: true, wantParen: "root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			homeStory(t, tc.name, 2, func(r *homeRun) {
+				prevMonth := r.first.AddDate(0, -1, 0)
+				r.must(0, "seed", homeTalk("test.seed", func(tx *kernel.Tx) error {
+					gpParent := ""
+					if tc.withRoot {
+						gpParent = "root"
+						if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "root", Name: "All", Kind: domain.KindExpense}); err != nil {
+							return err
+						}
+					}
+					if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "gp", Name: "Transport", Kind: domain.KindExpense, ParentID: gpParent}); err != nil {
+						return err
+					}
+					if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "food", Name: "Car", Kind: domain.KindExpense, ParentID: "gp"}); err != nil {
+						return err
+					}
+					return kernel.Put(tx, kernel.Budgets, domain.Budget{
+						ID: "bgp", Name: "Transport", CategoryID: "gp", OwnerID: domain.GroupOwnerID,
+						Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(400_00, "USD"),
+						EffectiveFrom: r.first.AddDate(0, -3, 0),
+					})
+				}))
+				r.must(0, "end budget", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					pg, err := h.Budgets.Page(ctx, budgets.View{From: r.first, To: r.first.AddDate(0, 1, -1)})
+					if err != nil {
+						return kernel.Receipt{}, err
+					}
+					for _, l := range pg.Budgets {
+						if l.ID == "bgp" {
+							return h.Budgets.Remove(ctx, l.ID, l.Stamp)
+						}
+					}
+					return kernel.Receipt{}, nil
+				})
+				r.meet()
+
+				r.must(0, "delete food", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					d, err := h.Categories.Category(ctx, "food")
+					if err != nil {
+						return kernel.Receipt{}, err
+					}
+					rm, err := h.Categories.Remove(ctx, "food", d.Stamp)
+					return rm.Receipt, err
+				})
+				r.must(0, "delete gp", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					d, err := h.Categories.Category(ctx, "gp")
+					if err != nil {
+						return kernel.Receipt{}, err
+					}
+					rm, err := h.Categories.Remove(ctx, "gp", d.Stamp)
+					return rm.Receipt, err
+				})
+				r.must(1, "add bakery", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+					return h.Categories.Add(ctx, categories.Draft{ID: "bakery", Name: "Bakery", Kind: categories.Spending, PartOfID: "food"})
+				})
+				r.must(1, "buy bakery prev", homeBuy("tbak", "chk", "USD", "bakery", 50_00, prevMonth))
+				r.meet(tc.order...)
+
+				for i, d := range r.devs {
+					var bCats []string
+					for _, b := range d.data().Budgets {
+						if b.ID == "bgp" {
+							bCats = b.TrackedCategoryIDs()
+						}
+					}
+					var bakeryParent string
+					for _, c := range d.data().Categories {
+						if c.ID == "bakery" {
+							bakeryParent = c.ParentID
+						}
+					}
+					if bakeryParent != tc.wantParen {
+						t.Errorf("dev %d: bakery.ParentID = %q, want %q", i, bakeryParent, tc.wantParen)
+					}
+					pg, err := d.host.Budgets.Page(r.ctx, budgets.View{From: prevMonth, To: prevMonth.AddDate(0, 1, -1)})
+					if err != nil {
+						t.Fatalf("dev %d: budgets page: %v", i, err)
+					}
+					var spent int64
+					for _, l := range pg.Budgets {
+						if l.ID == "bgp" {
+							spent = l.Gone().Amount
+						}
+					}
+					if !slices.Contains(bCats, "bakery") || spent != 50_00 {
+						t.Errorf("dev %d: bgp tracked=%v prevMonth spent=%d, want bakery and 5000", i, bCats, spent)
+					}
+				}
+			})
+		})
+	}
+}
