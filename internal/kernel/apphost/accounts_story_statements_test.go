@@ -38,7 +38,7 @@ func (s *story) statement(id string, balance int64) (accounts.Statement, money.M
 func (s *story) keepStatement() act {
 	id := s.some()
 	stated, _ := s.statement(id, s.rnd.Int64N(900_000))
-	return act{what: "begins to match " + id, needs: kernel.EditRecords, refused: !s.there(id),
+	return act{what: "begins to match " + id, needs: kernel.EditRecords, refused: !s.there(id) || s.now.accounts[id].away,
 		run: func() (kernel.Receipt, error) { return s.h.Accounts.KeepStatement(s.ctx, id, stated) }, does: func(*sketch) {}}
 }
 
@@ -51,7 +51,7 @@ func (s *story) entryOf(id string) string {
 func (s *story) tick() act {
 	id, on := s.some(), s.rnd.IntN(3) > 0
 	entry := s.entryOf(id)
-	return act{what: fmt.Sprintf("ticks %s of %s: %v", entry, id, on), needs: kernel.EditRecords, refused: entry == "no-entry",
+	return act{what: fmt.Sprintf("ticks %s of %s: %v", entry, id, on), needs: kernel.EditRecords, refused: entry == "no-entry" || s.now.accounts[id].away,
 		run: func() (kernel.Receipt, error) { return s.h.Accounts.SetCleared(s.ctx, id, on, entry) },
 		does: func(k *sketch) {
 			k.change(id, func(a *drawn) {
@@ -108,7 +108,7 @@ func (s *story) reopen() act {
 	if s.there(id) && len(history) == 0 {
 		return s.keepStatement()
 	}
-	return act{what: "opens the match of " + id + " again", needs: kernel.EditRecords, refused: !s.there(id),
+	return act{what: "opens the match of " + id + " again", needs: kernel.EditRecords, refused: !s.there(id) || s.now.accounts[id].away,
 		run: func() (kernel.Receipt, error) {
 			return s.h.Accounts.ReopenReconciliation(s.ctx, id, s.h.Kernel.Today())
 		},
@@ -127,7 +127,7 @@ func (s *story) giveUp() act {
 		}
 		booked = now.BookedIDs
 	}
-	return act{what: fmt.Sprint("gives up the match of ", id, " with ", ticked, " and ", booked), needs: kernel.EditRecords, refused: !s.there(id),
+	return act{what: fmt.Sprint("gives up the match of ", id, " with ", ticked, " and ", booked), needs: kernel.EditRecords, refused: !s.there(id) || s.now.accounts[id].away,
 		run: func() (kernel.Receipt, error) { return s.h.Accounts.CancelReconciliation(s.ctx, id, ticked, booked) },
 		does: func(k *sketch) {
 			k.change(id, func(a *drawn) {
