@@ -423,6 +423,7 @@
 		"kernel.notFound": "Esto ya no existe. Puede que se eliminara en otro dispositivo.",
 		"kernel.notSaved": "Está hecho, pero todavía no se ha guardado en este dispositivo. Mantén CashFlux abierto hasta que se guarde.",
 		"kernel.openElsewhere": "CashFlux está abierto en otra ventana. Ciérralo ahí e inténtalo de nuevo.",
+		"kernel.overflow": "Los importes son demasiado grandes para sumarlos. Comprueba si hay un error en los saldos o en los tipos de cambio.",
 		"kernel.problem.long": "Este texto es demasiado largo. Usa %d caracteres como máximo.",
 		"kernel.problem.unreadable": "Algo guardado que esto necesita ya no se puede leer, así que no se cambió nada. Ajustes lo indica en «Comprobar los registros».",
 		"kernel.problem.unseen": "Este nombre no tiene nada que se vea. Escríbelo con letras.",

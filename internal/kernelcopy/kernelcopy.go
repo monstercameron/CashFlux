@@ -62,6 +62,7 @@ func Problem(err error, translate func(key string, args ...any) string, options 
 		{kernel.ErrBusy, "kernel.busy"},
 		{kernel.ErrNoFiles, "kernel.noFiles"},
 		{kernel.ErrOpenElsewhere, "kernel.openElsewhere"},
+		{money.ErrOverflow, "kernel.overflow"},
 	} {
 		if errors.Is(err, known.err) {
 			return translate(known.key)

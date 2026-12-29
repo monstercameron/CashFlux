@@ -32,6 +32,8 @@ func TestProblem(t *testing.T) {
 		{kernel.ErrBusy, "kernel.busy"},
 		{kernel.ErrNoFiles, "kernel.noFiles"},
 		{kernel.ErrOpenElsewhere, "kernel.openElsewhere"},
+		{money.ErrOverflow, "kernel.overflow"},
+		{fmt.Errorf("adding up: %w", money.ErrOverflow), "kernel.overflow"},
 		{fmt.Errorf("%w: %w", kernel.ErrNotSaved, invalid), "kernel.notSaved"},
 		{&kernel.InvalidError{}, "kernel.failed"},
 		{errors.New("disk"), "kernel.failed"},
