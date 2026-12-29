@@ -154,6 +154,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 		}
 		return design.GlyphGrid(ctx, design.GlyphGridOpts{
 			Label:   b.Label,
+			Help:    b.Help,
 			Options: opts,
 			Value:   b.Value.Get,
 			Choose:  b.Set,

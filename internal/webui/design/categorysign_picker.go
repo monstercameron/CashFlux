@@ -26,6 +26,9 @@ var (
 	glyphLegendStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("padding: 0; font-size: var(--fw-text-md); font-weight: var(--fw-weight-medium); color: var(--fw-fg)"))
 	}}
+	glyphHelpStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-sm); color: var(--fw-muted)"))
+	}}
 	glyphGridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--fw-touch-target), 1fr)); gap: var(--fw-space-xs)"))
 	}}
@@ -41,6 +44,7 @@ var (
 // GlyphGridOpts configures GlyphGrid.
 type GlyphGridOpts struct {
 	Label   kit.Text
+	Help    kit.Text
 	Options []GlyphOption
 	Value   rx.Getter[string]
 	Choose  func(name string)
@@ -69,6 +73,9 @@ func GlyphGrid(ctx context.Context, o GlyphGridOpts) h.Node {
 		}))
 	}
 	parts := []h.Item{glyphFieldStyle.Sheet(), h.Legend(glyphLegendStyle.Sheet(), o.Label.Node(ctx))}
+	if !o.Help.Zero() {
+		parts = append(parts, h.P(glyphHelpStyle.Sheet(), o.Help.Node(ctx)))
+	}
 	if o.Actions != nil {
 		parts = append(parts, o.Actions(ctx))
 	}

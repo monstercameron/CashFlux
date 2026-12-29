@@ -80,7 +80,7 @@ func TestRowsShowGlyphsBeforeNames(t *testing.T) {
 func TestChooseGlyphByHandAndBackToAutomatic(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories?edit=food")
-	s.WaitFor("the glyph picker", has(s, "Glyph", "Choose automatically"))
+	s.WaitFor("the glyph picker", has(s, "Glyph", "Pick a picture to show beside this category.", "Choose automatically"))
 	s.Press("button", "Coffee")
 	press(s, "Save changes")
 	s.WaitFor("the edit", func() bool { return len(told(f, &f.drafts)) == 1 })
