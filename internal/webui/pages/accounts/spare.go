@@ -113,7 +113,7 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 	}
 	row.Actions = []widgets.Action{
 		{ID: "move", Label: kit.Msg("web.accounts.spare.move", amount), OnClick: func() {
-			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, design.Named("to", to)), Do: func(context.Context) (kernel.Receipt, error) {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, design.Named("to", to)), Do: func(ctx context.Context) (kernel.Receipt, error) {
 				done, err := p.area.ApproveSweep(ctx, s, i18n.T(ctx, "web.accounts.move.entry"))
 				return done.Receipt, err
 			}})

@@ -5,12 +5,14 @@
 package accounts_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
@@ -140,5 +142,40 @@ func TestSecondRuleOnSameAccountSaysAfterWhatIsAbove(t *testing.T) {
 	))
 	if has(s, "Everyday Checking holds $2,000.")() && !has(s, "After what is above, Everyday Checking holds $2,000.")() {
 		t.Errorf("second suggestion claimed the account holds $2,000: %s", s.Text())
+	}
+}
+
+type slowSweepAPI struct {
+	accounts.API
+	started chan struct{}
+	release chan struct{}
+	ctxErr  error
+}
+
+func (s *slowSweepAPI) ApproveSweep(ctx context.Context, suggestion accounts.SweepSuggestion, text string) (accounts.Transferred, error) {
+	close(s.started)
+	<-s.release
+	s.ctxErr = ctx.Err()
+	return s.API.ApproveSweep(ctx, suggestion, text)
+}
+
+// Closing the spare-money drawer while a move is running must not cancel ApproveSweep:
+// the command runs with its own app context, not the drawer's render context.
+func TestApprovingASweepUsesTheCommandContext(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.SweepRules,
+		domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true},
+	)
+	slow := &slowSweepAPI{API: api, started: make(chan struct{}), release: make(chan struct{})}
+	s := open(t, app, slow, "/accounts?open=spare")
+	s.WaitFor("the suggestion", has(s, "Move $1,431.18"))
+	s.Press("button", "Move $1,431.18 from Everyday Checking to Rainy Day Savings")
+	<-slow.started
+	s.Press("button", "Close")
+	s.WaitFor("drawer closes", closed(s))
+	close(slow.release)
+	s.WaitFor("move succeeds", has(s, "$1,431.18 moved to Rainy Day Savings"))
+	if slow.ctxErr != nil {
+		t.Fatalf("ApproveSweep context was canceled when the drawer closed: %v", slow.ctxErr)
 	}
 }
