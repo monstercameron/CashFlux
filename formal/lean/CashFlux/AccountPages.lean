@@ -13,7 +13,7 @@ count, up to which day, which corrections are left out or replaced, and what a t
 4. A transfer (`planTransfer`, `transferSide`): both sides are shown on the day of the transfer, or
    today when that is later.
 
-Go: internal/kernel/accounts/statement.go, reconciling.go, balance.go, holding.go,
+Go: internal/kernel/accounts/statement.go, reconciling.go, balance.go, said.go,
 transfer.go, internal/provisional/said.go.
 -/
 import CashFlux.Accounts
