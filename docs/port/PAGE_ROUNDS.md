@@ -1,7 +1,8 @@
 # Page rounds: order and state
 
 One page at a time, until nothing is left on it. How a round runs is in [`AGENTS.md`](../../AGENTS.md), section "Audit rounds". The pages that
-others take their numbers from come first, so that a closed page is seldom opened again. The menu, the search and the bar at the top
+others take their numbers from come first, so that a closed page is seldom opened again. Accounts, Transactions, Budgets and
+Categories matter most to the owner and come before all others (28 December 2026). The menu, the search and the bar at the top
 are looked at with every page.
 
 States: waiting, open (with the number of the pass), closed (with the commit whose checks are all green).
@@ -10,9 +11,9 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 |---|---|---|---|
 | 1 | Accounts | `/accounts` | open, pass 3 |
 | 2 | Transactions | `/transactions` | waiting |
-| 3 | Categories | `/categories` | waiting |
-| 4 | Bills | `/recurring` | waiting |
-| 5 | Budgets | `/budgets` | waiting |
+| 3 | Budgets | `/budgets` | waiting |
+| 4 | Categories | `/categories` | waiting |
+| 5 | Bills | `/recurring` | waiting |
 | 6 | Debt payoff, Loans and Credit | `/debt` | waiting |
 | 7 | Goals | `/goals` | waiting |
 | 8 | Allocate | `/allocate` | waiting |
