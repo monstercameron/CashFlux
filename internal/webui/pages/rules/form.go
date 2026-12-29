@@ -32,10 +32,12 @@ func draftOf(form rules.Form) draft {
 // filledIn is the rule the form describes.
 func (d draft) filledIn() rules.Draft {
 	out := d.Draft
-	out.Tags = nil
-	for _, tag := range strings.Split(d.TagLine, ",") {
-		if tag = strings.TrimSpace(tag); tag != "" {
-			out.Tags = append(out.Tags, tag)
+	if d.TagLine != strings.Join(out.Tags, ", ") { // else nobody touched them, and one can have a comma
+		out.Tags = nil
+		for _, tag := range strings.Split(d.TagLine, ",") {
+			if tag = strings.TrimSpace(tag); tag != "" {
+				out.Tags = append(out.Tags, tag)
+			}
 		}
 	}
 	return out
