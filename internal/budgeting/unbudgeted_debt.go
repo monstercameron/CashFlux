@@ -159,81 +159,15 @@ func debtPaymentsInBudgets(spending []domain.Budget, cats []domain.Category, rec
 		}
 	}
 	if len(spreadByBill) > 0 {
-		payments := spreadPayments(all, known, start, end)
-		for _, r := range recurrings {
-			if !spreadByBill[r.ID] {
-				continue
-			}
-			debtID := r.PaysAccountID
-			if _, isAcct := byID[debtID]; !isAcct {
-				continue
-			}
-			if len(payments[r.ID]) > 0 {
-				for _, pay := range payments[r.ID] {
-					amt, err := pay.Amount.AbsChecked()
-					if err != nil {
-						return nil, err
-					}
-					conv, err := rates.Convert(amt, base)
-					if currency.NoRate(err) {
-						continue
-					}
-					if err != nil {
-						return nil, err
-					}
-					if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], conv.Amount); err != nil {
-						return nil, err
-					}
-				}
-				continue
-			}
-			for _, t := range all {
-				if !t.IsTransfer() || !t.Amount.IsNegative() || t.TransferAccountID != debtID || !dateutil.InRange(t.Date, start, end) {
-					continue
-				}
-				amt, err := t.Amount.AbsChecked()
-				if err != nil {
-					return nil, err
-				}
-				conv, err := rates.Convert(amt, base)
-				if currency.NoRate(err) {
-					continue
-				}
-				if err != nil {
-					return nil, err
-				}
-				if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], conv.Amount); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	// An ordinary expense that names the debt (BillAccountID) also counts as a budgeted payment for it.
-	counts := CoverageOf(spending, cats).Counts
-	for _, t := range all {
-		if t.IsTransfer() || !t.IsExpense() || !t.CountsInReports() || t.BillAccountID == "" || !dateutil.InRange(t.Date, start, end) {
-			continue
-		}
-		if _, isAcct := byID[t.BillAccountID]; !isAcct {
-			continue
-		}
-		if !counts(t, nil) {
-			continue
-		}
-		amt, err := t.Amount.AbsChecked()
+		matchedTxnIDs, err := addSpreadDebtPayments(paidByDebt, spreadByBill, recurrings, byID, all, known, start, end, base, rates)
 		if err != nil {
 			return nil, err
 		}
-		conv, err := rates.Convert(amt, base)
-		if currency.NoRate(err) {
-			continue
-		}
-		if err != nil {
+		if err := addExpenseDebtPayments(paidByDebt, spending, cats, byID, matchedTxnIDs, all, start, end, base, rates); err != nil {
 			return nil, err
 		}
-		if paidByDebt[t.BillAccountID], err = money.Add(paidByDebt[t.BillAccountID], conv.Amount); err != nil {
-			return nil, err
-		}
+	} else if err := addExpenseDebtPayments(paidByDebt, spending, cats, byID, nil, all, start, end, base, rates); err != nil {
+		return nil, err
 	}
 	if len(open) > 0 {
 		billByID := make(map[string]domain.Recurring, len(recurrings))
@@ -275,6 +209,97 @@ func debtPaymentsInBudgets(spending []domain.Budget, cats []domain.Category, rec
 		}
 	}
 	return paidByDebt, nil
+}
+
+func addDebtPayment(dst map[string]int64, debtID string, raw money.Money, base string, rates currency.Rates) error {
+	amt, err := raw.AbsChecked()
+	if err != nil {
+		return err
+	}
+	conv, err := rates.Convert(amt, base)
+	if currency.NoRate(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dst[debtID], err = money.Add(dst[debtID], conv.Amount)
+	return err
+}
+
+// addSpreadDebtPayments counts each matched spread-bill payment once and, for any debt that has
+// a spread bill without its own matched payment, counts each remaining unmatched outgoing transfer
+// to that debt at most once beyond what non-spread bills already counted.
+func addSpreadDebtPayments(paidByDebt map[string]int64, spreadByBill map[string]bool, recurrings []domain.Recurring, byID map[string]domain.Account, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]bool, error) {
+	payments := spreadPayments(all, known, start, end)
+	matchedTxnIDs, matchedByDebt, needsUnmatched := make(map[string]bool), make(map[string]int64), make(map[string]bool)
+	for _, r := range recurrings {
+		debtID := r.PaysAccountID
+		if !spreadByBill[r.ID] || byID[debtID].ID == "" {
+			continue
+		}
+		if len(payments[r.ID]) == 0 {
+			needsUnmatched[debtID] = true
+			continue
+		}
+		for _, pay := range payments[r.ID] {
+			if matchedTxnIDs[pay.ID] {
+				continue
+			}
+			matchedTxnIDs[pay.ID] = true
+			if err := addDebtPayment(matchedByDebt, debtID, pay.Amount, base, rates); err != nil {
+				return nil, err
+			}
+		}
+	}
+	unmatchedByDebt := make(map[string]int64, len(needsUnmatched))
+	if len(needsUnmatched) > 0 {
+		seenTransfer := make(map[string]bool)
+		for _, t := range all {
+			if !t.IsTransfer() || !t.Amount.IsNegative() || !needsUnmatched[t.TransferAccountID] || !dateutil.InRange(t.Date, start, end) {
+				continue
+			}
+			if matchedTxnIDs[t.ID] || seenTransfer[t.ID] {
+				continue
+			}
+			seenTransfer[t.ID] = true
+			if err := addDebtPayment(unmatchedByDebt, t.TransferAccountID, t.Amount, base, rates); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for debtID, extra := range unmatchedByDebt {
+		if already := paidByDebt[debtID]; extra > already {
+			var err error
+			if paidByDebt[debtID], err = money.Add(already, extra-already); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for debtID, matched := range matchedByDebt {
+		var err error
+		if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], matched); err != nil {
+			return nil, err
+		}
+	}
+	return matchedTxnIDs, nil
+}
+
+// addExpenseDebtPayments counts ordinary budgeted expenses that name a debt via BillAccountID.
+func addExpenseDebtPayments(paidByDebt map[string]int64, spending []domain.Budget, cats []domain.Category, byID map[string]domain.Account, skip map[string]bool, all NettedLedger, start, end time.Time, base string, rates currency.Rates) error {
+	counts := CoverageOf(spending, cats).Counts
+	for _, t := range all {
+		if t.IsTransfer() || !t.IsExpense() || !t.CountsInReports() || t.BillAccountID == "" || !dateutil.InRange(t.Date, start, end) || skip[t.ID] {
+			continue
+		}
+		if _, isAcct := byID[t.BillAccountID]; !isAcct || !counts(t, nil) {
+			continue
+		}
+		if err := addDebtPayment(paidByDebt, t.BillAccountID, t.Amount, base, rates); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func trimCoveredDebtCharges(rest Unbudgeted, byDebtCat map[string]map[string]debtCatCharge, paidByDebt map[string]int64, base string) (Unbudgeted, error) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -171,4 +172,50 @@ func TestWithoutCoveredDebtChargesExpenseAndSpreadLoanBill(t *testing.T) {
 			t.Fatalf("unbudgeted after spread loan bill payment = %d, want 0", got.Total.Amount)
 		}
 	})
+}
+
+func TestDebtPaymentsInBudgetsCountsEachTransferOnce(t *testing.T) {
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	card := domain.Account{ID: "card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD"}
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	cats := []domain.Category{{ID: "debt", Name: "Debt", Kind: domain.KindExpense}}
+	budget := domain.Budget{ID: "b1", Name: "Debt", CategoryID: "debt", Period: domain.PeriodMonthly, Limit: money.New(2000_00, "USD"), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	byID := map[string]domain.Account{"chk": chk, "card": card}
+
+	monthly := domain.Recurring{ID: "m", Label: "Monthly", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: start.AddDate(0, 0, 9), AccountID: "chk", CategoryID: "debt", PaysAccountID: "card", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	spreadA := domain.Recurring{ID: "sa", Label: "Spread A", Amount: money.New(-300_00, "USD"), Cadence: domain.CadenceYearly, NextDue: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "debt", PaysAccountID: "card", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), SmoothIntoBudgets: true}
+	spreadB := domain.Recurring{ID: "sb", Label: "Spread B", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceYearly, NextDue: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "debt", PaysAccountID: "card", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), SmoothIntoBudgets: true}
+	tr := func(id string, day int, amt int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "chk", TransferAccountID: "card", TransferGroupID: "g-" + id, Amount: money.New(-amt, "USD"), Date: start.AddDate(0, 0, day-1)}
+	}
+	for _, tc := range []struct {
+		name    string
+		bills   []domain.Recurring
+		txns    []domain.Transaction
+		matched map[string]bills.DueRef
+		want    int64
+	}{
+		{"monthly alone", []domain.Recurring{monthly}, []domain.Transaction{tr("t1", 10, 400_00)}, nil, 400_00},
+		{"monthly plus yearly spread not due", []domain.Recurring{monthly, spreadA}, []domain.Transaction{tr("t1", 10, 400_00)}, nil, 400_00},
+		{"two spread bills paid once each", []domain.Recurring{spreadA, spreadB}, []domain.Transaction{tr("t1", 10, 300_00), tr("t2", 12, 400_00)}, map[string]bills.DueRef{"t1": {RecurringID: "sa", Due: start}, "t2": {RecurringID: "sb", Due: start}}, 700_00},
+		{"two spread bills not due and extra payment", []domain.Recurring{spreadA, spreadB}, []domain.Transaction{tr("t1", 10, 50_00)}, nil, 50_00},
+		{"monthly plus spread matched plus spread not due", []domain.Recurring{monthly, spreadA, spreadB}, []domain.Transaction{tr("t1", 10, 400_00), tr("t2", 12, 300_00)}, map[string]bills.DueRef{"t2": {RecurringID: "sa", Due: start}}, 700_00},
+		{"monthly plus spread not due plus extra payment", []domain.Recurring{monthly, spreadA}, []domain.Transaction{tr("t1", 10, 400_00), tr("t2", 15, 50_00)}, nil, 450_00},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			known := Known{Accounts: []domain.Account{chk, card}, Categories: cats}
+			if tc.matched != nil {
+				known.Matched.ByTxn = tc.matched
+			}
+			got, err := debtPaymentsInBudgets([]domain.Budget{budget}, cats, tc.bills, nil, byID, NettedLedger(tc.txns), known, start, end, "USD", rates)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got["card"] != tc.want {
+				t.Errorf("counted = %d, want %d", got["card"], tc.want)
+			}
+		})
+	}
 }
