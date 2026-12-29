@@ -291,7 +291,7 @@ func payments(ctx context.Context, s sheet, f recurring.Found) []design.Row {
 	for i, charge := range f.Charges {
 		out[i] = design.Row{
 			ID: charge.TransactionID, Title: charge.Payee, Href: transaction(charge.TransactionID),
-			Facts: []design.Fact{{Text: design.DayAlone(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
+			Facts: []design.Fact{{Text: design.DayStarts(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
 		}
 	}
 	return out

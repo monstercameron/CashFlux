@@ -234,7 +234,7 @@ func TestADayBooksItsBills(t *testing.T) {
 		t.Fatal("no button to pay it")
 	}
 	s.User.Click(pay)
-	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
+	s.WaitFor("the message", has(s, "City Power marked as paid, $96 recorded from Everyday Checking"))
 	s.WaitFor("nothing left on that day", has(s, "Nothing is due that day"))
 }
 
@@ -316,7 +316,7 @@ func TestMarkAsPaidAndUndo(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring")
 	s.Press("button", "Mark as paid: City Power")
-	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
+	s.WaitFor("the message", has(s, "City Power marked as paid, $96 recorded from Everyday Checking"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	booked := kerneltest.All(t, app.Fixture, kernel.Transactions)
 	if len(booked) != 1 || booked[0].Amount != usd(-96_00) || booked[0].Note != "Due Mar 14, 2026" {

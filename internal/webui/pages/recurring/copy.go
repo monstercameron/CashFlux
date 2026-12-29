@@ -10,7 +10,7 @@ import (
 
 // Copy is the wording of the page. That of the drawers is in copy_drawers.go.
 var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plurals: map[string]i18n.PluralForms{
-	"web.recurring.more.post":         {One: "Book {count} due payment now", Other: "Book {count} due payments now"},
+	"web.recurring.more.post":         {One: "Record {count} due payment now", Other: "Record {count} due payments now"},
 	"web.recurring.link.check":        {One: "{count} thing to check", Other: "{count} things to check"},
 	"web.recurring.fact.missed":       {One: "{count} more since then", Other: "{count} more since then"},
 	"web.recurring.fact.leftDay":      {One: "{amount} left", Other: "{amount} left after these {count}"},
@@ -36,7 +36,7 @@ var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plur
 		One: "{count} debt payment costs you {month} a month, {year} a year.", Other: "{count} debt payments cost you {month} a month, {year} a year."},
 	"web.recurring.month.income": {
 		One: "{count} income brings you {month} a month, {year} a year.", Other: "{count} incomes bring you {month} a month, {year} a year."},
-	"web.recurring.did.posted":       {One: "{count} payment booked", Other: "{count} payments booked"},
+	"web.recurring.did.posted":       {One: "{count} payment recorded", Other: "{count} payments recorded"},
 	"web.recurring.check.charged":    {One: "{amount} in {count} charge since {day}", Other: "{amount} in {count} charges since {day}"},
 	"web.recurring.check.cardDetail": {One: "{count} payment, made with {card}. Without it, this bill is taken off your cash.", Other: "{count} payments, all made with {card}. Without it, this bill is taken off your cash."},
 	"web.recurring.check.missed":     {One: "No payment since {day}, {count} missed", Other: "No payment since {day}, {count} missed"},
@@ -132,7 +132,7 @@ var pageWords = map[string]string{
 	"web.recurring.fact.moved":      "Moved from {day}",
 	"web.recurring.fact.skipped":    "Left out {day}",
 	"web.recurring.fact.left":       "{amount} left",
-	"web.recurring.fact.failed":     "CashFlux has not booked this yet. Open it to see whether its account is still right.",
+	"web.recurring.fact.failed":     "CashFlux has not recorded this yet. Open it to see whether its account is still right.",
 	"web.recurring.fact.next":       "Next {day}",
 	"web.recurring.fact.nothing":    "Nothing left to pay {day}",
 

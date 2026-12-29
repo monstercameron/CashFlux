@@ -44,7 +44,7 @@ func (tr *trial) control(ctx context.Context) h.Node {
 							if i >= len(now.moves) {
 								return ""
 							}
-							return design.DayAlone(ctx, now.moves[i].Day, design.Today(ctx))
+							return design.DayStarts(ctx, now.moves[i].Day, design.Today(ctx))
 						},
 						Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
 						Settled: func(int) {
