@@ -96,7 +96,7 @@ func (p *ledger) earlierRows(ctx context.Context, d transactions.Details) []desi
 	openLink := p.rowLinkers(false).open
 	rows := make([]design.Row, len(d.Similar.Rows))
 	for i, past := range d.Similar.Rows {
-		day := capital(design.DayAlone(ctx, past.Day, d.Today))
+		day := design.DayStarts(ctx, past.Day, d.Today)
 		row := design.Row{ID: past.ID, Title: day, Href: openLink.of(past.ID), Signed: true, Total: &kernel.Total{Amount: past.Amount}}
 		switch {
 		case !d.Similar.ByShop:

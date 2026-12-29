@@ -238,7 +238,7 @@ func (m *match) items(ctx context.Context, rows []accounts.StatementRow) []widge
 			name = i18n.T(ctx, "web.accounts.match.unnamed")
 		}
 		out = append(out, widgets.ListItem{
-			ID: row.ID, Label: kit.Lit(name), Text: kit.Lit(design.DayAlone(ctx, row.Day, m.page.today())),
+			ID: row.ID, Label: kit.Lit(name), Text: kit.Lit(design.DayStarts(ctx, row.Day, m.page.today())),
 			Trailing: func(ctx context.Context) h.Node {
 				return h.Span(h.Data("line", strconv.Itoa(i)), design.Amount(ctx, design.AmountOpts{Value: row.Amount, Signed: true}))
 			},

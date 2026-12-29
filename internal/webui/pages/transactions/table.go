@@ -112,7 +112,7 @@ func (p *ledger) refile(row transactions.Row, links rowLinkers) string {
 // tableFacts are the facts of a row under the headings of the table, which say what each of them is.
 func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) []design.Fact {
 	out := make([]design.Fact, balanceFact+1)
-	out[dayFact].Text = capital(design.DayAlone(ctx, row.Day, s.Today))
+	out[dayFact].Text = design.DayStarts(ctx, row.Day, s.Today)
 	out[categoryFact].Text, out[accountFact].Text = categoryOf(ctx, row), row.Account
 	out[categoryFact].Sign = iconOf(row)
 	if s.CanEdit {

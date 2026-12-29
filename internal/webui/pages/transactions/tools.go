@@ -53,7 +53,7 @@ func (p *ledger) days(ctx context.Context, t *rx.Track) string {
 	}
 	switch {
 	case asked.From.Equal(asked.To):
-		return capital(design.DayAlone(ctx, asked.From, today))
+		return design.DayStarts(ctx, asked.From, today)
 	case asked.To.IsZero():
 		return i18n.T(ctx, "web.transactions.days.since", args(design.Day)...)
 	case asked.From.IsZero():

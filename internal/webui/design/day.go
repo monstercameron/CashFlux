@@ -6,6 +6,8 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -41,6 +43,13 @@ func nearDay(day, today time.Time) bool {
 // between them: "3 abr a 9 abr".
 func DayAlone(ctx context.Context, day, today time.Time) string {
 	return dayAs(ctx, day, today, DateText)
+}
+
+// DayStarts is DayAlone where a line begins with it: "Yesterday", "Apr 3".
+func DayStarts(ctx context.Context, day, today time.Time) string {
+	text := DayAlone(ctx, day, today)
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, layout string) string) string {

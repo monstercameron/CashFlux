@@ -68,7 +68,7 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	}
 	day := func(key string, day time.Time) {
 		if !day.IsZero() {
-			add(key, design.DayAlone(ctx, day, p.today()))
+			add(key, design.DayStarts(ctx, day, p.today()))
 		}
 	}
 	monthly := func(key string, day int) {

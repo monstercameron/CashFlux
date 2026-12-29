@@ -261,7 +261,7 @@ func (p *ledger) dayGroups(ctx context.Context, s sheet) []design.Group {
 		}
 		out = append(out, design.Group{
 			ID:    iso,
-			Title: capital(design.DayAlone(ctx, sums[i].Day, s.Today)),
+			Title: design.DayStarts(ctx, sums[i].Day, s.Today),
 			Total: &sums[i].Total,
 			Rows:  p.rows(ctx, s, rows),
 		})

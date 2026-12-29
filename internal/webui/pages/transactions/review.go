@@ -101,7 +101,7 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}
-	days := capital(design.DayAlone(ctx, m.To, s.Today))
+	days := design.DayStarts(ctx, m.To, s.Today)
 	if !m.From.Equal(m.To) {
 		from, to := ends(ctx, design.DayAlone, m.From, m.To, s.Today)
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))

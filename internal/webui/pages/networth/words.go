@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -49,9 +48,7 @@ func date(day, today time.Time) string {
 
 // alone writes a day that stands by itself, such as under a column: "Today", "Mar 3".
 func alone(ctx context.Context, day, today time.Time) string {
-	text := design.DayAlone(ctx, day, today)
-	_, first := utf8.DecodeRuneInString(text)
-	return strings.ToUpper(text[:first]) + text[first:]
+	return design.DayStarts(ctx, day, today)
 }
 
 func currencies(ctx context.Context, codes []string) design.Part {

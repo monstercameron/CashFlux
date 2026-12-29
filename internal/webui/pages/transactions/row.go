@@ -41,7 +41,7 @@ func (c *dayCache) part(day time.Time) string {
 
 func (c *dayCache) label(ctx context.Context, day, today time.Time) string {
 	if c == nil {
-		return capital(design.DayAlone(ctx, day, today))
+		return design.DayStarts(ctx, day, today)
 	}
 	if s, ok := c.labels[day]; ok {
 		return s
@@ -49,7 +49,7 @@ func (c *dayCache) label(ctx context.Context, day, today time.Time) string {
 	if c.labels == nil {
 		c.labels = make(map[time.Time]string, 16)
 	}
-	s := capital(design.DayAlone(ctx, day, today))
+	s := design.DayStarts(ctx, day, today)
 	c.labels[day] = s
 	return s
 }

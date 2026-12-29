@@ -221,7 +221,7 @@ func (s *settling) entry(ctx context.Context, entry accounts.StatementRow) desig
 	}
 	return design.Row{
 		ID: entry.ID, Title: name, Href: pageOf("/transactions", design.OpenKey, entry.ID), Total: &kernel.Total{Amount: entry.Amount.Abs()},
-		Facts: []design.Fact{{Text: design.Day(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
+		Facts: []design.Fact{{Text: design.DayStarts(ctx, entry.Day, s.page.today())}, {Text: i18n.T(ctx, written)}},
 	}
 }
 

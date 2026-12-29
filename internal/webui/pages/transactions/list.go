@@ -184,7 +184,7 @@ func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 	case apart[group.ID] != "":
 		return i18n.T(ctx, "web.transactions.flow."+string(apart[group.ID]))
 	case !group.Day.IsZero():
-		return capital(design.DayAlone(ctx, group.Day, s.Today))
+		return design.DayStarts(ctx, group.Day, s.Today)
 	case group.Name != "":
 		return group.Name
 	case group.ID == transactions.GroupLater:

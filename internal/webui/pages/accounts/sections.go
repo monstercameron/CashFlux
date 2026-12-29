@@ -46,7 +46,7 @@ func (p *page) dueFact(ctx context.Context, coming accounts.Coming) design.Fact 
 	if coming.Late {
 		return design.Fact{Text: i18n.T(ctx, "web.accounts.soon.late", i18n.Str("day", design.Day(ctx, coming.Day, p.today()))), Tone: design.Bad}
 	}
-	return design.Fact{Text: design.DayAlone(ctx, coming.Day, p.today())}
+	return design.Fact{Text: design.DayStarts(ctx, coming.Day, p.today())}
 }
 
 func (p *page) aside(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
