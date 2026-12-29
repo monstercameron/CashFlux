@@ -56,9 +56,11 @@ type BillDue struct {
 
 // TransferPreview is what a transfer does.
 type TransferPreview struct {
-	Day  time.Time
-	From TransferSide
-	To   TransferSide
+	Day time.Time
+	// Later is set when Day is still to come: until then both accounts hold what they hold today.
+	Later bool
+	From  TransferSide
+	To    TransferSide
 	// Fee is part of what leaves From.
 	Fee money.Money
 	// Arrives is the payment amount that arrives in To's currency, before any loan interest or
@@ -300,7 +302,7 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 		return transferPlan{}, err
 	}
 	through := dateutil.CalendarDayUTC(today)
-	if plan.Day.After(through) {
+	if plan.Later = plan.Day.After(through); plan.Later {
 		through = plan.Day
 	}
 	leaving := []domain.Transaction{rows.Out}

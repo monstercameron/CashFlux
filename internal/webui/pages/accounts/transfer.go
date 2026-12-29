@@ -127,9 +127,9 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 		return pair{asked, form}, err
 	})
 	f.effect = design.ReadBy(ctx, func(t *rx.Track) moving { return f.now.Get(t).moving() }, f.ask)
-	id := kernel.NewID()
+	id, done := kernel.NewID(), rx.NewEqual(kit.Msg("web.accounts.move.done"), nil)
 	return design.Editor(ctx, design.EditorOpts[move]{
-		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Msg("web.accounts.move.done"),
+		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Fn(func(t *rx.Track) string { return done.Get(t).Getter(ctx)(t) }),
 		Save: func(ctx context.Context, m move) (kernel.Receipt, error) {
 			t := m.moving().transfer()
 			t.ID, t.Source, t.Description, t.Shown = id, "manual", m.Note, f.shown(rx.Untracked())
@@ -140,8 +140,11 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 			if bill := f.bill(rx.Untracked()); bill != nil && m.PaysBill {
 				t.Bill = &bill.BillDue
 			}
-			done, err := p.area.Transfer(ctx, t)
-			return done.Receipt, err
+			moved, err := p.area.Transfer(ctx, t)
+			if t.Shown != nil && t.Shown.Later { // nothing has moved yet
+				done.Set(kit.Msg("web.accounts.move.planned", onDay(t.Shown)))
+			}
+			return moved.Receipt, err
 		},
 		Fields: func(model *validate.TypedForm[move]) []widgets.FormField[move] {
 			return f.fields(ctx, model)
@@ -255,6 +258,11 @@ func (f *transfer) fields(ctx context.Context, model *validate.TypedForm[move]) 
 			func(m move) string { return m.Note }, func(m *move, v string) { m.Note = v }))...)
 }
 
+// onDay writes the day of a move in full, because "tomorrow" does not stand after "on".
+func onDay(change *accounts.TransferPreview) i18n.Arg {
+	return i18n.Str("day", design.DateText(change.Day, design.DayFull))
+}
+
 // effects say what both accounts hold after the move.
 func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 	after := func(name string, side func(*accounts.TransferPreview) accounts.TransferSide) widgets.FormField[move] {
@@ -272,6 +280,12 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 				return ""
 			}
 			return i18n.T(ctx, "web.accounts.move.bill.left", i18n.Str("amount", design.AmountText(left)), i18n.Str("day", design.Day(ctx, f.bill(t).Day, f.page.today())))
+		}),
+		preview[move]("later", func(t *rx.Track) string {
+			if change := f.shown(t); change != nil && change.Later {
+				return i18n.T(ctx, "web.accounts.move.later", onDay(change))
+			}
+			return ""
 		}),
 		after("after-from", func(change *accounts.TransferPreview) accounts.TransferSide { return change.From }),
 		after("after-to", func(change *accounts.TransferPreview) accounts.TransferSide { return change.To }),

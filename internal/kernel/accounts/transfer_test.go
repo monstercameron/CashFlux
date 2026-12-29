@@ -100,6 +100,18 @@ func TestTransferIsRefusedWhenSomethingElseWouldHappen(t *testing.T) {
 	}
 }
 
+// Only a day that is still to come is a later one: until then both accounts hold what they hold today.
+func TestATransferForALaterDaySaysSo(t *testing.T) {
+	f, api := household(t)
+	for days, want := range map[int]bool{-1: false, 0: false, 1: true} {
+		ask := payCard()
+		ask.Day = f.Kernel.Today().AddDate(0, 0, days)
+		if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.Later != want {
+			t.Errorf("%d days from today: later is %v, %v", days, got.Later, err)
+		}
+	}
+}
+
 func TestTransferBetweenCurrencies(t *testing.T) {
 	f, api := household(t)
 	euro := asset("euro", "Euro", domain.TypeSavings)

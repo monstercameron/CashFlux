@@ -981,6 +981,8 @@ CanEditbool
 }
 type TransferPreview struct {
 Daytime.Time
+// Later is set when Day is still to come: until then both accounts hold what they hold today.
+Laterbool
 FromTransferSide
 ToTransferSide
 // Fee is part of what leaves From.

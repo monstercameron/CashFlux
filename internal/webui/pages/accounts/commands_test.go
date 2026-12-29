@@ -176,6 +176,24 @@ func TestMoveMoneyDoesNotOverdrawAnotherAccount(t *testing.T) {
 	}
 }
 
+// "Money moved" was said about money that stays where it is until its day, and nothing in the form spoke of that day.
+func TestMoveMoneyOnALaterDay(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings")
+	enter(s, "Amount", "100")
+	s.WaitFor("what it does", has(s, "$2,431.18 becomes $2,331.18"))
+	if has(s, "Nothing moves before")() {
+		t.Error("a move of today waits for no day")
+	}
+	s.Field("Day").Change("2026-04-05")
+	s.WaitFor("when it does it", has(s, "Nothing moves before Apr 5, 2026."))
+	s.PressInDrawer("Move money")
+	s.WaitFor("the message", has(s, "Money will move on Apr 5, 2026"))
+	if got := today(t, api, "checking"); got != usd(2_431_18) {
+		t.Errorf("the account holds %v today", got)
+	}
+}
+
 func TestPayACard(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?open=sapphire")

@@ -361,6 +361,8 @@
 		"web.accounts.move.day": "Día",
 		"web.accounts.move.debt": "{account}: debes {after} en vez de {before}",
 		"web.accounts.move.done": "Dinero movido",
+		"web.accounts.move.later": "No se mueve nada antes del {day}.",
+		"web.accounts.move.planned": "El dinero se moverá el {day}",
 		"web.accounts.move.entry": "Transferencia",
 		"web.accounts.move.fee": "Comisión del banco",
 		"web.accounts.move.from": "Desde",
