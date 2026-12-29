@@ -449,6 +449,12 @@ func (h Household) Debt(billID string) (domain.Account, bool) {
 	return domain.Account{}, false
 }
 
+// PaidBy returns the debt that a bill pays, however often it comes, when what is paid on the debt counts for the bill.
+func (h Household) PaidBy(billID string) (domain.Account, bool) {
+	account, ok := h.owing(billID)
+	return account, ok && hasBill(account)
+}
+
 // Item returns the monthly item that stands for the payments of a debt: the one that pays it, or else one for
 // the same amount on the same day, which Bills shows as one with it. When several debts and items are alike, the first item
 // by id is that of the first debt by id, and so on, as in bills.DedupeObligations.

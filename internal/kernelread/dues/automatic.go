@@ -74,29 +74,42 @@ func (b Book) coming(to time.Time) ([]Due, error) {
 	return all, nil
 }
 
-// payNext takes a transfer to a debt off the first bill of that debt from its day on, because it pays that. A bill
-// that books itself is booked in full all the same. What the transfer has more than the bill asks for pays no later one.
+// payNext takes a transfer to a debt off the next bill of that debt from its day on, because it pays that, and what it has
+// more than that off the others of the same month. A bill that books itself is booked in full all the same. What the
+// transfer has more than a month asks for pays no later one.
 func (b Book) payNext(list []Due, m move) error {
-	at := slices.IndexFunc(list, func(d Due) bool {
-		return d.DebtID == m.to && !d.PostsItself && !d.Day.Before(m.day)
-	})
-	if at < 0 {
-		return nil
+	var month time.Time
+	left := m.in
+	for i := range list {
+		d := &list[i]
+		if d.DebtID != m.to || d.PostsItself || d.Day.Before(m.day) {
+			continue
+		}
+		if in := dateutil.MonthStart(d.Named()); month.IsZero() {
+			month = in
+		} else if !in.Equal(month) {
+			return nil
+		}
+		pays, err := b.Rates.Convert(left, d.Amount.Currency)
+		if currency.NoRate(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rest, err := d.Amount.Add(pays)
+		if err != nil {
+			return err
+		}
+		d.Amount.Amount = min(0, rest.Amount)
+		if d.Value, err = b.Value(d.Amount); err != nil || !rest.IsPositive() {
+			return err
+		}
+		if left, err = b.Rates.Convert(rest, left.Currency); err != nil {
+			return err
+		}
 	}
-	pays, err := b.Rates.Convert(m.in, list[at].Amount.Currency)
-	if currency.NoRate(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	left, err := list[at].Amount.Add(pays)
-	if err != nil {
-		return err
-	}
-	list[at].Amount.Amount = min(0, left.Amount)
-	list[at].Value, err = b.Value(list[at].Amount)
-	return err
+	return nil
 }
 
 // automatically returns the moves up to a day, by day.

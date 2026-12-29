@@ -247,8 +247,8 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 		Amount: amount, Missed: bill.Missed, PaidByBiller: bill.Autopay}
 	if id, ok := bills.RecurringIDFromAccount(bill.AccountID); ok {
 		out.ItemID, out.PostsItself, out.AccountID = id, b.items[id].Autopost, b.items[id].AccountID
-		if debt, ok := b.payable.Debt(bill.AccountID); ok && out.DebtID == "" {
-			out.DebtID = debt.ID // a bill that is late is listed by itself
+		if debt, ok := b.payable.PaidBy(bill.AccountID); ok && out.DebtID == "" {
+			out.DebtID = debt.ID // it is late and listed by itself, or does not come once a month
 		}
 	} else {
 		out.DebtID = bill.AccountID
