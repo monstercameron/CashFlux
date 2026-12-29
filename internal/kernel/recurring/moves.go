@@ -27,6 +27,9 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 		if err != nil {
 			return nil, err
 		}
+		if !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+			return nil, nil
+		}
 		due = dateutil.CalendarDayUTC(due)
 		is := func(d dues.Due) bool {
 			return billID != "" && d.BillID == billID && (d.Day.Equal(due) || d.Named().Equal(due))
@@ -76,6 +79,9 @@ func (b records) moved(f dues.Forecast, at int, day, stopDay time.Time) (Moved, 
 		if low, ok := lowestBefore(then.Days, stopDay); ok {
 			thenLow = low
 		}
+		then.Days = slices.DeleteFunc(slices.Clone(then.Days), func(d Balance) bool { return !d.Day.Before(stopDay) })
+		then.Low = thenLow
+		then.Tight = dues.TightnessOf(then.Start.Amount.Amount-then.Overdrawn.Amount.Amount, thenLow.Amount.Amount, b.Keep.Amount)
 	}
 	opening, err := b.opening(then)
 	if err != nil {

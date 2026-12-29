@@ -119,3 +119,68 @@ func TestOverdueIncludesOutsideCashBills(t *testing.T) {
 		t.Errorf("Page.Overdue = %+v, want [gym]", page.Overdue)
 	}
 }
+
+func TestMovesOpeningCaseRespectsStopsAtAndCaseNoCash(t *testing.T) {
+	t.Run("bill after stopDay does not trigger CaseRunsOut or leak Days", func(t *testing.T) {
+		rent := called("rent", "Rent", usd(-80000), day(3, 5))
+		pay := called("pay", "Paycheck", usd(50000), day(3, 6))
+		chf := called("chf", "Swiss Bill", money.New(-50000, "CHF"), day(3, 8))
+		chf.AccountID = ""
+		huge := called("huge", "Huge Bill", usd(-200000), day(3, 12))
+		f, api := setup(t, rent, pay, chf, huge)
+		f.Clock.Set(day(3, 1))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("start", "Start", day(3, 1), usd(100000)))
+
+		moves, err := api.Moves(t.Context(), "recurring:rent", day(3, 5))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mar7 *Moved
+		for i := range moves {
+			if moves[i].Day.Equal(day(3, 7)) {
+				mar7 = &moves[i]
+				break
+			}
+		}
+		if mar7 == nil {
+			t.Fatalf("missing move for 2026-03-07: %+v", moves)
+		}
+		if mar7.Case == CaseRunsOut {
+			t.Errorf("Mar 7 Case = %q (Low=%s, Gain=%s), want not runs-out", mar7.Case, mar7.Low.Amount, mar7.Gain)
+		}
+		if len(mar7.Days) != 7 {
+			t.Errorf("Mar 7 Days len = %d, want 7 (Mar 1..Mar 7 before stopDay Mar 8)", len(mar7.Days))
+		}
+	})
+
+	t.Run("CaseNoCash returns empty Later and Moves", func(t *testing.T) {
+		rent := called("rent", "Rent", usd(-80000), day(3, 5))
+		pay := called("pay", "Paycheck", usd(200000), day(3, 10))
+		f, api := setup(t, rent, pay)
+		f.Clock.Set(day(3, 1))
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			if _, err := kernel.Delete(tx, kernel.Accounts, "chk"); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Accounts, domain.Account{
+				ID: "swiss", Name: "Swiss", Type: domain.TypeChecking, Currency: "CHF",
+				OpeningBalance: money.New(100000, "CHF"),
+			})
+		})
+
+		later, err := api.Later(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(later) != 0 {
+			t.Errorf("Later under CaseNoCash = %+v, want empty", later)
+		}
+		moves, err := api.Moves(t.Context(), "recurring:rent", day(3, 5))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(moves) != 0 {
+			t.Errorf("Moves under CaseNoCash returned %d entries, want 0", len(moves))
+		}
+	})
+}

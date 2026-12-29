@@ -240,6 +240,9 @@ const (
 )
 
 func (b records) later(f dues.Forecast) ([]LaterDay, error) {
+	if !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+		return nil, nil
+	}
 	var stopDay time.Time
 	hasStop := false
 	if stop := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); stop >= 0 {
