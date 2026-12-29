@@ -138,20 +138,8 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 			rest.count--
 		}
 	}
-	if len(one.unrated) > 0 {
-		missing := map[string]bool{}
-		for id, code := range one.unrated {
-			if one.unArr[id] {
-				if twice, err := f.shownAsOther(id, one.unArr); err != nil {
-					return nil, nil, 0, err
-				} else if twice {
-					continue
-				}
-			}
-			f.uncompared++
-			missing[code] = true
-		}
-		f.uncomparedMissing = slices.Sorted(maps.Keys(missing))
+	if err := f.finishUncompared(&one); err != nil {
+		return nil, nil, 0, err
 	}
 	for _, b := range []*bucket{&one, &two} {
 		if err := kernel.Turn(f.b.r); err != nil {
@@ -162,6 +150,28 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		}
 	}
 	return one.hits, two.hits, rest.count, nil
+}
+
+// finishUncompared counts entries hidden by Min/Max for lack of an exchange rate, deduplicating
+// paired transfer legs so each transfer counts once.
+func (f *filter) finishUncompared(one *bucket) error {
+	if len(one.unrated) == 0 {
+		return nil
+	}
+	missing := map[string]bool{}
+	for id, code := range one.unrated {
+		if one.unArr[id] {
+			if twice, err := f.shownAsOther(id, one.unArr); err != nil {
+				return err
+			} else if twice {
+				continue
+			}
+		}
+		f.uncompared++
+		missing[code] = true
+	}
+	f.uncomparedMissing = slices.Sorted(maps.Keys(missing))
+	return nil
 }
 
 // hitOf reports whether a transaction matches, and as what. Without show the hit itself is only worked

@@ -54,29 +54,9 @@ func (b *books) choicesUncached() (Choices, error) {
 			kinds[a.Type] = true
 		}
 	}
-	institutions, err := kernel.List(b.r, kernel.Institutions)
-	if err != nil {
+	if out.Banks, err = b.bankChoices(own.accounts, used); err != nil {
 		return Choices{}, err
 	}
-	book := newBankBook(institutions)
-	seenBanks := map[string]Choice{}
-	for _, a := range own.accounts {
-		if !used[a.ID] {
-			continue
-		}
-		if bank := book.of(a); bank.ID != "" {
-			seenBanks[bank.ID] = bank
-		}
-	}
-	for _, bank := range seenBanks {
-		out.Banks = append(out.Banks, bank)
-	}
-	slices.SortFunc(out.Banks, func(x, y Choice) int {
-		if c := strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); c != 0 {
-			return c
-		}
-		return strings.Compare(x.ID, y.ID)
-	})
 	for _, c := range own.categories { // a parent is offered for what is in its sub-categories
 		if categories[c.ID] && c.ParentID != "" {
 			categories[c.ParentID] = true
@@ -166,6 +146,34 @@ func (k bankBook) of(account domain.Account) Choice {
 		return Choice{ID: record.ID, Name: record.Name}
 	}
 	return Choice{ID: key, Name: name}
+}
+
+func (b *books) bankChoices(accounts []domain.Account, used map[string]bool) ([]Choice, error) {
+	institutions, err := kernel.List(b.r, kernel.Institutions)
+	if err != nil {
+		return nil, err
+	}
+	book := newBankBook(institutions)
+	seen := map[string]Choice{}
+	for _, a := range accounts {
+		if !used[a.ID] {
+			continue
+		}
+		if bank := book.of(a); bank.ID != "" {
+			seen[bank.ID] = bank
+		}
+	}
+	out := make([]Choice, 0, len(seen))
+	for _, bank := range seen {
+		out = append(out, bank)
+	}
+	slices.SortFunc(out, func(x, y Choice) int {
+		if c := strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	})
+	return out, nil
 }
 
 func (b *books) events() ([]Choice, error) {
