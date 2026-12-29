@@ -168,7 +168,7 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day, now 
 	}
 	b.Limit = money.New(amount, b.Limit.Currency)
 	next, _ := RangeOn(b, day, weekStart, payAnchor)
-	return moveRecords(b, func(key string) (string, error) {
+	moved := func(key string) (string, error) {
 		date, err := time.Parse(time.DateOnly, key)
 		if err != nil {
 			return "", fmt.Errorf("budget cadence period: %w", err)
@@ -181,7 +181,28 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day, now 
 			return key, nil
 		}
 		return KeyOn(b, from.Add(end.Sub(from)/2), weekStart, payAnchor), nil
+	}
+	// CarriedUntil is a stop boundary, not a one-off adjustment: moving it past the start of a cut
+	// period would retroactively turn carrying back on for the days before start.
+	carried := b.CarriedUntil
+	b.CarriedUntil = nil
+	b, err = moveRecords(b, moved)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	b.CarriedUntil, err = rekey(carried, func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget cadence period: %w", err)
+		}
+		if past && date.Before(start) {
+			return key, nil
+		}
+		return moved(key)
+	}, func(earlier, later domain.CarriedOver) domain.CarriedOver {
+		return domain.CarriedOver{Since: earlier.Since, CapPeriods: later.CapPeriods}
 	})
+	return b, err
 }
 
 // rhythmAgain gives a budget back the rhythm that it had before a change in the month of a day, as if there had been

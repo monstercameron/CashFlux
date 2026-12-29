@@ -386,3 +386,28 @@ func TestAPeriodCutShortLosesNothingCarriedIntoIt(t *testing.T) {
 		}
 	}
 }
+
+// Stopping carry-over on a biweekly period that began in the month before must keep the stop boundary
+// on the cut period's start when switching to monthly, so the cut days do not start carrying again.
+func TestCutPeriodKeepsStoppedCarryBoundary(t *testing.T) {
+	anchor := in2026(time.November, 29)
+	b := StartBudget(domain.Budget{ID: "b", Period: domain.PeriodBiweekly, Limit: money.New(820_00, "USD")}, in2026(time.September, 1), time.Sunday, anchor)
+	b.EffectiveFrom = b.RolloverStart
+	b.Rollover, b.RolloverStart = true, in2026(time.September, 1)
+	b = StopCarry(b, b, in2026(time.December, 7), time.Sunday, anchor)
+	b.Rollover = false
+	before := ViewInput{Rates: currency.Rates{Base: "USD"}, Base: "USD", Period: ViewPeriod{Anchor: anchor, Now: in2026(time.December, 7), WeekStart: time.Sunday, PayCycleAnchor: anchor}}
+	if before.CarriesOn(b, anchor) {
+		t.Fatalf("expected carry off before rhythm change on 2026-11-29")
+	}
+	after, err := ChangePeriod(b, domain.PeriodMonthly, 820_00, in2026(time.December, 7), in2026(time.December, 7), time.Sunday, anchor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.CarriesOn(after, anchor) {
+		t.Errorf("cut period 2026-11-29 started carrying after biweekly -> monthly; CarriedUntil=%v", after.CarriedUntil)
+	}
+	if !before.CarriesOn(after, in2026(time.November, 15)) {
+		t.Errorf("earlier biweekly period 2026-11-15 stopped carrying; CarriedUntil=%v", after.CarriedUntil)
+	}
+}
