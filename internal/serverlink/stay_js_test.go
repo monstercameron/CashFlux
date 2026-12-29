@@ -59,7 +59,15 @@ func TestFetchIsToldToFollowNoRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = answer.Body.Close()
-	if _, err := link.Renew(t.Context(), connection.Record{Server: server, Credential: connection.Cookie}); err != nil {
+	grant, err := link.Renew(t.Context(), connection.Record{Server: server, Credential: connection.Cookie})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The server must not hear from the new credential before the record has it.
+	if last := (*all)[len(*all)-1]; last.url != address+"/v1/auth/refresh" {
+		t.Errorf("the renewal went on to ask %+v", last)
+	}
+	if _, err := link.Subscription(t.Context(), server, grant.Short); err != nil {
 		t.Fatal(err)
 	}
 	if err := link.End(t.Context(), connection.Record{Server: server, Credential: connection.Cookie}, code); err != nil {
