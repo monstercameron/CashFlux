@@ -63,6 +63,10 @@ func (p *page) update(ctx context.Context, at panel) h.Node {
 		return p.confirming(ctx, at.id, checks)
 	}
 	r := &round{page: p, ctx: ctx, all: map[string]*line{}, do: design.NewCommand(ctx)}
+	design.GuardDirty(ctx, func(t *rx.Track) bool {
+		checks(t) // the lines can be others by now
+		return slices.ContainsFunc(r.lines, func(l *line) bool { return l.waits(t) && !l.field.empty(t) })
+	})
 	return design.Anew(ctx, checks, sameLines, func(ctx context.Context, now accounts.Checks) h.Node {
 		return p.ifCanEdit(ctx, now.CanEdit, func() h.Node { r.arrange(now); return r.draw(ctx) })
 	})
