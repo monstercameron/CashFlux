@@ -68,7 +68,7 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 		if hasBooked && edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
 			return EditPreview{NeedsRateChoice: true, OwedChange: money.Zero(prior.Currency)}, nil
 		}
-		updated, err := edit.prepare(r, prior, all, today, hasBooked)
+		updated, err := edit.prepare(r, prior, today, hasBooked)
 		if err != nil {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
 		}
@@ -99,7 +99,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 			return err
 		}
 		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
-		account, err := edit.prepare(tx, prior, all, dateutil.CalendarDayUTC(tx.Now()), hasBooked)
+		account, err := edit.prepare(tx, prior, dateutil.CalendarDayUTC(tx.Now()), hasBooked)
 		if err != nil {
 			return err
 		}
@@ -121,7 +121,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 
 // prepare applies edit onto prior, including dated rate-history rules and opening sign, and checks
 // the result without writing anything.
-func (e Edit) prepare(r kernel.Reader, prior domain.Account, _ []domain.Transaction, today time.Time, hasBooked bool) (domain.Account, error) {
+func (e Edit) prepare(r kernel.Reader, prior domain.Account, today time.Time, hasBooked bool) (domain.Account, error) {
 	account, problems, aprBad, err := e.Draft.build(r, prior)
 	if err != nil {
 		return domain.Account{}, err
@@ -138,13 +138,7 @@ func (e Edit) prepare(r kernel.Reader, prior domain.Account, _ []domain.Transact
 			problems.Add(string(accountedit.FieldAPR), ProblemMissing)
 		}
 	}
-	if err := problems.Err(); err != nil {
-		return domain.Account{}, err
-	}
-	for _, issue := range validate.ValidateAccount(account) {
-		problems.Add(issue.Field, ProblemUnusable)
-	}
-	if err := problems.Err(); err != nil {
+	if err := sound(account, problems); err != nil {
 		return domain.Account{}, err
 	}
 	if account, err = signAfter(prior, account); err != nil {
@@ -174,13 +168,18 @@ func (d Draft) account(r kernel.Reader, base domain.Account) (domain.Account, er
 	if err != nil {
 		return domain.Account{}, err
 	}
+	return account, sound(account, problems)
+}
+
+// sound says what is wrong with an account: what its form was told already, and else what no account may be.
+func sound(account domain.Account, problems kernel.Problems) error {
 	if err := problems.Err(); err != nil {
-		return domain.Account{}, err
+		return err
 	}
 	for _, issue := range validate.ValidateAccount(account) {
 		problems.Add(issue.Field, ProblemUnusable)
 	}
-	return account, problems.Err()
+	return problems.Err()
 }
 
 // build writes the draft onto base and collects field problems without checking the final account.
@@ -202,11 +201,14 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 		}
 		reject(&problems, issue)
 	}
-	if d.Start != nil && d.Start.Amount.Currency != "" && d.Start.Amount.Currency != account.Currency {
+	opening := account.OpeningBalance
+	if d.Start != nil {
+		opening = d.Start.Amount
+	}
+	switch {
+	case d.Start != nil && opening.Currency != "" && opening.Currency != account.Currency:
 		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
-	} else if d.Start != nil && d.Start.Amount.ExceedsMax() {
-		problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
-	} else if d.Start == nil && account.OpeningBalance.ExceedsMax() {
+	case opening.ExceedsMax():
 		problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
 	}
 	if account.CreditLimit.ExceedsMax() {
