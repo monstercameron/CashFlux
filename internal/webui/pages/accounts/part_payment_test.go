@@ -4,7 +4,13 @@
 
 package accounts_test
 
-import "testing"
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+)
 
 // Paying a part of what is due must not make the bill disappear.
 func TestPayingAPartSaysWhatIsLeft(t *testing.T) {
@@ -56,4 +62,46 @@ func TestTheFormOffersTheBillFromTheDayOnWhichAPaymentIsForIt(t *testing.T) {
 	}
 	enter(s, "Day", "2026-03-21")
 	s.WaitFor("the bill of April", has(s, "This pays the bill due Apr 15"))
+}
+
+type blockReloadTransferAPI struct {
+	accounts.API
+	previews atomic.Int32
+	release  chan struct{}
+}
+
+func (b *blockReloadTransferAPI) TransferForm(ctx context.Context, fromID, toID string) (accounts.TransferForm, error) {
+	// Once the drawer opener has completed its initial TransferForm + PreviewTransfer fetch, block
+	// the form's own secondary ReadBy reloads so only initialForm/initialPreview can draw.
+	if b.previews.Load() > 0 {
+		select {
+		case <-b.release:
+		case <-ctx.Done():
+			return accounts.TransferForm{}, ctx.Err()
+		}
+	}
+	return b.API.TransferForm(ctx, fromID, toID)
+}
+
+func (b *blockReloadTransferAPI) PreviewTransfer(ctx context.Context, move accounts.Transfer) (accounts.TransferPreview, error) {
+	if b.previews.Add(1) > 1 {
+		select {
+		case <-b.release:
+		case <-ctx.Done():
+			return accounts.TransferPreview{}, ctx.Err()
+		}
+	}
+	return b.API.PreviewTransfer(ctx, move)
+}
+
+// A prefilled transfer drawer shows the initial preview and bill right away from what the drawer
+// loaded before the form's own async pair/effect queries finish.
+func TestTransferShowsInitialPreviewAndBillBeforeAsyncReload(t *testing.T) {
+	owed := sapphire()
+	owed.DueDayOfMonth, owed.MinPayment = 28, usd(200_00)
+	app, api := household(t, checking(), owed)
+	blocked := &blockReloadTransferAPI{API: api, release: make(chan struct{})}
+	defer close(blocked.release)
+	s := open(t, app, blocked, "/accounts?open=transfer&account=checking&to=sapphire&amount=200.00")
+	s.WaitFor("initial preview and bill", has(s, "you owe $412.40 instead of $612.40", "This pays the bill due"))
 }

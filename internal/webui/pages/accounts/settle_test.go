@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -500,4 +501,34 @@ func TestAnOldDebtOpensAtItsQuestion(t *testing.T) {
 	if len(s.QueryAll(`[role="dialog"] [data-record]`)) != 1 {
 		t.Error("the drawer is not one to be read from its top")
 	}
+}
+
+// The settle drawer explains specifically when a prior correction was undone (DebtLeft) and when
+// entries disagree with an already-confirmed balance with no ambiguous entries left (len(Open)==0).
+func TestSettleDrawerExplainsUndoneRepairAndConfirmedMismatch(t *testing.T) {
+	t.Run("undone repair", func(t *testing.T) {
+		app, api, _ := debts(t, "/accounts", page.Device{}, nil, entry("shop", 3, 50_00, domain.TxnSourceScanned))
+		receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
+			t.Fatal(err)
+		}
+		s := app.Open(t, "/accounts", "/accounts?settle=card", page.New(api, page.Device{}), page.Copy)
+		s.WaitFor("undone explanation", has(s, "The correction of Old Card was taken back. Until it is corrected again, purchases can lower what you owe on it."))
+	})
+
+	t.Run("entries do not fit a confirmed balance", func(t *testing.T) {
+		withConfirm := func(a *domain.Account) {
+			a.Reconciliations = []domain.Reconciliation{{
+				StatementDate: day(15), StatementBalance: usd(-500_00), DifferenceMinor: -50_00, Forced: true, At: day(16).Add(20 * time.Hour),
+			}}
+		}
+		clearedPurchase := entry("shop", 4, -50_00, domain.TxnSourceManual, func(t *domain.Transaction) {
+			*t = t.MarkCleared(true, day(10).Add(20*time.Hour))
+		})
+		_, _, s := debts(t, "/accounts?settle=card", page.Device{}, withConfirm, clearedPurchase)
+		s.WaitFor("confirmed mismatch explanation", has(s, "The entries on Old Card do not fit a balance that was already confirmed, so only a person can say how to count them."))
+	})
 }

@@ -69,3 +69,14 @@ func TestAViewerIsAskedForNothing(t *testing.T) {
 		t.Errorf("two overdrawn accounts repeated a shortage: %s", s2.Text())
 	}
 }
+
+// Losing edit rights while a non-form drawer (matching a statement) is open redraws the drawer
+// right away to say the person can only look.
+func TestOpenMatchDrawerSwitchesToViewOnlyWhenEditRightIsRemoved(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?match=checking")
+	s.WaitFor("match step", has(s, "Last day", "Balance on that day"))
+	app.Identity.Become(domain.RoleViewer)
+	app.Tell(t.Context(), "members.edit")
+	s.WaitFor("view-only drawer", has(s, "You can look at this page, but not change it."))
+}

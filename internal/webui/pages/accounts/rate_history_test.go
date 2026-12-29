@@ -152,3 +152,25 @@ func TestAccountsEditCardAsksNoRateQuestion(t *testing.T) {
 		t.Fatalf("card after save = rate(%v, %v), history=%+v", got, ok, saved.RateHistory)
 	}
 }
+
+// Changing a loan's rate from a day after the last booked month changes zero booked months, yet
+// still shows the rate-effect sentence because the rate differs from before.
+func TestAccountsEditLoanDrawerSaysWhenChangedRateAffectsNoBookedMonths(t *testing.T) {
+	loan := domain.Account{
+		ID: "loan-1", Name: "Car loan", OwnerID: domain.GroupOwnerID, Type: domain.TypeLoan, Class: domain.ClassLiability,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+		OpeningBalance: money.New(-1000000, "USD"), MinPayment: money.New(30000, "USD"),
+	}.WithRateAPR(6)
+	app, api := loanApp(t, loan)
+	s := open(t, app, api, "/accounts?edit=loan-1")
+	s.WaitFor("edit form", func() bool { return s.Field("Interest per year (%)").Value() == "6" })
+	if strings.Contains(s.Text(), "No booked months change") {
+		t.Fatal("rate-effect sentence appeared before the rate changed")
+	}
+	s.Fill("Interest per year (%)", "9")
+	s.Press("radio", "The rate changed")
+	s.WaitFor("first day field", func() bool { return s.Field("First day of the new rate").Value() == "2026-03-18" })
+	// First day after March's booked month so 0 booked months change while the rate still differs.
+	s.Fill("First day of the new rate", "2026-04-01")
+	s.WaitFor("zero-month rate effect", has(s, "No booked months change. What you owe stays the same."))
+}

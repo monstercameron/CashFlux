@@ -350,3 +350,87 @@ func TestUndoDeletionOfCorrectionAfterEarlierPaymentKeepsSaidBalance(t *testing.
 		t.Errorf("after Undo the correction is %v, want -1500 USD", got)
 	}
 }
+
+// Moving a correction to another account clears what the original account remembered for that day;
+// marking a regular entry as a checkpoint records a said balance; changing an entry's source on a
+// same-day confirmation from manual to imported absorbs it into the correction.
+func TestSameMoneyDetectsAccountSourceAndCheckpointChanges(t *testing.T) {
+	t.Run("moved to another account", func(t *testing.T) {
+		f, _, row := said(t)
+		row.AccountID = "savings"
+		writes(t, f, kernel.Transactions, row, true)
+		if _, there := saidOn(t, f, 5); there {
+			t.Error("the original account still remembers day 5 after its correction moved away")
+		}
+	})
+
+	t.Run("source changed from manual to imported on a same-day confirmation", func(t *testing.T) {
+		f, api := household(t, ruled)
+		f.Clock.Set(day(5).Add(9 * time.Hour))
+		if _, err := api.SetBalance(t.Context(), "spare", accounts.BalanceUpdate{EntryID: "said", Target: usd(80_00), Day: day(5)}); err != nil {
+			t.Fatal(err)
+		}
+		// A manual entry added on day 5 after confirmation lowers the balance to $70.
+		entry := domain.Transaction{ID: "later-manual", AccountID: "spare", Date: day(5), Payee: "Cafe", Amount: usd(-10_00), Source: domain.TxnSourceManual}
+		writes(t, f, kernel.Transactions, entry, true)
+		balanceIs(t, api, 70_00)
+		// Changing only Source to imported treats it as a bank arrival already reflected in $80.
+		entry.Source = domain.TxnSourceImported
+		writes(t, f, kernel.Transactions, entry, true)
+		balanceIs(t, api, 80_00)
+	})
+
+	t.Run("regular entry marked as checkpoint", func(t *testing.T) {
+		f, _ := household(t, ruled)
+		entry := domain.Transaction{ID: "plain", AccountID: "spare", Date: day(5), Payee: "Adj", Desc: "Manual check", Amount: usd(-20_00), Source: domain.TxnSourceManual}
+		writes(t, f, kernel.Transactions, entry, true)
+		if _, there := saidOn(t, f, 5); there {
+			t.Fatal("set-up: plain entry should not create a said balance")
+		}
+		entry.BalanceCheckpointAt = day(5).Add(10 * time.Hour)
+		writes(t, f, kernel.Transactions, entry, true)
+		if minor, there := saidOn(t, f, 5); !there || minor != 80_00 {
+			t.Errorf("marking checkpoint remembered %d, %v, want 8000", minor, there)
+		}
+	})
+}
+
+// A command that adds an earlier payment and shrinks the correction by the same amount keeps the
+// remembered balance because the correction still fits what was said.
+func TestACorrectionAdjustedTogetherWithAPaymentKeepsWhatWasSaid(t *testing.T) {
+	f, api, row := said(t)
+	row.Amount = usd(-15_00)
+	f.Clock.Set(f.Now().Add(1))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.both", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if err := kernel.Put(tx, kernel.Transactions, spent); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Transactions, row)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if minor, there := saidOn(t, f, 5); !there || minor != 80_00 {
+		t.Errorf("the account remembers %d, %v, want 8000", minor, there)
+	}
+	balanceIs(t, api, 80_00)
+}
+
+// Moving an earlier payment onto the day of a balance that was confirmed on that day itself keeps
+// the payment in that day's known entries rather than letting the correction absorb it.
+func TestAnEntryMovedOntoASaidDayStaysKnownToThatDay(t *testing.T) {
+	f, api := household(t, ruled)
+	early := domain.Transaction{ID: "early", AccountID: "spare", Date: day(2), Payee: "Shop", Amount: usd(-10_00)}
+	writes(t, f, kernel.Transactions, early, true)
+	// Confirm on day 5 itself so Entered != nil and KnownTxnIDs tracks day-5 entries.
+	f.Clock.Set(day(5).Add(9 * time.Hour))
+	if _, err := api.SetBalance(t.Context(), "spare", accounts.BalanceUpdate{EntryID: "said", Target: usd(80_00), Day: day(5)}); err != nil {
+		t.Fatal(err)
+	}
+	early.Date = day(5)
+	writes(t, f, kernel.Transactions, early, true)
+	sb, there := provisional.On(record(t, f, kernel.Accounts, "spare").SaidBalances, day(5))
+	if !there || !slices.Contains(sb.KnownTxnIDs, "early") {
+		t.Errorf("day 5 said balance = %+v (there=%v), want KnownTxnIDs to include early", sb, there)
+	}
+	balanceIs(t, api, 80_00)
+}

@@ -336,3 +336,27 @@ func TestAConversionCanBeUndoneWithAnEntryThatIsNotConverted(t *testing.T) {
 		t.Errorf("the card is %+v", card)
 	}
 }
+
+// RepairDebt only drops an income category from entries that turned from positive into spending;
+// entries that stay positive keep their income category.
+func TestRepairDebtUnfilesOnlyEntriesTurnedIntoSpending(t *testing.T) {
+	f, api := oldDebts(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "pay", Name: "Income", Kind: domain.KindIncome})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "kept-pos", AccountID: "card", Date: day(4), Desc: "Refund", Amount: usd(20_00), CategoryID: "pay", Source: domain.TxnSourceImported},
+		domain.Transaction{ID: "flipped", AccountID: "card", Date: day(5), Desc: "Tickets", Amount: usd(15_00), CategoryID: "pay", Source: domain.TxnSourceScanned},
+	)
+	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Notices) != 1 || receipt.Notices[0].Code != accounts.NoticeDebtUnfiled {
+		t.Errorf("notices = %+v, want one %s", receipt.Notices, accounts.NoticeDebtUnfiled)
+	}
+	if got := record(t, f, kernel.Transactions, "kept-pos").CategoryID; got != "pay" {
+		t.Errorf("entry kept positive lost category: %q", got)
+	}
+	if got := record(t, f, kernel.Transactions, "flipped").CategoryID; got != "" {
+		t.Errorf("entry flipped to spending kept income category: %q", got)
+	}
+}

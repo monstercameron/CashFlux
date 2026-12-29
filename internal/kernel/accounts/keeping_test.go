@@ -195,3 +195,29 @@ func TestAMatchThatReturnsAloneHasToAddUp(t *testing.T) {
 		}
 	}
 }
+
+// Undoing a command that turned an account's currency and booked a transaction in the same command
+// removes that transaction together with turning the account back, so the undo is allowed.
+func TestAnUndoAllowsTurningBackWhenItAlsoRemovesTheRecordedEntry(t *testing.T) {
+	f, _ := household(t, ruled)
+	spare := record(t, f, kernel.Accounts, "spare")
+	spare.Currency, spare.OpeningBalance.Currency = "EUR", "EUR"
+	f.Clock.Set(f.Now().Add(1))
+	together, err := f.Do(t.Context(), kernel.Command{Name: "test.turnAndPay", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if err := kernel.Put(tx, kernel.Accounts, spare); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Transactions, domain.Transaction{
+			ID: "same-cmd", AccountID: "spare", Date: day(10), Payee: "Shop", Amount: money.New(-5_00, "EUR"),
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := back(t, f, together.EntryID); err != nil {
+		t.Fatalf("undoing both account turn and entry together was refused: %v", err)
+	}
+	if now := record(t, f, kernel.Accounts, "spare"); now.Currency != "USD" {
+		t.Errorf("currency after undo = %q, want USD", now.Currency)
+	}
+}
