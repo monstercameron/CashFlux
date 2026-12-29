@@ -4,7 +4,10 @@ package kernel
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 )
 
 // Each area keeps the lines of its own records and named values in this file, and adds one in the
@@ -23,6 +26,9 @@ type parts struct {
 	// view are the parts that only concern how somebody looks at things, or that the app keeps for
 	// itself. They are not recorded, and undoing leaves them alone.
 	view string
+	// with is the table of the record that a named value means nothing without; its id ends the name. The history
+	// leaves such a value out while somebody works on it, and has it when it goes, or comes back, with its record.
+	with string
 }
 
 // allView marks a kind of record that is not in the history at all.
@@ -156,7 +162,7 @@ var recordedValues = map[string]parts{
 	"cashflux:saved-reports":        allView,
 	"cashflux:smart-settings":       allView, // what the app found and when, and which hints are on
 	"cashflux:acct-grp-collapsed:":  allView,
-	"cashflux:reconcile:draft:":     allView, // a form that is not finished
+	"cashflux:reconcile:draft:":     {view: "*", with: Accounts.table}, // a statement that is not matched yet
 	"cashflux:layout":               allView,
 	"cashflux:board":                allView,
 	"cashflux:dash-preset":          allView,
@@ -201,6 +207,8 @@ type recordedAs struct {
 	kept, hidden, view map[string]bool
 	// plain means that every part is kept, so that the check of a record is that of its stored form.
 	plain bool
+	// with and of are the record that a named value goes with.
+	with, of string
 }
 
 func (p parts) read() recordedAs {
@@ -212,7 +220,7 @@ func (p parts) read() recordedAs {
 		return out
 	}
 	r := recordedAs{known: true, name: strings.Fields(p.name), whole: p.kept == "*", skip: p.view == "*", kept: set(p.kept + " " + p.name), hidden: set(p.hidden), view: set(p.view)}
-	r.plain = p.hidden == "" && p.view == ""
+	r.plain, r.with = p.hidden == "" && p.view == "", p.with
 	return r
 }
 
@@ -253,7 +261,35 @@ func recordedOf(table, id string) recordedAs {
 	if longest == "" {
 		return recordedAs{}
 	}
-	return recordedValues[longest].read()
+	as := recordedValues[longest].read()
+	if as.with != "" {
+		as.of = id[len(longest):]
+	}
+	return as
+}
+
+// recordedIn returns how an entry has a change. A value that goes with its record is there as a whole.
+func recordedIn(change auditlog.RecordChange) recordedAs {
+	as := recordedOf(change.Table, change.ID)
+	if as.with != "" && change.Added() != change.Removed() {
+		return as.along()
+	}
+	return as
+}
+
+// along is how the history has a value that goes with its record, when it does.
+func (as recordedAs) along() recordedAs {
+	out := allKept.read()
+	out.with, out.of = as.with, as.of
+	return out
+}
+
+// goesAlong reports whether changes also add, or also remove, the record that a value goes with.
+func (as recordedAs) goesAlong(change Change, changes []Change) bool {
+	came, went := change.Before == nil, change.After == nil
+	return as.with != "" && came != went && slices.ContainsFunc(changes, func(c Change) bool {
+		return c.Table == as.with && c.ID == as.of && (c.Before == nil) == came && (c.After == nil) == went
+	})
 }
 
 // isValue reports whether a table holds named text values.

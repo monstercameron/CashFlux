@@ -215,17 +215,21 @@ func earlierName(table string) string {
 // Describe returns what the history records about changes. It is for code outside the kernel that
 // still writes records itself; commands are recorded without it.
 func Describe(changes []Change) auditlog.Changes {
-	var out auditlog.Changes
+	var out, along auditlog.Changes
 	for _, change := range changes {
 		as := recordedOf(change.Table, change.ID)
 		if as.skip {
+			if as.goesAlong(change, changes) {
+				described, _ := describe(change, as.along())
+				along = append(along, described)
+			}
 			continue
 		}
 		if described, ok := describe(change, as); ok {
 			out = append(out, described)
 		}
 	}
-	return out
+	return append(out, along...) // the record itself names the entry
 }
 
 // describe returns the recorded form of a change, and false when it only touched parts of a view.

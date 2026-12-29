@@ -301,7 +301,7 @@ func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle {
 // and whether it is still as that change left it.
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error) {
 	raw, err = r.record(change.Table, change.ID)
-	return bytes.Clone(raw), err == nil && check(raw, recordedOf(change.Table, change.ID), change.Table) == change.After, err
+	return bytes.Clone(raw), err == nil && check(raw, recordedIn(change), change.Table) == change.After, err
 }
 
 // proposalKeyPrefix is the named-value prefix for assistant proposals. Proposals belong to
@@ -325,7 +325,7 @@ func restorable(changes []auditlog.RecordChange) bool {
 	}
 	seen := make(map[recordKey]bool, len(changes))
 	for _, c := range changes {
-		key, as := recordKey{c.Table, c.ID}, recordedOf(c.Table, c.ID)
+		key, as := recordKey{c.Table, c.ID}, recordedIn(c)
 		if seen[key] || !as.known || as.skip || len(c.Hidden) > 0 {
 			return false
 		}
@@ -399,8 +399,8 @@ func (p *planner) disturbed() (obstacle, error) {
 	for _, e := range p.out.Entries { // newest first
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
-			if seen[key] || change.WorkedOut {
-				continue
+			if seen[key] || change.WorkedOut || recordedIn(change).with != "" {
+				continue // a value that goes with its record changes without an entry, and is never in the way
 			}
 			seen[key] = true
 			raw, err := p.r.record(key.table, key.id)
@@ -501,6 +501,9 @@ func (p *planner) apply() (*Tx, obstacle, error) {
 			}
 			if change.WorkedOut && check(current, recordedOf(change.Table, change.ID), change.Table) != change.After {
 				continue // it follows others by now, and a reaction with Mends works it out again
+			}
+			if change.Removed() && current != nil && recordedIn(change).with != "" {
+				continue // somebody began anew since
 			}
 			raw, ok := before(change, current)
 			if !ok {

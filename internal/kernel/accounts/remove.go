@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -70,7 +71,7 @@ func soldFrom(r kernel.Reader, accountID string) (bool, error) {
 // other device added something for an account that this one removed.
 func Forget(tx *kernel.Tx, accountID string) error {
 	for _, step := range []func(*kernel.Tx, string) error{
-		forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation,
+		forgetDefaults, removeOwnRecords, forgetStatement, detachGoals, detachRecords, detachAutomation,
 	} {
 		if err := step(tx, accountID); err != nil {
 			return err
@@ -138,6 +139,11 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 		}
 	}
 	return nil
+}
+
+// forgetStatement deletes the statement that somebody began to match and did not finish.
+func forgetStatement(tx *kernel.Tx, accountID string) error {
+	return kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(accountID))
 }
 
 func detachGoals(tx *kernel.Tx, accountID string) error {

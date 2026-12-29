@@ -36,7 +36,7 @@ var valueKinds = []struct {
 }{
 	{"recurring-occurrence:", Bill}, {bills.PaidKey, Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
 	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
-	{"cashflux:wb-cards", Tile},
+	{"cashflux:wb-cards", Tile}, {"cashflux:reconcile:draft:", Account},
 }
 
 func isValue(table string) bool { return table == valuesTable || table == settingValuesTable }
