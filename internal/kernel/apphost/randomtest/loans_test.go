@@ -167,7 +167,9 @@ func (h *loanHome) must(err error) {
 // then, and none without such a payment. One from before the bill began takes late money from before it was added
 // that is not nearer to the next one, when the smallest payment of the lender did not come in time. What comes in
 // the days of a due date that is paid already is for the one after it, and of a day the largest payment counts first. Each asks for what the bill came to then.
-func (h *loanHome) left(to time.Time) map[time.Time]int64 {
+// assign maps every payment to the due dates it pays, returning the amounts given to each due date
+// and, for each payment id, the due dates it pays without passing ahead from an already-paid window.
+func (h *loanHome) assign(to time.Time) (map[time.Time]int64, []time.Time, []loanPaid, [][]time.Time) {
 	const unlisted = 4
 	var dues []time.Time
 	for back := time.Month(unlisted); back > 0; back-- {
@@ -177,15 +179,21 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	if h.now.After(horizon) {
 		horizon = h.now
 	}
+	for _, p := range h.paid {
+		if p.day.After(horizon) {
+			horizon = p.day
+		}
+	}
 	dues = append(dues, h.dueDates(horizon.AddDate(0, 3, 0))...)
 	least := h.least.Amount
 	if h.asks.Currency == "EUR" {
 		least = least * 100 / h.rate
 	}
-	given := map[time.Time]int64{}
 	list := slices.Clone(h.paid)
-	slices.SortStableFunc(list, func(a, b loanPaid) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(b.counts, a.counts)) })
-	// paidUp says that a due date was paid before a day.
+	slices.SortStableFunc(list, func(a, b loanPaid) int {
+		return cmp.Or(a.day.Compare(b.day), cmp.Compare(b.counts, a.counts), cmp.Compare(a.id, b.id))
+	})
+	given, targets := map[time.Time]int64{}, make([][]time.Time, len(list))
 	paidUp := func(due, day time.Time) bool {
 		if given[due] >= h.asksOn(due) {
 			return true
@@ -195,10 +203,11 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			return p.day.Equal(dealt) && (p.due.IsZero() || p.due.Equal(due)) || p.due.Equal(due)
 		})
 	}
-	wants := map[time.Time]bool{} // an unlisted one that was open when its late money began to come
-	for _, p := range list {
+	wants := map[time.Time]bool{}
+	for at, p := range list {
 		if !p.due.IsZero() {
 			given[p.due] += p.counts
+			targets[at] = append(targets[at], p.due)
 		}
 	}
 	plain := func(day time.Time) bool {
@@ -217,7 +226,7 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 		dealt, isDealt := time.Time{}, false
 		if i > 0 {
 			if dealt, isDealt = h.marked[dues[i-1]]; !plain(dealt) && !slices.ContainsFunc(list, func(p loanPaid) bool { return p.due.Equal(dues[i-1]) && p.day.Equal(dealt) }) {
-				dealt = time.Time{} // it was only marked
+				dealt = time.Time{}
 			}
 		}
 		takes := !isDealt || !p.day.After(dealt)
@@ -227,29 +236,41 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			}
 			takes = wants[dues[i-1]] && p.day.Before(in2026(time.March, 1)) && p.day.Sub(dues[i-1]) <= dues[i].Sub(p.day)
 		}
-		for j := unlisted; j < i; j++ { // nobody dealt with it, so it is asked for until it is paid
+		for j := unlisted; j < i; j++ {
 			on, isDealt := h.marked[dues[j]]
 			settled := isDealt && !p.day.After(on) && !on.Before(dues[j+1]) && slices.ContainsFunc(list, func(q loanPaid) bool {
 				return q.day.Equal(on) && q.due.IsZero() || q.due.Equal(dues[j])
 			})
-			if !isDealt || settled { // or it was paid later, with this too
-				late := min(rest, max(0, h.asksOn(dues[j])-given[dues[j]]))
-				given[dues[j]] += late
-				rest -= late
+			if !isDealt || settled {
+				if late := min(rest, max(0, h.asksOn(dues[j])-given[dues[j]])); late > 0 {
+					given[dues[j]] += late
+					rest -= late
+					targets[at] = append(targets[at], dues[j])
+				}
 			}
 		}
 		if i > 0 && p.day.Before(dues[i]) && takes {
-			late := min(rest, max(0, h.asksOn(dues[i-1])-given[dues[i-1]]))
-			given[dues[i-1]] += late
-			rest -= late
+			if late := min(rest, max(0, h.asksOn(dues[i-1])-given[dues[i-1]])); late > 0 {
+				given[dues[i-1]] += late
+				rest -= late
+				targets[at] = append(targets[at], dues[i-1])
+			}
 		}
-		if rest > 0 && paidUp(dues[i], p.day) {
-			i++
+		if rest > 0 {
+			targets[at] = append(targets[at], dues[i])
+			if paidUp(dues[i], p.day) {
+				i++
+			}
+			given[dues[i]] += rest
 		}
-		given[dues[i]] += rest
 	}
+	return given, dues[unlisted:], list, targets
+}
+
+func (h *loanHome) left(to time.Time) map[time.Time]int64 {
+	given, listed, _, _ := h.assign(to)
 	out := map[time.Time]int64{}
-	for _, due := range dues[unlisted:] {
+	for _, due := range listed {
 		if rest := h.asksOn(due) - given[due]; rest > 0 && !due.After(to) {
 			if _, isDealt := h.marked[due]; !isDealt {
 				out[due] = rest
@@ -259,26 +280,108 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	return out
 }
 
-// charged is the interest of each month with a payment, and what is owed after all of them.
+// charged is the due-date interest of each payment, and what is owed after all of them.
 func (h *loanHome) charged() (interest map[string]int64, owed int64) {
-	list := slices.Clone(h.paid)
-	slices.SortStableFunc(list, func(a, b loanPaid) int { return cmp.Or(a.day.Compare(b.day), strings.Compare(a.id, b.id)) })
+	_, _, list, targets := h.assign(h.now)
+	type anchor struct {
+		firstDue time.Time
+		due      time.Time
+		day      time.Time
+		id       string
+		from     []int
+	}
+	byDue := map[time.Time][]int{}
+	for idx := range list {
+		for _, due := range targets[idx] {
+			byDue[due] = append(byDue[due], idx)
+		}
+	}
+	var anchors []anchor
+	byPay := map[int]int{}
+	for _, due := range slices.SortedFunc(maps.Keys(byDue), time.Time.Compare) {
+		from := byDue[due]
+		slices.SortFunc(from, func(a, b int) int {
+			return cmp.Or(list[a].day.Compare(list[b].day), strings.Compare(list[a].id, list[b].id), cmp.Compare(a, b))
+		})
+		first := from[0]
+		if pos, ok := byPay[first]; ok {
+			anchors[pos].due = due
+			anchors[pos].from = append(anchors[pos].from, from...)
+			continue
+		}
+		byPay[first] = len(anchors)
+		anchors = append(anchors, anchor{firstDue: due, due: due, day: list[first].day, id: list[first].id, from: from})
+	}
+	slices.SortFunc(anchors, func(x, y anchor) int {
+		return cmp.Or(x.day.Compare(y.day), x.due.Compare(y.due), strings.Compare(x.id, y.id))
+	})
+	order := make([]int, len(list))
+	for i := range list {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		return cmp.Or(list[a].day.Compare(list[b].day), strings.Compare(list[a].id, list[b].id), cmp.Compare(a, b))
+	})
 	interest, owed = map[string]int64{}, h.opening
-	var before time.Time
-	for i, p := range list {
-		if month := p.day.Format("2006-01"); interest[month] == 0 {
-			months := int64(1)
-			if !before.IsZero() {
-				months = int64((p.day.Year()-before.Year())*12) + int64(p.day.Month()-before.Month())
+	chargedDue := map[time.Time]bool{}
+	var earliestDue time.Time
+	deducted := map[int]bool{}
+	pi := 0
+	for ai, a := range anchors {
+		for pi < len(order) && list[order[pi]].day.Before(a.day) {
+			if !deducted[order[pi]] {
+				deducted[order[pi]] = true
+				owed -= list[order[pi]].arrives - h.taxes
 			}
-			// What was owed at the end of the day before; nothing of this day is off it yet.
-			if i == 0 || !list[i-1].day.Equal(p.day) {
-				interest[month] = (owed*h.apr*months + 600) / 1200
-				owed += interest[month]
+			pi++
+		}
+		if !chargedDue[a.due] {
+			start := a.firstDue
+			if !earliestDue.IsZero() && earliestDue.Before(start) {
+				start = earliestDue
+			}
+			months := int64(1)
+			for d := start; d.Before(a.due); d = dueIn(d.Year(), d.Month()+1, h.day) {
+				if !chargedDue[d] && !d.After(a.day) {
+					months++
+					chargedDue[d] = true
+				}
+			}
+			chargedDue[a.due] = true
+			if earliestDue.IsZero() || start.Before(earliestDue) {
+				earliestDue = start
+			}
+			if owed > 0 {
+				cost := (owed*h.apr*months + 600) / 1200
+				if cost > 0 {
+					interest[a.due.Format("2006-01")] = cost
+					owed += cost
+				}
 			}
 		}
-		owed -= p.arrives - h.taxes
-		before = p.day
+		if ai+1 < len(anchors) && anchors[ai+1].day.Equal(a.day) {
+			for _, idx := range a.from {
+				if list[idx].day.Equal(a.day) && !deducted[idx] {
+					deducted[idx] = true
+					owed -= list[idx].arrives - h.taxes
+				}
+			}
+		} else {
+			for pi < len(order) && !list[order[pi]].day.After(a.day) {
+				if !deducted[order[pi]] {
+					deducted[order[pi]] = true
+					owed -= list[order[pi]].arrives - h.taxes
+				}
+				pi++
+			}
+		}
+	}
+	for pi < len(order) {
+		if !deducted[order[pi]] {
+			deducted[order[pi]] = true
+			owed -= list[order[pi]].arrives - h.taxes
+		}
+		pi++
 	}
 	maps.DeleteFunc(interest, func(_ string, amount int64) bool { return amount == 0 })
 	return interest, owed

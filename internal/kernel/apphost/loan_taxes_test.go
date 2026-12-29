@@ -115,8 +115,9 @@ func TestThePreviewOfASecondPaymentHasItsTaxes(t *testing.T) {
 		t.Fatal(err)
 	}
 	payMortgage(t, h, "b", utcOn(2026, 3, 30))
-	if seen.To.Change.Amount != 1_300_00 {
-		t.Errorf("the loan changes by %v in the preview, want $1,300", seen.To.Change)
+	// March 30 pays April 3: $1,500 minus $200 taxes minus $998.50 April interest (0.5% of $199,700) = $301.50.
+	if seen.To.Change.Amount != 301_50 {
+		t.Errorf("the loan changes by %v in the preview, want $301.50", seen.To.Change)
 	}
 	rows := transactionsOf(t, h)
 	if at := slices.IndexFunc(rows, func(row domain.Transaction) bool { return row.ID == repay.IncludedPrefix+"home-2026-03-next" }); at < 0 {

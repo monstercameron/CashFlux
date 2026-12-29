@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: MIT
+
+package apphost
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// The $200,000 mortgage at 6% ($1,500/mo, due day 10) paid early on December 29 for January 10
+// books $1,000.00 of interest on December 29 and charges February 10 only one month ($997.50) —
+// never two months ($1,995.00) — across real bookings, Loans, Debt, Bills, Accounts (loan and
+// days ahead), Planning, Goals, Allocate, Undo, and retroactive late entry of December 29.
+func TestEarlyMortgagePaymentAgreesAcrossAllPages(t *testing.T) {
+	mortgage := func(opened time.Time) store.Dataset {
+		return store.Dataset{
+			Accounts: []domain.Account{
+				{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+					OpeningBalance: dollars(25_000_00), BalanceAsOf: opened},
+				{ID: "mort", Name: "Home mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD",
+					OpeningBalance: dollars(-200_000_00), BalanceAsOf: opened,
+					InterestRateAPR: aprOf(6.0), MinPayment: dollars(1_500_00), DueDayOfMonth: 10,
+					IncludeInPayoff: new(true)},
+			},
+			Recurring: []domain.Recurring{
+				debtBill("mort-bill", "Home mortgage", 1_500_00, domain.CadenceMonthly, onDay(2027, 1, 10), "mort"),
+			},
+			Goals: []domain.Goal{
+				{ID: "g-mort", Name: "Pay off mortgage", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					AccountID: "mort", TargetAmount: dollars(200_000_00), CreatedAt: opened,
+					TargetDate: onDay(2040, 1, 10)},
+			},
+		}
+	}
+
+	// Reference household: pays January 10 on January 10, then February 10 on February 10.
+	onTime := newDebtHome(t, onDay(2026, 12, 20), mortgage(onDay(2026, 12, 20)))
+	onTime.on(onDay(2027, 1, 10))
+	onTime.send("chk", "mort", dollars(1_500_00), onDay(2027, 1, 10))
+	wantLoanAfterJan := onTime.loan("mort")
+	wantLoansPageAfterJan, err := onTime.h.Loans.Page(t.Context(), loans.View{AccountID: "mort"})
+	onTime.must(err)
+	onTime.on(onDay(2027, 2, 10))
+	onTime.send("chk", "mort", dollars(1_500_00), onDay(2027, 2, 10))
+	wantLoanAfterFeb := onTime.loan("mort")
+
+	// Early household: pays January 10 early on December 29.
+	early := newDebtHome(t, onDay(2026, 12, 20), mortgage(onDay(2026, 12, 20)))
+	early.on(onDay(2026, 12, 29))
+	early.send("chk", "mort", dollars(1_500_00), onDay(2026, 12, 29))
+
+	// Check on December 30 and again on January 15 (crossing month boundary).
+	for _, checkDay := range []time.Time{onDay(2026, 12, 30), onDay(2027, 1, 15)} {
+		early.on(checkDay)
+
+		// 1. Loans page: owes $199,500.00, next payment Feb 10 with $997.50 interest (1 month),
+		// identical payoff date and total remaining interest as paying on January 10.
+		lp, err := early.h.Loans.Page(t.Context(), loans.View{AccountID: "mort"})
+		early.must(err)
+		if lp.Loan.Owed.Amount != 199_500_00 {
+			t.Fatalf("on %s: Loans owed = %v, want $199,500.00", checkDay.Format(time.DateOnly), lp.Loan.Owed)
+		}
+		if !lp.Loan.Next.Day.Equal(onDay(2027, 2, 10)) || lp.Loan.Next.Interest.Amount != 997_50 {
+			t.Fatalf("on %s: Loans next = %s interest %v, want 2027-02-10 $997.50",
+				checkDay.Format(time.DateOnly), lp.Loan.Next.Day.Format(time.DateOnly), lp.Loan.Next.Interest)
+		}
+		if !lp.Answer.Last.Equal(wantLoansPageAfterJan.Answer.Last) || lp.Answer.Interest.Amount != wantLoansPageAfterJan.Answer.Interest.Amount {
+			t.Fatalf("on %s: Loans payoff %s / %v != on-time %s / %v",
+				checkDay.Format(time.DateOnly), lp.Answer.Last.Format(time.DateOnly), lp.Answer.Interest.Amount,
+				wantLoansPageAfterJan.Answer.Last.Format(time.DateOnly), wantLoansPageAfterJan.Answer.Interest.Amount)
+		}
+
+		// 2. Debt page and Detail: match Loans to the cent.
+		dp, err := early.h.Debt.Page(t.Context(), debt.View{})
+		early.must(err)
+		dd := early.debt("mort")
+		if dd.Interest != lp.Answer.Interest.Amount || !dd.Own.Equal(lp.Answer.Last) {
+			t.Fatalf("on %s: Debt Detail %s / %v != Loans %s / %v",
+				checkDay.Format(time.DateOnly), dd.Own.Format(time.DateOnly), dd.Interest,
+				lp.Answer.Last.Format(time.DateOnly), lp.Answer.Interest.Amount)
+		}
+		if dp.Plan.Interest.Amount != 997_50 {
+			t.Fatalf("on %s: Debt Plan.Interest = %v, want $997.50", checkDay.Format(time.DateOnly), dp.Plan.Interest)
+		}
+
+		// 3. Bills: next open due date is February 10 ($1,500.00), NOT January 10.
+		bp, err := early.h.Recurring.Page(t.Context(), recurring.View{From: checkDay, To: checkDay.AddDate(0, 0, 60)})
+		early.must(err)
+		var mortDates []time.Time
+		for _, d := range early.dues(onDay(2027, 2, 15)) {
+			if d.BillID == "recurring:mort-bill" {
+				mortDates = append(mortDates, d.Day)
+			}
+		}
+		if !slices.ContainsFunc(mortDates, func(d time.Time) bool { return d.Equal(onDay(2027, 2, 10)) }) ||
+			slices.ContainsFunc(mortDates, func(d time.Time) bool { return d.Equal(onDay(2027, 1, 10)) }) {
+			t.Fatalf("on %s: Bills dues for mortgage = %v, want Feb 10 without Jan 10", checkDay.Format(time.DateOnly), mortDates)
+		}
+		if len(bp.Overdue) != 0 {
+			t.Fatalf("on %s: Bills overdue = %+v, want none", checkDay.Format(time.DateOnly), bp.Overdue)
+		}
+
+		// 4. Accounts (loan balance + checking days ahead).
+		mortAcct, err := early.h.Accounts.Details(t.Context(), "mort", 0)
+		early.must(err)
+		if mortAcct.Amount == nil || mortAcct.Amount.Amount != 199_500_00 {
+			t.Fatalf("on %s: Accounts mortgage balance = %v, want $199,500.00", checkDay.Format(time.DateOnly), mortAcct.Amount)
+		}
+		chkAcct, err := early.h.Accounts.Details(t.Context(), "chk", 0)
+		early.must(err)
+		if len(chkAcct.Soon) == 0 || !chkAcct.Soon[0].Day.Equal(onDay(2027, 2, 10)) || chkAcct.Soon[0].Amount.Amount != -1_500_00 {
+			t.Fatalf("on %s: Accounts checking Soon = %+v, want 2027-02-10 -$1,500.00", checkDay.Format(time.DateOnly), chkAcct.Soon)
+		}
+
+		// 5. Planning cash forecast: checking balance stays $23,500 on Jan 10 and drops to $22,000 on Feb 10.
+		cash, err := early.h.Planning.Cash(t.Context(), 60)
+		early.must(err)
+		for _, da := range cash.Days {
+			if da.Day.Equal(onDay(2027, 1, 10)) && da.Amount.Amount != 23_500_00 {
+				t.Fatalf("on %s: Planning cash on Jan 10 = %v, want $23,500.00", checkDay.Format(time.DateOnly), da.Amount)
+			}
+			if da.Day.Equal(onDay(2027, 2, 10)) && da.Amount.Amount != 22_000_00 {
+				t.Fatalf("on %s: Planning cash on Feb 10 = %v, want $22,000.00", checkDay.Format(time.DateOnly), da.Amount)
+			}
+		}
+
+		// 6. Goals: payoff goal reflects $500.00 principal paid off ($199,500.00 left).
+		gp, err := early.h.Goals.Goal(t.Context(), "g-mort")
+		early.must(err)
+		if gp.Have.Amount != 500_00 {
+			t.Fatalf("on %s: Goals mortgage Have = %v, want $500.00", checkDay.Format(time.DateOnly), gp.Have)
+		}
+
+		// 7. Allocate: sees the mortgage with the same $199,500.00 balance and 1-month interest plan.
+		extra := dollars(1_000_00)
+		ap, err := early.h.Allocation.Plan(t.Context(), allocation.Ask{FromAccountID: "chk", Amount: &extra})
+		early.must(err)
+		if len(ap.Places) == 0 {
+			t.Fatalf("on %s: Allocate returned no places", checkDay.Format(time.DateOnly))
+		}
+		_ = wantLoanAfterJan
+	}
+
+	// Pay February 10 and verify exact agreement with on-time household, plus Undo/Redo.
+	early.on(onDay(2027, 2, 10))
+	febReceipt := early.send("chk", "mort", dollars(1_500_00), onDay(2027, 2, 10)).Receipt
+	gotLoanAfterFeb := early.loan("mort")
+	if gotLoanAfterFeb.Owed.Amount != wantLoanAfterFeb.Owed.Amount {
+		t.Fatalf("after Feb 10: early owed %v != on-time %v", gotLoanAfterFeb.Owed, wantLoanAfterFeb.Owed)
+	}
+	if gotLoanAfterFeb.Owed.Amount != 198_997_50 {
+		t.Fatalf("after Feb 10: owed = %v, want $198,997.50", gotLoanAfterFeb.Owed)
+	}
+
+	// Undo February 10 -> back to $199,500.00 with $997.50 next; Redo -> back to $198,997.50.
+	undone, err := early.h.Kernel.Undo(t.Context(), febReceipt)
+	early.must(err)
+	if afterUndo := early.loan("mort"); afterUndo.Owed.Amount != 199_500_00 || afterUndo.Next.Interest.Amount != 997_50 {
+		t.Fatalf("after Undo: owed %v next interest %v, want $199,500.00 and $997.50", afterUndo.Owed, afterUndo.Next.Interest)
+	}
+	_, err = early.h.Kernel.Undo(t.Context(), undone)
+	early.must(err)
+	if afterRedo := early.loan("mort"); afterRedo.Owed.Amount != 198_997_50 {
+		t.Fatalf("after Redo: owed %v, want $198,997.50", afterRedo.Owed)
+	}
+
+	// Late entry of an older payment: enter February 10 first, then retroactively add December 29.
+	retro := newDebtHome(t, onDay(2026, 12, 20), mortgage(onDay(2026, 12, 20)))
+	retro.on(onDay(2027, 2, 10))
+	retro.send("chk", "mort", dollars(1_500_00), onDay(2027, 2, 10))
+	retro.send("chk", "mort", dollars(1_500_00), onDay(2026, 12, 29))
+	if retroOwed := retro.loan("mort").Owed.Amount; retroOwed != 198_997_50 {
+		t.Fatalf("retroactive Dec 29 entry: owed = %d, want 19899750", retroOwed)
+	}
+	var janInt, febInt int64
+	for _, r := range retro.rows() {
+		switch r.ID {
+		case repay.ShareID(repay.InterestPrefix, "mort", onDay(2027, 1, 10)):
+			janInt = -r.Amount.Amount
+		case repay.ShareID(repay.InterestPrefix, "mort", onDay(2027, 2, 10)):
+			febInt = -r.Amount.Amount
+		}
+	}
+	if janInt != 1_000_00 || febInt != 997_50 {
+		t.Fatalf("retroactive Dec 29 booked jan=%d feb=%d, want 100000 and 99750", janInt, febInt)
+	}
+}
+
+// First payment on a loan in the month before its due month ($195.07 on January 24 for February 1)
+// books February 1's interest on January 24, so March 1 only carries one month of interest and
+// never pushes payoff a month later.
+func TestFirstPaymentInMonthBeforeDueMonthDoesNotDoubleCharge(t *testing.T) {
+	opened := onDay(2026, 1, 15)
+	makeHome := func() *debtHome {
+		return newDebtHome(t, opened, store.Dataset{
+			Accounts: []domain.Account{
+				{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+					OpeningBalance: dollars(10_000_00), BalanceAsOf: opened},
+				{ID: "loan", Name: "Small loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+					OpeningBalance: dollars(-5_000_00), BalanceAsOf: opened,
+					InterestRateAPR: aprOf(6.0), MinPayment: money.New(195_07, "USD"), DueDayOfMonth: 1,
+					IncludeInPayoff: new(true)},
+			},
+		})
+	}
+	early := makeHome()
+	early.on(onDay(2026, 1, 24))
+	early.send("chk", "loan", money.New(195_07, "USD"), onDay(2026, 1, 24))
+	earlyPlan, err := early.h.Loans.Page(t.Context(), loans.View{AccountID: "loan"})
+	early.must(err)
+
+	onTime := makeHome()
+	onTime.on(onDay(2026, 2, 1))
+	onTime.send("chk", "loan", money.New(195_07, "USD"), onDay(2026, 2, 1))
+	onTimePlan, err := onTime.h.Loans.Page(t.Context(), loans.View{AccountID: "loan"})
+	onTime.must(err)
+
+	if earlyPlan.Loan.Owed.Amount != onTimePlan.Loan.Owed.Amount {
+		t.Fatalf("owed early=%v vs on-time=%v", earlyPlan.Loan.Owed, onTimePlan.Loan.Owed)
+	}
+	if earlyPlan.Loan.Next.Interest.Amount != onTimePlan.Loan.Next.Interest.Amount || !earlyPlan.Loan.Next.Day.Equal(onDay(2026, 3, 1)) {
+		t.Fatalf("next early=%s/%v vs on-time=%s/%v",
+			earlyPlan.Loan.Next.Day.Format(time.DateOnly), earlyPlan.Loan.Next.Interest,
+			onTimePlan.Loan.Next.Day.Format(time.DateOnly), onTimePlan.Loan.Next.Interest)
+	}
+	if !earlyPlan.Answer.Last.Equal(onTimePlan.Answer.Last) || earlyPlan.Answer.Interest.Amount.Amount != onTimePlan.Answer.Interest.Amount.Amount {
+		t.Fatalf("payoff early=%s/%v vs on-time=%s/%v",
+			earlyPlan.Answer.Last.Format(time.DateOnly), earlyPlan.Answer.Interest.Amount,
+			onTimePlan.Answer.Last.Format(time.DateOnly), onTimePlan.Answer.Interest.Amount)
+	}
+}

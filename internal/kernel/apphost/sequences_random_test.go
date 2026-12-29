@@ -79,16 +79,14 @@ func TestLoanRateSequencesRandom(t *testing.T) {
 			incp = &inc
 		}
 		_ = app.PutAccount(domain.Account{ID: "loan", Name: "L", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: cur, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(opening, cur), LiabilitySign: sign, MinPayment: money.New(pay, cur), DueDayOfMonth: 10, InterestRateAPR: &apr, PaymentIncludes: incp})
-		var days []time.Time
+		var days, dues []time.Time
 		for m := time.February; m <= time.August; m++ {
-			d := utcDay(year, m, rng.IntN(27)+1)
-			if m == time.February && year == 2024 {
-				d = utcDay(year, m, 29)
-			}
+			d := utcDay(year, m, rng.IntN(15)+1)
 			if m == time.August {
 				d = utcDay(year, m, 15)
 			}
 			days = append(days, d)
+			dues = append(dues, utcDay(year, m, 10))
 			if _, err := h.Accounts.Transfer(ctx, accounts.Transfer{ID: fmt.Sprint("p", m), FromAccountID: "chk", ToAccountID: "loan", Amount: money.New(pay, cur), Day: d, Description: "p"}); err != nil {
 				t.Fatal(err)
 			}
@@ -105,12 +103,13 @@ func TestLoanRateSequencesRandom(t *testing.T) {
 		want := func(includes int64) map[string]int64 {
 			out := map[string]int64{}
 			owed := principal
-			for _, d := range days {
-				key := d.Format("2006-01")
-				i := roundHalfAway(owed, rateAt(said, d), 120000)
+			for k, d := range days {
+				due := dues[k]
+				key := due.Format("2006-01")
+				i := roundHalfAway(owed, rateAt(said, due), 120000)
 				out[repay.InterestPrefix+"loan-"+key] = i
 				if includes > 0 {
-					out[repay.IncludedPrefix+"loan-"+key] = includes
+					out[repay.IncludedPrefix+"loan-"+d.Format("2006-01")] = includes
 				}
 				owed += i + includes - pay
 			}

@@ -27,10 +27,10 @@ func TestLatePaymentsWithTaxesAndANewRate(t *testing.T) {
 		"March is missed": {{4, 15, whole, 9000_00 + 45_00 + 67_50 + 50_00 - whole}, {5, 15, whole, 8762_50 + 65_72 + 50_00 - whole}},
 		// $8,695.00 costs 65.2125.
 		"March is late": {{3, 30, whole, 9000_00 + 45_00 + 50_00 - whole}, {4, 15, whole, 8695_00 + 65_21 + 50_00 - whole}},
-		// The payment of 3 April has the interest of March and April, so that of 15 April has none.
-		"March is paid in April": {{4, 3, whole, 9000_00 + 45_00 + 67_50 + 50_00 - whole}, {4, 15, whole, 8762_50 + 50_00 - whole}},
-		// The taxes come with the part that completes the payment.
-		"April in two parts": {{4, 3, 150_00, 9000_00 + 45_00 + 67_50 - 150_00}, {4, 14, 250_00, 8962_50 + 50_00 - 250_00}},
+		// 3 April pays March 15 (6% = $45.00 + $50 taxes -> $8,695.00), then 15 April pays April 15 (9% = $65.21 + $50 taxes).
+		"March is paid in April": {{4, 3, whole, 9000_00 + 45_00 + 50_00 - whole}, {4, 15, whole, 8695_00 + 65_21 + 50_00 - whole}},
+		// 3 April ($150) is late for March 15 (6% = $45.00); 14 April ($250) completes March 15 ($50 taxes, $0 extra interest).
+		"April in two parts": {{4, 3, 150_00, 9000_00 + 45_00 - 150_00}, {4, 14, 250_00, 8895_00 + 50_00 - 250_00}},
 	} {
 		for _, late := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: "", true: ", the rate is entered later"}[late], func(t *testing.T) {

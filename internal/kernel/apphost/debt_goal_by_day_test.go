@@ -74,16 +74,17 @@ func TestAGoalForALoanPaysItOffByItsDay(t *testing.T) {
 	}
 }
 
-// A payment on March 25 is late for March 15 and pays April 15 too, so $200.00 for taxes is booked twice. April brings none
-// then: the goal asks for the same in March, for nothing more once that is paid, and in April only for the $1.00 of interest
-// that the taxes of April cost, over five months. It asked for $33.75 more in March, before the payment and again after it.
+// A payment on March 25 is late for March 15 and pays April 15 too, so both due dates' taxes ($400)
+// and interest ($60) are booked on March 25. April brings neither then: the goal asks for the same in
+// March ($1,217.58), nothing more once that is paid, and in April..August spreads the $3.94 difference
+// from charging April's interest before March's principal reduction across the five remaining months.
 func TestALatePaymentForTwoDueDatesTakesNothingFromAGoal(t *testing.T) {
 	loan, taxes, target := carLoan("car", 6_000_00, 500_00, 6, 15), dollars(200_00), dollars(6_000_00)
 	loan.PaymentIncludes = &taxes
 	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), loan}, Recurring: []domain.Recurring{monthlyBill("a", 500_00, onDay(2026, 3, 15))}})
 	_, err := c.h.Goals.Add(t.Context(), goals.Draft{ID: "g", Name: "Car gone", Measure: goals.Money, Currency: "USD", Target: &target, AccountID: "car", Day: onDay(2026, 8, 31), OwnerID: goals.Shared})
 	c.must(err)
-	for i, want := range []int64{1_217_58, 1_217_78, 1_217_77, 1_217_77, 1_217_77, 1_217_77} {
+	for i, want := range []int64{1_217_58, 1_218_57, 1_218_57, 1_218_57, 1_218_57, 1_218_57} {
 		day := onDay(2026, time.March+time.Month(i), 5)
 		if i == 0 {
 			day = onDay(2026, 3, 25)

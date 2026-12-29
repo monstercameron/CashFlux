@@ -97,13 +97,24 @@ func TestAMissedMonthThatTheLenderChargedIsLeftOut(t *testing.T) {
 	}
 }
 
-// A payment that is made before its due date has the rate of its own day, and the missed month still that of March.
-func TestAPaymentBeforeTheNewRateHasTheOldOne(t *testing.T) {
+// Every due date costs the rate that counts on that due date: an unpaid March 15 paid late on April 14
+// costs March 15's 6% ($45.00), while an early payment on April 14 for April 15 (once March 15 is paid)
+// costs April 15's 9%, not April 14's 6%.
+func TestAPaymentBeforeTheNewRateHasTheDueDatesRate(t *testing.T) {
 	h, now := familyLoan(t, 6, 9, utcOn(2026, 4, 15), nil)
 	*now = utcOn(2026, 4, 14).Add(12 * time.Hour)
 	payHome(t, h, utcOn(2026, 4, 14), money.New(400_00, "USD"))
-	if interest, _ := bookedShares(t, h); interest != 2*45_00 {
-		t.Errorf("%d of interest", interest)
+	if interest, _ := bookedShares(t, h); interest != 45_00 {
+		t.Errorf("late March 15 payment on April 14: %d of interest, want 4500", interest)
+	}
+	h2, now2 := familyLoan(t, 6, 9, utcOn(2026, 4, 15), nil)
+	*now2 = utcOn(2026, 3, 15).Add(12 * time.Hour)
+	payHome(t, h2, utcOn(2026, 3, 15), money.New(400_00, "USD"))
+	// Owed after March 15: $9,000 + $45 - $400 = $8,645.00 -> April 15 at 9% is $64.84 (not 6% = $43.23).
+	*now2 = utcOn(2026, 4, 14).Add(12 * time.Hour)
+	payHome(t, h2, utcOn(2026, 4, 14), money.New(400_00, "USD"))
+	if interest, _ := bookedShares(t, h2); interest != 45_00+64_84 {
+		t.Errorf("early April 15 payment on April 14: %d of interest, want %d", interest, 45_00+64_84)
 	}
 }
 

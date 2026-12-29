@@ -616,9 +616,10 @@ func TestTaxesAreBookedForTheDueDateThatIsPaid(t *testing.T) {
 	if next := c.loan("car").Next.Day; !next.Equal(onDay(2026, 5, 15)) {
 		t.Fatalf("next %s", next)
 	}
-	// 20000.00 + 100.00 + 200.00 - 1400.00 = 18900.00, and + 94.50 + 200.00 - 600.00 = 18594.50.
-	if owed := c.loan("car").Owed.Amount; owed != 18_594_50 {
-		t.Errorf("owed %d, by hand 1859450:\n%s", owed, c.book("car"))
+	// March 28 $1,000 pays March 15 (+100.00 interest + 200.00 taxes -> 19300.00); March 28 $400 opens April 15
+	// (+96.50 interest -> 18996.50); April 15 $600 completes April 15 (+200.00 taxes, $0 interest -> 18596.50).
+	if owed := c.loan("car").Owed.Amount; owed != 18_596_50 {
+		t.Errorf("owed %d, by hand 1859650:\n%s", owed, c.book("car"))
 	}
 }
 

@@ -783,7 +783,7 @@ func (h *debtLife) check() {
 		if row.AccountID == "debt" {
 			balance += row.Amount.Amount
 			if strings.HasPrefix(row.ID, repay.InterestPrefix) {
-				booked[row.Date.Format("2006-01")] -= row.Amount.Amount
+				booked[strings.TrimPrefix(row.ID, repay.InterestPrefix+"debt-")] -= row.Amount.Amount
 			}
 		}
 	}

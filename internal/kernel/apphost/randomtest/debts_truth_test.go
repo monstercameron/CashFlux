@@ -5,6 +5,7 @@ package randomtest
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -142,40 +143,140 @@ func rounded(num, den int64) int64 {
 	return new(big.Int).Div(x.Num(), x.Denom()).Int64()
 }
 
-// books are the interest that is booked in each month with a payment, and what is owed after each day of one: interest is
-// charged once in a month, on what was owed the evening before, for the months since the last payment, each at its own rate.
+// books are the interest that is booked for each paid due date, and what is owed after each day of
+// payment: every due date costs one month at its own rate, carried by the first payment assigned to it.
 func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64, before func(day time.Time) int64) {
+	from := monthStart(t.bills[0].first)
+	for _, b := range t.bills[1:] {
+		if m := monthStart(b.first); m.Before(from) {
+			from = m
+		}
+	}
+	for _, p := range paid {
+		if m := monthStart(p.day); m.Before(from) {
+			from = m
+		}
+	}
+	_, targets := t.allocate(from, paid)
 	list := slices.Clone(paid)
-	slices.SortStableFunc(list, func(a, b truthPaid) int { return a.day.Compare(b.day) })
+	slices.SortStableFunc(list, func(a, b truthPaid) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.id, b.id)) })
 	type evening struct {
 		day  time.Time
 		owed int64
 	}
 	var evenings []evening
 	interest, owed = map[string]int64{}, t.owed
-	last := time.Time{}
-	for i := 0; i < len(list); {
-		day := list[i].day
-		if !t.card && (last.IsZero() || monthsFrom(last, day) > 0) {
-			bps := t.rateOn(day)
-			if !last.IsZero() {
-				for back := monthsFrom(last, day) - 1; back > 0; back-- { // a missed month has the rate of the due date of the loan itself
-					missed := monthStart(day).AddDate(0, -int(back), 0)
-					bps += t.rateOn(dueIn(missed.Year(), missed.Month(), t.own))
+	if t.card || len(list) == 0 {
+		for i := 0; i < len(list); {
+			day := list[i].day
+			for ; i < len(list) && list[i].day.Equal(day); i++ {
+				owed -= list[i].arrives
+			}
+			evenings = append(evenings, evening{day, owed})
+		}
+		return interest, owed, func(day time.Time) int64 {
+			at := t.owed
+			for _, e := range evenings {
+				if e.day.Before(day) {
+					at = e.owed
 				}
+			}
+			return at
+		}
+	}
+	type anchor struct {
+		firstDue time.Time
+		due      time.Time
+		day      time.Time
+		id       string
+		fromIdx  []int
+	}
+	byDue := map[time.Time][]int{}
+	for idx := range list {
+		for _, m := range targets[idx] {
+			due := dueIn(m.Year(), m.Month(), t.own)
+			byDue[due] = append(byDue[due], idx)
+		}
+	}
+	var anchors []anchor
+	byPay := map[int]int{}
+	for _, due := range slices.SortedFunc(maps.Keys(byDue), time.Time.Compare) {
+		idxs := byDue[due]
+		slices.Sort(idxs)
+		firstIdx := idxs[0]
+		if pos, ok := byPay[firstIdx]; ok {
+			anchors[pos].due = due
+			anchors[pos].fromIdx = append(anchors[pos].fromIdx, idxs...)
+			continue
+		}
+		byPay[firstIdx] = len(anchors)
+		anchors = append(anchors, anchor{firstDue: due, due: due, day: list[firstIdx].day, id: list[firstIdx].id, fromIdx: idxs})
+	}
+	slices.SortFunc(anchors, func(x, y anchor) int {
+		return cmp.Or(x.day.Compare(y.day), x.due.Compare(y.due), cmp.Compare(x.id, y.id))
+	})
+	chargedDue := map[time.Time]bool{}
+	var earliestDue time.Time
+	deducted := make([]bool, len(list))
+	pi := 0
+	for ai, a := range anchors {
+		for pi < len(list) && list[pi].day.Before(a.day) {
+			d := list[pi].day
+			for ; pi < len(list) && list[pi].day.Equal(d); pi++ {
+				if !deducted[pi] {
+					owed -= list[pi].arrives
+					deducted[pi] = true
+				}
+			}
+			evenings = append(evenings, evening{d, owed})
+		}
+		if !chargedDue[a.due] {
+			start := a.firstDue
+			if !earliestDue.IsZero() && earliestDue.Before(start) {
+				start = earliestDue
+			}
+			bps := t.rateOn(a.due)
+			for d := start; d.Before(a.due); d = dueIn(d.Year(), d.Month()+1, t.own) {
+				if !chargedDue[d] && !d.After(a.day) {
+					bps += t.rateOn(d)
+					chargedDue[d] = true
+				}
+			}
+			chargedDue[a.due] = true
+			if earliestDue.IsZero() || start.Before(earliestDue) {
+				earliestDue = start
 			}
 			if bps > 0 && owed > 0 {
 				if cost := rounded(owed*bps, 120000); cost > 0 {
-					interest[day.Format("2006-01")] = cost
+					interest[a.due.Format("2006-01")] = cost
 					owed += cost
 				}
 			}
 		}
-		for ; i < len(list) && list[i].day.Equal(day); i++ {
-			owed -= list[i].arrives
+		if ai+1 < len(anchors) && anchors[ai+1].day.Equal(a.day) {
+			for _, idx := range a.fromIdx {
+				if list[idx].day.Equal(a.day) && !deducted[idx] {
+					owed -= list[idx].arrives
+					deducted[idx] = true
+				}
+			}
+		} else {
+			for pi < len(list) && !list[pi].day.After(a.day) {
+				if !deducted[pi] {
+					owed -= list[pi].arrives
+					deducted[pi] = true
+				}
+				pi++
+			}
+			evenings = append(evenings, evening{a.day, owed})
 		}
-		last = day
-		evenings = append(evenings, evening{day, owed})
+	}
+	for pi < len(list) {
+		d := list[pi].day
+		for ; pi < len(list) && list[pi].day.Equal(d); pi++ {
+			owed -= list[pi].arrives
+		}
+		evenings = append(evenings, evening{d, owed})
 	}
 	return interest, owed, func(day time.Time) int64 {
 		at := t.owed
@@ -192,12 +293,22 @@ func (t *pencil) books(paid []truthPaid) (interest map[string]int64, owed int64,
 // after the first of its own.
 func (t *pencil) begins(month time.Time) time.Time {
 	own := t.month(month)
-	before := t.month(month.AddDate(0, -1, 0))
+	prev := month.AddDate(0, -1, 0)
+	before := t.month(prev)
 	if len(own) == 0 {
+		if !t.card && t.own > 0 {
+			return dueIn(prev.Year(), prev.Month(), t.own).AddDate(0, 0, 6)
+		}
 		return month
 	}
 	first := own[0].day
 	if len(before) == 0 {
+		if !t.card && t.own > 0 {
+			if from := dueIn(prev.Year(), prev.Month(), t.own).AddDate(0, 0, 6); from.Before(first) {
+				return from
+			}
+			return first
+		}
 		return first.AddDate(0, 0, -400)
 	}
 	last := before[0].day
@@ -215,21 +326,34 @@ func (t *pencil) begins(month time.Time) time.Time {
 // given works out what each due date got: what was booked for it, and all other money by day, the largest of a day first,
 // for the oldest due dates that are open.
 func (t *pencil) given(from time.Time) map[string]int64 {
-	got := map[string]int64{}
-	var list []truthPaid
-	for _, p := range t.paid {
+	got, _ := t.allocate(from, t.paid)
+	return got
+}
+
+// allocate runs the due-date assignment over paid, returning both the amounts given per due date
+// and, per index in the sorted paid list, the non-passed due months each payment pays.
+func (t *pencil) allocate(from time.Time, paid []truthPaid) (map[string]int64, [][]time.Time) {
+	sorted := slices.Clone(paid)
+	slices.SortStableFunc(sorted, func(a, b truthPaid) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.id, b.id)) })
+	got, targets := map[string]int64{}, make([][]time.Time, len(sorted))
+	type indexed struct {
+		truthPaid
+		idx int
+	}
+	var list []indexed
+	for idx, p := range sorted {
 		if p.bill >= 0 {
 			got[dueName(p.bill, p.due)] += p.counts
+			targets[idx] = append(targets[idx], monthStart(p.due))
 		} else {
-			list = append(list, p)
+			list = append(list, indexed{p, idx})
 		}
 	}
-	slices.SortStableFunc(list, func(a, b truthPaid) int {
+	slices.SortStableFunc(list, func(a, b indexed) int {
 		return cmp.Or(a.day.Compare(b.day), cmp.Compare(b.arrives, a.arrives), cmp.Compare(a.id, b.id))
 	})
-	_, _, owedBefore := t.books(t.paid)
 	paidOn := func(d truthDue, on time.Time) bool {
-		return slices.ContainsFunc(t.paid, func(p truthPaid) bool {
+		return slices.ContainsFunc(sorted, func(p truthPaid) bool {
 			return p.bill < 0 && p.day.Equal(on) || p.bill == d.bill && p.due.Equal(d.named)
 		})
 	}
@@ -256,18 +380,19 @@ func (t *pencil) given(from time.Time) map[string]int64 {
 						continue
 					}
 				}
-				if mark, dealt := t.marks[dueName(d.bill, d.named)]; dealt && mark.on.IsZero() || !open(d, p.day) || owedBefore(p.day) <= 0 {
+				if mark, dealt := t.marks[dueName(d.bill, d.named)]; dealt && mark.on.IsZero() || !open(d, p.day) {
 					continue
 				}
-				part := min(rest, lacks(d))
-				got[dueName(d.bill, d.named)] += part
-				rest -= part
+				if part := min(rest, lacks(d)); part > 0 {
+					got[dueName(d.bill, d.named)] += part
+					rest -= part
+					targets[p.idx] = append(targets[p.idx], month)
+				}
 			}
 		}
 		if rest == 0 {
 			continue
 		}
-		// One that was marked as paid with a payment that an older one needed has nothing yet, and this is for it.
 		takes := func(d truthDue) bool {
 			mark, dealt := t.marks[dueName(d.bill, d.named)]
 			return open(d, p.day) || dealt && !mark.on.IsZero() && paidOn(d, mark.on) && got[dueName(d.bill, d.named)] == 0
@@ -276,8 +401,9 @@ func (t *pencil) given(from time.Time) map[string]int64 {
 			return slices.ContainsFunc(t.month(month), func(d truthDue) bool { return takes(d) && lacks(d) > 0 })
 		}
 		waits := !slices.ContainsFunc(t.month(cur), func(d truthDue) bool { _, dealt := t.marks[dueName(d.bill, d.named)]; return dealt || !t.itself(d) })
-		if !missing(cur) && !t.card && !waits { // what the app is going to pay makes a payment by hand something extra
-			cur = cur.AddDate(0, 1, 0) // and never further ahead
+		targets[p.idx] = append(targets[p.idx], cur)
+		if !missing(cur) && !t.card && !waits {
+			cur = cur.AddDate(0, 1, 0)
 		}
 		dues := t.month(cur)
 		for _, chosen := range []bool{true, false} {
@@ -288,11 +414,11 @@ func (t *pencil) given(from time.Time) map[string]int64 {
 				}
 				part := min(rest, lacks(d))
 				got[dueName(d.bill, d.named)] += part
-				rest -= part // what is left at the end is something extra on the debt
+				rest -= part
 			}
 		}
 	}
-	return got
+	return got, targets
 }
 
 // truthLine is a due date that is still open.
@@ -338,7 +464,7 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 			on = today
 		}
 		after := func(amount int64) int64 {
-			_, owed, _ := t.books(append(slices.Clone(paid), truthPaid{day: on, arrives: t.worth(amount)}))
+			_, owed, _ := t.books(append(slices.Clone(paid), truthPaid{id: "~future", day: on, arrives: t.worth(amount), counts: amount, bill: line.bill, due: line.named}))
 			return owed
 		}
 		if after(line.left) <= 0 { // the least that is enough
@@ -354,7 +480,7 @@ func (t *pencil) lines(from, today, until time.Time) []truthLine {
 			out = append(out, line)
 			break
 		}
-		paid = append(paid, truthPaid{day: on, arrives: t.worth(line.left)})
+		paid = append(paid, truthPaid{id: "~future", day: on, arrives: t.worth(line.left), counts: line.left, bill: line.bill, due: line.named})
 		out = append(out, line)
 	}
 	return slices.DeleteFunc(out, func(l truthLine) bool { return l.day.After(until) })
@@ -395,7 +521,7 @@ func (t *pencil) ends(lines []truthLine, today time.Time, each int64) (last time
 		} else if !early && !monthStart(on).Equal(month) {
 			break
 		}
-		paid, last = append(paid, truthPaid{day: on, arrives: t.worth(line.left)}), line.day
+		paid, last = append(paid, truthPaid{id: "~future", day: on, arrives: t.worth(line.left), counts: line.left, bill: line.bill, due: line.named}), line.day
 	}
 	costs, owed, _ := t.books(paid)
 	for _, cost := range costs {

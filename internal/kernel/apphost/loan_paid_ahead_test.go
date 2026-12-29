@@ -46,22 +46,25 @@ func interestOf(t *testing.T, h *Host, day time.Time) int64 {
 	return 0
 }
 
-// The payment of April 3 that was made on March 30 has no interest booked, because March 3 has it for March.
-// Loans and Debt took that entry for April's: they showed $91.88 for May 3, where two months are charged.
+// The payment of April 3 made early on March 30 books April 3's interest ($96.20), so May 3 carries only
+// May 3's one month of interest ($92.48) on Loans, Debt, and when booked — identical to paying on April 3.
 func TestAPaymentAtTheEndOfTheMonthBeforeOwesItsMonth(t *testing.T) {
 	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
 	h := carLoanDueOnThird(t, &now)
 	payCarLoan(t, h, "mar", utcOn(2026, 3, 3))
 	now = utcOn(2026, 3, 30).Add(12 * time.Hour)
 	payCarLoan(t, h, "apr", utcOn(2026, 3, 30))
+	if got := interestOf(t, h, utcOn(2026, 4, 3)); got != 96_20 {
+		t.Fatalf("April 3 interest booked on March 30 = %d, want 9620", got)
+	}
 
 	shown, total := int64(0), int64(0)
 	for _, day := range []time.Time{utcOn(2026, 3, 30), utcOn(2026, 4, 2), utcOn(2026, 4, 3), utcOn(2026, 4, 4), utcOn(2026, 4, 20), utcOn(2026, 5, 2), utcOn(2026, 5, 3)} {
 		now = day.Add(12 * time.Hour)
 		page := loanPage(t, h)
 		next := page.Loan.Next
-		if !next.Day.Equal(utcOn(2026, 5, 3)) || next.Interest.Amount < 183_00 || next.Interest.Amount > 185_00 {
-			t.Errorf("on %s: %v of interest with the payment of %s, want two months with that of May 3", day.Format(time.DateOnly), next.Interest, next.Day.Format(time.DateOnly))
+		if !next.Day.Equal(utcOn(2026, 5, 3)) || next.Interest.Amount != 92_48 {
+			t.Errorf("on %s: %v of interest with the payment of %s, want $92.48 (one month) with May 3", day.Format(time.DateOnly), next.Interest, next.Day.Format(time.DateOnly))
 		}
 		if shown != 0 && (next.Interest.Amount != shown || page.Answer.Interest.Amount.Amount != total) {
 			t.Errorf("on %s: %v next and %v to go, before that %d and %d", day.Format(time.DateOnly), next.Interest, page.Answer.Interest.Amount, shown, total)
