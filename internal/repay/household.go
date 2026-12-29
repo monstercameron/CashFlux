@@ -292,8 +292,9 @@ func (h Household) SettledByLater(billID string, due time.Time) (bool, error) {
 // MarkAt reports whether marking (billID, due) as paid says something new (ok), and the timestamp
 // to record when it does. For a debt due date already settled on time (or already marked, confirmed,
 // or paid off), ok is false. For one settled only because a later payment was taken for it, ok is
-// true, and when a payment also arrived on h.Now's calendar day the mark is dated on the due date
-// itself so it frees the later payment rather than attaching to today's payment.
+// true, and when a payment also arrived on h.Now's calendar day the mark is dated on a day without
+// a payment (starting from the due date and looking back) so it frees the later payment rather than
+// attaching to a payment of that day.
 func (h Household) MarkAt(billID string, due time.Time) (ok bool, at time.Time, err error) {
 	if _, debt := h.owing(billID); !debt {
 		return true, h.Now, nil
@@ -310,11 +311,23 @@ func (h Household) MarkAt(billID string, due time.Time) (ok bool, at time.Time, 
 	if err != nil || !found {
 		return false, time.Time{}, err
 	}
-	if place.payments.paidOnDay(place.asks, dateutil.CalendarDayUTC(h.Now)) {
-		return true, bills.PaidAt(h.Now, place.asks.day), nil
+	// The mark goes to a day on which nothing came in: money of its day is the payment that was meant (bills.PaidAt).
+	free := func(day time.Time) bool { return !place.payments.paidOnDay(place.asks, day) }
+	if free(dateutil.CalendarDayUTC(h.Now)) {
+		return true, h.Now, nil
 	}
-	return true, h.Now, nil
+	day := place.asks.day
+	for range daysBack {
+		if free(day) {
+			break
+		}
+		day = day.AddDate(0, 0, -1)
+	}
+	return true, bills.PaidAt(h.Now, day), nil
 }
+
+// daysBack is how many days MarkAt looks back for one without a payment. One that the app booked for the due date counts on every day.
+const daysBack = 31
 
 // settledApart is Settled without what the other bills of a debt pay.
 func (h Household) settledApart(billID string, due time.Time) (bool, error) {

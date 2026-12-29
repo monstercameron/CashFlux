@@ -101,3 +101,39 @@ func TestSettledByLaterAndMarkAt(t *testing.T) {
 		}
 	})
 }
+
+// A loan of $1,500.00 and a bill of $50.00 are due on March 20. $1,500.00 came on that day and $1,409.41 on March 26, of which
+// $50.00 count for the bill. Whoever says on March 26 that the bill was paid already gets the same as on March 27: all
+// of the later payment is for April, which asks for $90.59 and not for $140.59.
+func TestMarkingOnTheDayOfALaterPaymentFreesIt(t *testing.T) {
+	march, april := day(2026, 3, 20), day(2026, 4, 20)
+	loan := dueLoan("loan", 5_000_00, 1_500_00, 0, 20)
+	extra := domain.Recurring{ID: "extra", Label: "More for the loan", Amount: money.New(-50_00, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: march, AccountID: "checking", PaysAccountID: "loan", CreatedAt: day(2026, 3, 1)}
+	rows := []domain.Transaction{payRow("p1", "loan", march, 1_500_00), payRow("p2", "loan", day(2026, 3, 26), 1_409_41)}
+	for _, today := range []time.Time{day(2026, 3, 26), day(2026, 3, 27)} {
+		h := household(today, -2_090_59, nil, rows, []domain.Recurring{extra}, loan)
+		h.Now = today.Add(12 * time.Hour)
+		billID := bills.RecurringBill("extra")
+		ok, at, err := h.MarkAt(billID, march)
+		if err != nil || !ok {
+			t.Fatalf("on %s the mark says nothing new: %v", today.Format(time.DateOnly), err)
+		}
+		h.Dealt = func(id string, due time.Time) (bool, error) { return id == billID && due.Equal(march), nil }
+		h.DealtOn = func(id string, due time.Time) (time.Time, error) {
+			if id == billID && due.Equal(march) {
+				return day(at.Year(), at.Month(), at.Day()), nil
+			}
+			return time.Time{}, nil
+		}
+		payments, err := h.Payments(loan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for due, want := range map[time.Time]int64{march: 1_500_00, april: 1_409_41} {
+			if got, err := payments.PaidToward(due); err != nil || got != want {
+				t.Errorf("marked on %s, %s got %d, want %d, %v", today.Format(time.DateOnly), due.Format(time.DateOnly), got, want, err)
+			}
+		}
+	}
+}
