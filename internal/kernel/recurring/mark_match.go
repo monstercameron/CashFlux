@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -76,9 +77,16 @@ func matchMarkedSpread(tx *kernel.Tx, items []domain.Recurring) error {
 			dues[i].debtID = debt.ID
 		}
 	}
+	var allTxns []domain.Transaction
+	if needsArrivingLegs(txns, dues) {
+		allTxns, err = kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+	}
 	taken := make(map[string]bool)
 	for _, md := range dues {
-		best, ok := pickMarkedCandidate(md, txns, byID, nameOf, taken, refused)
+		best, ok := pickMarkedCandidate(md, txns, allTxns, byID, nameOf, taken, refused)
 		if !ok {
 			continue
 		}
@@ -88,6 +96,20 @@ func matchMarkedSpread(tx *kernel.Tx, items []domain.Recurring) error {
 		}
 	}
 	return nil
+}
+
+func needsArrivingLegs(txns []domain.Transaction, dues []markedDue) bool {
+	for _, t := range txns {
+		if !t.IsTransfer() {
+			continue
+		}
+		for _, md := range dues {
+			if t.Amount.Currency != md.expected.Currency {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func unmatchedMarkedSpread(known dates, spread map[string]domain.Recurring) (out []markedDue, from, to time.Time, err error) {
@@ -142,7 +164,7 @@ func unmatchedMarkedSpread(known dates, spread map[string]domain.Recurring) (out
 func candidatesInRange(tx *kernel.Tx, alreadyTaken map[string]bool, from, to time.Time) ([]domain.Transaction, error) {
 	var out []domain.Transaction
 	err := kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
-		if alreadyTaken[t.ID] || !canPay(*t) || t.IsMoneyBack() {
+		if alreadyTaken[t.ID] || (!canPay(*t) && !canPayFromTransfer(*t)) || t.IsMoneyBack() {
 			return nil
 		}
 		day := dateutil.CalendarDayUTC(t.Date)
@@ -155,17 +177,14 @@ func candidatesInRange(tx *kernel.Tx, alreadyTaken map[string]bool, from, to tim
 	return out, err
 }
 
-func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[string]domain.Account, nameOf map[string]string, taken map[string]bool, refused []string) (domain.Transaction, bool) {
+func pickMarkedCandidate(md markedDue, txns, allTxns []domain.Transaction, byID map[string]domain.Account, nameOf map[string]string, taken map[string]bool, refused []string) (domain.Transaction, bool) {
 	var best domain.Transaction
 	bestDist := int64(matchBefore) + 1
 	found := false
 	var fallback domain.Transaction
 	fallbackCount := 0
 	for _, t := range txns {
-		if taken[t.ID] || t.Amount.Currency != md.expected.Currency {
-			continue
-		}
-		if isRefusedFor(refused, md.item.ID, t.ID) {
+		if taken[t.ID] || isRefusedFor(refused, md.item.ID, t.ID) {
 			continue
 		}
 		day := dateutil.CalendarDayUTC(t.Date)
@@ -174,18 +193,14 @@ func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[strin
 			continue
 		}
 		hist := md.item.ForHistoryOn(day)
-		if hist.CategoryID == "" {
-			continue
+		var paid money.Money
+		var ok bool
+		if t.IsTransfer() {
+			paid, ok = markedTransferPaid(md, t, byID, allTxns)
+		} else {
+			paid, ok = markedExpensePaid(md, t, hist, byID, nameOf)
 		}
-		paid, ok := markedPaidAmount(t, hist.CategoryID, md.expected.Currency)
 		if !ok {
-			continue
-		}
-		catName := nameOf[t.CategoryID]
-		if t.HasSplits() {
-			catName = nameOf[hist.CategoryID]
-		}
-		if md.debtID != "" && (t.AccountID == md.debtID || lookback.PaidWithDebt(byID[t.AccountID], t, catName)) {
 			continue
 		}
 		if billmatch.CloseAmount(md.expected.Amount, paid.Amount) {
@@ -207,6 +222,43 @@ func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[strin
 		return fallback, true
 	}
 	return domain.Transaction{}, false
+}
+
+func markedTransferPaid(md markedDue, t domain.Transaction, byID map[string]domain.Account, allTxns []domain.Transaction) (money.Money, bool) {
+	if md.debtID != "" && t.AccountID == md.debtID {
+		return money.Money{}, false
+	}
+	if pays, _ := txnclassify.TransferPays(md.item, t, byID); !pays {
+		return money.Money{}, false
+	}
+	src := t.Amount
+	if src.Currency != md.expected.Currency {
+		leg, ok := budgeting.ArrivingLeg(t, allTxns)
+		if !ok || leg.Amount.Currency != md.expected.Currency {
+			return money.Money{}, false
+		}
+		src = leg.Amount
+	}
+	paid, err := src.AbsChecked()
+	return paid, err == nil && paid.IsPositive()
+}
+
+func markedExpensePaid(md markedDue, t domain.Transaction, hist domain.Recurring, byID map[string]domain.Account, nameOf map[string]string) (money.Money, bool) {
+	if t.Amount.Currency != md.expected.Currency || hist.CategoryID == "" {
+		return money.Money{}, false
+	}
+	paid, ok := markedPaidAmount(t, hist.CategoryID, md.expected.Currency)
+	if !ok {
+		return money.Money{}, false
+	}
+	catName := nameOf[t.CategoryID]
+	if t.HasSplits() {
+		catName = nameOf[hist.CategoryID]
+	}
+	if md.debtID != "" && (t.AccountID == md.debtID || lookback.PaidWithDebt(byID[t.AccountID], t, catName)) {
+		return money.Money{}, false
+	}
+	return paid, true
 }
 
 func markedPaidAmount(t domain.Transaction, wantCat, cur string) (money.Money, bool) {
