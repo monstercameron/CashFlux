@@ -188,11 +188,12 @@ const (
 	twiceAMonth = "semimonthly"
 	monthly     = "monthly"
 	quarterly   = "quarterly"
+	twiceAYear  = "twice-a-year"
 	yearly      = "yearly"
 )
 
 // cadences are the ones the form offers. An item that comes every day keeps that.
-var cadences = []string{"weekly", "biweekly", "every-4-weeks", twiceAMonth, monthly, quarterly, "twice-a-year", yearly}
+var cadences = []string{"weekly", "biweekly", "every-4-weeks", twiceAMonth, monthly, quarterly, twiceAYear, yearly}
 
 // setText writes a word into a field with a type of its own.
 func setText[T ~string](to *T, word string) { *to = T(word) }
@@ -317,7 +318,7 @@ func rare(m *validate.TypedForm[draft], known recurring.Choices) []widgets.FormF
 			Name: "setAside", Label: kit.Msg("web.recurring.form.saveUp"), Help: kit.Msg("web.recurring.form.saveUpHelp"),
 			Hidden: func(t *rx.Track, _ func(string) string) bool {
 				now := m.Value(t)
-				return now.Way == comesIn || now.Cadence != quarterly && now.Cadence != yearly
+				return now.Way == comesIn || now.Cadence != quarterly && now.Cadence != twiceAYear && now.Cadence != yearly
 			},
 		}, func(d draft) bool { return d.SetAside }, func(d *draft, v bool) { d.SetAside = v }),
 	}
