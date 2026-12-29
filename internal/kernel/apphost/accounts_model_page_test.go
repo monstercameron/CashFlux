@@ -39,7 +39,7 @@ func (h *amHome) thePage(b *amBooks, viewer string) {
 		}
 	}
 	h.is(where+"left out", fmt.Sprint(slices.Sorted(slices.Values(o.LeftOut))), fmt.Sprint(slices.Sorted(slices.Values(out))))
-	for _, by := range []accounts.Grouping{accounts.ByKind, accounts.ByBank} {
+	for _, by := range []accounts.Grouping{accounts.ByKind, accounts.ByBank, accounts.ByGroup} {
 		grouped, err := h.host.Accounts.Page(h.ctx, accounts.View{MemberID: viewer, By: by})
 		h.must(err)
 		old = h.groups(b, list, grouped, where)
@@ -91,7 +91,7 @@ func (h *amHome) groups(b *amBooks, list []domain.Account, page accounts.Page, w
 				h.row(b, a, row, sign, where)
 				if side.Kind == accounts.YouOwe {
 					h.is(where+"owed "+a.Name, held > 0 || held == 0 && amOwing[a.Type] != "", true)
-				} else if at := place[a.ID]; at < last {
+				} else if at := place[a.ID]; at < last && group.OwnGroupID == "" { // an own group has the order of the household
 					h.Errorf("seed %d, %s%s comes after a smaller one in %s", h.seed, where, a.Name, group.ID)
 				} else {
 					last = at

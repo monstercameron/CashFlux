@@ -137,6 +137,8 @@ func newAMHome(t *testing.T, seed uint64, seen map[string]int) *amHome {
 		h.open()
 	}
 	for i := range 2 {
+		group := accounts.GroupDraft{ID: h.id("p"), Name: fmt.Sprint("Group ", i), AccountIDs: []string{h.someAccount().ID, h.someAccount().ID}}
+		h.do("group", func() (kernel.Receipt, error) { return h.host.Accounts.AddGroup(h.ctx, group) })
 		target := money.New(1+h.rnd.Int64N(500_000), h.base)
 		id := h.id("g")
 		h.do("goal", func() (kernel.Receipt, error) {

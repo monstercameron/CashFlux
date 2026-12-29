@@ -51,7 +51,7 @@ func TestAccountsSayWhatEveryOtherPageSays(t *testing.T) {
 	if count < 24 || t.Failed() {
 		return
 	}
-	for _, what := range []string{"account", "payment", "transfer", "correction", "edit", "removal", "statement", "tick", "finish", "rate", "take a rate away",
+	for _, what := range []string{"account", "group", "payment", "transfer", "correction", "edit", "removal", "statement", "tick", "finish", "rate", "take a rate away",
 		"archive", "leave out", "set aside", "sweep rule", "sweep", "split", "health, worth", "health, reserve", "refused"} {
 		if seen[what] == 0 {
 			t.Errorf("no household did this: %s", what)
