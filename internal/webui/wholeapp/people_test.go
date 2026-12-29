@@ -226,12 +226,15 @@ func (c *check) links(s *screen) {
 	}
 }
 
+var heading = regexp.MustCompile(`\b(Owned|Owed): `)
+
 func (c *check) accountsPage() {
 	_, text := c.page("/accounts")
 	c.choices("/accounts", text)
 	own, owe := "You own ", "You owe "
 	if c.person != "" { // the page is about somebody, who need not be the reader
-		own, owe = "Owned: ", "Owed: "
+		own, owe = "Owned ", "Owed "
+		text = heading.ReplaceAllString(text, "$1 ") // the picture says "Owned: $5", the list "Owned $5"
 		if strings.Contains(text, "You own ") || strings.Contains(text, "You owe ") {
 			c.Errorf("%s speaks to the reader: %s", c.at("/accounts"), text)
 		}
