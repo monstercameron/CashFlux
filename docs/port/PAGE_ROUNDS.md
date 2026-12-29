@@ -10,7 +10,7 @@ States: waiting, open (with the number of the pass), closed (with the commit who
 | # | Page | Address | State |
 |---|---|---|---|
 | 1 | Accounts | `/accounts` | pass 8 was the last one; final checks run (29 December 2026) |
-| 2 | Transactions | `/transactions` | open, pass 1 (29 December 2026): first everybody only looks, then the repairs |
+| 2 | Transactions | `/transactions` | open, pass 2 (29 December 2026): the 48 faults of pass 1 are repaired, new agents look at the repairs first |
 | 3 | Budgets | `/budgets` | waiting |
 | 4 | Categories | `/categories` | waiting |
 | 5 | Bills | `/recurring` | waiting |
