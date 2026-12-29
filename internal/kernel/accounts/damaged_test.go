@@ -228,3 +228,24 @@ func applyRandomDamage(t *testing.T, f *kerneltest.Fixture, kind int) (integrity
 	}
 	return "", false
 }
+
+// A damaged account with no stored currency (Currency == "") that still has transactions must be
+// repairable through Edit account instead of locking CurrencyFixed and returning ProblemCurrencyFixed.
+func TestADamagedBlankCurrencyCanBeRepaired(t *testing.T) {
+	f, api := household(t)
+	account := record(t, f, kernel.Accounts, "checking")
+	account.Currency = ""
+	kerneltest.Seed(t, f, kernel.Accounts, account)
+
+	form := canOpen(t, api, "checking")
+	if form.CurrencyFixed {
+		t.Fatal("Form marked CurrencyFixed=true on an account whose stored currency is empty")
+	}
+	if _, err := api.Edit(t.Context(), form.Edit); err != nil {
+		t.Fatalf("Edit could not repair blank currency: %v", err)
+	}
+	if got := record(t, f, kernel.Accounts, "checking").Currency; got != "USD" {
+		t.Fatalf("repaired currency = %q, want USD", got)
+	}
+	canWork(t, api, "checking")
+}

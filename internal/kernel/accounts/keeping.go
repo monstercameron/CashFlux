@@ -38,7 +38,7 @@ func turns(prior, next domain.Account) (currency, sign, tax bool) {
 // fixed returns which of that the records of the account do not let change.
 func fixed(prior, next domain.Account, recorded accountedit.Holders) (out []kernel.Problem) {
 	currency, sign, tax := turns(prior, next)
-	if currency && recorded.Hold(next.ID) {
+	if currency && prior.Currency != "" && recorded.Hold(next.ID) {
 		out = append(out, kernel.Problem{Field: string(accountedit.FieldCurrency), Code: ProblemCurrencyFixed})
 	}
 	if sign && recorded.Booked(next.ID) {

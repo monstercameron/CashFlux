@@ -192,7 +192,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 		if err != nil {
 			return Form{}, err
 		}
-		out.CurrencyFixed, out.KindFixed = recorded.Hold(accountID), recorded.Booked(accountID)
+		out.CurrencyFixed, out.KindFixed = account.Currency != "" && recorded.Hold(accountID), recorded.Booked(accountID)
 		out.PastInterest = repay.PastInterestOf(account, recorded.Transactions)
 	}
 	out.Types = typeChoices(out.Draft, out.KindFixed)
