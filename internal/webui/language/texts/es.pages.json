@@ -2082,7 +2082,7 @@
 		"web.budgets.save.match": "Usar {amount} también para la meta",
 		"web.budgets.save.matchAria": "Usar {amount} para {goal} ({account})",
 		"web.budgets.save.matched": "Meta actualizada",
-		"web.budgets.save.overIncome": "Eso son {amount} más que tus ingresos.",
+		"web.budgets.save.overIncome": "Con tus presupuestos, son {amount} más que tus ingresos.",
 		"web.budgets.save.reached": "{goal} está alcanzada",
 		"web.budgets.save.saved": "{account} recibe {amount} al mes",
 		"web.budgets.save.share": "Repartir {amount} por igual",
