@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/categoryids"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalmath "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -30,6 +31,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 // This file keeps names from leading nowhere. One device removes a record while the other, which has not
@@ -329,12 +331,28 @@ func stillNamed(ds *store.Dataset, gone map[RecordKey]goneRecord) (map[RecordKey
 		return nil, nil
 	}
 	byID := make(map[string][]RecordKey, len(gone))
-	for key := range gone {
+	byCatName := map[string][]RecordKey{}
+	for key, g := range gone {
 		byID[key.ID] = append(byID[key.ID], key)
+		if key.Table == categoryTable {
+			var was domain.Category
+			if g.record != nil {
+				_ = json.Unmarshal(g.record, &was)
+			}
+			if name := cmp.Or(was.Name, g.name); name != "" {
+				lower := strings.ToLower(name)
+				byCatName[lower] = append(byCatName[lower], key)
+			}
+		}
 	}
 	out := map[RecordKey]goneRecord{}
 	found := func(id string) {
 		for _, key := range byID[id] {
+			out[key] = gone[key]
+		}
+	}
+	foundCatName := func(name string) {
+		for _, key := range byCatName[strings.ToLower(name)] {
 			out[key] = gone[key]
 		}
 	}
@@ -368,6 +386,29 @@ func stillNamed(ds *store.Dataset, gone map[RecordKey]goneRecord) (map[RecordKey
 		return nil, fmt.Errorf("syncengine: look for records that are gone: %w", err)
 	}
 	namedIn(raw, found)
+	if len(byCatName) > 0 {
+		for i := range ds.Workflows {
+			for _, name := range workflow.ConditionNames(ds.Workflows[i].Condition, "txn_category") {
+				foundCatName(name)
+			}
+		}
+		markFilterNames := func(v any) {
+			b, err := json.Marshal(v)
+			if err != nil {
+				return
+			}
+			_, _ = categoryids.In(b, func(idOrName string) string {
+				foundCatName(idOrName)
+				return idOrName
+			})
+		}
+		for i := range rest.Placements {
+			markFilterNames(rest.Placements[i])
+		}
+		for i := range rest.CustomPages {
+			markFilterNames(rest.CustomPages[i])
+		}
+	}
 	return out, nil
 }
 

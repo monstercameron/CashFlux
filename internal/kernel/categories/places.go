@@ -93,6 +93,9 @@ func (b *books) resolve(idOrName string) string {
 			return c.ID
 		}
 	}
+	if b.fromID != "" && b.fromName != "" && strings.EqualFold(b.fromName, idOrName) {
+		return b.fromID
+	}
 	return idOrName
 }
 

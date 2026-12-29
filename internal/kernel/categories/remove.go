@@ -92,7 +92,7 @@ func ForgetNamed(tx *kernel.Tx, id, to, parent, name string) error {
 	if err != nil {
 		return err
 	}
-	b.fromName = name
+	b.fromID, b.fromName = id, name
 	if to != "" {
 		parent = to
 	}

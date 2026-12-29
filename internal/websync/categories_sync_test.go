@@ -510,3 +510,77 @@ func TestSyncDeleteParentWithRemovedBillEndedBudgetKeepsConcurrentSubcategory(t 
 		}
 	})
 }
+
+func TestSyncMergeRewritesOfflineConditionOnlyWorkflow(t *testing.T) {
+	homeStory(t, "merge vs workflow condition only", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-car", Name: "Car", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-tires", Name: "Tires", Kind: domain.KindExpense})
+		}))
+		r.meet()
+
+		r.must(0, "merge", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "cat-tires")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "cat-tires", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "cat-car"}})
+			return m.Receipt, err
+		})
+		r.must(1, "add wf condition only", homeTalk("test.wf", func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Workflows, workflow.Workflow{
+				ID: "wf-cond", Name: "Tag Tires", Enabled: true,
+				Condition: `txn_category == "Tires"`,
+				Actions:   []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "auto"}},
+			})
+		}))
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			for _, wf := range d.data().Workflows {
+				if wf.ID == "wf-cond" && wf.Condition != `txn_category == "Car"` {
+					t.Errorf("dev %d: condition-only offline workflow NOT rewritten: got %q, want %q", i, wf.Condition, `txn_category == "Car"`)
+				}
+			}
+		}
+	})
+}
+
+func TestSyncMergeRewritesOfflineNameBasedTile(t *testing.T) {
+	homeStory(t, "merge vs tile cat:Name", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-car", Name: "Car", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "cat-tires", Name: "Tires", Kind: domain.KindExpense})
+		}))
+		r.meet()
+
+		r.must(0, "merge", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "cat-tires")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "cat-tires", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "cat-car"}})
+			return m.Receipt, err
+		})
+		r.must(1, "add tile", homeTalk("test.tile", func(tx *kernel.Tx) error {
+			spec := domain.WidgetSpec{
+				ID: "w1", Title: "Tires", Kind: domain.KindChart,
+				Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Filter: "cat:Tires"}}},
+			}
+			return kernel.Put(tx, kernel.Placements, domain.Placement{ID: "pl1", Surface: "studio", Spec: spec})
+		}))
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			for _, pl := range d.data().Placements {
+				if pl.ID == "pl1" && pl.Spec.Pipeline.Source.Series.Filter != "cat:cat-car" {
+					t.Errorf("dev %d: offline tile cat:Tires NOT rewritten: got %q, want cat:cat-car", i, pl.Spec.Pipeline.Source.Series.Filter)
+				}
+			}
+		}
+	})
+}
