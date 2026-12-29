@@ -221,6 +221,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Home, Goals and Allocate no longer count a bill of a debt that money paid on top covers once the app has booked the one before it.
+- Bills asks for what is really left of a loan when an earlier payment is late.
+- A changed interest rate reaches payments that were made after their due date.
+- Interest of a loan is charged once for each due date, also after a payment was undone, put back or became the first one for its due date.
 - Loans: interest stays right after a due date was moved or handed back, after a changed rate and after Undo.
 - Home and Budgets say the same about which budgets need a look, and there is one "usual" amount.
 - Budgets: interest that a budget counts with its loan is not named as money outside the budgets.

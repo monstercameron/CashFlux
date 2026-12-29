@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Interest belongs to the day first, then to the name
+An interest entry belongs to the payment of its day and only then to its name, and it stands for every month that it was charged for, whatever due date its payment has later. Bills promised 2.38 less than was left of a late loan, because its preview treated the loan's own late due date as marked. Home asked as of today while Bills lets the days pass first, so Home took 1,080 too much off what can be spent. The random test's pencil now lets the app book first. Of 1,200 seeds four still fail: a payment is undone at once, the pencil sorts the past anew and the app keeps what was booked. The test got no exception; the four are worked out by hand in the round of Loans.
+
 ## 2026-12-29: Pass 1 of Budgets
 Five roles found 41 faults, most of them words and behaviour, four of them money. Those that lie in the page are repaired (`a4c6d1353` to `341b6cb64`), those of the calculation almost. The money of bills that are spread over the months was repaired twice, and a stranger then found that an ordinary change to a bill still moved months that are over: the code worked out the past from the bill as it is today. So the rule is written anew, proved first: over its life a budget counts for a bill exactly what was paid for it, and no later event changes a month that is over.
 
