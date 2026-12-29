@@ -54,7 +54,7 @@ var pointers = map[string]string{
 	"txnlinks":  "txnIds:transactions recurringId:recurring eventId:events",
 	"rules":     "SetCategoryID:categories SetBillAccountID:accounts SetMemberID:members",
 	"documents": "accountId:accounts memberId:members",
-	"recurring": "accountId:accounts paysAccountId:accounts categoryId:categories",
+	"recurring": "accountId:accounts paysAccountId:accounts categoryId:categories pastCategories.categoryId:categories pastAccounts.accountId:accounts",
 	"budgets": "categoryId:categories categoryIds:categories ownerId:members linkedGoalId:goals " +
 		"recurringCover.sources.budgetId:budgets",
 	"goals": "accountId:accounts accountIds:accounts allocations.accountId:accounts contributions.accountId:accounts spent.accountId:accounts " +

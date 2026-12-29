@@ -327,6 +327,8 @@ var notTried = map[string]string{
 	"goals.spent.accountId":                      "says where it came from",
 	"accounts.saidBalances.knownTxnIds":          "says what was in a balance already, also when that is gone",
 	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
+	"recurring.pastCategories.categoryId":        "says where it was filed then, also when that is gone",
+	"recurring.pastAccounts.accountId":           "says what paid it then, also when that is gone",
 	"holdings.lots.id":                           "its own id",
 	"realizedsales.holdingId":                    "a holding that was sold is gone",
 	"realizedsales.SaleDetails.used.lotId":       "a lot that was sold is gone",
