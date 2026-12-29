@@ -185,6 +185,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.twice.run":                "Two devices each made the same automatic transfer before they had synced. The one that was synced first stays, or the one that somebody has changed since. This one is gone: {bills}.",
 		"web.settings.sync.twice.spare":              "Two devices each moved spare money for a different month before they had synced: {bills}. All of these transfers are there, so more can have been moved than you wanted. Check the account, and delete a transfer that is too much under Transactions.",
 		"web.settings.sync.twice.statement":          "One device matched an account with a statement, and another one changed or removed one of its entries before they had synced. The match is open again: {bills}. Go through it once more under Accounts.",
+		"web.settings.sync.twice.account":            "One device changed the currency or the kind of an account, and another one recorded something on it before they had synced: {bills}. What was recorded stays, so the account has its earlier currency, kind and opening balance again.",
 		"web.settings.sync.accounts":                 "Open Accounts",
 		"web.settings.sync.twice.bill":               "{name} ({day})",
 		"web.settings.sync.twice.gone":               "Somebody entered the payment of a bill that CashFlux had already added by itself: {bills}. The one that was entered stays, and the one from CashFlux is gone.",

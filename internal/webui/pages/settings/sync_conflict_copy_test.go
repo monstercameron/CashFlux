@@ -415,6 +415,25 @@ func TestAStatementThatIsOpenAgainIsNamed(t *testing.T) {
 	}
 }
 
+// One device changed the currency of an account, and another one recorded something on it. The page names the account, says
+// what became of it, and leads to Accounts once, also next to a statement that is open again.
+func TestAnAccountThatWentBackIsNamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncDone, Last: today, PaidTwice: []settings.PaidTwice{
+			{Name: "Holidays", What: settings.TwiceAccount},
+			{Name: "Checking", Due: today, What: settings.TwiceStatement},
+		}})
+	})
+	s.WaitFor("what became of the account", has(s, "before they had synced: Holidays. What was recorded stays"))
+	if links := s.QueryAll(`a[href="/accounts"]`); len(links) != 1 {
+		t.Errorf("%d links lead to Accounts", len(links))
+	}
+	if got := i18n.T(inSpanish(t), "web.settings.sync.twice.account", i18n.Str("bills", "Viaje")); !strings.Contains(got, "antes de sincronizarse: Viaje. Lo anotado se queda") {
+		t.Errorf("in Spanish: %q", got)
+	}
+}
+
 // A transfer that goes when a person chooses is named with its amount and its day: it may have been made at the bank.
 func TestADroppedTransferIsNamedWithItsAmount(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)

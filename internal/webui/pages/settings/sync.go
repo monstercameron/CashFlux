@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,16 +154,11 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
-		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun, settings.TwiceStatement} {
+		for _, what := range []settings.Twice{settings.TwiceGone, settings.TwiceLess, settings.TwiceBoth, settings.TwiceSpare, settings.TwiceRun, settings.TwiceStatement, settings.TwiceAccount} {
 			if named := paidTwiceText(ctx, now, what); named != "" {
 				out.Answer = append(out.Answer, design.Say("web.settings.sync.twice."+string(what), design.Word("bills", named)))
-				switch what {
-				case settings.TwiceSpare, settings.TwiceRun:
-					out.Links = append(out.Links, widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"})
-				case settings.TwiceBoth:
-					out.Links = append(out.Links, widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"})
-				case settings.TwiceStatement:
-					out.Links = append(out.Links, widgets.Action{ID: "sync-accounts", Label: kit.Msg("web.settings.sync.accounts"), Href: "/accounts"})
+				if link := twiceLink(what); link.ID != "" && !slices.ContainsFunc(out.Links, func(a widgets.Action) bool { return a.ID == link.ID }) {
+					out.Links = append(out.Links, link)
 				}
 			}
 		}
@@ -456,6 +452,19 @@ func shortList(ctx context.Context, all []string) string {
 	return shown
 }
 
+// twiceLink leads to the page on which a person can look at what the sync did, if there is one.
+func twiceLink(what settings.Twice) widgets.Action {
+	switch what {
+	case settings.TwiceSpare, settings.TwiceRun:
+		return widgets.Action{ID: "sync-transfers", Label: kit.Msg("web.settings.sync.transfers"), Href: "/transactions"}
+	case settings.TwiceBoth:
+		return widgets.Action{ID: "sync-duplicates", Label: kit.Msg("web.settings.sync.duplicates"), Href: "/duplicates"}
+	case settings.TwiceStatement, settings.TwiceAccount:
+		return widgets.Action{ID: "sync-accounts", Label: kit.Msg("web.settings.sync.accounts"), Href: "/accounts"}
+	}
+	return widgets.Action{}
+}
+
 // paidTwiceText names the bills that were paid on two devices and of which this became. It is empty without any.
 func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.Twice) string {
 	var out []string
@@ -463,6 +472,8 @@ func paidTwiceText(ctx context.Context, now settings.SyncStatus, what settings.T
 		if bill.What == what && (what == settings.TwiceSpare || what == settings.TwiceRun) {
 			out = append(out, i18n.T(ctx, "web.settings.sync.twice.move", i18n.Str("amount", design.AmountText(bill.Amount)),
 				i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
+		} else if bill.What == what && bill.Due.IsZero() {
+			out = append(out, bill.Name)
 		} else if bill.What == what {
 			out = append(out, i18n.T(ctx, "web.settings.sync.twice.bill", i18n.Str("name", bill.Name), i18n.Str("day", design.DayAlone(ctx, bill.Due, now.Today))))
 		}

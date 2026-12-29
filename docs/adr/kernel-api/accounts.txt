@@ -98,11 +98,14 @@ func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
 func (k ConcernKind) NeedsMoney() bool
 func Forget(tx *kernel.Tx, accountID string) error
 func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
+func HoldsForm(tx *kernel.Tx, account, next domain.Account) (bool, error)
 func Invariants() []kernel.Hook
+func KeepForm(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot) error
 func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 func ReopenBroken(tx *kernel.Tx, accountID string, before ...reconcile.Books) error
+func Turned(prior, next domain.Account) bool
 type API interface {
 // Page returns the page of accounts.
 Page(ctx context.Context, view View) (Page, error)

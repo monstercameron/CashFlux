@@ -217,6 +217,7 @@ const TroubleRefused
 const TroubleServer
 const TroubleUnread
 const TroubleUnusable
+const TwiceAccount
 const TwiceBoth
 const TwiceGone
 const TwiceLess

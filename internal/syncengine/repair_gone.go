@@ -638,6 +638,10 @@ func inferMergeTarget(changes auditlog.Changes, from string) string {
 // repairPostMerge makes the records fit together again after two whole households were merged. It returns its changes and the
 // bills that were paid twice.
 func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, localPending []store.RecordChange, refTime time.Time) ([]store.RecordChange, []PaidTwice, error) {
+	turnedRepairs, turned, err := repairTurned(mergedDS, localDS, serverDS, func() (store.Dataset, store.Dataset, error) { return localDS, serverDS, nil })
+	if err != nil {
+		return nil, nil, err
+	}
 	goneRepairs, err := repairGone(mergedDS, goneFrom(mergedDS, removedBetween([]store.Dataset{localDS, serverDS}, mergedDS)))
 	if err != nil {
 		return nil, nil, err
@@ -695,5 +699,5 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened), slices.Concat(way.twice, twice, statements), nil
+	return slices.Concat(turnedRepairs, goneRepairs, gaveWay, workedOut, loanRepairs, saidRepairs, billRepairs, moneyBackRepairs, goalRepairs, runRepairs, weekRepairs, forgotten, opened), slices.Concat(turned, way.twice, twice, statements), nil
 }

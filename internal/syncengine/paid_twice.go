@@ -41,6 +41,9 @@ const (
 	// StatementOpen is no payment: a match with a statement is open again, because one side changed or removed one of its
 	// entries. Name is the account, and Due the day of the statement.
 	StatementOpen Twice = "statement"
+	// AccountBack is no payment either: one side changed the currency or the kind of an account, and it is again what it
+	// was, because the other side recorded something on it. Name is the account, and there is no Due.
+	AccountBack Twice = "account"
 )
 
 // told is a PaidTwice with the name of its bill.
@@ -63,7 +66,7 @@ func RepairsIn(changes []store.RecordChange) []auditlog.Entry {
 // ToldIn finds everything that a sync did on another device and that people here have to hear of too. entries are what
 // arrived of the history, and ds is what the household is with them.
 func ToldIn(entries []auditlog.Entry, ds *store.Dataset) []PaidTwice {
-	return slices.Concat(PaidTwiceIn(entries, ds), SpareTwiceIn(entries, ds), StatementsOpenedIn(entries))
+	return slices.Concat(PaidTwiceIn(entries, ds), SpareTwiceIn(entries, ds), StatementsOpenedIn(entries), TurnedBackIn(entries))
 }
 
 // PaidTwiceIn finds in the entries of the history that came from another device what giveWay did there. ds is

@@ -1196,6 +1196,12 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err := moneyBackAsStored(raw, &ds); err != nil {
 		return nil, err
 	}
+	turnedCh, turned, err := repairTurned(&ds, here, there, func() (store.Dataset, store.Dataset, error) { return wholeSides(ds, own, others) })
+	if err != nil {
+		return nil, err
+	}
+	e.tellPaidTwice(turned)
+	repaired = append(repaired, turnedCh...)
 	goneCh, err := repairGone(&ds, newlyNamed(goneFrom(&ds, applied), applied))
 	if err != nil {
 		return nil, err

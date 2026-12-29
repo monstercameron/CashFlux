@@ -319,6 +319,9 @@ const (
 	// TwiceStatement is no payment: the match of an account with a statement is open again, because another device than the
 	// one that matched it changed or removed one of its entries. Name is the account, and Due the day of the statement.
 	TwiceStatement Twice = "statement"
+	// TwiceAccount is no payment either: one device changed the currency or the kind of an account, and it is again what it
+	// was, because another device recorded something on it. Name is the account, and there is no Due.
+	TwiceAccount Twice = "account"
 )
 
 // Difference is one record with two versions.
