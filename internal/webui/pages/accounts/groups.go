@@ -124,9 +124,10 @@ func (p *page) saveGroup(form accounts.GroupForm) func(context.Context, accounts
 func groupFields(ctx context.Context, choices []accounts.GroupChoice) func(*validate.TypedForm[accounts.GroupDraft]) []widgets.FormField[accounts.GroupDraft] {
 	options := make([]kit.Option, len(choices))
 	for i, choice := range choices {
-		options[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(choice.Name)}
+		name := accountName(ctx, choice.Name)
+		options[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(name)}
 		if choice.OtherGroup != "" {
-			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", design.Named("account", choice.Name), design.Named("group", choice.OtherGroup)))
+			options[i].Label = kit.Lit(i18n.T(ctx, "web.accounts.group.elsewhere", design.Named("account", name), design.Named("group", choice.OtherGroup)))
 		}
 	}
 	return func(m *validate.TypedForm[accounts.GroupDraft]) []widgets.FormField[accounts.GroupDraft] {

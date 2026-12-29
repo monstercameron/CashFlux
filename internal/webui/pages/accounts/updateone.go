@@ -119,7 +119,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			}
 			return i18n.T(ctx, "web.accounts.check.save")
 		}),
-		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", check.Name)),
+		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
 			if r.Confirms(today) {
 				return p.area.ConfirmBalances(ctx, check.AccountID)
@@ -171,9 +171,10 @@ func (p *page) meanwhile(accountID string, seen *rx.Signal[money.Money], err err
 }
 
 func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading], check accounts.Check, answer rx.Getter[*accounts.Balance]) []widgets.FormField[reading] {
-	label := kit.Msg("web.accounts.check.field", design.Named("account", check.Name))
+	name := accountName(ctx, check.Name)
+	label := kit.Msg("web.accounts.check.field", design.Named("account", name))
 	if check.Valued {
-		label = kit.Msg("web.accounts.check.worth", design.Named("account", check.Name))
+		label = kit.Msg("web.accounts.check.worth", design.Named("account", name))
 	}
 	now := kit.Fn(func(t *rx.Track) string {
 		live, ok := p.check(t, check.AccountID)

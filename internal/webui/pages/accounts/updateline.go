@@ -67,15 +67,16 @@ func (l *line) draw(context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					check := l.check(t)
+					name := design.Named("account", accountName(ctx, check.Name))
 					if check.Side() == accounts.StillOwed {
-						return i18n.T(ctx, "web.accounts.check.now.owing", design.Named("account", check.Name), i18n.Str("amount", design.AmountText(check.Amount)))
+						return i18n.T(ctx, "web.accounts.check.now.owing", name, i18n.Str("amount", design.AmountText(check.Amount)))
 					}
-					return i18n.T(ctx, "web.accounts.check.now", design.Named("account", check.Name), i18n.Str("amount", stands(ctx, check)))
+					return i18n.T(ctx, "web.accounts.check.now", name, i18n.Str("amount", stands(ctx, check)))
 				})
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.changeOf", design.Named("account", l.check(rx.Untracked()).Name))},
+					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.changeOf", design.Named("account", accountName(ctx, l.check(rx.Untracked()).Name)))},
 					Label:  kit.Msg("web.accounts.check.change"), Variant: kit.Ghost, OnClick: func() { l.again.Set(true); l.field.ref.Focus() },
 				})
 			},
@@ -92,11 +93,11 @@ func (l *line) form(ctx context.Context) h.Node {
 	})
 	controls := []func(context.Context) h.Node{l.button}
 	if check.Debt {
-		controls = []func(context.Context) h.Node{func(ctx context.Context) h.Node { return l.way(ctx, check.Name) }, l.button}
+		controls = []func(context.Context) h.Node{func(ctx context.Context) h.Node { return l.way(ctx, accountName(ctx, check.Name)) }, l.button}
 	}
 	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), design.EnterShowsButton(l.field.empty), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return l.field.draw(ctx, "check-"+l.id, l.label(check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) }), l.do.IsBusy)
+			return l.field.draw(ctx, "check-"+l.id, l.label(ctx, check), kit.Fn(func(t *rx.Track) string { return had(ctx, l.check(t), design.Today(ctx)) }), l.do.IsBusy)
 		},
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter, JustifyContent: widgets.JustifyEnd, Items: controls})
@@ -104,11 +105,12 @@ func (l *line) form(ctx context.Context) h.Node {
 	}}))
 }
 
-func (l *line) label(check accounts.Check) kit.Text {
+func (l *line) label(ctx context.Context, check accounts.Check) kit.Text {
+	name := accountName(ctx, check.Name)
 	if check.Valued {
-		return kit.Msg("web.accounts.check.worth", design.Named("account", check.Name))
+		return kit.Msg("web.accounts.check.worth", design.Named("account", name))
 	}
-	return kit.Lit(check.Name)
+	return kit.Lit(name)
 }
 
 func (l *line) way(ctx context.Context, name string) h.Node {
@@ -120,7 +122,7 @@ func (l *line) way(ctx context.Context, name string) h.Node {
 func ways() []kit.Option { return design.WordOptions("web.accounts.check.", owedWay, favorWay) }
 
 func (l *line) button(ctx context.Context) h.Node {
-	name := design.Named("account", l.check(rx.Untracked()).Name)
+	name := design.Named("account", accountName(ctx, l.check(rx.Untracked()).Name))
 	return design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if l.field.empty(t) {
@@ -164,7 +166,7 @@ func (l *line) save(ctx context.Context) {
 			}
 			return receipt, err
 		},
-		Done: kit.Msg("web.accounts.check.saved", design.Named("account", check.Name)),
+		Done: kit.Msg("web.accounts.check.saved", design.Named("account", accountName(ctx, check.Name))),
 		Then: func(kernel.Receipt) { l.field.set(""); l.finish() },
 		Conflict: func() {
 			l.seen.Set(meanwhile)

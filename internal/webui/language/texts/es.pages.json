@@ -508,6 +508,7 @@
 		"web.accounts.type.utilities": "Factura",
 		"web.accounts.type.vehicle": "Vehículo",
 		"web.accounts.unknown": "Desconocido",
+		"web.accounts.unnamed": "Cuenta sin nombre",
 		"web.accounts.update": "Actualizar saldo",
 		"web.accounts.update.all": "Actualizar saldos",
 		"web.accounts.view": "Agrupar por",

@@ -51,7 +51,7 @@ func (p *page) fateOf(ctx context.Context, accountID string) *design.Data[fate] 
 func (p *page) notConfirmed(ctx context.Context, accountID string) h.Node {
 	return design.Load(ctx, design.LoadOpts[fate]{Data: p.fateOf(ctx, accountID), View: func(ctx context.Context, now rx.Getter[fate]) h.Node {
 		return h.Key(now, func(ctx context.Context, f fate) h.Node {
-			account := design.Named("account", f.name)
+			account := design.Named("account", accountName(ctx, f.name))
 			said := widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close}}}
 			first := func(action widgets.Action) { said.Actions = append([]widgets.Action{action}, said.Actions...) }
 			switch f.became {
@@ -78,7 +78,7 @@ func (l *line) leftOver(ctx context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					f, _ := now.Get(t)
-					return i18n.T(ctx, "web.accounts.check.left."+string(f.became), design.Named("account", l.name), i18n.Str("typed", l.field.text.Get(t)))
+					return i18n.T(ctx, "web.accounts.check.left."+string(f.became), design.Named("account", accountName(ctx, l.name)), i18n.Str("typed", l.field.text.Get(t)))
 				})
 			},
 			func(ctx context.Context) h.Node {
@@ -86,14 +86,14 @@ func (l *line) leftOver(ctx context.Context) h.Node {
 					func(context.Context) h.Node {
 						return h.If(func(t *rx.Track) bool { f, _ := now.Get(t); return f.became == becameArchived }, func(ctx context.Context) h.Node {
 							return design.Button(ctx, kit.ButtonOpts{
-								Common: kit.Common{ID: "restore-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.restoreOf", design.Named("account", l.name))},
+								Common: kit.Common{ID: "restore-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.restoreOf", design.Named("account", accountName(ctx, l.name)))},
 								Label:  kit.Msg("web.accounts.restore"), Variant: kit.Secondary, OnClick: func() { p.setArchived(l.id, false) },
 							})
 						})
 					},
 					func(ctx context.Context) h.Node {
 						return design.Button(ctx, kit.ButtonOpts{
-							Common: kit.Common{ID: "discard-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.discardOf", design.Named("account", l.name))},
+							Common: kit.Common{ID: "discard-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.discardOf", design.Named("account", accountName(ctx, l.name)))},
 							Label:  kit.Msg("web.accounts.check.discard"), Variant: kit.Ghost, OnClick: func() { l.field.set("") },
 						})
 					},

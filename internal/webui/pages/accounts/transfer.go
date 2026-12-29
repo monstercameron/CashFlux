@@ -328,5 +328,5 @@ func becomes(ctx context.Context, side accounts.TransferSide) string {
 	if side.Owing {
 		key, before, after = "web.accounts.move.debt", before.Abs(), after.Abs()
 	}
-	return i18n.T(ctx, key, design.Named("account", side.Account), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
+	return i18n.T(ctx, key, design.Named("account", accountName(ctx, side.Account)), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
 }

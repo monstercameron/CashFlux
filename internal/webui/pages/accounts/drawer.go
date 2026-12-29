@@ -196,7 +196,7 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	case at.verb == editVerb:
 		return kit.Fn(func(t *rx.Track) string {
 			loaded, _ := p.opened.Get(t)
-			if loaded.panel != at || loaded.form.Name == "" {
+			if loaded.panel != at || !kernel.Seen(loaded.form.Name) {
 				return kit.Msg("web.accounts.edit").Getter(ctx)(t)
 			}
 			return kit.Msg("web.accounts.entry.editOf", design.Named("name", loaded.form.Name)).Getter(ctx)(t)
@@ -217,8 +217,8 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.accounts." + titles[at.id])
 	}
 	return kit.Fn(func(t *rx.Track) string {
-		if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.details.Name != "" {
-			return loaded.details.Name
+		if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.err == nil {
+			return accountName(ctx, loaded.details.Name)
 		}
 		return kit.Msg("web.accounts.account").Getter(ctx)(t)
 	})

@@ -108,15 +108,16 @@ func (p *page) today() time.Time { return p.day(rx.Untracked()) }
 
 // standingOf says what is in an account and when somebody last looked.
 func (p *page) standingOf(ctx context.Context, t *rx.Track, d accounts.Details) []design.Sentence {
+	name := accountName(ctx, d.Name)
 	if d.Standing == nil {
-		return []design.Sentence{design.Say("web.accounts.answer.unknown", design.Word("accounts", d.Name))}
+		return []design.Sentence{design.Say("web.accounts.answer.unknown", design.Word("accounts", name))}
 	}
 	tone := design.Plain
 	if d.Standing.Kind == accounts.BelowZero {
 		tone = design.Bad
 	}
 	out := []design.Sentence{design.Say("web.accounts.standing."+string(d.Standing.Kind),
-		design.Word("account", d.Name), design.Figure("amount", design.AmountText(d.Standing.Amount), tone))}
+		design.Word("account", name), design.Figure("amount", design.AmountText(d.Standing.Amount), tone))}
 	if d.Archived {
 		return append(out, design.Say("web.accounts.archived.what"))
 	}

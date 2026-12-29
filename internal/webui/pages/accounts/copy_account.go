@@ -6,6 +6,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.account":            "Account",
+	"web.accounts.unnamed":            "Account without a name",
 	"web.accounts.standing.holds":     "{account} holds {amount}.",
 	"web.accounts.standing.worth":     "{account} is worth {amount}.",
 	"web.accounts.standing.owes":      "You owe {amount} on {account}.",

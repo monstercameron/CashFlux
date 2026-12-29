@@ -27,7 +27,7 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 				shares, total := pick(s(t))
 				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word+whose(s(t)), i18n.Str("amount", design.AmountText(total.Amount)))}
 				for _, share := range shares.WithRate() {
-					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
+					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: accountName(ctx, share.Name), Amount: share.Amount, Note: portion(ctx, word+whose(s(t)), share), Doubt: share.Old})
 				}
 				return out
 			}
@@ -41,7 +41,7 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 			}),
 			Choose: func(id string) { p.open(panel{verb: openVerb, id: id}) },
 			ChooseLabel: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.accounts.held.open", design.Named("account", readOut(s(t), p.pointed.Get(t)).Name))
+				return i18n.T(ctx, "web.accounts.held.open", design.Named("account", accountName(ctx, readOut(s(t), p.pointed.Get(t)).Name)))
 			}),
 			Note: func(t *rx.Track) []design.Sentence { return legend(ctx, s(t)) },
 		})
@@ -70,7 +70,7 @@ func largest(ctx context.Context, s sheet) string {
 	if len(shares) == 1 {
 		key = "web.accounts.held.all."
 	}
-	return i18n.T(ctx, key+word+whose(s), design.Named("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
+	return i18n.T(ctx, key+word+whose(s), design.Named("account", accountName(ctx, shares[0].Name)), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
 }
 
 // readOut is the account the picture speaks of: the one that is pointed at, or the one its title is about.
@@ -105,9 +105,9 @@ func legend(ctx context.Context, s sheet) []design.Sentence {
 	for _, share := range slices.Concat(s.Own, s.Owe) {
 		switch {
 		case share.NoRate:
-			rateless = append(rateless, share.Name)
+			rateless = append(rateless, accountName(ctx, share.Name))
 		case share.Old:
-			doubtful = append(doubtful, share.Name)
+			doubtful = append(doubtful, accountName(ctx, share.Name))
 		}
 	}
 	var out []design.Sentence
@@ -124,7 +124,7 @@ func legend(ctx context.Context, s sheet) []design.Sentence {
 	for _, missing := range []struct {
 		key   string
 		names []string
-	}{{noRate, rateless}, {"leftOut", s.Opening.LeftOut}} {
+	}{{noRate, rateless}, {"leftOut", accountNames(ctx, s.Opening.LeftOut)}} {
 		if len(missing.names) > 0 {
 			out = append(out, design.Say("web.accounts.held."+missing.key, design.Word("accounts", design.Listed(ctx, missing.names))))
 		}

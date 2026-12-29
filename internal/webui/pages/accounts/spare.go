@@ -74,19 +74,21 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 
 // overdraft is an account to cover before spare money goes elsewhere.
 func (p *page) overdraft(ctx context.Context, o accounts.Overdraft, canEdit bool) design.Row {
-	row := design.Row{ID: o.AccountID, Title: o.Account, Total: &kernel.Total{Amount: o.Amount},
-		Detail: i18n.T(ctx, "web.accounts.spare.overdrawn", design.Named("account", o.Account), i18n.Str("amount", design.AmountText(o.Amount)))}
+	name := accountName(ctx, o.Account)
+	row := design.Row{ID: o.AccountID, Title: name, Total: &kernel.Total{Amount: o.Amount},
+		Detail: i18n.T(ctx, "web.accounts.spare.overdrawn", design.Named("account", name), i18n.Str("amount", design.AmountText(o.Amount)))}
 	if !canEdit {
 		return row
 	}
 	at := cover(o.AccountID, o.Amount)
 	row.Actions = []widgets.Action{{ID: "cover", Label: kit.Msg("web.accounts.transfer"), Href: at.href(), OnClick: func() { p.open(at) }}}
-	row.ActionLabels = []kit.Text{kit.Msg("web.accounts.spare.cover", design.Named("account", o.Account))}
+	row.ActionLabels = []kit.Text{kit.Msg("web.accounts.spare.cover", design.Named("account", name))}
 	return row
 }
 
 func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit bool) design.Row {
 	amount := i18n.Str("amount", design.AmountText(s.Amount))
+	from, to := accountName(ctx, s.From), accountName(ctx, s.To)
 	key := "web.accounts.spare.textBoth"
 	switch {
 	case s.Reserved.IsZero() && s.Coming.IsZero():
@@ -97,8 +99,8 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 		key = "web.accounts.spare.text"
 	}
 	row := design.Row{
-		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", design.Named("from", s.From), design.Named("to", s.To)), Total: &kernel.Total{Amount: s.Amount},
-		Detail: i18n.T(ctx, key, design.Named("from", s.From), i18n.Str("balance", design.AmountText(s.Balance)),
+		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", design.Named("from", from), design.Named("to", to)), Total: &kernel.Total{Amount: s.Amount},
+		Detail: i18n.T(ctx, key, design.Named("from", from), i18n.Str("balance", design.AmountText(s.Balance)),
 			i18n.Str("keep", design.AmountText(s.Keep)), i18n.Str("reserved", design.AmountText(s.Reserved)), i18n.Str("coming", design.AmountText(s.Coming))),
 	}
 	if !canEdit {
@@ -106,7 +108,7 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 	}
 	row.Actions = []widgets.Action{
 		{ID: "move", Label: kit.Msg("web.accounts.spare.move", amount), OnClick: func() {
-			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, design.Named("to", s.To)), Do: func(context.Context) (kernel.Receipt, error) {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, design.Named("to", to)), Do: func(context.Context) (kernel.Receipt, error) {
 				done, err := p.area.ApproveSweep(ctx, s, i18n.T(ctx, "web.accounts.move.entry"))
 				return done.Receipt, err
 			}})
@@ -116,8 +118,8 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 		}},
 	}
 	row.ActionLabels = []kit.Text{
-		kit.Msg("web.accounts.spare.moveOf", amount, design.Named("from", s.From), design.Named("to", s.To)),
-		kit.Msg("web.accounts.spare.skipOf", design.Named("from", s.From), design.Named("to", s.To)),
+		kit.Msg("web.accounts.spare.moveOf", amount, design.Named("from", from), design.Named("to", to)),
+		kit.Msg("web.accounts.spare.skipOf", design.Named("from", from), design.Named("to", to)),
 	}
 	return row
 }
@@ -127,7 +129,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		if account == "" {
 			return i18n.T(ctx, "web.accounts.rule.gone")
 		}
-		return account
+		return accountName(ctx, account)
 	}
 	row := design.Row{ID: r.ID, Title: i18n.T(ctx, "web.accounts.spare."+string(r.Cadence),
 		i18n.Str("keep", design.AmountText(r.Keep)), design.Named("from", named(r.From)), design.Named("to", named(r.To)))}
@@ -200,9 +202,10 @@ func currencyIn(choices []accounts.TransferChoice, accountID string) string {
 func accountOptions(ctx context.Context, choices []accounts.TransferChoice) []kit.Option {
 	out := make([]kit.Option, len(choices))
 	for i, choice := range choices {
-		label := choice.Name
+		name := accountName(ctx, choice.Name)
+		label := name
 		if choice.Balance != nil {
-			label = i18n.T(ctx, "web.accounts.move.option", design.Named("account", choice.Name), i18n.Str("amount", design.AmountText(*choice.Balance)))
+			label = i18n.T(ctx, "web.accounts.move.option", design.Named("account", name), i18n.Str("amount", design.AmountText(*choice.Balance)))
 		}
 		out[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(label), Group: kit.Msg("web.accounts.kind." + string(choice.Kind))}
 	}

@@ -191,7 +191,7 @@ func (m *match) gap(ctx context.Context, now accounts.Reconciliation, what strin
 }
 
 func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string {
-	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day)))
+	return i18n.T(ctx, "web.accounts.match.ok", design.Named("account", accountName(ctx, now.Account)), i18n.Str("day", statementDay(now.Statement.Day)))
 }
 
 // buttons stand at the end of a step.

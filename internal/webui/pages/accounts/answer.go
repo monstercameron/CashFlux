@@ -28,7 +28,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 		answer = append(answer, design.Say("web.accounts.answer.partial"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	if len(s.Opening.Unknown) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", design.Listed(ctx, s.Opening.Unknown))))
+		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", design.Listed(ctx, accountNames(ctx, s.Opening.Unknown)))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
 	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
@@ -61,7 +61,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 		return []design.Sentence{design.Say("web.accounts.answer.noRate"+s.asksForRates(), design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
 		answer = append(answer, design.Say("web.accounts.standing.overdrawn",
-			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
+			design.Word("account", accountName(ctx, o.Account)), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
 		if o.HasCash() {
 			say("elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount)))
 		}
@@ -160,7 +160,7 @@ func (s sheet) can() rights { return rights{s.Today, s.CanTransfer} }
 func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {
 	out := need(ctx, c, can.today, lead)
 	if c.Kind == accounts.Overdrawn && !can.transfer {
-		out.Text = design.Say("web.accounts.need.overdrawn.look", design.Word("account", c.Account), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
+		out.Text = design.Say("web.accounts.need.overdrawn.look", design.Word("account", accountName(ctx, c.Account)), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
 	}
 	if c.Kind.NeedsMoney() && !can.transfer {
 		out.Action = widgets.Action{ID: "transactions-" + c.AccountID, Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
@@ -170,7 +170,7 @@ func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) 
 
 // need is the sentence and what settles it. Without a cause or a day the sentence is a shorter one.
 func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) design.Attention {
-	account := design.Word("account", c.Account)
+	account := design.Word("account", accountName(ctx, c.Account))
 	amount := design.Figure("amount", design.AmountText(c.Amount), design.Plain)
 	cover := cover(c.AccountID, c.Amount)
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}

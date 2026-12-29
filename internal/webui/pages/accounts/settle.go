@@ -58,7 +58,7 @@ func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool)
 	} else {
 		names := make([]string, len(same))
 		for i, row := range same {
-			names[i] = row.Account
+			names[i] = accountName(ctx, row.Account)
 		}
 		out.Text = design.SayCount(key, len(same), design.Word("accounts", design.Listed(ctx, names)))
 	}
@@ -152,12 +152,13 @@ func (p *page) settling(ctx context.Context) h.Node {
 // why says why there is a question. When no answer is possible yet, the kernel's own words say what
 // has to be put right first.
 func (q debtQuestion) why(ctx context.Context) string {
-	account := design.Named("account", q.Account)
+	name := accountName(ctx, q.Account)
+	account := design.Named("account", name)
 	switch {
 	case q.State == accounts.DebtWaits || len(q.ways()) == 0:
 		problem := kernel.Problem{Code: q.Question}
 		if q.Question == accounts.ProblemDebtStatement {
-			problem.Args = []any{q.Account, q.Statement}
+			problem.Args = []any{name, q.Statement}
 		}
 		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{problem}})
 	case q.State == accounts.DebtLeft:
@@ -332,7 +333,7 @@ func (s *settling) confirm(ctx context.Context) h.Node {
 			if c.Stays {
 				key = "web.accounts.settle.sure.stays"
 			}
-			return i18n.T(ctx, key, design.Named("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.Balance))) +
+			return i18n.T(ctx, key, design.Named("account", accountName(ctx, c.account)), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.Balance))) +
 				" " + i18n.T(ctx, "web.accounts.settle.sure.more")
 		}),
 		Actions: []widgets.Action{
@@ -346,7 +347,7 @@ func (s *settling) settle(ctx context.Context) {
 	c := s.chosen.Peek()
 	s.page.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.page.settle(ctx, c) },
-		Done: kit.Msg("web.accounts.settle.done", design.Named("account", c.account), i18n.Str("after", owed(ctx, c.Balance))),
+		Done: kit.Msg("web.accounts.settle.done", design.Named("account", accountName(ctx, c.account)), i18n.Str("after", owed(ctx, c.Balance))),
 		Then: func(kernel.Receipt) {
 			s.page.settledID.Set(c.id)
 			s.page.back()
