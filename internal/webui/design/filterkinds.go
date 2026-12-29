@@ -189,7 +189,7 @@ func (f *filters) multiPick(ctx context.Context, filter Filter, chosen *rx.Signa
 		choose(cur)
 	}
 	chips := h.If(func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }, func(ctx context.Context) h.Node {
-		return h.Div(filterRowStyle.Sheet(), h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
+		return chosenRow(h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
 			func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
 				v := item.Peek()
 				return kit.Chip(ctx, kit.ChipOpts{Common: kit.Common{Size: kit.SizeSm},

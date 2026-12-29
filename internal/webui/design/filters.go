@@ -75,6 +75,7 @@ var (
 	filterRowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)"))
 	}}
+	chosenRowStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("min-width: 0; overflow-wrap: anywhere")) }}
 	// searchRowStyle lines the controls up at their lower edge: a field without a label in view
 	// keeps a gap above it. Beside tabs the field gives way, because a flex line breaks before anything
 	// in it shrinks. A phone has the row to itself and may need two lines for large text.
@@ -241,7 +242,7 @@ func (f *filters) takeOff(id string) {
 func (f *filters) chips(ctx context.Context) h.Node {
 	on := f.active
 	return h.If(func(t *rx.Track) bool { return len(on(t)) > 0 }, func(ctx context.Context) h.Node {
-		return h.Div(filterRowStyle.Sheet(), h.Role("group"), kit.Msg("web.filter").Attr(ctx, "aria-label"),
+		return chosenRow(h.Role("group"), kit.Msg("web.filter").Attr(ctx, "aria-label"),
 			h.ForSlice(on, func(c chip) string { return c.key + "=" + c.text }, func(a, b chip) bool { return a == b },
 				func(ctx context.Context, item rx.Read[chip], _ rx.Read[int]) h.Node {
 					c := item.Peek()
@@ -267,4 +268,10 @@ func ClearFilters(rc *router.Context, all []Filter) {
 			}
 		}
 	})
+}
+
+// chosenRow holds what somebody chose, each with a button that takes it away. A name in one long word breaks, or
+// it would push that button beyond the edge of a phone.
+func chosenRow(items ...h.Item) h.Node {
+	return h.Div(append([]h.Item{filterRowStyle.Sheet(), chosenRowStyle.Sheet()}, items...)...)
 }
