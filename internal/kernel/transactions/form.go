@@ -170,7 +170,7 @@ func (b *books) draftOf(t domain.Transaction) (Draft, error) {
 		return Draft{}, err
 	}
 	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), MoneyBack: t.IsMoneyBack(), CategoryID: t.CategoryID, AccountID: t.AccountID,
-		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: slices.Clone(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
+		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: domain.PersonTags(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
 		LeftOut: t.ExcludeFromReports, Custom: maps.Clone(t.Custom)}
 	if !t.IsTransfer() {
 		out.Payee = b.payee(t)
@@ -276,7 +276,7 @@ func (b *books) tags() ([]string, error) {
 	if err := b.eachTxn(func(t *domain.Transaction) error {
 		for _, tag := range t.Tags {
 			tag = strings.TrimSpace(tag)
-			if key := strings.ToLower(tag); key != "" && written[key] == "" {
+			if key := strings.ToLower(tag); key != "" && !domain.IsSystemTag(tag) && written[key] == "" {
 				written[key] = tag
 			}
 		}

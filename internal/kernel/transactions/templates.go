@@ -64,7 +64,7 @@ func (b *books) fromTemplate(draft *Draft, id string) error {
 	if note := strings.TrimSpace(t.Note); note != draft.Payee {
 		draft.Note = note
 	}
-	draft.CategoryID, draft.ComesIn, draft.Tags = b.categoryInUse(t.CategoryID), !t.IsExpense(), slices.Clone(t.Tags)
+	draft.CategoryID, draft.ComesIn, draft.Tags = b.categoryInUse(t.CategoryID), !t.IsExpense(), domain.PersonTags(t.Tags)
 	draft.Amount = b.templateAmount(t)
 	if a, ok := b.account[t.AccountID]; ok && !a.Archived {
 		draft.AccountID = a.ID
@@ -95,7 +95,7 @@ func (s service) SaveTemplate(ctx context.Context, templateID, transactionID str
 			return err
 		}
 		next := domain.TxnTemplate{ID: templateID, Name: name, Payee: name, CategoryID: t.CategoryID, AccountID: t.AccountID,
-			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: t.Tags}
+			AmountMinor: size.Amount, Currency: size.Currency, Direction: direction, Note: t.Note, Tags: domain.PersonTags(t.Tags)}
 		if slices.ContainsFunc(saved.Items, func(other domain.TxnTemplate) bool { return sameTemplate(other, next) }) {
 			return problem("transaction", ProblemTemplateExists)
 		}

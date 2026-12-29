@@ -60,6 +60,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.d.smart.picture": "From a picture, read with Smart+",
 	"web.transactions.d.smart.file":    "From a file, read with Smart+",
 	"web.transactions.d.agreed":        "Added by the assistant after {name} agreed",
+	"web.transactions.d.correction":    "Added by CashFlux to match your balance",
 	"web.transactions.d.statement":     "Statement",
 	"web.transactions.d.matched":       "Matched with the {day} statement",
 

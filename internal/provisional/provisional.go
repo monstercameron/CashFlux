@@ -41,7 +41,7 @@ import (
 
 // Tag is attached to every checkpoint so it is findable from the ledger's own
 // filters, without the user having to have thought of it in advance.
-const Tag = "reconciliation-checkpoint"
+const Tag = domain.BalanceCheckpointTag
 
 // FallbackDesc is used when a caller supplies no wording. A transaction must
 // describe itself or the store refuses it, and a package with no strings of its

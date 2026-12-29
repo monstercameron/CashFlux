@@ -335,6 +335,8 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 // sourceSays is how a transaction got here: by hand, from which kind of file, and whether Smart+ read it.
 func sourceSays(ctx context.Context, d transactions.Details) string {
 	switch {
+	case d.Flow == transactions.Correction:
+		return i18n.T(ctx, "web.transactions.d.correction")
 	case d.Source == transactions.SourceManual && d.ImportID != "":
 		return i18n.T(ctx, "web.transactions.d.missing")
 	case d.ImportID != "" && d.ReadBy != "":

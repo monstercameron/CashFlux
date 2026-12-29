@@ -95,7 +95,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 			return Choices{}, err
 		}
 		for _, t := range transactions {
-			out.Tags = append(out.Tags, t.Tags...)
+			out.Tags = append(out.Tags, domain.PersonTags(t.Tags)...)
 		}
 		for _, b := range in.budgets {
 			out.Tags = append(out.Tags, b.TrackedTags...)

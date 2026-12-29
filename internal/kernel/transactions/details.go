@@ -73,7 +73,10 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 		return Details{}, err
 	}
 	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: unpaired, BankText: b.bankText(t),
-		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: maps.Clone(t.Custom), MatchedOn: matchedOn}
+		Note: t.Note, Tags: domain.PersonTags(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: maps.Clone(t.Custom), MatchedOn: matchedOn}
+	if t.IsBalanceCheckpoint() {
+		out.Source = ""
+	}
 	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
 	out.CanTransfer = canPair && b.hasOtherTransferAccount(t)
 	if out.Row, err = b.rowOf(t); err != nil {

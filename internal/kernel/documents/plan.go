@@ -149,7 +149,7 @@ func (w *world) suggest(v *verdict) {
 }
 
 // cardPayment is the tag of a payment on a card whose other side is not known.
-const cardPayment = "card-payment"
+const cardPayment = domain.CardPaymentTag
 
 // print sums up what a person can change about a transaction, to notice that they did.
 func print(t domain.Transaction) string { return importtrail.Print(t) }

@@ -95,7 +95,7 @@ const (
 )
 
 // ReviewTag is the tag ActionFlagReview adds.
-const ReviewTag = "needs-review"
+const ReviewTag = domain.ReviewTag
 
 // Action is one step in a workflow. Fields are interpreted per Kind: CreateTask
 // uses Title/Notes, Notify uses Message, SetCategory uses CategoryID, AddTag uses

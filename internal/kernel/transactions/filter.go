@@ -228,7 +228,9 @@ func (f *filter) fits(t domain.Transaction) (bool, error) {
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
 		return false, nil
 	}
-	if f.tags != nil && !slices.ContainsFunc(t.Tags, func(tag string) bool { return f.tags[strings.ToLower(strings.TrimSpace(tag))] }) {
+	if f.tags != nil && !slices.ContainsFunc(t.Tags, func(tag string) bool {
+		return !domain.IsSystemTag(tag) && f.tags[strings.ToLower(strings.TrimSpace(tag))]
+	}) {
 		return false, nil
 	}
 	ok, err := f.state(t)
@@ -291,7 +293,7 @@ func (f *filter) says(t domain.Transaction) bool {
 		return true
 	}
 	for _, tag := range t.Tags {
-		if f.holds(tag) {
+		if !domain.IsSystemTag(tag) && f.holds(tag) {
 			return true
 		}
 	}

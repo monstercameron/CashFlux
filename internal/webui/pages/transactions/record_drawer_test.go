@@ -339,6 +339,20 @@ func TestOpenDrawerRefreshesWhenSimilarPaymentChanges(t *testing.T) {
 	}
 }
 
+func TestBalanceCorrectionSourceText(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Flow = transactions.Correction
+		d.Source = transactions.SourceManual
+		d.Tags = nil
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("correction source", has(s, "Added by CashFlux to match your balance"))
+	if strings.Contains(s.Text(), "Added by hand") {
+		t.Errorf("balance correction falsely said Added by hand: %s", s.Text())
+	}
+}
+
 func TestCompleteTransferNotFiledSplitOrPaired(t *testing.T) {
 	app := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions,

@@ -294,7 +294,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 // edited is a transaction with the details of a draft.
 func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) (domain.Transaction, error) {
 	next := prior
-	next.Date, next.Note, next.Tags = dateutil.CalendarDayUTC(d.Day), strings.TrimSpace(d.Note), cleanTags(d.Tags)
+	next.Date, next.Note, next.Tags = dateutil.CalendarDayUTC(d.Day), strings.TrimSpace(d.Note), domain.KeepSystemTags(prior.Tags, cleanTags(d.Tags))
 	next.ExcludeFromReports = d.LeftOut
 	next.SetOwners(d.MemberIDs)
 	next.Custom = withCustom(prior.Custom, d.Custom)

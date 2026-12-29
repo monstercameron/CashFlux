@@ -39,7 +39,7 @@ func (b *books) choicesUncached() (Choices, error) {
 		}
 		for _, tag := range t.Tags {
 			tag = strings.TrimSpace(tag)
-			if key := strings.ToLower(tag); key != "" && writtenTags[key] == "" {
+			if key := strings.ToLower(tag); key != "" && !domain.IsSystemTag(tag) && writtenTags[key] == "" {
 				writtenTags[key] = tag
 			}
 		}

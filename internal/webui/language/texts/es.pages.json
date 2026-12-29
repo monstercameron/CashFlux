@@ -8882,6 +8882,7 @@
 		"web.transactions.change.tags": "Añadir etiquetas",
 		"web.transactions.correction": "Corrección de saldo",
 		"web.transactions.d.agreed": "Añadido por el asistente con el visto bueno de {name}",
+		"web.transactions.d.correction": "Añadido por CashFlux para cuadrar tu saldo",
 		"web.transactions.d.bank": "Lo que escribió el banco",
 		"web.transactions.d.file": "Archivo",
 		"web.transactions.d.file.show": "Ver la importación",

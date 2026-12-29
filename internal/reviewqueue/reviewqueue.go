@@ -15,11 +15,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// ReviewTag mirrors workflow.ReviewTag ("needs-review") — the tag auto-review
-// workflows add to flag a transaction for a human look. Duplicated as a const so
-// this selection package stays dependency-light (importing workflow would pull
-// the whole rules engine in).
-const ReviewTag = "needs-review"
+// ReviewTag mirrors domain.ReviewTag ("needs-review") — the tag auto-review
+// workflows add to flag a transaction for a human look.
+const ReviewTag = domain.ReviewTag
 
 // Reason explains why a transaction is in the queue, so the UI can label it.
 type Reason int

@@ -476,7 +476,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 	if kind == "repayment" || (kind == "" && isLikelyCardRepaymentRow(acc, desc, minor)) {
 		tx.ExcludeFromReports = true
 		tx.CategoryID = ""
-		tx.Tags = append(tx.Tags, "card-payment")
+		tx.Tags = append(tx.Tags, domain.CardPaymentTag)
 		return tx, nil
 	}
 	return a.AutoCategorizeTransaction(tx), nil
