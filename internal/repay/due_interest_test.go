@@ -354,6 +354,66 @@ func TestPaperLoansDueDateInterest(t *testing.T) {
 			t.Fatalf("owedSkip = %d, want 19950000", owedSkip)
 		}
 	})
+
+	t.Run("17. legacy household with two months booked in one entry keeps December across Missing, older edits, and transition", func(t *testing.T) {
+		loan := dueLoan("leg2", 10_000_00, 500_00, 12.0, 10)
+		loan.BalanceAsOf = day(2026, 11, 1)
+		// Old calendar-month rule booked Nov 10 (2026-11: -$100), skipped Nov 28 (same calendar month),
+		// and booked two months on Jan 10 (2027-01: -$182 on $9,100).
+		seed := []domain.Transaction{
+			payRow("pNov", "leg2", day(2026, 11, 10), 500_00),
+			{ID: "loan-interest-leg2-2026-11", AccountID: "leg2", Date: day(2026, 11, 10), Amount: money.New(-100_00, "USD")},
+			payRow("pDecEarly", "leg2", day(2026, 11, 28), 500_00),
+			payRow("pJan", "leg2", day(2027, 1, 10), 500_00),
+			{ID: "loan-interest-leg2-2027-01", AccountID: "leg2", Date: day(2027, 1, 10), Amount: money.New(-182_00, "USD")},
+		}
+		// 1. Opening under the new rule must not claim December is missing (already inside 2027-01).
+		if missing, err := NewBook(loan, seed, day(2027, 1, 15)).Missing(day(2027, 1, 15)); err != nil || missing != 0 {
+			t.Fatalf("Missing = %d (err %v), want 0", missing, err)
+		}
+		// 2. Adding Feb 10 leaves 2026-11 and 2027-01 untouched and charges 1 month for Feb 10 ($87.82).
+		_, gotNext, owedNext := runPayments(t, loan, nil, seed, payRow("pFeb", "leg2", day(2027, 2, 10), 500_00))
+		expectInterestMap(t, gotNext, map[string]int64{"2026-11": 100_00, "2027-01": 182_00, "2027-02": 87_82})
+		if owedNext != 8_369_82 {
+			t.Fatalf("owedNext = %d, want 836982", owedNext)
+		}
+		// 3. Adding an older extra payment ($50 on Nov 12) restates 2027-01 to 2 months on $9,050 ($181.00), never dropping Dec!
+		_, gotOld, owedOld := runPayments(t, loan, nil, seed, payRow("pOldExtra", "leg2", day(2026, 11, 12), 50_00))
+		expectInterestMap(t, gotOld, map[string]int64{"2026-11": 100_00, "2027-01": 181_00})
+		if owedOld != 8_731_00 {
+			t.Fatalf("owedOld = %d, want 873100", owedOld)
+		}
+		// 4. Transition before Jan 10 is paid: Nov 10 booked, Nov 28 unbooked -> Jan 10 carries Dec + Jan ($182.00).
+		beforeJan := seed[:3]
+		if missing, err := NewBook(loan, beforeJan, day(2026, 12, 15)).Missing(day(2026, 12, 15)); err != nil || missing != 0 {
+			t.Fatalf("beforeJan Missing = %d (err %v), want 0", missing, err)
+		}
+		_, gotTrans, owedTrans := runPayments(t, loan, nil, beforeJan,
+			payRow("pJan", "leg2", day(2027, 1, 10), 500_00),
+			payRow("pFeb", "leg2", day(2027, 2, 10), 500_00),
+		)
+		expectInterestMap(t, gotTrans, map[string]int64{"2026-11": 100_00, "2027-01": 182_00, "2027-02": 87_82})
+		if owedTrans != 8_369_82 {
+			t.Fatalf("owedTrans = %d, want 836982", owedTrans)
+		}
+	})
+
+	t.Run("18. backdated early payment before a later confirmation does not skip that post-confirmation due date", func(t *testing.T) {
+		loan := dueLoan("backconf", 10_000_00, 500_00, 12.0, 10)
+		loan.BalanceAsOf = day(2026, 1, 1)
+		rows, _, _ := runPayments(t, loan, nil, nil, payRow("p1", "backconf", day(2026, 1, 10), 500_00))
+		loan.PastConfirmed = []time.Time{day(2026, 1, 1)}
+		loan.BalanceAsOf = day(2026, 1, 20)
+		_, got, owed := runPayments(t, loan, nil, rows,
+			payRow("p2_backdated", "backconf", day(2026, 1, 18), 500_00), // early for Feb 10, suppressed by Jan 20 confirmation
+			payRow("p3", "backconf", day(2026, 3, 10), 500_00),
+		)
+		// Feb 10 (after Jan 20 confirmation) was not booked on Jan 18, so Mar 10 carries Feb 10 + Mar 10 ($182.00 on $9,100).
+		expectInterestMap(t, got, map[string]int64{"2026-01": 100_00, "2026-03": 182_00})
+		if owed != 8_782_00 {
+			t.Fatalf("owed = %d, want 878200", owed)
+		}
+	})
 }
 
 // Random-loan law: across 200 random loans, paying each due date early, in parts, or with extra never

@@ -442,7 +442,7 @@ func (b *Book) missingByDue(today time.Time) (int64, error) {
 	for i := range anchors {
 		a := &anchors[i]
 		at := dateutil.CalendarDayUTC(a.payment.Date)
-		if !at.After(b.Confirmed) || at.After(today) || a.entry != "" {
+		if !at.After(b.Confirmed) || at.After(today) || a.entry != "" || full.legacySameMonthSkipped(anchors, i) {
 			continue
 		}
 		c, err := full.chargeAnchor(anchors, i)

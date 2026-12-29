@@ -293,3 +293,55 @@ func TestBothDevicesPayTheSameLoan(t *testing.T) {
 		}
 	}
 }
+
+// A legacy household whose interest was booked per calendar month (two months in 2027-01 because
+// November held both Nov 10 and early Nov 28 for Dec 10) syncs across two devices without dropping
+// December's interest or double-charging it when one device adds Feb 10 and the other adds an older
+// extra payment on Nov 12.
+func TestLegacyTwoMonthsInOneEntrySyncsWithoutDoubleOrLostMonth(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		ds, err := store.Import(seedReviewHouseholdWithLoan(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		apr := 12.0
+		opened := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+		for i := range ds.Accounts {
+			if ds.Accounts[i].ID == "loan" {
+				ds.Accounts[i].OpeningBalance = money.New(-10_000_00, "USD")
+				ds.Accounts[i].BalanceAsOf = opened
+				ds.Accounts[i].InterestRateAPR = &apr
+				ds.Accounts[i].MinPayment = money.New(500_00, "USD")
+				ds.Accounts[i].DueDayOfMonth = 10
+			}
+		}
+		ds.Transactions = append(ds.Transactions,
+			domain.Transaction{ID: "pNov-out", AccountID: "chk", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-500_00, "USD"), TransferAccountID: "loan", TransferGroupID: "g1"},
+			domain.Transaction{ID: "pNov", AccountID: "loan", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(500_00, "USD"), TransferAccountID: "chk", TransferGroupID: "g1"},
+			domain.Transaction{ID: "loan-interest-loan-2026-11", AccountID: "loan", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-100_00, "USD"), Desc: "Interest, estimated"},
+			domain.Transaction{ID: "pDec-out", AccountID: "chk", Date: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), Amount: money.New(-500_00, "USD"), TransferAccountID: "loan", TransferGroupID: "g2"},
+			domain.Transaction{ID: "pDec", AccountID: "loan", Date: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), Amount: money.New(500_00, "USD"), TransferAccountID: "chk", TransferGroupID: "g2"},
+			domain.Transaction{ID: "pJan-out", AccountID: "chk", Date: time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-500_00, "USD"), TransferAccountID: "loan", TransferGroupID: "g3"},
+			domain.Transaction{ID: "pJan", AccountID: "loan", Date: time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(500_00, "USD"), TransferAccountID: "chk", TransferGroupID: "g3"},
+			domain.Transaction{ID: "loan-interest-loan-2027-01", AccountID: "loan", Date: time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-182_00, "USD"), Desc: "Interest, estimated"},
+		)
+		r := newPairRun(t, ctx, "legacy-2in1", time.Date(2027, time.February, 10, 12, 0, 0, 0, time.UTC), ds, loanHeld)
+		r.on(0, "pay Feb 10", loanPay("pFeb", 500_00, time.Date(2027, 2, 10, 0, 0, 0, 0, time.UTC)))
+		r.on(1, "pay Nov 12 extra", loanPay("pOldExtra", 50_00, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)))
+		r.meet(0)
+		if r.asked > 0 {
+			t.Fatalf("unexpected sync conflict on legacy 2-in-1 loan\n%s", r.story(nil))
+		}
+		// Both devices must agree with one-device execution (Nov -$100, Jan -$181 for Dec+Jan, Feb -$87.31 on $8,731).
+		for dev := range 2 {
+			bal, err := r.parties[dev].host.Accounts.Balance(ctx, "loan")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Owed: 10000 + 100 - 500 - 50 - 500 + 181 - 500 + 87.31 - 500 = 8318.31 -> -831831 cents.
+			if bal.Now.Amount != -8_318_31 {
+				t.Fatalf("device %d balance = %v, want -$8,318.31\n%s", dev, bal.Now, r.story(nil))
+			}
+		}
+	})
+}

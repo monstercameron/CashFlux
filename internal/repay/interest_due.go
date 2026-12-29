@@ -204,6 +204,22 @@ func (b *Book) confirmedBy(day time.Time) time.Time {
 	return best
 }
 
+// legacySameMonthSkipped reports whether anchors[idx] has no booked interest entry because the
+// earlier calendar-month rule could not book a second entry in that payment's calendar month (an
+// earlier anchor in the same calendar month already carries an entry).
+func (b *Book) legacySameMonthSkipped(anchors []interestAnchor, idx int) bool {
+	if anchors[idx].entry != "" {
+		return false
+	}
+	payMonth := MonthOf(anchors[idx].payment.Date)
+	for k := range idx {
+		if anchors[k].entry != "" && MonthOf(anchors[k].payment.Date) == payMonth {
+			return true
+		}
+	}
+	return false
+}
+
 // dueDatesFor walks anchors up to targetIdx and returns the missed due dates before anchors[targetIdx].due
 // and whether anchors[targetIdx].due itself is still uncharged and eligible to cost interest.
 func (b *Book) dueDatesFor(anchors []interestAnchor, targetIdx int) (missed []time.Time, own bool) {
@@ -211,6 +227,12 @@ func (b *Book) dueDatesFor(anchors []interestAnchor, targetIdx int) (missed []ti
 	var firstOrig time.Time
 	if !b.Account.OriginationDate.IsZero() {
 		firstOrig = bills.NextDue(dueDay, dateutil.CalendarDayUTC(b.Account.OriginationDate))
+	}
+	targetDay := dateutil.CalendarDayUTC(anchors[targetIdx].payment.Date)
+	targetConf := b.confirmedBy(targetDay)
+	var targetFirstAfter time.Time
+	if !targetConf.IsZero() {
+		targetFirstAfter = b.firstDueAfter(targetConf)
 	}
 	charged := map[time.Time]bool{}
 	var earliestDue time.Time
@@ -260,7 +282,14 @@ func (b *Book) dueDatesFor(anchors []interestAnchor, targetIdx int) (missed []ti
 		for _, d := range m {
 			charged[d] = true
 		}
-		charged[target] = true
+		// An earlier anchor without a booked entry did not charge its due date when the legacy
+		// calendar-month rule skipped a second entry in that month, or when a later confirmation
+		// suppressed booking an early payment for a post-confirmation due date.
+		suppressedByConf := anchors[i].entry == "" && !targetFirstAfter.IsZero() &&
+			day.Before(targetConf) && !target.Before(targetFirstAfter)
+		if !b.legacySameMonthSkipped(anchors, i) && !suppressedByConf {
+			charged[target] = true
+		}
 		if earliestDue.IsZero() || start.Before(earliestDue) {
 			earliestDue = start
 		}

@@ -297,3 +297,69 @@ func TestConfirmingOrAddingLoanOnDueDateKeepsInterest(t *testing.T) {
 		t.Fatalf("balance after paying loan added on its due date = %v, want -$199,500.00", gotBal.Now)
 	}
 }
+
+// A legacy household whose interest was booked by calendar month (with two months in one entry
+// because November had both Nov 10 and early Nov 28 for Dec 10) must raise no false WrongBalance
+// warning on opening, keep all three months of interest when an older payment is added, and undo
+// cleanly.
+func TestLegacyTwoMonthsInOneEntryStaysIntactAcrossPagesAndUndo(t *testing.T) {
+	opened := onDay(2026, 11, 1)
+	ds := store.Dataset{
+		Accounts: []domain.Account{
+			{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+				OpeningBalance: dollars(50_000_00), BalanceAsOf: opened},
+			{ID: "leg", Name: "Legacy Loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+				Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+				OpeningBalance: dollars(-10_000_00), BalanceAsOf: opened,
+				InterestRateAPR: aprOf(12.0), MinPayment: dollars(500_00), DueDayOfMonth: 10,
+				IncludeInPayoff: new(true)},
+		},
+		Transactions: []domain.Transaction{
+			{ID: "pNov-out", AccountID: "chk", Date: onDay(2026, 11, 10), Amount: dollars(-500_00), TransferAccountID: "leg", TransferGroupID: "g1"},
+			{ID: "pNov", AccountID: "leg", Date: onDay(2026, 11, 10), Amount: dollars(500_00), TransferAccountID: "chk", TransferGroupID: "g1"},
+			{ID: "loan-interest-leg-2026-11", AccountID: "leg", Date: onDay(2026, 11, 10), Amount: dollars(-100_00), Desc: "Interest, estimated"},
+			{ID: "pDec-out", AccountID: "chk", Date: onDay(2026, 11, 28), Amount: dollars(-500_00), TransferAccountID: "leg", TransferGroupID: "g2"},
+			{ID: "pDec", AccountID: "leg", Date: onDay(2026, 11, 28), Amount: dollars(500_00), TransferAccountID: "chk", TransferGroupID: "g2"},
+			{ID: "pJan-out", AccountID: "chk", Date: onDay(2027, 1, 10), Amount: dollars(-500_00), TransferAccountID: "leg", TransferGroupID: "g3"},
+			{ID: "pJan", AccountID: "leg", Date: onDay(2027, 1, 10), Amount: dollars(500_00), TransferAccountID: "chk", TransferGroupID: "g3"},
+			{ID: "loan-interest-leg-2027-01", AccountID: "leg", Date: onDay(2027, 1, 10), Amount: dollars(-182_00), Desc: "Interest, estimated"},
+		},
+	}
+	d := newDebtHome(t, onDay(2027, 1, 15), ds)
+	lp, err := d.h.Loans.Page(t.Context(), loans.View{AccountID: "leg"})
+	d.must(err)
+	for _, c := range lp.Concerns {
+		if c.Kind == loans.WrongBalance {
+			t.Fatalf("unexpected WrongBalance concern %+v on legacy 2-in-1 loan", c)
+		}
+	}
+	if lp.Loan.Next.Interest.Amount != 87_82 || !lp.Loan.Next.Day.Equal(onDay(2027, 2, 10)) {
+		t.Fatalf("next = %s / %v, want 2027-02-10 / $87.82", lp.Loan.Next.Day.Format(time.DateOnly), lp.Loan.Next.Interest)
+	}
+
+	// Add Feb 10, verify legacy entries untouched, then Undo back to exact opening balance.
+	d.on(onDay(2027, 2, 10))
+	febRec := d.send("chk", "leg", dollars(500_00), onDay(2027, 2, 10)).Receipt
+	if got := d.loan("leg").Owed.Amount; got != 8_369_82 {
+		t.Fatalf("owed after Feb 10 = %d, want 836982", got)
+	}
+	if _, err := d.h.Kernel.Undo(t.Context(), febRec); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.loan("leg").Owed.Amount; got != 8_782_00 {
+		t.Fatalf("owed after Undo Feb 10 = %d, want 878200", got)
+	}
+
+	// Add older extra payment ($50 on Nov 12): 2027-01 must stay 2 months ($181.00 on $9,050), then Undo exact!
+	oldRec := d.send("chk", "leg", dollars(50_00), onDay(2026, 11, 12)).Receipt
+	if got := d.loan("leg").Owed.Amount; got != 8_731_00 {
+		t.Fatalf("owed after Nov 12 extra = %d, want 873100", got)
+	}
+	if _, err := d.h.Kernel.Undo(t.Context(), oldRec); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.loan("leg").Owed.Amount; got != 8_782_00 {
+		t.Fatalf("owed after Undo Nov 12 extra = %d, want 878200", got)
+	}
+}
