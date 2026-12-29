@@ -430,16 +430,28 @@ func previewAddedWithPlan(account domain.Account, existing, added []domain.Trans
 	ownRows := make([]domain.Transaction, 0, len(wasBook.Rows)+len(added))
 	ownRows = append(ownRows, wasBook.Rows...)
 	var changes []Change
+	otherIDs := wasBook.otherIDs
+	clonedOther := false
 	for i := range added {
 		if added[i].AccountID == account.ID {
 			ownRows = append(ownRows, added[i])
 			row := added[i]
 			changes = append(changes, Change{After: &row})
+		} else if IsShare(account.ID, added[i].ID) {
+			if !clonedOther {
+				otherIDs = maps.Clone(otherIDs)
+				if otherIDs == nil {
+					otherIDs = map[string]bool{}
+				}
+				clonedOther = true
+			}
+			otherIDs[added[i].ID] = true
 		}
 	}
 	b := &Book{
 		Account: account, Rows: ownRows, Confirmed: wasBook.Confirmed,
 		confirmations: wasBook.confirmations, convention: wasBook.convention, home: home,
+		otherIDs: otherIDs,
 	}
 	scope := Scope{Was: wasBook}
 	if err := b.FollowAll(changes, scope, nil); err != nil {
