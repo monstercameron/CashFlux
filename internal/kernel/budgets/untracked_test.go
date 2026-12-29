@@ -148,3 +148,26 @@ func TestWhatNoBudgetCountsNobodyElsesBudgetCountsEither(t *testing.T) {
 		t.Errorf("their own budgets have %v and %v", line(t, p, "yarn").Spent, line(t, p, "games").Spent)
 	}
 }
+
+func TestEndedBudgetIsNotPassedOver(t *testing.T) {
+	f, api := lived(t)
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "ended", Name: "Gifts ended", CategoryID: "gifts",
+		OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly,
+		Limit: usd(20000), EndedOn: date(time.February, 1),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, spend("gift1", "gifts", date(time.February, 4), 1500))
+
+	p := page(t, api, monthView(time.February, ""))
+	for _, row := range p.Untracked {
+		if row.CategoryID == "gifts" {
+			for _, passed := range row.PassedOver {
+				if passed.BudgetID == "ended" {
+					t.Fatalf("ended budget appeared in PassedOver: %+v", row.PassedOver)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("gifts missing from Untracked: %+v", p.Untracked)
+}

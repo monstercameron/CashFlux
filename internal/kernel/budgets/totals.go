@@ -131,6 +131,9 @@ func (p picture) passedOver(categoryID string) []PassedOver {
 		if categoryID == "" || !categorytree.DescendantsOfAll(p.figures.Categories, b.TrackedCategoryIDs())[categoryID] {
 			continue
 		}
+		if !b.EndedOn.IsZero() && !dateutil.DayStart(b.EndedOn).After(p.from) {
+			continue
+		}
 		row := PassedOver{BudgetID: b.ID, Name: b.Name}
 		switch {
 		case budgeting.DirectionOn(b, p.day).IsSaving():
