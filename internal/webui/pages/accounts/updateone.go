@@ -227,6 +227,12 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 	case by.Kind == accounts.NoShift:
 	case !change.Until.IsZero():
 		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
+	case change.InterestMonths > 0 && !change.InterestChange.IsZero():
+		key, amount := "interest.owes", change.TodayAfter.Abs()
+		if change.TodayAfter.IsPositive() {
+			key, amount = "interest.favor", change.TodayAfter
+		}
+		out = append(out, design.Plural(ctx, "web.accounts.check."+key, change.InterestMonths, i18n.Str("amount", design.AmountText(amount))))
 	case change.Earlier:
 		say("after")
 	}

@@ -360,6 +360,13 @@ Entrymoney.Money
 // Until is the next day of which somebody said the balance. From there on nothing changes. It is zero when
 // there is none.
 Untiltime.Time
+// InterestMonths and InterestChange report how many later booked loan months change and by how
+// much what is owed changes (positive = more owed) when updating an earlier balance on a loan
+// recalculates later interest. TodayAfter is today's balance after the update and any such
+// recalculation.
+InterestMonthsint
+InterestChangemoney.Money
+TodayAftermoney.Money
 }
 type BalanceUpdate struct {
 // EntryID is the id of the correction, from kernel.NewID when the form opens. It says that a second submit is one.

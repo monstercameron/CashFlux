@@ -151,17 +151,26 @@ func TermsScope(before *domain.Account, after domain.Account) (all bool, earlies
 // (Book.Follow). It returns for how many months the interest changes, is booked or is taken back, and how much what is
 // owed changes (positive = more owed, negative = less owed).
 func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
+	_, months, owedDelta, err := FollowRows(before, after, all, all, now, nil)
+	return months, owedDelta, err
+}
+
+// FollowRows simulates loans.bookShares after an account and/or its rows change from (before, beforeRows)
+// to (after, afterRows), returning the resulting rows of the loan, how many months of booked interest
+// changed, and how much what is owed changed (positive = more owed, negative = less owed).
+func FollowRows(before, after domain.Account, beforeRows, afterRows []domain.Transaction, now time.Time, home *Household) ([]domain.Transaction, int, int64, error) {
 	recalcAll, recalcFrom, ok := TermsScope(&before, after)
 	if !ok {
-		return 0, 0, nil
+		return afterRows, 0, 0, nil
 	}
-	b := NewBook(after, all, now)
-	was, scope := map[string]int64{}, Scope{All: recalcAll, From: recalcFrom, Was: NewBook(before, all, now)}
+	b := NewBook(after, afterRows, now).AskedBy(home)
+	wasBook := NewBook(before, beforeRows, now).AskedBy(home)
+	was, scope := map[string]int64{}, Scope{All: recalcAll, From: recalcFrom, Was: wasBook}
 	for _, row := range b.Rows {
 		was[row.ID] = b.Stated(row)
 	}
 	if err := b.FollowAll(nil, scope, nil); err != nil {
-		return 0, 0, err
+		return nil, 0, 0, err
 	}
 	is := map[string]int64{}
 	for _, row := range b.Rows {
@@ -179,11 +188,11 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 		}
 		diff, err := money.Sub(was[id], is[id])
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, 0, err
 		}
 		if owedDelta, err = money.Add(owedDelta, diff); err != nil {
-			return 0, 0, err
+			return nil, 0, 0, err
 		}
 	}
-	return len(changedMonths), owedDelta, nil
+	return b.Rows, len(changedMonths), owedDelta, nil
 }

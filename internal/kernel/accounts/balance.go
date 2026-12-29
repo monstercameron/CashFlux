@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Balance is what an account holds, in the convention a person reads: money owed is negative.
@@ -41,6 +42,13 @@ type Balance struct {
 	// Until is the next day of which somebody said the balance. From there on nothing changes. It is zero when
 	// there is none.
 	Until time.Time
+	// InterestMonths and InterestChange report how many later booked loan months change and by how
+	// much what is owed changes (positive = more owed) when updating an earlier balance on a loan
+	// recalculates later interest. TodayAfter is today's balance after the update and any such
+	// recalculation.
+	InterestMonths int
+	InterestChange money.Money
+	TodayAfter     money.Money
 }
 
 // BalanceUpdate says what the balance of an account was at the end of a day.
@@ -70,7 +78,13 @@ func (s service) Balance(ctx context.Context, accountID string) (Balance, error)
 func (s service) PreviewBalance(ctx context.Context, accountID string, update BalanceUpdate) (Balance, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Balance, error) {
 		c, err := readCorrection(r, accountID, &update, s.k.Today())
-		return c.Balance, err
+		if err != nil {
+			return Balance{}, err
+		}
+		if err := c.projectToday(r, s.k.Now(), s.k.Today()); err != nil {
+			return Balance{}, err
+		}
+		return c.Balance, nil
 	})
 }
 
@@ -151,6 +165,7 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 	}
 	out.Now = money.New(reconcile.Stated(booked.Amount, convention), account.Currency)
 	out.Target, out.Difference, out.Entry = out.Now, money.Zero(account.Currency), money.Zero(account.Currency)
+	out.InterestChange, out.TodayAfter = money.Zero(account.Currency), out.Now
 	for _, t := range provisional.Of(account, transactions) {
 		if dateutil.CalendarDayUTC(t.Date).Equal(out.Day) {
 			out.replaced = append(out.replaced, t)
@@ -205,6 +220,50 @@ func (c *correction) plan(account domain.Account, transactions []domain.Transact
 		}
 	}
 	c.changes = append(c.changes, held...)
+	return nil
+}
+
+// projectToday computes TodayAfter (and any recalculated later loan interest) for PreviewBalance.
+func (c *correction) projectToday(r kernel.Reader, now, today time.Time) error {
+	account, err := kernel.Require(r, kernel.Accounts, c.AccountID)
+	if err != nil {
+		return err
+	}
+	all, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	sim := provisional.Kept(all, c.changes)
+	afterAcc, err := c.confirmed(r, account, now)
+	if err != nil {
+		return err
+	}
+	if len(c.changes) > 0 && afterAcc.IsInstallment() && repay.HasBookedInterest(afterAcc.ID, all) {
+		simPrior := account
+		if simPrior.BalanceAsOf.Equal(afterAcc.BalanceAsOf) {
+			simPrior.BalanceAsOf = time.Time{}
+		}
+		home, err := kernelread.PayableFor(r, afterAcc, now)
+		if err != nil {
+			return err
+		}
+		followed, months, owedDelta, err := repay.FollowRows(simPrior, afterAcc, all, sim, now, home)
+		if err == nil {
+			sim = followed
+			c.InterestMonths = months
+			c.InterestChange = money.New(owedDelta, account.Currency)
+			if len(c.said) > 0 {
+				if again, err := provisional.Hold(afterAcc, c.said, sim); err == nil {
+					sim = provisional.Kept(sim, again)
+				}
+			}
+		}
+	}
+	booked, err := ledger.BalanceThrough(afterAcc, sim, today)
+	if err != nil {
+		return err
+	}
+	c.TodayAfter = money.New(reconcile.Stated(booked.Amount, reconcile.ConventionFor(account)), account.Currency)
 	return nil
 }
 

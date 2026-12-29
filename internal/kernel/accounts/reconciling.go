@@ -412,6 +412,6 @@ func usable(tx *kernel.Tx, accountID string, statement Statement) (domain.Accoun
 	if err := problems.Err(); err != nil {
 		return domain.Account{}, Reconciliation{}, err
 	}
-	now, err := compare(tx, accountID, &statement, tx.Today())
+	now, err := compare(tx, accountID, &statement, tx.Now(), tx.Today())
 	return account, now, err
 }

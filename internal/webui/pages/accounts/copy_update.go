@@ -55,7 +55,9 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.saved":         "{account} updated",
 	},
 	Plurals: map[string]i18n.PluralForms{
-		"web.accounts.check.confirmed": {One: "{count} balance confirmed", Other: "{count} balances confirmed"},
+		"web.accounts.check.confirmed":      {One: "{count} balance confirmed", Other: "{count} balances confirmed"},
+		"web.accounts.check.interest.owes":  {One: "The interest of {count} later month changes too, so today you owe {amount}.", Other: "The interest of {count} later months changes too, so today you owe {amount}."},
+		"web.accounts.check.interest.favor": {One: "The interest of {count} later month changes too, so today you have {amount} in your favor.", Other: "The interest of {count} later months changes too, so today you have {amount} in your favor."},
 	},
 }
 

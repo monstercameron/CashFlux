@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/worksheet"
 )
 
@@ -126,7 +127,7 @@ type Reconciled struct {
 
 func (s service) Reconciliation(ctx context.Context, accountID string, statement *Statement) (Reconciliation, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Reconciliation, error) {
-		out, err := compare(r, accountID, statement, s.k.Today())
+		out, err := compare(r, accountID, statement, s.k.Now(), s.k.Today())
 		out.CanEdit = s.k.Allows(kernel.EditRecords)
 		return out, err
 	})
@@ -134,7 +135,7 @@ func (s service) Reconciliation(ctx context.Context, accountID string, statement
 
 // compare builds the comparison with a statement, or with the unfinished one when there is none.
 // Balance corrections are left out: they stand in for what the statement now says.
-func compare(r kernel.Reader, accountID string, statement *Statement, today time.Time) (Reconciliation, error) {
+func compare(r kernel.Reader, accountID string, statement *Statement, now, today time.Time) (Reconciliation, error) {
 	account, err := kernel.Require(r, kernel.Accounts, accountID)
 	if err != nil {
 		return Reconciliation{}, err
@@ -167,7 +168,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	}
 	// What is in another currency is no part of the balance, and its amount would read as one of the account.
 	rows := slices.DeleteFunc(own, func(t domain.Transaction) bool { return !ledger.Countable(account, t.Amount) })
-	if err := out.fillRows(account, rows, kept, today); err != nil {
+	if err := out.fillRows(r, account, rows, kept, now, today); err != nil {
 		return Reconciliation{}, err
 	}
 	out.Period = period(account, rows, out.Statement.Day)
@@ -181,7 +182,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 }
 
 // fillRows populates the cleared, open, ticked and projected balances for a statement comparison.
-func (r *Reconciliation) fillRows(account domain.Account, rows []domain.Transaction, kept match, today time.Time) error {
+func (r *Reconciliation) fillRows(rd kernel.Reader, account domain.Account, rows []domain.Transaction, kept match, now, today time.Time) error {
 	convention := reconcile.ConventionFor(account)
 	stated := func(minor int64) money.Money { return money.New(reconcile.Stated(minor, convention), account.Currency) }
 	shown := func(t domain.Transaction) StatementRow {
@@ -235,7 +236,7 @@ func (r *Reconciliation) fillRows(account domain.Account, rows []domain.Transact
 	if err := r.measure(); err != nil {
 		return err
 	}
-	return r.projectToday(account, rows, today)
+	return r.projectToday(rd, account, rows, now, today)
 }
 
 // measure works out what the statement has more than the ticked transactions, and than all of them.
@@ -311,11 +312,11 @@ func statementChecks(account domain.Account, rows []domain.Transaction, statemen
 
 // projectToday computes Today's balance after FinishReconciliation, and after AdjustToStatement
 // followed by FinishReconciliation.
-func (r *Reconciliation) projectToday(account domain.Account, rows []domain.Transaction, today time.Time) error {
+func (r *Reconciliation) projectToday(rd kernel.Reader, account domain.Account, rows []domain.Transaction, now, today time.Time) error {
 	if !r.Compared {
 		return nil
 	}
-	after, err := afterFinish(account, rows, r.Statement.Day, today, r.KeepingCorrections, nil)
+	after, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, nil)
 	if err != nil {
 		return unusableBalance()
 	}
@@ -332,19 +333,21 @@ func (r *Reconciliation) projectToday(account domain.Account, rows []domain.Tran
 		ID: reconcile.AdjustmentID("preview"), AccountID: account.ID, Date: r.Statement.Day,
 		Amount: money.New(adjMinor, account.Currency), Cleared: true, Source: domain.TxnSourceManual,
 	}
-	if adjusted, err := afterFinish(account, rows, r.Statement.Day, today, r.KeepingCorrections, &extra); err == nil {
+	if adjusted, err := afterFinish(rd, account, rows, r.Statement.Day, now, today, r.KeepingCorrections, &extra); err == nil {
 		r.AfterAdjust = adjusted
 	}
 	return nil
 }
 
-// afterFinish simulates the account's balance on today after FinishReconciliation (and holdSaid for
-// any later said balances) runs, optionally with an extra statement adjustment entry.
-func afterFinish(account domain.Account, rows []domain.Transaction, day, today time.Time, keeping bool, extra *domain.Transaction) (money.Money, error) {
+// afterFinish simulates the account's balance on today after FinishReconciliation (including loan
+// interest recalculation and holdSaid for any later said balances) runs, optionally with an extra
+// statement adjustment entry.
+func afterFinish(rd kernel.Reader, account domain.Account, rows []domain.Transaction, day, now, today time.Time, keeping bool, extra *domain.Transaction) (money.Money, error) {
 	sim := slices.Clone(rows)
 	if extra != nil {
 		sim = append(sim, *extra)
 	}
+	removed := false
 	if keeping {
 		for i := range sim {
 			if sim[i].AccountID == account.ID && sim[i].IsBalanceCheckpoint() && !dateutil.CalendarDayUTC(sim[i].Date).After(day) {
@@ -354,6 +357,7 @@ func afterFinish(account domain.Account, rows []domain.Transaction, day, today t
 		}
 	} else {
 		superseded := provisional.SupersededBy(account, sim, day)
+		removed = len(superseded) > 0
 		sim = slices.DeleteFunc(sim, func(t domain.Transaction) bool { return slices.Contains(superseded, t.ID) })
 	}
 	afterAcc := account
@@ -368,6 +372,22 @@ func afterFinish(account domain.Account, rows []domain.Transaction, day, today t
 			return money.Money{}, err
 		}
 		sim = provisional.Kept(sim, changes)
+	}
+	if (removed || extra != nil) && afterAcc.IsInstallment() && repay.HasBookedInterest(afterAcc.ID, rows) {
+		simPrior := account
+		simPrior.BalanceAsOf = time.Time{}
+		home, err := kernelread.PayableFor(rd, afterAcc, now)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if followed, _, _, err := repay.FollowRows(simPrior, afterAcc, rows, sim, now, home); err == nil {
+			sim = followed
+			if len(saidAfter) > 0 {
+				if changes, err := provisional.Hold(afterAcc, saidAfter, sim); err == nil {
+					sim = provisional.Kept(sim, changes)
+				}
+			}
+		}
 	}
 	booked, err := ledger.BalanceThrough(afterAcc, sim, today)
 	if err != nil {

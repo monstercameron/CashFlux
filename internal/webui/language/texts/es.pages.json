@@ -9260,6 +9260,14 @@
 			"one": "{count} saldo confirmado",
 			"other": "{count} saldos confirmados"
 		},
+		"web.accounts.check.interest.favor": {
+			"one": "También cambian los intereses de {count} mes posterior, así que hoy tienes {amount} a tu favor.",
+			"other": "También cambian los intereses de {count} meses posteriores, así que hoy tienes {amount} a tu favor."
+		},
+		"web.accounts.check.interest.owes": {
+			"one": "También cambian los intereses de {count} mes posterior, así que hoy debes {amount}.",
+			"other": "También cambian los intereses de {count} meses posteriores, así que hoy debes {amount}."
+		},
 		"web.accounts.entry.accounts": {
 			"one": "{count} cuenta",
 			"other": "{count} cuentas"
