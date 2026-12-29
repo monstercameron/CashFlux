@@ -460,6 +460,32 @@ func TestListenTokenRefreshAndExpiryStop(t *testing.T) {
 		t.Fatalf("Tab.Check calls = %d, want 2", rig.tab.Checks())
 	}
 
+	// When Check reports Unreachable with nil error (e.g. another goroutine refreshed the token
+	// while a concurrent call hit a transient network glitch), the listener must back off and
+	// retry rather than stopping permanently.
+	rig.tab.mu.Lock()
+	rig.tab.checkFn = func(context.Context) (connection.State, error) {
+		unreach := rig.tab.Now()
+		unreach.Kind = connection.Unreachable
+		rig.tab.SetState(unreach, rig.tab.Who())
+		return unreach, nil
+	}
+	rig.tab.mu.Unlock()
+
+	rig.clock.Advance(time.Second)
+	stUnreach := waitStream(t, rig.openCh)
+	stUnreach.Fail(&rpcprotocol.Error{Code: "Unauthenticated", Message: "token expired during glitch"})
+	waitFor(t, "backoff timer after Unreachable Check", func() bool {
+		return slices.Contains(rig.clock.PendingWaits(), 2*time.Second)
+	})
+	rig.clock.Advance(2 * time.Second)
+	stAfterUnreach := waitStream(t, rig.openCh)
+	// Stream broken off (ErrStreamLost -> Unavailable) also retries with backoff without signing out.
+	stAfterUnreach.Fail(&rpcprotocol.Error{Code: "Unavailable", Message: "the stream broke off", MayHaveApplied: true})
+	waitFor(t, "backoff timer after stream broke off", func() bool {
+		return slices.Contains(rig.clock.PendingWaits(), 4*time.Second)
+	})
+
 	// When Check reports Expired, the listener stops immediately on next refusal.
 	rig.tab.mu.Lock()
 	rig.tab.checkFn = func(context.Context) (connection.State, error) {
@@ -470,7 +496,7 @@ func TestListenTokenRefreshAndExpiryStop(t *testing.T) {
 	}
 	rig.tab.mu.Unlock()
 
-	rig.clock.Advance(time.Second)
+	rig.clock.Advance(4 * time.Second)
 	st3 := waitStream(t, rig.openCh)
 	st3.Fail(&rpcprotocol.Error{Code: "Unauthenticated", Message: "dead refresh"})
 	waitFor(t, "stream closed after Expired", func() bool {

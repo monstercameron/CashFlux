@@ -476,10 +476,10 @@ func (s *Sync) handleListenFailure(
 				return 0, true
 			}
 			if checkErr == nil {
-				if st.Kind != connection.SignedIn {
+				if st.Kind != connection.SignedIn && st.Kind != connection.Unreachable {
 					return 0, true
 				}
-				if *authRefusals == 1 {
+				if st.Kind == connection.SignedIn && *authRefusals == 1 {
 					return 0, false
 				}
 			}
