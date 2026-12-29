@@ -305,3 +305,58 @@ func TestActivityCallsItARemoval(t *testing.T) {
 		}
 	}
 }
+
+// A bill is paid from an account that somebody deletes later, and its payment is on another one. The months that are over
+// count the bill as before, no page has it any more, and Undo gives back the same books.
+func TestDeletingAnAccountLeavesTheMonthsOfItsBill(t *testing.T) {
+	u := newUndoing(t)
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	u.now = on(time.January, 2).Add(18 * time.Hour)
+	u.account("old", "Zyxwvut account", domain.TypeChecking, 0)
+	added, err := u.h.Budgets.Add(u.ctx, budgets.Draft{ID: "food", Name: "Food", OwnerID: budgets.Shared, CategoryIDs: []string{"c-food"}, Period: budgets.Monthly, Amount: dollars(900_00), Day: on(time.January, 1)})
+	u.done(added.Receipt, err)
+	due := on(time.February, 20)
+	u.done(u.h.Recurring.Add(u.ctx, recurring.Draft{ID: "ins", Name: "Power", Amount: dollars(-600_00), Cadence: domain.CadenceYearly, NextDue: due, AccountID: "old", CategoryID: "c-food", SetAside: true}))
+	u.done(u.h.Recurring.Add(u.ctx, recurring.Draft{ID: "new", Name: "Zyxwvut new", Amount: dollars(-10_00), Cadence: domain.CadenceMonthly, NextDue: on(time.April, 20), AccountID: "old", CategoryID: "c-food"}))
+	u.now = due.Add(18 * time.Hour)
+	paid, err := u.h.Recurring.Pay(u.ctx, recurring.Payment{ID: "ins", Due: due, Amount: dollars(600_00), AccountID: "a"})
+	u.done(paid.Receipt, err)
+	u.now = on(time.March, 15).Add(18 * time.Hour)
+	form, err := u.h.Recurring.Form(u.ctx, "ins")
+	u.ok(err)
+	form.Name = "Zyxwvut bill" // its payment has the earlier name
+	u.done(u.h.Recurring.Edit(u.ctx, form))
+
+	counted := func() (out string) {
+		for _, m := range []time.Month{time.January, time.February} {
+			page, err := u.h.Budgets.Page(u.ctx, budgets.View{From: on(m, 1), To: on(m+1, 0)})
+			u.ok(err)
+			out += fmt.Sprintf("%s: %d spent, %d put aside. ", m, page.Budgets[0].Spent.Amount/100, page.Budgets[0].SetAside.Amount/100)
+		}
+		return out
+	}
+	const want = "January: 0 spent, 300 put aside. February: 0 spent, 300 put aside. "
+	if got := counted(); got != want {
+		t.Fatalf("before: %s", got)
+	}
+	before := u.books()
+	gone := u.done(u.h.Accounts.Remove(u.ctx, "old"))
+	if got := counted(); got != want {
+		t.Errorf("once the account is deleted: %s", got)
+	}
+	if places := u.namedBy("zyxwvut"); len(places) > 0 {
+		t.Errorf("a page still has it: %v", places)
+	}
+	if found, err := kernel.Query(u.ctx, u.h.Kernel, func(r kernel.Reader) (bool, error) {
+		_, found, err := kernel.Get(r, kernel.Recurring, "new")
+		return found, err
+	}); err != nil || found {
+		t.Errorf("a bill that was never paid stays in the books: %v, %v", found, err)
+	}
+	if problem := u.undo(gone.EntryID); problem != "" {
+		t.Fatal(problem)
+	}
+	if u.books() != before {
+		t.Error("Undo does not give back the same books")
+	}
+}

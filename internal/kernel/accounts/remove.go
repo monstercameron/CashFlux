@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -128,17 +129,7 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 			return removeWhere(tx, kernel.RealizedSales, func(s domain.RealizedSale) bool { return s.AccountID == accountID })
 		},
 		func() error {
-			return rewrite(tx, kernel.Recurring, func(r *domain.Recurring) outcome {
-				if r.AccountID != accountID {
-					return keep
-				}
-				if !r.RemovedOn.IsZero() {
-					// Keep soft-removed bills so past-month budget figures stay intact.
-					r.AccountID = ""
-					return change
-				}
-				return remove
-			})
+			return removeBills(tx, accountID)
 		},
 		func() error {
 			return removeWhere(tx, kernel.BalanceSnapshots, func(s domain.BalanceSnapshot) bool { return s.AccountID == accountID })
@@ -148,6 +139,29 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 		},
 	} {
 		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeBills removes the bills that are paid from the account. What the months that are over count of them stays.
+func removeBills(tx *kernel.Tx, accountID string) error {
+	items, err := kernel.List(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.AccountID != accountID {
+			continue
+		}
+		item.AccountID = ""
+		if item.RemovedOn.IsZero() {
+			err = kernelread.RemoveBill(tx, item)
+		} else {
+			err = kernel.Put(tx, kernel.Recurring, item)
+		}
+		if err != nil {
 			return err
 		}
 	}

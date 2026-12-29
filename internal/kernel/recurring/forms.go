@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -89,7 +88,7 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 			return err
 		}
 		// Preserve cancelled state when syncing spread spans during an edit.
-		marked, err := cancelledState(tx, before)
+		marked, err := kernelread.CancelledOn(tx, before)
 		if err != nil {
 			return err
 		}
@@ -236,7 +235,7 @@ func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Rece
 		if err != nil {
 			return err
 		}
-		marked, err := cancelledState(tx, item)
+		marked, err := kernelread.CancelledOn(tx, item)
 		if err != nil {
 			return err
 		}
@@ -255,111 +254,11 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 		if err != nil {
 			return err
 		}
-		used, err := billUsedInHistory(tx, item)
-		if err != nil {
-			return err
-		}
-		if used {
-			marked, err := cancelledState(tx, item)
-			if err != nil {
-				return err
-			}
-			before := markedBefore(item, marked)
-			item.RemovedOn = tx.Today()
-			item.CancelledOn = marked
-			item = item.SyncSpread(before, tx.Today())
-			item.CancelledOn = time.Time{}
-			return kernel.Put(tx, kernel.Recurring, item)
-		}
-		_, err = kernel.Delete(tx, kernel.Recurring, id)
-		return err
+		return kernelread.RemoveBill(tx, item)
 	})
-}
-
-func cancelledState(r kernel.Reader, item domain.Recurring) (time.Time, error) {
-	cancelled, err := kernel.List(r, kernel.Cancellations)
-	if err != nil {
-		return time.Time{}, err
-	}
-	for _, c := range cancelled {
-		if strings.EqualFold(strings.TrimSpace(c.SubName), strings.TrimSpace(item.Label)) {
-			return c.CancelledOn, nil
-		}
-	}
-	return time.Time{}, nil
 }
 
 func markedBefore(item domain.Recurring, cancelledOn time.Time) domain.Recurring {
 	item.CancelledOn = cancelledOn
 	return item
-}
-
-// billUsedInHistory reports whether a bill is still counted in a past month or the running month:
-// it has a matched or booked payment, a transfer to its debt, or money put aside as a spread bill.
-func billUsedInHistory(tx *kernel.Tx, item domain.Recurring) (bool, error) {
-	today := tx.Today()
-	for _, span := range item.SpreadSpans {
-		if dateutil.CalendarDayUTC(span.From).Before(today) {
-			return true, nil
-		}
-	}
-	if len(item.SpreadSpans) == 0 && item.Smooths() && (item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
-		return true, nil
-	}
-	links, err := kernel.List(tx, kernel.TxnLinks)
-	if err != nil {
-		return false, err
-	}
-	for _, link := range links {
-		if link.Kind != domain.TxnLinkBillMatch || link.RecurringID != item.ID {
-			continue
-		}
-		if t, exists, err := kernel.Get(tx, kernel.Transactions, link.Primary()); err != nil {
-			return false, err
-		} else if exists && !dateutil.CalendarDayUTC(t.Date).After(today) {
-			return true, nil
-		}
-	}
-	raw, err := kernelread.MarkedPaid(tx)
-	if err != nil {
-		return false, err
-	}
-	marked, err := bills.Paid(raw)
-	if err != nil {
-		return false, err
-	}
-	prefix := bills.RecurringBill(item.ID) + "|"
-	for key, at := range marked {
-		if bills.Skipped(at) || !strings.HasPrefix(key, prefix) {
-			continue
-		}
-		due, parseErr := time.Parse(dateutil.Layout, strings.TrimPrefix(key, prefix))
-		if parseErr != nil {
-			continue
-		}
-		bookingID := bills.BookingID(item.ID, due)
-		for _, side := range []string{"transaction", "out"} {
-			if t, exists, err := kernel.Get(tx, kernel.Transactions, transfer.RowID(bookingID, side)); err != nil {
-				return false, err
-			} else if exists && !dateutil.CalendarDayUTC(t.Date).After(today) {
-				return true, nil
-			}
-		}
-	}
-	accounts, err := kernel.List(tx, kernel.Accounts)
-	if err != nil {
-		return false, err
-	}
-	debt, paysDebt := txnclassify.DebtPaidBy(item, accounts)
-	if !paysDebt {
-		return false, nil
-	}
-	found := false
-	err = kernel.EachRef(tx, kernel.Transactions, func(t *domain.Transaction) error {
-		if t.IsTransfer() && t.TransferAccountID == debt.ID && t.Amount.IsNegative() && !dateutil.CalendarDayUTC(t.Date).After(today) {
-			found = true
-		}
-		return nil
-	})
-	return found, err
 }
