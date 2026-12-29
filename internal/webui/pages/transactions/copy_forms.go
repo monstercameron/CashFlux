@@ -86,6 +86,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.split.percent":       "Percent",
 	"web.transactions.split.line":          "Parts",
 	"web.transactions.split.help":          "Leave one amount empty and it gets the rest.",
+	"web.transactions.split.help.percent":  "Leave one percent empty and it gets the rest.",
 	"web.transactions.split.add":           "Add part",
 	"web.transactions.split.rest":          "The rest: {amount}",
 	"web.transactions.split.over":          "The parts are {amount} more than the payment.",

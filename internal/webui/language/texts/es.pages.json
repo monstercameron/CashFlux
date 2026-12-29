@@ -9199,6 +9199,7 @@
 		"web.transactions.split.by": "Dividir por",
 		"web.transactions.split.even": "Las partes cuadran.",
 		"web.transactions.split.help": "Deja un importe vacío y recibe el resto.",
+		"web.transactions.split.help.percent": "Deja un porcentaje vacío y recibe el resto.",
 		"web.transactions.split.line": "Partes",
 		"web.transactions.split.none": "No dividir",
 		"web.transactions.split.over": "Las partes suman {amount} más que el pago.",

@@ -359,3 +359,13 @@ func TestUseSuggestionTwice(t *testing.T) {
 		t.Fatalf("Categorize called %d times after Undo + second press, want 2", got)
 	}
 }
+
+func TestSplitHelpMatchesAmountOrPercent(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?split=warehouse")
+	s.WaitFor("amount help", has(s, "Leave one amount empty and it gets the rest."))
+	s.Press("radio", "Percent")
+	s.WaitFor("percent help", has(s, "Leave one percent empty and it gets the rest."))
+	if strings.Contains(s.Text(), "Leave one amount empty") {
+		t.Errorf("percent mode still showed amount help: %s", s.Text())
+	}
+}

@@ -29,7 +29,7 @@ const (
 // splitting divides one payment among several categories. The kernel says what is left of it.
 func (p *ledger) splitting(ctx context.Context, open transactions.SplitForm) h.Node {
 	o := design.EditorOpts[transactions.Split]{
-		Initial: open.Split, Close: p.close, Fields: splitFields(open),
+		Initial: open.Split, Close: p.close, Fields: splitFields(ctx, open),
 		SaveLabel: kit.Msg("web.transactions.split.save"), Saved: kit.Msg("web.transactions.did.split"),
 		Links: []widgets.Action{{ID: "receipt", Label: kit.Msg("web.transactions.split.receipt"), Href: "/documents?open=new&transaction=" + open.ID}},
 		Save:  p.area.Split, SaysFirst: true,
@@ -70,8 +70,16 @@ func splitSays(check transactions.SplitCheck) []design.Sentence {
 	return nil
 }
 
-func splitFields(open transactions.SplitForm) func(*validate.TypedForm[transactions.Split]) []widgets.FormField[transactions.Split] {
+func splitFields(ctx context.Context, open transactions.SplitForm) func(*validate.TypedForm[transactions.Split]) []widgets.FormField[transactions.Split] {
 	return func(m *validate.TypedForm[transactions.Split]) []widgets.FormField[transactions.Split] {
+		language := design.Tongue(ctx)
+		help := kit.Fn(func(t *rx.Track) string {
+			language(t)
+			if m.Value(t).ByShare {
+				return i18n.T(ctx, "web.transactions.split.help.percent")
+			}
+			return i18n.T(ctx, "web.transactions.split.help")
+		})
 		shares := func(t *rx.Track, _ func(string) string) bool { return m.Value(t).ByShare }
 		amounts := func(t *rx.Track, _ func(string) string) bool { return !m.Value(t).ByShare }
 		line := func(m *validate.TypedForm[transactions.SplitLine]) []widgets.FormField[transactions.SplitLine] {
@@ -110,7 +118,7 @@ func splitFields(open transactions.SplitForm) func(*validate.TypedForm[transacti
 				return byAmount
 			}, func(s *transactions.Split, v string) { s.ByShare = v == byShare },
 				[]kit.Option{{Value: byAmount, Label: kit.Msg("web.transactions.form.amount")}, {Value: byShare, Label: kit.Msg("web.transactions.split.percent")}}),
-			design.EntriesInput(m, widgets.Field{Name: "lines", Label: kit.Msg("web.transactions.split.line"), Help: kit.Msg("web.transactions.split.help")},
+			design.EntriesInput(m, widgets.Field{Name: "lines", Label: kit.Msg("web.transactions.split.line"), Help: help},
 				func(s transactions.Split) []transactions.SplitLine { return s.Lines }, func(s *transactions.Split, v []transactions.SplitLine) { s.Lines = v },
 				func() transactions.SplitLine { return transactions.SplitLine{ID: kernel.NewID()} }, line,
 				design.EntriesOpts[transactions.SplitLine]{
