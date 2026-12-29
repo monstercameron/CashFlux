@@ -553,6 +553,9 @@ func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 	}
 	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow || receipt.Command == device.CommandErase {
 		// Opened from disk, erased, or followed another window / received sync: not a new local edit.
+		if receipt.Command == device.CommandErase {
+			s.erased()
+		}
 		if s.o.Save == nil && s.o.App != nil {
 			if cur, err := s.o.App.Store().ChangeCursor(); err == nil {
 				s.mu.Lock()
@@ -1728,6 +1731,7 @@ func (s *Sync) moveUnsentToOutbox(scope conflictcheckpoint.Scope, entries []sync
 
 // clearScopeQueue drops leftover UnsentBook and outbox entries for scope in one atomic write so an
 // earlier offline batch cannot overwrite a newer household snapshot after StopSync/SignOut/StartSync (S2).
+// A question that nobody has answered goes too: it has a copy of the other side, and starting again asks anew.
 func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	if scope.Validate() != nil {
 		return nil
@@ -1741,9 +1745,10 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	if raw != "" {
 		values[key] = ""
 	}
-	settledKey := settledPrefix + scopeHash(scope)
-	if rawSettled, sErr := s.o.Drawer.Get(settledKey); sErr == nil && rawSettled != "" {
-		values[settledKey] = ""
+	for _, name := range []string{settledPrefix + scopeHash(scope), conflictPrefix + scopeHash(scope)} {
+		if left, err := s.o.Drawer.Get(name); err == nil && left != "" {
+			values[name] = ""
+		}
 	}
 	ds := drawerStore{drawer: s.o.Drawer}
 	entries, err := ds.LoadOutbox()

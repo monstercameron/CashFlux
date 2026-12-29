@@ -24,12 +24,18 @@ func (d *Device) Erase(ctx context.Context, name string) (settings.Erased, error
 	if err != nil {
 		return settings.Erased{}, err
 	}
+	var kept []string
+	if remembers, ok := d.Sync.(Remembers); ok {
+		if kept, err = remembers.Kept(); err != nil { // signing out forgets which households it had
+			return settings.Erased{}, err
+		}
+	}
 	if sync.Account != "" {
 		if _, err := d.SignOut(ctx); err != nil {
 			return settings.Erased{}, fmt.Errorf("sign out: %w", err)
 		}
 	}
-	if err := d.do(ctx, "erase", d.erase); err != nil {
+	if err := d.do(ctx, "erase", func() error { return d.erase(kept) }); err != nil {
 		return settings.Erased{}, err
 	}
 	out := settings.Erased{Leave: "/"}
@@ -39,8 +45,11 @@ func (d *Device) Erase(ctx context.Context, name string) (settings.Erased, error
 	return out, err
 }
 
-// erase deletes all values and empties the open workspace.
-func (d *Device) erase() error {
+// Remembers is a Sync that names what it keeps in the Drawer, so that Erase deletes it in the same step.
+type Remembers interface{ Kept() ([]string, error) }
+
+// erase deletes all values, and kept of sync, and empties the open workspace.
+func (d *Device) erase(kept []string) error {
 	books, err := d.books()
 	if err != nil {
 		return err
@@ -58,6 +67,9 @@ func (d *Device) erase() error {
 	}
 	for _, each := range copies {
 		gone[copyPrefix+each.ID] = ""
+	}
+	for _, name := range kept {
+		gone[name] = ""
 	}
 	if err := d.save(gone); err != nil {
 		return err
