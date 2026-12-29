@@ -5,6 +5,7 @@
 package transactions_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,5 +156,18 @@ func TestEditTransferReceivedAmountTooLarge(t *testing.T) {
 	s.Rest()
 	if got := stored(t, app, "in").Amount; got.ExceedsMax() {
 		t.Errorf("stored oversized received amount: %v", got)
+	}
+}
+
+func TestEditKeepsTagWithComma(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "tagged", AccountID: "checking", Date: march(9), Payee: "Tag Shop", Desc: "Tag Shop", Amount: usd(-5_00), CategoryID: "food", Reviewed: true, Tags: []string{"Paris, 2026"}})
+	s := real(t, app, "/transactions?edit=tagged")
+	waitDialogForm(s)
+	s.Fill("Amount", "6.00")
+	press(t, s, "Save changes")
+	s.WaitFor("saved", func() bool { return stored(t, app, "tagged").Amount == usd(-6_00) })
+	if got := stored(t, app, "tagged").Tags; !slices.Equal(got, []string{"Paris, 2026"}) {
+		t.Errorf("tags %q, want [\"Paris, 2026\"]", got)
 	}
 }

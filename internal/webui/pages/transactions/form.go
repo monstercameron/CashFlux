@@ -43,7 +43,9 @@ func entryOf(draft transactions.Draft) entry {
 // draft is what to save. eventID is the id for an event that is new.
 func (e entry) draft(eventID string) transactions.Draft {
 	out := e.Draft
-	out.Tags = tagsIn(e.tags)
+	if e.tags != strings.Join(out.Tags, ", ") { // else nobody touched them, and one can have a comma
+		out.Tags = tagsIn(e.tags)
+	}
 	if e.EventID == newEvent {
 		out.EventID, out.NewEvent = "", &transactions.Choice{ID: eventID, Name: e.eventName}
 	}
