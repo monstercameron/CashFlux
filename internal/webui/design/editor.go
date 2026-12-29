@@ -151,10 +151,7 @@ type editor struct {
 }
 
 func (e editor) draw(ctx context.Context) h.Node {
-	if e.closes {
-		holdForm(ctx)
-		e.close, e.giveUp = homeward(ctx, e.close), homeward(ctx, e.giveUp)
-	}
+	e = e.leadingBack(ctx)
 	saved, submitting, slowSave, formErr := rx.New(false), rx.New(false), rx.New(false), rx.New("")
 	area, fields := &h.ElRef{}, e.fields()
 	e.entered.fill(ctx, area, fields)
@@ -377,6 +374,15 @@ func (e editor) complete() editor {
 	}
 	if e.close == nil {
 		e.close = func() {}
+	}
+	return e
+}
+
+// leadingBack makes the ways out of the form lead back to the page it was opened from.
+func (e editor) leadingBack(ctx context.Context) editor {
+	if e.closes {
+		holdForm(ctx)
+		e.close, e.giveUp = homeward(ctx, e.close), homeward(ctx, e.giveUp)
 	}
 	return e
 }
