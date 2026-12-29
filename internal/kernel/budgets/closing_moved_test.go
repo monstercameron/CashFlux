@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+
+package budgets_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+// Numbers question 4: a purchase of a closed month entered after its leftover went to a goal
+// is named on that closed month with all three figures; nothing is moved by itself.
+func TestClosingFlagsLatePurchaseAfterLeftoverMoved(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.July, 5, 12, 0, 0, 0, time.UTC))
+	api := budgets.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, OpeningBalance: usd(500000)},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, OpeningBalance: usd(100000)},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(40000), OwnerID: budgets.Shared, Scope: domain.ScopeShared, EffectiveFrom: time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)},
+	)
+	kerneltest.Seed(t, f, kernel.Goals,
+		domain.Goal{ID: "trip", Name: "Trip", AccountID: "sav", TargetAmount: usd(200000)},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "jun-food", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC), Amount: usd(-14000)},
+	)
+	if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"food"}}); err != nil {
+		t.Fatal(err)
+	}
+	lo, err := api.Leftover(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lo.Amount != usd(26000) {
+		t.Fatalf("leftover = %v, want $260.00", lo.Amount)
+	}
+	if _, err := api.MoveLeftover(t.Context(), budgets.MoveLeftover{Month: lo.Month, Amount: lo.Amount}); err != nil {
+		t.Fatal(err)
+	}
+	// Late purchase of $35.00 in June, entered after $260.00 was moved to Trip.
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "jun-late", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.June, 28, 0, 0, 0, 0, time.UTC), Amount: usd(-3500)},
+	)
+	cl, err := api.Closing(t.Context(), time.Date(2026, time.June, 15, 0, 0, 0, 0, time.UTC), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.Moved == nil {
+		t.Fatalf("Closing.Moved = nil, want moved=$260 spentMore=$35 left=$225")
+	}
+	if cl.Moved.GoalName != "Trip" || cl.Moved.Moved != usd(26000) || cl.Moved.SpentMore != usd(3500) || cl.Moved.Left != usd(22500) {
+		t.Errorf("Closing.Moved = %+v, want Trip $260 / $35 / $225", cl.Moved)
+	}
+	// Goal allocation must not change automatically.
+	g, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Goal, error) {
+		got, _, err := kernel.Get(r, kernel.Goals, "trip")
+		return got, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Contributions) != 1 || g.Contributions[0].Amount != usd(26000) {
+		t.Errorf("goal contributions changed unexpectedly: %+v", g.Contributions)
+	}
+}

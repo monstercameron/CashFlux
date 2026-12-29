@@ -60,6 +60,7 @@ var monthCopy = i18n.Catalog{
 		"web.budgets.close.by":          "{amount} over",
 		"web.budgets.close.left":        "Left over",
 		"web.budgets.close.leftText":    "Your budgets have {amount} left.",
+		"web.budgets.close.movedLess":   "You moved {moved} to {goal}; since then {more} more was spent, so {left} was left.",
 		"web.budgets.close.lessOver":    "The {amount} over is already taken off.",
 		"web.budgets.close.added":       "{amount} of it was added this month from nowhere, so it is not passed on.",
 		"web.budgets.close.pool":        "It is added to the income of the next month.",

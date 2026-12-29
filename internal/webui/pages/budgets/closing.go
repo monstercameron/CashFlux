@@ -43,7 +43,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		return note
 	}
 	leftSection := section("left", func(c budgets.Closing) bool {
-		return c.Left.Amount.IsPositive() || c.Goes.Amount.IsPositive() || !c.Left.Complete()
+		return c.Left.Amount.IsPositive() || c.Goes.Amount.IsPositive() || !c.Left.Complete() || c.Moved != nil
 	}, p.closeLeft)
 	if p.canEdit() {
 		return h.Key(func(t *rx.Track) bool { return len(open(t).closing.Over) > 1 }, func(ctx context.Context, many bool) h.Node {
@@ -175,6 +175,14 @@ func whatIsLeft(ctx context.Context, c budgets.Closing) []string {
 	}
 	if !c.Left.Complete() {
 		out = append(out, i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, c.Left.Missing))))
+	}
+	if c.Moved != nil {
+		out = append(out, i18n.T(ctx, "web.budgets.close.movedLess",
+			i18n.Str("moved", design.FullAmount(c.Moved.Moved)),
+			design.Named("goal", c.Moved.GoalName),
+			i18n.Str("more", design.FullAmount(c.Moved.SpentMore)),
+			i18n.Str("left", design.FullAmount(c.Moved.Left)),
+		))
 	}
 	if c.Added.Amount.IsPositive() {
 		say("web.budgets.close.added", c.Added.Amount)

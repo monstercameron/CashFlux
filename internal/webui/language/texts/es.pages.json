@@ -1720,6 +1720,7 @@
 		"web.budgets.close.leftMonthly": "Solo los presupuestos mensuales pueden mover lo que sobra.",
 		"web.budgets.close.leftNone": "{goal} no puede recibir más ahora.",
 		"web.budgets.close.leftText": "A tus presupuestos les quedan {amount}.",
+		"web.budgets.close.movedLess": "Moviste {moved} a {goal}; desde entonces se gastaron {more} más, así que quedaron {left}.",
 		"web.budgets.close.move": "Mover {amount} a {goal}",
 		"web.budgets.close.moveAll": "Mover todo",
 		"web.budgets.close.moved": "Apartado para la meta",

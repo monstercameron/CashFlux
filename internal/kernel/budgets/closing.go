@@ -8,9 +8,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
 )
@@ -39,6 +41,15 @@ type Closing struct {
 	Raises []BudgetAmount
 	// Received is what came in, and Income what the plan counted on.
 	Received, Income kernel.Total
+	// Moved is set when the leftover of this closed month went to a goal and later spending
+	// lowered what was actually left below the moved amount. Nothing is moved back automatically.
+	Moved *MovedLeftover
+}
+
+// MovedLeftover records the figures when a closed month's moved leftover exceeds what is left now.
+type MovedLeftover struct {
+	GoalID, GoalName       string
+	Moved, SpentMore, Left money.Money
 }
 
 // BudgetAmount is a budget with an amount.
@@ -69,6 +80,11 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		}
 		if err := out.fill(p, r, end); err != nil {
 			return Closing{}, err
+		}
+		if out.Ended {
+			if out.Moved, err = movedAfterClose(r, p, month, memberID, end); err != nil {
+				return Closing{}, err
+			}
 		}
 		if err := p.worstFirst(out.Over); err != nil {
 			return Closing{}, err
@@ -117,6 +133,73 @@ func (c *Closing) fill(p picture, r kernel.Reader, end monthEnd) error {
 
 func notBelowZero(amount money.Money) money.Money {
 	return money.New(max(amount.Amount, 0), amount.Currency)
+}
+
+// movedAfterClose reports when a closed month's leftover went to a goal and later spending left
+// less than was moved. Only the budgets recorded as having given money are compared against the
+// moved amount, falling back to end.goes when none are marked.
+func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID string, end monthEnd) (*MovedLeftover, error) {
+	id := leftoverContributionID(month, memberID)
+	allGoals, err := goalbook.All(r, p.moment)
+	if err != nil {
+		return nil, err
+	}
+	var goal domain.Goal
+	var moved money.Money
+	found := false
+	for _, g := range allGoals {
+		for _, c := range g.Contributions {
+			if c.ID == id {
+				goal, moved, found = g, c.Amount, true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	if !found || !moved.IsPositive() {
+		return nil, nil
+	}
+	movedBase, err := p.rates.Convert(moved, p.base)
+	if currency.NoRate(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var given []endedPart
+	for _, o := range end.ended {
+		mark, _, err := kernel.Value(r, kernel.Values, budgetMonthKey(month, o.budget.ID))
+		if err != nil {
+			return nil, err
+		}
+		if mark == leftoverMoved {
+			given = append(given, o)
+		}
+	}
+	nowLeft := end.goes.Amount
+	if len(given) > 0 {
+		sub, err := p.leftTogether(r, given)
+		if err != nil {
+			return nil, err
+		}
+		if !sub.Complete() {
+			return nil, nil
+		}
+		nowLeft = sub.Amount
+	}
+	if !nowLeft.IsNegative() && nowLeft.Amount >= movedBase.Amount {
+		return nil, nil
+	}
+	more, err := movedBase.Sub(nowLeft)
+	if err != nil || !more.IsPositive() {
+		return nil, err
+	}
+	return &MovedLeftover{
+		GoalID: goal.ID, GoalName: goal.Name,
+		Moved: movedBase, SpentMore: more, Left: notBelowZero(nowLeft),
+	}, nil
 }
 
 // raisePeriods returns the starts of the last period of a budget that ended in the month, and of the one after it. They are zero
