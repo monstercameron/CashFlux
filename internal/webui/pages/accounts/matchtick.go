@@ -112,7 +112,7 @@ func (m *match) list(ctx context.Context) h.Node {
 	showMore := func() {
 		next := len(rows.Peek())
 		limit.Update(func(n int) int { return n + ticksAtOnce })
-		rx.After(ctx, 0, func() { list.Find(fmt.Sprintf(`[data-line="%d"]`, next)).Closest(`[role="option"]`).Focus() })
+		rx.AfterCommit(ctx, func() { list.Find(fmt.Sprintf(`[data-line="%d"]`, next)).Closest(`[role="option"]`).Focus() })
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		var all []accounts.StatementRow
