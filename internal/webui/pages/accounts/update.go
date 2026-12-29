@@ -62,11 +62,20 @@ func (p *page) update(ctx context.Context, at panel) h.Node {
 	r := &round{page: p, ctx: ctx, all: map[string]*line{}, do: design.NewCommand(ctx)}
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
 		checks(t) // the lines can be others by now
-		return slices.ContainsFunc(slices.Concat(r.lines, r.left), func(l *line) bool { return !l.field.empty(t) })
+		return slices.ContainsFunc(r.every(), func(l *line) bool { return !l.field.empty(t) })
 	})
 	return design.Anew(ctx, checks, sameLines, func(ctx context.Context, now accounts.Checks) h.Node {
 		return p.ifCanEdit(ctx, now.CanEdit, func() h.Node { r.arrange(now); return r.draw(ctx) })
 	})
+}
+
+// every is all lines in which something can be typed, also those that were confirmed lately.
+func (r *round) every() []*line {
+	every := slices.Concat(r.lines, r.left)
+	for _, held := range r.lately {
+		every = append(every, held.lines...)
+	}
+	return every
 }
 
 // sameLines reports that the same accounts stand at the same banks. Everything else on a line keeps up by itself.
