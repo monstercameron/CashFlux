@@ -189,8 +189,8 @@ func TestEveryPageOpensWithEveryKindOfSpoiledRecord(t *testing.T) {
 		for _, address := range addresses {
 			said := app.open(t, address, "en").HTML()
 			for _, bad := range notLoaded {
-				if strings.Contains(said, bad) {
-					t.Errorf("%s: %s", address, bad)
+				if _, why, found := strings.Cut(said, bad); found {
+					t.Errorf("%s: %s%.400s", address, bad, why)
 				}
 			}
 		}
