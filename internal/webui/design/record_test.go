@@ -112,3 +112,20 @@ func TestRecordAttentionWithoutActionRendersNoButton(t *testing.T) {
 		t.Fatalf("expected 0 buttons in attention without action label, got %d", len(btns))
 	}
 }
+
+func TestRecordSingleMoreEntryRendersAsButton(t *testing.T) {
+	clicked := false
+	s := webuitest.New(t).Open(t, "/part", "/part", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Record(ctx, design.RecordOpts{
+			More: []widgets.MenuEntry{{ID: "ask", Label: kit.Lit("Ask the assistant"), OnSelect: func() { clicked = true }}},
+		})
+	}, i18n.Catalog{})
+	s.WaitFor("single action button", func() bool { return strings.Contains(s.Text(), "Ask the assistant") })
+	if menus := s.QueryAll(`[aria-haspopup="menu"]`); len(menus) != 0 {
+		t.Fatalf("expected no More menu trigger for single entry, got %d", len(menus))
+	}
+	s.Press("button", "Ask the assistant")
+	if !clicked {
+		t.Fatal("single promoted More button did not fire OnSelect")
+	}
+}
