@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,16 +95,24 @@ func (h *amHome) again() {
 	}
 }
 
-// back undoes everything to the start, the last change first.
-func (h *amHome) back() {
+// backAndForth undoes everything to the start, the last change first, and then does it all once more.
+func (h *amHome) backAndForth() {
 	h.Helper()
-	for i := len(h.steps) - 1; i >= 0; i-- {
-		if _, err := h.host.Kernel.Undo(h.ctx, h.steps[i].receipt); err != nil {
-			h.Fatalf("seed %d, undo %d, %s: %v", h.seed, i, h.steps[i].what, err)
+	step := func(name string, i int, want []byte) {
+		h.Helper()
+		var err error
+		if h.steps[i].receipt, err = h.host.Kernel.Undo(h.ctx, h.steps[i].receipt); err != nil {
+			h.Fatalf("seed %d, %s %d, %s: %v", h.seed, name, i, h.steps[i].what, err)
 		}
-		if got := h.dump(); !bytes.Equal(got, h.steps[i].before) {
-			h.Fatalf("seed %d, undo %d, %s is not exact%s", h.seed, i, h.steps[i].what, mcDiff(h.steps[i].before, got))
+		if got := h.dump(); !bytes.Equal(got, want) {
+			h.Fatalf("seed %d, %s %d, %s is not exact%s", h.seed, name, i, h.steps[i].what, mcDiff(want, got))
 		}
+	}
+	for i := range slices.Backward(h.steps) {
+		step("undo", i, h.steps[i].before)
+	}
+	for i := range h.steps {
+		step("redo", i, h.steps[i].after)
 	}
 }
 

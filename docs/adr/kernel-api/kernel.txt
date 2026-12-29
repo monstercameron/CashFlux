@@ -44,6 +44,7 @@ func (k *Kernel) Today() time.Time
 func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
+func (k *Kernel) Undoable(ctx context.Context, receipt Receipt) error
 func (ks Keyspace) Table() string
 func (l Later) Changed(ref RecordRef) bool
 func (l Later) ChangedAny(table string) bool

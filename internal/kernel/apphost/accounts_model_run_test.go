@@ -38,7 +38,7 @@ func TestAccountsSayWhatEveryOtherPageSays(t *testing.T) {
 						t.Fatalf("the last change: %s", h.steps[len(h.steps)-1].what)
 					}
 				}
-				h.back()
+				h.backAndForth()
 				together.Lock()
 				defer together.Unlock()
 				for what, times := range h.seen {
