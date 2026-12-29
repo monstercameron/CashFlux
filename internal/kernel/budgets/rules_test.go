@@ -77,8 +77,8 @@ func TestRules(t *testing.T) {
 		"no amount":            {budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(0)}, budgets.ProblemAmount},
 		"another currency":     {budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(5, "EUR")}, budgets.ProblemCurrency},
 		"less than nothing":    {budgets.Income{Kind: budgets.Paychecks, Months: 1, AtLeast: usd(-1)}, budgets.ProblemAmount},
-		"no categories":        {budgets.Income{Kind: budgets.IncomeFrom, Months: 1}, budgets.ProblemCategory},
-		"a spending category":  {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"food"}}, budgets.ProblemCategory},
+		"no categories":        {budgets.Income{Kind: budgets.IncomeFrom, Months: 1}, budgets.ProblemIncomeCategory},
+		"a spending category":  {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"food"}}, budgets.ProblemIncomeCategory},
 		"a category that left": {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"gone"}}, ""},
 	} {
 		if _, err := api.SetIncome(t.Context(), tt.set); err == nil || tt.want != "" && !slices.Equal(codes(err), []string{tt.want}) {

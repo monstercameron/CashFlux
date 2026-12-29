@@ -148,7 +148,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 		case IncomeFrom:
 			fields["budgetIncomeCategoryIds"] = income.CategoryIDs
 			if len(income.CategoryIDs) == 0 {
-				problems.Add("categories", ProblemCategory)
+				problems.Add("categories", ProblemIncomeCategory)
 			}
 			for _, id := range income.CategoryIDs {
 				category, err := kernel.Require(tx, kernel.Categories, id)
@@ -156,7 +156,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 					return err
 				}
 				if category.Kind != domain.KindIncome {
-					problems.Add("categories", ProblemCategory)
+					problems.Add("categories", ProblemIncomeCategory)
 				}
 			}
 		default:

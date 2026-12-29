@@ -180,6 +180,7 @@
 		"budgets.problem.tooSmall": "Ese importe es demasiado pequeño para añadir algo en la moneda de la cuenta. Escribe un importe mayor.",
 		"budgets.problem.carryPeriods": "Escribe cero o más periodos que se conservan.",
 		"budgets.problem.category": "Elige una categoría de gasto que todavía exista.",
+		"budgets.problem.incomeCategory": "Elige al menos una categoría de ingresos que todavía exista.",
 		"budgets.problem.class": "Elige flexible, fijo o no mensual para cada categoría.",
 		"budgets.problem.counts": "Elige al menos una categoría o etiqueta que cuente en el presupuesto.",
 		"budgets.problem.currency": "Escribe el importe en %s.",

@@ -4,11 +4,12 @@ package kerneltext
 
 // budgets is what internal/kernel/budgets says.
 var budgets = texts{
-	"budgets.problem.name":      "Give the budget a name.",
-	"budgets.problem.owner":     "Choose who the budget belongs to.",
-	"budgets.problem.counts":    "Choose at least one category or tag for the budget to count.",
-	"budgets.problem.category":  "Choose a spending category that still exists.",
-	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period. Change that one, or choose another category.",
+	"budgets.problem.name":           "Give the budget a name.",
+	"budgets.problem.owner":          "Choose who the budget belongs to.",
+	"budgets.problem.counts":         "Choose at least one category or tag for the budget to count.",
+	"budgets.problem.category":       "Choose a spending category that still exists.",
+	"budgets.problem.incomeCategory": "Choose at least one income category that still exists.",
+	"budgets.problem.duplicate":      "There is already a budget for this category with the same owner and period. Change that one, or choose another category.",
 	// %[1]s = budget name, %[2]s = start date.
 	"budgets.problem.startsLater": "“%s” already has a budget starting %s. Open it or start your budgets now.",
 	// %[1]s = budget name, %[2]s = start date.
