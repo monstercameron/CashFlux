@@ -20,12 +20,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
+const (
+	offerOpen int32 = iota
+	offerElsewhere
+	offerForbidden
+)
+
 // offer is the Undo in the message about a change. It goes as soon as it would be refused, because something else
-// changed a record of it since.
+// changed a record of it since or the person lost the right to change records.
 type offer struct {
 	receipt kernel.Receipt
 	commits uint64 // how many there were when the message came up
-	gone    atomic.Bool
+	state   atomic.Int32
 }
 
 func (r *Runtime) newOffer(receipt kernel.Receipt) *offer {
@@ -40,11 +46,21 @@ func (r *Runtime) followOffer(ctx context.Context) {
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
 		r.refresh.version.Get(t)
 		o := r.Toasts.offered()
-		if o == nil || o.gone.Load() || r.Commits.Peek() == o.commits {
+		if o == nil || o.state.Load() != offerOpen || r.Commits.Peek() == o.commits {
 			return
 		}
 		app.Go(r.app, func(ctx context.Context) {
-			if refusedForGood(r.Kernel.Undoable(ctx, o.receipt)) && r.Toasts.offered() == o && !o.gone.Swap(true) {
+			err := r.Kernel.Undoable(ctx, o.receipt)
+			next := offerOpen
+			switch {
+			case errors.Is(err, kernel.ErrForbidden):
+				next = offerForbidden
+			case refusedForGood(err):
+				next = offerElsewhere
+			default:
+				return
+			}
+			if r.Toasts.offered() == o && o.state.CompareAndSwap(offerOpen, next) {
 				if r.Toasts.isReplacing() {
 					r.Toasts.Dismiss(outcome)
 					return

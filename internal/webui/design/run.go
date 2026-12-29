@@ -224,15 +224,15 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 	offered := c.runtime.newOffer(receipt)
 	says := func() widgets.Toast {
 		toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
-		gone := offered.gone.Load()
-		only := receipt.OnlyNow && !final && !gone
+		state := offered.state.Load()
+		only := receipt.OnlyNow && !final && state == offerOpen
 		notes := c.notes(said, tileCount, only)
 		if only {
 			toast.Duration = -1 // there is no other way back later, so the offer waits until it is closed
 		}
 		switch {
-		case final:
-		case gone:
+		case final || state == offerForbidden:
+		case state == offerElsewhere:
 			notes, toast.ActionLabel, toast.OnAction = c.elsewhere(receipt, notes)
 		default:
 			toast.ActionLabel, toast.OnAction = kit.Msg("web.undo"), func() { c.undo(o, receipt) }

@@ -162,3 +162,38 @@ func TestANewerSaveDoesNotWarnAboutTheOlderMessage(t *testing.T) {
 		t.Fatalf("after the second save, the message said: %q", text)
 	}
 }
+
+// When the person loses the right to change records while an Undo message is up, Undo leaves the
+// message without claiming that something else changed the record.
+func TestAMessageDropsUndoWhenThePersonLosesTheRight(t *testing.T) {
+	app := webuitest.New(t)
+	named := func(id, name string) kernel.Command {
+		return kernel.Command{Name: "test.name", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: id, Name: name, Kind: domain.KindExpense})
+		}}
+	}
+	if _, err := app.Kernel.Do(t.Context(), named("food", "Food")); err != nil {
+		t.Fatal(err)
+	}
+	s := draw(t, app, func(ctx context.Context) h.Node {
+		command := design.NewCommand(ctx)
+		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Save"), OnClick: func() {
+			command.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+				return app.Kernel.Do(ctx, named("food", "Groceries"))
+			}, Done: kit.Lit("Changes saved")})
+		}})
+	})
+	s.Press("button", "Save")
+	s.WaitFor("the message with Undo", func() bool {
+		return strings.Contains(s.Text(), "Changes saved") && strings.Contains(s.Text(), "Undo")
+	})
+	app.Identity.Become(domain.RoleViewer)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "member-viewer", Name: "Kim", Role: domain.RoleViewer})
+	app.Tell(t.Context(), "sync.changed")
+	s.WaitFor("Undo to go away", func() bool {
+		return strings.Contains(s.Text(), "Changes saved") && !strings.Contains(s.Text(), "Undo")
+	})
+	if text := s.Text(); strings.Contains(text, "Something else has changed it since") || strings.Contains(text, "Open Activity") {
+		t.Fatalf("after losing edit right, message said: %q", text)
+	}
+}
