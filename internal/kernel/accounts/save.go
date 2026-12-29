@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
@@ -89,7 +90,11 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 				simPrior.BalanceAsOf = time.Time{}
 			}
 		}
-		months, delta, err := repay.PreviewTermsChange(simPrior, updated, all, now)
+		home, err := kernelread.PayableFor(r, updated, now)
+		if err != nil {
+			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
+		}
+		months, delta, err := repay.PreviewTermsChangeIn(simPrior, updated, all, now, home)
 		return EditPreview{Months: months, OwedChange: money.New(delta, prior.Currency)}, err
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -504,7 +505,12 @@ const maxPassed = 400
 // below zero when it is more than what pays the debt off.
 func (h Household) paying(account domain.Account, rows []domain.Transaction, way planned, amount int64, n int) (after []domain.Transaction, left int64, err error) {
 	convention, day, then := reconcile.ConventionFor(account), way.day, h.after(way)
-	payment := domain.Transaction{ID: way.id(n), AccountID: account.ID, TransferAccountID: "~planned", Date: day,
+	id := way.id(n)
+	for strings.HasPrefix(id, "~planned-") && slices.ContainsFunc(rows, func(r domain.Transaction) bool { return r.ID == id }) {
+		n++
+		id = way.id(n)
+	}
+	payment := domain.Transaction{ID: id, AccountID: account.ID, TransferAccountID: "~planned", Date: day,
 		Amount: money.New(reconcile.Stored(amount, convention), account.Currency)}
 	if after, err = previewAdded(account, rows, []domain.Transaction{payment}, h.now(), &h, &then); err != nil {
 		return nil, 0, err

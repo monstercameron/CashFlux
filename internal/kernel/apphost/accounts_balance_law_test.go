@@ -473,12 +473,32 @@ func TestEveryAccountsCommandOnlyChangesTodayBalanceAsPreviewedOrTold(t *testing
 					if err != nil {
 						t.Fatalf("%s PreviewEdit(loan): %v", tag, err)
 					}
+					beforeTxns, err := app.Store().ListTransactions()
+					if err != nil {
+						t.Fatal(err)
+					}
 					if _, err := h.Accounts.Edit(ctx, e); err != nil {
 						t.Fatalf("%s Edit(loan APR): %v", tag, err)
 					}
-					// Check if loan has a SaidBalance that absorbs interest changes, else delta == -OwedChange!
+					// Check if loan has a SaidBalance that absorbs interest changes, else total interest delta == prev.OwedChange
+					// and today's balance changes only by interest entries dated on or before today.
 					acc, _, _ := app.Store().GetAccount("loan")
-					want := -prev.OwedChange.Amount
+					afterTxns, err := app.Store().ListTransactions()
+					if err != nil {
+						t.Fatal(err)
+					}
+					futureDelta := int64(0)
+					for _, row := range afterTxns {
+						if row.AccountID == "loan" && row.Date.After(h.Kernel.Today()) {
+							futureDelta += row.Amount.Amount
+						}
+					}
+					for _, row := range beforeTxns {
+						if row.AccountID == "loan" && row.Date.After(h.Kernel.Today()) {
+							futureDelta -= row.Amount.Amount
+						}
+					}
+					want := -prev.OwedChange.Amount - futureDelta
 					if len(acc.SaidBalances) > 0 {
 						// SaidBalance holds its day even if earlier interest changed.
 						after := balances()
@@ -630,8 +650,10 @@ func TestLoanBalanceCommandsMatchPreviews(t *testing.T) {
 			t.Fatalf("backdated SetBalance on loan: before=%v after=%v, PreviewBalance.TodayAfter=%v (diff=%v, interestMonths=%d, interestChange=%v)",
 				before, after, prev.TodayAfter, prev.Difference, prev.InterestMonths, prev.InterestChange)
 		}
-		if prev.InterestMonths != 1 || prev.InterestChange != money.New(-75, "USD") {
-			t.Fatalf("expected 1 recalculated month with -$0.75 interest change, got months=%d change=%v",
+		// Loan opened Jan 1 (due day 10): Jan 10 was missed, so Feb 10 carried two months ($100) leaving $9,700;
+		// setting Feb 20 to $9,500 reduces balance by $200, lowering Mar 10's 0.5% interest by $1.00.
+		if prev.InterestMonths != 1 || prev.InterestChange != money.New(-100, "USD") {
+			t.Fatalf("expected 1 recalculated month with -$1.00 interest change, got months=%d change=%v",
 				prev.InterestMonths, prev.InterestChange)
 		}
 	})
