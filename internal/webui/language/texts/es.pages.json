@@ -146,6 +146,7 @@
 		"web.accounts.check.same": "No cambia nada.",
 		"web.accounts.check.then": "CashFlux tenía {amount} {when}.",
 		"web.accounts.check.then.debt": "Según CashFlux debías {amount} {when}.",
+		"web.accounts.check.then.favor": "Según CashFlux tenías {amount} a tu favor {when}.",
 		"web.accounts.check.until": "Desde {day}, el saldo queda como estaba.",
 		"web.accounts.check.after": "Todos los saldos desde entonces cambian en la misma cantidad.",
 		"web.accounts.check.archived": "{account} está archivada",

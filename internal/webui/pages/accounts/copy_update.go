@@ -40,6 +40,7 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.same":          "Nothing changes.",
 		"web.accounts.check.then":          "CashFlux had {amount} {when}.",
 		"web.accounts.check.then.debt":     "In CashFlux you owed {amount} {when}.",
+		"web.accounts.check.then.favor":    "In CashFlux you had {amount} in your favor {when}.",
 		"web.accounts.check.until":         "From {day} on, the balance stays as it was.",
 		"web.accounts.check.after":         "Every balance since then changes by as much.",
 		"web.accounts.check.entry":         "Balance correction",

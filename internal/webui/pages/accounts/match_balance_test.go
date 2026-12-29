@@ -312,6 +312,19 @@ func TestCardInCreditSaysInYourFavorWhenMatchingAndUpdating(t *testing.T) {
 	})
 }
 
+// Updating a card that stood in your favor on an earlier day says so instead of quoting a bare amount.
+func TestCardInCreditUpdateOnEarlierDaySaysInYourFavor(t *testing.T) {
+	c := card("visa", "Visa", -200_00)
+	app, api := household(t, c)
+	s := open(t, app, api, "/accounts?confirm=visa")
+	s.Field("Day").Change("2026-03-10")
+	enter(s, "Balance of Visa", "150")
+	s.WaitFor("preview earlier in favor", has(s,
+		"In CashFlux you had $200 in your favor on Mar 10.",
+		"You have $50 less in your favor than CashFlux had. It adds a correction.",
+	))
+}
+
 // A credit card paid in full ($0 opening to $0 statement) offers "Tick all" and warns when
 // offsetting transactions on or before the statement day have not been ticked yet.
 func TestMatchPaidInFullCardOffersTickAllAndNotesUntickedRows(t *testing.T) {

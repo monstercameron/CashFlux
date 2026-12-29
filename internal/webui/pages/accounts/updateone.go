@@ -274,6 +274,8 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance) string {
 		switch change.Side() {
 		case accounts.StillOwed, accounts.NothingOwed:
 			key, had = "then.debt", absMoney(had)
+		case accounts.PaidTooMuch:
+			key = "then.favor"
 		}
 		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
 	}
