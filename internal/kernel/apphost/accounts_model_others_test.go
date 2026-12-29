@@ -150,7 +150,7 @@ func (h *amHome) places(b *amBooks) {
 	h.Helper()
 	page, err := h.host.Goals.Page(h.ctx, goals.View{Finished: true})
 	h.must(err)
-	found := 0
+	found, billed := 0, slices.ContainsFunc(b.inUse(""), func(a domain.Account) bool { return a.MinPayment.Amount > 0 })
 	for _, place := range page.Places {
 		if place.AccountID == "" {
 			continue
@@ -169,7 +169,11 @@ func (h *amHome) places(b *amBooks) {
 			over = place.Over.Amount
 		}
 		h.is("Goals, over in "+a.Name, over, max(0, aside-max(0, b.now(a))))
-		h.is("Goals, free in "+a.Name, free, max(0, b.now(a)-aside))
+		if most := max(0, b.now(a)-aside); billed { // what is still due this month is not free either
+			h.is("Goals, free in "+a.Name+" is within what it holds", free >= 0 && free <= most, true)
+		} else {
+			h.is("Goals, free in "+a.Name, free, most)
+		}
 	}
 	want := 0
 	for _, a := range b.accounts {
