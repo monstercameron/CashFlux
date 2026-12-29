@@ -154,9 +154,7 @@ func (m *match) list(ctx context.Context) h.Node {
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(rows.Get(t)) > 0 && m.now(t).CanEdit }, func(ctx context.Context) h.Node {
-				return quiet(kit.Msg("web.accounts.match.what").Getter(ctx))
-			})
+			return m.whatToTick(func(t *rx.Track) bool { return len(rows.Get(t)) > 0 })
 		},
 		func(ctx context.Context) h.Node {
 			return h.Div(h.Ref(&list), design.Ticks(), design.Anew(ctx, rows.Get, slices.Equal[[]accounts.StatementRow], func(ctx context.Context, rows []accounts.StatementRow) h.Node {
@@ -181,6 +179,12 @@ func (m *match) list(ctx context.Context) h.Node {
 			})
 		},
 	}})
+}
+
+func (m *match) whatToTick(some rx.Getter[bool]) h.Node {
+	return h.If(func(t *rx.Track) bool { return some(t) && m.now(t).CanEdit }, func(ctx context.Context) h.Node {
+		return quiet(kit.Msg("web.accounts.match.what").Getter(ctx))
+	})
 }
 
 func setOf(ids []string) map[string]bool {

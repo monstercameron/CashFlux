@@ -137,13 +137,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 				}
 			}
 			receipt, err := p.area.SetBalance(ctx, check.AccountID, u)
-			if errors.Is(err, kernel.ErrConflict) {
-				if now, ok := p.check(rx.Untracked(), check.AccountID); ok {
-					seen.Set(now.Shown) // it is on the screen by now, so the next press may replace it
-					return receipt, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{now.Shown}}}}
-				}
-			}
-			return receipt, err
+			return receipt, p.meanwhile(check.AccountID, seen, err)
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
 			return p.readingFields(ctx, m, check, answer)
@@ -161,6 +155,19 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			})
 		},
 	})
+}
+
+// meanwhile says that the balance has changed since it was shown, and what it is now. Other errors stay as they are.
+func (p *page) meanwhile(accountID string, seen *rx.Signal[money.Money], err error) error {
+	if !errors.Is(err, kernel.ErrConflict) {
+		return err
+	}
+	now, ok := p.check(rx.Untracked(), accountID)
+	if !ok {
+		return err
+	}
+	seen.Set(now.Shown) // it is on the screen by now, so the next press may replace it
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{now.Shown}}}}
 }
 
 func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading], check accounts.Check, answer rx.Getter[*accounts.Balance]) []widgets.FormField[reading] {
