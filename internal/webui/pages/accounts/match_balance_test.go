@@ -253,3 +253,61 @@ func TestMatchAddCorrectionWarnsWhenLoanInterestChanges(t *testing.T) {
 		"Book $200 so that it matches. The interest of 1 later month changes too, so today you owe $9,147.50.",
 	))
 }
+
+// A card in credit (in your favor) never says "You owe less" or "You owe more" when nobody owes anything.
+func TestCardInCreditSaysInYourFavorWhenMatchingAndUpdating(t *testing.T) {
+	t.Run("matching with statement in your favor (more than ticked)", func(t *testing.T) {
+		c := card("visa", "Visa", 0)
+		app, api := household(t, c)
+		spend(t, app, "Refund", "visa", 50_00, 10)
+		s := open(t, app, api, "/accounts?match=visa")
+		enter(s, "Balance on that day", "50")
+		s.Find("radio", "In your favor").Click()
+		s.Press("button", "Next")
+		s.WaitFor("step 2 in favor", has(s, "$50 still to explain. You have more in your favor on the statement than you ticked."))
+		if has(s, "You owe")() {
+			t.Errorf("card in credit claimed user owes money: %s", s.Text())
+		}
+		s.Press("button", "It does not add up")
+		s.WaitFor("step 3 in favor", has(s, "On the statement you have $50 more in your favor than you ticked."))
+	})
+
+	t.Run("matching with statement having less in your favor than ticked", func(t *testing.T) {
+		c := card("visa", "Visa", -50_00)
+		app, api := household(t, c)
+		spend(t, app, "Purchase", "visa", -30_00, 10)
+		s := open(t, app, api, "/accounts?match=visa")
+		enter(s, "Balance on that day", "20")
+		s.Find("radio", "In your favor").Click()
+		s.Press("button", "Next")
+		s.WaitFor("step 2 less in favor", has(s, "$30 still to explain. You have less in your favor on the statement than you ticked."))
+		if has(s, "You owe")() {
+			t.Errorf("card in credit claimed user owes money: %s", s.Text())
+		}
+		s.Press("button", "It does not add up")
+		s.WaitFor("step 3 less in favor", has(s, "On the statement you have $30 less in your favor than you ticked."))
+	})
+
+	t.Run("matching bare with statement in your favor", func(t *testing.T) {
+		c := card("visa", "Visa", 0)
+		app, api := household(t, c)
+		s := open(t, app, api, "/accounts?match=visa")
+		enter(s, "Balance on that day", "50")
+		s.Find("radio", "In your favor").Click()
+		s.Press("button", "Next")
+		s.WaitFor("bare in favor", has(s, "On the statement you have $50 more in your favor than in CashFlux."))
+		if has(s, "you owe")() {
+			t.Errorf("card in credit bare claimed user owes money: %s", s.Text())
+		}
+	})
+
+	t.Run("updating balance of a card in credit", func(t *testing.T) {
+		c := card("visa", "Visa", -50_00)
+		app, api := household(t, c)
+		s := open(t, app, api, "/accounts?confirm=visa")
+		enter(s, "Balance of Visa", "80")
+		s.WaitFor("preview more in favor", has(s, "You have $30 more in your favor than CashFlux had. It adds a correction."))
+		enter(s, "Balance of Visa", "20")
+		s.WaitFor("preview less in favor", has(s, "You have $30 less in your favor than CashFlux had. It adds a correction."))
+	})
+}

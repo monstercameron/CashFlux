@@ -56,16 +56,17 @@ var neverAsked = map[string][]string{
 	"an undo has words of its own, and is not undone but put back": {
 		"web.activity.did.added", "web.activity.did.changed", "web.activity.did.removed", "web.activity.undid.*", "web.activity.putBack.*", "web.activity.undo.*.undid", "web.activity.undo.*.putBack",
 	},
-	"only what is far from the usual amount is listed":       {"web.assistant.changed.same", "web.assistant.usual.same", "web.assistant.usual.says.same"},
-	"the state of a file is asked for only when it is known": {"web.artifacts.is.unknown"},
-	"the health of budgets has no amount that is missing":    {"web.health.budgets.short"},
-	"a balance is in one currency":                           {"web.household.adds.mixed"},
-	"a reason goes the same way as the change":               {"web.networth.*.borrowed.up", "web.networth.*.paid.down", "web.networth.*.noRates", "web.networth.*.noneCounted", "web.networth.*.same", "web.networth.*.started", "web.networth.*.rounding.*"},
-	"what rests or has ended has no total":                   {"web.recurring.month.cancelled", "web.recurring.month.paused"},
-	"the currency is a field of the first account":           {"web.setup.currency.ask", "web.setup.currency.known", "web.setup.currency.more", "web.setup.next.currency"},
-	"accounts are listed by side":                            {"web.setup.side.all"},
-	"what has a value is no debt":                            {"web.accounts.change.more.debt", "web.accounts.change.less.debt"},
-	"a correction of nothing is not told":                    {"web.accounts.flow.corrected.same"},
+	"only what is far from the usual amount is listed":        {"web.assistant.changed.same", "web.assistant.usual.same", "web.assistant.usual.says.same"},
+	"the state of a file is asked for only when it is known":  {"web.artifacts.is.unknown"},
+	"the health of budgets has no amount that is missing":     {"web.health.budgets.short"},
+	"a balance is in one currency":                            {"web.household.adds.mixed"},
+	"a reason goes the same way as the change":                {"web.networth.*.borrowed.up", "web.networth.*.paid.down", "web.networth.*.noRates", "web.networth.*.noneCounted", "web.networth.*.same", "web.networth.*.started", "web.networth.*.rounding.*"},
+	"what rests or has ended has no total":                    {"web.recurring.month.cancelled", "web.recurring.month.paused"},
+	"the currency is a field of the first account":            {"web.setup.currency.ask", "web.setup.currency.known", "web.setup.currency.more", "web.setup.next.currency"},
+	"accounts are listed by side":                             {"web.setup.side.all"},
+	"what has a value is no debt":                             {"web.accounts.change.more.debt", "web.accounts.change.less.debt", "web.accounts.change.more.favor", "web.accounts.change.less.favor"},
+	"a correction of nothing is not told":                     {"web.accounts.flow.corrected.same"},
+	"a monthly sum of corrections has no single side of zero": {"web.accounts.flow.corrected.more.favor", "web.accounts.flow.corrected.less.favor"},
 }
 
 // A form of a bill showed "web.recurring.every.every-4-weeks": the page put the key together from a value

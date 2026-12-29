@@ -15,11 +15,13 @@ type ShiftKind string
 
 // The ways in which a balance differs.
 const (
-	NoShift  ShiftKind = "same"
-	More     ShiftKind = "more"
-	Less     ShiftKind = "less"
-	OwesMore ShiftKind = "more.debt"
-	OwesLess ShiftKind = "less.debt"
+	NoShift   ShiftKind = "same"
+	More      ShiftKind = "more"
+	Less      ShiftKind = "less"
+	OwesMore  ShiftKind = "more.debt"
+	OwesLess  ShiftKind = "less.debt"
+	FavorMore ShiftKind = "more.favor"
+	FavorLess ShiftKind = "less.favor"
 )
 
 // shiftOf reads a difference between two balances in which money owed is negative.
@@ -39,11 +41,33 @@ func shiftOf(by money.Money, debt bool) Shift {
 	return out
 }
 
+// shiftBetween reads a difference from one balance to another. When a debt stands in credit
+// ("in your favor") so nobody owes anything on the new side, the wording speaks of what is in favor.
+func shiftBetween(by, from, to money.Money, debt bool) Shift {
+	out := shiftOf(by, debt)
+	if !debt {
+		return out
+	}
+	switch {
+	case out.Kind == OwesLess && to.IsPositive():
+		out.Kind = FavorMore
+	case out.Kind == OwesMore && !to.IsNegative() && from.IsPositive():
+		out.Kind = FavorLess
+	}
+	return out
+}
+
 // Shift is how far the balance that somebody read is from the one on record.
-func (b Balance) Shift() Shift { return shiftOf(b.Difference, b.Debt) }
+func (b Balance) Shift() Shift { return shiftBetween(b.Difference, b.Now, b.Target, b.Debt) }
 
 // Shift is how far the statement is from the transactions that are ticked. It means something once Compared is set.
-func (r Reconciliation) Shift() Shift { return shiftOf(r.Difference, r.Debt) }
+func (r Reconciliation) Shift() Shift {
+	var target money.Money
+	if r.Statement.Balance != nil {
+		target = *r.Statement.Balance
+	}
+	return shiftBetween(r.Difference, r.Cleared, target, r.Debt)
+}
 
 // Correction is what corrections made of the balance this month.
 func (d Details) Correction() Shift { return shiftOf(d.Corrected, d.Debt) }

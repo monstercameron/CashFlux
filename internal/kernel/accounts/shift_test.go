@@ -37,6 +37,36 @@ func TestABalanceDiffersInTheWordsOfAPerson(t *testing.T) {
 	}
 }
 
+// A debt in credit ("in your favor") says so when nobody owes anything on the new side.
+func TestADebtInYourFavorShiftsInFavor(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		from, to  int64
+		wantKind  accounts.ShiftKind
+		wantMinor int64
+	}{
+		{"zero to credit", 0, 50_00, accounts.FavorMore, 50_00},
+		{"credit to more credit", 20_00, 50_00, accounts.FavorMore, 30_00},
+		{"owed to credit", -100_00, 50_00, accounts.FavorMore, 150_00},
+		{"credit to less credit", 50_00, 20_00, accounts.FavorLess, 30_00},
+		{"credit to zero", 50_00, 0, accounts.FavorLess, 50_00},
+		{"credit to owed", 50_00, -100_00, accounts.OwesMore, 150_00},
+		{"owed to zero", -100_00, 0, accounts.OwesLess, 100_00},
+		{"owed to less owed", -150_00, -100_00, accounts.OwesLess, 50_00},
+		{"owed to more owed", -100_00, -150_00, accounts.OwesMore, 50_00},
+	} {
+		by := usd(c.to - c.from)
+		to := usd(c.to)
+		want := accounts.Shift{Kind: c.wantKind, Amount: usd(c.wantMinor)}
+		if got := (accounts.Balance{Debt: true, Now: usd(c.from), Target: to, Difference: by}).Shift(); got != want {
+			t.Errorf("%s (Balance): %+v, want %+v", c.name, got, want)
+		}
+		if got := (accounts.Reconciliation{Debt: true, Cleared: usd(c.from), Statement: accounts.Statement{Balance: &to}, Difference: by}).Shift(); got != want {
+			t.Errorf("%s (Reconciliation): %+v, want %+v", c.name, got, want)
+		}
+	}
+}
+
 // The balance and the comparison with a statement both know that an account is a debt.
 func TestWhatIsComparedKnowsADebt(t *testing.T) {
 	_, api := wealthy(t)

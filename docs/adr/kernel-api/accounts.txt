@@ -23,6 +23,8 @@ const DebtUndecided
 const DebtWaits
 const EveryMonth
 const Everything
+const FavorLess
+const FavorMore
 const Holds
 const Household
 const InFavor
