@@ -20,6 +20,13 @@ func TestTitleInBarRequiresWideMedia(t *testing.T) {
 	}
 }
 
+func TestPrintStopsHeadingGlyphAnimation(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(paperCSS(Theme())), " ", "")
+	if !strings.Contains(rendered, `@mediaprint{[data-page]>header>h1[data-anim],[data-page]>header>h1[data-anim]*{animation:none!important;`) {
+		t.Errorf("paperCSS must disable heading glyph animations in print:\n%s", rendered)
+	}
+}
+
 // titleInBar's tabbed overlap rule must exclude desktop opening headers so tabs never cover [data-subrow].
 func TestOpeningHeadExcludedFromTabbedOverlapRule(t *testing.T) {
 	rendered := css.RenderGlobalCSS(titleInBar())

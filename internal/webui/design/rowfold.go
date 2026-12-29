@@ -45,9 +45,9 @@ func rowsBelow(o RowsOpts, item rx.Read[rowEntry]) h.Node {
 // rowArrow opens and closes the rows below a row. A row without any keeps the place free.
 func rowArrow(ctx context.Context, o RowsOpts, item rx.Read[Row]) h.Node {
 	if len(item.Peek().Rows) == 0 {
-		return h.Div(tickStyle.Sheet(), rowArrowSpace.Sheet())
+		return h.Div(tickStyle.Sheet(), rowArrowSpace.Sheet(), onScreen())
 	}
-	return h.Div(tickStyle.Sheet(), Button(ctx, kit.ButtonOpts{
+	return h.Div(tickStyle.Sheet(), onScreen(), Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Size: kit.SizeSm, AriaLabel: rowLabelText(item, func(r Row) string { return r.FoldLabel }), Attrs: []h.Item{
 			rowArrowStyle.Sheet(), h.Data(controlKey, "fold"),
 			h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(!item.Get(t).Folded) }),
