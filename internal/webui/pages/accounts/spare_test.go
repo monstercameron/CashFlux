@@ -123,3 +123,22 @@ func TestOnlyTheTransferIsTheMainButton(t *testing.T) {
 		}
 	}
 }
+
+// Two rules for the same source account draw from one balance in order: the second suggestion
+// must say that its starting balance is what remains after the move above, not what the account holds now.
+func TestSecondRuleOnSameAccountSaysAfterWhatIsAbove(t *testing.T) {
+	wallet := asset("wallet", "Cash Wallet", domain.TypeCash, 100_00)
+	app, api := household(t, checking(), savings(), wallet)
+	kerneltest.Seed(t, app.Fixture, kernel.SweepRules,
+		domain.SweepRule{ID: "r1", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 2_000_00, Cadence: domain.SweepMonthly, Enabled: true},
+		domain.SweepRule{ID: "r2", SourceAccountID: "checking", DestAccountID: "wallet", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true},
+	)
+	s := open(t, app, api, "/accounts?open=spare")
+	s.WaitFor("both suggestions", has(s,
+		"Everyday Checking holds $2,431.18. You keep $2,000.",
+		"After what is above, Everyday Checking holds $2,000. You keep $1,000.",
+	))
+	if has(s, "Everyday Checking holds $2,000.")() && !has(s, "After what is above, Everyday Checking holds $2,000.")() {
+		t.Errorf("second suggestion claimed the account holds $2,000: %s", s.Text())
+	}
+}

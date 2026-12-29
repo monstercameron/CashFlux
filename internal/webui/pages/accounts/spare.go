@@ -45,9 +45,11 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 			return out
 		}),
 		list("web.accounts.spare.now"+look, func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+			seen := map[string]bool{}
 			out := make([]design.Row, len(s.Suggestions))
 			for i, suggestion := range s.Suggestions {
-				out[i] = p.suggestion(ctx, suggestion, s.CanEdit)
+				out[i] = p.suggestion(ctx, suggestion, s.CanEdit, seen[suggestion.FromAccountID])
+				seen[suggestion.FromAccountID] = true
 				if len(out)+len(s.Overdrawn) > 1 && s.CanEdit { // no one of them is the main one
 					out[i].Actions[0].Variant = kit.Outline
 				}
@@ -86,7 +88,7 @@ func (p *page) overdraft(ctx context.Context, o accounts.Overdraft, canEdit bool
 	return row
 }
 
-func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit bool) design.Row {
+func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit, afterEarlier bool) design.Row {
 	amount := i18n.Str("amount", design.AmountText(s.Amount))
 	from, to := accountName(ctx, s.From), accountName(ctx, s.To)
 	key := "web.accounts.spare.textBoth"
@@ -97,6 +99,9 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 		key = "web.accounts.spare.textComing"
 	case s.Coming.IsZero():
 		key = "web.accounts.spare.text"
+	}
+	if afterEarlier {
+		key += ".after"
 	}
 	row := design.Row{
 		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", design.Named("from", from), design.Named("to", to)), Total: &kernel.Total{Amount: s.Amount},
