@@ -59,14 +59,16 @@ type Toaster struct {
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// pointerDown tracks whether a pointer press is active. keyNav is true after a real keyboard
-	// navigation event (cleared on pointerdown/touchstart/focusout). lastPointer records when the
-	// last pointer/touch event occurred so a touch double-tap sequence within restingClickGuard
-	// (pointerdown -> pointerup -> focusin -> click) cannot bypass the accidental-action guard,
-	// while screen-reader virtual focus (with no recent pointer/touch) still activates immediately.
-	pointerDown  bool
-	keyNav       bool
-	lastPointer  time.Time
-	focusedByKey bool
+	// navigation event (cleared on pointerdown/touchstart/focusout). recentPointer stays true for
+	// restingClickGuard after pointer/touch events via one reused timer so a touch double-tap
+	// sequence (pointerdown -> pointerup -> focusin -> click) cannot bypass the accidental-action
+	// guard, while screen-reader virtual focus (with no recent pointer/touch) activates immediately.
+	pointerDown   bool
+	keyNav        bool
+	recentPointer bool
+	pointerGen    uint64
+	pointerTimer  *time.Timer
+	focusedByKey  bool
 	// pointerKnown, pointerX and pointerY track the last non-touch pointer position. waitingMove stays
 	// true after Show until the pointer moves to a new place, so a message appearing under a resting
 	// pointer does not pause until the pointer moves away.
@@ -93,6 +95,7 @@ func newToaster(ctx context.Context) *Toaster {
 		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), pageStart: rx.New(0.0), kept: rx.New(0.0), flow: rx.New(false),
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
+	rx.OnCleanup(ctx, m.stopPointerTimer)
 	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
 		// Wide enough for a name and its sentence, so that a message stays low and covers little of the page.
 		Width: widgets.ToastWidthPanel,
@@ -239,17 +242,40 @@ func (m *Toaster) allowFocusActivation() bool {
 	if m.keyNav {
 		return true
 	}
-	return m.lastPointer.IsZero() || time.Since(m.lastPointer) >= restingClickGuard
+	return !m.recentPointer
 }
 
-// markRecentPointer records a pointer/touch event timestamp without scheduling per-press timers.
+// markRecentPointer records a pointer/touch event and resets one reused timer for restingClickGuard.
 func (m *Toaster) markRecentPointer(down bool) {
 	m.mu.Lock()
 	m.pointerDown = down
 	if down {
 		m.keyNav = false
 	}
-	m.lastPointer = time.Now()
+	m.recentPointer = true
+	if m.pointerTimer != nil && m.pointerTimer.Stop() {
+		m.pointerTimer.Reset(restingClickGuard)
+	} else {
+		m.pointerGen++
+		gen := m.pointerGen
+		m.pointerTimer = time.AfterFunc(restingClickGuard, func() {
+			m.mu.Lock()
+			if m.pointerGen == gen {
+				m.recentPointer = false
+			}
+			m.mu.Unlock()
+		})
+	}
+	m.mu.Unlock()
+}
+
+func (m *Toaster) stopPointerTimer() {
+	m.mu.Lock()
+	m.pointerGen++
+	if m.pointerTimer != nil {
+		m.pointerTimer.Stop()
+		m.pointerTimer = nil
+	}
 	m.mu.Unlock()
 }
 
