@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the seventh look at language and look
+The same thing was wrong in three places that nobody had connected: a debt that crosses zero. The app says "You owe" and "In your favor" instead of a sign, and a preview, an earlier day and the list of past statements still had the sign. All fifteen kinds of accounts were read as a form in English and eight in Spanish; one question was asked where the answer was thrown away. The page was opened in WebKit for the first time and behaves there as in Chromium; the striped bars and the printed pages of the pass before were seen in Firefox too.
+
 ## 2026-12-29: Accounts, the seventh look at garbage and rights
 A repair of the hour before got its own faults: an interest entry that was moved away got a second one with another name, and five places still looked for the old name only. The test for it goes through moving back, moving the payment, an older device and both kinds of loans. Two accounts with the same name in a CSV file had been one account for the import. A new test lets 200 random households do 60 things each on this page, with undo, reload and a second device in between; after each of the 12,000 steps every figure adds up and a refused action has changed nothing. A full disk and two tabs over a live server were not tried this time.
 
