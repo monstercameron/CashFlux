@@ -163,36 +163,3 @@ func WindowMonthlyPlanByBudget(statuses []budgeting.Status, start, end time.Time
 	}
 	return plans
 }
-
-// WindowAttributedSpendByBudget counts each eligible transaction in [start, end)
-// once across the union of evaluable spending budgets, keyed by winning budget ID.
-func WindowAttributedSpendByBudget(ledger budgeting.NettedLedger, categories []domain.Category, statuses []budgeting.Status, start, end, now time.Time, rates currency.Rates, base string) map[string]int64 {
-	spent := make(map[string]int64, len(statuses))
-	if !end.After(start) || (!now.IsZero() && now.Before(start)) {
-		return spent
-	}
-	budgets := make([]domain.Budget, 0, len(statuses))
-	for _, s := range statuses {
-		if s.Error == nil && !s.Budget.IsSaving() {
-			budgets = append(budgets, s.Budget)
-		}
-	}
-	union := budgeting.PrepareSpendUnion(categories, budgets)
-	for _, txn := range ledger {
-		if txn.Date.Before(start) || !txn.Date.Before(end) {
-			continue
-		}
-		byBudget, matched, _ := union.AttributedContribution(budgeting.WholeIn(txn, rates, base))
-		if !matched {
-			continue
-		}
-		for bid, amt := range byBudget {
-			conv, err := rates.Convert(amt, base)
-			if err != nil {
-				continue
-			}
-			spent[bid] += conv.Amount
-		}
-	}
-	return spent
-}

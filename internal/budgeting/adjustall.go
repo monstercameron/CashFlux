@@ -292,14 +292,6 @@ func AdjustAllPreviewBPS(budgets []domain.Budget, basisPoints int64, scope Adjus
 	return p
 }
 
-func adjustedLimitChecked(limit int64, pct float64) (int64, error) {
-	basisPoints, err := PercentHundredths(pct)
-	if err != nil {
-		return 0, err
-	}
-	return AdjustedLimitBPS(limit, basisPoints)
-}
-
 // PercentHundredths returns a typed percentage in hundredths of a percent, reading it as the decimal
 // number the person entered.
 func PercentHundredths(pct float64) (int64, error) {

@@ -113,35 +113,11 @@ func ProjectAnnual(grid budgeting.AnnualGrid, budgets []domain.Budget, accounts 
 	return out
 }
 
-// GridColClass returns the historical column tone modifiers.
-func GridColClass(i, current, fromMonth int) string {
-	switch {
-	case i == 12:
-		return " is-total"
-	case i == current:
-		return " is-current"
-	case i >= fromMonth:
-		return " is-future"
-	default:
-		return ""
-	}
-}
-
 // MonthFullKeys are the existing full-month catalog keys, in calendar order.
 var MonthFullKeys = [12]string{
 	"budgets.month.january", "budgets.month.february", "budgets.month.march", "budgets.month.april",
 	"budgets.month.mayFull", "budgets.month.june", "budgets.month.july", "budgets.month.august",
 	"budgets.month.september", "budgets.month.october", "budgets.month.november", "budgets.month.december",
-}
-
-func spendingBudgetsOnly(budgets []domain.Budget) []domain.Budget {
-	out := make([]domain.Budget, 0, len(budgets))
-	for _, b := range budgets {
-		if !b.IsSaving() {
-			out = append(out, b)
-		}
-	}
-	return out
 }
 
 // AnnualCellPresentation is the complete non-rendering decision for a grid cell.

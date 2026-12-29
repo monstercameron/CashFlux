@@ -90,21 +90,6 @@ type BudgetSuggestion struct {
 	MonthlyMinor int64
 }
 
-// FillAutoBudgetPercentages seeds suggestions that arrived after the form's
-// first render while preserving every slider value the user already changed.
-func FillAutoBudgetPercentages(current map[string]int, suggestions []BudgetSuggestion) map[string]int {
-	out := make(map[string]int, len(current)+len(suggestions))
-	for id, value := range current {
-		out[id] = value
-	}
-	for _, suggestion := range suggestions {
-		if _, exists := out[suggestion.CategoryID]; !exists {
-			out[suggestion.CategoryID] = 100
-		}
-	}
-	return out
-}
-
 // SelectedBudgetCategories returns the selected category IDs that are valid
 // for the budget direction. Saving budgets can track income categories;
 // spending budgets may track only expenses. IDs follow the category input order.

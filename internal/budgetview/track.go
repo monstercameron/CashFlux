@@ -2,11 +2,8 @@
 package budgetview
 
 import (
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/untracked"
 )
 
@@ -20,17 +17,6 @@ type TrackRow struct {
 	Amount   int64
 	BudgetID string
 	Raise    bool
-}
-
-// EncodeTrackRow encodes one row in the existing atom format.
-func EncodeTrackRow(catID string, r TrackRow) string {
-	b := func(v bool) string {
-		if v {
-			return "1"
-		}
-		return "0"
-	}
-	return catID + "~" + b(r.Include) + "~" + strconv.FormatInt(r.Amount, 10) + "~" + r.BudgetID + "~" + b(r.Raise)
 }
 
 // ResolveTrackRowsForPeriod preselects only categories active on or after
@@ -54,26 +40,3 @@ type TrackPreview struct {
 	Effect    untracked.Effect
 	RiskNames []string
 }
-
-// BudgetTitle includes the category only when it adds information to the name.
-func BudgetTitle(name, category string) string {
-	switch {
-	case name == "":
-		return category
-	case category != "" && !strings.EqualFold(category, name):
-		return name + " \u00b7 " + category
-	default:
-		return name
-	}
-}
-
-// CandidateDate formats the optional last-seen date on a tracked row.
-func CandidateDate(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return dateutil.FormatDate(t)
-}
-
-// TrackScanRange preserves the historical calendar-month lookback from the end.
-func TrackScanRange(end time.Time) time.Time { return dateutil.AddMonths(end, -TrackScanMonths) }
