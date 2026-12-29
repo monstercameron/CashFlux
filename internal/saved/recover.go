@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -95,7 +96,8 @@ func (s Snapshot) lacking(out Recovered, reached, last Head, anchored bool, clai
 	if out.Lacks = out.Repair && s.lacks(reached.Generation, anchored, claimed); !out.Lacks {
 		return out
 	}
-	unused, through := 0, max(reached.Cursor, last.Cursor)
+	unused := 0
+	out.Missing = after(reached.Cursor, last.Cursor)
 	for key, raw := range s.Values {
 		var node Node
 		if raw == "" || claimed[key] || !isNode(key, s.Workspace) {
@@ -103,7 +105,7 @@ func (s Snapshot) lacking(out Recovered, reached, last Head, anchored bool, clai
 		}
 		unused++
 		if json.Unmarshal([]byte(raw), &node) == nil && node.BaseHash == reached.BaseHash {
-			through = max(through, node.Through)
+			out.Missing = max(out.Missing, after(reached.Cursor, node.Through))
 		}
 	}
 	for key := range s.Errors {
@@ -111,8 +113,18 @@ func (s Snapshot) lacking(out Recovered, reached, last Head, anchored bool, clai
 			unused++
 		}
 	}
-	out.Missing = max(unused, int(through-reached.Cursor))
+	out.Missing = max(out.Missing, unused)
 	return out
+}
+
+// after returns how many saves the cursor through is after the cursor reached. A number that no device can
+// have saved is from a damaged record and says nothing.
+func after(reached, through uint64) int {
+	saves := through - min(through, reached)
+	if saves > math.MaxInt32 {
+		return 0
+	}
+	return int(saves)
 }
 
 func isNode(key, workspace string) bool {

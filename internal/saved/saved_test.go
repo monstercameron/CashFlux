@@ -166,6 +166,14 @@ func TestRecover(t *testing.T) {
 		"a save in the middle is missing": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			delete(d.values, d.tails[1])
 		}, "base one", true, true, 2},
+		"a save in the middle is missing, and the last has an absurd number": {func(t *testing.T, d *device, _ *saved.Snapshot) {
+			delete(d.values, d.tails[1])
+			absurd := strings.Replace(d.values[d.tails[2]], `"through":3`, `"through":4611686018427387904`, 1)
+			if absurd == d.values[d.tails[2]] {
+				t.Fatal("the record has no number")
+			}
+			d.values[d.tails[2]] = absurd
+		}, "base one", true, true, 2},
 		"two saves follow the same one": {func(t *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.HeadKey] = ""
 			d.values[saved.WorkspacePrefix(place)+"fork:batch"] = strings.ReplaceAll(d.values[d.tails[2]], `"generation":"g3"`, `"generation":"fork"`)
