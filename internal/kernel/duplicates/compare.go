@@ -117,7 +117,7 @@ func (p *plan) kept() ([]Carried, error) {
 		}
 	}
 	out = append(out, p.some(CarriedNote, false, func(t domain.Transaction) []string { return []string{t.Note} })...)
-	out = append(out, p.some(CarriedTag, false, func(t domain.Transaction) []string { return t.Tags })...)
+	out = append(out, p.some(CarriedTag, false, func(t domain.Transaction) []string { return domain.PersonTags(t.Tags) })...)
 	for i, e := range p.ticked {
 		have := map[string]bool{}
 		for _, row := range e.Rows() {

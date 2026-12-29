@@ -57,7 +57,7 @@ func (p *plan) match(c choice) Match {
 // keptFields are the details of which merging keeps all. They are never chosen, so they set nothing.
 func keptFields() []field {
 	notes := func(t domain.Transaction) []string { return []string{t.Note} }
-	tags := func(t domain.Transaction) []string { return t.Tags }
+	tags := func(t domain.Transaction) []string { return domain.PersonTags(t.Tags) }
 	receipts := func(t domain.Transaction) []string {
 		ids := make([]string, len(t.Attachments))
 		for i, a := range t.Attachments {

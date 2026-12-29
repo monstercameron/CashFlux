@@ -193,7 +193,7 @@ func (b *books) proposed(event domain.Event) int {
 // why says what speaks for a payment, the strongest reason first.
 func (b *books) why(words []string, t domain.Transaction) Why {
 	switch {
-	case shares(words, b.payee(t)+" "+t.Payee+" "+t.Desc+" "+strings.Join(t.Tags, " ")):
+	case shares(words, b.payee(t)+" "+t.Payee+" "+t.Desc+" "+strings.Join(domain.PersonTags(t.Tags), " ")):
 		return WhyName
 	case shares(words, b.categories[t.CategoryID].Name):
 		return WhyCategory
