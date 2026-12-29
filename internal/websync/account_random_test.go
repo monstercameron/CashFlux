@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -20,11 +21,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // TestWhateverDevicesDoToAnAccountItsBooksAddUp lets three devices do everything one can do to an account, apart from each
 // other, and answers the question of the sync in every way. Afterwards all have the same, the books add up, no entry is left
-// out of a balance, the page opens, and nothing went without a word. SYNC_HOME_FROM and SYNC_HOME_SEEDS choose the seeds.
+// out of a balance, a balance that somebody typed is still there, the page opens, and nothing went without a word. Every
+// other time the line breaks and the app is closed there. SYNC_HOME_FROM and SYNC_HOME_SEEDS choose the seeds.
 func TestWhateverDevicesDoToAnAccountItsBooksAddUp(t *testing.T) {
 	seeds, from := envIntOr("SYNC_HOME_SEEDS", 6), envIntOr("SYNC_HOME_FROM", 0)
 	for seed := from; seed < from+seeds; seed++ {
@@ -32,6 +35,9 @@ func TestWhateverDevicesDoToAnAccountItsBooksAddUp(t *testing.T) {
 			rng := rand.New(rand.NewPCG(uint64(seed), 1228))
 			r.choose = func() settings.Resolution {
 				return pickOne(rng, []settings.Resolution{settings.ResolveCombine, settings.ResolveHere, settings.ResolveServer})
+			}
+			if seed%2 == 1 {
+				r.breaks = rand.New(rand.NewPCG(uint64(seed), 1229))
 			}
 			for range 3 {
 				for range 8 {
@@ -184,6 +190,11 @@ func (r *homeRun) accountsWrong() (out []string) {
 			if b, err := d.host.Accounts.Balance(r.ctx, a.ID); err != nil || b.Now.Amount != sum {
 				say("%s has %v and its entries come to %d (%v)", a.ID, b.Now, sum, err)
 			}
+			for _, said := range a.SaidBalances {
+				if held, entered := heldOn(a, ds.Transactions, said.Day); said.Entered == nil && held != said.Minor || said.Entered != nil && !entered && held != said.Minor {
+					say("%s held %d on %s, and somebody said %d", a.ID, held, said.Day.Format("01-02"), said.Minor)
+				}
+			}
 			if _, err := d.host.Accounts.Details(r.ctx, a.ID, 3); err != nil {
 				say("%s does not open: %v", a.ID, err)
 			}
@@ -211,4 +222,53 @@ func (r *homeRun) accountsWrong() (out []string) {
 		}
 	}
 	return append(out, r.withoutAWord()...)
+}
+
+// heldOn returns what an account held at the end of a day, and whether something was entered for that day.
+func heldOn(a domain.Account, rows []domain.Transaction, day time.Time) (held int64, entered bool) {
+	held = a.OpeningBalance.Amount
+	for _, x := range rows {
+		if x.AccountID != a.ID || x.Date.After(day) {
+			continue
+		}
+		held += x.Amount.Amount
+		entered = entered || x.Date.Equal(day) && !x.IsBalanceCheckpoint()
+	}
+	return held, entered
+}
+
+// TestHouseholdsOfOneBackupAreJoined puts one backup on two devices, and each is used on its own before the second one
+// joins the household of the first. The two have accounts with the same ids and no word about each other.
+func TestHouseholdsOfOneBackupAreJoined(t *testing.T) {
+	seeds, from := envIntOr("SYNC_HOME_SEEDS", 6), envIntOr("SYNC_HOME_FROM", 0)
+	for seed := from; seed < from+seeds; seed++ {
+		how := []settings.Resolution{settings.ResolveCombine, settings.ResolveHere, settings.ResolveServer}[seed%3]
+		t.Run(fmt.Sprintf("%s %d", how, seed), func(t *testing.T) {
+			t.Parallel()
+			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+				rng, first := rand.New(rand.NewPCG(uint64(seed), 1230)), time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
+				r := &homeRun{t: t, ctx: ctx, first: first, did: map[int]kernel.Receipt{}, skew: make([]time.Duration, 2), hour: 12 * time.Hour, srv: newR2ServerWay(t, false)}
+				r.choose = func() settings.Resolution { return how }
+				raw, err := store.Export(homeHouse(t, first))
+				if err != nil {
+					t.Fatal(err)
+				}
+				user := fmt.Sprintf("backup-%d", seed)
+				for i := range 2 {
+					d := wrapReviewDevice(t, bootR2Device(t, ctx, r.srv, fmt.Sprintf("%s-%c", user, 'a'+i), r2BootOpts{setPasscode: true, now: r.clock(i)}))
+					d.must("restore", d.app.ImportJSON(raw))
+					r.devs = append(r.devs, d)
+				}
+				for range 9 {
+					r.useAccount(rng, rng.IntN(2))
+				}
+				r.devs[0].signInAndStart(ctx, r.srv, user, true, "")
+				r.devs[1].signInAndStart(ctx, r.srv, user, false, r2ServerWorkspaceID(t, ctx, r.devs[0].r2Device))
+				asked := r.meet()
+				if wrong := r.accountsWrong(); len(wrong) > 0 {
+					t.Fatalf("asked %v %v\n%s    %s", asked, r.drops, r.story(), strings.Join(wrong, "\n    "))
+				}
+			})
+		})
+	}
 }
