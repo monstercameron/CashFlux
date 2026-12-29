@@ -71,6 +71,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Saving an entry no longer waits on accounts with many balances for single days.
 - Several currencies in a sentence are listed as "MXN and THB".
 - Transactions has a receipt as its sign. The two arrows only mean "Move money" now.
 - The same thing has the same words on every page: "Show 3 more", "How this adds up", "late", "confirmed", "Delete" and "Save changes".
@@ -175,6 +176,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A backup with a rate, a share or an amount beyond every sum is refused.
+- Statements, rules, banks, bills and groups that are gone or impossible are refused before anything is saved.
+- A day, a year or a rate that cannot be read is refused in plain words, at its own field.
+- A balance typed in "Update balances" is no longer lost without a question when the drawer closes.
+- A damaged list of balances for single days no longer gives wrong balances or stops new entries.
+- An account keeps its right balance when one device changes its currency or kind while another records something on it. What was owned could become a debt before.
 - A saved sign-in says why it needs a passcode first.
 - With a contrast theme no button is cut off at the edge of a drawer.
 - Lists and drawers have one main button at most.

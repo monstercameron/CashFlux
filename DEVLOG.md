@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 1: garbage and rights
+
+Every command and every form of Accounts got rubbish, twice at once, with the clock turned and on two devices. The worst find was in the sync: a new
+currency on one device and a payment on the other gave an account with a wrong balance. The second was that the corrections for balances of single days
+trusted the order of their list. Both now start from what can be true and not from what the app usually writes.
+
+21 faults are repaired. Each repair has a test that failed without it, except the faster saving, whose test only holds the amounts (349 ms became 5 ms
+with 1,000 days and 10,000 entries, measured once). The sync repair has no TLA+ model yet; that and the smaller leftovers are the next task.
+
 ## 2026-12-28: Taste, the first look at all pages side by side
 
 One agent now looks at all pages together and stays through every round. The order of the parts was already the same from page to page, but the
