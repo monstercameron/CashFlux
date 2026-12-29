@@ -6,6 +6,7 @@ package design
 
 import (
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 )
@@ -42,3 +43,39 @@ func inFold(el *h.ElRef) bool { return el.Closest(foldedSelector).IsConnected() 
 
 // chosenIn is the chosen radio button of a group.
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"]:checked`) }
+
+// element is a control in the browser, or whatever else was pressed.
+type element struct {
+	id, name string
+	node     any
+	is       func(node any) bool
+}
+
+// same also holds for a control that was drawn anew, which has the same id and name.
+func (e element) same(other pressed) bool {
+	o, ok := other.(element)
+	return ok && (e.is(o.node) || e.id != "" && e.id == o.id && e.name == o.name)
+}
+
+// underPress is the control at a place of the window, or the element there when it is none, and when the person
+// pressed. A page that is busy hears of a press late.
+func underPress(near *h.ElRef, x, y float64) (pressed, time.Duration) {
+	at, ok := near.JS()
+	if !ok {
+		return nil, 0
+	}
+	page := at.Get("ownerDocument")
+	node, event := page.Call("elementFromPoint", x, y), page.Get("defaultView").Get("event")
+	if !node.Truthy() || !event.Truthy() {
+		return nil, 0
+	}
+	if control := node.Call("closest", "button, a, label, input, select, textarea, summary, [role]"); control.Truthy() {
+		node = control
+	}
+	name := node.Call("getAttribute", "aria-label")
+	if !name.Truthy() {
+		name = node.Get("textContent")
+	}
+	return element{id: node.Get("id").String(), name: name.String(), node: node, is: func(other any) bool { return node.Call("isSameNode", other).Bool() }},
+		time.Duration(event.Get("timeStamp").Float() * float64(time.Millisecond))
+}

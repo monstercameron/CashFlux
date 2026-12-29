@@ -53,7 +53,8 @@ type Runtime struct {
 	// trail knows the page that somebody came from.
 	trail *trail
 	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
-	keys *keyHold
+	keys    *keyHold
+	presses presses
 	// CannotSave reports that this window cannot save at the moment, so that no message says that a change is
 	// saved. Nil means that it always can.
 	CannotSave rx.Getter[bool]

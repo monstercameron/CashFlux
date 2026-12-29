@@ -148,6 +148,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 			}
 		}, h.Capture()),
 		h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
+		rt.presses.listen(pageHold),
 	}
 	items = append(items, pageShortcuts(ctx, rt, o.Keys, pageHold)...)
 	if o.Topics != nil {
