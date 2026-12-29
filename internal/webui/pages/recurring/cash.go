@@ -92,14 +92,14 @@ func amounts(days []recurring.Balance) []design.DayAmount {
 // away from the finger.
 func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 	if due, _, trying := p.trial.loaded(t); trying {
-		return i18n.T(ctx, "web.recurring.try.title", i18n.Str("name", due.Name))
+		return i18n.T(ctx, "web.recurring.try.title", design.Named("name", due.Name))
 	}
 	o := s.Opening
 	say := func(key string, day time.Time, bill string) string {
 		if bill != "" {
 			key += ".after"
 		}
-		return i18n.T(ctx, key, i18n.Str("on", design.OnDay(ctx, day, s.Today)), i18n.Str("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
+		return i18n.T(ctx, key, i18n.Str("on", design.OnDay(ctx, day, s.Today)), design.Named("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
 	}
 	switch {
 	case o.Case == recurring.CaseNothingDue:
@@ -108,7 +108,7 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 		return say("web.recurring.cash.below", o.Short.Day, o.ShortAfter)
 	case o.Low.Day.Equal(s.Today):
 		if income := s.Forecast.Income(); income != nil {
-			return i18n.T(ctx, "web.recurring.cash.today.until", i18n.Str("income", income.Name), i18n.Str("on", design.OnDay(ctx, income.Day, s.Today)))
+			return i18n.T(ctx, "web.recurring.cash.today.until", design.Named("income", income.Name), i18n.Str("on", design.OnDay(ctx, income.Day, s.Today)))
 		}
 		return say("web.recurring.cash.today", o.Low.Day, "")
 	}

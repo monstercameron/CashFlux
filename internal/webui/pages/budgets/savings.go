@@ -131,7 +131,7 @@ func (p *plan) savingsAccount(ctx context.Context, item rx.Read[budgets.SavingsA
 			ID:       "save-" + first.ID,
 			Currency: code,
 			Label: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.budgets.save.account", i18n.Str("account", item.Get(t).Name), i18n.Str("currency", code))
+				return i18n.T(ctx, "web.budgets.save.account", design.Named("account", item.Get(t).Name), i18n.Str("currency", code))
 			}),
 			Value:      func(t *rx.Track) money.Money { return item.Get(t).Monthly },
 			ReadOnly:   save.IsBusy,
@@ -150,9 +150,9 @@ func forGoal(ctx context.Context, account budgets.SavingsAccount) string {
 	case account.GoalName == "":
 		return ""
 	case account.GoalReached:
-		return i18n.T(ctx, "web.budgets.save.reached", i18n.Str("goal", account.GoalName))
+		return i18n.T(ctx, "web.budgets.save.reached", design.Named("goal", account.GoalName))
 	}
-	return i18n.T(ctx, "web.budgets.save.goal", i18n.Str("goal", account.GoalName))
+	return i18n.T(ctx, "web.budgets.save.goal", design.Named("goal", account.GoalName))
 }
 
 // saveMonthly saves what an account gets, and keeps the reason when the kernel refuses it. Until
@@ -163,7 +163,7 @@ func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account bu
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.area.SetMonthlySavings(ctx, account.ID, amount)
 		},
-		Done:    kit.Lit(i18n.T(ctx, "web.budgets.save.saved", i18n.Str("account", account.Name), i18n.Str("amount", design.AmountText(amount)))),
+		Done:    kit.Lit(i18n.T(ctx, "web.budgets.save.saved", design.Named("account", account.Name), i18n.Str("amount", design.AmountText(amount)))),
 		Then:    func(kernel.Receipt) { done() },
 		Invalid: func(problems []kernel.Problem) { refused.Set(problem(&kernel.InvalidError{Problems: problems})) },
 	})
@@ -184,8 +184,8 @@ func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) 
 				}
 				return i18n.T(ctx, "web.budgets.save.matchAria",
 					i18n.Str("amount", amount),
-					i18n.Str("goal", a.GoalName),
-					i18n.Str("account", a.Name))
+					design.Named("goal", a.GoalName),
+					design.Named("account", a.Name))
 			}),
 		}, Variant: kit.Ghost,
 		Label: kit.Fn(func(t *rx.Track) string {

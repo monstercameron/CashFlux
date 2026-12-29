@@ -85,7 +85,7 @@ func (p *plan) empty(ctx context.Context) h.Node {
 	for _, choice := range page.Members {
 		if choice.ID == member {
 			return design.EmptyState(ctx, widgets.EmptyOpts{
-				HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", i18n.Str("name", choice.Name)),
+				HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", design.Named("name", choice.Name)),
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.budgets.everyone"), Variant: kit.Secondary, OnClick: func() { p.rc.SetQuery(design.MemberKey, "") }}},
 			})
 		}
@@ -167,7 +167,7 @@ func note(ctx context.Context, line budgets.Line, today time.Time) string {
 		out = append(out, i18n.T(ctx, "web.budgets.every."+string(line.Period)))
 	}
 	if line.OnlyOwner {
-		out = append(out, i18n.T(ctx, "web.budgets.limit.owner", i18n.Str("name", line.OwnerName)))
+		out = append(out, i18n.T(ctx, "web.budgets.limit.owner", design.Named("name", line.OwnerName)))
 	}
 	if paid := paidNote(ctx, line.PaidByTransfer); paid != "" {
 		out = append(out, paid)

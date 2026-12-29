@@ -54,7 +54,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 	}
 	add("form.owner", owner)
 	if why.Line.OnlyOwner {
-		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", i18n.Str("name", owner)))
+		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", design.Named("name", owner)))
 	}
 	if form.CarryOver || why.Line.Method == budgets.Envelope {
 		since := i18n.T(ctx, "web.form.yes")

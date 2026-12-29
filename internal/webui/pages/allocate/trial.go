@@ -296,7 +296,7 @@ func (p *page) amountActions(ctx context.Context, id string) h.Node {
 			if now, _ := p.data.Get(t); now.find(id) != nil {
 				name = now.find(id).Name
 			}
-			return i18n.T(ctx, key, i18n.Str("place", name))
+			return i18n.T(ctx, key, design.Named("place", name))
 		})
 	}
 	at := func(t *rx.Track) (stop, last int) {

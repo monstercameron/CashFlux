@@ -61,7 +61,7 @@ func (p *todo) row(ctx context.Context, in spot) design.Row {
 			key = "web.todo.untick"
 		}
 		taskID := task.ID
-		out.Tick = &design.Tick{Done: task.Done, Label: i18n.T(ctx, key, i18n.Str("title", title)), Set: func(done bool) { p.tick(ctx, taskID, done) }}
+		out.Tick = &design.Tick{Done: task.Done, Label: i18n.T(ctx, key, design.Named("title", title)), Set: func(done bool) { p.tick(ctx, taskID, done) }}
 	}
 	return out
 }
@@ -97,7 +97,7 @@ func facts(ctx context.Context, in spot) []design.Fact {
 		add(design.Watch, "web.todo.fact.important")
 	}
 	if task.Parent != nil && !in.steps {
-		add(design.Plain, "web.todo.fact.stepOf", i18n.Str("title", titleOf(ctx, task.Parent.Wording)))
+		add(design.Plain, "web.todo.fact.stepOf", design.Named("title", titleOf(ctx, task.Parent.Wording)))
 	}
 	switch {
 	case task.Link.Kind == tasks.ToReview:
@@ -105,11 +105,11 @@ func facts(ctx context.Context, in spot) []design.Fact {
 	case task.Link.Missing:
 		add(design.Plain, "web.todo.fact.aboutGone")
 	case task.Link.Name != "":
-		add(design.Plain, "web.todo.fact.about", i18n.Str("name", task.Link.Name))
+		add(design.Plain, "web.todo.fact.about", design.Named("name", task.Link.Name))
 	}
 	switch {
 	case task.Assignee != "":
-		add(design.Plain, "web.todo.fact.for", i18n.Str("name", task.Assignee))
+		add(design.Plain, "web.todo.fact.for", design.Named("name", task.Assignee))
 	case task.AssigneeID != "":
 		add(design.Plain, "web.todo.fact.forGone")
 	}

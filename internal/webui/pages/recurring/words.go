@@ -34,7 +34,7 @@ func often(ctx context.Context, rhythm string, inside bool) string {
 
 // todo is the address of a new to-do with this title.
 func todo(ctx context.Context, key, name string) string {
-	return todoFor(i18n.T(ctx, key, i18n.Str("name", name)))
+	return todoFor(i18n.T(ctx, key, design.Named("name", name)))
 }
 
 func todoFor(title string) string {

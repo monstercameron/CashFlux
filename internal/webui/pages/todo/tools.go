@@ -131,7 +131,7 @@ func (p *todo) subject(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		case shown.About == nil || shown.About.Missing:
 			return i18n.T(ctx, "web.todo.fact.aboutGone")
 		default:
-			return i18n.T(ctx, "web.todo.fact.about", i18n.Str("name", shown.About.Name))
+			return i18n.T(ctx, "web.todo.fact.about", design.Named("name", shown.About.Name))
 		}
 	}
 	return h.Key(about, func(ctx context.Context, text string) h.Node {

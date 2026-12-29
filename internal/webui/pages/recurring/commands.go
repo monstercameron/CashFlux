@@ -20,7 +20,7 @@ import (
 
 // run starts a change and says its message, with the name of what it was about.
 func (p *page) run(ctx context.Context, done, name string, do func(context.Context) (kernel.Receipt, error)) {
-	p.do.Queue(design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", name)))})
+	p.do.Queue(design.RunOpts{Do: do, Done: kit.Lit(i18n.T(ctx, done, design.Named("name", name)))})
 }
 
 // dueActions are the button of a due date and what else can be done with it. It has a button when
@@ -66,7 +66,7 @@ func (p *page) payActionLabel(due recurring.Due) kit.Text {
 	case isIncome(due):
 		key = "web.recurring.do.arrived.for"
 	}
-	return kit.Msg(key, i18n.Str("name", due.Name))
+	return kit.Msg(key, design.Named("name", due.Name))
 }
 
 // follow does what a button would do.
@@ -106,7 +106,7 @@ func (p *page) book(ctx context.Context, name string, payment recurring.Payment)
 	payment.Note = i18n.T(ctx, "web.recurring.note", i18n.Str("day", design.DayStored(payment.Due)))
 	paid, err := p.area.Pay(ctx, payment)
 	if err == nil && paid.Already {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "already", Tone: widgets.ToneInfo, Text: kit.Lit(i18n.T(ctx, "web.recurring.did.already", i18n.Str("name", name)))})
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "already", Tone: widgets.ToneInfo, Text: kit.Lit(i18n.T(ctx, "web.recurring.did.already", design.Named("name", name)))})
 	}
 	return paid.Receipt, err
 }
@@ -120,7 +120,7 @@ func (p *page) pay(ctx context.Context, due recurring.Due) {
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.book(ctx, due.Name, recurring.Payment{ID: due.ItemID, Due: due.Day})
 		},
-		Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", due.Name), i18n.Str("amount", size(due.Amount)), i18n.Str("account", due.Account))),
+		Done: kit.Lit(i18n.T(ctx, done, design.Named("name", due.Name), i18n.Str("amount", size(due.Amount)), design.Named("account", due.Account))),
 	})
 }
 
@@ -199,14 +199,14 @@ func (p *page) track(ctx context.Context, found recurring.Found, then func(kerne
 	id := kernel.NewID()
 	p.do.Queue(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Track(ctx, found.Charge(id)) },
-		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.added", i18n.Str("name", found.Name))), Then: then,
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.added", design.Named("name", found.Name))), Then: then,
 	})
 }
 
 func (p *page) dismiss(ctx context.Context, signature, name string, then func(kernel.Receipt)) {
 	p.do.Queue(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Dismiss(ctx, signature, name) },
-		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", i18n.Str("name", name))), Then: then,
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", design.Named("name", name))), Then: then,
 	})
 }
 
@@ -215,7 +215,7 @@ func (p *page) useCard(ctx context.Context, offer recurring.CardOffer) {
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return p.area.UseCard(ctx, offer.ItemID, offer.CardID)
 		},
-		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.cardUsed", i18n.Str("name", offer.Name), i18n.Str("card", offer.Card))),
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.cardUsed", design.Named("name", offer.Name), design.Named("card", offer.Card))),
 	})
 }
 

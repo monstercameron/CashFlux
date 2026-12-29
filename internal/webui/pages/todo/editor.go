@@ -168,7 +168,7 @@ func (p *todo) targets(ctx context.Context, f tasks.Fields) ([]kit.Option, error
 	for i, target := range found {
 		label := kit.Lit(target.Name)
 		if !target.Date.IsZero() {
-			label = kit.Msg("web.todo.form.payment", i18n.Str("name", target.Name),
+			label = kit.Msg("web.todo.form.payment", design.Named("name", target.Name),
 				i18n.Str("day", design.Day(ctx, target.Date, design.Today(ctx))), i18n.Str("amount", design.AmountText(target.Amount)))
 		}
 		out[i] = kit.Option{Value: target.ID, Label: label}

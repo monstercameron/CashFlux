@@ -116,7 +116,7 @@ func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
 						ID:   "move-" + over.ID,
 						Size: kit.SizeSm,
 						AriaLabel: kit.Fn(func(t *rx.Track) string {
-							return i18n.T(ctx, "web.budgets.move.title", i18n.Str("budget", item.Get(t).Name))
+							return i18n.T(ctx, "web.budgets.move.title", design.Named("budget", item.Get(t).Name))
 						}),
 					},
 					Label:   kit.Msg("web.budgets.row.move"),
@@ -235,7 +235,7 @@ func (p *plan) leftGoal(ctx context.Context, open rx.Getter[record]) h.Node {
 	})
 	room := func(t *rx.Track) string {
 		left := now(t)
-		goal, amount := i18n.Str("goal", goalOf(left)), i18n.Str("amount", design.AmountText(left.Amount))
+		goal, amount := design.Named("goal", goalOf(left)), i18n.Str("amount", design.AmountText(left.Amount))
 		switch {
 		case !left.Due || left.Amount == left.Found:
 			return ""
@@ -266,7 +266,7 @@ func (p *plan) leftGoal(ctx context.Context, open rx.Getter[record]) h.Node {
 func (p *plan) moveLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	label := kit.Fn(func(t *rx.Track) string {
 		left := open(t).leftover
-		return i18n.T(ctx, "web.budgets.close.move", i18n.Str("amount", design.AmountText(left.Amount)), i18n.Str("goal", goalOf(left)))
+		return i18n.T(ctx, "web.budgets.close.move", i18n.Str("amount", design.AmountText(left.Amount)), design.Named("goal", goalOf(left)))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		p.quick("move-left", label, kit.Secondary, "moved", func(ctx context.Context) (kernel.Receipt, error) {

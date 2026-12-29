@@ -179,7 +179,7 @@ func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
 	case at.verb == coverVerb:
 		return kit.Fn(func(t *rx.Track) string {
 			if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.why.Line.Name != "" {
-				return i18n.T(ctx, "web.budgets.move.title", i18n.Str("budget", loaded.why.Line.Name))
+				return i18n.T(ctx, "web.budgets.move.title", design.Named("budget", loaded.why.Line.Name))
 			}
 			return kit.Msg("web.budgets.row.move").Getter(ctx)(t)
 		})

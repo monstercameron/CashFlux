@@ -73,7 +73,7 @@ func (p *page) skip(ctx context.Context, due recurring.Due) {
 func (p *page) move(ctx context.Context, due recurring.Due, to time.Time, done string, then func(kernel.Receipt)) {
 	p.do.Queue(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Move(ctx, due.ItemID, due.Day, to) },
-		Done: kit.Lit(i18n.T(ctx, done, i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, to, design.Today(ctx))))),
+		Done: kit.Lit(i18n.T(ctx, done, design.Named("name", due.Name), i18n.Str("day", design.Day(ctx, to, design.Today(ctx))))),
 		Then: then,
 	})
 }
@@ -101,7 +101,7 @@ func (p *page) moving(ctx context.Context, d recurring.Detail) h.Node {
 		func(ctx context.Context) h.Node {
 			return design.Editor(ctx, design.EditorOpts[choice]{
 				Initial: choice{days.Due}, Close: p.close, SaveLabel: kit.Msg("web.recurring.move.save"),
-				Saved: kit.Lit(i18n.T(ctx, "web.recurring.move.saved", i18n.Str("name", d.Name))),
+				Saved: kit.Lit(i18n.T(ctx, "web.recurring.move.saved", design.Named("name", d.Name))),
 				Fields: func(m *validate.TypedForm[choice]) []widgets.FormField[choice] {
 					return []widgets.FormField[choice]{design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.recurring.move.day"), Required: true},
 						func(c choice) time.Time { return c.day }, func(c *choice, day time.Time) { c.day = day })}

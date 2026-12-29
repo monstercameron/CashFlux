@@ -75,9 +75,9 @@ func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.
 			start.amount = nil // what is expected means nothing in another currency
 		}
 	}
-	saved := kit.Lit(i18n.T(ctx, "web.recurring.did.marked", i18n.Str("name", due.Name)))
+	saved := kit.Lit(i18n.T(ctx, "web.recurring.did.marked", design.Named("name", due.Name)))
 	if isIncome(due) {
-		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", i18n.Str("name", due.Name)))
+		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", design.Named("name", due.Name)))
 	}
 	today := design.Today(ctx)
 	when := design.Day(ctx, due.Day, today)

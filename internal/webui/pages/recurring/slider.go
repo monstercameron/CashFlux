@@ -37,7 +37,7 @@ func (tr *trial) control(ctx context.Context) h.Node {
 						ID: "day", Value: tr.stop, Stops: stops,
 						Label: kit.Fn(func(t *rx.Track) string {
 							due, _, _ := tr.loaded(t)
-							return i18n.T(ctx, "web.recurring.try.when", i18n.Str("name", due.Name))
+							return i18n.T(ctx, "web.recurring.try.when", design.Named("name", due.Name))
 						}),
 						Format: func(t *rx.Track, i int) string {
 							_, now, _ := tr.loaded(t)
@@ -94,7 +94,7 @@ func (tr *trial) choose(ctx context.Context) h.Node {
 			var items []widgets.MenuEntry
 			for _, due := range s.tryable() {
 				items = append(items, widgets.MenuEntry{ID: keyOf(due), OnSelect: func() { tr.page.try(due, router.WithScroll(false)) },
-					Label: kit.Msg("web.recurring.try.bill", i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
+					Label: kit.Msg("web.recurring.try.bill", design.Named("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 			}
 			return design.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Placement: a11y.BottomEnd, Items: items})
 		}))
@@ -163,7 +163,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 					if due.PaidByBiller {
 						key = "web.recurring.todo.day"
 					}
-					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, i18n.Str("name", due.Name), i18n.Str("day", design.DayStored(moved.Day)))))
+					tr.page.rc.Navigate(todoFor(i18n.T(ctx, key, design.Named("name", due.Name), i18n.Str("day", design.DayStored(moved.Day)))))
 				}})
 			})
 		},

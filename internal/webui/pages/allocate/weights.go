@@ -109,7 +109,7 @@ func (p *page) ownMix(ctx context.Context, form allocation.RulesForm, weights fu
 		return h.Fragment()
 	}
 	chosen := form.Mixes[i]
-	name := i18n.Str("mix", chosen.Name)
+	name := design.Named("mix", chosen.Name)
 	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "mix-remove", Disabled: p.do.IsBusy}, Label: kit.Msg("web.allocate.own.remove", name), Variant: kit.Outline,
 		OnClick: func() {
@@ -135,7 +135,7 @@ func (p *page) nameMix(ctx context.Context, weights func() allocation.Weights) h
 		if mix.Name == "" {
 			return
 		}
-		p.run(kit.Msg("web.allocate.own.saved", i18n.Str("mix", mix.Name)), func() {
+		p.run(kit.Msg("web.allocate.own.saved", design.Named("mix", mix.Name)), func() {
 			now.id = kernel.NewID()
 			now.name.Set("")
 		}, func(ctx context.Context) (kernel.Receipt, error) { return p.area.AddMix(ctx, mix) })

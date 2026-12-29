@@ -104,7 +104,7 @@ func (p *page) placeRow(ctx context.Context, s sheet, place allocation.Place) de
 
 // leave keeps a place out of the plan.
 func (p *page) leave(place allocation.Place, then func()) {
-	p.run(kit.Msg("web.allocate.out.done", i18n.Str("place", place.Name)), then, func(ctx context.Context) (kernel.Receipt, error) {
+	p.run(kit.Msg("web.allocate.out.done", design.Named("place", place.Name)), then, func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.LeaveOut(ctx, place.ID, true)
 	})
 }
@@ -175,7 +175,7 @@ func (p *page) place(_ context.Context, id string) h.Node {
 func about(ctx context.Context, s sheet, place allocation.Place) string {
 	out := reason(ctx, s, place).String(ctx)
 	if len(place.Goals) > 0 {
-		goal := i18n.Str("goal", place.Goals[0].Name)
+		goal := design.Named("goal", place.Goals[0].Name)
 		if place.Monthly != nil && !place.Day.IsZero() {
 			out += " " + i18n.T(ctx, "web.allocate.place.pays", goal, amount("monthly", *place.Monthly), day(ctx, "day", s, place.Day))
 		} else {

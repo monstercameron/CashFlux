@@ -143,7 +143,7 @@ func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.
 		if isIncome(due) {
 			key = "web.recurring.fact.into"
 		}
-		add(i18n.T(ctx, key, i18n.Str("account", due.Account)), design.Plain)
+		add(i18n.T(ctx, key, design.Named("account", due.Account)), design.Plain)
 	}
 	if due.Dearer {
 		add(i18n.T(ctx, "web.recurring.fact.dearer"), design.Watch)

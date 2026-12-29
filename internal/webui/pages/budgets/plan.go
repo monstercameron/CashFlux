@@ -29,7 +29,7 @@ func planTitle(ctx context.Context, page budgets.Page) string {
 	free := page.Unassigned
 	switch {
 	case page.MemberID != "":
-		return i18n.T(ctx, "web.budgets.plan.member", i18n.Str("member", page.Member))
+		return i18n.T(ctx, "web.budgets.plan.member", design.Named("member", page.Member))
 	case free == nil && complete(page.Income, page.CarriedIn, page.Planned, page.Saved):
 		return i18n.T(ctx, "web.budgets.plan.noIncome")
 	case free == nil || page.Spare(): // the page says at its top what has no job
@@ -99,7 +99,7 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 	if page.Phase != budgets.Future {
 		received := row("received", page.Received)
 		if page.MemberID != "" {
-			received.Title = i18n.T(ctx, "web.budgets.plan.received.member", i18n.Str("member", page.Member))
+			received.Title = i18n.T(ctx, "web.budgets.plan.received.member", design.Named("member", page.Member))
 		}
 		rows = append(rows, received)
 	}
@@ -133,7 +133,7 @@ func (p *plan) around(_ context.Context, page rx.Getter[budgets.Page]) h.Node {
 func (p *plan) unbudgeted(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 	title := kit.Fn(func(t *rx.Track) string {
 		if now := page(t); now.MemberID != "" {
-			return i18n.T(ctx, "web.budgets.none.title.member", i18n.Str("member", now.Member))
+			return i18n.T(ctx, "web.budgets.none.title.member", design.Named("member", now.Member))
 		}
 		return i18n.T(ctx, "web.budgets.none.title")
 	})
@@ -168,8 +168,8 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.none.goals", i18n.Str("amount", design.AmountText(spending.FromGoals)))})
 	}
 	for _, passed := range spending.PassedOver {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.none."+string(passed.Why), i18n.Str("budget", passed.Name),
-			i18n.Str("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.today(rx.Untracked()))))})
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.none."+string(passed.Why), design.Named("budget", passed.Name),
+			design.Named("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.today(rx.Untracked()))))})
 	}
 	if p.canEdit() {
 		action := p.settles(spending)
@@ -177,7 +177,7 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 		row.ActionLabels = []kit.Text{kit.Fn(func(t *rx.Track) string {
 			return i18n.T(ctx, "web.budgets.none.for",
 				i18n.Str("action", action.Label.Getter(ctx)(t)),
-				i18n.Str("category", spending.Name))
+				design.Named("category", spending.Name))
 		})}
 	}
 	return row
@@ -201,7 +201,7 @@ func (p *plan) settles(spending budgets.Untracked) widgets.Action {
 func (p *plan) countEveryone(passed budgets.PassedOver) {
 	day := p.view(rx.Untracked()).From
 	p.do.Run(design.RunOpts{
-		Done: kit.Msg("web.budgets.none.counted", i18n.Str("budget", passed.Name)),
+		Done: kit.Msg("web.budgets.none.counted", design.Named("budget", passed.Name)),
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			form, err := p.area.Form(ctx, passed.BudgetID, day)
 			if err != nil {

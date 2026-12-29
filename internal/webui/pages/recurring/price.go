@@ -34,7 +34,7 @@ func (p *page) price(ctx context.Context, itemID string) h.Node {
 	if rise.BudgetID != "" {
 		o.Sections = []design.Section{{Title: kit.Msg("web.recurring.item.budget"), Body: func(ctx context.Context) h.Node {
 			return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "raise"}, On: raise, Label: kit.Msg("web.recurring.price.budget",
-				i18n.Str("budget", rise.Budget), i18n.Str("now", design.AmountText(rise.Now)), i18n.Str("after", design.AmountText(rise.After)))})
+				design.Named("budget", rise.Budget), i18n.Str("now", design.AmountText(rise.Now)), i18n.Str("after", design.AmountText(rise.After)))})
 		}}}
 	}
 	taskID := kernel.NewID()

@@ -123,7 +123,7 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 		return drafted(newest.Draft), save(newest), err
 	}
 	o.RemoveLabel = kit.Msg("web.recurring.do.remove")
-	o.Removed = kit.Lit(i18n.T(ctx, "web.recurring.did.removed", i18n.Str("name", open.form.Name)))
+	o.Removed = kit.Lit(i18n.T(ctx, "web.recurring.did.removed", design.Named("name", open.form.Name)))
 	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, id) }
 	return design.Editor(ctx, o)
 }
@@ -267,7 +267,7 @@ func pays(ctx context.Context, m *validate.TypedForm[draft], known recurring.Cho
 			design.Tongue(ctx)(t)
 			now := m.Value(t)
 			if i := slices.IndexFunc(known.Debts, func(c recurring.Choice) bool { return c.ID == now.PaysAccountID }); i >= 0 {
-				debt := i18n.Str("debt", known.Debts[i].Name)
+				debt := design.Named("debt", known.Debts[i].Name)
 				if filled, err := now.filledIn(); err == nil {
 					if asks, both := known.Beside(filled); both {
 						return i18n.T(ctx, "web.recurring.form.pays.beside", debt, i18n.Str("amount", design.AmountText(asks)))

@@ -120,7 +120,7 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 		Says:   f.joinedNote,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			if line, chosen := f.host(d); chosen {
-				saved.Set(i18n.T(ctx, "web.budgets.form.joined", i18n.Str("budget", line.Name)))
+				saved.Set(i18n.T(ctx, "web.budgets.form.joined", design.Named("budget", line.Name)))
 				return p.join(ctx, line, open.panel.category)
 			}
 			saved.Set(i18n.T(ctx, "web.budgets.form.added"))

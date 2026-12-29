@@ -120,8 +120,8 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancel(ctx, gone.Name) }},
 			}
 			row.ActionLabels = []kit.Text{
-				kit.Msg("web.recurring.do.pause.for", i18n.Str("name", gone.Name)),
-				kit.Msg("web.recurring.do.cancel.for", i18n.Str("name", gone.Name)),
+				kit.Msg("web.recurring.do.pause.for", design.Named("name", gone.Name)),
+				kit.Msg("web.recurring.do.cancel.for", design.Named("name", gone.Name)),
 			}
 		}
 		stopped = append(stopped, row)
@@ -145,7 +145,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
 				p.run(ctx, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
 			}}}
-			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", i18n.Str("name", d.Name))}
+			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", design.Named("name", d.Name))}
 		}
 		hidden = append(hidden, row)
 	}
@@ -169,7 +169,7 @@ func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design
 		came := p.payAction(ctx, due)
 		came.Variant = kit.Outline
 		row.Actions = []widgets.Action{came, {ID: "absent-no-" + keyOf(due), Label: kit.Msg("web.recurring.do.absent"), Variant: kit.Ghost, OnClick: func() { p.skip(ctx, due) }}}
-		row.ActionLabels = []kit.Text{p.payActionLabel(due), kit.Msg("web.recurring.do.absent.for", i18n.Str("name", due.Name))}
+		row.ActionLabels = []kit.Text{p.payActionLabel(due), kit.Msg("web.recurring.do.absent.for", design.Named("name", due.Name))}
 	}
 	return row
 }
@@ -177,16 +177,16 @@ func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design
 func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {
 	row := design.Row{
 		ID: "card-" + offer.ItemID, Title: offer.Name, Href: panel{openVerb, offer.ItemID}.href(),
-		Detail: design.Plural(ctx, "web.recurring.check.cardDetail", offer.Count, i18n.Str("card", offer.Card)),
+		Detail: design.Plural(ctx, "web.recurring.check.cardDetail", offer.Count, design.Named("card", offer.Card)),
 	}
 	if s.CanEdit {
 		row.Actions = []widgets.Action{
-			{ID: "use-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardUse", i18n.Str("card", offer.Card)), Variant: kit.Outline, OnClick: func() { p.useCard(ctx, offer) }},
+			{ID: "use-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardUse", design.Named("card", offer.Card)), Variant: kit.Outline, OnClick: func() { p.useCard(ctx, offer) }},
 			{ID: "keep-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardKeep"), Variant: kit.Ghost, OnClick: func() { p.dismissCard(ctx, offer) }},
 		}
 		row.ActionLabels = []kit.Text{
-			kit.Msg("web.recurring.check.cardUse.for", i18n.Str("card", offer.Card), i18n.Str("name", offer.Name)),
-			kit.Msg("web.recurring.check.cardKeep.for", i18n.Str("name", offer.Name)),
+			kit.Msg("web.recurring.check.cardUse.for", design.Named("card", offer.Card), design.Named("name", offer.Name)),
+			kit.Msg("web.recurring.check.cardKeep.for", design.Named("name", offer.Name)),
 		}
 	}
 	return row
@@ -210,8 +210,8 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name) }},
 		}
 		out.ActionLabels = []kit.Text{
-			kit.Msg("web.recurring.check.todo.for", i18n.Str("name", c.Name)),
-			kit.Msg("web.recurring.do.uncancel.for", i18n.Str("name", c.Name)),
+			kit.Msg("web.recurring.check.todo.for", design.Named("name", c.Name)),
+			kit.Msg("web.recurring.do.uncancel.for", design.Named("name", c.Name)),
 		}
 	}
 	return out
@@ -225,8 +225,8 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key stri
 			{ID: "no-" + key, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
 		}
 		out.ActionLabels = []kit.Text{
-			kit.Msg("web.recurring.check.add.for", i18n.Str("name", f.Name)),
-			kit.Msg("web.recurring.check.no.for", i18n.Str("name", f.Name)),
+			kit.Msg("web.recurring.check.add.for", design.Named("name", f.Name)),
+			kit.Msg("web.recurring.check.no.for", design.Named("name", f.Name)),
 		}
 	}
 	return out

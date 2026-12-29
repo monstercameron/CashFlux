@@ -185,7 +185,7 @@ func reading(ctx context.Context, s goals.Page, row goals.Row) string {
 }
 
 // with is a value in a message.
-func with(name, text string) i18n.Arg { return i18n.Str(name, text) }
+func with(name, text string) i18n.Arg { return design.Named(name, text) }
 
 func count(name string, n int) design.Part { return design.Word(name, design.CountText(n)) }
 

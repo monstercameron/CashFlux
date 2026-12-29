@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -50,7 +49,7 @@ func (f budgetForm) hosted(m *validate.TypedForm[draft], fields []widgets.FormFi
 	for _, line := range f.hosts {
 		label := kit.Lit(line.Name)
 		if line.OwnerName != "" {
-			label = kit.Msg("web.budgets.form.inOf", i18n.Str("budget", line.Name), i18n.Str("owner", line.OwnerName))
+			label = kit.Msg("web.budgets.form.inOf", design.Named("budget", line.Name), design.Named("owner", line.OwnerName))
 		}
 		all = append(all, kit.Option{Value: line.ID, Label: label})
 	}

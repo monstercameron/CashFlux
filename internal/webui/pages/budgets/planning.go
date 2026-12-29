@@ -178,7 +178,7 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 				OnTag:        v.togglePart,
 				Rows:         func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t)) },
 				Field: func(row design.AmountRow) kit.Text {
-					return kit.Msg("web.budgets.next.amountOf", i18n.Str("name", row.Title))
+					return kit.Msg("web.budgets.next.amountOf", design.Named("name", row.Title))
 				},
 			})
 		},
@@ -363,7 +363,7 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, got proposed) []design.
 		line := design.AmountRow{ID: row.ID, Title: row.Name, Detail: detail(ctx, plan, row), Currency: row.Amount.Currency, Amount: &row.Amount}
 		if row.Part == budgets.Needs || row.Part == budgets.Wants {
 			line.Tag = i18n.T(ctx, "web.budgets.next.part."+string(row.Part))
-			line.TagLabel = i18n.T(ctx, "web.budgets.next.part."+string(row.Part)+".switch", i18n.Str("name", row.Name))
+			line.TagLabel = i18n.T(ctx, "web.budgets.next.part."+string(row.Part)+".switch", design.Named("name", row.Name))
 		}
 		if amount, own := typed[row.ID]; own && !row.TakesRest {
 			line.Amount = amount

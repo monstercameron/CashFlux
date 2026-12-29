@@ -284,7 +284,7 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		out.Action = widgets.Action{ID: id, Label: kit.Msg("web.budgets." + key), Href: href}
 		out.ActionLabel = aria
 	}
-	budgetArg := i18n.Str("budget", c.Budget)
+	budgetArg := design.Named("budget", c.Budget)
 	see := func() {
 		act("alert.see", panel{verb: openVerb, id: c.BudgetID}.href(), kit.Msg("web.budgets.alert.seeFor", budgetArg))
 	}
@@ -306,7 +306,7 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 	case budgets.SeveralOver:
 		out.Tone = design.Bad
 		if move(everyID, kit.Msg("web.budgets.alert.moveAll")); !page.CanEdit {
-			act("alert.see", panel{verb: openVerb, id: page.Budgets[0].ID}.href(), kit.Msg("web.budgets.alert.seeFor", i18n.Str("budget", page.Budgets[0].Name))) // the worst comes first
+			act("alert.see", panel{verb: openVerb, id: page.Budgets[0].ID}.href(), kit.Msg("web.budgets.alert.seeFor", design.Named("budget", page.Budgets[0].Name))) // the worst comes first
 		}
 		text("many", c.Count)
 	case budgets.BillsShort:

@@ -109,13 +109,13 @@ func (p *todo) suggestion(ctx context.Context, s tasks.Suggestion) design.Row {
 			}})
 		}},
 	}, ActionLabels: []kit.Text{
-		kit.Msg("web.todo.suggest.add.for", i18n.Str("title", title)),
-		kit.Msg("web.todo.suggest.later.for", i18n.Str("title", title)),
+		kit.Msg("web.todo.suggest.add.for", design.Named("title", title)),
+		kit.Msg("web.todo.suggest.later.for", design.Named("title", title)),
 	}}
 }
 
 func suggested(ctx context.Context, s tasks.Suggestion) string {
-	switch name := i18n.Str("name", s.Name); s.Kind {
+	switch name := design.Named("name", s.Name); s.Kind {
 	case tasks.ReviewWaiting:
 		return design.Plural(ctx, "web.todo.suggest.review", s.Count)
 	case tasks.OverspentBudget:

@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // move is one day to move a to-do to.
@@ -72,7 +73,7 @@ func (p *todo) rowMenu(ctx context.Context, in spot) ([]widgets.MenuEntry, func(
 		if href == "" {
 			return nil, nil
 		}
-		return []widgets.MenuEntry{{ID: "go", Label: kit.Msg("web.todo.goTo", i18n.Str("name", nameOf(ctx, task.Link)))}},
+		return []widgets.MenuEntry{{ID: "go", Label: kit.Msg("web.todo.goTo", design.Named("name", nameOf(ctx, task.Link)))}},
 			func(id string) {
 				if id == "go" {
 					p.rc.Navigate(href)
@@ -107,7 +108,7 @@ func (p *todo) rowMenu(ctx context.Context, in spot) ([]widgets.MenuEntry, func(
 func withGoEntry(ctx context.Context, base []widgets.MenuEntry, link tasks.Link) []widgets.MenuEntry {
 	out := make([]widgets.MenuEntry, 0, len(base)+1)
 	out = append(out, base[:len(base)-1]...)
-	out = append(out, widgets.MenuEntry{ID: "go", Label: kit.Msg("web.todo.goTo", i18n.Str("name", nameOf(ctx, link)))})
+	out = append(out, widgets.MenuEntry{ID: "go", Label: kit.Msg("web.todo.goTo", design.Named("name", nameOf(ctx, link)))})
 	return append(out, base[len(base)-1])
 }
 

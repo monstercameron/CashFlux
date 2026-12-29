@@ -91,7 +91,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		if len(now(t).sources) > 1 {
 			return ""
 		}
-		return i18n.T(ctx, "web.allocate.amount.free", i18n.Str("account", from.Name), amount("free", from.Free))
+		return i18n.T(ctx, "web.allocate.amount.free", design.Named("account", from.Name), amount("free", from.Free))
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -114,7 +114,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 			return h.If(some, func(ctx context.Context) h.Node {
 				label := func(t *rx.Track) string {
 					s := now(t)
-					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), i18n.Str("account", s.from().Name))
+					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), design.Named("account", s.from().Name))
 				}
 				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "use-free", Size: kit.SizeSm}, Label: kit.Fn(label), Variant: kit.Outline,
@@ -134,7 +134,7 @@ func (p *page) sourceField(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			sources := now(t).sources
 			options := make([]kit.Option, len(sources))
 			for i, source := range sources {
-				options[i] = kit.Option{Value: source.AccountID, Label: kit.Msg("web.allocate.from.option", i18n.Str("account", source.Name), amount("free", source.Free))}
+				options[i] = kit.Option{Value: source.AccountID, Label: kit.Msg("web.allocate.from.option", design.Named("account", source.Name), amount("free", source.Free))}
 			}
 			return options
 		},
