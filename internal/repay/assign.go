@@ -192,12 +192,15 @@ func (a *assigning) months(first, last time.Time) ([]time.Time, error) {
 	day := dayOf(a.p.account)
 	from := previous(day, previous(day, bills.NextDue(day, first))) // a bill can be due later in the month than the debt
 	for back, n := previous(day, from), 0; n < longBehind; back, n = previous(day, back), n+1 {
-		later, err := a.p.settledLater(back)
-		if err != nil {
-			return nil, err
+		found := !a.p.listedFrom.IsZero() && Months(a.p.listedFrom, back) >= 0 // nothing may have been paid for years
+		if !found {
+			var err error
+			if found, err = a.p.settledLater(back); err != nil {
+				return nil, err
+			}
 		}
-		if later || !a.p.listedFrom.IsZero() && Months(a.p.listedFrom, back) >= 0 {
-			from = back
+		if found {
+			from, n = back, 0
 		}
 	}
 	var out []time.Time
@@ -591,5 +594,6 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// longBehind is how many due dates before the first payment are looked at for one that it settled.
+// longBehind is how many due dates before the first one that is listed, or that a payment settled, are looked at for another that a payment
+// settled.
 const longBehind = 24

@@ -34,8 +34,10 @@ type yearDebt struct {
 	paid bool
 	// By month: sent is the cash that went to it, bought and charged are what is entered on it, the interest apart, and lent is what
 	// of the cash was for bills of another debt that it had paid, by the id of that.
-	sent, bought, charged [12]int64
-	lent                  map[string]*[12]int64
+	sent, bought, charged [36]int64
+	lent                  map[string]*[36]int64
+	// forBills is what of the cash paid bills of a card, when a single large payment is no usual one: see catchesUp.
+	forBills *[36]int64
 	// beyond is what a loan got beside its bills, by month, and waits is the interest on it that this did not give back yet.
 	beyond [12]int64
 	waits  int64
@@ -204,9 +206,9 @@ func newYear(t *testing.T, seed uint64, extra bool) *yearOf {
 		y.debts = append(y.debts, d)
 	}
 	for _, d := range y.debts {
-		d.lent = map[string]*[12]int64{}
+		d.lent = map[string]*[36]int64{}
 		for _, other := range y.debts {
-			d.lent[other.id] = &[12]int64{}
+			d.lent[other.id] = &[36]int64{}
 		}
 	}
 	for m := time.January; m <= time.December; m++ {
@@ -503,7 +505,7 @@ func TestWhatIsLeftForGoalsIsWhatTheCashDoesInAYear(t *testing.T) {
 
 // usual says of the three months before a month what they left for goals, and what debts took in them.
 func (y *yearOf) usual(month int) (left, took int64) {
-	sum := func(of *[12]int64, from int) (out int64) {
+	sum := func(of *[36]int64, from int) (out int64) {
 		for _, amount := range of[max(from, 0) : from+3] {
 			out += amount
 		}
@@ -515,6 +517,10 @@ func (y *yearOf) usual(month int) (left, took int64) {
 		bought := sum(&d.bought, month-3)
 		charged[d.id] = sum(&d.charged, month-3)
 		goesOn := max(sum(&d.sent, month-3)-max(bought, sum(&d.bought, month-4))-charged[d.id], 0)
+		if d.forBills != nil {
+			least := max(bought, sum(&d.bought, month-4)) + charged[d.id]
+			goesOn = max(d.catchesUp(month, least), min(goesOn, sum(d.forBills, month-3)))
+		}
 		left, took = left-bought-charged[d.id], took+bought+charged[d.id]+goesOn
 		if !d.card { // a month costs the cash that a loan got, and what it charged beyond that only makes it larger
 			goesOn = sum(&d.sent, month-3) - charged[d.id]
@@ -530,6 +536,16 @@ func (y *yearOf) usual(month int) (left, took int64) {
 		left -= max(min(paid[d.id], 3*d.each()-charged[d.id]), 0)
 	}
 	return left, took
+}
+
+// catchesUp is what three months had for a card beyond what counts already, when one payment a month that is more than twice as large as the
+// others counts only as much as the next largest: nobody pays that every month.
+func (d *yearDebt) catchesUp(month int, counts int64) int64 {
+	paid := slices.Sorted(slices.Values(d.sent[month-3 : month]))
+	if once := paid[2] - paid[1]; once > paid[1] {
+		counts = max(counts, once)
+	}
+	return max(paid[0]+paid[1]+paid[2]-counts, 0)
 }
 
 // usual checks the figures of a usual month in which debts took so much.
