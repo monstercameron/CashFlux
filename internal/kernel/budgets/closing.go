@@ -178,6 +178,9 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 			given = append(given, o)
 		}
 	}
+	if !end.goes.Complete() {
+		return nil, nil
+	}
 	nowLeft := end.goes.Amount
 	if len(given) > 0 {
 		sub, err := p.leftTogether(r, given)
@@ -187,7 +190,9 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 		if !sub.Complete() {
 			return nil, nil
 		}
-		nowLeft = sub.Amount
+		// Like canMove, cap at what all budgets hand on together so overspending in
+		// another budget still lowers what was actually left to move.
+		nowLeft = money.New(min(sub.Amount.Amount, end.goes.Amount.Amount), p.base)
 	}
 	if !nowLeft.IsNegative() && nowLeft.Amount >= movedBase.Amount {
 		return nil, nil
