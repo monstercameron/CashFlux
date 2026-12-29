@@ -32,7 +32,7 @@ func (s service) Add(ctx context.Context, draft Draft) (Tagged, error) {
 		if err := kernel.Create(tx, kernel.Events, event, func(e *domain.Event) { e.CreatedAt = time.Time{} }); err != nil {
 			return outcome{}, err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return outcome{}, err
 		}
@@ -57,7 +57,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (Tagged, error) {
 		if err := kernel.Put(tx, kernel.Events, event); err != nil {
 			return outcome{}, err
 		}
-		b, err := readBooks(tx)
+		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return outcome{}, err
 		}

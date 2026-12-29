@@ -3493,6 +3493,8 @@
 		"web.events.form.plannedHelp": "Lo máximo que debería costar. Déjalo vacío si no tienes un plan.",
 		"web.events.form.remove": "Eliminar evento",
 		"web.events.open": "Desde {first}, sin final fijado",
+		"web.events.payment.later": "Con fecha posterior",
+		"web.events.payment.leftOut": "Excluido de los informes",
 		"web.events.payments": "Pagos",
 		"web.events.payments.label": "Pagos de {event}",
 		"web.events.proposed": "Elegir pagos",
@@ -10560,6 +10562,14 @@
 			"one": "Evento añadido con {count} pago",
 			"other": "Evento añadido con {count} pagos"
 		},
+		"web.events.answer.later": {
+			"one": "{count} pago tiene fecha posterior y aún no cuenta.",
+			"other": "{count} pagos tienen fecha posterior y aún no cuentan."
+		},
+		"web.events.answer.leftOut": {
+			"one": "{count} pago está excluido de tus informes y no se cuenta.",
+			"other": "{count} pagos están excluidos de tus informes y no se cuentan."
+		},
 		"web.events.choose.cost": {
 			"one": "{event} cuesta {amount} con {count} pago.",
 			"other": "{event} cuesta {amount} con {count} pagos."
@@ -10579,6 +10589,14 @@
 		"web.events.course.day": {
 			"one": "{count} pago, {amount}",
 			"other": "{count} pagos, {amount}"
+		},
+		"web.events.row.later": {
+			"one": "{detail}, {count} con fecha posterior",
+			"other": "{detail}, {count} con fecha posterior"
+		},
+		"web.events.row.leftOut": {
+			"one": "{detail}, {count} excluido de los informes",
+			"other": "{detail}, {count} excluidos de los informes"
 		},
 		"web.filter.on": {
 			"one": "{count} filtro activo",

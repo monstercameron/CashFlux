@@ -424,8 +424,8 @@ func TestEventsOrderCurrentThenUpcomingThenPast(t *testing.T) {
 func TestCostThatCannotBeWritten(t *testing.T) {
 	f, api := household(t)
 	f.Broken("an amount too large to turn around", integrity.CheckBalance)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "huge", AccountID: "USD", Date: day(20), Amount: money.New(math.MinInt64, "USD")})
-	if _, err := api.Add(t.Context(), events.Draft{ID: "huge", Name: "Huge", FirstDay: day(20), LastDay: day(20)}); err != nil {
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "huge", AccountID: "USD", Date: day(18), Amount: money.New(math.MinInt64, "USD")})
+	if _, err := api.Add(t.Context(), events.Draft{ID: "huge", Name: "Huge", FirstDay: day(18), LastDay: day(18)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := api.Page(t.Context()); !errors.Is(err, money.ErrOverflow) {

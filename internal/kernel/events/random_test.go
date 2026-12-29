@@ -71,13 +71,17 @@ func TestAnyEventAddsUp(t *testing.T) {
 			first := 1 + roll(20)
 			last := first + roll(21-first)
 			draft := events.Draft{ID: fmt.Sprint("e", i), Name: "Trip", FirstDay: day(first), LastDay: day(last)}
-			sum, count, missing := new(big.Rat), 0, []string(nil)
+			sum, count, later, missing := new(big.Rat), 0, 0, []string(nil)
 			for _, one := range all {
 				if !one.counts || one.day < first || one.day > last {
 					continue
 				}
 				if count++; one.day == first || one.day == last {
 					edges++
+				}
+				if one.day > 18 { // dated after today (2026-03-18), so tagged but not counted yet
+					later++
+					continue
 				}
 				switch one.amount.Currency {
 				case "USD":
@@ -102,8 +106,8 @@ func TestAnyEventAddsUp(t *testing.T) {
 			}
 			got := page(t, api).Events
 			at := slices.IndexFunc(got, func(row events.Row) bool { return row.ID == draft.ID })
-			if net := got[at].Net; got[at].Transactions != count || new(big.Rat).SetInt64(net.Amount.Amount).Cmp(sum) != 0 || !slices.Equal(net.Missing, missing) {
-				t.Errorf("seed %d: from %d to %d are %+v, not %s of %d without %v", seed, first, last, got[at], sum, count, missing)
+			if net := got[at].Net; got[at].Transactions != count || got[at].Later != later || new(big.Rat).SetInt64(net.Amount.Amount).Cmp(sum) != 0 || !slices.Equal(net.Missing, missing) {
+				t.Errorf("seed %d: from %d to %d are %+v, not %s of %d (%d later) without %v", seed, first, last, got[at], sum, count, later, missing)
 			}
 		}
 		before := f.Store.Dump()["transactions"]

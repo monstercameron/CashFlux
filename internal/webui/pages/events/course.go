@@ -120,10 +120,13 @@ func (l *timeline) draw(ctx context.Context) h.Node {
 		Control: l.pick, Picture: design.LinePicture(line),
 		Choose:      func(string) { goTo(l.rc, chooseKey, l.course(rx.Untracked()).id) },
 		ChooseLabel: kit.Msg("web.events.course.payments"),
-		Note:        func(t *rx.Track) []design.Sentence { return leftOut(ctx, l.event(t).Net) },
-		Empty:       &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.events.course.oneDay"), Text: kit.Msg("web.events.course.oneDay.text")},
-		IsEmpty:     func(t *rx.Track) bool { c := l.course(t); return c.id != "" && len(c.Days) < 2 },
-		Waits:       func(t *rx.Track) bool { return l.course(t).id != l.id(t) },
+		Note: func(t *rx.Track) []design.Sentence {
+			ev := l.event(t)
+			return append(leftOut(ctx, ev.Net), notCounted(ctx, ev.LeftOut, ev.Later)...)
+		},
+		Empty:   &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.events.course.oneDay"), Text: kit.Msg("web.events.course.oneDay.text")},
+		IsEmpty: func(t *rx.Track) bool { c := l.course(t); return c.id != "" && len(c.Days) < 2 },
+		Waits:   func(t *rx.Track) bool { return l.course(t).id != l.id(t) },
 	})
 }
 

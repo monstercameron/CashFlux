@@ -46,8 +46,8 @@ type choosing struct {
 
 // cost is what the event costs with some payments ticked.
 type cost struct {
-	count int
-	net   kernel.Total
+	count, leftOut, later int
+	net                   kernel.Total
 }
 
 func choose(ctx context.Context, area events.API, id string, today time.Time, now rx.Getter[events.Choosing], close func()) h.Node {
@@ -67,7 +67,23 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 			ids = strings.Split(joined, between)
 		}
 		net, err := area.Cost(ctx, ids)
-		return cost{len(ids), net}, err
+		picked := map[string]bool{}
+		for _, id := range ids {
+			picked[id] = true
+		}
+		leftOutCount, laterCount := 0, 0
+		for _, p := range now(rx.Untracked()).Payments {
+			if !picked[p.ID] {
+				continue
+			}
+			switch {
+			case p.Later:
+				laterCount++
+			case p.LeftOut:
+				leftOutCount++
+			}
+		}
+		return cost{len(ids), leftOutCount, laterCount, net}, err
 	})
 	return design.Record(ctx, design.RecordOpts{
 		Answer:  c.answer,
@@ -131,7 +147,8 @@ func (c *choosing) answer(t *rx.Track) []design.Sentence {
 		key, tone = "web.events.choose.gained", design.Good
 	}
 	out := []design.Sentence{design.SayCount(key, now.count, event, design.Figure("amount", absText(now.net.Amount), tone))}
-	return append(out, leftOut(c.ctx, now.net)...)
+	out = append(out, leftOut(c.ctx, now.net)...)
+	return append(out, notCounted(c.ctx, now.leftOut, now.later)...)
 }
 
 func (c *choosing) body(ctx context.Context) h.Node {
@@ -239,6 +256,11 @@ func (c *choosing) row(ctx context.Context, all events.Choosing, p events.Paymen
 	}
 	if p.Account != "" {
 		row.Facts = append(row.Facts, design.Fact{Text: p.Account})
+	}
+	if p.Later {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.events.payment.later")})
+	} else if p.LeftOut {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.events.payment.leftOut")})
 	}
 	var says []string
 	if why := reasons[p.Why]; why != "" {

@@ -6,12 +6,16 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
@@ -27,6 +31,9 @@ const (
 // books is what the area reads. taken and left are by event, then by transaction.
 type books struct {
 	r            kernel.Reader
+	today        time.Time
+	rates        currency.Rates
+	counter      counted.Counter
 	transactions []domain.Transaction
 	byID         map[string]domain.Transaction
 	events       map[string]domain.Event
@@ -37,9 +44,13 @@ type books struct {
 	names        *payeealias.Resolver
 }
 
-func readBooks(r kernel.Reader) (*books, error) {
-	b := &books{r: r}
-	var err error
+func readBooks(r kernel.Reader, today time.Time) (*books, error) {
+	b := &books{r: r, today: dateutil.CalendarDayUTC(today)}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	b.rates = household.RatesIn(household.BaseCurrency)
 	if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
@@ -60,12 +71,67 @@ func readBooks(r kernel.Reader) (*books, error) {
 		return nil, err
 	}
 	b.taken, b.left = members(b.links, domain.TxnLinkEventTxn), members(b.links, domain.TxnLinkNotInEvent)
+	b.counter = newCounter(b.transactions, b.links, b.rates, b.today)
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
 	}
 	b.names = payeealias.NewResolver(aliases)
 	return b, nil
+}
+
+// newCounter builds a counted.Counter as of today using only transactions named by refund pairs,
+// matching how Transactions counts an event.
+func newCounter(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) counted.Counter {
+	var need map[string]bool
+	for _, link := range links {
+		if link.Kind != domain.TxnLinkRefundPair {
+			continue
+		}
+		for _, id := range link.TxnIDs {
+			if need == nil {
+				need = make(map[string]bool, 16)
+			}
+			need[id] = true
+		}
+	}
+	var linked []domain.Transaction
+	if len(need) > 0 {
+		linked = make([]domain.Transaction, 0, len(need))
+		for i := range all {
+			if need[all[i].ID] {
+				linked = append(linked, all[i])
+			}
+		}
+	}
+	return counted.NewAsOf(linked, links, rates, today)
+}
+
+func isLater(t domain.Transaction, today time.Time) bool {
+	return dateutil.CalendarDayUTC(t.Date).After(today)
+}
+
+func isLeftOut(t domain.Transaction, today time.Time) bool {
+	return !isLater(t, today) && t.ExcludeFromReports && !t.IsBalanceCheckpoint()
+}
+
+// countedAmount returns what t counts for in an event on today, or counts=false when it is a
+// transfer, dated after today, left out of reports, or a balance correction.
+func countedAmount(counter counted.Counter, t domain.Transaction, today time.Time) (amount money.Money, counts bool, err error) {
+	if t.IsTransfer() || isLater(t, today) {
+		return money.Money{}, false, nil
+	}
+	entry, err := counter.Count(t)
+	if err != nil {
+		return money.Money{}, false, err
+	}
+	if entry.Kind != counted.Spent && entry.Kind != counted.Income {
+		return money.Money{}, false, nil
+	}
+	if entry.NoRate {
+		return entry.Own, true, nil
+	}
+	return entry.Value, true, nil
 }
 
 // members returns the transactions that links of a kind tie to every event.

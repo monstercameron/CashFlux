@@ -268,8 +268,8 @@ func TestMonotonicityExpensesAndRefunds(t *testing.T) {
 func TestRestSubOverflowReturnsError(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "huge-refund", AccountID: "USD", Date: day(20), Amount: money.New(math.MaxInt64, "USD")})
-	draft := events.Draft{ID: "huge-gain", Name: "Huge Gain", FirstDay: day(20), LastDay: day(20), Planned: planned(1000, "USD")}
+		domain.Transaction{ID: "huge-refund", AccountID: "USD", Date: day(18), Amount: money.New(math.MaxInt64, "USD")})
+	draft := events.Draft{ID: "huge-gain", Name: "Huge Gain", FirstDay: day(18), LastDay: day(18), Planned: planned(1000, "USD")}
 	if _, err := api.Add(t.Context(), draft); err != nil {
 		t.Fatal(err)
 	}

@@ -13,10 +13,7 @@ func (b *books) inBase(planned *money.Money) (*money.Money, error) {
 	if planned == nil {
 		return nil, nil
 	}
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return nil, err
-	}
+	sum := kernel.NewSummerIn(b.rates)
 	if err := sum.Add(*planned); err != nil {
 		return nil, err
 	}

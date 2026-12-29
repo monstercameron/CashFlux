@@ -104,6 +104,9 @@ type Payment struct {
 	Payee, Category, Account string
 	// Amount is in the currency of the account, negative for money out.
 	Amount money.Money
+	// LeftOut says that the payment is excluded from reports (and not dated later), so it does not
+	// count in Cost or Row.Net. Later says that it is dated after today, so it does not count yet.
+	LeftOut, Later bool
 	// Events are the names of the other events it is part of. It counts in each.
 	Events []string
 	Place  Place
@@ -153,7 +156,8 @@ type Course struct {
 
 // CourseDay is one day of an event.
 type CourseDay struct {
-	Day      time.Time
+	Day time.Time
+	// Payments is how many counted transactions fall on the day.
 	Payments int
 	// Cost is what the day cost, and Total what the event cost up to its end, both in the base currency
 	// and negative when more came back than went out. Each names the currencies it has to leave out.
@@ -180,7 +184,16 @@ type Row struct {
 	Stamp        kernel.Stamp
 	Status       Status
 	Transactions int
-	// Net is income minus spending in the base currency; negative for a typical trip.
+	// LeftOut is how many tagged non-transfer transactions are left out of reports (and not dated
+	// later), so they do not count in Net, Left, or Used.
+	LeftOut int
+	// Later is how many tagged non-transfer transactions are dated after today, so they do not
+	// count yet in Net, Left, or Used.
+	Later int
+	// Net is income minus spending in the base currency, as Transactions counts it: linked refunds
+	// lower their purchase (even when the refund is not tagged), entries left out of reports and
+	// balance corrections do not count, and entries dated after today do not count yet. Negative
+	// for a typical trip.
 	Net kernel.Total
 	// Left is what the cost leaves of Planned, in the base currency, and negative when the event cost
 	// more. It is nil without a plan, and when the currency of the plan has no exchange rate.
@@ -210,6 +223,8 @@ type Focus struct {
 	// Amount is never negative. It is what the event cost, or what it brought in when Gained.
 	Amount kernel.Total
 	Gained bool
+	// LeftOut and Later are those of its Row.
+	LeftOut, Later int
 	// Planned and Left are those of its Row.
 	Planned *money.Money
 	Left    *kernel.Total

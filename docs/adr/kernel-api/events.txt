@@ -69,6 +69,7 @@ Planned*money.Money
 }
 type CourseDay struct {
 Daytime.Time
+// Payments is how many counted transactions fall on the day.
 Paymentsint
 // Cost is what the day cost, and Total what the event cost up to its end, both in the base currency
 // and negative when more came back than went out. Each names the currencies it has to leave out.
@@ -97,6 +98,8 @@ FirstDaytime.Time
 // Amount is never negative. It is what the event cost, or what it brought in when Gained.
 Amountkernel.Total
 Gainedbool
+// LeftOut and Later are those of its Row.
+LeftOut, Laterint
 // Planned and Left are those of its Row.
 Planned*money.Money
 Left*kernel.Total
@@ -119,6 +122,9 @@ Daytime.Time
 Payee, Category, Accountstring
 // Amount is in the currency of the account, negative for money out.
 Amountmoney.Money
+// LeftOut says that the payment is excluded from reports (and not dated later), so it does not
+// count in Cost or Row.Net. Later says that it is dated after today, so it does not count yet.
+LeftOut, Laterbool
 // Events are the names of the other events it is part of. It counts in each.
 Events[]string
 PlacePlace
@@ -138,7 +144,16 @@ Draft
 Stampkernel.Stamp
 StatusStatus
 Transactionsint
-// Net is income minus spending in the base currency; negative for a typical trip.
+// LeftOut is how many tagged non-transfer transactions are left out of reports (and not dated
+// later), so they do not count in Net, Left, or Used.
+LeftOutint
+// Later is how many tagged non-transfer transactions are dated after today, so they do not
+// count yet in Net, Left, or Used.
+Laterint
+// Net is income minus spending in the base currency, as Transactions counts it: linked refunds
+// lower their purchase (even when the refund is not tagged), entries left out of reports and
+// balance corrections do not count, and entries dated after today do not count yet. Negative
+// for a typical trip.
 Netkernel.Total
 // Left is what the cost leaves of Planned, in the base currency, and negative when the event cost
 // more. It is nil without a plan, and when the currency of the plan has no exchange rate.

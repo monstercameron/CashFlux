@@ -32,6 +32,8 @@ var Copy = i18n.Catalog{
 		"web.events.transactions":     "Show in Transactions",
 		"web.events.payments":         "Payments",
 		"web.events.payments.label":   "Payments for {event}",
+		"web.events.payment.leftOut":  "Left out of reports",
+		"web.events.payment.later":    "Dated later",
 		"web.events.proposed":         "Choose payments",
 		"web.events.proposed.label":   "Choose payments for {event}",
 		"web.events.edit":             "Edit",
@@ -89,6 +91,11 @@ var Copy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.events.count": {One: "{days}, {count} payment", Other: "{days}, {count} payments"},
 		"web.events.added": {One: "Event added with {count} payment", Other: "Event added with {count} payments"},
+
+		"web.events.answer.leftOut": {One: "{count} payment is left out of your reports and not counted.", Other: "{count} payments are left out of your reports and not counted."},
+		"web.events.answer.later":   {One: "{count} payment is dated later and not counted yet.", Other: "{count} payments are dated later and not counted yet."},
+		"web.events.row.leftOut":    {One: "{detail}, {count} left out of reports", Other: "{detail}, {count} left out of reports"},
+		"web.events.row.later":      {One: "{detail}, {count} dated later", Other: "{detail}, {count} dated later"},
 
 		"web.events.course.day": {One: "{count} payment, {amount}", Other: "{count} payments, {amount}"},
 

@@ -145,8 +145,8 @@ func TestAnyCourseEndsWithTheCost(t *testing.T) {
 			}
 			last = d.Day
 		}
-		if payments != row.Transactions || sum != -row.Net.Amount.Amount {
-			t.Errorf("seed %d: %d payments cost %d, and the event has %d for %v", seed, payments, sum, row.Transactions, row.Net)
+		if payments != row.Transactions-row.LeftOut-row.Later || sum != -row.Net.Amount.Amount {
+			t.Errorf("seed %d: %d payments cost %d, and the event has %d (%d left out, %d later) for %v", seed, payments, sum, row.Transactions, row.LeftOut, row.Later, row.Net)
 		}
 		if payments > 0 {
 			drawn++
