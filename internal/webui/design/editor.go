@@ -195,29 +195,26 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}
 	}
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
-	stay := keptIn(ctx)
-	stay.hold(ctx, func(t *rx.Track) bool { return submitting.Get(t) || leaving(t) || command.IsBusy(t) })
+	keptIn(ctx).hold(ctx, func(t *rx.Track) bool { return submitting.Get(t) || leaving(t) || command.IsBusy(t) })
 	rx.AfterCommit(ctx, e.entered.refocus)
 	giveUp := e.giveUp
 	if giveUp != nil {
 		giveUp = func() {
-			if blocking(rx.Untracked()) || leaving(rx.Untracked()) || command.IsBusy(rx.Untracked()) {
-				return
+			if !blocking(rx.Untracked()) && !leaving(rx.Untracked()) && !command.IsBusy(rx.Untracked()) {
+				e.giveUp()
 			}
-			e.giveUp()
 		}
 	}
-	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	opts := widgets.FormOpts[turn]{
 		Fields: fields, ErrorSummary: true, HeadingLevel: e.headingLevel, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		StickyActions: e.closes,
 		Busy:          leaving, // until it is gone, or a second press would save twice
-		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, undecidedText, done),
+		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, kit.Msg("web.conflict.undecided").Getter(ctx), done),
 	}
 	if e.says != nil {
 		e.saying(ctx, &opts, leaving)
 	}
-	holdOnSubmit := holdOnFormSubmit(ctx, stay, submitting, &opts)
+	holdOnSubmit := holdOnFormSubmit(ctx, submitting, &opts)
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	room := h.Group()
 	if e.goesOn {
@@ -240,7 +237,8 @@ func (e editor) draw(ctx context.Context) h.Node {
 
 // holdOnFormSubmit holds Anew immediately when a form submits, before widgets.Form's async OnSubmit
 // goroutine starts or any same-batch flush runs, so a concurrent reload cannot unmount the form.
-func holdOnFormSubmit(ctx context.Context, stay *staying, submitting *rx.Signal[bool], opts *widgets.FormOpts[turn]) h.Item {
+func holdOnFormSubmit(ctx context.Context, submitting *rx.Signal[bool], opts *widgets.FormOpts[turn]) h.Item {
+	stay := keptIn(ctx)
 	var mu sync.Mutex
 	var rel func()
 	release := func() {
