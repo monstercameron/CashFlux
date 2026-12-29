@@ -9019,6 +9019,7 @@
 		"web.transactions.form.whom": "De quién",
 		"web.transactions.from": "De {account}",
 		"web.transactions.group.all": "Mostrar los {count}",
+		"web.transactions.group.everything": "Ver todo en {name}",
 		"web.transactions.group.later": "Más tarde",
 		"web.transactions.group.noDay": "Sin fecha",
 		"web.transactions.head.account": "Cuenta",

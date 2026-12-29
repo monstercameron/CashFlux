@@ -191,7 +191,8 @@ type Group struct {
 	Name string
 	Day  time.Time
 	// Count is how many transactions the group has, Left how many of them were not returned.
-	Count, Left int
+	// OpenCount is how many transactions opening the group's filter matches when Left > 0.
+	Count, Left, OpenCount int
 	// Total is what the group comes to, negative when more was spent. Transfers and everything else
 	// that does not count are not in it.
 	Total kernel.Total

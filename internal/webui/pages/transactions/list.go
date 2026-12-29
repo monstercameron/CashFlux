@@ -157,7 +157,7 @@ func (p *ledger) baseGroups(ctx context.Context, s sheet) []design.Group {
 			// The largest stands open until a person chooses.
 			shown.Folded = i > 0
 			if group.Left > 0 {
-				shown.More = p.whole(by, group)
+				shown.More = p.whole(ctx, by, group, s)
 			}
 		}
 		out[i] = shown
@@ -212,7 +212,7 @@ func capital(text string) string {
 }
 
 // whole shows all of a group, by the filter that means the same.
-func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Action {
+func (p *ledger) whole(ctx context.Context, by transactions.By, group transactions.Group, s sheet) *widgets.Action {
 	key := map[transactions.By]string{transactions.ByCategory: categoryKey, transactions.ByShop: shopKey, transactions.ByAccount: accountKey}[by]
 	value := group.ID
 	switch {
@@ -221,8 +221,12 @@ func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Ac
 	case by == transactions.ByShop && group.Name == "":
 		return nil
 	}
+	label := kit.Msg("web.transactions.group.all", design.Count("count", group.Count))
+	if group.OpenCount != group.Count {
+		label = kit.Msg("web.transactions.group.everything", design.Named("name", groupTitle(ctx, group, s)))
+	}
 	return &widgets.Action{
-		ID: "all", Label: kit.Msg("web.transactions.group.all", design.Count("count", group.Count)), Variant: kit.Ghost,
+		ID: "all", Label: label, Variant: kit.Ghost,
 		OnClick: func() { p.show(map[string]string{key: value, byKey: ""}) },
 	}
 }

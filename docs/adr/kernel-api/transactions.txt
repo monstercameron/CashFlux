@@ -600,7 +600,8 @@ IDstring
 Namestring
 Daytime.Time
 // Count is how many transactions the group has, Left how many of them were not returned.
-Count, Leftint
+// OpenCount is how many transactions opening the group's filter matches when Left > 0.
+Count, Left, OpenCountint
 // Total is what the group comes to, negative when more was spent. Transfers and everything else
 // that does not count are not in it.
 Totalkernel.Total

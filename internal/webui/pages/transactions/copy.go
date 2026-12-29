@@ -148,6 +148,7 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.group.later":      "Later",
 	"web.transactions.group.noDay":      "No date",
 	"web.transactions.group.all":        "Show all {count}",
+	"web.transactions.group.everything": "Show everything in {name}",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.matches": {One: "Show {count} transaction", Other: "Show {count} transactions"},
 }}
