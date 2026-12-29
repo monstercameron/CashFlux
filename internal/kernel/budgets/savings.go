@@ -127,7 +127,7 @@ func checkAmount(amount money.Money, currency string) error {
 	if amount.Currency != currency {
 		problems.Add("amount", ProblemCurrency, currency)
 	} else if amount.IsNegative() {
-		problems.Add("amount", ProblemAmount)
+		problems.Add("amount", ProblemAmountOrZero)
 	} else if amount.ExceedsMax() {
 		problems.Add("amount", ProblemTooLarge)
 	}

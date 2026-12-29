@@ -176,6 +176,7 @@
 		"budgets.notice.leftoverSaving": "Este presupuesto es para ahorrar, así que no le sobra nada.",
 		"budgets.notice.standingCover": "No se pudo hacer la aportación periódica para «%s». Se volverá a intentar.",
 		"budgets.problem.amount": "Escribe un importe mayor que cero.",
+		"budgets.problem.amountOrZero": "Escribe cero o más.",
 		"budgets.problem.tooLarge": "Ese importe es demasiado grande. Escribe un importe más pequeño.",
 		"budgets.problem.tooSmall": "Ese importe es demasiado pequeño para añadir algo en la moneda de la cuenta. Escribe un importe mayor.",
 		"budgets.problem.carryPeriods": "Escribe 1 o más, o déjalo vacío si no hay límite.",

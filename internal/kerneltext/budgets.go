@@ -15,13 +15,14 @@ var budgets = texts{
 	// %[1]s = budget name, %[2]s = start date.
 	"budgets.problem.notBegun": "“%s” only begins on %s, so it can get no money before that.",
 	// %s = the name of the other budget.
-	"budgets.problem.formulaName": "Formulas already use this name for “%s”. Choose another formula name.",
-	"budgets.problem.period":      "Choose how often the budget starts again.",
-	"budgets.problem.method":      "Choose a budgeting method from the list.",
-	"budgets.problem.class":       "Choose flexible, fixed or non-monthly for every category.",
-	"budgets.problem.amount":      "Enter an amount above zero.",
-	"budgets.problem.tooLarge":    "That amount is too large. Enter a smaller amount.",
-	"budgets.problem.tooSmall":    "That amount is too small to add anything in the account's currency. Enter a larger amount.",
+	"budgets.problem.formulaName":  "Formulas already use this name for “%s”. Choose another formula name.",
+	"budgets.problem.period":       "Choose how often the budget starts again.",
+	"budgets.problem.method":       "Choose a budgeting method from the list.",
+	"budgets.problem.class":        "Choose flexible, fixed or non-monthly for every category.",
+	"budgets.problem.amount":       "Enter an amount above zero.",
+	"budgets.problem.amountOrZero": "Enter zero or more.",
+	"budgets.problem.tooLarge":     "That amount is too large. Enter a smaller amount.",
+	"budgets.problem.tooSmall":     "That amount is too small to add anything in the account's currency. Enter a larger amount.",
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
 	"budgets.problem.carryPeriods": "Enter 1 or more, or leave it empty for no limit.",

@@ -477,6 +477,7 @@ const (
 	ProblemMethod         = "budgets.problem.method"
 	ProblemClass          = "budgets.problem.class"
 	ProblemAmount         = "budgets.problem.amount"
+	ProblemAmountOrZero   = "budgets.problem.amountOrZero"
 	ProblemTooLarge       = "budgets.problem.tooLarge"
 	ProblemTooSmall       = "budgets.problem.tooSmall"
 	ProblemCurrency       = "budgets.problem.currency"

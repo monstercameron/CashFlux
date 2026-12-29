@@ -75,6 +75,7 @@ const PlanTooBig
 const Planned
 const Pricier
 const ProblemAmount
+const ProblemAmountOrZero
 const ProblemCarryPeriods
 const ProblemCategory
 const ProblemClass

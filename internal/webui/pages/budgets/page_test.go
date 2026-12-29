@@ -412,6 +412,22 @@ func TestUntrackedRowActionsHaveDistinctAccessibleNames(t *testing.T) {
 	}
 }
 
+// Typing 0 into a saving account that already saves $0 must not show a saved toast with Undo.
+func TestSavingAccountZeroUnchangedShowsNoToast(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "roth", Name: "Roth IRA", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared})
+	s := open(t, app, api, "/budgets?open=saving")
+	s.WaitFor("roth field", func() bool { return s.Find("textbox", "Roth IRA (USD)").Exists() })
+	field := s.Find("textbox", "Roth IRA (USD)")
+	field.Input("0")
+	s.User.Tab()
+	s.Flush()
+	if strings.Contains(s.Text(), "gets $0 a month") {
+		t.Errorf("unchanged $0 saving showed a toast: %s", s.Text())
+	}
+}
+
 // slow answers only once it may, and with err when that is set.
 type slow struct {
 	budgets.API

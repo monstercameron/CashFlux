@@ -434,7 +434,7 @@ func TestMethodFlexAndClasses(t *testing.T) {
 	_, negative := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: usd(-1), ForGood: true})
 	_, euro := api.SetFlexAmount(t.Context(), budgets.FlexAmount{Amount: money.New(1, "EUR"), ForGood: true})
 	_, class := api.Classify(t.Context(), map[string]budgets.Class{"dining": budgets.Fixed, "fun": "odd"})
-	for want, err := range map[string]error{budgets.ProblemMethod: method, budgets.ProblemAmount: negative, budgets.ProblemCurrency: euro, budgets.ProblemClass: class} {
+	for want, err := range map[string]error{budgets.ProblemMethod: method, budgets.ProblemAmountOrZero: negative, budgets.ProblemCurrency: euro, budgets.ProblemClass: class} {
 		if !reflect.DeepEqual(codes(err), []string{want}) {
 			t.Errorf("got %v, want %s", err, want)
 		}
@@ -484,9 +484,9 @@ func TestSpreadSavings(t *testing.T) {
 		t.Errorf("a second submit: got %v, want ErrConflict", err)
 	}
 	for want, spread := range map[string]budgets.Spread{
-		budgets.ProblemRate:        {Amount: usd(5), Accounts: spread.Accounts[3:]},
-		budgets.ProblemNothingLeft: {Amount: usd(5)},
-		budgets.ProblemAmount:      {Amount: usd(-5)},
+		budgets.ProblemRate:         {Amount: usd(5), Accounts: spread.Accounts[3:]},
+		budgets.ProblemNothingLeft:  {Amount: usd(5)},
+		budgets.ProblemAmountOrZero: {Amount: usd(-5)},
 	} {
 		if _, err := api.SpreadSavings(t.Context(), spread); !reflect.DeepEqual(codes(err), []string{want}) {
 			t.Errorf("got %v, want %s", err, want)

@@ -158,6 +158,10 @@ func forGoal(ctx context.Context, account budgets.SavingsAccount) string {
 // saveMonthly saves what an account gets, and keeps the reason when the kernel refuses it. Until
 // done is called the field belongs to the person.
 func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account budgets.SavingsAccount, amount money.Money, refused *rx.Signal[string], done func()) {
+	if amount == account.Monthly {
+		done()
+		return
+	}
 	problem := design.Use(ctx).Problem
 	save.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
