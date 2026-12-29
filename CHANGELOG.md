@@ -71,6 +71,10 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Accounts: forms end in "Add account" or "Save changes", and what is gone for good is "deleted".
+- Accounts: "Bank" and "My groups" are offered only when they give at least two groups, and "Other" comes last.
+- Accounts: the history of an account is 6 months, 12 months or all of it.
+- Accounts: the drawer of an account starts with its answer, "Edit" is a button, and "Add account" stands beside "Update balances".
 - Saving an entry no longer waits on accounts with many balances for single days.
 - Several currencies in a sentence are listed as "MXN and THB".
 - Transactions has a receipt as its sign. The two arrows only mean "Move money" now.
@@ -176,6 +180,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Accounts: a sum with a house in it is no longer called money that accounts "hold".
+- Accounts: the picture's heading and the chosen account are the same.
+- Accounts: Save and Cancel lead back to the account the form was opened from.
 - A view of several months counts the same for a loan as its months do.
 - Budgets by the week, two weeks or quarter compare interest with the payment of its own month.
 - Interest, fees, taxes and insurance of a loan no longer count twice in a budget when an extra bill comes on top of its payment.

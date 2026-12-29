@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts follows the rules of all pages
+
+The twelve points from the first look at all pages are built, and Accounts is no exception in `one_app_test.go` any more. The kernel now says which
+ways to group make sense (`Page.Ways`, in place of `HasGroups`) and whether a house or a vehicle is in the sum (`Opening.HasThings`). `Details` takes
+calendar months instead of days. The page remembers which drawer a form came from.
+
+From now on all work runs on one laptop again, so the second machine only finishes what it had begun.
+
 ## 2026-12-28: Interest of loans beside an extra bill
 
 `dbac5cfb0` was right for cards only, because a loan's own payment is in the budget already. `repay.Given.Beyond` now says what a loan got beside its
