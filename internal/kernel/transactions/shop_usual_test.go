@@ -103,3 +103,25 @@ func TestUsualMatchesShopYearList(t *testing.T) {
 		}
 	})
 }
+
+// TestPurchaseComparedWithPurchasesBeforeRefunds checks that a purchase is compared against earlier
+// purchase amounts before refunds, while Usual in the drawer stays net of refunds.
+func TestPurchaseComparedWithPurchasesBeforeRefunds(t *testing.T) {
+	f, api := household(t)
+	for i := range 3 {
+		buy, back := fmt.Sprint("buy", i), fmt.Sprint("back", i)
+		kerneltest.Seed(t, f, kernel.Transactions, spent(buy, "Outfitter", "fun", day(1+i), 200_00), spent(back, "Outfitter", "fun", day(4+i), -160_00))
+		kerneltest.Seed(t, f, kernel.TxnLinks, domain.RefundLink(buy, back, day(4+i)))
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, spent("new", "Outfitter", "fun", day(12), 200_00))
+	d, err := api.Transaction(t.Context(), "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Mark == transactions.MarkHigh || d.Times > 1 {
+		t.Errorf("mark %q, %d times what is usual, want no mark", d.Mark, d.Times)
+	}
+	if d.Usual == nil || d.Usual.Total != usd(200_00+3*40_00) {
+		t.Errorf("usual = %+v, want net total %v", d.Usual, usd(200_00+3*40_00))
+	}
+}

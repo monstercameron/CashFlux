@@ -227,6 +227,7 @@ type paidBook struct {
 	flat  []paidItem
 	spans []paidSpan
 	index map[habit]int
+	full  *paidBook // the same payments before anything came back
 }
 
 func (p *paidBook) slice(shop, currency string) []paidItem {
@@ -313,6 +314,7 @@ func (b *books) paidBook() (*paidBook, error) {
 			}
 			head := make(map[habit]int, 128)
 			var items []paidItem
+			var full []int64 // of each item, before anything came back
 			var next []int
 			since := shopYear(b.today).from
 			if err := kernel.EachRef(b.r, kernel.Transactions, func(t *domain.Transaction) error {
@@ -326,6 +328,11 @@ func (b *books) paidBook() (*paidBook, error) {
 				if !entry.IsPayment() {
 					return nil
 				}
+				size, err := t.Amount.AbsChecked()
+				if err != nil {
+					return err
+				}
+				full = append(full, size.Amount)
 				key := habit{b.shopOf(t), t.Amount.Currency}
 				pos := len(items)
 				items = append(items, paidItem{id: t.ID, abs: entry.Own.Abs().Amount})
@@ -336,17 +343,20 @@ func (b *books) paidBook() (*paidBook, error) {
 				return nil, err
 			}
 			flat := make([]paidItem, 0, len(items))
+			fullFlat := make([]paidItem, 0, len(items))
 			spans := make([]paidSpan, 0, len(head))
 			index := make(map[habit]int, len(head))
 			for key, h := range head {
 				start := len(flat)
 				for p := h; p != 0; p = next[p-1] {
 					flat = append(flat, items[p-1])
+					fullFlat = append(fullFlat, paidItem{id: items[p-1].id, abs: full[p-1]})
 				}
 				index[key] = len(spans)
 				spans = append(spans, paidSpan{start: start, end: len(flat)})
 			}
-			return &paidBook{flat: flat, spans: spans, index: index}, nil
+			return &paidBook{flat: flat, spans: spans, index: index,
+				full: &paidBook{flat: fullFlat, spans: slices.Clone(spans), index: index}}, nil
 		})
 		if err != nil {
 			return nil, err
@@ -386,7 +396,7 @@ func (b *books) times(t domain.Transaction) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	usual, ok := pb.median(b.shop(t), t.Amount.Currency, t.ID)
+	usual, ok := pb.full.median(b.shop(t), t.Amount.Currency, t.ID)
 	if !ok || usual == 0 {
 		return 0, nil
 	}
