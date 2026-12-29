@@ -60,6 +60,9 @@ type LineOpts struct {
 	Today rx.Getter[time.Time]
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
+	// Say writes an amount for the readout, table and axis when a sign would mislead, such as a
+	// debt in credit. Nil uses the usual formatted amount.
+	Say func(amount money.Money, full bool) string
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch
 }
@@ -267,6 +270,9 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 
 // written is an amount as it is read out and stands in the table.
 func (l *linePicture) written(m money.Money) string {
+	if l.Say != nil {
+		return l.Say(m, !l.Whole)
+	}
 	if l.Whole {
 		return Whole(m)
 	}

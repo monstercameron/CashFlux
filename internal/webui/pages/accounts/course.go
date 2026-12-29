@@ -15,11 +15,12 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // course is how the balance came about and where it goes.
-func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {
+func (p *page) course(ctx context.Context, debt bool, now rx.Getter[accounts.Details]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		word := allMonths
@@ -37,11 +38,16 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return design.Trend(ctx, design.TrendOpts{
+			opts := design.TrendOpts{
 				Title:    kit.Fn(func(t *rx.Track) string { return p.message(ctx, now(t)) }),
 				Past:     func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Past) },
 				Expected: func(t *rx.Track) []design.DayAmount { return design.DayAmounts(now(t).Ahead) },
-			})
+			}
+			if debt {
+				opts.Ink = design.OwedInk
+				opts.Say = func(amount money.Money, full bool) string { return debtListedBalance(ctx, amount, full) }
+			}
+			return design.Trend(ctx, opts)
 		},
 		func(ctx context.Context) h.Node {
 			return quiet(func(t *rx.Track) string {

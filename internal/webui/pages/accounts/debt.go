@@ -44,24 +44,44 @@ func unsignedDebt(debt bool, field string, amount *money.Money) error {
 // minus sign when debt is true: "You owe $1,840" (starts=true) or "you owe $1,840" (starts=false),
 // "$200 in your favor", or "$0". full keeps trailing cents for aligned lists and tables.
 func debtBalance(ctx context.Context, debt bool, balance money.Money, starts, full bool) string {
+	if !debt {
+		if full {
+			return design.FullAmount(balance)
+		}
+		return design.AmountText(balance)
+	}
+	return debtWords(ctx, accounts.DebtSideOf(balance), absMoney(balance), starts, full)
+}
+
+// debtListedBalance writes a listed-signed debt balance (where money owed is positive and credit is
+// negative, as in Balance over time) in words instead of a minus sign.
+func debtListedBalance(ctx context.Context, listed money.Money, full bool) string {
+	side := accounts.NothingOwed
+	switch {
+	case listed.IsPositive():
+		side = accounts.StillOwed
+	case listed.IsNegative():
+		side = accounts.PaidTooMuch
+	}
+	return debtWords(ctx, side, absMoney(listed), false, full)
+}
+
+func debtWords(ctx context.Context, side accounts.DebtSide, abs money.Money, starts, full bool) string {
 	format := design.AmountText
 	if full {
 		format = design.FullAmount
 	}
-	if !debt {
-		return format(balance)
-	}
-	switch accounts.DebtSideOf(balance) {
+	switch side {
 	case accounts.StillOwed:
 		key := "web.accounts.debt.owe"
 		if starts {
 			key = "web.accounts.check.owing"
 		}
-		return i18n.T(ctx, key, i18n.Str("amount", format(absMoney(balance))))
+		return i18n.T(ctx, key, i18n.Str("amount", format(abs)))
 	case accounts.PaidTooMuch:
-		return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", format(balance)))
+		return i18n.T(ctx, "web.accounts.check.favoring", i18n.Str("amount", format(abs)))
 	default:
-		return format(balance)
+		return format(abs)
 	}
 }
 

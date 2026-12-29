@@ -59,7 +59,7 @@ func (p *page) account(ctx context.Context) h.Node {
 			},
 			Sections: []design.Section{
 				section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
-				section("course", nil, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
+				section("course", nil, func(ctx context.Context) h.Node { return p.course(ctx, can.debt, now) }),
 				section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
 				section("details", nil, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
 				section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),

@@ -103,12 +103,17 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 
 // money writes an amount of the axis.
 func (l *linePicture) money(value float64, t *rx.Track) string {
+	Tongue(l.words)(t)
 	line := l.known(t)
 	if len(line) == 0 {
 		return ""
 	}
 	code := line[0].Amount.Currency
-	return AmountText(money.New(currency.MinorFromMajor(value, code), code))
+	amount := money.New(currency.MinorFromMajor(value, code), code)
+	if l.Say != nil {
+		return l.Say(amount, false)
+	}
+	return AmountText(amount)
 }
 
 // belowKeep shades what lies under the amount to keep.

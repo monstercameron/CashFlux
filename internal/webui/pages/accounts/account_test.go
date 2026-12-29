@@ -149,3 +149,36 @@ func TestEntriesThatTheMonthLeavesOut(t *testing.T) {
 		}
 	}
 }
+
+// The "Balance over time" chart for a debt uses debt ink and words ("you owe", "in your favor")
+// on its mark, axis, readout, and table instead of a raw minus when the card crosses into credit.
+func TestDebtBalanceOverTimeChartSaysWordsNotMinus(t *testing.T) {
+	c := card("card", "Sapphire Card", 400_00)
+	app, api := household(t, checking(), c)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "card", Date: day(1), Amount: usd(-100_00), Desc: "Buy"},
+		domain.Transaction{ID: "pay", AccountID: "card", Date: day(8), Amount: usd(500_00), Desc: "Pay"},
+		domain.Transaction{ID: "refund", AccountID: "card", Date: day(15), Amount: usd(200_00), Desc: "Refund"},
+	)
+	s := open(t, app, api, "/accounts?open=card")
+	s.WaitFor("the chart", has(s, "Balance over time"))
+	s.WaitFor("mark in your favor", has(s, "Mar 18, $200 in your favor"))
+	if len(s.QueryAll(`[role="dialog"] [data-plot][data-ink="3"]`)) != 1 {
+		t.Error("debt Balance over time chart is not using OwedInk (data-ink=3)")
+	}
+	slider := s.QueryAll(`[role="dialog"] [role="slider"]`)
+	if len(slider) == 0 {
+		t.Fatal("missing chart slider")
+	}
+	if got, _ := slider[0].Attr("aria-valuetext"); !strings.Contains(got, "$200.00 in your favor") || strings.Contains(got, "−") {
+		t.Errorf("slider at rest aria-valuetext = %q, want '$200.00 in your favor' without minus", got)
+	}
+	slider[0].KeyDown("Home")
+	s.Flush()
+	if got, _ := slider[0].Attr("aria-valuetext"); !strings.Contains(got, "you owe $500.00") || strings.Contains(got, "−") {
+		t.Errorf("slider at Home aria-valuetext = %q, want 'you owe $500.00' without minus", got)
+	}
+	if dialog := s.QueryAll(`[role="dialog"]`)[0].Text(); strings.Contains(dialog, "−") {
+		t.Errorf("debt drawer chart still contains minus sign: %s", dialog)
+	}
+}
