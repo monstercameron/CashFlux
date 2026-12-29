@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !js || !wasm
+
 package design
 
 import (
@@ -14,6 +16,7 @@ func TestPaperShowsPicturesAndDrawers(t *testing.T) {
 	for name, words := range map[string][]string{
 		"the colours of a picture": {"[data-showpiece]", "print-color-adjust:exact"},
 		"the page behind a drawer": {`:root:has([role="dialog"][data-side])#app,:has(>[role="dialog"][data-side])>:not([role="dialog"][data-side]),`, "display:none"},
+		"what is chosen":           {`[aria-pressed="true"],[aria-pressed="true"]*{color:inherit!important;`},
 		"a drawer":                 {`[role="dialog"][data-side]{position:static`, "max-block-size:none"},
 	} {
 		for _, word := range words {

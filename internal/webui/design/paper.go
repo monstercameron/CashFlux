@@ -27,7 +27,9 @@ func paperCSS(theme ds.Config) []css.GlobalRule {
 	}
 	const drawer = `[role="dialog"][data-side]`
 	return []css.GlobalRule{
-		css.GlobalMedia(css.LayerBase, "print", `[data-showpiece], [role="meter"], [role="progressbar"], [aria-pressed="true"]`, css.RawDecl("-webkit-print-color-adjust", "exact"), css.RawDecl("print-color-adjust", "exact")),
+		css.GlobalMedia(css.LayerBase, "print", `[data-showpiece], [role="meter"], [role="progressbar"]`, css.RawDecl("-webkit-print-color-adjust", "exact"), css.RawDecl("print-color-adjust", "exact")),
+		// What is chosen is light on a dark ground, which paper does not get.
+		css.GlobalMedia(css.LayerBase, "print", `[aria-pressed="true"], [aria-pressed="true"] *`, css.Decls("color: inherit !important; text-decoration: underline")),
 		css.GlobalMedia(css.LayerBase, "print", ":root:has("+drawer+") #app, :has(> "+drawer+") > :not("+drawer+"), [data-button-row]", css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", ":root:has("+drawer+"), :root:has("+drawer+") body", css.Decls("block-size: auto !important; overflow: visible !important")),
 		css.GlobalMedia(css.LayerBase, "print", drawer, css.Decls("position: static !important; inline-size: auto !important; max-inline-size: none !important; block-size: auto !important; max-block-size: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important")),
