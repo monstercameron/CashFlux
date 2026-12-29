@@ -158,3 +158,25 @@ func TestNothingIsCalledSavedWhileTheWindowCannotSave(t *testing.T) {
 	stuck.Set(false)
 	says("Changes saved", "not saved")
 }
+
+func TestSubmitOutlivesCancelledRenderContext(t *testing.T) {
+	var command *design.Command
+	var baseCtx context.Context
+	draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		baseCtx = ctx
+		command = design.NewCommand(ctx)
+		return h.Div()
+	})
+	renderCtx, cancel := context.WithCancel(baseCtx)
+	var seenErr error
+	err := command.Submit(renderCtx, design.RunOpts{
+		Do: func(doCtx context.Context) (kernel.Receipt, error) {
+			cancel() // simulates drawer or panel closing while the command is in flight
+			seenErr = doCtx.Err()
+			return kernel.Receipt{}, seenErr
+		},
+	})
+	if err != nil || seenErr != nil {
+		t.Fatalf("Submit cancelled in-flight command when render context ended: err=%v doCtx.Err=%v", err, seenErr)
+	}
+}

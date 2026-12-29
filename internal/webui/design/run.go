@@ -161,7 +161,7 @@ func (c *Command) beginOutcome(o RunOpts) func() {
 func (c *Command) Submit(ctx context.Context, o RunOpts) error {
 	defer c.runtime.refresh.hold()()
 	defer c.beginOutcome(o)()
-	receipt, err := o.Do(ctx)
+	receipt, err := o.Do(context.WithoutCancel(ctx))
 	if err != nil {
 		var invalid *kernel.InvalidError
 		if errors.As(err, &invalid) {
