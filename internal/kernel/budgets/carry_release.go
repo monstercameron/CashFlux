@@ -21,10 +21,7 @@ func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
 	sum := money.Zero(p.base)
 	var missing []string
 	for _, b := range p.all {
-		if b.TrackingOnly || budgeting.Unusable(b) != nil {
-			continue
-		}
-		if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(next) {
+		if !releaseEligible(b, month, next) {
 			continue
 		}
 		endedNow := !b.EndedOn.IsZero() && dateutil.DayStart(b.EndedOn).Equal(month)
