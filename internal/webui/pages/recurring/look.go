@@ -178,6 +178,11 @@ func (p panel) adds() bool { return p == panel{openVerb, design.OpenNew} }
 // href is the address of the drawer on this page. It keeps the rest of the address.
 func (p panel) href() string { return "?" + url.Values{p.verb: {p.id}}.Encode() }
 
+// href is the address of a drawer on this page, keeping view and filters while clearing stale drawer words.
+func (p *page) href(at panel) string {
+	return p.address(map[string]string{at.verb: at.id}, drawerKeys...)
+}
+
 func panelIn(get func(string) string) panel {
 	for _, verb := range verbs {
 		if id := get(verb); id != "" && id != "filters" {

@@ -68,19 +68,19 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 	}
 	if d.Charging != nil {
 		add("charging", design.Say("web.recurring.need.charging", design.Word("name", d.Name), design.Word("amount", design.AmountText(d.Charging.Total.Amount)),
-			design.Word("day", design.OnDay(ctx, d.Charging.CancelledOn, s.Today))), panel{openVerb, checkID}.href())
+			design.Word("day", design.OnDay(ctx, d.Charging.CancelledOn, s.Today))), p.href(panel{openVerb, checkID}))
 	}
 	if d.Price != nil {
-		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), panel{priceVerb, d.ID}.href())
+		add("price", design.Say("web.recurring.item.dearer", design.Word("new", design.AmountText(d.Price.New)), design.Word("old", design.AmountText(d.Price.Old))), p.href(panel{priceVerb, d.ID}))
 	}
 	if d.PaidMore != nil && s.CanEdit {
 		out = append(out, p.paidMore(d, *d.PaidMore))
 	}
 	if d.Stopped != nil {
-		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), panel{openVerb, checkID}.href())
+		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), p.href(panel{openVerb, checkID}))
 	}
 	if d.CardOffer != nil {
-		add("card-offer", design.Say("web.recurring.item.cardOffer", design.Word("card", d.CardOffer.Card)), panel{openVerb, checkID}.href())
+		add("card-offer", design.Say("web.recurring.item.cardOffer", design.Word("card", d.CardOffer.Card)), p.href(panel{openVerb, checkID}))
 	}
 	return out
 }

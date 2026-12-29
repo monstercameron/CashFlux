@@ -50,7 +50,7 @@ func (p *page) sum(ctx context.Context) h.Node {
 	}
 	if p.data.Peek().CanEdit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.recurring.link.keep"), Href: panel{openVerb, keepID}.href()})
+			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.recurring.link.keep"), Href: p.href(panel{openVerb, keepID})})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: items})
@@ -88,7 +88,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 	rows := make([]design.Row, 0, len(later))
 	for _, l := range later {
 		row := design.Row{
-			ID: l.ItemID, Href: panel{openVerb, l.ItemID}.href(),
+			ID: l.ItemID, Href: p.href(panel{openVerb, l.ItemID}),
 			Title: i18n.T(ctx, "web.recurring.help.ask", design.Named("name", l.Name), i18n.Str("new", design.Day(ctx, l.New, s.Today)), i18n.Str("day", design.Day(ctx, l.Day, s.Today))),
 			Note:  i18n.T(ctx, "web.recurring.help.gain", i18n.Str("amount", design.AmountText(l.Gain))),
 		}

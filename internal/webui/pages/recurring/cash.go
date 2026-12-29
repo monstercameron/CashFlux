@@ -22,6 +22,11 @@ import (
 // cash is the picture of the page: the household's cash from today on, as a line that falls with
 // every bill on its day. Choosing a day opens what is due on it.
 func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if id := p.pointed.Get(t); id != "" && len(s(t).fallsOn(id)) > 0 {
+			p.labelDay.Set(id)
+		}
+	})
 	return h.If(func(t *rx.Track) bool { return s(t).Opening.Case != recurring.CaseNoCash }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID:      "cash",
@@ -31,18 +36,20 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			Note:    func(t *rx.Track) []design.Sentence { return cashNotes(ctx, s(t)) },
 			ChooseLabel: kit.Fn(func(t *rx.Track) string {
 				now := s(t)
-				day, err := time.Parse(partDay, p.pointed.Get(t))
-				if err != nil {
-					if mark := p.lowest(ctx, t, now); mark != nil {
-						day = mark.Day
-					}
-				}
+				day := p.dayToOpen(ctx, t, now)
 				if !day.IsZero() && len(now.fallsOn(day.Format(partDay))) > 0 {
 					return i18n.T(ctx, "web.recurring.cash.open.day", i18n.Str("day", design.DayAlone(ctx, day, now.Today)))
 				}
 				return i18n.T(ctx, "web.recurring.cash.open")
 			}),
-			Choose:    p.openDay,
+			Choose: func(id string) {
+				held := p.labelDay.Peek()
+				p.labelDay.Set("")
+				if held != "" && p.pointed.Peek() == "" && len(p.data.Peek().fallsOn(held)) > 0 {
+					id = held
+				}
+				p.openDay(id)
+			},
 			CanChoose: func(id string) bool { return len(p.data.Peek().fallsOn(id)) > 0 },
 			IsEmpty:   func(t *rx.Track) bool { return len(s(t).Forecast.KnownDays()) == 0 },
 			Empty: &widgets.EmptyOpts{
@@ -77,6 +84,23 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			}),
 		})
 	})
+}
+
+func (p *page) dayToOpen(ctx context.Context, t *rx.Track, now sheet) time.Time {
+	if raw := p.pointed.Get(t); raw != "" {
+		if day, err := time.Parse(partDay, raw); err == nil {
+			return day
+		}
+	}
+	if raw := p.labelDay.Get(t); raw != "" {
+		if day, err := time.Parse(partDay, raw); err == nil && len(now.fallsOn(raw)) > 0 {
+			return day
+		}
+	}
+	if mark := p.lowest(ctx, t, now); mark != nil {
+		return mark.Day
+	}
+	return time.Time{}
 }
 
 func amounts(days []recurring.Balance) []design.DayAmount {

@@ -115,14 +115,14 @@ func (p *page) dearer(ctx context.Context) h.Node {
 			design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.dearer.title"), Rows: func(t *rx.Track) []design.Row {
 				var out []design.Row
 				for _, rise := range prices(t)[:min(len(prices(t)), firstPrices)] {
-					out = append(out, priceRow(ctx, rise))
+					out = append(out, p.priceRow(ctx, rise))
 				}
 				return out
 			}}),
 			h.If(func(t *rx.Track) bool { return len(prices(t)) > firstPrices }, func(ctx context.Context) h.Node {
 				return kit.Link(ctx, kit.LinkOpts{Label: kit.Fn(func(t *rx.Track) string {
 					return design.Plural(ctx, "web.recurring.dearer.more", len(prices(t))-firstPrices)
-				}), Href: panel{openVerb, checkID}.href()})
+				}), Href: p.href(panel{openVerb, checkID})})
 			}))
 	}})
 }

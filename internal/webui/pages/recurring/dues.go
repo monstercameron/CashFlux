@@ -48,7 +48,7 @@ func leftFact(ctx context.Context, left money.Money, count int) design.Fact {
 // due is one due date as a row.
 func (p *page) due(ctx context.Context, s sheet, due recurring.Due) design.Row {
 	out := design.Row{
-		ID: keyOf(due), Title: due.Name, Href: hrefOf(due),
+		ID: keyOf(due), Title: due.Name, Href: p.hrefOf(due),
 		Total: &kernel.Total{Amount: due.Amount}, Signed: true, Facts: dueFacts(ctx, s.Today, due),
 	}
 	if due.State == recurring.Open || due.State == recurring.Overdue || due.State == recurring.Entered {
@@ -75,11 +75,11 @@ func keyOf(due recurring.Due) string { return subjectOf(due) + " " + due.Day.For
 
 func subjectOf(due recurring.Due) string { return cmp.Or(due.ItemID, due.BillID, due.TransactionID) }
 
-func hrefOf(due recurring.Due) string {
+func (p *page) hrefOf(due recurring.Due) string {
 	if due.ItemID+due.BillID == "" {
 		return transaction(due.TransactionID)
 	}
-	return panel{openVerb, subjectOf(due)}.href()
+	return p.href(panel{openVerb, subjectOf(due)})
 }
 
 func transaction(id string) string {

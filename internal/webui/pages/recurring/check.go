@@ -106,13 +106,13 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		charging = append(charging, p.still(ctx, s, c))
 	}
 	for _, r := range rev.Prices {
-		prices = append(prices, priceRow(ctx, r))
+		prices = append(prices, p.priceRow(ctx, r))
 	}
 	for _, offer := range rev.CardOffers {
 		cards = append(cards, p.cardOfferRow(ctx, s, offer))
 	}
 	for _, gone := range rev.Stopped {
-		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
+		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: p.href(panel{openVerb, gone.ItemID}),
 			Detail: design.Plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{
@@ -163,7 +163,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 
 // absentRow asks about one payment of an income that has not come in.
 func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
-	row := design.Row{ID: "absent-" + keyOf(due), Title: due.Name, Href: hrefOf(due), Facts: []design.Fact{{Text: i18n.T(ctx, "web.recurring.fact.late", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))}},
+	row := design.Row{ID: "absent-" + keyOf(due), Title: due.Name, Href: p.hrefOf(due), Facts: []design.Fact{{Text: i18n.T(ctx, "web.recurring.fact.late", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))}},
 		Total: &kernel.Total{Amount: due.Amount}, Signed: true}
 	if s.CanEdit {
 		came := p.payAction(ctx, due)
@@ -176,7 +176,7 @@ func (p *page) absentRow(ctx context.Context, s sheet, due recurring.Due) design
 
 func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {
 	row := design.Row{
-		ID: "card-" + offer.ItemID, Title: offer.Name, Href: panel{openVerb, offer.ItemID}.href(),
+		ID: "card-" + offer.ItemID, Title: offer.Name, Href: p.href(panel{openVerb, offer.ItemID}),
 		Detail: design.Plural(ctx, "web.recurring.check.cardDetail", offer.Count, design.Named("card", offer.Card)),
 	}
 	if s.CanEdit {
@@ -193,9 +193,9 @@ func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOf
 }
 
 // priceRow is an item that costs more than expected.
-func priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
+func (p *page) priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
 	return design.Row{
-		ID: "price-" + r.ItemID, Title: r.Name, Href: panel{priceVerb, r.ItemID}.href(),
+		ID: "price-" + r.ItemID, Title: r.Name, Href: p.href(panel{priceVerb, r.ItemID}),
 		Detail: i18n.T(ctx, "web.recurring.check.price", i18n.Str("new", design.AmountText(r.New)), i18n.Str("old", design.AmountText(r.Old))),
 	}
 }
@@ -218,7 +218,7 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 }
 
 func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key string) design.Row {
-	out := design.Row{ID: "found-" + key, Title: f.Name, Href: panel{foundVerb, key}.href(), Detail: evidence(ctx, s, f)}
+	out := design.Row{ID: "found-" + key, Title: f.Name, Href: p.href(panel{foundVerb, key}), Detail: evidence(ctx, s, f)}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
 			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, key, f, nil) }},
