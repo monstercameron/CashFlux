@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+
+package budgeting
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// WithoutCoveredDebtCharges takes out of rest the unbudgeted interest, fees, taxes and insurance
+// of a debt that a bill payment counted by budgets covers in [start, end). What no budgeted
+// payment covers stays in rest. Reports and the budgets themselves do not change.
+func WithoutCoveredDebtCharges(rest Unbudgeted, memberID string, budgets []domain.Budget, cats []domain.Category, recurrings []domain.Recurring, all NettedLedger, known Known, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
+	if len(rest.Categories) == 0 || len(recurrings) == 0 || len(known.Accounts) == 0 {
+		return rest, nil
+	}
+	spending := make([]domain.Budget, 0, len(budgets))
+	for _, b := range budgets {
+		if !b.IsSaving() {
+			spending = append(spending, b)
+		}
+	}
+	if len(spending) == 0 {
+		return rest, nil
+	}
+	byID := make(map[string]domain.Account, len(known.Accounts))
+	for _, account := range known.Accounts {
+		byID[account.ID] = account
+	}
+	nameByID := make(map[string]string, len(cats))
+	for _, c := range cats {
+		nameByID[c.ID] = c.Name
+	}
+	byDebtCat, err := unbudgetedDebtCharges(memberID, spending, cats, byID, nameByID, all, start, end, rates)
+	if err != nil || len(byDebtCat) == 0 {
+		return rest, err
+	}
+	paidByDebt, err := debtPaymentsInBudgets(spending, recurrings, all, known, start, end, rates.Base, rates)
+	if err != nil || len(paidByDebt) == 0 {
+		return rest, err
+	}
+	return trimCoveredDebtCharges(rest, byDebtCat, paidByDebt, rates.Base)
+}
+
+type debtCatCharge struct {
+	nonGoal int64
+	fromGo  int64
+}
+
+func unbudgetedDebtCharges(memberID string, spending []domain.Budget, cats []domain.Category, byID map[string]domain.Account, nameByID map[string]string, all NettedLedger, start, end time.Time, rates currency.Rates) (map[string]map[string]debtCatCharge, error) {
+	counts := CoverageOf(spending, cats).Counts
+	covered := func(t domain.Transaction, part *domain.CategorySplit) bool {
+		return !BelongsTo(memberID, t, part) || counts(t, part)
+	}
+	out := make(map[string]map[string]debtCatCharge)
+	add := func(debtID string, t domain.Transaction, categoryID string, amt money.Money) error {
+		contribution, err := expenseContribution(amt)
+		if err != nil {
+			return err
+		}
+		conv, err := rates.Convert(contribution, rates.Base)
+		if err != nil {
+			return err
+		}
+		if out[debtID] == nil {
+			out[debtID] = make(map[string]debtCatCharge)
+		}
+		cur := out[debtID][categoryID]
+		if strings.TrimSpace(t.GoalID) != "" {
+			cur.fromGo, err = money.Add(cur.fromGo, conv.Amount)
+		} else {
+			cur.nonGoal, err = money.Add(cur.nonGoal, conv.Amount)
+		}
+		if err != nil {
+			return err
+		}
+		out[debtID][categoryID] = cur
+		return nil
+	}
+	for _, t := range all {
+		if !t.CountsInReports() || (!t.IsExpense() && !t.IsMoneyBack()) || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		debt, ok := byID[t.AccountID]
+		if !ok || !lookback.PaidWithDebt(debt, t, nameByID[t.CategoryID]) {
+			continue
+		}
+		t = WholeIn(t, rates, rates.Base)
+		if t.HasSplits() {
+			linesByCat := make(map[string][]money.Money)
+			for _, s := range t.Splits {
+				if covered(t, &s) {
+					continue
+				}
+				linesByCat[s.CategoryID] = append(linesByCat[s.CategoryID], s.Amount)
+			}
+			for catID, lines := range linesByCat {
+				net, err := signedLineTotal(lines)
+				if err != nil {
+					return nil, err
+				}
+				if err := add(debt.ID, t, catID, net); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if covered(t, nil) {
+			continue
+		}
+		if err := add(debt.ID, t, t.CategoryID, t.Amount); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func debtPaymentsInBudgets(spending []domain.Budget, recurrings []domain.Recurring, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]int64, error) {
+	paidByDebt := make(map[string]int64)
+	for _, one := range asOneFrom(spending, recurrings, known.Accounts, start, end) {
+		bills, _, err := one.pay(recurrings, all, known, one.first, end, base, rates)
+		if err != nil {
+			return nil, err
+		}
+		for _, bill := range bills {
+			if bill.paid.debt.id == "" || bill.paid.byTransfer <= 0 {
+				continue
+			}
+			paidByDebt[bill.paid.debt.id], err = money.Add(paidByDebt[bill.paid.debt.id], bill.paid.byTransfer)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return paidByDebt, nil
+}
+
+func trimCoveredDebtCharges(rest Unbudgeted, byDebtCat map[string]map[string]debtCatCharge, paidByDebt map[string]int64, base string) (Unbudgeted, error) {
+	catIdx := make(map[string]int, len(rest.Categories))
+	for i, c := range rest.Categories {
+		catIdx[c.CategoryID] = i
+	}
+	cats := append([]UnbudgetedCategory(nil), rest.Categories...)
+	total := rest.Total
+	debtIDs := make([]string, 0, len(byDebtCat))
+	for id := range byDebtCat {
+		if paidByDebt[id] > 0 {
+			debtIDs = append(debtIDs, id)
+		}
+	}
+	sort.Strings(debtIDs)
+	for _, debtID := range debtIDs {
+		left := paidByDebt[debtID]
+		charges := byDebtCat[debtID]
+		catIDs := make([]string, 0, len(charges))
+		for id := range charges {
+			catIDs = append(catIDs, id)
+		}
+		sort.Strings(catIDs)
+		for _, catID := range catIDs {
+			if left <= 0 {
+				break
+			}
+			i, ok := catIdx[catID]
+			if !ok || cats[i].Amount.Amount <= 0 {
+				continue
+			}
+			c := charges[catID]
+			takeNonGoal := min(left, max(c.nonGoal, 0), cats[i].Amount.Amount)
+			left -= takeNonGoal
+			cats[i].Amount.Amount -= takeNonGoal
+			total.Amount -= takeNonGoal
+			if left > 0 && c.fromGo > 0 && cats[i].FromGoals.Amount > 0 && cats[i].Amount.Amount > 0 {
+				takeGoal := min(left, c.fromGo, cats[i].FromGoals.Amount, cats[i].Amount.Amount)
+				left -= takeGoal
+				cats[i].Amount.Amount -= takeGoal
+				cats[i].FromGoals.Amount -= takeGoal
+				total.Amount -= takeGoal
+			}
+		}
+	}
+	kept := make([]UnbudgetedCategory, 0, len(cats))
+	for _, c := range cats {
+		if c.Amount.Amount != 0 {
+			kept = append(kept, c)
+		}
+	}
+	sort.SliceStable(kept, func(i, j int) bool {
+		if kept[i].Amount.Amount != kept[j].Amount.Amount {
+			return kept[i].Amount.Amount > kept[j].Amount.Amount
+		}
+		return kept[i].CategoryID < kept[j].CategoryID
+	})
+	return Unbudgeted{Total: money.New(total.Amount, base), Categories: kept}, nil
+}

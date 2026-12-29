@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+
+package budgeting
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestWithoutCoveredDebtCharges(t *testing.T) {
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	loanA := domain.Account{ID: "loanA", Name: "Loan A", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"}
+	loanB := domain.Account{ID: "loanB", Name: "Loan B", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"}
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	cats := []domain.Category{{ID: "debt", Name: "Debt", Kind: domain.KindExpense}}
+	budget := domain.Budget{
+		ID: "b1", Name: "Debt", CategoryID: "debt", Period: domain.PeriodMonthly,
+		Limit: money.New(1000_00, "USD"), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+		EffectiveFrom: start,
+	}
+	billA := domain.Recurring{
+		ID: "billA", Label: "Loan A payment", Amount: money.New(-300_00, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: start.AddDate(0, 0, 9),
+		AccountID: "chk", CategoryID: "debt", PaysAccountID: "loanA", CreatedAt: start,
+	}
+	payA := domain.Transaction{
+		ID: "payA", AccountID: "chk", TransferAccountID: "loanA",
+		Amount: money.New(-300_00, "USD"), Date: start.AddDate(0, 0, 9),
+	}
+	interestA := domain.Transaction{
+		ID: "intA", AccountID: "loanA",
+		Amount: money.New(-100_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Interest",
+	}
+	interestB := domain.Transaction{
+		ID: "intB", AccountID: "loanB",
+		Amount: money.New(-80_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Interest",
+	}
+	coffee := domain.Transaction{
+		ID: "coffee", AccountID: "chk",
+		Amount: money.New(-15_00, "USD"), Date: start.AddDate(0, 0, 10), Payee: "Coffee",
+	}
+
+	all := NettedLedger{payA, interestA, interestB, coffee}
+	known := Known{Accounts: []domain.Account{chk, loanA, loanB}, Categories: cats}
+	rest, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, all, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rest.Total.Amount != 195_00 {
+		t.Fatalf("before: Total = %d, want 19500", rest.Total.Amount)
+	}
+	got, err := WithoutCoveredDebtCharges(rest, "", []domain.Budget{budget}, cats, []domain.Recurring{billA}, all, known, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Loan A's $100 interest is covered by Loan A's $300 budgeted payment.
+	// Loan B's $80 interest (no payment) and the $15 coffee stay unbudgeted.
+	if got.Total.Amount != 95_00 {
+		t.Fatalf("after: Total = %d, want 9500 (%+v)", got.Total.Amount, got.Categories)
+	}
+	if len(got.Categories) != 1 || got.Categories[0].Amount.Amount != 95_00 {
+		t.Fatalf("Categories = %+v, want one uncategorized row of 9500", got.Categories)
+	}
+
+	// Partial coverage: $350 interest on Loan A exceeds the $300 payment, leaving $50 + $15 coffee = $65.
+	bigInt := domain.Transaction{
+		ID: "intBig", AccountID: "loanA",
+		Amount: money.New(-350_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Interest",
+	}
+	allPartial := NettedLedger{payA, bigInt, coffee}
+	restPartial, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, allPartial, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotPartial, err := WithoutCoveredDebtCharges(restPartial, "", []domain.Budget{budget}, cats, []domain.Recurring{billA}, allPartial, known, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPartial.Total.Amount != 65_00 {
+		t.Fatalf("partial: Total = %d, want 6500 (%+v)", gotPartial.Total.Amount, gotPartial.Categories)
+	}
+}

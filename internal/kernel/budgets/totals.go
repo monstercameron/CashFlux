@@ -105,6 +105,9 @@ func (p picture) spending(page *Page) error {
 	if err != nil {
 		return err
 	}
+	if rest, err = budgeting.WithoutCoveredDebtCharges(rest, p.member, p.inPlan, p.figures.Categories, p.figures.Recurring, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
+		return err
+	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}
 	icon := p.icons()
 	for _, c := range rest.Categories {
