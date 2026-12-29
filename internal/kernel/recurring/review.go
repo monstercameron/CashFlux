@@ -57,6 +57,7 @@ var reviewDeps = []string{
 	kernel.BalanceSnapshots.Table(),
 	kernel.Categories.Table(),
 	kernel.Budgets.Table(),
+	kernel.History.Table(),
 	kernel.TxnLinks.Table(),
 	kernel.PayeeAliases.Table(),
 	kernel.Cancellations.Table(),

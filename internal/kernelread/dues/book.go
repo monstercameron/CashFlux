@@ -95,13 +95,170 @@ func (b Book) today() (map[string]money.Money, error) {
 	return b.balances.of, b.balances.err
 }
 
-// Read loads the book. now is the kernel's clock.
+// duesDeps are all tables read when building a cached dues snapshot.
+var duesDeps = []string{
+	kernel.Accounts.Table(),
+	kernel.BalanceSnapshots.Table(),
+	kernel.Cancellations.Table(),
+	kernel.Categories.Table(),
+	kernel.History.Table(),
+	kernel.Recurring.Table(),
+	kernel.SettingsTable,
+	kernel.Transactions.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.Values.Table(),
+}
+
+// cachedBook holds the immutable heavy tables and derived indices reused across queries until a
+// dependency table changes or the local calendar day rolls over. It never retains a kernel.Reader.
+type cachedBook struct {
+	today        time.Time
+	rates        currency.Rates
+	keep         money.Money
+	debts        *kernelread.Debts
+	dueDates     kernelread.DueDates
+	accounts     []domain.Account
+	items        []domain.Recurring
+	transactions []domain.Transaction
+	itemsByID    map[string]domain.Recurring
+	acctsByID    map[string]domain.Account
+	payments     map[string]int
+	cash         map[string]bool
+	behind       map[string]bills.Bill
+	future       []int
+	balances     map[string]money.Money
+	balancesErr  error
+	takenBack    func(itemID string, due time.Time) (bool, error)
+}
+
+// Read loads the book, caching immutable ledger data and indices until a dependency changes.
+// now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
-	debts, err := kernelread.ReadDebts(r, now)
+	snap, err := kernel.Cached(r, "dues.book", dateutil.DayZoneKey(now), duesDeps, nil, func() (*cachedBook, error) {
+		return buildCachedBook(r, now)
+	})
 	if err != nil {
 		return Book{}, err
 	}
-	return ReadFromDebts(r, now, debts)
+	return snap.materialize(r, now), nil
+}
+
+func buildCachedBook(r kernel.Reader, now time.Time) (*cachedBook, error) {
+	debts, err := kernelread.ReadDebts(r, now)
+	if err != nil {
+		return nil, err
+	}
+	takenBack, err := kernelread.TakenBackSnapshot(r)
+	if err != nil {
+		return nil, err
+	}
+	bal, balErr := debts.Balances()
+	dd, accts, rawItems, txns := debts.SharedLists()
+	keep, err := Keep(r, debts.Rates)
+	if err != nil {
+		return nil, err
+	}
+	today := dateutil.CalendarDayUTC(now)
+	items := slices.Clone(rawItems)
+	itemsByID := make(map[string]domain.Recurring, len(items))
+	for i, item := range items {
+		items[i] = kernelread.ByDay(item)
+		itemsByID[item.ID] = items[i]
+	}
+	acctsByID := make(map[string]domain.Account, len(accts))
+	cash := make(map[string]bool, len(accts))
+	for _, a := range accts {
+		acctsByID[a.ID] = a
+		cash[a.ID] = accountkind.Counts(a) && accountkind.Of(a, today) == accountkind.Cash
+	}
+	payments := make(map[string]int, len(txns))
+	var future []int
+	for i := range txns {
+		payments[txns[i].ID] = i
+		if dateutil.CalendarDayUTC(txns[i].Date).After(today) {
+			future = append(future, i)
+		}
+	}
+	booked := func(key string) (bool, error) {
+		_, ok, err := kernel.Value(r, kernel.Values, key)
+		return ok, err
+	}
+	payment := func(id string) (domain.Transaction, bool, error) {
+		i, ok := payments[id]
+		if !ok {
+			return domain.Transaction{}, false, nil
+		}
+		return txns[i], true, nil
+	}
+	dd = dd.WithLookups(booked, payment)
+	payable := debts.PayableWith(dd, now, takenBack)
+	behindList, err := payable.Behind(accts)
+	if err != nil {
+		return nil, err
+	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
+	behind := make(map[string]bills.Bill, len(behindList))
+	for _, bill := range behindList {
+		behind[bill.AccountID] = bill
+	}
+	return &cachedBook{
+		today:        today,
+		rates:        debts.Rates,
+		keep:         keep,
+		debts:        debts,
+		dueDates:     dd,
+		accounts:     accts,
+		items:        items,
+		transactions: txns,
+		itemsByID:    itemsByID,
+		acctsByID:    acctsByID,
+		payments:     payments,
+		cash:         cash,
+		behind:       behind,
+		future:       future,
+		balances:     bal,
+		balancesErr:  balErr,
+		takenBack:    takenBack,
+	}, kernel.Turn(r)
+}
+
+func (s *cachedBook) materialize(r kernel.Reader, now time.Time) Book {
+	booked := func(key string) (bool, error) {
+		_, ok, err := kernel.Value(r, kernel.Values, key)
+		return ok, err
+	}
+	payment := func(id string) (domain.Transaction, bool, error) {
+		i, ok := s.payments[id]
+		if !ok {
+			return domain.Transaction{}, false, nil
+		}
+		return s.transactions[i], true, nil
+	}
+	dd := s.dueDates.WithLookups(booked, payment)
+	payable := s.debts.PayableWith(dd, now, s.takenBack)
+	return Book{
+		DueDates:     dd,
+		Today:        s.today,
+		Rates:        s.rates,
+		Keep:         s.keep,
+		Accounts:     s.accounts,
+		Items:        s.items,
+		Transactions: s.transactions,
+		r:            r,
+		payable:      payable,
+		items:        s.itemsByID,
+		accounts:     s.acctsByID,
+		payments:     s.payments,
+		cash:         s.cash,
+		behind:       s.behind,
+		ahead:        map[time.Time][]Due{},
+		future:       s.future,
+		balances:     &balancesToday{known: true, of: s.balances, err: s.balancesErr},
+		came:         &cameIn{},
+		auto:         &automatic{},
+	}
 }
 
 // ReadFromDebts builds a Book from an already-loaded kernelread.Debts snapshot.

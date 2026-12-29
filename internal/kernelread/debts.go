@@ -145,6 +145,40 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 // Payable returns the household bill tracker built during ReadDebts.
 func (d *Debts) Payable() repay.Household { return d.bills }
 
+// PayableWith returns a fresh household bill tracker reusing d's immutable ledger data with the
+// provided dueDates, clock, and takenBack lookup so a cached Debts never retains a closed Reader.
+func (d *Debts) PayableWith(dueDates DueDates, now time.Time, takenBack func(itemID string, due time.Time) (bool, error)) repay.Household {
+	h := d.bills
+	h.Now = now
+	h.TakenBack = takenBack
+	h.Dealt = dueDates.Settled
+	h.DealtOn = func(billID string, due time.Time) (time.Time, error) { return dueDates.SettledOn(billID, due, now) }
+	h.ByHand = func(billID string, due time.Time) bool {
+		at, marked := dueDates.Marked[domain.OccurrenceKey(billID, due)]
+		return marked && !bills.Skipped(at)
+	}
+	return h.RememberingWith(d.bills)
+}
+
+// TakenBackSnapshot reads History once so a cached dues.Book never retains a closed query Reader.
+func TakenBackSnapshot(r kernel.Reader) (func(itemID string, due time.Time) (bool, error), error) {
+	entries, err := kernel.List(r, kernel.History)
+	if err != nil {
+		return nil, err
+	}
+	loaded := make(map[string]bool)
+	for _, entry := range entries {
+		for _, change := range entry.Changes {
+			if change.Added() && change.Table == valuesTable {
+				loaded[change.ID] = true
+			}
+		}
+	}
+	return func(itemID string, due time.Time) (bool, error) {
+		return loaded[bills.BookedKey(itemID, due)], nil
+	}, nil
+}
+
 // Given returns what each transfer to a debt did for the bills of the household, for budgets: see repay.Household.Given.
 func (d *Debts) Given() (map[string]repay.Given, error) { return d.given() }
 

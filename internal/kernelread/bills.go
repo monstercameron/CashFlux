@@ -104,6 +104,14 @@ func DueDatesOf(raw string, links []domain.TxnLink, booked func(key string) (boo
 	return out, nil
 }
 
+// WithLookups returns a copy of d using the provided booked and payment functions so a cached
+// DueDates never retains a closed query Reader.
+func (d DueDates) WithLookups(booked func(key string) (bool, error), payment func(id string) (domain.Transaction, bool, error)) DueDates {
+	d.booked = booked
+	d.payment = payment
+	return d
+}
+
 // Booked reports whether the app has booked a due date (cleared when the booked transaction is deleted).
 func (d DueDates) Booked(itemID string, due time.Time) (bool, error) {
 	return d.booked(bills.BookedKey(itemID, due))

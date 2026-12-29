@@ -76,12 +76,17 @@ type paymentsKey struct {
 	hasDealt   bool
 }
 
+type ledgerCache struct {
+	mu    sync.Mutex
+	buys  map[purchasesKey]purchases
+	moves map[purchasesKey]cachedMoves
+}
+
 type purchasesCache struct {
 	once        sync.Once
 	payers      bills.Payers
+	ledger      *ledgerCache
 	mu          sync.Mutex
-	buys        map[purchasesKey]purchases
-	moves       map[purchasesKey]cachedMoves
 	payments    map[paymentsKey]*Payments
 	months      map[time.Time]Household // asIn, by the first day of the month
 	asked       map[string]*cachedAsked // by the id of the debt
@@ -96,9 +101,21 @@ type purchasesCache struct {
 // convention. Call it only when Refunds, Today, Dealt, and the slices returned by Rows will not
 // change after the first Payments call.
 func (h Household) Remembering() Household {
+	return h.RememberingWith(Household{})
+}
+
+// RememberingWith is Remembering reusing prev's immutable purchase and move caches (which depend
+// only on account, rows, refunds, today, and rates, never on Dealt or TakenBack).
+func (h Household) RememberingWith(prev Household) Household {
+	ledger := &ledgerCache{
+		buys:  make(map[purchasesKey]purchases),
+		moves: make(map[purchasesKey]cachedMoves),
+	}
+	if prev.cache != nil && prev.cache.ledger != nil {
+		ledger = prev.cache.ledger
+	}
 	h.cache = &purchasesCache{
-		buys:        make(map[purchasesKey]purchases),
-		moves:       make(map[purchasesKey]cachedMoves),
+		ledger:      ledger,
 		payments:    make(map[paymentsKey]*Payments),
 		months:      make(map[time.Time]Household),
 		asked:       make(map[string]*cachedAsked),
@@ -112,28 +129,28 @@ func (h Household) Remembering() Household {
 
 func (c *purchasesCache) bought(account domain.Account, convention reconcile.Convention, rows []domain.Transaction) purchases {
 	key := purchasesKey{accountID: account.ID, convention: convention}
-	c.mu.Lock()
-	buys, ok := c.buys[key]
-	c.mu.Unlock()
+	c.ledger.mu.Lock()
+	buys, ok := c.ledger.buys[key]
+	c.ledger.mu.Unlock()
 	if ok {
 		return buys
 	}
 	built := bought(account, rows)
-	c.mu.Lock()
-	if existing, exists := c.buys[key]; exists {
+	c.ledger.mu.Lock()
+	if existing, exists := c.ledger.buys[key]; exists {
 		built = existing
 	} else {
-		c.buys[key] = built
+		c.ledger.buys[key] = built
 	}
-	c.mu.Unlock()
+	c.ledger.mu.Unlock()
 	return built
 }
 
 func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Convention, rows []domain.Transaction, refunds map[string]bool, today time.Time, rates currency.Rates) ([]move, time.Time) {
 	key := purchasesKey{accountID: account.ID, convention: convention}
-	c.mu.Lock()
-	got, ok := c.moves[key]
-	c.mu.Unlock()
+	c.ledger.mu.Lock()
+	got, ok := c.ledger.moves[key]
+	c.ledger.mu.Unlock()
 	if ok {
 		return got.moves, got.first
 	}
@@ -141,14 +158,14 @@ func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Co
 		return c.bought(account, conv, rows)
 	}
 	moves, first := buildMoves(account, rows, refunds, today, convention, loadBuys, rates)
-	c.mu.Lock()
-	if existing, exists := c.moves[key]; exists {
+	c.ledger.mu.Lock()
+	if existing, exists := c.ledger.moves[key]; exists {
 		got = existing
 	} else {
 		got = cachedMoves{moves: moves, first: first}
-		c.moves[key] = got
+		c.ledger.moves[key] = got
 	}
-	c.mu.Unlock()
+	c.ledger.mu.Unlock()
 	return got.moves, got.first
 }
 
