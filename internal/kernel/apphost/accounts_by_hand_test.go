@@ -238,6 +238,7 @@ func chainByHand(h handHousehold) {
 func TestWhatIsWorkedOutByHandForTheDaysAhead(t *testing.T) {
 	t.Run("pay and rent", func(t *testing.T) { byHand(t, rentByHand) })
 	t.Run("short", func(t *testing.T) { byHand(t, shortByHand) })
+	t.Run("overdrawn", func(t *testing.T) { byHand(t, overdrawnByHand) })
 	t.Run("card", func(t *testing.T) { byHand(t, cardByHand) })
 	t.Run("spare", func(t *testing.T) { byHand(t, spareByHand) })
 }
@@ -277,6 +278,18 @@ func shortByHand(h handHousehold) {
 	}
 	h.is("the lowest", fmt.Sprintln(d.Low.Amount.Amount, d.Low.Day.Day(), d.Low.Cause), "-22000 23 Gym\n")
 	h.is("the concern", fmt.Sprint(d.Concerns[0].Kind, d.Concerns[0].Amount.Amount, d.Concerns[0].Day.Day()), "willRunShort21000 20")
+}
+
+func overdrawnByHand(h handHousehold) {
+	h.account("chk", "Checking", domain.TypeChecking, "USD", -50_00)
+	h.comes("Pay", 100_00, domain.CadenceMonthly, h.day(20), "")
+	d := h.details("chk")
+	h.is("the pay", on(d.Ahead, h.day(20)), 50_00)
+	h.is("the lowest", d.Low == nil, true) // from now on it only gets more
+	h.comes("Gym", -10_00, domain.CadenceMonthly, h.day(17), "")
+	d = h.details("chk")
+	h.is("the lowest", fmt.Sprintln(d.Low.Amount.Amount, d.Low.Day.Day(), d.Low.Cause), "-6000 17 Gym\n")
+	h.is("the concern", fmt.Sprint(d.Concerns[0].Kind, d.Concerns[0].Amount.Amount), "overdrawn5000")
 }
 
 func cardByHand(h handHousehold) {
