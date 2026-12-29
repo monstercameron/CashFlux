@@ -61,11 +61,17 @@ func readOutlooks(r kernel.Reader, now, today time.Time) (map[string]outlook, er
 		if b.holdings, err = readHoldings(r, today); err != nil {
 			return nil, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			return nil, err
+		}
 		if b.dues, err = b.readDues(r, now); err != nil {
 			return nil, err
 		}
 		out := map[string]outlook{}
 		for _, account := range b.accountList {
+			if err := kernel.Turn(r); err != nil {
+				return nil, err
+			}
 			out[account.ID] = b.outlookOf(account)
 		}
 		return out, nil
@@ -90,6 +96,9 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 	short := map[string]Concern{}
 	for _, account := range b.inUse {
 		if balance, ok := b.stated(account); ok && transfer.CanSend(account) && !balance.IsNegative() {
+			if err := kernel.Turn(r); err != nil {
+				return books{}, err
+			}
 			if c, ok, err := b.runsShort(account); err != nil {
 				return books{}, err
 			} else if ok {
@@ -97,8 +106,14 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 			}
 		}
 	}
+	if err := kernel.Turn(r); err != nil {
+		return books{}, err
+	}
 	bills, err := b.billsByDebt()
 	if err != nil {
+		return books{}, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return books{}, err
 	}
 	b.cachedPasts, b.cachedShort, b.cachedRooms, b.cachedBills = b.pasts(b.accountList), short, rooms, bills

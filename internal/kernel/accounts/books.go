@@ -65,6 +65,9 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	// from the map, and shown as unknown.
 	b.stored, _ = ledger.BalancesThrough(all, b.transactions, b.today)
 	maps.DeleteFunc(b.stored, func(_ string, balance money.Money) bool { return !money.Keepable(balance.Amount) })
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	b.strays = straying(b.accounts, b.transactions)
 	b.split(all)
 	var banks []domain.Institution
@@ -79,6 +82,9 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	}
 	slices.SortFunc(b.groups, inOrder)
 	b.banks = bankbookOf(banks)
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	if b.dues, err = b.readDues(r, now); err != nil {
 		return nil, err
 	}
