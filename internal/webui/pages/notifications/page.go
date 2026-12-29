@@ -168,7 +168,10 @@ func (p *page) opening(t *rx.Track) *design.Opening {
 func (p *page) members(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !p.inHistory(t) }, func(ctx context.Context) h.Node {
 		return design.MemberFilter(ctx, p.rc, func(t *rx.Track) []design.MemberChoice {
-			b, _ := p.data.Get(t)
+			b, ok := p.data.Get(t)
+			if !ok {
+				return nil
+			}
 			out := make([]design.MemberChoice, len(b.urgent.Members))
 			for i, m := range b.urgent.Members {
 				out[i] = design.MemberChoice(m)
