@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -145,12 +144,12 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 		return nil, err
 	}
 	var goal domain.Goal
-	var moved money.Money
+	var moved, movedRecordedBase money.Money
 	found := false
 	for _, g := range allGoals {
 		for _, c := range g.Contributions {
 			if c.ID == id {
-				goal, moved, found = g, c.Amount, true
+				goal, moved, movedRecordedBase, found = g, c.Amount, c.BaseAmount, true
 				break
 			}
 		}
@@ -161,12 +160,15 @@ func movedAfterClose(r kernel.Reader, p picture, month time.Time, memberID strin
 	if !found || !moved.IsPositive() {
 		return nil, nil
 	}
-	movedBase, err := p.rates.Convert(moved, p.base)
-	if currency.NoRate(err) {
+	var movedBase money.Money
+	switch {
+	case moved.Currency == p.base:
+		movedBase = moved
+	case movedRecordedBase.Currency == p.base && movedRecordedBase.IsPositive():
+		movedBase = movedRecordedBase
+	default:
+		// Legacy cross-currency move without a saved base amount: do not let a new rate look like spending.
 		return nil, nil
-	}
-	if err != nil {
-		return nil, err
 	}
 	var given []endedPart
 	for _, o := range end.ended {

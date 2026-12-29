@@ -410,6 +410,9 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 				At:        tx.Today(),
 				Amount:    added,
 			}
+			if added.Currency != now.Amount.Currency {
+				entry.BaseAmount = now.Amount
+			}
 			if goal, err = goal.RecordContributionChecked(entry); err != nil {
 				return err
 			}

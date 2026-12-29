@@ -1746,8 +1746,11 @@ func (g Goal) AllocatedMinor() int64 {
 // the "also move money" path was used), so undo can remove that entry too.
 type GoalContribution struct {
 	Amount money.Money `json:"amount"`
-	TxnID  string      `json:"txnId,omitempty"`
-	At     time.Time   `json:"at"`
+	// BaseAmount records the household base-currency value when a cross-currency
+	// leftover was moved, so later exchange-rate changes do not look like spending.
+	BaseAmount money.Money `json:"baseAmount,omitempty"`
+	TxnID      string      `json:"txnId,omitempty"`
+	At         time.Time   `json:"at"`
 	// MemberID attributes this contribution to a household member on a shared goal
 	// (GL5), so actual funding can be measured against each member's pledge. Empty
 	// on solo goals or legacy contributions recorded before attribution — those

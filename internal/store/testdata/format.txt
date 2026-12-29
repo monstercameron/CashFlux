@@ -455,6 +455,8 @@
 2 goals[].contributions[].amount.Amount int64
 2 goals[].contributions[].amount.Currency string
 2 goals[].contributions[].at time.Time
+3 goals[].contributions[].baseAmount.Amount int64
+3 goals[].contributions[].baseAmount.Currency string
 3 goals[].contributions[].id string
 2 goals[].contributions[].memberId string
 2 goals[].contributions[].opening bool

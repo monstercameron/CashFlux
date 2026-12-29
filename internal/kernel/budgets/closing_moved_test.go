@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // Numbers question 4: a purchase of a closed month entered after its leftover went to a goal
@@ -133,6 +136,84 @@ func TestClosingFlagsLatePurchaseWhenOtherBudgetLimitsLeftover(t *testing.T) {
 			}
 			if cl.Moved.Moved != usd(tc.wantMoved) || cl.Moved.SpentMore != usd(tc.wantSpentMore) || cl.Moved.Left != usd(tc.wantLeft) {
 				t.Errorf("Closing.Moved = %+v, want moved=%d spentMore=%d left=%d", cl.Moved, tc.wantMoved, tc.wantSpentMore, tc.wantLeft)
+			}
+		})
+	}
+}
+
+func TestClosingMovedIgnoresExchangeRateChangeAlone(t *testing.T) {
+	jun := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		late      int64
+		stripBase bool
+		wantNote  bool
+	}{
+		{"rate move only stays silent", 0, false, false},
+		{"rate move plus late 35 flags 35", 3500, false, true},
+		{"legacy euro move without base amount stays silent", 0, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := kerneltest.New(t)
+			f.Clock.Set(time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC))
+			api := budgets.New(f.Kernel)
+			setRate := func(v float64) {
+				if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+					return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": v})})
+				}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			setRate(1.10)
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+			kerneltest.Seed(t, f, kernel.Accounts,
+				domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, OpeningBalance: usd(500000)},
+				domain.Account{ID: "sav", Name: "Savings EUR", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "EUR", OwnerID: budgets.Shared, OpeningBalance: money.New(100000, "EUR")},
+			)
+			kerneltest.Seed(t, f, kernel.Budgets,
+				domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(40000), OwnerID: budgets.Shared, Scope: domain.ScopeShared, EffectiveFrom: jun},
+			)
+			kerneltest.Seed(t, f, kernel.Goals,
+				domain.Goal{ID: "trip", Name: "Trip", AccountID: "sav", TargetAmount: money.New(200000, "EUR")},
+			)
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: "jun-food", AccountID: "chk", CategoryID: "food", Date: jun, Amount: usd(-14000)},
+			)
+			if _, err := api.SetLeftoverRule(t.Context(), budgets.LeftoverRule{On: true, GoalID: "trip", BudgetIDs: []string{"food"}}); err != nil {
+				t.Fatal(err)
+			}
+			lo, err := api.Leftover(t.Context(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.MoveLeftover(t.Context(), budgets.MoveLeftover{Month: lo.Month, Amount: lo.Amount}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stripBase {
+				if _, err := f.Do(t.Context(), kernel.Command{Name: "test.strip", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+					g, _, _ := kernel.Get(tx, kernel.Goals, "trip")
+					g.Contributions[0].BaseAmount = money.Money{}
+					return kernel.Put(tx, kernel.Goals, g)
+				}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			setRate(1.20)
+			if tc.late > 0 {
+				kerneltest.Seed(t, f, kernel.Transactions,
+					domain.Transaction{ID: "jun-late", AccountID: "chk", CategoryID: "food", Date: jun.AddDate(0, 0, 27), Amount: usd(-tc.late)},
+				)
+			}
+			cl, err := api.Closing(t.Context(), jun.AddDate(0, 0, 14), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantNote {
+				if cl.Moved == nil || cl.Moved.Moved != usd(26000) || cl.Moved.SpentMore != usd(3500) || cl.Moved.Left != usd(22500) {
+					t.Errorf("Closing.Moved = %+v, want $260 / $35 / $225", cl.Moved)
+				}
+			} else if cl.Moved != nil {
+				t.Errorf("Closing.Moved = %+v, want nil", cl.Moved)
 			}
 		})
 	}
