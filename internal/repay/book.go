@@ -178,7 +178,7 @@ func (b *Book) findShare(prefix, month string) int {
 
 // IsPayment reports whether an entry is money that was transferred to the loan.
 func (b *Book) IsPayment(row *domain.Transaction) bool {
-	return row != nil && row.AccountID == b.Account.ID && row.IsTransfer() && b.Stated(*row) > 0
+	return row != nil && !row.Date.IsZero() && row.AccountID == b.Account.ID && row.IsTransfer() && b.Stated(*row) > 0
 }
 
 // IsCharge reports whether an entry is something the lender charged, as opposed to what is booked here.

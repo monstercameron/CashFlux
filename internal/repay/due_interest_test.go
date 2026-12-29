@@ -683,3 +683,19 @@ func TestPartialPreConfirmationPaymentCompletingAfterConfirmationCarriesInterest
 		t.Fatal("FollowAll dropped the booked July 5 interest entry")
 	}
 }
+
+// A damaged household with a zero-date payment or charge on a loan must not pull the loan's start
+// back to year 1 or double-charge interest on the first dated payment.
+func TestZeroDateDamagedRowDoesNotDoubleChargeLoanInterest(t *testing.T) {
+	loan := dueLoan("dmg", 10_000_00, 500_00, 12.0, 10)
+	// Damaged zero-date payment lowers owed to $9,500; first dated payment on Feb 10 should carry
+	// 1 month of interest ($95.00), not 2 months ($190.00).
+	zeroPay := payRow("p-zero", "dmg", time.Time{}, 500_00)
+	_, got, owed := runPayments(t, loan, nil, []domain.Transaction{zeroPay},
+		payRow("p-feb", "dmg", day(2026, 2, 10), 500_00),
+	)
+	expectInterestMap(t, got, map[string]int64{"2026-02": 95_00})
+	if owed != 9_095_00 {
+		t.Fatalf("owed with zero-date payment = %d, want 909500", owed)
+	}
+}
