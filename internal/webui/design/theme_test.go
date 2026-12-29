@@ -65,6 +65,9 @@ func TestHighContrastAmberAndTrack(t *testing.T) {
 	for _, tok := range theme.Extra {
 		if tok.Name == "--cf-track" {
 			track = tok.Contrast
+			if tok.Light != "var(--fw-border)" || tok.Dark != "var(--fw-border)" {
+				t.Errorf("--cf-track = %q and %q in light and dark, want the border colour", tok.Light, tok.Dark)
+			}
 		}
 	}
 	if chart3 != "var(--fw-amber)" {

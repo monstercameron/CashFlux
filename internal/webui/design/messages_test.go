@@ -296,8 +296,9 @@ func TestRound3DesignCSSRules(t *testing.T) {
 		t.Errorf("titleInBar missing extra --fw-space-sm clearance:\n%s", titleCSS)
 	}
 
-	if emptyTrack != "var(--fw-border)" {
-		t.Errorf("emptyTrack = %q, want var(--fw-border)", emptyTrack)
+	// The token is the border colour in light and dark, and a dark one of its own in high contrast (theme_test.go).
+	if emptyTrack != "var(--cf-track)" {
+		t.Errorf("emptyTrack = %q, want var(--cf-track)", emptyTrack)
 	}
 }
 
