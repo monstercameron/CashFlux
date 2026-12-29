@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -193,4 +194,88 @@ func applyCategoryRevival(tx *kernel.Tx, rev categoryRevival) error {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, categoryMergesKey, string(next))
+}
+
+// keepEndedBudgetChildren adds any live subcategory whose parent was deleted offline to ended
+// budgets that audit history shows expanded that parent away during categories.remove, so a
+// concurrent subcategory's past spending stays counted in the ended budget.
+func keepEndedBudgetChildren(tx *kernel.Tx, entries []auditlog.Entry, deletedID string) error {
+	cats, err := kernel.List(tx, kernel.Categories)
+	if err != nil {
+		return err
+	}
+	var children []string
+	for _, c := range cats {
+		if c.ParentID == deletedID && c.ID != deletedID {
+			children = append(children, c.ID)
+		}
+	}
+	if len(children) == 0 {
+		return nil
+	}
+	slices.Sort(children)
+	for _, budgetID := range slices.Sorted(maps.Keys(endedBudgetsThatReplaced(entries, deletedID))) {
+		bud, ok, err := kernel.Get(tx, kernel.Budgets, budgetID)
+		if err != nil {
+			return err
+		}
+		if !ok || bud.EndedOn.IsZero() {
+			continue
+		}
+		tracked := slices.Clone(bud.TrackedCategoryIDs())
+		changed := false
+		for _, childID := range children {
+			if !slices.Contains(tracked, childID) {
+				tracked = append(tracked, childID)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		bud.CategoryIDs = tracked
+		if err := kernel.Put(tx, kernel.Budgets, bud); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func endedBudgetsThatReplaced(entries []auditlog.Entry, catID string) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range entries {
+		if e.Whole || (e.Command != "categories.remove" && e.Command != "categories.removeUnused") {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table != kernel.Budgets.Table() || c.Added() || c.Removed() {
+				continue
+			}
+			before, after := false, false
+			for _, f := range c.Fields {
+				switch f.Key {
+				case "categoryId":
+					var b, a string
+					if json.Unmarshal(f.Before, &b) == nil && b == catID {
+						before = true
+					}
+					if json.Unmarshal(f.After, &a) == nil && a == catID {
+						after = true
+					}
+				case "categoryIds":
+					var b, a []string
+					if json.Unmarshal(f.Before, &b) == nil && slices.Contains(b, catID) {
+						before = true
+					}
+					if json.Unmarshal(f.After, &a) == nil && slices.Contains(a, catID) {
+						after = true
+					}
+				}
+			}
+			if before && !after {
+				out[c.ID] = true
+			}
+		}
+	}
+	return out
 }

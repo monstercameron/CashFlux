@@ -443,6 +443,19 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 			if len(here) == 0 {
 				continue
 			}
+			if step.table == kernel.Categories.Table() {
+				for _, g := range here {
+					into, err := mergedInto(tx, g.key.ID, merges)
+					if err != nil {
+						return err
+					}
+					if into == "" {
+						if err := keepEndedBudgetChildren(tx, ds.AuditEntries, g.key.ID); err != nil {
+							return fmt.Errorf("syncengine: keep concurrent subcategories in ended budgets: %w", err)
+						}
+					}
+				}
+			}
 			if err := step.forget(tx, here, merges); err != nil {
 				return fmt.Errorf("syncengine: take %s that are gone out of other records: %w", step.table, err)
 			}

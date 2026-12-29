@@ -245,3 +245,75 @@ func TestSyncConcurrentReparentBreaksCycle(t *testing.T) {
 		}
 	})
 }
+
+func TestSyncDeleteParentOfEndedBudgetKeepsConcurrentSubcategory(t *testing.T) {
+	homeStory(t, "delete parent ended budget vs subcat", 2, func(r *homeRun) {
+		prevMonth := r.first.AddDate(0, -1, 0)
+		r.must(0, "seed", homeTalk("test.seed", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "groc", Name: "Groceries", Kind: domain.KindExpense, ParentID: "food"}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Budgets, domain.Budget{
+				ID: "bfood", Name: "Food", CategoryID: "food", OwnerID: domain.GroupOwnerID,
+				Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(400_00, "USD"),
+				EffectiveFrom: r.first.AddDate(0, -3, 0),
+			})
+		}))
+		r.must(0, "buy groc prev", homeBuy("tprev", "chk", "USD", "groc", 100_00, prevMonth))
+		r.must(0, "end budget", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			pg, err := h.Budgets.Page(ctx, budgets.View{From: r.first, To: r.first.AddDate(0, 1, -1)})
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			for _, l := range pg.Budgets {
+				if l.ID == "bfood" {
+					return h.Budgets.Remove(ctx, l.ID, l.Stamp)
+				}
+			}
+			return kernel.Receipt{}, nil
+		})
+		r.meet()
+
+		r.must(0, "delete food", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "food")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			rm, err := h.Categories.Remove(ctx, "food", d.Stamp)
+			return rm.Receipt, err
+		})
+		r.must(1, "add bakery", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			return h.Categories.Add(ctx, categories.Draft{ID: "bakery", Name: "Bakery", Kind: categories.Spending, PartOfID: "food"})
+		})
+		r.must(1, "buy bakery prev", homeBuy("tbak", "chk", "USD", "bakery", 50_00, prevMonth))
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			var bCats []string
+			for _, b := range d.data().Budgets {
+				if b.ID == "bfood" {
+					bCats = b.TrackedCategoryIDs()
+				}
+			}
+			if !slices.Contains(bCats, "groc") || !slices.Contains(bCats, "bakery") {
+				t.Errorf("dev %d: bfood tracked = %v, want groc and bakery", i, bCats)
+			}
+			pg, err := d.host.Budgets.Page(r.ctx, budgets.View{From: prevMonth, To: prevMonth.AddDate(0, 1, -1)})
+			if err != nil {
+				t.Fatalf("dev %d: budgets page: %v", i, err)
+			}
+			var spent int64
+			for _, l := range pg.Budgets {
+				if l.ID == "bfood" {
+					spent = l.Gone().Amount
+				}
+			}
+			if spent != 150_00 {
+				t.Errorf("dev %d: bfood prevMonth spent = %d, want 15000", i, spent)
+			}
+		}
+	})
+}
