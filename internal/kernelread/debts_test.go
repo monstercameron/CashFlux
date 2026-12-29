@@ -3,9 +3,13 @@
 package kernelread_test
 
 import (
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -233,6 +237,49 @@ func TestReadDebtsRowsParity(t *testing.T) {
 		slices.Sort(want[id])
 		if !slices.Equal(got, want[id]) {
 			t.Errorf("%s: got %v, want %v", id, got, want[id])
+		}
+	}
+}
+
+func TestDebtsPayableConcurrentTakenBackSafe(t *testing.T) {
+	c1 := card("c1", 200_00)
+	f := debtHousehold(t, c1)
+	// Seed enough history entries so populating the lazy takenBack map spans multiple writes.
+	for i := range 20 {
+		key := bills.BookedKey("item-"+string(rune('a'+i)), june(25))
+		saveDebts(t, f, func(tx *kernel.Tx) error {
+			return kernel.SetValue(tx, kernel.Values, key, "1")
+		})
+	}
+	for range 8 {
+		debts := readDebts(t, f)
+		home := debts.Payable()
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		for g := range 8 {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				<-start
+				name := "item-" + string(rune('a'+id))
+				got, err := home.TakenBack(name, june(25))
+				if err != nil {
+					errs <- err
+					return
+				}
+				if !got {
+					errs <- fmt.Errorf("TakenBack(%s) = false, want true", name)
+				}
+			}(g)
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

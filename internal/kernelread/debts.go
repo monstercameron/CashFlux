@@ -156,21 +156,25 @@ func (d *Debts) Balances() (map[string]money.Money, error) { return d.balances, 
 // takenBack returns the question whether somebody undid the booking of a due date that is not booked now.
 // It reads the history once, and only when somebody asks.
 func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error) {
+	var mu sync.Mutex
 	var before map[string]bool
 	return func(itemID string, due time.Time) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		if before == nil {
 			entries, err := kernel.List(r, kernel.History)
 			if err != nil {
 				return false, err
 			}
-			before = map[string]bool{}
+			loaded := make(map[string]bool)
 			for _, entry := range entries {
 				for _, change := range entry.Changes {
 					if change.Added() && change.Table == valuesTable {
-						before[change.ID] = true
+						loaded[change.ID] = true
 					}
 				}
 			}
+			before = loaded
 		}
 		return before[bills.BookedKey(itemID, due)], nil
 	}
