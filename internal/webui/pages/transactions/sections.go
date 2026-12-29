@@ -92,6 +92,13 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 		} else if to.Kind == transactions.LinkRefund {
 			row.Href = p.addressWith(panel{openVerb, to.RecordID})
 		}
+		if to.Kind == transactions.LinkRefund && to.OtherCurrency {
+			key := "web.transactions.belongs.refund.otherCurrency"
+			if to.RefundMarked {
+				key += ".marked"
+			}
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, key)})
+		}
 		if to.Amount != nil {
 			row.Total = &kernel.Total{Amount: *to.Amount}
 		}

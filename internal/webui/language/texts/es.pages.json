@@ -8860,6 +8860,8 @@
 		"web.transactions.belongs.holding": "Inversión",
 		"web.transactions.belongs.order": "Pedido",
 		"web.transactions.belongs.refund": "Dinero devuelto",
+		"web.transactions.belongs.refund.otherCurrency": "Este reembolso está en otra moneda, así que no se descuenta de la compra. Márcalo como dinero devuelto para que cuente.",
+		"web.transactions.belongs.refund.otherCurrency.marked": "Este reembolso está en otra moneda, así que no se descuenta de la compra.",
 		"web.transactions.belongs.shared": "Dividido con el hogar",
 		"web.transactions.belongs.shared.unnamed": "Gasto compartido",
 		"web.transactions.between": "{from} a {to}",

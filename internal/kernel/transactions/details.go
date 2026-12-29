@@ -343,7 +343,13 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 		if err != nil {
 			return Belongs{}, false, err
 		}
-		return Belongs{Kind: LinkRefund, RecordID: other.ID, Name: b.payee(other), Amount: &back, CanUnlink: true}, other.ID != "", nil
+		out := Belongs{Kind: LinkRefund, RecordID: other.ID, Name: b.payee(other), Amount: &back, CanUnlink: true}
+		if purchase.ID != "" && refund.ID != "" && !strings.EqualFold(strings.TrimSpace(purchase.Amount.Currency), strings.TrimSpace(refund.Amount.Currency)) {
+			out.Amount = nil
+			out.OtherCurrency = true
+			out.RefundMarked = refund.MoneyBack
+		}
+		return out, other.ID != "", nil
 	default:
 		return Belongs{}, false, nil
 	}

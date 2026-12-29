@@ -128,6 +128,11 @@ type Belongs struct {
 	Due       time.Time
 	Amount    *money.Money
 	CanUnlink bool
+	// OtherCurrency is set on LinkRefund when the purchase and refund are in different currencies,
+	// so the refund is not taken off the purchase inside the link. RefundMarked says whether the
+	// refund is marked as money back so that it counts on its own.
+	OtherCurrency bool
+	RefundMarked  bool
 }
 
 // Receipt is a file with a transaction.

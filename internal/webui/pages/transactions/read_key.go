@@ -144,6 +144,8 @@ func (w *keyWriter) writeDetailsLists(d transactions.Details) {
 		w.num(b.Due.UnixNano())
 		w.optMoney(b.Amount)
 		w.flag(b.CanUnlink)
+		w.flag(b.OtherCurrency)
+		w.flag(b.RefundMarked)
 	}
 	w.num(int64(len(d.Receipts)))
 	for _, r := range d.Receipts {

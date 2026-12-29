@@ -391,6 +391,11 @@ Namestring
 Duetime.Time
 Amount*money.Money
 CanUnlinkbool
+// OtherCurrency is set on LinkRefund when the purchase and refund are in different currencies,
+// so the refund is not taken off the purchase inside the link. RefundMarked says whether the
+// refund is marked as money back so that it counts on its own.
+OtherCurrencybool
+RefundMarkedbool
 }
 type By string
 type Calendar struct {
