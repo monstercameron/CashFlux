@@ -7,8 +7,11 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // edited changes the day and the amount of an entry.
@@ -59,5 +62,28 @@ func TestABalanceOfTodayHasWhatWasEnteredBefore(t *testing.T) {
 			e.pay("evening", 30, -5_00, "food")
 			e.heldAll("something new", map[int]int64{30: 795_00})
 		})
+	}
+}
+
+// Earlier versions filed corrections. When one was income and an entry for an earlier day turned it around, the entry was
+// refused, with a sentence about spending in an income category that the person had never seen.
+func TestACorrectionThatTurnsAroundLosesItsCategory(t *testing.T) {
+	e := joinHome(t)
+	e.addCategory("wage", "Wage", categories.Income)
+	e.done(e.host.Accounts.SetBalance(e.ctx, "a", accounts.BalanceUpdate{EntryID: "filed", Target: money.New(1020_00, "USD"), Day: sept(20), Description: "Correction", CategoryID: "wage"}))
+	e.now = e.now.Add(time.Minute)
+	for _, wage := range []struct {
+		id     string
+		minor  int64
+		amount int64
+		filed  string
+	}{{"small", 5_00, 15_00, "wage"}, {"large", 50_00, -35_00, ""}} {
+		e.exactly(wage.id, func() (kernel.Receipt, error) {
+			return e.host.Transactions.Add(e.ctx, transactions.Draft{ID: wage.id, AccountID: "a", Day: sept(5), Payee: "Work", CategoryID: "wage", ComesIn: true, Amount: c52Money(wage.minor, "USD")})
+		})
+		if got := e.corrections(); len(got) != 1 || got[0].Amount.Amount != wage.amount || got[0].CategoryID != wage.filed {
+			t.Errorf("after a %s wage the corrections are %+v", wage.id, got)
+		}
+		e.heldAll(wage.id, map[int]int64{20: 1020_00})
 	}
 }

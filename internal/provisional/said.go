@@ -239,6 +239,9 @@ func settled(account domain.Account, s domain.SaidBalance, there []domain.Transa
 	}
 	now := there[0]
 	now.Amount = money.New(amount, account.Currency)
+	if now.Amount.IsPositive() != there[0].Amount.IsPositive() {
+		now.CategoryID = "" // it was one for money that goes the other way
+	}
 	return Correction{Before: &there[0], After: &now}
 }
 
