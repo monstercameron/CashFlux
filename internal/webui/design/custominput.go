@@ -5,8 +5,10 @@ package design
 import (
 	"context"
 	"maps"
+	"math"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -76,12 +78,31 @@ func customInput[T any](model *validate.TypedForm[T], own CustomField, before an
 	case "date":
 		field.Kind = widgets.FieldDate
 	case "number":
-		field.Kind = widgets.FieldNumber
+		if legacy := legacyNumberText(before); legacy != "" {
+			// Widgets' FieldNumber rejects non-numeric values before Validate or StringAdapter runs
+			// and browsers render them blank. Show the saved text so it stays untouched unless changed,
+			// while still rejecting newly typed non-numbers.
+			field.Kind = widgets.FieldText
+			field.Validate = func(value string, _ func(string) string) kit.Text {
+				if value == "" || value == legacy {
+					return kit.Text{}
+				}
+				if !isValidNumber(value) {
+					return kit.Msg("wg.err.number")
+				}
+				return kit.Text{}
+			}
+		} else {
+			field.Kind = widgets.FieldNumber
+		}
 	}
 	typed := validate.RegisterFieldEqual(model, field.Name, lens, reflect.DeepEqual)
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) (any, error) {
 		if text == "" && before == false {
 			return false, nil // off, as it was saved
+		}
+		if own.Kind == "number" && text != "" && text == legacyNumberText(before) {
+			return before, nil
 		}
 		return parseCustom(own.Kind, text)
 	}, func(value any) string {
@@ -90,6 +111,21 @@ func customInput[T any](model *validate.TypedForm[T], own CustomField, before an
 		}
 		return writeCustom(value)
 	}))}
+}
+
+func isValidNumber(text string) bool {
+	v, err := strconv.ParseFloat(text, 64)
+	return err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && !strings.ContainsAny(text, "_xX")
+}
+
+// legacyNumberText returns the saved text when a number field holds a legacy or imported value
+// that is not a valid number, or "" otherwise.
+func legacyNumberText(before any) string {
+	text := writeCustom(before)
+	if text == "" || isValidNumber(text) {
+		return ""
+	}
+	return text
 }
 
 func parseCustom(kind, text string) (any, error) {
