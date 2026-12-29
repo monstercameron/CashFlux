@@ -273,11 +273,13 @@ func (b *Book) bookIncluded(paid paidDue, amount int64, was *domain.Transaction)
 		return nil, nil
 	}
 	entry := domain.Transaction{AccountID: b.Account.ID, Date: paid.by.Date, Amount: b.Stored(-amount)}
-	if was != nil && was.HasSplits() {
-		entry.Splits = was.Splits
-		var err error
-		if entry, err = txnlinks.WithAmount(entry, entry.Amount); err != nil {
-			return nil, err
+	if was != nil {
+		carryShareMeta(&entry, *was)
+		if entry.HasSplits() {
+			var err error
+			if entry, err = txnlinks.WithAmount(entry, entry.Amount); err != nil {
+				return nil, err
+			}
 		}
 	}
 	entry.ID = b.FreeShareID(IncludedPrefix, MonthOf(paid.by.Date))

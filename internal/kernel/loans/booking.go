@@ -544,8 +544,13 @@ func (b book) write(tx *kernel.Tx, s share, done []repay.Booked, made map[string
 			}
 		default:
 			entry := *d.After
-			entry.Desc, entry.MemberIDs = s.desc, slices.Clone(d.Payment.MemberIDs)
-			if !entry.HasSplits() {
+			if entry.Desc == "" {
+				entry.Desc = s.desc
+			}
+			if len(entry.MemberIDs) == 0 && entry.MemberID == "" {
+				entry.MemberIDs = slices.Clone(d.Payment.MemberIDs)
+			}
+			if !entry.HasSplits() && entry.CategoryID == "" {
 				entry.CategoryID = b.category(s)
 			}
 			if err := kernel.Create(tx, kernel.Transactions, b.keep(debtsign.Mark(entry, nil, b.Account))); err != nil {

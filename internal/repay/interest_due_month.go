@@ -189,7 +189,7 @@ func (b *Book) repairInterestDue(month string) ([]Booked, error) {
 		if a.entry != "" || b.left.interest[a.key] || b.left.interest[MonthOf(a.payment.Date)] || b.confirmedAfter(a.payment) || plan.legacySameMonthSkipped(idx) {
 			continue
 		}
-		entry, err := plan.bookAt(idx, nil)
+		entry, err := plan.bookAt(idx, domain.Transaction{})
 		if err != nil {
 			return nil, err
 		}

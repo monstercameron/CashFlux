@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -1294,5 +1295,74 @@ func TestUseEstimateWithLegacyPaymentMonthShareDoesNotDoubleCharge(t *testing.T)
 	got := extras(t, f, "car")
 	if len(got) != 1 || got[legacyID] != -100_00 {
 		t.Fatalf("after UseEstimate on edited legacy share: got %v, want single %s=-10000", got, legacyID)
+	}
+}
+
+// TestShiftedInterestPreservesNotePayeeTags pins F2: when an earlier payment shifts an existing
+// interest entry's due-date ID to the next month, user-authored metadata (Payee, Note, Tags,
+// CategoryID, MemberIDs, Custom, ExcludeFromReports) must survive on the shifted entry, and
+// exact Undo/Redo must restore everything cleanly.
+func TestShiftedInterestPreservesNotePayeeTags(t *testing.T) {
+	car := carLoan()
+	car.OpeningBalance = usd(-10_000_00)
+	car.BalanceAsOf = on(1, 15)
+	car.InterestRateAPR = ptr(12.0)
+	car.MinPayment = usd(200_00)
+	car.DueDayOfMonth = 15
+	f := household(t, car)
+	jan15, feb15, feb28 := on(1, 15), on(2, 15), on(2, 28)
+	rowOf := func(id string) domain.Transaction {
+		t.Helper()
+		var out domain.Transaction
+		var found bool
+		if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
+			var err error
+			out, found, err = kernel.Get(r, kernel.Transactions, id)
+			return struct{}{}, err
+		}); err != nil || !found {
+			t.Fatalf("row %s: found=%v err=%v", id, found, err)
+		}
+		return out
+	}
+
+	change(t, f, pays("p1", "car", jan15, 200_00))
+	change(t, f, pays("p3", "car", feb28, 200_00))
+
+	const febID = "loan-interest-car-2026-02"
+	const marID = "loan-interest-car-2026-03"
+	edited := rowOf(febID)
+	edited.Payee = "My Lender"
+	edited.Note = "Important tax note"
+	edited.Tags = []string{"tax-deductible"}
+	edited.CategoryID = "cat-int"
+	edited.MemberIDs = []string{"m-alice"}
+	edited.Custom = map[string]any{"ref": "L-1"}
+	edited.ExcludeFromReports = true
+	change(t, f, []domain.Transaction{edited})
+
+	before := f.Store.Dump()
+	rec := change(t, f, pays("p2", "car", feb15, 200_00))
+
+	got := rowOf(marID)
+	if got.Payee != "My Lender" || got.Note != "Important tax note" || !slices.Equal(got.Tags, []string{"tax-deductible"}) ||
+		got.CategoryID != "cat-int" || !slices.Equal(got.MemberIDs, []string{"m-alice"}) ||
+		got.Custom["ref"] != "L-1" || !got.ExcludeFromReports {
+		t.Fatalf("shifted %s lost metadata: payee=%q note=%q tags=%v cat=%q members=%v custom=%v excl=%v",
+			marID, got.Payee, got.Note, got.Tags, got.CategoryID, got.MemberIDs, got.Custom, got.ExcludeFromReports)
+	}
+
+	after := f.Store.Dump()
+	back, err := f.Undo(t.Context(), rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before["transactions"], f.Store.Dump()["transactions"]) {
+		t.Fatalf("Undo did not restore transactions exactly")
+	}
+	if _, err := f.Undo(t.Context(), back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(after["transactions"], f.Store.Dump()["transactions"]) {
+		t.Fatalf("Redo did not restore transactions exactly")
 	}
 }

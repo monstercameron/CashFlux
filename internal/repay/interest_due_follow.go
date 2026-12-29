@@ -4,6 +4,7 @@ package repay
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ import (
 type interestDelta struct {
 	edited, asked, freshPay map[string]bool
 	deleted                 map[string]bool // the entries that the changes take away
-	movedSplits             map[string][]domain.CategorySplit
+	movedEntry              map[string]domain.Transaction
 	wasByKey, wasByPay      map[string]int
 	earliest                string
 	marked                  []Booked
@@ -35,13 +36,13 @@ func (b *Book) scanInterestChanges(beforePlan, nowPlan *duePlan, changes []Chang
 	were, are := beforePlan.anchors, nowPlan.anchors
 	d := interestDelta{
 		edited: map[string]bool{}, asked: map[string]bool{}, freshPay: map[string]bool{}, deleted: map[string]bool{},
-		movedSplits: map[string][]domain.CategorySplit{},
-		wasByKey:    make(map[string]int, len(were)),
-		wasByPay:    make(map[string]int, len(were)),
-		earliest:    scope.From,
-		from:        b.changedFrom(changes, scope),
-		stoodFor:    beforePlan.entriesByDue(),
-		skipped:     beforePlan.skippedDues(),
+		movedEntry: map[string]domain.Transaction{},
+		wasByKey:   make(map[string]int, len(were)),
+		wasByPay:   make(map[string]int, len(were)),
+		earliest:   scope.From,
+		from:       b.changedFrom(changes, scope),
+		stoodFor:   beforePlan.entriesByDue(),
+		skipped:    beforePlan.skippedDues(),
 	}
 	d.touchDueFrom(scope.From, were)
 	d.touchDueFrom(scope.From, are)
@@ -107,7 +108,7 @@ func (b *Book) scanRemovedOrMovedPayment(beforePlan *duePlan, wasByFrom, areByPa
 	}
 	if oldA.entry != "" {
 		if i := beforePlan.findRow(oldA.entry); i >= 0 {
-			d.movedSplits[c.After.ID] = beforePlan.book.Rows[i].Splits
+			d.movedEntry[c.After.ID] = beforePlan.book.Rows[i]
 		}
 		d.freshPay[c.After.ID] = true
 	} else if d.stoodFor[oldA.due] != "" || beforePlan.legacySameMonthSkipped(oldIdx) {
@@ -167,7 +168,7 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 			if !keptLegacy && !keptSuffixed {
 				if at := nowPlan.findRow(a.entry); at >= 0 && !Protected(b.Rows[at]) {
 					if idx := beforePlan.findRow(a.entry); idx >= 0 {
-						d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
+						d.movedEntry[a.payment.ID] = beforePlan.book.Rows[idx]
 					}
 					a.entry = ""
 					d.freshPay[a.payment.ID] = true
@@ -188,7 +189,7 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 		if entry != "" || hadPay && a.entry == "" && !d.deleted[d.stoodFor[a.due]] && beforePlan.wasSecond(oldIdx, *a) {
 			touch(a.key)
 			if idx := beforePlan.findRow(entry); idx >= 0 {
-				d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
+				d.movedEntry[a.payment.ID] = beforePlan.book.Rows[idx]
 			}
 			d.freshPay[a.payment.ID] = true
 		}
@@ -381,7 +382,7 @@ func (p *duePlan) syncAnchor(beforePlan *duePlan, i int, d interestDelta, scope 
 			}
 		}
 	}
-	entry, err := p.bookAt(i, d.movedSplits[a.payment.ID])
+	entry, err := p.bookAt(i, d.movedEntry[a.payment.ID])
 	if err != nil || entry == nil {
 		return nil, err
 	}
@@ -410,8 +411,9 @@ func (p *duePlan) wasFreeAt(idx int) (bool, error) {
 	return err == nil && c.amount <= 0, err
 }
 
-// bookAt creates the interest entry for anchors[idx].
-func (p *duePlan) bookAt(idx int, split []domain.CategorySplit) (*domain.Transaction, error) {
+// bookAt creates the interest entry for anchors[idx], carrying user-authored metadata from moved
+// when the entry is shifting from an earlier due-date ID.
+func (p *duePlan) bookAt(idx int, moved domain.Transaction) (*domain.Transaction, error) {
 	b := p.book
 	a := &p.anchors[idx]
 	c, err := p.chargeAt(idx, "")
@@ -422,9 +424,9 @@ func (p *duePlan) bookAt(idx int, split []domain.CategorySplit) (*domain.Transac
 	for n := 1; p.findRow(id) >= 0 || b.otherIDs[id]; n++ {
 		id = InterestPrefix + b.Account.ID + "-" + includedKey(a.key, n)
 	}
-	entry, err := txnlinks.WithAmount(domain.Transaction{
-		ID: id, AccountID: b.Account.ID, Date: a.payment.Date, Splits: split,
-	}, b.Stored(-c.amount))
+	draft := domain.Transaction{ID: id, AccountID: b.Account.ID, Date: a.payment.Date}
+	carryShareMeta(&draft, moved)
+	entry, err := txnlinks.WithAmount(draft, b.Stored(-c.amount))
 	if err != nil {
 		return nil, err
 	}
@@ -432,6 +434,30 @@ func (p *duePlan) bookAt(idx int, split []domain.CategorySplit) (*domain.Transac
 	a.entry = id
 	p.noteAdded(entry)
 	return &entry, nil
+}
+
+// carryShareMeta copies user-authored metadata (payee, description, note, tags, category, splits,
+// members, custom fields, attachments, report flags) from a shifted share entry onto its
+// replacement without copying identity, date, amount, clearing, or share-source fields.
+func carryShareMeta(dst *domain.Transaction, src domain.Transaction) {
+	if src.ID == "" {
+		return
+	}
+	dst.Payee = src.Payee
+	dst.Desc = src.Desc
+	dst.CategoryID = src.CategoryID
+	dst.Note = src.Note
+	dst.Tags = slices.Clone(src.Tags)
+	dst.MemberIDs = slices.Clone(src.MemberIDs)
+	dst.MemberID = src.MemberID
+	dst.Custom = maps.Clone(src.Custom)
+	dst.Attachments = slices.Clone(src.Attachments)
+	dst.Reviewed = src.Reviewed
+	dst.Filing = src.Filing
+	dst.ExcludeFromReports = src.ExcludeFromReports
+	if src.HasSplits() {
+		dst.Splits = slices.Clone(src.Splits)
+	}
 }
 
 // restateAt recalculates anchors[idx]'s claimed interest entry in place, keeping its existing ID.
