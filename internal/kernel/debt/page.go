@@ -401,23 +401,31 @@ func (b *books) plan(now shown) (*Plan, error) {
 		Edit: PlanEdit{Extra: b.amount(now.extra), By: orderOf(now.by), Stamp: b.stamp}}
 	interest := int64(0)
 	for _, d := range b.planned {
-		rows := now.base[d.Account.ID]
-		if len(rows) == 0 {
+		own := now.rows[d.Account.ID]
+		if len(own) == 0 {
 			continue
 		}
-		part := rows[0].Interest
-		if !d.Account.IsInstallment() && d.Terms.MoreMonths > 0 {
+		first := opened(d, own[0])[0]
+		paid := max(0, first.Paid)
+		if d.Account.Type.IsRevolving() && own[0].Paid <= own[0].Least {
+			paid = min(paid, d.Terms.Owed)
+		}
+		part := first.Interest
+		// Use one month's interest for paid-ahead debts, but keep the accrued overdue interest for
+		// late debts so Plan.Interest matches Detail.NextInterest (e.g. missed installment loans).
+		overdue := len(d.Terms.Lines) > 0 && d.Terms.Lines[0].Day.Before(b.Today)
+		if d.Terms.MoreMonths > 0 && !overdue {
 			one, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
 			if err != nil {
 				return nil, err
 			}
-			converted, err := b.Rates.Convert(money.New(one, d.Account.Currency), b.base)
-			if err != nil {
-				return nil, err
-			}
-			part = converted.Amount
+			part = one
 		}
-		if interest, err = money.Add(interest, part); err != nil {
+		converted, err := b.Rates.Convert(money.New(max(0, min(part, paid)), d.Account.Currency), b.base)
+		if err != nil {
+			return nil, err
+		}
+		if interest, err = money.Add(interest, converted.Amount); err != nil {
 			return nil, err
 		}
 	}

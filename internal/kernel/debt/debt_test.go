@@ -567,7 +567,9 @@ func TestTheExtraCanEndAPlan(t *testing.T) {
 	}
 	_, api = household(t, owes("a", 1000_00, 24, 10_00, 5), owes("b", 1000_00, 12, 5_00, 0))
 	got = page(t, api, debt.View{})
-	if got.Plan.Chosen.Effect != debt.Still || !got.Plan.Chosen.Done.IsZero() || len(got.Trend.Ahead) != 0 || got.Plan.Orders[0].Ends || got.Plan.Interest != usd(30_00) ||
+	// Plan.Interest is how much of the next $15.00 payment is interest ($10.00 + $5.00), matching
+	// Detail.NextInterest, not the $30.00 raw monthly interest that exceeds the payments.
+	if got.Plan.Chosen.Effect != debt.Still || !got.Plan.Chosen.Done.IsZero() || len(got.Trend.Ahead) != 0 || got.Plan.Orders[0].Ends || got.Plan.Interest != usd(15_00) ||
 		got.Planned.Rows[0].Next.Amount != usd(10_00) || !got.Planned.Rows[1].Next.Day.IsZero() || !got.Planned.Rows[1].Done.IsZero() {
 		t.Errorf("%+v", got)
 	}
@@ -992,4 +994,92 @@ func TestEmptyHousehold(t *testing.T) {
 		t.Errorf("undo: %v", err)
 	}
 	safe(t, f, func(ctx context.Context) error { _, err := api.SetPlan(ctx, edit); return err })
+}
+
+// TestPlanInterestNeverExceedsMonthlyAndMatchesDetails pins F3: Plan.Interest is how much of the
+// first month's money is interest, so it must never exceed Plan.Monthly and must agree with
+// Detail.NextInterest (for growing cards, missed installment loans, paid-ahead installment loans,
+// and extra payments on a growing card).
+func TestPlanInterestNeverExceedsMonthlyAndMatchesDetails(t *testing.T) {
+	t.Run("growing card", func(t *testing.T) {
+		card := domain.Account{
+			ID: "c1", Name: "High APR Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+			OpeningBalance: usd(-10_000_00), InterestRateAPR: ptr(26.99), MinPayment: usd(150_00), DueDayOfMonth: 15,
+		}
+		f, api := household(t, card)
+		f.Clock.Set(time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC))
+		got := page(t, api, debt.View{})
+		d := detail(t, api, "c1", debt.View{})
+		if got.Plan.Interest != d.NextInterest || got.Plan.Interest != usd(150_00) || got.Plan.Monthly != usd(150_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $150.00 / $150.00 / $150.00",
+				got.Plan.Interest, got.Plan.Monthly, d.NextInterest)
+		}
+		// With $200 extra, $224.92 of the next $350.00 is interest.
+		gotExtra := page(t, api, debt.View{Extra: "200"})
+		dExtra := detail(t, api, "c1", debt.View{Extra: "200"})
+		if gotExtra.Plan.Interest != dExtra.NextInterest || gotExtra.Plan.Interest != usd(224_92) || gotExtra.Plan.Monthly != usd(350_00) {
+			t.Errorf("with $200 extra: Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $224.92 / $350.00 / $224.92",
+				gotExtra.Plan.Interest, gotExtra.Plan.Monthly, dExtra.NextInterest)
+		}
+	})
+
+	t.Run("missed installment loan", func(t *testing.T) {
+		loan := domain.Account{
+			ID: "l1", Name: "Missed Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-20_000_00), BalanceAsOf: on(2026, 1, 15), InterestRateAPR: ptr(12.0), MinPayment: usd(300_00), DueDayOfMonth: 15,
+		}
+		checking := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(1_000_00)}
+		f, api := household(t, loan, checking)
+		f.Clock.Set(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC))
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "p0-out", AccountID: "chk", Date: on(2026, 1, 15), Amount: usd(-300_00), TransferAccountID: "l1", TransferGroupID: "g0"},
+			domain.Transaction{ID: "p0", AccountID: "l1", Date: on(2026, 1, 15), Amount: usd(300_00), TransferAccountID: "chk", TransferGroupID: "g0"},
+		)
+		got := page(t, api, debt.View{})
+		d := detail(t, api, "l1", debt.View{})
+		if got.Plan.Interest != d.NextInterest || got.Plan.Interest != usd(300_00) || got.Plan.Monthly != usd(300_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v Detail.NextInterest=%v, want $300.00 / $300.00 / $300.00",
+				got.Plan.Interest, got.Plan.Monthly, d.NextInterest)
+		}
+	})
+
+	t.Run("early-paid installment loan", func(t *testing.T) {
+		loan := domain.Account{
+			ID: "l1", Name: "Early Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-1_000_00), BalanceAsOf: on(2026, 12, 20), InterestRateAPR: ptr(5.0), MinPayment: usd(50_00), DueDayOfMonth: 15,
+		}
+		checking := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(1_000_00)}
+		f, api := household(t, loan, checking)
+		f.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "p1-out", AccountID: "chk", Date: on(2026, 12, 28), Amount: usd(-50_00), TransferAccountID: "l1", TransferGroupID: "p1"},
+			domain.Transaction{ID: "p1", AccountID: "l1", Date: on(2026, 12, 28), Amount: usd(50_00), TransferAccountID: "chk", TransferGroupID: "p1"},
+		)
+		got := page(t, api, debt.View{})
+		// $950 left at 5% APR: 1 month is $3.96 (not 2 months $7.93).
+		if got.Plan.Interest != usd(3_96) || got.Plan.Monthly != usd(50_00) {
+			t.Errorf("Plan.Interest=%v Monthly=%v, want $3.96 / $50.00", got.Plan.Interest, got.Plan.Monthly)
+		}
+	})
+
+	t.Run("mixed household matches sum of details", func(t *testing.T) {
+		card := domain.Account{
+			ID: "card", Name: "Rewards Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+			OpeningBalance: usd(-13_691_35), InterestRateAPR: ptr(24.99), MinPayment: usd(220_00), DueDayOfMonth: 22,
+		}
+		car1 := domain.Account{
+			ID: "car1", Name: "Car 1", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			OpeningBalance: usd(-26_220_00), InterestRateAPR: ptr(7.4), MinPayment: usd(620_00), DueDayOfMonth: 15,
+		}
+		f, api := household(t, card, car1)
+		f.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+		got := page(t, api, debt.View{})
+		dCard := detail(t, api, "card", debt.View{})
+		dCar := detail(t, api, "car1", debt.View{})
+		wantSum := usd(dCard.NextInterest.Amount + dCar.NextInterest.Amount)
+		if got.Plan.Interest != wantSum || got.Plan.Interest.Amount > got.Plan.Monthly.Amount {
+			t.Errorf("Plan.Interest=%v Monthly=%v sum(NextInterest)=%v (card=%v car=%v)",
+				got.Plan.Interest, got.Plan.Monthly, wantSum, dCard.NextInterest, dCar.NextInterest)
+		}
+	})
 }
