@@ -63,6 +63,9 @@ type Data struct {
 	Dealt bills.Settled
 	// Refunds are the ids of entries somebody linked to a purchase as its refund.
 	Refunds map[string]bool
+	// Links are the transaction links (such as refund pairs), so event variables count linked
+	// refunds the same way Events and Transactions do.
+	Links []domain.TxnLink
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
 	// Charges knows what is booked on a debt with a payment, as in safespend.Household.

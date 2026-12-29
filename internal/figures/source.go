@@ -307,6 +307,9 @@ func (s *Source) read() *readings {
 		return s.readings
 	}
 	d := s.records.Data
+	if len(d.Links) == 0 {
+		d.Links = s.records.Links
+	}
 	d.Ledger = s.records.ledger()
 	s.readings = &readings{plain: d}
 	if codes := unrated(d); len(codes) > 0 {
@@ -316,6 +319,7 @@ func (s *Source) read() *readings {
 			s.readings.high[code] = withRates(d, codes, code)
 		}
 		without := s.records.without(codes)
+		without.Data.Links = without.Links
 		without.Data.Ledger = nil
 		s.readings.rest = without.Data
 		s.readings.rest.Ledger = without.ledger()

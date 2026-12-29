@@ -15,7 +15,7 @@ func (a *App) EngineRecords() engineenv.Data {
 	return engineenv.Data{
 		Accounts: a.Accounts(), Transactions: a.Transactions(), Members: a.Members(),
 		Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(), Categories: a.Categories(),
-		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(a.TxnLinks()), Keep: a.AmountToKeep(),
+		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(a.TxnLinks()), Links: a.TxnLinks(), Keep: a.AmountToKeep(),
 		CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
 		HouseholdMethod: a.Settings().BudgetMethod(),
 	}

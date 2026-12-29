@@ -6,7 +6,9 @@ import (
 	"cmp"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -51,11 +53,11 @@ func EventVarBases(events []EventDef) []EventVarBase {
 
 // addEventVars exposes each event as event_<slug>_{total,spend,count} variables so
 // a formula or widget can reference an event's aggregate by name, like pools and
-// goals. total is the net (income − spending) over the event's mapped
-// transactions, spend is the magnitude of net outflow (max(0, −total)), and count
-// is how many transactions are mapped. Amounts are FX-converted to base major
-// units; transfers among member transactions are ignored. Splits do not change
-// the whole-transaction total, so this reads each mapped transaction's own amount.
+// goals. Amounts follow counted.NewAsOf as Events and Transactions do: linked
+// refunds lower their purchase (even when the refund is not tagged), entries left
+// out of reports, balance corrections, and entries dated after today do not count,
+// and transfers are ignored. total is the net (income − spending), spend is
+// max(0, −total), and count is how many non-transfer transactions are mapped.
 func addEventVars(out map[string]float64, d Data, major func(int64) float64, rates currency.Rates) {
 	if len(d.Events) == 0 {
 		return
@@ -64,6 +66,12 @@ func addEventVars(out map[string]float64, d Data, major func(int64) float64, rat
 	for _, t := range d.Transactions {
 		byID[t.ID] = t
 	}
+	rates.Base = cmp.Or(rates.Base, "USD")
+	var today time.Time
+	if !d.Now.IsZero() {
+		today = dateutil.CalendarDayUTC(d.Now)
+	}
+	counter := counted.NewAsOf(d.Transactions, d.Links, rates, today)
 	for _, base := range EventVarBases(d.Events) {
 		var totalBase int64
 		known := true
@@ -74,10 +82,22 @@ func addEventVars(out map[string]float64, d Data, major func(int64) float64, rat
 				continue
 			}
 			count++
-			converted, err := checkedToBase(t.Amount.Amount, t.Amount.Currency, rates)
-			if err == nil {
-				totalBase, err = money.Add(totalBase, converted)
+			if !today.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
+				continue
 			}
+			entry, err := counter.Count(t)
+			if err != nil {
+				known = false
+				continue
+			}
+			if entry.Kind != counted.Spent && entry.Kind != counted.Income {
+				continue
+			}
+			if entry.NoRate {
+				known = false
+				continue
+			}
+			totalBase, err = money.Add(totalBase, entry.Value.Amount)
 			if err != nil {
 				known = false
 			}

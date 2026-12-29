@@ -11,10 +11,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -278,6 +280,18 @@ func TestEventCostMatchesTransactions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			recs, err := kernel.Query(ctx, host.Kernel, func(r kernel.Reader) (engineenv.Data, error) {
+				got, err := kernelread.Records(r, eventAgreeToday)
+				return got.Data, err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			vars := engineenv.Vars(recs)
+			prefixByID := make(map[string]string, len(recs.Events))
+			for _, base := range engineenv.EventVarBases(recs.Events) {
+				prefixByID[base.Event.ID] = base.Prefix
+			}
 			for evID, wantCost := range tc.wantCost {
 				idx := slices.IndexFunc(evs.Events, func(r events.Row) bool { return r.ID == evID })
 				if idx < 0 {
@@ -297,6 +311,20 @@ func TestEventCostMatchesTransactions(t *testing.T) {
 					t.Errorf("%s: Events cost = %d, Transactions cost = %d", evID, evCost, txCost)
 				}
 				wantMiss := tc.wantMissing[evID]
+				prefix := prefixByID[evID]
+				gotTotal, hasTotal := vars[prefix+"total"]
+				gotSpend, hasSpend := vars[prefix+"spend"]
+				if len(wantMiss) > 0 {
+					if hasTotal || hasSpend {
+						t.Errorf("%s: engineenv total=%v(%v) spend=%v(%v), want omitted (missing %v)", evID, gotTotal, hasTotal, gotSpend, hasSpend, wantMiss)
+					}
+				} else {
+					wantTotal := float64(-wantCost) / 100
+					wantSpend := float64(max(wantCost, 0)) / 100
+					if !hasTotal || gotTotal != wantTotal || !hasSpend || gotSpend != wantSpend {
+						t.Errorf("%s: engineenv total=%v(%v) spend=%v(%v), want total=%v spend=%v", evID, gotTotal, hasTotal, gotSpend, hasSpend, wantTotal, wantSpend)
+					}
+				}
 				if !slices.Equal(row.Net.Missing, wantMiss) {
 					t.Errorf("%s: Events missing = %v, want %v", evID, row.Net.Missing, wantMiss)
 				}
