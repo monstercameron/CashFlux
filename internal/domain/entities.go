@@ -798,6 +798,10 @@ type Recurring struct {
 	// recurring is deleted or the flag is cleared. Additive; existing recurrings load
 	// with it off. JSON round-trips; no store migration needed.
 	SmoothIntoBudgets bool `json:"smoothIntoBudgets,omitempty"`
+	// SpreadSpans records the half-open calendar-day ranges [From, Until) during which money was
+	// put aside for this bill. Written by Add, Edit, Pause, Cancel, Uncancel, and Remove. Empty on
+	// older records, which fall back to CreatedAt when Smooths() is true.
+	SpreadSpans []SpreadSpan `json:"spreadSpans,omitempty"`
 	// Paused marks a recurring the household has temporarily suspended: it keeps
 	// its definition and history but is skipped by scheduling, forecasting, and
 	// auto-post while paused (the lineup renders it quietly, "keeps watching").

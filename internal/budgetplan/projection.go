@@ -74,7 +74,7 @@ func spreadBill(r domain.Recurring, year, fromMonth int, base string, rates curr
 	for m := fromMonth; m < 12; m++ {
 		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
 		end := start.AddDate(0, 1, 0)
-		if !r.CreatedAt.IsZero() && !end.After(dateutil.CalendarDayUTC(r.CreatedAt)) {
+		if !r.SpreadOn(end.AddDate(0, 0, -1)) {
 			continue
 		}
 		absolute, absErr := r.AmountOn(end.AddDate(0, 0, -1)).AbsChecked()

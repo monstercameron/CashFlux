@@ -73,6 +73,9 @@ func (one billCounter) committed(recurrings []domain.Recurring, posted []domain.
 		var item CommittedItem
 		if bill.Smooths() {
 			item, err = setAsideItem(bill.Recurring, start, end, cur, rates)
+			if err == nil && !item.Amount.IsPositive() {
+				continue
+			}
 		} else {
 			item, err = bill.paid.openItem(bill.Recurring, cur, rates, ask, interest)
 		}
@@ -154,12 +157,16 @@ func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, accou
 }
 
 func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	return one.setAsideForLaterAt(recurrings, start, end, time.Time{}, code, rates)
+}
+
+func (one billCounter) setAsideForLaterAt(recurrings []domain.Recurring, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(code)
 	for _, r := range recurrings {
-		if !r.Active() || !r.Smooths() || !one.counts(r) {
+		if !r.HasSpread() || !one.counts(r) {
 			continue
 		}
-		part, err := setAsideForPeriod(r, start, end, code, rates)
+		part, err := setAsideForPeriodAt(r, start, end, now, code, rates)
 		if err == nil {
 			total, err = total.Add(part)
 		}
@@ -170,14 +177,27 @@ func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, en
 	return total, nil
 }
 
+// spreadCheckDay returns the day that decides whether a spread bill puts aside for [start, end):
+// today for the running period, otherwise the last day of the period.
+func spreadCheckDay(start, end, now time.Time) time.Time {
+	if !now.IsZero() && !now.Before(start) && now.Before(end) {
+		return dateutil.CalendarDayUTC(now)
+	}
+	return end.AddDate(0, 0, -1)
+}
+
 // setAsideForPeriod returns what a spread bill puts aside in [start, end) using the amount that held
 // during those days (PastAmounts / AmountOn). A multi-month window whose price changed across months
 // sums calendar month by calendar month so earlier months keep their own price.
 func setAsideForPeriod(r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	return setAsideForPeriodAt(r, start, end, time.Time{}, code, rates)
+}
+
+func setAsideForPeriodAt(r domain.Recurring, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
 	if !end.After(start) {
 		return money.Zero(code), nil
 	}
-	if !r.CreatedAt.IsZero() && !end.After(dateutil.CalendarDayUTC(r.CreatedAt)) {
+	if !r.SpreadOn(spreadCheckDay(start, end, now)) {
 		return money.Zero(code), nil
 	}
 	last := end.AddDate(0, 0, -1)
@@ -197,7 +217,7 @@ func setAsideForPeriod(r domain.Recurring, start, end time.Time, code string, ra
 		if end.Before(segEnd) {
 			segEnd = end
 		}
-		part, err := setAsideForPeriod(r, segStart, segEnd, code, rates)
+		part, err := setAsideForPeriodAt(r, segStart, segEnd, now, code, rates)
 		if err == nil {
 			total, err = total.Add(part)
 		}

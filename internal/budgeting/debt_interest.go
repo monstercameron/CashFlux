@@ -137,7 +137,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		}
 		bill := countedBill{Recurring: r}
 		var err error
-		if r.Smooths() {
+		if r.HasSpread() {
 			bill.paid.byTransfer, err = one.spreadTransferExcess(r, posted, known, start, end, code, rates)
 			bill.paid.start, bill.paid.end = start, end
 			if err != nil {

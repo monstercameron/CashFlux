@@ -113,46 +113,81 @@ func TestSpreadBillPaidInAnotherMonth(t *testing.T) {
 }
 
 func TestSpreadBillChangesNoMonthThatIsOver(t *testing.T) {
-	// Pausing and removing a spread bill are deferred (need a new field; decided separately).
-	f, api, bills := spreadHouse(t, in2026(time.January, 2))
-	addSpread(t, bills, 60000, in2026(time.February, 28))
-	f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
-	if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(60000)}); err != nil {
-		t.Fatal(err)
-	}
-	f.Clock.Set(in2026(time.April, 10).Add(12 * time.Hour))
-	form, err := bills.Form(t.Context(), "ins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	form.Amount = usd(-120000)
-	if _, err := bills.Edit(t.Context(), form); err != nil {
-		t.Fatal(err)
-	}
-	for _, month := range []time.Month{time.January, time.February, time.March} {
-		wantMonth(t, api, "another price", month, 0, 5000, 25000)
-	}
-	// April is still running: the new price ($1,200.00 / 12 = $100.00) is in BillsDue/Free, not SetAside yet.
-	page, err := api.Page(t.Context(), budgets.View{From: in2026(time.April, 1), To: in2026(time.April, 30)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if line := page.Budgets[0]; line.Spent != usd(0) || line.SetAside != usd(0) || line.BillsDue.Amount != usd(10000) || line.Free != usd(20000) {
-		t.Errorf("another price, April: spent %v, aside %v, billsDue %v, free %v; want $0, $0, $100, $200", line.Spent, line.SetAside, line.BillsDue.Amount, line.Free)
-	}
-	yr, err := api.Year(t.Context(), 2026, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for m := 0; m < 3; m++ {
-		if got := yr.Months[m].Spent; got != usd(5000) {
-			t.Errorf("year month %d: spent %v, want $50.00", m+1, got)
-		}
-	}
-	for m := yr.Ahead; m < 12; m++ {
-		if got := yr.Months[m].Expected; got != usd(10000) {
-			t.Errorf("year month %d: expected %v, want $100.00", m+1, got)
-		}
+	for _, c := range []struct {
+		name      string
+		change    func(t *testing.T, bills recurring.API) error
+		wantBills int64
+	}{
+		{"another price", func(t *testing.T, bills recurring.API) error {
+			form, err := bills.Form(t.Context(), "ins")
+			if err != nil {
+				return err
+			}
+			form.Amount = usd(-120000)
+			_, err = bills.Edit(t.Context(), form)
+			return err
+		}, 10000},
+		{"paused", func(t *testing.T, bills recurring.API) error {
+			_, err := bills.Pause(t.Context(), "ins", true)
+			return err
+		}, 0},
+		{"cancelled", func(t *testing.T, bills recurring.API) error {
+			_, err := bills.Cancel(t.Context(), "Insurance")
+			return err
+		}, 0},
+		{"removed", func(t *testing.T, bills recurring.API) error {
+			_, err := bills.Remove(t.Context(), "ins")
+			return err
+		}, 0},
+		{"switched off", func(t *testing.T, bills recurring.API) error {
+			form, err := bills.Form(t.Context(), "ins")
+			if err != nil {
+				return err
+			}
+			form.SetAside = false
+			_, err = bills.Edit(t.Context(), form)
+			return err
+		}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, api, bills := spreadHouse(t, in2026(time.January, 2))
+			addSpread(t, bills, 60000, in2026(time.February, 28))
+			f.Clock.Set(in2026(time.February, 28).Add(12 * time.Hour))
+			if _, err := bills.Pay(t.Context(), recurring.Payment{ID: "ins", Due: in2026(time.February, 28), Amount: usd(60000)}); err != nil {
+				t.Fatal(err)
+			}
+			f.Clock.Set(in2026(time.April, 10).Add(12 * time.Hour))
+			if err := c.change(t, bills); err != nil {
+				t.Fatal(err)
+			}
+			for _, month := range []time.Month{time.January, time.February, time.March} {
+				wantMonth(t, api, c.name, month, 0, 5000, 25000)
+			}
+			page, err := api.Page(t.Context(), budgets.View{From: in2026(time.April, 1), To: in2026(time.April, 30)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if line := page.Budgets[0]; line.Spent != usd(0) || line.SetAside != usd(0) || line.BillsDue.Amount != usd(c.wantBills) || line.Free != usd(30000-c.wantBills) {
+				t.Errorf("%s, April: spent %v, aside %v, billsDue %v, free %v; want 0, 0, %d, %d",
+					c.name, line.Spent, line.SetAside, line.BillsDue.Amount, line.Free, c.wantBills, 30000-c.wantBills)
+			}
+			if c.name == "another price" {
+				yr, err := api.Year(t.Context(), 2026, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for m := 0; m < 3; m++ {
+					if got := yr.Months[m].Spent; got != usd(5000) {
+						t.Errorf("year month %d: spent %v, want $50.00", m+1, got)
+					}
+				}
+				for m := yr.Ahead; m < 12; m++ {
+					if got := yr.Months[m].Expected; got != usd(10000) {
+						t.Errorf("year month %d: expected %v, want $100.00", m+1, got)
+					}
+				}
+			}
+		})
 	}
 }
 

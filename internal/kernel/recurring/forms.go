@@ -50,6 +50,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		item = item.SyncSpread(domain.Recurring{}, tx.Today())
 		if err := paidDebtWith(tx, &item, draft.PaidWith); err != nil {
 			return err
 		}
@@ -87,6 +88,14 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		// Preserve cancelled state when syncing spread spans during an edit.
+		marked, err := cancelledState(tx, before)
+		if err != nil {
+			return err
+		}
+		item.CancelledOn = marked
+		item = item.SyncSpread(markedBefore(before, marked), tx.Today())
+		item.CancelledOn = time.Time{}
 		if err := keepPaid(tx, before, item); err != nil {
 			return err
 		}
@@ -227,7 +236,15 @@ func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Rece
 		if err != nil {
 			return err
 		}
+		marked, err := cancelledState(tx, item)
+		if err != nil {
+			return err
+		}
+		before := markedBefore(item, marked)
 		item.Paused = paused
+		item.CancelledOn = marked
+		item = item.SyncSpread(before, tx.Today())
+		item.CancelledOn = time.Time{}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
 }
@@ -243,7 +260,15 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 			return err
 		}
 		if used {
+			marked, err := cancelledState(tx, item)
+			if err != nil {
+				return err
+			}
+			before := markedBefore(item, marked)
 			item.RemovedOn = tx.Today()
+			item.CancelledOn = marked
+			item = item.SyncSpread(before, tx.Today())
+			item.CancelledOn = time.Time{}
 			return kernel.Put(tx, kernel.Recurring, item)
 		}
 		_, err = kernel.Delete(tx, kernel.Recurring, id)
@@ -251,11 +276,34 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 	})
 }
 
+func cancelledState(r kernel.Reader, item domain.Recurring) (time.Time, error) {
+	cancelled, err := kernel.List(r, kernel.Cancellations)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, c := range cancelled {
+		if strings.EqualFold(strings.TrimSpace(c.SubName), strings.TrimSpace(item.Label)) {
+			return c.CancelledOn, nil
+		}
+	}
+	return time.Time{}, nil
+}
+
+func markedBefore(item domain.Recurring, cancelledOn time.Time) domain.Recurring {
+	item.CancelledOn = cancelledOn
+	return item
+}
+
 // billUsedInHistory reports whether a bill is still counted in a past month or the running month:
 // it has a matched or booked payment, a transfer to its debt, or money put aside as a spread bill.
 func billUsedInHistory(tx *kernel.Tx, item domain.Recurring) (bool, error) {
 	today := tx.Today()
-	if item.Smooths() && (item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
+	for _, span := range item.SpreadSpans {
+		if dateutil.CalendarDayUTC(span.From).Before(today) {
+			return true, nil
+		}
+	}
+	if len(item.SpreadSpans) == 0 && item.Smooths() && (item.CreatedAt.IsZero() || dateutil.CalendarDayUTC(item.CreatedAt).Before(today)) {
 		return true, nil
 	}
 	links, err := kernel.List(tx, kernel.TxnLinks)

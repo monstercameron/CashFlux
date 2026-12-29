@@ -41,7 +41,7 @@ func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Tr
 	var total int64
 	var items []CommittedItem
 	for _, r := range recurrings {
-		if !r.Active() || !r.Smooths() || !one.counts(r) {
+		if !r.HasSpread() || !one.counts(r) {
 			continue
 		}
 		billTotal, err := one.spreadLanding(r, posted, known, start, end, code, rates)
@@ -78,6 +78,9 @@ func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transac
 			continue
 		}
 		seenDue[key] = true
+		if !r.SpreadOn(ref.Due) {
+			continue
+		}
 		part, err := one.matchedSpreadOffset(r, ref.Due, t, known.Categories, &catCovers, &hasCatCovers, code, rates)
 		if err != nil {
 			return 0, err
@@ -91,6 +94,9 @@ func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transac
 	unmatchedDue := 0
 	if end.After(start) {
 		for _, payment := range r.Payments(start, end.Add(-1)) {
+			if !r.SpreadOn(payment.Scheduled) {
+				continue
+			}
 			key := billmatch.Key(r.ID, payment.Scheduled)
 			if _, ok := known.Matched.ByDue[key]; !ok && !seenDue[key] {
 				unmatchedDue++
@@ -187,15 +193,19 @@ func (one billCounter) spreadTransferExcess(r domain.Recurring, posted []domain.
 		if err != nil {
 			return 0, fmt.Errorf("convert transfer-paid smoothed recurring %q: %w", r.ID, err)
 		}
-		asked, err := r.AmountOn(ref.Due).AbsChecked()
-		if err == nil {
-			asked, err = rates.Convert(asked, code)
+		add := worth.Amount
+		if r.SpreadOn(ref.Due) {
+			asked, err := r.AmountOn(ref.Due).AbsChecked()
+			if err == nil {
+				asked, err = rates.Convert(asked, code)
+			}
+			if err != nil {
+				return 0, fmt.Errorf("convert smoothed recurring %q due amount: %w", r.ID, err)
+			}
+			add = max(worth.Amount-asked.Amount, 0)
 		}
-		if err != nil {
-			return 0, fmt.Errorf("convert smoothed recurring %q due amount: %w", r.ID, err)
-		}
-		if worth.Amount > asked.Amount {
-			if total, err = money.Add(total, worth.Amount-asked.Amount); err != nil {
+		if add > 0 {
+			if total, err = money.Add(total, add); err != nil {
 				return 0, fmt.Errorf("sum transfer-paid smoothed recurring %q: %w", r.ID, err)
 			}
 		}

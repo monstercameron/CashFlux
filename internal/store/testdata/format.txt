@@ -721,6 +721,8 @@
 3 recurring[].paysAccountId string
 3 recurring[].paysNoDebt bool
 3 recurring[].removedOn time.Time
+3 recurring[].spreadSpans[].from time.Time
+3 recurring[].spreadSpans[].until time.Time
 2 recurring[].provider string
 2 recurring[].service bool
 2 recurring[].smoothIntoBudgets bool

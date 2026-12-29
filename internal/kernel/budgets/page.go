@@ -388,7 +388,11 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		}
 		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)
 		if bill.Smooths() {
-			if !bill.CreatedAt.IsZero() && !v.End.After(dateutil.CalendarDayUTC(bill.CreatedAt)) {
+			checkDay := lastDay(v.End)
+			if !p.now.Before(v.Start) && p.now.Before(v.End) {
+				checkDay = dateutil.CalendarDayUTC(p.now)
+			}
+			if !bill.SpreadOn(checkDay) {
 				continue
 			}
 			amount = bill.AmountOn(lastDay(v.End)).Abs()

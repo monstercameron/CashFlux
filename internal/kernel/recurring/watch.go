@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,6 +111,9 @@ func (s service) Cancel(ctx context.Context, names ...string) (kernel.Receipt, e
 			if err := kernel.Put(tx, kernel.Cancellations, record); err != nil {
 				return err
 			}
+			if err := syncSpreadByName(tx, name, record.CancelledOn, true); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -121,9 +125,40 @@ func (s service) Uncancel(ctx context.Context, name string) (kernel.Receipt, err
 		if err != nil || !ok {
 			return err
 		}
-		_, err = kernel.Delete(tx, kernel.Cancellations, record.ID)
-		return err
+		if _, err := kernel.Delete(tx, kernel.Cancellations, record.ID); err != nil {
+			return err
+		}
+		return syncSpreadByName(tx, name, record.CancelledOn, false)
 	})
+}
+
+func syncSpreadByName(tx *kernel.Tx, name string, cancelledOn time.Time, cancelling bool) error {
+	items, err := kernel.List(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	target := strings.TrimSpace(name)
+	for _, item := range items {
+		if !item.RemovedOn.IsZero() || !item.HasSpread() || !strings.EqualFold(strings.TrimSpace(item.Label), target) {
+			continue
+		}
+		before := item
+		if cancelling {
+			item.CancelledOn = cancelledOn
+		} else {
+			before.CancelledOn = cancelledOn
+			item.CancelledOn = time.Time{}
+		}
+		next := item.SyncSpread(before, tx.Today())
+		next.CancelledOn = time.Time{}
+		if slices.Equal(next.SpreadSpans, before.SpreadSpans) {
+			continue
+		}
+		if err := kernel.Put(tx, kernel.Recurring, next); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s service) Ignore(ctx context.Context, name string) (kernel.Receipt, error) {
