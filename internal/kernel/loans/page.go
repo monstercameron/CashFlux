@@ -538,6 +538,9 @@ func (l loan) balances(today time.Time, plan payoff.Schedule) []DayAmount {
 	const most, every = 120, 12
 	out := []DayAmount{{Day: today, Amount: *l.Owed}}
 	for i, row := range plan.Rows {
+		if !row.Date.After(today) {
+			continue
+		}
 		if len(plan.Rows) <= most || (i+1)%every == 0 || i == len(plan.Rows)-1 {
 			out = append(out, DayAmount{Day: row.Date, Amount: l.amount(row.BalanceMinor)})
 		}

@@ -113,8 +113,8 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 	// road.go: ahead overflow when two debts have Left summing past MaxInt64.
 	b.payoffDebts, b.payoffClocks = nil, nil
 	b.planned = []kernelread.PlannedDebt{
-		{Account: domain.Account{ID: "a", Currency: "USD"}, Terms: repay.Terms{First: b.Today, Day: 1}},
-		{Account: domain.Account{ID: "b", Currency: "USD"}, Terms: repay.Terms{First: b.Today, Day: 1}},
+		{Account: domain.Account{ID: "a", Currency: "USD"}, Terms: repay.Terms{First: b.Today.AddDate(0, 1, 0), Day: 1}},
+		{Account: domain.Account{ID: "b", Currency: "USD"}, Terms: repay.Terms{First: b.Today.AddDate(0, 1, 0), Day: 1}},
 	}
 	overEnd := ending{
 		ends: true,

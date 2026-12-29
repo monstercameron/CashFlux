@@ -70,3 +70,27 @@ func TestDebtPlanRowsKeepWrongBalanceBeyondThreeConcerns(t *testing.T) {
 		t.Fatalf("found %d loan rows with WrongBalance, want 3", found)
 	}
 }
+
+func TestRoadDaysAreStrictlyIncreasingWhenPaymentIsLate(t *testing.T) {
+	c := with(owes("late-card", 400_00, 20, 50_00, 25), func(a *domain.Account) {
+		a.BalanceAsOf = on(2026, 11, 25)
+	})
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(5000_00)}
+	f, api := household(t, chk, c)
+	f.Clock.Set(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "late-card", Date: on(2026, 11, 1), Amount: usd(-450_00)},
+		domain.Transaction{ID: "p-out", AccountID: "chk", Date: on(2026, 11, 25), Amount: usd(-50_00), TransferAccountID: "late-card", TransferGroupID: "nov"},
+		domain.Transaction{ID: "p-in", AccountID: "late-card", Date: on(2026, 11, 25), Amount: usd(50_00), TransferAccountID: "chk", TransferGroupID: "nov"},
+	)
+	got := page(t, api, debt.View{})
+	days := got.Plan.Chosen.Road.Days
+	if len(days) == 0 || !days[0].Equal(on(2026, 12, 29)) {
+		t.Fatalf("Road.Days[0] = %v, want 2026-12-29", days)
+	}
+	for i := 1; i < len(days); i++ {
+		if !days[i].After(days[i-1]) {
+			t.Errorf("Road.Days[%d] = %s not after Road.Days[%d] = %s", i, days[i].Format(time.DateOnly), i-1, days[i-1].Format(time.DateOnly))
+		}
+	}
+}

@@ -83,11 +83,10 @@ func (b *books) leftOf(d payoff.DebtOutcome, i, month int) int64 {
 	}
 }
 
-// early reports whether a month in which debts still wait has no day after today of its own. That is the month of a
-// payment that is late: the picture has it with the month after it.
+// early reports whether a month has no day after today of its own. That is the month of a
+// payment that is late: the picture keeps it with the month after it so time never goes backwards.
 func (b *books) early(debts []payoff.DebtOutcome, when []clock, month int) bool {
-	waits := slices.ContainsFunc(debts, func(d payoff.DebtOutcome) bool { return month <= d.Starts })
-	return waits && !lastOf(debts, when, month).After(b.Today)
+	return !lastOf(debts, when, month).After(b.Today)
 }
 
 // lastOf is the day of the last payment of a month of the plan, on the debts that have begun and are not gone before it.
