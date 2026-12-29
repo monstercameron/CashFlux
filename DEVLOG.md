@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 2: numbers
+A notebook and a diary beside the app work out the same households a second way, 910 and 620 random ones, and eleven households are worked
+out by hand; the real page prints what stands on paper. They found six faults. Two rules that were broken on purpose went unnoticed at
+first, so the checks now also make statements of the very day a balance was said for, and overdrawn accounts. What a planned transfer pays
+of the bills of a card is proved in Lean (`CardAhead`). The lesson: after a changed rule the whole package apphost has to run, because one
+older test had pinned the old rule.
+
 ## 2026-12-28: Accounts, pass 2: garbage and rights
 Four faults, the worst a wrong balance after a sync in which an account was turned into another currency and removed. Random stories of
 three devices found it, and they stay as tests. The TLA+ model of a turned account knows removals now, with a broken configuration for the
