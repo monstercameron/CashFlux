@@ -98,7 +98,7 @@ func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Accoun
 // formal/lean. beyond is the part of it that is for no due date of the bill (repay.Given.Beyond), or, on a loan, of which nobody knows that.
 func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64, posted []domain.Transaction, given map[string]repay.Given, start, end time.Time, code string, rates currency.Rates) (paid, beyond int64, err error) {
 	told, beyond, err := givenTo(budget, bill, posted, given, start, end, code, rates)
-	if err != nil || len(smoothing.OccurrencesIn(bill, start.AddDate(0, -1, 0), end.AddDate(0, 1, 0))) == 0 {
+	if err != nil || (d.card || len(d.payers) != 1) && len(smoothing.OccurrencesIn(bill, start.AddDate(0, -1, 0), end.AddDate(0, 1, 0))) == 0 {
 		return told, beyond, err // any other transfer is for a bill that is paid at this time
 	}
 	missing := make([]int64, len(d.payers))
