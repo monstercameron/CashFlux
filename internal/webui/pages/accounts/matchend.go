@@ -4,6 +4,8 @@ package accounts
 
 import (
 	"context"
+	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -59,16 +61,32 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 			}})
 		}
 	}
+	now := m.now(rx.Untracked())
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		way("add", kit.Msg("web.accounts.match.addText").Getter(ctx),
-			kit.ButtonOpts{Href: "/transactions?open=new&" + accountKey + "=" + escape(m.id)}),
+			kit.ButtonOpts{Href: m.missing(now)}),
 		way("look", kit.Msg("web.accounts.match.lookText").Getter(ctx),
-			kit.ButtonOpts{Href: pageOf("/transactions", accountKey, m.id)}),
+			kit.ButtonOpts{Href: m.covered(now)}),
 		way("correct", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.correctText", left(t)) },
 			kit.ButtonOpts{OnClick: func() { m.adjust(ctx) }}),
 		way("accept", func(t *rx.Track) string { return i18n.T(ctx, "web.accounts.match.acceptText", size(t)) },
 			kit.ButtonOpts{OnClick: func() { difference := m.now(rx.Untracked()).Difference; m.finish(&difference) }}),
 	}})
+}
+
+// missing is the form for a transaction that is on the statement and not here. It starts with the day of the
+// statement: one of today would not count for it.
+func (m *match) missing(now accounts.Reconciliation) string {
+	return "/transactions?" + url.Values{openVerb: {"new"}, accountKey: {m.id}, "day": {now.Statement.Day.Format(time.DateOnly)}}.Encode()
+}
+
+// covered are the transactions that the statement is about, from the day after the one before it.
+func (m *match) covered(now accounts.Reconciliation) string {
+	words := url.Values{accountKey: {m.id}, "to": {now.Statement.Day.Format(time.DateOnly)}}
+	if first := now.Period.First; !first.IsZero() {
+		words.Set("from", first.Format(time.DateOnly))
+	}
+	return "/transactions?" + words.Encode()
 }
 
 // adjust books what is left, after which the account matches.

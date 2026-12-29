@@ -225,9 +225,34 @@ func TestMatchWithNothingToTick(t *testing.T) {
 	s.WaitFor("the difference", has(s, "The statement has $31.18 less than CashFlux.", "There is nothing left to tick up to this day."))
 	s.Press("button", "It does not add up")
 	s.WaitFor("the ways out", has(s, "Something in CashFlux is wrong, or there twice."))
-	if to, _ := s.QueryAll("#look")[0].Attr("href"); to != "/transactions?account=checking" {
-		t.Errorf("the transactions are at %q", to)
+	leadsTo(t, s, "#look", "/transactions?account=checking&to=2026-03-18")
+}
+
+func leadsTo(t *testing.T, s *webuitest.Screen, control, want string) {
+	t.Helper()
+	if got, _ := s.QueryAll(control)[0].Attr("href"); got != want {
+		t.Errorf("%s leads to %q, want %q", control, got, want)
 	}
+}
+
+// Both ways out are about the days of the statement. They led to the transactions of this month and to a new one of
+// today, which does not count for the statement.
+func TestTheWaysOutKeepTheDaysOfTheStatement(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-02-28")
+	enter(s, "Balance on that day", "2,431.18")
+	s.Press("button", "Next")
+	s.Press("button", "Finish")
+	s.WaitFor("the drawer to close", closed(s))
+	s = open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "2,400")
+	s.Press("button", "Next")
+	s.Press("button", "It does not add up")
+	s.WaitFor("the ways out", has(s, "Something in CashFlux is wrong, or there twice."))
+	leadsTo(t, s, "#look", "/transactions?account=checking&from=2026-03-01&to=2026-03-10")
+	leadsTo(t, s, `[role="dialog"] #add`, "/transactions?account=checking&day=2026-03-10&open=new")
 }
 
 // For an earlier day the form said how far the amount was from what CashFlux had, and showed only what it has today.
