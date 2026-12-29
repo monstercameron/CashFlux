@@ -108,10 +108,10 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		account = begunOtherwise(prior, account, all)
 		if err := changeCurrency(tx, prior, &account); err != nil {
 			return err
 		}
+		account = begunOtherwise(prior, account, all)
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 			return err
 		}
