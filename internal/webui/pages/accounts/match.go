@@ -93,7 +93,7 @@ func (m *match) statementForm(ctx context.Context) h.Node {
 }
 
 func (m *match) reading(ctx context.Context, now accounts.Reconciliation) h.Node {
-	start := reading{Amount: now.Statement.Balance, Way: owedWay, Day: now.Statement.Day}
+	start := reading{accounts.Reading{Amount: now.Statement.Balance, Day: now.Statement.Day}, owedWay}
 	if typed, err := now.Statement.AsTyped(); m.debt && err == nil {
 		if start.Amount = typed.Balance; typed.Balance != nil && !typed.Owed {
 			start.Way = favorWay

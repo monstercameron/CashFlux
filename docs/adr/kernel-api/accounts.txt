@@ -144,6 +144,9 @@ func (f TransferForm) NobodyHas(toID string, amount money.Money) bool
 func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
 func (k ConcernKind) NeedsMoney() bool
 func (o Opening) HasCash() bool
+func (r DebtRepairRow) Answers() []DebtAnswer
+func (r Reading) Confirms(today time.Time) bool
+func (r Reading) OfToday(today time.Time) bool
 func (r Reconciliation) Shift() Shift
 func (r StatementRow) Name() string
 func (r StatementRow) TakesOut() bool
@@ -421,6 +424,14 @@ type ConcernKind string
 type DayBalance struct {
 Daytime.Time
 Amountmoney.Money
+}
+type DebtAnswer struct {
+ReadingDebtReading
+// Balance is what the debt comes to with it. Stays is set when it shows that already.
+Balancemoney.Money
+Staysbool
+// Expected is the balance with the entries dated ahead, for DebtRepair.Expected.
+Expectedmoney.Money
 }
 type DebtFull struct {
 Aftermoney.Money
@@ -797,6 +808,10 @@ Sides[]Side
 Archived[]Row
 }
 type RateKind string
+type Reading struct {
+Amount*money.Money
+Daytime.Time
+}
 type Reconciled struct {
 Daytime.Time
 Balancemoney.Money

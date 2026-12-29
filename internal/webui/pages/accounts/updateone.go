@@ -23,11 +23,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// reading is what a bank showed on a day.
+// reading is what a bank showed on a day, in a form. Way says on which side of zero a debt was.
 type reading struct {
-	Amount *money.Money
-	Way    string
-	Day    time.Time
+	accounts.Reading
+	Way string
 }
 
 // question is a reading in a form that can be compared, to ask the kernel what it would change.
@@ -108,9 +107,8 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		}
 		return nil
 	}
-	start := reading{Way: owedWord(check), Day: design.Today(ctx)}
-	// Without an amount the balance on the screen is confirmed. That is the one of today, so another day needs its own.
-	confirms := func(r reading) bool { return r.Amount == nil && r.Day.Equal(start.Day) }
+	today := design.Today(ctx)
+	start := reading{accounts.Reading{Day: today}, owedWord(check)}
 	unchanged := rx.New(true)
 	return design.Editor(ctx, design.EditorOpts[reading]{
 		Initial: start, Close: p.back,
@@ -122,7 +120,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		}),
 		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", check.Name)),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			if confirms(r) {
+			if r.Confirms(today) {
 				return p.area.ConfirmBalances(ctx, check.AccountID)
 			}
 			if r.Amount == nil {
@@ -130,9 +128,8 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			}
 			u, shown := update(r.question()), seen.Peek()
 			u.EntryID, u.Shown = entry, &shown
-			if !r.Day.Equal(start.Day) {
-				// The balance on the screen is the one of today. For another day the kernel has said
-				// what it replaces.
+			if !r.OfToday(today) {
+				// For another day the kernel has said what the amount replaces.
 				u.Shown = nil
 				if change := answer(rx.Untracked()); change != nil {
 					u.Shown = &change.Now
@@ -148,7 +145,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				now := m.Value(t)
 				current.Set(now.question())
-				unchanged.Set(confirms(now))
+				unchanged.Set(now.Confirms(today))
 			})
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				unread.Set(slices.ContainsFunc(fields, func(f widgets.FormField[reading]) bool {

@@ -91,37 +91,33 @@ func (p *page) question(ctx context.Context, accountID string) (debtQuestion, er
 	return debtQuestion{debts[i], all.CanEdit, unsynced}, nil
 }
 
-// way is an answer, and the balance it leads to.
+// way is an answer, and the part of the copy keys that belongs to it.
 type way struct {
-	// word is the part of the copy keys that belongs to the answer.
-	word    string
-	reading accounts.DebtReading
-	balance money.Money
-	// whole is the balance with the entries dated ahead, for the check before saving.
-	whole money.Money
+	accounts.DebtAnswer
+	word string
 }
 
 func (q debtQuestion) ways() []way {
-	if q.State == accounts.DebtLeft {
-		return []way{{"left", accounts.DebtUndecided, q.After, q.Full.After}}
-	}
-	var out []way
-	if q.Shown != nil {
-		word := "shown"
-		if !q.On.IsZero() {
-			// The entry came after the correction, or is doubted since. By now it counts the other way.
-			word = "before"
-		}
-		out = append(out, way{word, accounts.DebtAsShown, *q.Shown, *q.Full.Shown})
-	}
-	if q.Typed != nil {
-		word := "typed"
-		if q.State == accounts.DebtWaits {
-			word = "alone"
-		}
-		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed, *q.Full.Typed})
+	answers := q.Answers()
+	out := make([]way, len(answers))
+	for i, answer := range answers {
+		out[i] = way{answer, q.word(answer.Reading)}
 	}
 	return out
+}
+
+func (q debtQuestion) word(reading accounts.DebtReading) string {
+	switch {
+	case reading == accounts.DebtUndecided:
+		return "left"
+	case reading == accounts.DebtAsShown && !q.On.IsZero():
+		return "before" // the entry came after the correction, or is doubted since: by now it counts the other way
+	case reading == accounts.DebtAsShown:
+		return "shown"
+	case q.State == accounts.DebtWaits:
+		return "alone"
+	}
+	return "typed"
 }
 
 // settling is the drawer in which a person says how the entries of a debt were meant.
@@ -275,7 +271,7 @@ func (s *settling) answer(q debtQuestion, w way) func(context.Context) h.Node {
 			items = append(items, func(ctx context.Context) h.Node {
 				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "settle-" + w.word, Disabled: s.page.do.IsBusy}, Variant: kit.Outline,
-					Label: kit.Msg("web.accounts.settle."+w.word+".use", i18n.Str("balance", owed(ctx, w.balance))),
+					Label: kit.Msg("web.accounts.settle."+w.word+".use", i18n.Str("balance", owed(ctx, w.Balance))),
 					OnClick: func() {
 						s.chosen.Set(choice{way: w, id: q.AccountID, account: q.Account, before: q.Before, unsynced: q.unsynced})
 						s.asking.Set(true)
@@ -291,13 +287,13 @@ func (s *settling) answer(q debtQuestion, w way) func(context.Context) h.Node {
 func (q debtQuestion) effect(ctx context.Context, w way) string {
 	key := "web.accounts.settle.becomes"
 	switch {
-	case w.balance == q.Before:
+	case w.Stays:
 		key = "web.accounts.settle.stays"
 	case w.word == "shown":
 		key = "web.accounts.settle.certain" // the entries in question change nothing, others do
 	}
 	return i18n.T(ctx, "web.accounts.settle."+w.word) + " " +
-		i18n.T(ctx, key, i18n.Str("before", owed(ctx, q.Before)), i18n.Str("after", owed(ctx, w.balance)))
+		i18n.T(ctx, key, i18n.Str("before", owed(ctx, q.Before)), i18n.Str("after", owed(ctx, w.Balance)))
 }
 
 // owed writes the balance of a debt without a minus: "$495 owed".
@@ -333,10 +329,10 @@ func (s *settling) confirm(ctx context.Context) h.Node {
 		Title: kit.Msg("web.accounts.settle.sure"),
 		Text: kit.Fn(func(t *rx.Track) string {
 			c, key := s.chosen.Get(t), "web.accounts.settle.sure.becomes"
-			if c.balance == c.before {
+			if c.Stays {
 				key = "web.accounts.settle.sure.stays"
 			}
-			return i18n.T(ctx, key, design.Named("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.balance))) +
+			return i18n.T(ctx, key, design.Named("account", c.account), i18n.Str("before", owed(ctx, c.before)), i18n.Str("after", owed(ctx, c.Balance))) +
 				" " + i18n.T(ctx, "web.accounts.settle.sure.more")
 		}),
 		Actions: []widgets.Action{
@@ -350,7 +346,7 @@ func (s *settling) settle(ctx context.Context) {
 	c := s.chosen.Peek()
 	s.page.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.page.settle(ctx, c) },
-		Done: kit.Msg("web.accounts.settle.done", design.Named("account", c.account), i18n.Str("after", owed(ctx, c.balance))),
+		Done: kit.Msg("web.accounts.settle.done", design.Named("account", c.account), i18n.Str("after", owed(ctx, c.Balance))),
 		Then: func(kernel.Receipt) {
 			s.page.settledID.Set(c.id)
 			s.page.back()
@@ -393,7 +389,7 @@ func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 		slog.ErrorContext(ctx, "no copy, so the debt was not settled", "err", err)
 		return kernel.Receipt{}, noCopy
 	}
-	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.reading, Expected: &c.whole, Unsynced: c.unsynced})
+	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.Reading, Expected: &c.Expected, Unsynced: c.unsynced})
 }
 
 // settled is shown for a debt nobody has to decide about, such as one that was settled on another device.

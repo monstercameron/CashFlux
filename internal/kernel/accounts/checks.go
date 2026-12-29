@@ -44,6 +44,19 @@ type Check struct {
 	Amount money.Money
 }
 
+// Reading is what somebody read at their bank: the balance of a day, or nothing when they only looked.
+type Reading struct {
+	Amount *money.Money
+	Day    time.Time
+}
+
+// OfToday reports that the reading is about the balance on the screen, which is the one of today.
+func (r Reading) OfToday(today time.Time) bool { return r.Day.Equal(today) }
+
+// Confirms reports that the reading says no more than that the balance on the screen is right. Another day needs its own
+// amount.
+func (r Reading) Confirms(today time.Time) bool { return r.Amount == nil && r.OfToday(today) }
+
 func (s service) Checks(ctx context.Context) (Checks, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Checks, error) {
 		b, err := readPageBooks(r, s.k.Now(), s.k.Today())

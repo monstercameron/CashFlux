@@ -3,6 +3,7 @@
 package accounts_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -132,6 +133,47 @@ func TestWhereNewTransactionsCanStart(t *testing.T) {
 		d.Form.CanEdit = true
 		if d.CanBeMine() != c.want || d.CanBeEveryones() != c.want {
 			t.Errorf("%+v: mine %v, everyone's %v", c, d.CanBeMine(), d.CanBeEveryones())
+		}
+	}
+}
+
+// What is on the screen is the balance of today, so only a reading of today without an amount says that it is right.
+func TestWhatAReadingConfirms(t *testing.T) {
+	five := usd(5_00)
+	for _, c := range []struct {
+		reading           accounts.Reading
+		ofToday, confirms bool
+	}{
+		{accounts.Reading{Day: day(18)}, true, true}, {accounts.Reading{Day: day(18), Amount: &five}, true, false},
+		{accounts.Reading{Day: day(17)}, false, false}, {accounts.Reading{Day: day(17), Amount: &five}, false, false},
+	} {
+		if got := c.reading.OfToday(day(18)); got != c.ofToday {
+			t.Errorf("%+v is of today: %v", c.reading, got)
+		}
+		if got := c.reading.Confirms(day(18)); got != c.confirms {
+			t.Errorf("%+v confirms: %v", c.reading, got)
+		}
+	}
+}
+
+func TestTheAnswersToADebt(t *testing.T) {
+	shown, typed, later := usd(-495_00), usd(-505_00), usd(-600_00)
+	full := accounts.DebtFull{After: later, Shown: &later, Typed: &later}
+	asShown := accounts.DebtAnswer{Reading: accounts.DebtAsShown, Balance: shown, Stays: true, Expected: later}
+	asTyped := accounts.DebtAnswer{Reading: accounts.DebtAsTyped, Balance: typed, Expected: later}
+	for name, c := range map[string]struct {
+		row  accounts.DebtRepairRow
+		want []accounts.DebtAnswer
+	}{
+		"both are possible":     {accounts.DebtRepairRow{State: accounts.DebtAsks, Shown: &shown, Typed: &typed}, []accounts.DebtAnswer{asShown, asTyped}},
+		"one is possible":       {accounts.DebtRepairRow{State: accounts.DebtAsks, Typed: &typed}, []accounts.DebtAnswer{asTyped}},
+		"something comes first": {accounts.DebtRepairRow{State: accounts.DebtAsks}, nil},
+		"it was taken back": {accounts.DebtRepairRow{State: accounts.DebtLeft, After: typed, Shown: &shown},
+			[]accounts.DebtAnswer{{Reading: accounts.DebtUndecided, Balance: typed, Expected: later}}},
+	} {
+		c.row.Before, c.row.Full = shown, full
+		if got := c.row.Answers(); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
 	}
 }
