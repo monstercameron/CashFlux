@@ -329,7 +329,7 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				Rows:  rows(true),
 				Columns: []design.RecordColumn{
 					{ID: "shop", Title: kit.Msg("web.budgets.col.shop"), Part: design.NamePart},
-					{ID: "latest", Title: kit.Msg("web.budgets.col.latest"), Part: design.FactPart, Fact: 0},
+					{ID: "latest", Title: kit.Msg("web.budgets.col.latest"), Part: design.FactPart, Fact: 0, Short: true},
 					{ID: "amount", Title: kit.Msg("web.budgets.col.amount"), Part: design.FigurePart},
 				},
 			})
@@ -386,7 +386,7 @@ func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				Rows:  rows(true),
 				Columns: []design.RecordColumn{
 					{ID: "bill", Title: kit.Msg("web.budgets.col.bill"), Part: design.NamePart},
-					{ID: "due", Title: kit.Msg("web.budgets.col.due"), Part: design.FactPart, Fact: 0},
+					{ID: "due", Title: kit.Msg("web.budgets.col.due"), Part: design.FactPart, Fact: 0, Short: true},
 					{ID: "amount", Title: kit.Msg("web.budgets.col.amount"), Part: design.FigurePart},
 				},
 			})

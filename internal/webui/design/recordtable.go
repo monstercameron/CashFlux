@@ -295,6 +295,8 @@ func recordTableRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, framed+` tbody td[data-nowrap="true"]`, css.Container("not "+abreastList, css.Decls("white-space: normal"))),
 		// A button names a category or an account here, whose name can be long.
 		css.Global(css.LayerWhen, framed+` tbody td [data-short="false"] :is(button, button *)`, css.Decls("white-space: normal; overflow-wrap: break-word; text-align: start")),
+		// Keep a word-width floor on framed tables so overflow-wrap: anywhere on a long payee does not crush sibling columns at 1024px.
+		css.Global(css.LayerWhen, framed+` [data-short="false"]`, css.Decls("min-inline-size: min(5.5rem, 100%)")),
 		// More room to press than the word has, without a taller heading.
 		css.Global(css.LayerWhen, framed+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
 		css.Global(css.LayerWhen, framed+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),
