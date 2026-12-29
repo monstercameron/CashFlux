@@ -18,9 +18,10 @@ func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 	const noDay = "This is no day in the calendar. Write the year with four digits."
 	const noDayOfMonth = "Enter a day from 1 to 31, or leave this empty if there is none."
 	for _, c := range []struct{ address, field, typed, press, says string }{
-		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
-		{"?edit=sapphire", "Interest per year (%)", "-9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
-		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save changes", "Enter a number."},
+		{"?edit=sapphire", "Interest per year (%)", "1001", "Save changes", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "-1", "Save changes", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save changes", "This number is too large"},
+		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save changes", "Type a number, such as 1234"},
 		{"?edit=sapphire", "Payment day", "0", "Save changes", noDayOfMonth},
 		{"?edit=sapphire", "Payment day", "32", "Save changes", noDayOfMonth},
 		{"?edit=sapphire", "Statement day", "00", "Save changes", noDayOfMonth},
@@ -53,6 +54,19 @@ func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 	s.WaitFor("the form to close", lacks(s, "Save changes"))
 	if rate := stored(t, app, "sapphire").InterestRateAPR; rate != nil {
 		t.Errorf("spaces are a rate of %v", *rate)
+	}
+}
+
+// The keypad of a phone may have a comma and no point.
+func TestARateCanBeTypedWithAComma(t *testing.T) {
+	app, api := household(t, sapphire())
+	s := open(t, app, api, "/accounts?edit=sapphire")
+	enter(s, "Interest per year (%)", "21,9")
+	s.WaitFor("how the comma is read", has(s, "Read as 21.9"))
+	s.PressInDrawer("Save changes")
+	s.WaitFor("the form to close", lacks(s, "Save changes"))
+	if rate := stored(t, app, "sapphire").InterestRateAPR; rate == nil || *rate != 21.9 {
+		t.Errorf("21,9 was saved as %v", rate)
 	}
 }
 
