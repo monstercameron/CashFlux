@@ -5,6 +5,7 @@
 package accounts_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -39,10 +40,10 @@ func TestAViewerIsAskedForNothing(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true})
 	kerneltest.Seed(t, app.Fixture, kernel.AccountGroups, domain.AccountGroup{ID: "family", Name: "Family", AccountIDs: []string{"savings"}})
 	kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "north", Name: "Northern Bank"})
-	asks := []string{"Move at least", "Cover this first", "To move now", "until you say so", "Put accounts together", "Keep the website"}
+	asks := []string{"Move at least", "takes at least", "Cover this first", "To move now", "until you say so", "Put accounts together", "Keep the website"}
 	for address, says := range map[string]string{
-		"/accounts":             "It takes at least $120 to cover Bills Account.",
-		"/accounts?open=bills":  "It takes at least $120 to cover Bills Account.",
+		"/accounts":             "Bills Account is overdrawn by $120.",
+		"/accounts?open=bills":  "Bills Account is overdrawn by $120.",
 		"/accounts?open=spare":  "Bills Account is overdrawn by $120.",
 		"/accounts?open=groups": "Family",
 		"/accounts?open=banks":  "Northern Bank",
@@ -50,10 +51,21 @@ func TestAViewerIsAskedForNothing(t *testing.T) {
 		app.Identity.Become(domain.RoleViewer)
 		s := open(t, app, api, address)
 		s.WaitFor(says, has(s, says))
+		if address == "/accounts" && strings.Count(s.Text(), "Bills Account is overdrawn by $120.") != 1 {
+			t.Errorf("%s repeats the shortage: %s", address, s.Text())
+		}
 		for _, ask := range asks {
 			if has(s, ask)() {
 				t.Errorf("%s asks a viewer: %q", address, ask)
 			}
 		}
+	}
+	// A second overdrawn account is still reported once in the attention list.
+	app2, api2 := household(t, checking(), overdrawn, asset("cash", "Cash Wallet", domain.TypeCash, -40_00))
+	app2.Identity.Become(domain.RoleViewer)
+	s2 := open(t, app2, api2, "/accounts")
+	s2.WaitFor("both shortages", has(s2, "Bills Account is overdrawn by $120.", "Cash Wallet is overdrawn by $40."))
+	if strings.Count(s2.Text(), "Bills Account is overdrawn by $120.") != 1 || strings.Count(s2.Text(), "Cash Wallet is overdrawn by $40.") != 1 {
+		t.Errorf("two overdrawn accounts repeated a shortage: %s", s2.Text())
 	}
 }

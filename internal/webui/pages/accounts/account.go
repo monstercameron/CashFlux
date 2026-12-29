@@ -35,6 +35,7 @@ func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	}
 	for _, c := range d.Concerns {
 		switch {
+		case c.Kind == accounts.Overdrawn && !out.transfer:
 		case c.Kind.NeedsMoney() && !out.transfer:
 			out.alertTransactions = true
 		case c.Kind == accounts.Overdrawn || c.Kind == accounts.WillRunShort:
@@ -79,13 +80,17 @@ func section(name string, when rx.Getter[bool], body func(context.Context) h.Nod
 
 // accountAlerts is what needs attention in the account. The page behind the drawer can say the same, so the ids differ.
 func (p *page) accountAlerts(ctx context.Context, can buttons, d accounts.Details) []design.Attention {
-	out := make([]design.Attention, len(d.Concerns))
-	for i, concern := range d.Concerns {
-		out[i] = attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
-		if concern.Kind == accounts.OtherCurrency {
-			out[i].Action = widgets.Action{ID: "act-separate-" + can.id, Label: kit.Msg("web.accounts.act.separate"), OnClick: func() { p.separate(can.id) }}
+	var out []design.Attention
+	for _, concern := range d.Concerns {
+		if concern.Kind == accounts.Overdrawn && !can.transfer {
+			continue // standingOf already says it is overdrawn, and a viewer has no Move money action
 		}
-		out[i].ID, out[i].Action.ID = "drawer-"+out[i].ID, "drawer-"+out[i].Action.ID
+		item := attention(ctx, concern, rights{p.today(), can.transfer}, p.inPlace)
+		if concern.Kind == accounts.OtherCurrency {
+			item.Action = widgets.Action{ID: "act-separate-" + can.id, Label: kit.Msg("web.accounts.act.separate"), OnClick: func() { p.separate(can.id) }}
+		}
+		item.ID, item.Action.ID = "drawer-"+item.ID, "drawer-"+item.Action.ID
+		out = append(out, item)
 	}
 	return out
 }

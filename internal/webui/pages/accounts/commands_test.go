@@ -288,7 +288,7 @@ func TestViewersAreNotGivenWork(t *testing.T) {
 	app.Identity.Become(domain.RoleViewer)
 	for _, address := range []string{"", "?open=savings"} {
 		s = open(t, app, api, "/accounts"+address)
-		s.WaitFor("what everybody has to know", has(s, "It takes at least $120 to cover Bills Account.", "Rainy Day Savings"))
+		s.WaitFor("what everybody has to know", has(s, "Bills Account is overdrawn by $120.", "Rainy Day Savings"))
 		if has(s, "Matching Rainy Day Savings")() {
 			t.Errorf("%q: a viewer is asked to match a statement: %s", address, s.Text())
 		}

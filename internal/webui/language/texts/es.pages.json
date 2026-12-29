@@ -395,7 +395,6 @@
 		"web.accounts.need.matching": "Falta terminar de conciliar {account} con un extracto.",
 		"web.accounts.need.overLimit": "{account} supera en {amount} su límite de {limit}.",
 		"web.accounts.need.overdrawn": "Mueve al menos {amount} a {account} para cubrirlo.",
-		"web.accounts.need.overdrawn.look": "Hacen falta al menos {amount} para cubrir {account}.",
 		"web.accounts.need.short": "A {account} le pueden faltar {amount} {when}, después de {cause}.",
 		"web.accounts.need.shortly": "A {account} le pueden faltar {amount} {when}.",
 		"web.accounts.need.spare": "{account} tiene {amount} de sobra, aparte de lo que dejas ahí y de lo que falta por pagar.",

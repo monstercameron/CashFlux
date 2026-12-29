@@ -34,7 +34,12 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
 		out.Attention = append(out.Attention, *need) // first, because the figures of the page depend on it
 	}
+	saidOverdrawn := false
 	for _, concern := range s.Concerns {
+		if !s.CanTransfer && !saidOverdrawn && s.Opening.Case == accounts.OneOverdrawn && concern.Kind == accounts.Overdrawn && concern.Account == s.Opening.Account && concern.Amount == s.Opening.Short {
+			saidOverdrawn = true
+			continue
+		}
 		out.Attention = append(out.Attention, attention(ctx, concern, s.can(), panelHref))
 	}
 	return out
@@ -160,7 +165,7 @@ func (s sheet) can() rights { return rights{s.Today, s.CanTransfer} }
 func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {
 	out := need(ctx, c, can.today, lead)
 	if c.Kind == accounts.Overdrawn && !can.transfer {
-		out.Text = design.Say("web.accounts.need.overdrawn.look", design.Word("account", accountName(ctx, c.Account)), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
+		out.Text = design.Say("web.accounts.standing.overdrawn", design.Word("account", accountName(ctx, c.Account)), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
 	}
 	if c.Kind.NeedsMoney() && !can.transfer {
 		out.Action = widgets.Action{ID: "transactions-" + c.AccountID, Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
