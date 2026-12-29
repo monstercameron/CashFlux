@@ -27,7 +27,6 @@ type buttons struct {
 	id                                 string
 	stamp                              kernel.Stamp
 	from, to                           time.Time
-	onePayment                         bool
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
 	carried                            bool
@@ -39,7 +38,7 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 	line := why.Line
 	on := line.Standing != budgets.Unknown
 	out := buttons{
-		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, onePayment: why.Payments == 1, edit: edit, saves: line.Saving, release: why.CanRelease,
+		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: on, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
@@ -302,11 +301,9 @@ func (p *plan) shopsAction(ctx context.Context, can buttons, now rx.Getter[budge
 			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), design.Count("count", count))
 		}),
 	}
-	if can.onePayment {
-		// actSigns matches "All ..." but not singular "The transaction".
-		action.Leading = func(ctx context.Context) h.Node {
-			return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.ArrowRight, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})
-		}
+	// Set ArrowRight explicitly so singular and plural labels in every language (e.g. Spanish "Los N movimientos") keep their arrow.
+	action.Leading = func(ctx context.Context) h.Node {
+		return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.ArrowRight, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})
 	}
 	return action
 }

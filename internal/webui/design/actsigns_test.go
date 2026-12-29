@@ -163,6 +163,7 @@ func TestAButtonHasTheSameSignInBothLanguages(t *testing.T) {
 		"Settle this debt":          {"Corregir esta deuda", sign{glyph: glyph.Check}},
 		"Set the amount":            {"Fijar el importe", sign{glyph: glyph.Edit}},
 		"Set targets":               {"Fijar objetivos", sign{glyph: glyph.Edit}},
+		"Set to your usual ($100)":  {"Ajustar a tu gasto habitual ($100)", sign{glyph: glyph.Edit}},
 		"Restore points":            {"Puntos de restauración", sign{picture: picUndo}},
 		"View activity":             {"Ver actividad", sign{glyph: glyph.Eye}},
 		"What it may see":           {"Lo que puede ver", sign{glyph: glyph.Eye}},

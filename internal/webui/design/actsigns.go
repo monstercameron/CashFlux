@@ -48,7 +48,7 @@ var actSigns = []labelSign{
 	}},
 	{sign{glyph: glyph.Edit}, map[string][]string{
 		"en": {"your own fields", "edit", "rename", "change", "correct", "name", "write", "say", "set", "answer", "put it right", "enter the", "other amount", "another amount", "more details", "studio"},
-		"es": {"tus propios campos", "tus campos", "editar", "cambiar", "renombrar", "cambiar el nombre", "corregir", "poner nombre", "poner un nombre", "escribir el", "escribir la", "decir", "responder", "poner", "poner bien", "más detalles", "otro importe", "fijar", "escribir los", "escribir las", "escribir una frase", "indicar", "configurar", "estudio"},
+		"es": {"tus propios campos", "tus campos", "editar", "ajustar", "cambiar", "renombrar", "cambiar el nombre", "corregir", "poner nombre", "poner un nombre", "escribir el", "escribir la", "decir", "responder", "poner", "poner bien", "más detalles", "otro importe", "fijar", "escribir los", "escribir las", "escribir una frase", "indicar", "configurar", "estudio"},
 	}},
 	{sign{glyph: glyph.Trash}, map[string][]string{
 		"en": {"delete", "erase", "throw", "remove", "clear history"},

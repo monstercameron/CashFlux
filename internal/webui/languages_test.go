@@ -305,7 +305,7 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 		file string
 		want string
 	}{
-		{"pages/budgets/budget.go", `design.DayAlone(ctx, past.From, today)`},
+		{"pages/budgets/budget.go", `design.DayStarts(ctx, past.From, today)`},
 		{"pages/assistant/why.go", `design.DayAlone(ctx, figure.From, v.Today)`},
 		{"pages/recurring/sums.go", `design.Day(ctx, l.Day, s.Today)`},
 		{"pages/credit/payments.go", `design.Day(ctx, last.Due, p.Today)`},
