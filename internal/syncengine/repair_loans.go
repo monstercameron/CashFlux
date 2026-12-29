@@ -34,11 +34,12 @@ func installmentAccountSet(accounts []domain.Account) map[string]domain.Account 
 
 // loanSide is what one side has of a loan, compared with both sides together.
 type loanSide struct {
-	account domain.Account
-	rows    []domain.Transaction // of the loan
-	changes []repay.Change       // from this side to both, without the entries that the app books itself
-	scope   repay.Scope          // of the terms that are others, and of these entries
-	same    bool                 // nothing is another one
+	account        domain.Account
+	rows           []domain.Transaction // of the loan
+	changes        []repay.Change       // from this side to both, without the entries that the app books itself
+	scope          repay.Scope          // of the terms that are others, and of these entries
+	includedMonths map[string]bool      // months with a differing taxes-and-insurance share
+	same           bool                 // nothing is another one
 }
 
 // loanSideOf compares a loan of one side with the same loan of both together.
@@ -69,8 +70,15 @@ func loanSideOf(side store.Dataset, account domain.Account, rows []domain.Transa
 				out.changes = append(out.changes, c)
 				return
 			}
-			if month := repay.MonthOf(row.Date); out.scope.From == "" || month < out.scope.From {
+			month := repay.MonthOf(row.Date)
+			if out.scope.From == "" || month < out.scope.From {
 				out.scope.From = month
+			}
+			if strings.HasPrefix(row.ID, repay.IncludedPrefix) {
+				if out.includedMonths == nil {
+					out.includedMonths = map[string]bool{}
+				}
+				out.includedMonths[month] = true
 			}
 		}
 	}
@@ -219,13 +227,15 @@ func repairLoans(ds *store.Dataset, now time.Time, sides ...store.Dataset) ([]st
 func repairOneLoan(b *repay.Book, sides []loanSide, touched, back map[string]bool, complete bool, now time.Time, save func(prefix string, booked []repay.Booked, err error) error) error {
 	var rows [][]domain.Transaction
 	var books []*repay.Book
+	includedTouched := maps.Clone(touched)
 	for _, side := range sides {
 		rows, books = append(rows, side.rows), append(books, repay.NewBook(side.account, side.rows, now))
+		maps.Copy(includedTouched, side.includedMonths)
 	}
 	if err := b.LeavesOut(touched, back, books...); err != nil {
 		return err
 	}
-	booked, err := b.RepairIncluded(touched, rows...)
+	booked, err := b.RepairIncluded(includedTouched, rows...)
 	if err := save(repay.IncludedPrefix, booked, err); err != nil {
 		return err
 	}

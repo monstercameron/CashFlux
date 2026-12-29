@@ -83,7 +83,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		before, after := b.IsPayment(c.Before), b.IsPayment(c.After)
 		moves := before && after && MonthOf(c.Before.Date) != MonthOf(c.After.Date)
 		if moves {
-			if i := b.Find(ShareID(part.Prefix, b.Account.ID, c.Before.Date)); i >= 0 {
+			if i := b.FindShare(part.Prefix, MonthOf(c.Before.Date)); i >= 0 {
 				moved[c.After.ID] = b.Rows[i]
 			}
 		}
@@ -96,9 +96,14 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		if c.After != nil && b.IsCharge(*c.After) {
 			left[MonthOf(c.After.Date)] = true
 		}
-		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) && !askedForEstimate(c) {
-			if edited[c.After.ID] = true; !scope.again {
-				done = append(done, b.markPersonShare(c)...)
+		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) {
+			if keyMonth := monthOfKey(strings.TrimPrefix(c.After.ID, prefix)); earliest == "" || keyMonth < earliest {
+				earliest = keyMonth
+			}
+			if !askedForEstimate(c) {
+				if edited[c.After.ID] = true; !scope.again {
+					done = append(done, b.markPersonShare(c)...)
+				}
 			}
 		}
 		earliest = earliestOf(b.Account.ID, c, earliest)
@@ -121,8 +126,10 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 	months := slices.AppendSeq(b.PartMonths(part, earliest, scope.All), maps.Keys(first))
 	slices.Sort(months)
 	for _, month := range slices.Compact(months) {
-		if i := b.findShare(part.Prefix, month); i >= 0 {
-			if edited[b.Rows[i].ID] {
+		if i := b.pickShare(part.Prefix, month, edited); i >= 0 {
+			keepID := b.Rows[i].ID
+			done = append(done, b.dropExtraShares(part, month, keepID)...)
+			if edited[keepID] {
 				continue
 			}
 			before, after, err := b.Restate(part, month)
@@ -226,7 +233,7 @@ func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[stri
 	before := scope.Was
 	for _, row := range b.Rows {
 		month := MonthOf(row.Date)
-		if _, seen := first[month]; seen || month < earliest || !b.IsPayment(&row) || b.Find(ShareID(InterestPrefix, b.Account.ID, row.Date)) >= 0 {
+		if _, seen := first[month]; seen || month < earliest || !b.IsPayment(&row) || b.FindShare(InterestPrefix, month) >= 0 {
 			continue
 		}
 		if before == nil {
@@ -290,6 +297,29 @@ func (b *Book) lower(payment string) {
 	b.lowered[payment] = true
 }
 
+// pickShare picks the share to keep for a month when more than one exists (for instance when a
+// moved canonical share returns to the loan beside a -next share): an edited share wins first,
+// then a protected share, then FindShare (which prefers canonical over suffixed).
+func (b *Book) pickShare(prefix, month string, edited map[string]bool) int {
+	fullPrefix := prefix + b.Account.ID + "-"
+	target := monthOfKey(month)
+	protected := -1
+	for i, row := range b.Rows {
+		if key, ok := strings.CutPrefix(row.ID, fullPrefix); ok && monthOfKey(key) == target {
+			if edited[row.ID] {
+				return i
+			}
+			if protected < 0 && Protected(row) {
+				protected = i
+			}
+		}
+	}
+	if protected >= 0 {
+		return protected
+	}
+	return b.FindShare(prefix, month)
+}
+
 // Release takes back the entry of a month in which nothing is paid any more, or when the lender charged every month that
 // it is for. One that was matched with a statement, corrected by a person, or turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
@@ -297,19 +327,13 @@ func (b *Book) Release(part Part, month string) []Booked {
 	if part == InterestPart && b.byDue() {
 		return b.releaseDue(month)
 	}
-	i := b.findShare(part.Prefix, month)
-	if i < 0 || Protected(b.Rows[i]) {
-		return nil
-	}
-	entry := b.Rows[i]
 	if payment, paid := b.Anchor(month); paid {
 		// Restate tells of an error.
 		if now, err := b.charge(dateutil.CalendarDayUTC(payment.Date)); err != nil || len(now.rates) > 0 {
 			return nil
 		}
 	}
-	b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-	return []Booked{{Change: Change{Before: &entry}}}
+	return b.dropExtraShares(part, month, "")
 }
 
 // RepairInterest books the interest of a month with a payment when it is missing after a merge, and takes it back
@@ -323,7 +347,7 @@ func (b *Book) RepairInterest(month string) ([]Booked, error) {
 	if !paid {
 		return b.Release(InterestPart, month), nil
 	}
-	if b.findShare(InterestPrefix, MonthOf(payment.Date)) >= 0 {
+	if b.FindShare(InterestPrefix, MonthOf(payment.Date)) >= 0 {
 		return nil, nil
 	}
 	entry, err := b.bookFor(InterestPart, payment, b.Rows, nil)

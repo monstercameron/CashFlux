@@ -4,6 +4,7 @@ package apphost
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,9 +13,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 )
 
 // The $200,000 mortgage at 6% ($1,500/mo, due day 10) paid early on December 29 for January 10
@@ -424,6 +427,288 @@ func TestMovedLoanShareOnOtherAccountDoesNotBlockOrOverwrite(t *testing.T) {
 			}
 			if got := d.loan("car").Owed.Amount; got != 9_700_00 {
 				t.Fatalf("owed after Undo Feb 10 = %d, want 970000", got)
+			}
+		})
+	}
+}
+
+// A loan share created with -next because its canonical ID sat on another account must never
+// double-charge or leave a month out when: (1) Book.Missing checks the loan, (2) the payment is
+// moved to another month, (3) the moved share is moved back to the loan or deleted, or (4) the
+// household syncs with an older device that still has the canonical share on the loan.
+func TestMovedLoanShareMoveBackMovePaymentMissingAndOldDeviceSync(t *testing.T) {
+	setup := func(t *testing.T, dueDay int) (*debtHome, domain.Transaction, domain.Transaction) {
+		t.Helper()
+		escrow := dollars(100_00)
+		movedInt := domain.Transaction{
+			ID: repay.InterestPrefix + "car-2026-01", AccountID: "chk", CategoryID: "c-int",
+			Date: onDay(2026, 1, 5), Amount: dollars(-25_00), Payee: "Moved interest",
+		}
+		movedInc := domain.Transaction{
+			ID: repay.IncludedPrefix + "car-2026-01", AccountID: "chk", CategoryID: "c-int",
+			Date: onDay(2026, 1, 6), Amount: dollars(-30_00), Payee: "Moved escrow",
+		}
+		d := newDebtHome(t, onDay(2026, 1, 10), store.Dataset{
+			Categories: []domain.Category{{ID: "c-int", Name: "Interest", Kind: "expense"}},
+			Accounts: []domain.Account{
+				{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+					OpeningBalance: dollars(10_000_00), BalanceAsOf: onDay(2025, 12, 1)},
+				{ID: "car", Name: "Car loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+					Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+					LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: dollars(-10_000_00),
+					BalanceAsOf: onDay(2025, 12, 20), InterestRateAPR: aprOf(12.0),
+					MinPayment: dollars(500_00), PaymentIncludes: &escrow, DueDayOfMonth: dueDay},
+			},
+			Transactions: []domain.Transaction{movedInt, movedInc},
+		})
+		return d, movedInt, movedInc
+	}
+	countShares := func(t *testing.T, d *debtHome, prefix string) []domain.Transaction {
+		t.Helper()
+		all, err := d.app.Store().ListTransactions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []domain.Transaction
+		for _, row := range all {
+			if row.AccountID == "car" && strings.HasPrefix(row.ID, prefix+"car-") {
+				out = append(out, row)
+			}
+		}
+		return out
+	}
+
+	for _, dueDay := range []int{10, 0} {
+		name := "due-day"
+		if dueDay == 0 {
+			name = "calendar-month"
+		}
+		t.Run(name+"/Missing_is_zero_when_next_booked", func(t *testing.T) {
+			d, _, _ := setup(t, dueDay)
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			ds, err := d.app.Store().Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			loanAcc, _ := domain.AccountByID(ds.Accounts, "car")
+			miss, err := repay.NewBook(loanAcc, ds.Transactions, onDay(2026, 1, 10)).Missing(onDay(2026, 1, 10))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if miss != 0 {
+				t.Fatalf("Book.Missing = %d, want 0 (interest is already booked under -next)", miss)
+			}
+		})
+
+		t.Run(name+"/move_payment_to_next_month_keeps_interest", func(t *testing.T) {
+			d, _, _ := setup(t, dueDay)
+			moved := d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			d.on(onDay(2026, 2, 10))
+			form, err := d.h.Transactions.Form(t.Context(), moved.InID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			form.Edit.Day = onDay(2026, 2, 10)
+			rec, err := d.h.Transactions.Edit(t.Context(), form.Edit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ints := countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || ints[0].Amount.Amount == 0 {
+				t.Fatalf("after moving Jan payment to Feb, interest rows on car = %+v, want 1 non-zero row", ints)
+			}
+			// Undo restores exact Jan state with -next share.
+			if _, err := d.h.Kernel.Undo(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.loan("car").Owed.Amount; got != 9_700_00 {
+				t.Fatalf("owed after Undo move = %d, want 970000", got)
+			}
+		})
+
+		t.Run(name+"/move_share_back_never_double_charges", func(t *testing.T) {
+			d, movedInt, movedInc := setup(t, dueDay)
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			// Move interest share back to car
+			fInt, err := d.h.Transactions.Form(t.Context(), movedInt.ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fInt.Edit.AccountID = "car"
+			recInt, err := d.h.Transactions.Edit(t.Context(), fInt.Edit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ints := countShares(t, d, repay.InterestPrefix); len(ints) != 1 {
+				t.Fatalf("after moving canonical interest back to car, got %d interest shares (double charged!): %+v", len(ints), ints)
+			}
+			// Move escrow share back to car
+			fInc, err := d.h.Transactions.Form(t.Context(), movedInc.ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fInc.Edit.AccountID = "car"
+			recInc, err := d.h.Transactions.Edit(t.Context(), fInc.Edit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if incs := countShares(t, d, repay.IncludedPrefix); len(incs) != 1 {
+				t.Fatalf("after moving canonical escrow back to car, got %d escrow shares (double charged!): %+v", len(incs), incs)
+			}
+			// Undo both moves restores exact -next state.
+			if _, err := d.h.Kernel.Undo(t.Context(), recInc); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.h.Kernel.Undo(t.Context(), recInt); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.loan("car").Owed.Amount; got != 9_700_00 {
+				t.Fatalf("owed after Undo move-backs = %d, want 970000", got)
+			}
+		})
+
+		t.Run(name+"/delete_moved_share_and_sync_with_older_device", func(t *testing.T) {
+			d, movedInt, movedInc := setup(t, dueDay)
+			baseDS, err := d.app.Store().Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			baseRaw, err := store.Export(baseDS)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Newer device pays Jan 10 -> books -next interest and escrow on car; canonical stays on chk.
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			newDS, err := d.app.Store().Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			rawNew, err := store.Export(newDS)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Older device (pre-fix) started from the same base and booked the Jan 10 payment using
+			// canonical share IDs on car (no -next entries in transactions or audit history).
+			oldDS, err := store.Import(baseRaw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tx := range newDS.Transactions {
+				if tx.IsTransfer() && tx.AccountID == "car" || tx.IsTransfer() && tx.AccountID == "chk" {
+					oldDS.Transactions = append(oldDS.Transactions, tx)
+				}
+			}
+			for i := range oldDS.Transactions {
+				if oldDS.Transactions[i].ID == movedInt.ID {
+					oldDS.Transactions[i].AccountID = "car"
+					oldDS.Transactions[i].Date = onDay(2026, 1, 10)
+					oldDS.Transactions[i].Amount = dollars(-100_00)
+				}
+				if oldDS.Transactions[i].ID == movedInc.ID {
+					oldDS.Transactions[i].AccountID = "car"
+					oldDS.Transactions[i].Date = onDay(2026, 1, 10)
+					oldDS.Transactions[i].Amount = dollars(-100_00)
+				}
+			}
+			rawOld, err := store.Export(oldDS)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Sync in both preference directions: month Jan must be charged ONCE for interest and ONCE for escrow.
+			for _, choice := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
+				mergedRaw, _, err := syncengine.MergeDatasets(rawNew, rawOld, nil, nil, choice)
+				if err != nil {
+					t.Fatalf("MergeDatasets(%v): %v", choice, err)
+				}
+				mergedDS, err := store.Import(mergedRaw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var janInts, janIncs []domain.Transaction
+				for _, tx := range mergedDS.Transactions {
+					if tx.AccountID != "car" {
+						continue
+					}
+					if strings.HasPrefix(tx.ID, repay.InterestPrefix+"car-2026-01") {
+						janInts = append(janInts, tx)
+					}
+					if strings.HasPrefix(tx.ID, repay.IncludedPrefix+"car-2026-01") {
+						janIncs = append(janIncs, tx)
+					}
+				}
+				if len(janInts) != 1 || janInts[0].Amount.Amount != -100_00 {
+					t.Fatalf("sync(%v): got %d Jan interest entries on car (want 1 of -10000): %+v", choice, len(janInts), janInts)
+				}
+				if len(janIncs) != 1 || janIncs[0].Amount.Amount != -100_00 {
+					t.Fatalf("sync(%v): got %d Jan escrow entries on car (want 1 of -10000): %+v", choice, len(janIncs), janIncs)
+				}
+			}
+
+			// Delete moved share on chk, then pay Feb -> Jan stays charged once and Feb once.
+			fDel, err := d.h.Transactions.Form(t.Context(), movedInt.ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.h.Transactions.Remove(t.Context(), []transactions.Ref{{ID: movedInt.ID, Stamp: fDel.Stamp}}); err != nil {
+				t.Fatal(err)
+			}
+			d.on(onDay(2026, 2, 10))
+			d.send("chk", "car", dollars(500_00), onDay(2026, 2, 10))
+			if ints := countShares(t, d, repay.InterestPrefix); len(ints) != 2 {
+				t.Fatalf("after deleting moved share + Feb payment, got %d interest shares, want 2: %+v", len(ints), ints)
+			}
+			if got := d.loan("car").Owed.Amount; got != 9_397_00 {
+				t.Fatalf("owed after delete+Feb = %d, want 939700", got)
+			}
+		})
+
+		t.Run(name+"/use_estimate_respects_moved_share_and_next", func(t *testing.T) {
+			d, movedInt, _ := setup(t, dueDay)
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			ints := countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || !strings.HasSuffix(ints[0].ID, "-next") {
+				t.Fatalf("want single -next share, got %+v", ints)
+			}
+			// Edit -next share as person, then ask Loans.UseEstimate to restore estimate.
+			fEdit, err := d.h.Transactions.Form(t.Context(), ints[0].ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			editedAmt := dollars(80_00)
+			fEdit.Edit.Amount = &editedAmt
+			fEdit.Edit.CategoryID = "c-int"
+			if _, err := d.h.Transactions.Edit(t.Context(), fEdit.Edit); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.h.Loans.UseEstimate(t.Context(), "car", onDay(2026, 1, 10)); err != nil {
+				t.Fatalf("UseEstimate(restore -next): %v", err)
+			}
+			ints = countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || ints[0].Amount.Amount != -100_00 {
+				t.Fatalf("after UseEstimate, car interest = %+v, want -10000", ints)
+			}
+			// Moved share on chk must remain untouched.
+			gotMoved, ok, err := d.app.Store().GetTransaction(movedInt.ID)
+			if err != nil || !ok || gotMoved.AccountID != "chk" || gotMoved.Amount.Amount != -25_00 {
+				t.Fatalf("moved share on chk was altered: ok=%v err=%v tx=%+v", ok, err, gotMoved)
+			}
+			// Delete -next share, then UseEstimate must recreate under -next without colliding with chk.
+			fDel, err := d.h.Transactions.Form(t.Context(), ints[0].ID, transactions.Seed{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.h.Transactions.Remove(t.Context(), []transactions.Ref{{ID: ints[0].ID, Stamp: fDel.Stamp}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.h.Loans.UseEstimate(t.Context(), "car", onDay(2026, 1, 10)); err != nil {
+				t.Fatalf("UseEstimate(recreate -next): %v", err)
+			}
+			ints = countShares(t, d, repay.InterestPrefix)
+			if len(ints) != 1 || !strings.HasSuffix(ints[0].ID, "-next") || ints[0].Amount.Amount != -100_00 {
+				t.Fatalf("after recreate UseEstimate, car interest = %+v, want -next of -10000", ints)
 			}
 		})
 	}

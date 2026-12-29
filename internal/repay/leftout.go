@@ -2,7 +2,11 @@
 
 package repay
 
-import "github.com/monstercameron/CashFlux/internal/domain"
+import (
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
 
 // leftOut says for which payments one of the devices that meet had no entry of what is paid with them: somebody deleted
 // it there, or the payment is from before entries were booked. That stays when the devices meet. The rule is the same for
@@ -30,9 +34,8 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 			}
 		} else {
 			for month := range months {
-				id := InterestPrefix + b.Account.ID + "-" + month
 				payment, paid := side.Anchor(month)
-				if !paid || side.Find(id) >= 0 || back[id] || !side.Account.IsInstallment() {
+				if !paid || side.FindShare(InterestPrefix, month) >= 0 || returnedShare(back, InterestPrefix+b.Account.ID+"-", month) || !side.Account.IsInstallment() {
 					continue
 				}
 				amount, err := side.interestOn(payment.Date)
@@ -57,6 +60,20 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 	}
 	b.left = out
 	return nil
+}
+
+// returnedShare reports whether back holds any share id of prefix for month (canonical or suffixed).
+func returnedShare(back map[string]bool, prefix, month string) bool {
+	if back[prefix+month] {
+		return true
+	}
+	target := monthOfKey(month)
+	for id := range back {
+		if key, ok := strings.CutPrefix(id, prefix); ok && monthOfKey(key) == target {
+			return true
+		}
+	}
+	return false
 }
 
 // with returns the book with other rows of the loan.

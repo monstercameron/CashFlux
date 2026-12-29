@@ -404,7 +404,7 @@ func (b *Book) restateByDue(month string) (*domain.Transaction, *domain.Transact
 
 // releaseDue removes an interest entry keyed by month when no due-date anchor needs it.
 func (b *Book) releaseDue(month string) []Booked {
-	i := b.findShare(InterestPrefix, month)
+	i := b.FindShare(InterestPrefix, month)
 	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
@@ -527,8 +527,7 @@ func (b *Book) leavesOutByDue(months, back map[string]bool, side *Book, out map[
 		return err
 	}
 	for i, a := range plan.anchors {
-		id := InterestPrefix + b.Account.ID + "-" + a.key
-		if a.entry != "" || back[id] || !months[a.key] && !months[MonthOf(a.payment.Date)] {
+		if a.entry != "" || returnedShare(back, InterestPrefix+b.Account.ID+"-", a.key) || !months[a.key] && !months[MonthOf(a.payment.Date)] {
 			continue
 		}
 		c, err := plan.chargeAt(i, "")

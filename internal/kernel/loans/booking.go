@@ -213,7 +213,11 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 		return false, err
 	}
 	for _, month := range try.PartMonths(repay.InterestPart, "", true) {
-		row := try.Rows[try.Find(interestShare.Prefix+b.Account.ID+"-"+month)]
+		i := try.FindShare(repay.InterestPrefix, month)
+		if i < 0 {
+			continue
+		}
+		row := try.Rows[i]
 		if known, err := workedOut(entries, row); err != nil {
 			return false, err
 		} else if !known {

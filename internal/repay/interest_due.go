@@ -616,7 +616,11 @@ func (b *Book) ratesFor(day, due time.Time) ([]float64, error) { // float: as th
 	}) {
 		return nil, nil
 	}
-	if _, exists := plan.rowByID[ShareID(InterestPrefix, b.Account.ID, due)]; exists {
+	intPrefix, dueMonth := InterestPrefix+b.Account.ID+"-", MonthOf(due)
+	if slices.ContainsFunc(plan.interestIDs, func(id string) bool {
+		key, ok := strings.CutPrefix(id, intPrefix)
+		return ok && monthOfKey(key) == dueMonth
+	}) {
 		return nil, nil
 	}
 	plan.anchors = append(plan.anchors, interestAnchor{due: due, key: MonthOf(due), payment: domain.Transaction{Date: day}})

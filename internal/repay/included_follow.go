@@ -5,6 +5,7 @@ package repay
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -17,7 +18,7 @@ import (
 func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	b.cachedPlan = nil
 	var done []Booked
-	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	left, edited, asked, arrived := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earliest := scope.From
 	b.lowered = nil
 	first, err := b.standing(changes, scope)
@@ -40,6 +41,9 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 			if _, ok := b.includedEntry(*c.After); ok && askedForEstimate(c) {
 				asked[c.After.ID] = true
 			} else if ok {
+				if c.Before == nil || c.Before.AccountID != b.Account.ID {
+					arrived[c.After.ID] = true
+				}
 				if edited[c.After.ID] = true; !scope.again {
 					done = append(done, b.markPersonShare(c)...)
 				}
@@ -66,6 +70,7 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 			if are, taken, err = b.withEntries(past); err != nil {
 				return err
 			}
+			b.preferArrivedIncluded(are, taken, arrived)
 			for _, id := range slices.Sorted(maps.Keys(known)) {
 				if id != "" && !taken[id] {
 					done = append(done, b.dropIncluded(id)...)
@@ -126,6 +131,39 @@ func (b *Book) standing(changes []Change, scope Scope) (*standing, error) {
 		}
 	}
 	return out, nil
+}
+
+// preferArrivedIncluded lets a canonical escrow share moved back onto the loan take the place of an
+// unprotected -next share in the same month so the month is not charged twice.
+func (b *Book) preferArrivedIncluded(paid []paidDue, taken, arrived map[string]bool) {
+	for _, id := range slices.Sorted(maps.Keys(arrived)) {
+		if taken[id] {
+			continue
+		}
+		at := b.Find(id)
+		if at < 0 {
+			continue
+		}
+		key, ok := b.includedEntry(b.Rows[at])
+		if !ok || strings.Contains(key, secondSuffix) {
+			continue
+		}
+		month := monthOfKey(key)
+		for i := range paid {
+			if MonthOf(paid[i].by.Date) != month || paid[i].entry == "" {
+				continue
+			}
+			cur := b.Find(paid[i].entry)
+			if cur < 0 || Protected(b.Rows[cur]) {
+				continue
+			}
+			if curKey, ok := b.includedEntry(b.Rows[cur]); ok && strings.Contains(curKey, secondSuffix) && monthOfKey(curKey) == month {
+				delete(taken, paid[i].entry)
+				paid[i].entry, taken[id] = id, true
+				break
+			}
+		}
+	}
 }
 
 // withEntries is paidDues, where a due date still has the entry that it had, also when its payment moved to another month

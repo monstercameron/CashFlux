@@ -147,7 +147,7 @@ func (b *Book) paidOutside(rows []domain.Transaction) bool {
 // all others: none when its month has a payment or its interest already, or when the lender charged every month.
 func (b *Book) ratesOn(day time.Time) ([]float64, error) { // float: the rates as the account stores them
 	day = dateutil.CalendarDayUTC(day)
-	if day.Before(b.Confirmed) || b.paysIn(MonthOf(day), nil) || b.Find(ShareID(InterestPrefix, b.Account.ID, day)) >= 0 {
+	if day.Before(b.Confirmed) || b.paysIn(MonthOf(day), nil) || b.FindShare(InterestPrefix, MonthOf(day)) >= 0 {
 		return nil, nil
 	}
 	c, err := b.charge(day)

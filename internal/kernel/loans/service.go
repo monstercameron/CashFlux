@@ -143,20 +143,16 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 		if err != nil || month.IsZero() {
 			return err
 		}
-		id := repay.ShareID(repay.InterestPrefix, account.ID, month)
-		entry, found, err := kernel.Get(tx, kernel.Transactions, id)
+		all, err := kernel.List(tx, kernel.Transactions)
 		if err != nil {
 			return err
 		}
-		if found {
+		b := book{repay.NewBook(account, all, tx.Now())}
+		if i := b.FindShare(repay.InterestPrefix, repay.MonthOf(month)); i >= 0 {
+			entry := b.Rows[i]
 			if entry.Cleared || entry.IsTransfer() || entry.ShareSource != domain.ShareByPerson {
 				return nil
 			}
-			all, err := kernel.List(tx, kernel.Transactions)
-			if err != nil {
-				return err
-			}
-			b := book{repay.NewBook(account, all, tx.Now())}
 			if err := b.askedBy(tx); err != nil {
 				return err
 			}
@@ -167,11 +163,6 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			entry.ShareSource = domain.ShareByApp
 			return kernel.Put(tx, kernel.Transactions, entry)
 		}
-		all, err := kernel.List(tx, kernel.Transactions)
-		if err != nil {
-			return err
-		}
-		b := book{repay.NewBook(account, all, tx.Now())}
 		if err := b.askedBy(tx); err != nil {
 			return err
 		}
@@ -184,7 +175,7 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			return err
 		}
 		created := domain.Transaction{
-			ID: id, AccountID: account.ID, Date: payment.Date, Desc: interestShare.desc,
+			ID: b.FreeShareID(repay.InterestPrefix, repay.MonthOf(month)), AccountID: account.ID, Date: payment.Date, Desc: interestShare.desc,
 			CategoryID: b.category(interestShare), MemberIDs: slices.Clone(payment.MemberIDs),
 			Amount: b.Stored(-amount),
 		}

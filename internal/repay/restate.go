@@ -33,8 +33,10 @@ func (b *Book) PartMonths(part Part, earliest string, all bool) []string {
 	months := map[string]bool{}
 	if all || earliest != "" {
 		for _, row := range b.Rows {
-			if month, ok := strings.CutPrefix(row.ID, part.Prefix+b.Account.ID+"-"); ok && (all || month >= earliest) {
-				months[month] = true
+			if key, ok := strings.CutPrefix(row.ID, part.Prefix+b.Account.ID+"-"); ok {
+				if month := monthOfKey(key); all || month >= earliest {
+					months[month] = true
+				}
 			}
 		}
 	}
@@ -74,7 +76,7 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	if part == InterestPart && b.byDue() {
 		return b.restateByDue(month)
 	}
-	i := b.findShare(part.Prefix, month)
+	i := b.FindShare(part.Prefix, month)
 	if i < 0 {
 		return nil, nil, nil
 	}

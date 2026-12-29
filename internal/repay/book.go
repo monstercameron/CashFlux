@@ -163,9 +163,19 @@ func (b *Book) idUsed(id string) bool {
 	return b.Find(id) >= 0 || b.otherIDs[id]
 }
 
-// findShare returns the place of a share entry for a calendar month (exact key first, then a
+// FreeShareID returns the canonical share id for month, or a suffixed id when that id is already
+// taken on this loan or by a moved share on another account.
+func (b *Book) FreeShareID(prefix, month string) string {
+	id := prefix + b.Account.ID + "-" + month
+	for n := 1; b.idUsed(id); n++ {
+		id = prefix + b.Account.ID + "-" + includedKey(month, n)
+	}
+	return id
+}
+
+// FindShare returns the place of a share entry for a calendar month (exact key first, then a
 // suffixed key created when the canonical id lives on another account), or -1.
-func (b *Book) findShare(prefix, month string) int {
+func (b *Book) FindShare(prefix, month string) int {
 	fullPrefix := prefix + b.Account.ID + "-"
 	if i := b.Find(fullPrefix + month); i >= 0 {
 		return i
@@ -175,6 +185,33 @@ func (b *Book) findShare(prefix, month string) int {
 		key, ok := strings.CutPrefix(row.ID, fullPrefix)
 		return ok && monthOfKey(key) == target
 	})
+}
+
+// dropExtraShares removes any unprotected share entries of part for month other than keepID.
+func (b *Book) dropExtraShares(part Part, month, keepID string) []Booked {
+	fullPrefix := part.Prefix + b.Account.ID + "-"
+	target := monthOfKey(month)
+	var done []Booked
+	var kept []domain.Transaction
+	for i, row := range b.Rows {
+		if row.ID != keepID && !Protected(row) {
+			if key, ok := strings.CutPrefix(row.ID, fullPrefix); ok && monthOfKey(key) == target {
+				if kept == nil {
+					kept = append(make([]domain.Transaction, 0, len(b.Rows)-1), b.Rows[:i]...)
+				}
+				entry := row
+				done = append(done, Booked{Change: Change{Before: &entry}})
+				continue
+			}
+		}
+		if kept != nil {
+			kept = append(kept, row)
+		}
+	}
+	if kept != nil {
+		b.Rows = kept
+	}
+	return done
 }
 
 // IsPayment reports whether an entry is money that was transferred to the loan.
@@ -358,7 +395,7 @@ func (b *Book) pendingInterest(payment domain.Transaction, rest []domain.Transac
 		if b.confirmedAfter(payment) {
 			return 0, true
 		}
-		without := &Book{Account: b.Account, Rows: append(slices.Clone(rest), payment), Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home}
+		without := &Book{Account: b.Account, Rows: append(slices.Clone(rest), payment), Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home, otherIDs: b.otherIDs}
 		plan, err := without.newDuePlan()
 		if err != nil {
 			return 0, true
@@ -371,10 +408,10 @@ func (b *Book) pendingInterest(payment domain.Transaction, rest []domain.Transac
 		return 0, true
 	}
 	day := dateutil.CalendarDayUTC(payment.Date)
-	if b.Find(ShareID(InterestPrefix, b.Account.ID, day)) >= 0 {
+	if b.FindShare(InterestPrefix, MonthOf(day)) >= 0 {
 		return 0, true
 	}
-	without := &Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}
+	without := &Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, otherIDs: b.otherIDs}
 	entry, err := without.bookFor(InterestPart, payment, nil, nil)
 	if err != nil {
 		return 0, false
@@ -441,7 +478,7 @@ func (b *Book) Missing(today time.Time) (int64, error) {
 	total := int64(0)
 	for i, payment := range payments {
 		month := MonthOf(payment.Date)
-		if confirmedMonth[month] || i > 0 && MonthOf(payments[i-1].Date) == month || b.Find(ShareID(InterestPrefix, b.Account.ID, payment.Date)) >= 0 {
+		if confirmedMonth[month] || i > 0 && MonthOf(payments[i-1].Date) == month || b.FindShare(InterestPrefix, month) >= 0 {
 			continue
 		}
 		amount, err := full.Interest(payment)
