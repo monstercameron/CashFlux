@@ -491,3 +491,86 @@ func TestHouseholdRememberingConcurrentMultiCurrency(t *testing.T) {
 		t.Fatalf("concurrent multi-currency error: %v", err)
 	}
 }
+
+// TestExtendDuePlanFallsBackWhenPaymentMatchesEarlierMarkedDay verifies two bugs surfaced by
+// randomtest seed 33:
+//  1. Adding a payment on a day where an earlier due date was already marked paid flips paidOnDay
+//     for that marked day from false to true, so canExtendDuePlan must fall back to a fresh build.
+//  2. When a partially paid open due date already has booked interest in its own month, Begin must
+//     run bookedWithPlan (restate) so the preview matches what booking produces.
+func TestExtendDuePlanFallsBackWhenPaymentMatchesEarlierMarkedDay(t *testing.T) {
+	loan := dueLoan("marked-flip", 25_000_00, 625_00, 11.0, 6)
+	now := day(2026, 4, 6)
+	// Payment 1 on 04-04 paid half of April's due (04-06) after March's due (03-06) was marked paid
+	// on 04-06 without a payment on 04-06 yet.
+	p1 := payRow("p1", loan.ID, day(2026, 2, 6), 625_00)
+	p2 := payRow("p2", loan.ID, day(2026, 4, 4), 200_00)
+	p3 := payRow("p3", loan.ID, day(2026, 4, 6), 425_00)
+
+	baseH := Household{
+		Accounts: []domain.Account{loan},
+		Stated:   func(domain.Account) (int64, bool) { return -24_000_00, true },
+		Today:    now,
+		Now:      now,
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			return billID == loan.ID && due.Equal(day(2026, 3, 6)), nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			if billID == loan.ID && due.Equal(day(2026, 3, 6)) {
+				return day(2026, 4, 6), nil
+			}
+			return time.Time{}, nil
+		},
+	}
+	rows, err := PreviewAdded(loan, nil, []domain.Transaction{p1, p2}, now, &baseH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseH.Rows = func(string) []domain.Transaction { return slices.Clone(rows) }
+	cachedH := baseH.Remembering()
+
+	basePlan, err := cachedH.baseDuePlan(loan, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotRows, _, err := previewAddedWithPlan(loan, rows, []domain.Transaction{p3}, now, &cachedH, &cachedH, basePlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRows, err := PreviewAdded(loan, rows, []domain.Transaction{p3}, now, &baseH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotRows, wantRows) {
+		t.Fatalf("previewAddedWithPlan diverged when adding payment on earlier marked day:\ngot  %+v\nwant %+v", gotRows, wantRows)
+	}
+
+	gotOpen, _, err := cachedH.Begin(loan, p3.Amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOpen, _, err := baseH.Begin(loan, p3.Amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotOpen, wantOpen) {
+		t.Fatalf("Begin cached=%+v vs fresh=%+v", gotOpen, wantOpen)
+	}
+	if gotOpen.Interest == nil {
+		t.Fatalf("expected Begin to compute Interest, got nil (%+v)", gotOpen)
+	}
+	// Verify Begin's interest delta equals actual booked delta for p3.
+	sumInt := func(rs []domain.Transaction) int64 {
+		var s int64
+		for _, r := range rs {
+			if r.ID == InterestPrefix+loan.ID+"-2026-02" || r.ID == InterestPrefix+loan.ID+"-2026-03" || r.ID == InterestPrefix+loan.ID+"-2026-04" {
+				s += -r.Amount.Amount
+			}
+		}
+		return s
+	}
+	bookedDelta := sumInt(wantRows) - sumInt(rows)
+	if *gotOpen.Interest != bookedDelta {
+		t.Fatalf("Begin showed interest %d, booked delta %d", *gotOpen.Interest, bookedDelta)
+	}
+}

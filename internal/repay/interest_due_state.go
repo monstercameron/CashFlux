@@ -452,6 +452,15 @@ func (b *Book) canExtendDuePlan(beforePlan *duePlan, added domain.Transaction) (
 	if pDay.Before(snap.p.first) || !pDay.After(snap.lastDay) {
 		return nil, false
 	}
+	// If any earlier due date was marked paid on pDay (without a payment on pDay yet), adding a
+	// payment on pDay flips paidOnDay from false to true and can retroactively reassign earlier payments.
+	for i := range snap.known {
+		for _, ask := range snap.known[i].month.asks {
+			if ask.marked && ask.on.Equal(pDay) {
+				return nil, false
+			}
+		}
+	}
 	sameHome := (b.home == nil && before.home == nil) ||
 		(b.home != nil && before.home != nil && b.home.cache != nil && before.home.cache != nil && b.home.cache.monthsCache == before.home.cache.monthsCache)
 	if sameHome {
