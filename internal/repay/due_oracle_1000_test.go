@@ -362,7 +362,7 @@ func independentDueOracle(loan domain.Account, startOwed int64, confDay time.Tim
 					duePaid[prevD] += take
 					rem -= take
 					if take > 0 {
-						byTarget[prevD] = append(byTarget[prevD], targetEntry{p.id, p.day, p.amt})
+						byTarget[prevD] = append(byTarget[prevD], targetEntry{p.id, p.day, take})
 					}
 				}
 			}
@@ -376,7 +376,7 @@ func independentDueOracle(loan domain.Account, startOwed int64, confDay time.Tim
 			} else {
 				duePaid[win] += rem
 			}
-			byTarget[win] = append(byTarget[win], targetEntry{p.id, p.day, p.amt})
+			byTarget[win] = append(byTarget[win], targetEntry{p.id, p.day, rem})
 		}
 	}
 
@@ -487,15 +487,13 @@ func independentDueOracle(loan domain.Account, startOwed int64, confDay time.Tim
 				owedBefore += bookedInt[j]
 			}
 		}
-		// Same-day earlier anchors:
-		countedSame := map[string]bool{}
+		// Same-day earlier anchors: deduct only the share allocated to each earlier anchor on this day.
 		for j := range i {
 			if !anchors[j].payDay.Equal(a.payDay) {
 				continue
 			}
 			for _, e := range anchors[j].from {
-				if e.day.Equal(a.payDay) && !countedSame[e.payID] {
-					countedSame[e.payID] = true
+				if e.day.Equal(a.payDay) {
 					owedBefore -= e.amt
 				}
 			}

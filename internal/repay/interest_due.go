@@ -428,24 +428,65 @@ func balanceBeforeDay(b *Book, day time.Time, skipID string) (int64, error) {
 	return before.Amount, nil
 }
 
+func (p *duePlan) anchorShare(j int, day time.Time) (total, onDay int64) {
+	b := p.book
+	a := p.anchors[j]
+	if p.allocSnap == nil {
+		for _, row := range a.from {
+			amt := b.Stated(row)
+			total += amt
+			if dateutil.CalendarDayUTC(row.Date).Equal(day) {
+				onDay += amt
+			}
+		}
+		return total, onDay
+	}
+	dueDay := b.Account.DueDayOfMonth
+	first := a.firstDue
+	if first.IsZero() {
+		first = a.due
+	}
+	for target := first; !target.After(a.due); target = bills.NextDue(dueDay, target.AddDate(0, 0, 1)) {
+		if g := p.allocSnap.got[target]; g != nil {
+			for _, x := range g.pieces {
+				if p.allocSnap.passed[x.id].Equal(target) {
+					continue
+				}
+				total += x.own
+				if x.day.Equal(day) {
+					onDay += x.own
+				}
+			}
+		}
+		nextDue := bills.NextDue(dueDay, target.AddDate(0, 0, 1))
+		if g := p.allocSnap.got[nextDue]; g != nil {
+			for _, x := range g.pieces {
+				if !p.allocSnap.passed[x.id].Equal(nextDue) {
+					continue
+				}
+				total += x.own
+				if x.day.Equal(day) {
+					onDay += x.own
+				}
+			}
+		}
+	}
+	return total, onDay
+}
+
 func (p *duePlan) owedAfterSameDay(stated int64, idx int) (int64, error) {
 	b := p.book
+	day := dateutil.CalendarDayUTC(p.anchors[idx].payment.Date)
 	counted := map[string]bool{}
 	completed := 0
 	for j := range idx {
 		if !sameDay(p.anchors[j].payment, p.anchors[idx].payment) {
 			continue
 		}
-		paid := int64(0)
-		for _, row := range p.anchors[j].from {
-			if sameDay(row, p.anchors[idx].payment) && !counted[row.ID] {
-				counted[row.ID] = true
-				var err error
-				if stated, err = money.Add(stated, b.Stated(row)); err != nil {
-					return 0, err
-				}
-			}
-			paid += b.Stated(row)
+		paid, sameDayPaid := p.anchorShare(j, day)
+		var err error
+		if stated, err = money.Add(stated, sameDayPaid); err != nil {
+			return 0, err
 		}
 		if paid >= leastOn(b.Account, p.anchors[j].due) {
 			completed++
@@ -453,7 +494,6 @@ func (p *duePlan) owedAfterSameDay(stated int64, idx int) (int64, error) {
 		if id := p.anchors[j].entry; id != "" && !counted[id] {
 			if at := p.findRow(id); at >= 0 && sameDay(b.Rows[at], p.anchors[idx].payment) {
 				counted[id] = true
-				var err error
 				if stated, err = money.Add(stated, b.Stated(b.Rows[at])); err != nil {
 					return 0, err
 				}

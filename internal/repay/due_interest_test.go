@@ -699,3 +699,34 @@ func TestZeroDateDamagedRowDoesNotDoubleChargeLoanInterest(t *testing.T) {
 		t.Fatalf("owed with zero-date payment = %d, want 909500", owed)
 	}
 }
+
+// When multiple payments arrive on the same day and one payment straddles two due-date anchors
+// (finishing an earlier month and starting the next), owedAfterSameDay must deduct only the share
+// allocated to the earlier anchor, not the whole straddling payment before charging the later anchor.
+func TestSameDayStraddlingPaymentDeductsOnlyEarlierAnchorShare(t *testing.T) {
+	loan := dueLoan("straddle", 10_000_00, 300_00, 12.0, 10)
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	bill := domain.Recurring{
+		ID: "b1", Label: "Loan payment", Amount: money.New(-300_00, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 2, 10),
+		AccountID: "checking", PaysAccountID: "straddle",
+	}
+	home := Household{
+		Accounts: []domain.Account{loan, chk},
+		Items:    []domain.Recurring{bill},
+		Rows:     func(string) []domain.Transaction { return nil },
+		Stated:   func(domain.Account) (int64, bool) { return -10_000_00, true },
+		Today:    day(2026, 4, 15),
+		Now:      day(2026, 4, 15),
+		Dealt:    func(string, time.Time) (bool, error) { return false, nil },
+	}
+	p1 := payRow("p1", "straddle", day(2026, 2, 10), 100_00)
+	p2 := payRow("p2", "straddle", day(2026, 4, 10), 350_00)
+	p3 := payRow("p3", "straddle", day(2026, 4, 10), 350_00)
+	_, got, _ := runPayments(t, loan, &home, nil, p1, p2, p3)
+	expectInterestMap(t, got, map[string]int64{
+		"2026-02": 100_00,
+		"2026-03": 100_00,
+		"2026-04": 98_00,
+	})
+}
