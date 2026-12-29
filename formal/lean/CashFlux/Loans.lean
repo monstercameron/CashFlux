@@ -750,9 +750,9 @@ theorem due_date_rate_change_example :
       (recalcByDue 120000 rateOnDue 900000 none
         [⟨3, 74, 40000, none⟩, ⟨4, 104, 40000, none⟩]).map BookedMonth.interest = [4500, 6484] := by decide
 
-/-! ### Post-confirmation promotion of pre-confirmation partial payments (`7a9d33b9d`) -/
+/-! ### Post-confirmation promotion of pre-confirmation part payments (`7a9d33b9d`) -/
 
-/-- One (possibly partial) payment assigned to due date `due`, made on calendar day `paidDay`. -/
+/-- One payment, in full or in part, assigned to due date `due`, made on calendar day `paidDay`. -/
 structure DuePaymentPart where
   due : Nat
   paidDay : Nat
@@ -771,8 +771,8 @@ def markRange (charged : List Nat) (start target : Nat) : List Nat :=
   if target < start then charged
   else ((List.range (target + 1 - start)).map (start + ·)) ++ charged
 
-/-- Recalculates booked post-confirmation interest over a chronological sequence of (possibly
-partial) payments when the balance was confirmed on `confDay` and the first due date strictly after
+/-- Recalculates booked post-confirmation interest over a chronological sequence of (full or
+part) payments when the balance was confirmed on `confDay` and the first due date strictly after
 confirmation is `firstDueAfter`:
 - Payments strictly before `confDay` lower `owed` without booking interest and do NOT mark a
   post-confirmation due date (`due ≥ firstDueAfter`) as charged (`promotePostConfirmAnchors`).
@@ -815,7 +815,7 @@ def noOverpayConfirmed (q : Nat) (rateOnDue : Nat → Nat) (confDay firstDueAfte
         noOverpayConfirmed q rateOnDue confDay firstDueAfter (owed + i - p.paid)
           (markRange charged firstDueAfter p.due) rest
 
-/-- **Confirmed due-date recalculation with partial payments ties out.** Opening balance plus total
+/-- **Confirmed due-date recalculation with part payments ties out.** Opening balance plus total
 booked post-confirmation interest equals total payments plus closing balance. -/
 theorem recalcByDueConfirmedAux_ties_out (q : Nat) (rateOnDue : Nat → Nat) (confDay firstDueAfter : Nat) :
     ∀ (parts : List DuePaymentPart) (owed : Nat) (charged : List Nat),
@@ -845,7 +845,7 @@ theorem recalcByDueConfirmedAux_ties_out (q : Nat) (rateOnDue : Nat → Nat) (co
         simp only [List.map_cons, List.sum_cons]
         omega
 
-/-- **A partial payment before confirmation completed after confirmation still carries interest**
+/-- **A part payment before confirmation completed after confirmation still carries interest**
 (`7a9d33b9d`): when `p1` (paid before `confDay`) and `p2` (paid on or after `confDay`) both belong
 to `d = firstDueAfter`, `p2` carries one month of interest on `owed - p1.paid`. -/
 theorem pre_confirm_partial_completed_after_carries_interest
