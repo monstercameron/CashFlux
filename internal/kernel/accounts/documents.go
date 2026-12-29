@@ -66,13 +66,6 @@ type RenewalTask struct {
 	Notes string
 }
 
-// RemovedDocument is the outcome of taking a document off an account.
-type RemovedDocument struct {
-	kernel.Receipt
-	// FileUnused says that nothing else uses the file, so its contents can go from the file store.
-	FileUnused bool
-}
-
 func (s service) Documents(ctx context.Context, accountID string) (Documents, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Documents, error) {
 		account, err := kernel.Require(r, kernel.Accounts, accountID)
@@ -181,9 +174,8 @@ func refusedFile(err error) error {
 	return problems.Err()
 }
 
-func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error) {
-	unused := false
-	receipt, err := s.do(ctx, "accounts.remove-document", func(tx *kernel.Tx) error {
+func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.remove-document", func(tx *kernel.Tx) error {
 		account, err := kernel.Require(tx, kernel.Accounts, accountID)
 		if err != nil {
 			return err
@@ -201,17 +193,8 @@ func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, r
 		if err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
 			return err
 		}
-		_, kept, err := kernel.Get(tx, kernel.Artifacts, fileID)
-		if err != nil {
-			return err
-		}
-		unused = !kept
 		return remindOfRenewals(tx, reminder, "")
 	})
-	if err != nil {
-		return RemovedDocument{}, err
-	}
-	return RemovedDocument{Receipt: receipt, FileUnused: unused}, nil
 }
 
 func (s service) RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error) {

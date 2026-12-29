@@ -99,10 +99,9 @@ type Opening struct {
 	Owed  kernel.Total
 	// LeftOut are the names of the accounts that somebody chose not to count.
 	LeftOut []string
-	// AccountID, Account and Short belong to OneOverdrawn.
-	AccountID string
-	Account   string
-	Short     money.Money
+	// Account and Short belong to OneOverdrawn.
+	Account string
+	Short   money.Money
 	// Old of Counted balances were last checked too long ago. MostlyOld is set for more than half.
 	Old       int
 	Counted   int
@@ -128,12 +127,9 @@ const (
 // owned and an overdrawn account owed. On YouOwe amounts are what is owed, so they are positive;
 // elsewhere money owed is negative.
 type Side struct {
-	Kind  SideKind
-	Total kernel.Total
-	// LeftOut are the names of the accounts that somebody chose not to count. They are listed, but
-	// are not part of any total.
-	LeftOut []string
-	Groups  []Group
+	Kind   SideKind
+	Total  kernel.Total
+	Groups []Group
 }
 
 // Group is accounts that are listed together.

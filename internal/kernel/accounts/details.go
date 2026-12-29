@@ -38,11 +38,9 @@ type Details struct {
 	Concerns []Concern
 
 	Archived bool
-	// CanMatch, CanTransfer and CanRemove say what the person can do besides editing, for which
-	// there is Form.CanEdit.
+	// CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 	CanMatch    bool
 	CanTransfer bool
-	CanRemove   bool
 	// Mine and Everyones say whether new transactions of the person and of the household start on
 	// this account.
 	Mine      bool
@@ -130,11 +128,6 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		free := out.Form.CanEdit && !account.Archived
 		out.CanMatch = free && account.Type.IsReconcilable() && !account.Type.IsValuation()
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
-		sold, err := soldFrom(r, accountID)
-		if err != nil {
-			return Details{}, err
-		}
-		out.CanRemove = out.Form.CanEdit && !used(b.transactions, accountID) && !sold
 		for _, m := range b.members {
 			if m.ID == s.k.Actor().MemberID {
 				out.Mine = m.Prefs.DefaultAccountID == accountID

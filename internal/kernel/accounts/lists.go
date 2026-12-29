@@ -227,11 +227,6 @@ func (b *books) side(kind SideKind, groups []Group, searching bool) (Side, error
 		if err := b.addUp(&groups[i], whole); err != nil {
 			return Side{}, err
 		}
-		for _, row := range groups[i].Rows {
-			if row.LeftOut {
-				out.LeftOut = append(out.LeftOut, row.Name)
-			}
-		}
 		if searching {
 			continue
 		}
@@ -411,7 +406,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bo
 		return out, nil
 	case overdrawn >= 0:
 		c := concerns[overdrawn]
-		out.Case, out.AccountID, out.Account, out.Short = OneOverdrawn, c.AccountID, c.Account, c.Amount
+		out.Case, out.Account, out.Short = OneOverdrawn, c.Account, c.Amount
 	case len(cash) > 0:
 		out.Case = CashOnly
 	case len(owned) > 0:

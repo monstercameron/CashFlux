@@ -436,36 +436,6 @@ func TestFormOffersWhatCanBeChosen(t *testing.T) {
 	}
 }
 
-func TestSetInstitutionLinksTheDirectoryOrKeepsTheText(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Institutions,
-		domain.Institution{ID: "b2", Name: "City Bank"}, domain.Institution{ID: "b1", Name: "city bank"})
-	for _, tt := range []struct{ typed, linked, text, shown string }{
-		{" CITY BANK ", "b1", "", "city bank"},
-		{"credit union", "", domain.NormalizeInstitution("credit union"), domain.NormalizeInstitution("credit union")},
-		{"", "", "", ""},
-	} {
-		chosen, err := api.SetInstitution(t.Context(), "checking", tt.typed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := record(t, f, kernel.Accounts, "checking")
-		if got.InstitutionID != tt.linked || got.Institution != tt.text || chosen.Name != tt.shown {
-			t.Errorf("%q: linked %q, text %q, shown %q", tt.typed, got.InstitutionID, got.Institution, chosen.Name)
-		}
-		if again, err := api.SetInstitution(t.Context(), "checking", tt.typed); err != nil || again.Changed() {
-			t.Errorf("%q: a second submit: %v, changed %v", tt.typed, err, again.Changed())
-		}
-	}
-	if _, err := api.SetInstitution(t.Context(), "gone", "x"); !errors.Is(err, kernel.ErrNotFound) {
-		t.Errorf("unknown account: %v", err)
-	}
-	f.Identity.Become(domain.RoleViewer)
-	if _, err := api.SetInstitution(t.Context(), "checking", "x"); !errors.Is(err, kernel.ErrForbidden) {
-		t.Errorf("viewer: %v", err)
-	}
-}
-
 // An account that is changed into a debt is stored like a new debt, so that a purchase raises what is owed
 // and money sent to it lowers it, with the two sides of a transfer in opposite directions. One that is no
 // debt after all starts with what was missing.

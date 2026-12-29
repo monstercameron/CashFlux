@@ -85,8 +85,7 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 	if can.edit {
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.file.remove"), Variant: kit.Ghost, OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.file.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) {
-				removed, err := p.area.RemoveDocument(ctx, can.id, d.FileID, renewal(ctx))
-				return removed.Receipt, err
+				return p.area.RemoveDocument(ctx, can.id, d.FileID, renewal(ctx))
 			}})
 		}}}
 		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", design.Named("name", row.Title))}

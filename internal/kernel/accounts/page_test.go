@@ -169,10 +169,10 @@ func TestAnAccountLeftOutIsNamed(t *testing.T) {
 	got := page(t, api, accounts.View{})
 	wantOutline(t, got, "own:cash: apart savings spare checking", "owe:cards: card")
 	own := got.Sides[0]
-	if !reflect.DeepEqual(own.LeftOut, []string{"Apart"}) || !own.Groups[0].Rows[0].LeftOut || own.Total.Amount != usd(286_00) {
+	if !reflect.DeepEqual(got.Opening.LeftOut, []string{"Apart"}) || !own.Groups[0].Rows[0].LeftOut || own.Total.Amount != usd(286_00) {
 		t.Errorf("owned %+v", own)
 	}
-	if own.Groups[0].Total.Amount != got.Opening.Cash.Amount || !reflect.DeepEqual(got.Opening.LeftOut, own.LeftOut) {
+	if own.Groups[0].Total.Amount != got.Opening.Cash.Amount {
 		t.Errorf("the list has %v in cash and the answer %v", own.Groups[0].Total, got.Opening.Cash)
 	}
 }
@@ -358,8 +358,8 @@ func TestConcernsComeWorstFirst(t *testing.T) {
 	if !reflect.DeepEqual(got.Concerns, want) {
 		t.Errorf("got  %+v\nwant %+v", got.Concerns, want)
 	}
-	if got.Opening.AccountID != "most" {
-		t.Errorf("the answer is about %q", got.Opening.AccountID)
+	if got.Opening.Account != "Most" {
+		t.Errorf("the answer is about %q", got.Opening.Account)
 	}
 	for id, want := range map[string]accounts.Concern{
 		"checking": {Kind: accounts.WillRunShort, AccountID: "checking", Account: "Checking", Amount: usd(14_00), Day: day(27), Cause: "Rent"},
@@ -617,10 +617,10 @@ func TestDetailsOfACashAccount(t *testing.T) {
 	if got.In != usd(0) || got.Out != usd(4_00) || got.Brought != usd(0) || got.Took != usd(10_00) || got.LeftOut != 0 || got.Change != nil || got.LimitUsed != nil || got.Debt {
 		t.Errorf("month: in %v, out %v, by transfers %v and %v, left out %d, change %v", got.In, got.Out, got.Brought, got.Took, got.LeftOut, got.Change)
 	}
-	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || got.CanRemove || !got.Everyones || got.Form.Stamp == "" {
+	if !got.Matched.Equal(day(10)) || !got.CanMatch || !got.CanTransfer || !got.Everyones || got.Form.Stamp == "" {
 		t.Errorf("details = %+v", got)
 	}
-	if spare := details(t, api, "spare", 90); len(spare.Past) != 1 || spare.Ahead != nil || !spare.CanRemove || spare.Everyones {
+	if spare := details(t, api, "spare", 90); len(spare.Past) != 1 || spare.Ahead != nil || spare.Everyones {
 		t.Errorf("an account where nothing happens: %+v", spare)
 	}
 }
@@ -652,7 +652,7 @@ func TestDetailsOfDebtsAndThings(t *testing.T) {
 	if held := details(t, api, "held", 1); len(held.Documents) != 1 || held.Documents[0].Name != "Title" || held.Bank != "Bank" {
 		t.Errorf("held = %+v", held)
 	}
-	if old := details(t, api, "old", 1); !old.Archived || old.CanMatch || old.CanTransfer || !old.CanRemove || old.Concerns != nil {
+	if old := details(t, api, "old", 1); !old.Archived || old.CanMatch || old.CanTransfer || old.Concerns != nil {
 		t.Errorf("archived = %+v", old)
 	}
 	if _, err := api.Details(t.Context(), "gone", 1); !errors.Is(err, kernel.ErrNotFound) {

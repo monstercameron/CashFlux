@@ -80,14 +80,9 @@ func buildGroupForm(r kernel.Reader, groupID string) (GroupForm, error) {
 		if account.Archived {
 			continue
 		}
-		choice := GroupChoice{AccountID: account.ID, Name: account.Name, Type: account.Type}
+		choice := GroupChoice{AccountID: account.ID, Name: account.Name}
 		for _, group := range groups {
-			if !group.HasAccount(account.ID) {
-				continue
-			}
-			if group.ID == groupID {
-				choice.Included = true
-			} else {
+			if group.ID != groupID && group.HasAccount(account.ID) {
 				choice.OtherGroup = group.Name
 			}
 		}

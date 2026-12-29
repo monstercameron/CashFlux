@@ -217,8 +217,7 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 		out = append(out, widgets.MenuEntry{Separator: true})
 		tick("default.mine", func(d accounts.Details) bool { return d.Mine }, func(accountID string) {
 			p.setDefault(accountID, func(ctx context.Context) (kernel.Receipt, error) {
-				chosen, err := p.area.SetMemberDefault(ctx, design.Use(ctx).Kernel.Actor().MemberID, accountID)
-				return chosen.Receipt, err
+				return p.area.SetMemberDefault(ctx, design.Use(ctx).Kernel.Actor().MemberID, accountID)
 			})
 		})
 		tick("default.all", func(d accounts.Details) bool { return d.Everyones }, func(accountID string) {

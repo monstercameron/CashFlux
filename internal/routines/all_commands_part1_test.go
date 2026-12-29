@@ -52,12 +52,6 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Accounts.Edit(t.Context(), edit)
 			},
 		},
-		"Accounts.SetInstitution": {
-			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				out, err := env.host.Accounts.SetInstitution(t.Context(), "a-sav", "First Bank")
-				return out.Receipt, err
-			},
-		},
 		"Accounts.SetBalance": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Accounts.SetBalance(t.Context(), "a-sav", accounts.BalanceUpdate{
@@ -97,8 +91,7 @@ func commandCasesPart1() map[string]cmdCase {
 		},
 		"Accounts.SetMemberDefault": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				out, err := env.host.Accounts.SetMemberDefault(t.Context(), "m1", "a-chk")
-				return out.Receipt, err
+				return env.host.Accounts.SetMemberDefault(t.Context(), "m1", "a-chk")
 			},
 		},
 		"Accounts.SetCleared": {
@@ -235,10 +228,9 @@ func commandCasesPart1() map[string]cmdCase {
 		},
 		"Accounts.RemoveDocument": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				out, err := env.host.Accounts.RemoveDocument(t.Context(), "a-chk", "art-1", accounts.RenewalTask{
+				return env.host.Accounts.RemoveDocument(t.Context(), "a-chk", "art-1", accounts.RenewalTask{
 					Title: func(d string) string { return "Renew " + d }, Notes: "Check",
 				})
-				return out.Receipt, err
 			},
 		},
 		"Accounts.RemindOfRenewals": {

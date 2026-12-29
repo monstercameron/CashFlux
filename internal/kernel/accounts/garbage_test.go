@@ -65,7 +65,6 @@ func TestABankThatShowsNothingIsRefused(t *testing.T) {
 	change := edit(t, api, "savings")
 	change.Institution = unseen
 	refuses(t, f, "edit", want, func() error { return dropRec(api.Edit(t.Context(), change)) })
-	refuses(t, f, "set", want, func() error { _, err := api.SetInstitution(t.Context(), "savings", unseen); return err })
 
 	savings := record(t, f, kernel.Accounts, "savings")
 	savings.Institution = unseen // an earlier version kept it

@@ -78,7 +78,7 @@ func calls(t *testing.T, api accounts.API) []call {
 	corrected.Balance = &accounts.BalanceUpdate{EntryID: "entry", Target: amount}
 	return []call{
 		{"Add", []any{account}}, {"Add", []any{card}}, {"Edit", []any{corrected}}, {"Edit", []any{form("card")}},
-		{"SetInstitution", []any{"checking", "Credit union"}}, {"SetBalance", []any{"checking", accounts.BalanceUpdate{EntryID: "entry", Target: amount, Day: day(5)}}},
+		{"SetBalance", []any{"checking", accounts.BalanceUpdate{EntryID: "entry", Target: amount, Day: day(5)}}},
 		{"SetArchived", []any{"spare", true}}, {"Remove", []any{"spare"}}, {"ConfirmBalances", []any{[]string{"spare", "savings"}}},
 		{"SetHouseholdDefault", []any{"savings"}}, {"SetMemberDefault", []any{"ana", "savings"}}, {"SetFolded", []any{"daily", true}},
 		{"SetGrouping", []any{accounts.ByBank}}, {"SetCleared", []any{"checking", true, []string{"coffee"}}}, {"KeepStatement", []any{"checking", said}},

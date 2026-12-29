@@ -4,7 +4,6 @@ package accounts
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -103,9 +102,8 @@ func (s service) SetHouseholdDefault(ctx context.Context, accountID string) (ker
 	})
 }
 
-func (s service) SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error) {
-	var name string
-	receipt, err := s.do(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
+func (s service) SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.set-member-default", func(tx *kernel.Tx) error {
 		member, err := kernel.Require(tx, kernel.Members, memberID)
 		if err != nil {
 			return err
@@ -113,14 +111,9 @@ func (s service) SetMemberDefault(ctx context.Context, memberID, accountID strin
 		if err := requireDefault(tx, accountID); err != nil {
 			return err
 		}
-		name = member.Name
 		member.Prefs.DefaultAccountID = accountID
 		return kernel.Put(tx, kernel.Members, member)
 	})
-	if err != nil {
-		return MemberDefault{}, err
-	}
-	return MemberDefault{Receipt: receipt, Member: name}, nil
 }
 
 // CanChooseDefault reports whether the person can make the account the one that new transactions start with, or end
@@ -146,12 +139,4 @@ func requireDefault(r kernel.Reader, accountID string) error {
 		problems.Add("account", ProblemNoCash, account.Name)
 	}
 	return problems.Err()
-}
-
-// used reports whether a transaction is booked on an account or is the far side of a transfer
-// with it.
-func used(transactions []domain.Transaction, accountID string) bool {
-	return slices.ContainsFunc(transactions, func(t domain.Transaction) bool {
-		return t.AccountID == accountID || t.TransferAccountID == accountID
-	})
 }

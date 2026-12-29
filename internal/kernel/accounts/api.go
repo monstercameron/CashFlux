@@ -7,7 +7,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -35,9 +34,6 @@ type API interface {
 	// loan has booked interest and the rate changes, RateKind must say whether the old rate was
 	// wrong or the rate changed on RateFrom.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// SetInstitution says where an account is held. A name from the directory links its entry, any
-	// other text is kept as it is, and no text clears it.
-	SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
 	// Balance returns what an account holds today.
 	Balance(ctx context.Context, accountID string) (Balance, error)
 	// PreviewBalance says what SetBalance would do.
@@ -60,7 +56,7 @@ type API interface {
 	// SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 	SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// SetMemberDefault does the same for one member, ahead of the household's choice.
-	SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+	SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error)
 
 	// Reconciliation compares an account with a statement. Without one it takes up the unfinished
 	// reconciliation, if there is one.
@@ -114,7 +110,7 @@ type API interface {
 	// AttachDocument keeps a file with an account. When it runs out soon, a task reminds of it.
 	AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error)
 	// RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
-	RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
+	RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error)
 	// RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
 	// the tasks whose document was renewed. The app calls it when it starts. A task that somebody
 	// undid or deleted does not come back.
@@ -150,19 +146,6 @@ type API interface {
 	EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 	// RemoveInstitution deletes an institution. Its accounts keep the name as text.
 	RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
-}
-
-// InstitutionChoice is the outcome of naming an institution: the name the account now shows.
-type InstitutionChoice struct {
-	kernel.Receipt
-	Name string
-}
-
-// MemberDefault is the outcome of choosing a member's default account.
-type MemberDefault struct {
-	kernel.Receipt
-	// Member is the member's name.
-	Member string
 }
 
 // GroupDraft is a new group as filled in on a form.
@@ -204,8 +187,6 @@ type GroupForm struct {
 type GroupChoice struct {
 	AccountID string
 	Name      string
-	Type      domain.AccountType
-	Included  bool
 	// OtherGroup is the name of the group the account would leave, or "".
 	OtherGroup string
 }
@@ -238,8 +219,6 @@ type Institutions struct {
 // not in use.
 type InstitutionRow struct {
 	InstitutionEdit
-	// Swatch is the colour to draw, which is the standard one when none is chosen.
-	Swatch             string
 	Accounts, Archived int
 }
 

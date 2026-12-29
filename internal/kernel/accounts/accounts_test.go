@@ -153,8 +153,7 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 			return a.SetHouseholdDefault(ctx, "savings")
 		}},
 		"member default": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
-			saved, err := a.SetMemberDefault(ctx, "ana", "savings")
-			return saved.Receipt, err
+			return a.SetMemberDefault(ctx, "ana", "savings")
 		}},
 		"transfer": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			moved := payCard()
@@ -189,8 +188,7 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 			return a.AttachDocument(ctx, pdf("spare", "policy", day(30)), renewal)
 		}},
 		"remove document": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
-			removed, err := a.RemoveDocument(ctx, "held", "title", renewal)
-			return removed.Receipt, err
+			return a.RemoveDocument(ctx, "held", "title", renewal)
 		}},
 		"remind of renewals": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.RemindOfRenewals(ctx, renewal)
@@ -318,11 +316,10 @@ func TestDefaults(t *testing.T) {
 	if _, err := api.SetHouseholdDefault(t.Context(), "spare"); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := api.SetMemberDefault(t.Context(), "ana", "savings")
-	if err != nil || saved.Member != "Ana" || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "savings" {
-		t.Fatalf("member default: %+v, %v", saved, err)
+	if _, err := api.SetMemberDefault(t.Context(), "ana", "savings"); err != nil || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "savings" {
+		t.Fatalf("the member default was not kept: %v", err)
 	}
-	_, err = api.SetHouseholdDefault(t.Context(), "old")
+	_, err := api.SetHouseholdDefault(t.Context(), "old")
 	wantProblems(t, err, accounts.ProblemDefaultArchived)
 	_, err = api.SetMemberDefault(t.Context(), "ana", "old")
 	wantProblems(t, err, accounts.ProblemDefaultArchived)
@@ -362,11 +359,11 @@ func TestGroupForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []accounts.GroupChoice{
-		{AccountID: "card", Name: "Card", Type: domain.TypeCreditCard, OtherGroup: "Rest"},
-		{AccountID: "checking", Name: "Checking", Type: domain.TypeChecking, Included: true},
-		{AccountID: "held", Name: "Held", Type: domain.TypeSavings},
-		{AccountID: "savings", Name: "savings", Type: domain.TypeSavings, OtherGroup: "Rest"},
-		{AccountID: "spare", Name: "Spare", Type: domain.TypeChecking},
+		{AccountID: "card", Name: "Card", OtherGroup: "Rest"},
+		{AccountID: "checking", Name: "Checking"},
+		{AccountID: "held", Name: "Held"},
+		{AccountID: "savings", Name: "savings", OtherGroup: "Rest"},
+		{AccountID: "spare", Name: "Spare"},
 	}
 	if !reflect.DeepEqual(form.Choices, want) || form.Name != "Daily" || form.Stamp == "" || !form.CanEdit {
 		t.Errorf("got %+v", form)
@@ -427,7 +424,7 @@ func TestInstitutions(t *testing.T) {
 	if want := (accounts.InstitutionDraft{ID: "abc", Name: "Alpha", Color: "#aabbcc", SupportPhone: "1", SupportURL: "https://a.example", Note: "n"}); alpha.InstitutionDraft != want {
 		t.Errorf("got %+v", alpha.InstitutionDraft)
 	}
-	if alpha.Swatch != "#aabbcc" || alpha.Accounts != 0 || bank.Swatch == "" || bank.Color != "" || bank.Accounts != 1 {
+	if alpha.Accounts != 0 || bank.Color != "" || bank.Accounts != 1 {
 		t.Errorf("got %+v and %+v", alpha, bank)
 	}
 

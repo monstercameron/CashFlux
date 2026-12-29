@@ -129,9 +129,6 @@ Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // loan has booked interest and the rate changes, RateKind must say whether the old rate was
 // wrong or the rate changed on RateFrom.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-// SetInstitution says where an account is held. A name from the directory links its entry, any
-// other text is kept as it is, and no text clears it.
-SetInstitution(ctx context.Context, accountID, name string) (InstitutionChoice, error)
 // Balance returns what an account holds today.
 Balance(ctx context.Context, accountID string) (Balance, error)
 // PreviewBalance says what SetBalance would do.
@@ -154,7 +151,7 @@ ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, erro
 // SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
 SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 // SetMemberDefault does the same for one member, ahead of the household's choice.
-SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+SetMemberDefault(ctx context.Context, memberID, accountID string) (kernel.Receipt, error)
 
 // Reconciliation compares an account with a statement. Without one it takes up the unfinished
 // reconciliation, if there is one.
@@ -208,7 +205,7 @@ Documents(ctx context.Context, accountID string) (Documents, error)
 // AttachDocument keeps a file with an account. When it runs out soon, a task reminds of it.
 AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error)
 // RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
-RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
+RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (kernel.Receipt, error)
 // RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
 // the tasks whose document was renewed. The app calls it when it starts. A task that somebody
 // undid or deleted does not come back.
@@ -440,11 +437,9 @@ FormForm
 Concerns[]Concern
 
 Archivedbool
-// CanMatch, CanTransfer and CanRemove say what the person can do besides editing, for which
-// there is Form.CanEdit.
+// CanMatch and CanTransfer say what the person can do besides editing, for which there is Form.CanEdit.
 CanMatchbool
 CanTransferbool
-CanRemovebool
 // Mine and Everyones say whether new transactions of the person and of the household start on
 // this account.
 Minebool
@@ -603,8 +598,6 @@ Rows[]Row
 type GroupChoice struct {
 AccountIDstring
 Namestring
-Typedomain.AccountType
-Includedbool
 // OtherGroup is the name of the group the account would leave, or "".
 OtherGroupstring
 }
@@ -634,10 +627,6 @@ type Groups struct {
 Rows[]GroupRow
 CanEditbool
 }
-type InstitutionChoice struct {
-kernel.Receipt
-Namestring
-}
 type InstitutionDraft struct {
 // ID comes from kernel.NewID when the form opens.
 IDstring
@@ -654,8 +643,6 @@ Stampkernel.Stamp
 }
 type InstitutionRow struct {
 InstitutionEdit
-// Swatch is the colour to draw, which is the standard one when none is chosen.
-Swatchstring
 Accounts, Archivedint
 }
 type Institutions struct {
@@ -665,11 +652,6 @@ CanEditbool
 type LowPoint struct {
 DayBalance
 Causestring
-}
-type MemberDefault struct {
-kernel.Receipt
-// Member is the member's name.
-Memberstring
 }
 type Opening struct {
 CaseCase
@@ -681,8 +663,7 @@ Ownedkernel.Total
 Owedkernel.Total
 // LeftOut are the names of the accounts that somebody chose not to count.
 LeftOut[]string
-// AccountID, Account and Short belong to OneOverdrawn.
-AccountIDstring
+// Account and Short belong to OneOverdrawn.
 Accountstring
 Shortmoney.Money
 // Old of Counted balances were last checked too long ago. MostlyOld is set for more than half.
@@ -771,11 +752,6 @@ PeriodStatementPeriod
 History[]Reconciled
 CanEditbool
 }
-type RemovedDocument struct {
-kernel.Receipt
-// FileUnused says that nothing else uses the file, so its contents can go from the file store.
-FileUnusedbool
-}
 type RenewalTask struct {
 Titlefunc(document string) string
 Notesstring
@@ -822,9 +798,6 @@ Oldbool
 type Side struct {
 KindSideKind
 Totalkernel.Total
-// LeftOut are the names of the accounts that somebody chose not to count. They are listed, but
-// are not part of any total.
-LeftOut[]string
 Groups[]Group
 }
 type SideKind string

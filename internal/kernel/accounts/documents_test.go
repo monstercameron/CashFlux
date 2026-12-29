@@ -130,9 +130,9 @@ func TestRemoveDocumentKeepsAFileThatIsStillUsed(t *testing.T) {
 	} {
 		f, api := organised(t)
 		use(f)
-		removed, err := api.RemoveDocument(t.Context(), "held", "title", renewal)
-		if err != nil || removed.FileUnused != (name == "") || exists(t, f, kernel.Artifacts, "title") != (name != "") {
-			t.Errorf("used by %q: %+v, %v", name, removed, err)
+		_, err := api.RemoveDocument(t.Context(), "held", "title", renewal)
+		if there := exists(t, f, kernel.Artifacts, "title"); err != nil || there != (name != "") {
+			t.Errorf("used by %q: still there %t, %v", name, there, err)
 		}
 		if refs := record(t, f, kernel.Accounts, "held").DocRefs; len(refs) != 0 {
 			t.Errorf("used by %q: still filed: %+v", name, refs)

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// Package institution holds the pure rules for the institution directory: which
-// colour an institution is drawn in, how a colour is validated on save, and how
-// the directory is ordered and offered as quick picks.
+// Package institution holds the pure rules for the institution directory: how a
+// colour and a website are checked on save, and how the directory is ordered.
 package institution
 
 import (
@@ -13,9 +12,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
-
-// DefaultSwatchColor is the colour used when an institution has none set.
-const DefaultSwatchColor = "#7c83ff"
 
 // ErrInvalidColor reports a colour that is not a plain #rgb or #rrggbb value.
 var ErrInvalidColor = errors.New("institution: colour must be #rgb or #rrggbb")
@@ -91,15 +87,6 @@ func NormalizeColor(raw string) (string, error) {
 	return c, nil
 }
 
-// SwatchColor returns the colour an institution's chip or stripe is drawn in.
-// A stored colour that is not a plain hex value falls back to DefaultSwatchColor.
-func SwatchColor(in domain.Institution) string {
-	if c := strings.TrimSpace(in.Color); IsHexColor(c) {
-		return c
-	}
-	return DefaultSwatchColor
-}
-
 // SortByName orders institutions by trimmed name, case-insensitively, in place.
 // Institutions with a blank name sort last, in their incoming order, whatever
 // placeholder the view shows for them.
@@ -111,17 +98,4 @@ func SortByName(insts []domain.Institution) {
 		}
 		return domain.NameLess(a, b)
 	})
-}
-
-// Choices returns the names of the directory's institutions, trimmed, without
-// case-insensitive duplicates and ordered with domain.NameLess, for quick picks in
-// a prompt. Of two spellings that differ only in case, the one that sorts first
-// by plain string comparison is kept, so the result does not depend on map order.
-func Choices(insts map[string]domain.Institution) []string {
-	names := make([]string, 0, len(insts))
-	for _, in := range insts {
-		names = append(names, in.CleanName())
-	}
-	sort.Strings(names)
-	return domain.UniqueNames(names)
 }

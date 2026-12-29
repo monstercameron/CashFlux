@@ -42,8 +42,8 @@ func TestRemoveKeepsAnAccountInWhichSomethingWasSold(t *testing.T) {
 	if !reflect.DeepEqual(before, f.Store.Dump()) {
 		t.Error("a refused removal changed the dataset")
 	}
-	if details(t, api, "broker", 1).CanRemove || !details(t, api, "other", 1).CanRemove {
-		t.Error("only the account without a sale can be removed")
+	if _, err := api.Remove(t.Context(), "other"); err != nil {
+		t.Errorf("an account without a sale: %v", err)
 	}
 	if _, err := api.SetArchived(t.Context(), "broker", true); err != nil {
 		t.Fatal(err)
