@@ -145,7 +145,8 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), domain.IsRefund(b.links, t.ID), matchedOn
+	isRefund := domain.IsRefund(b.links, t.ID)
+	out.Stamp, out.Split, out.IsRefund, out.OtherCurrencyRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), isRefund, isRefund && !b.isNettedRefund(t), matchedOn
 	if out.FormStamp, err = b.formStamp(b.r, t.ID, other, paired); err != nil {
 		return Form{}, err
 	}
@@ -321,10 +322,10 @@ func (f Form) SetDirection(d *Draft, comesIn bool) {
 
 // SetCategory files a draft. Money that comes in under a category for spending is money back until
 // somebody says otherwise, so that no refund counts as income by accident, and under one for income it is
-// none (moneyback.Marked). A refund that is linked with its purchase needs no mark.
+// none (moneyback.Marked). A refund linked to its purchase in the same currency needs no mark.
 func (f Form) SetCategory(d *Draft, categoryID string) {
 	d.CategoryID = categoryID
-	if !f.IsRefund {
+	if !f.IsRefund || f.OtherCurrencyRefund {
 		d.MoneyBack = moneyback.Marked(d.MoneyBack, d.ComesIn, categoryID, func(id string) (bool, bool) { return !f.spends(id), id != "" })
 	}
 }

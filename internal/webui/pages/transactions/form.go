@@ -222,7 +222,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			Label: kit.Msg("web.transactions.form.moneyBack"),
 			Help:  kit.Msg("web.transactions.form.moneyBack.help"),
 			Hidden: func(t *rx.Track, _ func(string) string) bool {
-				return !m.Value(t).ComesIn || open.IsRefund
+				return !m.Value(t).ComesIn || (open.IsRefund && !open.OtherCurrencyRefund)
 			},
 		}, func(e entry) bool { return e.MoneyBack }, func(e *entry, v bool) {
 			e.switched = true
@@ -271,7 +271,7 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 		if now.ComesIn && now.MoneyBack {
 			return i18n.T(ctx, "web.transactions.form.moneyBackHelp")
 		}
-		if now.ComesIn && !open.IsRefund && isSpendingCategory(open, now.CategoryID) {
+		if now.ComesIn && (!open.IsRefund || open.OtherCurrencyRefund) && isSpendingCategory(open, now.CategoryID) {
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
 		}
 		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {

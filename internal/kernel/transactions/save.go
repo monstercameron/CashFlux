@@ -247,11 +247,29 @@ func (b *books) kinds(id string) (income, exists bool) {
 	return category.Kind == domain.KindIncome, exists
 }
 
+// isNettedRefund reports whether t is linked as a refund to a purchase in the same currency,
+// so the link itself lowers the purchase without needing a separate money-back mark.
+func (b *books) isNettedRefund(t domain.Transaction) bool {
+	for _, link := range b.links {
+		if link.Kind != domain.TxnLinkRefundPair || len(link.TxnIDs) != 2 || link.TxnIDs[1] != t.ID {
+			continue
+		}
+		purchase, ok, err := b.txnByID(link.TxnIDs[0])
+		if err != nil || !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(purchase.Amount.Currency), strings.TrimSpace(t.Amount.Currency)) {
+			return true
+		}
+	}
+	return false
+}
+
 // file puts a payment under a category, whole, and marks what comes in under one for spending as money back.
-// A refund that is linked with its purchase needs no mark.
+// A refund linked to a purchase in the same currency needs no mark.
 func (b *books) file(t *domain.Transaction, categoryID string) {
 	t.Splits = nil
-	if domain.IsRefund(b.links, t.ID) {
+	if b.isNettedRefund(*t) {
 		t.CategoryID = categoryID
 		return
 	}

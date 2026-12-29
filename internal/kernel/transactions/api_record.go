@@ -222,8 +222,11 @@ type Form struct {
 	// Split says that the category is chosen by its parts and cannot be set here.
 	Split bool
 	// IsRefund says that this transaction is money back linked to its purchase, so spending
-	// categories stay valid when ComesIn is true.
-	IsRefund bool
+	// categories stay valid when ComesIn is true. OtherCurrencyRefund says that every refund link
+	// on it is in another currency, so the link does not take it off the purchase and the Money
+	// back switch stays offered.
+	IsRefund            bool
+	OtherCurrencyRefund bool
 	// MatchedOn is the day of the statement it was matched with, or zero.
 	MatchedOn time.Time
 	// Payees are the last 50, the latest first.
