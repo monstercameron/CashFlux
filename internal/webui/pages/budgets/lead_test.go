@@ -86,7 +86,7 @@ func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
 	}
 }
 
-func TestDeleteWithHistoryNamesCarriedAmount(t *testing.T) {
+func TestDeleteWithHistoryUsesShortLabelWithoutAmount(t *testing.T) {
 	app, api := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "fun", Name: "Fun", CategoryID: "fun", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(30000), Rollover: true, RolloverStart: date(time.February, 1), EffectiveFrom: date(time.February, 1)})
@@ -95,5 +95,8 @@ func TestDeleteWithHistoryNamesCarriedAmount(t *testing.T) {
 	s := open(t, app, api, "/budgets?open=fun")
 	s.WaitFor("carried in", has(s, "Left from February", "$200.00"))
 	inDrawer(s, "More")
-	s.WaitFor("history warning", has(s, "Delete with its history. The months before change too, and the $200 it carried over goes with it."))
+	s.WaitFor("history entry", has(s, "Delete from past months too"))
+	if strings.Contains(s.Text(), "the $200 it carried over goes with it") {
+		t.Errorf("history menu entry should not include carried amount: %s", s.Text())
+	}
 }

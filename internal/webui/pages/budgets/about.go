@@ -109,25 +109,22 @@ func (p *plan) rarer(ctx context.Context, can buttons) []widgets.MenuEntry {
 	add(can.carried, "forget", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartCarryOver(ctx, can.id, day) }, "forgot", nil)
 	add(can.repeats, "stop", func(ctx context.Context) (kernel.Receipt, error) { return p.area.StopStandingCover(ctx, can.id) }, "stopped", nil)
 	out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.budgets.open.ask"), OnSelect: func() { p.rc.Navigate(pageOf("/assistant", "about", "budget:"+can.id)) }})
-	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, "removed", func(kernel.Receipt) { p.close() })
+	removed := "removedNoHistory"
+	if can.hasPastMonth {
+		removed = "removed"
+	}
+	add(true, "remove", func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id, can.stamp) }, removed, func(kernel.Receipt) { p.close() })
 	if can.hasPastMonth && can.edit {
-		label := kit.Msg("web.budgets.open.removeHistory")
-		switch {
-		case can.carriedAmount.IsPositive():
-			label = kit.Lit(i18n.T(ctx, "web.budgets.open.removeHistory.carried", i18n.Str("amount", design.AmountText(can.carriedAmount))))
-		case can.carriedAmount.IsNegative():
-			label = kit.Lit(i18n.T(ctx, "web.budgets.open.removeHistory.over", i18n.Str("amount", design.AmountText(can.carriedAmount.Abs()))))
-		}
 		out = append(out, widgets.MenuEntry{
 			ID:    "remove-history",
-			Label: label,
+			Label: kit.Msg("web.budgets.open.removeHistory"),
 			Tone:  widgets.ToneDanger,
 			OnSelect: func() {
 				p.do.Run(design.RunOpts{
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return p.area.RemoveWithHistory(ctx, can.id, can.stamp)
 					},
-					Done: kit.Msg("web.budgets.open.removed"),
+					Done: kit.Msg("web.budgets.open.removedHistory"),
 					Then: func(kernel.Receipt) { p.close() },
 				})
 			},

@@ -320,11 +320,37 @@ func TestRemoveABudget(t *testing.T) {
 	s := open(t, app, api, "/budgets?open=food")
 	s.WaitFor("the budget", has(s, "Where it went"))
 	inDrawer(s, "More")
+	s.WaitFor("both delete entries", has(s, "Delete budget", "Delete from past months too"))
 	s.Press("menuitem", "Delete budget")
-	s.WaitFor("the message", has(s, "Budget deleted"))
+	s.WaitFor("the message", has(s, "Budget deleted. Past months keep it."))
 	s.WaitFor("the drawer to close", closed(s))
 	s.Press("button", "Undo")
 	s.WaitFor("the budget to return", func() bool { return len(current(t, api).Budgets) == 2 })
+}
+
+func TestRemoveABudgetFromPastMonthsAndWithoutHistory(t *testing.T) {
+	t.Run("with past months", func(t *testing.T) {
+		app, api := household(t)
+		s := open(t, app, api, "/budgets?open=food")
+		s.WaitFor("the budget", has(s, "Where it went"))
+		inDrawer(s, "More")
+		s.WaitFor("history entry", has(s, "Delete from past months too"))
+		s.Press("menuitem", "Delete from past months too")
+		s.WaitFor("the message", has(s, "Budget deleted, from past months too. Its transactions stay."))
+		s.WaitFor("the drawer to close", closed(s))
+	})
+
+	t.Run("without past months", func(t *testing.T) {
+		app, api := household(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+			domain.Budget{ID: "newbie", Name: "Newbie", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(10000), EffectiveFrom: date(3, 1)})
+		s := open(t, app, api, "/budgets?open=newbie")
+		s.WaitFor("the budget", has(s, "Details"))
+		inDrawer(s, "More")
+		s.Press("menuitem", "Delete budget")
+		s.WaitFor("the message", has(s, "Budget deleted. Its transactions stay."))
+		s.WaitFor("the drawer to close", closed(s))
+	})
 }
 
 func TestViewersReadABudget(t *testing.T) {

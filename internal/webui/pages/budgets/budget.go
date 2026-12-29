@@ -34,7 +34,6 @@ type buttons struct {
 	hasPastMonth, ended                bool
 	usual                              string
 	usualAmount                        money.Money
-	carriedAmount                      money.Money
 }
 
 func (p *plan) buttons(why budgets.Why, edit bool) buttons {
@@ -46,7 +45,6 @@ func (p *plan) buttons(why budgets.Why, edit bool) buttons {
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: on && !why.Ended, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 		hasPastMonth: why.HasPastMonth, ended: why.Ended,
-		carriedAmount: line.CarriedIn,
 	}
 	out.edit = edit && !why.Ended
 	out.move = out.edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills)
