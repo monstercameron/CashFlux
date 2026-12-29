@@ -53,6 +53,9 @@ func (s service) KeepStatement(ctx context.Context, accountID string, statement 
 		if err != nil {
 			return err
 		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
+		}
 		if !statement.Day.IsZero() && !dateutil.Mistyped(statement.Day) {
 			statement.Day = dateutil.CalendarDayUTC(statement.Day)
 		}
@@ -68,7 +71,7 @@ func (s service) KeepStatement(ctx context.Context, accountID string, statement 
 		if err := keepUnfinished(tx, account, kept); err != nil {
 			return err
 		}
-		if same || statement.Balance == nil || account.Archived {
+		if same || statement.Balance == nil {
 			return nil
 		}
 		offer, err := offeredTicks(tx, account, statement, kept.BookedIDs)
@@ -129,6 +132,9 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 	account, err := kernel.Require(tx, kernel.Accounts, accountID)
 	if err != nil {
 		return err
+	}
+	if account.Archived {
+		return refuse("account", ProblemArchived, account.Name)
 	}
 	var changed []string
 	for _, id := range transactionIDs {
@@ -377,6 +383,9 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 		account, err := kernel.Require(tx, kernel.Accounts, accountID)
 		if err != nil {
 			return err
+		}
+		if account.Archived {
+			return refuse("account", ProblemArchived, account.Name)
 		}
 		history, last, ok := reconcile.Undo(account.Reconciliations)
 		if !ok || !last.Through().Equal(dateutil.CalendarDayUTC(day)) {
