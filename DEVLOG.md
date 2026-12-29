@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the seventh look at use
+Four people lived with the app for some months, each with a paper book beside it: somebody alone who is overdrawn now and then, somebody retired, a couple in Spain on the phone, and somebody with three debts and five years of old data. Everything agreed on Accounts, Home, Debt, Net worth and Bills. Every way out of the page leads back to the same place in it, also with the browser's own button, and an account can be added, updated, matched and deleted with the keyboard alone and with everything twice as large. The one fault was the kind "Other", which can be a thing or a debt: two places took it for a thing.
+
 ## 2026-12-29: Accounts, the seventh look at the numbers
 The faster interest of the night was wrong in rare cases, and the 1,000 loans it had been compared with did not contain them. Two random tests on GitHub had seen it. All of these came from one commit: something worked out for one question was used for the next, although a payment had been added or the terms of the loan were others. New tests ask the same questions in random order and compare with a calculation that keeps nothing. Running the random tests with 120 debts and 60 loans instead of the usual number found four older faults. The change of days of the hour before had moved some confirmations west of London by a day; this is repaired too. One repair was taken back by its author, because "Mark all paid" is meant to repair a mark that got lost. 300 random households show the same figures on six pages.
 
