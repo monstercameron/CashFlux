@@ -1201,7 +1201,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		return nil, err
 	}
 	e.tellPaidTwice(turned)
-	repaired = append(repaired, turnedCh...)
+	groups, err := repairGroups(&ds)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, turnedCh, groups)
 	goneCh, err := repairGone(&ds, newlyNamed(goneFrom(&ds, applied), applied))
 	if err != nil {
 		return nil, err

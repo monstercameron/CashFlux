@@ -203,3 +203,29 @@ func leaveOtherGroups(tx *kernel.Tx, group domain.AccountGroup) error {
 func compareNames(a, b string) int {
 	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 }
+
+// KeepOneGroup leaves every account in only one group: the one that comes first in the household's order. On one device
+// a form sees to that. Two devices that each put an account into another group leave it in both when they meet. The
+// groups stay, also one that has nothing left.
+func KeepOneGroup(tx *kernel.Tx) error {
+	groups, err := kernel.List(tx, kernel.AccountGroups)
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(groups, inOrder)
+	taken := map[string]bool{}
+	for _, group := range groups {
+		theirs := slices.DeleteFunc(slices.Clone(group.AccountIDs), func(id string) bool { return taken[id] })
+		for _, id := range theirs {
+			taken[id] = true
+		}
+		if len(theirs) == len(group.AccountIDs) {
+			continue
+		}
+		group.AccountIDs = theirs
+		if err := kernel.Put(tx, kernel.AccountGroups, group); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -271,3 +271,24 @@ func TestPartWithoutAnythingToMove(t *testing.T) {
 		t.Errorf("changed %v, %v", done.Changed(), err)
 	}
 }
+
+// An account that stands in several groups stays in the first one of the household's order. The groups stay.
+func TestAnAccountStaysInTheFirstOfItsGroups(t *testing.T) {
+	f, _ := household(t)
+	kerneltest.Seed(t, f, kernel.AccountGroups,
+		domain.AccountGroup{ID: "b", Name: "Later", Order: 2, AccountIDs: []string{"checking", "spare", "savings"}},
+		domain.AccountGroup{ID: "a", Name: "First", Order: 1, AccountIDs: []string{"spare", "checking"}},
+		domain.AccountGroup{ID: "c", Name: "Last", Order: 3, AccountIDs: []string{"spare"}},
+	)
+	for i, changes := range []bool{true, false} {
+		receipt, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test", Needs: kernel.EditRecords, Plan: accounts.KeepOneGroup})
+		if err != nil || receipt.Changed() != changes {
+			t.Errorf("time %d changed %v, %v", i+1, receipt.Changed(), err)
+		}
+		for id, want := range map[string][]string{"a": {"spare", "checking"}, "b": {"savings"}, "c": {}} {
+			if got := record(t, f, kernel.AccountGroups, id).AccountIDs; !slices.Equal(got, want) {
+				t.Errorf("group %s has %v, want %v", id, got, want)
+			}
+		}
+	}
+}

@@ -117,6 +117,7 @@ func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
 func HoldsForm(tx *kernel.Tx, account, next domain.Account) (bool, error)
 func Invariants() []kernel.Hook
 func KeepForm(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot) error
+func KeepOneGroup(tx *kernel.Tx) error
 func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Part(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnapshot, uses map[kernel.RecordRef]bool) error
