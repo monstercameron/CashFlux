@@ -33,7 +33,7 @@ func (s service) TryMerge(ctx context.Context, merge Merge) (Effects, error) {
 		if !b.exists(merge.FromID) {
 			return Effects{}, nil
 		}
-		m, err := b.merge(merge)
+		m, err := b.merge(merge, true)
 		if err != nil {
 			return Effects{}, nil // the choice is not finished; Merge says what is wrong with it
 		}
@@ -47,7 +47,7 @@ func (s service) Merge(ctx context.Context, merge Merge) (Merged, error) {
 		if _, err := kernel.RequireStamp(tx, kernel.Categories, merge.FromID, merge.Stamp); err != nil {
 			return err
 		}
-		m, err := b.merge(merge)
+		m, err := b.merge(merge, false)
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,8 @@ func (s service) Merge(ctx context.Context, merge Merge) (Merged, error) {
 }
 
 // merge works out what putting a category into another one does to the list, or refuses it.
-func (b *books) merge(ask Merge) (*merging, error) {
+// When preview is true (TryMerge), an empty NewID uses a non-colliding placeholder id.
+func (b *books) merge(ask Merge, preview bool) (*merging, error) {
 	m := &merging{books: b, from: b.byID[ask.FromID]}
 	if (ask.Into.ID == "") == (ask.Into.NewName == "") {
 		return nil, refuse("into", ProblemInto)
@@ -77,7 +78,13 @@ func (b *books) merge(ask Merge) (*merging, error) {
 		if !utf8.ValidString(ask.Into.NewName) {
 			return nil, refuse("into", ProblemName)
 		}
-		if strings.TrimSpace(ask.NewID) == "" {
+		newID := ask.NewID
+		if preview && strings.TrimSpace(newID) == "" {
+			newID = "preview-new"
+			for b.exists(newID) {
+				newID += "-"
+			}
+		} else if strings.TrimSpace(newID) == "" || !utf8.ValidString(newID) {
 			return nil, refuse("newId", ProblemInto)
 		}
 		name := plainname.Clean(strings.TrimSpace(ask.Into.NewName))
@@ -86,7 +93,7 @@ func (b *books) merge(ask Merge) (*merging, error) {
 		}
 		// Kind, place, marks for tax, class and color are those of the one that goes.
 		m.into, m.isNew = m.from, true
-		m.into.ID, m.into.Name, m.into.ParentID = ask.NewID, name, b.parent[m.from.ID]
+		m.into.ID, m.into.Name, m.into.ParentID = newID, name, b.parent[m.from.ID]
 	}
 	m.place()
 	return m, nil

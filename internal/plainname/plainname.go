@@ -28,17 +28,10 @@ func Clean(name string) string {
 	}, name)), " ")
 }
 
-// unclean finds control characters, line/paragraph separators, zero-width format characters
-// (preserving U+200D ZWJ for compound emoji), and BiDi embedding/override/isolate controls.
+// unclean finds control characters, line/paragraph separators, and invisible format characters
+// (preserving U+200D ZWJ for compound emoji).
 func unclean(r rune) bool {
-	if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-		return true
-	}
-	switch r {
-	case '\u200b', '\u200c', '\ufeff':
-		return true
-	}
-	return (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || (unicode.Is(unicode.Cf, r) && r != '\u200d')
 }
 
 // fields hold what a record is called, or whom it is about.

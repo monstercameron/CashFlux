@@ -81,7 +81,7 @@ func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) 
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.change(ctx, "add", func(tx *kernel.Tx, b *books) error {
-		if strings.TrimSpace(draft.ID) == "" {
+		if strings.TrimSpace(draft.ID) == "" || !utf8.ValidString(draft.ID) {
 			return refuse("id", ProblemName)
 		}
 		if err := b.check(draft, nil); err != nil {

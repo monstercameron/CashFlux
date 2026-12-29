@@ -6,9 +6,11 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestGarbageCategoryNamesAndIDs(t *testing.T) {
@@ -59,5 +61,37 @@ func TestGarbageCategoryNamesAndIDs(t *testing.T) {
 		FromID: "food", Stamp: food.Stamp, Into: categories.MergeTarget{NewName: "\xff\xfe"}, NewID: "bad2",
 	}); !errors.Is(err, kernel.ErrInvalid) {
 		t.Fatalf("invalid UTF-8 Merge err = %v, want ErrInvalid", err)
+	}
+
+	// Invalid UTF-8 in ID / NewID returns ErrInvalid, never ErrInternal.
+	if _, err := api.Add(ctx, categories.Draft{ID: "\xff\xfe", Name: "BadUTF8ID", Kind: categories.Spending}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Fatalf("invalid UTF-8 ID Add err = %v, want ErrInvalid", err)
+	}
+	if _, err := api.Merge(ctx, categories.Merge{
+		FromID: "food", Stamp: food.Stamp, Into: categories.MergeTarget{NewName: "NewOne"}, NewID: "\xff\xfe",
+	}); !errors.Is(err, kernel.ErrInvalid) {
+		t.Fatalf("invalid UTF-8 NewID Merge err = %v, want ErrInvalid", err)
+	}
+
+	// Additional invisible format characters cannot spoof duplicate "Food".
+	for _, spoof := range []string{"Fo\u200eod", "Fo\u200fod", "Fo\u061cod", "Fo\u2060od", "Fo\u00adod"} {
+		if _, err := api.Add(ctx, categories.Draft{ID: "sp", Name: spoof, Kind: categories.Spending}); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("invisible char duplicate %q Add err = %v, want ErrInvalid", spoof, err)
+		}
+	}
+
+	// TryMerge previews MergeTarget{NewName} even when NewID is omitted.
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "tx1", AccountID: "chk", Date: today, CategoryID: "food", Amount: money.New(-10_00, "USD"),
+	})
+	eff, err := api.TryMerge(ctx, categories.Merge{
+		FromID: "food", Stamp: food.Stamp, Into: categories.MergeTarget{NewName: "Groceries"},
+	})
+	if err != nil {
+		t.Fatalf("TryMerge without NewID err = %v", err)
+	}
+	if eff.From != "Food" || eff.Into != "Groceries" || eff.Transactions != 1 {
+		t.Fatalf("TryMerge without NewID = %+v, want From=Food Into=Groceries Transactions=1", eff)
 	}
 }

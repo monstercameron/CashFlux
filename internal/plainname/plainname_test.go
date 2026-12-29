@@ -13,6 +13,7 @@ func TestClean(t *testing.T) {
 		"Food\x00": "Food", "F\x00o\x00o\x00d\x00": "Food", "Food\n": "Food", "Eating\r\nout": "Eating out", "Eating \n\t out": "Eating out",
 		"Eating\u2028out": "Eating out", "a\u0085b": "a b", "\x1b[1mFood": "[1mFood", "\x00\n": "",
 		"Fo\u200bod": "Food", "Fo\u200cod": "Food", "\ufeffFood": "Food", "\u202eDOOF": "DOOF", "\u2066Food\u2069": "Food",
+		"Fo\u200eod": "Food", "Fo\u200fod": "Food", "Fo\u061cod": "Food", "Fo\u2060od": "Food", "Fo\u00adod": "Food",
 	} {
 		if got := Clean(name); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
