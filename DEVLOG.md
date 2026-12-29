@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Taste, the first look at all pages side by side
+
+One agent now looks at all pages together and stays through every round. The order of the parts was already the same from page to page, but the
+words were not. The rules it settled are in `docs/port/CONSISTENCY.md`, and `internal/webui/one_app_test.go` holds the ones a test can check, with a
+list of the pages that still differ.
+
+A button on a list line without a look of its own became a main button, because `kit.Primary` is the zero value. The shared list corrects that now.
+The first new sign for Transactions, lines with amounts, looked like "More" on a phone; one sees that only when both stand in the same bar.
+
+"Update prices" with a single main button was only seen in the browser and has no test. Accounts is the page furthest from the others and is brought
+in line in its own round.
+
 ## 2026-12-28: What is no household is damaged, not empty
 The check looks for tables, because every version has written them. Counting a leftover generation as damage was tried and taken back: a
 passcode can be set before the first household. Names are cleaned in one place in the kernel and where whole households come in. When

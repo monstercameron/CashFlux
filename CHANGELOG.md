@@ -71,6 +71,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Several currencies in a sentence are listed as "MXN and THB".
+- Transactions has a receipt as its sign. The two arrows only mean "Move money" now.
+- The same thing has the same words on every page: "Show 3 more", "How this adds up", "late", "confirmed", "Delete" and "Save changes".
 - Accounts: a house is asked what it is worth and is no account for new transactions; "I owe this money" stands below "Other"; the dotted part of a balance is explained.
 - Accounts: the search finds archived accounts; they are offered only when there are any and say what they are; groups without accounts stay in the list.
 - A new password has 12 to 72 characters. Letters with accents, other alphabets and emoji take the room of two or more.
@@ -172,6 +175,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A saved sign-in says why it needs a passcode first.
+- With a contrast theme no button is cut off at the edge of a drawer.
+- Lists and drawers have one main button at most.
+- "Ask your browser to keep your household?" waits for the next page and moves nothing under the finger.
+- A name in Hebrew or Arabic no longer turns the amount beside it around, on any page.
 - An address with a mistyped year shows the page's usual time instead of an error.
 - Names from files, joined households, the Assistant and the clipboard have no hidden characters or line breaks any more, so the same name is the same name. A bank's file with a few stray characters of that kind is read instead of refused.
 - A saved household that was emptied by something else is reported as damaged, or comes back from its backup. It no longer opens as an empty one that the next save would keep.
