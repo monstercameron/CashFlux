@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, pass 1, forms, split and saving
+
+Nine faults repaired by Gemini Helium from the reports. The stamp of a form now covers everything the form writes, not only its own record. A random test of long sequences over all commands of the page is part of the ordinary tests (`TestTransactionsRandomSequences`). One point was sent back with a question, rightly: that money in from a shop is proposed as money back is meant; what gets repaired is that no income category could be chosen then.
+
 ## 2026-12-29: Transactions, pass 1: looked at, repairs begun
 
 Four of five agents have looked and changed nothing: 39 different faults, 24 of them ordinary, one of them wrong money, and that one on Events: a purchase of $100 counted in full although $30 of it had come back. Events, its plan, its course and the choice of payments now all take their amounts from `internal/counted`, as Transactions does. Still adding up by themselves: the figures of events for formulas and workflows (`internal/engineenv/eventvars.go`); and `Events.lean` does not know left-out or later entries yet.
