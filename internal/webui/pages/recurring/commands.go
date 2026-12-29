@@ -15,20 +15,52 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// queue runs a command unless the same action on the same subject is already in flight.
+// queue runs a command unless the same action on the same subject is already in flight. On success,
+// key stays held until the post-command refresh settles and paints so rapid double-clicks on a
+// stale button cannot run the same action twice.
 func (p *page) queue(key string, o design.RunOpts) {
 	if !p.claim(key) {
 		return
 	}
 	do := o.Do
 	o.Do = func(ctx context.Context) (kernel.Receipt, error) {
-		defer p.release(key)
-		return do(ctx)
+		receipt, err := do(ctx)
+		if err != nil {
+			p.release(key)
+			return receipt, err
+		}
+		p.releaseAfterRefresh(ctx, key)
+		return receipt, nil
 	}
 	p.do.Queue(o)
+}
+
+func (p *page) releaseAfterRefresh(ctx context.Context, key string) {
+	rt := design.Use(ctx)
+	app.Go(ctx, func(ctx context.Context) {
+		defer p.release(key)
+		deadline := time.NewTimer(2 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-deadline.C:
+				return
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if !rt.ReadsPending() {
+					_ = stopgap.Painted(ctx)
+					return
+				}
+			}
+		}
+	})
 }
 
 func (p *page) claim(key string) bool {

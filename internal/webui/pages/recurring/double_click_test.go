@@ -20,15 +20,36 @@ import (
 
 type heldAPI struct {
 	recurring.API
-	rev       *recurring.Review
-	gate      chan struct{}
-	mu        sync.Mutex
-	payCalls  int
-	trackIDs  []string
-	skipCalls int
+	rev        *recurring.Review
+	gate       chan struct{}
+	reloadWait time.Duration
+	mu         sync.Mutex
+	payCalls   int
+	trackIDs   []string
+	skipCalls  int
+}
+
+func (h *heldAPI) Page(ctx context.Context, v recurring.View) (recurring.Page, error) {
+	if h.reloadWait > 0 {
+		h.mu.Lock()
+		acted := h.payCalls > 0 || len(h.trackIDs) > 0
+		h.mu.Unlock()
+		if acted {
+			time.Sleep(h.reloadWait)
+		}
+	}
+	return h.API.Page(ctx, v)
 }
 
 func (h *heldAPI) Review(ctx context.Context) (recurring.Review, error) {
+	if h.reloadWait > 0 {
+		h.mu.Lock()
+		acted := h.payCalls > 0 || len(h.trackIDs) > 0
+		h.mu.Unlock()
+		if acted {
+			time.Sleep(h.reloadWait)
+		}
+	}
 	if h.rev != nil {
 		return *h.rev, nil
 	}
@@ -173,6 +194,72 @@ func TestDoubleClickActionsRunOnce(t *testing.T) {
 		for _, el := range s.QueryAll("[role=status], [role=alert]") {
 			if txt := strings.TrimSpace(el.Text()); strings.Contains(txt, "is not due on") {
 				t.Fatalf("unexpected error toast: %q", txt)
+			}
+		}
+	})
+}
+
+func TestDoubleClickBeforeDelayedReloadRunsOnce(t *testing.T) {
+	t.Run("add finding returns immediately while reload takes 120ms", func(t *testing.T) {
+		app := household(t, 2_380_00, bills()...)
+		rev := recurring.Review{
+			Count: 1,
+			Found: []recurring.Found{
+				{
+					Signature: "sig-stream", Name: "StreamBox", Certainty: recurring.Likely,
+					Amount: usd(-14_99), Low: usd(-14_99), High: usd(-14_99),
+					Rhythm: "monthly", Cadence: domain.CadenceMonthly, Day: 10, Count: 3,
+					AccountID: "checking", First: day(1, 10), Last: day(3, 10),
+					Charges: []recurring.Seen{{TransactionID: "c1", Payee: "StreamBox", Day: day(3, 10), Amount: usd(-14_99)}},
+				},
+			},
+		}
+		api := &heldAPI{API: recurring.New(app.Kernel), rev: &rev, reloadWait: 120 * time.Millisecond}
+		s := app.Open(t, "/recurring", "/recurring?open=check", page.Page(api), page.Copy)
+		s.WaitFor("finding shown", has(s, "StreamBox"))
+		btn := s.Find("button", "Add: StreamBox")
+		s.User.Click(btn)
+		time.Sleep(50 * time.Millisecond)
+		s.User.Click(btn)
+		s.WaitFor("added toast", has(s, "StreamBox added"))
+		time.Sleep(250 * time.Millisecond)
+
+		all := kerneltest.All(t, app.Fixture, kernel.Recurring)
+		streamCount := 0
+		for _, r := range all {
+			if r.Label == "StreamBox" {
+				streamCount++
+			}
+		}
+		api.mu.Lock()
+		ids := append([]string(nil), api.trackIDs...)
+		api.mu.Unlock()
+		if len(ids) != 1 || streamCount != 1 {
+			t.Fatalf("Track called %d times (%v), StreamBox=%d; want 1 call and 1 bill", len(ids), ids, streamCount)
+		}
+	})
+
+	t.Run("mark as paid returns immediately while reload takes 120ms", func(t *testing.T) {
+		app := household(t, 2_380_00, bills()...)
+		api := &heldAPI{API: recurring.New(app.Kernel), reloadWait: 120 * time.Millisecond}
+		s := app.Open(t, "/recurring", "/recurring", page.Page(api), page.Copy)
+		s.WaitFor("power row", has(s, "City Power"))
+		btn := s.Find("button", "Mark as paid: City Power")
+		s.User.Click(btn)
+		time.Sleep(50 * time.Millisecond)
+		s.User.Click(btn)
+		s.WaitFor("paid toast", has(s, "City Power"))
+		time.Sleep(250 * time.Millisecond)
+
+		api.mu.Lock()
+		calls := api.payCalls
+		api.mu.Unlock()
+		if calls != 1 {
+			t.Fatalf("Pay called %d times on double click before reload finished, want 1", calls)
+		}
+		for _, el := range s.QueryAll("[role=status], [role=alert]") {
+			if txt := strings.TrimSpace(el.Text()); strings.Contains(txt, "already marked as paid") {
+				t.Fatalf("unexpected contradictory toast: %q", txt)
 			}
 		}
 	})
