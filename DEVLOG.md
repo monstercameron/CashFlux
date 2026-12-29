@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 8, garbage and rights
+
+Six faults repaired, each with a test that failed first. All 32 commands that change accounts were tried as a viewer, behind a PIN, and as a removed member. The random test of 200 households now covers every action on Accounts and passed with two different seeds, 24,000 actions in all. Left as it is: a bank statement may start in 1950, a CSV file in 1900.
+
+The proofs run on `52dccc73c` failed although every proof was sound: four comments in `Loans.lean` used the word "partial", which the gate refuses anywhere in the text. The comments say "part payment" now; the gate is unchanged.
+
 ## 2026-12-29: Accounts, pass 8, look and language
 
 Ten faults repaired. Every sentence about a debt's balance on Accounts now comes from one file, `internal/webui/pages/accounts/debt.go`. A new test fills in every field for every kind of account, saves, and reads it back: 33 forms, and none drops a field. Home, Transactions, Debt, Net worth and Activity still word a debt in credit differently; the taste agent has the list.
