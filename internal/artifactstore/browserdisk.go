@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall/js"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -120,12 +120,6 @@ func isQuotaError(cause js.Value) bool {
 	return strings.Contains(reason(cause), "QuotaExceededError")
 }
 
-const (
-	txWaiting int32 = iota
-	txCommitting
-	txTimedOut
-)
-
 func txCauseErr(cause any) error {
 	if jsErr, ok := cause.(js.Error); ok && isQuotaError(jsErr.Value) {
 		return ErrFull
@@ -136,112 +130,37 @@ func txCauseErr(cause any) error {
 	return fmt.Errorf("artifactstore: %v", cause)
 }
 
-func waitTransaction(tx js.Value, mode string, state *atomic.Int32, ch <-chan error, txDone <-chan struct{}, release func()) error {
-	releaseWhenDone := func() {
-		select {
-		case <-txDone:
-			release()
-		default:
-			go func() { <-txDone; release() }()
-		}
+func mapDiskTxError(cause js.Value, recovered any, _ string) error {
+	if recovered != nil {
+		return txCauseErr(recovered)
 	}
-	timer := time.NewTimer(transactionWaitLimit)
-	defer timer.Stop()
-	select {
-	case err := <-ch:
-		releaseWhenDone()
-		return err
-	case <-timer.C:
-		if mode == "readwrite" && !state.CompareAndSwap(txWaiting, txTimedOut) {
-			err := <-ch
-			releaseWhenDone()
-			return err
-		}
-		state.Store(txTimedOut)
-		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
-		go func() { <-txDone; release() }()
-		return fmt.Errorf("artifactstore: transaction timed out: %w", context.DeadlineExceeded)
+	if isQuotaError(cause) {
+		return ErrFull
 	}
+	return fmt.Errorf("artifactstore: the browser gave up: %s", reason(cause))
 }
 
 // transaction runs work on the store in one transaction and waits until that is complete.
 // claim transitions a readwrite transaction past its wait window before it issues a write,
 // so a slow commit is never reported as failed while the browser still saves it, and a late
 // callback after a wait timeout never writes.
-func (d *BrowserDisk) transaction(mode string, work func(store js.Value, on func(func(js.Value, []js.Value)) js.Func, claim func() bool)) (err error) {
-	defer func() {
-		if cause := recover(); cause != nil { // the browser throws, for example when the store is closed
-			err = txCauseErr(cause)
-		}
-	}()
-	options := js.Global().Get("Object").New()
-	options.Set("durability", "strict") // complete means that it is on the disk
-	tx := d.db.Call("transaction", idbStoreName, mode, options)
-	ch, txDone := make(chan error, 1), make(chan struct{})
-	var once, doneOnce sync.Once
-	settle := func(e error) { once.Do(func() { ch <- e }) }
-	finishTx := func() { doneOnce.Do(func() { close(txDone) }) }
-	var state atomic.Int32
-	var reqErr js.Value
-	var callbacks []js.Func
-	retain := func(fn js.Func) { callbacks = append(callbacks, fn) }
-	release := func() {
-		for _, fn := range callbacks {
-			fn.Release()
-		}
-	}
-	on := func(fn func(js.Value, []js.Value)) js.Func {
-		cb := js.FuncOf(func(this js.Value, args []js.Value) any {
-			defer func() {
-				if cause := recover(); cause != nil {
-					func() { defer func() { _ = recover() }(); tx.Call("abort") }()
-					settle(txCauseErr(cause))
-				}
-			}()
-			fn(this, args)
-			return nil
-		})
-		retain(cb)
-		return cb
-	}
-	complete := js.FuncOf(func(js.Value, []js.Value) any { finishTx(); settle(nil); return nil })
-	failed := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) > 0 && args[0].Truthy() {
-			if target := args[0].Get("target"); target.Truthy() {
-				if e := target.Get("error"); e.Truthy() {
-					reqErr = e
-				}
-			}
-		}
-		return nil
+func (d *BrowserDisk) transaction(mode string, work func(store js.Value, on func(func(js.Value, []js.Value)) js.Func, claim func() bool)) error {
+	ctx, cancel := context.WithTimeout(context.Background(), transactionWaitLimit)
+	defer cancel()
+	err := idbwait.Transaction(ctx, idbwait.TxOpts{
+		DB:         d.db,
+		Store:      idbStoreName,
+		Mode:       mode,
+		Durability: "strict",
+		WaitCommit: true,
+		MapError:   mapDiskTxError,
+	}, func(tx *idbwait.Tx) {
+		work(tx.Store, tx.On, tx.Claim)
 	})
-	aborted := js.FuncOf(func(js.Value, []js.Value) any {
-		finishTx()
-		cause := tx.Get("error")
-		if !cause.Truthy() {
-			cause = reqErr
-		}
-		if isQuotaError(cause) {
-			settle(ErrFull)
-			return nil
-		}
-		settle(fmt.Errorf("artifactstore: the browser gave up: %s", reason(cause)))
-		return nil
-	})
-	retain(complete)
-	retain(failed)
-	retain(aborted)
-	tx.Set("oncomplete", complete)
-	tx.Set("onerror", failed)
-	tx.Set("onabort", aborted)
-	claim := func() bool {
-		if mode == "readwrite" {
-			return state.CompareAndSwap(txWaiting, txCommitting)
-		}
-		return state.Load() != txTimedOut
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("artifactstore: transaction timed out: %w", err)
 	}
-	work(tx.Call("objectStore", idbStoreName), on, claim)
-	return waitTransaction(tx, mode, &state, ch, txDone, release)
+	return err
 }
 
 func bytesOf(array js.Value) []byte {

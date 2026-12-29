@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 )
 
 // idbRecords never consults the plaintext cache. Every read waits for completion;
@@ -167,7 +166,7 @@ func recordTransactionContext(ctx context.Context, write bool, issue func(js.Val
 	})
 }
 
-func recordTransactionActive(ctx context.Context, write bool, issue func(js.Value, func(js.Func), func(error), func() bool)) (err error) {
+func recordTransactionActive(ctx context.Context, write bool, issue func(js.Value, func(js.Func), func(error), func() bool)) error {
 	ctx, cancel := context.WithTimeout(ctx, transactionWaitLimit)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -176,73 +175,39 @@ func recordTransactionActive(ctx context.Context, write bool, issue func(js.Valu
 	if !db.Truthy() {
 		return errors.New("IndexedDB is unavailable; write was not persisted")
 	}
-	var callbacks []js.Func
-	var abandoned bool
-	var timedOut atomic.Bool
-	release := func() {
-		for _, fn := range callbacks {
-			fn.Release()
-		}
-	}
-	defer func() {
-		if !abandoned {
-			release()
-		}
-		if r := recover(); r != nil {
-			err = jsPanicError("IndexedDB record transaction", r)
-		}
-	}()
-	var tx js.Value
+	mode, durability := "readonly", ""
 	if write {
-		tx, err = openReadwriteTransaction()
-		if err != nil {
-			return err
-		}
-	} else {
-		tx = db.Call("transaction", idbStoreName, "readonly")
+		mode, durability = "readwrite", "strict"
 	}
-	done := make(chan error, 1)
-	var once sync.Once
-	var failure error
-	settle := func(err error) { once.Do(func() { done <- err }) }
-	retain := func(fn js.Func) { callbacks = append(callbacks, fn) }
-	bind := func(event string, fn func(js.Value, []js.Value) any) { f := js.FuncOf(fn); retain(f); tx.Set(event, f) }
-	bind("oncomplete", func(js.Value, []js.Value) any { settle(failure); return nil })
-	bind("onabort", func(js.Value, []js.Value) any {
-		if failure != nil {
-			settle(failure)
-		} else {
-			settle(transactionFailure(tx, "abort"))
-		}
-		return nil
+	return idbwait.Transaction(ctx, idbwait.TxOpts{
+		DB:               db,
+		Store:            idbStoreName,
+		Mode:             mode,
+		Durability:       durability,
+		WaitCommit:       false,
+		FailOnErrorEvent: true,
+		OnTimeout: func(err error) {
+			// An unknown write outcome must never grant autosave authority. A late complete is
+			// NOT an acknowledgement; the page stays paused until it reopens storage.
+			if write {
+				mu.Lock()
+				secureInitErr = err
+				mu.Unlock()
+			}
+			slog.Error("protected storage transaction paused", "write", write, "error", err)
+		},
+		MapError: func(cause js.Value, recovered any, event string) error {
+			if recovered != nil {
+				return jsPanicError("IndexedDB record transaction", recovered)
+			}
+			if cause.Truthy() {
+				if name := cause.Get("name"); name.Type() == js.TypeString && name.String() != "" {
+					return fmt.Errorf("IndexedDB transaction %s: %s", event, name.String())
+				}
+			}
+			return fmt.Errorf("IndexedDB transaction %s", event)
+		},
+	}, func(tx *idbwait.Tx) {
+		issue(tx.Raw, tx.Retain, tx.Fail, tx.Claim)
 	})
-	// Wait for the final abort event; a request error is not a durable result.
-	bind("onerror", func(js.Value, []js.Value) any {
-		if failure == nil {
-			failure = transactionFailure(tx, "error")
-		}
-		return nil
-	})
-	issue(tx, retain, func(err error) { failure = err }, func() bool { return !timedOut.Load() })
-	select {
-	case result := <-done:
-		return result
-	case <-ctx.Done():
-		timedOut.Store(true)
-		err := fmt.Errorf("IndexedDB transaction did not settle: %w", ctx.Err())
-		// An unknown write outcome must never grant autosave authority. Abort also
-		// releases transactions queued behind this one. A late complete is NOT an
-		// acknowledgement; the page stays paused until it reopens storage.
-		if write {
-			secureInitErr = err
-		}
-		slog.Error("protected storage transaction paused", "write", write, "error", err)
-		abandoned = true
-		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
-		// Keep callbacks alive until the terminal event, even when abort delivery is
-		// delayed. Releasing them on timeout would make late browser events call a
-		// released Go function. If the browser never settles, retain this small set.
-		go func() { <-done; release() }()
-		return err
-	}
 }

@@ -6,10 +6,12 @@ package artifactstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"sync"
 	"syscall/js"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 )
 
 var openIDBWaitLimit = 10 * time.Second
@@ -30,85 +32,17 @@ type IDBStore struct {
 // OpenIDB opens (or upgrades) the CashFlux IndexedDB and returns a ready Store.
 // The call blocks until the open request settles. Returns ErrUnavailable if
 // IndexedDB is not present in the global scope.
-func OpenIDB() (opened *IDBStore, openErr error) {
-	idb := js.Global().Get("indexedDB")
-	if idb.IsUndefined() || idb.IsNull() {
+func OpenIDB() (*IDBStore, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), openIDBWaitLimit)
+	defer cancel()
+	db, err := idbwait.Open(ctx, idbName, idbVersion, idbStoreName)
+	if errors.Is(err, idbwait.ErrUnavailable) {
 		return nil, ErrUnavailable
 	}
-	defer func() {
-		if cause := recover(); cause != nil {
-			opened, openErr = nil, fmt.Errorf("artifactstore: idb open: %v", cause)
-		}
-	}()
-
-	type result struct {
-		db  js.Value
-		err error
+	if err != nil {
+		return nil, fmt.Errorf("artifactstore: idb open: %w", err)
 	}
-	ch := make(chan result, 1)
-	var once sync.Once
-	settle := func(r result) { once.Do(func() { ch <- r }) }
-
-	req := idb.Call("open", idbName, idbVersion)
-
-	var onUpgrade, onSuccess, onError js.Func
-
-	onUpgrade = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		event := args[0]
-		target := event.Get("target")
-		upgradeDB := target.Get("result")
-		names := upgradeDB.Get("objectStoreNames")
-		contains := names.Call("contains", idbStoreName)
-		if !contains.Bool() {
-			upgradeDB.Call("createObjectStore", idbStoreName)
-		}
-		return nil
-	})
-
-	onSuccess = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		event := args[0]
-		settle(result{db: event.Get("target").Get("result")})
-		return nil
-	})
-
-	onError = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		var cause js.Value
-		if len(args) > 0 && args[0].Truthy() {
-			if target := args[0].Get("target"); target.Truthy() {
-				cause = target.Get("error")
-			}
-		}
-		settle(result{err: fmt.Errorf("artifactstore: idb open: %s", reason(cause))})
-		return nil
-	})
-
-	release := func() {
-		onUpgrade.Release()
-		onSuccess.Release()
-		onError.Release()
-	}
-
-	req.Set("onupgradeneeded", onUpgrade)
-	req.Set("onsuccess", onSuccess)
-	req.Set("onerror", onError)
-
-	select {
-	case r := <-ch:
-		release()
-		if r.err != nil {
-			return nil, r.err
-		}
-		return &IDBStore{db: r.db}, nil
-	case <-time.After(openIDBWaitLimit):
-		go func() {
-			r := <-ch
-			if r.err == nil && r.db.Truthy() {
-				func() { defer func() { _ = recover() }(); r.db.Call("close") }()
-			}
-			release()
-		}()
-		return nil, fmt.Errorf("artifactstore: idb open timed out: %w", context.DeadlineExceeded)
-	}
+	return &IDBStore{db: db}, nil
 }
 
 // Put stores mime + data for id in the "artifacts" object store.

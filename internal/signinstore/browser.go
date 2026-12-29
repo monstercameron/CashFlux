@@ -8,12 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/idbwait"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 )
@@ -82,116 +81,59 @@ func (h *handlers) release() {
 	}
 }
 
-func openDatabase(ctx context.Context) (db js.Value, err error) {
-	defer caught(&err)
+func openDatabase(ctx context.Context) (js.Value, error) {
 	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
 	defer cancel()
-	if err := ctx.Err(); err != nil {
-		return db, err
+	db, err := idbwait.Open(ctx, databaseName, 1, objectStore)
+	if errors.Is(err, idbwait.ErrUnavailable) {
+		return js.Value{}, errors.New("signinstore: this browser has no database")
 	}
-	factory := js.Global().Get("indexedDB")
-	if !factory.Truthy() {
-		return db, errors.New("signinstore: this browser has no database")
+	if err != nil {
+		return js.Value{}, fmt.Errorf("signinstore: %w", err)
 	}
-	request := factory.Call("open", databaseName, 1)
-	done := make(chan error, 1)
-	var once sync.Once
-	settle := func(e error) { once.Do(func() { done <- e }) }
-	var on handlers
-	on.on(request, "onupgradeneeded", func() {
-		var err error
-		func() { defer caught(&err); request.Get("result").Call("createObjectStore", objectStore) }()
-		if err != nil {
-			request.Get("transaction").Call("abort")
-		}
-	})
-	on.on(request, "onsuccess", func() { settle(nil) })
-	on.on(request, "onerror", func() { settle(failure("open", request.Get("error"))) })
-	select {
-	case err := <-done:
-		on.release()
-		if err != nil {
-			return db, err
-		}
-		return request.Get("result"), nil
-	case <-ctx.Done():
-		go func() {
-			if <-done == nil {
-				func() { defer func() { _ = recover() }(); request.Get("result").Call("close") }()
-			}
-			on.release()
-		}()
-		return db, fmt.Errorf("signinstore: open timed out: %w", ctx.Err())
-	}
+	return db, nil
 }
-
-const (
-	txWaiting int32 = iota
-	txActive
-	txTimedOut
-)
 
 // transaction runs use on what is stored now, and returns when all of it is on the disk or none.
 // A readwrite transaction that has already entered use waits for the browser's final complete or
 // abort so Swap never reports not saved when the commit still lands.
-func transaction(ctx context.Context, mode string, use func(store, now js.Value) error) (err error) {
-	defer caught(&err)
+func transaction(ctx context.Context, mode string, use func(store, now js.Value) error) error {
 	ctx, cancel := context.WithTimeout(ctx, dbWaitLimit)
 	defer cancel()
 	db, err := openDatabase(ctx)
 	if err != nil {
 		return err
 	}
-	var on handlers
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			on.release()
-			func() { defer func() { _ = recover() }(); db.Call("close") }()
-		}
-	}()
-	tx := db.Call("transaction", objectStore, mode, map[string]any{"durability": "strict"})
-	done := make(chan error, 1)
-	var once sync.Once
-	settle := func(e error) { once.Do(func() { done <- e }) }
-	var state atomic.Int32
-	var refused error
-	on.on(tx, "oncomplete", func() { settle(nil) })
-	on.on(tx, "onabort", func() {
-		if refused == nil {
-			refused = failure("the browser did not save", tx.Get("error"))
-		}
-		settle(refused)
-	})
-	store := tx.Call("objectStore", objectStore)
-	request := store.Call("get", rowKey)
-	on.on(request, "onsuccess", func() {
-		if !state.CompareAndSwap(txWaiting, txActive) {
-			func() { defer func() { _ = recover() }(); tx.Call("abort") }()
-			return
-		}
-		func() { defer caught(&refused); refused = use(store, request.Get("result")) }()
-		if refused != nil {
-			tx.Call("abort")
-		}
-	})
-	select {
-	case err = <-done:
-		return err
-	case <-ctx.Done():
-		if mode == "readwrite" && !state.CompareAndSwap(txWaiting, txTimedOut) {
-			return <-done
-		}
-		state.Store(txTimedOut)
-		handedOff = true
-		func() { defer func() { _ = recover() }(); tx.Call("abort") }()
-		go func() {
-			<-done
-			on.release()
-			func() { defer func() { _ = recover() }(); db.Call("close") }()
-		}()
-		return fmt.Errorf("signinstore: transaction timed out: %w", ctx.Err())
+	closeDB := func() {
+		defer func() { _ = recover() }()
+		db.Call("close")
 	}
+	return idbwait.Transaction(ctx, idbwait.TxOpts{
+		DB:         db,
+		Store:      objectStore,
+		Mode:       mode,
+		Durability: "strict",
+		WaitCommit: true,
+		OnDone:     closeDB,
+		MapError: func(cause js.Value, recovered any, _ string) error {
+			if recovered != nil {
+				return fmt.Errorf("signinstore: %v", recovered)
+			}
+			return failure("the browser did not save", cause)
+		},
+	}, func(tx *idbwait.Tx) {
+		req := tx.Store.Call("get", rowKey)
+		req.Set("onsuccess", tx.On(func(js.Value, []js.Value) {
+			if !tx.Claim() {
+				tx.Abort()
+				return
+			}
+			if err := use(tx.Store, req.Get("result")); err != nil {
+				tx.Fail(err)
+				tx.Abort()
+			}
+		}))
+	})
 }
 
 func (database) Read(ctx context.Context) (raw string, exists bool, err error) {
