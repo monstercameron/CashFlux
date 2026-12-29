@@ -94,6 +94,8 @@ jobs:
           # A package that was stopped has not shown that it has no race.
           stopped=$(grep -cE '^(panic: test timed out|signal: killed|fatal error: )' races.txt || true)
           grep -E '^(panic: test timed out|signal: killed|fatal error: |FAIL)' races.txt | head -40 || true
+          # Tests may fail here for want of the limit above; the gates judge them. The names say which, and why.
+          grep -E -A6 '^ *--- FAIL' races.txt | cut -c1-300 | head -200 || true
           echo "$stopped packages stopped before their end" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$races" = 0 ] && [ "$stopped" = 0 ]
 
