@@ -27,9 +27,6 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 		if err != nil {
 			return nil, err
 		}
-		if !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
-			return nil, nil
-		}
 		due = dateutil.CalendarDayUTC(due)
 		is := func(d dues.Due) bool {
 			return billID != "" && d.BillID == billID && (d.Day.Equal(due) || d.Named().Equal(due))
@@ -40,6 +37,9 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 				return nil, nil
 			}
 			return nil, problem("due", ProblemNotDue, b.billName(billID), due)
+		}
+		if !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+			return nil, nil
 		}
 		var stopDay time.Time
 		if stop := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); stop >= 0 {
