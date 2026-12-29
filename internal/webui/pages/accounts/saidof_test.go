@@ -89,3 +89,16 @@ func TestACardThatBecomesSomethingElseStaysADebt(t *testing.T) {
 		t.Errorf("it became %s, %s", got.Type, got.Class)
 	}
 }
+
+// Whoever can only look is told once, on the page, and nobody else is.
+func TestThePageSaysWhoOnlyLooks(t *testing.T) {
+	for role, looks := range map[domain.MemberRole]bool{domain.RoleOwner: false, domain.RoleViewer: true} {
+		app, api := household(t, checking())
+		app.Identity.Become(role)
+		s := open(t, app, api, "/accounts")
+		s.WaitFor("the page", has(s, "Everyday Checking"))
+		if says := has(s, "You can look at this page, but not change it.")(); says != looks {
+			t.Errorf("%s is told so: %v", role, says)
+		}
+	}
+}
