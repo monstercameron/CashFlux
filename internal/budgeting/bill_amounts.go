@@ -47,6 +47,18 @@ func asOf(r domain.Recurring, start, end time.Time) domain.Recurring {
 	return r.For(start)
 }
 
+// billForPeriod returns the bill with the category and account that held on its first due date in
+// [start, end), or on the last day of the period if none is due there.
+func billForPeriod(r domain.Recurring, start, end time.Time) domain.Recurring {
+	if !r.HasHistory() || !end.After(start) {
+		return r
+	}
+	if payments := r.Payments(start, end.Add(-1)); len(payments) > 0 {
+		return r.ForHistoryOn(payments[0].Scheduled)
+	}
+	return r.ForHistoryOn(end.AddDate(0, 0, -1))
+}
+
 // amountTolerance is the slack, in the smallest unit of the currency, between a payment and what a bill asks
 // for: 1% of it, and at least 1.
 func amountTolerance(magnitude int64) int64 {

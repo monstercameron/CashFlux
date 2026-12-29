@@ -129,13 +129,17 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 	}}
 	var out []countedBill
 	for _, r := range recurrings {
-		if !one.counts(r) || r.Amount.IsZero() {
+		then := billForPeriod(r, start, end)
+		if !one.counts(then) && !(r.HasSpread() && r.HasHistory() && one.countsAnyMatchedSpread(r, posted, known, start, end)) {
 			continue
 		}
-		if _, err := r.Amount.AbsChecked(); err != nil {
-			return nil, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
+		if then.Amount.IsZero() {
+			continue
 		}
-		bill := countedBill{Recurring: r}
+		if _, err := then.Amount.AbsChecked(); err != nil {
+			return nil, nil, fmt.Errorf("recurring %q magnitude: %w", then.ID, err)
+		}
+		bill := countedBill{Recurring: then}
 		var err error
 		if r.HasSpread() {
 			bill.paid.byTransfer, err = one.spreadTransferExcess(r, posted, known, start, end, code, rates)
@@ -144,7 +148,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 				return nil, nil, err
 			}
 		} else {
-			if bill.paid, err = one.paidIn(r, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
+			if bill.paid, err = one.paidIn(then, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
 				return nil, nil, err
 			}
 			if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards, bill.paid.beyond); err != nil {

@@ -129,7 +129,7 @@ func (p picture) hasRecurringBill(v budgeting.ViewBudget) bool {
 		return false
 	}
 	for _, r := range p.figures.Recurring {
-		if budgeting.CountsBill(v.Budget, r, p.figures.Accounts, v.Covers) {
+		if budgeting.CountsBillEver(v.Budget, r, p.figures.Accounts, v.Covers) {
 			return true
 		}
 	}
@@ -442,7 +442,7 @@ func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budge
 			continue
 		}
 		b.CategoryIDs = budgeting.ScopeOf(b, covers[b.ID]).CategoryIDs
-		if slices.ContainsFunc(bills, func(bill domain.Recurring) bool { return budgeting.CountsBill(b, bill, figures.Accounts, nil) }) {
+		if slices.ContainsFunc(bills, func(bill domain.Recurring) bool { return budgeting.CountsBillEver(b, bill, figures.Accounts, nil) }) {
 			scopes, rows[b.ID] = append(scopes, b), &grid.Rows[i]
 		}
 	}

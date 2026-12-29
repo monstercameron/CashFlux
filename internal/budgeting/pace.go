@@ -220,6 +220,7 @@ func SpendingDays(budget domain.Budget, recurrings []domain.Recurring, posted []
 func PaysBill(budget domain.Budget, recurrings []domain.Recurring, t domain.Transaction, rates currency.Rates) (bool, error) {
 	one, after := []domain.Transaction{t}, t.Date.AddDate(0, 0, 1)
 	for _, r := range recurrings {
+		r = r.ForHistoryOn(t.Date)
 		if !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
 			continue
 		}

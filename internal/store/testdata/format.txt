@@ -714,9 +714,13 @@
 3 recurring[].moves[].from time.Time
 3 recurring[].moves[].to time.Time
 2 recurring[].nextDue time.Time
+3 recurring[].pastAccounts[].accountId string
+3 recurring[].pastAccounts[].until time.Time
 3 recurring[].pastAmounts[].amount.Amount int64
 3 recurring[].pastAmounts[].amount.Currency string
 3 recurring[].pastAmounts[].until time.Time
+3 recurring[].pastCategories[].categoryId string
+3 recurring[].pastCategories[].until time.Time
 2 recurring[].paused bool
 3 recurring[].paysAccountId string
 3 recurring[].paysNoDebt bool

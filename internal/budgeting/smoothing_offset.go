@@ -41,7 +41,10 @@ func (one billCounter) landing(recurrings []domain.Recurring, posted []domain.Tr
 	var total int64
 	var items []CommittedItem
 	for _, r := range recurrings {
-		if !r.HasSpread() || !one.counts(r) {
+		if !r.HasSpread() {
+			continue
+		}
+		if !r.HasHistory() && !one.counts(r) {
 			continue
 		}
 		billTotal, err := one.spreadLanding(r, posted, known, start, end, code, rates)
@@ -78,10 +81,10 @@ func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transac
 			continue
 		}
 		seenDue[key] = true
-		if !r.SpreadOn(ref.Due) {
+		if !r.SpreadOn(ref.Due) || !one.counts(r.ForHistoryOn(ref.Due)) {
 			continue
 		}
-		part, err := one.matchedSpreadOffset(r, ref.Due, t, known.Categories, &catCovers, &hasCatCovers, code, rates)
+		part, err := one.matchedSpreadOffset(r.ForHistoryOn(ref.Due), ref.Due, t, known.Categories, &catCovers, &hasCatCovers, code, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -94,7 +97,7 @@ func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transac
 	unmatchedDue := 0
 	if end.After(start) {
 		for _, payment := range r.Payments(start, end.Add(-1)) {
-			if !r.SpreadOn(payment.Scheduled) {
+			if !r.SpreadOn(payment.Scheduled) || !one.counts(r.ForHistoryOn(payment.Scheduled)) {
 				continue
 			}
 			key := billmatch.Key(r.ID, payment.Scheduled)
@@ -106,7 +109,7 @@ func (one billCounter) spreadLanding(r domain.Recurring, posted []domain.Transac
 	if unmatchedDue == 0 {
 		return total, nil
 	}
-	contributions, err := postedContributionsExcept(one.budget, posted, r, start, end, rates, known.Matched.Taken)
+	contributions, err := postedContributionsExcept(one.budget, posted, billForPeriod(r, start, end), start, end, rates, known.Matched.Taken)
 	if err != nil {
 		return 0, err
 	}
@@ -165,6 +168,24 @@ func (one billCounter) matchedSpreadOffset(r domain.Recurring, due time.Time, t 
 	return min(spent.Amount, asked.Amount), nil
 }
 
+// countsAnyMatchedSpread reports whether any transfer matched to a due day of r inside [start, end)
+// belonged to this budget on its due day.
+func (one billCounter) countsAnyMatchedSpread(r domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time) bool {
+	if len(known.Matched.ByTxn) == 0 {
+		return false
+	}
+	for _, t := range posted {
+		if !t.IsTransfer() || !t.Amount.IsNegative() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		ref, matched := known.Matched.ByTxn[t.ID]
+		if matched && ref.RecurringID == r.ID && one.counts(r.ForHistoryOn(ref.Due)) {
+			return true
+		}
+	}
+	return false
+}
+
 // spreadTransferExcess returns the portion of outgoing transfers matched to due days of spread bill r
 // that exceeds what the bill asked for on those due days. Up to AmountOn(due) is paid from what was put aside.
 func (one billCounter) spreadTransferExcess(r domain.Recurring, posted []domain.Transaction, known Known, start, end time.Time, code string, rates currency.Rates) (int64, error) {
@@ -179,6 +200,9 @@ func (one billCounter) spreadTransferExcess(r domain.Recurring, posted []domain.
 		}
 		ref, matched := known.Matched.ByTxn[t.ID]
 		if !matched || ref.RecurringID != r.ID {
+			continue
+		}
+		if r.HasHistory() && !one.counts(r.ForHistoryOn(ref.Due)) {
 			continue
 		}
 		key := billmatch.Key(r.ID, ref.Due)

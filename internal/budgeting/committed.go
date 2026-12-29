@@ -163,7 +163,27 @@ func (one billCounter) setAsideForLater(recurrings []domain.Recurring, start, en
 func (one billCounter) setAsideForLaterAt(recurrings []domain.Recurring, start, end, now time.Time, code string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(code)
 	for _, r := range recurrings {
-		if !r.HasSpread() || !one.counts(r) {
+		if !r.HasSpread() {
+			continue
+		}
+		if end.After(start) && splitAcrossMonths(r, start, end.AddDate(0, 0, -1)) {
+			for segStart := start; segStart.Before(end); {
+				segEnd := time.Date(segStart.Year(), segStart.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+				if end.Before(segEnd) {
+					segEnd = end
+				}
+				part, err := one.setAsideForLaterAt([]domain.Recurring{r}, segStart, segEnd, now, code, rates)
+				if err == nil {
+					total, err = total.Add(part)
+				}
+				if err != nil {
+					return money.Money{}, err
+				}
+				segStart = segEnd
+			}
+			continue
+		}
+		if !one.counts(billForPeriod(r, start, end)) {
 			continue
 		}
 		part, err := setAsideForPeriodAt(r, start, end, now, code, rates)
@@ -231,13 +251,26 @@ func setAsideForPeriodAt(r domain.Recurring, start, end, now time.Time, code str
 }
 
 func splitAcrossMonths(r domain.Recurring, start, last time.Time) bool {
-	if len(r.PastAmounts) == 0 || (start.Year() == last.Year() && start.Month() == last.Month()) {
+	if start.Year() == last.Year() && start.Month() == last.Month() {
 		return false
 	}
 	sDay, lDay := dateutil.CalendarDayUTC(start), dateutil.CalendarDayUTC(last)
+	inRange := func(t time.Time) bool {
+		until := dateutil.CalendarDayUTC(t)
+		return !until.Before(sDay) && until.Before(lDay)
+	}
 	for _, past := range r.PastAmounts {
-		until := dateutil.CalendarDayUTC(past.Until)
-		if !until.Before(sDay) && until.Before(lDay) {
+		if inRange(past.Until) {
+			return true
+		}
+	}
+	for _, past := range r.PastCategories {
+		if inRange(past.Until) {
+			return true
+		}
+	}
+	for _, past := range r.PastAccounts {
+		if inRange(past.Until) {
 			return true
 		}
 	}

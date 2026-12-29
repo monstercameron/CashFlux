@@ -789,6 +789,10 @@ type Recurring struct {
 	Moves []DueMove `json:"moves,omitempty"`
 	// PastAmounts are the values that Amount had before, by the day until which they held. AmountOn applies them.
 	PastAmounts []PastAmount `json:"pastAmounts,omitempty"`
+	// PastCategories are the categories that CategoryID had before, by the day until which they held. CategoryOn applies them.
+	PastCategories []PastCategory `json:"pastCategories,omitempty"`
+	// PastAccounts are the accounts that AccountID had before, by the day until which they held. AccountOn applies them.
+	PastAccounts []PastAccount `json:"pastAccounts,omitempty"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so

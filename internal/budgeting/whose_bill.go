@@ -24,6 +24,27 @@ func CountsBill(b domain.Budget, bill domain.Recurring, accounts []domain.Accoun
 		OwnsBill(b, bill, accounts)
 }
 
+// CountsBillEver reports whether a budget counts a bill now or under any recorded earlier category or account.
+func CountsBillEver(b domain.Budget, bill domain.Recurring, accounts []domain.Account, covers map[string]bool) bool {
+	if CountsBill(b, bill, accounts, covers) {
+		return true
+	}
+	if !bill.HasHistory() {
+		return false
+	}
+	for _, past := range bill.PastCategories {
+		if CountsBill(b, bill.ForHistoryOn(past.Until), accounts, covers) {
+			return true
+		}
+	}
+	for _, past := range bill.PastAccounts {
+		if CountsBill(b, bill.ForHistoryOn(past.Until), accounts, covers) {
+			return true
+		}
+	}
+	return false
+}
+
 // BudgetsOfBill lists the budgets that count a bill, for every page that names one: those that hold money back for
 // it on Budgets. What saves up or has no limit holds nothing back. The one that fits it best comes first: a person's
 // own before a shared one, and one for exactly its category before one for a category above it.

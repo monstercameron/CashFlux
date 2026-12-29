@@ -52,7 +52,8 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 	var billsOf []map[string]bool
 	spends, names := spendsAny(budgets), fmt.Sprintf("%+v", budgets)
 	for _, r := range recurrings {
-		first, whose, counted := firstActiveDay(budgets, r, accounts, start, end)
+		then := billForPeriod(r, start, end)
+		first, whose, counted := firstActiveDay(budgets, then, accounts, start, end)
 		if !counted {
 			continue
 		}
@@ -66,7 +67,7 @@ func asOneFrom(budgets []domain.Budget, recurrings []domain.Recurring, accounts 
 			out[at].budget.EffectiveFrom = whose.EffectiveFrom
 		}
 		billsOf[at][r.ID] = true
-		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, r.CategoryID)
+		out[at].budget.CategoryIDs = append(out[at].budget.CategoryIDs, then.CategoryID)
 	}
 	slices.SortStableFunc(out, func(a, b asOne) int { return a.first.Compare(b.first) })
 	return out
