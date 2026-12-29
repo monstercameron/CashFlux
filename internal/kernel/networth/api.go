@@ -321,8 +321,10 @@ const (
 type Account struct {
 	ID, Name string
 	Kind     accountkind.Kind
-	// Owed is the side it is on.
+	// Owed is the side it is on. Debt reports whether the account is a liability, so a balance on
+	// the owned side above zero is in the household's favor.
 	Owed bool
+	Debt bool
 	// Held is the balance in the account's own currency, and Worth in the base currency. Neither is
 	// negative. Percent is the part of its side.
 	Held, Worth money.Money
@@ -340,6 +342,17 @@ type Account struct {
 	// LeftOut is empty for an account that is in the figures. Without an exchange rate only Held is
 	// known.
 	LeftOut Exclusion
+}
+
+// InFavor reports whether a debt has more paid than owed.
+func (a Account) InFavor() bool {
+	if !a.Debt || a.Owed {
+		return false
+	}
+	if a.LeftOut != "" {
+		return a.Held.IsPositive()
+	}
+	return a.Worth.IsPositive()
 }
 
 // Reserve says how long cash and savings would last.

@@ -30,3 +30,23 @@ func TestChangeTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountInFavor(t *testing.T) {
+	cases := []struct {
+		name string
+		acc  networth.Account
+		want bool
+	}{
+		{"card in favor", networth.Account{Debt: true, Owed: false, Worth: money.New(100, "USD")}, true},
+		{"debt at zero", networth.Account{Debt: true, Owed: false, Worth: money.New(0, "USD")}, false},
+		{"debt owed", networth.Account{Debt: true, Owed: true, Worth: money.New(100, "USD")}, false},
+		{"asset", networth.Account{Debt: false, Owed: false, Worth: money.New(100, "USD")}, false},
+		{"unrated debt in favor", networth.Account{Debt: true, Owed: false, LeftOut: networth.NoRate, Held: money.New(50, "EUR")}, true},
+		{"unrated debt at zero", networth.Account{Debt: true, Owed: false, LeftOut: networth.NoRate, Held: money.New(0, "EUR")}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.acc.InFavor(); got != tc.want {
+			t.Errorf("%s: InFavor() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

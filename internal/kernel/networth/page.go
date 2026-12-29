@@ -244,7 +244,7 @@ func (f *facts) list(balances map[string]money.Money, b attribution.Bridge) ([]A
 		}
 		owned, _ := balancesheet.SideOf(account, stated.Amount)
 		row := Account{
-			ID: account.ID, Name: account.Name, Kind: accountkind.Of(account, f.today), Owed: !owned,
+			ID: account.ID, Name: account.Name, Kind: accountkind.Of(account, f.today), Owed: !owned, Debt: account.IsLiability(),
 			Held: held, Checked: dateutil.RecordedDay(account.BalanceAsOf, f.now),
 		}
 		move, rated := moves[account.ID]

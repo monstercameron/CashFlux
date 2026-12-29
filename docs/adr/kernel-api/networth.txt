@@ -27,6 +27,7 @@ const Same
 const Started
 const Up
 const Values
+func (a Account) InFavor() bool
 func (c Change) Turn(a Account) string
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -46,8 +47,10 @@ Choose(ctx context.Context, choice Choice) (kernel.Receipt, error)
 type Account struct {
 ID, Namestring
 Kindaccountkind.Kind
-// Owed is the side it is on.
+// Owed is the side it is on. Debt reports whether the account is a liability, so a balance on
+// the owned side above zero is in the household's favor.
 Owedbool
+Debtbool
 // Held is the balance in the account's own currency, and Worth in the base currency. Neither is
 // negative. Percent is the part of its side.
 Held, Worthmoney.Money
