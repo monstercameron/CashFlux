@@ -84,6 +84,7 @@ var settings = texts{
 	"settings.problem.otherWay":         "This server does not take names and passwords.",
 	"settings.problem.codeRefused":      "The user name and the recovery code do not go together. A code works once, and only the newest one counts. If you have just tried this, your new password may already count, so sign in with it.",
 	"settings.problem.codeNotSaved":     "Save the recovery code first. Then turn on “I have saved it”.",
+	"settings.problem.oldPassword":      "This is not the password you have now. Try again.",
 	"settings.problem.signInAgain":      "The server has signed this device out. Sign in again. If your old password is refused, the new one already counts.",
 	"settings.problem.noLock":           "Set a passcode first. It protects what is saved.",
 	"settings.problem.sample":           "The sample household is not sent to a server. Start your own first.",

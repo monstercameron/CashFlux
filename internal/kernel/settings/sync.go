@@ -91,7 +91,7 @@ type Sync interface {
 	SignOut(ctx context.Context) (Exit, error)
 	// SignOutDevice makes another device sign in again before it can sync.
 	SignOutDevice(ctx context.Context, deviceID string) error
-	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
+	// SetPassword is refused with ProblemOldPassword at "old" and with ProblemPassword at "new", and after 15
 	// seconds without an answer with ProblemSilentPassword.
 	SetPassword(ctx context.Context, draft PasswordDraft) error
 	// RecoveryCode is the one that came with a new account or a new password, while SyncStatus.NewCode is set. It is
@@ -522,6 +522,8 @@ const (
 	ProblemCodeRefused = "settings.problem.codeRefused"
 	// ProblemCodeNotSaved: the recovery code would be gone, and nobody said that it is saved.
 	ProblemCodeNotSaved = "settings.problem.codeNotSaved"
+	// ProblemOldPassword: whoever chooses a new password has not entered the one that counts now.
+	ProblemOldPassword = "settings.problem.oldPassword"
 	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.
 	ProblemSignInAgain = "settings.problem.signInAgain"
 )

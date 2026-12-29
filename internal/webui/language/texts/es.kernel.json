@@ -659,6 +659,7 @@
 		"settings.problem.notKept": "Este dispositivo no pudo guardar el inicio de sesión, así que la sesión se cerró de nuevo. Libera espacio y vuelve a intentarlo.",
 		"settings.problem.notServer": "En esta dirección no hay ningún servidor de CashFlux.",
 		"settings.problem.off": "La IA está desactivada. Actívala primero en los ajustes de IA.",
+		"settings.problem.oldPassword": "Esta no es la contraseña que tienes ahora. Inténtalo de nuevo.",
 		"settings.problem.open": "Este espacio está abierto. Abre otro primero.",
 		"settings.problem.otherName": "Este no es el nombre del hogar.",
 		"settings.problem.otherPasscode": "Este hogar tiene otro código en el servidor. Escribe ese.",

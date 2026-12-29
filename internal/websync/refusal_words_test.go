@@ -5,6 +5,7 @@ package websync
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,11 @@ func TestEveryRefusalOfASignInHasWords(t *testing.T) {
 	}
 	silent := &kernel.InvalidError{Problems: []kernel.Problem{{Code: connection.ProblemSilent}}}
 	kerneltest.Sentences(t, mapPasswordError(silent))
+	// Nobody is asked for a name there.
+	wrong := &kernel.InvalidError{Problems: []kernel.Problem{{Code: connection.ProblemRefused}}}
+	if said := kerneltest.Sentences(t, mapPasswordError(wrong)); !slices.Equal(said, []string{"This is not the password you have now. Try again."}) {
+		t.Errorf("a wrong old password says %q", said)
+	}
 }
 
 // plainCipher closes nothing, so that what is sealed is as long as the name.

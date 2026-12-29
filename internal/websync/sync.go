@@ -2894,7 +2894,7 @@ func mapPasswordError(err error) error {
 	case connection.ProblemSilent:
 		return invalid("", settings.ProblemSilentPassword)
 	case connection.ProblemRefused:
-		return invalid("old", settings.ProblemSignIn)
+		return invalid("old", settings.ProblemOldPassword)
 	case connection.ProblemPassword:
 		return invalid("new", settings.ProblemPassword)
 	case connection.ProblemPasswordLong:

@@ -138,6 +138,7 @@ const ProblemNotHere
 const ProblemNotKept
 const ProblemNotServer
 const ProblemOff
+const ProblemOldPassword
 const ProblemOpen
 const ProblemOtherName
 const ProblemOtherPasscode
@@ -1218,7 +1219,7 @@ Resolve(ctx context.Context, conflictID string, how Resolution) error
 SignOut(ctx context.Context) (Exit, error)
 // SignOutDevice makes another device sign in again before it can sync.
 SignOutDevice(ctx context.Context, deviceID string) error
-// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
+// SetPassword is refused with ProblemOldPassword at "old" and with ProblemPassword at "new", and after 15
 // seconds without an answer with ProblemSilentPassword.
 SetPassword(ctx context.Context, draft PasswordDraft) error
 // RecoveryCode is the one that came with a new account or a new password, while SyncStatus.NewCode is set. It is
