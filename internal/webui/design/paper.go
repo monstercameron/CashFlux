@@ -16,14 +16,23 @@ func onScreen() h.Item { return h.Data("screen", "") }
 
 // paperCSS are the styles for printing: the page without the ways to other pages and without its
 // buttons, in the light colours whatever the screen shows, because a browser leaves out dark
-// backgrounds. A panel stays in one piece where it fits on a sheet.
+// backgrounds. A panel stays in one piece where it fits on a sheet. A picture keeps its colours, or its bars would be
+// gone. Whoever prints with a drawer open wants what is in it: it takes the place of the page, without the
+// veil behind it, and is shown whole.
 func paperCSS(theme ds.Config) []css.GlobalRule {
 	var light strings.Builder
 	tokens := append([]ds.Token{{Name: "--fw-blue", Light: theme.Accent.Light}, {Name: "--fw-signal", Light: theme.Signal.Light}}, theme.Tokens...)
 	for _, token := range tokens {
 		light.WriteString(token.Name + ": " + token.Light + " !important; ")
 	}
+	const drawer = `[role="dialog"][data-side]`
 	return []css.GlobalRule{
+		css.GlobalMedia(css.LayerBase, "print", `[data-showpiece], [role="meter"], [role="progressbar"], [aria-pressed="true"]`, css.RawDecl("-webkit-print-color-adjust", "exact"), css.RawDecl("print-color-adjust", "exact")),
+		css.GlobalMedia(css.LayerBase, "print", ":root:has("+drawer+") #app, :has(> "+drawer+") > :not("+drawer+"), [data-button-row]", css.Decls("display: none !important")),
+		css.GlobalMedia(css.LayerBase, "print", ":root:has("+drawer+"), :root:has("+drawer+") body", css.Decls("block-size: auto !important; overflow: visible !important")),
+		css.GlobalMedia(css.LayerBase, "print", drawer, css.Decls("position: static !important; inline-size: auto !important; max-inline-size: none !important; block-size: auto !important; max-block-size: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important")),
+		css.GlobalMedia(css.LayerBase, "print", drawer+" > *", css.Decls("overflow: visible !important")),
+		css.GlobalMedia(css.LayerBase, "print", drawer+" > :first-child > button", css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", "nav, header[data-sticky], [data-screen]", css.Decls("display: none !important")),
 		css.GlobalMedia(css.LayerBase, "print", "section, li, tr, figure", css.Decls("break-inside: avoid")),
 		css.GlobalMedia(css.LayerBase, "print", ":root, [data-theme]", css.Decls(strings.TrimSpace(light.String())+" --fw-bg: transparent !important")),
