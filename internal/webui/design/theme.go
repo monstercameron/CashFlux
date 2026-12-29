@@ -141,8 +141,8 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// The longest name that somebody can give would fill the drawer. The heading keeps all of it for a screen
 		// reader, and a record or its form says it again below. A question is shown whole.
-		// The room under the last line is for the tails of letters such as "g", which the edge would cut off.
-		css.Global(css.LayerWhen, `[role="dialog"] h2:first-child`, css.Decls("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-block-end: 0.25em; margin-block-end: -0.25em")),
+		// Lower lines would cut off the tails of letters such as "g", and room below them would show a fourth line.
+		css.Global(css.LayerWhen, `[role="dialog"] h2:first-child`, css.Decls("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.3")),
 		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
 		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), chartRoomRules(), turnRules(), formSigns(), tickRules(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), fingerRules(), dockRules(), messageRules(), safeAreaRules(), fillRules(), matrixRules(), chartTileRules())...), theme.Globals()...), paperCSS(theme)...)
