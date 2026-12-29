@@ -454,7 +454,7 @@ func TestSomethingUnexpected(t *testing.T) {
 	w.bill(t, "Rent", "checking", date(9))
 	w.prefers(t, "{")
 	c.sleep(day)
-	if got := w.notes(t); len(got) != 1 || !strings.HasPrefix(got[0], "Some of today’s work was not done | ") {
+	if got := w.notes(t); len(got) != 1 || !strings.HasPrefix(got[0], "Some of today's work was not done | ") {
 		t.Errorf("it says %v", got)
 	}
 	if w.count("Rent") != 1 {
