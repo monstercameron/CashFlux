@@ -60,6 +60,9 @@ func TestPaceBarShowsSignAndSeparateNotes(t *testing.T) {
 	if len(s.QueryAll(`button[data-whole="false"]`)) != 1 {
 		t.Errorf("expected clickable budget bar button")
 	}
+	if len(s.QueryAll(`button[data-print-keep="row"]`)) != 1 {
+		t.Errorf("expected clickable budget bar button to keep itself in print via data-print-keep=row")
+	}
 	if len(s.QueryAll(`div[data-whole="true"]`)) != 1 || len(s.QueryAll(`button[data-whole="true"]`)) != 0 {
 		t.Errorf("All budgets must stay non-clickable")
 	}
