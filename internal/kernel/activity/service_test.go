@@ -712,13 +712,13 @@ func TestRoles(t *testing.T) {
 
 func TestStates(t *testing.T) {
 	f := newFixture(t)
-	final := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "x.final", Plan: func(tx *kernel.Tx) error {
+	final := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "test.final", Plan: func(tx *kernel.Tx) error {
 		return kernel.Put(tx, kernel.Transactions, shopping("final", "Final", -1))
 	}})
 	kept := write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -8420))
 	undone := write(f, "transactions.add", kernel.Transactions, shopping("u", "Bakery", -100))
 	f.undo(undone)
-	if got := f.change(final).Change; got.State != activity.Fixed || got.Final != "x.final" {
+	if got := f.change(final).Change; got.State != activity.Fixed || got.Final != "test.final" {
 		t.Errorf("got %q, %q", got.State, got.Final)
 	}
 	f.Clock.Set(f.Now().AddDate(0, 0, 91))
@@ -749,7 +749,7 @@ func TestWhatStandsInTheWay(t *testing.T) {
 	}
 	// A later change that is final stands in the way of the one before it.
 	first := write(f, "transactions.add", kernel.Transactions, shopping("v", "Hotel", -100))
-	f.do(kernel.Command{Name: "test.final", Needs: kernel.EditRecords, Final: "x.final", Plan: func(tx *kernel.Tx) error {
+	f.do(kernel.Command{Name: "test.final", Needs: kernel.EditRecords, Final: "test.final", Plan: func(tx *kernel.Tx) error {
 		return kernel.Put(tx, kernel.Transactions, shopping("v", "Hotel Astoria", -100))
 	}})
 	if plan := f.plan(first); plan.Blocked != activity.ChangedSince || plan.BlockedBy != "Hotel Astoria" {

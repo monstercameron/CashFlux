@@ -44,7 +44,7 @@ func TestAllCommandsErrorViewerUndoAndEmptyHousehold(t *testing.T) {
 	t.Run("errors leave store unchanged on Undo", func(t *testing.T) {
 		f := newFixture(t)
 		added := write(f, "transactions.add", kernel.Transactions, shopping("t", "Whole Foods", -8420))
-		finalID := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "x.final", Plan: func(tx *kernel.Tx) error {
+		finalID := f.do(kernel.Command{Name: "backup.restore", Needs: kernel.EditRecords, Final: "test.final", Plan: func(tx *kernel.Tx) error {
 			return kernel.Put(tx, kernel.Transactions, shopping("f", "Final", -100))
 		}})
 		finalStamp := f.plan(finalID).Stamp

@@ -40,11 +40,11 @@ func TestTogetherIsOneCommand(t *testing.T) {
 	}
 	var first, second kernel.Receipt
 	receipt, err := f.Together(t.Context(), outer(kernel.EditRecords), func(ctx context.Context, tx *kernel.Tx) (err error) {
-		if first, err = f.Do(ctx, say("one", put("test.put", category("a", "A"), category("b", "B")))); err != nil {
+		if first, err = f.Do(ctx, say("test.one", put("test.put", category("a", "A"), category("b", "B")))); err != nil {
 			return err
 		}
-		tx.Notify("between")
-		if second, err = f.Do(ctx, say("two", rename("a", func(old string) string { return old + "+" }))); err != nil {
+		tx.Notify("test.between")
+		if second, err = f.Do(ctx, say("test.two", rename("a", func(old string) string { return old + "+" }))); err != nil {
 			return err
 		}
 		return kernel.Put(tx, kernel.Categories, category("c", "C"))
@@ -58,10 +58,10 @@ func TestTogetherIsOneCommand(t *testing.T) {
 	if len(seen) != 1 || seen[0].Command != "test.together" || len(seen[0].Changes) != 3 {
 		t.Fatalf("observers got %+v, want one receipt", seen)
 	}
-	if want := []kernel.Notice{{Code: "one"}, {Code: "between"}, {Code: "two"}}; !reflect.DeepEqual(receipt.Notices, want) {
+	if want := []kernel.Notice{{Code: "test.one"}, {Code: "test.between"}, {Code: "test.two"}}; !reflect.DeepEqual(receipt.Notices, want) {
 		t.Fatalf("got notices %v, want %v", receipt.Notices, want)
 	}
-	if len(first.Changes) != 2 || len(second.Changes) != 1 || string(second.Changes[0].Before) == "" || second.Notices[0].Code != "two" || second.EntryID != "" {
+	if len(first.Changes) != 2 || len(second.Changes) != 1 || string(second.Changes[0].Before) == "" || second.Notices[0].Code != "test.two" || second.EntryID != "" {
 		t.Fatalf("the parts say %+v and %+v", first, second)
 	}
 	history := kerneltest.All(t, f, kernel.History)
@@ -303,7 +303,7 @@ func TestTogetherStartsFromNothingWhenTheDataMoves(t *testing.T) {
 		runs := 0
 		receipt, err := f.Together(t.Context(), outer(kernel.EditOwn), func(ctx context.Context, tx *kernel.Tx) error {
 			runs++
-			tx.Notify("run", runs)
+			tx.Notify("test.run", runs)
 			if runs == 1 {
 				// Only the first attempt needs the owner and makes this member.
 				if _, err := f.Do(ctx, kernel.Command{Name: "test.first", Needs: kernel.ManageMembers, Plan: func(tx *kernel.Tx) error {

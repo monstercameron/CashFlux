@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -48,5 +49,44 @@ func TestSentencesHaveToBeReadable(t *testing.T) {
 	}
 	if said := kerneltest.Sentences(t, kernel.ErrConflict); said != nil {
 		t.Errorf("a conflict has no problems: %q", said)
+	}
+}
+
+// Every test of a command reads what it refuses and what it tells, without doing anything for it.
+func TestWhatCommandsSayIsReadInEveryTest(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		kernel.Command
+		complaint string
+	}{
+		{"a refusal", kernel.Command{Plan: func(*kernel.Tx) error {
+			return &kernel.InvalidError{Problems: []kernel.Problem{{Code: "budgets.problem.name"}, {Code: "budgets.problem.currency"}}}
+		}}, "budgets.problem.currency says \"Enter the amount in %s.\": a value is missing"},
+		{"a notice", kernel.Command{Plan: func(tx *kernel.Tx) error {
+			tx.Notify("workflows.notice.failed", "")
+			return kernel.Put(tx, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+		}}, "a value in it is empty"},
+		{"why there is no undo", kernel.Command{Final: nobody, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+		}}, "the code has no words"},
+		{"nothing wrong", kernel.Command{Plan: func(*kernel.Tx) error { return kernel.ErrNotFound }}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &ended{TB: t}
+			f := kerneltest.New(e)
+			tt.Name, tt.Needs = "test.say", kernel.EditRecords
+			_, _ = f.Do(t.Context(), tt.Command)
+			if complaint := strings.Join(e.failures, "; "); tt.complaint == "" && complaint != "" || !strings.HasSuffix(complaint, tt.complaint) {
+				t.Errorf("complains %q, want %q", complaint, tt.complaint)
+			}
+			for _, cleanup := range e.cleanups {
+				cleanup()
+			}
+			e.failures = nil
+			_, _ = f.Do(t.Context(), tt.Command)
+			if len(e.failures) > 0 {
+				t.Errorf("complains %q after the test has ended", e.failures)
+			}
+		})
 	}
 }

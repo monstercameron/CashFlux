@@ -3,10 +3,13 @@
 package kerneltest
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +19,8 @@ import (
 )
 
 // Sentences returns what a person reads about each problem of a refusal, in English, and fails the test when one of
-// them is nothing to read. Other errors have no problems.
+// them is nothing to read. Other errors have no problems. What a command of a Fixture refuses is read without being
+// asked; this is for what an area refuses before it runs one, and for tests that compare the words.
 func Sentences(tb testing.TB, err error) []string {
 	tb.Helper()
 	var invalid *kernel.InvalidError
@@ -70,4 +74,65 @@ func unreadable(code, said string, args []any) string {
 		}
 	}
 	return ""
+}
+
+// reader reads every refusal and every notice of the commands of a test, so that each test of a refusal is one of
+// its words too, also when it only compares codes.
+type reader struct {
+	slog.Handler // where the log of the test goes, if anywhere
+	tb           testing.TB
+	ended        *atomic.Bool // what runs on after the test has nobody to fail
+}
+
+// readAll puts a reader into the configuration of a kernel.
+func readAll(tb testing.TB, cfg *kernel.Config) {
+	r := reader{Handler: slog.DiscardHandler, tb: tb, ended: new(atomic.Bool)}
+	if cfg.Log != nil {
+		r.Handler = cfg.Log.Handler()
+	}
+	tb.Cleanup(func() { r.ended.Store(true) })
+	cfg.Log = slog.New(r)
+	cfg.Observers = append(cfg.Observers, r)
+}
+
+// Enabled implements slog.Handler. A refusal is read whatever the level of the log.
+func (r reader) Enabled(context.Context, slog.Level) bool { return true }
+
+// Handle implements slog.Handler.
+func (r reader) Handle(ctx context.Context, record slog.Record) error {
+	record.Attrs(func(attr slog.Attr) bool {
+		if err, ok := attr.Value.Any().(error); ok && !r.ended.Load() {
+			Sentences(r.tb, err)
+		}
+		return true
+	})
+	if !r.Handler.Enabled(ctx, record.Level) {
+		return nil
+	}
+	return r.Handler.Handle(ctx, record)
+}
+
+// WithAttrs implements slog.Handler.
+func (r reader) WithAttrs(attrs []slog.Attr) slog.Handler {
+	r.Handler = r.Handler.WithAttrs(attrs)
+	return r
+}
+
+// WithGroup implements slog.Handler.
+func (r reader) WithGroup(name string) slog.Handler {
+	r.Handler = r.Handler.WithGroup(name)
+	return r
+}
+
+// Committed implements kernel.Observer.
+func (r reader) Committed(_ context.Context, receipt kernel.Receipt) {
+	if r.ended.Load() {
+		return
+	}
+	for _, notice := range receipt.Notices {
+		complain(r.tb, notice.Code, kernelcopy.Notices([]kernel.Notice{notice}, kerneltext.Say), notice.Args)
+	}
+	if receipt.Final != "" {
+		complain(r.tb, receipt.Final, kerneltext.Say(receipt.Final), nil)
+	}
 }
