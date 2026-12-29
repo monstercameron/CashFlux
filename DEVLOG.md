@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 2: garbage and rights
+Four faults, the worst a wrong balance after a sync in which an account was turned into another currency and removed. Random stories of
+three devices found it, and they stay as tests. The TLA+ model of a turned account knows removals now, with a broken configuration for the
+new rule. Every damaged letter in the journal of saves is tried: 6,849 damages are noticed or change nothing. 1,541 damaged fields of a
+filled household end no page. Nothing could be saved without the right for it.
+
 ## 2026-12-28: Accounts, pass 2: use
 Somebody new walked the page through nine journeys in a browser and found ten faults, all repaired. Which bank an account is held at is
 decided in one place now, `internal/kernel/accounts/bankbook.go`: one name is one bank, with or without a record. `design.FollowAddress` in
