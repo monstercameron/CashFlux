@@ -165,7 +165,7 @@ func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account,
 		size int64
 	}
 	var all []found
-	covered := !slices.ContainsFunc(b.inUse(""), func(a domain.Account) bool { return b.concern(a)[accounts.Overdrawn] > 0 })
+	covered := !slices.ContainsFunc(list, func(a domain.Account) bool { return b.concern(a)[accounts.Overdrawn] > 0 })
 	add := func(kind accounts.ConcernKind, minor int64, code string) {
 		size, _ := b.in(minor, code, b.base)
 		all = append(all, found{slices.Index(order, kind), size})

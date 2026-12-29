@@ -39,7 +39,8 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if len(b.sweeps.Overdrawn) > 0 { // nobody is asked to put spare money elsewhere while an account is below zero
+	// Nobody is asked to put spare money elsewhere while an account of this view is below zero.
+	if slices.ContainsFunc(b.sweeps.Overdrawn, func(o Overdraft) bool { return b.accounts[o.AccountID].InViewOf(view.MemberID) }) {
 		concerns = slices.DeleteFunc(concerns, func(c Concern) bool { return c.Kind == Spare })
 	}
 	concerns = toldTo(concerns, canEdit)

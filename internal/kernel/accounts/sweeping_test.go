@@ -283,6 +283,29 @@ func TestSpareMoneyWaitsForAnOverdrawnAccount(t *testing.T) {
 	}
 }
 
+// The view of one person said nothing about spare money because of an overdrawn account of somebody else, which that
+// view does not show.
+func TestAnOverdrawnAccountOfSomebodyElseHidesNothing(t *testing.T) {
+	f, api := sweeping(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ben", Name: "Ben"})
+	checking := record(t, f, kernel.Accounts, "checking")
+	checking.OwnerID = "ana"
+	red := in("USD", asset("red", "Red", domain.TypeCash), -30_00)
+	red.OwnerID, red.Scope = "ben", domain.ScopeIndividual
+	kerneltest.Seed(t, f, kernel.Accounts, checking, red)
+	for view, want := range map[string][]accounts.ConcernKind{
+		"ana": {accounts.Spare}, "ben": {accounts.Overdrawn}, "": {accounts.Overdrawn},
+	} {
+		var got []accounts.ConcernKind
+		for _, c := range page(t, api, accounts.View{MemberID: view}).Concerns {
+			got = append(got, c.Kind)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the view of %q says %v, not %v", view, got, want)
+		}
+	}
+}
+
 // The page said that an account runs short after its next bill, and asked in the same list to move money out of it.
 func TestAnAccountThatRunsShortHasNothingToSpare(t *testing.T) {
 	f, api := sweeping(t)

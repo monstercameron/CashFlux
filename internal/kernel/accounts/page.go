@@ -58,8 +58,8 @@ type Page struct {
 	// Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
 	// follow neither the grouping nor the search.
 	Own, Owe []Share
-	// Concerns are what needs attention, worst first, three at most. Spare money is none while an account is overdrawn
-	// or when the account itself will run short, and whoever may not edit is told of no work.
+	// Concerns are what needs attention, worst first, three at most. Spare money is none while an account of the
+	// view is overdrawn, and whoever may not edit is told of no work.
 	Concerns []Concern
 	// Sides are what is owned and what is owed, or a single list by bank and by group. A side
 	// without accounts is left out.
