@@ -47,9 +47,11 @@ func TestTheFormAsksWhatFitsTheAccount(t *testing.T) {
 		"money in the bank": {checking(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Starting balance"}, split, always}},
 		"savings":           {savings(), [][]string{first, {"Bank", "Whose", "Currency", "Interest earned per year (%)", "Locked until", "Starting balance"}, split, always}},
 		"a card": {sapphire(), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment", "Payment day", "Currency",
-			"Statement day", "Lender", "Starting balance", "At the start"}, split, always}},
+			"Statement day", "Starting balance", "At the start"}, split, always}},
 		"a card that started with nothing": {card("new", "New card", 0), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment",
-			"Payment day", "Currency", "Statement day", "Lender", "Starting balance"}, split, always}},
+			"Payment day", "Currency", "Statement day", "Starting balance"}, split, always}},
+		"a debt with a lender": {with(sapphire(), func(a *domain.Account) { a.Lender = "Apex Auto Finance" }), [][]string{first, {"Bank", "Whose", "Credit limit", "Interest per year (%)", "Minimum payment",
+			"Payment day", "Currency", "Statement day", "Lender", "Starting balance", "At the start"}, split, always}},
 		"a house": {house, [][]string{first, {"Whose", "Currency", "Expected growth per year (%)", "Starting balance"}, split, always}},
 		"a house with everything": {with(house, func(a *domain.Account) {
 			a.Institution, a.APY, a.LockUntil = "Harbor Bank", 2, day(30)
@@ -225,5 +227,35 @@ func TestChangingACardWithTransactionsToOtherKeepsDebtFieldsAndDropsLimit(t *tes
 	}
 	if rate, ok := got.RateAPR(); !ok || rate != 20 || got.MinPayment != usd(50_00) || got.DueDayOfMonth != 20 {
 		t.Errorf("debt terms lost: apr=(%v,%v) min=%v due=%d", rate, ok, got.MinPayment, got.DueDayOfMonth)
+	}
+}
+
+// A new loan asks for Bank, not Lender, while an existing loan that already has a Lender keeps it
+// editable so no saved data is lost.
+func TestLenderIsOnlyAskedWhenAlreadyFilledIn(t *testing.T) {
+	loan := card("car", "Car Loan", 10_000_00)
+	loan.Type, loan.CreditLimit, loan.Lender = domain.TypeLoan, usd(0), "Apex Auto Finance"
+	app, api := household(t, checking(), loan)
+
+	// New loan form does not ask for Lender.
+	s := open(t, app, api, "/accounts?open=new&kind=loan")
+	s.WaitFor("add loan form", has(s, "More choices"))
+	inDrawer(s, "More choices")
+	s.Field("Notes")
+	if has(s, "Lender")() {
+		t.Error("new loan form asked for Lender beside Bank")
+	}
+
+	// Existing loan with Lender shows it and preserves changes.
+	s = open(t, app, api, "/accounts?edit=car")
+	s.WaitFor("lender shown", has(s, "Lender"))
+	if got := s.Field("Lender").Value(); got != "Apex Auto Finance" {
+		t.Fatalf("Lender value = %q, want Apex Auto Finance", got)
+	}
+	enter(s, "Lender", "Apex Servicing")
+	s.Press("button", "Save changes")
+	s.WaitFor("saved", has(s, "Changes saved"))
+	if got := stored(t, app, "car").Lender; got != "Apex Servicing" {
+		t.Errorf("saved Lender = %q, want Apex Servicing", got)
 	}
 }

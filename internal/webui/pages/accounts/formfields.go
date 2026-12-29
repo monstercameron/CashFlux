@@ -192,10 +192,11 @@ func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []w
 	locked := func(d draft) bool {
 		return owned(d) && f.TypeOf(d.Type).Lockable && (!f.valued(d) || !f.LockUntil.IsZero())
 	}
+	lender := func(d draft) bool { return d.Debt() && f.Lender != "" }
 	out := []widgets.FormField[draft]{
 		f.currency(m),
 		dayOfMonth(ctx, m, field("statement-day", "closes", draft.Debt), func(d *draft) *int { return &d.StatementDay }),
-		design.TextInput(m, field("lender", "lender", draft.Debt), func(d draft) string { return d.Lender }, func(d *draft, v string) { d.Lender = v }),
+		design.TextInput(m, field("lender", "lender", lender), func(d draft) string { return d.Lender }, func(d *draft, v string) { d.Lender = v }),
 		growth(m, field("apy", "yield", earning), func(d *draft) *float64 { return &d.APY }),
 		growth(m, field("expected-return", "growth", growing), func(d *draft) *float64 { return &d.ExpectedReturn }),
 		design.DayInput(m, field("lock-until", "locked", locked), func(d draft) time.Time { return d.LockUntil }, func(d *draft, v time.Time) { d.LockUntil = v }),
