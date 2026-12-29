@@ -40,7 +40,7 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 	if !receipt.Changed() {
 		return Receipt{}, nil
 	}
-	cmd, err := undoOf(receipt)
+	cmd, err := undoOf(receipt, k.Actor())
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -53,7 +53,7 @@ func (k *Kernel) Undoable(ctx context.Context, receipt Receipt) error {
 	if !receipt.Changed() {
 		return nil
 	}
-	cmd, err := undoOf(receipt)
+	cmd, err := undoOf(receipt, k.Actor())
 	if err != nil {
 		return err
 	}
@@ -66,13 +66,17 @@ func (k *Kernel) Undoable(ctx context.Context, receipt Receipt) error {
 	return err
 }
 
-// undoOf is the command that takes back what a receipt stands for.
-func undoOf(receipt Receipt) (Command, error) {
+// undoOf is the command with which somebody takes back what a receipt stands for. What another member did for
+// themselves takes the right to edit records, as in AccessOf.
+func undoOf(receipt Receipt, who Actor) (Command, error) {
 	if receipt.Final != "" {
 		return Command{}, &InvalidError{Problems: []Problem{{Code: receipt.Final}}}
 	}
 	if receipt.part {
 		return Command{}, fmt.Errorf("%w: %s was made together with others and is undone with them", ErrInternal, receipt.Command)
+	}
+	if receipt.needs == EditOwn && receipt.memberID != who.MemberID {
+		receipt.needs = EditRecords
 	}
 	cmd := Command{Name: receipt.Command + ".undo", Needs: receipt.needs, putsBack: receipt.takesBack, Whole: receipt.Whole}
 	if receipt.EntryID != "" {

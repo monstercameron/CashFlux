@@ -97,6 +97,8 @@ type Receipt struct {
 	Whole bool
 
 	needs Access
+	// memberID is who ran the command.
+	memberID string
 	// takesBack says that the command was an undo, so that undoing it puts something back.
 	takesBack bool
 	// part says that the command was one of a Together, which is what can be undone.
@@ -277,7 +279,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 	reversing := tx.reversing || len(cmd.undoes) > 0
 	receipt := Receipt{
 		Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices,
-		needs: cmd.Needs, Final: cmd.Final, Whole: cmd.Whole,
+		needs: cmd.Needs, memberID: actor.MemberID, Final: cmd.Final, Whole: cmd.Whole,
 		Reverses:  reversing,
 		takesBack: reversing && !cmd.putsBack,
 	}

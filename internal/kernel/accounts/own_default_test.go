@@ -3,6 +3,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -83,5 +84,28 @@ func TestAHouseIsNoAccountToStartWithButCanStopBeingOne(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Members, me)
 	if !offered() {
 		t.Error("the choice of a house cannot be ended")
+	}
+}
+
+// The message of a change stays when somebody else takes over the device. Who can only look does not take back in it what
+// another member chose for themselves, as in Activity.
+func TestTheMessageOfSomebodyElsesChoiceNeedsTheRightToEdit(t *testing.T) {
+	f, api := household(t)
+	seedActors(t, f)
+	receipt, err := api.SetMemberDefault(t.Context(), "savings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	before := f.Store.Dump()
+	if err := f.Undoable(t.Context(), receipt); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("the message still offers it: %v", err)
+	}
+	if _, err := f.Undo(t.Context(), receipt); !errors.Is(err, kernel.ErrForbidden) || !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Errorf("taken back: %v", err)
+	}
+	f.Identity.Become(domain.RoleOwner)
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Errorf("their own: %v", err)
 	}
 }
