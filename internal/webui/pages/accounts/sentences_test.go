@@ -111,3 +111,27 @@ func TestTheExpectedPartNamesTheCurrencyThatItLeavesOut(t *testing.T) {
 	s := open(t, app, api, "/accounts?open=checking")
 	s.WaitFor("the currency", has(s, "It leaves out payments in NOK, for which there is no exchange rate."))
 }
+
+// Spanish called the same thing "en descubierto" above the lists and "en números rojos" beside the spare money, and
+// said that "1 cuenta no cuenta".
+func TestSpanishSaysOneThingInOneWay(t *testing.T) {
+	spanish, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := spanish.Messages["web.accounts.spare.overdrawn"]; !strings.Contains(text, "en descubierto") {
+		t.Errorf("an overdrawn account has another name beside the spare money: %q", text)
+	}
+	for _, key := range []string{"web.accounts.need.rate", "web.settings.alert.missingRate", "web.settings.rate.uncounted"} {
+		if text := spanish.Plurals[key]["one"]; !strings.Contains(text, "fuera de los totales") {
+			t.Errorf("%s: %q", key, text)
+		}
+	}
+}
+
+// The app has a name and is not "we".
+func TestTheAppSpeaksOfItselfByName(t *testing.T) {
+	if text := accounts.Copy.Messages["web.accounts.file.expiresHelp"]; !strings.HasPrefix(text, "CashFlux adds") {
+		t.Errorf("before a document runs out: %q", text)
+	}
+}

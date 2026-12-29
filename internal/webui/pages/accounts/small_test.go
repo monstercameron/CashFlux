@@ -99,11 +99,15 @@ func TestAPaymentThatHasNotComeIsLate(t *testing.T) {
 
 func TestDetailsShowWhatIsFilledIn(t *testing.T) {
 	held := checking()
-	held.APY, held.Notes, held.LockUntil = 4.125, "The joint one", time.Date(2027, time.May, 1, 0, 0, 0, 0, time.UTC)
+	held.APY, held.Notes, held.LockUntil = 4.125, "The joint one\nSpare card: top drawer", time.Date(2027, time.May, 1, 0, 0, 0, 0, time.UTC)
 	app, api := household(t, held)
 	s := open(t, app, api, "/accounts?open=checking")
 	for _, want := range []string{"4.125%", "The joint one", "Locked untilMay 1, 2027"} {
 		s.WaitFor(want, has(s, want))
+	}
+	// A note of two lines was drawn as one.
+	if len(s.QueryAll("dd br")) != 1 {
+		t.Error("the note lost its line break")
 	}
 	if strings.Contains(s.Text(), "Who inherits it") {
 		t.Error("the details list something that is not filled in")

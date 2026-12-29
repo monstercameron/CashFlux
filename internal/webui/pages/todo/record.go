@@ -5,7 +5,6 @@ package todo
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -30,7 +29,7 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 				})
 			}},
 			{Title: kit.Msg("web.todo.form.note"), When: func(t *rx.Track) bool { return now(t).Notes != "" }, Body: func(context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return now(t).Notes }, func(_ context.Context, note string) h.Node { return lines(note) })
+				return h.Key(func(t *rx.Track) string { return now(t).Notes }, func(_ context.Context, note string) h.Node { return design.Lines(note) })
 			}},
 			{Title: kit.Msg("web.todo.steps"), When: func(t *rx.Track) bool { return canEdit || len(now(t).StepRows) > 0 }, Body: func(ctx context.Context) h.Node {
 				return p.steps(ctx, now, canEdit)
@@ -151,16 +150,4 @@ func rowKey(row tasks.Row) string {
 	}
 	row.Parent = nil
 	return fmt.Sprint(row, hasParent, parent)
-}
-
-// lines is text with the line breaks somebody typed.
-func lines(text string) h.Node {
-	var out []h.Item
-	for i, line := range strings.Split(text, "\n") {
-		if i > 0 {
-			out = append(out, h.Br())
-		}
-		out = append(out, h.T(line))
-	}
-	return h.Div(out...)
 }

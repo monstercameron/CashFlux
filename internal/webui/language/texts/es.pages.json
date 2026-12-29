@@ -9256,8 +9256,8 @@
 			"other": "{account} tiene {count} movimientos en {currencies}, que su saldo no cuenta. Al separarlos, pasan a una cuenta propia por los mismos importes."
 		},
 		"web.accounts.need.rate": {
-			"one": "No hay tipo de cambio para {currencies}, así que {count} cuenta no cuenta.",
-			"other": "No hay tipo de cambio para {currencies}, así que {count} cuentas no cuentan."
+			"one": "No hay tipo de cambio para {currencies}, así que {count} cuenta queda fuera de los totales.",
+			"other": "No hay tipo de cambio para {currencies}, así que {count} cuentas quedan fuera de los totales."
 		},
 		"web.accounts.need.settle": {
 			"one": "CashFlux no puede saber con seguridad cuánto debes en {accounts}.",
@@ -11380,8 +11380,8 @@
 			"other": "{count} días antes"
 		},
 		"web.settings.alert.missingRate": {
-			"one": "No hay tipo de cambio para {currency}, así que {count} cuenta no cuenta.",
-			"other": "No hay tipo de cambio para {currency}, así que {count} cuentas no cuentan."
+			"one": "No hay tipo de cambio para {currency}, así que {count} cuenta queda fuera de los totales.",
+			"other": "No hay tipo de cambio para {currency}, así que {count} cuentas quedan fuera de los totales."
 		},
 		"web.settings.alert.assumed": {
 			"one": "{count} importe antiguo no dice su moneda.",
@@ -11560,8 +11560,8 @@
 			"other": "{held} en {count} cuentas valen {counts}."
 		},
 		"web.settings.rate.uncounted": {
-			"one": "{count} cuenta no cuenta",
-			"other": "{count} cuentas no cuentan"
+			"one": "{count} cuenta fuera de los totales",
+			"other": "{count} cuentas fuera de los totales"
 		},
 		"web.settings.restore.fewer": {
 			"one": "{count} menos",

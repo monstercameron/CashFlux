@@ -37,6 +37,9 @@ func (p *page) particulars(ctx context.Context, now rx.Getter[accounts.Details])
 		items := []widgets.Description{}
 		for _, fact := range known(rx.Untracked()) {
 			item := widgets.Description{Term: kit.Lit(fact.term), Value: kit.Lit(fact.value)}
+			if strings.Contains(fact.value, "\n") {
+				item.Content = func(context.Context) h.Node { return design.Lines(fact.value) }
+			}
 			if fact.href != "" {
 				item.Content = func(ctx context.Context) h.Node {
 					return kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(fact.value), Href: fact.href, External: !strings.HasPrefix(fact.href, "/")})
