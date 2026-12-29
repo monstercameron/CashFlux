@@ -285,3 +285,49 @@ func TestCategoryDeleteAndMergeGuards(t *testing.T) {
 		}
 	})
 }
+
+// Deleting a subcategory that held a removed spread bill must not rewrite past months of a parent budget.
+func TestDeleteCategoryOfRemovedSpreadBill(t *testing.T) {
+	w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
+	seedInto(w, kernel.Categories, spendCat("car", "Car", ""), spendCat("ins", "Car insurance", "car"))
+	seedInto(w, kernel.Transactions, catTx("fuel", catTestDay(2026, 11, 3), "car", -80_00))
+	seedInto(w, kernel.Budgets, domain.Budget{
+		ID: "b", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly,
+		Limit: catTestUSD(200_00), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+		EffectiveFrom: catTestDay(2026, 9, 1),
+	})
+	seedInto(w, kernel.Recurring, domain.Recurring{
+		ID: "y", Label: "Insurance", Amount: catTestUSD(-1200_00), Cadence: domain.CadenceYearly,
+		NextDue: catTestDay(2027, 5, 1), AccountID: "chk", CategoryID: "ins", SmoothIntoBudgets: true,
+	})
+	nov := catTestDay(2026, 11, 1)
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) || l.SetAside != catTestUSD(100_00) {
+		t.Fatalf("start nov = %+v, want gone $180.00 set aside $100.00", l)
+	}
+	if _, err := w.h.Recurring.Remove(t.Context(), "y"); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) || l.SetAside != catTestUSD(100_00) {
+		t.Fatalf("after bill removed nov = %+v, want gone $180.00 set aside $100.00", l)
+	}
+	rem, err := w.removeCategory("ins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) || l.SetAside != catTestUSD(100_00) {
+		t.Fatalf("after category deleted nov = %+v, want gone $180.00 set aside $100.00", l)
+	}
+	undo, err := w.h.Kernel.Undo(t.Context(), rem.Receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) || l.SetAside != catTestUSD(100_00) {
+		t.Fatalf("after undo nov = %+v, want gone $180.00 set aside $100.00", l)
+	}
+	if _, err := w.h.Kernel.Undo(t.Context(), undo); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) || l.SetAside != catTestUSD(100_00) {
+		t.Fatalf("after redo nov = %+v, want gone $180.00 set aside $100.00", l)
+	}
+}

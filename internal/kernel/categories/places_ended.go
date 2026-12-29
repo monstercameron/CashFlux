@@ -118,6 +118,48 @@ func survivingChildren(b *books, from string) ([]string, error) {
 	return out, walk(from)
 }
 
+// survivingParent returns the nearest ancestor shown above from that still exists in b.r.
+func survivingParent(b *books, from string) (string, error) {
+	for p := b.parent[from]; p != ""; p = b.parent[p] {
+		if _, ok, err := kernel.Get(b.r, kernel.Categories, p); err != nil {
+			return "", err
+		} else if ok {
+			return p, nil
+		}
+	}
+	return "", nil
+}
+
+func budgetTracksDirectly(b *books, id string) (bool, error) {
+	all, err := kernel.List(b.r, kernel.Budgets)
+	if err != nil {
+		return false, err
+	}
+	for _, bud := range all {
+		if bud.TracksCategory(id) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func moveRemovedBillCategory(v domain.Recurring, from, parent string) (domain.Recurring, bool) {
+	changed, cloned := false, false
+	if v.CategoryID == from {
+		v.CategoryID, changed = parent, true
+	}
+	for i := range v.History {
+		if v.History[i].CategoryID != from {
+			continue
+		}
+		if !cloned {
+			v.History, cloned = slices.Clone(v.History), true
+		}
+		v.History[i].CategoryID, changed = parent, true
+	}
+	return v, changed
+}
+
 // workflowRecords also tracks workflows whose condition compares txn_category against a category's
 // exact name, following renames and merges only when that name belongs to a single category.
 type workflowRecords struct{ records[workflow.Workflow] }

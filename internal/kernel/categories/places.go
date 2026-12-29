@@ -274,10 +274,40 @@ func (p billRecords) moves(b *books, from, to string) ([]write, error) {
 	if err != nil {
 		return nil, err
 	}
-	if to == "" {
-		all = slices.DeleteFunc(all, func(v domain.Recurring) bool { return !v.RemovedOn.IsZero() })
+	if to != "" {
+		return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
 	}
-	return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Recurring) error { return kernel.Put(tx, p.from, next) })
+	parent, err := survivingParent(b, from)
+	if err != nil {
+		return nil, err
+	}
+	if parent != "" {
+		if kept, err := budgetTracksDirectly(b, from); err != nil {
+			return nil, err
+		} else if kept {
+			parent = ""
+		}
+	}
+	var out []write
+	for _, v := range all {
+		if v.RemovedOn.IsZero() {
+			next, changed, err := moved(b, v, from, "")
+			if err != nil {
+				return nil, err
+			}
+			if changed {
+				out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+			}
+			continue
+		}
+		if parent == "" {
+			continue
+		}
+		if next, changed := moveRemovedBillCategory(v, from, parent); changed {
+			out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+		}
+	}
+	return out, nil
 }
 
 // goalRecords are goals, which are changed through goalbook.
