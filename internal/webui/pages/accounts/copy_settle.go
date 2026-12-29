@@ -12,7 +12,7 @@ var settleCopy = i18n.Catalog{
 
 		"web.accounts.settle":             "Settle an old debt",
 		"web.accounts.settle.why":         "Earlier versions of CashFlux wrote down debts in two ways. Some entries on {account} do not show which one was used, so only you can say which balance is right. A bill or statement from that time can help.",
-		"web.accounts.settle.why.checked": "Earlier versions of CashFlux wrote down debts in two ways. The entries on {account} do not fit a balance that you have already checked, so only you can say how to count them.",
+		"web.accounts.settle.why.checked": "Earlier versions of CashFlux wrote down debts in two ways. The entries on {account} do not fit a balance that you have already confirmed, so only you can say how to count them.",
 		"web.accounts.settle.why.left":    "You took back the correction of {account}. Until it is corrected again, purchases can lower what you owe on it.",
 		"web.accounts.settle.entries":     "What this is about",
 		"web.accounts.settle.purchases":   "Purchases with either answer",
@@ -35,7 +35,7 @@ var settleCopy = i18n.Catalog{
 		"web.accounts.settle.alone.use":  "They are all purchases: {balance}",
 		"web.accounts.settle.left.use":   "Correct it again: {balance}",
 
-		"web.accounts.settle.only":       "Any other answer would change a balance that you have already checked, so there is only this one.",
+		"web.accounts.settle.only":       "Any other answer would change a balance that you have already confirmed, so there is only this one.",
 		"web.accounts.settle.viewer":     "Somebody who can change records has to decide this.",
 		"web.accounts.settle.statements": "See its statements",
 

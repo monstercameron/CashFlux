@@ -146,7 +146,7 @@ func TestAnswer(t *testing.T) {
 		list          []domain.Account
 		want          string
 	}{
-		{"cash", "/accounts", []domain.Account{checking()}, "You have $2,431.18 in cash and savings. Every balance is up to date."},
+		{"cash", "/accounts", []domain.Account{checking()}, "You have $2,431.18 in cash and savings. Every balance is confirmed."},
 		{"cash and cards", "/accounts", []domain.Account{checking(), sapphire()}, "You have $2,431.18 in cash and savings and owe $612.40 on cards."},
 		{"one is old", "/accounts", []domain.Account{checking(), sapphire(), savings()}, "1 of 3 balances needs confirming."},
 		{"all are old", "/accounts", []domain.Account{savings()}, "You have $9,310 in cash and savings. The balance needs confirming, so the real amount may be different."},

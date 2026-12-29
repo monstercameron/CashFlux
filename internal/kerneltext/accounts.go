@@ -41,7 +41,7 @@ var accounts = texts{
 	"accounts.debtCredit":               "%s in credit",
 	"accounts.problem.debtUnclear":      "Some entries do not show whether they were money in or money out. Choose which balance is right.",
 	"accounts.problem.debtUnsynced":     "This device has not heard from your other devices since you opened the app. One of them may know that an expense on this debt was a payment. The debt is corrected after the next sync, or now if you say that they are all purchases.",
-	"accounts.problem.debtChecked":      "This would change a balance that was already checked. Choose the other one.",
+	"accounts.problem.debtChecked":      "This would change a balance that was already confirmed. Choose the other one.",
 	"accounts.problem.debtRange":        "An amount on this account is too large to work with. Look for a mistake in its entries and its opening balance, and correct that first.",
 	"accounts.problem.debtStatement":    "%s matches the statement of %s, and neither answer keeps that. Undo that match on the account's page, and any later one. Then correct the debt, and match the statement again.",
 	"accounts.problem.debtRestore":      "This was done before %s was corrected, when amounts on it had another sign. It cannot be undone any more, so make the change by hand.",

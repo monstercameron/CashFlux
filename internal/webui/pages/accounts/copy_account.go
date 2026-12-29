@@ -17,7 +17,7 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.match":              "Match with a statement",
 	"web.accounts.edit":               "Edit details",
 	"web.accounts.default.mine":       "Use for my new transactions",
-	"web.accounts.default.all":        "Use for everyone’s new transactions",
+	"web.accounts.default.all":        "Use for everyone's new transactions",
 	"web.accounts.default.set":        "Used for new transactions",
 	"web.accounts.default.off":        "No longer used for new transactions",
 	"web.accounts.attach":             "Attach document",

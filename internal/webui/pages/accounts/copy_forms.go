@@ -15,7 +15,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.bank":          "Bank",
 		"web.accounts.form.bankHelp":      "Pick one or type a new name.",
 		"web.accounts.form.whose":         "Whose",
-		"web.accounts.form.everyone":      "Everyone’s",
+		"web.accounts.form.everyone":      "Everyone's",
 		"web.accounts.form.limit":         "Credit limit",
 		"web.accounts.form.rate":          "Interest per year (%)",
 		"web.accounts.form.minimum":       "Minimum payment",

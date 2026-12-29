@@ -225,7 +225,7 @@ func TestOneAnswerForACheckedDebt(t *testing.T) {
 		entry("ticked", 4, -7_00, domain.TxnSourceManual, func(row *domain.Transaction) { row.Cleared = true }),
 		entry("set", 5, 3_00, "", func(row *domain.Transaction) { row.BalanceCheckpointAt = day(5) }),
 		entry("reconcile-adjust-1", 6, 2_00, "", func(row *domain.Transaction) { row.Cleared = true }))
-	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that you have already checked"))
+	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that you have already confirmed"))
 	if got := offers(s); len(got) != 1 || !strings.HasPrefix(got[0], "Count them as now: ") {
 		t.Fatalf("the answers are %q", got)
 	}

@@ -46,7 +46,7 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.answer.elsewhere.member.shared": "{member} and the household have {cash} in cash and savings elsewhere.",
 		"web.accounts.answer.owned":                   "Your accounts hold {amount}.",
 		"web.accounts.answer.owed":                    "You owe {amount}.",
-		"web.accounts.answer.current":                 "Every balance is up to date.",
+		"web.accounts.answer.current":                 "Every balance is confirmed.",
 		"web.accounts.answer.doubt.only":              "The balance needs confirming, so the real amount may be different.",
 		"web.accounts.answer.partial":                 "That leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.accounts.answer.unknown":                 "The balance of {accounts} cannot be worked out.",

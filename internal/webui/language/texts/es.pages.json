@@ -57,7 +57,7 @@
 		"web.accounts.answer.cash": "Tienes {cash} en efectivo y ahorros.",
 		"web.accounts.answer.cash.member": "{member} tiene {cash} en efectivo y ahorros.",
 		"web.accounts.answer.cash.member.shared": "{member} y el hogar tienen {cash} en efectivo y ahorros.",
-		"web.accounts.answer.current": "Todos los saldos están al día.",
+		"web.accounts.answer.current": "Todos los saldos están confirmados.",
 		"web.accounts.answer.doubt.only": "Falta confirmar el saldo, así que el importe real puede ser otro.",
 		"web.accounts.answer.elsewhere": "Tienes {cash} en efectivo y ahorros en otras cuentas.",
 		"web.accounts.answer.elsewhere.member": "{member} tiene {cash} en efectivo y ahorros en otras cuentas.",

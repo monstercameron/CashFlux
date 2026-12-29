@@ -107,7 +107,7 @@ func TestAllAreStillRight(t *testing.T) {
 	s.Press("button", "Update balances")
 	s.Press("button", "All are still right")
 	s.WaitFor("the message", has(s, "2 balances confirmed"))
-	s.WaitFor("the answer", has(s, "Every balance is up to date."))
+	s.WaitFor("the answer", has(s, "Every balance is confirmed."))
 	s.Press("button", "Undo")
 	s.WaitFor("the answer before", has(s, "so the real amounts may be different"))
 }
