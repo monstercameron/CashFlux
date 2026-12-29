@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Every refusal is a sentence that a person can read
+
+Tests compared the codes of refusals and never read the words, so broken sentences passed. A source guard (`internal/webui/wordcheck`) now compares
+every text with the values it is given, in both languages, and `kerneltest.New` reads every refusal, notice and final message that a test gets. The
+guard also runs for single commits in the gate.
+
+English and Spanish have no plural form for zero, so such a form is never shown; none gets a message of its own. The guard does not see two values of
+one kind in the wrong order; the texts of the kernel were compared by hand for that. Nobody has looked at the longer texts in a browser yet.
+
 ## 2026-12-28: Accounts, pass 1: code and speed, stopped before its end
 
 Signs, days, totals and what still waits moved from the page into the kernel area. Matching a statement drew every open transaction; it now draws 100
