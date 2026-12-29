@@ -44,8 +44,12 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 		"a budget for no time there is":      func(ds *Dataset) { ds.Budgets[0].Period = "blue moon" },
 		"a balance beyond every sum":         func(ds *Dataset) { ds.BalanceSnapshots[0].BalanceMinor = math.MinInt64 },
 		"a saved value of brackets":          func(ds *Dataset) { ds.KV = map[string]string{"cashflux:reports": strings.Repeat("[", 9000)} },
-		"a category without an id":           func(ds *Dataset) { ds.Categories[0].ID = "" },
-		"a payment that is there twice":      func(ds *Dataset) { ds.Transactions = append(ds.Transactions, ds.Transactions[0]) },
+		"a debt plan extra beyond range": func(ds *Dataset) {
+			ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":9223372036854775807}`}
+		},
+		"a negative debt plan extra":    func(ds *Dataset) { ds.KV = map[string]string{"cashflux:debt:config": `{"defaultExtraMinor":-1}`} },
+		"a category without an id":      func(ds *Dataset) { ds.Categories[0].ID = "" },
+		"a payment that is there twice": func(ds *Dataset) { ds.Transactions = append(ds.Transactions, ds.Transactions[0]) },
 	} {
 		ds := SampleDataset()
 		change(&ds)

@@ -3,6 +3,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +23,8 @@ var ErrContradiction = errors.New("store: the dataset contradicts itself")
 
 // largestPercent is far beyond every rate and share that an account ever took. No interest can be worked out with more.
 const largestPercent = 1_000_000
+
+const maxDebtExtra = 1e15
 
 // Sound refuses a dataset from a file with an error that is an ErrContradiction: an account without a
 // currency, with an opening balance in another one, or with a rate or a share that nothing can be worked out with, a budget for a time that there is not, an amount that
@@ -61,6 +64,14 @@ func (ds Dataset) Sound() error {
 			if jsondepth.Exceeds(value) {
 				return fmt.Errorf("%w: %q is nested too deep", ErrContradiction, name)
 			}
+		}
+	}
+	if raw := ds.KV["cashflux:debt:config"]; raw != "" {
+		var cfg struct {
+			Extra int64 `json:"defaultExtraMinor"`
+		}
+		if err := json.Unmarshal([]byte(raw), &cfg); err == nil && (cfg.Extra < 0 || cfg.Extra > maxDebtExtra) {
+			return fmt.Errorf("%w: cashflux:debt:config has defaultExtraMinor %d", ErrContradiction, cfg.Extra)
 		}
 	}
 	for field, records := range reflect.ValueOf(ds).Fields() {
