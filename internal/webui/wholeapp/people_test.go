@@ -229,11 +229,18 @@ func (c *check) links(s *screen) {
 func (c *check) accountsPage() {
 	_, text := c.page("/accounts")
 	c.choices("/accounts", text)
+	own, owe := "You own ", "You owe "
+	if c.person != "" { // the page is about somebody, who need not be the reader
+		own, owe = "Owned: ", "Owed: "
+		if strings.Contains(text, "You own ") || strings.Contains(text, "You owe ") {
+			c.Errorf("%s speaks to the reader: %s", c.at("/accounts"), text)
+		}
+	}
 	if c.want.own > 0 {
-		c.says("/accounts", text, "You own "+dollars(c.want.own))
+		c.says("/accounts", text, own+dollars(c.want.own))
 	}
 	if c.want.owe > 0 {
-		c.says("/accounts", text, "You owe "+dollars(c.want.owe))
+		c.says("/accounts", text, owe+dollars(c.want.owe))
 	}
 	for _, a := range c.accounts {
 		c.names("/accounts", text, a.Name, sees(c.person, a))
