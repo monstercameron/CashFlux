@@ -78,6 +78,8 @@ type Page struct {
 	CanPay bool
 	// Member is the name of the member the list is limited to, or empty.
 	Member string
+	// SharedOnly is true when View.MemberID is "none" (shared loans only).
+	SharedOnly bool
 	// Answer is about Loan when there is one, else about the list.
 	Answer Answer
 	// Concerns are what needs a decision, worst first: about Loan when there is one, else about all

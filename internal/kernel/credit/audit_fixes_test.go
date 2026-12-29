@@ -89,3 +89,12 @@ func TestCanPayFalseWithoutFundingAccount(t *testing.T) {
 		t.Fatalf("CanPay = true with no funding account, want false")
 	}
 }
+
+func TestCreditSharedOnlyFlag(t *testing.T) {
+	mine := with(card("mine", 300_00, 1000_00), func(a *domain.Account) { a.OwnerID = "sam" })
+	_, api := household(t, mine)
+	got := page(t, api, "none")
+	if !got.SharedOnly || got.Member != "" || len(got.Cards) != 0 {
+		t.Fatalf("MemberID=none: SharedOnly=%v Member=%q len(Cards)=%d, want true, \"\", 0", got.SharedOnly, got.Member, len(got.Cards))
+	}
+}

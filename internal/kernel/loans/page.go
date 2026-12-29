@@ -108,7 +108,14 @@ func (l loan) amount(minor int64) money.Money { return money.New(minor, l.accoun
 func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor && l.State != NotStarted }
 
 func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.Today, CanEdit: b.canEdit, Member: domain.OwnerName(b.members, view.MemberID)}
+	out := Page{Today: b.Today, CanEdit: b.canEdit, SharedOnly: view.MemberID == sharedOnly}
+	if view.MemberID != "" && view.MemberID != sharedOnly {
+		at := slices.IndexFunc(b.members, func(m domain.Member) bool { return m.ID == view.MemberID })
+		if at < 0 {
+			return Page{}, kernel.ErrNotFound
+		}
+		out.Member = b.members[at].Name
+	}
 	var err error
 	if b.late, err = b.Late(); err != nil {
 		return Page{}, err

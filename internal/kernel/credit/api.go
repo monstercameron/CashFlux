@@ -43,7 +43,9 @@ type Page struct {
 	CanEdit, CanPay bool
 	// Member is the name of the member of the View, or "" for everybody.
 	Member string
-	Answer Answer
+	// SharedOnly is true when View.MemberID is "none" (shared cards only).
+	SharedOnly bool
+	Answer     Answer
 	// Late are the payments on the cards of the page that are late, by the rule of Bills, the one that waits longest
 	// first.
 	Late []Late

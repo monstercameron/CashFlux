@@ -38,7 +38,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
+		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords), SharedOnly: view.MemberID == sharedOnly}
 		out.CanPay = out.CanEdit && slices.ContainsFunc(debts.InUse, func(a domain.Account) bool {
 			return !a.IsLiability() && transfer.CanReceive(a)
 		})

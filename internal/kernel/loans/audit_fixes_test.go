@@ -3,6 +3,7 @@
 package loans_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -72,5 +73,22 @@ func TestLoanBalancesAreStrictlyIncreasingWhenLate(t *testing.T) {
 		if !pts[i].Day.After(pts[i-1].Day) {
 			t.Errorf("Balances[%d].Day = %s not after Balances[%d].Day = %s", i, pts[i].Day.Format(time.DateOnly), i-1, pts[i-1].Day.Format(time.DateOnly))
 		}
+	}
+}
+
+func TestLoansUnknownMemberReturnsNotFoundAndSharedOnly(t *testing.T) {
+	mine := with(carLoan(), func(a *domain.Account) { a.OwnerID = "m1" })
+	f, api := service(t, mine)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m1", Name: "Alice"})
+
+	if _, err := api.Page(t.Context(), loans.View{MemberID: "ghost"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("unknown MemberID err = %v, want kernel.ErrNotFound", err)
+	}
+	shared, err := api.Page(t.Context(), loans.View{MemberID: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !shared.SharedOnly || shared.Member != "" || len(shared.Loans) != 0 {
+		t.Fatalf("MemberID=none: SharedOnly=%v Member=%q len(Loans)=%d, want true, \"\", 0", shared.SharedOnly, shared.Member, len(shared.Loans))
 	}
 }
