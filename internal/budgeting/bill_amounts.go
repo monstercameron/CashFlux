@@ -56,8 +56,11 @@ type billDays struct {
 
 // billTimes returns the days from start to before end by what the bill was in them.
 func billTimes(r domain.Recurring, start, end time.Time) []billDays {
+	out := []billDays{{r, r.Smooths() && r.Active(), start, end}}
+	if len(r.History) == 0 && r.Active() {
+		return out
+	}
 	versions := r.Versions()
-	out := []billDays{{r, versions[len(versions)-1].Spread, start, end}}
 	for _, v := range slices.Backward(versions[:len(versions)-1]) {
 		last := &out[0]
 		next := v.Until.AddDate(0, 0, 1)

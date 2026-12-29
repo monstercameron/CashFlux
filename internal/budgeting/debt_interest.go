@@ -134,8 +134,11 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 	var err error
 	var payments map[string][]spreadPayment
 	for _, r := range recurrings {
+		if !one.countsEver(r) {
+			continue
+		}
 		var fund smoothing.Fund
-		if r.EverSpread() && one.countsEver(r) {
+		if r.EverSpread() {
 			if payments == nil {
 				payments = spreadPayments(posted, known, start, end)
 			}
@@ -146,7 +149,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 				return nil, nil, err
 			}
 		}
-		versions, others := r.Versions(), withoutTransfers(posted, payments[r.ID])
+		others := withoutTransfers(posted, payments[r.ID])
 		for _, then := range billTimes(r, start, end) {
 			bill := countedBill{Recurring: then.bill, spread: then.spread}
 			bill.paid.start, bill.paid.end = then.start, then.end
@@ -172,7 +175,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 				}
 				bill.paid.byTransfer -= bill.paid.interest // it is a part of towards, and that is in byTransfer
 				bill.paid.settled = func(day time.Time) bool {
-					_, aside := versions.OwnerOf(r.ScheduledOn(day))
+					_, aside := r.Versions().OwnerOf(r.ScheduledOn(day))
 					return aside
 				}
 			} else if booked == 0 {
