@@ -210,7 +210,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 		if err != nil {
 			return err
 		}
-		for _, id := range provisional.SupersededBy(account.ID, transactions, now.Statement.Day) {
+		for _, id := range provisional.SupersededBy(account, transactions, now.Statement.Day) {
 			if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
 				return err
 			}

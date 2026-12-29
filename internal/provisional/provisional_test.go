@@ -100,7 +100,7 @@ func TestReconcilingRetiresTheCheckpointsItCovers(t *testing.T) {
 		checkpoint("aug", "chk", 2000, on(25)),
 		checkpoint("other", "sav", 3000, on(5)),
 	}
-	got := SupersededBy("chk", txns, on(15))
+	got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15))
 	if len(got) != 1 || got[0] != "july" {
 		t.Fatalf("superseded = %v, want only the checkpoint the statement covers", got)
 	}
@@ -112,7 +112,7 @@ func TestReconcilingRetiresTheCheckpointsItCovers(t *testing.T) {
 func TestACheckpointOnTheClosingDateIsCovered(t *testing.T) {
 	afternoon := time.Date(2026, 8, 15, 16, 30, 0, 0, time.UTC)
 	txns := []domain.Transaction{checkpoint("c", "chk", 1000, afternoon)}
-	if got := SupersededBy("chk", txns, on(15)); len(got) != 1 {
+	if got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15)); len(got) != 1 {
 		t.Errorf("superseded = %v, want the same-day checkpoint retired", got)
 	}
 }
@@ -120,7 +120,7 @@ func TestACheckpointOnTheClosingDateIsCovered(t *testing.T) {
 // A checkpoint for a period the statement has not reached is still needed.
 func TestALaterCheckpointSurvivesReconciliation(t *testing.T) {
 	txns := []domain.Transaction{checkpoint("future", "chk", 1000, on(28))}
-	if got := SupersededBy("chk", txns, on(15)); len(got) != 0 {
+	if got := SupersededBy(domain.Account{ID: "chk", Currency: "USD"}, txns, on(15)); len(got) != 0 {
 		t.Errorf("superseded = %v, want the later guess kept", got)
 	}
 }

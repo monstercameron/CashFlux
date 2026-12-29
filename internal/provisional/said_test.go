@@ -41,7 +41,7 @@ func held(t *testing.T, account domain.Account, said []domain.SaidBalance, rows 
 
 func amounts(rows []domain.Transaction) map[string]int64 {
 	out := map[string]int64{}
-	for _, c := range Of("a", rows) {
+	for _, c := range Of(domain.Account{ID: "a", Currency: "USD"}, rows) {
 		out[c.ID] = c.Amount.Amount
 	}
 	return out
@@ -166,8 +166,8 @@ func TestHoldTakesADamagedList(t *testing.T) {
 		account.SaidBalances = list
 		given := slices.Clone(list)
 		rows := held(t, account, list, []domain.Transaction{entry("A", 1+random.IntN(9), 700, domain.TxnSourceImported)})
-		if len(amounts(rows)) != len(Of("a", rows)) {
-			t.Fatalf("a correction is there twice: %+v", Of("a", rows))
+		if len(amounts(rows)) != len(Of(domain.Account{ID: "a", Currency: "USD"}, rows)) {
+			t.Fatalf("a correction is there twice: %+v", Of(domain.Account{ID: "a", Currency: "USD"}, rows))
 		}
 		for on, minor := range want {
 			if through, err := ledger.BalanceThrough(account, rows, day(on)); err != nil || through.Amount != minor {

@@ -54,7 +54,7 @@ func OfCorrection(account domain.Account, rows []domain.Transaction, day time.Ti
 // kept only the correction. Its day then had the balance that rows give, on the day itself: that is when most say it.
 func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalance, error) {
 	out := inOrder(account.SaidBalances)
-	for _, row := range Of(account.ID, rows) {
+	for _, row := range Of(account, rows) {
 		if _, named := On(out, row.Date); named {
 			continue
 		}
@@ -149,7 +149,7 @@ func Hold(account domain.Account, said []domain.SaidBalance, rows []domain.Trans
 		return dateutil.CalendarDayUTC(a.Date).Compare(dateutil.CalendarDayUTC(b.Date))
 	})
 	corrections := map[time.Time][]domain.Transaction{}
-	for _, row := range Of(account.ID, rows) {
+	for _, row := range Of(account, rows) {
 		day := dateutil.CalendarDayUTC(row.Date)
 		corrections[day] = append(corrections[day], row)
 	}

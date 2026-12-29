@@ -82,7 +82,7 @@ func changedBalances(tx *kernel.Tx) ([]balanced, error) {
 		if earlier, there := was[id]; there {
 			b.was = earlier
 		}
-		if len(b.is.SaidBalances) > 0 || len(provisional.Of(id, after)) > 0 {
+		if len(b.is.SaidBalances) > 0 || len(provisional.Of(account, after)) > 0 {
 			out = append(out, b)
 		}
 	}
@@ -137,11 +137,11 @@ func (b balanced) heard() (domain.Account, error) {
 		return account, err
 	}
 	for _, d := range b.deltas {
-		if d.Before != nil && d.Before.IsBalanceCheckpoint() && d.Before.AccountID == account.ID &&
+		if d.Before != nil && corrects(*d.Before, account) &&
 			(d.After == nil || !sameMoney(*d.Before, *d.After)) && missed(fits, *d.Before) {
 			account.SaidBalances = provisional.Without(account.SaidBalances, d.Before.Date)
 		}
-		if d.After == nil || !d.After.IsBalanceCheckpoint() || d.After.AccountID != account.ID {
+		if d.After == nil || !corrects(*d.After, account) {
 			continue
 		}
 		if _, named := provisional.On(b.is.SaidBalances, d.After.Date); named && !missed(fits, *d.After) {
@@ -158,6 +158,11 @@ func (b balanced) heard() (domain.Account, error) {
 		account.SaidBalances = provisional.With(account.SaidBalances, now)
 	}
 	return b.moved(account), nil
+}
+
+// corrects reports whether an entry stands for a balance that somebody said for the account, see provisional.Of.
+func corrects(t domain.Transaction, account domain.Account) bool {
+	return len(provisional.Of(account, []domain.Transaction{t})) > 0
 }
 
 // moved keeps in the balance of a day an entry of an earlier day that is on that day only since the command.
@@ -212,8 +217,8 @@ func holdSaid(tx *kernel.Tx) error {
 // nothing, stands for the balance that its day had before the command.
 func (b balanced) days() ([]domain.SaidBalance, error) {
 	out := b.is.SaidBalances
-	stood := provisional.Of(b.is.ID, b.before)
-	for _, row := range provisional.Of(b.is.ID, b.after) {
+	stood := provisional.Of(b.was, b.before)
+	for _, row := range provisional.Of(b.is, b.after) {
 		if _, named := provisional.On(out, row.Date); named {
 			continue
 		}

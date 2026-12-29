@@ -150,7 +150,7 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 	}
 	out.Now = money.New(reconcile.Stated(booked.Amount, convention), account.Currency)
 	out.Target, out.Difference, out.Entry = out.Now, money.Zero(account.Currency), money.Zero(account.Currency)
-	for _, t := range provisional.Of(account.ID, transactions) {
+	for _, t := range provisional.Of(account, transactions) {
 		if dateutil.CalendarDayUTC(t.Date).Equal(out.Day) {
 			out.replaced = append(out.replaced, t)
 			out.changes = append(out.changes, provisional.Correction{Before: &t})

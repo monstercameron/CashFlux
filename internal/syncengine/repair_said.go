@@ -58,7 +58,7 @@ func repairSaid(ds *store.Dataset, here, there store.Dataset) ([]store.RecordCha
 // has the correction says what it was. When one of them has everything, the books are as that one kept them.
 func saidOnEither(account domain.Account, rows []domain.Transaction, sides []store.Dataset) ([]domain.SaidBalance, error) {
 	out := account.SaidBalances
-	unknown := slices.DeleteFunc(provisional.Of(account.ID, rows), func(t domain.Transaction) bool {
+	unknown := slices.DeleteFunc(provisional.Of(account, rows), func(t domain.Transaction) bool {
 		_, named := provisional.On(out, t.Date)
 		return named
 	})

@@ -42,7 +42,7 @@ func corrections(t *testing.T, f *kerneltest.Fixture) []domain.Transaction {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return provisional.Of("spare", rows)
+	return provisional.Of(domain.Account{ID: "spare", Currency: "USD"}, rows)
 }
 
 // saidOn is what the account "spare" remembers of a day.

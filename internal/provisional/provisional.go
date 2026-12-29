@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -47,11 +48,12 @@ const Tag = "reconciliation-checkpoint"
 // own would otherwise hand back a row that cannot be written.
 const FallbackDesc = "Balance checkpoint"
 
-// Of returns the checkpoints on one account, oldest first.
-func Of(accountID string, txns []domain.Transaction) []domain.Transaction {
+// Of returns the checkpoints on one account, oldest first. One in another currency says nothing about the balance of the
+// account: somebody said it when the account was in that currency for them, and it waits to be separated.
+func Of(account domain.Account, txns []domain.Transaction) []domain.Transaction {
 	var out []domain.Transaction
 	for _, t := range txns {
-		if t.AccountID == accountID && t.IsBalanceCheckpoint() {
+		if t.AccountID == account.ID && t.IsBalanceCheckpoint() && ledger.Countable(account, t.Amount) {
 			out = append(out, t)
 		}
 	}
@@ -113,9 +115,9 @@ func New(id, accountID, desc string, currentMinor, targetMinor int64, currency s
 // Reconciling says what the balance actually was, so any guess standing in for it
 // up to that date has done its job. A checkpoint dated AFTER the reconciliation
 // survives: it is a guess about a period the statement has not covered yet.
-func SupersededBy(accountID string, txns []domain.Transaction, through time.Time) []string {
+func SupersededBy(account domain.Account, txns []domain.Transaction, through time.Time) []string {
 	var out []string
-	for _, t := range Of(accountID, txns) {
+	for _, t := range Of(account, txns) {
 		if !t.BalanceCheckpointAt.After(dayEnd(through)) {
 			out = append(out, t.ID)
 		}
