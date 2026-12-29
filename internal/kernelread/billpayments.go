@@ -298,8 +298,13 @@ var givenDeps = []string{kernel.SettingsTable, kernel.Values.Table(), kernel.Acc
 
 // keptGiven is Debts.Given, kept until something it depends on changes. Nobody may change the answer.
 func keptGiven(r kernel.Reader, now time.Time) (map[string]repay.Given, error) {
+	return givenOnce(r, now, func() (*Debts, error) { return ReadDebts(r, now) })
+}
+
+// givenOnce is keptGiven for somebody who may have read the debts. read has to return those of r and now.
+func givenOnce(r kernel.Reader, now time.Time, read func() (*Debts, error)) (map[string]repay.Given, error) {
 	return kernel.Cached(r, "kernelread.given", dateutil.DayZoneKey(now), givenDeps, nil, func() (map[string]repay.Given, error) {
-		debts, err := ReadDebts(r, now)
+		debts, err := read()
 		if err != nil {
 			return nil, err
 		}

@@ -34,16 +34,22 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 	end, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
 	known := in.known()
 	known.Earlier = EarlierIn(all)
+	// Every period below looks only at its own days, and a household can have ten years on record.
+	from := end
+	for range usualPeriods {
+		from, _ = RangeOn(budget, from.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+	}
+	recent := NettedLedger(transactionsInPeriod(all, from, end))
 	for range usualPeriods {
 		start, _ := RangeOn(budget, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
 		if !cashflow.HasWhole(start, first) {
 			break
 		}
-		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
+		spent, err := SpentRollup(budget, recent, start, end, in.Rates, in.Covers)
 		if err != nil {
 			return money.Money{}, err
 		}
-		posted := transactionsInPeriod(all, start, end)
+		posted := transactionsInPeriod(recent, start, end)
 		also, err := AlsoGone(commitBudget, in.Recurring, posted, known, start, end, in.Now, limit.Currency, in.Rates)
 		if err != nil {
 			return money.Money{}, err

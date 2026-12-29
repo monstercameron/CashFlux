@@ -122,6 +122,8 @@ type planner struct {
 	month time.Time
 	// accounts is what savings accounts get in the month.
 	accounts kernel.Total
+	// lastMonth is what is on record for the month of spentIn.
+	lastMonth budgeting.NettedLedger
 }
 
 // planRow is a row with the record behind it.
@@ -284,14 +286,17 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 	}
 	from := p.spentIn() // a complete month, so nothing in it is dated after today
 	to := dateutil.AddMonths(from, 1)
-	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, to, p.rates, covers)
+	if p.lastMonth == nil {
+		p.lastMonth = budgeting.NettedLedger(booked(*p.figures.Ledger, from, to))
+	}
+	spent, err := budgeting.SpentRollup(row.budget, p.lastMonth, from, to, p.rates, covers)
 	if err == nil && p.recorded(from) {
 		complete := true
 		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
 			cb := row.budget
 			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
 			allBills := slices.Concat(p.figures.Recurring, p.unratedBills)
-			also, alsoErr := budgeting.AlsoGone(cb, allBills, *p.figures.Ledger, p.figures.Known(), from, to, p.now, spent.Currency, p.rates)
+			also, alsoErr := budgeting.AlsoGone(cb, allBills, p.lastMonth, p.figures.Known(), from, to, p.now, spent.Currency, p.rates)
 			switch {
 			case currency.NoRate(alsoErr):
 				complete = false

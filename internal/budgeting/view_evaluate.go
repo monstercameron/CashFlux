@@ -23,7 +23,9 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	} else {
 		ledger = NewNettedLedger(in.Transactions)
 	}
-	ledger = WithAccountOwners(ledger, in.Accounts)
+	if !in.Followed.knows(ledger, in.Accounts) { // else they have their owners
+		ledger = WithAccountOwners(ledger, in.Accounts)
+	}
 	in.Ledger, in.Transactions = &ledger, ledger
 	in.Period.Now = dateutil.WallClockUTC(in.Period.Now)
 	in = in.follows()

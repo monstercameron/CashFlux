@@ -56,7 +56,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			}
 		}
 		// The page's own picture of the budget, so that the two never disagree.
-		p, err := s.picture(r, View{From: in.day, To: in.day})
+		p, err := s.records(r, View{From: in.day, To: in.day})
 		if err != nil {
 			return Why{}, err
 		}
@@ -64,7 +64,6 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		if err != nil {
 			return Why{}, err
 		}
-		p.views = nil
 		if _, err := p.people(r); err != nil {
 			return Why{}, err
 		}

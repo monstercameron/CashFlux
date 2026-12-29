@@ -43,6 +43,8 @@ func BeforeItBegan(item domain.Recurring, p domain.Payment, today time.Time) boo
 // first.
 type BillsDue struct {
 	load    func() (*Debts, error)
+	r       kernel.Reader
+	now     time.Time
 	debts   *Debts
 	entered map[string][]budgeting.OpenPayment
 }
@@ -50,7 +52,7 @@ type BillsDue struct {
 // ReadBillsDue makes one from the accounts, transactions and items of the household. Nobody may change those as long as it
 // is asked. now is the kernel's clock, and r has to be the one of the question that is being answered.
 func ReadBillsDue(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) *BillsDue {
-	return &BillsDue{load: func() (*Debts, error) { return ReadDebtsShared(r, now, accounts, transactions, items) }}
+	return &BillsDue{r: r, now: now, load: func() (*Debts, error) { return ReadDebtsShared(r, now, accounts, transactions, items) }}
 }
 
 // Debts returns the debts that the answers go by, so that the same question does not read them again.
@@ -99,12 +101,9 @@ func (b *BillsDue) StillDue(bill domain.Recurring, from, until time.Time) ([]bud
 	return out, nil
 }
 
-// Given is a budgeting.Given.
+// Given is a budgeting.Given. Every page that asks shares the answer until one of its tables changes.
 func (b *BillsDue) Given() (map[string]repay.Given, error) {
-	if err := b.read(); err != nil {
-		return nil, err
-	}
-	return b.debts.Given()
+	return givenOnce(b.r, b.now, b.Debts)
 }
 
 // GivenLater is a budgeting.Given for a page that has not read the debts. It reads them when somebody asks, which has to be

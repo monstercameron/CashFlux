@@ -69,6 +69,13 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if p.method() == budgeting.MethodFlex {
 			page.Members = nil
 		}
+		ids := make([]string, len(p.views))
+		for i, v := range p.views {
+			ids[i] = v.Budget.ID
+		}
+		if _, err := kernel.StampsOf(r, kernel.Budgets, ids); err != nil { // S6: all at once instead of one per budget
+			return Page{}, err
+		}
 		for _, v := range p.views {
 			line, err := p.line(r, v)
 			if err != nil {
@@ -110,6 +117,16 @@ func (p *picture) people(r kernel.Reader) ([]Choice, error) {
 
 // picture loads the records and works out the budgets that were part of the plan during a view.
 func (s service) picture(r kernel.Reader, view View) (picture, error) {
+	p, err := s.records(r, view)
+	if err != nil {
+		return picture{}, err
+	}
+	p.measureAll()
+	return p, nil
+}
+
+// records is picture before any budget is worked out, for somebody who asks about one of them.
+func (s service) records(r kernel.Reader, view View) (picture, error) {
 	var problems kernel.Problems
 	problems.CheckDay("from", view.From) // between years too far apart there are periods without end
 	problems.CheckDay("to", view.To)
@@ -148,6 +165,11 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	}
 	p.inPlan, _ = split(p.all, p.started)
 	p.began, _ = cashflow.FirstDay(p.figures.Transactions)
+	return p, nil
+}
+
+// measureAll works out the budgets of the view.
+func (p *picture) measureAll() {
 	shown := budgeting.ViewBudgets(p.inPlan, p.member)
 	periods := make([]budgeting.ViewPeriod, len(shown))
 	spans := make([]budgeting.PeriodSpan, 0, len(shown)*2)
@@ -169,7 +191,6 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		own.Period = periods[i]
 		p.views = append(p.views, p.measured(b, own))
 	}
-	return p, nil
 }
 
 // member returns the member of a view. The flex method has one amount for the whole household, and somebody who is

@@ -197,8 +197,7 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 		}
 	}
 	if len(p.unratedTxns) > 0 {
-		in, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool { return dateutil.InRange(t.Date, p.from, until) })
-		month = budgeting.WithWorth(in, p.base, p.rates)
+		month = budgeting.WithWorth(booked(*p.figures.Ledger, p.from, until), p.base, p.rates)
 	}
 	return all, posted, month
 }

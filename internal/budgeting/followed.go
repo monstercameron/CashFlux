@@ -24,6 +24,12 @@ type Followed struct {
 	paid     map[string]money.Money
 }
 
+// knows reports whether the entries and accounts are those that it keeps something about. The entries it keeps have the owners
+// of their accounts already.
+func (f *Followed) knows(entries []domain.Transaction, accounts []domain.Account) bool {
+	return f != nil && f.paid != nil && sameRows(f.entries, entries) && sameRows(f.accounts, accounts)
+}
+
 // follows returns the figures with something that keeps what is found out about just these.
 func (in ViewInput) follows() ViewInput {
 	entries := in.Transactions
@@ -31,7 +37,7 @@ func (in ViewInput) follows() ViewInput {
 		entries = *in.Ledger
 	}
 	period := ViewPeriod{Now: in.Period.Now, WeekStart: in.Period.WeekStart, PayCycleAnchor: in.Period.PayCycleAnchor}
-	if f := in.Followed; f != nil && f.paid != nil && sameRows(f.entries, entries) && sameRows(f.accounts, in.Accounts) && sameRows(f.bills, in.Recurring) &&
+	if f := in.Followed; f.knows(entries, in.Accounts) && sameRows(f.bills, in.Recurring) &&
 		f.period == period && f.rates.Base == in.Rates.Base && fmt.Sprint(f.rates.Rates) == fmt.Sprint(in.Rates.Rates) && len(f.rates.Past) == len(in.Rates.Past) {
 		return in
 	}

@@ -66,6 +66,9 @@ type planner struct {
 	last  atomic.Pointer[budgets.Proposal]
 	shown *design.Data[proposed]
 	do    *design.Command
+	// opened is what the drawer has asked already to open, and newest the last question. The same one comes again
+	// when something changed, and then the kernel has to answer it anew.
+	opened, newest atomic.Pointer[budgets.PlanAsk]
 }
 
 // startOf is the start the address asks for.
@@ -104,6 +107,7 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 	})
 	v.ask = rx.New(v.wanted(nil))
 	v.last.Store(&first)
+	v.opened.Store(v.ask.Peek())
 	v.shown = design.ReadBy(ctx, v.ask.Get, v.propose)
 	return design.Load(ctx, design.LoadOpts[proposed]{Data: v.shown, Lines: 8, View: v.sheet})
 }
@@ -145,6 +149,11 @@ func (v *planner) choices(ctx context.Context) h.Node {
 }
 
 func (v *planner) propose(ctx context.Context, ask *budgets.PlanAsk) (proposed, error) {
+	again := v.newest.Swap(ask) == ask
+	if opened := v.opened.Load(); opened != nil && !again && reflect.DeepEqual(opened, ask) {
+		return proposed{Proposal: *v.last.Load(), of: ask}, nil
+	}
+	v.opened.Store(nil)
 	found, err := v.plan.area.Proposal(ctx, *ask)
 	var invalid *kernel.InvalidError
 	if errors.As(err, &invalid) {

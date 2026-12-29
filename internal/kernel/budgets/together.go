@@ -106,7 +106,18 @@ func (p picture) ratedIn(start, end time.Time) []domain.Transaction {
 	if start.Equal(p.from) && end.Equal(p.to) {
 		return p.ratedMonth
 	}
-	in, _ := split(p.ratedTxns, func(t domain.Transaction) bool { return dateutil.InRange(t.Date, start, end) })
+	return booked(p.ratedTxns, start, end)
+}
+
+// booked returns the transactions from a day to the day before another. A page asks for one period of ten years, so it
+// copies nothing else.
+func booked(all []domain.Transaction, start, end time.Time) []domain.Transaction {
+	var in []domain.Transaction
+	for i := range all {
+		if dateutil.InRange(all[i].Date, start, end) {
+			in = append(in, all[i])
+		}
+	}
 	return in
 }
 
@@ -118,12 +129,12 @@ func (p picture) alsoGone(parts []part, start, end time.Time) (money.Money, erro
 		budgets[i], scopes[i] = o.budget, o.tracking()
 	}
 	union, until := budgeting.PrepareSpendUnion(p.figures.Categories, budgets), budgeting.CountedUntil(start, end, p.now)
-	booked, _ := split(p.ratedIn(start, end), func(t domain.Transaction) bool { return t.Date.Before(until) })
-	counted, _ := split(booked, func(t domain.Transaction) bool {
+	paid := booked(p.ratedIn(start, end), start, until)
+	counted, _ := split(paid, func(t domain.Transaction) bool {
 		_, counts, _ := union.Contribution(budgeting.WholeIn(t, p.rates, p.base))
 		return counts
 	})
-	return budgeting.AlsoGoneTogether(scopes, p.figures.Recurring, booked, counted, p.figures.Known(), start, end, p.now, p.base, p.rates)
+	return budgeting.AlsoGoneTogether(scopes, p.figures.Recurring, paid, counted, p.figures.Known(), start, end, p.now, p.base, p.rates)
 }
 
 // monthEnd is what the spending budgets have left of their periods that ended in a month. It is the one answer for the
