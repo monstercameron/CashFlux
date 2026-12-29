@@ -76,14 +76,15 @@ type facts struct {
 	// todayBudgets memoizes budgetStatuses(f.today, f.end) shared by budgetNeeds and budgetList.
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
+	todayStandings   map[string]budgeting.Standing
 	todayUnavailable []string
 	// noRate is what budgetsWithoutRate found.
 	noRateDone bool
 	noRate     []string
 	// everyday is what the flex method allows.
 	everyday budgeting.FlexPlan
-	// given says what every transfer to a debt paid.
-	given budgeting.Given
+	// billsDue says what is still due and what every transfer to a debt paid.
+	billsDue *kernelread.BillsDue
 	// matched says which due date of a bill each payment belongs to.
 	matched bills.Matches
 	// followed keeps what evaluating a budget found out for the next one, see budgeting.Followed.
@@ -294,7 +295,7 @@ func (f *facts) records() (err error) {
 	if f.goals, err = goalbook.All(f.r, f.today); err != nil {
 		return err
 	}
-	f.given = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.budgetRecurring).Given
+	f.billsDue = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.budgetRecurring)
 	if f.matched, err = kernelread.SpreadMatches(f.r, f.links, f.budgetRecurring); err != nil {
 		return err
 	}

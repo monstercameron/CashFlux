@@ -160,49 +160,33 @@ func gone(spent money.Money, also ...money.Money) money.Money {
 
 // stand works out the standing of a budget and where today is in its period.
 func (p picture) stand(line *Line) {
-	today := dateutil.DayStart(p.now)
-	line.Days = dateutil.DaysBetween(line.From, line.To) + 1
-	begun, ended := !today.Before(line.From), today.After(line.To)
-	if begun && !ended {
-		line.Day = dateutil.DaysBetween(line.From, today) + 1
-		line.DaysLeft, line.Elapsed = line.Days-line.Day, line.Day*100/line.Days
+	state := budgeting.StateOK
+	switch line.State {
+	case Near:
+		state = budgeting.StateNear
+	case Over:
+		state = budgeting.StateOver
 	}
-	if line.State == Unavailable {
-		line.Standing = Unknown
-		return
-	}
-	line.By = money.Zero(line.Left.Currency)
-	trulyLeft := line.LeftAfterTransfer()
-	open := trulyLeft.IsPositive()
-	hasPaid := line.Gone().IsPositive()
-	billsDue := line.BillsDue.Amount.IsPositive()
-	switch {
-	case line.Saving && !open && line.Spent.IsPositive():
-		line.Standing = Reached
-	case line.Saving && ended:
-		line.Standing, line.By = FellShort, line.Left
-	case line.Saving && begun:
-		line.Standing, line.By = StillSaving, line.Left
-	case trulyLeft.IsNegative() && !line.Saving:
-		line.Standing, line.By = OverLimit, trulyLeft.Abs()
-	case !begun:
-		line.Standing = Planned
-	case ended:
-		line.Standing = Ended
-	case line.TrackingOnly:
-		line.Standing = Fine
-	case line.Free.IsNegative() && billsDue:
-		line.Standing, line.By = ShortForBills, line.Free.Abs()
-	case line.ProjectedOver.IsPositive():
-		line.Standing, line.By = HeadingOver, line.ProjectedOver
-	case !open && hasPaid:
-		line.Standing = UsedUp
-	case open && line.Free.IsZero() && billsDue:
-		line.Standing = ForBills
-	case line.State == Near:
-		line.Standing = NearlyUsed
-	default:
-		line.Standing = Fine
+	standing, by, days := budgeting.StandingOf(budgeting.StandingInput{
+		From:           line.From,
+		To:             line.To,
+		Today:          dateutil.DayStart(p.now),
+		Saving:         line.Saving,
+		TrackingOnly:   line.TrackingOnly,
+		Unknown:        line.State == Unavailable,
+		State:          state,
+		Left:           line.Left,
+		PaidByTransfer: line.PaidByTransfer,
+		SetAside:       line.SetAside,
+		Spent:          line.Spent,
+		Free:           line.Free,
+		BillsDue:       line.BillsDue.Amount,
+		ProjectedOver:  line.ProjectedOver,
+	})
+	line.Day, line.Days, line.DaysLeft, line.Elapsed = days.Day, days.Days, days.DaysLeft, days.Elapsed
+	line.Standing = Standing(standing)
+	if line.Standing != Unknown {
+		line.By = by
 	}
 }
 

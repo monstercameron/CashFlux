@@ -58,10 +58,13 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	if isToday && f.todayBudgetsDone {
 		return slices.Clone(f.todayBudgets), slices.Clone(f.todayUnavailable)
 	}
+	standings := make(map[string]budgeting.Standing)
 	input := f.budgetInput(start, end)
 	if everyday, ok := input.EverydayBudget(); ok {
 		if everyday.Valid {
 			statuses = append(statuses, everyday.Status)
+			st, _ := budgeting.ViewStanding(everyday, f.today)
+			standings[everyday.Status.Budget.ID] = st
 		} else {
 			unavailable = append(unavailable, budgeting.EverydayID)
 		}
@@ -81,9 +84,11 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		}
 		status := view.Status.Stands()
 		statuses = append(statuses, status)
+		st, _ := budgeting.ViewStanding(view, f.today)
+		standings[status.Budget.ID] = st
 	}
 	if isToday {
-		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
+		f.todayBudgets, f.todayStandings, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), standings, slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
 }
@@ -94,7 +99,7 @@ func (f *facts) budgetInput(start, end time.Time) budgeting.ViewInput {
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
 		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.budgetRecurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday, Given: f.given, Matched: f.matched, Followed: &f.followed,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday, StillDue: f.billsDue.StillDue, Asks: f.billsDue.Asks, Given: f.billsDue.Given, Matched: f.matched, Followed: &f.followed,
 	}
 }
 
@@ -136,13 +141,16 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	}
 	for _, status := range statuses {
 		saving := status.Budget.IsSaving()
+		standing := f.todayStandings[status.Budget.ID]
 		switch {
-		case overspent(status) == 1:
+		case overspent(status) == 1 || !saving && standing == budgeting.OverLimit:
 			out.Over++
 		case saving && status.State == budgeting.StateOver:
 			out.Behind++
-		case !saving && status.State == budgeting.StateNear:
+		case !saving && standing == budgeting.NearlyUsed:
 			out.Near++
+		case !saving && budgeting.NeedsLook(standing):
+			out.Look++
 		default: // a budget for saving that has nearly got its money is on track
 			out.Fine++
 			if atRisk {

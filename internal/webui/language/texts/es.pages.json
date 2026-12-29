@@ -10240,6 +10240,10 @@
 			"one": "{number} presupuesto contado va bien.",
 			"other": "{number} presupuestos contados van bien."
 		},
+		"web.dashboard.budgets.look": {
+			"one": "Hay que mirar {number} presupuesto.",
+			"other": "Hay que mirar {number} presupuestos."
+		},
 		"web.dashboard.budgets.near": {
 			"one": "{number} presupuesto está casi agotado.",
 			"other": "{number} presupuestos están casi agotados."

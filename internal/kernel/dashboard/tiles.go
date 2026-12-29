@@ -146,10 +146,11 @@ type Slice struct {
 // Budgets are the budgets today, each measured over its own period, worst first.
 type Budgets struct {
 	Rows []BudgetRow
-	// Total is how many budgets there are, shown or not. Over, Behind, Near and Fine count those that
+	// Total is how many budgets there are, shown or not. Over, Behind, Look, Near and Fine count those that
 	// could be worked out. Over are those whose limit is spent and more, and they are listed first.
-	// Behind are those for saving that are short of what they are to get.
-	Total, Over, Behind, Near, Fine int
+	// Behind are those for saving that are short of what they are to get. Look are those that are short
+	// for open bills or heading over at this pace.
+	Total, Over, Behind, Look, Near, Fine int
 	// Unavailable names the budgets that cannot be worked out, and Missing the currencies without
 	// an exchange rate that keep them from it.
 	Unavailable, Missing []string

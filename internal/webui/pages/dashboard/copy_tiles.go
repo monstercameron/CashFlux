@@ -166,6 +166,7 @@ var tilePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.budgets.over":        {One: "{number} budget is over.", Other: "{number} budgets are over."},
 	"web.dashboard.budgets.behind":      {One: "{budget} still needs {amount}.", Other: "{number} budgets for saving still need money."},
 	"web.dashboard.budgets.behindNear":  {One: "{budget} still needs {amount}, and {count} more is nearly used up.", Other: "{budget} still needs {amount}, and {count} more are nearly used up."},
+	"web.dashboard.budgets.look":        {One: "{number} budget needs a look.", Other: "{number} budgets need a look."},
 	"web.dashboard.budgets.near":        {One: "{number} budget is nearly used up.", Other: "{number} budgets are nearly used up."},
 	"web.dashboard.budgets.fine":        {One: "Your budget is on track.", Other: "All {number} budgets are on track."},
 	"web.dashboard.budgets.finePartial": {One: "{number} counted budget is on track.", Other: "{number} counted budgets are on track."},
