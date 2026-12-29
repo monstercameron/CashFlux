@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+)
+
+func TestSyncCrossedCategoryMergesKeepOneSurvivor(t *testing.T) {
+	homeStory(t, "crossed merges", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "car", Name: "Car", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "tires", Name: "Tires", Kind: domain.KindExpense})
+		}))
+		r.must(0, "buy1", homeBuy("t1", "chk", "USD", "car", 50_00, r.first))
+		r.must(0, "buy2", homeBuy("t2", "chk", "USD", "tires", 30_00, r.first))
+		r.meet()
+
+		r.must(0, "merge tires->car", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "tires")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "tires", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "car"}})
+			return m.Receipt, err
+		})
+		r.must(1, "merge car->tires", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "car")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "car", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "tires"}})
+			return m.Receipt, err
+		})
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			var cats []string
+			for _, c := range d.data().Categories {
+				if c.ID == "car" || c.ID == "tires" {
+					cats = append(cats, c.ID)
+				}
+			}
+			slices.Sort(cats)
+			if len(cats) != 1 || cats[0] != "car" {
+				t.Errorf("dev %d: surviving categories = %v, want [car]", i, cats)
+			}
+			for _, tx := range d.data().Transactions {
+				if (tx.ID == "t1" || tx.ID == "t2") && tx.CategoryID != "car" {
+					t.Errorf("dev %d: txn %s category = %q, want %q", i, tx.ID, tx.CategoryID, "car")
+				}
+			}
+			var merges map[string]string
+			if raw := d.data().KV[kernel.MergesKey]; raw != "" {
+				if err := json.Unmarshal([]byte(raw), &merges); err != nil {
+					t.Fatalf("dev %d: bad merges JSON: %v", i, err)
+				}
+			}
+			if merges["car"] != "" {
+				t.Errorf("dev %d: survivor still has merge edge car->%q (merges=%v)", i, merges["car"], merges)
+			}
+		}
+	})
+}
+
+func TestSyncMergeIntoCategoryDeletedOfflineKeepsTarget(t *testing.T) {
+	homeStory(t, "merge vs delete target", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "ca", Name: "CatA", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "cb", Name: "CatB", Kind: domain.KindExpense})
+		}))
+		r.must(0, "buyA", homeBuy("ta", "chk", "USD", "ca", 50_00, r.first))
+		r.meet()
+
+		r.must(0, "merge ca->cb", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "ca")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "ca", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "cb"}})
+			return m.Receipt, err
+		})
+		r.must(1, "delete cb", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "cb")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			rm, err := h.Categories.Remove(ctx, "cb", d.Stamp)
+			return rm.Receipt, err
+		})
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			var cats []string
+			for _, c := range d.data().Categories {
+				if c.ID == "ca" || c.ID == "cb" {
+					cats = append(cats, c.ID)
+				}
+			}
+			if !slices.Equal(cats, []string{"cb"}) {
+				t.Errorf("dev %d: surviving categories = %v, want [cb]", i, cats)
+			}
+			for _, tx := range d.data().Transactions {
+				if tx.ID == "ta" && tx.CategoryID != "cb" {
+					t.Errorf("dev %d: txn ta category = %q, want %q", i, tx.CategoryID, "cb")
+				}
+			}
+		}
+	})
+}
+
+func TestSyncMergeAndDeleteBothUnusedCategoriesStaysDeleted(t *testing.T) {
+	homeStory(t, "merge unused vs delete target", 2, func(r *homeRun) {
+		r.must(0, "seed", homeTalk("test.cats", func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "ua", Name: "UnusedA", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Categories, domain.Category{ID: "ub", Name: "UnusedB", Kind: domain.KindExpense})
+		}))
+		r.meet()
+
+		r.must(0, "merge ua->ub", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "ua")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			m, err := h.Categories.Merge(ctx, categories.Merge{FromID: "ua", Stamp: d.Stamp, Into: categories.MergeTarget{ID: "ub"}})
+			return m.Receipt, err
+		})
+		r.must(1, "delete ub", func(ctx context.Context, h *apphost.Host) (kernel.Receipt, error) {
+			d, err := h.Categories.Category(ctx, "ub")
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			rm, err := h.Categories.Remove(ctx, "ub", d.Stamp)
+			return rm.Receipt, err
+		})
+		r.meet(0, 1)
+
+		for i, d := range r.devs {
+			for _, c := range d.data().Categories {
+				if c.ID == "ua" || c.ID == "ub" {
+					t.Errorf("dev %d: genuinely unused category %s should stay deleted", i, c.ID)
+				}
+			}
+		}
+	})
+}

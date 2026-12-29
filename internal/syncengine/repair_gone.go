@@ -407,11 +407,17 @@ func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map
 // repairGone puts everything in order that names one of the records of gone, and records each repair in
 // Activity, so that every device ends with the same books and the same report.
 func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.RecordChange, error) {
+	allGone := gone
 	gone, err := stillNamed(ds, gone)
-	if err != nil || len(gone) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	merges := mergesOf(ds)
+	revival := planCategoryRevivals(ds, allGone, gone, merges)
+	merges = revival.merges
+	if len(gone) == 0 && revival.empty() {
+		return nil, nil
+	}
 	payments, err := paymentsForGoals(ds, gone)
 	if err != nil {
 		return nil, err
@@ -419,6 +425,9 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 	before := *ds
 	before.Transactions = slices.Concat(ds.Transactions, payments)
 	repaired, changes, err := inKernel(before, func(tx *kernel.Tx) error {
+		if err := applyCategoryRevival(tx, revival); err != nil {
+			return fmt.Errorf("syncengine: keep surviving merged categories: %w", err)
+		}
 		for _, payment := range payments {
 			if _, err := kernel.Delete(tx, kernel.Transactions, payment.ID); err != nil {
 				return err
