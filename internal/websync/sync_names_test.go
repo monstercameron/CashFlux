@@ -19,7 +19,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -695,7 +697,7 @@ func tryNames(t *testing.T, ctx context.Context, r removal, all []naming, use st
 			continue
 		}
 		// The second device has heard of both, and does not wait for the first to put its books in order.
-		if left := places(t, d.data(), leavingID, r.keeps); len(left) > 0 {
+		if left := places(t, d.data(), leavingID, slices.Concat(r.keeps, hidden(d.data(), r.table, leavingID))); len(left) > 0 {
 			t.Errorf("names that lead nowhere on the second device:\n%s", strings.Join(left, "\n"))
 		}
 	}
@@ -719,7 +721,11 @@ func tryNames(t *testing.T, ctx context.Context, r removal, all []naming, use st
 		}
 		return
 	}
-	if left := places(t, got, leavingID, r.keeps); len(left) > 0 {
+	if hidden(got, r.table, leavingID) != nil {
+		assertNowhere(t, ctx, "a", a, r.table, leavingID)
+		assertNowhere(t, ctx, "b", b, r.table, leavingID)
+	}
+	if left := places(t, got, leavingID, slices.Concat(r.keeps, hidden(got, r.table, leavingID))); len(left) > 0 {
 		t.Errorf("names that lead nowhere:\n%s", strings.Join(left, "\n"))
 	}
 	if r.alone || use != "names it" {
@@ -734,6 +740,38 @@ func tryNames(t *testing.T, ctx context.Context, r removal, all []naming, use st
 	}
 }
 
+// hidden returns the places of a bill or a budget that the months which are over still count: the record itself, marked as
+// removed, and the payments of the bill. It has none when the record is not in the books at all.
+func hidden(ds store.Dataset, table, id string) []string {
+	switch {
+	case table == "budgets" && slices.ContainsFunc(ds.Budgets, func(v domain.Budget) bool { return v.ID == id && !v.EndedOn.IsZero() }):
+		return []string{".budgets(" + id + ")"}
+	case table == "recurring" && slices.ContainsFunc(ds.Recurring, func(v domain.Recurring) bool { return v.ID == id && !v.RemovedOn.IsZero() }):
+		return []string{".recurring(" + id + ")", ".recurringId"}
+	}
+	return nil
+}
+
+// assertNowhere fails when somebody can still find a bill or a budget that is only marked as removed.
+func assertNowhere(t *testing.T, ctx context.Context, name string, d *reviewDevice, table, id string) {
+	t.Helper()
+	found, err := d.host.Search.Names(ctx)
+	d.must("search", err)
+	if text := fmt.Sprintf("%+v", found); strings.Contains(text, id) {
+		t.Errorf("%s: the search still has what was removed from %s: %s", name, table, text)
+	}
+	bills, err := d.host.Recurring.Page(ctx, recurring.View{})
+	d.must("bills", err)
+	budgetPage, err := d.host.Budgets.Page(ctx, budgets.View{})
+	d.must("budgets", err)
+	for where, page := range map[string]any{"Bills": bills, "Budgets": budgetPage} {
+		if raw, err := json.Marshal(page); err != nil || strings.Contains(string(raw), id) {
+			t.Errorf("%s: %s still has what was removed from %s (%v)", name, where, table, err)
+		}
+	}
+}
+
+// hasRecord reports whether ds has a record that nobody removed.
 func hasRecord(t *testing.T, ds store.Dataset, table, id string) bool {
 	t.Helper()
 	switch table {
@@ -746,9 +784,9 @@ func hasRecord(t *testing.T, ds store.Dataset, table, id string) bool {
 	case "goals":
 		return slices.ContainsFunc(ds.Goals, func(v domain.Goal) bool { return v.ID == id })
 	case "budgets":
-		return slices.ContainsFunc(ds.Budgets, func(v domain.Budget) bool { return v.ID == id })
+		return slices.ContainsFunc(ds.Budgets, func(v domain.Budget) bool { return v.ID == id && v.EndedOn.IsZero() })
 	case "recurring":
-		return slices.ContainsFunc(ds.Recurring, func(v domain.Recurring) bool { return v.ID == id })
+		return slices.ContainsFunc(ds.Recurring, func(v domain.Recurring) bool { return v.ID == id && v.RemovedOn.IsZero() })
 	case "events":
 		return slices.ContainsFunc(ds.Events, func(v domain.Event) bool { return v.ID == id })
 	case "institutions":

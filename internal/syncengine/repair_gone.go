@@ -101,9 +101,7 @@ var forgetting = []struct {
 	{kernel.Goals.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return goals.Forget(tx, g.key.ID) })},
 	{kernel.Budgets.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return budgets.Forget(tx, g.key.ID) })},
 	{kernel.Events.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return events.Forget(tx, g.key.ID) })},
-	{kernel.Recurring.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
-		return recurring.Forget(tx, map[string]string{g.key.ID: g.name})
-	})},
+	{kernel.Recurring.Table(), each(forgetBill)},
 	{kernel.Transactions.Table(), func(tx *kernel.Tx, gone []goneRecord, _ map[string]string) error {
 		ids, links := map[string]bool{}, map[tasks.Link]bool{}
 		for _, g := range gone {
@@ -163,7 +161,7 @@ func mergedInto(r kernel.Reader, id string, merges map[string]string) (string, e
 }
 
 // goneFrom returns the records that history or the given removals took out of ds, by their key. A record
-// that is there again, such as after an undo, is not among them.
+// that is there again, such as after an undo, is not among them. One that is only marked as removed is.
 func goneFrom(ds *store.Dataset, removals []store.RecordChange) map[RecordKey]goneRecord {
 	out := map[RecordKey]goneRecord{}
 	for _, c := range removals {
@@ -196,6 +194,7 @@ func goneFrom(ds *store.Dataset, removals []store.RecordChange) map[RecordKey]go
 	for key := range idsOf(ds) {
 		delete(out, key)
 	}
+	maps.Copy(out, hiddenIn(ds))
 	return out
 }
 
@@ -209,7 +208,7 @@ func nameOfRecord(c store.RecordChange) string {
 	return ""
 }
 
-// idsOf returns the records of ds that others can name.
+// idsOf returns the records of ds that others can name, without those that are marked as removed.
 func idsOf(ds *store.Dataset) map[RecordKey]bool {
 	out := map[RecordKey]bool{}
 	here := func(table, id string) { out[RecordKey{Table: table, ID: id}] = true }
@@ -229,13 +228,17 @@ func idsOf(ds *store.Dataset) map[RecordKey]bool {
 		here(kernel.Goals.Table(), ds.Goals[i].ID)
 	}
 	for i := range ds.Budgets {
-		here(kernel.Budgets.Table(), ds.Budgets[i].ID)
+		if ds.Budgets[i].EndedOn.IsZero() {
+			here(kernel.Budgets.Table(), ds.Budgets[i].ID)
+		}
 	}
 	for i := range ds.Events {
 		here(kernel.Events.Table(), ds.Events[i].ID)
 	}
 	for i := range ds.Recurring {
-		here(kernel.Recurring.Table(), ds.Recurring[i].ID)
+		if ds.Recurring[i].RemovedOn.IsZero() {
+			here(kernel.Recurring.Table(), ds.Recurring[i].ID)
+		}
 	}
 	for i := range ds.Transactions {
 		here(kernel.Transactions.Table(), ds.Transactions[i].ID)

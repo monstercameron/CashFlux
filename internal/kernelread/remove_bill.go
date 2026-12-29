@@ -25,15 +25,23 @@ func RemoveBill(tx *kernel.Tx, item domain.Recurring) error {
 		_, err = kernel.Delete(tx, kernel.Recurring, item.ID)
 		return err
 	}
-	cancelledOn, err := CancelledOn(tx, item)
-	if err != nil {
+	if item, err = HiddenBill(tx, item, tx.Today()); err != nil {
 		return err
 	}
-	before := item
-	before.CancelledOn, item.CancelledOn, item.RemovedOn = cancelledOn, cancelledOn, tx.Today()
-	item = item.SyncSpread(before, tx.Today())
-	item.CancelledOn = time.Time{} // it is stored on its own, by the name
 	return kernel.Put(tx, kernel.Recurring, item)
+}
+
+// HiddenBill returns a bill as it is kept for the months that are over, once somebody has removed it on a day.
+func HiddenBill(r kernel.Reader, item domain.Recurring, day time.Time) (domain.Recurring, error) {
+	cancelledOn, err := CancelledOn(r, item)
+	if err != nil {
+		return item, err
+	}
+	before := item
+	before.CancelledOn, item.CancelledOn, item.RemovedOn = cancelledOn, cancelledOn, day
+	item = item.SyncSpread(before, day)
+	item.CancelledOn = time.Time{} // it is stored on its own, by the name
+	return item, nil
 }
 
 // CancelledOn returns the moment at which somebody said that a stored bill was cancelled, and zero when nobody did.
