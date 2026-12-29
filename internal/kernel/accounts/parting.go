@@ -24,14 +24,24 @@ func (s service) SeparateCurrencies(ctx context.Context, accountID string) (kern
 		if err != nil {
 			return err
 		}
+		all, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
 		var others []string
-		if err := kernel.Each(tx, kernel.Transactions, func(t domain.Transaction) error {
+		for _, t := range all {
+			if !strays(&t, account) {
+				continue
+			}
+			if tidy := wellSpelled(t); tidy.Amount != t.Amount {
+				if err := kernel.Put(tx, kernel.Transactions, tidy); err != nil {
+					return err
+				}
+				t = tidy
+			}
 			if strays(&t, account) && !slices.Contains(others, t.Amount.Currency) {
 				others = append(others, t.Amount.Currency)
 			}
-			return nil
-		}); err != nil {
-			return err
 		}
 		slices.Sort(others)
 		for _, currency := range others {
@@ -51,6 +61,17 @@ func (s service) SeparateCurrencies(ctx context.Context, accountID string) (kern
 // strays reports whether an entry is booked on the account in a currency that its balance leaves out.
 func strays(t *domain.Transaction, account domain.Account) bool {
 	return t.AccountID == account.ID && t.Amount.Currency != account.Currency && t.Amount.Currency != ""
+}
+
+// wellSpelled returns an entry with its currency written as the app writes it. A file that somebody changed by hand can
+// have "usd", which is no other currency than USD.
+func wellSpelled(t domain.Transaction) domain.Transaction {
+	t.Amount = money.New(t.Amount.Amount, t.Amount.Currency)
+	t.Splits = slices.Clone(t.Splits)
+	for i, line := range t.Splits {
+		t.Splits[i].Amount = money.New(line.Amount.Amount, line.Amount.Currency)
+	}
+	return t
 }
 
 // Part moves what is recorded on an account in the currency of was into an account of its own, which begins as was did.
@@ -125,9 +146,10 @@ func accountFor(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnaps
 	}
 	account := described(was, now)
 	account.ID, account.VarName, account.DocRefs = id, "", nil
-	account.Name = fmt.Sprintf("%s (%s)", now.Name, was.Currency)
+	name := roomFor(now.Name, len(was.Currency)+roomForNumber)
+	account.Name = fmt.Sprintf("%s (%s)", name, was.Currency)
 	for n := 2; slices.ContainsFunc(all, func(a domain.Account) bool { return sameHandle(a, account) }); n++ {
-		account.Name = fmt.Sprintf("%s (%s %d)", now.Name, was.Currency, n)
+		account.Name = fmt.Sprintf("%s (%s %d)", name, was.Currency, n)
 	}
 	if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 		return "", err
@@ -142,6 +164,15 @@ func accountFor(tx *kernel.Tx, was domain.Account, history []domain.BalanceSnaps
 		}
 	}
 	return id, nil
+}
+
+// roomForNumber is what stands around the currency in a name: a space, two brackets, and a space with a number.
+const roomForNumber = 10
+
+// roomFor cuts a name so that more letters fit behind it. A name that fills all its room would else stop a sync.
+func roomFor(name string, more int) string {
+	letters := []rune(name)
+	return string(letters[:min(len(letters), max(domain.LongestText-more, 0))])
 }
 
 // part is one record that belongs to an account.

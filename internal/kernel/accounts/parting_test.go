@@ -292,3 +292,58 @@ func TestAnAccountStaysInTheFirstOfItsGroups(t *testing.T) {
 		}
 	}
 }
+
+// A file that somebody changed by hand has "usd" or " EUR". An account was made for each spelling, and nobody could read
+// the balance of it.
+func TestAnotherSpellingIsNoOtherCurrency(t *testing.T) {
+	f, api := mixed(t)
+	for id, code := range map[string]string{"small": "usd", "wide": " USD ", "own": "eur"} {
+		amount := money.Money{Amount: 6_00, Currency: code}
+		half := money.Money{Amount: 3_00, Currency: code}
+		f.Store.Write(t, "transactions", id, domain.Transaction{ID: id, AccountID: "spare", Date: day(4), Amount: amount, Desc: "By hand",
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: half}, {CategoryID: "fun", Amount: half}}})
+	}
+	before := f.Store.Dump()
+	receipt, err := api.SeparateCurrencies(t.Context(), "spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]money.Money{"spare": money.New(400_00-5_00+6_00, "EUR"), "spare-in-usd": usd(-7_00 + 20_00 - 3_00 + 6_00 + 6_00), "spare-in-jpy": money.New(900, "JPY")} {
+		if b, err := api.Balance(t.Context(), id); err != nil || b.Now != want {
+			t.Errorf("%s holds %v, want %v (%v)", id, b.Now, want, err)
+		}
+	}
+	if line := record(t, f, kernel.Transactions, "small").Splits[1]; line.Amount != usd(3_00) {
+		t.Errorf("a part of the payment is %v", line.Amount)
+	}
+	for _, a := range kerneltest.All(t, f, kernel.Accounts) {
+		if from, _ := accounts.PartedFrom(a.ID); from == "spare" && a.ID != "spare-in-usd" && a.ID != "spare-in-jpy" {
+			t.Errorf("there is %s in %q", a.ID, a.Currency)
+		}
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Errorf("Undo does not restore everything: %v", err)
+	}
+}
+
+// The new account is called like the old one with its currency behind it. A name that fills all its room left none for
+// that, and the command was refused, which also ended a sync.
+func TestAnAccountWithTheLongestNameIsSeparated(t *testing.T) {
+	f, api := mixed(t)
+	spare := record(t, f, kernel.Accounts, "spare")
+	spare.Name = strings.Repeat("é", domain.LongestText)
+	kerneltest.Seed(t, f, kernel.Accounts, spare)
+	receipt, err := api.SeparateCurrencies(t.Context(), "spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name := record(t, f, kernel.Accounts, "spare-in-usd").Name; !strings.HasSuffix(name, "é (USD)") {
+		t.Errorf("it is called %q", name[len(name)-20:])
+	}
+	if got := record(t, f, kernel.Accounts, "spare").Name; got != spare.Name {
+		t.Error("the account itself has another name")
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Error(err)
+	}
+}
