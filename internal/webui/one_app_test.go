@@ -91,22 +91,50 @@ var joinedCurrencies = regexp.MustCompile(`"currencies", (?:strings\.Join|join|l
 
 // "Without MXN, THB" stood on most pages and "without MXN and THB" on others. design.Listed writes the second.
 func TestSeveralCurrenciesAreListedInOneWay(t *testing.T) {
-	for _, pattern := range []string{"design/*.go", "shell/*.go", "saving/*.go", "pages/*/*.go"} {
+	for file, source := range drawnBy(t, "pages/accounts/") { // Accounts does so by itself until its round
+		if found := joinedCurrencies.Find(source); found != nil {
+			t.Errorf("%s has %q: design.Listed writes several currencies", file, found)
+		}
+	}
+}
+
+// aName is a value of a sentence that a person named, by what the value is called or where it comes from.
+var aName = regexp.MustCompile(`i18n\.Str\(("(name|title|payee|account|goal|budget|bill|member|merchant|event|debt|loan|card|category|person|who|household|rule|place|names|other|file|tile|tag|group|into|owner|parent|bank)"|"[a-z]+", ?[\w.]+\.(Name|Title|Payee|Member|OwnerName|GoalName)\))`)
+
+// kept are the texts that are saved as a name again. Marks that nobody sees do not belong in a saved name.
+var kept = regexp.MustCompile(`"web\.studio\.(copyOf|figure\.yours)"`)
+
+// A name in Hebrew or Arabic turned the amount beside it around.
+func TestNamesDoNotTurnTheirSentenceAround(t *testing.T) {
+	for file, source := range drawnBy(t) {
+		for line := range strings.Lines(string(source)) {
+			if found := aName.FindString(line); found != "" && !kept.MatchString(line) {
+				t.Errorf("%s has %q: design.Named keeps a name from turning the words beside it", file, found)
+			}
+		}
+	}
+}
+
+// drawnBy is the source of everything that draws, by file, without the folders to skip.
+func drawnBy(t *testing.T, skip ...string) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{}
+	for _, pattern := range []string{"design/*.go", "shell/*.go", "saving/*.go", "gate/*.go", "wrong/*.go", "pages/*/*.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no source at %s: %v", pattern, err)
 		}
 		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") || strings.Contains(filepath.ToSlash(file), "pages/accounts/") {
-				continue // Accounts does so by itself until its round
+			file = filepath.ToSlash(file)
+			if strings.HasSuffix(file, "_test.go") || slices.ContainsFunc(skip, func(part string) bool { return strings.Contains(file, part) }) {
+				continue
 			}
 			source, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if found := joinedCurrencies.Find(source); found != nil {
-				t.Errorf("%s has %q: design.Listed writes several currencies", file, found)
-			}
+			out[file] = source
 		}
 	}
+	return out
 }
