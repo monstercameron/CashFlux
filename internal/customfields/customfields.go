@@ -9,6 +9,7 @@ package customfields
 import (
 	"cmp"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,6 +177,29 @@ func Validate(defs []Def, values map[string]any) []string {
 		}
 	}
 	return issues
+}
+
+// ValidateChanged validates values against defs like Validate, except that a non-empty value
+// unchanged from prior is accepted so a record carrying a removed choice or an older field type
+// can still be edited elsewhere. A required field that is missing or nil is still reported.
+func ValidateChanged(defs []Def, values, prior map[string]any) []string {
+	var check []Def
+	for _, d := range defs {
+		if unchangedNonEmpty(d.Key, values, prior) {
+			continue
+		}
+		check = append(check, d)
+	}
+	return Validate(check, values)
+}
+
+func unchangedNonEmpty(key string, values, prior map[string]any) bool {
+	if prior == nil {
+		return false
+	}
+	now, okNow := values[key]
+	was, okWas := prior[key]
+	return okNow && okWas && now != nil && now != "" && reflect.DeepEqual(now, was)
 }
 
 // ParseFormValues converts string form state into the typed custom-value map

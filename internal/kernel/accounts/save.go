@@ -248,7 +248,7 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	if err := d.checkHandle(r, base, &problems); err != nil {
 		return domain.Account{}, kernel.Problems{}, false, err
 	}
-	if err := d.checkCustom(r, &problems); err != nil {
+	if err := d.checkCustom(r, base.Custom, &problems); err != nil {
 		return domain.Account{}, kernel.Problems{}, false, err
 	}
 	if err := checkBank(r, base, account, &problems); err != nil {
@@ -355,10 +355,10 @@ func sameHandle(a, b domain.Account) bool {
 }
 
 // checkCustom checks the values of the household's own fields.
-func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
+func (d Draft) checkCustom(r kernel.Reader, prior map[string]any, problems *kernel.Problems) error {
 	fields, err := ownFields(r)
 	for _, field := range fields {
-		if len(customfields.Validate([]customfields.Def{field}, d.Custom)) > 0 {
+		if len(customfields.ValidateChanged([]customfields.Def{field}, d.Custom, prior)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
 	}

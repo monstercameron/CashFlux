@@ -55,6 +55,26 @@ func TestValidateIgnoresUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestValidateChanged(t *testing.T) {
+	field := []Def{{Key: "tier", Label: "Tier", Type: TypeSelect, Options: []string{"gold"}, Required: true}}
+	prior := map[string]any{"tier": "platinum"}
+	if issues := ValidateChanged(field, map[string]any{"tier": "platinum"}, prior); len(issues) != 0 {
+		t.Errorf("unchanged removed choice refused: %v", issues)
+	}
+	if issues := ValidateChanged(field, map[string]any{"tier": "silver"}, prior); len(issues) != 1 {
+		t.Errorf("new invalid choice should be refused, got %v", issues)
+	}
+	if issues := ValidateChanged(field, map[string]any{}, prior); len(issues) != 1 {
+		t.Errorf("missing required field should be refused, got %v", issues)
+	}
+	if issues := ValidateChanged(field, map[string]any{"tier": ""}, map[string]any{"tier": ""}); len(issues) != 1 {
+		t.Errorf("unchanged empty select should still be refused, got %v", issues)
+	}
+	if issues := ValidateChanged(field, map[string]any{"tier": "platinum"}, nil); len(issues) != 1 {
+		t.Errorf("new record with invalid choice should be refused, got %v", issues)
+	}
+}
+
 func TestParseFormValuesTypesAndOptionalBlanks(t *testing.T) {
 	defs := []Def{
 		{Key: "amount", Label: "Amount", Type: TypeNumber},

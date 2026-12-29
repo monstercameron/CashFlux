@@ -104,8 +104,12 @@ func (f *facts) savePerson(tx *kernel.Tx, draft PersonDraft, before *domain.Memb
 	if err != nil {
 		return err
 	}
+	var priorCustom map[string]any
+	if before != nil {
+		priorCustom = before.Custom
+	}
 	for _, field := range fields {
-		if len(customfields.Validate([]customfields.Def{field}, draft.Custom)) > 0 {
+		if len(customfields.ValidateChanged([]customfields.Def{field}, draft.Custom, priorCustom)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
 	}

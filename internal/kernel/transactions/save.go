@@ -191,7 +191,7 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 	}
 	fields, err := ownFields(b.r)
 	for _, field := range fields {
-		if len(customfields.Validate([]customfields.Def{field}, d.Custom)) > 0 {
+		if len(customfields.ValidateChanged([]customfields.Def{field}, d.Custom, prior.Custom)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
 	}

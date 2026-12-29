@@ -277,7 +277,7 @@ func custom(tx *kernel.Tx, problems *kernel.Problems, goal *domain.Goal, before 
 			}
 			values[field.Key] = value
 		}
-		if issues := customfields.Validate([]customfields.Def{field}, values); len(issues) > 0 {
+		if issues := customfields.ValidateChanged([]customfields.Def{field}, values, before.Custom); len(issues) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)
 		}
 	}

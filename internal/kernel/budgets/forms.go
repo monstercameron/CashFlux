@@ -152,7 +152,7 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		return b, nil, err
 	}
 	if b.Custom = cloneMap(d.Custom); len(in.fields) > 0 {
-		if issues := customfields.Validate(in.fields, b.Custom); len(issues) > 0 {
+		if issues := customfields.ValidateChanged(in.fields, b.Custom, before.Custom); len(issues) > 0 {
 			problems.Add("custom", ProblemCustom, strings.Join(issues, " "))
 		}
 	}
