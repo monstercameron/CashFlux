@@ -93,7 +93,7 @@ func (b register) rows(list []dues.Due, f dues.Forecast) ([]Due, error) {
 // it would be too high or too low.
 func (b register) left(f dues.Forecast) map[time.Time]*money.Money {
 	out := map[time.Time]*money.Money{}
-	if b.view.filtered() || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
+	if b.view.filtered() || !f.Known || len(f.Start.Missing)+len(f.Overdrawn.Missing) > 0 {
 		return out
 	}
 	for i, day := range f.Days {
@@ -111,6 +111,7 @@ func (b register) row(d dues.Due) (Due, error) {
 	account, known := b.Account(d.AccountID)
 	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0, TakenBack: b.unbooked.takenBack(d.ItemID, d.Named())}
 	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Named())] == d.TransactionID
+	out.Movable = d.ItemID != "" && item.InUse() && (d.State == Open || d.State == Overdue) && !item.NextDue.IsZero() && d.Day.Equal(item.NextDue)
 	if d.State == Open || d.State == Waiting || d.State == Overdue {
 		switch {
 		case d.ItemID == "":

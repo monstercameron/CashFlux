@@ -318,6 +318,8 @@ Over*money.Money
 // Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
 // takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
 Matchedbool
+// Movable is set when this due date is the item's next open payment and can be moved or skipped.
+Movablebool
 }
 type DueState = dues.State
 type Forecast struct {
@@ -469,6 +471,7 @@ type Page struct {
 Todaytime.Time
 Basestring
 CanEditbool
+CanTransferbool
 // Opening answers whether the money reaches, for the whole household.
 OpeningOpening
 // Needs is what somebody should look at now, the worst first.

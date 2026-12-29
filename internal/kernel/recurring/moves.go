@@ -38,9 +38,22 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 			}
 			return nil, problem("due", ProblemNotDue, b.billName(billID), due)
 		}
+		var stopDay time.Time
+		if stop := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); stop >= 0 {
+			stopDay = f.Events[stop].Day
+			if !f.Events[at].Day.Before(stopDay) {
+				return nil, nil
+			}
+			if last := stopDay.AddDate(0, 0, -1); last.Before(until) {
+				until = last
+			}
+			if until.Before(b.Today) {
+				return nil, nil
+			}
+		}
 		var out []Moved
 		for day := b.Today; !day.After(until); day = day.AddDate(0, 0, 1) {
-			moved, err := b.moved(f, at, day)
+			moved, err := b.moved(f, at, day, stopDay)
 			if err != nil {
 				return nil, err
 			}
@@ -50,17 +63,40 @@ func (s service) Moves(ctx context.Context, billID string, due time.Time) ([]Mov
 	})
 }
 
-func (b records) moved(f dues.Forecast, at int, day time.Time) (Moved, error) {
+func (b records) moved(f dues.Forecast, at int, day, stopDay time.Time) (Moved, error) {
 	then, err := b.Moving(f, at, day)
 	if err != nil {
 		return Moved{}, err
+	}
+	baseLow, thenLow := f.Low, then.Low
+	if !stopDay.IsZero() {
+		if low, ok := lowestBefore(f.Days, stopDay); ok {
+			baseLow = low
+		}
+		if low, ok := lowestBefore(then.Days, stopDay); ok {
+			thenLow = low
+		}
 	}
 	opening, err := b.opening(then)
 	if err != nil {
 		return Moved{}, err
 	}
-	gain, err := then.Low.Amount.Sub(f.Low.Amount)
-	return Moved{Day: day, Days: then.Days, Low: then.Low, Case: opening.Case, Gain: gain}, err
+	gain, err := thenLow.Amount.Sub(baseLow.Amount)
+	return Moved{Day: day, Days: then.Days, Low: thenLow, Case: opening.Case, Gain: gain}, err
+}
+
+func lowestBefore(days []Balance, stopDay time.Time) (Balance, bool) {
+	var low Balance
+	found := false
+	for _, d := range days {
+		if !d.Day.Before(stopDay) {
+			break
+		}
+		if !found || d.Amount.Amount < low.Amount.Amount {
+			low, found = d, true
+		}
+	}
+	return low, found
 }
 
 // billName is what a bill is called, empty when it is gone.

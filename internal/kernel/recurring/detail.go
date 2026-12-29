@@ -240,9 +240,25 @@ const (
 )
 
 func (b records) later(f dues.Forecast) ([]LaterDay, error) {
+	var stopDay time.Time
+	hasStop := false
+	if stop := slices.IndexFunc(f.Events, func(d dues.Due) bool { return d.Value == nil }); stop >= 0 {
+		stopDay, hasStop = f.Events[stop].Day, true
+	}
+	baseLow := f.Low.Amount
+	if hasStop {
+		low, ok := lowestBefore(f.Days, stopDay)
+		if !ok {
+			return nil, nil
+		}
+		baseLow = low.Amount
+	}
 	var out []LaterDay
 	seen := map[string]bool{}
 	for i, d := range f.Events {
+		if hasStop && !d.Day.Before(stopDay) {
+			continue
+		}
 		item, ok := b.Item(d.ItemID)
 		if !ok || d.State != Open || !d.Amount.IsNegative() || d.Value == nil || item.Cadence.Months() == 0 || seen[item.ID] {
 			continue
@@ -251,14 +267,17 @@ func (b records) later(f dues.Forecast) ([]LaterDay, error) {
 		best := LaterDay{ItemID: item.ID, Name: d.Name, Day: d.Day}
 		for _, income := range f.Events {
 			day := income.Day.AddDate(0, 0, 1)
+			if hasStop && !day.Before(stopDay) {
+				continue
+			}
 			if income.State != Open || !income.Amount.IsPositive() || !income.Day.After(d.Day) || income.Day.After(d.Day.AddDate(0, 0, laterDays)) || day.After(f.To) {
 				continue
 			}
-			low, err := lowWithout(f, i, day)
+			low, err := lowWithoutLimit(f, i, day, stopDay)
 			if err != nil {
 				return nil, err
 			}
-			gain, err := low.Sub(f.Low.Amount)
+			gain, err := low.Sub(baseLow)
 			if err != nil {
 				return nil, err
 			}
@@ -283,17 +302,26 @@ func (b records) later(f dues.Forecast) ([]LaterDay, error) {
 }
 
 // lowWithout returns the lowest balance when one payment is made on a later day.
-func lowWithout(f dues.Forecast, event int, day time.Time) (low money.Money, err error) {
+func lowWithout(f dues.Forecast, event int, day time.Time) (money.Money, error) {
+	return lowWithoutLimit(f, event, day, time.Time{})
+}
+
+// lowWithoutLimit is lowWithout restricted to days strictly before limit when limit is non-zero.
+func lowWithoutLimit(f dues.Forecast, event int, day, limit time.Time) (low money.Money, err error) {
 	moved := f.Events[event]
-	for i, balance := range f.Days {
+	found := false
+	for _, balance := range f.Days {
+		if !limit.IsZero() && !balance.Day.Before(limit) {
+			break
+		}
 		amount := balance.Amount
 		if !balance.Day.Before(moved.Day) && balance.Day.Before(day) {
 			if amount, err = amount.Sub(*moved.Value); err != nil {
 				return low, err
 			}
 		}
-		if i == 0 || amount.Amount < low.Amount {
-			low = amount
+		if !found || amount.Amount < low.Amount {
+			low, found = amount, true
 		}
 	}
 	return low, nil

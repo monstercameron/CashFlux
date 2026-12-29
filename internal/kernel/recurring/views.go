@@ -39,9 +39,10 @@ const NoBudget = "none"
 // Page is everything the page shows, read at one moment. Totals are in the household's currency,
 // Base.
 type Page struct {
-	Today   time.Time
-	Base    string
-	CanEdit bool
+	Today       time.Time
+	Base        string
+	CanEdit     bool
+	CanTransfer bool
 	// Opening answers whether the money reaches, for the whole household.
 	Opening Opening
 	// Needs is what somebody should look at now, the worst first.
@@ -302,6 +303,8 @@ type Due struct {
 	// Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
 	// takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
 	Matched bool
+	// Movable is set when this due date is the item's next open payment and can be moved or skipped.
+	Movable bool
 }
 
 // NewPrice reports whether a payment can become the expected amount from now on: it is for an item, in the currency

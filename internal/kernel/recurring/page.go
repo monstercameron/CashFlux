@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -29,7 +30,8 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err := kernel.Turn(r); err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom,
+		canEdit := s.k.Allows(kernel.EditRecords)
+		page := Page{Today: b.Today, Base: b.base(), CanEdit: canEdit, CanTransfer: canEdit && b.canTransfer(), Items: items, CanSearch: len(items) >= searchFrom,
 			ToPost: b.unbooked.toPost()}
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
@@ -59,6 +61,17 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		page.WeekStart = preferences.WeekStartWeekday()
 		return page, err
 	})
+}
+
+// canTransfer reports whether the household has at least two active accounts that can move money.
+func (b records) canTransfer() bool {
+	usable := 0
+	for _, a := range b.Accounts {
+		if !a.Archived && transfer.CanReceive(a) {
+			usable++
+		}
+	}
+	return usable > 1
 }
 
 // register loads the records and describes the items.
@@ -94,7 +107,7 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 	if page.Forecast, err = b.shown(f); err != nil {
 		return err
 	}
-	for _, d := range page.Forecast.Events {
+	for _, d := range slices.Concat(page.Forecast.Events, page.Forecast.OutsideCash) {
 		if d.State == Overdue {
 			page.Overdue = append(page.Overdue, d)
 		}
