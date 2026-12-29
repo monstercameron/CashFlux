@@ -98,7 +98,16 @@ func (p *plan) budget(ctx context.Context) h.Node {
 					When:   func(t *rx.Track) bool { return len(now(t).Shops) > 0 },
 					Body:   func(ctx context.Context) h.Node { return p.shops(ctx, now, phone) },
 				},
-				section("bills", func(why budgets.Why) bool { return len(why.Line.Bills) > 0 }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.bills(ctx, now, phone) }),
+				section("bills", func(why budgets.Why) bool { return hasBills(why.Line.Bills, false) }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
+					return p.billRows(ctx, now, false, kit.Msg("web.budgets.open.bills"), phone)
+				}),
+				{
+					Title: setAsideHeading(ctx, now),
+					When:  func(t *rx.Track) bool { return hasBills(now(t).Line.Bills, true) },
+					Body: func(ctx context.Context) h.Node {
+						return p.billRows(ctx, now, true, setAsideHeading(ctx, now), phone)
+					},
+				},
 				{
 					Title: kit.Msg("web.budgets.open.earlier"),
 					Note: func(t *rx.Track) string {
@@ -168,7 +177,7 @@ func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 		}
 		out = append(out, design.Say(key, design.Word("amount", design.AmountText(line.PerDay)), design.Word("day", design.Day(ctx, line.To, p.today(rx.Untracked())))))
 	}
-	out = append(append(out, p.cause(ctx, why)...), freed(ctx, why.Freed)...)
+	out = append(append(out, p.cause(ctx, why)...), landings(ctx, why)...)
 	if why.Ended {
 		out = append(out, design.Say("web.budgets.open.ended"))
 	}
@@ -454,52 +463,6 @@ func interestIn(ctx context.Context, bill budgets.Bill) string {
 
 func setAsideNote(ctx context.Context, bill budgets.Bill) string {
 	return i18n.T(ctx, "web.budgets.open.setAside", i18n.Str("amount", design.AmountText(bill.Whole)))
-}
-
-func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
-	rows := func(asTable bool) rx.Getter[[]design.Row] {
-		return func(t *rx.Track) []design.Row {
-			var out []design.Row
-			for i, bill := range now(t).Line.Bills {
-				row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount}}
-				if asTable {
-					row.Facts = []design.Fact{{Text: design.DayStarts(ctx, bill.Due, p.today(rx.Untracked()))}}
-					if bill.SetAside {
-						row.Note = setAsideNote(ctx, bill)
-					}
-					if text := interestIn(ctx, bill); text != "" {
-						row.Note = text
-					}
-				} else {
-					row.Facts = []design.Fact{{Text: i18n.T(ctx, design.Passed("web.budgets.open.due", bill.Due, p.today(rx.Untracked())), i18n.Str("day", design.Day(ctx, bill.Due, p.today(rx.Untracked()))))}}
-					if bill.SetAside {
-						row.Facts = append(row.Facts, design.Fact{Text: setAsideNote(ctx, bill)})
-					}
-					if text := interestIn(ctx, bill); text != "" {
-						row.Facts = append(row.Facts, design.Fact{Text: text})
-					}
-				}
-				out = append(out, row)
-			}
-			return out
-		}
-	}
-	return h.IfElse(phone,
-		func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.bills"), Plain: true, Rows: rows(false)})
-		},
-		func(ctx context.Context) h.Node {
-			return design.RecordTable(ctx, design.RecordTableOpts{
-				Plain: true,
-				Label: kit.Msg("web.budgets.open.bills"),
-				Rows:  rows(true),
-				Columns: []design.RecordColumn{
-					{ID: "bill", Title: kit.Msg("web.budgets.col.bill"), Part: design.NamePart},
-					{ID: "due", Title: kit.Msg("web.budgets.col.due"), Part: design.FactPart, Fact: 0, Short: true},
-					{ID: "amount", Title: kit.Msg("web.budgets.col.amount"), Part: design.FigurePart},
-				},
-			})
-		})
 }
 
 func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {

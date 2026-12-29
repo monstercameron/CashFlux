@@ -200,6 +200,9 @@ type Line struct {
 	// SetAside is what a period that is over put aside for bills of later periods, which nobody can give out
 	// again. While a period runs it is in BillsDue, and SetAside is zero.
 	SetAside money.Money
+	// Landings are the set-aside bills that landed, changed, or stopped in this period, explaining
+	// why spent is lower than what went out (or negative).
+	Landings []Landing
 	Free     money.Money
 	// PerDay is what can be spent each day until the period ends.
 	PerDay money.Money
@@ -233,6 +236,22 @@ type Bill struct {
 	SetAside bool
 	// Whole is the full amount of a bill whose period part is set aside in Amount.
 	Whole money.Money
+}
+
+// Landing is a set-aside bill that landed, changed, or stopped in a period, explaining why
+// spent is lower than what went out (or negative).
+type Landing struct {
+	RecurringID, Name string
+	// SetAside is what had been set aside for the bill. When Freed is true and SetAside is
+	// negative, money paid ahead now counts as spent.
+	SetAside money.Money
+	// Paid is what was paid toward the bill in this period, and HasPaid reports whether it is known.
+	Paid    money.Money
+	HasPaid bool
+	// Freed is true when money came back because the bill stopped, changed, or was paused.
+	Freed bool
+	// Stop names why a freed bill stopped: "", "paused", "cancelled", or "removed".
+	Stop string
 }
 
 // Untracked is spending in a category that no budget counts, whoever is in view.

@@ -512,6 +512,19 @@ Monthly, Spentmoney.Money
 // Missing are the currencies without an exchange rate among its costs.
 Missing[]string
 }
+type Landing struct {
+RecurringID, Namestring
+// SetAside is what had been set aside for the bill. When Freed is true and SetAside is
+// negative, money paid ahead now counts as spent.
+SetAsidemoney.Money
+// Paid is what was paid toward the bill in this period, and HasPaid reports whether it is known.
+Paidmoney.Money
+HasPaidbool
+// Freed is true when money came back because the bill stopped, changed, or was paused.
+Freedbool
+// Stop names why a freed bill stopped: "", "paused", "cancelled", or "removed".
+Stopstring
+}
 type Leftover struct {
 RuleLeftoverRule
 // Month is the first day of the month that ended last.
@@ -601,6 +614,9 @@ PaidByTransfermoney.Money
 // SetAside is what a period that is over put aside for bills of later periods, which nobody can give out
 // again. While a period runs it is in BillsDue, and SetAside is zero.
 SetAsidemoney.Money
+// Landings are the set-aside bills that landed, changed, or stopped in this period, explaining
+// why spent is lower than what went out (or negative).
+Landings[]Landing
 Freemoney.Money
 // PerDay is what can be spent each day until the period ends.
 PerDaymoney.Money
