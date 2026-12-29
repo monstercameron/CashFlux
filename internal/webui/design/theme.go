@@ -47,12 +47,16 @@ func Theme() ds.Config {
 			// band can be told from its neighbour by those who see few colours.
 			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6"},
 			{Name: "--fw-chart-2", Light: "#5A45B8", Dark: "#C6B9FF"},
-			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B"},
+			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B", Contrast: "var(--fw-amber)"},
 			{Name: "--fw-chart-4", Light: "#8E2F6B", Dark: "#F6A3CC"},
 			{Name: "--fw-chart-5", Light: "#1D5C8F", Dark: "#92CAF7"},
 			{Name: "--fw-chart-6", Light: "#0B6665", Dark: "#6BD8D1"},
 			{Name: "--fw-chart-7", Light: "#5A650E", Dark: "#D0DA6C"},
 			{Name: "--fw-chart-8", Light: "#4F5E63", Dark: "#BDCBCF"},
+		},
+		Extra: []ds.Token{
+			// Unfilled bar tracks stay distinct from white --fw-fg marks in High Contrast, where --fw-border is #FFFFFF.
+			{Name: "--cf-track", Light: "var(--fw-border)", Dark: "var(--fw-border)", Contrast: "#333333"},
 		},
 	}
 }

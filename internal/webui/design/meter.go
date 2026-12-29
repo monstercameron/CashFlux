@@ -28,8 +28,8 @@ type Meter struct {
 	Tone            Tone
 }
 
-// emptyTrack is what is not filled of a bar. It is seen on every surface, in light and dark.
-const emptyTrack = "var(--fw-border)"
+// emptyTrack is what is not filled of a bar. It is seen on every surface, in light, dark, and high contrast.
+const emptyTrack = "var(--cf-track)"
 
 var (
 	meterStyle = ds.Lazy{Build: func() css.Sheet {

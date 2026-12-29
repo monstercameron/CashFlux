@@ -51,6 +51,30 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 	}
 }
 
+// TestHighContrastAmberAndTrack pins budgets-1 look F10: in High Contrast, --fw-chart-3 stays
+// amber (matching --fw-amber instead of Widgets' coral red) and the unfilled bar track contrasts
+// with white --fw-fg marks (today/limit).
+func TestHighContrastAmberAndTrack(t *testing.T) {
+	theme := design.Theme()
+	var chart3, track string
+	for _, tok := range theme.Tokens {
+		if tok.Name == "--fw-chart-3" {
+			chart3 = tok.Contrast
+		}
+	}
+	for _, tok := range theme.Extra {
+		if tok.Name == "--cf-track" {
+			track = tok.Contrast
+		}
+	}
+	if chart3 != "var(--fw-amber)" {
+		t.Errorf("--fw-chart-3 Contrast = %q, want var(--fw-amber)", chart3)
+	}
+	if track == "" || track == "#FFFFFF" || track == "var(--fw-border)" || track == "var(--fw-fg)" {
+		t.Errorf("--cf-track Contrast = %q, want a dark contrasting track colour", track)
+	}
+}
+
 // The browser scrolls to what gets the focus, and knows of the header only by this rule. Without it a
 // field above the window ends up under the header. tools/webpreview/pages/keyboard.mjs looks at the pages.
 func TestThePageKeepsRoomForItsHeader(t *testing.T) {

@@ -27,7 +27,7 @@ func keepOnPaper() h.Item { return h.Data("paper-keep", "") }
 // veil behind it, and is shown whole.
 func paperCSS(theme ds.Config) []css.GlobalRule {
 	var light strings.Builder
-	tokens := append([]ds.Token{{Name: "--fw-blue", Light: theme.Accent.Light}, {Name: "--fw-signal", Light: theme.Signal.Light}}, theme.Tokens...)
+	tokens := append(append([]ds.Token{{Name: "--fw-blue", Light: theme.Accent.Light}, {Name: "--fw-signal", Light: theme.Signal.Light}}, theme.Tokens...), theme.Extra...)
 	for _, token := range tokens {
 		light.WriteString(token.Name + ": " + token.Light + " !important; ")
 	}
