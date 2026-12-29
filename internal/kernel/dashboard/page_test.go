@@ -939,8 +939,8 @@ func TestThePageFollowsTheArrangement(t *testing.T) {
 		t.Errorf("other tiles than those on the dashboard: %+v", page.Tiles)
 	}
 	b := page.Tiles.Budgets
-	// Budget c ($420 of $440, 95%) is near its limit, even though its pace is heading over, so Home counts it in Near.
-	if b.Over != 3 || b.Look != 0 || b.Near != 1 || b.Fine != 1 || len(b.Rows) != 3 || b.Rows[0].ID != "b" {
+	// Budget c ($420 of $440, 95%) is heading over (so it needs a look, and is not solely nearly used up).
+	if b.Over != 3 || b.Look != 1 || b.Near != 0 || b.Fine != 1 || len(b.Rows) != 3 || b.Rows[0].ID != "b" {
 		t.Errorf("budgets %+v", b)
 	}
 }

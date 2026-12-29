@@ -355,8 +355,20 @@ func (f *finder) budgets() {
 		}
 		status := b.Status.Stands()
 		over := status.State == budgeting.StateOver
-		if !b.Valid || b.Budget.IsSaving() || (!over && status.State != budgeting.StateNear) {
+		near := status.State == budgeting.StateNear
+		if !f.Now.IsZero() && !b.End.IsZero() {
+			standing, _ := budgeting.ViewStanding(b, f.Now)
+			over = over || standing == budgeting.OverLimit
+			near = budgeting.NeedsLook(standing) && !over
+		}
+		if !b.Valid || b.Budget.IsSaving() || (!over && !near) {
 			continue
+		}
+		state := status.State
+		if over {
+			state = budgeting.StateOver
+		} else if near {
+			state = budgeting.StateNear
 		}
 		period := notify.DayKey(b.Start)
 		if every := budgeting.RhythmOn(b.Budget, b.Start); every == domain.PeriodMonthly || every == "" {
@@ -365,7 +377,7 @@ func (f *finder) budgets() {
 		left := status.Remaining.Abs()
 		c := notify.Candidate{
 			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning, MemberID: owner(b.Budget.OwnerID), Amount: &left,
-			Occurrence: budgetAlert(b.Budget.ID, status.State, period), Subject: b.Budget.ID,
+			Occurrence: budgetAlert(b.Budget.ID, state, period), Subject: b.Budget.ID,
 			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", f.amount(status.Spent), f.amount(status.Limit)),
 			Reason: notify.Reason{
 				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", f.amount(status.Limit)),

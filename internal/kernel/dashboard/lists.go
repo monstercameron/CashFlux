@@ -128,12 +128,49 @@ func budgetRow(status budgeting.Status) (BudgetRow, error) {
 	return row, nil
 }
 
+// homeState maps a spending budget's standing onto the three Home display states so that rows,
+// sorting, and needs agree with Budgets. Saving budgets keep their own state.
+func homeState(saving bool, state budgeting.State, standing budgeting.Standing) budgeting.State {
+	if saving {
+		return state
+	}
+	switch {
+	case standing == budgeting.OverLimit || state == budgeting.StateOver:
+		return budgeting.StateOver
+	case budgeting.NeedsLook(standing):
+		return budgeting.StateNear
+	default:
+		return budgeting.StateOK
+	}
+}
+
 // budgetList returns the budgets today, worst first.
 func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	statuses, unavailable := f.budgetStatuses(f.today, f.end)
+	for i := range statuses {
+		statuses[i].State = homeState(statuses[i].Budget.IsSaving(), statuses[i].State, f.todayStandings[statuses[i].Budget.ID])
+	}
 	budgeting.SortViewStatuses(statuses, nil, f.rates)
-	// To save too little is not to spend too much, so what is overspent goes before it.
-	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
+	// To save too little is not to spend too much, so what is overspent goes before it, and
+	// budgets needing a look follow Budgets' severity order.
+	lookRank := func(s budgeting.Status) int {
+		if s.Budget.IsSaving() {
+			return len(budgeting.NeedLook)
+		}
+		if i := slices.Index(budgeting.NeedLook, f.todayStandings[s.Budget.ID]); i >= 0 {
+			return i
+		}
+		return len(budgeting.NeedLook) + 1
+	}
+	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int {
+		if diff := overspent(b) - overspent(a); diff != 0 {
+			return diff
+		}
+		if a.State == budgeting.StateNear && b.State == budgeting.StateNear {
+			return cmp.Compare(lookRank(a), lookRank(b))
+		}
+		return 0
+	})
 	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate(), Everyday: f.method == budgeting.MethodFlex}
 	members, err := kernel.List(f.r, kernel.Members)
 	if err != nil {
@@ -147,11 +184,12 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 			out.Over++
 		case saving && status.State == budgeting.StateOver:
 			out.Behind++
-		case !saving && status.State == budgeting.StateNear:
-			out.Near++
 		case !saving && budgeting.NeedsLook(standing):
 			out.Look++
-		default: // a budget for saving that has nearly got its money is on track
+			if standing == budgeting.NearlyUsed {
+				out.Near++
+			}
+		default: // a budget for saving that has nearly got its money, and used-up or covered spending budgets, are on track
 			out.Fine++
 			if atRisk {
 				continue

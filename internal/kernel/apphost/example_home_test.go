@@ -174,7 +174,7 @@ func writeHome(out *bytes.Buffer, page dashboard.Page) {
 	for _, part := range tiles.Breakdown.Slices {
 		line("  %q %v %d%%", part.Name, part.Amount, part.Percent)
 	}
-	line("budgets: %d, %d over, %d behind, %d near, %d fine", tiles.Budgets.Total, tiles.Budgets.Over, tiles.Budgets.Behind, tiles.Budgets.Near, tiles.Budgets.Fine)
+	line("budgets: %d, %d over, %d behind, %d look, %d near, %d fine", tiles.Budgets.Total, tiles.Budgets.Over, tiles.Budgets.Behind, tiles.Budgets.Look, tiles.Budgets.Near, tiles.Budgets.Fine)
 	for _, budget := range tiles.Budgets.Rows {
 		line("  %s: %s, %v of %v, %d%%", budget.Name, budget.State, budget.Spent, budget.Limit, budget.Percent)
 	}

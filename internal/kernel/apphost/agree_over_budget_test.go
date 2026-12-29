@@ -60,13 +60,10 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 		if used := budgeting.PercentSpent(line.Gone(), line.Limit); used != line.Percent {
 			t.Errorf("%s, Budgets: %v of %v is gone from %s, which is %d%%, and it says %d%%", about, line.Gone(), line.Limit, line.Name, used, line.Percent)
 		}
-		switch line.State {
-		case budgets.Over:
+		switch {
+		case line.Standing == budgets.OverLimit:
 			want.Over[line.ID] = line.By
-			if line.Standing != budgets.OverLimit {
-				t.Errorf("%s, Budgets: %s is over and stands at %s", about, line.Name, line.Standing)
-			}
-		case budgets.Near:
+		case line.Group() == budgets.NeedsLook:
 			want.Near[line.ID] = line.LeftAfterTransfer()
 		}
 	}
@@ -95,7 +92,7 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 
 	// Home: the tile and what needs attention.
 	home := answered(dashboard.New(k).Page(ctx, dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileBudgets: nil}}))(t)
-	same("Home, how many are over and near", []int{home.Tiles.Budgets.Over, home.Tiles.Budgets.Near}, []int{len(want.Over), len(want.Near)})
+	same("Home, how many are over and need a look", []int{home.Tiles.Budgets.Over, home.Tiles.Budgets.Look}, []int{len(want.Over), len(want.Near)})
 	for _, row := range home.Tiles.Budgets.Rows {
 		if saving[row.ID] {
 			continue
@@ -358,8 +355,12 @@ func TestEveryPageJudgesABudgetAlike(t *testing.T) {
 			before := onEveryPage(t, f.Kernel, "before")
 			told := timesTold(t, f.Kernel)
 			food := money.New(1, tc.car)
-			if want := map[string]money.Money{"food": food}; !maps.Equal(before.Over, want) || len(before.Near) != 0 {
-				t.Errorf("before the loans are paid: %+v", before)
+			if want := map[string]money.Money{"food": food}; !maps.Equal(before.Over, want) {
+				t.Errorf("before the loans are paid, over: %+v", before)
+			}
+			// car has $1,094.86 left with $1,100 of open bills, so it is short for bills (needs a look).
+			if want := map[string]money.Money{"car": money.New(109486, tc.car)}; !maps.Equal(before.Near, want) {
+				t.Errorf("before the loans are paid, need a look: %+v", before)
 			}
 			paid := edited(t, f.Kernel, func(tx *kernel.Tx) error {
 				for _, legs := range pay {

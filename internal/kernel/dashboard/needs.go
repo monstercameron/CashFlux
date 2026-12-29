@@ -185,13 +185,20 @@ func (f *facts) incomeNeed() ([]Need, error) {
 	return []Need{need}, err
 }
 
-// budgetNeeds lists the spending budgets that are used up, or nearly.
+// budgetNeeds lists the spending budgets that are over or need a look.
 func (f *facts) budgetNeeds() ([]Need, error) {
 	statuses, _ := f.budgetStatuses(f.today, f.end)
+	for i := range statuses {
+		statuses[i].State = homeState(statuses[i].Budget.IsSaving(), statuses[i].State, f.todayStandings[statuses[i].Budget.ID])
+	}
 	budgeting.SortViewStatuses(statuses, nil, f.rates)
 	var out []Need
 	for _, status := range statuses {
-		if status.Budget.IsSaving() || status.State != budgeting.StateOver && status.State != budgeting.StateNear {
+		if status.Budget.IsSaving() {
+			continue
+		}
+		standing := f.todayStandings[status.Budget.ID]
+		if !budgeting.NeedsLook(standing) && status.State != budgeting.StateOver {
 			continue
 		}
 		row, err := budgetRow(status)

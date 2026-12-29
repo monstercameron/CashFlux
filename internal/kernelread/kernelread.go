@@ -155,7 +155,8 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, now, links), in.Accounts)
 	in.Ledger = &ledger
 	in.Followed = new(budgeting.Followed)
-	in.Given = ReadBillsDue(r, now, in.Accounts, in.Transactions, in.Recurring).Given
+	due := ReadBillsDue(r, now, in.Accounts, in.Transactions, in.Recurring)
+	in.StillDue, in.Asks, in.Given = due.StillDue, due.Asks, due.Given
 	if in.Matched, err = SpreadMatches(r, links, in.Recurring); err != nil {
 		return in, err
 	}

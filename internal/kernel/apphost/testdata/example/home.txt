@@ -15,6 +15,7 @@ needs
   taskLate, level 0: "Submit the prenatal-vitamin receipt to the HSA" 0  2026-03-15, 0 days, 0
   near, level 2: "Transportation" 12036 USD -, 14 days, 0
   near, level 2: "Dining" 5670 USD -, 14 days, 0
+  near, level 2: "Splurges & getaways" 452000 USD -, 289 days, 0
   task, level 2: "Rebuild the emergency fund — we've been through two layoffs already" 0  2026-04-01, 0 days, 0
   task, level 2: "Repaint the guest room as the nursery (sage green)" 0  2026-04-15, 0 days, 0
   task, level 2: "Assemble the crib and changing table" 0  2026-05-01, 0 days, 0
@@ -45,12 +46,12 @@ breakdown of 391200 USD
   "Utilities" 27300 USD 7%
   "Dining" 24330 USD 6%
   "" 44861 USD 11%
-budgets: 10, 4 over, 0 behind, 2 near, 3 fine
+budgets: 10, 4 over, 0 behind, 3 look, 1 near, 3 fine
   Groceries: over, 29709 USD of 20520 USD, 144%
   Entertainment: over, 10200 USD of 2500 USD, 408%
   Subscriptions: over, 8997 USD of 4000 USD, 224%
   Travel: over, 63000 USD of 60000 USD, 105%
-  Transportation: near, 117964 USD of 130000 USD, 90%
+  Dining: near, 24330 USD of 30000 USD, 81%
 bills until 2026-03-31: 0 USD for 0
 goals: 6, 0 of 5 on track, 1 paused
   Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track false
