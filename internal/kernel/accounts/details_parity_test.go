@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -12,11 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// TestDetailsFastPathMatchesReference verifies that readDetailsBooks + detailsForm +
-// rowWithoutPast match the full readBooks + form + rows path on every field shown by
-// the account drawer and checked by callers (ignoring Form fields only used by Edit form:
-// CurrencyFixed, KindFixed, Currencies, and Row.Past which the drawer never renders).
-func TestDetailsFastPathMatchesReference(t *testing.T) {
+// The drawer of an account reads less than the list of accounts and the form do, and shows the same. What only the form
+// asks for (CurrencyFixed, KindFixed, Currencies) and the small picture of a row (Row.Past) are left out of it.
+func TestTheDrawerReadsLessAndShowsTheSame(t *testing.T) {
 	f := kerneltest.New(t)
 	api := New(f.Kernel)
 	now := f.Kernel.Now()
@@ -30,6 +29,7 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 	f.Store.Write(t, kernel.Accounts.Table(), "card", domain.Account{
 		ID: "card", Name: "Rewards Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "USD",
 		CreditLimit: money.New(500000, "USD"), OpeningBalance: money.New(25000, "USD"),
+		InterestRateAPR: new(18.5), MinPayment: money.New(3500, "USD"), DueDayOfMonth: 15,
 	})
 	f.Store.Write(t, kernel.Accounts.Table(), "arch", domain.Account{
 		ID: "arch", Name: "Old", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", Archived: true,
@@ -41,6 +41,15 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 	f.Store.Write(t, kernel.Transactions.Table(), "t1", domain.Transaction{
 		ID: "t1", AccountID: "checking", Date: now.AddDate(0, 0, -5), Payee: "Market", Amount: money.New(-5000, "USD"),
 	})
+	f.Store.Write(t, kernel.Recurring.Table(), "rent", domain.Recurring{
+		ID: "rent", Label: "Rent", AccountID: "checking", Amount: money.New(-120000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, 5),
+	})
+	for i := range 30 {
+		id := fmt.Sprint("day", i)
+		f.Store.Write(t, kernel.Transactions.Table(), id, domain.Transaction{
+			ID: id, AccountID: []string{"checking", "card", "arch"}[i%3], Date: now.AddDate(0, 0, -i), Payee: "Merchant", Amount: money.New(-1000, "USD"),
+		})
+	}
 	for _, id := range []string{"checking", "card", "arch"} {
 		for _, months := range []int{3, 0} {
 			got, err := api.Details(t.Context(), id, months)
@@ -85,6 +94,9 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 				if !reflect.DeepEqual(got.Past, want.Past) || !reflect.DeepEqual(got.Ahead, want.Ahead) {
 					t.Errorf("%s/%d Past/Ahead mismatch", id, months)
 				}
+				if !reflect.DeepEqual(got.Soon, want.Soon) || !reflect.DeepEqual(got.Low, want.Low) {
+					t.Errorf("%s/%d Soon/Low mismatch:\n got=%+v, %v\nwant=%+v, %v", id, months, got.Soon, got.Low, want.Soon, want.Low)
+				}
 				if got.Form.Stamp != want.Form.Stamp || !reflect.DeepEqual(got.Form.Details, want.Form.Details) || !reflect.DeepEqual(got.Form.Owners, want.Form.Owners) {
 					t.Errorf("%s/%d Form mismatch:\n got=%+v\nwant=%+v", id, months, got.Form, want.Form)
 				}
@@ -104,5 +116,13 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// A transaction is large: with room for those of all accounts, one drawer took megabytes.
+func TestOwnEntriesTakeRoomForThemselvesOnly(t *testing.T) {
+	all := []domain.Transaction{{ID: "1", AccountID: "a"}, {ID: "2", AccountID: "b"}, {ID: "3", AccountID: "a"}}
+	if own := ownEntries("a", all); len(own) != 2 || cap(own) != 2 || own[1].ID != "3" {
+		t.Errorf("%+v, with room for %d", own, cap(own))
 	}
 }
