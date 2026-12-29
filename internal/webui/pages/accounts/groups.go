@@ -32,10 +32,13 @@ func (p *page) directory(ctx context.Context, d directory) h.Node {
 		func(context.Context) h.Node {
 			asks, none := kit.Msg(copied+".text").Getter(ctx), kit.Msg(copied+".empty").Getter(ctx)
 			return quiet(func(t *rx.Track) string {
-				if len(d.rows(t)) == 0 && !d.canEdit(t) {
-					return none(t) // who can only look is not asked to add one
+				switch {
+				case d.canEdit(t):
+					return asks(t)
+				case len(d.rows(t)) == 0:
+					return none(t)
 				}
-				return asks(t)
+				return "" // the list speaks for itself, and who can only look is asked for nothing
 			})
 		},
 		func(context.Context) h.Node {

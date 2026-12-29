@@ -11,9 +11,9 @@ var settleCopy = i18n.Catalog{
 		"web.accounts.act.look":   "Look",
 
 		"web.accounts.settle":             "Settle an old debt",
-		"web.accounts.settle.why":         "Earlier versions of CashFlux wrote down debts in two ways. Some entries on {account} do not show which one was used, so only you can say which balance is right. A bill or statement from that time can help.",
-		"web.accounts.settle.why.checked": "Earlier versions of CashFlux wrote down debts in two ways. The entries on {account} do not fit a balance that you have already confirmed, so only you can say how to count them.",
-		"web.accounts.settle.why.left":    "You took back the correction of {account}. Until it is corrected again, purchases can lower what you owe on it.",
+		"web.accounts.settle.why":         "Earlier versions of CashFlux wrote down debts in two ways. Some entries on {account} do not show which one was used, so only a person can say which balance is right. A bill or statement from that time can help.",
+		"web.accounts.settle.why.checked": "Earlier versions of CashFlux wrote down debts in two ways. The entries on {account} do not fit a balance that was already confirmed, so only a person can say how to count them.",
+		"web.accounts.settle.why.left":    "The correction of {account} was taken back. Until it is corrected again, purchases can lower what you owe on it.",
 		"web.accounts.settle.entries":     "What this is about",
 		"web.accounts.settle.purchases":   "Purchases with either answer",
 		"web.accounts.settle.in":          "Written as money in",
@@ -35,7 +35,7 @@ var settleCopy = i18n.Catalog{
 		"web.accounts.settle.alone.use":  "They are all purchases: {balance}",
 		"web.accounts.settle.left.use":   "Correct it again: {balance}",
 
-		"web.accounts.settle.only":       "Any other answer would change a balance that you have already confirmed, so there is only this one.",
+		"web.accounts.settle.only":       "Any other answer would change a balance that was already confirmed, so there is only this one.",
 		"web.accounts.settle.viewer":     "Somebody who can change records has to decide this.",
 		"web.accounts.settle.statements": "See its statements",
 
@@ -67,12 +67,12 @@ var settleCopy = i18n.Catalog{
 			Other: "The balances of {accounts} wait for news from your other devices.",
 		},
 		"web.accounts.need.settleLeft": {
-			One:   "You took back the correction of {accounts}, so it can show a wrong balance.",
-			Other: "You took back the correction of {accounts}, so they can show wrong balances.",
+			One:   "The correction of {accounts} was taken back, so it can show a wrong balance.",
+			Other: "The correction of {accounts} was taken back, so they can show wrong balances.",
 		},
 		"web.accounts.need.settleLeft.count": {
-			One:   "You took back the correction of {count} debt, so it can show a wrong balance.",
-			Other: "You took back the correction of {count} debts, so they can show wrong balances.",
+			One:   "The correction of {count} debt was taken back, so it can show a wrong balance.",
+			Other: "The correction of {count} debts was taken back, so they can show wrong balances.",
 		},
 		"web.accounts.need.settleLater.count": {
 			One:   "The balance of {count} debt waits for news from your other devices.",

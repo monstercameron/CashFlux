@@ -159,6 +159,9 @@ func (s sheet) can() rights { return rights{s.Today, s.CanTransfer} }
 // attention words a concern. Whoever cannot move the money can look at the transactions.
 func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {
 	out := need(ctx, c, can.today, lead)
+	if c.Kind == accounts.Overdrawn && !can.transfer {
+		out.Text = design.Say("web.accounts.need.overdrawn.look", design.Word("account", c.Account), design.Figure("amount", design.AmountText(c.Amount), design.Plain))
+	}
 	if c.Kind.NeedsMoney() && !can.transfer {
 		out.Action = widgets.Action{ID: "transactions-" + c.AccountID, Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
 	}

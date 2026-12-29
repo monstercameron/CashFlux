@@ -31,3 +31,29 @@ func TestAViewerChoosesTheirOwnDefault(t *testing.T) {
 		return err == nil && d.Mine
 	})
 }
+
+// Somebody who can only look read "Move at least …", "Cover this first" and "Put accounts together …", and could do none of it.
+func TestAViewerIsAskedForNothing(t *testing.T) {
+	overdrawn := asset("bills", "Bills Account", domain.TypeChecking, -120_00)
+	app, api := household(t, checking(), savings(), overdrawn)
+	kerneltest.Seed(t, app.Fixture, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 1_000_00, Cadence: domain.SweepMonthly, Enabled: true})
+	kerneltest.Seed(t, app.Fixture, kernel.AccountGroups, domain.AccountGroup{ID: "family", Name: "Family", AccountIDs: []string{"savings"}})
+	kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "north", Name: "Northern Bank"})
+	asks := []string{"Move at least", "Cover this first", "To move now", "until you say so", "Put accounts together", "Keep the website"}
+	for address, says := range map[string]string{
+		"/accounts":             "It takes at least $120 to cover Bills Account.",
+		"/accounts?open=bills":  "It takes at least $120 to cover Bills Account.",
+		"/accounts?open=spare":  "Bills Account is overdrawn by $120.",
+		"/accounts?open=groups": "Family",
+		"/accounts?open=banks":  "Northern Bank",
+	} {
+		app.Identity.Become(domain.RoleViewer)
+		s := open(t, app, api, address)
+		s.WaitFor(says, has(s, says))
+		for _, ask := range asks {
+			if has(s, ask)() {
+				t.Errorf("%s asks a viewer: %q", address, ask)
+			}
+		}
+	}
+}

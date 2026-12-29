@@ -391,6 +391,7 @@
 		"web.accounts.need.matching": "Falta terminar de conciliar {account} con un extracto.",
 		"web.accounts.need.overLimit": "{account} supera en {amount} su límite de {limit}.",
 		"web.accounts.need.overdrawn": "Mueve al menos {amount} a {account} para cubrirlo.",
+		"web.accounts.need.overdrawn.look": "Hacen falta al menos {amount} para cubrir {account}.",
 		"web.accounts.need.short": "A {account} le pueden faltar {amount} {when}, después de {cause}.",
 		"web.accounts.need.shortly": "A {account} le pueden faltar {amount} {when}.",
 		"web.accounts.need.spare": "{account} tiene {amount} de sobra, aparte de lo que dejas ahí y de lo que falta por pagar.",
@@ -420,6 +421,7 @@
 		"web.accounts.rule.removeOf": "Eliminar regla de {from} a {to}",
 		"web.accounts.rule.removed": "Regla eliminada",
 		"web.accounts.rule.text": "Una regla deja un importe en una cuenta y propone mover el resto. Lo apartado para metas y los pagos que faltan se quedan. No se mueve nada hasta que tú lo digas.",
+		"web.accounts.rule.text.look": "Una regla deja un importe en una cuenta y propone mover el resto. Lo apartado para metas y los pagos que faltan se quedan. No se mueve nada por sí solo.",
 		"web.accounts.rule.alone": "Primero añade otra cuenta",
 		"web.accounts.rule.alone.text": "Una regla necesita una cuenta de efectivo y otra cuenta en la misma moneda a la que vaya el resto.",
 		"web.accounts.rule.to": "Mover el resto a",
@@ -441,7 +443,7 @@
 		"web.accounts.settle.none": "Aquí no hay nada que decidir",
 		"web.accounts.settle.none.text": "Puede que esta deuda ya se haya corregido, o que sus movimientos muestren ya cómo debían contarse.",
 		"web.accounts.settle.nothing": "sin deuda",
-		"web.accounts.settle.only": "Cualquier otra respuesta cambiaría un saldo que ya confirmaste, así que solo queda esta.",
+		"web.accounts.settle.only": "Cualquier otra respuesta cambiaría un saldo ya confirmado, así que solo queda esta.",
 		"web.accounts.settle.out": "Anotado como dinero que sale",
 		"web.accounts.settle.owed": "{amount} de deuda",
 		"web.accounts.settle.purchases": "Compras con cualquiera de las dos respuestas",
@@ -456,9 +458,9 @@
 		"web.accounts.settle.typed": "Tomarlos tal como están escritos: el dinero que sale suma a la deuda, y el dinero que entra la reduce.",
 		"web.accounts.settle.typed.use": "Contarlos como están escritos: {balance}",
 		"web.accounts.settle.viewer": "Tiene que decidirlo alguien que pueda cambiar registros.",
-		"web.accounts.settle.why": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Algunos movimientos de {account} no muestran cuál se usó, así que solo tú puedes decir qué saldo es el correcto. Una factura o un extracto de esa época puede ayudar.",
-		"web.accounts.settle.why.left": "Deshiciste la corrección de {account}. Hasta que se corrija otra vez, las compras pueden reducir lo que debes en ella.",
-		"web.accounts.settle.why.checked": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Los movimientos de {account} no encajan con un saldo que ya confirmaste, así que solo tú puedes decir cómo contarlos.",
+		"web.accounts.settle.why": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Algunos movimientos de {account} no muestran cuál se usó, así que solo una persona puede decir qué saldo es el correcto. Una factura o un extracto de esa época puede ayudar.",
+		"web.accounts.settle.why.left": "Se deshizo la corrección de {account}. Hasta que se corrija otra vez, las compras pueden reducir lo que debes en ella.",
+		"web.accounts.settle.why.checked": "Las versiones anteriores de CashFlux anotaban las deudas de dos maneras. Los movimientos de {account} no encajan con un saldo ya confirmado, así que solo una persona puede decir cómo contarlos.",
 		"web.accounts.signIn": "Acceso guardado",
 		"web.accounts.soon": "Próximamente",
 		"web.accounts.soon.all": "Todas las facturas",
@@ -470,7 +472,9 @@
 		"web.accounts.spare.moveOf": "Mover {amount} de {from} a {to}",
 		"web.accounts.spare.moved": "{amount} movidos a {to}",
 		"web.accounts.spare.now": "Para mover ahora",
+		"web.accounts.spare.now.look": "Se puede mover ahora",
 		"web.accounts.spare.first": "Primero cubre esto",
+		"web.accounts.spare.first.look": "En descubierto",
 		"web.accounts.spare.overdrawn": "{account} está en descubierto por {amount}.",
 		"web.accounts.spare.cover": "Mover dinero a {account}",
 		"web.accounts.spare.quarterly": "Dejar {keep} en {from} y mover el resto a {to} cada trimestre",
@@ -9284,12 +9288,12 @@
 			"other": "Los saldos de {accounts} esperan noticias de tus otros dispositivos."
 		},
 		"web.accounts.need.settleLeft": {
-			"one": "Deshiciste la corrección de {accounts}, así que puede mostrar un saldo equivocado.",
-			"other": "Deshiciste la corrección de {accounts}, así que pueden mostrar saldos equivocados."
+			"one": "Se deshizo la corrección de {accounts}, así que puede mostrar un saldo equivocado.",
+			"other": "Se deshizo la corrección de {accounts}, así que pueden mostrar saldos equivocados."
 		},
 		"web.accounts.need.settleLeft.count": {
-			"one": "Deshiciste la corrección de {count} deuda, así que puede mostrar un saldo equivocado.",
-			"other": "Deshiciste la corrección de {count} deudas, así que pueden mostrar saldos equivocados."
+			"one": "Se deshizo la corrección de {count} deuda, así que puede mostrar un saldo equivocado.",
+			"other": "Se deshizo la corrección de {count} deudas, así que pueden mostrar saldos equivocados."
 		},
 		"web.accounts.need.settleLater.count": {
 			"one": "El saldo de {count} deuda espera noticias de tus otros dispositivos.",

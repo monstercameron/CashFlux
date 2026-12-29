@@ -73,6 +73,10 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.spare.now": "To move now",
 
 		"web.accounts.spare.first": "Cover this first",
+		// Whoever can only look reads what there is, and no request.
+		"web.accounts.spare.first.look": "Overdrawn",
+		"web.accounts.spare.now.look":   "Can be moved now",
+		"web.accounts.rule.text.look":   "A rule keeps an amount in one account and suggests moving the rest. Money for goals and for payments still to come stays. Nothing moves by itself.",
 
 		"web.accounts.spare.overdrawn": "{account} is overdrawn by {amount}.",
 

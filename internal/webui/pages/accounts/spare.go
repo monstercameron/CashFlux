@@ -23,6 +23,10 @@ import (
 func (p *page) spareMoney(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) accounts.Sweeps { return open(t).spare }
+	look := "" // who can only look is not asked to move anything; the drawer is drawn anew when that changes
+	if !now(rx.Untracked()).CanEdit {
+		look = ".look"
+	}
 	list := func(label string, rows func(*rx.Track, accounts.Sweeps) []design.Row) func(context.Context) h.Node {
 		get := func(t *rx.Track) []design.Row { return rows(t, now(t)) }
 		return func(context.Context) h.Node {
@@ -32,15 +36,15 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return quiet(kit.Msg("web.accounts.rule.text").Getter(ctx)) },
-		list("web.accounts.spare.first", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+		func(context.Context) h.Node { return quiet(kit.Msg("web.accounts.rule.text" + look).Getter(ctx)) },
+		list("web.accounts.spare.first"+look, func(_ *rx.Track, s accounts.Sweeps) []design.Row {
 			out := make([]design.Row, len(s.Overdrawn))
 			for i, account := range s.Overdrawn {
 				out[i] = p.overdraft(ctx, account, s.CanEdit)
 			}
 			return out
 		}),
-		list("web.accounts.spare.now", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+		list("web.accounts.spare.now"+look, func(_ *rx.Track, s accounts.Sweeps) []design.Row {
 			out := make([]design.Row, len(s.Suggestions))
 			for i, suggestion := range s.Suggestions {
 				out[i] = p.suggestion(ctx, suggestion, s.CanEdit)

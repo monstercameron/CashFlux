@@ -66,6 +66,7 @@ var answerCopy = i18n.Catalog{
 		"web.accounts.answer.owed.member.shared":      "{member} and the household owe {amount}.",
 
 		"web.accounts.need.overdrawn":       "Move at least {amount} into {account} to cover it.",
+		"web.accounts.need.overdrawn.look":  "It takes at least {amount} to cover {account}.",
 		"web.accounts.need.overLimit":       "{account} is {amount} over its limit of {limit}.",
 		"web.accounts.need.short":           "{account} may be short by {amount} {when}, after {cause}.",
 		"web.accounts.need.shortly":         "{account} may be short by {amount} {when}.",

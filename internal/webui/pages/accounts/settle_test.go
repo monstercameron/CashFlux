@@ -182,7 +182,7 @@ func TestSecondThoughtsAboutADebt(t *testing.T) {
 func TestACorrectionThatWasTakenBack(t *testing.T) {
 	app, api, s := debts(t, "/accounts", page.Device{Copies: &shelf{}}, nil, entry("shoes", 2, -50_00, domain.TxnSourceManual))
 	s.WaitFor("the page", has(s, "Old Card"))
-	if strings.Contains(s.Text(), "You took back") {
+	if strings.Contains(s.Text(), "was taken back") {
 		t.Error("it asks about a debt that the app corrects by itself")
 	}
 	receipt, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "before"})
@@ -192,12 +192,12 @@ func TestACorrectionThatWasTakenBack(t *testing.T) {
 	if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
-	s.WaitFor("what somebody did", has(s, "You took back the correction of Old Card, so it can show a wrong balance."))
+	s.WaitFor("what somebody did", has(s, "The correction of Old Card was taken back, so it can show a wrong balance."))
 	s.Press("button", "Decide")
 	s.WaitFor("what it does", has(s, "Purchases add to the debt, and payments lower it. The balance changes from $450 owed to $550 owed."))
 	s.Press("button", "Correct it again: $550 owed")
 	s.Press("button", "Settle this debt")
-	s.WaitFor("the question to go", lacks(s, "You took back"))
+	s.WaitFor("the question to go", lacks(s, "was taken back"))
 	if got := today(t, api, "card"); got != usd(-550_00) {
 		t.Errorf("the balance is %v", got)
 	}
@@ -225,7 +225,7 @@ func TestOneAnswerForACheckedDebt(t *testing.T) {
 		entry("ticked", 4, -7_00, domain.TxnSourceManual, func(row *domain.Transaction) { row.Cleared = true }),
 		entry("set", 5, 3_00, "", func(row *domain.Transaction) { row.BalanceCheckpointAt = day(5) }),
 		entry("reconcile-adjust-1", 6, 2_00, "", func(row *domain.Transaction) { row.Cleared = true }))
-	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that you have already confirmed"))
+	s.WaitFor("why there is one", has(s, "Any other answer would change a balance that was already confirmed"))
 	if got := offers(s); len(got) != 1 || !strings.HasPrefix(got[0], "Count them as now: ") {
 		t.Fatalf("the answers are %q", got)
 	}
