@@ -79,6 +79,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- **Debts, speed:** finding which transfers went to a debt looks at each entry once (`053a7b6a9`).
 - **Proof of what an event costs:** it covers days, entries left out, corrections and linked refunds, and is compared with the code in 496 households (`2eac20c1a`).
 - **Transactions and others:** which bank an account belongs to and what counts in an event are one function each, asked by every page (`41bbe9bf4`, `7e857d4b5`); a save copies a third less memory with 50,000 entries (`37824ba27`).
 - **Transactions, speed:** grouping a long list by shop, category or account is as fast as before (`3937587a2`), and so are the payments of a debt's bill (`75932aa3e`).
@@ -215,6 +216,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- **Loans and cards, "Mark as paid":** marking a bill on the very day a later payment came in frees that payment, as on any other day (`f868f5473`, for cards `68088ffd7`).
 - **Filters:** while an amount cannot be used the button does not count with the old one (`f3a18e82f`).
 - **Two devices:** a refund link that no longer holds after both were changed goes away on both, as it does on one (`87907ab2d`).
 - **Transactions, after somebody left:** an entry they shared says "Alex and the household", and the form can take the household off (`8c3d3a0c4`).
