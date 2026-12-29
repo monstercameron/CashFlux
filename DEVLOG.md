@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Sync, saving and Undo, second part
+
+One rule for passphrases serves protected files and sync, and the server seals a household anew in one step, so that no mixture of two passcodes can
+come about. Refunds are worked out where they are read, from one function, and no longer stored. Models describe the new sealing, what the app asks when
+saves are missing, and what becomes of a category that one device turned.
+
+Looking at the pages in a browser found a notice without any width that no test had seen: the notice took its width from its place, and the place took
+it from the notice. For the first time a whole run of the tests on GitHub is green (`b3fa3cfbb`), and so are the proofs with these models.
+
 ## 2026-12-28: Accounts, pass 2: taste says yes
 
 The taste agent walked through the page and its drawers and forms, on laptop and phone, light and dark, in English and Spanish, beside Transactions and
