@@ -9072,6 +9072,7 @@
 		"web.transactions.link.refund": "Dinero devuelto por una compra",
 		"web.transactions.link.title": "¿A qué pertenece?",
 		"web.transactions.member": "Para",
+		"web.transactions.member.household": "El hogar",
 		"web.transactions.member.none": "Todos",
 		"web.transactions.move": "Mover dinero",
 		"web.transactions.moved": "{amount} movidos",

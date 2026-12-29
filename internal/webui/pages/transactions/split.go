@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -20,8 +21,9 @@ import (
 )
 
 const (
-	byAmount = "amount"
-	byShare  = "percent"
+	byAmount        = "amount"
+	byShare         = "percent"
+	householdMember = "group" // matches domain.GroupOwnerID
 )
 
 // splitting divides one payment among several categories. The kernel says what is left of it.
@@ -85,8 +87,13 @@ func splitFields(open transactions.SplitForm) func(*validate.TypedForm[transacti
 				design.PercentInput(m, widgets.Field{Name: "share", Label: kit.Msg("web.transactions.split.percent"), Hidden: amounts},
 					func(l transactions.SplitLine) *int { return l.Share }, func(l *transactions.SplitLine, v *int) { l.Share = v }),
 			}
-			if len(open.Members) > 1 {
-				everyone := append([]kit.Option{{Label: kit.Msg("web.transactions.member.none")}}, optionsOf(open.Members)...)
+			hasGroup := slices.ContainsFunc(open.Lines, func(l transactions.SplitLine) bool { return l.MemberID == householdMember })
+			if len(open.Members) > 1 || hasGroup {
+				everyone := []kit.Option{{Label: kit.Msg("web.transactions.member.none")}}
+				if hasGroup {
+					everyone = append(everyone, kit.Option{Value: householdMember, Label: kit.Msg("web.transactions.member.household")})
+				}
+				everyone = append(everyone, optionsOf(open.Members)...)
 				who := design.ChoiceInput(m, widgets.Field{Name: "memberId", Label: kit.Msg("web.transactions.form.for")},
 					func(l transactions.SplitLine) string { return l.MemberID }, func(l *transactions.SplitLine, v string) { l.MemberID = v }, everyone)
 				// A list even for a few: every part has this field, and buttons would double its height.

@@ -84,3 +84,60 @@ func TestEditNoteInArchivedAccount(t *testing.T) {
 		t.Errorf("note %q; the form says %s", got, dialogText(s))
 	}
 }
+
+func TestSplitAfterMemberLeft(t *testing.T) {
+	for _, stay := range []int{1, 2} {
+		app := household(t)
+		for i := range stay {
+			kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "stays" + string(rune('a'+i)), Name: "Stays " + string(rune('A'+i))})
+		}
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "old", AccountID: "checking", MemberID: "staysa", Date: march(9), Payee: "Market", Desc: "Market", Amount: usd(-50_00), Reviewed: true,
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-30_00)}, {CategoryID: "home", MemberID: domain.GroupOwnerID, Amount: usd(-20_00)}}})
+		s := real(t, app, "/transactions?split=old")
+		waitDialogForm(s)
+		if stay == 2 {
+			selects := s.QueryAll("[role=dialog] select")
+			var foundGroup bool
+			for _, sel := range selects {
+				id, _ := sel.Attr("id")
+				if !strings.Contains(id, "memberId") {
+					continue
+				}
+				var opts []string
+				for _, opt := range s.QueryAll("#" + id + " option") {
+					opts = append(opts, strings.TrimSpace(opt.Text()))
+				}
+				if len(opts) >= 2 && opts[0] == "Everyone" && opts[1] == "The household" {
+					foundGroup = true
+				} else {
+					t.Errorf("For options = %v, want [Everyone The household ...]", opts)
+				}
+			}
+			if !foundGroup {
+				t.Errorf("did not find memberId select with The household right after Everyone")
+			}
+		}
+		press(t, s, "Save split")
+		s.Rest()
+		if text := dialogText(s); text != "" {
+			t.Errorf("%d people left, the drawer stays: %s", stay, text)
+		}
+		if got := stored(t, app, "old").Splits[1].MemberID; got != domain.GroupOwnerID {
+			t.Errorf("%d people left, second part member = %q, want %q", stay, got, domain.GroupOwnerID)
+		}
+	}
+}
+
+func TestSplitWithoutGroupHidesHouseholdChoice(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "a", Name: "Alex"}, domain.Member{ID: "b", Name: "Sam"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "normal", AccountID: "checking", Date: march(9), Payee: "Market", Desc: "Market", Amount: usd(-50_00), Reviewed: true,
+		Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-30_00)}, {CategoryID: "home", MemberID: "a", Amount: usd(-20_00)}}})
+	s := real(t, app, "/transactions?split=normal")
+	waitDialogForm(s)
+	for _, opt := range s.QueryAll("[role=dialog] select option") {
+		if strings.TrimSpace(opt.Text()) == "The household" {
+			t.Errorf("unexpected 'The household' choice when no part belongs to the household")
+		}
+	}
+}

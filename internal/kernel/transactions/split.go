@@ -284,7 +284,7 @@ func (b *books) checkLines(split Split, t domain.Transaction) error {
 				problems.Add(field+"category", code)
 			}
 		}
-		if _, ok := b.member[line.MemberID]; !ok && line.MemberID != "" {
+		if _, ok := b.member[line.MemberID]; !ok && line.MemberID != "" && line.MemberID != domain.GroupOwnerID {
 			problems.Add(field+"member", ProblemMember)
 		}
 	}
