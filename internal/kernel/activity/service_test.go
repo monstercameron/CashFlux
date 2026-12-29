@@ -200,9 +200,17 @@ func TestAmountsOfDebtsReadTheRightWayAround(t *testing.T) {
 		t.Errorf("a purchase on a card is %v", got.Now)
 	}
 	plan := f.plan(spent)
-	want := []activity.Balance{{AccountID: "visa", Account: "Visa", Now: usd(59000), After: usd(50000), Owed: true}}
+	want := []activity.Balance{{AccountID: "visa", Account: "Visa", Now: usd(59000), After: usd(50000), Owed: true, Debt: true}}
 	if !reflect.DeepEqual(plan.Balances, want) {
 		t.Errorf("got %+v", plan.Balances)
+	}
+	refund := shopping("r", "Refund", 0)
+	refund.AccountID, refund.Amount = "visa", usd(-70000)
+	paid := write(f, "transactions.add", kernel.Transactions, refund)
+	crossed := f.plan(paid).Balances
+	if len(crossed) != 1 || !crossed[0].Debt || crossed[0].Owed || crossed[0].NowSide() != activity.SideFavor || crossed[0].AfterSide() != activity.SideOwed ||
+		crossed[0].Now != usd(11000) || crossed[0].After != usd(-59000) {
+		t.Errorf("crossed debt got %+v", crossed)
 	}
 	opened := write(f, "accounts.add", kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(70000), LiabilitySign: domain.LiabilityPositiveOwed})
 	if got := f.change(opened).Fields[0]; got.Key != activity.FieldOpening || got.Now != usd(-70000) {

@@ -82,6 +82,8 @@ var copyPage = i18n.Catalog{
 		"web.activity.undo.balanceNow":              "Now {amount}",
 		"web.activity.undo.owe":                     "You owe {amount}",
 		"web.activity.undo.oweNow":                  "You owe {amount} now",
+		"web.activity.undo.favor":                   "{amount} in your favor",
+		"web.activity.undo.favorNow":                "{amount} in your favor now",
 		"web.activity.undo.unknown":                 "Its balance cannot be worked out",
 		"web.activity.blocked.inUse":                "This cannot be undone, because {name} still uses it.",
 		"web.activity.blocked.inUse.unnamed":        "This cannot be undone, because something else still uses it.",

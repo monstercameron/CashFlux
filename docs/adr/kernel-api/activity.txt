@@ -76,6 +76,7 @@ const Mixed
 const Never
 const NotAllowed
 const NotBlocked
+const NotDebt
 const OneRecord
 const OnlyOne
 const OnlyYou
@@ -91,6 +92,9 @@ const Rule
 const RuleBooks
 const Rules
 const Setting
+const SideFavor
+const SideOwed
+const SideZero
 const Tile
 const ToDo
 const ToDos
@@ -103,6 +107,8 @@ const Undone
 const UndoneForGood
 const Unsigned
 const Workflow
+func (b Balance) AfterSide() DebtSide
+func (b Balance) NowSide() DebtSide
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithIndex(k *kernel.Kernel, idx HistoryIndex) API
@@ -128,9 +134,11 @@ type Action string
 type Balance struct {
 AccountID, Accountstring
 // Now and After are in the currency of the account. When Owed is true they are what is owed,
-// and not negative.
+// and not negative. When Debt is true and Owed is false they are stated-signed (positive is in
+// your favor, negative is owed).
 Now, Aftermoney.Money
 Owedbool
+Debtbool
 // TypedIn is the day the balance was last typed in by hand, when that was after the change.
 // Undoing makes such a balance differ from what was typed.
 TypedIntime.Time
@@ -190,6 +198,7 @@ EndSecint64
 DateSecint64
 HasDatebool
 }
+type DebtSide string
 type Details struct {
 ChangeChange
 // Today is the household's day.

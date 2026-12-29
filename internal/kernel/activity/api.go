@@ -445,16 +445,55 @@ const (
 	BreaksRule Reason = "rule"
 )
 
+// DebtSide says on which side of zero a debt balance stands.
+type DebtSide string
+
+const (
+	// NotDebt means the account is not a debt.
+	NotDebt DebtSide = ""
+	// SideOwed means money is owed.
+	SideOwed DebtSide = "owed"
+	// SideFavor means more was paid than owed.
+	SideFavor DebtSide = "favor"
+	// SideZero means nothing is owed and nothing is in your favor.
+	SideZero DebtSide = "zero"
+)
+
 // Balance is an account's balance of today, now and after Undo, as the Accounts page shows it.
 type Balance struct {
 	AccountID, Account string
 	// Now and After are in the currency of the account. When Owed is true they are what is owed,
-	// and not negative.
+	// and not negative. When Debt is true and Owed is false they are stated-signed (positive is in
+	// your favor, negative is owed).
 	Now, After money.Money
 	Owed       bool
+	Debt       bool
 	// TypedIn is the day the balance was last typed in by hand, when that was after the change.
 	// Undoing makes such a balance differ from what was typed.
 	TypedIn time.Time
+}
+
+// NowSide says which side of zero Now stands on.
+func (b Balance) NowSide() DebtSide { return balanceSide(b.Debt, b.Owed, b.Now) }
+
+// AfterSide says which side of zero After stands on.
+func (b Balance) AfterSide() DebtSide { return balanceSide(b.Debt, b.Owed, b.After) }
+
+func balanceSide(debt, owed bool, amount money.Money) DebtSide {
+	if owed {
+		return SideOwed
+	}
+	if !debt {
+		return NotDebt
+	}
+	switch {
+	case amount.IsNegative():
+		return SideOwed
+	case amount.IsPositive():
+		return SideFavor
+	default:
+		return SideZero
+	}
 }
 
 // Statement is a match with a bank statement.

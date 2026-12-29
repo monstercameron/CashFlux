@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -150,16 +151,38 @@ func balances(ctx context.Context, plan activity.Plan) []design.Row {
 	var out []design.Row
 	for _, b := range plan.Balances {
 		row := design.Row{ID: b.AccountID, Title: b.Account}
-		now, after := i18n.Str("amount", design.AmountText(b.Now)), i18n.Str("amount", design.AmountText(b.After))
-		if b.Owed {
-			row.Reading, row.Detail = i18n.T(ctx, "web.activity.undo.owe", after), i18n.T(ctx, "web.activity.undo.oweNow", now)
-		} else {
-			row.Total, row.Detail = &kernel.Total{Amount: b.After}, i18n.T(ctx, "web.activity.undo.balanceNow", now)
-		}
+		row.Reading, row.Total = afterBalance(ctx, b.AfterSide(), b.After)
+		row.Detail = nowBalance(ctx, b.NowSide(), b.Now)
 		out = append(out, row)
 	}
 	for _, account := range plan.Unknown {
 		out = append(out, design.Row{ID: "unknown " + account, Title: account, Detail: i18n.T(ctx, "web.activity.undo.unknown")})
 	}
 	return out
+}
+
+func afterBalance(ctx context.Context, side activity.DebtSide, amount money.Money) (string, *kernel.Total) {
+	switch side {
+	case activity.SideOwed:
+		return i18n.T(ctx, "web.activity.undo.owe", i18n.Str("amount", design.AmountText(amount.Abs()))), nil
+	case activity.SideFavor:
+		return i18n.T(ctx, "web.activity.undo.favor", i18n.Str("amount", design.AmountText(amount.Abs()))), nil
+	case activity.SideZero:
+		return "", &kernel.Total{Amount: amount.Abs()}
+	default:
+		return "", &kernel.Total{Amount: amount}
+	}
+}
+
+func nowBalance(ctx context.Context, side activity.DebtSide, amount money.Money) string {
+	switch side {
+	case activity.SideOwed:
+		return i18n.T(ctx, "web.activity.undo.oweNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	case activity.SideFavor:
+		return i18n.T(ctx, "web.activity.undo.favorNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	case activity.SideZero:
+		return i18n.T(ctx, "web.activity.undo.balanceNow", i18n.Str("amount", design.AmountText(amount.Abs())))
+	default:
+		return i18n.T(ctx, "web.activity.undo.balanceNow", i18n.Str("amount", design.AmountText(amount)))
+	}
 }

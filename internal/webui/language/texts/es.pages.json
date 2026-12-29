@@ -770,6 +770,8 @@
 		"web.activity.undo.balanceNow": "Ahora {amount}",
 		"web.activity.undo.balances": "Saldos después de esto",
 		"web.activity.undo.changed": "Entretanto ha cambiado. Míralo otra vez.",
+		"web.activity.undo.favor": "{amount} a tu favor",
+		"web.activity.undo.favorNow": "Ahora {amount} a tu favor",
 		"web.activity.undo.fields.added": "Lo que vuelve",
 		"web.activity.undo.fields.changed": "Lo que se anula",
 		"web.activity.undo.fields.removed": "Lo que se quita",

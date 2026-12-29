@@ -292,6 +292,7 @@ func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal) error
 		b := Balance{
 			AccountID: account.ID, Account: account.Name,
 			Now: stated(present, nowStored), After: stated(account, thenStored),
+			Debt: account.IsLiability(),
 		}
 		if b.Now == b.After {
 			continue
