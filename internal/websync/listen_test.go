@@ -998,6 +998,7 @@ func TestListenRefusalOrdering(t *testing.T) {
 		waitFor(t, "first open returned", func() bool {
 			return rig.openCount.Load() == 1 && rig.activeOpen.Load() == 0
 		})
+		waitFor(t, "wait before the second open", func() bool { return len(rig.clock.PendingWaits()) > 0 })
 		rig.clock.Advance(2 * time.Second)
 		_ = waitStream(t, rig.openCh)
 		if got := rig.openCount.Load(); got != 2 {
