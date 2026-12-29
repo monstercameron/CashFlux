@@ -111,10 +111,10 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
 	if table {
-		if m.Suggested != nil && s.CanEdit { // the button beside it names the category
+		if m.Suggested != nil { // the button or the viewer's Category column names the category
 			out.Note = because(ctx, "web.transactions.review.short.", *m.Suggested)
 		}
-		out.Facts = reviewFacts(ctx, m, days)
+		out.Facts = reviewFacts(ctx, m, days, s.CanEdit)
 	} else {
 		out.Facts = []design.Fact{{Text: days}}
 		if n := len(m.Transactions); n > 1 {

@@ -79,9 +79,17 @@ func reviewColumns(now shape) []design.RecordColumn {
 	return append(out, amount)
 }
 
-func reviewFacts(ctx context.Context, m transactions.Merchant, days string) []design.Fact {
+func reviewFacts(ctx context.Context, m transactions.Merchant, days string, canEdit bool) []design.Fact {
 	out := make([]design.Fact, reviewMemberFact+1)
 	out[reviewDayFact].Text = days
+	if !canEdit {
+		switch {
+		case m.Suggested != nil:
+			out[reviewCategoryFact].Text = m.Suggested.Category
+		case m.Category != "":
+			out[reviewCategoryFact].Text = m.Category
+		}
+	}
 	out[reviewCountFact].Text = design.CountText(len(m.Transactions))
 	switch len(m.Accounts) {
 	case 0:

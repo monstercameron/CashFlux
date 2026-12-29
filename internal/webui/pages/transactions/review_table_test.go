@@ -184,6 +184,19 @@ func TestReviewWideViewerHasNoControls(t *testing.T) {
 	}
 }
 
+func TestViewerReviewTableHasNoBlankCategoryColumn(t *testing.T) {
+	f := examples()
+	f.review = func(r *transactions.Review) { r.CanEdit = false }
+	f.page = func(p *transactions.Page) { p.CanEdit = false }
+	s := wide(t, f, "/transactions?review=waiting")
+	s.WaitFor("table", has(s, "Corner Market"))
+	// Viewer has no checkbox column: Day=0, Payee=1, Category=2.
+	cats := column(s, 2)
+	if len(cats) == 0 || !strings.Contains(cats[0], "Groceries") {
+		t.Errorf("viewer Category column = %q, want Groceries in first row", cats)
+	}
+}
+
 func TestReviewPhoneLayoutKeepsGroupsAndOneButton(t *testing.T) {
 	s := phoneOpen(t, page.Example(), "/transactions?review=waiting")
 	s.WaitFor("groups", has(s, "Suggestions we are sure of", "No suggestion", "Corner Market"))
