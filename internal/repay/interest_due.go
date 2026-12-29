@@ -263,6 +263,18 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 		delete(byKey, key)
 		return true
 	}
+	// An entry of an older version, or one from before an Undo, can be named by the month of another due date than the one
+	// whose payment it came with. A protected one never moves, so it belongs to the payment on its day.
+	paidBy := make(map[time.Time]string, len(anchors))
+	for _, a := range anchors {
+		if at := dateutil.CalendarDayUTC(a.payment.Date); paidBy[at] == "" {
+			paidBy[at] = a.key
+		}
+	}
+	others := func(a interestAnchor, entry domain.Transaction) bool {
+		key := paidBy[dateutil.CalendarDayUTC(entry.Date)]
+		return Protected(entry) && key != "" && key != a.key && !sameDay(entry, a.payment)
+	}
 	// Claim shares matching each anchor's due month: prefer a Protected share first (so moving an
 	// unprotected duplicate back onto the loan lets dropUnclaimed drop the duplicate instead of
 	// double-charging), then lowest suffix rank (canonical before -next before -next-2).
@@ -270,7 +282,7 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 		bestKey := ""
 		bestProt, bestRank := false, 1<<30
 		for key, idx := range byKey {
-			if monthOfKey(key) != anchors[i].key {
+			if monthOfKey(key) != anchors[i].key || others(anchors[i], b.Rows[idx]) {
 				continue
 			}
 			prot, rank := Protected(b.Rows[idx]), shareRank(key)

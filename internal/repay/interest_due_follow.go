@@ -101,9 +101,9 @@ func (b *Book) scanRemovedOrMovedPayment(beforePlan *duePlan, wasByFrom, areByPa
 
 func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom map[string]int, d *interestDelta, touch func(string)) {
 	are := nowPlan.anchors
-	areByKey := make(map[string]bool, len(are))
+	areByKey, claimed := make(map[string]bool, len(are)), make(map[string]bool, len(are))
 	for i := range are {
-		areByKey[are[i].key] = true
+		areByKey[are[i].key], claimed[are[i].entry] = true, true
 	}
 	for _, oldA := range beforePlan.anchors {
 		if !areByKey[oldA.key] {
@@ -143,7 +143,12 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 				}
 			}
 		}
-		if hadPay && oldA.key != a.key && oldA.entry != "" {
+		// The entry of an older version, or one from before an Undo, is named by another month. When the due date of that
+		// month gets its payment it takes the entry, and this one is charged anew. An entry that a person deleted is
+		// claimed by nobody and does not come back.
+		lost := a.entry == "" && claimed[oldA.entry]
+		if hadPay && oldA.entry != "" && (oldA.key != a.key || lost) {
+			touch(a.key)
 			if idx := beforePlan.findRow(oldA.entry); idx >= 0 {
 				d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
 			}
