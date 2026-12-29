@@ -88,6 +88,9 @@ func CarriedSince(b domain.Budget, current time.Time, p ViewPeriod) (first time.
 
 // carryPeriods is how many periods what is left stays in a budget, in the period that begins on a day. Zero is for good.
 func carryPeriods(b domain.Budget, start time.Time) int {
+	if was, ok := b.CarriedUntil[start.Format(time.DateOnly)]; ok && !was.EffectiveMonth.IsZero() {
+		return was.CapPeriods
+	}
 	if was, carried, _ := carriedThen(b, start); carried {
 		return was.CapPeriods
 	}

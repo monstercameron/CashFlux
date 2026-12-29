@@ -128,3 +128,66 @@ func TestThePastKeepsWhetherABudgetCarriedOver(t *testing.T) {
 		}
 	}
 }
+
+func TestCarryPeriodsHonorsEffectiveMonth(t *testing.T) {
+	rates := currency.Rates{Base: "USD"}
+	cases := []struct {
+		name      string
+		period    domain.Period
+		start     time.Time
+		limit     int64
+		stopDay   time.Time
+		checkDay  time.Time
+		wantLimit int64
+	}{
+		{
+			name:      "quarterly stopped in Dec keeps Q4 cap in Oct and Nov",
+			period:    domain.PeriodQuarterly,
+			start:     day(2026, 4, 1),
+			limit:     900_00,
+			stopDay:   day(2026, 12, 10),
+			checkDay:  day(2026, 10, 15),
+			wantLimit: 1800_00,
+		},
+		{
+			name:      "weekly crossing Nov-Dec stopped Dec 2 keeps Nov 29 cap",
+			period:    domain.PeriodWeekly,
+			start:     day(2026, 10, 1),
+			limit:     300_00,
+			stopDay:   day(2026, 12, 2),
+			checkDay:  day(2026, 11, 29),
+			wantLimit: 600_00,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := domain.Budget{
+				ID: "fun", CategoryID: "fun", Period: tc.period,
+				Limit: money.New(tc.limit, "USD"), Rollover: true, RolloverCapPeriods: 1,
+			}
+			b = StartBudget(b, tc.start, time.Sunday, time.Time{})
+			b.EffectiveFrom = b.RolloverStart
+			var ledger NettedLedger
+			inBefore := ViewInput{
+				Ledger: &ledger, Transactions: ledger, Rates: rates, Base: "USD",
+				Period: ViewPeriod{Anchor: tc.checkDay, Now: tc.checkDay, WeekStart: time.Sunday},
+			}
+			before := EvaluateViewBudget(b, inBefore)
+			if !before.Valid || before.Status.Limit.Amount != tc.wantLimit {
+				t.Fatalf("before: valid=%v limit=%v, want %d", before.Valid, before.Status.Limit, tc.wantLimit)
+			}
+			was := b
+			b.Rollover = false
+			b.RolloverCapPeriods = 0
+			b = StopCarry(b, was, tc.stopDay, time.Sunday, time.Time{})
+
+			inAfter := inBefore
+			inAfter.Period.Now = tc.stopDay
+			after := EvaluateViewBudget(b, inAfter)
+			if !after.Valid || after.Status.Limit.Amount != tc.wantLimit {
+				t.Errorf("after stop on %s: valid=%v limit=%v (carry=%v), want %d",
+					tc.stopDay.Format(time.DateOnly), after.Valid, after.Status.Limit, after.Carry, tc.wantLimit)
+			}
+		})
+	}
+}
