@@ -79,6 +79,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- **Speed:** the check after each save copies the ledger 5.6 times, before 5.8, and Accounts computes its page 17% faster than at `09826dff9` (`3b08e1c74`).
 - What the app keeps of a loan's plan lives only as long as one question, and is compared with every field of the loan before it is used again.
 - The three stores in the browser share one way to open the database and to wait for a saved change.
 - The app answers a tap sooner, and pauses more often while it works out a large household, so that it stays usable meanwhile.
@@ -206,6 +207,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- **Changing several at once:** closing the panel no longer stops the change halfway in Documents, Artifacts, To-do and Transactions (`ba6744cc2`).
+- **Sync:** joining loan entries from two devices picks the category of an expense, never of an income, and knows the bills of each device (`8e98557b3`).
+- **Bills:** "Mark as paid" on a bill that only a late payment stood in for frees that payment for the next bill again (`e31a0869e`).
+- **Loans:** a loan with older interest entries no longer gets the same interest twice when you use the estimate (`ad8a6eb7e`), and one payment for a missed month and the next month is split rightly between interest and paying ahead (`aa1ad18f2`).
 - **Accounts:** someone who may only look no longer leaves a safety copy behind when "Settle this debt" is refused (`cf88e3287`).
 - **CSV import:** an active account is found although an archived one has the same name, a refusal names the line and says what to do (`11c70b08e`), and the date 0001-01-01 is refused (`f072535a4`).
 - **Storage:** when the browser clears its stored data while the app is open, the app opens its storage again and "Save it here again" works, for attached documents too (`28c8ea685`, `000f9ece7`).

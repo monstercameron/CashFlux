@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 9, code and speed
+
+Six faults repaired, most of them in the loan interest that was made faster two days ago. "Mark as paid" had been broken by a repair of the same morning (`3b56017f3`). Of the repairs of the last two days 25 were picked at random and taken out again: all 25 tests failed, as they should. Left for later, not a fault: the opening interest and the booked interest of a loan are worked out in two places that could be one.
+
 ## 2026-12-29: Accounts, pass 8, garbage and rights
 
 Six faults repaired, each with a test that failed first. All 32 commands that change accounts were tried as a viewer, behind a PIN, and as a removed member. The random test of 200 households now covers every action on Accounts and passed with two different seeds, 24,000 actions in all. Left as it is: a bank statement may start in 1950, a CSV file in 1900.
