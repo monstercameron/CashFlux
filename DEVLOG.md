@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 3: look and language
+Nine faults and nine small decisions. A press can remove its own button, and focus or finger then rests on a neighbour. `design` now remembers
+the last press for half a second and ignores a second one that would hit something else; any other key in between counts as a new choice.
+Paper needs its own look: browsers drop backgrounds, and a fixed drawer with a veil prints as a blank sheet. A test that uses testkit needs
+`//go:build !js || !wasm`; twice only the browser vet noticed. On a computer slowed down six times the script broke off twice, once with
+"Target crashed"; whether the app or the test machine is the cause is a question for pass 4.
+
 ## 2026-12-29: Accounts, pass 3: garbage and rights
 A test with stories of several people keeps a sketch beside the records: 400 stories with 14,877 changes, 1,862 taken back and 1,101 undone in
 the middle. It found that an undo in the middle could leave an account in two groups, which no test of a single command could show. The
