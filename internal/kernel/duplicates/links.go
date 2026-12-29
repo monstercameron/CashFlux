@@ -26,7 +26,7 @@ func (p *plan) write(tx *kernel.Tx, copies dedupe.Copies) error {
 			return err
 		}
 	}
-	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveDecisions, p.moveTasks, p.moveSplits, p.leaveTrail} {
+	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveDecisions, p.moveSaid, p.moveTasks, p.moveSplits, p.leaveTrail} {
 		if err := move(tx); err != nil {
 			return err
 		}
@@ -242,6 +242,33 @@ func (p *plan) moveDecisions(tx *kernel.Tx) error {
 		}
 	}
 	return nil
+}
+
+// moveSaid keeps what was in a balance that somebody said.
+func (p *plan) moveSaid(tx *kernel.Tx) error {
+	for _, row := range p.stays.Rows() {
+		account, err := kernel.Require(tx, kernel.Accounts, row.AccountID)
+		if err != nil {
+			return err
+		}
+		if now := p.knowing(account); !slices.EqualFunc(now.SaidBalances, account.SaidBalances, domain.SaidBalance.Is) {
+			if err := kernel.Put(tx, kernel.Accounts, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// knowing is an account of which each balance that had one of the copies has the entry that stays.
+func (p *plan) knowing(account domain.Account) domain.Account {
+	account.SaidBalances = slices.Clone(account.SaidBalances)
+	for i, said := range account.SaidBalances {
+		if p.isGone(said.KnownTxnIDs) {
+			account.SaidBalances[i].KnownTxnIDs = p.moved(said.KnownTxnIDs)
+		}
+	}
+	return account
 }
 
 func (p *plan) moveTasks(tx *kernel.Tx) error {

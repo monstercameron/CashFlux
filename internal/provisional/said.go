@@ -28,13 +28,26 @@ func Said(account domain.Account, rows []domain.Transaction, day time.Time, onTh
 	}
 	out := domain.SaidBalance{Day: day, Minor: reconcile.Stated(booked.Amount, reconcile.ConventionFor(account))}
 	if onTheDay {
-		entered, err := enteredOn(account, rows, day)
+		typed := typedOn(account, rows, day)
+		entered, err := total(typed)
 		if err != nil {
 			return domain.SaidBalance{}, err
 		}
 		out.Entered = &entered
+		for _, row := range typed {
+			out.KnownTxnIDs = append(out.KnownTxnIDs, row.ID)
+		}
+		slices.Sort(out.KnownTxnIDs)
 	}
 	return out, nil
+}
+
+// OfCorrection returns what the correction of an earlier version says about its day. Nobody knows which entries of the day
+// were there by then.
+func OfCorrection(account domain.Account, rows []domain.Transaction, day time.Time) (domain.SaidBalance, error) {
+	said, err := Said(account, rows, day, true)
+	said.KnownTxnIDs = nil
+	return said, err
 }
 
 // Days returns everything that was said about the balance of an account, oldest first. An earlier version of the app
@@ -45,7 +58,7 @@ func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalan
 		if _, named := On(out, row.Date); named {
 			continue
 		}
-		said, err := Said(account, rows, row.Date, true)
+		said, err := OfCorrection(account, rows, row.Date)
 		if err != nil {
 			return nil, err
 		}
@@ -189,14 +202,24 @@ func missing(account domain.Account, recorded int64, since []domain.Transaction,
 	if err != nil || s.Entered == nil {
 		return amount, err
 	}
-	entered, err := enteredOn(account, since, s.Day)
-	if err == nil {
-		entered, err = money.Sub(entered, *s.Entered)
-	}
+	later, err := onTop(account, since, s)
 	if err != nil {
 		return 0, err
 	}
-	return money.SumMinor(amount, entered)
+	return money.SumMinor(amount, later)
+}
+
+// onTop is what was typed for the day of a balance after somebody said it. What they knew by then was in it, also when
+// it has another amount or day since, or is gone.
+func onTop(account domain.Account, rows []domain.Transaction, s domain.SaidBalance) (int64, error) {
+	if len(s.KnownTxnIDs) > 0 {
+		return total(slices.DeleteFunc(typedOn(account, rows, s.Day), func(row domain.Transaction) bool { return slices.Contains(s.KnownTxnIDs, row.ID) }))
+	}
+	entered, err := enteredOn(account, rows, s.Day)
+	if err != nil {
+		return 0, err
+	}
+	return money.Sub(entered, *s.Entered)
 }
 
 // settled says what becomes of the first correction of a day.
@@ -219,15 +242,27 @@ func settled(account domain.Account, s domain.SaidBalance, there []domain.Transa
 	return Correction{Before: &there[0], After: &now}
 }
 
-// enteredOn is what the entries for a day come to that somebody typed or the app booked. What a file brought is the
-// bank's, which knew it when it said the balance.
-func enteredOn(account domain.Account, rows []domain.Transaction, day time.Time) (int64, error) {
-	var amounts []int64
+// typedOn are the entries for a day that somebody typed or the app booked. What a file brought is the bank's, which knew
+// it when it said the balance.
+func typedOn(account domain.Account, rows []domain.Transaction, day time.Time) []domain.Transaction {
+	var out []domain.Transaction
 	for _, row := range rows {
 		arrived := row.Source == domain.TxnSourceImported || row.Source == domain.TxnSourceScanned
 		if row.AccountID == account.ID && !arrived && !row.IsBalanceCheckpoint() && sameDay(row.Date, day) && ledger.Countable(account, row.Amount) {
-			amounts = append(amounts, row.Amount.Amount)
+			out = append(out, row)
 		}
+	}
+	return out
+}
+
+func enteredOn(account domain.Account, rows []domain.Transaction, day time.Time) (int64, error) {
+	return total(typedOn(account, rows, day))
+}
+
+func total(rows []domain.Transaction) (int64, error) {
+	amounts := make([]int64, len(rows))
+	for i, row := range rows {
+		amounts[i] = row.Amount.Amount
 	}
 	return money.SumMinor(amounts...)
 }
@@ -239,11 +274,29 @@ func sameDay(a, b time.Time) bool {
 // Follow returns what becomes of the corrections of an account when its entries change from before to after. Whoever shows
 // a change beforehand needs it: an entry for a day before one that somebody named does not move the balance of today.
 func Follow(account domain.Account, before, after []domain.Transaction) ([]Correction, error) {
-	said, err := Days(account, before)
-	if err != nil || len(said) == 0 {
+	var err error
+	if account.SaidBalances, err = Days(account, before); err != nil || len(account.SaidBalances) == 0 {
 		return nil, err
 	}
-	return Hold(account, said, after)
+	for _, was := range before {
+		if i := slices.IndexFunc(after, func(t domain.Transaction) bool { return t.ID == was.ID }); i >= 0 && was.AccountID == account.ID {
+			account.SaidBalances = Moved(account, was, after[i])
+		}
+	}
+	return Hold(account, account.SaidBalances, after)
+}
+
+// Moved returns what was said about an account when an entry of it gets another day. When that is the day of a balance and
+// the entry was on an earlier one, the balance had it already.
+func Moved(account domain.Account, was, is domain.Transaction) []domain.SaidBalance {
+	if was.AccountID != account.ID || is.AccountID != account.ID || is.IsBalanceCheckpoint() || !was.Date.Before(is.Date) {
+		return account.SaidBalances
+	}
+	said, there := On(account.SaidBalances, is.Date)
+	if !there {
+		return account.SaidBalances
+	}
+	return With(account.SaidBalances, said.Knowing(is.ID))
 }
 
 // Kept returns rows with corrections put in place.

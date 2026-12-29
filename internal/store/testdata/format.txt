@@ -74,6 +74,7 @@
 2 accounts[].revalueDays int
 3 accounts[].saidBalances[].day time.Time
 3 accounts[].saidBalances[].entered int64
+3 accounts[].saidBalances[].knownTxnIds[] string
 3 accounts[].saidBalances[].minor int64
 3 accounts[].saidBalances[].text string
 2 accounts[].scope string

@@ -35,7 +35,7 @@ type amHome struct {
 	steps  []amStep
 	// said is what somebody said that an account held at the end of a day. It stays so whatever is entered for other
 	// days.
-	said map[string]map[time.Time]int64
+	said map[string]map[time.Time]amSaying
 }
 
 // amStep is a change with the whole store before and after it, to go back to and forth to.
@@ -113,7 +113,7 @@ func newAMHome(t *testing.T, seed uint64, seen map[string]int) *amHome {
 	zone := time.FixedZone("somewhere", []int{0, 14 * 3600, -11 * 3600, 19800}[rnd.IntN(4)])
 	now := time.Date(day.Year(), day.Month(), day.Day(), rnd.IntN(24), rnd.IntN(60), 0, 0, zone)
 	h := &amHome{mcEnv: newMC(t, now, false), rnd: rnd, seed: seed, seen: seen, base: "USD", worth: map[string]*big.Rat{}, people: []string{"ann", "ben", "cy"},
-		said: map[string]map[time.Time]int64{}}
+		said: map[string]map[time.Time]amSaying{}}
 	h.member("ann", "Ann", domain.RoleOwner)
 	h.member("ben", "Ben", domain.RoleAdmin)
 	h.member("cy", "Cy", domain.RoleAdmin)
@@ -294,7 +294,5 @@ func (h *amHome) pay() {
 	case 2:
 		d.ComesIn, d.MoneyBack = true, true
 	}
-	if h.do("payment", func() (kernel.Receipt, error) { return h.host.Transactions.Add(h.ctx, d) }) {
-		h.touched(a.ID, d.Day)
-	}
+	h.do("payment", func() (kernel.Receipt, error) { return h.host.Transactions.Add(h.ctx, d) })
 }

@@ -43,7 +43,7 @@ func KindTable(word string) string { return kindTables[strings.ToLower(word)] }
 // list of the test, with the reason.
 var pointers = map[string]string{
 	"members":  "prefs.defaultAccountId:accounts prefs.defaultMemberId:members",
-	"accounts": "ownerId:members ownershipShares{}:members institutionId:institutions docRefs.artifactId:artifacts",
+	"accounts": "ownerId:members ownershipShares{}:members institutionId:institutions docRefs.artifactId:artifacts saidBalances.knownTxnIds:transactions",
 
 	"accountgroups":     "accountIds:accounts",
 	"balance_snapshots": "accountId:accounts debtMark.coveredBy:transactions debtMark.covers{}:transactions",

@@ -275,6 +275,7 @@ var loosePointers = map[string]string{
 	"accounts.debtRepair.id":                     "its own id",
 	"transactions.debtMark.id":                   "its own id",
 	"balance_snapshots.debtMark.id":              "its own id",
+	"accounts.saidBalances.knownTxnIds":          "says what was in a balance already, also when that is gone",
 	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
 }
 

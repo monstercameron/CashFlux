@@ -14,8 +14,34 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// touched forgets what was said about a day on which something else was entered since.
-func (h *amHome) touched(accountID string, day time.Time) { delete(h.said[accountID], day) }
+// amSaying is what somebody said that an account held at the end of a day. When it was that very day, known are the entries
+// for it that were there. They stay in the balance whatever becomes of them, and only what came later is on top.
+type amSaying struct {
+	minor int64
+	onDay bool
+	known map[string]bool
+}
+
+// known adds an entry of an account, or its side of a transfer, to what was in the balance of a day.
+func (h *amHome) known(accountID string, day time.Time, group, id string) {
+	said, there := h.said[accountID][day]
+	for _, t := range h.books().entries[accountID] {
+		if there && (t.ID == id || group != "" && t.TransferGroupID == group) {
+			said.known[t.ID] = true
+		}
+	}
+}
+
+// says is what the account holds at the end of the day by that.
+func (s amSaying) says(rows []domain.Transaction, day time.Time) int64 {
+	sum := s.minor
+	for _, t := range rows {
+		if s.onDay && t.Date.Equal(day) && !t.IsBalanceCheckpoint() && !s.known[t.ID] {
+			sum += t.Amount.Amount
+		}
+	}
+	return sum
+}
 
 // is compares a figure with the one worked out by hand.
 func (h *amHome) is(what string, got, want any) {
@@ -45,8 +71,6 @@ func (h *amHome) transfer() {
 		return
 	}
 	h.must(err)
-	h.touched(from.ID, t.Day)
-	h.touched(to.ID, t.Day)
 	day := h.today()
 	if t.Day.After(day) {
 		day = t.Day
@@ -90,9 +114,13 @@ func (h *amHome) correct() {
 	h.is("the balance form, the difference", says.Difference.Amount, want-before)
 	if h.do("correction", func() (kernel.Receipt, error) { return h.host.Accounts.SetBalance(h.ctx, a.ID, update) }) {
 		if h.said[a.ID] == nil {
-			h.said[a.ID] = map[time.Time]int64{}
+			h.said[a.ID] = map[time.Time]amSaying{}
 		}
-		h.said[a.ID][day] = want
+		now := amSaying{minor: want, onDay: day.Equal(h.today()), known: map[string]bool{}}
+		for _, t := range h.books().entries[a.ID] {
+			now.known[t.ID] = !t.Date.After(day)
+		}
+		h.said[a.ID][day] = now
 	}
 }
 
@@ -102,10 +130,9 @@ func (h *amHome) change() {
 	if !ok || t.IsBalanceCheckpoint() {
 		return
 	}
-	done := false
 	switch h.rnd.IntN(4) {
 	case 0:
-		done = h.do("removal", func() (kernel.Receipt, error) {
+		h.do("removal", func() (kernel.Receipt, error) {
 			return h.host.Transactions.Remove(h.ctx, []transactions.Ref{h.ref(t.ID)})
 		})
 	case 1:
@@ -118,14 +145,10 @@ func (h *amHome) change() {
 		form, err := h.host.Transactions.Form(h.ctx, t.ID, transactions.Seed{})
 		h.must(err)
 		form.Amount, form.Day = mcAmt(h.amount(), t.Amount.Currency), h.day()
-		if done = h.do("edit", func() (kernel.Receipt, error) { return h.host.Transactions.Edit(h.ctx, form.Edit) }); done {
-			h.touched(t.AccountID, form.Day)
-			h.touched(t.TransferAccountID, form.Day)
+		if h.do("edit", func() (kernel.Receipt, error) { return h.host.Transactions.Edit(h.ctx, form.Edit) }) && t.Date.Before(form.Day) {
+			h.known(t.AccountID, form.Day, t.TransferGroupID, t.ID) // it was in the balance of that day from an earlier one
+			h.known(t.TransferAccountID, form.Day, t.TransferGroupID, t.ID)
 		}
-	}
-	if done {
-		h.touched(t.AccountID, t.Date)
-		h.touched(t.TransferAccountID, t.Date)
 	}
 }
 
@@ -195,13 +218,10 @@ func (h *amHome) sweep() {
 	h.must(err)
 	if len(list.Suggestions) > 0 && h.rnd.IntN(2) == 0 {
 		s := amOne(h, list.Suggestions...)
-		if h.do("sweep", func() (kernel.Receipt, error) {
+		h.do("sweep", func() (kernel.Receipt, error) {
 			r, err := h.host.Accounts.ApproveSweep(h.ctx, s, "Swept")
 			return r.Receipt, err
-		}) {
-			h.touched(s.FromAccountID, h.today())
-			h.touched(s.ToAccountID, h.today())
-		}
+		})
 		return
 	}
 	form, err := h.host.Accounts.SweepForm(h.ctx)

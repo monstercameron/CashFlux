@@ -177,7 +177,7 @@ func TestHoldTakesADamagedList(t *testing.T) {
 		if err != nil || len(days) != len(want) || !slices.IsSortedFunc(days, func(a, b domain.SaidBalance) int { return a.Day.Compare(b.Day) }) {
 			t.Fatalf("the days are %+v, %v", days, err)
 		}
-		if !slices.Equal(list, given) {
+		if !slices.EqualFunc(list, given, domain.SaidBalance.Is) {
 			t.Fatal("the list that was given is another one now")
 		}
 	}

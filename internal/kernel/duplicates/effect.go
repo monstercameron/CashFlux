@@ -154,7 +154,7 @@ func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect
 	}
 	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows)}
 	out.Reopens, _ = p.matches(account, rows, afterRows)
-	followed, _ := provisional.Follow(account, rows, afterRows) // Whether the balance can be worked out is asked below.
+	followed, _ := provisional.Follow(p.knowing(account), rows, afterRows) // Whether the balance can be worked out is asked below.
 	for _, c := range followed {
 		if c.Before != nil {
 			beforeDiff = append(beforeDiff, *c.Before)

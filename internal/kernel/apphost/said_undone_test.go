@@ -3,6 +3,7 @@
 package apphost_test
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"reflect"
@@ -36,7 +37,7 @@ func (e *c52Env) saidStep(random *rand.Rand, i int, files map[string]bool) (what
 	amount := c52Money(int64(1+random.IntN(90_00)), "USD")
 	rows := e.app.Transactions()
 	var err error
-	switch random.IntN(10) {
+	switch random.IntN(12) {
 	case 0, 1, 2, 3:
 		return fmt.Sprint("set ", day), e.saysOf(day, int64(random.IntN(9000_00))-1000_00)
 	case 4, 5:
@@ -62,6 +63,15 @@ func (e *c52Env) saidStep(random *rand.Rand, i int, files map[string]bool) (what
 			delete(files, file)
 			receipt, err = e.host.Documents.TakeBack(e.ctx, file, documents.ChangedRemove)
 			break
+		}
+	case 9, 10:
+		if len(rows) == 0 {
+			return "", kernel.Receipt{}
+		}
+		some := rows[random.IntN(len(rows))]
+		what = fmt.Sprint("change ", some.ID, " to ", day)
+		if receipt, err = e.edited(some.ID, day, int64(1+random.IntN(90_00))); errors.As(err, new(*kernel.InvalidError)) {
+			return "", kernel.Receipt{}
 		}
 	default:
 		if len(rows) == 0 {

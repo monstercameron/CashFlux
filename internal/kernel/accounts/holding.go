@@ -110,7 +110,7 @@ func hearSaid(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		if !slices.EqualFunc(account.SaidBalances, b.is.SaidBalances, sameSaid) {
+		if !slices.EqualFunc(account.SaidBalances, b.is.SaidBalances, domain.SaidBalance.Is) {
 			if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 				return err
 			}
@@ -152,12 +152,22 @@ func (b balanced) heard() (domain.Account, error) {
 			return account, err
 		}
 		if old, there := provisional.On(b.is.SaidBalances, now.Day); there && old.Entered == nil {
-			now.Entered = nil
+			now.Entered, now.KnownTxnIDs = nil, nil
 		}
 		now.Text = d.After.Desc
 		account.SaidBalances = provisional.With(account.SaidBalances, now)
 	}
-	return account, nil
+	return b.moved(account), nil
+}
+
+// moved keeps in the balance of a day an entry of an earlier day that is on that day only since the command.
+func (b balanced) moved(account domain.Account) domain.Account {
+	for _, d := range b.deltas {
+		if d.Before != nil && d.After != nil {
+			account.SaidBalances = provisional.Moved(account, *d.Before, *d.After)
+		}
+	}
+	return account
 }
 
 // missed reports whether the correction of a day is not the one that the day needs.
@@ -165,11 +175,6 @@ func missed(fits []provisional.Correction, correction domain.Transaction) bool {
 	return slices.ContainsFunc(fits, func(c provisional.Correction) bool {
 		return c.Before != nil && c.Before.Date.Equal(correction.Date) || c.After != nil && c.After.Date.Equal(correction.Date)
 	})
-}
-
-func sameSaid(a, b domain.SaidBalance) bool {
-	return a.Day.Equal(b.Day) && a.Minor == b.Minor && a.Text == b.Text && (a.Entered == nil) == (b.Entered == nil) &&
-		(a.Entered == nil || *a.Entered == *b.Entered)
 }
 
 // holdSaid makes the corrections fit what was said, see provisional.Hold.
@@ -217,7 +222,7 @@ func (b balanced) days() ([]domain.SaidBalance, error) {
 		if !b.turned() && !wasNamed && slices.ContainsFunc(stood, func(t domain.Transaction) bool { return t.Date.Equal(row.Date) }) {
 			account, rows = b.was, b.before
 		}
-		said, err := provisional.Said(account, rows, row.Date, true)
+		said, err := provisional.OfCorrection(account, rows, row.Date)
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +249,7 @@ func (b balanced) markWorkedOut(tx *kernel.Tx) error {
 		before, was := provisional.On(b.was.SaidBalances, row.Date)
 		now, is := provisional.On(b.is.SaidBalances, row.Date)
 		stays := d.Before != nil && d.After != nil && d.Before.AccountID == d.After.AccountID && d.Before.Date.Equal(d.After.Date)
-		if was == is && (is || stays) && sameSaid(before, now) {
+		if was == is && (is || stays) && before.Is(now) {
 			tx.WorkedOut(kernel.RefOf(kernel.Transactions, d.ID))
 		}
 	}

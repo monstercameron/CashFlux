@@ -313,8 +313,9 @@ func (h *amHome) forms(b *amBooks, a domain.Account) {
 	h.spare(b)
 	h.matching(b, a)
 	for id, days := range h.said {
-		for day, minor := range days {
-			h.is("what was said about "+id+" on "+day.Format(time.DateOnly), b.held(b.byID(id), day), minor)
+		for day, said := range days {
+			h.seen["a balance that was said"]++
+			h.is("what was said about "+id+" on "+day.Format(time.DateOnly), b.held(b.byID(id), day), said.says(b.entries[id], day))
 		}
 	}
 }

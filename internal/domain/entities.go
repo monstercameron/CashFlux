@@ -5,6 +5,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -434,8 +435,28 @@ type SaidBalance struct {
 	// Entered is there when it was said on the day itself. It is what the entries that were typed for that day came
 	// to by then: what somebody types for the day later happened after they looked, and comes on top.
 	Entered *int64 `json:"entered,omitempty"`
+	// KnownTxnIDs are those entries. They were in the balance, also when somebody corrects or deletes one of them
+	// later. A balance from before they were kept has none, and only Entered.
+	KnownTxnIDs []string `json:"knownTxnIds,omitempty"`
 	// Text is what the correction is called in the ledger.
 	Text string `json:"text,omitempty"`
+}
+
+// Is reports whether two values say the same.
+func (s SaidBalance) Is(other SaidBalance) bool {
+	return s.Day.Equal(other.Day) && s.Minor == other.Minor && s.Text == other.Text && (s.Entered == nil) == (other.Entered == nil) &&
+		(s.Entered == nil || *s.Entered == *other.Entered) && slices.Equal(s.KnownTxnIDs, other.KnownTxnIDs)
+}
+
+// Knowing returns the balance with one more entry of its day that was in it. It is the same for one that was said later
+// than on the day, which has everything of the day, and for one from before the entries were kept.
+func (s SaidBalance) Knowing(id string) SaidBalance {
+	if s.Entered == nil || len(s.KnownTxnIDs) == 0 && *s.Entered != 0 || slices.Contains(s.KnownTxnIDs, id) {
+		return s
+	}
+	s.KnownTxnIDs = append(slices.Clone(s.KnownTxnIDs), id)
+	slices.Sort(s.KnownTxnIDs)
+	return s
 }
 
 // Category classifies transactions as income or expense; categories may nest.
