@@ -178,9 +178,13 @@ func TestLeftoverRule(t *testing.T) {
 		if _, err := api.Edit(t.Context(), budgets.Edit{Draft: changed.Draft, Stamp: before.Stamp}); err != nil {
 			t.Fatal(err)
 		}
-		if name == budgets.ExcludedPeriod { // It had weeks in February as well, or February could still be moved.
+		if name == budgets.ExcludedPeriod || name == budgets.ExcludedSaving { // February kept its old rhythm/direction and could still be moved.
 			b := stored(t, f, "fun-budget")
-			b.PeriodHistory = nil
+			if name == budgets.ExcludedPeriod {
+				b.PeriodHistory = nil
+			} else {
+				b.DirectionHistory = nil
+			}
 			kerneltest.Seed(t, f, kernel.Budgets, b)
 		}
 		now := leftover(t, api, "")
