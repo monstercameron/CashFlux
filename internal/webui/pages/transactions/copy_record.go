@@ -69,7 +69,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.belongs.refund.otherCurrency":        "This refund is in another currency, so it is not taken off the purchase. Mark it as money back to count it.",
 	"web.transactions.belongs.refund.otherCurrency.marked": "This refund is in another currency, so it is not taken off the purchase.",
 	"web.transactions.belongs.debt":                        "Payment on this debt",
-	"web.transactions.belongs.order":                       "Order",
+	"web.transactions.belongs.order":                       "One purchase",
 	"web.transactions.belongs.goal":                        "Goal",
 	"web.transactions.belongs.event":                       "Event",
 	"web.transactions.belongs.holding":                     "Investment",

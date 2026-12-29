@@ -32,7 +32,7 @@ func imported(t *testing.T, categories ...domain.Category) *webuitest.App {
 func TestWithoutCategoriesTheSetIsOffered(t *testing.T) {
 	app := imported(t)
 	s := real(t, app, "/transactions?review=waiting")
-	s.WaitFor("the review", has(s, "Paint Barn", "Employer", "Start with a ready set"))
+	s.WaitFor("the review", has(s, "Paint Barn", "Employer", "Start with a ready set of categories"))
 	if len(s.QueryAll(startSet)) != 1 || !without(s, "One at a time")() {
 		t.Errorf("the review says %s", s.Text())
 	}

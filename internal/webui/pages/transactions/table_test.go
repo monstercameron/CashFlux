@@ -180,7 +180,7 @@ func TestBalanceAfterItShowsCentsAndDebtNarrowSentence(t *testing.T) {
 	s = wideReal(t, app, "/transactions?account=card")
 	s.WaitFor("card balance column", has(s, "Balance after it", "−$100.00", "$200.00"))
 
-	// Narrow credit card list says debt and overpayment in words.
+	// Narrow credit card list says debt and overpayment in sentence form without trailing .00.
 	s = real(t, app, "/transactions?account=card")
-	s.WaitFor("card narrow balance sentences", has(s, "You owe $100.00 after it", "$200.00 in your favor after it"))
+	s.WaitFor("card narrow balance sentences", has(s, "You owe $100 after it", "$200 in your favor after it"))
 }

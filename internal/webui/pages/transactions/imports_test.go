@@ -171,25 +171,27 @@ func TestEmptyOffersSmartImportBesideCurrentActions(t *testing.T) {
 	f := examples()
 	f.page = func(p *transactions.Page) { *p = transactions.Page{Today: p.Today, CanEdit: true, Empty: true} }
 	s, getURL := openTracking(t, f, "/transactions", false)
-	s.WaitFor("the invitation", has(s, "Add what you paid last", "Import statement", "Import from your bank"))
-	buttons := s.QueryAll("button")
-	smartAt := -1
-	for i, b := range buttons {
-		if strings.TrimSpace(b.Text()) == "Import statement" {
-			smartAt = i
+	s.WaitFor("the invitation", has(s, "Add what you paid last", "Add transaction", "Import from your bank"))
+
+	// The empty state offers only Add transaction and Import from your bank (no duplicate Smart+ button).
+	var actionButtons []string
+	for _, el := range s.QueryAll("a, button") {
+		label := strings.TrimSpace(el.Text())
+		if label == "Add transaction" || label == "Import from your bank" || label == "Import statement" {
+			actionButtons = append(actionButtons, label)
 		}
 	}
-	if smartAt < 0 {
-		t.Fatal("empty state missing Import statement button")
+	if strings.Join(actionButtons, "|") != "Add transaction|Import from your bank" {
+		t.Fatalf("empty actions = %v, want [Add transaction, Import from your bank]", actionButtons)
 	}
-	smartBtn := buttons[smartAt]
-	if smart, _ := smartBtn.Attr("data-smart"); smart != "true" {
-		t.Error("empty state Import statement button lacks data-smart")
+	// On the empty state MainWhen hides the header buttons, so Smart+ stays reachable in the header menu.
+	more := s.QueryAll(`header button[aria-haspopup="menu"]`)
+	if len(more) != 1 {
+		t.Fatalf("expected 1 header menu button, got %d", len(more))
 	}
-	if title, _ := smartBtn.Attr("title"); title != "Reads your bank statement with Smart+" {
-		t.Errorf("empty state title = %q", title)
-	}
-	s.User.Click(smartBtn)
+	s.User.Click(more[0])
+	s.WaitFor("smart import in menu", has(s, "Import a statement with Smart+"))
+	s.Press("menuitem", "Import a statement with Smart+")
 	s.WaitFor("navigation to smart documents drawer", func() bool {
 		return getURL() == "/documents?open=new&smart=yes"
 	})

@@ -194,7 +194,7 @@ func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
 		d.Source, d.ImportID, d.HasBill = transactions.SourceRecurring, "", true
 	}
 	s := open(t, f, "/transactions?open=foods")
-	s.WaitFor("recurring source", has(s, "Booked by a bill"))
+	s.WaitFor("recurring source", has(s, "Added by a bill"))
 	menus := s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)
 	if len(menus) == 0 {
 		t.Fatal("no drawer menu button")
@@ -209,7 +209,7 @@ func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
 // Regression test for squad-1 L2 and specialist-8 L-1 / L-3:
 // - Make this a bill disappears once the payment became a bill (Chevron),
 // - returns when the bill is deleted,
-// - and a payment whose bill is gone (like Netflix) does not say "Booked by a bill" and offers Make this a bill.
+// - and a payment whose bill is gone (like Netflix) does not say "Added by a bill" and offers Make this a bill.
 func TestMakeBillHidesAfterBillCreatedAndReturnsWhenDeleted(t *testing.T) {
 	app := household(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
@@ -223,11 +223,11 @@ func TestMakeBillHidesAfterBillCreatedAndReturnsWhenDeleted(t *testing.T) {
 		},
 	)
 
-	// 1. Orphan recurring payment (no Netflix bill): must not say "Booked by a bill" and MUST offer "Make this a bill".
+	// 1. Orphan recurring payment (no Netflix bill): must not say "Added by a bill" and MUST offer "Make this a bill".
 	s := real(t, app, "/transactions?open=tx-netflix-orphan")
 	s.WaitFor("netflix drawer", has(s, "Netflix"))
-	if strings.Contains(s.Text(), "Booked by a bill") {
-		t.Errorf("payment with no bill must not say Booked by a bill:\n%s", s.Text())
+	if strings.Contains(s.Text(), "Added by a bill") {
+		t.Errorf("payment with no bill must not say Added by a bill:\n%s", s.Text())
 	}
 	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
 	s.WaitFor("make bill offered for orphan", has(s, "Make this a bill"))

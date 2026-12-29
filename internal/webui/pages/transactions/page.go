@@ -360,7 +360,7 @@ func (p *ledger) moreMenu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
 	return rx.NewMemoEqual(ctx, changed, func(t *rx.Track) []widgets.MenuEntry {
 		s, _ := p.data.Get(t)
 		phone := p.phone(t)
-		out := p.more(ctx, s, phone)
+		out := p.more(ctx, s, phone || s.found() == nothingYet)
 		choose := func(start func()) widgets.MenuEntry {
 			return widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: start}
 		}

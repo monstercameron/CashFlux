@@ -32,7 +32,7 @@ func (p *ledger) empty(ctx context.Context) h.Node {
 				importAction.OnClick = func() { p.open(panel{openVerb, importID}) }
 			}
 			o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
-			o.Actions = []widgets.Action{*p.adding(), *p.smartImport(ctx), importAction}
+			o.Actions = []widgets.Action{*p.adding(), importAction}
 		}
 		return design.EmptyState(ctx, o)
 	})

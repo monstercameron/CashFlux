@@ -6,7 +6,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.add":          "Transaction added",
-	"web.transactions.did.addRefund":    "Transaction added — link it to the original purchase",
+	"web.transactions.did.addRefund":    "Transaction added. Link it to the original purchase.",
 	"web.transactions.did.edit":         "Changes saved",
 	"web.transactions.did.filed":        "Category saved",
 	"web.transactions.did.right":        "Marked as looked at",
@@ -142,7 +142,7 @@ var filingCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.file.save":          "Save category",
 	"web.transactions.file.later":         "Not now",
 	"web.transactions.file.nothing":       "Nothing to do",
-	"web.transactions.file.set":           "Start with a ready set",
+	"web.transactions.file.set":           "Start with a ready set of categories",
 	"web.transactions.why.rule":           "Your rule for “{text}” says so.",
 	"web.transactions.why.smart":          "Smart+ suggests this.",
 	"web.transactions.why.known":          "CashFlux knows this shop.",
@@ -151,7 +151,7 @@ var filingCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.other.in":             "Where did it come from?",
 	"web.transactions.other.likely":         "Likely the same money",
 	"web.transactions.other.use":            "Use",
-	"web.transactions.other.make":           "There is no entry yet, make one",
+	"web.transactions.other.make":           "Not here yet? Add it",
 	"web.transactions.other.noAccounts":     "Add another account first",
 	"web.transactions.other.noAccountsText": "To make this a transfer, add the other account the money moved between.",
 	"web.transactions.other.addAccount":     "Add account",
@@ -165,6 +165,7 @@ var filingCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.link.find":               "Search",
 	"web.transactions.link.do":                 "Link",
 	"web.transactions.link.none":               "Nothing fits",
+	"web.transactions.link.none.text":          "Bills, debts and purchases that match this payment appear here.",
 	"web.transactions.link.none.moneyBackText": "No matching purchase here? Mark it as money back so it lowers spending in its category on its own day instead of counting as income.",
 	"web.transactions.link.none.moneyBack":     "Mark as money back",
 }, Plurals: map[string]i18n.PluralForms{

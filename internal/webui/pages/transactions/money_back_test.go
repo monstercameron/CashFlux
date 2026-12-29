@@ -87,6 +87,9 @@ func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
 		})
 		s := real(t, app, "/transactions?link=mystery-refund")
 		s.WaitFor("nothing fits with offer", has(s, "Nothing fits", "Mark as money back"))
+		if strings.Contains(s.Text(), "Bills, debts and purchases that match this payment appear here.") {
+			t.Error("money-back empty view must not also show payment link.none.text")
+		}
 		s.Press("button", "Mark as money back")
 		s.WaitFor("marked toast and details", has(s, "Marked as money back", "It counts as money back and lowers spending in its category."))
 
@@ -102,6 +105,18 @@ func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
 			j := slices.IndexFunc(all, func(tx domain.Transaction) bool { return tx.ID == "mystery-refund" })
 			return j >= 0 && !all[j].MoneyBack && !strings.Contains(s.Text(), "It counts as money back and lowers spending in its category.")
 		})
+	})
+
+	t.Run("Nothing fits on payment explains what appears in Link drawer", func(t *testing.T) {
+		app := household(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{
+			ID: "mystery-out", AccountID: "checking", CategoryID: "food",
+			Date:  time.Date(2026, time.December, 18, 0, 0, 0, 0, time.UTC),
+			Payee: "Unmatched Shop", Desc: "Unmatched Shop",
+			Amount: money.New(-25_00, "USD"), Reviewed: true,
+		})
+		s := real(t, app, "/transactions?link=mystery-out")
+		s.WaitFor("payment nothing fits explanation", has(s, "Nothing fits", "Bills, debts and purchases that match this payment appear here."))
 	})
 
 	t.Run("income from a known spending payee can still pick Other income", func(t *testing.T) {

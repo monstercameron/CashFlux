@@ -204,11 +204,15 @@ func TestQuickLineWithoutPayeeReadsWell(t *testing.T) {
 	for _, tc := range []struct{ typed, wait string }{
 		{"42", "$42 today, from Everyday Checking"},
 		{"+42", "$42 today, to Everyday Checking"},
+		{"42 2026-03-10", "$42 on Mar 10, from Everyday Checking"},
+		{"+42 2026-03-10", "$42 on Mar 10, to Everyday Checking"},
 	} {
 		s := real(t, app, "/transactions?open=line")
 		s.WaitFor("line field", func() bool { return s.Find("textbox", "What did you pay?") != nil })
 		s.User.Type(s.Find("textbox", "What did you pay?"), tc.typed)
-		s.WaitFor("preview", func() bool { return strings.Contains(dialogText(s), tc.wait) })
+		s.WaitFor("preview", func() bool {
+			return strings.Contains(strings.ReplaceAll(dialogText(s), "\u00a0", " "), tc.wait)
+		})
 		text := dialogText(s)
 		if strings.Contains(text, "at ,") || strings.Contains(text, "from ,") {
 			t.Errorf("%q preview has empty payee gap: %s", tc.typed, text)

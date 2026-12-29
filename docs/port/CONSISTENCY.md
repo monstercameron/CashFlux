@@ -36,7 +36,6 @@ A list with nothing in it says so to them ("There are no groups yet.") and does 
 Still differs: Notifications has no such line.
 
 **An empty page** says what will be here and why that helps, with one main button that has the words of the page's "Add". No picture without data.
-Still differs: Transactions says "Add an account", all others "Add account".
 
 ## Lists
 

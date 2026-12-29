@@ -27,10 +27,10 @@ func TestSumTextNamesEveryChosenOne(t *testing.T) {
 		sum  transactions.Answer
 		want string
 	}{
-		"one left out":                        {transactions.Answer{Case: transactions.Uncounted, Count: 1, Uncounted: 1}, "1 chosen, does not count as spending"},
-		"one paid back in full":               {transactions.Answer{Case: transactions.Uncounted, Count: 1}, "1 chosen, does not count as spending"},
-		"one left out, one paid back in full": {transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 1}, "2 chosen, none counts as spending"},
-		"one left out, one later":             {transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2}, "2 chosen, none counts as spending"},
+		"one left out":                        {transactions.Answer{Case: transactions.Uncounted, Count: 1, Uncounted: 1}, "does not count as spending"},
+		"one paid back in full":               {transactions.Answer{Case: transactions.Uncounted, Count: 1}, "does not count as spending"},
+		"one left out, one paid back in full": {transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 1}, "none counts as spending"},
+		"one left out, one later":             {transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2}, "none counts as spending"},
 		"one left out, one in francs":         {transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 1, Missing: []string{"CHF"}}, "1 not counted, without CHF"},
 		"one in francs":                       {transactions.Answer{Case: transactions.Uncounted, Count: 1, Missing: []string{"CHF"}}, "without CHF"},
 		"one paid back in full, one in CHF":   {transactions.Answer{Case: transactions.Uncounted, Count: 2, Missing: []string{"CHF"}}, "without CHF"},

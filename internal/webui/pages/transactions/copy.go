@@ -29,7 +29,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.download":         "Download",
 	"web.transactions.rules":            "Rules",
 	"web.transactions.bills":            "Bills & recurring",
-	"web.transactions.everywhere":       "Search all dates ({count})",
+	"web.transactions.everywhere":       "Search all dates ({count} more)",
 	"web.transactions.about.account":    "About this account",
 	"web.transactions.about.budget":     "About this budget",
 	"web.transactions.about.bill":       "About this bill",
@@ -125,7 +125,7 @@ var filterCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.source.manual":    "Added by hand",
 	"web.transactions.source.imported":  "From a file",
 	"web.transactions.source.scanned":   "From a picture",
-	"web.transactions.source.recurring": "Booked by a bill",
+	"web.transactions.source.recurring": "Added by a bill",
 	"web.transactions.source.assistant": "Added by the assistant",
 
 	"web.transactions.by.day":           "By day",
@@ -228,13 +228,13 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.parts":         {One: "{count} category", Other: "{count} categories"},
 	"web.transactions.sum.uncounted": {One: "{count} not counted", Other: "{count} not counted"},
-	"web.transactions.sum.none":      {One: "{count} chosen, does not count as spending", Other: "{count} chosen, none counts as spending"},
+	"web.transactions.sum.none":      {One: "does not count as spending", Other: "none counts as spending"},
 }}
 
 var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.account.title":     "Add an account first",
 	"web.transactions.account.text":      "Every transaction belongs to an account, such as your checking account, a card or the cash in your wallet.",
-	"web.transactions.account.do":        "Add an account",
+	"web.transactions.account.do":        "Add account",
 	"web.transactions.empty.look":        "No transactions yet",
 	"web.transactions.empty.title":       "Add what you paid last",
 	"web.transactions.empty.text":        "One is enough to start. You can also bring in a file from your bank.",
@@ -249,7 +249,7 @@ var emptyCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.none.month":        "Nothing in {month}",
 	"web.transactions.none.range":        "Nothing in this time",
 	"web.transactions.none.all":          "Show all dates",
-	"web.transactions.ahead.title":       "Nothing is booked in {month} yet",
+	"web.transactions.ahead.title":       "Nothing in {month} yet",
 	"web.transactions.ahead.do":          "See bills still to come",
 	"web.transactions.done.title":        "Everything is filed",
 	"web.transactions.done.do":           "Show all transactions",

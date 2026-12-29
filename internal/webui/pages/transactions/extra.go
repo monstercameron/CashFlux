@@ -75,10 +75,12 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 	default:
 		return design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*read.Problem}}), nil
 	}
+	day := design.Day(ctx, read.Day, p.today(rx.Untracked()))
 	key := "web.transactions.line.reads"
 	switch {
 	case read.Category == "" && strings.TrimSpace(read.Payee) == "":
 		key = "web.transactions.line.nobody"
+		day = design.OnDay(ctx, read.Day, p.today(rx.Untracked()))
 	case read.Category == "":
 		key = "web.transactions.line.bare"
 	}
@@ -86,7 +88,7 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 		key += ".in"
 	}
 	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*read.Amount)), design.Named("payee", read.Payee),
-		i18n.Str("day", design.Day(ctx, read.Day, p.today(rx.Untracked()))), design.Named("category", read.Category), design.Named("account", read.Account)), nil
+		i18n.Str("day", day), design.Named("category", read.Category), design.Named("account", read.Account)), nil
 }
 
 // templates are transactions to start from.

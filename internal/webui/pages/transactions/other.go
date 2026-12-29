@@ -139,6 +139,8 @@ func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node 
 						})
 					},
 				}}
+			} else {
+				emptyView.Text = kit.Msg("web.transactions.link.none.text")
 			}
 			return design.Load(ctx, design.LoadOpts[[]transactions.LinkGroup]{
 				Data: offer, Empty: func(found []transactions.LinkGroup) bool { return len(found) == 0 },

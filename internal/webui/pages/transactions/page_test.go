@@ -240,7 +240,7 @@ func TestAddresses(t *testing.T) {
 	for address, says := range map[string][]string{
 		"/transactions?month=2026-11":                                {"In November, you spent $184,250."},
 		"/transactions?month=2026-10":                                {"Nothing in October"},
-		"/transactions?month=2027-01":                                {"Nothing is booked in January 2027 yet"},
+		"/transactions?month=2027-01":                                {"Nothing in January 2027 yet"},
 		"/transactions?months=all&category=home":                     {"3 transactions match.", "Lakeside Title and Escrow Company"},
 		"/transactions?from=2026-12-01&to=2026-12-05":                {"to", "Northgate Property Management"},
 		"/transactions?from=2022-01-12&to=2026-12-04":                {"Jan 12, 2022", "Dec 4, 2026"},
@@ -250,7 +250,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?q=nobody&category=home":                       {"Nothing found for “nobody” in December with these filters", "Clear filters"},
 		"/transactions?category=travel&month=2026-11":                {"No transaction in November fits these filters", "Show all dates", "Clear filters"},
 		"/transactions?category=travel&account=savings&months=all":   {"No transaction fits these filters", "Clear filters"},
-		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
+		"/transactions?q=lakeside":                                   {"Search all dates (1 more)"},
 		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
 		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
