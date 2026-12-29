@@ -135,67 +135,77 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	return out
 }
 
-// rarely are the things people seldom do with a transaction. When Split does not fit beside Edit
-// and Change category, it stands first in this menu.
+// rarely are the things people seldom do with a transaction, divided into four groups: filing,
+// shape, reuse, and record. Empty groups draw no separator.
 func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSplit bool) []widgets.MenuEntry {
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
 	}
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
-	var out []widgets.MenuEntry
-	if includeSplit {
-		out = append(out, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
-	}
+	var filing, shape, reuse []widgets.MenuEntry
 	if d.CanAccept {
-		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
+		filing = append(filing, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
 	if d.CanUnfile {
-		out = append(out, entry("unfile", func() {
+		filing = append(filing, entry("unfile", func() {
 			p.queueRefs("unfile", i18n.T(ctx, "web.transactions.did.unfile"), []transactions.Ref{d.Ref}, func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.Unfile(ctx, []transactions.Ref{d.Ref})
 			})
 		}))
 	}
+	if d.CanCategorize {
+		filing = append(filing, leave("rule", "/rules?open=new&transaction="+at))
+	}
+	if includeSplit {
+		shape = append(shape, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
+	}
+	if shared := sharedCostID(d); shared != "" {
+		shape = append(shape, leave("viewShared", "/household?open="+url.QueryEscape(shared)))
+	} else if d.Row.Amount.IsNegative() {
+		shape = append(shape, entry("splitHousehold", func() { p.rc.Navigate(splitHouseholdHref(ctx, d)) }))
+	}
 	switch {
 	case d.CanTransfer:
-		out = append(out, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
+		shape = append(shape, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
 	case d.CanEndTransfer:
-		out = append(out, entry("payment", func() {
+		shape = append(shape, entry("payment", func() {
 			p.run(ctx, "web.transactions.did.payment", func(ctx context.Context) (kernel.Receipt, error) { return p.area.EndTransfer(ctx, d.Ref) })
 		}))
 	}
-	out = append(out, entry("link", func() { p.open(panel{linkVerb, d.ID}) }))
+	shape = append(shape, entry("link", func() { p.open(panel{linkVerb, d.ID}) }))
 	if d.Flow == transactions.In && d.Back == nil {
-		out = append(out, widgets.MenuEntry{
+		shape = append(shape, widgets.MenuEntry{
 			ID: "money-back", Label: kit.Msg("web.transactions.do.moneyBack"), Checked: rx.Const(d.MoneyBack),
 			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
 		})
 	}
-	out = append(out, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
-	if d.CanCategorize {
-		out = append(out, leave("rule", "/rules?open=new&transaction="+at))
-	}
-	if d.BankText != "" {
-		out = append(out, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
-	}
-	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
-	if shared := sharedCostID(d); shared != "" {
-		out = append(out, leave("viewShared", "/household?open="+url.QueryEscape(shared)))
-	} else if d.Row.Amount.IsNegative() {
-		out = append(out, entry("splitHousehold", func() { p.rc.Navigate(splitHouseholdHref(ctx, d)) }))
-	}
+	shape = append(shape, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
 	if payment(d.Row) && !hasBillLink(d) {
-		out = append(out, entry("makeBill", func() { p.rc.Navigate(makeBillHref(ctx, d)) }))
+		reuse = append(reuse, entry("makeBill", func() { p.rc.Navigate(makeBillHref(ctx, d)) }))
 	}
 	if d.CanMakeTemplate {
-		out = append(out, entry("template", func() {
+		reuse = append(reuse, entry("template", func() {
 			id := kernel.NewID()
 			p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })
 		}))
 	}
-	return append(out, leave("history", "/activity?transaction="+at),
-		widgets.MenuEntry{Separator: true}, entry("delete", func() { p.removeOpen(ctx, d.Ref) }))
+	if d.BankText != "" {
+		reuse = append(reuse, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
+	}
+	reuse = append(reuse, leave("todo", "/todo?open=new&transaction="+at))
+	record := []widgets.MenuEntry{leave("history", "/activity?transaction="+at), entry("delete", func() { p.removeOpen(ctx, d.Ref) })}
+	var out []widgets.MenuEntry
+	for _, group := range [][]widgets.MenuEntry{filing, shape, reuse, record} {
+		if len(group) == 0 {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, widgets.MenuEntry{Separator: true})
+		}
+		out = append(out, group...)
+	}
+	return out
 }
 
 func sharedCostID(d transactions.Details) string {

@@ -29,7 +29,7 @@ An entry of the menu and the drawer that it opens have the same name: "Saved sig
 
 **The menu "More"** (three dots) has what people do less than once a week. First what adds, then what arranges, then the views, then downloads.
 **A long menu**, from about eight entries, is divided by lines into groups of things that belong together, and "Delete" stands in the last one. Two lines
-never meet, and none stands at an end. Still differs: "More" of a transaction.
+never meet, and none stands at an end.
 
 **A person who can only look** reads "You can look at this page, but not change it." below the title, and sees no button that changes something.
 A list with nothing in it says so to them ("There are no groups yet.") and does not ask them to add one.

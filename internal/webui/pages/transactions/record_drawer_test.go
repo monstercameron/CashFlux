@@ -418,3 +418,134 @@ func TestMatchedStatementDateUsesFullDateNotToday(t *testing.T) {
 		t.Errorf("edit matched statement help = %q, want 'your Mar 18, 2026 statement'", dialogText(s2))
 	}
 }
+
+func readMenuLabelsAndSeparators(s *webuitest.Screen) []string {
+	var out []string
+	for _, el := range s.QueryAll(`[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemcheckbox"], [role="menu"] [role="separator"]`) {
+		if role, _ := el.Attr("role"); role == "separator" {
+			out = append(out, "---")
+		} else if text := strings.TrimSpace(el.Text()); text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+func assertCleanSeparators(t *testing.T, name string, entries []string) {
+	t.Helper()
+	if len(entries) == 0 {
+		t.Fatalf("%s: empty menu", name)
+	}
+	if entries[0] == "---" || entries[len(entries)-1] == "---" {
+		t.Errorf("%s: separator at end of menu: %v", name, entries)
+	}
+	for i := 1; i < len(entries); i++ {
+		if entries[i] == "---" && entries[i-1] == "---" {
+			t.Errorf("%s: two separators in a row: %v", name, entries)
+		}
+	}
+}
+
+func TestRecordDrawerMoreMenuGroups(t *testing.T) {
+	// Spending transaction with all four groups populated.
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.CanAccept, d.CanUnfile, d.CanCategorize = true, true, true
+		d.CanSplit, d.CanTransfer, d.CanMakeTemplate = true, true, true
+		d.BankText = "GREENLEAF FOODS 0012"
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("drawer", has(s, "Change category", "More"))
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("menu open", has(s, "Always file it like this", "Delete"))
+	got := readMenuLabelsAndSeparators(s)
+	assertCleanSeparators(t, "spending", got)
+	want := []string{
+		"Looks right",
+		"Take the category off",
+		"Always file it like this",
+		"---",
+		"Split",
+		"Split with the household",
+		"Make it a transfer",
+		"Link to something",
+		"Leave out of reports",
+		"---",
+		"Make this a bill",
+		"Save as template",
+		"Rename everywhere",
+		"Add a to-do",
+		"---",
+		"History",
+		"Delete",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("spending More menu:\ngot  %v\nwant %v", got, want)
+	}
+
+	// Neighbour cases: empty first group, income with money back, transfer, unpaired transfer, split, refund, viewer.
+	cases := []struct {
+		name   string
+		change func(*transactions.Details)
+	}{
+		{"income", func(d *transactions.Details) {
+			d.Flow = transactions.In
+			d.Amount = money.New(10000, "USD")
+			d.Back = nil
+			d.CanCategorize, d.CanSplit, d.CanTransfer, d.CanMakeTemplate = true, true, false, true
+		}},
+		{"paired transfer", func(d *transactions.Details) {
+			d.Flow = transactions.Moved
+			d.Other = "Savings"
+			d.CanCategorize, d.CanUnfile, d.CanAccept, d.CanSplit = false, false, false, false
+			d.CanTransfer, d.CanEndTransfer, d.CanMakeTemplate = false, true, false
+			d.BankText = ""
+		}},
+		{"unpaired transfer", func(d *transactions.Details) {
+			d.Flow = transactions.Moved
+			d.Other = ""
+			d.Unpaired = true
+			d.CanCategorize, d.CanUnfile, d.CanAccept, d.CanSplit = false, false, false, false
+			d.CanTransfer, d.CanEndTransfer, d.CanMakeTemplate = true, false, false
+			d.BankText = ""
+		}},
+		{"split payment", func(d *transactions.Details) {
+			d.Lines = []transactions.Line{{ID: "1", Category: "Groceries", Amount: money.New(-4210, "USD")}}
+			d.CanCategorize, d.CanUnfile, d.CanAccept, d.CanSplit = false, false, false, true
+			d.BankText = ""
+		}},
+		{"linked refund", func(d *transactions.Details) {
+			d.Flow = transactions.In
+			d.Amount = money.New(2000, "USD")
+			back := money.New(2000, "USD")
+			d.Back = &back
+			d.CanCategorize, d.CanSplit, d.CanTransfer = true, false, false
+		}},
+		{"booked by bill", func(d *transactions.Details) {
+			d.Source = transactions.SourceRecurring
+			d.HasBill = true
+			d.CanCategorize, d.CanUnfile, d.CanAccept, d.CanSplit = true, true, false, false
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := examples()
+			f.record = tc.change
+			s := open(t, f, "/transactions?open=foods")
+			s.WaitFor("drawer", func() bool { return len(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)) == 1 })
+			s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+			s.WaitFor("menu open", has(s, "History", "Delete"))
+			entries := readMenuLabelsAndSeparators(s)
+			assertCleanSeparators(t, tc.name, entries)
+		})
+	}
+
+	// Viewer has no More menu.
+	f = examples()
+	f.record = func(d *transactions.Details) { d.CanEdit = false }
+	s = open(t, f, "/transactions?open=foods")
+	s.WaitFor("viewer drawer", has(s, "Greenleaf Foods"))
+	if n := len(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)); n != 0 {
+		t.Errorf("viewer saw %d More buttons, want 0", n)
+	}
+}
