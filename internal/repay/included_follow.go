@@ -231,7 +231,7 @@ func (b *Book) bookIncluded(paid paidDue, amount int64, was *domain.Transaction)
 			return nil, err
 		}
 	}
-	for n := 0; entry.ID == "" || b.Find(entry.ID) >= 0; n++ {
+	for n := 0; entry.ID == "" || b.idUsed(entry.ID); n++ {
 		entry.ID = IncludedPrefix + b.Account.ID + "-" + includedKey(MonthOf(paid.by.Date), n)
 	}
 	b.Rows = append(b.Rows, entry)

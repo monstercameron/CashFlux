@@ -112,9 +112,11 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 				touch(a.key)
 			}
 		}
-		if a.entry != "" && a.entry != ShareID(InterestPrefix, b.Account.ID, a.due) {
+		canonical := ShareID(InterestPrefix, b.Account.ID, a.due)
+		if a.entry != "" && a.entry != canonical {
 			keptLegacy := hadPay && oldA.entry == a.entry && oldA.key == a.key
-			if !keptLegacy {
+			keptSuffixed := b.otherIDs[canonical] && monthOfKey(strings.TrimPrefix(a.entry, InterestPrefix+b.Account.ID+"-")) == a.key
+			if !keptLegacy && !keptSuffixed {
 				if at := nowPlan.findRow(a.entry); at >= 0 && !Protected(b.Rows[at]) {
 					if idx := beforePlan.findRow(a.entry); idx >= 0 {
 						d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
@@ -288,7 +290,7 @@ func (p *duePlan) bookAt(idx int, split []domain.CategorySplit) (*domain.Transac
 		return nil, err
 	}
 	id := ShareID(InterestPrefix, b.Account.ID, a.due)
-	for n := 1; p.findRow(id) >= 0; n++ {
+	for n := 1; p.findRow(id) >= 0 || b.otherIDs[id]; n++ {
 		id = InterestPrefix + b.Account.ID + "-" + includedKey(a.key, n)
 	}
 	entry, err := txnlinks.WithAmount(domain.Transaction{
@@ -402,12 +404,12 @@ func (b *Book) restateByDue(month string) (*domain.Transaction, *domain.Transact
 
 // releaseDue removes an interest entry keyed by month when no due-date anchor needs it.
 func (b *Book) releaseDue(month string) []Booked {
-	id := InterestPrefix + b.Account.ID + "-" + month
-	i := b.Find(id)
+	i := b.findShare(InterestPrefix, month)
 	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
 	entry := b.Rows[i]
+	id := entry.ID
 	if plan, err := b.newDuePlan(); err == nil {
 		for idx, a := range plan.anchors {
 			if a.entry == id {

@@ -46,10 +46,11 @@ func (b *Book) Anchor(month string) (domain.Transaction, bool) {
 	if b.byDue() {
 		return b.anchorByDue(month)
 	}
+	want := monthOfKey(month)
 	var first domain.Transaction
 	found := false
 	for _, row := range b.Rows {
-		if MonthOf(row.Date) == month && b.IsPayment(&row) && (!found || ComparePayments(row, first) < 0) {
+		if MonthOf(row.Date) == want && b.IsPayment(&row) && (!found || ComparePayments(row, first) < 0) {
 			first, found = row, true
 		}
 	}
@@ -72,7 +73,7 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	if part == InterestPart && b.byDue() {
 		return b.restateByDue(month)
 	}
-	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
+	i := b.findShare(part.Prefix, month)
 	if i < 0 {
 		return nil, nil, nil
 	}

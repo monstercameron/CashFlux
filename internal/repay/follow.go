@@ -121,8 +121,8 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 	months := slices.AppendSeq(b.PartMonths(part, earliest, scope.All), maps.Keys(first))
 	slices.Sort(months)
 	for _, month := range slices.Compact(months) {
-		if id := prefix + month; b.Find(id) >= 0 {
-			if edited[id] {
+		if i := b.findShare(part.Prefix, month); i >= 0 {
+			if edited[b.Rows[i].ID] {
 				continue
 			}
 			before, after, err := b.Restate(part, month)
@@ -296,7 +296,7 @@ func (b *Book) Release(part Part, month string) []Booked {
 	if part == InterestPart && b.byDue() {
 		return b.releaseDue(month)
 	}
-	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
+	i := b.findShare(part.Prefix, month)
 	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
@@ -321,7 +321,7 @@ func (b *Book) RepairInterest(month string) ([]Booked, error) {
 	if !paid {
 		return b.Release(InterestPart, month), nil
 	}
-	if b.Find(ShareID(InterestPrefix, b.Account.ID, payment.Date)) >= 0 {
+	if b.findShare(InterestPrefix, MonthOf(payment.Date)) >= 0 {
 		return nil, nil
 	}
 	entry, err := b.bookFor(InterestPart, payment, b.Rows, nil)
@@ -348,7 +348,11 @@ func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Tra
 	if err != nil || amount <= 0 {
 		return nil, err
 	}
-	entry, err := txnlinks.WithAmount(domain.Transaction{ID: ShareID(part.Prefix, b.Account.ID, payment.Date), AccountID: b.Account.ID,
+	id := ShareID(part.Prefix, b.Account.ID, payment.Date)
+	for n := 1; b.idUsed(id); n++ {
+		id = part.Prefix + b.Account.ID + "-" + includedKey(MonthOf(payment.Date), n)
+	}
+	entry, err := txnlinks.WithAmount(domain.Transaction{ID: id, AccountID: b.Account.ID,
 		Date: payment.Date, Splits: split}, b.Stored(-amount))
 	if err != nil {
 		return nil, err

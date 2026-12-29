@@ -75,6 +75,8 @@ type Book struct {
 	lowered map[string]bool
 	// left is what is not booked, because it was left out. See LeavesOut.
 	left leftOut
+	// otherIDs are share ids of this loan that already exist on another account (damaged or moved).
+	otherIDs map[string]bool
 	// cachedPlan is an optional precomputed duePlan for this book's current Rows.
 	cachedPlan *duePlan
 }
@@ -96,6 +98,11 @@ func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *
 	for i := range rows {
 		if rows[i].AccountID == account.ID {
 			b.Rows = append(b.Rows, rows[i])
+		} else if IsShare(account.ID, rows[i].ID) {
+			if b.otherIDs == nil {
+				b.otherIDs = map[string]bool{}
+			}
+			b.otherIDs[rows[i].ID] = true
 		}
 	}
 	return b
@@ -148,6 +155,25 @@ func (b *Book) Stored(stated int64) money.Money {
 // Find returns the place of an entry in Rows, or -1.
 func (b *Book) Find(id string) int {
 	return slices.IndexFunc(b.Rows, func(row domain.Transaction) bool { return row.ID == id })
+}
+
+// idUsed reports whether id is already taken on this loan or by a moved share on another account.
+func (b *Book) idUsed(id string) bool {
+	return b.Find(id) >= 0 || b.otherIDs[id]
+}
+
+// findShare returns the place of a share entry for a calendar month (exact key first, then a
+// suffixed key created when the canonical id lives on another account), or -1.
+func (b *Book) findShare(prefix, month string) int {
+	fullPrefix := prefix + b.Account.ID + "-"
+	if i := b.Find(fullPrefix + month); i >= 0 {
+		return i
+	}
+	target := monthOfKey(month)
+	return slices.IndexFunc(b.Rows, func(row domain.Transaction) bool {
+		key, ok := strings.CutPrefix(row.ID, fullPrefix)
+		return ok && monthOfKey(key) == target
+	})
 }
 
 // IsPayment reports whether an entry is money that was transferred to the loan.

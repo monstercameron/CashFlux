@@ -363,3 +363,68 @@ func TestLegacyTwoMonthsInOneEntryStaysIntactAcrossPagesAndUndo(t *testing.T) {
 		t.Fatalf("owed after Undo Nov 12 extra = %d, want 878200", got)
 	}
 }
+
+// If a damaged or edited household has a loan's interest or escrow share ID sitting on another
+// account, paying the loan must succeed without ID collision, leave the other account's transaction
+// intact, and keep the suffixed share claimed across later payments and Undo.
+func TestMovedLoanShareOnOtherAccountDoesNotBlockOrOverwrite(t *testing.T) {
+	for _, dueDay := range []int{10, 0} {
+		name := "due-day"
+		if dueDay == 0 {
+			name = "calendar-month"
+		}
+		t.Run(name, func(t *testing.T) {
+			escrow := dollars(100_00)
+			movedInt := domain.Transaction{
+				ID: repay.InterestPrefix + "car-2026-01", AccountID: "chk",
+				Date: onDay(2026, 1, 5), Amount: dollars(-25_00), Payee: "Kept on checking",
+			}
+			movedInc := domain.Transaction{
+				ID: repay.IncludedPrefix + "car-2026-01", AccountID: "chk",
+				Date: onDay(2026, 1, 6), Amount: dollars(-30_00), Payee: "Also on checking",
+			}
+			d := newDebtHome(t, onDay(2026, 1, 10), store.Dataset{
+				Accounts: []domain.Account{
+					{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+						Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+						OpeningBalance: dollars(10_000_00), BalanceAsOf: onDay(2025, 12, 1)},
+					{ID: "car", Name: "Car loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+						Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+						LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: dollars(-10_000_00),
+						BalanceAsOf: onDay(2025, 12, 20), InterestRateAPR: aprOf(12.0),
+						MinPayment: dollars(500_00), PaymentIncludes: &escrow, DueDayOfMonth: dueDay},
+				},
+				Transactions: []domain.Transaction{movedInt, movedInc},
+			})
+
+			// Paying Jan 10 must succeed (using -next share IDs) and leave checking rows untouched.
+			d.send("chk", "car", dollars(500_00), onDay(2026, 1, 10))
+			if got := d.loan("car").Owed.Amount; got != 9_700_00 {
+				t.Fatalf("owed after Jan 10 = %d, want 970000", got)
+			}
+			// Paying Feb 10 must keep Jan's suffixed interest/escrow claimed without doubling.
+			d.on(onDay(2026, 2, 10))
+			febRec := d.send("chk", "car", dollars(500_00), onDay(2026, 2, 10)).Receipt
+			if got := d.loan("car").Owed.Amount; got != 9_397_00 {
+				t.Fatalf("owed after Feb 10 = %d, want 939700", got)
+			}
+			// Verify the transactions on checking were never overwritten or moved.
+			for _, id := range []string{movedInt.ID, movedInc.ID} {
+				tx, ok, err := d.app.Store().GetTransaction(id)
+				if err != nil || !ok {
+					t.Fatalf("moved share %s missing from store: ok=%v err=%v", id, ok, err)
+				}
+				if tx.AccountID != "chk" {
+					t.Fatalf("moved share %s was overwritten onto account %q", id, tx.AccountID)
+				}
+			}
+			// Undo Feb 10 returns to exact Jan 10 state.
+			if _, err := d.h.Kernel.Undo(t.Context(), febRec); err != nil {
+				t.Fatalf("Undo Feb 10: %v", err)
+			}
+			if got := d.loan("car").Owed.Amount; got != 9_700_00 {
+				t.Fatalf("owed after Undo Feb 10 = %d, want 970000", got)
+			}
+		})
+	}
+}

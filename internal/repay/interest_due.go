@@ -250,6 +250,17 @@ func (b *Book) claimInterestIndexed(anchors []interestAnchor, interestIDs []stri
 		claim(&anchors[i], anchors[i].key, nil)
 	}
 	for i := range anchors {
+		if anchors[i].entry != "" {
+			continue
+		}
+		for _, id := range interestIDs {
+			key, ok := strings.CutPrefix(id, prefix)
+			if ok && monthOfKey(key) == anchors[i].key && claim(&anchors[i], key, nil) {
+				break
+			}
+		}
+	}
+	for i := range anchors {
 		if anchors[i].entry == "" {
 			claim(&anchors[i], MonthOf(anchors[i].payment.Date), &anchors[i].payment)
 		}
