@@ -129,6 +129,9 @@ func (b *books) formOf(id string) (Form, error) {
 		return Form{}, err
 	}
 	out.Accounts = b.accountChoices(func(a domain.Account) bool { return a.Currency == t.Amount.Currency })
+	if own, ok := b.account[t.AccountID]; ok && own.Archived { // it can stay where it is, see check
+		out.Accounts = append(out.Accounts, AccountChoice{ID: own.ID, Name: own.Name, Currency: own.Currency})
+	}
 	if out.Draft, err = b.draftOf(t); err != nil {
 		return Form{}, err
 	}
