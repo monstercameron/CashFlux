@@ -303,8 +303,16 @@ type books struct {
 	members []domain.Member
 	lenders map[string]string
 	canEdit bool
+	turn    func() error
 	// late are the late payments of the whole household. Only the page asks for them.
 	late []kernelread.Late
+}
+
+func (b *books) yield() error {
+	if b.turn == nil {
+		return nil
+	}
+	return b.turn()
 }
 
 func (s service) read(r kernel.Reader) (*books, error) {
@@ -312,7 +320,7 @@ func (s service) read(r kernel.Reader) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &books{Debts: debts, lenders: map[string]string{}, canEdit: s.k.Allows(kernel.EditRecords)}
+	b := &books{Debts: debts, lenders: map[string]string{}, canEdit: s.k.Allows(kernel.EditRecords), turn: func() error { return kernel.Turn(r) }}
 	if b.members, err = kernel.List(r, kernel.Members); err != nil {
 		return nil, err
 	}

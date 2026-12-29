@@ -41,6 +41,14 @@ type books struct {
 	payoffDebts  []payoff.Debt
 	payoffClocks []clock
 	canEdit      bool
+	turn         func() error
+}
+
+func (b *books) yield() error {
+	if b.turn == nil {
+		return nil
+	}
+	return b.turn()
 }
 
 func booksFromSnapshot(s debtSnapshot, canEdit bool) *books {
@@ -286,6 +294,9 @@ func (b *books) byThemselves() (ending, error) {
 	out := ending{ends: true}
 	debts, when := b.debts(), b.clocks()
 	for i := range debts {
+		if err := b.yield(); err != nil {
+			return ending{}, err
+		}
 		one, err := run(debts[i:i+1], when[i:i+1], 0, payoff.Avalanche)
 		if err != nil || !one.ends {
 			return ending{}, err

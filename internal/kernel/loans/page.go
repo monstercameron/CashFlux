@@ -123,6 +123,9 @@ func (b *books) page(view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		if err := b.yield(); err != nil {
+			return Page{}, err
+		}
 		listed = append(listed, l)
 	}
 	// They come by name, and those without an end have no day.
@@ -410,6 +413,9 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 	}
 	decimals := b.Rates.TwoDecimals.Decimals(l.account.Currency)
 	for _, extra := range repay.Stops(l.terms.Payment, decimals) {
+		if err := b.yield(); err != nil {
+			return nil, err
+		}
 		stop, with, err := l.stop(extra)
 		if err != nil {
 			return nil, err

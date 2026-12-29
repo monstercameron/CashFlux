@@ -55,6 +55,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		for i := range cards {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			if err := cards[i].due(debts); err != nil {
 				return Page{}, err
 			}
@@ -67,11 +70,17 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if out.Answer, err = answer(debts, cards); err != nil {
 			return Page{}, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		if err := payments(debts, cards, &out.Payments); err != nil {
 			return Page{}, err
 		}
 		out.Concerns = overLimit(cards)
 		if out.Answer.Case != Unknown {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			out.History, err = history(debts, cards)
 		}
 		return out, err

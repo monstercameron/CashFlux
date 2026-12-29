@@ -3,6 +3,7 @@
 package debt
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"testing"
@@ -138,5 +139,52 @@ func TestDebtCacheDepsAndInvalidation(t *testing.T) {
 	}
 	if !cleanPage.CanEdit {
 		t.Fatalf("owner should have CanEdit=true")
+	}
+}
+
+func TestDebtPageYieldsAndCachesPlan(t *testing.T) {
+	turns := 0
+	f := kerneltest.New(t, func(cfg *kernel.Config) {
+		cfg.GiveTurn = func(context.Context) error {
+			turns++
+			return nil
+		}
+	})
+	now := time.Date(2026, 6, 18, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(now)
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	u := func(minor int64) money.Money { return money.New(minor, "USD") }
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "card", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: u(-3000_00), MinPayment: u(100_00), CreditLimit: u(8000_00), InterestRateAPR: domain.APR(22.0), DueDayOfMonth: 15},
+		domain.Account{ID: "loan", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: u(-12000_00), MinPayment: u(350_00), InterestRateAPR: domain.APR(6.5), DueDayOfMonth: 5, OriginationDate: time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)},
+	)
+	api := New(f.Kernel)
+	first, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns == 0 {
+		t.Fatalf("cold debt.Page did not yield via kernel.Turn")
+	}
+	if first.Plan == nil || len(first.Plan.Stops) == 0 || len(first.Plan.Stops[0].Road.Days) == 0 {
+		t.Fatalf("expected Plan with stops and road, got %+v", first.Plan)
+	}
+	savedDay := first.Plan.Stops[0].Road.Days[0]
+	first.Plan.Stops[0].Road.Days[0] = time.Time{}
+
+	turns = 0
+	second, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns != 0 {
+		t.Fatalf("warm debt.Page yielded %d times, want 0 on cache hit", turns)
+	}
+	if !second.Plan.Stops[0].Road.Days[0].Equal(savedDay) {
+		t.Fatalf("mutating returned Plan polluted cache: got %v, want %v", second.Plan.Stops[0].Road.Days[0], savedDay)
 	}
 }

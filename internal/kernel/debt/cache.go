@@ -57,6 +57,8 @@ type pageBaseCache struct {
 	alone    ending
 	answer   Answer
 	concerns []Concern
+	plan     *Plan
+	trend    Trend
 }
 
 func cachedSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
@@ -72,6 +74,9 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 	}
 	all, err := debts.PlannedDebts()
 	if err != nil {
+		return debtSnapshot{}, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return debtSnapshot{}, err
 	}
 	var planned []kernelread.PlannedDebt
@@ -113,6 +118,9 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		} else if missing != 0 {
 			unbooked[d.Account.ID] = missing
 		}
+		if err := kernel.Turn(r); err != nil {
+			return debtSnapshot{}, err
+		}
 	}
 	var past []kernelread.DayOwed
 	var pastErr error
@@ -122,9 +130,15 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 			accounts[i] = d.Account
 		}
 		past, pastErr = debts.Past(accounts, pastMonths)
+		if err := kernel.Turn(r); err != nil {
+			return debtSnapshot{}, err
+		}
 	}
 	late, err := debts.Late()
 	if err != nil {
+		return debtSnapshot{}, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return debtSnapshot{}, err
 	}
 	return debtSnapshot{
@@ -157,8 +171,12 @@ func cachedPageBase(r kernel.Reader, now time.Time) (debtSnapshot, pageBaseCache
 			return pageBaseCache{}, err
 		}
 		b := booksFromSnapshot(s, false)
+		b.turn = func() error { return kernel.Turn(r) }
 		saved, err := b.show(b.saved.Extra, b.saved.Strategy)
 		if err != nil {
+			return pageBaseCache{}, err
+		}
+		if err := b.yield(); err != nil {
 			return pageBaseCache{}, err
 		}
 		if len(b.planned) > 0 {
@@ -174,11 +192,23 @@ func cachedPageBase(r kernel.Reader, now time.Time) (debtSnapshot, pageBaseCache
 		if err != nil {
 			return pageBaseCache{}, err
 		}
+		var plan *Plan
+		var trend Trend
+		if len(b.planned) > 0 {
+			if plan, err = b.plan(saved); err != nil {
+				return pageBaseCache{}, err
+			}
+			if trend, err = b.trend(saved); err != nil {
+				return pageBaseCache{}, err
+			}
+		}
 		return pageBaseCache{
 			saved:    saved,
 			alone:    b.alone,
 			answer:   answer,
 			concerns: concerns[:min(len(concerns), mostConcerns)],
+			plan:     plan,
+			trend:    trend,
 		}, nil
 	})
 	return snap, base, err
@@ -244,5 +274,51 @@ func clonePageBase(in pageBaseCache) pageBaseCache {
 	out.alone = cloneEnding(in.alone)
 	out.answer.Owed.Missing = slices.Clone(in.answer.Owed.Missing)
 	out.concerns = slices.Clone(in.concerns)
+	out.plan = clonePlan(in.plan)
+	out.trend = cloneTrend(in.trend)
+	return out
+}
+
+func cloneRoad(in Road) Road {
+	out := in
+	out.Days = slices.Clone(in.Days)
+	out.Left = slices.Clone(in.Left)
+	if in.Debts != nil {
+		out.Debts = make([]RoadDebt, len(in.Debts))
+		for i, d := range in.Debts {
+			d.Left = slices.Clone(d.Left)
+			out.Debts[i] = d
+		}
+	}
+	return out
+}
+
+func cloneStop(in Stop) Stop {
+	out := in
+	out.Road = cloneRoad(in.Road)
+	return out
+}
+
+func clonePlan(in *Plan) *Plan {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	if in.Stops != nil {
+		out.Stops = make([]Stop, len(in.Stops))
+		for i, s := range in.Stops {
+			out.Stops[i] = cloneStop(s)
+		}
+	}
+	out.Chosen = cloneStop(in.Chosen)
+	out.Orders = slices.Clone(in.Orders)
+	return &out
+}
+
+func cloneTrend(in Trend) Trend {
+	out := in
+	out.Past = slices.Clone(in.Past)
+	out.Ahead = slices.Clone(in.Ahead)
+	out.Minimum = slices.Clone(in.Minimum)
 	return out
 }

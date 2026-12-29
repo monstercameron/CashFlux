@@ -105,11 +105,15 @@ func (b *books) pageWithBase(view View, base pageBaseCache) (Page, error) {
 		}
 	}
 	if len(b.planned) > 0 {
-		if out.Plan, err = b.plan(now); err != nil {
-			return Page{}, err
-		}
-		if out.Trend, err = b.trend(now); err != nil {
-			return Page{}, err
+		if !out.Trying && base.plan != nil {
+			out.Plan, out.Trend = base.plan, base.trend
+		} else {
+			if out.Plan, err = b.plan(now); err != nil {
+				return Page{}, err
+			}
+			if out.Trend, err = b.trend(now); err != nil {
+				return Page{}, err
+			}
 		}
 	}
 	if out.Planned, err = b.group(b.ordered(by), now); err != nil {
@@ -409,6 +413,9 @@ func (b *books) plan(now shown) (*Plan, error) {
 		}
 	}
 	for _, extra := range repay.Stops(least/2, b.Rates.TwoDecimals.Decimals(b.base), b.saved.Extra) {
+		if err := b.yield(); err != nil {
+			return nil, err
+		}
 		if extra <= now.extra {
 			out.At = len(out.Stops)
 		}

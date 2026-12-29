@@ -52,7 +52,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		return booksFromSnapshot(snap, s.k.Allows(kernel.EditRecords)).pageWithBase(view, base)
+		b := booksFromSnapshot(snap, s.k.Allows(kernel.EditRecords))
+		b.turn = func() error { return kernel.Turn(r) }
+		return b.pageWithBase(view, base)
 	})
 }
 
