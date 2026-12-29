@@ -18,6 +18,19 @@ import (
 // of a debt that a bill payment counted by budgets covers in [start, end). What no budgeted
 // payment covers stays in rest. Reports and the budgets themselves do not change.
 func WithoutCoveredDebtCharges(rest Unbudgeted, memberID string, budgets []domain.Budget, cats []domain.Category, recurrings []domain.Recurring, all NettedLedger, known Known, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
+	return WithoutCoveredDebtChargesWithOpen(rest, memberID, budgets, cats, recurrings, nil, all, known, start, end, rates)
+}
+
+// OpenDebtBill is an open bill currently held back by a spending budget in the running period.
+type OpenDebtBill struct {
+	RecurringID string
+	Due         time.Time
+	Amount      money.Money
+}
+
+// WithoutCoveredDebtChargesWithOpen is WithoutCoveredDebtCharges for the running period, also
+// counting open bills that budgets currently hold back (each bill at most once).
+func WithoutCoveredDebtChargesWithOpen(rest Unbudgeted, memberID string, budgets []domain.Budget, cats []domain.Category, recurrings []domain.Recurring, open []OpenDebtBill, all NettedLedger, known Known, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
 	if len(rest.Categories) == 0 || len(recurrings) == 0 || len(known.Accounts) == 0 {
 		return rest, nil
 	}
@@ -42,7 +55,7 @@ func WithoutCoveredDebtCharges(rest Unbudgeted, memberID string, budgets []domai
 	if err != nil || len(byDebtCat) == 0 {
 		return rest, err
 	}
-	paidByDebt, err := debtPaymentsInBudgets(spending, recurrings, all, known, start, end, rates.Base, rates)
+	paidByDebt, err := debtPaymentsInBudgets(spending, recurrings, open, byID, all, known, start, end, rates.Base, rates)
 	if err != nil || len(paidByDebt) == 0 {
 		return rest, err
 	}
@@ -122,7 +135,7 @@ func unbudgetedDebtCharges(memberID string, spending []domain.Budget, cats []dom
 	return out, nil
 }
 
-func debtPaymentsInBudgets(spending []domain.Budget, recurrings []domain.Recurring, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]int64, error) {
+func debtPaymentsInBudgets(spending []domain.Budget, recurrings []domain.Recurring, open []OpenDebtBill, byID map[string]domain.Account, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]int64, error) {
 	paidByDebt := make(map[string]int64)
 	for _, one := range asOneFrom(spending, recurrings, known.Accounts, start, end) {
 		bills, _, err := one.pay(recurrings, all, known, one.first, end, base, rates)
@@ -135,6 +148,45 @@ func debtPaymentsInBudgets(spending []domain.Budget, recurrings []domain.Recurri
 			}
 			paidByDebt[bill.paid.debt.id], err = money.Add(paidByDebt[bill.paid.debt.id], bill.paid.byTransfer)
 			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(open) > 0 {
+		billByID := make(map[string]domain.Recurring, len(recurrings))
+		for _, r := range recurrings {
+			billByID[r.ID] = r
+		}
+		type openKey struct {
+			id  string
+			due string
+		}
+		seen := make(map[openKey]bool, len(open))
+		for _, item := range open {
+			k := openKey{id: item.RecurringID, due: item.Due.Format(time.DateOnly)}
+			if seen[k] || !item.Amount.IsPositive() {
+				continue
+			}
+			seen[k] = true
+			r, ok := billByID[item.RecurringID]
+			if !ok {
+				continue
+			}
+			debtID := r.PaysAccountID
+			if debtID == "" {
+				continue
+			}
+			if _, isAcct := byID[debtID]; !isAcct {
+				continue
+			}
+			conv, err := rates.Convert(item.Amount, base)
+			if currency.NoRate(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], conv.Amount); err != nil {
 				return nil, err
 			}
 		}

@@ -86,3 +86,42 @@ func TestWithoutCoveredDebtCharges(t *testing.T) {
 		t.Fatalf("partial: Total = %d, want 6500 (%+v)", gotPartial.Total.Amount, gotPartial.Categories)
 	}
 }
+
+func TestWithoutCoveredDebtChargesOpenBillInRunningPeriod(t *testing.T) {
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	card := domain.Account{ID: "card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD"}
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	cats := []domain.Category{{ID: "debt", Name: "Debt", Kind: domain.KindExpense}}
+	budget := domain.Budget{ID: "b1", Name: "Debt", CategoryID: "debt", Period: domain.PeriodMonthly, Limit: money.New(1000_00, "USD"), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, EffectiveFrom: start}
+	bill := domain.Recurring{ID: "bill", Label: "Card payment", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: start.AddDate(0, 0, 9), AccountID: "chk", CategoryID: "debt", PaysAccountID: "card", CreatedAt: start}
+	interest := domain.Transaction{ID: "int", AccountID: "card", Amount: money.New(-120_00, "USD"), Date: start.AddDate(0, 0, 4), Payee: "Interest charge"}
+	all := NettedLedger{interest}
+	known := Known{Accounts: []domain.Account{chk, card}, Categories: cats}
+	rest, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, all, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := []OpenDebtBill{{RecurringID: "bill", Due: bill.NextDue, Amount: money.New(400_00, "USD")}}
+	got, err := WithoutCoveredDebtChargesWithOpen(rest, "", []domain.Budget{budget}, cats, []domain.Recurring{bill}, open, all, known, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total.Amount != 0 {
+		t.Fatalf("with open $400 bill, $120 interest left unbudgeted = %d, want 0", got.Total.Amount)
+	}
+	// Charge above the open bill leaves the excess.
+	big := domain.Transaction{ID: "big", AccountID: "card", Amount: money.New(-450_00, "USD"), Date: start.AddDate(0, 0, 4), Payee: "Interest charge"}
+	restBig, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, NettedLedger{big}, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBig, err := WithoutCoveredDebtChargesWithOpen(restBig, "", []domain.Budget{budget}, cats, []domain.Recurring{bill}, open, NettedLedger{big}, known, start, end, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotBig.Total.Amount != 50_00 {
+		t.Fatalf("with open $400 bill, $450 interest left unbudgeted = %d, want 5000", gotBig.Total.Amount)
+	}
+}

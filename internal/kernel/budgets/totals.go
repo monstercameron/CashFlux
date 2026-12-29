@@ -111,7 +111,21 @@ func (p picture) spending(page *Page) error {
 	if err != nil {
 		return err
 	}
-	if rest, err = budgeting.WithoutCoveredDebtCharges(rest, p.member, usablePlan, p.figures.Categories, p.figures.Recurring, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
+	var openBills []budgeting.OpenDebtBill
+	if page.Phase == Current {
+		for _, v := range p.views {
+			if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
+				continue
+			}
+			for _, item := range v.Committed.Items {
+				if item.Smoothed || !item.Amount.IsPositive() {
+					continue
+				}
+				openBills = append(openBills, budgeting.OpenDebtBill{RecurringID: item.RecurringID, Due: item.Due, Amount: item.Amount})
+			}
+		}
+	}
+	if rest, err = budgeting.WithoutCoveredDebtChargesWithOpen(rest, p.member, usablePlan, p.figures.Categories, p.figures.Recurring, openBills, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
 		return err
 	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}
