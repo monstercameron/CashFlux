@@ -251,8 +251,8 @@ func syncSetAsideGoal(tx *kernel.Tx, known dates, payable **repay.Household, goa
 		return err
 	}
 	if !exists {
-		wasUncancelled := before != nil && !before.CancelledOn.IsZero() && after.CancelledOn.IsZero()
-		if stopped || (before != nil && before.Smooths() && !wasUncancelled) {
+		wasStopped := before != nil && (before.Paused || !before.CancelledOn.IsZero())
+		if stopped || (before != nil && before.Smooths() && !wasStopped) {
 			return nil
 		}
 		goal = domain.Goal{ID: "set-aside-" + id, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,

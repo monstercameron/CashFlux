@@ -371,3 +371,37 @@ func TestSetAsideGoalAdvancesWhenDebtBillPaidByTransfer(t *testing.T) {
 		t.Fatalf("after Redo TargetDate = %s, want 2027-06-15", got.Format(time.DateOnly))
 	}
 }
+
+func TestSetAsideGoalRestoredAfterCancelPauseUncancelResume(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 15)))
+	f.Clock.Set(day(3, 18))
+	if _, err := api.Add(t.Context(), Draft{
+		ID: "ins", Name: "Car Insurance", Amount: usd(-1200_00),
+		Cadence: domain.CadenceYearly, NextDue: day(9, 15),
+		AccountID: "chk", CategoryID: "fun", SetAside: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(goals(t, f)) != 1 {
+		t.Fatalf("initial goals = %d, want 1", len(goals(t, f)))
+	}
+	if _, err := api.Cancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	if len(goals(t, f)) != 0 {
+		t.Fatalf("after Cancel goals = %d, want 0", len(goals(t, f)))
+	}
+	if _, err := api.Pause(t.Context(), "ins", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Uncancel(t.Context(), "Car Insurance"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Pause(t.Context(), "ins", false); err != nil {
+		t.Fatal(err)
+	}
+	all := goals(t, f)
+	if len(all) != 1 || all[0].ID != "set-aside-ins" || !all[0].PausedUntil.IsZero() {
+		t.Fatalf("after Cancel->Pause->Uncancel->Resume goals = %+v, want 1 active set-aside-ins goal", all)
+	}
+}
