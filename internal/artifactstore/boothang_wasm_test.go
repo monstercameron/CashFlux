@@ -441,3 +441,36 @@ func TestBrowserDiskAwaitBoundsStalledStoragePromises(t *testing.T) {
 		res.Invoke(map[string]any{"usage": 100, "quota": 1000})
 	}
 }
+
+func TestBrowserDiskSwapRecoversSynchronousPutThrow(t *testing.T) {
+	ensureFakeIDB(t)
+	installStorageEstimate(t, 0, 1<<20, true)
+	disk, err := OpenBrowserDisk()
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk.db = js.Global().Get("Function").New("db", `return new Proxy(db, {
+		get(target, key) {
+			if (key !== "transaction") return Reflect.get(target, key);
+			return (...args) => {
+				const tx = target.transaction(...args);
+				const origStore = tx.objectStore.bind(tx);
+				tx.objectStore = (name) => {
+					const st = origStore(name);
+					st.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };
+					return st;
+				};
+				return tx;
+			};
+		}
+	});`).Invoke(disk.db)
+
+	oldLimit := transactionWaitLimit
+	transactionWaitLimit = 200 * time.Millisecond
+	t.Cleanup(func() { transactionWaitLimit = oldLimit })
+
+	ok, err := disk.Swap("doc-full", nil, &Object{MIME: "application/pdf", Data: []byte("%PDF-1.7"), Size: 8, Written: 1})
+	if ok || !errors.Is(err, ErrFull) {
+		t.Fatalf("Swap when put throws QuotaExceededError: got (ok=%v, err=%v), want (false, ErrFull)", ok, err)
+	}
+}
