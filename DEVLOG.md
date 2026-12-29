@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the seventh look at code and speed
+The shared package for the browser's storage was compared line by line with the three versions before it, because a mistake there loses somebody's data. One was found that all of them had: when the work of a transaction fails after its first write, the browser commits that write unless it is told not to. The lock that is taken when the time runs out cannot block itself. Reading the household's debts filled a list without a lock. The test of an expiring sign-in failed once on GitHub because the server has two right answers, by whichever clock is first; the app treats both alike and the test accepts both now. Saving, reloading, a second tab and the passcode were tried in Chromium; Firefox and WebKit were not.
+
 ## 2026-12-29: Accounts, the sixth look at use
 One family was played for six months in the browser: two people, seven accounts, a mortgage, a card and an account in euros, 36 files of the banks, 42 matched statements and one mistake a month. A paper ledger kept beside it agreed to the cent with every balance on Accounts, Home, Debt and Bills. The four faults were in what is rare: a card paid in full every month begins and ends at zero, so nothing had to be ticked and nobody was told; and a payment on a loan lowered it by less than was paid without saying why.
 
