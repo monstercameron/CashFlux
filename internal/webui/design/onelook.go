@@ -173,6 +173,8 @@ func titleInBar() []css.GlobalRule {
 		return css.GlobalMedia(css.LayerWhen, "(min-width: 56.25rem)", sel, decls...)
 	}
 	return []css.GlobalRule{
+		// When large text keeps the title in the page, give it a full line above the answer and actions on wide screens.
+		wide(`:root:has([data-large-text="true"]) [data-page] > header > h1`, css.Decls("flex-basis: 100%")),
 		wide(head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
 		// Align the actions with the first line of the opening answer and wrap before overflowing.
 		wide(head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),

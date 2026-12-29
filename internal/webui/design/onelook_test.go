@@ -139,6 +139,14 @@ func TestEmptyPageLookAndGaugeReadoutFont(t *testing.T) {
 	}
 }
 
+func TestLargeTextTitleTakesOwnLine(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(titleInBar()), " ", "")
+	want := `:root:has([data-large-text="true"])[data-page]>header>h1{flex-basis:100%`
+	if !strings.Contains(rendered, want) {
+		t.Fatalf("titleInBar() missing large-text full-line heading rule %s in:\n%s", want, rendered)
+	}
+}
+
 // The actions beside an opening answer stand level with its first line before the answer has come. An
 // offset that waits for [data-lead] would add to the one of actionsStyle and move them 3 px down then.
 func TestOpeningHeadActionsDoNotWaitForTheAnswer(t *testing.T) {
