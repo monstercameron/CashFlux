@@ -159,8 +159,8 @@ var actSigns = []labelSign{
 		"es": {"ordenar", "orden", "por día", "por"},
 	}},
 	{sign{picture: picLock}, map[string][]string{
-		"en": {"lock", "unlock", "set a passcode", "change passcode", "sign in", "save pin"},
-		"es": {"bloquear", "desbloquear", "poner un código", "cambiar el código", "cambiar código", "iniciar sesión", "entrar", "guardar pin", "guardar el pin"},
+		"en": {"lock", "unlock", "set a passcode", "change passcode", "sign in", "saved sign-in", "save pin"},
+		"es": {"bloquear", "desbloquear", "poner un código", "cambiar el código", "cambiar código", "iniciar sesión", "acceso guardado", "entrar", "guardar pin", "guardar el pin"},
 	}},
 	{sign{picture: picShield}, map[string][]string{"en": {"emergency fund"}, "es": {"fondo de emergencia"}}},
 	{sign{picture: picTrip}, map[string][]string{"en": {"trip"}, "es": {"viaje"}}},

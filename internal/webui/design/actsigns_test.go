@@ -24,6 +24,7 @@ func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 		"12 more":                  {picture: picMore},
 		"Undo":                     {picture: picUndo},
 		"Set a passcode":           {picture: picLock},
+		"Saved sign-in":            {picture: picLock},
 		"Change categories":        {glyph: glyph.Edit},
 		"Other category":           {picture: picCategories},
 		"Leave out of reports":     {picture: picHidden},
@@ -89,6 +90,7 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 		"Viaje":                        picTrip,
 		"Factura anual":                picYear,
 		"No se aplica":                 picBeside,
+		"Acceso guardado":              picLock,
 		"Página":                       nil,
 	} {
 		got := actSign(label)
