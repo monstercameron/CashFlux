@@ -24,7 +24,7 @@ import (
 // rowsCountedAlone is transactionRows as it was when every list counted all transactions for itself.
 func (m *moment) rowsCountedAlone(who whose, limits List, p lookback.Period) ([]record, error) {
 	accounts, fits := m.accounts(), m.fits(who, limits)
-	counter := counted.NewWithLater(m.records.Data.Transactions, m.records.Links, m.rates)
+	counter := counted.NewAsOf(m.records.Data.Transactions, m.records.Links, m.rates, m.today)
 	window := p.Until(m.today)
 	all := m.records.Data.Transactions
 	var matched []int
