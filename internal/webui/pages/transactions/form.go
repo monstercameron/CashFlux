@@ -270,7 +270,7 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
 		}
 		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {
-			return i18n.T(ctx, "web.transactions.form.filled", i18n.Str("payee", now.Payee))
+			return i18n.T(ctx, "web.transactions.form.filled", design.Named("payee", now.Payee))
 		}
 		return ""
 	})
@@ -330,7 +330,7 @@ func incomingCategoryOptions(ctx context.Context, open transactions.Form) []kit.
 		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: incomeGroup})
 	}
 	for _, choice := range open.Spending {
-		label := i18n.T(ctx, "web.transactions.form.refundOption", i18n.Str("name", choice.Name))
+		label := i18n.T(ctx, "web.transactions.form.refundOption", design.Named("name", choice.Name))
 		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(label), Group: refundGroup})
 	}
 	return out

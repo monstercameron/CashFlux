@@ -182,7 +182,7 @@ func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison
 		var items []func(context.Context) h.Node
 		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
 			actionID := w.key + "-" + w.accountID
-			text := kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day))
+			text := kit.Msg("web.duplicates."+w.key, design.Named("account", w.account), i18n.Str("day", w.day))
 			label := kit.Msg("web.duplicates." + w.key + ".do")
 			if phone {
 				// On a phone, putting the link below keeps it from being squeezed beside the notice padding and icon at 200 % text.
@@ -313,7 +313,7 @@ func keepLabel(g duplicates.Group) kit.Text {
 
 // remember is a message with the two names that are not asked about again.
 func remember(key string, g duplicates.Group) kit.Text {
-	return kit.Msg(key, i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+	return kit.Msg(key, design.Named("name", g.Name), design.Named("other", g.OtherName))
 }
 
 // keep says that the entries of a group are different payments.

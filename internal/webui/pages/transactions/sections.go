@@ -55,7 +55,7 @@ func parts(ctx context.Context, d transactions.Details) h.Node {
 			rows[i].Title = i18n.T(ctx, "web.transactions.category.none")
 		}
 		if line.Member != "" {
-			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.transactions.for", i18n.Str("name", line.Member))}}
+			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.transactions.for", design.Named("name", line.Member))}}
 		}
 	}
 	return plainRows(ctx, "sec.parts", rows)

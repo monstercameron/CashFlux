@@ -76,12 +76,12 @@ func times(key string, g duplicates.Group, name string) design.Sentence {
 // a transfer.
 func nameOf(ctx context.Context, g duplicates.Group) string {
 	if g.OtherName != "" {
-		return design.Joined(i18n.T(ctx, "web.duplicates.both", i18n.Str("name", g.Name), i18n.Str("other", g.OtherName)), g.OtherName)
+		return design.Joined(i18n.T(ctx, "web.duplicates.both", design.Named("name", g.Name), design.Named("other", g.OtherName)), g.OtherName)
 	}
 	if g.To == "" {
 		return g.Name
 	}
-	return i18n.T(ctx, "web.duplicates.transfer", i18n.Str("from", g.Account), i18n.Str("to", g.To))
+	return i18n.T(ctx, "web.duplicates.transfer", design.Named("from", g.Account), i18n.Str("to", g.To))
 }
 
 func days(ctx context.Context, g duplicates.Group, today time.Time) string {
@@ -105,7 +105,7 @@ func cardTitle(ctx context.Context, g duplicates.Group) string {
 	if err != nil {
 		amount = g.Amount
 	}
-	return i18n.T(ctx, "web.duplicates.card", i18n.Str("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
+	return i18n.T(ctx, "web.duplicates.card", design.Named("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
 }
 
 func accountOf(ctx context.Context, g duplicates.Group) string {
@@ -199,7 +199,7 @@ func source(ctx context.Context, c duplicates.Copy) string {
 	if c.Source == "" {
 		return i18n.T(ctx, "web.duplicates.from.unknown")
 	}
-	return i18n.T(ctx, "web.duplicates.from."+string(c.Source), i18n.Str("file", fileName(ctx, c.File)))
+	return i18n.T(ctx, "web.duplicates.from."+string(c.Source), design.Named("file", fileName(ctx, c.File)))
 }
 
 func fieldName(ctx context.Context, field duplicates.Field, label string) string {
@@ -217,7 +217,7 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 	case !v.Day.IsZero():
 		return design.DayAlone(ctx, v.Day, today)
 	case v.Split:
-		return i18n.T(ctx, "web.duplicates.value.split", i18n.Str("names", names))
+		return i18n.T(ctx, "web.duplicates.value.split", design.Named("names", names))
 	case names != "":
 		return names
 	case v.Count > 0:

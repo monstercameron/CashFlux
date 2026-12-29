@@ -35,7 +35,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	}
 	into, taken := rx.New(""), rx.NewEqual[*categories.Choice](nil, nil)
 	saved := kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.categories.did.merge", i18n.Str("into", into.Get(t)))
+		return i18n.T(ctx, "web.categories.did.merge", design.Named("into", into.Get(t)))
 	})
 	initial := merge{FromID: from.ID, Stamp: from.Stamp, Into: categories.MergeTarget{ID: open.panel.into}, NewID: kernel.NewID()}
 	var refused merge

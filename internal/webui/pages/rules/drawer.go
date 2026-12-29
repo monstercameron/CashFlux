@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -165,7 +164,7 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		}
 		name := title(ctx, loaded.details.Row)
 		if at.verb == applyVerb {
-			return say(ctx, "past.title", i18n.Str("rule", name))
+			return say(ctx, "past.title", design.Named("rule", name))
 		}
 		return name
 	})

@@ -109,7 +109,7 @@ func iconsSent(o categories.Offer) []func(context.Context) h.Node {
 			}
 			what := design.Plural(ctx, "web.categories.icons.lines", o.Lines)
 			if len(o.Names) == 1 {
-				what = i18n.T(ctx, "web.categories.icons.name", i18n.Str("name", o.Names[0]))
+				what = i18n.T(ctx, "web.categories.icons.name", design.Named("name", o.Names[0]))
 			}
 			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
 				{Term: kit.Msg("web.categories.icons.to"), Value: kit.Msg("web.categories.icons.through."+string(o.Through), i18n.Str("service", o.Service))},
@@ -229,7 +229,7 @@ func (p *page) iconsReview(ctx context.Context, proposals *rx.Signal[[]categorie
 
 func (p *page) iconProposalRow(ctx context.Context, item categories.IconProposal, ticked *rx.Signal[[]string], toggle func(string, bool)) func(context.Context) h.Node {
 	label := i18n.T(ctx, "web.categories.icons.proposals.change",
-		i18n.Str("name", item.Name),
+		design.Named("name", item.Name),
 		i18n.Str("old", glyphLabel(ctx, item.OldIcon)),
 		i18n.Str("new", glyphLabel(ctx, item.NewIcon)))
 	return func(ctx context.Context) h.Node {

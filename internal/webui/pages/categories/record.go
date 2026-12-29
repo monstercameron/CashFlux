@@ -17,7 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func nameArg(name string) i18n.Arg { return i18n.Str("name", name) }
+func nameArg(name string) i18n.Arg { return design.Named("name", name) }
 
 // category is one category to read: what went to it, what is in it, what uses it and its taxes.
 func (p *page) category(ctx context.Context) h.Node {

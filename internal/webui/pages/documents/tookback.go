@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -80,7 +79,7 @@ func (r *review) tookBackRow(ctx context.Context, line documents.Line, out *desi
 		out.Actions = append(out.Actions, widgets.Action{ID: choice.id, Label: kit.Msg("web.documents.do." + choice.id), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: choice.kind}, nil, line.ID)
 		}})
-		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.documents.do."+choice.id+".of", i18n.Str("name", out.Title)))
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.documents.do."+choice.id+".of", design.Named("name", out.Title)))
 	}
 }
 
@@ -125,7 +124,7 @@ func unsettledAttention(ctx context.Context, now documents.Review) []design.Atte
 				design.Figure("amount", design.AmountText(payment.Amount), design.Plain), design.Word("day", design.Day(ctx, payment.Day, now.Today))),
 			Action: widgets.Action{ID: "look", Label: kit.Msg("web.documents.do.look"),
 				Href: "/transactions?" + design.OpenKey + "=" + url.QueryEscape(payment.TransactionID)},
-			ActionLabel: kit.Msg("web.documents.do.look.of", i18n.Str("name", payment.Name)),
+			ActionLabel: kit.Msg("web.documents.do.look.of", design.Named("name", payment.Name)),
 		}
 	}
 	return out

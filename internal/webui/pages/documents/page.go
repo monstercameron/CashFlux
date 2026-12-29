@@ -115,7 +115,7 @@ func why(ctx context.Context, problem kernel.Problem) string {
 			limit = strconv.Itoa(arg)
 		}
 	}
-	return i18n.T(ctx, "web.documents.bad."+code, i18n.Str("file", file), i18n.Str("limit", limit))
+	return i18n.T(ctx, "web.documents.bad."+code, design.Named("file", file), i18n.Str("limit", limit))
 }
 
 // failure words any error of the kernel.

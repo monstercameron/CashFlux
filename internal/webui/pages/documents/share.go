@@ -328,9 +328,9 @@ func sharedRefusalText(ctx context.Context, ref SharedRefusal, limits documents.
 	case "empty":
 		return why(ctx, kernel.Problem{Code: documents.ProblemEmpty, Args: []any{ref.Name}})
 	case "room":
-		return i18n.T(ctx, "web.documents.bad.room", i18n.Str("file", fileName(ctx, ref.Name)))
+		return i18n.T(ctx, "web.documents.bad.room", design.Named("file", fileName(ctx, ref.Name)))
 	case "expired":
-		return i18n.T(ctx, "web.documents.bad.expired", i18n.Str("file", fileName(ctx, ref.Name)))
+		return i18n.T(ctx, "web.documents.bad.expired", design.Named("file", fileName(ctx, ref.Name)))
 	case "corrupt":
 		return i18n.T(ctx, "web.documents.bad.corrupt")
 	case "damaged":

@@ -122,7 +122,7 @@ func titleOf(ctx context.Context, row transactions.Row) string {
 		if row.Arrives {
 			key = "web.transactions.from"
 		}
-		return i18n.T(ctx, key, i18n.Str("account", row.Other))
+		return i18n.T(ctx, key, design.Named("account", row.Other))
 	case row.Payee != "":
 		return row.Payee
 	case row.Flow == transactions.Moved:
@@ -165,7 +165,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links
 	if s.forSome {
 		fact := design.Fact{}
 		if row.ForOthers && !transfer {
-			fact.Text = i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(ctx, row.Members)))
+			fact.Text = i18n.T(ctx, "web.transactions.for", design.Named("name", listOf(ctx, row.Members)))
 		}
 		out = append(out, fact)
 	}
@@ -296,7 +296,7 @@ func (p *ledger) filingActionLabels(ctx context.Context, actions []widgets.Actio
 		labels[i] = kit.Fn(func(t *rx.Track) string {
 			return i18n.T(ctx, "web.transactions.do.for",
 				i18n.Str("action", action.Label.Getter(ctx)(t)),
-				i18n.Str("payee", payee))
+				design.Named("payee", payee))
 		})
 	}
 	return labels
@@ -306,7 +306,7 @@ func (p *ledger) filingActionLabels(ctx context.Context, actions []widgets.Actio
 // on its border.
 func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) widgets.Action {
 	out := widgets.Action{
-		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", use.Category)), Variant: kit.Outline,
+		ID: "use", Label: kit.Msg("web.transactions.do.use", design.Named("category", use.Category)), Variant: kit.Outline,
 		OnClick: func() { p.file(ctx, use, refs...) },
 	}
 	if use.Why == transactions.WhySmart {

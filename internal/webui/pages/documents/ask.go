@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -102,7 +101,7 @@ func (r *review) others(ctx context.Context, now documents.Review, line document
 				out[i].Actions = []widgets.Action{{ID: "this", Label: kit.Msg("web.documents.do.this"), Variant: kit.Secondary, OnClick: func() {
 					r.answer(ctx, line, documents.Decision{Kind: accepts(line.Doubt), TransactionID: other.TransactionID})
 				}}}
-				out[i].ActionLabels = []kit.Text{kit.Msg("web.documents.do.this.of", i18n.Str("name", other.Name))}
+				out[i].ActionLabels = []kit.Text{kit.Msg("web.documents.do.this.of", design.Named("name", other.Name))}
 			}
 		}
 		return out

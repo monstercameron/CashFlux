@@ -57,7 +57,7 @@ func (p *page) ordering(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	name := func(key string) func(rules.Row) kit.Text {
 		return func(rule rules.Row) kit.Text {
-			return kit.Msg("web.rules.order."+key, i18n.Str("rule", title(ctx, rule)))
+			return kit.Msg("web.rules.order."+key, design.Named("rule", title(ctx, rule)))
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
@@ -71,7 +71,7 @@ func (p *page) ordering(ctx context.Context) h.Node {
 					return h.Div(h.Div(h.T(title(ctx, rule))), h.Div(ds.Muted, h.T(goesTo(ctx, rule.Does))))
 				},
 				Announce: func(rule rules.Row, place, count int) kit.Text {
-					return kit.Msg("web.rules.order.moved", i18n.Str("rule", title(ctx, rule)), i18n.Int("place", place), design.Count("count", count))
+					return kit.Msg("web.rules.order.moved", design.Named("rule", title(ctx, rule)), i18n.Int("place", place), design.Count("count", count))
 				},
 				OnMove: func(from, to int) { p.place(open(rx.Untracked()).order, from, to) },
 			})

@@ -195,9 +195,9 @@ func (a *adding) message(context.Context) h.Node {
 				name := fileName(ctx, a.reading.Get(t))
 				total := a.total.Get(t)
 				if total > 1 {
-					return i18n.T(ctx, "web.documents.reading.of", i18n.Int("number", min(a.done.Get(t)+1, total)), design.Count("total", total), i18n.Str("file", name))
+					return i18n.T(ctx, "web.documents.reading.of", i18n.Int("number", min(a.done.Get(t)+1, total)), design.Count("total", total), design.Named("file", name))
 				}
-				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", name))
+				return i18n.T(ctx, "web.documents.reading", design.Named("file", name))
 			})
 			return stack(ctx, widgets.GapXS,
 				func(ctx context.Context) h.Node {

@@ -82,8 +82,8 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 	if read.ComesIn {
 		key += ".in"
 	}
-	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*read.Amount)), i18n.Str("payee", read.Payee),
-		i18n.Str("day", design.Day(ctx, read.Day, p.today(rx.Untracked()))), i18n.Str("category", read.Category), i18n.Str("account", read.Account)), nil
+	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*read.Amount)), design.Named("payee", read.Payee),
+		i18n.Str("day", design.Day(ctx, read.Day, p.today(rx.Untracked()))), design.Named("category", read.Category), design.Named("account", read.Account)), nil
 }
 
 // templates are transactions to start from.

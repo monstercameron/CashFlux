@@ -40,7 +40,7 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.moneyBack")})
 		}
 	case line.ProposedCategory != "":
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))})
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.proposed", design.Named("category", line.ProposedCategory))})
 	case line.State == documents.StateNew:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.noCategory")})
 	}
@@ -63,13 +63,13 @@ func doubtText(ctx context.Context, line documents.Line) string {
 	case documents.DoubtUnreadable:
 		return problemText(ctx, line)
 	case documents.DoubtSettled:
-		return i18n.T(ctx, "web.documents.line.settled", i18n.Str("name", first.Name))
+		return i18n.T(ctx, "web.documents.line.settled", design.Named("name", first.Name))
 	case documents.DoubtDeleted:
 		return i18n.T(ctx, "web.documents.line.deleted")
 	case documents.DoubtCalledOff:
-		return i18n.T(ctx, "web.documents.line.calledOffIn", i18n.Str("word", line.CalledOff), i18n.Str("file", line.CalledOffIn))
+		return i18n.T(ctx, "web.documents.line.calledOffIn", i18n.Str("word", line.CalledOff), design.Named("file", line.CalledOffIn))
 	case documents.DoubtTransfer:
-		return i18n.T(ctx, "web.documents.line.transfer", i18n.Str("account", first.Account))
+		return i18n.T(ctx, "web.documents.line.transfer", design.Named("account", first.Account))
 	case documents.DoubtReceipt:
 		return i18n.T(ctx, "web.documents.line.receipt", i18n.Str("shop", first.Shop))
 	case documents.DoubtPayment:
@@ -78,7 +78,7 @@ func doubtText(ctx context.Context, line documents.Line) string {
 		}
 		return i18n.T(ctx, "web.documents.line.payment")
 	}
-	return i18n.T(ctx, "web.documents.line.same", i18n.Str("name", first.Name))
+	return i18n.T(ctx, "web.documents.line.same", design.Named("name", first.Name))
 }
 
 func problemText(ctx context.Context, line documents.Line) string {
@@ -91,7 +91,7 @@ func problemText(ctx context.Context, line documents.Line) string {
 // source says where a transaction came from.
 func source(ctx context.Context, other documents.Other) string {
 	if other.File != "" {
-		return i18n.T(ctx, "web.documents.from.file", i18n.Str("file", other.File))
+		return i18n.T(ctx, "web.documents.from.file", design.Named("file", other.File))
 	}
 	if other.Source == "" {
 		return ""

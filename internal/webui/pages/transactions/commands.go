@@ -36,7 +36,7 @@ func (p *ledger) file(ctx context.Context, use transactions.Suggestion, refs ...
 }
 
 func filed(ctx context.Context, category string, count int) string {
-	return design.Plural(ctx, "web.transactions.did.category", count, i18n.Str("category", category))
+	return design.Plural(ctx, "web.transactions.did.category", count, design.Named("category", category))
 }
 
 func (p *ledger) accept(ctx context.Context, refs ...transactions.Ref) {

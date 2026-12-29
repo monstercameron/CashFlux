@@ -72,7 +72,7 @@ func (r *review) asks(ctx context.Context, now documents.Review, open bool) h.No
 	remembered := func(q documents.Question) bool { return q.Kind != documents.QuestionEnd }
 	if !open && now.Account != "" && now.ReadBy == "" && (len(now.Columns) > 0 || slices.ContainsFunc(now.Questions, remembered)) {
 		items = append(items, func(ctx context.Context) h.Node {
-			return h.P(kit.Msg("web.documents.read.kept", i18n.Str("account", now.Account)).Node(ctx))
+			return h.P(kit.Msg("web.documents.read.kept", design.Named("account", now.Account)).Node(ctx))
 		})
 	}
 	return stack(ctx, "", items...)

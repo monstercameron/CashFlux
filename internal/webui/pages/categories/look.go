@@ -189,5 +189,5 @@ func placed(ctx context.Context, choice categories.Choice) string {
 	if len(choice.Path) == 0 {
 		return choice.Name
 	}
-	return i18n.T(ctx, "web.categories.parts.in", i18n.Str("name", choice.Name), i18n.Str("parent", strings.Join(choice.Path, i18n.T(ctx, "web.categories.sep"))))
+	return i18n.T(ctx, "web.categories.parts.in", design.Named("name", choice.Name), design.Named("parent", strings.Join(choice.Path, i18n.T(ctx, "web.categories.sep"))))
 }

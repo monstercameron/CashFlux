@@ -89,7 +89,7 @@ func (s *screen) links(t *rx.Track, page duplicates.Page) []widgets.Action {
 	}
 	back := widgets.Action{ID: "file", Label: kit.Msg("web.duplicates.link.imports"), Href: "/documents?open=" + url.QueryEscape(document)}
 	if page.File != "" {
-		back.Label = kit.Msg("web.duplicates.link.file", i18n.Str("file", page.File))
+		back.Label = kit.Msg("web.duplicates.link.file", design.Named("file", page.File))
 	}
 	links := []widgets.Action{back}
 	if page.Others > 0 {
@@ -127,7 +127,7 @@ func (s *screen) empty(ctx context.Context) *widgets.EmptyOpts {
 	title := func(t *rx.Track) string {
 		page, _ := s.data.Get(t)
 		if page.File != "" {
-			return i18n.T(ctx, "web.duplicates.empty.file", i18n.Str("file", page.File))
+			return i18n.T(ctx, "web.duplicates.empty.file", design.Named("file", page.File))
 		}
 		return i18n.T(ctx, "web.duplicates.empty.title")
 	}
@@ -155,7 +155,7 @@ func (s *screen) groups(ctx context.Context, t *rx.Track, page duplicates.Page, 
 			row := s.row(ctx, page, g, isOf(g, d.current(t)))
 			if list.id == keptList && page.CanEdit {
 				row.Actions = []widgets.Action{{ID: "ask", Label: kit.Msg("web.duplicates.do.ask"), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { d.askAgain(g) }}}
-				row.ActionLabels = []kit.Text{kit.Msg("web.duplicates.do.askLabel", i18n.Str("name", nameOf(ctx, g)))}
+				row.ActionLabels = []kit.Text{kit.Msg("web.duplicates.do.askLabel", design.Named("name", nameOf(ctx, g)))}
 			}
 			group.Rows = append(group.Rows, row)
 		}

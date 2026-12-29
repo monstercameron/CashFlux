@@ -103,7 +103,7 @@ func figures(ctx context.Context, c categories.Category) design.Row {
 		out.Shares = shares(c)
 	}
 	if c.Own != nil {
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.own", i18n.Str("amount", design.AmountText(c.Own.Amount)), i18n.Str("name", c.Name))})
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.own", i18n.Str("amount", design.AmountText(c.Own.Amount)), design.Named("name", c.Name))})
 	}
 	if c.Deductible {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.tax")})
@@ -174,7 +174,7 @@ func (p *page) remove(ctx context.Context, c categories.Category) {
 		},
 		Done: kit.Fn(func(t *rx.Track) string {
 			if names := movedUp.Get(t); names != "" {
-				return i18n.T(ctx, "web.categories.did.deleteUp", i18n.Str("names", names))
+				return i18n.T(ctx, "web.categories.did.deleteUp", design.Named("names", names))
 			}
 			return i18n.T(ctx, "web.categories.did.delete")
 		}),

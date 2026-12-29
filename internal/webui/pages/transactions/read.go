@@ -342,7 +342,7 @@ func sourceSays(ctx context.Context, d transactions.Details) string {
 	case d.ImportID != "":
 		return i18n.T(ctx, "web.transactions.d.form."+string(cmp.Or(d.ImportForm, "file")))
 	case d.AgreedBy != "": // The assistant only proposes. Who said yes is what people want to know later.
-		return i18n.T(ctx, "web.transactions.d.agreed", i18n.Str("name", d.AgreedBy))
+		return i18n.T(ctx, "web.transactions.d.agreed", design.Named("name", d.AgreedBy))
 	case d.Source != "":
 		return i18n.T(ctx, "web.transactions.source."+string(d.Source))
 	}

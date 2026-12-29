@@ -184,7 +184,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
 		}
 		if ref.Name != "" {
-			place = i18n.T(ctx, "web.categories.missing.named", i18n.Str("place", place), i18n.Str("name", ref.Name))
+			place = i18n.T(ctx, "web.categories.missing.named", design.Named("place", place), design.Named("name", ref.Name))
 		}
 		review = append(review, place)
 	}
@@ -235,7 +235,7 @@ func attention(ctx context.Context, twin categories.Twin, canEdit bool) design.A
 		actionKey = "web.categories.twin.look"
 		action = widgets.Action{ID: "look", Label: kit.Msg(actionKey), Href: panel{verb: openVerb, id: twin.ID}.href()}
 	}
-	aria := i18n.T(ctx, "web.categories.twin.action", i18n.Str("action", i18n.T(ctx, actionKey)), i18n.Str("name", twin.Name))
+	aria := i18n.T(ctx, "web.categories.twin.action", i18n.Str("action", i18n.T(ctx, actionKey)), design.Named("name", twin.Name))
 	action.Attrs = []h.Item{h.Aria("label", aria)}
 	return design.Attention{ID: twin.ID, Tone: design.Watch, Text: text, Action: action}
 }

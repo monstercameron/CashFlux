@@ -91,7 +91,7 @@ func (p *page) attention(ctx context.Context, s sheet, trouble rules.Trouble) de
 		actionKey = "fix.look"
 		out.Action = widgets.Action{ID: "look", Label: kit.Msg("web.rules.fix.look"), Href: panel{verb: openVerb, id: trouble.RuleID}.href()}
 	}
-	out.Action.Attrs = []h.Item{h.Aria("label", say(ctx, "action", i18n.Str("action", say(ctx, actionKey)), i18n.Str("name", ruleName)))}
+	out.Action.Attrs = []h.Item{h.Aria("label", say(ctx, "action", i18n.Str("action", say(ctx, actionKey)), design.Named("name", ruleName)))}
 	return out
 }
 

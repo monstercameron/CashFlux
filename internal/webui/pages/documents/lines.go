@@ -152,15 +152,15 @@ func (r *review) lineRow(ctx context.Context, now documents.Review, line documen
 		out.Actions = []widgets.Action{{ID: "anyway", Label: kit.Msg("web.documents.do.anyway"), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Separate}, nil, line.ID)
 		}}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.anyway.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.anyway.of", design.Named("name", out.Title))}
 	case line.State == documents.StateLeft && now.CanEdit:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.documents.do.again"), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, nil, line.ID)
 		}}}
-		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.again.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.again.of", design.Named("name", out.Title))}
 	case line.State == documents.StateNew && line.CategoryID == "" && line.ProposedCategoryID != "" && now.CanEdit:
 		out.Actions = []widgets.Action{r.accepting(ctx, line.ID, line.ProposedCategoryID)}
-		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.accept.of", i18n.Str("name", out.Title))}
+		out.ActionLabels = []kit.Text{kit.Msg("web.documents.do.accept.of", design.Named("name", out.Title))}
 	}
 	return out
 }

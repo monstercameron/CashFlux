@@ -75,7 +75,7 @@ func (p *page) nameGroup(ctx context.Context, names rules.Names) design.Group {
 	}
 	for _, name := range names.Names {
 		row := design.Row{
-			ID: name.ID, Title: name.Shown, Detail: say(ctx, "names.from", i18n.Str("name", name.Raw)),
+			ID: name.ID, Title: name.Shown, Detail: say(ctx, "names.from", design.Named("name", name.Raw)),
 			Reading: plural(ctx, "names.count", name.Transactions),
 		}
 		if names.CanEdit {

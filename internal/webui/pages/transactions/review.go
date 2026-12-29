@@ -132,7 +132,7 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	case m.Suggested != nil:
 		return because(ctx, "web.transactions.review.", *m.Suggested)
 	case m.Account != "":
-		return i18n.T(ctx, "web.transactions.review.to", i18n.Str("account", m.Account))
+		return i18n.T(ctx, "web.transactions.review.to", design.Named("account", m.Account))
 	case m.Unpaired:
 		return i18n.T(ctx, "web.transactions.note.unpaired")
 	case m.Unbalanced:
