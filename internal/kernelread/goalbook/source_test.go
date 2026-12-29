@@ -37,7 +37,7 @@ var allowed = map[string]string{
 	"internal/kernel/goals/proposal.go": theStamp, "internal/kernel/goals/detail.go": theStamp, "internal/kernel/assistant/proposal.go": theStamp,
 	"internal/kernel/goals/life.go": theDelta, "internal/kernel/workflows/hooks.go": theDelta,
 	"internal/kernel/apphost/sample.go": theWhole, "internal/kernel/setup/facts.go": theWhole, "internal/kernel/setup/sample.go": theWhole,
-	"internal/kernel/categories/places.go": theTable, "internal/kernel/settings/fields.go": theTable,
+	"internal/kernel/accounts/parting.go": theTable, "internal/kernel/categories/places.go": theTable, "internal/kernel/settings/fields.go": theTable,
 }
 
 // TestOnlyGoalbookTouchesGoals finds code that reads or writes stored goals by itself. Those can be behind:
