@@ -115,7 +115,7 @@ func (p *page) sections(ctx context.Context, now rx.Getter[categories.Details]) 
 		list("web.categories.one.in", func(d categories.Details) []design.Row {
 			out := make([]design.Row, len(d.In))
 			for i, c := range d.In {
-				out[i] = p.row(ctx, showing{canEdit: d.CanEdit}, c)
+				out[i] = p.row(ctx, showing{canEdit: d.CanEdit, all: true}, c)
 			}
 			return out
 		}),

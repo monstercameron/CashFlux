@@ -378,6 +378,25 @@ func TestCategory(t *testing.T) {
 	s.WaitFor("that it is gone", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 && !strings.Contains(s.Text(), "Edit") })
 }
 
+func TestDrawerInItDoesNotDuplicateGrandchildNames(t *testing.T) {
+	f := examples()
+	f.record = func(d *categories.Details) {
+		if d.ID != "food" {
+			return
+		}
+		d.In = []categories.Category{{
+			ID: "eating", Name: "Eating out", Kind: categories.Spending, InNames: []string{"Coffee"},
+			In: []categories.Category{{ID: "coffee", Name: "Coffee", Kind: categories.Spending}},
+		}}
+	}
+	s := open(t, f, "/categories?open=food")
+	s.WaitFor("grandchild row", has(s, "In it", "Eating out", "Coffee"))
+	dialog := s.QueryAll("[role=dialog]")[0].Text()
+	if got := strings.Count(dialog, "Coffee"); got != 1 {
+		t.Errorf("Coffee appears %d times in drawer (want 1): %q", got, dialog)
+	}
+}
+
 // The drawer of a category begins with what it stands for, as the kernel reads its total.
 func TestWhatWentToACategory(t *testing.T) {
 	for name, c := range map[string]struct {
