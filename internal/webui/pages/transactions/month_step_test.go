@@ -186,3 +186,93 @@ func TestEventAndImportThisMonthStepArrows(t *testing.T) {
 	})
 	_ = time.UTC
 }
+
+func TestStepArrowsIntoCurrentMonthKeepThisMonth(t *testing.T) {
+	app := seedMonthlyBill(t)
+	feb := march(11).AddDate(0, -1, 0)
+	apr := march(11).AddDate(0, 1, 0)
+	kerneltest.Seed(t, app.Fixture, kernel.Documents, domain.Document{ID: "imp-1", Filename: "march.csv"})
+	kerneltest.Seed(t, app.Fixture, kernel.Events, domain.Event{ID: "trip", Name: "Spring trip", Start: feb, End: apr})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tx-ev-feb", AccountID: "checking", CategoryID: "food", Date: feb, Payee: "Event Feb", Desc: "Event Feb", Amount: money.New(-5000, "USD"), SourceDocID: "imp-1"},
+		domain.Transaction{ID: "tx-ev-mar", AccountID: "checking", CategoryID: "food", Date: march(11), Payee: "Event Mar", Desc: "Event Mar", Amount: money.New(-6000, "USD"), SourceDocID: "imp-1"},
+		domain.Transaction{ID: "tx-ev-apr", AccountID: "checking", CategoryID: "food", Date: apr, Payee: "Event Apr", Desc: "Event Apr", Amount: money.New(-7000, "USD"), SourceDocID: "imp-1"},
+		domain.Transaction{ID: "tx-wait-feb", AccountID: "checking", Date: feb, Payee: "Wait Feb", Desc: "Wait Feb", Amount: money.New(-1000, "USD")},
+		domain.Transaction{ID: "tx-wait-mar", AccountID: "checking", Date: march(11), Payee: "Wait Mar", Desc: "Wait Mar", Amount: money.New(-1200, "USD")},
+		domain.Transaction{ID: "tx-wait-apr", AccountID: "checking", Date: apr, Payee: "Wait Apr", Desc: "Wait Apr", Amount: money.New(-1400, "USD")},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.TxnLinks,
+		domain.EventLink("trip", "tx-ev-feb", feb),
+		domain.EventLink("trip", "tx-ev-mar", march(11)),
+		domain.EventLink("trip", "tx-ev-apr", apr),
+	)
+
+	cases := []struct {
+		name   string
+		filter string
+		feb    string
+		mar    string
+		apr    string
+	}{
+		{"bill", "bill=rec-car", "Auto Feb", "Auto Mar", "No transaction in April fits these filters"},
+		{"event", "event=trip", "Event Feb", "Event Mar", "Event Apr"},
+		{"import", "document=imp-1", "Event Feb", "Event Mar", "Event Apr"},
+		{"review", "review=all", "Wait Feb", "Wait Mar", "Wait Apr"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+"_next_from_prev_month", func(t *testing.T) {
+			s := real(t, app, "/transactions?month=2026-02&"+tc.filter)
+			s.WaitFor("feb", has(s, "February 2026", tc.feb))
+			s.User.Click(s.Find("button", "Next month"))
+			s.WaitFor("march with months=this", func() bool {
+				return s.Router().PeekQuery("months") == "this" && s.Router().PeekQuery("month") == "" && has(s, "March 2026", tc.mar)()
+			})
+			if strings.Contains(s.Text(), tc.feb) {
+				t.Errorf("%s: still shows February row %q after stepping to March", tc.name, tc.feb)
+			}
+			s.Find("button", "Previous month")
+		})
+		t.Run(tc.name+"_prev_from_next_month", func(t *testing.T) {
+			s := real(t, app, "/transactions?month=2026-04&"+tc.filter)
+			s.WaitFor("apr", has(s, "April 2026", tc.apr))
+			s.User.Click(s.Find("button", "Previous month"))
+			s.WaitFor("march with months=this", func() bool {
+				return s.Router().PeekQuery("months") == "this" && s.Router().PeekQuery("month") == "" && has(s, "March 2026", tc.mar)()
+			})
+			if strings.Contains(s.Text(), tc.feb) {
+				t.Errorf("%s: still shows February row %q after stepping to March", tc.name, tc.feb)
+			}
+			s.Find("button", "Next month")
+		})
+		t.Run(tc.name+"_bare_stays_all_dates", func(t *testing.T) {
+			s := real(t, app, "/transactions?"+tc.filter)
+			s.WaitFor("all dates", has(s, tc.feb, tc.mar))
+			if s.Router().PeekQuery("months") != "" {
+				t.Errorf("%s: bare link got months=%q, want empty", tc.name, s.Router().PeekQuery("months"))
+			}
+		})
+	}
+
+	t.Run("bill_year_2025_next_keeps_this_month", func(t *testing.T) {
+		s := real(t, app, "/transactions?bill=rec-car&year=2025")
+		s.WaitFor("2025", has(s, "2025"))
+		s.User.Click(s.Find("button", "Next year"))
+		s.WaitFor("march with months=this", func() bool {
+			return s.Router().PeekQuery("months") == "this" && s.Router().PeekQuery("year") == "" && has(s, "March 2026", "Auto Mar")()
+		})
+		if strings.Contains(s.Text(), "Auto Feb") {
+			t.Errorf("still shows Auto Feb after stepping from year=2025 to current month")
+		}
+		s.Find("button", "Previous month")
+	})
+
+	t.Run("plain_next_from_prev_month_keeps_empty_query", func(t *testing.T) {
+		s := real(t, app, "/transactions?month=2026-02")
+		s.WaitFor("feb", has(s, "February 2026"))
+		s.User.Click(s.Find("button", "Next month"))
+		s.WaitFor("march without months", func() bool {
+			return s.Router().PeekQuery("month") == "" && s.Router().PeekQuery("months") == "" && has(s, "March 2026")()
+		})
+		s.Find("button", "Previous month")
+	})
+}

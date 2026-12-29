@@ -164,3 +164,38 @@ func TestTimeInCombinations(t *testing.T) {
 		})
 	}
 }
+
+func TestSteppedToCurrent(t *testing.T) {
+	today := time.Date(2026, time.December, 29, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		prev string
+		cur  string
+		want bool
+	}{
+		{"bill prev month to current", "bill=b&month=2026-11", "bill=b", true},
+		{"bill next month to current", "bill=b&month=2027-01", "bill=b", true},
+		{"event prev month to current", "event=e&month=2026-11", "event=e", true},
+		{"import prev month to current", "document=d&month=2026-11", "document=d", true},
+		{"review prev month to current", "review=all&month=2026-11", "review=all", true},
+		{"bill prev year to current", "bill=b&year=2025", "bill=b", true},
+		{"bill next year to current", "bill=b&year=2027", "bill=b", true},
+		{"bare bill no prev", "", "bill=b", false},
+		{"plain month to current", "month=2026-11", "", false},
+		{"far month to bare bill", "bill=b&month=2026-09", "bill=b", false},
+		{"other filter changed too", "bill=b&month=2026-11", "bill=b&account=chk", false},
+		{"already has months=this", "bill=b&month=2026-11", "bill=b&months=this", false},
+		{"explicit date remains", "bill=b&month=2026-11&year=2025", "bill=b&year=2025", false},
+		{"from months=3", "bill=b&month=2026-11&months=3", "bill=b", false},
+		{"saved view", "bill=b&month=2026-11", "bill=b&saved=s1", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prev, _ := url.ParseQuery(tc.prev)
+			cur, _ := url.ParseQuery(tc.cur)
+			if got := steppedToCurrent(prev, cur, today); got != tc.want {
+				t.Errorf("steppedToCurrent(%q, %q) = %v, want %v", tc.prev, tc.cur, got, tc.want)
+			}
+		})
+	}
+}

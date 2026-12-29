@@ -5,12 +5,15 @@ package transactions
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // savedKey is the word with which another page leads to a saved view by its id. That page cannot know
@@ -90,4 +93,70 @@ func (p *ledger) dropStrayThisMonth(ctx context.Context) {
 			}
 		})
 	})
+}
+
+// keepThisMonthOnStep writes months=this when stepping the period arrows from the adjacent month or
+// year into the current one while bill, event, import or Review is active. design.Period clears
+// month/year for the current period, which would otherwise fall back to all dates.
+func (p *ledger) keepThisMonthOnStep(ctx context.Context) {
+	var prev url.Values
+	var prevOpen string
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		cur := p.look(t).values()
+		open := p.rc.Query(t, design.OpenKey)
+		today := p.today(t)
+		should := prevOpen == "" && open == "" && steppedToCurrent(prev, cur, today)
+		prev, prevOpen = cur, open
+		if !should {
+			return
+		}
+		rx.AfterCommit(ctx, func() {
+			now := p.look(rx.Untracked()).values()
+			if defaultsToAll(now) && now.Get(monthsKey) == "" && !hasExplicitDate(now) && now.Get(savedKey) == "" {
+				p.show(map[string]string{monthsKey: thisMonth})
+			}
+		})
+	})
+}
+
+// steppedToCurrent reports whether cur cleared only an adjacent month or year while bill, event,
+// import or Review is active and no other time word remains.
+func steppedToCurrent(prev, cur url.Values, today time.Time) bool {
+	if today.IsZero() || len(prev) == 0 || !defaultsToAll(cur) || cur.Get(savedKey) != "" {
+		return false
+	}
+	if cur.Get(monthsKey) != "" || hasExplicitDate(cur) {
+		return false
+	}
+	if prev.Get(monthsKey) != "" && prev.Get(monthsKey) != thisMonth {
+		return false
+	}
+	changed := ""
+	for _, key := range []string{monthKey, yearKey} {
+		if prev.Get(key) != "" && cur.Get(key) == "" {
+			if changed != "" {
+				return false
+			}
+			changed = key
+		}
+	}
+	if changed == "" {
+		return false
+	}
+	prevCopy, curCopy := maps.Clone(prev), maps.Clone(cur)
+	delete(prevCopy, changed)
+	delete(curCopy, changed)
+	if prevCopy.Encode() != curCopy.Encode() {
+		return false
+	}
+	if changed == monthKey {
+		m, err := time.Parse(monthLayout, prev.Get(monthKey))
+		if err != nil {
+			return false
+		}
+		now := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+		return m.Equal(now.AddDate(0, -1, 0)) || m.Equal(now.AddDate(0, 1, 0))
+	}
+	y, err := time.Parse("2006", prev.Get(yearKey))
+	return err == nil && (y.Year() == today.Year()-1 || y.Year() == today.Year()+1)
 }
