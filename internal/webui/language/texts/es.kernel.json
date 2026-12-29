@@ -55,6 +55,8 @@
 		"accounts.problem.kindFixed": "Esta cuenta tiene movimientos, así que no puede pasar de algo que tienes a algo que debes, ni al revés. Añade en su lugar una cuenta nueva del otro tipo.",
 		"accounts.problem.missing": "Rellena este campo.",
 		"accounts.problem.meanwhile": "Entretanto ha cambiado y ahora es %s. Guarda otra vez para usar el tuyo.",
+		"accounts.problem.meanwhileOwed": "Entretanto ha cambiado y ahora debes %s. Guarda otra vez para usar el tuyo.",
+		"accounts.problem.meanwhileFavor": "Entretanto ha cambiado y ahora tienes %s a tu favor. Guarda otra vez para usar el tuyo.",
 		"accounts.problem.opening": "El saldo inicial de %s no puede ser correcto. Corrígelo primero en «Editar cuenta».",
 		"accounts.problem.negative": "Escribe cero o más.",
 		"accounts.problem.debtSign": "Quita el signo menos. «Debes» o «A tu favor» ya lo indica.",

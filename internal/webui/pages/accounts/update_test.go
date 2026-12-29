@@ -417,3 +417,37 @@ func TestAnEarlierBalanceThatChangedMeanwhile(t *testing.T) {
 		})
 	}
 }
+
+// A conflict while updating a debt's balance says what you owe or have in your favor instead of
+// showing a raw minus sign or an unqualified positive amount.
+func TestDebtConflictMeanwhileSaysWordsNotMinus(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		start    int64 // owed (negative = in credit)
+		delta    int64 // ledger-signed transaction added meanwhile
+		wantText string
+	}{
+		{"owed", 500_00, -100_00, "This changed meanwhile and you now owe $600.00. Save again to use yours."},
+		{"zero", 100_00, 100_00, "This changed meanwhile and is now $0.00. Save again to use yours."},
+		{"in credit", 100_00, 300_00, "This changed meanwhile and you now have $200.00 in your favor. Save again to use yours."},
+	} {
+		for _, mode := range []struct {
+			name, url, field, press string
+		}{
+			{"list", "/accounts?open=confirm", "Sapphire Card", "Save Sapphire Card"},
+			{"one", "/accounts?confirm=sapphire", "Balance of Sapphire Card", "Save"},
+		} {
+			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
+				app, api := household(t, old(card("sapphire", "Sapphire Card", tc.start)))
+				s := open(t, app, api, mode.url)
+				enter(s, mode.field, "700")
+				spend(t, app, "late", "sapphire", tc.delta, 18)
+				s.Press("button", mode.press)
+				s.WaitFor("conflict message", has(s, tc.wantText))
+				if strings.Contains(s.Text(), "now −") {
+					t.Errorf("conflict message showed a minus sign: %s", s.Text())
+				}
+			})
+		}
+	}
+}

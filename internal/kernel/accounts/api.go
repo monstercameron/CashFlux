@@ -292,8 +292,10 @@ const (
 	// argument is the account.
 	ProblemOpening = "accounts.problem.opening"
 	// ProblemMeanwhile is for a form whose balance is another one by now, which is its argument. What was typed can
-	// be saved over it.
-	ProblemMeanwhile = "accounts.problem.meanwhile"
+	// be saved over it. Owed and Favor word a debt balance without a minus sign.
+	ProblemMeanwhile      = "accounts.problem.meanwhile"
+	ProblemMeanwhileOwed  = "accounts.problem.meanwhileOwed"
+	ProblemMeanwhileFavor = "accounts.problem.meanwhileFavor"
 
 	// ProblemNotOnStatement has the description of the transaction as its argument,
 	// ProblemDifference the money that is unexplained.

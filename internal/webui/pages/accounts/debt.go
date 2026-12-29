@@ -65,6 +65,21 @@ func debtBalance(ctx context.Context, debt bool, balance money.Money, starts, fu
 	}
 }
 
+// debtMeanwhileProblem reports that an account's balance changed before saving, wording a debt
+// without a minus sign ("you now owe ..." / "you now have ... in your favor").
+func debtMeanwhileProblem(debt bool, fresh money.Money) error {
+	code, amount := accounts.ProblemMeanwhile, fresh
+	if debt {
+		switch accounts.DebtSideOf(fresh) {
+		case accounts.StillOwed:
+			code, amount = accounts.ProblemMeanwhileOwed, absMoney(fresh)
+		case accounts.PaidTooMuch:
+			code, amount = accounts.ProblemMeanwhileFavor, fresh
+		}
+	}
+	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: code, Args: []any{amount}}}}
+}
+
 // debtInterest explains how many later loan months change interest and the resulting balance today.
 func debtInterest(ctx context.Context, months int, inFavor bool, amount money.Money) string {
 	key := "web.accounts.check.interest.owes"

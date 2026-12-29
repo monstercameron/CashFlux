@@ -28,6 +28,8 @@ var accounts = texts{
 	"accounts.problem.bankGone":         "This bank is not in the list any more. Pick another one, or type its name.",
 	"accounts.problem.currencyFixed":    "The currency cannot change, because something counts in it, such as an entry, a bill, a rule or a workflow. Remove that first.",
 	"accounts.problem.meanwhile":        "This changed meanwhile and is now %s. Save again to use yours.",
+	"accounts.problem.meanwhileOwed":    "This changed meanwhile and you now owe %s. Save again to use yours.",
+	"accounts.problem.meanwhileFavor":   "This changed meanwhile and you now have %s in your favor. Save again to use yours.",
 	"accounts.problem.opening":          "The starting balance of %s cannot be right. Correct it under “Edit account” first.",
 	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe. Add a new account of the other kind instead.",
 	"accounts.rule.currency":            "Amounts are recorded in “%s” that would be in another currency.",

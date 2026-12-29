@@ -188,11 +188,11 @@ func (p *page) saveOne(ctx context.Context, accountID string, debt bool, entry s
 		u.Shown = &change.Now
 	}
 	receipt, err := p.area.SetBalance(ctx, accountID, u)
-	return receipt, p.meanwhile(ctx, accountID, u, r.OfToday(today), seen, earlier, err)
+	return receipt, p.meanwhile(ctx, accountID, debt, u, r.OfToday(today), seen, earlier, err)
 }
 
 // meanwhile says that the balance has changed since it was shown, and what it is now. Other errors stay as they are.
-func (p *page) meanwhile(ctx context.Context, accountID string, u accounts.BalanceUpdate, ofToday bool,
+func (p *page) meanwhile(ctx context.Context, accountID string, debt bool, u accounts.BalanceUpdate, ofToday bool,
 	seen *rx.Signal[money.Money], earlier *rx.Signal[seenOn], err error) error {
 	if !errors.Is(err, kernel.ErrConflict) {
 		return err
@@ -215,7 +215,7 @@ func (p *page) meanwhile(ctx context.Context, accountID string, u accounts.Balan
 		fresh = b.Now
 		earlier.Set(seenOn{day: b.Day, amount: fresh, ok: true})
 	}
-	return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMeanwhile, Args: []any{fresh}}}}
+	return debtMeanwhileProblem(debt, fresh)
 }
 
 func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading], check accounts.Check, answer rx.Getter[*accounts.Balance]) []widgets.FormField[reading] {

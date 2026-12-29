@@ -159,7 +159,7 @@ func (l *line) save(ctx context.Context) {
 		Then: func(kernel.Receipt) { l.field.set(""); l.finish() },
 		Conflict: func() {
 			l.seen.Set(meanwhile)
-			l.field.why.Set(kit.Msg("web.accounts.check.meanwhile", i18n.Str("amount", design.AmountText(meanwhile))))
+			l.field.why.Set(kit.Lit(design.Use(ctx).Problem(debtMeanwhileProblem(check.Debt, meanwhile))))
 		},
 		Invalid: func(problems []kernel.Problem) {
 			l.field.why.Set(kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: problems})))

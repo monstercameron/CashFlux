@@ -102,6 +102,8 @@ const ProblemInstitutionName
 const ProblemInstitutionSite
 const ProblemKindFixed
 const ProblemMeanwhile
+const ProblemMeanwhileFavor
+const ProblemMeanwhileOwed
 const ProblemMissing
 const ProblemNameTaken
 const ProblemNegative

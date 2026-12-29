@@ -44,7 +44,6 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.until":         "From {day} on, the balance stays as it was.",
 		"web.accounts.check.after":         "Every balance since then changes by as much.",
 		"web.accounts.check.entry":         "Balance correction",
-		"web.accounts.check.meanwhile":     "This changed meanwhile and is now {amount}. Save again to use yours.",
 		"web.accounts.check.currency":      "This account is in {currency} now. Check the amount before you save it.",
 		"web.accounts.check.archived":      "{account} is archived",
 		"web.accounts.check.archived.text": "Restore it to update its balance.",
