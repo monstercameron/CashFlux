@@ -57,7 +57,7 @@ func buttonRow(buttons ...h.Item) h.Node {
 
 // withMoreStyle holds two buttons as they stand in the row.
 var withMoreStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
+	return css.Style(css.Decls("display: flex; flex-wrap: nowrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
 }}
 
 // withMore keeps More on the line of the last action, so that it never has a line for itself.
@@ -76,7 +76,9 @@ func buttonRowRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, drawerDock,
 			css.Decls("inset-block-end: calc(-1 * "+ringPad+"); background: var(--fw-bg); padding-inline: var(--fw-space-xs); padding-block-end: calc(var(--fw-space-sm) + "+ringPad+"); margin-inline: calc(-1 * var(--fw-space-xs)); margin-block-end: calc(-1 * "+ringPad+")"),
 			css.Media(ds.Short, css.Decls("padding-inline: 0; padding-block-end: 0; margin-inline: 0; margin-block-end: 0"))),
+		css.Global(css.LayerWhen, "[data-button-row]", css.Container(slimRow, css.Decls("align-items: flex-start"))),
 		css.Global(css.LayerWhen, "[data-button-row] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
+		css.Global(css.LayerWhen, "[data-button-row] > [data-with-more]", css.Container(slimRow, css.Decls("flex: 1 0 auto; max-inline-size: 100%"))),
 		css.Global(css.LayerWhen, "[data-with-more] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// Two more words fit on a line with less room beside them.
 		css.Global(css.LayerWhen, "[data-button-row] :is(button, a)", css.Container(slimRow, css.Decls("padding-inline: var(--fw-space-xs)"))),
