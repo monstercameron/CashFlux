@@ -443,16 +443,20 @@ func testArgs() ([]string, string) {
 	return append(args, "-race"), "race detector on"
 }
 
-// checkPart runs one part of the tests of the interface, as -part says. The tests of the whole app
-// run one after the other, so they are dealt out by name; those of the other packages are in the first part.
+// checkPart runs one part of the tests of the interface or of the logic, as -part says. The tests of the
+// whole app and those of whole households run one after the other, so they are dealt out by name. Those of the
+// other packages of the interface are in the first part; those of the logic run with -logic alone.
 func checkPart(packages []string) (string, []string) {
 	var number, parts int
-	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts || !web {
-		return "", []string{"-part takes a number like 2/4 and needs -web"}
+	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts || web == logic {
+		return "", []string{"-part takes a number like 2/4 and needs -web or -logic"}
 	}
-	whole := "./" + webDir
+	whole, what := "./"+webDir, "the whole app"
+	if logic {
+		whole, what = wide, "whole households"
+	}
 	args, race := testArgs()
-	if number == 1 {
+	if web && number == 1 {
 		others := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return p == whole })
 		if out, err := build(nil, append(slices.Clone(args), others...)...); err != nil {
 			return "", failure(out)
@@ -469,7 +473,7 @@ func checkPart(packages []string) (string, []string) {
 	if out, err := build(nil, append(args, "-run", "^("+strings.Join(mine, "|")+")$", whole)...); err != nil {
 		return "", failure(out)
 	}
-	return fmt.Sprintf("part %s, %d tests of the whole app, %s", part, len(mine), race), nil
+	return fmt.Sprintf("part %s, %d tests of %s, %s", part, len(mine), what, race), nil
 }
 
 // dealt returns the tests of one part from the answer of go test -list. Every test is in exactly one.

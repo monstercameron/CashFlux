@@ -3,57 +3,40 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 )
 
-// wide is the package whose tests go through whole households. They run one after the other and, with the
-// race detector, take longer than patience allows. So CI deals them out to this many processes at once.
-const (
-	wide  = "./" + kernelDir + "/apphost"
-	hands = 3
-)
+// wide is the package whose tests go through whole households, one after the other. With the race detector
+// they take longer than all others together, so CI deals them out to machines of their own.
+const wide = "./" + kernelDir + "/apphost"
 
 // runTests runs the tests of the packages with these arguments. With a profile it returns the files that say
 // what they covered; whoever calls it removes them.
+//
+// Where CI runs the logic in parts beside it, the tests of whole households count here for the coverage only
+// and run without the race detector, which the parts have.
 func runTests(args, packages []string, profile string) (profiles, problems []string) {
-	run := func(number int, more ...string) []string {
-		all := slices.Clone(args)
-		if profile != "" {
-			all = append(all, "-coverprofile="+profiles[number])
-		}
-		if out, err := build(nil, append(all, more...)...); err != nil {
-			return failure(out)
-		}
-		return nil
+	runs := [][]string{append(slices.Clone(args), packages...)}
+	if logic && os.Getenv("CI") != "" && slices.Contains(packages, wide) {
+		rest := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return p == wide })
+		unwatched := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "-race" })
+		runs = [][]string{append(slices.Clone(args), rest...), append(unwatched, wide)}
 	}
-	if profile != "" {
-		for number := range hands + 1 {
-			profiles = append(profiles, fmt.Sprintf("%s.%d", profile, number))
-		}
-	}
-	if os.Getenv("CI") == "" || !slices.Contains(packages, wide) {
-		return profiles[:min(1, len(profiles))], run(0, packages...)
-	}
-	if rest := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return p == wide }); len(rest) == 0 {
-		profiles = profiles[:min(hands, len(profiles))]
-	} else {
-		problems = run(hands, rest...)
-	}
-	list, err := build(nil, "test", "-list", ".", wide)
-	if err != nil {
-		return profiles, append(problems, tail(list, 20)...)
-	}
-	found := make([][]string, hands)
+	found := make([][]string, len(runs))
 	var all sync.WaitGroup
-	for number := range hands {
+	for i, run := range runs {
+		if profile != "" {
+			profiles = append(profiles, profile+string(rune('a'+i)))
+			run = slices.Insert(run, 1, "-coverprofile="+profiles[i])
+		}
 		all.Go(func() {
-			found[number] = run(number, "-run", "^("+strings.Join(dealt(list, number+1, hands), "|")+")$", wide)
+			if out, err := build(nil, run...); err != nil {
+				found[i] = failure(out)
+			}
 		})
 	}
 	all.Wait()
-	return profiles, append(problems, slices.Concat(found...)...)
+	return profiles, slices.Concat(found...)
 }
