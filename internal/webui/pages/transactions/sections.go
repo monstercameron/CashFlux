@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,18 @@ func arrived(d transactions.Details) bool {
 
 func listOf(ctx context.Context, values []string) string {
 	return strings.Join(values, i18n.T(ctx, "web.transactions.sep"))
+}
+
+// ownersText writes who a transaction is for, including the household when it shares ownership.
+func ownersText(ctx context.Context, names []string, household bool) string {
+	if !household {
+		return listOf(ctx, names)
+	}
+	if len(names) == 0 {
+		return i18n.T(ctx, "web.transactions.member.household")
+	}
+	all := append(slices.Clone(names), i18n.T(ctx, "web.transactions.member.household.in"))
+	return design.Listed(ctx, all)
 }
 
 func plainRows(ctx context.Context, title string, rows []design.Row) h.Node {

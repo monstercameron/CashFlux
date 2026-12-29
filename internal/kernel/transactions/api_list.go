@@ -290,14 +290,16 @@ type Row struct {
 	Arrives bool
 	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 	// named and are not simply the ones the account belongs to, so that a list has to say it.
-	// Money that only moves is for nobody.
-	Members   []string
-	ForOthers bool
-	Mark      Mark
-	Times     int
-	Matched   string
-	Cleared   bool
-	LeftOut   bool
+	// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership, for example
+	// after a co-owner left. Money that only moves is for nobody.
+	Members      []string
+	ForOthers    bool
+	ForHousehold bool
+	Mark         Mark
+	Times        int
+	Matched      string
+	Cleared      bool
+	LeftOut      bool
 	// NoCategory says that it is a payment that should have a category and has none, or that a part of a
 	// split one has none.
 	NoCategory bool

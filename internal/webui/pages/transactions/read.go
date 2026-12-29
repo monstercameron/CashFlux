@@ -289,14 +289,17 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("d.itself", i18n.T(ctx, "web.transactions.d.itself.show"))
 	}
 	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
-	if len(d.Members) > 0 {
-		values := make([]design.FactValue, len(d.Members))
+	if len(d.Members) > 0 || d.ForHousehold {
+		values := make([]design.FactValue, 0, len(d.Members)+1)
 		for i, name := range d.Members {
 			val := design.FactValue{Text: name}
 			if i < len(d.MemberIDs) && d.MemberIDs[i] != "" {
 				val.Href = "/transactions?member=" + url.QueryEscape(d.MemberIDs[i]) + "&months=all"
 			}
-			values[i] = val
+			values = append(values, val)
+		}
+		if d.ForHousehold {
+			values = append(values, design.FactValue{Text: i18n.T(ctx, "web.transactions.member.household")})
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.member"), Values: values})
 	}

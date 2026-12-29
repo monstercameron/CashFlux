@@ -299,9 +299,14 @@ func (p *ledger) rareFields(m *validate.TypedForm[entry], open transactions.Form
 		design.TextInput(m, widgets.Field{Name: "tags", Label: kit.Msg("web.transactions.form.tags"), Help: kit.Msg("web.transactions.form.tags.help")},
 			func(e entry) string { return e.tags }, func(e *entry, v string) { e.tags = v }),
 	}
-	if len(open.Members) > 1 {
+	hasGroup := slices.Contains(open.Draft.MemberIDs, householdMember)
+	if len(open.Members) > 1 || hasGroup {
+		options := optionsOf(open.Members)
+		if hasGroup {
+			options = append(options, kit.Option{Value: householdMember, Label: kit.Msg("web.transactions.member.household")})
+		}
 		out = append(out, design.ListInput(m, widgets.Field{Name: "memberIds", Label: kit.Msg("web.transactions.form.for"), Help: kit.Msg("web.transactions.form.for.help")},
-			func(e entry) []string { return e.MemberIDs }, func(e *entry, v []string) { e.MemberIDs = v }, optionsOf(open.Members)))
+			func(e entry) []string { return e.MemberIDs }, func(e *entry, v []string) { e.MemberIDs = v }, options))
 	}
 	events := append([]kit.Option{{Label: kit.Msg("web.transactions.form.event.none")}}, optionsOf(open.Events)...)
 	out = append(out, design.ChoiceInput(m, widgets.Field{Name: "event", Label: kit.Msg("web.transactions.form.event")},

@@ -73,6 +73,7 @@ func (w *keyWriter) writeRow(r transactions.Row) {
 	w.flag(r.Arrives)
 	w.strs(r.Members)
 	w.flag(r.ForOthers)
+	w.flag(r.ForHousehold)
 	w.str(string(r.Mark))
 	w.num(int64(r.Times))
 	w.str(r.Matched)

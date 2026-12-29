@@ -29,7 +29,8 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 		return Row{}, err
 	}
 	out := Row{Ref: ref, Day: h.Date, Amount: amount, MoneyBack: h.IsMoneyBack(), Flow: flowOf(h.Transaction), Parts: len(h.Splits),
-		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()), ForOthers: b.forOthers(h.Transaction),
+		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()),
+		ForOthers: b.forOthers(h.Transaction), ForHousehold: slices.Contains(h.Owners(), domain.GroupOwnerID),
 		NoCategory: b.lacksCategory(h.Transaction), ByItself: b.byItself(h.Transaction), Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
 	if h.part {
 		whole := h.Amount
@@ -110,6 +111,9 @@ func (b *books) forOthers(t domain.Transaction) bool {
 	owns := b.ownersOf(t.AccountID)
 	if len(owners) == 1 {
 		id := owners[0]
+		if id == domain.GroupOwnerID {
+			return len(owns) == 1
+		}
 		if _, ok := b.member[id]; !ok {
 			return false
 		}
@@ -117,6 +121,9 @@ func (b *books) forOthers(t domain.Transaction) bool {
 	}
 	named := make(map[string]bool, len(owners))
 	for _, id := range owners {
+		if id == domain.GroupOwnerID {
+			return true
+		}
 		if _, ok := b.member[id]; ok {
 			named[id] = true
 		}

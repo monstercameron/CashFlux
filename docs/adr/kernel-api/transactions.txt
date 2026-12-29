@@ -829,9 +829,11 @@ Otherstring
 Arrivesbool
 // Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 // named and are not simply the ones the account belongs to, so that a list has to say it.
-// Money that only moves is for nobody.
+// ForHousehold says that the household itself (domain.GroupOwnerID) shares ownership, for example
+// after a co-owner left. Money that only moves is for nobody.
 Members[]string
 ForOthersbool
+ForHouseholdbool
 MarkMark
 Timesint
 Matchedstring
