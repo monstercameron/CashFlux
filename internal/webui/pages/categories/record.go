@@ -64,7 +64,7 @@ func (p *page) rarer(ctx context.Context, now func() categories.Category, budget
 
 // went says what a category stands for in the last 12 months.
 func went(ctx context.Context, d categories.Details) []design.Sentence {
-	name, amount := design.Word("name", d.Name), design.Figure("amount", design.FullAmount(d.Total.Amount), design.Plain)
+	name, amount := design.Word("name", d.Name), design.Figure("amount", design.AmountText(d.Total.Amount), design.Plain)
 	var out []design.Sentence
 	switch {
 	case d.Activity == categories.Untouched:
@@ -82,7 +82,7 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 		out = append(out, design.SayCount("web.categories.one.spent", d.Count, amount, name))
 	}
 	if d.Own != nil && !unknown(*d.Own) {
-		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.FullAmount(d.Own.Amount)), name))
+		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.AmountText(d.Own.Amount)), name))
 	}
 	if d.Other != nil && !unknown(*d.Other) && !d.Other.Amount.IsZero() {
 		key := "web.categories.one.otherIn"

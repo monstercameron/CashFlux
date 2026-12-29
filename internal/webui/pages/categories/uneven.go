@@ -23,7 +23,7 @@ func uneven(ctx context.Context, now categories.Uneven) design.Attention {
 		parts := []design.Part{design.Figure("count", design.CountText(now.Count), design.Plain)}
 		if now.Total.Complete() {
 			key += ".total"
-			parts = append(parts, design.Word("amount", design.FullAmount(now.Total.Amount)))
+			parts = append(parts, design.Word("amount", design.AmountText(now.Total.Amount)))
 		}
 		out.Text = design.Say(key, parts...)
 		out.Action = widgets.Action{ID: "review", Label: kit.Msg("web.categories.uneven.review"), Href: pageOf("/transactions", "review", "waiting")}
@@ -42,8 +42,8 @@ func uneven(ctx context.Context, now categories.Uneven) design.Attention {
 	if filed == "" {
 		filed = i18n.T(ctx, "web.categories.row.none")
 	}
-	out.Text = design.Say(key, design.Word("amount", design.FullAmount(now.Amount)), design.Word("payee", now.Payee),
-		design.Word("category", filed), design.Word("gap", design.FullAmount(now.Gap)))
+	out.Text = design.Say(key, design.Word("amount", design.AmountText(now.Amount)), design.Word("payee", now.Payee),
+		design.Word("category", filed), design.Word("gap", design.AmountText(now.Gap)))
 	out.Action = widgets.Action{ID: "receipt", Label: kit.Msg("web.categories.uneven.open"), Href: pageOf("/transactions", "open", now.ID)}
 	return out
 }

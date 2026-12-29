@@ -360,19 +360,19 @@ func TestWhatWentToACategory(t *testing.T) {
 		id, says string
 		record   func(*categories.Details)
 	}{
-		"with others in it": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself.", nil},
+		"with others in it": {"food", "$8,140 went to Food in the last 12 months, in 214 transactions. $120 is in Food itself.", nil},
 		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months, in 1 transaction.", nil},
-		"more came back":    {"returns", "$40.00 more came back to Returns and deposits than was spent in the last 12 months.", nil},
-		"more given back": {"salary", "$48,000.00 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
+		"more came back":    {"returns", "$40 more came back to Returns and deposits than was spent in the last 12 months.", nil},
+		"more given back": {"salary", "$48,000 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
 			d.Activity = categories.CameBack
 		}},
 		"long ago": {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
 		"never":    {"pets", "Nothing is filed in Pets yet.", nil},
-		"other came in": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself. $65 came in.", func(d *categories.Details) {
+		"other came in": {"food", "$8,140 went to Food in the last 12 months, in 214 transactions. $120 is in Food itself. $65 came in.", func(d *categories.Details) {
 			other := kernel.Total{Amount: money.New(6500, "USD")}
 			d.Other = &other
 		}},
-		"other went out": {"salary", "$48,000.00 came from Salary in the last 12 months, in 12 transactions. $15 went out.", func(d *categories.Details) {
+		"other went out": {"salary", "$48,000 came from Salary in the last 12 months, in 12 transactions. $15 went out.", func(d *categories.Details) {
 			other := kernel.Total{Amount: money.New(1500, "USD")}
 			d.Other = &other
 		}},
