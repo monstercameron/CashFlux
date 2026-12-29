@@ -95,6 +95,6 @@ func (m *match) finish(accepted *money.Money) {
 			return finished.Receipt, err
 		},
 		Done: kit.Msg("web.accounts.match.done", design.Named("account", now.Account), i18n.Str("day", statementDay(now.Statement.Day))),
-		Then: func(kernel.Receipt) { m.page.close() },
+		Then: func(kernel.Receipt) { m.page.back() },
 	})
 }

@@ -58,7 +58,7 @@ func (p *page) adding(ctx context.Context, form accounts.Form) h.Node {
 	}
 	f := accountForm{form, true}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: f.draft(), Fields: f.fields(ctx), Close: p.close,
+		Initial: f.draft(), Fields: f.fields(ctx), Close: p.back,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			return p.area.Add(ctx, f.filledIn(d))
 		},
@@ -81,7 +81,7 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 			f := accountForm{Form: newest}
 			return f.draft(), save(f), err
 		},
-		Close: p.back(form.ID),
+		Close: p.backTo(form.ID),
 	})
 }
 

@@ -78,18 +78,13 @@ func (p *page) groupList(ctx context.Context) h.Node {
 	}})
 }
 
-// back returns from a form to the list or the record it was opened from.
-func (p *page) back(id string) func() {
-	return func() { p.open(panel{verb: openVerb, id: id}) }
-}
-
 func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 	adds := form.ID == ""
 	if adds {
 		form.ID = kernel.NewID()
 	}
 	o := design.EditorOpts[accounts.GroupDraft]{
-		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back(groupsID),
+		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back,
 		Save: p.area.AddGroup, SaveLabel: kit.Msg("web.accounts.group.add"), Saved: kit.Msg("web.accounts.group.added"),
 	}
 	if !adds {

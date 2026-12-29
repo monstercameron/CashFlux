@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"context"
 	"net/url"
 	"strconv"
 	"strings"
@@ -218,15 +219,57 @@ func askedAt(rc *router.Context) rx.Getter[asked] {
 
 func (p *page) asked(t *rx.Track) panel { return panelAt(p.rc)(t) }
 
+// reads reports a drawer to read: an account, or a list of groups, banks or rules. A form that was opened from one leads
+// back to it.
+func (p panel) reads() bool {
+	return p.verb == openVerb && (p.account() != "" || subKey(p.id) != "" && p.sub == "")
+}
+
+// remember keeps which drawer a form was opened from. A form that follows another one was opened from the same.
+func (p *page) remember(ctx context.Context) {
+	at := panelAt(p.rc)
+	var before panel
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		switch now := at(t); {
+		case now == before:
+		case before.reads() && !now.reads():
+			p.from, before = before, now
+		case !before.open() || now.reads():
+			p.from, before = panel{}, now
+		default:
+			before = now
+		}
+	})
+}
+
 // open shows a drawer in place of the one that is open.
 func (p *page) open(at panel) { p.leave(at.words()) }
+
+// back leaves a form for the drawer it was opened from, or for the page.
+func (p *page) back() {
+	if !p.from.open() {
+		p.close()
+		return
+	}
+	p.leave(p.from.words(), router.WithReplace())
+}
+
+// backTo is back for the forms of one account. Another page can open those, and then they lead to the account.
+func (p *page) backTo(accountID string) func() {
+	return func() {
+		if !p.from.open() {
+			p.from = panel{verb: openVerb, id: accountID}
+		}
+		p.back()
+	}
+}
 
 func (p *page) close() {
 	design.CloseDrawer(p.rc, drawerWords...)
 }
 
 // leave takes the words of the present drawer out of the address and puts others in.
-func (p *page) leave(words url.Values) {
+func (p *page) leave(words url.Values, how ...router.NavOption) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
 	for _, key := range drawerWords {
@@ -235,5 +278,5 @@ func (p *page) leave(words url.Values) {
 	for key, values := range words {
 		query[key] = values
 	}
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), append(how, router.WithScroll(false))...)
 }

@@ -44,7 +44,7 @@ func bankOf(banks accounts.Institutions, id string) (accounts.InstitutionEdit, b
 
 func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	o := design.EditorOpts[accounts.InstitutionDraft]{
-		Fields: bankFields, Close: p.back(banksID), Save: p.area.AddInstitution,
+		Fields: bankFields, Close: p.back, Save: p.area.AddInstitution,
 		SaveLabel: kit.Msg("web.accounts.bank.add"), Saved: kit.Msg("web.accounts.bank.added"),
 	}
 	if open.panel.sub == design.OpenNew {
@@ -53,7 +53,7 @@ func (p *page) bankForm(ctx context.Context, open record) h.Node {
 	}
 	bank, ok := bankOf(open.banks, open.panel.sub)
 	if !ok {
-		return design.Gone(ctx, p.back(banksID))
+		return design.Gone(ctx, p.back)
 	}
 	o.Initial, o.Stored, o.Save, o.SaveLabel = bank.InstitutionDraft, true, p.saveBank(bank), kit.Text{}
 	o.RemoveLabel, o.Removed = kit.Msg("web.accounts.bank.remove"), kit.Msg("web.accounts.bank.removed")

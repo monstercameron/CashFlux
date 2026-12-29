@@ -108,7 +108,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 	}
 	start := reading{Way: owedWord(check), Day: design.Today(ctx)}
 	return design.Editor(ctx, design.EditorOpts[reading]{
-		Initial: start, Close: p.close,
+		Initial: start, Close: p.back,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
 			if current.Get(t) == (question{}) {
 				return i18n.T(ctx, "web.accounts.check.right")

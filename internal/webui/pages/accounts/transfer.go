@@ -129,7 +129,7 @@ func (p *page) transferring(ctx context.Context, open record) h.Node {
 	f.effect = design.ReadBy(ctx, func(t *rx.Track) moving { return f.now.Get(t).moving() }, f.ask)
 	id := kernel.NewID()
 	return design.Editor(ctx, design.EditorOpts[move]{
-		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Msg("web.accounts.move.done"),
+		Initial: start, Close: p.back, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Msg("web.accounts.move.done"),
 		Save: func(ctx context.Context, m move) (kernel.Receipt, error) {
 			t := m.moving().transfer()
 			t.ID, t.Source, t.Description, t.Shown = id, "manual", m.Note, f.shown(rx.Untracked())

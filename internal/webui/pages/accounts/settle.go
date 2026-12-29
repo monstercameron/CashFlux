@@ -365,7 +365,7 @@ func (s *settling) settle(ctx context.Context) {
 		Done: kit.Msg("web.accounts.settle.done", design.Named("account", c.account), i18n.Str("after", owed(ctx, c.balance))),
 		Then: func(kernel.Receipt) {
 			s.page.settledID.Set(c.id)
-			s.page.close()
+			s.page.back()
 		},
 	})
 }

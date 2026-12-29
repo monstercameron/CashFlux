@@ -108,7 +108,7 @@ func (p *page) attaching(ctx context.Context, accountID string) h.Node {
 	var fileID string
 	choose := func(chosen device.File) { file, fileID = chosen, kernel.NewID() }
 	return design.Editor(ctx, design.EditorOpts[paper]{
-		Close: p.back(accountID), SaveLabel: kit.Msg("web.accounts.file.save"), Saved: kit.Msg("web.accounts.file.saved"),
+		Close: p.backTo(accountID), SaveLabel: kit.Msg("web.accounts.file.save"), Saved: kit.Msg("web.accounts.file.saved"),
 		Save: func(ctx context.Context, d paper) (kernel.Receipt, error) {
 			data, err := file.Bytes(ctx)
 			if err != nil {
