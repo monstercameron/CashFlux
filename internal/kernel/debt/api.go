@@ -105,7 +105,7 @@ type Frame struct {
 // Planned is a debt that can be combined with others.
 type Planned struct {
 	AccountID, Name string
-	// Card is true for a credit card or a line of credit.
+	// Card is true for a credit card.
 	Card bool
 }
 

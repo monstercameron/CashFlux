@@ -25,6 +25,7 @@ type books struct {
 	snapCached  bool
 	statedMap   map[string]statedValue
 	hasRowsMap  map[string]bool
+	hasBillMap  map[string]bool
 	unbookedMap map[string]int64
 	unbookedErr map[string]error
 	pastOwed    []kernelread.DayOwed
@@ -57,6 +58,7 @@ func booksFromSnapshot(s debtSnapshot, canEdit bool) *books {
 		snapCached:  true,
 		statedMap:   s.stated,
 		hasRowsMap:  s.hasRows,
+		hasBillMap:  s.hasBill,
 		unbookedMap: s.unbooked,
 		unbookedErr: s.unbookedErr,
 		pastOwed:    s.past,
@@ -114,6 +116,13 @@ func (b *books) hasRows(accountID string) bool {
 		return b.hasRowsMap[accountID]
 	}
 	return len(b.Debts.Rows(accountID)) > 0
+}
+
+func (b *books) hasBill(account domain.Account) bool {
+	if b.snapCached {
+		return b.hasBillMap[account.ID]
+	}
+	return b.Debts.HasBill(account)
 }
 
 func (b *books) Unbooked(account domain.Account) (int64, error) {
@@ -355,5 +364,5 @@ func (b *books) needed(extra int64, by payoff.Strategy) (int64, error) {
 // isDebt reports whether an account is a card or a loan, whatever is owed on it.
 func isDebt(account domain.Account) bool { return account.IsLiability() }
 
-// isCard reports whether an account is a credit card or a line of credit.
-func isCard(account domain.Account) bool { return account.IsLiability() && account.Type.IsRevolving() }
+// isCard reports whether an account is a credit card, matching HasCards, Detail.IsCard, and Credit.Page.
+func isCard(account domain.Account) bool { return account.Type == domain.TypeCreditCard }

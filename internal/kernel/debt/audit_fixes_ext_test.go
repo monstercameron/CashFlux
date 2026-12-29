@@ -116,3 +116,34 @@ func TestCanPayAndCanMoveWithoutFundingAccount(t *testing.T) {
 		t.Fatalf("solo card detail CanPay=true, want false")
 	}
 }
+
+func TestLineOfCreditIsNotTaggedCardInFrame(t *testing.T) {
+	loc := with(owes("heloc", 1000_00, 10, 50_00, 15), func(a *domain.Account) {
+		a.Type = domain.TypeLineOfCredit
+		a.CreditLimit = usd(5000_00)
+	})
+	_, api := household(t, loc)
+	fr, err := api.Frame(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fr.HasCards || len(fr.Planned) != 1 || fr.Planned[0].Card {
+		t.Fatalf("Frame for line of credit: HasCards=%v Planned=%+v, want false", fr.HasCards, fr.Planned)
+	}
+	if d := detail(t, api, "heloc", debt.View{}); d.IsCard {
+		t.Fatalf("Detail.IsCard = true for line of credit, want false")
+	}
+}
+
+func TestDetailHasBillIncludesRecurringBill(t *testing.T) {
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(5000_00)}
+	noMin := owes("nomin", 500_00, 15, 0, 0)
+	f, api := household(t, chk, noMin)
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "bill-1", Label: "Pay nomin", AccountID: "chk", PaysAccountID: "nomin",
+		Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: on(2026, 7, 15),
+	})
+	if d := detail(t, api, "nomin", debt.View{}); !d.HasBill {
+		t.Fatalf("Detail.HasBill = false for account paid by recurring bill, want true")
+	}
+}

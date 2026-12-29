@@ -41,6 +41,7 @@ type debtSnapshot struct {
 	inUse       []domain.Account
 	stated      map[string]statedValue
 	hasRows     map[string]bool
+	hasBill     map[string]bool
 	all         []kernelread.PlannedDebt
 	planned     []kernelread.PlannedDebt
 	saved       kernelread.DebtPlan
@@ -96,6 +97,7 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 	}
 	stated := make(map[string]statedValue, len(debts.InUse))
 	var hasRows map[string]bool
+	hasBill := map[string]bool{}
 	for _, a := range debts.InUse {
 		amt, ok := debts.Stated(a)
 		stated[a.ID] = statedValue{amount: amt, ok: ok}
@@ -104,6 +106,18 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 				hasRows = map[string]bool{}
 			}
 			hasRows[a.ID] = true
+		}
+		if debts.HasBill(a) {
+			hasBill[a.ID] = true
+		}
+	}
+	items, err := kernelread.Recurring(r)
+	if err != nil {
+		return debtSnapshot{}, err
+	}
+	for _, item := range items {
+		if item.PaysAccountID != "" {
+			hasBill[item.PaysAccountID] = true
 		}
 	}
 	unbooked := make(map[string]int64, len(all))
@@ -147,6 +161,7 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		inUse:       debts.InUse,
 		stated:      stated,
 		hasRows:     hasRows,
+		hasBill:     hasBill,
 		all:         all,
 		planned:     planned,
 		saved:       saved,
@@ -220,6 +235,7 @@ func cloneSnapshot(in debtSnapshot) debtSnapshot {
 	out.inUse = slices.Clone(in.inUse)
 	out.stated = maps.Clone(in.stated)
 	out.hasRows = maps.Clone(in.hasRows)
+	out.hasBill = maps.Clone(in.hasBill)
 	out.all = slices.Clone(in.all)
 	out.planned = slices.Clone(in.planned)
 	out.unbooked = maps.Clone(in.unbooked)
