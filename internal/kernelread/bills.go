@@ -173,10 +173,10 @@ func Payable(r kernel.Reader, now time.Time) (repay.Household, error) {
 	return debts.bills, nil
 }
 
-// PayableFor is Payable for the book of a loan, and nil when nothing in it depends on the bills: only taxes and insurance
-// are booked for a due date.
+// PayableFor is Payable for the book of a loan, and nil when nothing in it depends on the bills:
+// interest follows due dates when the loan has a payment day, and taxes and insurance do too.
 func PayableFor(r kernel.Reader, account domain.Account, now time.Time) (*repay.Household, error) {
-	if !account.IsInstallment() || !repay.HasIncluded(account) {
+	if !account.IsInstallment() || !repay.HasIncluded(account) && account.DueDayOfMonth <= 0 {
 		return nil, nil
 	}
 	home, err := Payable(r, now)

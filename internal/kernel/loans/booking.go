@@ -193,15 +193,13 @@ func (b book) withoutNothing(done []repay.Booked) []repay.Booked {
 // works out now, there is a payment that it did not count. Interest that is not in the history is from an earlier
 // version, and stays as it was.
 func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (bool, error) {
-	try := book{&repay.Book{}}
-	*try.Book = *b.Book
-	try.Rows = slices.Clone(b.Rows)
+	try := book{b.WithStillBooking(scope.Was)}
 	paid := b.paid(changes)
 	for _, c := range changes {
 		if !paid || c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
 			continue
 		}
-		if booked, err := try.RepairInterest(repay.MonthOf(c.Before.Date)); err != nil || len(booked) > 0 {
+		if booked, err := try.RepairInterest(b.ShareMonth(*c.Before)); err != nil || len(booked) > 0 {
 			return true, err
 		}
 	}
@@ -316,9 +314,11 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 			if row == nil || row.AccountID != b.Account.ID || !repay.AffectsShares(c) {
 				continue
 			}
-			month := repay.MonthOf(row.Date)
-			if out.from == "" || month < out.from {
-				out.from = month
+			month := b.ShareMonth(*row)
+			for _, m := range []string{month, repay.MonthOf(row.Date)} {
+				if out.from == "" || m < out.from {
+					out.from = m
+				}
 			}
 			if _, paid := b.Anchor(month); share(row.ID) && (!alone || c.After != nil && !paid) {
 				shared[month], out.months[month] = true, true
@@ -344,15 +344,15 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 		if share(row.ID) || !repay.AffectsShares(c) {
 			continue
 		}
-		if c.Before != nil || !b.IsPayment(c.After) || had(repay.MonthOf(c.After.Date)) {
+		if c.Before != nil || !b.IsPayment(c.After) || had(b.ShareMonth(*c.After)) || had(repay.MonthOf(c.After.Date)) {
 			out.payments = append(out.payments, c)
 		}
 		for _, row := range []*domain.Transaction{c.Before, c.After} {
 			if !b.IsPayment(row) {
 				continue
 			}
-			month := repay.MonthOf(row.Date)
-			if _, paid := b.Anchor(month); !paid || had(month) {
+			month := b.ShareMonth(*row)
+			if _, paid := b.Anchor(month); !paid || had(month) || had(repay.MonthOf(row.Date)) {
 				out.months[month] = true
 			}
 		}
@@ -377,6 +377,7 @@ func (b book) freeThen(tx *kernel.Tx, changes []repay.Change) (map[string]bool, 
 			return nil, err
 		}
 		if free {
+			out[b.ShareMonth(*c.After)] = true
 			out[repay.MonthOf(c.After.Date)] = true
 		}
 	}

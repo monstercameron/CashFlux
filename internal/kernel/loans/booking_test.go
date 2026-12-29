@@ -102,8 +102,11 @@ func TestAPaymentBooksItsInterest(t *testing.T) {
 	expect(t, f, "second payment", map[string]int64{may: -99_90, june: -96_69})
 	change(t, f, pays("p2", "car", on(6, 5), 620_00))
 	expect(t, f, "the same again", map[string]int64{may: -99_90, june: -96_69})
-	change(t, f, pays("more", "car", on(6, 19), 100_00))
-	expect(t, f, "more in the same month", map[string]int64{may: -99_90, june: -96_69})
+	change(t, f, pays("more", "car", on(6, 8), 100_00))
+	expect(t, f, "more in the same due window", map[string]int64{may: -99_90, june: -96_69})
+	// A payment after June 5's grace period falls in July 5's window and books July's interest ($15,056.59 * 7.4%/12 = $92.85).
+	change(t, f, pays("july-early", "car", on(6, 19), 100_00))
+	expect(t, f, "early for July 5", map[string]int64{may: -99_90, june: -96_69, "loan-interest-car-2026-07": -92_85})
 }
 
 func TestAMissedMonthCostsInterestToo(t *testing.T) {
@@ -116,7 +119,7 @@ func TestAMissedMonthCostsInterestToo(t *testing.T) {
 func TestInterestFollowsItsPayment(t *testing.T) {
 	f := household(t, carLoan())
 	change(t, f, pays("p1", "car", on(5, 5), 620_00))
-	change(t, f, pays("p2", "car", on(5, 25), 100_00))
+	change(t, f, pays("p2", "car", on(5, 8), 100_00))
 	change(t, f, nil, "p1", "p1-out")
 	expect(t, f, "another payment is left", map[string]int64{may: -99_90})
 	change(t, f, pays("p2", "car", on(6, 2), 100_00))
@@ -184,7 +187,7 @@ func TestThePersonsChoicesStay(t *testing.T) {
 		}
 	}
 	change(t, f, nil, june)
-	change(t, f, pays("p3", "car", on(6, 15), 50_00))
+	change(t, f, pays("p3", "car", on(6, 8), 50_00))
 	expect(t, f, "deleted by hand", map[string]int64{may: -98_00})
 }
 
@@ -638,7 +641,7 @@ func TestCorrectedInterestStaysAcrossEdits(t *testing.T) {
 		},
 		"add a second payment in May": {
 			act: func(t *testing.T, f *kerneltest.Fixture, _ domain.Transaction) kernel.Receipt {
-				return change(t, f, pays("pMay2", "car", on(5, 20), 50_00))
+				return change(t, f, pays("pMay2", "car", on(5, 8), 50_00))
 			},
 			wantExtras: map[string]int64{may: -98_00},
 		},

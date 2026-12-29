@@ -82,7 +82,7 @@ func (h Household) Opening(account domain.Account, each money.Money, due time.Ti
 		book = NewBook(account, rows, h.now()).AskedBy(&h)
 		if outside = book.paidOutside(rows); !outside {
 			var err error
-			if out.Rates, err = book.ratesOn(on); err != nil {
+			if out.Rates, err = book.ratesFor(on, due); err != nil {
 				return Open{}, err
 			}
 			out.MoreMonths = len(out.Rates) - 1

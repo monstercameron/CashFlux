@@ -154,6 +154,9 @@ func (b *Book) lender(day time.Time, month, all int64) (own, every bool) {
 // Interest is what was owed before a payment for the whole months since the one before it, or since
 // the debt was confirmed, and for one month at least, without the months that the lender charged. An unknown rate gives none.
 func (b *Book) Interest(payment domain.Transaction) (int64, error) {
+	if b.byDue() {
+		return b.interestForPayment(payment)
+	}
 	return b.interestOn(payment.Date)
 }
 
@@ -167,6 +170,10 @@ func (b *Book) interestOn(day time.Time) (int64, error) {
 func (b *Book) FreeWith(terms domain.Account, day time.Time) (bool, error) {
 	then := *b
 	then.Account = terms
+	if then.byDue() {
+		amount, err := then.interestForPayment(domain.Transaction{Date: day})
+		return amount <= 0, err
+	}
 	amount, err := then.interestOn(day)
 	return amount <= 0, err
 }
@@ -269,7 +276,18 @@ func (b *Book) isLast(payment domain.Transaction, included int64, others int) bo
 		return false
 	}
 	interest := int64(0)
-	if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
+	if b.byDue() {
+		if !b.confirmedAfter(payment) {
+			without := &Book{Account: b.Account, Rows: append(slices.Clone(rest), payment), Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home}
+			if anchors, err := without.interestAnchors(); err == nil {
+				if idx := slices.IndexFunc(anchors, func(a interestAnchor) bool { return a.payment.ID == payment.ID }); idx >= 0 && anchors[idx].entry == "" {
+					if c, err := without.chargeAnchor(anchors, idx); err == nil {
+						interest = c.amount
+					}
+				}
+			}
+		}
+	} else if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
 		entry, err := without.bookFor(InterestPart, payment, nil, nil)
 		if err != nil {
 			return false
@@ -312,6 +330,9 @@ func (b *Book) paysOn(day time.Time) bool {
 // confirmed day is already covered by that confirmation, matching loans/booking.go's once-per-month rule.
 func (b *Book) Missing(today time.Time) (int64, error) {
 	today = dateutil.CalendarDayUTC(today)
+	if b.byDue() {
+		return b.missingByDue(today)
+	}
 	confirmedMonth := map[string]bool{}
 	var payments []domain.Transaction
 	for _, row := range b.Rows {

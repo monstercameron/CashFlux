@@ -107,7 +107,11 @@ func (s service) PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, e
 		if err != nil || !changed {
 			return TermsPreview{OwedChange: money.Zero(account.Currency)}, err
 		}
-		months, delta, err := repay.PreviewTermsChange(account, updated, all, s.k.Now())
+		home, err := kernelread.PayableFor(r, account, s.k.Now())
+		if err != nil {
+			return TermsPreview{}, err
+		}
+		months, delta, err := repay.PreviewTermsChangeIn(account, updated, all, s.k.Now(), home)
 		return TermsPreview{Months: months, OwedChange: money.New(delta, account.Currency)}, err
 	})
 }
@@ -153,6 +157,9 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 				return err
 			}
 			b := book{repay.NewBook(account, all, tx.Now())}
+			if err := b.askedBy(tx); err != nil {
+				return err
+			}
 			if _, ok := b.Anchor(repay.MonthOf(month)); !ok {
 				_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
 				return err
@@ -165,6 +172,9 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			return err
 		}
 		b := book{repay.NewBook(account, all, tx.Now())}
+		if err := b.askedBy(tx); err != nil {
+			return err
+		}
 		payment, ok := b.Anchor(repay.MonthOf(month))
 		if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
 			return nil

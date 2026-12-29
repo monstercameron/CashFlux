@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: MIT
+
+package repay
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func dueLoan(id string, owed, minPay int64, apr float64, dueDay int) domain.Account {
+	return domain.Account{
+		ID: id, Name: id, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+		LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: money.New(-owed, "USD"),
+		InterestRateAPR: &apr, MinPayment: money.New(minPay, "USD"), DueDayOfMonth: dueDay,
+	}
+}
+
+func payRow(id, loanID string, on time.Time, amount int64) domain.Transaction {
+	return domain.Transaction{
+		ID: id, AccountID: loanID, TransferAccountID: "checking", TransferGroupID: id,
+		Date: on, Amount: money.New(amount, "USD"),
+	}
+}
+
+// runPayments saves each payment in chronological order through PreviewAdded and returns all rows,
+// booked interest entries by id suffix (positive), and the final owed amount.
+func runPayments(t *testing.T, loan domain.Account, home *Household, seed []domain.Transaction, pays ...domain.Transaction) ([]domain.Transaction, map[string]int64, int64) {
+	t.Helper()
+	rows := slices.Clone(seed)
+	now := day(2028, 12, 31)
+	for _, p := range pays {
+		var h *Household
+		if home != nil {
+			copyH := *home
+			cur := rows
+			copyH.Rows = func(id string) []domain.Transaction {
+				if id == loan.ID {
+					return cur
+				}
+				return nil
+			}
+			h = &copyH
+		}
+		var err error
+		rows, err = PreviewAdded(loan, rows, []domain.Transaction{p}, now, h)
+		if err != nil {
+			t.Fatalf("PreviewAdded %s (%s): %v", p.ID, p.Date.Format(time.DateOnly), err)
+		}
+	}
+	got := map[string]int64{}
+	prefix := InterestPrefix + loan.ID + "-"
+	for _, r := range rows {
+		if key, ok := strings.CutPrefix(r.ID, prefix); ok {
+			got[key] = -r.Amount.Amount
+		}
+	}
+	bal, err := ledger.BalanceThrough(loan, rows, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows, got, -bal.Amount
+}
+
+func expectInterestMap(t *testing.T, got, want map[string]int64) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("interest entries = %v, want %v", got, want)
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Fatalf("interest[%s] = %d, want %d (all=%v)", k, got[k], w, got)
+		}
+	}
+}
+
+// Twelve paper-worked loans verifying the due-date interest rule month by month against exact bank figures.
+func TestPaperLoansDueDateInterest(t *testing.T) {
+	t.Run("1. once early then on time (200k mortgage paid Dec 29 for Jan 10)", func(t *testing.T) {
+		loan := dueLoan("home", 200_000_00, 1_500_00, 6.0, 10)
+		loan.BalanceAsOf = day(2026, 12, 20)
+		rows, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "home", day(2026, 12, 29), 1_500_00),
+			payRow("p2", "home", day(2027, 2, 10), 1_500_00),
+			payRow("p3", "home", day(2027, 3, 10), 1_500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2027-01": 1_000_00, "2027-02": 997_50, "2027-03": 994_99})
+		if owed != 198_492_49 {
+			t.Fatalf("owed = %d, want 19849249", owed)
+		}
+		// After Dec 29 only, the next open payment (Feb 10) must show 1 month ($997.50), not 2 ($1,995.00).
+		decOnly, _, _ := runPayments(t, loan, nil, nil, payRow("p1", "home", day(2026, 12, 29), 1_500_00))
+		h := household(day(2026, 12, 29), -199_500_00, nil, decOnly, nil, loan)
+		open, ok, err := h.Begin(loan, loan.MinPayment)
+		if err != nil || !ok {
+			t.Fatalf("Begin: ok=%v err=%v", ok, err)
+		}
+		if !open.Due.Equal(day(2027, 2, 10)) || open.MoreMonths != 0 || len(open.Rates) != 1 {
+			t.Fatalf("Begin after Dec 29: due=%s MoreMonths=%d Rates=%v, want 2027-02-10, 0, [6]",
+				open.Due.Format(time.DateOnly), open.MoreMonths, open.Rates)
+		}
+		// Compare against paying every due date on its exact day: identical interest and balance.
+		_, onTime, onTimeOwed := runPayments(t, loan, nil, nil,
+			payRow("p1", "home", day(2027, 1, 10), 1_500_00),
+			payRow("p2", "home", day(2027, 2, 10), 1_500_00),
+			payRow("p3", "home", day(2027, 3, 10), 1_500_00),
+		)
+		expectInterestMap(t, got, onTime)
+		if owed != onTimeOwed || len(rows) == 0 {
+			t.Fatalf("early owed %d != on-time owed %d", owed, onTimeOwed)
+		}
+	})
+
+	t.Run("2. always early before turn of month", func(t *testing.T) {
+		loan := dueLoan("early", 10_000_00, 500_00, 12.0, 3)
+		loan.BalanceAsOf = day(2026, 12, 15)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "early", day(2026, 12, 29), 500_00),
+			payRow("p2", "early", day(2027, 1, 29), 500_00),
+			payRow("p3", "early", day(2027, 2, 27), 500_00),
+			payRow("p4", "early", day(2027, 3, 29), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{
+			"2027-01": 100_00, "2027-02": 96_00, "2027-03": 91_96, "2027-04": 87_88,
+		})
+		if owed != 8_375_84 {
+			t.Fatalf("owed = %d, want 837584", owed)
+		}
+	})
+
+	t.Run("3. always late across turn of month", func(t *testing.T) {
+		loan := dueLoan("late", 10_000_00, 500_00, 12.0, 28)
+		loan.BalanceAsOf = day(2026, 12, 28)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "late", day(2027, 2, 5), 500_00),
+			payRow("p2", "late", day(2027, 3, 8), 500_00),
+			payRow("p3", "late", day(2027, 4, 5), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2027-01": 100_00, "2027-02": 96_00, "2027-03": 91_96})
+		if owed != 8_787_96 {
+			t.Fatalf("owed = %d, want 878796", owed)
+		}
+	})
+
+	t.Run("4. on time and then early (two due dates paid in March)", func(t *testing.T) {
+		loan := dueLoan("mix", 10_000_00, 500_00, 12.0, 3)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "mix", day(2026, 3, 3), 500_00),
+			payRow("p2", "mix", day(2026, 3, 30), 500_00),
+			payRow("p3", "mix", day(2026, 5, 3), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-03": 100_00, "2026-04": 96_00, "2026-05": 91_96})
+		if owed != 8_787_96 {
+			t.Fatalf("owed = %d, want 878796", owed)
+		}
+	})
+
+	t.Run("5. two payments in one month for the same due date", func(t *testing.T) {
+		loan := dueLoan("parts", 10_000_00, 500_00, 12.0, 15)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1a", "parts", day(2026, 3, 5), 200_00),
+			payRow("p1b", "parts", day(2026, 3, 15), 300_00),
+			payRow("p2", "parts", day(2026, 4, 15), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-03": 100_00, "2026-04": 96_00})
+		if owed != 9_196_00 {
+			t.Fatalf("owed = %d, want 919600", owed)
+		}
+	})
+
+	t.Run("6. missed month charged with next payment", func(t *testing.T) {
+		loan := dueLoan("miss", 10_000_00, 500_00, 12.0, 10)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "miss", day(2026, 1, 10), 500_00),
+			payRow("p3", "miss", day(2026, 3, 10), 500_00),
+			payRow("p4", "miss", day(2026, 4, 10), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-01": 100_00, "2026-03": 192_00, "2026-04": 92_92})
+		if owed != 8_884_92 {
+			t.Fatalf("owed = %d, want 888492", owed)
+		}
+	})
+
+	t.Run("7. extra payment between two due dates costs no extra interest", func(t *testing.T) {
+		loan := dueLoan("extra", 10_000_00, 500_00, 12.0, 10)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "extra", day(2026, 1, 10), 500_00),
+			payRow("x1", "extra", day(2026, 1, 20), 200_00),
+			payRow("x2", "extra", day(2026, 1, 25), 100_00),
+			payRow("p2", "extra", day(2026, 2, 10), 500_00),
+			payRow("p3", "extra", day(2026, 3, 10), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-01": 100_00, "2026-02": 96_00, "2026-03": 88_96})
+		if owed != 8_484_96 {
+			t.Fatalf("owed = %d, want 848496", owed)
+		}
+	})
+
+	t.Run("8. due day 1 (Jan 24 payment for Feb 1 due date)", func(t *testing.T) {
+		loan := dueLoan("first", 4_000_00, 195_07, 6.0, 1)
+		loan.BalanceAsOf = day(2026, 1, 2)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "first", day(2026, 1, 24), 195_07),
+			payRow("p2", "first", day(2026, 3, 1), 195_07),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-02": 20_00, "2026-03": 19_12})
+		if owed != 3_648_98 {
+			t.Fatalf("owed = %d, want 364898", owed)
+		}
+	})
+
+	t.Run("9. due day 31 across short months and leap February", func(t *testing.T) {
+		loan := dueLoan("end", 10_000_00, 500_00, 12.0, 31)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "end", day(2026, 1, 31), 500_00),
+			payRow("p2", "end", day(2026, 2, 26), 500_00),
+			payRow("p3", "end", day(2026, 3, 31), 500_00),
+			payRow("p4", "end", day(2026, 4, 28), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{
+			"2026-01": 100_00, "2026-02": 96_00, "2026-03": 91_96, "2026-04": 87_88,
+		})
+		if owed != 8_375_84 {
+			t.Fatalf("owed = %d, want 837584", owed)
+		}
+		leap := dueLoan("leap", 10_000_00, 500_00, 12.0, 31)
+		_, gotLeap, _ := runPayments(t, leap, nil, nil,
+			payRow("p1", "leap", day(2028, 1, 31), 500_00),
+			payRow("p2", "leap", day(2028, 2, 29), 500_00),
+			payRow("p3", "leap", day(2028, 3, 31), 500_00),
+		)
+		expectInterestMap(t, gotLeap, map[string]int64{"2028-01": 100_00, "2028-02": 96_00, "2028-03": 91_96})
+	})
+
+	t.Run("10. rate change uses the rate of each due date", func(t *testing.T) {
+		loan := dueLoan("rate", 10_000_00, 500_00, 6.0, 10)
+		loan = loan.WithRateChange(12.0, day(2026, 2, 1))
+		// Jan 29 pays Feb 10 early -> Feb 10 has 12%, not Jan 29's 6%.
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("p1", "rate", day(2026, 1, 10), 500_00),
+			payRow("p2", "rate", day(2026, 1, 29), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-01": 50_00, "2026-02": 95_50})
+		if owed != 9_145_50 {
+			t.Fatalf("owed = %d, want 914550", owed)
+		}
+		// Late payment across a rate change: 6% on Feb 10, 12% from Mar 1; Feb 10 paid Mar 2 still gets Feb 10's 6%.
+		lateLoan := dueLoan("rate-late", 10_000_00, 500_00, 6.0, 10).WithRateChange(12.0, day(2026, 3, 1))
+		_, gotLate, _ := runPayments(t, lateLoan, nil, nil,
+			payRow("p1", "rate-late", day(2026, 1, 10), 500_00),
+			payRow("p2", "rate-late", day(2026, 3, 2), 500_00),
+		)
+		expectInterestMap(t, gotLate, map[string]int64{"2026-01": 50_00, "2026-02": 47_75})
+	})
+
+	t.Run("11. balance confirmed in between skips missed earlier due date", func(t *testing.T) {
+		loan := dueLoan("conf", 10_000_00, 500_00, 12.0, 10)
+		rows, got, _ := runPayments(t, loan, nil, nil, payRow("p1", "conf", day(2026, 1, 10), 500_00))
+		expectInterestMap(t, got, map[string]int64{"2026-01": 100_00})
+		// Feb 10 is missed, then balance is confirmed on Feb 20 at -$9,696.00.
+		loan.BalanceAsOf = day(2026, 2, 20)
+		rows = append(rows, domain.Transaction{
+			ID: "adj", AccountID: "conf", Date: day(2026, 2, 20), Amount: money.New(-96_00, "USD"),
+		})
+		_, got2, owed2 := runPayments(t, loan, nil, rows, payRow("p3", "conf", day(2026, 3, 10), 500_00))
+		expectInterestMap(t, got2, map[string]int64{"2026-01": 100_00, "2026-03": 96_96})
+		if owed2 != 9_292_96 {
+			t.Fatalf("owed = %d, want 929296", owed2)
+		}
+	})
+
+	t.Run("12. loan with two bills per month books once per due date", func(t *testing.T) {
+		loan := dueLoan("twobill", 10_000_00, 500_00, 12.0, 15)
+		items := []domain.Recurring{
+			{ID: "b1", Label: "First half", AccountID: "checking", PaysAccountID: "twobill", Amount: money.New(-250_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 1)},
+			{ID: "b2", Label: "Second half", AccountID: "checking", PaysAccountID: "twobill", Amount: money.New(-250_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(2026, 3, 15)},
+		}
+		h := household(day(2026, 5, 1), -10_000_00, nil, nil, items, loan)
+		_, got, owed := runPayments(t, loan, &h, nil,
+			payRow("p1a", "twobill", day(2026, 3, 1), 250_00),
+			payRow("p1b", "twobill", day(2026, 3, 15), 250_00),
+			payRow("p2a", "twobill", day(2026, 3, 30), 250_00),
+			payRow("p2b", "twobill", day(2026, 4, 15), 250_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-03": 100_00, "2026-04": 96_00})
+		if owed != 9_196_00 {
+			t.Fatalf("owed = %d, want 919600", owed)
+		}
+	})
+
+	t.Run("13. already-booked legacy entry stays untouched and next due date charges one month", func(t *testing.T) {
+		loan := dueLoan("legacy", 200_000_00, 1_500_00, 6.0, 10)
+		loan.BalanceAsOf = day(2026, 12, 20)
+		// Saved under the old calendar-month id "loan-interest-legacy-2026-12".
+		seed := []domain.Transaction{
+			payRow("p1", "legacy", day(2026, 12, 29), 1_500_00),
+			{ID: "loan-interest-legacy-2026-12", AccountID: "legacy", Date: day(2026, 12, 29), Amount: money.New(-1_000_00, "USD")},
+		}
+		_, got, owed := runPayments(t, loan, nil, seed, payRow("p2", "legacy", day(2027, 2, 10), 1_500_00))
+		expectInterestMap(t, got, map[string]int64{"2026-12": 1_000_00, "2027-02": 997_50})
+		if owed != 198_997_50 {
+			t.Fatalf("owed = %d, want 19899750", owed)
+		}
+	})
+
+	t.Run("14. loan without a due day keeps calendar-month rule", func(t *testing.T) {
+		loan := dueLoan("noday", 10_000_00, 500_00, 12.0, 0)
+		_, got, _ := runPayments(t, loan, nil, nil,
+			payRow("p1", "noday", day(2026, 12, 29), 500_00),
+			payRow("p2", "noday", day(2027, 2, 10), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-12": 100_00, "2027-02": 192_00})
+	})
+
+	t.Run("15. loan beginning later charges nothing before OriginationDate", func(t *testing.T) {
+		loan := dueLoan("future", 10_000_00, 500_00, 12.0, 10)
+		loan.OriginationDate = day(2026, 5, 10)
+		_, got, owed := runPayments(t, loan, nil, nil,
+			payRow("early", "future", day(2026, 4, 10), 500_00),
+			payRow("first", "future", day(2026, 5, 10), 500_00),
+		)
+		expectInterestMap(t, got, map[string]int64{"2026-05": 95_00})
+		if owed != 9_095_00 {
+			t.Fatalf("owed = %d, want 909500", owed)
+		}
+	})
+}
+
+// Random-loan law: across 200 random loans, paying each due date early, in parts, or with extra never
+// costs more total interest or ends later than paying each due date on its day.
+func TestRandomLoanPayingEarlyOrMoreNeverCostsMore(t *testing.T) {
+	rng := rand.New(rand.NewPCG(20261229, 232323))
+	dueDays := []int{1, 3, 5, 10, 15, 22, 28, 30, 31}
+
+	totalInterest := func(rows []domain.Transaction, loanID string) int64 {
+		prefix := InterestPrefix + loanID + "-"
+		var sum int64
+		for _, r := range rows {
+			if strings.HasPrefix(r.ID, prefix) {
+				sum -= r.Amount.Amount
+			}
+		}
+		return sum
+	}
+
+	for trial := range 200 {
+		dueDay := dueDays[rng.IntN(len(dueDays))]
+		owed := int64(2_000_00 + rng.IntN(40_000_00))
+		apr := float64(100+rng.IntN(1800)) / 100.0
+		// Choose a payment comfortably above one month's interest.
+		mInt, _ := Interest(owed, apr, 1)
+		minPay := max(mInt+100_00, owed/12)
+		loan := dueLoan("r", owed, minPay, apr, dueDay)
+		loan.BalanceAsOf = day(2026, 12, 2)
+		firstDue := bills.NextDue(dueDay, day(2026, 12, 3))
+		months := 4 + rng.IntN(6)
+
+		var onTimePays, earlyPays, morePays []domain.Transaction
+		curDue := firstDue
+		for m := range months {
+			onTimePays = append(onTimePays, payRow(fmt.Sprintf("o%d", m), "r", curDue, minPay))
+			// Pay 0..12 days early (still strictly after BalanceAsOf and after prior due date's grace period).
+			shift := rng.IntN(13)
+			earlyDay := curDue.AddDate(0, 0, -shift)
+			prev := previous(dueDay, curDue).AddDate(0, 0, GraceDays+1)
+			if earlyDay.Before(prev) {
+				earlyDay = prev
+			}
+			if !earlyDay.After(loan.BalanceAsOf) {
+				earlyDay = loan.BalanceAsOf.AddDate(0, 0, 1)
+			}
+			earlyPays = append(earlyPays, payRow(fmt.Sprintf("e%d", m), "r", earlyDay, minPay))
+			extra := int64(rng.IntN(200_00))
+			morePays = append(morePays, payRow(fmt.Sprintf("m%d", m), "r", earlyDay, minPay+extra))
+			curDue = bills.NextDue(dueDay, curDue.AddDate(0, 0, 1))
+		}
+
+		onTimeRows, _, onTimeOwed := runPayments(t, loan, nil, nil, onTimePays...)
+		earlyRows, _, earlyOwed := runPayments(t, loan, nil, nil, earlyPays...)
+		moreRows, _, moreOwed := runPayments(t, loan, nil, nil, morePays...)
+
+		intOnTime := totalInterest(onTimeRows, "r")
+		intEarly := totalInterest(earlyRows, "r")
+		intMore := totalInterest(moreRows, "r")
+		if intEarly > intOnTime {
+			t.Fatalf("trial %d (due=%d apr=%.2f): paying early cost %d > on-time %d", trial, dueDay, apr, intEarly, intOnTime)
+		}
+		if earlyOwed > onTimeOwed {
+			t.Fatalf("trial %d (due=%d apr=%.2f): paying early left %d > on-time %d", trial, dueDay, apr, earlyOwed, onTimeOwed)
+		}
+		if intMore > intEarly {
+			t.Fatalf("trial %d (due=%d apr=%.2f): paying more cost %d > early %d", trial, dueDay, apr, intMore, intEarly)
+		}
+		if moreOwed > earlyOwed {
+			t.Fatalf("trial %d (due=%d apr=%.2f): paying more left %d > early %d", trial, dueDay, apr, moreOwed, earlyOwed)
+		}
+		// Check that Loans/Debt schedule remaining interest + booked interest also never exceeds on-time.
+		today := curDue.AddDate(0, 0, -5)
+		onTimeRem := remainingInterest(t, loan, onTimeRows, today)
+		earlyRem := remainingInterest(t, loan, earlyRows, today)
+		moreRem := remainingInterest(t, loan, moreRows, today)
+		if intEarly+earlyRem > intOnTime+onTimeRem {
+			t.Fatalf("trial %d: total early interest %d+%d > on-time %d+%d", trial, intEarly, earlyRem, intOnTime, onTimeRem)
+		}
+		if intMore+moreRem > intEarly+earlyRem {
+			t.Fatalf("trial %d: total more interest %d+%d > early %d+%d", trial, intMore, moreRem, intEarly, earlyRem)
+		}
+	}
+}
+
+func remainingInterest(t *testing.T, loan domain.Account, rows []domain.Transaction, today time.Time) int64 {
+	t.Helper()
+	bal, err := ledger.BalanceThrough(loan, rows, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bal.Amount >= 0 {
+		return 0
+	}
+	h := household(today, bal.Amount, nil, rows, nil, loan)
+	open, ok, err := h.Begin(loan, loan.MinPayment)
+	if err != nil || !ok {
+		return 0
+	}
+	_, sum, err := OfSummary(loan, bal.Amount, 0, open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum.Interest
+}

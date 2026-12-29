@@ -96,7 +96,11 @@ func of(account domain.Account, stated, includes int64, open Open, keepRows bool
 	first, day := open.Due, open.Day
 	out := Terms{Standing: Ends, First: first, Day: day, MoreMonths: open.MoreMonths, Ahead: open.Ahead, Includes: open.Includes, Lines: open.Lines, On: open.On}
 	at := first
-	if !open.At.IsZero() {
+	if account.IsInstallment() && account.DueDayOfMonth > 0 {
+		if len(open.Lines) > 0 {
+			at = ofDebt(account, open.Lines[0].Day)
+		}
+	} else if !open.At.IsZero() {
 		at = open.At // a late one is charged the rate of the day on which it is paid
 	}
 	out.APR, out.HasRate = account.RateAPROn(at)

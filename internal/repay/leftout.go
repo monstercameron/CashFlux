@@ -24,17 +24,23 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 		}
 	}
 	for _, side := range sides {
-		for month := range months {
-			id := InterestPrefix + b.Account.ID + "-" + month
-			payment, paid := side.Anchor(month)
-			if !paid || side.Find(id) >= 0 || back[id] || !side.Account.IsInstallment() {
-				continue
-			}
-			amount, err := side.interestOn(payment.Date)
-			if err != nil {
+		if side.byDue() {
+			if err := b.leavesOutByDue(months, back, side, out.interest); err != nil {
 				return err
 			}
-			out.interest[month] = out.interest[month] || amount > 0
+		} else {
+			for month := range months {
+				id := InterestPrefix + b.Account.ID + "-" + month
+				payment, paid := side.Anchor(month)
+				if !paid || side.Find(id) >= 0 || back[id] || !side.Account.IsInstallment() {
+					continue
+				}
+				amount, err := side.interestOn(payment.Date)
+				if err != nil {
+					return err
+				}
+				out.interest[month] = out.interest[month] || amount > 0
+			}
 		}
 		if !hasIncluded(side.Account) {
 			continue

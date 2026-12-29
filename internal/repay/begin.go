@@ -138,16 +138,22 @@ func (h Household) booked(account domain.Account, open *Open) error {
 	rows := slices.DeleteFunc(slices.Clone(h.Rows(account.ID)), func(row domain.Transaction) bool {
 		return dateutil.CalendarDayUTC(row.Date).After(today)
 	})
-	book := NewBook(account, rows, h.now())
+	book := NewBook(account, rows, h.now()).AskedBy(&h)
 	outside := book.paidOutside(rows)
 	if !outside {
 		var err error
-		if open.Rates, err = book.ratesOn(open.At); err != nil {
+		if open.Rates, err = book.ratesFor(open.At, open.Lines[0].Day); err != nil {
 			return err
 		}
 		open.MoreMonths = len(open.Rates) - 1
 	}
-	if !hasIncluded(account) && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
+	restate := book.byDue() && slices.ContainsFunc(rows, func(r domain.Transaction) bool {
+		if key, ok := strings.CutPrefix(r.ID, InterestPrefix+account.ID+"-"); ok {
+			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || monthOfKey(key) > MonthOf(open.Lines[0].Day)
+		}
+		return false
+	})
+	if !restate && !hasIncluded(account) && len(open.Lines) < 2 && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
 		return nil
 	}
 	interest := int64(0)

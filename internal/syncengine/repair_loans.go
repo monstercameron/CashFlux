@@ -127,7 +127,7 @@ func deletionsTakenBack(entries []auditlog.Entry) map[string]bool {
 // payingHousehold is the household whose bills ask for the payments of a loan, so that taxes and insurance are booked for the
 // due date that a payment is for, as in the kernel. It is nil for a loan without them.
 func payingHousehold(ds *store.Dataset, loan domain.Account, now time.Time) (*repay.Household, error) {
-	if !repay.HasIncluded(loan) {
+	if !repay.HasIncluded(loan) && loan.DueDayOfMonth <= 0 {
 		return nil, nil
 	}
 	byID := make(map[string]domain.Transaction, len(ds.Transactions))
@@ -263,6 +263,11 @@ func interestAnew(ds *store.Dataset, now time.Time, months []string) error {
 	loans := installmentAccountSet(ds.Accounts)
 	for _, id := range slices.Sorted(maps.Keys(loans)) {
 		b := repay.NewBook(loans[id], ds.Transactions, now)
+		if home, err := payingHousehold(ds, loans[id], now); err != nil {
+			return fmt.Errorf("syncengine: bills of loan %s: %w", id, err)
+		} else {
+			b.AskedBy(home)
+		}
 		var booked []repay.Booked
 		for _, month := range slices.Compact(slices.Sorted(slices.Values(months))) {
 			if _, paid := b.Anchor(month); !paid {

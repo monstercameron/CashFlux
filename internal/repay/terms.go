@@ -151,7 +151,12 @@ func TermsScope(before *domain.Account, after domain.Account) (all bool, earlies
 // (Book.Follow). It returns for how many months the interest changes, is booked or is taken back, and how much what is
 // owed changes (positive = more owed, negative = less owed).
 func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
-	_, months, owedDelta, err := FollowRows(before, after, all, all, now, nil)
+	return PreviewTermsChangeIn(before, after, all, now, nil)
+}
+
+// PreviewTermsChangeIn is PreviewTermsChange with the household whose bills pay the loan (Book.AskedBy).
+func PreviewTermsChangeIn(before, after domain.Account, all []domain.Transaction, now time.Time, home *Household) (int, int64, error) {
+	_, months, owedDelta, err := FollowRows(before, after, all, all, now, home)
 	return months, owedDelta, err
 }
 

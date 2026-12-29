@@ -260,7 +260,7 @@ func (d *Debts) Unbooked(account domain.Account) (int64, error) {
 	if _, known := d.Stated(account); !known || !account.IsInstallment() {
 		return 0, nil
 	}
-	return repay.NewBook(account, d.Rows(account.ID), d.Now).Missing(d.Today)
+	return repay.NewBook(account, d.Rows(account.ID), d.Now).AskedBy(&d.bills).Missing(d.Today)
 }
 
 // Includes is the part of the monthly payment of a loan that pays for something else, or zero.

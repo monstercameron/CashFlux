@@ -42,6 +42,9 @@ func (b *Book) PartMonths(part Part, earliest string, all bool) []string {
 
 // Anchor returns the payment of a month that its interest belongs to: the earliest one.
 func (b *Book) Anchor(month string) (domain.Transaction, bool) {
+	if b.byDue() {
+		return b.anchorByDue(month)
+	}
 	var first domain.Transaction
 	found := false
 	for _, row := range b.Rows {
@@ -65,6 +68,9 @@ func ComparePayments(x, y domain.Transaction) int {
 // person corrected it, when it was matched with a statement or turned into a transfer, and when the
 // debt was confirmed after it. Saving a change and previewing one both go by this.
 func (b *Book) Restate(part Part, month string) (before, after *domain.Transaction, err error) {
+	if part == InterestPart && b.byDue() {
+		return b.restateByDue(month)
+	}
 	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
 	if i < 0 {
 		return nil, nil, nil

@@ -89,7 +89,7 @@ func TestBookingMissingAndRestateMatchTheProvedModel(t *testing.T) {
 				LiabilitySign:   sign,
 				InterestRateAPR: &apr1,
 				MinPayment:      money.New(minPay, cur),
-				DueDayOfMonth:   15,
+				DueDayOfMonth:   0, // Section 3 of LoanPages.lean models calendar-month booking (no due day)
 			}
 			conv := reconcile.ConventionFor(acct)
 			acct.OpeningBalance = money.New(reconcile.Stored(-opening, conv), cur)

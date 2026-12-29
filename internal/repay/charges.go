@@ -5,6 +5,7 @@ package repay
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -61,16 +62,89 @@ func (h Household) Charges(debt domain.Account, amount money.Money) (Charge, err
 			}
 		}
 	}
-	if out.Before.Amount, err = h.taxesAhead(debt, rows); err != nil {
-		return Charge{}, err
-	}
-	all, err := h.taxesAhead(debt, after)
+	taxBefore, err := h.taxesAhead(debt, rows)
 	if err != nil {
 		return Charge{}, err
 	}
-	out.Ahead.Amount = max(all-out.Before.Amount, 0)
-	out.Interest.Amount, out.Taxes.Amount = max(out.Interest.Amount, 0), max(out.Taxes.Amount-out.Ahead.Amount, 0)
+	taxAfter, err := h.taxesAhead(debt, after)
+	if err != nil {
+		return Charge{}, err
+	}
+	intBefore, err := h.interestAhead(debt, rows)
+	if err != nil {
+		return Charge{}, err
+	}
+	intAfter, err := h.interestAhead(debt, after)
+	if err != nil {
+		return Charge{}, err
+	}
+	taxAhead := max(taxAfter-taxBefore, 0)
+	intAhead := max(intAfter-intBefore, 0)
+	if out.Before.Amount, err = money.Add(taxBefore, intBefore); err != nil {
+		return Charge{}, err
+	}
+	if out.Ahead.Amount, err = money.Add(taxAhead, intAhead); err != nil {
+		return Charge{}, err
+	}
+	out.Interest.Amount = max(out.Interest.Amount-intAhead, 0)
+	out.Taxes.Amount = max(out.Taxes.Amount-taxAhead, 0)
 	return out, nil
+}
+
+// interestAhead is the interest booked for due dates after this month, next to an earlier due date paid in this month.
+// Mirrors taxesAhead: when a due date is paid early each time, the first payment of a month still counts in full.
+func (h Household) interestAhead(debt domain.Account, rows []domain.Transaction) (sum int64, err error) {
+	if debt.DueDayOfMonth <= 0 {
+		return 0, nil
+	}
+	book, month := NewBook(debt, rows, h.now()).AskedBy(&h), dateutil.MonthStart(dateutil.CalendarDayUTC(h.Today))
+	anchors, err := book.interestAnchors()
+	if err != nil {
+		return 0, err
+	}
+	seen := 0
+	for i, a := range anchors {
+		if !dateutil.MonthStart(dateutil.CalendarDayUTC(a.payment.Date)).Equal(month) {
+			continue
+		}
+		if a.entry != "" && dateutil.MonthStart(a.due).After(month) {
+			booked := -book.Stated(book.Rows[book.Find(a.entry)])
+			if seen > 0 {
+				if sum, err = money.Add(sum, booked); err != nil {
+					return 0, err
+				}
+			} else if !a.firstDue.IsZero() && !dateutil.MonthStart(a.firstDue).After(month) {
+				// One payment covers both a due date in/before this month and one after it: only the later due date is ahead.
+				part, err := book.interestUpToMonth(anchors, i, month)
+				if err != nil {
+					return 0, err
+				}
+				if sum, err = money.Add(sum, max(booked-part, 0)); err != nil {
+					return 0, err
+				}
+			}
+		}
+		seen++
+	}
+	return sum, nil
+}
+
+func (b *Book) interestUpToMonth(anchors []interestAnchor, idx int, month time.Time) (int64, error) {
+	missed, own := b.dueDatesFor(anchors, idx)
+	if !own {
+		return 0, nil
+	}
+	owed, err := b.owedBeforeAnchor(anchors, idx)
+	if err != nil {
+		return 0, err
+	}
+	var rates []float64 // float: as the account stores them
+	for _, due := range missed {
+		if !dateutil.MonthStart(due).After(month) {
+			rates = append(rates, b.Account.RateAPROnOrZero(due))
+		}
+	}
+	return InterestAt(owed, rates)
 }
 
 // taxesAhead are the taxes and insurance that are booked for due dates after this month, next to those of another due date. The

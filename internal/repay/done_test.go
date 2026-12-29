@@ -272,11 +272,13 @@ func TestTheRestOfAPayment(t *testing.T) {
 	}
 }
 
-// A loan of $1,200.00 at 12% whose payment was made early costs the interest of that month all the same.
+// A loan of $1,200.00 at 12% with one uncharged missed month (`MoreMonths: 1`) charges two months on its next payment,
+// while one whose due date was paid early (and already carried its interest) charges one month (`MoreMonths: 0`).
 func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 	apr := 12.0
 	first := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
-	account := domain.Account{ID: "a", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: &apr, MinPayment: money.New(400_00, "USD")}
+	account := domain.Account{ID: "a", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: &apr, MinPayment: money.New(400_00, "USD"), DueDayOfMonth: 31}
+	// Missed-month schedule arithmetic (`MoreMonths: 1`): $1,200 at 12% charges two months ($24) on Jan 31.
 	open := Open{Due: bills.NextDue(31, first.AddDate(0, 0, 1)), Day: 31, MoreMonths: 1}
 	terms, _, err := OfSummary(account, -1200_00, 0, open)
 	if err != nil || terms.Owed != 1200_00 || terms.MoreMonths != 1 || !terms.First.Equal(first.AddDate(0, 0, 31)) {
@@ -298,6 +300,20 @@ func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 	}
 	if none, _, err := OfSummary(account, 0, 0, open); err != nil || none.Standing != PaidOff {
 		t.Errorf("%+v, %v", none, err)
+	}
+	// Paying Jan 31 early on Jan 24 (after Jan 1 confirmation) books Jan 31's interest ($12), so Feb 28 has MoreMonths == 0.
+	account.OpeningBalance = money.New(-1200_00, "USD")
+	account.BalanceAsOf = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	earlyRows, err := PreviewAdded(account, nil, []domain.Transaction{
+		{ID: "p1", AccountID: "a", TransferAccountID: "checking", Date: time.Date(2027, 1, 24, 0, 0, 0, 0, time.UTC), Amount: money.New(400_00, "USD")},
+	}, time.Date(2027, 1, 24, 12, 0, 0, 0, time.UTC), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := household(time.Date(2027, 1, 24, 0, 0, 0, 0, time.UTC), -812_00, nil, earlyRows, nil, account)
+	nextOpen, ok, err := h.Begin(account, account.MinPayment)
+	if err != nil || !ok || !nextOpen.Due.Equal(time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC)) || nextOpen.MoreMonths != 0 {
+		t.Fatalf("after early payment: ok=%v open=%+v err=%v", ok, nextOpen, err)
 	}
 }
 

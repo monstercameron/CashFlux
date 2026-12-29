@@ -341,10 +341,13 @@ func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	gone := map[dueKey]bool{}
+	gone, goneMonth := map[dueKey]bool{}, map[string]bool{}
 	for _, paid := range were {
 		if paid.entry != "" && b.Find(paid.entry) < 0 {
 			gone[paid.dueKey] = true
+			if b.Find(paid.by.ID) < 0 {
+				goneMonth[MonthOf(paid.by.Date)] = true
+			}
 		}
 	}
 	if len(gone) == 0 {
@@ -361,7 +364,7 @@ func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
 		return false, err
 	}
 	for _, paid := range are {
-		if paid.entry != "" || !gone[paid.dueKey] {
+		if paid.entry != "" || !gone[paid.dueKey] && !goneMonth[MonthOf(paid.by.Date)] {
 			continue
 		}
 		if booked, err := try.bookIncluded(paid, b.includedOn(paid.due), nil); err != nil || len(booked) > 0 {
@@ -369,6 +372,19 @@ func (b *Book) LostIncluded(changes []Change, scope Scope) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// WithStillBooking returns a copy of b whose bills still treat any autopost due date taken back by
+// this Undo as booked by itself (matching scope.Was), so exact-Undo checks do not mistake a taken-back
+// autopost for a synced payment.
+func (b *Book) WithStillBooking(was *Book) *Book {
+	out := *b
+	out.Rows = slices.Clone(b.Rows)
+	if b.home != nil && was != nil && was.home != nil {
+		then := b.home.stillBooking(*was.home)
+		out.home = &then
+	}
+	return &out
 }
 
 // before is Before with the bills of then: a booking marks a due date and moves the bill on, and an Undo of it takes both back.
