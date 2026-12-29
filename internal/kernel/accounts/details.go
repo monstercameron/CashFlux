@@ -347,9 +347,13 @@ func (b *books) course(account domain.Account, own []domain.Transaction, months 
 		out.Ahead = append(out.Ahead, DayBalance(day))
 	}
 	out.AheadMissing = slices.Compact(slices.Sorted(slices.Values(slices.Concat(expected.In.Missing, expected.Out.Missing))))
-	if start, err := expected.Low.Amount.Cmp(expected.Days[0].Amount); err != nil {
+	now, err := expected.Start.Amount.Sub(expected.Overdrawn.Amount) // the first of the days is without what is late
+	if err != nil {
 		return err
-	} else if start < 0 {
+	}
+	if below, err := expected.Low.Amount.Cmp(now); err != nil {
+		return err
+	} else if below < 0 {
 		out.Low = &LowPoint{DayBalance: DayBalance(expected.Low), Cause: expected.Largest(expected.Low.Day)}
 	}
 	for _, d := range expected.Events[:min(soonest, len(expected.Events))] {
