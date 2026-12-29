@@ -67,14 +67,14 @@ func randomLawSpec(seed uint64) lawSpec {
 			open = -int64(r.IntN(150_000))
 		}
 		a := domain.Account{
-			ID:             fmt.Sprintf("a%d", i),
-			Name:           fmt.Sprintf("Account %d", i),
-			Type:           k.typ,
-			Class:          k.class,
-			Currency:       code,
-			OwnerID:        domain.GroupOwnerID,
-			Scope:          domain.ScopeShared,
-			OpeningBalance: money.New(open, code),
+			ID:                  fmt.Sprintf("a%d", i),
+			Name:                fmt.Sprintf("Account %d", i),
+			Type:                k.typ,
+			Class:               k.class,
+			Currency:            code,
+			OwnerID:             domain.GroupOwnerID,
+			Scope:               domain.ScopeShared,
+			OpeningBalance:      money.New(open, code),
 			BalanceAsOf:         today.AddDate(0, 0, -r.IntN(10)),
 			ExcludeFromNetWorth: r.IntN(7) == 0,
 			Archived:            r.IntN(9) == 0,
