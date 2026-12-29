@@ -50,7 +50,7 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	}
 	var problems kernel.Problems
 	if b.Limit = draft.Amount; b.Limit.Currency == "" {
-		problems.Add("amount", ProblemCurrency)
+		problems.Add("amount", ProblemCurrency, in.base)
 	} else if !b.Limit.IsPositive() {
 		problems.Add("amount", ProblemAmount)
 	} else if b.Limit.ExceedsMax() {

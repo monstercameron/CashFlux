@@ -178,6 +178,9 @@ func TestDraftProblems(t *testing.T) {
 			if !reflect.DeepEqual(codes(err), test.want) || (err == nil) != (test.want == nil) {
 				t.Errorf("got %v, want %v", err, test.want)
 			}
+			if said := kerneltest.Sentences(t, err); name == "no currency" && !reflect.DeepEqual(said, []string{"Enter the amount in USD."}) {
+				t.Errorf("says %q", said)
+			}
 			if err != nil && !reflect.DeepEqual(before, f.Store.Dump()) {
 				t.Error("a rejected budget was saved")
 			}
