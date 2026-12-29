@@ -325,6 +325,21 @@ func TestTheWaysOutKeepTheDaysOfTheStatement(t *testing.T) {
 	s.WaitFor("the ways out", has(s, "Something in CashFlux is wrong, or there twice."))
 	leadsTo(t, s, "#look", "/transactions?account=checking&from=2026-03-01&to=2026-03-10")
 	leadsTo(t, s, `[role="dialog"] #add`, "/transactions?account=checking&day=2026-03-10&open=new")
+
+	// Matching the same day again must not invert the range (from=2026-03-11&to=2026-03-10).
+	s.Press("button", "Back")
+	s.Press("button", "Back")
+	enter(s, "Balance on that day", "2,431.18")
+	s.Press("button", "Next")
+	s.Press("button", "Finish")
+	s.WaitFor("the drawer to close", closed(s))
+	s = open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "2,400")
+	s.Press("button", "Next")
+	s.Press("button", "It does not add up")
+	s.WaitFor("the ways out on the same day", has(s, "Something in CashFlux is wrong, or there twice."))
+	leadsTo(t, s, "#look", "/transactions?account=checking&from=2026-03-01&to=2026-03-10")
 }
 
 // For an earlier day the form said how far the amount was from what CashFlux had, and showed only what it has today.

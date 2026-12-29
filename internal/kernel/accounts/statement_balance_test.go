@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -315,5 +316,33 @@ func TestReconciliationReplacingCorrections(t *testing.T) {
 	}
 	if replaced.KeepingCorrections || !replaced.ReplacingCorrections {
 		t.Errorf("disagreeing statement: Keeping=%v Replacing=%v, want false/true", replaced.KeepingCorrections, replaced.ReplacingCorrections)
+	}
+}
+
+// Matching a day that already has a finished reconciliation keeps the statement period
+// starting after the previous day's reconciliation rather than after day itself.
+func TestReconciliationPeriodOnAlreadyMatchedDay(t *testing.T) {
+	_, api := household(t, ruled)
+	ctx := t.Context()
+	feb28 := time.Date(2026, time.February, 28, 0, 0, 0, 0, time.UTC)
+	mar10 := time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC)
+	for _, d := range []time.Time{feb28, mar10} {
+		rec, err := api.Reconciliation(ctx, "checking", &accounts.Statement{Day: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bal := rec.Cleared
+		st := accounts.Statement{Balance: &bal, Day: d}
+		if _, err := api.FinishReconciliation(ctx, "checking", accounts.Finish{Statement: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec, err := api.Reconciliation(ctx, "checking", &accounts.Statement{Day: mar10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFirst := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if !rec.Period.First.Equal(wantFirst) {
+		t.Errorf("Period.First = %s, want %s (must not be after statement day %s)", rec.Period.First.Format(time.DateOnly), wantFirst.Format(time.DateOnly), mar10.Format(time.DateOnly))
 	}
 }
