@@ -400,8 +400,24 @@ func (b *books) plan(now shown) (*Plan, error) {
 	out := &Plan{Minimums: b.amount(least), Monthly: b.amount(monthly),
 		Edit: PlanEdit{Extra: b.amount(now.extra), By: orderOf(now.by), Stamp: b.stamp}}
 	interest := int64(0)
-	for _, rows := range now.base {
-		if interest, err = money.Add(interest, rows[0].Interest); err != nil {
+	for _, d := range b.planned {
+		rows := now.base[d.Account.ID]
+		if len(rows) == 0 {
+			continue
+		}
+		part := rows[0].Interest
+		if !d.Account.IsInstallment() && d.Terms.MoreMonths > 0 {
+			one, err := repay.Interest(d.Terms.Owed, d.Terms.APR, 1)
+			if err != nil {
+				return nil, err
+			}
+			converted, err := b.Rates.Convert(money.New(one, d.Account.Currency), b.base)
+			if err != nil {
+				return nil, err
+			}
+			part = converted.Amount
+		}
+		if interest, err = money.Add(interest, part); err != nil {
 			return nil, err
 		}
 	}

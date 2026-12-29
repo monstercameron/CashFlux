@@ -425,6 +425,38 @@ func TestWhatWasPaidAlreadyCounts(t *testing.T) {
 	}
 }
 
+// Two cards whose April payments were already made early on April 5 must report one month of interest
+// against one month's payment in Plan.Interest (not two months, which exceeded the $235 monthly total).
+func TestEarlyPaidCardsPlanInterestIsOneMonth(t *testing.T) {
+	c1 := domain.Account{
+		ID: "c1", Name: "Card 1", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: usd(-4_850_00), InterestRateAPR: ptr(26.99), MinPayment: usd(145_00),
+		DueDayOfMonth: 10, StatementDay: 15, BalanceAsOf: on(2026, 4, 1),
+	}
+	c2 := domain.Account{
+		ID: "c2", Name: "Card 2", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: usd(-3_040_00), InterestRateAPR: ptr(22.5), MinPayment: usd(90_00),
+		DueDayOfMonth: 20, StatementDay: 25, BalanceAsOf: on(2026, 4, 1),
+	}
+	checking := domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+		OpeningBalance: usd(5_000_00), BalanceAsOf: on(2026, 4, 1),
+	}
+	f, api := household(t, c1, c2, checking)
+	f.Clock.Set(time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "p1-out", AccountID: "chk", Date: on(2026, 4, 5), Amount: usd(-145_00), TransferAccountID: "c1", TransferGroupID: "p1"},
+		domain.Transaction{ID: "p1", AccountID: "c1", Date: on(2026, 4, 5), Amount: usd(145_00), TransferAccountID: "chk", TransferGroupID: "p1"},
+		domain.Transaction{ID: "p2-out", AccountID: "chk", Date: on(2026, 4, 5), Amount: usd(-90_00), TransferAccountID: "c2", TransferGroupID: "p2"},
+		domain.Transaction{ID: "p2", AccountID: "c2", Date: on(2026, 4, 5), Amount: usd(90_00), TransferAccountID: "chk", TransferGroupID: "p2"},
+	)
+	got := page(t, api, debt.View{})
+	// $4,705 at 26.99% = $105.82; $2,950 at 22.5% = $55.31 -> $161.13 of the next $235.00 (not ~$332).
+	if got.Plan.Monthly != usd(235_00) || got.Plan.Interest != usd(105_82+55_31) {
+		t.Errorf("Plan.Interest = %v of %v, want $161.13 of $235.00", got.Plan.Interest, got.Plan.Monthly)
+	}
+}
+
 func TestDetail(t *testing.T) {
 	loan := domain.Account{ID: "car", Name: "Car", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "EUR",
 		OpeningBalance: money.New(-1000_00, "EUR"), InterestRateAPR: ptr(12.0), MinPayment: money.New(120_00, "EUR"),
