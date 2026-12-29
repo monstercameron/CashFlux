@@ -62,6 +62,22 @@ func TestUpdateRefusesADayToCome(t *testing.T) {
 	}
 }
 
+// "Still right" is about the balance on the screen, and that is the one of today. With another day it confirmed today
+// all the same.
+func TestAnotherDayNeedsItsBalance(t *testing.T) {
+	app, api := household(t, old(checking()))
+	s := open(t, app, api, "/accounts?confirm=checking")
+	s.Field("On").Change("2026-03-10")
+	s.WaitFor("the button", lacks(s, "Still right"))
+	s.PressInDrawer("Save")
+	s.WaitFor("what is missing", has(s, "Fill this in."))
+	if got := stored(t, app, "checking").BalanceAsOf; !got.Equal(old(checking()).BalanceAsOf) {
+		t.Errorf("the balance of today was confirmed at %v", got)
+	}
+	s.Field("On").Change("2026-03-18")
+	s.WaitFor("the button", has(s, "Still right"))
+}
+
 func TestUpdateBalancesInARound(t *testing.T) {
 	app, api := household(t, old(checking()), savings(), old(sapphire()))
 	s := open(t, app, api, "/accounts?open=confirm")

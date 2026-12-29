@@ -107,18 +107,24 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 		return nil
 	}
 	start := reading{Way: owedWord(check), Day: design.Today(ctx)}
+	// Without an amount the balance on the screen is confirmed. That is the one of today, so another day needs its own.
+	confirms := func(r reading) bool { return r.Amount == nil && r.Day.Equal(start.Day) }
+	right := rx.New(true)
 	return design.Editor(ctx, design.EditorOpts[reading]{
 		Initial: start, Close: p.back,
 		SaveLabel: kit.Fn(func(t *rx.Track) string {
-			if current.Get(t) == (question{}) {
+			if right.Get(t) {
 				return i18n.T(ctx, "web.accounts.check.right")
 			}
 			return i18n.T(ctx, "web.accounts.check.save")
 		}),
 		Saved: kit.Msg("web.accounts.check.saved", design.Named("account", check.Name)),
 		Save: func(ctx context.Context, r reading) (kernel.Receipt, error) {
-			if r.Amount == nil {
+			if confirms(r) {
 				return p.area.ConfirmBalances(ctx, check.AccountID)
+			}
+			if r.Amount == nil {
+				return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "balance", Code: accounts.ProblemMissing}}}
 			}
 			u, shown := update(r.question()), seen.Peek()
 			u.EntryID, u.Shown = entry, &shown
@@ -143,7 +149,11 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check, seen *rx.Sig
 			return p.readingFields(ctx, m, check, answer)
 		},
 		Shown: func(m *validate.TypedForm[reading], fields []widgets.FormField[reading]) {
-			rx.WatchSync(ctx, func(t *rx.Track) { current.Set(m.Value(t).question()) })
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				now := m.Value(t)
+				current.Set(now.question())
+				right.Set(confirms(now))
+			})
 			balance := fields[0]
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				text := balance.Binding.Value.Get(t)
