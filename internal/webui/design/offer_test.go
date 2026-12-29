@@ -135,7 +135,9 @@ func TestANewerSaveDoesNotWarnAboutTheOlderMessage(t *testing.T) {
 		})
 	})
 	s.Press("button", "Attach document")
-	s.WaitFor("first message", func() bool { return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo") })
+	s.WaitFor("first message", func() bool {
+		return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo")
+	})
 
 	s.Press("button", "Attach document")
 	<-secondCommitted
@@ -153,7 +155,9 @@ func TestANewerSaveDoesNotWarnAboutTheOlderMessage(t *testing.T) {
 		t.Fatalf("while a slow newer save still ran, the older message stayed or warned: %q", text)
 	}
 	close(finishSecond)
-	s.WaitFor("second message", func() bool { return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo") })
+	s.WaitFor("second message", func() bool {
+		return strings.Contains(s.Text(), "Document attached") && strings.Contains(s.Text(), "Undo")
+	})
 	if text := s.Text(); strings.Contains(text, "Something else has changed it since") || strings.Contains(text, "Open Activity") {
 		t.Fatalf("after the second save, the message said: %q", text)
 	}

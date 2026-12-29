@@ -26,11 +26,11 @@ func TestANameTurnsNothingBesideIt(t *testing.T) {
 		"\u2068عمل\u2069 and me": "\u2068عمل\u2069 and me", // a list whose names are isolated already
 		"\u2068a\u2069, \u2068b": "\u2068a\u2069, \u2068b\u2069",
 		// Bidi marks that can slip around naive isolation: RLM, unmatched PDI, or turning text after an isolate.
-		"Caja\u200f":               "\u2068Caja\u200f\u2069",
-		"Caja \u2069\u202eabc":     "\u2068Caja \u2068\u2069\u202eabc\u2069",
-		"\u2068a\u2069 \u202eabc":  "\u2068\u2068a\u2069 \u202eabc\u2069",
-		"\u2068a\u2069 عمل":        "\u2068\u2068a\u2069 عمل\u2069",
-		"Caja \u2069":              "\u2068Caja \u2068\u2069\u2069",
+		"Caja\u200f":              "\u2068Caja\u200f\u2069",
+		"Caja \u2069\u202eabc":    "\u2068Caja \u2068\u2069\u202eabc\u2069",
+		"\u2068a\u2069 \u202eabc": "\u2068\u2068a\u2069 \u202eabc\u2069",
+		"\u2068a\u2069 عمل":       "\u2068\u2068a\u2069 عمل\u2069",
+		"Caja \u2069":             "\u2068Caja \u2068\u2069\u2069",
 	} {
 		if got := Isolated(name); got != want {
 			t.Errorf("Isolated(%+q) is %+q, want %+q", name, got, want)
