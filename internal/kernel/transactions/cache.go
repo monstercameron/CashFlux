@@ -27,7 +27,7 @@ var (
 		kernel.Documents.Table(),
 	}
 	paidDeps = []string{
-		kernel.Transactions.Table(), kernel.PayeeAliases.Table(),
+		kernel.Transactions.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable,
 	}
 	habitsDeps = []string{
 		kernel.Transactions.Table(), kernel.Categories.Table(), kernel.PayeeAliases.Table(),

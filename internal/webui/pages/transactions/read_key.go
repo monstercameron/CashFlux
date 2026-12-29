@@ -176,6 +176,7 @@ func (w *keyWriter) writeDetailsExtra(d transactions.Details) {
 		w.money(d.Usual.High)
 		w.num(int64(d.Usual.Count))
 		w.money(d.Usual.Total)
+		w.num(int64(d.Usual.Listed))
 	}
 	w.flag(d.Similar != nil)
 	if d.Similar != nil {

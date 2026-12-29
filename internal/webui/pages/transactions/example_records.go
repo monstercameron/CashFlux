@@ -186,7 +186,7 @@ func (e *example) Transaction(_ context.Context, id string) (transactions.Detail
 	switch id {
 	case "foods":
 		out.Note, out.Tags = "For the party on Saturday", []string{"party"}
-		out.Usual = &transactions.Usual{Low: money.New(3800, "USD"), High: money.New(5500, "USD"), Count: 12, Total: money.New(51040, "USD")}
+		out.Usual = &transactions.Usual{Low: money.New(3800, "USD"), High: money.New(5500, "USD"), Count: 12, Total: money.New(51040, "USD"), Listed: 12}
 		out.Similar = &transactions.Similar{ByShop: true, Rows: []transactions.Row{
 			{Ref: transactions.Ref{ID: "foods-1"}, Day: e.today.AddDate(0, 0, -7), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-3840, "USD"), Flow: transactions.Out},
 			{Ref: transactions.Ref{ID: "foods-2"}, Day: e.today.AddDate(0, 0, -14), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-5120, "USD"), Flow: transactions.Out},

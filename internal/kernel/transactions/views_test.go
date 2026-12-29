@@ -217,7 +217,7 @@ func TestDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "origin", []any{d.BankText, d.ImportID, d.ImportName, d.MatchedOn, d.CanCategorize, d.CanSplit, d.CanTransfer}, []any{"WHOLEFDS 123", "doc", "february.csv", on(2, 28), true, true, true})
-	same(t, "usual", *d.Usual, transactions.Usual{Low: usd(40_00), High: usd(41_00), Count: 4, Total: usd(161_00)})
+	same(t, "usual", *d.Usual, transactions.Usual{Low: usd(40_00), High: usd(41_00), Count: 4, Total: usd(161_00), Listed: 4})
 	var kinds []transactions.LinkKind
 	for _, b := range d.Belongs {
 		kinds = append(kinds, b.Kind)

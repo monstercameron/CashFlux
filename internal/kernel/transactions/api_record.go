@@ -137,13 +137,16 @@ type Receipt struct {
 	MIME   string
 }
 
-// Usual is what a payee costs, from what was spent there in the twelve months up to today, in the
-// currency of the transaction. It is nil with fewer than three payments.
+// Usual is what a payee costs, from what was spent there in the last twelve calendar months up to
+// today, in the currency of the transaction. It is nil with fewer than three payments.
 type Usual struct {
 	// Low and High hold the middle half of the payments. Both are above zero.
 	Low, High money.Money
 	Count     int
 	Total     money.Money
+	// Listed is how many transactions opening the shop for the same twelve calendar months shows,
+	// or 0 when the shop has transactions in more than one currency.
+	Listed int
 }
 
 // Seed is what a link fills into the form for a new transaction. What does not exist is ignored.

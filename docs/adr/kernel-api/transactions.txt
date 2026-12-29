@@ -930,6 +930,9 @@ type Usual struct {
 Low, Highmoney.Money
 Countint
 Totalmoney.Money
+// Listed is how many transactions opening the shop for the same twelve calendar months shows,
+// or 0 when the shop has transactions in more than one currency.
+Listedint
 }
 type View struct {
 TimeTime

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -287,25 +288,49 @@ func (p *paidBook) median(shop, currency, except string) (int64, bool) {
 // enoughPayments is how many payments it takes to say what is usual.
 const enoughPayments = 3
 
-// paidBook returns what was paid at each payee in the twelve months up to today.
+// shopYearMonths is the calendar-month window shared by Usual and the shop "Show all" link.
+const shopYearMonths = 12
+
+func shopYear(today time.Time) days {
+	return daysOf(Time{Kind: Months, Months: shopYearMonths}, today)
+}
+
+func shopYearView(shop string) View {
+	return View{Shop: shop, Time: Time{Kind: Months, Months: shopYearMonths}}
+}
+
+// paidBook returns what was paid at each payee in the last twelve calendar months up to today,
+// leaving out entries excluded from reports and netting linked refunds.
 func (b *books) paidBook() (*paidBook, error) {
 	if b.paid == nil {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (*paidBook, error) {
 			if err := b.touchPayeeAliases(); err != nil {
 				return nil, err
 			}
+			counter, err := buildCounter(b.r, b.today)
+			if err != nil {
+				return nil, err
+			}
 			head := make(map[habit]int, 128)
 			var items []paidItem
 			var next []int
-			since := b.today.AddDate(-1, 0, 0)
+			since := shopYear(b.today).from
 			if err := kernel.EachRef(b.r, kernel.Transactions, func(t *domain.Transaction) error {
-				if t.Date.After(since) && flowOf(*t) == Out && !b.later(*t) {
-					key := habit{b.shopOf(t), t.Amount.Currency}
-					pos := len(items)
-					items = append(items, paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
-					next = append(next, head[key])
-					head[key] = pos + 1
+				if dateutil.CalendarDayUTC(t.Date).Before(since) || flowOf(*t) != Out || b.later(*t) || !t.CountsInReports() {
+					return nil
 				}
+				entry, err := counter.Count(*t)
+				if err != nil {
+					return err
+				}
+				if !entry.IsPayment() {
+					return nil
+				}
+				key := habit{b.shopOf(t), t.Amount.Currency}
+				pos := len(items)
+				items = append(items, paidItem{id: t.ID, abs: entry.Own.Abs().Amount})
+				next = append(next, head[key])
+				head[key] = pos + 1
 				return nil
 			}); err != nil {
 				return nil, err
@@ -354,7 +379,7 @@ func (b *books) spentAt(shop, currency, except string) ([]int64, error) {
 // times returns how many times the usual amount a payment is, rounded down. It is 0 when nothing is
 // known to be usual.
 func (b *books) times(t domain.Transaction) (int, error) {
-	if flowOf(t) != Out || t.Date.Before(b.today.AddDate(-1, 0, 0)) || b.shop(t) == "" {
+	if flowOf(t) != Out || !shopYear(b.today).has(t.Date) || b.shop(t) == "" {
 		return 0, nil
 	}
 	pb, err := b.paidBook()
@@ -390,8 +415,31 @@ func (b *books) usual(t domain.Transaction) (*Usual, error) {
 		return nil, err
 	}
 	quarter := len(paid) / 4
+	listed, err := b.shopYearListed(b.payee(t), code)
+	if err != nil {
+		return nil, err
+	}
 	return &Usual{Low: money.New(paid[quarter], code), High: money.New(paid[len(paid)-1-quarter], code),
-		Count: len(paid), Total: money.New(total, code)}, nil
+		Count: len(paid), Total: money.New(total, code), Listed: listed}, nil
+}
+
+// shopYearListed counts what opening shopYearView(shop) shows, or returns 0 when more than one
+// currency appears so the button does not show a misleading number.
+func (b *books) shopYearListed(shop, code string) (int, error) {
+	f, err := b.filterOf(shopYearView(shop))
+	if err != nil {
+		return 0, err
+	}
+	hits, err := f.find(f.days.has)
+	if err != nil {
+		return 0, err
+	}
+	for _, h := range hits {
+		if h.Amount.Currency != code {
+			return 0, nil
+		}
+	}
+	return len(hits), nil
 }
 
 // refs returns the ids with the stamps of what was read.
