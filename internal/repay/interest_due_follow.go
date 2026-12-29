@@ -185,7 +185,7 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 		} else if a.entry != "" || d.deleted[entry] {
 			entry = ""
 		}
-		if entry != "" {
+		if entry != "" || hadPay && a.entry == "" && !d.deleted[d.stoodFor[a.due]] && beforePlan.wasSecond(oldIdx, *a) {
 			touch(a.key)
 			if idx := beforePlan.findRow(entry); idx >= 0 {
 				d.movedSplits[a.payment.ID] = beforePlan.book.Rows[idx].Splits
@@ -193,6 +193,17 @@ func (b *Book) reconcileShiftedAnchors(beforePlan, nowPlan *duePlan, wasByFrom m
 			d.freshPay[a.payment.ID] = true
 		}
 	}
+}
+
+// wasSecond reports whether the first payment for a due date was a second one for another due date, which cost nothing.
+// Where that one has no interest although it costs some, nothing was booked with its payments, and it stays so.
+func (p *duePlan) wasSecond(idx int, now interestAnchor) bool {
+	was := p.anchors[idx]
+	if was.key == now.key || was.payment.ID == now.payment.ID {
+		return false
+	}
+	free, err := p.wasFreeAt(idx)
+	return err == nil && free
 }
 
 // followInterestDue brings interest entries up to date for a loan with a due day.
