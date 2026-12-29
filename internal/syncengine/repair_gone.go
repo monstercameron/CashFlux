@@ -687,6 +687,11 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, nil, err
 	}
+	badRefundRepairs, err := repairRefundLinks(mergedDS)
+	if err != nil {
+		return nil, nil, err
+	}
+	moneyBackRepairs = append(moneyBackRepairs, badRefundRepairs...)
 	goalRepairs, err := repairGoals(mergedDS, goalSides(sides, own, others)...)
 	if err != nil {
 		return nil, nil, err

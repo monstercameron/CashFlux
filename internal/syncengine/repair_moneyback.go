@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // repairMoneyBack takes income categories off money back, as every command does (package moneyback): one
@@ -49,6 +50,43 @@ func repairMoneyBack(ds *store.Dataset) ([]store.RecordChange, error) {
 		out = append(out, value)
 	}
 	*ds = next
+	touched := recordTimes(ds.AuditEntries)
+	return addRepairEntries(ds, sortedChanges(out), func(k RecordKey) time.Time { return touched[k] })
+}
+
+// repairRefundLinks removes refund-pair links that no longer hold after a merge (for instance when
+// one device linked a refund while the other turned either entry round or made it a transfer).
+// Links to events and valid refund links stay.
+func repairRefundLinks(ds *store.Dataset) ([]store.RecordChange, error) {
+	byID := make(map[string]domain.Transaction, len(ds.Transactions))
+	for _, t := range ds.Transactions {
+		byID[t.ID] = t
+	}
+	var out []store.RecordChange
+	var drop map[string]bool
+	for _, link := range ds.TxnLinks {
+		if link.Kind != domain.TxnLinkRefundPair || len(link.TxnIDs) != 2 {
+			continue
+		}
+		purchase, okP := byID[link.TxnIDs[0]]
+		refund, okR := byID[link.TxnIDs[1]]
+		if !okP || !okR || txnlinks.RefundHolds(purchase, refund) && !purchase.IsTransfer() && !refund.IsTransfer() {
+			continue
+		}
+		ch, err := changeOf(linkTable, link.ID, link, nil)
+		if err != nil {
+			return nil, err
+		}
+		if drop == nil {
+			drop = map[string]bool{}
+		}
+		drop[link.ID] = true
+		out = append(out, ch)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	ds.TxnLinks = slices.DeleteFunc(slices.Clone(ds.TxnLinks), func(l domain.TxnLink) bool { return drop[l.ID] })
 	touched := recordTimes(ds.AuditEntries)
 	return addRepairEntries(ds, sortedChanges(out), func(k RecordKey) time.Time { return touched[k] })
 }

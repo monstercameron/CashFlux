@@ -1249,7 +1249,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err != nil {
 		return nil, err
 	}
-	repaired = append(repaired, moneyBack...)
+	badRefunds, err := repairRefundLinks(&ds)
+	if err != nil {
+		return nil, err
+	}
+	repaired = slices.Concat(repaired, moneyBack, badRefunds)
 	if changesTouchGoals(applied) || len(repaired) > 0 {
 		goalCh, err := repairGoals(&ds, goalSides(sides, did, theyDid)...)
 		if err != nil {
