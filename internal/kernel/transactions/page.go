@@ -162,16 +162,8 @@ func (f *filter) list(out *Page, hits []hit) error {
 		}
 		if len(group.Rows) > 0 {
 			if group.Left > 0 && !paged {
-				if sub, ok := groupView(f.view, f.view.By, g.id, g.name); ok {
-					sf, err := f.b.filterOf(sub)
-					if err != nil {
-						return err
-					}
-					subHits, err := sf.find(sf.days.has)
-					if err != nil {
-						return err
-					}
-					group.OpenCount = len(subHits)
+				if group.OpenCount, err = f.groupOpenCount(g); err != nil {
+					return err
 				}
 			}
 			out.Groups = append(out.Groups, group)
@@ -179,27 +171,6 @@ func (f *filter) list(out *Page, hits []hit) error {
 	}
 	out.Left = len(hits) - out.Skipped - len(listed)
 	return nil
-}
-
-// groupView returns the view that opening a group shows, or false when the group has no filter.
-func groupView(v View, by By, id, name string) (View, bool) {
-	v.By = ""
-	v.Table = false
-	switch {
-	case id == GroupTransfers:
-		v.Flow = Moved
-	case id == GroupCorrections:
-		v.Flow = Correction
-	case by == ByCategory:
-		v.CategoryIDs = []string{id}
-	case by == ByAccount:
-		v.AccountIDs = []string{id}
-	case by == ByShop && name != "":
-		v.Shop = id
-	default:
-		return View{}, false
-	}
-	return v, true
 }
 
 // visibleRowIDs collects the unique transaction IDs that will be rendered in list so their stamps
