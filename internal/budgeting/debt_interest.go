@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -29,6 +30,9 @@ type Known struct {
 	// Given says what every transfer to a debt paid. Without it only the entries of a period are known, so a card gets no
 	// more than what its bill asks for in that time.
 	Given Given
+	// Matched says which due date of a bill each payment belongs to, from bill-match links and
+	// booked recurring payments: see bills.MatchesOf.
+	Matched bills.Matches
 	// trails has the interest that was followed already. Nil follows it each time.
 	trails *trails
 }
@@ -71,14 +75,19 @@ func (in ViewInput) known() Known {
 		}
 	}
 	known := knownOf(in.Accounts, in.Categories, earlier, Grid{WeekStart: in.Period.WeekStart, Payday: in.Period.PayCycleAnchor}, in.Given)
+	known.Matched = in.Matched
 	known.trails = &in.Followed.trails
 	return known
 }
 func (in FlexInput) known() Known {
-	return knownOf(in.Accounts, in.Categories, in.Earlier, Grid{}, in.Given) // it counts by the month
+	known := knownOf(in.Accounts, in.Categories, in.Earlier, Grid{}, in.Given) // it counts by the month
+	known.Matched = in.Matched
+	return known
 }
 func (in QuickFillInput) known() Known {
-	return knownOf(in.Accounts, in.Categories, nil, Grid{WeekStart: in.WeekStart, Payday: in.PayAnchor}, in.Given)
+	known := knownOf(in.Accounts, in.Categories, nil, Grid{WeekStart: in.WeekStart, Payday: in.PayAnchor}, in.Given)
+	known.Matched = in.Matched
+	return known
 }
 
 func knownOf(accounts []domain.Account, categories []domain.Category, earlier Earlier, weeks Grid, given Given) Known {
@@ -127,8 +136,14 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 			return nil, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
 		}
 		bill := countedBill{Recurring: r}
-		if !r.Smooths() {
-			var err error
+		var err error
+		if r.Smooths() {
+			bill.paid.byTransfer, err = one.spreadTransferExcess(r, posted, known, start, end, code, rates)
+			bill.paid.start, bill.paid.end = start, end
+			if err != nil {
+				return nil, nil, err
+			}
+		} else {
 			if bill.paid, err = one.paidIn(r, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
 				return nil, nil, err
 			}

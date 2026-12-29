@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -82,6 +83,8 @@ type facts struct {
 	everyday budgeting.FlexPlan
 	// given says what every transfer to a debt paid.
 	given budgeting.Given
+	// matched says which due date of a bill each payment belongs to.
+	matched bills.Matches
 	// followed keeps what evaluating a budget found out for the next one, see budgeting.Followed.
 	followed budgeting.Followed
 }
@@ -288,6 +291,9 @@ func (f *facts) records() (err error) {
 		return err
 	}
 	f.given = kernelread.ReadBillsDue(f.r, f.now, f.household, f.all, f.recurring).Given
+	if f.matched, err = kernelread.SpreadMatches(f.r, f.links, f.recurring); err != nil {
+		return err
+	}
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)
 	return err
 }

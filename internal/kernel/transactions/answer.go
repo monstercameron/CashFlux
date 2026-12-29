@@ -309,7 +309,16 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *mon
 		if err != nil {
 			return kernel.Total{}, nil, err
 		}
-		offset, _, err := budgeting.SmoothingLandingItemsWithRates(scope.Budget, recurrings, posted, b.accounts, within.from, within.to.AddDate(0, 0, 1), b.rates)
+		categories, err := kernel.List(b.r, kernel.Categories)
+		if err != nil {
+			return kernel.Total{}, nil, err
+		}
+		matched, err := kernelread.SpreadMatches(b.r, b.links, recurrings)
+		if err != nil {
+			return kernel.Total{}, nil, err
+		}
+		known := budgeting.Known{Accounts: b.accounts, Categories: categories, Matched: matched}
+		offset, _, err := budgeting.SmoothingLandingItemsWithKnown(scope.Budget, recurrings, posted, known, within.from, within.to.AddDate(0, 0, 1), b.rates)
 		if err != nil && !currency.NoRate(err) {
 			return kernel.Total{}, nil, err
 		}

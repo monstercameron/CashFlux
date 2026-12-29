@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -35,6 +36,15 @@ func TestMatchesCountOnce(t *testing.T) {
 			got := MatchesOf(c.links)
 			if !maps.Equal(got.ByDue, c.want) || !slices.Equal(slices.Sorted(maps.Keys(got.Taken)), c.taken) {
 				t.Errorf("%s: %+v", name, got)
+			}
+			for key, txnID := range got.ByDue {
+				if txnID == "" {
+					continue
+				}
+				ref, ok := got.ByTxn[txnID]
+				if !ok || billmatch.Key(ref.RecurringID, ref.Due) != key {
+					t.Errorf("%s: ByTxn[%q] = %+v, want key %q", name, txnID, ref, key)
+				}
 			}
 			slices.Reverse(c.links)
 		}

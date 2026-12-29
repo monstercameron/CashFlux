@@ -105,7 +105,7 @@ func (v *ViewBudget) spend(eval domain.Budget, d viewDays, in ViewInput) Status 
 		return st
 	}
 	st.Start, st.End, st.Base = v.Start, v.End, v.Status.Base
-	offset, items, err := SmoothingLandingItemsWithRates(d.budget, in.Recurring, d.posted, in.Accounts, d.start, d.end, in.Rates)
+	offset, items, err := SmoothingLandingItemsWithKnown(d.budget, in.Recurring, d.posted, in.known(), d.start, d.end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
 		return st

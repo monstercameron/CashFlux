@@ -388,6 +388,7 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		}
 		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)
 		if bill.Smooths() {
+			amount = bill.AmountOn(lastDay(v.End)).Abs()
 			part, err := smoothing.SetAside(amount, bill.Cadence, v.Start, v.End)
 			if err == nil {
 				amount = part

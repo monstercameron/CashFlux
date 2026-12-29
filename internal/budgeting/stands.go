@@ -52,7 +52,7 @@ func AlsoGone(budget domain.Budget, recurrings []domain.Recurring, posted []doma
 	if err != nil {
 		return money.Money{}, err
 	}
-	return counterOf(budget, known.Accounts).throughSpread(gone, recurrings, posted, start, end, now, rates)
+	return counterOf(budget, known.Accounts).throughSpread(gone, recurrings, posted, known, start, end, now, rates)
 }
 
 // AlsoGoneTogether is AlsoGone for several spending budgets looked at as one, as in CommittedTogether. counted are
@@ -64,7 +64,7 @@ func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, po
 	}
 	gone := bills.PaidByTransfer
 	for _, part := range asOneFrom(budgets, recurrings, known.Accounts, start, end) {
-		if gone, err = part.throughSpread(gone, recurrings, counted, part.first, end, now, rates); err != nil {
+		if gone, err = part.throughSpread(gone, recurrings, counted, known, part.first, end, now, rates); err != nil {
 			return money.Money{}, err
 		}
 	}
@@ -73,7 +73,7 @@ func AlsoGoneTogether(budgets []domain.Budget, recurrings []domain.Recurring, po
 
 // throughSpread adds to an amount what days that are over put aside for bills that are spread over months, and
 // takes off what the budget counted of such bills in them.
-func (one billCounter) throughSpread(gone money.Money, recurrings []domain.Recurring, posted []domain.Transaction, start, end, now time.Time, rates currency.Rates) (money.Money, error) {
+func (one billCounter) throughSpread(gone money.Money, recurrings []domain.Recurring, posted []domain.Transaction, known Known, start, end, now time.Time, rates currency.Rates) (money.Money, error) {
 	if now.IsZero() || !now.Before(end) {
 		later, err := one.setAsideForLater(recurrings, start, end, gone.Currency, rates)
 		if err == nil {
@@ -84,7 +84,7 @@ func (one billCounter) throughSpread(gone money.Money, recurrings []domain.Recur
 		}
 	}
 	one.budget.Limit = money.Zero(gone.Currency) // the bills are added up in the currency of the limit
-	landed, _, err := one.landing(recurrings, posted, start, end, rates)
+	landed, _, err := one.landing(recurrings, posted, known, start, end, rates)
 	if err != nil {
 		return money.Money{}, err
 	}

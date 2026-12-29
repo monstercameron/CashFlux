@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -97,6 +98,9 @@ type ViewInput struct {
 	StillDue StillDue
 	// Given says what every transfer to a debt paid, as Bills has it.
 	Given Given
+	// Matched says which due date of a bill each payment belongs to, from bill-match links and
+	// booked recurring payments: see bills.MatchesOf.
+	Matched bills.Matches
 	// Earlier has the entries of other days, for a caller whose Ledger has only those of the period. Nil asks the Ledger.
 	Earlier Earlier
 	// Asks says which payments of a bill there are, as Bills lists them. Without it all days of its rhythm count.
@@ -313,7 +317,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	prev.Start, prev.End = start, end
 	smoothingBudget := eval
 	smoothingBudget.CategoryIDs = ScopeOf(eval, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithKnown(smoothingBudget, in.Recurring, prevTxns, in.known(), prevWin.ActiveStart, end, in.Rates)
 	if err == nil {
 		prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold)
 	}

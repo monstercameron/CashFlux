@@ -68,17 +68,27 @@ type Counting struct {
 	Goal func(domain.Goal) bool
 }
 
-// spread returns what each month of a year from fromMonth on puts aside for a bill that is spread over months.
-func spread(amount money.Money, cadence domain.RecurringCadence, year, fromMonth int) (out MonthAmounts, err error) {
+// spreadBill returns what each month of a year from fromMonth on puts aside for a bill that is spread over months,
+// using the bill's price in force during each month.
+func spreadBill(r domain.Recurring, year, fromMonth int, base string, rates currency.Rates) (out MonthAmounts, falls bool, err error) {
 	for m := fromMonth; m < 12; m++ {
 		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-		part, err := smoothing.SetAside(amount, cadence, start, start.AddDate(0, 1, 0))
-		if err != nil {
-			return out, err
+		end := start.AddDate(0, 1, 0)
+		absolute, absErr := r.AmountOn(end.AddDate(0, 0, -1)).AbsChecked()
+		if absErr != nil {
+			return out, false, absErr
 		}
-		out[m] = part.Amount
+		minor, convErr := currency.ConvertBetween(absolute.Amount, absolute.Currency, base, rates)
+		if convErr != nil || minor == 0 {
+			continue
+		}
+		part, setErr := smoothing.SetAside(money.New(minor, base), r.Cadence, start, end)
+		if setErr != nil {
+			return out, false, setErr
+		}
+		out[m], falls = part.Amount, true
 	}
-	return out, nil
+	return out, falls, nil
 }
 
 // projectBills projects the bills that count, and tells which of all of them are paid or saved for in these months.
@@ -118,6 +128,10 @@ func projectBills(recs []domain.Recurring, count Counting, year, fromMonth int, 
 // billMonths returns what a bill comes to in each month of a year from fromMonth on, and whether it falls in one of
 // them. One without an exchange rate falls in none.
 func billMonths(r domain.Recurring, year, fromMonth int, base string, rates currency.Rates) (out MonthAmounts, falls bool, err error) {
+	if r.Smooths() {
+		// Every month puts its part aside, as the page of the month does, also the one in which the bill is paid.
+		return spreadBill(r, year, fromMonth, base, rates)
+	}
 	absolute, err := r.Amount.AbsChecked()
 	if err != nil {
 		return out, false, err
@@ -125,11 +139,6 @@ func billMonths(r domain.Recurring, year, fromMonth int, base string, rates curr
 	minor, err := currency.ConvertBetween(absolute.Amount, r.Amount.Currency, base, rates)
 	if err != nil || minor == 0 {
 		return out, false, nil
-	}
-	if r.Smooths() {
-		// Every month puts its part aside, as the page of the month does, also the one in which the bill is paid.
-		out, err = spread(money.New(minor, base), r.Cadence, year, fromMonth)
-		return out, true, err
 	}
 	yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
 	yearEnd := time.Date(year+1, time.January, 1, 0, 0, 0, 0, time.UTC) // exclusive

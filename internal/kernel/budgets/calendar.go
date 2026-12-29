@@ -150,9 +150,13 @@ func (c calendar) figuresWithBills(r kernel.Reader) (budgeting.ViewInput, *kerne
 	}
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(transactions, c.now, links), accounts)
 	due := kernelread.ReadBillsDue(r, c.moment, accounts, transactions, recurring)
+	matched, err := kernelread.SpreadMatches(r, links, recurring)
+	if err != nil {
+		return budgeting.ViewInput{}, nil, err
+	}
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
-		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks, Given: due.Given, Followed: new(budgeting.Followed),
+		Period: c.period(), StillDue: due.StillDue, Asks: due.Asks, Given: due.Given, Matched: matched, Followed: new(budgeting.Followed),
 	}, due, nil
 }

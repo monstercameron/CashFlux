@@ -128,7 +128,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		}
 		smoothingBudget := b
 		smoothingBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], in.Accounts, win.ActiveStart, end, in.Rates)
+		offset, _, err := SmoothingLandingItemsWithKnown(smoothingBudget, in.Recurring, postedByPeriod[start], known, win.ActiveStart, end, in.Rates)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -140,6 +141,8 @@ type FlexInput struct {
 	StillDue StillDue
 	// Given says what every transfer to a debt paid, as Bills has it.
 	Given Given
+	// Matched says which due date of a bill each payment belongs to.
+	Matched bills.Matches
 	// Earlier has the entries of other days than those of Ledger, as in Known.
 	Earlier Earlier
 	// Asks says which payments of a bill are expected. Without it all days of its rhythm are.
@@ -433,7 +436,7 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 		if class == domain.ClassFlex || class == domain.ClassFixed && len(smoothing.OccurrencesIn(r, in.Start, in.End)) == 0 || class == domain.ClassNonMonthly && !r.Smooths() || magnitude.IsZero() {
 			continue // It is no part of these days, or its payments count as spending like any other.
 		}
-		mag, err := in.Rates.Convert(magnitude, base)
+		_, err = in.Rates.Convert(magnitude, base)
 		if noRate.left(err, owner.id, magnitude.Currency) {
 			continue
 		}
@@ -451,7 +454,10 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 				return flexRecurringTotals{}, fmt.Errorf("sum expected recurring for %q: %w", owner.id, err)
 			}
 		case domain.ClassNonMonthly:
-			accrual, err := smoothing.SetAside(mag, r.Cadence, in.Start, in.End)
+			accrual, err := setAsideForPeriod(r, in.Start, in.End, base, in.Rates)
+			if noRate.left(err, owner.id, magnitude.Currency) {
+				continue
+			}
 			if err != nil {
 				return flexRecurringTotals{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
 			}

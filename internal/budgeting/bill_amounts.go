@@ -90,6 +90,10 @@ func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates)
 // what fits an amount that the bill had for a payment of those days, or of the month around a shorter time.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, start, end time.Time, rates currency.Rates) ([]money.Money, error) {
+	return postedContributionsExcept(budget, posted, r, start, end, rates, nil)
+}
+
+func postedContributionsExcept(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, start, end time.Time, rates currency.Rates, skip map[string]bool) ([]money.Money, error) {
 	asks := []billTime{{bill: r}}
 	if len(r.PastAmounts) > 0 {
 		if asks = byAmount(r, start, end); len(asks) == 0 {
@@ -98,7 +102,7 @@ func postedContributions(budget domain.Budget, posted []domain.Transaction, r do
 	}
 	var out []money.Money
 	for _, t := range posted {
-		if !dateutil.InRange(t.Date, start, end) || t.IsTransfer() || t.IsMoneyBack() {
+		if skip[t.ID] || !dateutil.InRange(t.Date, start, end) || t.IsTransfer() || t.IsMoneyBack() {
 			continue
 		}
 		// Membership and validity are decided by the shared contribution rule before

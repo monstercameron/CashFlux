@@ -3,6 +3,7 @@
 package kernelread
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -12,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Recurring returns the bills, subscriptions and income that repeat, with those marked that somebody
@@ -192,4 +194,67 @@ func Settled(r kernel.Reader) (bills.Settled, error) {
 		return nil, err
 	}
 	return known.Settled, nil
+}
+
+// SpreadMatches returns bills.MatchesOf(links) plus the deterministic bookings of spread bills written by
+// recurring.Pay and PostDue (marked under bills.PaidKey) whose transaction still exists. Links always win.
+func SpreadMatches(r kernel.Reader, links []domain.TxnLink, items []domain.Recurring) (bills.Matches, error) {
+	out := bills.MatchesOf(links)
+	var smooth map[string]bool
+	for _, item := range items {
+		if item.Smooths() {
+			if smooth == nil {
+				smooth = make(map[string]bool)
+			}
+			smooth[item.ID] = true
+		}
+	}
+	if len(smooth) == 0 {
+		return out, nil
+	}
+	raw, err := MarkedPaid(r)
+	if err != nil {
+		return bills.Matches{}, err
+	}
+	marked, err := bills.Paid(raw)
+	if err != nil {
+		return bills.Matches{}, err
+	}
+	for key, at := range marked {
+		if bills.Skipped(at) {
+			continue
+		}
+		billID, dueText, ok := strings.Cut(key, "|")
+		if !ok {
+			continue
+		}
+		itemID, repeats := bills.RecurringIDFromAccount(billID)
+		if !repeats || !smooth[itemID] {
+			continue
+		}
+		due, err := time.Parse(dateutil.Layout, dueText)
+		if err != nil {
+			continue
+		}
+		matchKey := billmatch.Key(itemID, due)
+		if _, linked := out.ByDue[matchKey]; linked {
+			continue
+		}
+		bookingID := bills.BookingID(itemID, due)
+		for _, side := range []string{"transaction", "out"} {
+			txnID := transfer.RowID(bookingID, side)
+			if out.Taken[txnID] {
+				continue
+			}
+			if _, exists, err := kernel.Get(r, kernel.Transactions, txnID); err != nil {
+				return bills.Matches{}, err
+			} else if exists {
+				out.ByDue[matchKey] = txnID
+				out.ByTxn[txnID] = bills.DueRef{RecurringID: itemID, Due: due}
+				out.Taken[txnID] = true
+				break
+			}
+		}
+	}
+	return out, nil
 }

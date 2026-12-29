@@ -3,6 +3,7 @@ package budgeting
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -75,7 +76,9 @@ type QuickFillInput struct {
 	Accounts   []domain.Account
 	Categories []domain.Category
 	// Given says what every transfer to a debt paid, as Bills has it.
-	Given          Given
+	Given Given
+	// Matched says which due date of a bill each payment belongs to.
+	Matched        bills.Matches
 	Underfunded    money.Money
 	HasUnderfunded bool
 }

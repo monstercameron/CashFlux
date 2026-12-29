@@ -395,7 +395,7 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	flex, err := budgeting.FlexInput{
 		Categories: p.figures.Categories, Ledger: booked, Recurring: slices.Concat(p.figures.Recurring, p.unratedBills), Accounts: p.figures.Accounts,
 		Target: allowed.Target.Amount, Rates: p.rates, Start: p.from, End: p.to, StillDue: p.figures.StillDue, Asks: p.figures.Asks,
-		Given: p.figures.Given, Earlier: p.figures.Known().Earlier,
+		Given: p.figures.Given, Matched: p.figures.Matched, Earlier: p.figures.Known().Earlier,
 	}.Evaluate()
 	if err != nil {
 		return err
