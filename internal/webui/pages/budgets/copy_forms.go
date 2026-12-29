@@ -86,7 +86,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.method.envelope.name":   "Envelope",
 		"web.budgets.method.envelope.help":   "What is left stays in its envelope",
 
-		"web.budgets.save.summary":    "You put aside {amount} a month.",
+		"web.budgets.save.summary":    "You set aside {amount} a month.",
 		"web.budgets.save.overIncome": "With your budgets, that is {amount} more than your income.",
 		"web.budgets.save.colAccount": "Account",
 		"web.budgets.save.colAmount":  "A month",

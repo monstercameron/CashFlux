@@ -153,7 +153,7 @@ func TestWhyCauseSetAsideEnglishAndSpanish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for locale, want := range map[string]string{"en": "It includes $100 set aside for later bills.", "es": "Incluye $100 reservados para facturas futuras."} {
+	for locale, want := range map[string]string{"en": "It includes $100 set aside for later bills.", "es": "Incluye $100 apartados para facturas futuras."} {
 		bundle := i18n.NewBundle(locale)
 		bundle.AddCatalog("en", Copy)
 		bundle.AddCatalog("es", texts.Catalog())
@@ -190,7 +190,7 @@ func TestWhatAStoppedBillFreedEnglishAndSpanish(t *testing.T) {
 	}
 	bills := []budgets.Bill{{Name: "Insurance", Amount: money.New(30000, "USD")}, {Name: "Tax", Amount: money.New(-5000, "USD")}, {Amount: money.New(100, "USD")}}
 	for locale, want := range map[string][]string{
-		"en": {"$300 that was put aside for Insurance is free again.", "$50 that was paid ahead for Tax counts as spent now.", "$1 that was put aside for a bill is free again."},
+		"en": {"$300 that was set aside for Insurance is free again.", "$50 that was paid ahead for Tax counts as spent now.", "$1 that was set aside for a bill is free again."},
 		"es": {"Los $300 apartados para Insurance vuelven a estar libres.", "Los $50 pagados por adelantado para Tax cuentan ahora como gastados.", "Los $1 apartados para una factura vuelven a estar libres."},
 	} {
 		bundle := i18n.NewBundle(locale)

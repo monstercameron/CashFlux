@@ -31,7 +31,7 @@ func TestBudgetWithSmoothedBillSaysPaidFromAside(t *testing.T) {
 	)
 	s := real(t, app, "/transactions?budget=b-home")
 	s.WaitFor("budget answer", has(s, "House", "$604.01"))
-	if !strings.Contains(s.Text(), "$600 of it was paid from what you had put aside.") {
+	if !strings.Contains(s.Text(), "$600 of it was paid from what you had set aside.") {
 		t.Fatalf("missing paid-from-aside sentence; page says:\n%s", s.Text())
 	}
 }

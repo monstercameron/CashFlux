@@ -161,7 +161,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.setup.budget":          "Set a budget",
 	"web.dashboard.setup.budget.why":      "So that you see early when something gets expensive.",
 	"web.dashboard.setup.goal":            "Set a goal",
-	"web.dashboard.setup.goal.why":        "So that money for it is put aside before you spend it.",
+	"web.dashboard.setup.goal.why":        "So that money for it is set aside before you spend it.",
 	"web.dashboard.setup.open":            "Open",
 	"web.dashboard.setup.done":            "Done",
 	"web.dashboard.setup.waits":           "Needs an account first",

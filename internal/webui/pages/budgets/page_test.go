@@ -220,7 +220,7 @@ func TestAPlanOverTheIncomeSaysSo(t *testing.T) {
 func TestSavingAccounts(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=saving")
-	s.WaitFor("the goal behind the account", has(s, "You put aside $250 a month.", "For Emergency fund"))
+	s.WaitFor("the goal behind the account", has(s, "You set aside $250 a month.", "For Emergency fund"))
 	fillSaving(s, "Rainy day (USD)", "300")
 	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("the message", has(s, "Rainy day gets $300 a month"))

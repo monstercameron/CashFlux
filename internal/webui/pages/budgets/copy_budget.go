@@ -47,7 +47,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.setAside":             "This period's part of {amount}",
 		"web.budgets.open.interest":             "Without {amount} of interest and fees that already count as spent",
 		"web.budgets.open.interestBack":         "With {amount} of interest and fees that the bank gave back after they were paid",
-		"web.budgets.open.freed":                "{amount} that was put aside for {bill} is free again.",
+		"web.budgets.open.freed":                "{amount} that was set aside for {bill} is free again.",
 		"web.budgets.open.paidAhead":            "{amount} that was paid ahead for {bill} counts as spent now.",
 		"web.budgets.open.aBill":                "a bill",
 		"web.budgets.open.earlier":              "Earlier periods",

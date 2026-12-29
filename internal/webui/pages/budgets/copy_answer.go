@@ -20,7 +20,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.over":                     "{budget} is {amount} over.",
 		"web.budgets.answer.rest":                     "The other budgets have {left} left until {day}.",
 		"web.budgets.answer.spent":                    "Your budgets are used up until {day}.",
-		"web.budgets.answer.saving":                   "You have put aside {amount} of {of}.",
+		"web.budgets.answer.saving":                   "You have set aside {amount} of {of}.",
 		"web.budgets.answer.whole.left":               "You have {amount} left to spend until {day}.",
 		"web.budgets.answer.whole.envelopes":          "Your envelopes hold {amount} until {day}.",
 		"web.budgets.answer.whole.last":               "You have {amount} left to spend today, the last day.",
