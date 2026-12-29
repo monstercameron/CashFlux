@@ -159,6 +159,8 @@ func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[strin
 	var best domain.Transaction
 	bestDist := int64(matchBefore) + 1
 	found := false
+	var fallback domain.Transaction
+	fallbackCount := 0
 	for _, t := range txns {
 		if taken[t.ID] || t.Amount.Currency != md.expected.Currency {
 			continue
@@ -166,27 +168,84 @@ func pickMarkedCandidate(md markedDue, txns []domain.Transaction, byID map[strin
 		if isRefusedFor(refused, md.item.ID, t.ID) {
 			continue
 		}
-		if md.debtID != "" && (t.AccountID == md.debtID || lookback.PaidWithDebt(byID[t.AccountID], t, nameOf[t.CategoryID])) {
-			continue
-		}
 		day := dateutil.CalendarDayUTC(t.Date)
 		dist := dayDist(day, md.day)
 		if dist > matchBefore {
 			continue
 		}
-		wantCat := md.item.ForHistoryOn(day).CategoryID
-		if wantCat == "" || t.CategoryID != wantCat {
+		hist := md.item.ForHistoryOn(day)
+		if hist.CategoryID == "" {
 			continue
 		}
-		paid, err := t.Amount.AbsChecked()
-		if err != nil || !billmatch.CloseAmount(md.expected.Amount, paid.Amount) {
+		paid, ok := markedPaidAmount(t, hist.CategoryID, md.expected.Currency)
+		if !ok {
 			continue
 		}
-		if !found || dist < bestDist || (dist == bestDist && (day.Before(dateutil.CalendarDayUTC(best.Date)) || (day.Equal(dateutil.CalendarDayUTC(best.Date)) && t.ID < best.ID))) {
-			best, bestDist, found = t, dist, true
+		catName := nameOf[t.CategoryID]
+		if t.HasSplits() {
+			catName = nameOf[hist.CategoryID]
+		}
+		if md.debtID != "" && (t.AccountID == md.debtID || lookback.PaidWithDebt(byID[t.AccountID], t, catName)) {
+			continue
+		}
+		if billmatch.CloseAmount(md.expected.Amount, paid.Amount) {
+			if !found || dist < bestDist || (dist == bestDist && (day.Before(dateutil.CalendarDayUTC(best.Date)) || (day.Equal(dateutil.CalendarDayUTC(best.Date)) && t.ID < best.ID))) {
+				best, bestDist, found = t, dist, true
+			}
+			continue
+		}
+		// Keep a non-close fallback only when it is the sole plausible payment on the bill's account.
+		if !found && (hist.AccountID == "" || t.AccountID == hist.AccountID) && plausibleAmount(md.expected.Amount, paid.Amount) {
+			fallback = t
+			fallbackCount++
 		}
 	}
-	return best, found
+	if found {
+		return best, true
+	}
+	if fallbackCount == 1 {
+		return fallback, true
+	}
+	return domain.Transaction{}, false
+}
+
+func markedPaidAmount(t domain.Transaction, wantCat, cur string) (money.Money, bool) {
+	if !t.HasSplits() {
+		if t.CategoryID != wantCat {
+			return money.Money{}, false
+		}
+		paid, err := t.Amount.AbsChecked()
+		return paid, err == nil && paid.IsPositive()
+	}
+	var sum money.Money
+	matchedAny := false
+	for _, s := range t.Splits {
+		if s.CategoryID != wantCat || s.Amount.Currency != cur {
+			continue
+		}
+		if !matchedAny {
+			sum, matchedAny = s.Amount, true
+			continue
+		}
+		var err error
+		if sum, err = sum.Add(s.Amount); err != nil {
+			return money.Money{}, false
+		}
+	}
+	if !matchedAny || !sum.IsNegative() {
+		return money.Money{}, false
+	}
+	paid, err := sum.AbsChecked()
+	return paid, err == nil && paid.IsPositive()
+}
+
+// plausibleAmount reports whether paidMinor lies within [0.5x, 2x] of expectedMinor without overflow.
+func plausibleAmount(expectedMinor, paidMinor int64) bool {
+	if expectedMinor <= 0 || paidMinor <= 0 {
+		return false
+	}
+	half := expectedMinor/2 + expectedMinor%2
+	return paidMinor >= half && paidMinor-expectedMinor <= expectedMinor
 }
 
 func dayDist(a, b time.Time) int64 {

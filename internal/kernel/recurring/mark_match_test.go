@@ -147,4 +147,138 @@ func TestMatchMarkedSpreadRejectsUncategorizedWrongCategoryAndCardCharges(t *tes
 			t.Fatalf("same-category expense within moved window did not match: %v", got)
 		}
 	})
+
+	t.Run("cheaper and dearer manual payments in adjacent month match uniquely", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			amount int64
+		}{
+			{"cheaper 300 for 600", -300_00},
+			{"dearer 750 for 600", -750_00},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ins := domain.Recurring{
+					ID: "ins", Label: "Home Insurance", Amount: usd(-600_00),
+					Cadence: domain.CadenceYearly, NextDue: day(3, 28),
+					AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true, CreatedAt: day(1, 2),
+				}
+				f, api := setup(t, ins)
+				mustDo(t, f, func(tx *kernel.Tx) error {
+					if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense}); err != nil {
+						return err
+					}
+					return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+						ID: "allied", AccountID: "chk", Date: day(4, 2), Payee: "Allied Mutual",
+						CategoryID: "home", Amount: usd(tc.amount),
+					})
+				})
+				if _, err := api.MarkPaid(t.Context(), "recurring:ins", day(3, 28)); err != nil {
+					t.Fatal(err)
+				}
+				if got := links(t, f); got["ins|2026-03-28"] != "allied" {
+					t.Fatalf("%s did not match manual payment: %v", tc.name, got)
+				}
+			})
+		}
+	})
+
+	t.Run("split manual payment in adjacent month matches bill category leg", func(t *testing.T) {
+		ins := domain.Recurring{
+			ID: "ins", Label: "Home Insurance", Amount: usd(-600_00),
+			Cadence: domain.CadenceYearly, NextDue: day(3, 28),
+			AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true, CreatedAt: day(1, 2),
+		}
+		f, api := setup(t, ins)
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "allied-split", AccountID: "chk", Date: day(4, 2), Payee: "Allied Mutual",
+				Amount: usd(-650_00),
+				Splits: []domain.CategorySplit{
+					{CategoryID: "home", Amount: usd(-600_00)},
+					{CategoryID: "food", Amount: usd(-50_00)},
+				},
+			})
+		})
+		if _, err := api.MarkPaid(t.Context(), "recurring:ins", day(3, 28)); err != nil {
+			t.Fatal(err)
+		}
+		if got := links(t, f); got["ins|2026-03-28"] != "allied-split" {
+			t.Fatalf("split manual payment did not match insurance: %v", got)
+		}
+	})
+
+	t.Run("close match beats closer non-close, tiny or ambiguous non-close ignored", func(t *testing.T) {
+		// Tiny unrelated expense ($15 broom) must never match a $600 bill.
+		ins := domain.Recurring{
+			ID: "ins", Label: "Home Insurance", Amount: usd(-600_00),
+			Cadence: domain.CadenceYearly, NextDue: day(3, 28),
+			AccountID: "chk", CategoryID: "home", SmoothIntoBudgets: true, CreatedAt: day(1, 2),
+		}
+		f1, api1 := setup(t, ins)
+		mustDo(t, f1, func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "broom", AccountID: "chk", Date: day(3, 29), Payee: "Hardware",
+				CategoryID: "home", Amount: usd(-15_00),
+			})
+		})
+		if _, err := api1.MarkPaid(t.Context(), "recurring:ins", day(3, 28)); err != nil {
+			t.Fatal(err)
+		}
+		if got := links(t, f1); got["ins|2026-03-28"] != "" {
+			t.Fatalf("tiny $15 expense matched $600 bill: %v", got)
+		}
+
+		// Two ambiguous non-close expenses ($300 and $350) must not guess.
+		f2, api2 := setup(t, ins)
+		mustDo(t, f2, func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			if err := kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "p1", AccountID: "chk", Date: day(3, 30), Payee: "One", CategoryID: "home", Amount: usd(-300_00),
+			}); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "p2", AccountID: "chk", Date: day(4, 2), Payee: "Two", CategoryID: "home", Amount: usd(-350_00),
+			})
+		})
+		if _, err := api2.MarkPaid(t.Context(), "recurring:ins", day(3, 28)); err != nil {
+			t.Fatal(err)
+		}
+		if got := links(t, f2); got["ins|2026-03-28"] != "" {
+			t.Fatalf("ambiguous non-close expenses matched: %v", got)
+		}
+
+		// Close match ($600 on Apr 2) beats closer non-close ($350 on Mar 29).
+		f3, api3 := setup(t, ins)
+		mustDo(t, f3, func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense}); err != nil {
+				return err
+			}
+			if err := kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "near-diff", AccountID: "chk", Date: day(3, 29), Payee: "Partial", CategoryID: "home", Amount: usd(-350_00),
+			}); err != nil {
+				return err
+			}
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{
+				ID: "exact", AccountID: "chk", Date: day(4, 2), Payee: "Allied Mutual", CategoryID: "home", Amount: usd(-600_00),
+			})
+		})
+		if _, err := api3.MarkPaid(t.Context(), "recurring:ins", day(3, 28)); err != nil {
+			t.Fatal(err)
+		}
+		if got := links(t, f3); got["ins|2026-03-28"] != "exact" {
+			t.Fatalf("expected close match exact, got: %v", got)
+		}
+	})
 }
