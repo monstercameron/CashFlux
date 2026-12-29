@@ -4,6 +4,31 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+Fixed: Accounts: changing a debt no longer makes its lender its bank.
+---
+Fixed: Accounts: an overdrawn account can be covered from an account in another currency, and the form proposes how much has to leave it.
+---
+Fixed: Accounts: deleting an account says that its bills and what goals had in it are gone too.
+---
+Fixed: Accounts: money moved for a later day says when it moves.
+---
+Fixed: Accounts: a bank whose name was typed on an account is in the list of banks, and a bank added with the same name joins it.
+---
+Fixed: A form that another page opened leads back to that page after Save, Cancel or Escape.
+---
+Fixed: Accounts: what a statement lacks is looked for in the days of the statement.
+---
+Fixed: Accounts: a document attached in the evening gets the right day.
+---
+Fixed: Accounts: an interest rate can be typed with a comma.
+---
+## 2026-12-28: Accounts, pass 2: use
+Somebody new walked the page through nine journeys in a browser and found ten faults, all repaired. Which bank an account is held at is
+decided in one place now, `internal/kernel/accounts/bankbook.go`: one name is one bank, with or without a record. `design.FollowAddress` in
+the frame remembers which page somebody came from; the drawer and the editor use it, so pages do nothing for it. In a browser the drawer
+learns only after the press that it is closed. The first version asked too early, and Escape stayed on Accounts; the native tests did not
+show it. `webuitest.OpenAmong` opens several pages, for tests of what leads from one to another.
+
 ## 2026-12-28: Sync, saving and Undo, second part
 
 One rule for passphrases serves protected files and sync, and the server seals a household anew in one step, so that no mixture of two passcodes can
