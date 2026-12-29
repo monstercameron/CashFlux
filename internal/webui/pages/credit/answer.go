@@ -64,18 +64,19 @@ func second(a credit.Answer, partial design.Sentence) design.Sentence {
 	return design.Say("web.credit.answer.payAll", design.Figure("amount", design.AmountText(a.Pay.Amount), design.Plain))
 }
 
-// attention is what needs a payment, what is late first. Somebody who cannot pay reads the same in the rows.
+// attention is what needs a payment, what is late first. Read-only viewers see the same warnings without a button.
 func attention(ctx context.Context, p credit.Page) []design.Attention {
-	if !p.CanPay {
-		return nil
-	}
 	var needs []design.Attention
 	for _, late := range p.Late {
 		needs = append(needs, design.LateAttention(ctx, latePayment(late), p.Today, p.CanPay, ""))
 	}
 	for _, c := range p.Concerns {
-		needs = append(needs, design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Bad, Action: pay(c.AccountID, c.Amount), // as on Home: the way to 30% stands with the card
-			Text: design.Say("web.credit.need.over", design.Word("card", c.Name), design.Word("amount", design.AmountText(c.Amount)), design.Word("limit", design.AmountText(c.Limit)))})
+		item := design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Bad,
+			Text: design.Say("web.credit.need.over", design.Word("card", c.Name), design.Word("amount", design.AmountText(c.Amount)), design.Word("limit", design.AmountText(c.Limit)))}
+		if p.CanPay {
+			item.Action = pay(c.AccountID, c.Amount) // as on Home: the way to 30% stands with the card
+		}
+		needs = append(needs, item)
 	}
 	return needs[:min(maxConcerns, len(needs))]
 }

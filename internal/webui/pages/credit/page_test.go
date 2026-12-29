@@ -278,6 +278,17 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 }
 
+func TestCreditAttentionStaysWithoutButtonForViewer(t *testing.T) {
+	s := open(t, changed(t, "", func(p *credit.Page) { p.CanEdit, p.CanPay = false, false }), "")
+	s.WaitFor("over-limit attention stays visible for viewer", has(s, "Sapphire Card is $120 over its limit of $5,000."))
+	s.WaitFor("late attention stays visible for viewer", has(s, "$140 on Everyday Card was due Dec 5."))
+	for _, link := range s.QueryAll("a, button") {
+		if text := link.Text(); text == "Pay" {
+			t.Errorf("a viewer must not see a Pay button on attention banners")
+		}
+	}
+}
+
 func TestLoadingFails(t *testing.T) {
 	s := open(t, fake{err: errors.New("broken")}, "")
 	s.Find("button", "Try again")
