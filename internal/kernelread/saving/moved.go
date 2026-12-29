@@ -3,6 +3,7 @@
 package saving
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -12,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
-// movedBills returns for each debt what the usual months together paid for its bills by way of a card, in the household's
-// currency, and for that card the same below zero. A card that pays the bill of another debt lends the money: cash leaves when
-// the card is paid, beyond the bills of its own (repay.Given.Later). It is a payment on the other debt then.
+// movedBills returns for each debt what the usual months together paid for its bills, or for what it asks for itself, by way of a
+// card, in the household's currency, and for that card the same below zero. A card that pays another debt lends the money: cash leaves
+// when the card is paid, beyond the bills of its own (repay.Given.Later and Back). It is a payment on the other debt then.
 //
 // Given has given a payment to the card's own bills first, so what it has for the moved ones is theirs. They get no more than what
 // was paid beyond the spending on the card. The own bills are not taken off once more: money for purchases looks like the
@@ -46,7 +47,12 @@ func (b Book) movedBills(given func() (map[string]repay.Given, error)) (map[stri
 		if currency.NoRate(err) {
 			continue
 		}
+		paid := map[string]int64{}
+		maps.Copy(paid, one.Back)
 		for item, amount := range one.Bills {
+			paid[of[item]] += amount
+		}
+		for debt, amount := range paid {
 			if err == nil {
 				amount, err = money.MulDiv(left.Amount, amount, one.Came, money.RoundHalfAwayFromZero)
 			}
@@ -56,7 +62,7 @@ func (b Book) movedBills(given func() (map[string]repay.Given, error)) (map[stri
 			if onCard[t.TransferAccountID] == nil {
 				onCard[t.TransferAccountID] = map[string]int64{}
 			}
-			onCard[t.TransferAccountID][of[item]] += amount // together no more than what was paid
+			onCard[t.TransferAccountID][debt] += amount // together no more than what was paid
 		}
 	}
 	out := map[string]int64{}

@@ -26,6 +26,9 @@ type Given struct {
 	// Beyond is the part of Bills that paid no due date of a bill: on a loan what it asks for itself, and more than was asked for,
 	// are in its largest bill.
 	Beyond map[string]int64
+	// Back is how much paid back what a card had lent for another debt, by the id of that debt, when it is in no Bills here: what that
+	// debt asks for itself, and a bill that counted at once. It gets what the bills leave.
+	Back map[string]int64
 	// Later says that the money came from another debt that has a bill itself. No cash has left yet: what it paid counts
 	// when that debt is paid.
 	Later bool
@@ -48,8 +51,10 @@ func CardBills(given func() (map[string]Given, error)) func() (map[string]int64,
 				continue
 			}
 			out[one.Entry] = one.Itself
-			for _, amount := range one.Bills {
-				out[one.Entry] += amount // together no more than what came
+			for _, paid := range []map[string]int64{one.Bills, one.Back} {
+				for _, amount := range paid {
+					out[one.Entry] += amount // together no more than what came
+				}
 			}
 		}
 		return out, nil
@@ -63,6 +68,8 @@ type inflow struct {
 	day   time.Time
 	came  int64
 	bills []billPart
+	// back is what paid back a card for other debts, with the id of the debt as the item: see Given.Back.
+	back []billPart
 	// itself is what it paid of the payment of a card itself, and rest what is left beside all that.
 	itself, rest int64
 	// byDue says that the bills go by the due dates of the debt.
@@ -106,10 +113,11 @@ func (h Household) Given() (map[string]Given, error) {
 		all[i].left, all[i].known = h.leaving(all[i])
 	}
 	inOrder(all)
-	out, moved := map[string]Given{}, map[string][]billPart{}
+	out, moved, lent := map[string]Given{}, map[string][]billPart{}, map[string][]billPart{}
 	for _, x := range all {
 		if x.debt.Type.IsRevolving() {
-			moved[x.debt.ID] = x.pay(moved[x.debt.ID])
+			x.bills, moved[x.debt.ID] = x.pay(x.bills, moved[x.debt.ID])
+			x.back, lent[x.debt.ID] = x.pay(x.back, lent[x.debt.ID])
 		}
 		if !x.known {
 			continue
@@ -117,10 +125,20 @@ func (h Household) Given() (map[string]Given, error) {
 		left := x.left
 		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
 		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
-		if !later && !x.byDue {
+		if from.IsLiability() {
+			size, err := money.MulDiv(sizeOf(left.Amount), x.asked(later), x.came, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return nil, err
+			}
+			lent[from.ID] = append(lent[from.ID], billPart{item: x.debt.ID, amount: size})
+		}
+		if !later && !x.byDue && len(x.back) == 0 {
 			continue // nobody knows the due dates: all that is paid on a loan is for its only bill
 		}
-		given := Given{Entry: x.entry, Bills: map[string]int64{}, Beyond: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
+		given := Given{Entry: x.entry, Bills: map[string]int64{}, Beyond: map[string]int64{}, Back: map[string]int64{}, Itself: x.itself, Came: x.came, Later: later}
+		for _, part := range x.back {
+			given.Back[part.item] += part.amount
+		}
 		for _, part := range x.bills {
 			if !later {
 				given.Bills[part.item] += part.amount // together no more than what came
@@ -169,18 +187,30 @@ func lendersFirst(day []inflow) {
 	}
 }
 
-// pay uses the rest of a payment for the bills that moved to its card, the oldest first, and returns those that are open.
-func (x *inflow) pay(moved []billPart) (open []billPart) {
+// asked is what a payment paid of what its debt asks for, without the bills when they move to the card that it came from.
+func (x inflow) asked(moves bool) int64 {
+	sum := x.itself
+	for _, part := range x.bills {
+		if !moves {
+			sum += part.amount // together no more than what came
+		}
+	}
+	return sum
+}
+
+// pay uses the rest of a payment for what its card paid for others, the oldest first, and returns that added to paid, and what is
+// still open.
+func (x *inflow) pay(paid, moved []billPart) (all, open []billPart) {
 	for _, bill := range moved {
-		if paid := min(bill.amount, x.rest); paid > 0 {
-			x.bills = append(x.bills, billPart{bill.item, paid, bill.beyond})
-			bill.amount, x.rest = bill.amount-paid, x.rest-paid
+		if part := min(bill.amount, x.rest); part > 0 {
+			paid = append(paid, billPart{bill.item, part, bill.beyond})
+			bill.amount, x.rest = bill.amount-part, x.rest-part
 		}
 		if bill.amount > 0 {
 			open = append(open, bill)
 		}
 	}
-	return open
+	return paid, open
 }
 
 // leaving returns the entry with which a transfer to a debt left its account.

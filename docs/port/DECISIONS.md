@@ -211,6 +211,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   no bill (`repay.Payments.payRest`; `extra_once` in `BillParts.lean`). Whoever means a part of the payment marks the bill as paid, and that much of the payment is the
   bill then. A bill that is charged to the card, or that pays "No loan or card", is spending, and no payment on the card pays it.
   The payment of the card itself covers the interest first, so the bill counts in full beside it (`billCounter.interestToCover`; `interest_once_beside`).
+  When another card pays what a card asks for itself, that is in no budget either. The money is lent all the same, so for what is left for goals it is a payment on the
+  first card once the other one is paid beyond its own bills (`repay.Given.Back`, `saving.movedBills`), also when no bill is planned for the other one.
   Everything that is paid on a loan is in the budget of its bill, so there the payment of the loan itself gives its interest, fees, taxes and insurance back when
   it is paid (`repay.Given.Beyond`, `openInterest.cover`; `loan_once`): the budget has the larger of what was charged and what was paid, never both together.
   Nothing in the data tells a part from an extra, so the form of a bill says that it comes on top (`recurring.Choices.Beside`).

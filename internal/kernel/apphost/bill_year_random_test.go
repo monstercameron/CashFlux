@@ -27,8 +27,9 @@ type yearDebt struct {
 	// asks are the due dates of each month in the order of their days, and last is the day of the last one.
 	asks []*yearAsk
 	last int
-	// moved are the bills of other debts that were paid with this one, the oldest first.
-	moved []movedBill
+	// moved are the bills of other debts that were paid with this one, the oldest first, and itself what other cards asked for themselves.
+	// That gets what is left after the bills.
+	moved, itself []movedBill
 	// paid says that a payment was entered at all. Without one nobody is told that the payment of the card itself is late.
 	paid bool
 	// By month: sent is the cash that went to it, bought and charged are what is entered on it, the interest apart, and lent is what
@@ -48,10 +49,11 @@ type yearAsk struct {
 	open   [13]int64 // what is missing of January to the January after
 }
 
-// movedBill is what a card paid of a bill of another debt and did not get back yet.
+// movedBill is what a card paid of a bill of another debt and did not get back yet. beyond says that a loan got it beside its bills.
 type movedBill struct {
-	of   *yearDebt
-	open int64
+	of     *yearDebt
+	open   int64
+	beyond bool
 }
 
 // own is an amount in the currency of the debt.
@@ -243,22 +245,37 @@ func (y *yearOf) cash(d *yearDebt, amount func(month int) int64) func(month, day
 			x := min(left, bill.open)
 			bill.open, left, pays = bill.open-x, left-x, pays+x
 			d.lent[bill.of.id][month] += x
+			if bill.beyond {
+				bill.of.beyond[month] += x
+			}
+		}
+		for i := range d.itself {
+			own := &d.itself[i]
+			x := min(left, own.open)
+			own.open, left = own.open-x, left-x
+			d.lent[own.of.id][month] += x
 		}
 		y.counts[month] += pays
 	}
 }
 
-// moves pays what is open on a debt with a card. It counts once that card is paid beyond its own bills.
-func (y *yearOf) moves(from, to *yearDebt) func(month, day int) {
+// moves pays an amount on a debt with a card. It counts once that card is paid beyond its own bills. What a card asks for itself is in no
+// budget, whoever pays it.
+func (y *yearOf) moves(from, to *yearDebt, amount func(month int) int64) func(month, day int) {
 	return func(month, day int) {
-		sum := to.missing(month)
+		sum := amount(month)
 		if sum <= 0 {
 			return
 		}
 		y.c.moves(from.id, to.id, time.Month(month+1), day, from.own(sum))
 		y.log = append(y.log, fmt.Sprintf("%d/%d %d from %s to %s", month+1, day, sum, from.id, to.id))
-		bills, _, _ := to.settle(month, day, sum)
-		from.moved = append(from.moved, movedBill{to, bills})
+		bills, itself, left := to.settle(month, day, sum)
+		from.moved = append(from.moved, movedBill{of: to, open: bills})
+		if to.card {
+			from.itself = append(from.itself, movedBill{of: to, open: itself})
+		} else {
+			from.moved = append(from.moved, movedBill{of: to, open: itself + left, beyond: true})
+		}
 	}
 }
 
@@ -274,18 +291,15 @@ func (y *yearOf) charge(d *yearDebt, amount int64) func(month, day int) {
 }
 
 // month draws what happens in a month: each debt is paid on its day, in parts, not at all, late with all that is open, one bill
-// ahead, or with another card, and a card is also paid what was bought with it or what it lent. What a card with two due dates asks for
-// is also paid for each on its own day, or for one of them only.
+// ahead, or with another card, and a card is also paid what was bought with it or what it lent. What a debt with two due dates asks for
+// is also paid for each on its own day, or for one of them only, and one of them with another card.
 func (y *yearOf) month(month int, purchases bool) {
 	var steps []step
 	for _, d := range y.debts {
 		all := func(m int) int64 { return d.missing(m) }
 		does := y.r.IntN(8)
 		if len(d.asks) > 1 {
-			does = y.r.IntN(11)
-			for does == 7 { // only a bill moves to another card
-				does = y.r.IntN(11)
-			}
+			does = y.r.IntN(13)
 		}
 		switch does {
 		case 0, 1:
@@ -308,13 +322,22 @@ func (y *yearOf) month(month int, purchases bool) {
 			steps = append(steps, step{one.day, y.cash(d, func(m int) int64 { return min(one.amount, d.missing(m)) })})
 		case 7:
 			if from := y.debts[y.r.IntN(2)]; from != d {
-				steps = append(steps, step{d.last, y.moves(from, d)})
+				steps = append(steps, step{d.last, y.moves(from, d, all)})
+			}
+		case 11, 12: // one of the two is paid with another card, and the other one from the bank
+			for i, one := range d.asks {
+				part := func(m int) int64 { return min(one.amount, d.missing(m)) }
+				pays := step{one.day, y.cash(d, part)}
+				if from := y.debts[(slices.Index(y.debts, d)+1)%2]; from != d && i == does-11 {
+					pays.do = y.moves(from, d, part)
+				}
+				steps = append(steps, pays)
 			}
 		}
 		if d.card && y.r.IntN(3) == 0 { // it gets back what it lent
 			steps = append(steps, step{20, y.cash(d, func(m int) int64 {
 				sum := d.missing(m)
-				for _, bill := range d.moved {
+				for _, bill := range slices.Concat(d.moved, d.itself) {
 					sum += bill.open
 				}
 				return sum
@@ -439,6 +462,9 @@ func (y *yearOf) check(now time.Time) {
 		asked += d.asked(last)
 		for _, bill := range d.moved {
 			still.gone += bill.open
+			if bill.beyond {
+				all.gone += bill.open // nobody asked for it, and beyond has it once the card is paid
+			}
 		}
 	}
 	if counted.gone-y.interest+still.gone+still.due != all.gone {
@@ -491,10 +517,11 @@ func (y *yearOf) usual(month int) (left, took int64) {
 		goesOn := max(sum(&d.sent, month-3)-max(bought, sum(&d.bought, month-4))-charged[d.id], 0)
 		left, took = left-bought-charged[d.id], took+bought+charged[d.id]+goesOn
 		if !d.card { // a month costs the cash that a loan got, and what it charged beyond that only makes it larger
-			took += sum(&d.sent, month-3) - charged[d.id] - goesOn
+			goesOn = sum(&d.sent, month-3) - charged[d.id]
+			took += goesOn - max(goesOn, 0)
 		}
 		for _, other := range y.debts {
-			x := min(goesOn, sum(d.lent[other.id], month-3))
+			x := max(min(goesOn, sum(d.lent[other.id], month-3)), 0)
 			goesOn, paid[other.id] = goesOn-x, paid[other.id]+x
 		}
 		paid[d.id] += goesOn
