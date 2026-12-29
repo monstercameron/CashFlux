@@ -6,6 +6,7 @@ package accounts_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -70,4 +71,34 @@ func title(s *webuitest.Screen) string {
 		return found[0].Text()
 	}
 	return ""
+}
+
+// The form left an entry of its own in the history of the browser, so that Back showed the same drawer once more
+// instead of the page.
+func TestBackAfterAFormShowsNoDrawerTwice(t *testing.T) {
+	for name, press := range map[string]string{"cancelled": "Cancel", "confirmed": "Still right"} {
+		app, api := household(t, checking(), savings())
+		s := open(t, app, api, "/accounts")
+		s.WaitFor("the page", has(s, "Rainy Day Savings"))
+		s.Press("link", "Rainy Day Savings")
+		inDrawer(s, "Update balance")
+		inDrawer(s, press)
+		s.WaitFor("the account again", has(s, "Rainy Day Savings holds"))
+		s.Router().Back()
+		s.WaitFor(name+": the page after one press of Back", closed(s))
+	}
+}
+
+// Whoever had chosen "12 months" and then edited the account found "6 months" again.
+func TestAFormKeepsHowLongTheHistoryIs(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "first", AccountID: "savings", Date: time.Date(2024, time.May, 5, 0, 0, 0, 0, time.UTC), Amount: usd(1_00), Desc: "First"})
+	s := open(t, app, api, "/accounts?open=savings")
+	inDrawer(s, "12 months")
+	s.WaitFor("a year", has(s, "Balance since Mar 18, 2025"))
+	inDrawer(s, "Edit")
+	s.WaitFor("the form", func() bool { return title(s) == "Edit Rainy Day Savings" })
+	inDrawer(s, "Cancel")
+	s.WaitFor("still a year", has(s, "Rainy Day Savings holds", "Balance since Mar 18, 2025"))
 }

@@ -70,7 +70,7 @@ Guarded. Still differs: Studio "Save tile"; Bills says "Added" for a new bill.
 
 **After saving one is where one was.** A form that was opened from a record leads back to that record; one that was opened from the list leads back to
 the list. "Cancel" does the same. Categories, Rules, Budgets, Goals and Investments lead back to the record, also when the form came from the list.
-Accounts keeps which drawer a form came from (`remember` in its look.go). Still differs: Household, To-do, Transactions and Bills close to the page.
+A page that leads back asks `design.WayBack`, so that Back shows the record once and as it was (Accounts does). Still differs: Household, To-do, Transactions and Bills close to the page.
 
 **What is rarely needed** is folded under "More choices", below the fields that everybody fills in. Guarded.
 

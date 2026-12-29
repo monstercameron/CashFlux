@@ -36,8 +36,8 @@ type page struct {
 	checks *design.Data[accounts.Checks]
 	opened *design.Data[record]
 	do     *design.Command
-	// from is the drawer that the open form was opened from, if there was one.
-	from panel
+	// wayBack leads from a form to the drawer it was opened from.
+	wayBack *design.WayBack
 	// folds keeps how the lists are shown, beside what people do with accounts.
 	folds *design.Command
 	// pointed is the account under the pointer, in the picture or in a list.
@@ -77,7 +77,7 @@ func New(area accounts.API, device Device) router.PageFunc {
 		})
 		p.checks = design.Read(ctx, area.Checks)
 		p.opened = design.ReadBy(ctx, askedAt(rc), p.record)
-		p.remember(ctx)
+		p.wayBack = design.NewWayBack(ctx, rc, drawerKind)
 		p.remind(ctx)
 		p.leadToAnswer(ctx)
 		return h.Fragment(
