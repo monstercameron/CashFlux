@@ -93,3 +93,49 @@ func TestABookingAfterAnUndoLeavesTheInterestOfAnotherPayment(t *testing.T) {
 		t.Errorf("the interest is %v, want %v", got, want)
 	}
 }
+
+// Whoever takes back twice what the app books has the loan as before, to the cent, also when the first payment is older
+// than the history.
+func TestTakingABookingBackTwiceIsExact(t *testing.T) {
+	type sent struct {
+		id     string
+		day    time.Time
+		amount int64
+	}
+	for name, c := range map[string]struct {
+		pays []sent
+		// first and second are the days on which the app books.
+		first, second time.Time
+		want          map[string]int64
+	}{
+		"more than the bill": {[]sent{{"a", in2026(4, 11), 1_800_00}}, in2026(4, 19), in2026(4, 21), map[string]int64{"2026-04-11": -25_00}},
+		"a part and a whole": {[]sent{{"a", in2026(4, 26), 1_196_09}, {"b", in2026(5, 18), 1_500_00}}, in2026(5, 19), in2026(5, 21), map[string]int64{"2026-04-26": -25_00}},
+		"three payments": {[]sent{{"a", in2026(4, 11), 1_800_00}, {"b", in2026(4, 26), 1_196_09}, {"c", in2026(5, 5), 200_00}}, in2026(5, 19), in2026(5, 21),
+			map[string]int64{"2026-04-11": -25_00, "2026-04-26": -16_13}},
+	} {
+		for _, old := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				f, step := bookedLoan(t)
+				for i, p := range c.pays {
+					f.Clock.Set(p.day.Add(12 * time.Hour))
+					receipt := payLoan(t, f, p.id, p.day, p.amount)
+					if i == 0 && old {
+						if _, err := f.Do(t.Context(), kernel.Command{Name: "test.forget", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+							_, err := kernel.Delete(tx, kernel.History, receipt.EntryID)
+							return err
+						}}); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				rows := func() map[string]string { return f.Store.Dump()["transactions"] }
+				before := rows()
+				step(c.first.Month(), c.first.Day(), true)
+				step(c.second.Month(), c.second.Day(), true)
+				if got := interestOn(t, f); !reflect.DeepEqual(got, c.want) || !reflect.DeepEqual(rows(), before) {
+					t.Errorf("older than the history %v: the interest is %v, want %v", old, got, c.want)
+				}
+			})
+		}
+	}
+}

@@ -454,6 +454,19 @@ func (b *Book) WithStillBooking(was *Book) *Book {
 	return &out
 }
 
+// WithNothingTakenBack returns a copy of b whose bills book every due date by themselves again of which somebody took the
+// booking back: as they were before that.
+func (b *Book) WithNothingTakenBack() *Book {
+	out := *b
+	out.Rows = slices.Clone(b.Rows)
+	if b.home != nil {
+		then := b.home.Remembering()
+		then.TakenBack = nil
+		out.home = &then
+	}
+	return &out
+}
+
 // before is Before with the bills of then: a booking marks a due date and moves the bill on, and an Undo of it takes both back.
 func (b *Book) before(changes []Change, scope Scope) *Book {
 	out := b.Before(changes)

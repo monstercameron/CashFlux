@@ -241,33 +241,34 @@ func (b book) withoutNothing(done []repay.Booked) []repay.Booked {
 // works out now, there is a payment that it did not count. Interest that is not in the history is from an earlier
 // version, and stays as it was.
 func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (bool, error) {
-	try := book{b.WithStillBooking(scope.Was)}
-	paid := b.paid(changes)
-	for _, c := range changes {
-		if !paid || c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
-			continue
-		}
-		if booked, err := try.RepairInterest(b.ShareMonth(*c.Before)); err != nil || len(booked) > 0 {
-			return true, err
-		}
-	}
 	entries, err := kernel.List(tx, kernel.History)
 	if err != nil {
 		return false, err
 	}
-	if paid {
-		localAdded := map[string]bool{}
-		for _, e := range entries {
-			if e.IsUndo() {
+	// An earlier Undo of a booking left the interest and the taxes as they were, although the payments are for other due
+	// dates since. So what is right by the bills of before that Undo says nothing of another payment either.
+	for _, b := range []book{b, {b.WithNothingTakenBack()}} {
+		if other, err := b.uncounted(entries, changes, scope); err != nil || !other {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// uncounted is joined by the bills as the book has them.
+func (b book) uncounted(entries []auditlog.Entry, changes []repay.Change, scope repay.Scope) (bool, error) {
+	try := book{b.WithStillBooking(scope.Was)}
+	if b.paid(changes) {
+		for _, c := range changes {
+			if c.After != nil || !strings.HasPrefix(c.Before.ID, interestShare.Prefix) {
 				continue
 			}
-			for _, c := range e.Changes {
-				if c.Table == kernel.Transactions.Table() && c.Added() {
-					localAdded[c.ID] = true
-				}
+			if booked, err := try.RepairInterest(b.ShareMonth(*c.Before)); err != nil || len(booked) > 0 {
+				return true, err
 			}
 		}
-		if lost, err := b.LostIncluded(changes, scope, func(id string) bool { return localAdded[id] }); err != nil || lost {
+		added := addedHere(entries)
+		if lost, err := b.LostIncluded(changes, scope, func(id string) bool { return added[id] }); err != nil || lost {
 			return true, err
 		}
 	}
@@ -287,6 +288,22 @@ func (b book) joined(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) (
 		}
 	}
 	return false, nil
+}
+
+// addedHere are the ids of the entries that the commands of a history added.
+func addedHere(entries []auditlog.Entry) map[string]bool {
+	added := map[string]bool{}
+	for _, e := range entries {
+		if e.IsUndo() {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == kernel.Transactions.Table() && c.Added() {
+				added[c.ID] = true
+			}
+		}
+	}
+	return added
 }
 
 // paid reports whether a change is to more than the shares.
