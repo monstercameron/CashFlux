@@ -7,9 +7,12 @@ package accounts_test
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // What a field cannot read is refused in the words of the app. "money: apply a rate to 1000000: money: amount overflow"
@@ -147,6 +150,77 @@ func TestPastedNegativeOnDebtFormIsRefused(t *testing.T) {
 		s.WaitFor("negative refused", has(s, want))
 		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
 			t.Fatalf("negative debt statement was kept: %+v", entries)
+		}
+	})
+
+	t.Run("unicode minus, en dash, brackets, -0.00, and switching side with amount typed", func(t *testing.T) {
+		app, api := household(t, sapphire())
+		s := open(t, app, api, "/accounts?confirm=sapphire")
+		for _, tc := range []struct{ typed, msg string }{
+			{"\u2212$500.00", want},
+			{"\u2013$500.00", "Type a number"},
+			{"($500.00)", "Type a number"},
+		} {
+			enter(s, "Balance of Sapphire Card", tc.typed)
+			s.PressInDrawer("Save")
+			s.WaitFor(tc.typed+" refused", has(s, tc.msg))
+		}
+		// Switching "You owe" -> "In your favor" with -$500.00 already typed must keep refusing it.
+		enter(s, "Balance of Sapphire Card", "-$500.00")
+		s.PressInDrawer("Save")
+		s.WaitFor("negative refused before switch", has(s, want))
+		s.Find("radio", "In your favor").Click()
+		s.PressInDrawer("Save")
+		s.WaitFor("negative still refused after switch", has(s, want))
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("refused inputs saved history: %+v", entries)
+		}
+		// -0.00 is zero and accepted as $0.00.
+		enter(s, "Balance of Sapphire Card", "-0.00")
+		s.PressInDrawer("Save")
+		s.WaitFor("drawer closes for -0.00", closed(s))
+		if got := today(t, api, "sapphire"); !got.IsZero() {
+			t.Fatalf("balance after -0.00 = %v, want 0", got)
+		}
+	})
+
+	t.Run("edit loan starting balance negative while In your favor shows no bogus preview", func(t *testing.T) {
+		apr := 12.0
+		loan := asset("car", "Car Loan", domain.TypeLoan, -10_000_00)
+		loan.Class, loan.LiabilitySign = domain.ClassLiability, domain.LiabilityNegativeOwed
+		loan.BalanceAsOf = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+		loan.InterestRateAPR = &apr
+		app, api := household(t, checking(), loan)
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+			domain.Transaction{
+				ID: "p-in", AccountID: "car", TransferAccountID: "checking", TransferGroupID: "tg-1",
+				Date: time.Date(2026, time.February, 5, 0, 0, 0, 0, time.UTC), Amount: usd(500_00),
+			},
+			domain.Transaction{
+				ID: "p-out", AccountID: "checking", TransferAccountID: "car", TransferGroupID: "tg-1",
+				Date: time.Date(2026, time.February, 5, 0, 0, 0, 0, time.UTC), Amount: usd(-500_00),
+			},
+			domain.Transaction{
+				ID: repay.InterestPrefix + "car-2026-02", AccountID: "car",
+				Date: time.Date(2026, time.February, 5, 0, 0, 0, 0, time.UTC), Amount: usd(-100_00),
+			},
+		)
+		s := open(t, app, api, "/accounts?edit=car")
+		s.Field("Kind")
+		if !has(s, "Starting balance")() {
+			inDrawer(s, "More choices")
+		}
+		s.WaitFor("starting balance shown", has(s, "Starting balance"))
+		s.Find("radio", "In your favor").Click()
+		enter(s, "Starting balance", "-$500.00")
+		time.Sleep(350 * time.Millisecond)
+		s.PressInDrawer("Save changes")
+		s.WaitFor("negative refused", has(s, want))
+		if text := s.Text(); strings.Contains(text, "booked month") {
+			t.Fatalf("negative starting balance produced a bogus interest preview: %s", text)
+		}
+		if entries := kerneltest.All(t, app.Fixture, kernel.History); len(entries) > 0 {
+			t.Fatalf("negative debt starting balance was saved: %+v", entries)
 		}
 	})
 }

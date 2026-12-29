@@ -92,6 +92,9 @@ func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design
 		return nil
 	}
 	return func(ctx context.Context, d draft) ([]design.Sentence, error) {
+		if d.Debt() && d.Amount != nil && d.Amount.IsNegative() {
+			return nil, nil
+		}
 		prev, err := p.area.PreviewEdit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
 		if err != nil || prev.NeedsRateChoice {
 			return nil, err
