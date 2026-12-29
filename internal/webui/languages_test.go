@@ -432,3 +432,14 @@ func TestExamplesCanBeTyped(t *testing.T) {
 		}
 	}
 }
+
+// TestSpanishMenuPlaceholderFitsInNarrowRail: "Buscar una página" was cut off in the left rail at 1366 px.
+func TestSpanishMenuPlaceholderFitsInNarrowRail(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := texts.Messages["web.menu.find"]; len([]rune(got)) > 13 {
+		t.Errorf("web.menu.find = %q (%d runes) is too long for the left rail search placeholder", got, len([]rune(got)))
+	}
+}
