@@ -219,9 +219,6 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	holdOnSubmit := holdOnFormSubmit(ctx, area, submitting, &opts)
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
-	if e.startField != "" {
-		items = append(items, h.Data("start-field", e.startField))
-	}
 	room := h.Group()
 	if e.goesOn {
 		room = h.Group(h.Data("goes-on", ""))
@@ -446,6 +443,9 @@ func (e editor) leadingBack(ctx context.Context) editor {
 // above draws what stands before the fields.
 func (e editor) above(ctx context.Context) []h.Item {
 	var items []h.Item
+	if e.startField != "" {
+		items = append(items, h.Data("start-field", e.startField))
+	}
 	if e.unsaid != nil {
 		items = append(items, EnterShowsButton(e.unsaid))
 	}
