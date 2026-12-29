@@ -3,9 +3,11 @@
 package design
 
 import (
+	"context"
 	"errors"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -17,8 +19,21 @@ import (
 func TextInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string)) widgets.FormField[T] {
 	typed := validate.RegisterField(model, field.Name, rx.NewLens(get, set))
 	same := func(s string) (string, error) { return s, nil }
+	// Browser autofill may dispatch only "change" without "input" (GoWebFrameWidgets#374).
+	if field.Render == nil && isTextKind(field.Kind) {
+		drawn := field
+		field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node { return control(ctx, drawn, b) }
+	}
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(
 		typed.StringAdapter(same, func(s string) string { return s }))}
+}
+
+func isTextKind(kind widgets.FieldKind) bool {
+	switch kind {
+	case widgets.FieldText, widgets.FieldTextarea, widgets.FieldEmail, widgets.FieldTel, widgets.FieldURL, widgets.FieldPassword:
+		return true
+	}
+	return false
 }
 
 // DayInput returns a form field for a day. An empty field is the zero time. A browser also hands on a year of five or six

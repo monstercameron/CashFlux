@@ -185,6 +185,8 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 			tidied, why := n.tidy(text)
 			if n.wrong.Set(why); why.Zero() {
 				b.Set(tidied)
+			} else {
+				b.Set(text)
 			}
 		},
 	})

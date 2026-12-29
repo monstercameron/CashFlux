@@ -41,8 +41,11 @@ func checkedField(ctx context.Context, id string, field plainField, locked rx.Ge
 }
 
 func control(ctx context.Context, field widgets.Field, b widgets.FieldBinding) h.Node {
+	if isReading(ctx) {
+		return h.T(labelOf(ctx, field.Options, b.Value.Peek()))
+	}
 	common, value := controlOf(b), mirror(ctx, b.Value)
-	wrong, why := func(t *rx.Track) bool { return !b.Error(t).Zero() }, errorOf(ctx, b)
+	wrong, why := func(t *rx.Track) bool { return b.Error != nil && !b.Error(t).Zero() }, errorOf(ctx, b)
 	switch field.Kind {
 	case widgets.FieldSwitch:
 		on := rx.New(false)
@@ -57,8 +60,12 @@ func control(ctx context.Context, field widgets.Field, b widgets.FieldBinding) h
 	case widgets.FieldNumber:
 		return kit.NumberField(ctx, kit.NumberFieldOpts{Common: common, Label: b.Label, RawValue: value, Min: field.Min, Max: field.Max, Step: field.Step, Required: field.Required, Invalid: wrong, Error: why, OnInput: b.Set})
 	}
-	return kit.TextField(ctx, kit.TextFieldOpts{Common: common, Label: b.Label, Value: value, Multiline: field.Kind == widgets.FieldTextarea, Placeholder: field.Placeholder,
-		Required: field.Required, MaxLength: field.MaxLength, Autocomplete: field.Autocomplete, Invalid: wrong, Error: why, OnInput: b.Set})
+	kind := kit.TextKind(field.Kind)
+	if field.Kind == "" || field.Kind == widgets.FieldText || field.Kind == widgets.FieldTextarea {
+		kind = kit.KindText
+	}
+	return kit.TextField(ctx, kit.TextFieldOpts{Common: common, Label: b.Label, Value: value, Kind: kind, Multiline: field.Kind == widgets.FieldTextarea, Placeholder: field.Placeholder,
+		Required: field.Required, MaxLength: field.MaxLength, Autocomplete: field.Autocomplete, Revealable: field.Kind == widgets.FieldPassword, Invalid: wrong, Error: why, OnInput: b.Set, OnChange: b.Set})
 }
 
 // eitherOf reports that one of the conditions there are is true.
