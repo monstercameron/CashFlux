@@ -436,7 +436,7 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], f
 	if len(o.Menu) > 0 {
 		more := kit.Fn(func(t *rx.Track) string {
 			Tongue(ctx)(t)
-			return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t)))
+			return i18n.T(ctx, "web.row.more", Named("name", o.Title.Getter(ctx)(t)))
 		})
 		parts = append(parts, h.Div(tileMenu.Sheet(), dots(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: more}, Items: o.Menu})))
 	}

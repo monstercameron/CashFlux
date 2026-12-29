@@ -287,7 +287,7 @@ func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.N
 		if own := item.Get(t).MenuLabel; !own.Zero() {
 			return own.Getter(ctx)(t)
 		}
-		return i18n.T(ctx, "web.row.more", i18n.Str("name", item.Get(t).Title))
+		return i18n.T(ctx, "web.row.more", Named("name", item.Get(t).Title))
 	})
 	return dotsLazy(ctx, widgets.MenuOpts{
 		Common: kit.Common{AriaLabel: label},
@@ -318,7 +318,7 @@ func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.C
 func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		Tongue(ctx)(t)
-		return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title))
+		return i18n.T(ctx, key, Named("name", item.Get(t).Title))
 	})
 }
 

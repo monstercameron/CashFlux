@@ -63,7 +63,7 @@ func (s *Selection) groupBox(ctx context.Context, o RowsOpts, group rx.Read[Grou
 	language := Tongue(ctx)
 	label := kit.Fn(func(t *rx.Track) string {
 		language(t)
-		return i18n.T(ctx, "web.select.group", i18n.Str("group", group.Get(t).Title))
+		return i18n.T(ctx, "web.select.group", Named("group", group.Get(t).Title))
 	})
 	return h.If(func(t *rx.Track) bool { return s.active(t) && len(group.Get(t).Rows) > 0 }, func(ctx context.Context) h.Node {
 		return h.Div(tickStyle.Sheet(), s.box(ctx, selectBox{label: label, ids: ids, press: func(chosen bool) { s.put(ids(rx.Untracked()), chosen) }}))

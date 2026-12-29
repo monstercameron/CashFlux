@@ -44,7 +44,7 @@ type stretching struct {
 
 func (s *stage) stretches(ctx context.Context, o Stretch) {
 	s.stretch = &stretching{o: o, stage: s, shown: rx.New(twoEnds{}), pinned: rx.New(""), words: func(from, to PicturePart) PicturePart {
-		return PicturePart{ID: "stretch", Name: i18n.T(ctx, "web.picture.stretch", i18n.Str("from", from.Name), i18n.Str("to", to.Name)),
+		return PicturePart{ID: "stretch", Name: i18n.T(ctx, "web.picture.stretch", Named("from", from.Name), Named("to", to.Name)),
 			Value: to.Value, Tone: to.Tone, Note: i18n.T(ctx, "web.picture.before", i18n.Str("amount", from.Value))}
 	}}
 }

@@ -52,7 +52,7 @@ func shareBar(ctx context.Context, item rx.Read[Row]) h.Node {
 		var names []string
 		bar := []h.Item{meterStyle.Sheet(), sharesStyle.Sheet(), h.Role("img")}
 		for _, share := range item.Peek().Shares {
-			name := i18n.T(ctx, "web.row.share", i18n.Str("name", share.Name), i18n.Int("percent", share.Percent))
+			name := i18n.T(ctx, "web.row.share", Named("name", share.Name), i18n.Int("percent", share.Percent))
 			names = append(names, name)
 			bar = append(bar, h.Span(shareStyle.Sheet(), h.Attr("title", name),
 				css.BindPercent("--c-share", rx.Const(float64(barPercent(share.Percent)))), css.BindProp("--c-share-color", rx.Const(share.ink()))))

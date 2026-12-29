@@ -69,5 +69,5 @@ func Sentence(ctx context.Context, thing settings.Wrong) string {
 	if thing.Name == "" {
 		return i18n.T(ctx, "web.wrong."+string(thing.Kind)+".noName")
 	}
-	return i18n.T(ctx, "web.wrong."+string(thing.Kind), i18n.Str("name", thing.Name))
+	return i18n.T(ctx, "web.wrong."+string(thing.Kind), design.Named("name", thing.Name))
 }

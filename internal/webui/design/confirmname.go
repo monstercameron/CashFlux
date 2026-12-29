@@ -61,7 +61,7 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node {
 				Common: kit.Common{Attrs: []h.Item{h.Ref(field)}}, Value: typed, Autocomplete: "off", NoSpellcheck: true,
 				Label: kit.Fn(func(t *rx.Track) string {
 					language(t)
-					return i18n.T(ctx, "web.confirm.type", i18n.Str("name", name(t)))
+					return i18n.T(ctx, "web.confirm.type", Named("name", name(t)))
 				}),
 			})
 		},

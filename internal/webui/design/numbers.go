@@ -50,7 +50,7 @@ func commaNote(text, as string, decimals int) kit.Text {
 		return kit.Msg("web.form.reads", i18n.Str("number", as))
 	}
 	// With a zero before it 1,234 can only be decimals.
-	return kit.Msg("web.form.readsThousand", i18n.Str("number", as), i18n.Str("other", strings.Replace(text, ",", ".", 1)), i18n.Str("way", "0"+text))
+	return kit.Msg("web.form.readsThousand", i18n.Str("number", as), Named("other", strings.Replace(text, ",", ".", 1)), i18n.Str("way", "0"+text))
 }
 
 // writeDecimal writes a number that can have places decimals as readDecimal reads it: without the zeros at

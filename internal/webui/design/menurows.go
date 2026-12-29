@@ -46,7 +46,7 @@ func MenuRows(ctx context.Context, o MenuRowsOpts) h.Node {
 			out := make([]Row, len(groups))
 			for i, group := range groups {
 				row := o.row(ctx, place, groups, i, "")
-				row.Folded, row.FoldLabel = open.Get(t) != group.ID, i18n.T(ctx, "web.menu.pages", i18n.Str("name", group.Title))
+				row.Folded, row.FoldLabel = open.Get(t) != group.ID, i18n.T(ctx, "web.menu.pages", Named("name", group.Title))
 				for j := range group.Parts {
 					row.Rows = append(row.Rows, o.row(ctx, place, group.Parts, j, group.ID))
 				}
@@ -84,7 +84,7 @@ func (o MenuRowsOpts) row(ctx context.Context, moved *movedPart, parts []MenuPar
 	step("down", "web.menu.down", i+1)
 	return Row{
 		ID: id, Title: part.Title, Detail: part.Detail, Menu: append(menu, o.More(group, entry)...),
-		Switch: &Switch{On: part.Shown, Label: i18n.T(ctx, "web.menu.shown", i18n.Str("name", part.Title)), Set: func(on bool) { o.Show(group, entry, on) }},
+		Switch: &Switch{On: part.Shown, Label: i18n.T(ctx, "web.menu.shown", Named("name", part.Title)), Set: func(on bool) { o.Show(group, entry, on) }},
 	}
 }
 
@@ -110,7 +110,7 @@ func (m *movedPart) announce(ctx context.Context, all rx.Getter[[]MenuPart]) {
 			return
 		}
 		m.group, m.entry = "", ""
-		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", parts[place].Title), i18n.Int("place", place+1), Count("count", len(parts)))
+		text := i18n.T(ctx, "web.board.place", Named("tile", parts[place].Title), i18n.Int("place", place+1), Count("count", len(parts)))
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 }

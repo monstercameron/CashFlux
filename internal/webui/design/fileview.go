@@ -116,7 +116,7 @@ func fileTrigger(ctx context.Context, viewer *widgets.Lightbox, name kit.Text, p
 	open := func(t *rx.Track) string {
 		language(t)
 		if label := strings.TrimSpace(name.Getter(ctx)(t)); label != "" {
-			return i18n.T(ctx, "web.file.open.named", i18n.Str("name", label))
+			return i18n.T(ctx, "web.file.open.named", Named("name", label))
 		}
 		return i18n.T(ctx, "web.file.open")
 	}

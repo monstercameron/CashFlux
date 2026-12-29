@@ -169,7 +169,7 @@ func (p *person) button(ctx context.Context) h.Node {
 	says := kit.Fn(func(t *rx.Track) string {
 		language(t)
 		if now := p.now(t); now.ID != "" {
-			return i18n.T(ctx, "web.person.now", i18n.Str("name", now.Name))
+			return i18n.T(ctx, "web.person.now", design.Named("name", now.Name))
 		}
 		if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
 			return i18n.T(ctx, "web.person.lock.title")
@@ -198,7 +198,7 @@ func (p *person) drawer(ctx context.Context) h.Node {
 				Title: kit.Fn(func(t *rx.Track) string {
 					language(t)
 					if asked := p.shown.Get(t).asked; asked != "" {
-						return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
+						return i18n.T(ctx, "web.person.pin.title", design.Named("name", find(p.data.Peek(), asked).Name))
 					}
 					if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
 						return i18n.T(ctx, "web.person.lock.title")
@@ -300,7 +300,7 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 	// The row stays when the person is renamed, so what it is called has to follow the name.
 	use := kit.Fn(func(t *rx.Track) string {
 		language(t)
-		return i18n.T(ctx, "web.person.use.of", i18n.Str("name", name(t)))
+		return i18n.T(ctx, "web.person.use.of", design.Named("name", name(t)))
 	})
 	return h.Li(personRowStyle.Sheet(), h.Data("person", entry.Peek().user.ID), h.BindAttr("data-first", first),
 		h.Span(personNameStyle.Sheet(), h.Text(name)),
@@ -370,7 +370,7 @@ func (p *person) choose(user household.User) {
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			return kernel.Receipt{}, p.area.Use(ctx, user.ID, "")
 		},
-		Done: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
+		Done: kit.Msg("web.person.now", design.Named("name", user.Name)), Final: true,
 		Then: func(kernel.Receipt) { p.close() },
 	})
 }
@@ -387,7 +387,7 @@ func (p *person) pin(ctx context.Context, user household.User) h.Node {
 		Save: func(ctx context.Context, pin string) (kernel.Receipt, error) {
 			return kernel.Receipt{}, p.area.Use(ctx, user.ID, pin)
 		},
-		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
+		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", design.Named("name", user.Name)), Final: true,
 		Close: p.close, GiveUp: func() { p.back.asked.Store(true); p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
 	})
 }

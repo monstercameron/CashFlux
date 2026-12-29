@@ -104,5 +104,5 @@ func OverdrawnAttention(ctx context.Context, accountID, name string, by money.Mo
 }
 
 func labelFor(ctx context.Context, label kit.Text, name string) kit.Text {
-	return kit.Msg("web.late.for", i18n.Str("action", label.Resolve(ctx)), i18n.Str("name", name))
+	return kit.Msg("web.late.for", i18n.Str("action", label.Resolve(ctx)), Named("name", name))
 }

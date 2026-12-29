@@ -147,7 +147,7 @@ func (m *pageMenu) dots(ctx context.Context, group, entry string, name kit.Text,
 		return h.Div(menuDotsStyle.Sheet(), Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
 				Tongue(ctx)(t)
-				return i18n.T(ctx, "web.menu.more", i18n.Str("name", name.Getter(ctx)(t)))
+				return i18n.T(ctx, "web.menu.more", Named("name", name.Getter(ctx)(t)))
 			}), Attrs: []h.Item{h.TabIndex(-1)}},
 			IconOnly: true, Variant: kit.Ghost, Leading: IconDots.Draw, Items: entries, Placement: a11y.BottomStart,
 			OnOpenChange: func(open bool) { m.holds = open },
