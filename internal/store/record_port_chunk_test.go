@@ -142,3 +142,34 @@ func TestAPageLeftOpenIsClosedWithTheStore(t *testing.T) {
 		t.Errorf("a second Close = %v", err)
 	}
 }
+
+func TestScanRecordsAndCountMatchListRecords(t *testing.T) {
+	s := newStore(t)
+	ds := SampleDataset()
+	if err := s.Load(ds); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"transactions", "accounts", "settings"} {
+		want, wantCursor, err := s.ListRecords(t.Context(), table)
+		if err != nil {
+			t.Fatalf("%s ListRecords: %v", table, err)
+		}
+		count, countCursor, err := s.CountRecords(t.Context(), table)
+		if err != nil || count != len(want) || countCursor != wantCursor {
+			t.Fatalf("%s CountRecords = (%d, %d, %v), want (%d, %d, nil)", table, count, countCursor, err, len(want), wantCursor)
+		}
+		var got []RawRecord
+		scanCursor, err := s.ScanRecords(t.Context(), table, func(id string, data []byte) error {
+			got = append(got, RawRecord{ID: id, Data: append([]byte(nil), data...)})
+			return nil
+		})
+		if err != nil || scanCursor != wantCursor || len(got) != len(want) {
+			t.Fatalf("%s ScanRecords = (%d rows, cursor=%d, err=%v), want (%d, %d, nil)", table, len(got), scanCursor, err, len(want), wantCursor)
+		}
+		for i := range want {
+			if got[i].ID != want[i].ID || string(got[i].Data) != string(want[i].Data) {
+				t.Fatalf("%s row %d mismatch", table, i)
+			}
+		}
+	}
+}

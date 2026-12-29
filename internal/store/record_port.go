@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,29 +22,82 @@ type RawRecord struct {
 	Data json.RawMessage
 }
 
+// CountRecords returns how many records are in a table, together with the change cursor they
+// belong to.
+func (s *SQLiteStore) CountRecords(ctx context.Context, name string) (int, uint64, error) {
+	table, err := s.recordTable(name)
+	if err != nil {
+		return 0, 0, err
+	}
+	var count int
+	var at uint64
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) error {
+		at = cursor
+		return conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table.name).Scan(&count)
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("store: count %s: %w", name, err)
+	}
+	return count, at, nil
+}
+
 // ListRecords returns every record of a table ordered by id, together with the change cursor the
 // rows belong to. Nothing can be written between the two. Device credentials are blanked.
 func (s *SQLiteStore) ListRecords(ctx context.Context, name string) ([]RawRecord, uint64, error) {
-	table, err := s.recordTable(name)
-	if err != nil {
-		return nil, 0, err
-	}
-	return s.readRecords(ctx, name, nil, "SELECT "+table.key+","+table.value+" FROM "+table.name+" ORDER BY "+table.key)
-}
-
-// readRecords runs one query for records, together with the change cursor they belong to, and appends
-// them to out.
-func (s *SQLiteStore) readRecords(ctx context.Context, name string, out []RawRecord, query string, args ...any) ([]RawRecord, uint64, error) {
-	var at uint64
-	err := s.reading(ctx, func(conn *sql.Conn, cursor uint64) (err error) {
-		at = cursor
-		out, err = appendRecords(ctx, conn, name, out, query, args...)
-		return err
+	var out []RawRecord
+	at, err := s.ScanRecords(ctx, name, func(id string, data []byte) error {
+		out = append(out, RawRecord{ID: id, Data: bytes.Clone(data)})
+		return nil
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	return out, at, nil
+}
+
+// ScanRecords visits every record of a table ordered by id, together with the change cursor the
+// rows belong to. The data slice passed to visit is only valid until visit returns. Device
+// credentials are blanked.
+func (s *SQLiteStore) ScanRecords(ctx context.Context, name string, visit func(id string, data []byte) error) (uint64, error) {
+	table, err := s.recordTable(name)
+	if err != nil {
+		return 0, err
+	}
+	query := "SELECT " + table.key + "," + table.value + " FROM " + table.name + " ORDER BY " + table.key
+	var at uint64
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) error {
+		at = cursor
+		return scanDirect(ctx, conn, table, query, visit)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return at, nil
+}
+
+// ScanRecordsPage visits up to limit records strictly after afterID ordered by id, together with
+// the last visited id, change cursor, and whether more records remain. The data slice passed to
+// visit is only valid until visit returns.
+func (s *SQLiteStore) ScanRecordsPage(ctx context.Context, name, afterID string, limit int, visit func(id string, data []byte) error) (string, uint64, bool, error) {
+	if limit < 1 {
+		return "", 0, false, fmt.Errorf("store: invalid page limit %d", limit)
+	}
+	table, err := s.recordTable(name)
+	if err != nil {
+		return "", 0, false, err
+	}
+	var lastID string
+	var at uint64
+	var more bool
+	err = s.reading(ctx, func(conn *sql.Conn, cursor uint64) (err error) {
+		at = cursor
+		lastID, more, err = s.scanPage(ctx, conn, table, afterID, limit, visit)
+		return err
+	})
+	if err != nil {
+		return "", 0, false, err
+	}
+	return lastID, at, more, nil
 }
 
 func appendRecords(ctx context.Context, conn *sql.Conn, name string, out []RawRecord, query string, args ...any) ([]RawRecord, error) {
@@ -71,27 +125,13 @@ func (s *SQLiteStore) ListRecordsPage(ctx context.Context, name, afterID string,
 	if limit < 1 {
 		return nil, 0, false, fmt.Errorf("store: invalid page limit %d", limit)
 	}
-	table, err := s.recordTable(name)
+	out := make([]RawRecord, 0, limit)
+	_, cursor, hasMore, err := s.ScanRecordsPage(ctx, name, afterID, limit, func(id string, data []byte) error {
+		out = append(out, RawRecord{ID: id, Data: bytes.Clone(data)})
+		return nil
+	})
 	if err != nil {
 		return nil, 0, false, err
-	}
-	out := make([]RawRecord, 0, limit+1)
-	var cursor uint64
-	if afterID == "" {
-		out, cursor, err = s.readRecords(ctx, name, out, pageQuery(table, true, limit+1))
-	} else {
-		err = s.reading(ctx, func(conn *sql.Conn, at uint64) (err error) {
-			cursor = at
-			out, err = s.nextPage(ctx, conn, table, afterID, limit+1, out)
-			return err
-		})
-	}
-	if err != nil {
-		return nil, 0, false, err
-	}
-	hasMore := len(out) > limit
-	if hasMore {
-		out = out[:limit]
 	}
 	return out, cursor, hasMore, nil
 }
