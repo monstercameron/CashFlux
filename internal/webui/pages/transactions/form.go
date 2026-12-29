@@ -126,16 +126,16 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		},
 	}
 	if existing {
-		save := func(stamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
+		save := func(stamp, formStamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
 			return func(ctx context.Context, e entry) (kernel.Receipt, error) {
-				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp})
+				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp, FormStamp: formStamp})
 			}
 		}
 		ref := transactions.Ref{ID: open.ID, Stamp: open.Stamp}
-		o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp)
+		o.SaveLabel, o.Saved, o.Save = kit.Msg("web.transactions.form.save"), kit.Msg("web.transactions.did.edit"), save(open.Stamp, open.FormStamp)
 		o.Reload = func(ctx context.Context) (entry, func(context.Context, entry) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, open.ID, transactions.Seed{})
-			return entryOf(newest.Draft), save(newest.Stamp), err
+			return entryOf(newest.Draft), save(newest.Stamp, newest.FormStamp), err
 		}
 		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.do.delete"), kit.Lit(design.Plural(ctx, "web.transactions.did.delete", 1))
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }

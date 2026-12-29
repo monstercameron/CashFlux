@@ -667,6 +667,11 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 					formSlotKey = "in"
 				}
 				why := run.stale(t, page, formSlotKey)
+				if why == nil && on.form.FormStamp != "" {
+					if now, err := run.api.Form(t.Context(), on.form.ID, transactions.Seed{}); err == nil && now.FormStamp != on.form.FormStamp {
+						why = kernel.ErrConflict
+					}
+				}
 				sameCurr := !on.form.TwoCurrency
 				newAmt := oneOf(r, int64(1), 2, 100)
 				newRecv := oneOf(r, int64(0), 1, 2)

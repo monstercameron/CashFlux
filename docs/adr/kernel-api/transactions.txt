@@ -536,6 +536,7 @@ Custommap[string]any
 type Edit struct {
 Draft
 Stampkernel.Stamp
+FormStampkernel.Stamp
 }
 type File struct {
 Namestring

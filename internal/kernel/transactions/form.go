@@ -5,6 +5,8 @@ package transactions
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"iter"
 	"maps"
 	"slices"
@@ -144,6 +146,9 @@ func (b *books) formOf(id string) (Form, error) {
 		return Form{}, err
 	}
 	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), domain.IsRefund(b.links, t.ID), matchedOn
+	if out.FormStamp, err = b.formStamp(b.r, t.ID, other, paired); err != nil {
+		return Form{}, err
+	}
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}
@@ -373,4 +378,43 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 
 func (f Form) fitsDirection(categoryID string, comesIn bool) bool {
 	return slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == categoryID })
+}
+
+// formStamp covers everything a form writes: the entry itself, the other half of its transfer, and
+// its event, refund and purchase-group links.
+func (b *books) formStamp(r kernel.Reader, id string, other domain.Transaction, paired bool) (kernel.Stamp, error) {
+	sum := sha256.New()
+	add := func(label, s string) {
+		sum.Write([]byte(label))
+		sum.Write([]byte{0})
+		sum.Write([]byte(s))
+		sum.Write([]byte{0})
+	}
+	entry, err := kernel.StampOf(r, kernel.Transactions, id)
+	if err != nil {
+		return "", err
+	}
+	add("t", string(entry))
+	if paired {
+		side, err := kernel.StampOf(r, kernel.Transactions, other.ID)
+		if err != nil {
+			return "", err
+		}
+		add("o:"+other.ID, string(side))
+	}
+	var linkIDs []string
+	for _, l := range b.links {
+		if l.HasTxn(id) && (l.Kind == domain.TxnLinkEventTxn || l.Kind == domain.TxnLinkRefundPair || l.Kind == domain.TxnLinkOrderGroup) {
+			linkIDs = append(linkIDs, l.ID)
+		}
+	}
+	slices.Sort(linkIDs)
+	for _, lid := range linkIDs {
+		ls, err := kernel.StampOf(r, kernel.TxnLinks, lid)
+		if err != nil {
+			return "", err
+		}
+		add("l:"+lid, string(ls))
+	}
+	return kernel.Stamp(hex.EncodeToString(sum.Sum(nil)[:16])), nil
 }

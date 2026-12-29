@@ -259,6 +259,19 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		if edit.FormStamp != "" {
+			other, paired, err := b.otherSide(prior.ID)
+			if err != nil {
+				return err
+			}
+			now, err := b.formStamp(tx, prior.ID, other, paired)
+			if err != nil {
+				return err
+			}
+			if now != edit.FormStamp {
+				return kernel.ErrConflict
+			}
+		}
 		if err := b.check(edit.Draft, &prior); err != nil {
 			return err
 		}

@@ -193,10 +193,12 @@ type Draft struct {
 	Custom map[string]any
 }
 
-// Edit is a changed transaction. Stamp is the one the form was opened with.
+// Edit is a changed transaction. Stamp is the one the form was opened with. FormStamp, when set,
+// also covers the other side of a transfer and the entry's event, refund and purchase-group links.
 type Edit struct {
 	Draft
-	Stamp kernel.Stamp
+	Stamp     kernel.Stamp
+	FormStamp kernel.Stamp
 }
 
 // Form is what the form for a transaction shows.
