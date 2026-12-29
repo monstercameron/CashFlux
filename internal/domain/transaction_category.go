@@ -24,7 +24,7 @@ func (t Transaction) NeedsCategory(exists func(categoryID string) bool) bool {
 	if t.IsTransfer() || t.CorrectsBalance() {
 		return false
 	}
-	if t.HasSplits() {
+	if t.HasSplits() && t.SplitsReconcile() {
 		return slices.ContainsFunc(t.Splits, func(s CategorySplit) bool { return !exists(s.CategoryID) })
 	}
 	return !exists(t.CategoryID)
