@@ -105,10 +105,11 @@ type monthSpend struct {
 	missing map[string]bool
 }
 
-// earlierBudgets returns running budgets whose spending in at least one finished month changes after
-// applying the proposed category tree (and optional rewritten transactions for a merge).
+// earlierBudgets returns budgets (including ended ones, for months before they ended) whose spending
+// in at least one finished month changes after applying the proposed category tree (and optional
+// rewritten transactions for a merge).
 func earlierBudgets(b *books, afterCats []domain.Category, afterTxns []domain.Transaction, afterOf func(domain.Budget) (domain.Budget, error)) ([]EarlierBudget, error) {
-	budgets, err := kernelread.LiveBudgets(b.r)
+	budgets, err := kernelread.BudgetsWithRemoved(b.r)
 	if err != nil || len(budgets) == 0 {
 		return nil, err
 	}
@@ -173,10 +174,16 @@ func spendByMonth(txns []domain.Transaction, counter counted.Counter, bud domain
 	if !bud.EffectiveFrom.IsZero() {
 		start = monthStart(bud.EffectiveFrom)
 	}
+	end := thisMonth
+	if !bud.EndedOn.IsZero() {
+		if ended := monthStart(bud.EndedOn); ended.Before(end) {
+			end = ended
+		}
+	}
 	for i := range txns {
 		t := &txns[i]
 		m := monthStart(t.Date)
-		if !m.Before(thisMonth) || (!start.IsZero() && m.Before(start)) {
+		if !m.Before(end) || (!start.IsZero() && m.Before(start)) {
 			continue
 		}
 		entry, err := counter.Count(*t)

@@ -72,3 +72,37 @@ func TestTryMergeWarnsEarlier(t *testing.T) {
 		t.Fatalf("merge earlier = %+v, want Food %v 300 -> 0", eff.Earlier, wantMonth)
 	}
 }
+
+func TestTryMergeWarnsEndedBudget(t *testing.T) {
+	nov := time.Date(today.Year(), today.Month()-1, 3, 0, 0, 0, 0, time.UTC)
+	sep := time.Date(today.Year(), today.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	ended := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	wantMonth := time.Date(nov.Year(), nov.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		on     string
+		before int64
+		after  int64
+	}{
+		{on: "car", before: 300_00, after: 400_00},
+		{on: "tires", before: 100_00, after: 400_00},
+	} {
+		t.Run(tc.on, func(t *testing.T) {
+			f, api := empty(t)
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Currency: "USD"})
+			kerneltest.Seed(t, f, kernel.Categories, spending("car", "Car", ""), spending("tires", "Tires", ""))
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: "a", AccountID: "chk", Date: nov, CategoryID: "car", Amount: money.New(-300_00, "USD")},
+				domain.Transaction{ID: "b", AccountID: "chk", Date: nov, CategoryID: "tires", Amount: money.New(-100_00, "USD")},
+			)
+			kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+				ID: "b", Name: "B", CategoryID: tc.on, Period: domain.PeriodMonthly,
+				Limit: money.New(350_00, "USD"), EffectiveFrom: sep, EndedOn: ended,
+			})
+			eff := try(t, api, merge(t, api, "tires", categories.MergeTarget{ID: "car"}))
+			if len(eff.Earlier) != 1 || eff.Earlier[0].Name != "B" || !eff.Earlier[0].Month.Equal(wantMonth) ||
+				eff.Earlier[0].Before != money.New(tc.before, "USD") || eff.Earlier[0].After != money.New(tc.after, "USD") {
+				t.Fatalf("ended budget on %s: earlier = %+v, want B %v %d -> %d", tc.on, eff.Earlier, wantMonth, tc.before, tc.after)
+			}
+		})
+	}
+}
