@@ -240,7 +240,9 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 			return true
 		}
 	}
+	// Everything here is in the currency of the account, so nothing needs a rate.
 	out.In, out.Out = kernel.Total{Amount: in}, kernel.Total{Amount: gone}
+	out.Spent.Missing, out.Back.Missing, out.Moved.Missing = nil, nil, nil
 	all, err := f.b.txns()
 	if err != nil {
 		*failed = err
