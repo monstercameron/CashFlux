@@ -405,7 +405,6 @@
 		"web.accounts.rule.alone.text": "Una regla necesita una cuenta de efectivo y otra cuenta en la misma moneda a la que vaya el resto.",
 		"web.accounts.rule.to": "Mover el resto a",
 		"web.accounts.rule.weekly": "Cada semana",
-		"web.accounts.sep": ", ",
 		"web.accounts.settle": "Corregir una deuda antigua",
 		"web.accounts.settle.alone": "Todos son compras, y ninguno es un pago.",
 		"web.accounts.settle.alone.use": "Todos son compras: {balance}",

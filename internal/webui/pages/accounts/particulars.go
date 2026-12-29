@@ -157,7 +157,7 @@ func owners(ctx context.Context, form accounts.Form) string {
 			parts = append(parts, name(owner.ID)+" "+strconv.Itoa(share)+design.PercentMark())
 		}
 	}
-	return strings.Join(parts, i18n.T(ctx, "web.accounts.sep"))
+	return design.Listed(ctx, parts)
 }
 
 // safeSite reads the address of a bank's website. People leave out the scheme, and nothing but a
