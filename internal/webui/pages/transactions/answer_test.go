@@ -85,4 +85,19 @@ func TestAnswerAlsoWording(t *testing.T) {
 			t.Errorf("got %q, want '1 more is dated later and not counted yet.'", got)
 		}
 	})
+
+	t.Run("income with missing spending rate says nothing about spending", func(t *testing.T) {
+		s := sheet{Page: transactions.Page{Today: today, Answer: transactions.Answer{
+			Case: transactions.OnlyInKnown, Span: transactions.OneMonth, From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+			Count: 2, In: usd(100_00), Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}},
+			Also: transactions.AlsoNoRate, Missing: []string{"CHF"},
+		}}}
+		got := answerText(t, s)
+		if strings.Contains(got, "nothing") {
+			t.Errorf("got %q, must not claim nothing was spent", got)
+		}
+		if !strings.Contains(got, "In January, $100 came in.") {
+			t.Errorf("got %q, want 'In January, $100 came in.'", got)
+		}
+	})
 }

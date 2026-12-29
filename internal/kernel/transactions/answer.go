@@ -70,10 +70,13 @@ func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
 	case hasSpent:
 		return spent
 	case hasIn:
+		if in == OnlyIn && len(a.Spent.Missing) > 0 {
+			return OnlyInKnown
+		}
 		return in
 	case !a.Back.Amount.IsZero():
 		return back
-	case !a.Moved.Amount.IsZero():
+	case !a.Moved.Amount.IsZero() && len(a.Spent.Missing) == 0 && len(a.In.Missing) == 0:
 		return moved
 	default:
 		return nothing

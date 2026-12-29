@@ -77,6 +77,7 @@ const OneBudget
 const OneEvent
 const OneMonth
 const OnlyIn
+const OnlyInKnown
 const OnlyMoved
 const OnlySpent
 const Out

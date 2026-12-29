@@ -16,7 +16,7 @@ import (
 var sayings = map[transactions.Case]string{
 	transactions.SpentAndIn: "both", transactions.FoundBoth: "both",
 	transactions.OnlySpent: "out", transactions.FoundSpent: "out", transactions.OneBudget: "out", transactions.OneEvent: "out",
-	transactions.OnlyIn: "in", transactions.FoundIn: "in",
+	transactions.OnlyIn: "in", transactions.OnlyInKnown: "in", transactions.FoundIn: "in",
 	transactions.CameBack: "back", transactions.FoundBack: "back",
 	transactions.OnlyMoved: "moved", transactions.OneAccount: "flow",
 }

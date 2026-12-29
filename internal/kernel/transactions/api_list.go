@@ -74,6 +74,8 @@ const (
 	SpentAndIn Case = "both"
 	OnlySpent  Case = "out"
 	OnlyIn     Case = "in"
+	// OnlyInKnown means money came in and spending is unknown for want of an exchange rate.
+	OnlyInKnown Case = "in-only"
 	// CameBack means that more came back for purchases than was spent, and nothing else came in.
 	CameBack Case = "back"
 	// OnlyMoved means that there were transfers and nothing else that counts.

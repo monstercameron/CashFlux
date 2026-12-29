@@ -28,6 +28,13 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.answer.in.until": "Until {to}, {in} came in, and you spent nothing.",
 	"web.transactions.answer.in.all":   "In all, {in} came in, and you spent nothing.",
 
+	"web.transactions.answer.in-only.now":   "So far in {month}, {in} came in.",
+	"web.transactions.answer.in-only.month": "In {month}, {in} came in.",
+	"web.transactions.answer.in-only.range": "From {from} to {to}, {in} came in.",
+	"web.transactions.answer.in-only.day":   "{day}, {in} came in.",
+	"web.transactions.answer.in-only.until": "Until {to}, {in} came in.",
+	"web.transactions.answer.in-only.all":   "In all, {in} came in.",
+
 	"web.transactions.answer.back.now":   "So far in {month}, more came back than you spent, {back} in all.",
 	"web.transactions.answer.back.month": "In {month}, more came back than you spent, {back} in all.",
 	"web.transactions.answer.back.range": "From {from} to {to}, more came back than you spent, {back} in all.",
