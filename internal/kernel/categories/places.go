@@ -64,7 +64,7 @@ var places = []place{
 	billRecords{records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }}},
 	records[rules.Rule]{UsedByRules, kernel.Rules, func(rules.Rule) (string, string) { return "", "" }},
 	value{UsedByFavorite, kernel.Values, txntemplate.Key, favorites},
-	records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }},
+	workflowRecords{records[workflow.Workflow]{UsedByWorkflow, kernel.Workflows, func(v workflow.Workflow) (string, string) { return v.ID, v.Name }}},
 	value{UsedByFilter, kernel.SettingValues, viewsKey, savedFilters},
 	tiles{records[domain.Placement]{UsedByTile, kernel.Placements, func(v domain.Placement) (string, string) { return v.ID, v.Spec.Title }}},
 	widgets{},

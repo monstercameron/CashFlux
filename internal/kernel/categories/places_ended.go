@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 // budgetRecords hides ended budgets from category usage and keeps their past months intact when a
@@ -115,4 +116,94 @@ func survivingChildren(b *books, from string) ([]string, error) {
 		return nil
 	}
 	return out, walk(from)
+}
+
+// workflowRecords also tracks workflows whose condition compares txn_category against a category's
+// exact name, following renames and merges only when that name belongs to a single category.
+type workflowRecords struct{ records[workflow.Workflow] }
+
+func (p workflowRecords) uses(b *books, add func([]string, Use)) error {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		ids, err := idsOf(b, v)
+		if err != nil {
+			return err
+		}
+		for _, name := range workflow.ConditionNames(v.Condition, "txn_category") {
+			for _, c := range b.all {
+				if c.Name == name && !slices.Contains(ids, c.ID) {
+					ids = append(ids, c.ID)
+				}
+			}
+		}
+		id, name := p.name(v)
+		add(ids, Use{Kind: p.kind, ID: id, Name: name, Count: 1})
+	}
+	return nil
+}
+
+func (p workflowRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := kernel.List(b.r, p.from)
+	if err != nil {
+		return nil, err
+	}
+	var oldName, newName string
+	if to != "" {
+		fromCat, ok := b.byID[from]
+		if ok && uniqueCategoryName(b.all, fromCat.Name) {
+			if toCat, exists, err := kernel.Get(b.r, kernel.Categories, to); err != nil {
+				return nil, err
+			} else if exists {
+				oldName, newName = fromCat.Name, toCat.Name
+			}
+		}
+	}
+	var out []write
+	for _, v := range all {
+		next, changed, err := moved(b, v, from, to)
+		if err != nil {
+			return nil, err
+		}
+		if cond, renamed := workflow.RenameCondition(next.Condition, "txn_category", oldName, newName); renamed {
+			next.Condition, changed = cond, true
+		}
+		if changed {
+			out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+		}
+	}
+	return out, nil
+}
+
+func uniqueCategoryName(all []domain.Category, name string) bool {
+	if name == "" {
+		return false
+	}
+	count := 0
+	for _, c := range all {
+		if c.Name == name {
+			count++
+		}
+	}
+	return count == 1
+}
+
+func renameWorkflowCategoryConditions(tx *kernel.Tx, oldName, newName string) error {
+	all, err := kernel.List(tx, kernel.Workflows)
+	if err != nil {
+		return err
+	}
+	for _, w := range all {
+		cond, changed := workflow.RenameCondition(w.Condition, "txn_category", oldName, newName)
+		if !changed {
+			continue
+		}
+		w.Condition = cond
+		if err := kernel.Put(tx, kernel.Workflows, w); err != nil {
+			return err
+		}
+	}
+	return nil
 }

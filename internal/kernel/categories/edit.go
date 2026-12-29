@@ -96,10 +96,14 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 		if err := b.check(draft, &old); err != nil {
 			return err
 		}
-		for _, c := range append(b.along(old, draft.Kind), filled(old, draft)) {
+		next := filled(old, draft)
+		for _, c := range append(b.along(old, draft.Kind), next) {
 			if err := kernel.Put(tx, kernel.Categories, c); err != nil {
 				return err
 			}
+		}
+		if old.Name != next.Name && uniqueCategoryName(b.all, old.Name) {
+			return renameWorkflowCategoryConditions(tx, old.Name, next.Name)
 		}
 		return nil
 	})
