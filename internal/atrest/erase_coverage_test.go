@@ -153,16 +153,22 @@ func TestDeviceEraseCoversNewAppStorage(t *testing.T) {
 						}
 					}
 
-					// 5. Direct indexedDB.Call("open", dbName, ...)
-					if sel.Sel.Name == "Call" && len(call.Args) >= 2 && isLit(call.Args[0], `"open"`) {
-						if isIDBExpr(sel.X, idbAliases) {
-							names := resolveNames(t, pos, call.Args[1], varBindings, consts, filepath.Dir(path))
-							if len(names) == 0 {
-								t.Errorf("%s: could not determine IndexedDB database name opened here", pos)
-							}
-							for _, db := range names {
-								databases = append(databases, namedOrigin{Name: db, Origin: pos})
-							}
+					// 5. indexedDB.Call("open", dbName, ...) and idbwait.Open(ctx, dbName, ...)
+					var dbName ast.Expr
+					if sel.Sel.Name == "Call" && len(call.Args) >= 2 && isLit(call.Args[0], `"open"`) && isIDBExpr(sel.X, idbAliases) {
+						dbName = call.Args[1]
+					}
+					if pkgIdent, ok := sel.X.(*ast.Ident); ok && pkgIdent.Name == "idbwait" &&
+						sel.Sel.Name == "Open" && len(call.Args) >= 2 {
+						dbName = call.Args[1]
+					}
+					if dbName != nil {
+						names := resolveNames(t, pos, dbName, varBindings, consts, filepath.Dir(path))
+						if len(names) == 0 {
+							t.Errorf("%s: could not determine IndexedDB database name opened here", pos)
+						}
+						for _, db := range names {
+							databases = append(databases, namedOrigin{Name: db, Origin: pos})
 						}
 					}
 
