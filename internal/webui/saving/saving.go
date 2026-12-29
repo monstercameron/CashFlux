@@ -76,7 +76,7 @@ type Switched struct {
 // Lasting is the offer to ask the browser to keep the household when the device runs low on space.
 type Lasting struct {
 	// Offer says when. A good moment is when the person's first change is saved: then there is something
-	// to keep.
+	// to keep. It is shown from the next page on, so that nothing moves under the person's hands.
 	Offer rx.Getter[bool]
 	// Ask asks the browser, and Later notes that the person does not want that. Both end the offer.
 	Ask   func(ctx context.Context) (settings.Permission, error)
@@ -87,7 +87,18 @@ type Lasting struct {
 // message is there in place of the whole frame: the pages would show an empty household, and what
 // somebody entered in it, also by a shortcut or the Add button, would go when the real one opens.
 func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
+	offered, at := rx.New(false), ""
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
+		if o.Lasting != nil {
+			// The offer falls due with the first change, in the middle of somebody's work, and pushed the page
+			// down by a third of a phone. It waits for the next page, which begins with it.
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if path := rc.Location(t).Path; path != at {
+					offered.Set(at != "" && o.Lasting.Offer(rx.Untracked()))
+					at = path
+				}
+			})
+		}
 		s := &saving{Options: o, ctx: ctx, busy: rx.New(""), asking: rx.New(false)}
 		unopened := func(t *rx.Track) bool { return o.Status(t).State == settings.SavingUnopened }
 		message := h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
@@ -108,7 +119,7 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		return h.Fragment(
 			h.If(unopened, s.alone),
 			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
-				return frame(ctx, rc, h.Fragment(message, s.newCode(), s.switched(), s.lasting(), outlet))
+				return frame(ctx, rc, h.Fragment(message, s.newCode(), s.switched(), s.lasting(offered.Get), outlet))
 			}),
 		)
 	}
@@ -153,8 +164,8 @@ func (s *saving) switched() h.Node {
 	})
 }
 
-// lasting is shown while there is nothing more urgent to say.
-func (s *saving) lasting() h.Node {
+// lasting is shown while there is nothing more urgent to say. offered says that it was due when this page was opened.
+func (s *saving) lasting(offered rx.Getter[bool]) h.Node {
 	if s.Lasting == nil {
 		return h.Fragment()
 	}
@@ -162,7 +173,7 @@ func (s *saving) lasting() h.Node {
 		if s.Switched != nil && s.Switched.Offer(t) {
 			return false
 		}
-		return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet
+		return offered(t) && s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet
 	}
 	return h.If(due, func(ctx context.Context) h.Node {
 		return above(design.Notice(ctx, widgets.AlertOpts{

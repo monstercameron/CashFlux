@@ -95,6 +95,7 @@ type screen struct {
 	*keeper
 	browser *device.Mock
 	loaded  int // how often the page was loaded again
+	at      *router.Context
 }
 
 func open(t *testing.T, status settings.SavingStatus) *screen {
@@ -109,7 +110,8 @@ func openWith(t *testing.T, status settings.SavingStatus, lasting *saving.Lastin
 	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }, Lasting: lasting}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Fragment(h.Button(h.T("Add")), outlet)
 	})
-	out.Screen = webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+	out.Screen = webuitest.New(t).Open(t, "/t/{page}", "/t/one", func(ctx context.Context, rc *router.Context) h.Node {
+		out.at = rc
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)
 	return out
@@ -453,6 +455,13 @@ func TestTheBrowserIsAskedOnce(t *testing.T) {
 				t.Error("it is offered before there is a reason")
 			}
 			offer.Set(true)
+			s.Flush()
+			s.at.Navigate("/t/one?open=new")
+			s.Flush()
+			if strings.Contains(s.Text(), "Ask your browser") {
+				t.Error("it pushes the page down while somebody works on it")
+			}
+			s.at.Navigate("/t/two")
 			s.says(t, "Ask your browser to keep your household?")
 			s.says(t, "The page")
 			s.status.Set(settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleOther, Unsaved: 1})
@@ -493,7 +502,9 @@ func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
 	}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Fragment(h.Button(h.T("Add")), outlet)
 	})
-	s := &screen{Screen: webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+	var at *router.Context
+	s := &screen{Screen: webuitest.New(t).Open(t, "/t/{page}", "/t/one", func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)}
 
@@ -514,6 +525,7 @@ func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
 	fail = nil
 	s.Press("button", "Got it")
 	s.WaitFor("switch notice dismissed", func() bool { return !strings.Contains(s.Text(), "Welcome to the new CashFlux") && dismissed == 1 })
+	at.Navigate("/t/two")
 	s.says(t, "Ask your browser to keep your household?")
 }
 
