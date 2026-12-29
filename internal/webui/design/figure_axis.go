@@ -326,7 +326,7 @@ func (l *linePicture) things(t *rx.Track, p print) []box {
 		}
 	}
 	s, keep := l.scale(t), l.keeping(t)
-	if l.Keep != nil && keep > s.low && keep < s.high {
+	if l.Keep != nil && keep > 0 && keep > s.low && keep < s.high {
 		at := s.down(keep) * p.height
 		width := p.letter * float64(len([]rune(l.keepWords(t)))+1)
 		out = append(out, box{right: p.width, top: at - 1, bottom: at + 1}, box{left: p.width - axisInset - width, right: p.width, top: at, bottom: at + 17})

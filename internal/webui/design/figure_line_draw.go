@@ -121,7 +121,7 @@ func (l *linePicture) belowKeep(context.Context) h.Node {
 	if l.Keep == nil {
 		return h.Fragment()
 	}
-	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > s.low && k < s.high }, func(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > 0 && k > s.low && k < s.high }, func(context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return l.scaleOf(t).down(l.keeping(t)) }), h.Aria("hidden", "true"),
 			h.Div(keepStyle.Sheet(), h.Span(keepText.Sheet(), h.Text(l.keepWords))))
 	})
