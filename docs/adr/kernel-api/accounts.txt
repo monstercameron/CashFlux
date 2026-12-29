@@ -34,8 +34,12 @@ const NoWay
 const NothingOwed
 const NoticeAsideGone
 const NoticeAsidesGone
+const NoticeAutomationGone
+const NoticeAutomationsGone
 const NoticeDebtUnfiled
 const NoticeDebtsUnfiled
+const NoticeFileGone
+const NoticeFilesGone
 const NoticeReopened
 const NoticeRepeatGone
 const NoticeRepeatsGone

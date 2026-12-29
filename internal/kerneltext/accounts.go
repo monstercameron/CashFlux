@@ -75,11 +75,17 @@ var accounts = texts{
 	// %s = an amount, %s = the goal it was set aside for.
 	"accounts.notice.asideGone": "The %s set aside in it no longer counts for the goal “%s”.",
 	// %d = how many goals.
-	"accounts.notice.asidesGone":     "What was set aside in it no longer counts for %d goals.",
-	"accounts.notice.reopened":       "The match of %s with your %s statement is open again, because one of its entries changed.",
-	"accounts.renewalTitle":          "Renew %s",
-	"accounts.renewalUnnamed":        "Renew a document",
-	"accounts.renewalNotes":          "This document runs out soon. The task completes itself when you file a newer one with the same name.",
-	"accounts.problem.automaticRate": "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
-	"accounts.rule.handle":           "Formulas would use one name for the accounts “%s” and “%s”.",
+	"accounts.notice.asidesGone": "What was set aside in it no longer counts for %d goals.",
+	"accounts.notice.fileGone":   "A document attached to it was deleted too.",
+	// %d = how many files.
+	"accounts.notice.filesGone":      "%d documents attached to it were deleted too.",
+	"accounts.notice.automationGone": "A rule or workflow used it. It works without it now, or not at all.",
+	// %d = how many rules and workflows.
+	"accounts.notice.automationsGone": "%d rules and workflows used it. They work without it now, or not at all.",
+	"accounts.notice.reopened":        "The match of %s with your %s statement is open again, because one of its entries changed.",
+	"accounts.renewalTitle":           "Renew %s",
+	"accounts.renewalUnnamed":         "Renew a document",
+	"accounts.renewalNotes":           "This document runs out soon. The task completes itself when you file a newer one with the same name.",
+	"accounts.problem.automaticRate":  "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
+	"accounts.rule.handle":            "Formulas would use one name for the accounts “%s” and “%s”.",
 }

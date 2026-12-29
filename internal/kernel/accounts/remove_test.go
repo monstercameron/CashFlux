@@ -179,6 +179,43 @@ func TestRemoveSaysWhatElseIsGone(t *testing.T) {
 	}
 }
 
+// The files of an account went with it, and rules and workflows that used it stopped, without a word.
+func TestRemoveSaysThatDocumentsAndWorkflowsAreGone(t *testing.T) {
+	transfer := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "pot"}
+	filed := rules.Rule{ID: "filed", SetCategoryID: "food", Conditions: []rules.RuleCondition{{Field: rules.ConditionFieldAccount, Op: rules.ConditionOpIs, Value: "pot"}}}
+	for name, c := range map[string]struct {
+		files     []string
+		rules     []rules.Rule
+		workflows []workflow.Workflow
+		want      []kernel.Notice
+	}{
+		"nothing": {nil, []rules.Rule{{ID: "coffee", Match: "coffee", SetCategoryID: "food"}}, []workflow.Workflow{{ID: "other", Actions: []workflow.Action{{Kind: workflow.ActionNotify}}}}, nil},
+		"one of each": {[]string{"terms"}, []rules.Rule{filed}, nil, []kernel.Notice{
+			{Code: accounts.NoticeAutomationGone}, {Code: accounts.NoticeFileGone}}},
+		"several": {[]string{"terms", "card"}, []rules.Rule{filed}, []workflow.Workflow{{ID: "save", Enabled: true, Actions: []workflow.Action{transfer}}}, []kernel.Notice{
+			{Code: accounts.NoticeAutomationsGone, Args: []any{2}}, {Code: accounts.NoticeFilesGone, Args: []any{2}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			pot := asset("pot", "Pot", domain.TypeSavings)
+			for _, id := range c.files {
+				pot.DocRefs = append(pot.DocRefs, domain.AccountDocRef{ArtifactID: id, Label: id})
+				kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: id, Name: id})
+			}
+			kerneltest.Seed(t, f, kernel.Accounts, pot)
+			kerneltest.Seed(t, f, kernel.Rules, c.rules...)
+			kerneltest.Seed(t, f, kernel.Workflows, c.workflows...)
+			receipt, err := api.Remove(t.Context(), "pot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(receipt.Notices, c.want) {
+				t.Errorf("it says %v, want %v", receipt.Notices, c.want)
+			}
+		})
+	}
+}
+
 func TestUndoingARemovalGivesTheLinksBack(t *testing.T) {
 	f, api := household(t)
 	seedReferences(t, f)

@@ -51,7 +51,11 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 		if _, err := kernel.Delete(tx, kernel.Accounts, accountID); err != nil {
 			return err
 		}
-		return removeFiles(tx, account.DocRefs)
+		gone, err := removeFiles(tx, account.DocRefs)
+		if err == nil {
+			tellFiles(tx, gone)
+		}
+		return err
 	})
 }
 
@@ -225,18 +229,22 @@ func detachAutomation(tx *kernel.Tx, accountID string) error {
 		return err
 	}
 	return rewrite(tx, kernel.Workflows, func(w *workflow.Workflow) outcome {
-		uses := func(a workflow.Action) bool {
-			return a.Kind == workflow.ActionTransfer && (a.TransferFromAccountID == accountID || a.TransferToAccountID == accountID)
-		}
-		if !slices.ContainsFunc(w.Actions, uses) {
+		if !slices.ContainsFunc(w.Actions, moves(accountID)) {
 			return keep
 		}
-		w.Actions = slices.DeleteFunc(slices.Clone(w.Actions), uses)
+		w.Actions = slices.DeleteFunc(slices.Clone(w.Actions), moves(accountID))
 		if len(w.Actions) == 0 {
 			w.Actions, w.Enabled = nil, false
 		}
 		return change
 	})
+}
+
+// moves reports of a step of a workflow whether it moves money out of an account or into it.
+func moves(accountID string) func(workflow.Action) bool {
+	return func(a workflow.Action) bool {
+		return a.Kind == workflow.ActionTransfer && (a.TransferFromAccountID == accountID || a.TransferToAccountID == accountID)
+	}
 }
 
 // ruleWithout takes a deleted account out of a rule. A rule that asks for the account can never
@@ -268,24 +276,29 @@ func ruleWithout(r *rules.Rule, accountID string) outcome {
 	return result
 }
 
-// removeFiles deletes the attached files nothing else uses.
-func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) error {
+// removeFiles deletes the attached files nothing else uses, and says how many that were.
+func removeFiles(tx *kernel.Tx, refs []domain.AccountDocRef) (int, error) {
 	if len(refs) == 0 {
-		return nil
+		return 0, nil
 	}
 	uses, err := fileuse.Of(tx, tx.Now())
 	if err != nil {
-		return err
+		return 0, err
 	}
+	gone := 0
 	for _, ref := range refs {
 		if len(uses[ref.ArtifactID]) > 0 {
 			continue
 		}
-		if _, err := kernel.Delete(tx, kernel.Artifacts, ref.ArtifactID); err != nil {
-			return err
+		was, err := kernel.Delete(tx, kernel.Artifacts, ref.ArtifactID)
+		if err != nil {
+			return 0, err
+		}
+		if was {
+			gone++
 		}
 	}
-	return nil
+	return gone, nil
 }
 
 // outcome says what becomes of a record.

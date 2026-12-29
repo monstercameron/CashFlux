@@ -3,10 +3,14 @@
 package accounts
 
 import (
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 const (
@@ -19,6 +23,14 @@ const (
 	NoticeAsideGone = "accounts.notice.asideGone"
 	// NoticeAsidesGone says so of several goals. Its argument is how many.
 	NoticeAsidesGone = "accounts.notice.asidesGone"
+	// NoticeFileGone says that a file attached to a deleted account was deleted too, because nothing else used it.
+	NoticeFileGone = "accounts.notice.fileGone"
+	// NoticeFilesGone says so of several. Its argument is how many.
+	NoticeFilesGone = "accounts.notice.filesGone"
+	// NoticeAutomationGone says that a rule or a workflow named a deleted account, and what becomes of it.
+	NoticeAutomationGone = "accounts.notice.automationGone"
+	// NoticeAutomationsGone says so of several. Its argument is how many.
+	NoticeAutomationsGone = "accounts.notice.automationsGone"
 )
 
 // tellWhatGoes says what a person loses with an account besides the account: bills that will not remind any more,
@@ -33,13 +45,47 @@ func tellWhatGoes(tx *kernel.Tx, accountID string) error {
 	}); err != nil {
 		return err
 	}
-	switch {
-	case repeats == 1:
-		tx.Notify(NoticeRepeatGone)
-	case repeats > 1:
-		tx.Notify(NoticeRepeatsGone, repeats)
+	tellCount(tx, repeats, NoticeRepeatGone, NoticeRepeatsGone)
+	if err := tellGoals(tx, accountID); err != nil {
+		return err
 	}
-	return tellGoals(tx, accountID)
+	return tellAutomation(tx, accountID)
+}
+
+// tellCount says how many of something are concerned: one text for one, another with the number for several.
+func tellCount(tx *kernel.Tx, count int, one, several string) {
+	switch {
+	case count == 1:
+		tx.Notify(one)
+	case count > 1:
+		tx.Notify(several, count)
+	}
+}
+
+// tellFiles says how many files were deleted with the account.
+func tellFiles(tx *kernel.Tx, gone int) { tellCount(tx, gone, NoticeFileGone, NoticeFilesGone) }
+
+// tellAutomation says how many rules and workflows name the account: detachAutomation changes or ends them.
+func tellAutomation(tx *kernel.Tx, accountID string) error {
+	named := 0
+	if err := kernel.Each(tx, kernel.Rules, func(r rules.Rule) error {
+		if ruleWithout(&r, accountID) != keep {
+			named++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := kernel.Each(tx, kernel.Workflows, func(w workflow.Workflow) error {
+		if slices.ContainsFunc(w.Actions, moves(accountID)) {
+			named++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	tellCount(tx, named, NoticeAutomationGone, NoticeAutomationsGone)
+	return nil
 }
 
 func tellGoals(tx *kernel.Tx, accountID string) error {

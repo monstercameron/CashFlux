@@ -195,7 +195,7 @@ func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, r
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 			return err
 		}
-		if err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
+		if _, err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
 			return err
 		}
 		return remindOfRenewals(tx, reminder, "")
