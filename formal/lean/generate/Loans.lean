@@ -136,8 +136,81 @@ def rateHistory : List String :=
     let q4 := 1 + (s4 / 2 ^ 24) % 350
     rateHistoryRow init from1 apr1 second q1 q2 q3 q4
 
+/-- Formats one 3-due-date recalculation case for a loan WITH a due day (`recalcByDue`).
+`shift` is the signed day offset from each due date (negative = early, positive = late within grace).
+Rates `r2` and `r3` take effect on the 1st of due-months `from2` and `from3`, so early or late
+payments crossing a month boundary test that interest uses the due date's rate rather than the
+payment day's rate. -/
+def dueRecalcRow (dueDay opening r1 from2 r2 from3 r3 : Nat)
+    (m1 : Nat) (s1 : Int) (p1 : Nat) (c1 : Option Nat)
+    (m2 : Nat) (s2 : Int) (p2 : Nat) (c2 : Option Nat)
+    (m3 : Nat) (s3 : Int) (p3 : Nat) (c3 : Option Nat) : String :=
+  let rateOn := fun m => if m < from2 then r1 else if m < from3 then r2 else r3
+  let ps : List DuePayment := [
+    ⟨m1, m1 * 30 + (s1 + 15).toNat, p1, c1⟩,
+    ⟨m2, m2 * 30 + (s2 + 15).toNat, p2, c2⟩,
+    ⟨m3, m3 * 30 + (s3 + 15).toNat, p3, c3⟩
+  ]
+  let res := recalcByDue 120000 rateOn opening none ps
+  let i1 := (res[0]?.map BookedMonth.interest).getD 0
+  let i2 := (res[1]?.map BookedMonth.interest).getD 0
+  let i3 := (res[2]?.map BookedMonth.interest).getD 0
+  let bal := endBalance opening res
+  s!"{dueDay}\t{opening}\t{m1}\t{s1}\t{p1}\t{r1}\t{corrText c1}\t{m2}\t{s2}\t{p2}\t{r2}\t{corrText c2}\t{m3}\t{s3}\t{p3}\t{r3}\t{corrText c3}\t{from2}\t{from3}\t{i1}\t{i2}\t{i3}\t{bal}"
+
+def dueDaysPool : Array Nat := #[1, 3, 5, 10, 15, 20, 28, 31]
+
+def fixedDueRecalc : List String :=
+  [
+    -- $200,000 mortgage @ 6%, due day 10: Jan 10 paid early Dec 29 (-12d), Feb 10, Mar 10.
+    dueRecalcRow 10 20000000 600 2 600 3 600 1 (-12) 150000 none 2 0 150000 none 3 0 150000 none,
+    -- Same mortgage paid on time (identical interest and balance).
+    dueRecalcRow 10 20000000 600 2 600 3 600 1 0 150000 none 2 0 150000 none 3 0 150000 none,
+    -- Always early across month boundaries (due day 3, -5d each month).
+    dueRecalcRow 3 1000000 1200 2 1200 3 1200 1 (-5) 50000 none 2 (-5) 50000 none 3 (-5) 50000 none,
+    -- Always late within grace across month boundaries (due day 31, +4d each month).
+    dueRecalcRow 31 1000000 1200 2 1200 3 1200 1 4 50000 none 2 4 50000 none 3 4 50000 none,
+    -- Rate rise 6% -> 12% on month 2: early payment (-12d) for month 2 gets month 2's 12%.
+    dueRecalcRow 10 1000000 600 2 1200 3 1200 1 0 50000 none 2 (-12) 50000 none 3 0 50000 none,
+    -- Rate rise 6% -> 12% on month 3: late payment (+4d) for month 2 (due day 28) keeps month 2's 6%.
+    dueRecalcRow 28 1000000 600 2 600 3 1200 1 0 50000 none 2 4 50000 none 3 0 50000 none,
+    -- Missed month 2 across rate change (0% -> 6% -> 9%) and corrected month 1.
+    dueRecalcRow 15 1620000 740 3 600 5 950 1 (-5) 62000 (some 9800) 3 2 62000 none 5 0 62000 none
+  ]
+
+def dueRecalc : List String :=
+  fixedDueRecalc ++
+  (randoms 89 250).map fun seed =>
+    let s1 := next seed
+    let s2 := next s1
+    let s3 := next s2
+    let s4 := next s3
+    let dueDay := dueDaysPool[(s1 / 2 ^ 20) % dueDaysPool.size]!
+    let opening := 500000 + (s1 / 2 ^ 24) % 50000000
+    let m1 := 1 + (s2 / 2 ^ 20) % 3
+    let gap2 := 1 + (s2 / 2 ^ 24) % 3
+    let gap3 := 1 + (s2 / 2 ^ 28) % 3
+    let m2 := m1 + gap2
+    let m3 := m2 + gap3
+    let r1 := rateOf s1
+    let r2 := if s3 % 3 = 0 then r1 else rateOf s2
+    let r3 := if s3 % 2 = 0 then r2 else rateOf s3
+    let from2 := m1 + 1 + (s4 / 2 ^ 24) % gap2
+    let from3 := m2 + 1 + (s4 / 2 ^ 28) % gap3
+    let shift1 : Int := ((s1 / 2 ^ 28) % 16 : Nat) - 10
+    let shift2 : Int := if gap2 = 1 then ((s2 / 2 ^ 30) % 16 : Nat) - 10 else ((s2 / 2 ^ 30) % 6 : Nat)
+    let shift3 : Int := if gap3 = 1 then ((s3 / 2 ^ 28) % 16 : Nat) - 10 else ((s3 / 2 ^ 28) % 6 : Nat)
+    let paid1 := 10000 + (s3 / 2 ^ 20) % (opening / 6 + 1)
+    let paid2 := 10000 + (s4 / 2 ^ 20) % (opening / 6 + 1)
+    let paid3 := 10000 + (next s4 / 2 ^ 20) % (opening / 6 + 1)
+    let c1 : Option Nat := if s4 % 7 = 0 then some (500 + (s1 / 2 ^ 24) % 20000) else none
+    let c2 : Option Nat := if s4 % 5 = 0 then some (500 + (s2 / 2 ^ 24) % 20000) else none
+    let c3 : Option Nat := if s4 % 11 = 0 then some (500 + (s3 / 2 ^ 24) % 20000) else none
+    dueRecalcRow dueDay opening r1 from2 r2 from3 r3 m1 shift1 paid1 c1 m2 shift2 paid2 c2 m3 shift3 paid3 c3
+
 def main (args : List String) : IO Unit := do
   write args "loan-weeks.tsv" weeks
   write args "loan-interest.tsv" booking
   write args "loan-rated-recalc.tsv" ratedRecalc
   write args "loan-rate-history.tsv" rateHistory
+  write args "loan-due-recalc.tsv" dueRecalc
