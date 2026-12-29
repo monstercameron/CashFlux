@@ -83,32 +83,50 @@ func (p picture) monthStops(b domain.Budget, month, next, curStart time.Time) []
 	if len(b.CarriedUntil) == 0 {
 		return nil
 	}
-	carriesNow := p.figures.CarriesOn(b, curStart)
 	var out []carryStop
 	for key, was := range b.CarriedUntil {
+		if was.EffectiveMonth.IsZero() || !dateutil.MonthStart(dateutil.DayStart(was.EffectiveMonth)).Equal(month) {
+			continue
+		}
 		day, err := time.Parse(time.DateOnly, key)
 		if err != nil {
 			continue
 		}
+		out = append(out, carryStop{day: day, was: was})
+	}
+	if len(out) > 0 {
+		slices.SortFunc(out, func(a, c carryStop) int { return a.day.Compare(c.day) })
+		return out
+	}
+	// Legacy stop entries without EffectiveMonth: only when no EffectiveMonth stop exists for
+	// month and b is no longer carrying. Take at most the single latest matching entry so
+	// CapCarry entries (which leave EffectiveMonth zero) never double-release.
+	if p.figures.CarriesOn(b, curStart) {
+		return nil
+	}
+	var best carryStop
+	found := false
+	for key, was := range b.CarriedUntil {
 		if !was.EffectiveMonth.IsZero() {
-			if !dateutil.MonthStart(dateutil.DayStart(was.EffectiveMonth)).Equal(month) {
-				continue
-			}
-			out = append(out, carryStop{day: day, was: was})
 			continue
 		}
-		// Legacy stop entries without EffectiveMonth: ignore CapCarry entries while still carrying.
-		if carriesNow || day.After(curStart) {
+		day, err := time.Parse(time.DateOnly, key)
+		if err != nil || day.After(curStart) {
 			continue
 		}
 		_, dayEnd := budgeting.RangeOn(b, day, p.weekStart, p.payday)
 		endsInMonth := dayEnd.After(month) && !dayEnd.After(next)
 		if day.Equal(curStart) || dateutil.InRange(day, month, next) || endsInMonth {
-			out = append(out, carryStop{day: day, was: was})
+			if !found || day.After(best.day) {
+				best = carryStop{day: day, was: was}
+				found = true
+			}
 		}
 	}
-	slices.SortFunc(out, func(a, c carryStop) int { return a.day.Compare(c.day) })
-	return out
+	if !found {
+		return nil
+	}
+	return []carryStop{best}
 }
 
 func (p picture) releasedFromStops(b domain.Budget, month, curStart time.Time, endedNow bool, stops []carryStop, own budgeting.ViewInput) (money.Money, []string, error) {

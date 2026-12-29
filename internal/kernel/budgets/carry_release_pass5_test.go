@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+
+package budgets_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func seedPass5House(t *testing.T, now time.Time, method budgets.Method) (*kerneltest.Fixture, budgets.API) {
+	t.Helper()
+	f := kerneltest.New(t)
+	f.Clock.Set(now)
+	api := budgets.New(f.Kernel)
+	st := settings.Settings{BaseCurrency: "USD"}
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, st)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
+		domain.Category{ID: "save", Name: "Emergency", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, Scope: domain.ScopeShared, OpeningBalance: usd(50_000_00)},
+	)
+	if _, err := api.SetMethod(t.Context(), method); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(4000_00)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetPoolLeftover(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	return f, api
+}
+
+// F1: Weekly CapCarry in week 2 followed by StopCarry or Remove in week 3 of the same month
+// must release only the capped $600.00, not double-release the legacy CapCarry entry (+$1,500 phantom).
+func TestCarryReleasePass5_F1_WeeklyCapCarryThenStopOrDeleteSameMonth(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remove bool
+	}{
+		{"cap in wk2 then stop carry in wk3", false},
+		{"cap in wk2 then delete in wk3", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dec10 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+			dec17 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+			dec28 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+			jan10 := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+
+			f, api := seedPass5House(t, dec10, budgets.ZeroBased)
+			if _, err := api.Add(t.Context(), budgets.Draft{
+				ID: "fun", Name: "Fun", CategoryIDs: []string{"fun"}, OwnerID: budgets.Shared,
+				Period: budgets.Weekly, Amount: usd(300_00), Day: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				CarryOver: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Week 2 (Dec 10): cap carry to 2 periods (writes EffectiveMonth=zero).
+			fm, err := api.Form(t.Context(), "fun", dec10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fm.Draft.CarryPeriods = 2
+			if _, err := api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Week 3 (Dec 17): fun carries $600.00 (2 weeks x $300); ALL = $4,600.00.
+			f.Clock.Set(dec17)
+			st, err := kernel.Query(t.Context(), f.Kernel, kernel.Settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rates := st.RatesIn("USD")
+			decV := carryMonthView(2026, 12, "")
+			before := page(t, api, decV)
+			beforeAll := allJobsBase(t, before, rates)
+			if beforeAll != usd(4600_00) {
+				t.Fatalf("before wk3 action: ALL=%v, want $4,600.00 (CarriedIn=%v)", beforeAll, before.CarriedIn.Amount)
+			}
+
+			fm, err = api.Form(t.Context(), "fun", dec17)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeDump := f.Store.Dump()
+			var rec kernel.Receipt
+			if tc.remove {
+				rec, err = api.Remove(t.Context(), "fun", fm.Stamp)
+			} else {
+				fm.Draft.CarryOver = false
+				rec, err = api.Edit(t.Context(), budgets.Edit{Draft: fm.Draft, Stamp: fm.Stamp})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, when := range []time.Time{dec17, dec28, jan10} {
+				f.Clock.Set(when)
+				after := page(t, api, decV)
+				afterAll := allJobsBase(t, after, rates)
+				if afterAll != beforeAll {
+					t.Errorf("on %s: ALL=%v, want %v (CarriedIn=%v)", when.Format(time.DateOnly), afterAll, beforeAll, after.CarriedIn.Amount)
+				}
+				if when.Equal(dec17) && after.CarriedIn.Amount != usd(600_00) {
+					t.Errorf("on %s: CarriedIn=%v, want $600.00", when.Format(time.DateOnly), after.CarriedIn.Amount)
+				}
+			}
+
+			f.Clock.Set(dec17)
+			if _, err := f.Undo(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Store.Dump(); len(got) != len(beforeDump) {
+				t.Errorf("Undo dump len mismatch: %d != %d", len(got), len(beforeDump))
+			}
+		})
+	}
+}
