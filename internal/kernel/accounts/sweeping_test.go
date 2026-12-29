@@ -276,3 +276,25 @@ func TestSpareMoneyWaitsForAnOverdrawnAccount(t *testing.T) {
 		t.Error("the page asks to put money elsewhere while an account is overdrawn")
 	}
 }
+
+// The page said that an account runs short after its next bill, and asked in the same list to move money out of it.
+func TestAnAccountThatRunsShortHasNothingToSpare(t *testing.T) {
+	f, api := sweeping(t)
+	bill := domain.Recurring{ID: "roof", Label: "Roof", Amount: usd(-86_00), Cadence: domain.CadenceYearly, NextDue: day(27), AccountID: "checking"}
+	for _, c := range []struct {
+		bill int64
+		want []accounts.ConcernKind
+	}{{-86_00, []accounts.ConcernKind{accounts.Spare}}, {-86_01, []accounts.ConcernKind{accounts.WillRunShort}}} {
+		bill.Amount.Amount = c.bill
+		kerneltest.Seed(t, f, kernel.Recurring, bill)
+		var got []accounts.ConcernKind
+		for _, concern := range page(t, api, accounts.View{}).Concerns {
+			if concern.AccountID == "checking" {
+				got = append(got, concern.Kind)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("with a bill of %d the page says %v, not %v", c.bill, got, c.want)
+		}
+	}
+}

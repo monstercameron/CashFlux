@@ -170,6 +170,7 @@ func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account,
 		details, err := h.host.Accounts.Details(h.ctx, a.ID, 90)
 		h.must(err)
 		want, got := b.concern(a), map[accounts.ConcernKind]int64{}
+		short := slices.ContainsFunc(details.Concerns, func(c accounts.Concern) bool { return c.Kind == accounts.WillRunShort })
 		for _, c := range details.Concerns {
 			size := c.Amount.Amount
 			switch c.Kind {
@@ -181,7 +182,7 @@ func (h *amHome) concerns(b *amBooks, page accounts.Page, list []domain.Account,
 			if c.Kind == accounts.Overbooked {
 				size -= max(0, b.now(a))
 			}
-			if c.Kind != accounts.Spare || covered { // an overdrawn account needs the money first
+			if c.Kind != accounts.Spare || covered && !short { // the money is needed first where an account is or will be short
 				add(c.Kind, size, a.Currency)
 			}
 		}
