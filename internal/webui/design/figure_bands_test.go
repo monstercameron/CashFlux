@@ -187,3 +187,21 @@ func TestSlimBandsHaveAList(t *testing.T) {
 		t.Error("a band that is alone has no list and is drawn in full")
 	}
 }
+
+func TestBandsLegendOmitsOtherWhenEmpty(t *testing.T) {
+	days := []design.DayAmount{onDay(22, 10000), onDay(23, 5000), onDay(24, 0)}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{
+		Line:      rx.Const(days),
+		Other:     rx.Const([]design.DayAmount(nil)),
+		OtherName: kit.Lit("Without extra"),
+		Bands: rx.Const([]design.TimeBand{
+			{ID: "big", Name: "Mortgage", Amounts: []money.Money{money.New(9900, "USD"), money.New(4950, "USD"), money.New(0, "USD")}},
+			{ID: "thin", Name: "Small Card", Amounts: []money.Money{money.New(100, "USD"), money.New(50, "USD"), money.New(0, "USD")}},
+		}),
+	})})
+	for _, li := range s.QueryAll("ul li") {
+		if strings.Contains(li.Text(), "Without extra") {
+			t.Errorf("legend must omit 'Without extra' when Other is empty, got %q", li.Text())
+		}
+	}
+}

@@ -173,7 +173,9 @@ func (b *bandsPicture) key(ctx context.Context) h.Node {
 	}
 	other := h.Fragment()
 	if b.Other != nil && !b.OtherName.Zero() {
-		other = h.Li(h.Span(keyLine.Sheet()), b.OtherName.Node(ctx))
+		other = h.If(func(t *rx.Track) bool { return len(b.other(t)) > 0 }, func(context.Context) h.Node {
+			return h.Li(h.Span(keyLine.Sheet()), b.OtherName.Node(ctx))
+		})
 	}
 	return h.If(func(t *rx.Track) bool { return len(thin(t)) > 0 || len(b.other(t)) > 0 }, func(context.Context) h.Node {
 		return h.Ul(keyStyle.Sheet(), h.Aria("hidden", "true"), h.BindAttr("data-other", func(t *rx.Track) string { return boolText(len(b.other(t)) > 0) }), other, h.ForSlice(thin, func(g tag) string { return g.id }, func(a, z tag) bool { return a.text == z.text && a.ink == z.ink },
