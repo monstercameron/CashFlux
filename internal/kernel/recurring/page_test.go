@@ -215,6 +215,10 @@ func TestForecastsAndAgendasAgree(t *testing.T) {
 			for i, due := range item.DueDates(day(3, 1), day(4, 20)) {
 				switch r.IntN(5) {
 				case 0:
+					if item.Paused {
+						mustDo(t, f, func(tx *kernel.Tx) error { return mark(tx, bills.RecurringBill(item.ID), due, f.Clock.Now()) })
+						break
+					}
 					if _, err := api.MarkPaid(t.Context(), bills.RecurringBill(item.ID), due); err != nil {
 						t.Fatal(err)
 					}

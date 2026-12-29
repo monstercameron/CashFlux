@@ -66,7 +66,7 @@ func (b records) cardOffers(r kernel.Reader, resolve func(string) string) ([]Car
 			continue
 		}
 		card, ok := b.Account(cardID)
-		if !ok || card.Archived || accountkind.OfType(card.Type) != accountkind.Cards || card.Currency != item.Amount.Currency {
+		if !ok || card.Archived || accountkind.OfType(card.Type) != accountkind.Cards || card.Currency != item.Amount.Currency || item.PaysAccountID == card.ID {
 			continue
 		}
 		out = append(out, CardOffer{ItemID: item.ID, Name: item.Label, CardID: card.ID, Card: card.Name, Count: len(txns)})
@@ -161,6 +161,8 @@ func (s service) UseCard(ctx context.Context, itemID, cardID string) (kernel.Rec
 		}
 		switch {
 		case !ok || card.Archived || accountkind.OfType(card.Type) != accountkind.Cards:
+			return problem("account", ProblemAccount)
+		case item.PaysAccountID == cardID:
 			return problem("account", ProblemAccount)
 		case !item.Amount.IsNegative():
 			return problem("account", ProblemAccount)

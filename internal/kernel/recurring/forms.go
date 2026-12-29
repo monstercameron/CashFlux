@@ -132,6 +132,9 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	item.Label, item.Amount, item.Cadence = strings.TrimSpace(d.Name), d.Amount, d.Cadence
 	item.AccountID, item.CategoryID = d.AccountID, d.CategoryID
 	item.Autopost, item.Autopay = d.PostsItself, d.PaidByBiller
+	if item.Autopost || item.Amount.IsPositive() {
+		item.Autopay = false
+	}
 	item.Service, item.Provider = d.Service, strings.TrimSpace(d.Provider)
 	if item.Label == "" {
 		problems.Add("name", ProblemName)
@@ -167,8 +170,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		if d.PostsItself {
 			problems.Add("account", ProblemNeedsAccount)
 		}
-	case !exists || account.Archived:
-		if d.AccountID != before.AccountID || d.PostsItself {
+	case !exists || !canPayFrom(account):
+		if d.AccountID != d.PaysAccountID && (d.AccountID != before.AccountID || d.PostsItself) {
 			problems.Add("account", ProblemAccount)
 		}
 	case d.PostsItself && account.Currency != d.Amount.Currency:

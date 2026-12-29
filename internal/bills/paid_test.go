@@ -40,3 +40,24 @@ func TestIsPaid(t *testing.T) {
 		t.Error("an unreadable list was hidden")
 	}
 }
+
+func TestMarkSkippedBeforeEpochStaysSkipped(t *testing.T) {
+	due := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{
+		time.Unix(0, 0).UTC(),
+		time.Date(1969, 6, 1, 12, 0, 0, 0, time.UTC),
+	} {
+		raw, err := MarkSkipped("", "recurring:gym", due, at)
+		if err != nil {
+			t.Fatalf("MarkSkipped(%v): %v", at, err)
+		}
+		paid, err := Paid(raw)
+		if err != nil {
+			t.Fatalf("Paid: %v", err)
+		}
+		got := paid["recurring:gym|2026-03-15"]
+		if !Skipped(got) {
+			t.Errorf("MarkSkipped(%v) stored %d, want negative (skipped)", at, got)
+		}
+	}
+}

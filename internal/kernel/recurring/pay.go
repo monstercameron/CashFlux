@@ -157,7 +157,7 @@ func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
 func (s service) MarkAllPaid(ctx context.Context, list ...Bill) (kernel.Receipt, error) {
 	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error {
 		for _, bill := range list {
-			if err := there(tx, bill.ID); err != nil {
+			if err := checkMarkTarget(tx, bill); err != nil {
 				return err
 			}
 		}
@@ -226,14 +226,39 @@ func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (ke
 	return s.MarkAllPaid(ctx, Bill{ID: billID, Due: due})
 }
 
-// there refuses a bill whose item, or whose debt, is gone. Nobody would see what is said about it.
-func there(tx *kernel.Tx, billID string) error {
-	if itemID, repeats := bills.RecurringIDFromAccount(billID); repeats {
-		_, err := requireLive(tx, itemID)
+// checkMarkTarget refuses a bill whose item or debt is gone, paused, not a debt with a payment due,
+// or whose date is missing, invalid, or not on schedule.
+func checkMarkTarget(tx *kernel.Tx, bill Bill) error {
+	if bill.Due.IsZero() {
+		return problem("due", ProblemNoDate, bill.ID)
+	}
+	if err := kernel.CheckDay("due", bill.Due); err != nil {
 		return err
 	}
-	_, err := kernel.Require(tx, kernel.Accounts, billID)
-	return err
+	if itemID, repeats := bills.RecurringIDFromAccount(bill.ID); repeats {
+		item, err := scheduled(tx, itemID)
+		if err != nil {
+			return err
+		}
+		due := item.ScheduledOn(dateutil.CalendarDayUTC(bill.Due))
+		switch {
+		case item.Paused:
+			return problem("item", ProblemPaused, item.Label)
+		case item.NextDue.IsZero():
+			return problem("due", ProblemNoDate, item.Label)
+		case len(item.DueDates(due, due)) == 0:
+			return problem("due", ProblemNotDue, item.Label, due)
+		}
+		return nil
+	}
+	acc, err := kernel.Require(tx, kernel.Accounts, bill.ID)
+	if err != nil {
+		return err
+	}
+	if acc.Archived || acc.Class != domain.ClassLiability || acc.DueDayOfMonth <= 0 || acc.MinPayment.IsZero() {
+		return problem("account", ProblemAccount)
+	}
+	return nil
 }
 
 // mark remembers that a due date is paid. at is now, or bills.PaidAt for a payment that is entered with it.
@@ -265,6 +290,22 @@ func (s service) Skip(ctx context.Context, itemID string, due time.Time) (kernel
 		due := item.ScheduledOn(dateutil.CalendarDayUTC(due))
 		if err := known.open(item, due); err != nil {
 			return err
+		}
+		accounts, err := kernel.List(tx, kernel.Accounts)
+		if err != nil {
+			return err
+		}
+		if txnclassify.PaysArchived(item, accounts) {
+			return problem("account", ProblemAccount)
+		}
+		payable, err := kernelread.Payable(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		if done, err := payable.Settled(bills.RecurringBill(item.ID), due); err != nil {
+			return err
+		} else if done {
+			return problem("due", ProblemNotDue, item.Label, item.DayOf(due))
 		}
 		raw, err := kernelread.MarkedPaid(tx)
 		if err != nil {
@@ -476,7 +517,9 @@ func payment(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time
 	from, ok := domain.AccountByID(accounts, item.AccountID)
 	size, err := item.Amount.AbsChecked()
 	switch {
-	case !ok || from.Archived:
+	case !ok || !canPayFrom(from):
+		return nil, problem("account", ProblemAccount)
+	case expected.PaysAccountID != "" && expected.PaysAccountID == item.AccountID:
 		return nil, problem("account", ProblemAccount)
 	case item.Label == "":
 		return nil, problem("name", ProblemName)

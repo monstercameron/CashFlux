@@ -35,7 +35,11 @@ func PaidAt(now, day time.Time) time.Time {
 // MarkSkipped returns the stored list with one more due date that nobody pays. Its time is stored below
 // zero, so that versions that do not know about skipping leave the due date alone too.
 func MarkSkipped(raw, billID string, due, at time.Time) (string, error) {
-	return deal(raw, billID, due, -at.Unix())
+	u := at.Unix()
+	if u <= 0 {
+		u = 1
+	}
+	return deal(raw, billID, due, -u)
 }
 
 // Skipped reports whether an entry of the stored list says that the due date was skipped.
