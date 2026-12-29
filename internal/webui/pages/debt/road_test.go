@@ -141,3 +141,22 @@ func TestAnotherAmountRejectsOversizedAmount(t *testing.T) {
 		t.Fatalf("oversized extra triggered %d queries, want 0", got)
 	}
 }
+
+func TestDebtPrintHidesInteractiveControls(t *testing.T) {
+	b := household(t)
+	s := b.open(t, "/debt")
+	says(t, s, savedResult)
+	for name, selector := range map[string]string{
+		"another amount input": `[data-screen] input#amount`,
+		"allocate link":        `[data-screen] a[href="/allocate"]`,
+		"order radio group":    `[data-screen] [role="radiogroup"]`,
+		"slider input":         `[data-showpiece="road"] input[type="range"]`,
+	} {
+		if got := len(s.QueryAll(selector)); got != 1 {
+			t.Errorf("%s (%s): got %d matches, want 1", name, selector, got)
+		}
+	}
+	if len(s.QueryAll(`[data-showpiece="road"] div > div > input[type="range"]`)) != 1 {
+		t.Errorf("slider nesting changed; HTML=%s", s.HTML())
+	}
+}

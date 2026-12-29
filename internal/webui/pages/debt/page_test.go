@@ -333,6 +333,9 @@ func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
 	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] select#member`)) != 1 || len(s.QueryAll("select#member")) != 1 {
 		t.Error("expected exactly one member filter inside Cards tabpanel")
 	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-scope] select#member`)) != 1 {
+		t.Error("member filter must sit inside [data-scope] so print hides it")
+	}
 
 	empty := household(t)
 	empty.frame = func(f *debt.Frame) { *f = debt.Frame{CanEdit: f.CanEdit} }

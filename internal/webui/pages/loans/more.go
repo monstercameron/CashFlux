@@ -25,7 +25,7 @@ import (
 func (v *view) more(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan], place *rx.Signal[float64], shown rx.Getter[loans.Stop]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return design.Tries(ctx, func(ctx context.Context) h.Node { return v.amount(ctx, loan) }, func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) })
+			return design.Tries(ctx, func(ctx context.Context) h.Node { return h.Div(h.Data("screen", ""), v.amount(ctx, loan)) }, func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) })
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {

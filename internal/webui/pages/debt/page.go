@@ -109,13 +109,13 @@ func (d *debts) view(t *rx.Track) string {
 // member chooses whose loans or cards to see. It stands inside the Loans and Cards tab panels so
 // switching to or from Plan never moves the tab strip.
 func (d *debts) member(ctx context.Context) h.Node {
-	return design.MemberFilter(ctx, d.rc, design.Field(d.frame, func(f debt.Frame) []design.MemberChoice {
+	return h.Div(h.Data("scope", ""), design.MemberFilter(ctx, d.rc, design.Field(d.frame, func(f debt.Frame) []design.MemberChoice {
 		out := make([]design.MemberChoice, len(f.Members))
 		for i, m := range f.Members {
 			out[i] = design.MemberChoice{ID: m.ID, Name: m.Name}
 		}
 		return out
-	}))
+	})))
 }
 
 func (d *debts) body(ctx context.Context) h.Node {

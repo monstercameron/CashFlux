@@ -114,7 +114,7 @@ func stopsKey(plan debt.Plan) string {
 func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Getter[debt.Plan], place *rx.Signal[float64], shown rx.Getter[debt.Stop]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return design.Tries(ctx, func(context.Context) h.Node { return p.other(now) }, func(ctx context.Context) h.Node {
+			return design.Tries(ctx, func(context.Context) h.Node { return h.Div(h.Data("screen", ""), p.other(now)) }, func(ctx context.Context) h.Node {
 				return h.Key(func(t *rx.Track) string { return stopsKey(now(t)) }, func(ctx context.Context, _ string) h.Node {
 					return design.WhatIf(ctx, design.WhatIfOpts{
 						ID: "extra", Value: place, Stops: len(now(rx.Untracked()).Stops),
