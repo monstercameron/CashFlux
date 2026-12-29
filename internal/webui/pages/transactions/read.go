@@ -322,7 +322,7 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("form.cleared", i18n.T(ctx, "web.transactions.yes"))
 	}
 	if !d.MatchedOn.IsZero() {
-		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.Day(ctx, d.MatchedOn, d.Today))))
+		add("d.statement", i18n.T(ctx, "web.transactions.d.matched", i18n.Str("day", design.DaySaid(d.MatchedOn, design.DayFull))))
 	}
 	for _, field := range d.Fields {
 		if value := design.OwnValue(ctx, string(field.Type), d.Custom[field.Key], d.Today); value != "" {

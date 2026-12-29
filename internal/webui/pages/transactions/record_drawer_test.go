@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestNewEventFromForm(t *testing.T) {
@@ -386,4 +387,34 @@ func TestCompleteTransferNotFiledSplitOrPaired(t *testing.T) {
 			t.Errorf("pressing c on paired transfer opened dialog: %s", dialogText(s))
 		}
 	})
+}
+
+func TestMatchedStatementDateUsesFullDateNotToday(t *testing.T) {
+	app := webuitest.New(t)
+	today := march(18)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{
+			ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+			Currency: "USD", OpeningBalance: usd(1_000_00),
+			Reconciliations: []domain.Reconciliation{{At: today, StatementDate: today, StatementBalance: usd(960_00)}},
+		})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{
+			ID: "shop", AccountID: "checking", Date: march(10), Payee: "Corner Market", Desc: "Corner Market",
+			Amount: usd(-40_00), CategoryID: "food", Cleared: true, ClearedAt: today,
+		})
+
+	s := real(t, app, "/transactions?open=shop")
+	s.WaitFor("details matched statement", has(s, "Statement", "statement"))
+	if !strings.Contains(s.Text(), "Matched with the Mar 18, 2026 statement") {
+		t.Errorf("details matched statement text = %q, want 'Matched with the Mar 18, 2026 statement'", dialogText(s))
+	}
+
+	s2 := real(t, app, "/transactions?edit=shop")
+	s2.WaitFor("edit form", has(s2, "statement"))
+	if !strings.Contains(s2.Text(), "your Mar 18, 2026 statement") {
+		t.Errorf("edit matched statement help = %q, want 'your Mar 18, 2026 statement'", dialogText(s2))
+	}
 }
