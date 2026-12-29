@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // A new monthly payment is for the payment days from today on. One that was paid already on its day stays paid
@@ -103,10 +104,11 @@ func TestArchivingADebtLinksItsBills(t *testing.T) {
 func TestThePreviewOfATransferThatIsTooLargeSaysSo(t *testing.T) {
 	f := kerneltest.New(t)
 	full := domain.Account{ID: "full", Name: "Vault", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset,
-		Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(math.MaxInt64 - 1_00)}
+		Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(money.MaxKept)}
 	cash := full
 	cash.ID, cash.Name, cash.OpeningBalance = "cash", "Checking", usd(0)
 	kerneltest.Seed(t, f, kernel.Accounts, full, cash)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "much", AccountID: "full", Date: day(1), Desc: "Much", Amount: usd(math.MaxInt64 - money.MaxKept - 1_00)})
 	move := accounts.Transfer{ID: "move", FromAccountID: "cash", ToAccountID: "full", Amount: usd(2_00), Day: day(18)}
 	_, err := accounts.New(f.Kernel).PreviewTransfer(t.Context(), move)
 	if got := problemCodes(t, err); !slices.Equal(got, []string{"amount=" + accounts.ProblemTooLarge}) {

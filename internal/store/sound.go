@@ -20,10 +20,6 @@ import (
 // file by hand. Most pages could not be opened with it.
 var ErrContradiction = errors.New("store: the dataset contradicts itself")
 
-// largestKept is far beyond the largest amount that can be entered, because earlier versions had no such
-// limit and their files stay readable. Nine hundred amounts of this size can still be added up.
-const largestKept = 100 * money.MaxMinor
-
 // largestPercent is far beyond every rate and share that an account ever took. No interest can be worked out with more.
 const largestPercent = 1_000_000
 
@@ -38,6 +34,11 @@ func (ds Dataset) Sound() error {
 		}
 		if !soundPercents(account) {
 			return fmt.Errorf("%w: account %q has a rate or a share that nothing can be worked out with", ErrContradiction, account.ID)
+		}
+		for _, said := range account.SaidBalances {
+			if len([]rune(said.Text)) > domain.LongestText {
+				return fmt.Errorf("%w: account %q has a balance with a text that no entry can have", ErrContradiction, account.ID)
+			}
 		}
 	}
 	for _, budget := range ds.Budgets {
@@ -105,7 +106,7 @@ func soundAmounts(name string, value reflect.Value) error {
 	switch value.Kind() {
 	case reflect.Int64:
 		named := slices.ContainsFunc(amounts, func(part string) bool { return strings.Contains(name, part) })
-		if minor := value.Int(); named && (minor > largestKept || minor < -largestKept) {
+		if minor := value.Int(); named && !money.Keepable(minor) {
 			return fmt.Errorf("%s is %d", name, minor)
 		}
 	case reflect.Pointer:

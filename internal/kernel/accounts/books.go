@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -57,6 +58,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	// The error is about the first account that could not be worked out. All of those are missing
 	// from the map, and shown as unknown.
 	b.stored, _ = ledger.BalancesThrough(all, b.transactions, b.today)
+	maps.DeleteFunc(b.stored, func(_ string, balance money.Money) bool { return !money.Keepable(balance.Amount) })
 	b.split(all)
 	var banks []domain.Institution
 	for _, read := range []func() error{

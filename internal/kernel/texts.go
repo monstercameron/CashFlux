@@ -6,14 +6,14 @@ import (
 	"reflect"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 // ProblemLong means that a text is longer than any name or note. Its value is how many letters fit.
 const ProblemLong = "kernel.problem.long"
 
-// longestText has room for the longest note. Somebody who pastes a whole file into a name has a page that
-// takes minutes to draw, and a record too large to be sent to another device.
-const longestText = 100_000
+const longestText = domain.LongestText
 
 // withLongTexts are the records that hold what was read from a file, an answer or a whole page.
 var withLongTexts = []string{

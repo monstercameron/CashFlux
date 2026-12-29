@@ -107,6 +107,16 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	return planCorrection(account, transactions, update, today)
 }
 
+// checkOpening refuses to work with an account whose starting balance is damaged: no entry can make up for it. field is
+// where a form says so.
+func checkOpening(account domain.Account, field string) error {
+	var problems kernel.Problems
+	if !money.Keepable(account.OpeningBalance.Amount) {
+		problems.Add(field, ProblemOpening, account.Name)
+	}
+	return problems.Err()
+}
+
 // planCorrection computes the balance correction for account against transactions without reading
 // from storage, so PreviewEdit can simulate the exact effect of correct before saving.
 func planCorrection(account domain.Account, transactions []domain.Transaction, update *BalanceUpdate, today time.Time) (correction, error) {
@@ -130,6 +140,9 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 			out.Day = dateutil.DayStart(update.Day)
 			out.Earlier = out.Day.Before(dateutil.DayStart(today))
 		}
+	}
+	if err := checkOpening(account, "balance"); err != nil {
+		return correction{}, err
 	}
 	booked, err := ledger.BalanceThrough(account, transactions, out.Day)
 	if err != nil {

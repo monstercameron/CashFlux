@@ -29,6 +29,9 @@ func TestADatasetThatContradictsItself(t *testing.T) {
 		"entries of a day beyond every sum": func(ds *Dataset) {
 			ds.Accounts[0].SaidBalances = []domain.SaidBalance{{Entered: new(int64(math.MaxInt64))}}
 		},
+		"a text for a balance that no entry can have": func(ds *Dataset) {
+			ds.Accounts[0].SaidBalances = []domain.SaidBalance{{Text: strings.Repeat("ñ", domain.LongestText+1)}}
+		},
 		"a share beyond every sum":   func(ds *Dataset) { ds.Accounts[0].OwnershipShares = map[string]int{"m1": math.MaxInt64} },
 		"an amount beyond every sum": func(ds *Dataset) { ds.Transactions[0].Amount = usd(math.MaxInt64) },
 		"a part of a payment beyond every sum": func(ds *Dataset) {

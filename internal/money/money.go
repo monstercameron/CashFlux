@@ -30,6 +30,13 @@ var ErrOverflow = errors.New("money: amount overflow")
 // math.MaxInt64 prevents downstream sums and projections from overflowing.
 const MaxMinor int64 = 1_000_000_000_000_00
 
+// MaxKept is the largest absolute amount in minor units that records are read with. It is far beyond MaxMinor, because
+// earlier versions had no such limit. Nine hundred amounts of this size can still be added up.
+const MaxKept = 100 * MaxMinor
+
+// Keepable reports whether an amount in minor units is one that a record can have. Any other is damage.
+func Keepable(minor int64) bool { return minor <= MaxKept && minor >= -MaxKept }
+
 // ExceedsMax reports whether m's magnitude exceeds MaxMinor.
 func (m Money) ExceedsMax() bool {
 	return m.Amount > MaxMinor || m.Amount < -MaxMinor

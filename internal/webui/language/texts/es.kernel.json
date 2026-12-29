@@ -44,6 +44,7 @@
 		"accounts.problem.kindFixed": "Esta cuenta tiene movimientos, así que no puede pasar de algo que tienes a algo que debes, ni al revés.",
 		"accounts.problem.missing": "Rellena este campo.",
 		"accounts.problem.meanwhile": "Entretanto ha cambiado y ahora es %s. Guarda otra vez para usar el tuyo.",
+		"accounts.problem.opening": "El saldo inicial de %s no puede ser correcto. Corrígelo primero en «Editar cuenta».",
 		"accounts.problem.negative": "No puede ser menos de cero.",
 		"accounts.problem.noCash": "%s solo tiene un valor. No se puede mover dinero hacia ella ni desde ella.",
 		"accounts.problem.noCopy": "No se cambió nada, porque antes no se pudo guardar una copia de tus datos.",

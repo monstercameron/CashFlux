@@ -156,10 +156,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 			return Form{}, err
 		}
 		out.ID, out.Details, out.Custom = account.ID, accountedit.DetailsOfOn(account, today), account.Custom
-		out.Opened, err = startOf(account)
-		if err != nil {
-			return Form{}, err
-		}
+		out.Opened = startOf(account)
 		if next, found := account.NextRateAfter(today); found {
 			rate, err := money.Percent(next.APR)
 			if err != nil {

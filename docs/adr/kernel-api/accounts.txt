@@ -78,6 +78,7 @@ const ProblemNoRate
 const ProblemNotOnStatement
 const ProblemNotPositive
 const ProblemNotSpendable
+const ProblemOpening
 const ProblemOtherCurrency
 const ProblemRange
 const ProblemRateKind

@@ -177,7 +177,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	}
 	b.stored = map[string]money.Money{}
 	own := ownEntries(account.ID, b.transactions)
-	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
+	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil && money.Keepable(bal.Amount) {
 		b.stored[account.ID] = bal
 	}
 	b.split(b.accountList)
@@ -220,10 +220,7 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if err != nil {
 		return Form{}, err
 	}
-	opened, err := startOf(account)
-	if err != nil {
-		return Form{}, err
-	}
+	opened := startOf(account)
 	out := Form{
 		Today:   b.today,
 		CanEdit: canEdit,

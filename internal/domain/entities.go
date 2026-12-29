@@ -427,6 +427,10 @@ func (r Reconciliation) Is(other Reconciliation) bool {
 	return r.At.Equal(other.At) && r.Through().Equal(other.Through())
 }
 
+// LongestText is how many letters fit into a name or a note. Somebody who pastes a whole file into a name has a page
+// that takes minutes to draw, and a record too large to be sent to another device.
+const LongestText = 100_000
+
 // SaidBalance is what somebody said that an account held at the end of a day.
 type SaidBalance struct {
 	Day time.Time `json:"day"`

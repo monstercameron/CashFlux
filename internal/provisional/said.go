@@ -70,10 +70,21 @@ func Days(account domain.Account, rows []domain.Transaction) ([]domain.SaidBalan
 }
 
 // inOrder returns a list that somebody changed by hand, or that was damaged, as the app writes it: oldest first, each
-// day once with what On finds for it, and without days that no calendar of a household has. The corrections are worked
-// out one after the other, so in another order they would give wrong balances, and with a day that is there twice none.
+// day once with what On finds for it, and without days that no calendar of a household has and balances that no account
+// can have. The corrections are worked out one after the other, so in another order they would give wrong balances, and
+// with a day that is there twice or a balance beyond every sum none, so that no entry could be saved any more.
 func inOrder(said []domain.SaidBalance) []domain.SaidBalance {
-	out := only(said, func(s domain.SaidBalance) bool { return !s.Day.IsZero() && !dateutil.Mistyped(s.Day) })
+	out := only(said, func(s domain.SaidBalance) bool {
+		return !s.Day.IsZero() && !dateutil.Mistyped(s.Day) && money.Keepable(s.Minor)
+	})
+	for i, s := range out {
+		if s.Entered != nil && !money.Keepable(*s.Entered) {
+			out[i].Entered, out[i].KnownTxnIDs = nil, nil
+		}
+		if len(s.Text) > domain.LongestText {
+			out[i].Text = "" // the correction would be an entry that nothing saves
+		}
+	}
 	slices.SortStableFunc(out, func(a, b domain.SaidBalance) int {
 		return dateutil.CalendarDayUTC(a.Day).Compare(dateutil.CalendarDayUTC(b.Day))
 	})

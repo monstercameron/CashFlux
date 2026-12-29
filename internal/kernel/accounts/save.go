@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -269,16 +270,16 @@ func (s *Start) on(account domain.Account) (domain.Account, error) {
 }
 
 // startOf is the starting balance of an account.
-func startOf(account domain.Account) (Start, error) {
+func startOf(account domain.Account) Start {
 	stated := money.New(reconcile.Stated(account.OpeningBalance.Amount, reconcile.ConventionFor(account)), account.Currency)
 	if stated.IsNegative() || stated.IsZero() && account.IsLiability() {
 		negated, err := stated.NegChecked()
-		if err != nil {
-			return Start{}, err
+		if err != nil { // damage: the form opens, so that somebody can put a right one in its place
+			negated = money.New(math.MaxInt64, account.Currency)
 		}
-		return Start{Amount: negated, Owed: true}, nil
+		return Start{Amount: negated, Owed: true}
 	}
-	return Start{Amount: stated}, nil
+	return Start{Amount: stated}
 }
 
 // reject turns what is wrong with a field into a problem the form can word.

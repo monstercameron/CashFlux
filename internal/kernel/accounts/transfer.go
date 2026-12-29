@@ -322,6 +322,9 @@ func transferSide(r kernel.Reader, account domain.Account, transactions, added [
 	kept := slices.DeleteFunc(ownEntries(account.ID, transactions), func(t domain.Transaction) bool {
 		return slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID })
 	})
+	if err := checkOpening(account, "amount"); err != nil {
+		return TransferSide{}, err
+	}
 	before, err := ledger.BalanceThrough(account, kept, through)
 	if err != nil {
 		return TransferSide{}, err
