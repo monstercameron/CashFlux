@@ -7597,7 +7597,7 @@
 		"web.settings.signIn.copy": "Copiar contraseña",
 		"web.settings.signIn.copy.text": "Para copiar la contraseña, escribe tu código.",
 		"web.settings.signIn.for": "Para {account}",
-		"web.settings.signIn.noLock": "Los accesos se pueden guardar cuando hay un código.",
+		"web.settings.signIn.noLock": "Los nombres de usuario y las contraseñas de tus cuentas se guardan bajo un código. Pon uno primero y podrás guardarlos aquí.",
 		"web.settings.signIn.note": "Los accesos guardados aún no los han revisado expertos externos.",
 		"web.settings.signIn.password": "Contraseña",
 		"web.settings.signIn.password.help": "Hay una guardada. Escribe para sustituirla.",

@@ -269,7 +269,7 @@ var lockCopy = i18n.Catalog{
 		"web.settings.signIn":               "Saved sign-in",
 		"web.settings.signIn.for":           "For {account}",
 		"web.settings.signIn.note":          "Saved sign-ins have not been checked by outside experts yet.",
-		"web.settings.signIn.noLock":        "Sign-ins can be saved once there is a passcode.",
+		"web.settings.signIn.noLock":        "User names and passwords for your accounts are kept locked with a passcode. Set one first, and you can save them here.",
 		"web.settings.signIn.user":          "User name",
 		"web.settings.signIn.password":      "Password",
 		"web.settings.signIn.password.help": "One is saved. Type to replace it.",
