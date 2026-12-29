@@ -18,7 +18,7 @@ import (
 // kinds, nobody can say which one is right, and the category stays as it is.
 //
 // Then what somebody put into a category that another device turned gets the kind of that category, or a place of its own
-// when it needs the other kind.
+// when it needs the other kind. formal/sync/Kinds.tla has the rule.
 func KeepKinds(tx *kernel.Tx, before []domain.Category) error {
 	b, err := load(tx, tx.Today())
 	if err != nil {

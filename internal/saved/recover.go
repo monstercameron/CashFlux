@@ -135,6 +135,7 @@ func isNode(key, workspace string) bool {
 // The record of the generation is written with every save: when it names the one that was reached, nothing is missing,
 // and any other record of the journal is only left over. Without it, no record may be left, and anchored says that the
 // checkpoint and its journal name each other. claimed are the records of the journal that are accounted for.
+// formal/saved/Missing.tla has the rule.
 func (s Snapshot) lacks(reached string, anchored bool, claimed map[string]bool) bool {
 	if last := s.Values[GenerationKey]; s.Errors[GenerationKey] == nil && last != "" {
 		return reached != last
