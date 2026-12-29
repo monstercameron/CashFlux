@@ -5,9 +5,15 @@
 package design_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -101,5 +107,27 @@ func TestHeldLeavesAnEmptySideOut(t *testing.T) {
 	})})
 	if len(s.QueryAll(`[data-side="owned"]`)) != 0 || len(s.QueryAll(`[data-side="owed"]`)) != 1 {
 		t.Error("a side with nothing on it has a bar")
+	}
+}
+
+// Firefox WebRender drops repeating-linear-gradient(0deg, ...) on wide held bars scaled via
+// scale: var(--size) 1, leaving unconfirmed striped accounts blank. Tiling a linear-gradient
+// with background-size/repeat-y renders identically in both Chromium and Firefox.
+func TestHeldDoubtStripesTileWithoutRepeatingGradient(t *testing.T) {
+	doubtful := heldPart("loan", 200_000)
+	doubtful.Doubt = true
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "held", Picture: design.HeldPicture(design.HeldOpts{
+			Owned: rx.Const(design.HeldSide{}),
+			Owed:  rx.Const(design.HeldSide{Says: "You owe", Parts: []design.HeldPart{doubtful}}),
+		})})
+	})
+	page := testkit.RenderSSR(t, app.New(mux), "/t")
+	if strings.Contains(page.CSS, "repeating-linear-gradient") {
+		t.Errorf("held bar stripes use repeating-linear-gradient, which vanishes on wide bars in Firefox:\n%s", page.CSS)
+	}
+	if !strings.Contains(page.CSS, "linear-gradient(0deg,") || !strings.Contains(page.CSS, "repeat-y") {
+		t.Errorf("held bar stripes missing tiled linear-gradient repeat-y rule:\n%s", page.CSS)
 	}
 }

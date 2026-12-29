@@ -158,7 +158,9 @@ var (
 	heldInk   = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; transform-origin: 0 50%; translate: var(--start) 0; scale: var(--size) 1; background: color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev))"),
 			// The stripes lie along the bar, because scale would squeeze any others together.
-			css.AttrSel(`[data-doubt="true"]`, css.Decls("background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev)) 0 0.25rem, var(--fw-surface-elev) 0.25rem 0.4375rem)")),
+			// Tile a single linear-gradient instead of repeating-linear-gradient: Firefox drops
+			// repeating-linear-gradient on wide bars scaled horizontally via scale: var(--size) 1.
+			css.AttrSel(`[data-doubt="true"]`, css.Decls("background: linear-gradient(0deg, color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev)) 0 0.25rem, var(--fw-surface-elev) 0.25rem 0.4375rem) 0 0 / 100% 0.4375rem repeat-y")),
 			css.AttrSel(`[data-on="false"]`, css.Decls("opacity: 0.45")), heldMoves)
 	}}
 	// The cut lies at the start of each part but the first. It is as long as the bar, because a
