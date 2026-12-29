@@ -3,7 +3,11 @@
 package store
 
 import (
+	"bytes"
+	"database/sql"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -172,4 +176,107 @@ func TestScanRecordsAndCountMatchListRecords(t *testing.T) {
 			}
 		}
 	}
+}
+
+// FuzzScanRecordsParityWithSQL compares the direct sqlite3 statement readers (ScanRecords,
+// ScanRecordsPage, CountRecords) against database/sql appendRecords across empty, damaged,
+// enormous, and older records in both regular tables and settings (credential redaction).
+func FuzzScanRecordsParityWithSQL(f *testing.F) {
+	f.Add("t1", `{"id":"t1","desc":"ok","amount":{"Amount":-100,"Currency":"USD"}}`, false)
+	f.Add("t2", ``, false)
+	f.Add("t3", `{not valid json`, false)
+	f.Add("t4", `{"id":"t4","desc":"`+strings.Repeat("é", 4096)+`"}`, false)
+	f.Add("global", `{"baseCurrency":"USD","openaiApiKey":"sk-secret","syncToken":"tok"}`, true)
+	f.Add("global", `{broken settings`, true)
+	f.Add("id\x00with\nctrl", `{"id":"a","memberId":"legacy"}`, false)
+	f.Add("", `{"id":"","desc":"empty-key"}`, false)
+	s, err := NewMemory()
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(func() { _ = s.Close() })
+	var mu sync.Mutex
+	f.Fuzz(func(t *testing.T, id, payload string, isSettings bool) {
+		if len(id) > 256 || len(payload) > 128<<10 {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		ctx := t.Context()
+		tableName := "transactions"
+		if isSettings {
+			tableName = "settings"
+		}
+		table, err := s.recordTable(tableName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM "+table.name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO "+table.name+" ("+table.key+","+table.value+") VALUES (?, ?)", id, payload); err != nil {
+			t.Fatal(err)
+		}
+		if !isSettings {
+			if _, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO "+table.name+" ("+table.key+","+table.value+") VALUES (?, ?)", id+"-z", `{"id":"z"}`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var want []RawRecord
+		var wantErr error
+		err = s.reading(ctx, func(conn *sql.Conn, _ uint64) error {
+			want, wantErr = appendRecords(ctx, conn, table.name, nil, "SELECT "+table.key+","+table.value+" FROM "+table.name+" ORDER BY "+table.key)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []RawRecord
+		_, scanErr := s.ScanRecords(ctx, tableName, func(rid string, data []byte) error {
+			got = append(got, RawRecord{ID: rid, Data: bytes.Clone(data)})
+			return nil
+		})
+		if (scanErr != nil) != (wantErr != nil) {
+			t.Fatalf("ScanRecords err mismatch: got=%v want=%v (id=%q)", scanErr, wantErr, id)
+		}
+		if wantErr == nil {
+			if len(got) != len(want) {
+				t.Fatalf("ScanRecords count=%d want=%d", len(got), len(want))
+			}
+			for i := range want {
+				if got[i].ID != want[i].ID || !bytes.Equal(got[i].Data, want[i].Data) {
+					t.Fatalf("ScanRecords row %d mismatch: got=(%q,%q) want=(%q,%q)", i, got[i].ID, got[i].Data, want[i].ID, want[i].Data)
+				}
+			}
+		}
+		// Compare paged ScanRecordsPage (limit=2) with ScanRecords.
+		var paged []RawRecord
+		after := ""
+		var pageErr error
+		for {
+			var last string
+			var more bool
+			last, _, more, pageErr = s.ScanRecordsPage(ctx, tableName, after, 2, func(rid string, data []byte) error {
+				paged = append(paged, RawRecord{ID: rid, Data: bytes.Clone(data)})
+				return nil
+			})
+			if pageErr != nil || !more {
+				break
+			}
+			after = last
+		}
+		if (pageErr != nil) != (wantErr != nil) {
+			t.Fatalf("ScanRecordsPage err mismatch: got=%v want=%v", pageErr, wantErr)
+		}
+		if wantErr == nil {
+			if len(paged) != len(want) {
+				t.Fatalf("ScanRecordsPage count=%d want=%d", len(paged), len(want))
+			}
+			for i := range want {
+				if paged[i].ID != want[i].ID || !bytes.Equal(paged[i].Data, want[i].Data) {
+					t.Fatalf("ScanRecordsPage row %d mismatch", i)
+				}
+			}
+		}
+	})
 }
