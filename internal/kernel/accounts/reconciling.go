@@ -78,9 +78,7 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 			return err
 		}
 		if t.AccountID != accountID || t.IsBalanceCheckpoint() {
-			var problems kernel.Problems
-			problems.Add("transaction", ProblemNotOnStatement, t.Desc)
-			return problems.Err()
+			return refuse("transaction", ProblemNotOnStatement, t.Desc)
 		}
 		if t.Cleared == cleared {
 			continue
@@ -190,9 +188,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 			DifferenceMinor: now.Difference.Amount, Forced: !now.Matches,
 		}
 		if finish.Accepted == nil && !now.Matches {
-			var problems kernel.Problems
-			problems.Add("balance", ProblemDifference, now.Difference)
-			return problems.Err()
+			return refuse("balance", ProblemDifference, now.Difference)
 		}
 		if finish.Accepted != nil && *finish.Accepted != now.Difference {
 			return kernel.ErrConflict

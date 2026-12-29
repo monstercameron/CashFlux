@@ -213,9 +213,7 @@ func (r *Reconciliation) measure() error {
 }
 
 func unusableBalance() error {
-	var problems kernel.Problems
-	problems.Add("balance", ProblemUnusable)
-	return problems.Err()
+	return refuse("balance", ProblemUnusable)
 }
 
 // check refuses a statement that cannot be about this account.

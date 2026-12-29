@@ -33,18 +33,14 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			return err
 		}
 		if hasTxns {
-			var problems kernel.Problems
-			problems.Add("", ProblemHasTransactions)
-			return problems.Err()
+			return refuse("", ProblemHasTransactions)
 		}
 		sold, err := soldFrom(tx, accountID)
 		if err != nil {
 			return err
 		}
 		if sold {
-			var problems kernel.Problems
-			problems.Add("", ProblemHasSales)
-			return problems.Err()
+			return refuse("", ProblemHasSales)
 		}
 		if err := tellWhatGoes(tx, accountID); err != nil {
 			return err

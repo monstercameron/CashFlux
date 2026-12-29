@@ -128,9 +128,7 @@ func planCorrection(account domain.Account, transactions []domain.Transaction, u
 		if update = &signed; update.Owed {
 			negated, err := update.Target.NegChecked()
 			if err != nil {
-				var problems kernel.Problems
-				problems.Add("balance", ProblemTooLarge)
-				return correction{}, problems.Err()
+				return correction{}, refuse("balance", ProblemTooLarge)
 			}
 			update.Target, update.Owed = negated, false
 		}
@@ -235,9 +233,7 @@ func (c correction) file(r kernel.Reader, categoryID string) error {
 		return err
 	}
 	if !c.entry.CategoryFits(category.Kind) {
-		var problems kernel.Problems
-		problems.Add("category", ProblemUnusable)
-		return problems.Err()
+		return refuse("category", ProblemUnusable)
 	}
 	c.entry.CategoryID = categoryID
 	return nil

@@ -264,9 +264,7 @@ func (s *Start) on(account domain.Account) (domain.Account, error) {
 	if s.Owed {
 		var err error
 		if stated, err = money.Neg(stated); err != nil {
-			var problems kernel.Problems
-			problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
-			return domain.Account{}, problems.Err()
+			return domain.Account{}, refuse(string(accountedit.FieldOpening), ProblemTooLarge)
 		}
 	}
 	account.OpeningBalance = money.New(reconcile.Stored(stated, reconcile.ConventionFor(account)), account.Currency)

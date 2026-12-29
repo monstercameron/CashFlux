@@ -107,9 +107,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 	out := Transferred{OutID: transfer.RowID(t.ID, "out"), InID: transfer.RowID(t.ID, "in")}
 	receipt, err := s.do(ctx, "accounts.transfer", func(tx *kernel.Tx) error {
 		if t.ID == "" {
-			var problems kernel.Problems
-			problems.Add("id", ProblemMissing)
-			return problems.Err()
+			return refuse("id", ProblemMissing)
 		}
 		plan, err := planTransfer(tx, t, tx.Now(), tx.Today())
 		if err != nil {
@@ -279,17 +277,13 @@ func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPl
 	}
 	rows, err := transfer.Build(from, to, details, settings.RatesIn(settings.BaseCurrency))
 	if errors.Is(err, transfer.ErrNoRate) {
-		var problems kernel.Problems
-		problems.Add("received", ProblemNoRate, from.Currency, to.Currency)
-		return transferPlan{}, problems.Err()
+		return transferPlan{}, refuse("received", ProblemNoRate, from.Currency, to.Currency)
 	}
 	if errors.Is(err, money.ErrOverflow) {
 		return transferPlan{}, amountProblem(err)
 	}
 	if errors.Is(err, transfer.ErrAmount) { // the saved rate makes nothing of it, so only the person knows what arrived
-		var problems kernel.Problems
-		problems.Add("received", ProblemNotPositive)
-		return transferPlan{}, problems.Err()
+		return transferPlan{}, refuse("received", ProblemNotPositive)
 	}
 	if err != nil {
 		return transferPlan{}, err

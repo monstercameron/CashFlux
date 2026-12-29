@@ -24,6 +24,12 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditRecords, Plan: plan})
 }
 
+// refuse is the answer to a command that one thing stands against. A check that can find several collects them in
+// kernel.Problems.
+func refuse(field, code string, args ...any) error {
+	return kernel.Breaks(kernel.Problem{Field: field, Code: code, Args: args})
+}
+
 func (s service) SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error) {
 	name := "accounts.restore"
 	if archived {

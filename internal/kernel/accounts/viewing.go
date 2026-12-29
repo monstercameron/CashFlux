@@ -61,9 +61,7 @@ func hasGroup(r kernel.Reader, groupID string) (bool, error) {
 func (s service) SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error) {
 	return s.own(ctx, "accounts.set-grouping", func(tx *kernel.Tx) error {
 		if !by.known() {
-			var problems kernel.Problems
-			problems.Add("by", ProblemUnusable)
-			return problems.Err()
+			return refuse("by", ProblemUnusable)
 		}
 		return kernel.SetValue(tx, kernel.SettingValues, groupingKey, string(by))
 	})

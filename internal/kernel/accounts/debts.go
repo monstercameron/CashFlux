@@ -533,9 +533,7 @@ func settled(tx *kernel.Tx, row domain.Transaction) error {
 	if err != nil || !found || !debtsign.Unsettled(row, from) {
 		return err
 	}
-	var problems kernel.Problems
-	problems.Add("accountId", ProblemDebtMove, from.Name)
-	return problems.Err()
+	return refuse("accountId", ProblemDebtMove, from.Name)
 }
 
 // keepSign refuses an undo that would bring a record back to a converted debt the way it was before,
@@ -584,9 +582,7 @@ func keepSign(tx *kernel.Tx) error {
 			}
 		}
 		if !last.IsZero() && !last.After(account.DebtRepair.At) {
-			var problems kernel.Problems
-			problems.Add("", ProblemDebtRestore, account.Name)
-			return problems.Err()
+			return refuse("", ProblemDebtRestore, account.Name)
 		}
 	}
 	return nil

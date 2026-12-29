@@ -187,7 +187,5 @@ func (a automation) run(tx *kernel.Tx, month string) (move AutomaticMove, done b
 }
 
 func automaticProblem(code string, args ...any) error {
-	var problems kernel.Problems
-	problems.Add("automatic", code, args...)
-	return problems.Err()
+	return refuse("automatic", code, args...)
 }
