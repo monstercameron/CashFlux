@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
@@ -117,6 +118,32 @@ func TestAPaymentToADebtIsForTheBillsOfItsDay(t *testing.T) {
 					if got := counted(); got != tt.want {
 						t.Errorf("once it is removed as well, transport and rent count %s, by hand %s", got, tt.want)
 					}
+				}
+			})
+		}
+	}
+}
+
+// February was over its limit because of a bill. Health says so on March 2, also when the bill has stopped by then.
+func TestHealthKeepsAStoppedBillInTheMonthItRan(t *testing.T) {
+	loan := domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-1400_00), Cadence: domain.CadenceMonthly, NextDue: in2026(time.March, 10),
+		AccountID: "chk", PaysAccountID: "loan", CategoryID: "transport", CreatedAt: in2026(time.January, 1)}
+	spread := domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-16800_00), Cadence: domain.CadenceYearly, NextDue: in2026(time.December, 10),
+		AccountID: "chk", CategoryID: "transport", CreatedAt: in2026(time.January, 1), SmoothIntoBudgets: true}
+	for name, bill := range map[string]domain.Recurring{"paid by transfer": loan, "put aside every month": spread} {
+		for _, how := range stopWays {
+			t.Run(name+", "+how.name, func(t *testing.T) {
+				f, _, bills := stoppedBillHouse(t, in2026(time.March, 2), in2026(time.February, 10), 1300_00, 1400_00, false)
+				kerneltest.Seed(t, f, kernel.Recurring, bill)
+				if err := how.stop(t, bills, bill.ID, bill.Label); err != nil {
+					t.Fatal(err)
+				}
+				page, err := health.New(f.Kernel).Page(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if page.Budgets == nil || page.Budgets.Kept != 0 || page.Budgets.Count != 1 {
+					t.Errorf("Health says %+v, want 0 of 1 budgets kept", page.Budgets)
 				}
 			})
 		}

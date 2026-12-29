@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -16,7 +17,7 @@ type budgetPlan struct {
 	budget domain.Budget
 	// cats holds only the categories of budget and those below them (nil for tag-only budgets).
 	cats []domain.Category
-	// smoothed holds only active negative smoothing bills tracked by budget.
+	// smoothed holds only the bills tracked by budget that are or were spread over months.
 	smoothed []domain.Recurring
 	// hasBills is true when budget tracks a non-smoothing bill that may be paid by transfer.
 	hasBills bool
@@ -33,21 +34,22 @@ type seriesBudgets struct {
 // limits reports whether a budget limits spending.
 func limits(b domain.Budget) bool { return !b.TrackingOnly && !b.IsSaving() }
 
-// activeBills are the bills that are paid, also those that no budget tracks: they share the payments of a debt with the others.
-func activeBills(all []domain.Recurring) []domain.Recurring {
+// paidBills are the bills of a household, also those that no budget tracks: they share the payments of a debt with the others. Those
+// that stopped are among them, because the months in which they ran still count them. See budgeting.EvaluateViewBudget.
+func paidBills(all []domain.Recurring) []domain.Recurring {
 	var out []domain.Recurring
 	for _, r := range all {
-		if r.Active() && r.Amount.IsNegative() {
+		if r.Amount.IsNegative() {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-func recurringFor(b domain.Budget, covers map[string]bool, bills []domain.Recurring) (smoothed []domain.Recurring, hasBills bool) {
+func recurringFor(b domain.Budget, accounts []domain.Account, covers map[string]bool, bills []domain.Recurring) (smoothed []domain.Recurring, hasBills bool) {
 	for _, r := range bills {
-		if b.TracksCategory(r.CategoryID) || covers[r.CategoryID] {
-			if r.Smooths() {
+		if budgeting.CountsBillEver(b, r, accounts, covers) {
+			if r.HasSpread() {
 				smoothed = append(smoothed, r)
 			} else {
 				hasBills = true
@@ -77,7 +79,10 @@ func (sb *seriesBudgets) transferredOut(start, end time.Time, txns []domain.Tran
 
 func buildSeriesBudgets(records Records) *seriesBudgets {
 	sb := &seriesBudgets{}
-	bills := activeBills(records.View.Recurring)
+	bills, accounts := paidBills(records.View.Recurring), records.View.Accounts
+	if len(accounts) == 0 {
+		accounts = records.Accounts
+	}
 	byID := make(map[string]domain.Category, len(records.View.Categories))
 	for _, c := range records.View.Categories {
 		byID[c.ID] = c
@@ -101,10 +106,10 @@ func buildSeriesBudgets(records Records) *seriesBudgets {
 				plan.cats = append(plan.cats, c)
 			}
 		}
-		plan.smoothed, plan.hasBills = recurringFor(b, covers, bills)
+		plan.smoothed, plan.hasBills = recurringFor(b, accounts, covers, bills)
 		sb.plans = append(sb.plans, plan)
 	}
-	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.Smooths) {
+	if records.byMonth != nil && len(sb.plans) > 0 && !slices.ContainsFunc(bills, domain.Recurring.HasSpread) {
 		sb.partition(records.byMonth, byCategory)
 	}
 	return sb

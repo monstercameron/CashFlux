@@ -39,12 +39,12 @@ func (l budgetLook) window(start, end time.Time) []domain.Transaction {
 	return rows
 }
 
-// planOf is the plan of a budget that is looked at once. The bills of view are active ones.
+// planOf is the plan of a budget that is looked at once.
 func planOf(budget domain.Budget, view budgeting.ViewInput) budgetPlan {
 	plan := budgetPlan{budget: budget, cats: view.Categories}
 	if len(view.Recurring) > 0 {
 		covers := categorytree.DescendantsOfAll(view.Categories, budget.TrackedCategoryIDs())
-		plan.smoothed, plan.hasBills = recurringFor(budget, covers, view.Recurring)
+		plan.smoothed, plan.hasBills = recurringFor(budget, view.Accounts, covers, view.Recurring)
 	}
 	return plan
 }

@@ -231,7 +231,7 @@ func (g *gauge) measureBudgets(records Records, closed bool, shared *seriesCache
 	if len(view.Accounts) == 0 {
 		view.Accounts = records.Accounts
 	}
-	view.Recurring = activeBills(view.Recurring)
+	view.Recurring = paidBills(view.Recurring)
 	look := budgetLook{gauge: g, records: records, over: closed || g.Prior, windows: map[periodWindow][]domain.Transaction{}, missing: map[string]bool{}}
 	if shared != nil {
 		look.shared, look.windows = shared.budgets, shared.windows
