@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -224,6 +225,47 @@ func TestHoldAddsUpEachDayOnce(t *testing.T) {
 			if through, err := ledger.BalanceThrough(account, after, s.Day); err != nil || through.Amount != want {
 				t.Fatalf("%v holds %v, want %d, %v", s.Day, through, want, err)
 			}
+		}
+	}
+}
+
+// An entry that moves from before a balance onto its day was in that balance already. The entries of before and after
+// need not be in the same order, and those of other accounts do not count.
+func TestFollowFindsWhereAnEntryWent(t *testing.T) {
+	account := bank(0)
+	account.SaidBalances = []domain.SaidBalance{said(5, 90)}
+	account.SaidBalances[0].Entered = new(int64(0))
+	early, other := entry("a", 3, -10, domain.TxnSourceManual), entry("b", 2, 100, domain.TxnSourceManual)
+	moved, elsewhere := early, early
+	moved.Date = entry("", 5, 0, "").Date
+	elsewhere.AccountID = "elsewhere"
+	for name, c := range map[string]struct {
+		after []domain.Transaction
+		want  int
+	}{
+		"moved onto the day":   {[]domain.Transaction{other, moved}, 0},
+		"typed for the day":    {[]domain.Transaction{other, entry("new", 5, -10, domain.TxnSourceManual)}, 1},
+		"now in another place": {[]domain.Transaction{elsewhere, other}, 1},
+	} {
+		got, err := Follow(account, []domain.Transaction{early, other}, c.after)
+		if err != nil || len(got) != c.want {
+			t.Errorf("%s: %d corrections, want %d, %v", name, len(got), c.want, err)
+		}
+	}
+}
+
+func BenchmarkFollow(b *testing.B) {
+	account := bank(0)
+	account.SaidBalances = []domain.SaidBalance{said(28, 0)}
+	rows := make([]domain.Transaction, 10_000)
+	for i := range rows {
+		rows[i] = entry(strconv.Itoa(i), 1+i%28, -100, domain.TxnSourceManual)
+	}
+	after := append(slices.Clone(rows), entry("new", 3, -100, domain.TxnSourceManual))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Follow(account, rows, after); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

@@ -281,9 +281,13 @@ func Follow(account domain.Account, before, after []domain.Transaction) ([]Corre
 	if account.SaidBalances, err = Days(account, before); err != nil || len(account.SaidBalances) == 0 {
 		return nil, err
 	}
-	for _, was := range before {
-		if i := slices.IndexFunc(after, func(t domain.Transaction) bool { return t.ID == was.ID }); i >= 0 && was.AccountID == account.ID {
-			account.SaidBalances = Moved(account, was, after[i])
+	now := make(map[string]int, len(after)) // an account can have thousands of entries, too many to look for each one
+	for i := range after {
+		now[after[i].ID] = i
+	}
+	for i := range before {
+		if at, there := now[before[i].ID]; there && before[i].AccountID == account.ID {
+			account.SaidBalances = Moved(account, before[i], after[at])
 		}
 	}
 	return Hold(account, account.SaidBalances, after)
