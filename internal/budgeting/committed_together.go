@@ -87,7 +87,8 @@ func firstActiveDay(budgets []domain.Budget, bill domain.Recurring, accounts []d
 			first = day
 		}
 		if !counted {
-			whose = domain.Budget{Scope: b.Scope, OwnerID: b.OwnerID, EffectiveFrom: b.EffectiveFrom}
+			// Interest waits from period to period, so it has the periods of that budget: see interestTrail.
+			whose = domain.Budget{Scope: b.Scope, OwnerID: b.OwnerID, EffectiveFrom: b.EffectiveFrom, Period: b.Period, PeriodHistory: b.PeriodHistory, GridHistory: b.GridHistory}
 		}
 		if counted = true; b.Scope != domain.ScopeIndividual {
 			whose.Scope, whose.OwnerID = domain.ScopeShared, domain.GroupOwnerID

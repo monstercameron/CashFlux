@@ -92,6 +92,23 @@ func (l *longDebt) begin(m time.Month, length []domain.Period) {
 	}
 }
 
+// oneView checks that all budgets together have as much in a view of several months until today as in their periods, where those begin and end
+// with the months.
+func (l *longDebt) oneView(from, until time.Month) {
+	l.t.Helper()
+	first, end, want := onDay(2026, from, 1), onDay(2026, until, 1), int64(0)
+	for start := first; start.Before(end); {
+		one, next := l.period("b", start)
+		if before, _ := l.period("b", start.AddDate(0, 0, -1)); start.Equal(first) && from > 1 && before == one || next.After(end) {
+			return // a period is only partly in view
+		}
+		want, start = want+one.gone, next
+	}
+	if _, whole := l.page(first, end.AddDate(0, 0, -1)); whole.gone != want {
+		l.t.Errorf("months %d to %d in one view count %d, want %d", from, until-1, whole.gone, want)
+	}
+}
+
 // Three years of a loan with pauses of up to two years, in which it charges interest and nobody pays. Then it is paid in parts, with more than
 // it asks for, or with all that is open. Some charges are given back, before a payment covered them or after it. However late the interest is
 // paid, it counts once: every period is right, and all periods together count the cash and what is still to be covered.
@@ -122,6 +139,8 @@ func TestInterestCountsOnceHoweverLateItIsPaid(t *testing.T) {
 				}
 				l.on(onDay(2026, 34, 28))
 				l.check()
+				l.oneView(1, 35)
+				l.oneView(9, 35)
 				l.pay(35, 2, 20_000_00)
 				l.on(onDay(2026, 35, 28))
 				if open := l.check(); open != 0 {
