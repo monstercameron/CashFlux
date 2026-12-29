@@ -78,6 +78,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- What the app keeps of a loan's plan lives only as long as one question, and is compared with every field of the loan before it is used again.
 - The three stores in the browser share one way to open the database and to wait for a saved change.
 - The app answers a tap sooner, and pauses more often while it works out a large household, so that it stays usable meanwhile.
 - Records are read straight from the database. Ten thousand transactions take half the time and half the memory to read.
@@ -204,6 +205,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A save in the browser that is given up late no longer can stop the app.
+- Putting spare money away goes on when the drawer is closed in the middle of it.
 - Past statements of a debt say "You owe" or "In your favor" and have no minus.
 - "Update balance" for an earlier day says that the card stood in your favor then.
 - "Move money" says in words what a debt becomes when it is or gets into credit: what you owe, and what is in your favor. It showed amounts with a minus.

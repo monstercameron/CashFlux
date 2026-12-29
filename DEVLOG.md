@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, the eighth look at code and speed
+Five faults of one night had one cause: a plan of a loan was kept, and nine places had to remember to throw it away. It is not kept any more beyond one question, and every other thing that is kept compares all fields of the loan; a test goes through the fields, so a new one cannot be forgotten. No cent changed and the pages are as fast as before. Saving, a second tab, the passcode, closing right after Save and a full disk were tried in Firefox and WebKit too: nothing is lost, and the app says that it could not save. The two folders of the page were read from beginning to end, sixty files, and one line was sent back.
+
 ## 2026-12-29: Accounts, the seventh look at language and look
 The same thing was wrong in three places that nobody had connected: a debt that crosses zero. The app says "You owe" and "In your favor" instead of a sign, and a preview, an earlier day and the list of past statements still had the sign. All fifteen kinds of accounts were read as a form in English and eight in Spanish; one question was asked where the answer was thrown away. The page was opened in WebKit for the first time and behaves there as in Chromium; the striped bars and the printed pages of the pass before were seen in Firefox too.
 
