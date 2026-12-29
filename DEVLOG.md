@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Interest of loans beside an extra bill
+
+`dbac5cfb0` was right for cards only, because a loan's own payment is in the budget already. `repay.Given.Beyond` now says what a loan got beside its
+bills, and `openInterest` keeps that interest apart from what the bills cover. Random loans in budgets of five lengths found that payments were
+counted for every month a period touches; the random year found the view of several months and the money lent between cards. Six new theorems hold
+the rule.
+
+Still wrong at this point: interest that is paid more than half a year after it was charged counts twice, as with a loan on hold. That is the next
+repair, and the random test goes back to its full length with it.
+
 ## 2026-12-28: Accounts, pass 1: numbers
 
 A second calculation in whole numbers now follows random households through every change and holds Accounts, thirteen other areas and the assistant to

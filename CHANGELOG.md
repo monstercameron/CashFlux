@@ -176,6 +176,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A view of several months counts the same for a loan as its months do.
+- Budgets by the week, two weeks or quarter compare interest with the payment of its own month.
+- Interest, fees, taxes and insurance of a loan no longer count twice in a budget when an extra bill comes on top of its payment.
+- What is left for goals is right when a card was bought with and also paid another debt, including what another card asks for itself.
+- Interest and fees on a card count in the month in which they were charged, so uneven interest no longer makes a usual month look cheaper on Goals, Planning, Health and Net worth.
 - The largest debt comes first, Home shows the accounts that hold the most, and equal accounts have the same order on Accounts and Net worth.
 - Credit, Loans and Debt no longer ask for an exchange rate when nothing is owed.
 - A transfer too small for the other currency asks for what arrived.
