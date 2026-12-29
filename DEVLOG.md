@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Taste, second look at Accounts, stopped before the walk
+
+A form now goes back in the history to the drawer it came from and does not open it anew (`design.WayBack`), so what was in the address is kept for
+free. Goals, Rules, Categories, Budgets and Investments probably need the same; that was read in the code only. Three rules in `CONSISTENCY.md` were
+too narrow and are corrected.
+
+The walk through the whole page is the first thing of the next round, so there is no verdict yet on whether Accounts belongs to the app. The tab of the
+test browser crashed once while Accounts opened, and four more starts went well; the cause is not known.
+
 ## 2026-12-28: Interest counts once, however late it is paid
 
 The half-year limit on waiting interest was there for speed only, and the random test had been shortened until it no longer showed it. `interestTrail`
