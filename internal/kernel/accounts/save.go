@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/validate"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
@@ -117,8 +118,27 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 			return err
 		}
 		account = begunOtherwise(prior, account, all)
+		uniqueName := false
+		if prior.Name != account.Name && prior.Name != "" {
+			if accts, err := kernel.List(tx, kernel.Accounts); err != nil {
+				return err
+			} else {
+				count := 0
+				for _, a := range accts {
+					if a.Name == prior.Name {
+						count++
+					}
+				}
+				uniqueName = count == 1
+			}
+		}
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 			return err
+		}
+		if uniqueName {
+			if err := renameWorkflowAccountConditions(tx, prior.Name, account.Name); err != nil {
+				return err
+			}
 		}
 		if err := recordOpening(tx, account, prior.OpeningBalance.Amount); err != nil {
 			return err
@@ -128,6 +148,24 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		}
 		return correct(tx, account, *edit.Balance)
 	})
+}
+
+func renameWorkflowAccountConditions(tx *kernel.Tx, oldName, newName string) error {
+	all, err := kernel.List(tx, kernel.Workflows)
+	if err != nil {
+		return err
+	}
+	for _, w := range all {
+		cond, changed := workflow.RenameCondition(w.Condition, "txn_account", oldName, newName)
+		if !changed {
+			continue
+		}
+		w.Condition = cond
+		if err := kernel.Put(tx, kernel.Workflows, w); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // prepare applies edit onto prior, including dated rate-history rules and opening sign, and checks
