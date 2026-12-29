@@ -82,6 +82,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Categories: the rows for money received in spending categories and money spent from income categories open exactly those transactions, and a category's details show both sides.
+- Categories: before a merge the form lists what follows along: budgets, rules, subcategories, other uses, and names that would then be there twice. The Edit form says beforehand when subcategories change their kind or the tax setting changes.
 - Yearly and other rare bills that are put aside for month by month follow one rule: what a bill counts over its life is what was paid, and a later change to the bill leaves the months that are over as they were.
 - Budgets answers its questions with far less work: closing a month with 50,000 entries takes 43 ms instead of 290 outside the browser.
 - Budgets: a deleted budget stays in the months that are over; "Delete with its history" stands beside it.
@@ -226,6 +228,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Lists keep their columns in line when only some rows have a menu, long names wrap on phones, page titles stay readable with large text, and printed lists no longer show the fold arrows.
+- Categories: adding a subcategory unfolds its main category, the focus lands on the right row after adding, merging and deleting, and a search no longer flashes subcategories while it loads.
+- Categories: Back closes the details instead of opening the Edit form again, and Cancel leads back to where the form was opened. When somebody else changed the category at the same time, the form offers "Use mine" and "Use theirs".
 - Two devices end with the same books after one of them merged two categories.
 - A category whose purchases all came back says so instead of "in 0 transactions", and "Without a category" counts what its list shows.
 - Automations that ask for a category or an account by its name follow when it is renamed or merged.
