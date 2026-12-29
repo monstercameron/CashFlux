@@ -23,6 +23,8 @@ import (
 type Balance struct {
 	AccountID string
 	Account   string
+	// Debt is set for an account meant for money owed, whichever way it stands now.
+	Debt bool
 	// Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 	Day     time.Time
 	Earlier bool
@@ -122,7 +124,7 @@ func checkOpening(account domain.Account, field string) error {
 // from storage, so PreviewEdit can simulate the exact effect of correct before saving.
 func planCorrection(account domain.Account, transactions []domain.Transaction, update *BalanceUpdate, today time.Time) (correction, error) {
 	convention := reconcile.ConventionFor(account)
-	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Day: dateutil.DayStart(today)}}
+	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability(), Day: dateutil.DayStart(today)}}
 	if update != nil {
 		signed := *update
 		if update = &signed; update.Owed {

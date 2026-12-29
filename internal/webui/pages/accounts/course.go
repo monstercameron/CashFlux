@@ -75,15 +75,11 @@ func (p *page) message(ctx context.Context, d accounts.Details) string {
 // flow is what happened this month: money in and out, or for things with a value their change. What those figures
 // leave out is named, so that nobody reads that nothing came in when a transfer did.
 func flow(ctx context.Context, d accounts.Details) string {
-	switch {
-	case d.Change == nil:
+	if d.Change == nil {
 		return strings.Join(flowSays(ctx, d), " ")
-	case d.Change.IsPositive():
-		return i18n.T(ctx, "web.accounts.change.up", i18n.Str("amount", design.AmountText(*d.Change)))
-	case d.Change.IsNegative():
-		return i18n.T(ctx, "web.accounts.change.down", i18n.Str("amount", design.AmountText(d.Change.Abs())))
 	}
-	return i18n.T(ctx, "web.accounts.change.none")
+	gain := d.Gain()
+	return i18n.T(ctx, "web.accounts.change."+string(gain.Kind), i18n.Str("amount", design.AmountText(gain.Amount)))
 }
 
 func flowSays(ctx context.Context, d accounts.Details) []string {
@@ -106,15 +102,8 @@ func flowSays(ctx context.Context, d accounts.Details) []string {
 	case !d.Took.IsZero():
 		out = append(out, i18n.T(ctx, "web.accounts.flow.took", took))
 	}
-	if !d.Corrected.IsZero() {
-		key := "web.accounts.flow.corrected.more"
-		if d.Corrected.IsNegative() != d.Debt {
-			key = "web.accounts.flow.corrected.less"
-		}
-		if d.Debt {
-			key += ".debt"
-		}
-		out = append(out, i18n.T(ctx, key, i18n.Str("amount", design.AmountText(d.Corrected.Abs()))))
+	if by := d.Correction(); by.Kind != accounts.NoShift {
+		out = append(out, i18n.T(ctx, "web.accounts.flow.corrected."+string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount))))
 	}
 	if d.LeftOut > 0 {
 		out = append(out, i18n.Plural(ctx, "web.accounts.flow.left", float64(d.LeftOut), design.Count("count", d.LeftOut)))

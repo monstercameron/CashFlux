@@ -21,10 +21,13 @@ const Everything
 const Holds
 const Household
 const InFavor
+const Less
 const MaxDocumentBytes
+const More
 const NoAccounts
 const NoRate
 const NoRates
+const NoShift
 const NoticeAsideGone
 const NoticeAsidesGone
 const NoticeDebtUnfiled
@@ -41,6 +44,8 @@ const OverLimit
 const Overbooked
 const Overdrawn
 const Owes
+const OwesLess
+const OwesMore
 const ProblemAccountGone
 const ProblemArchived
 const ProblemAutomaticAccount
@@ -109,17 +114,21 @@ const WillRunShort
 const Worth
 const YouOwe
 const YouOwn
+func (b Balance) Shift() Shift
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (b TransferBill) PaidBy(day time.Time) bool
 func (d DebtRepairs) Waiting() []DebtRepairRow
 func (d Details) CanBeEveryones() bool
 func (d Details) CanBeMine() bool
+func (d Details) Correction() Shift
+func (d Details) Gain() Shift
 func (d Details) Invested() bool
 func (d Draft) Debt() bool
 func (f Form) RateDiffers(apr *float64) bool
 func (f Form) TypeOf(t domain.AccountType) TypeChoice
 func (f TransferForm) SourceFor(toID string, amount money.Money) TransferSource
 func (k ConcernKind) NeedsMoney() bool
+func (r Reconciliation) Shift() Shift
 func (s Start) Signed() (money.Money, error)
 func (s Statement) AsTyped() (Statement, error)
 func Forget(tx *kernel.Tx, accountID string) error
@@ -304,6 +313,8 @@ LeftOut[]time.Time
 type Balance struct {
 AccountIDstring
 Accountstring
+// Debt is set for an account meant for money owed, whichever way it stands now.
+Debtbool
 // Day is the day the amounts are for. Transactions after it do not count. Earlier is set when it is before today.
 Daytime.Time
 Earlierbool
@@ -778,6 +789,8 @@ type Reconciliation struct {
 AccountIDstring
 Accountstring
 Currencystring
+// Debt is set when the account is money owed, so that the statement says what is owed.
+Debtbool
 StatementStatement
 // Resumed is set when the statement is the one of an unfinished reconciliation.
 Resumedbool
@@ -850,6 +863,11 @@ Percentint
 // Old is set when the balance needs confirming, as Row.Old.
 Oldbool
 }
+type Shift struct {
+KindShiftKind
+Amountmoney.Money
+}
+type ShiftKind string
 type Side struct {
 KindSideKind
 // Total is nil when none of the amounts could be counted: a zero would say that there is nothing.

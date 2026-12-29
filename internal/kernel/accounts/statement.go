@@ -43,6 +43,8 @@ type Reconciliation struct {
 	AccountID string
 	Account   string
 	Currency  string
+	// Debt is set when the account is money owed, so that the statement says what is owed.
+	Debt      bool
 	Statement Statement
 	// Resumed is set when the statement is the one of an unfinished reconciliation.
 	Resumed bool
@@ -120,7 +122,7 @@ func compare(r kernel.Reader, accountID string, statement *Statement, today time
 	if err != nil {
 		return Reconciliation{}, err
 	}
-	out := Reconciliation{AccountID: account.ID, Account: account.Name, Currency: account.Currency}
+	out := Reconciliation{AccountID: account.ID, Account: account.Name, Currency: account.Currency, Debt: account.IsLiability()}
 	kept, started, err := unfinished(r, account)
 	if err != nil {
 		return Reconciliation{}, err

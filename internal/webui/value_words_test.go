@@ -64,6 +64,8 @@ var neverAsked = map[string][]string{
 	"what rests or has ended has no total":                   {"web.recurring.month.cancelled", "web.recurring.month.paused"},
 	"the currency is a field of the first account":           {"web.setup.currency.ask", "web.setup.currency.known", "web.setup.currency.more", "web.setup.next.currency"},
 	"accounts are listed by side":                            {"web.setup.side.all"},
+	"what has a value is no debt":                             {"web.accounts.change.more.debt", "web.accounts.change.less.debt"},
+	"a correction of nothing is not told":                     {"web.accounts.flow.corrected.same"},
 }
 
 // A form of a bill showed "web.recurring.every.every-4-weeks": the page put the key together from a value

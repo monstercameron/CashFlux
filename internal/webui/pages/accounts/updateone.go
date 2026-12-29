@@ -221,16 +221,14 @@ func (p *page) corrects(ctx context.Context, change accounts.Balance, debt bool)
 		}
 		say(key, i18n.Str("when", design.OnDay(ctx, change.Day, p.today())), i18n.Str("amount", design.AmountText(had)))
 	}
+	by := change.Shift()
+	say(string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount)))
 	switch {
-	case change.Difference.IsZero():
-		say("same")
-	default:
-		out = append(out, differs(ctx, change.Difference, debt))
-		if !change.Until.IsZero() {
-			say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
-		} else if change.Earlier {
-			say("after")
-		}
+	case by.Kind == accounts.NoShift:
+	case !change.Until.IsZero():
+		say("until", i18n.Str("day", design.Day(ctx, change.Until, p.today())))
+	case change.Earlier:
+		say("after")
 	}
 	return strings.Join(out, " ")
 }
@@ -241,17 +239,4 @@ func preview[T any](name string, text rx.Getter[string]) widgets.FormField[T] {
 	return widgets.FormField[T]{Field: widgets.Field{Name: name, Label: kit.Msg("web.accounts.check.preview"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
 		return h.Div(quiet(text))
 	}}}
-}
-
-// differs says how far a balance is from the one CashFlux worked out. Of a debt it says who owes more,
-// because a sign could mean either.
-func differs(ctx context.Context, by money.Money, debt bool) string {
-	key := "more"
-	if by.IsNegative() != debt {
-		key = "less"
-	}
-	if debt {
-		key += ".debt"
-	}
-	return i18n.T(ctx, "web.accounts.check."+key, i18n.Str("amount", design.AmountText(by.Abs())))
 }

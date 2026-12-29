@@ -42,9 +42,8 @@ type match struct {
 
 func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.Node {
 	open := p.follow(ctx)
-	check, _ := p.check(rx.Untracked(), start.AccountID)
 	m := &match{
-		page: p, id: start.AccountID, debt: check.Debt, do: design.NewCommand(ctx),
+		page: p, id: start.AccountID, debt: start.Debt, do: design.NewCommand(ctx),
 		now: func(t *rx.Track) accounts.Reconciliation { return open(t).match },
 		step: design.Remembered(ctx, "step", func() *rx.Signal[int] {
 			if start.Resumed && start.Compared {
@@ -178,20 +177,17 @@ func (m *match) status(ctx context.Context, text func(context.Context, accounts.
 		h.Text(func(t *rx.Track) string { return text(ctx, m.now(t)) }))
 }
 
-// gap says how far the ticked transactions are from the statement. For a debt it says who owes more,
-// because "less" of a debt could mean either. With nothing to tick the difference is one to CashFlux.
+// gap says how far the ticked transactions are from the statement. With nothing to tick the difference is one to
+// CashFlux.
 func (m *match) gap(ctx context.Context, now accounts.Reconciliation, what string) string {
 	if len(now.Ticked)+len(now.Open) == 0 {
 		what = "bare"
 	}
-	key := what + ".more"
-	if now.Difference.IsNegative() {
-		key = what + ".less"
+	by := now.Shift()
+	if by.Kind == accounts.NoShift { // the statement was taken back meanwhile
+		return ""
 	}
-	if m.debt {
-		key += ".debt"
-	}
-	return i18n.T(ctx, "web.accounts.match."+key, i18n.Str("amount", design.AmountText(now.Difference.Abs())))
+	return i18n.T(ctx, "web.accounts.match."+what+"."+string(by.Kind), i18n.Str("amount", design.AmountText(by.Amount)))
 }
 
 func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string {
