@@ -90,6 +90,8 @@ func TestADamagedStartingBalanceCanBeCorrected(t *testing.T) {
 			wantProblems(t, err, accounts.ProblemOpening)
 			_, err = api.PreviewTransfer(t.Context(), accounts.Transfer{ID: "moved", FromAccountID: "spare", ToAccountID: id, Amount: usd(1_00), Day: day(4)})
 			wantProblems(t, err, accounts.ProblemOpening)
+			_, err = api.Reconciliation(t.Context(), id, nil)
+			wantProblems(t, err, accounts.ProblemOpening)
 
 			form.Edit.Start = &accounts.Start{Amount: usd(5_00)}
 			if _, err := api.Edit(t.Context(), form.Edit); err != nil {

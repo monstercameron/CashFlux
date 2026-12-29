@@ -164,6 +164,9 @@ func compare(r kernel.Reader, accountID string, statement *Statement, now, today
 			return Reconciliation{}, err
 		}
 	}
+	if err := checkOpening(account, "balance"); err != nil {
+		return Reconciliation{}, err
+	}
 
 	own, err := readOwnEntries(r, account.ID)
 	if err != nil {
