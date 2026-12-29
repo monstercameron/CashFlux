@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // TestRandomQuestionOrderAgainstFreshBookAndHousehold asks random questions in random orders on a
@@ -866,5 +867,88 @@ func TestPlannedPaymentUsesCurrentRateAfterSameDayRateDrop(t *testing.T) {
 	}
 	if open.Lines[0].Interest != 0 || open.Lines[1].Interest != 63_676 {
 		t.Fatalf("open lines interest = [%d, %d], want [0, 63676] (total %v)", open.Lines[0].Interest, open.Lines[1].Interest, open.Interest)
+	}
+}
+
+// TestBeginMatchesBookedWhenPaymentAlreadyExistsToday verifies that when a loan already has a
+// payment on open.At (today) that paid an earlier due date, Begin still computes open.Interest via
+// bookedWithPlan so what is shown before paying matches what Follow books on today (randomtest debts seed 101).
+func TestBeginMatchesBookedWhenPaymentAlreadyExistsToday(t *testing.T) {
+	today := day(2026, 7, 20)
+	loan := dueLoan("same-day-begin", 4_300_730, 107_463, 3.0, 13)
+	loan.Currency = "JPY"
+	loan.OpeningBalance = money.New(-4_300_730, "JPY")
+	loan.MinPayment = money.New(107_463, "JPY")
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "JPY"}
+	item := domain.Recurring{
+		ID: "a", Label: "Monthly", Amount: money.New(-107_463, "JPY"),
+		Cadence: domain.CadenceMonthly, NextDue: day(2026, 5, 13),
+		AccountID: "chk", PaysAccountID: loan.ID,
+	}
+	baseH := Household{
+		Accounts: []domain.Account{loan, chk},
+		Items:    []domain.Recurring{item},
+		Today:    today, Now: today,
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			return billID == "recurring:a" && (due.Equal(day(2026, 5, 13)) || due.Equal(day(2026, 6, 13))), nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			if billID == "recurring:a" && due.Equal(day(2026, 5, 13)) {
+				return today, nil
+			}
+			if billID == "recurring:a" && due.Equal(day(2026, 6, 13)) {
+				return day(2026, 6, 11), nil
+			}
+			return time.Time{}, nil
+		},
+	}
+	p1 := domain.Transaction{ID: "p1", AccountID: loan.ID, TransferAccountID: "chk", Date: day(2026, 5, 29), Amount: money.New(35_821, "JPY")}
+	p2 := domain.Transaction{ID: transfer.RowID(bills.BookingID("a", day(2026, 6, 13)), "in"), AccountID: loan.ID, TransferAccountID: "chk", Date: day(2026, 6, 11), Amount: money.New(107_463, "JPY")}
+	p3 := domain.Transaction{ID: "p3", AccountID: loan.ID, TransferAccountID: "chk", Date: day(2026, 6, 19), Amount: money.New(35_821, "JPY")}
+	p4 := domain.Transaction{ID: transfer.RowID(bills.BookingID("a", day(2026, 5, 13)), "in"), AccountID: loan.ID, TransferAccountID: "chk", Date: today, Amount: money.New(35_821, "JPY")}
+	rows, err := PreviewAdded(loan, nil, []domain.Transaction{p1, p2, p3, p4}, today, &baseH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accts, lent := WithBills([]domain.Account{loan, chk}, []domain.Recurring{item}, currency.Rates{})
+	baseH.Accounts, baseH.Lent = accts, lent
+	baseH.Rows = func(id string) []domain.Transaction {
+		if id == loan.ID {
+			return slices.Clone(rows)
+		}
+		return nil
+	}
+	baseH.Stated = func(a domain.Account) (int64, bool) {
+		if a.ID == "chk" {
+			return 10_000_000, true
+		}
+		b, err := ledger.BalanceThrough(a, rows, today)
+		return reconcile.Stated(b.Amount, reconcile.ConventionFor(a)), err == nil
+	}
+	open, ok, err := baseH.Remembering().Begin(loan, loan.MinPayment)
+	if err != nil || !ok {
+		t.Fatalf("Begin: ok=%v err=%v", ok, err)
+	}
+	if open.Interest == nil {
+		t.Fatalf("expected Begin to compute open.Interest when a payment already exists on open.At (%s), got nil", open.At.Format(time.DateOnly))
+	}
+	// Compare shown interest against actual booked interest if July's payment is made today.
+	p5 := domain.Transaction{ID: "p5", AccountID: loan.ID, TransferAccountID: "chk", Date: today, Amount: money.New(open.Lines[0].Amount, "JPY")}
+	afterRows, err := PreviewAdded(loan, rows, []domain.Transaction{p5}, today, &baseH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sumInt := func(rs []domain.Transaction) int64 {
+		var s int64
+		for _, r := range rs {
+			if len(r.ID) > len(InterestPrefix) && r.ID[:len(InterestPrefix)] == InterestPrefix {
+				s -= r.Amount.Amount
+			}
+		}
+		return s
+	}
+	bookedDelta := sumInt(afterRows) - sumInt(rows)
+	if *open.Interest != bookedDelta {
+		t.Fatalf("Begin showed interest %d, booked delta %d", *open.Interest, bookedDelta)
 	}
 }

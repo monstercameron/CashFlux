@@ -153,7 +153,7 @@ func (h Household) booked(account domain.Account, open *Open) error {
 		if key, ok := strings.CutPrefix(r.ID, InterestPrefix+account.ID+"-"); ok {
 			return !dateutil.CalendarDayUTC(r.Date).Before(open.At) || monthOfKey(key) >= MonthOf(open.Lines[0].Day)
 		}
-		return false
+		return book.IsPayment(&r) && !dateutil.CalendarDayUTC(r.Date).Before(open.At)
 	})
 	if !restate && !hasIncluded(account) && len(open.Lines) < 2 && !slices.ContainsFunc(open.Lines, func(l Line) bool { return l.way.day.Before(today) }) {
 		return nil
