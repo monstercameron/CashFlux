@@ -24,9 +24,12 @@ menu), for whoever sets up CashFlux adds several one after the other. Still diff
 **One main button in a drawer**, the one that it ends in or that does the next step. A line of a list never has one when there are several lines.
 Guarded: `design.Rows` takes it away (`quietlines.go`).
 
+**"More" in a drawer** stands on the line of the last action, never alone on a line (`design.Record` sees to it).
+
 **The menu "More"** (three dots) has what people do less than once a week. First what adds, then what arranges, then the views, then downloads.
 
 **A person who can only look** reads "You can look at this page, but not change it." below the title, and sees no button that changes something.
+A list with nothing in it says so to them ("There are no groups yet.") and does not ask them to add one.
 Still differs: Notifications has no such line.
 
 **An empty page** says what will be here and why that helps, with one main button that has the words of the page's "Add". No picture without data.
@@ -37,7 +40,11 @@ Still differs: Transactions says "Add an account", all others "Add account".
 **Search** is "Search <things>": "Search transactions", "Search to-dos". It stands above the list, with "Filters" beside it.
 Guarded for "Find an account". Still differs: Activity "Search by name".
 
-**Nothing found** is "No <thing> matches" with the button "Clear filters". Still differs: Rules and Categories say "Nothing matches".
+**Nothing found** is "No <thing> matches" with the button "Clear filters" where a page has filters. A page that has only a search says what was looked
+for and clears that: "No account is called “x”" with "Clear search", since there is no filter that somebody could look for. Still differs: Rules and Categories say "Nothing matches".
+
+**What a picture's title says** is not said again beside it. When the title has the share of the part at rest, the line beside it has the name and the
+amount (`ShowpieceOpts.TitleTells`). The share comes with every other part, and a screen reader and "Show the numbers" always have it.
 
 **The filter for a member** is one choice, "Everyone" and then the names. Still differs: Goals also has "The household".
 
@@ -47,6 +54,7 @@ Guarded for "Find an account". Still differs: Activity "Search by name".
 The order of the kinds of accounts is in `accountkind.All`.
 
 **A way to group** is offered when it gives at least two groups. "Bank" without a named bank gives one, so it is left out.
+The ordinary way ("Kind" on Accounts) is there whenever another one is, also when it gives one group: it is the way back.
 For Accounts the kernel says which ways there are (`accounts.Page.Ways`).
 
 **A list to tick** is left out when nothing is in it, and one sentence says so. A screen reader finds no empty list.
