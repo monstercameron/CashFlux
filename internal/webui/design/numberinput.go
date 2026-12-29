@@ -48,6 +48,20 @@ func amounts[T any](model *validate.TypedForm[T], currencyOf func(T) string) not
 	}
 }
 
+// nonNegativeAmountInput is AmountInput refusing negative amounts with msg.
+func nonNegativeAmountInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *money.Money, set func(*T, *money.Money), currencyOf func(T) string, msg kit.Text) widgets.FormField[T] {
+	n := amounts(model, currencyOf)
+	base := n.read
+	n.read = func(text string) (*money.Money, kit.Text) {
+		val, wrong := base(text)
+		if wrong.Zero() && val != nil && val.Amount < 0 {
+			return nil, msg
+		}
+		return val, wrong
+	}
+	return numberInput(model, field, get, set, n)
+}
+
 // NumberInput returns a form field for a whole number. An empty field is nil.
 func NumberInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int, set func(*T, *int)) widgets.FormField[T] {
 	return numberInput(model, field, get, set, wholeNumbers(readWhole, writeWhole, 0, "numeric", kit.Text{}))

@@ -3535,6 +3535,8 @@
 		"web.filter.least": "{amount} o más",
 		"web.filter.most": "{amount} o menos",
 		"web.filter.name": "Nombre",
+		"web.filter.negative": "Escribe cero o más.",
+		"web.filter.order": "Desde no puede ser mayor que Hasta.",
 		"web.filter.save": "Guardar esta vista",
 		"web.filter.saved": "Vista guardada",
 		"web.filter.searched": "«{text}»",

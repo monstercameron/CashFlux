@@ -88,6 +88,25 @@ func TestFilterByAmountTheOtherWayRound(t *testing.T) {
 	}
 }
 
+func TestFilterByAmountRefusesNegativeAndWarnsOrder(t *testing.T) {
+	// Negative bounds in the address are ignored.
+	s := manyFilters(t, "?min=-50&max=-5")
+	if got := s.QueryAll("#limits")[0].Text(); got != "" {
+		t.Errorf("negative URL bounds gave %q, want empty", got)
+	}
+	// Typing a negative number in From or To is refused in the field without changing the address.
+	s = manyFilters(t, "?open=filters")
+	s.Fill("From", "-5")
+	s.WaitFor("negative refused in From", func() bool { return strings.Contains(s.Text(), "Enter zero or more.") })
+	if got := address(s); got != "open=filters" {
+		t.Errorf("address after negative From = %q, want open=filters", got)
+	}
+	// Typing From above To says so.
+	s.Fill("From", "300")
+	s.Fill("To", "100")
+	s.WaitFor("order warning", func() bool { return strings.Contains(s.Text(), "From must not be more than To.") })
+}
+
 // A filter with nothing to choose is not offered, unless it is on and somebody may want to take it off.
 func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
 	s := manyFilters(t, "?open=filters")

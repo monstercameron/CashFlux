@@ -115,11 +115,13 @@ var copyForms = i18n.Catalog{
 		"web.time.against.year":   "The same time a year before",
 		"web.time.against.none":   "Nothing",
 
-		"web.filter.from":    "From",
-		"web.filter.to":      "To",
-		"web.filter.between": "{from} to {to}",
-		"web.filter.least":   "{amount} or more",
-		"web.filter.most":    "{amount} or less",
+		"web.filter.from":     "From",
+		"web.filter.to":       "To",
+		"web.filter.between":  "{from} to {to}",
+		"web.filter.least":    "{amount} or more",
+		"web.filter.most":     "{amount} or less",
+		"web.filter.negative": "Enter zero or more.",
+		"web.filter.order":    "From must not be more than To.",
 
 		"web.formula.add":    "Add a figure",
 		"web.formula.search": "Search by name",
