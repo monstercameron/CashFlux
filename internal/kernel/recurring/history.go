@@ -79,8 +79,10 @@ func cancellations(tx *kernel.Tx) (now, before []domain.SubscriptionCancellation
 }
 
 func keepVersion(tx *kernel.Tx, before, after domain.Recurring) error {
-	if !before.RemovedOn.IsZero() && !after.RemovedOn.IsZero() ||
-		!before.EverSpread() && !after.EverSpread() && before.CategoryID == after.CategoryID && before.AccountID == after.AccountID {
+	if before.ID == "" && after.CreatedAt.IsZero() {
+		return nil // it is an old one that nobody saw being added, so the history begins with its first change
+	}
+	if !before.RemovedOn.IsZero() && !after.RemovedOn.IsZero() || !before.EverSpread() && !after.EverSpread() && !turned(before, after) {
 		return nil
 	}
 	if !after.RemovedOn.IsZero() {
@@ -105,6 +107,13 @@ func keepVersion(tx *kernel.Tx, before, after domain.Recurring) error {
 	}
 	stored.History, stored.FirstDue = kept.History, kept.FirstDue
 	return kernel.Put(tx, kernel.Recurring, stored)
+}
+
+// turned reports whether a bill that nobody puts money aside for became one that its history has to tell of. A cancellation
+// or a removal has its own day, so the history gets it only once it is taken back.
+func turned(before, after domain.Recurring) bool {
+	return before.CategoryID != after.CategoryID || before.AccountID != after.AccountID || before.Paused != after.Paused ||
+		!before.Active() && after.Active()
 }
 
 // dealings knows what became of the due days of a bill that comes less often than every month. Its payment is one that was

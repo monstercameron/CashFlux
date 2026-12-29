@@ -67,7 +67,7 @@ func (r Recurring) KeepHistory(before Recurring, today time.Time, became func(du
 	}
 	n, owns := len(history), !entry.Through.IsZero() || len(entry.LetGo) > 0 || len(entry.Full) > 0
 	// A stopped bill without a history is one from before there was any, so one that has been written down keeps an entry.
-	bare := r.Smooths() && !change.is.Spread
+	bare := r.Smooths() && !change.is.Spread || before.ID != "" && change.is.Stopped
 	switch {
 	case owns || began.Before(today) || bare && n == 0:
 		r.History = append(slices.Clip(history), entry)
@@ -93,7 +93,7 @@ func (r Recurring) byDay() Recurring {
 
 // sameAs reports whether two versions are the same for a budget, apart from their due days.
 func (v BillVersion) sameAs(w BillVersion) bool {
-	return v.Spread == w.Spread && v.CategoryID == w.CategoryID && v.AccountID == w.AccountID &&
+	return v.Stopped == w.Stopped && v.Spread == w.Spread && v.CategoryID == w.CategoryID && v.AccountID == w.AccountID &&
 		(!v.Spread || v.Amount == w.Amount && v.Cadence == w.Cadence)
 }
 

@@ -724,6 +724,7 @@
 3 recurring[].history[].letGo[] time.Time
 3 recurring[].history[].spread bool
 3 recurring[].history[].steady bool
+3 recurring[].history[].stopped bool
 3 recurring[].history[].through time.Time
 3 recurring[].history[].unrecorded bool
 3 recurring[].history[].until time.Time

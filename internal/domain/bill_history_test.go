@@ -198,3 +198,44 @@ func TestAHistoryThatCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+// A pause has the day on which somebody made it, for every bill, and so has the end of a pause or a cancellation.
+func TestStops(t *testing.T) {
+	bill := Recurring{ID: "bill", CategoryID: "home", AccountID: "chk", CreatedAt: on(1, 1), Cadence: CadenceMonthly, NextDue: on(3, 20)}
+	pause, goOn := func(r *Recurring) { r.Paused = true }, func(r *Recurring) { r.Paused = false }
+	paused := changed(t, bill, on(3, 10), known{}, pause)
+	resumed := changed(t, paused, on(4, 15), known{}, goOn)
+	cancelled := bill
+	cancelled.CancelledOn = on(3, 10)
+	both := cancelled
+	both.RemovedOn = on(5, 1)
+	old := bill // from before there was a history
+	old.Paused = true
+	oldCancelled := old
+	oldCancelled.CancelledOn = on(5, 1)
+	for _, tt := range []struct {
+		name string
+		bill Recurring
+		want []Stop
+	}{
+		{"it goes on", bill, nil},
+		{"paused", paused, []Stop{{From: on(3, 10)}}},
+		{"paused, and goes on", resumed, []Stop{{on(3, 10), on(4, 15)}}},
+		{"paused twice", changed(t, resumed, on(5, 2), known{}, pause), []Stop{{on(3, 10), on(4, 15)}, {From: on(5, 2)}}},
+		{"another category during the pause", changed(t, paused, on(3, 20), known{}, func(r *Recurring) { r.CategoryID = "food" }), []Stop{{From: on(3, 10)}}},
+		{"paused and taken back on the same day", changed(t, paused, on(3, 10), known{}, goOn), nil},
+		{"paused on the day it was added", changed(t, bill, on(1, 1), known{}, pause), []Stop{{From: on(1, 1)}}},
+		{"cancelled", cancelled, []Stop{{From: on(3, 10)}}},
+		{"cancelled, then removed", both, []Stop{{From: on(3, 10)}}},
+		{"cancelled, and taken back", changed(t, cancelled, on(4, 15), known{}, func(r *Recurring) { r.CancelledOn = time.Time{} }), []Stop{{on(3, 10), on(4, 15)}}},
+		{"paused, then cancelled", changed(t, paused, on(4, 15), known{}, func(r *Recurring) { r.CancelledOn = on(4, 15) }), []Stop{{From: on(3, 10)}}},
+		{"nobody knows since when", old, nil},
+		{"nobody knows since when, and it goes on", changed(t, old, on(4, 15), known{}, goOn), nil},
+		{"nobody knows since when, then cancelled", oldCancelled, []Stop{{From: on(5, 1)}}},
+		{"a spread bill", changed(t, insurance(t), on(4, 10), known{}, pause), []Stop{{From: on(4, 10)}}},
+	} {
+		if got := tt.bill.Stops(); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

@@ -358,8 +358,9 @@ func (in FlexInput) expected(r domain.Recurring) (total int64, err error) {
 	if !in.End.After(in.Start) {
 		return 0, nil
 	}
+	stops := r.Stops()
 	for _, payment := range r.Payments(in.Start, in.End.Add(-1)) {
-		if !r.Active() && (r.CancelledOn.IsZero() || !payment.Day.Before(dateutil.CalendarDayUTC(r.CancelledOn))) {
+		if !r.Active() && len(stops) == 0 || slices.ContainsFunc(stops, func(s domain.Stop) bool { return s.Has(payment.Day) }) {
 			continue
 		}
 		if in.Asks != nil {
@@ -399,7 +400,7 @@ func (in FlexInput) recurringAmounts(categories flexCategoryIndex, noRate noRate
 		}
 		owner := categories.ownerByCat[r.CategoryID]
 		class := owner.class
-		if !r.Active() && (class != domain.ClassFixed || r.CancelledOn.IsZero()) && (class != domain.ClassNonMonthly || !r.EverSpread()) {
+		if !r.Active() && (class != domain.ClassFixed || len(r.Stops()) == 0) && (class != domain.ClassNonMonthly || !r.EverSpread()) {
 			continue
 		}
 		magnitude, err := r.Amount.AbsChecked()

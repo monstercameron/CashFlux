@@ -19,6 +19,8 @@ type BillVersion struct {
 	Cadence    RecurringCadence `json:"cadence"`
 	CategoryID string           `json:"categoryId,omitempty"`
 	AccountID  string           `json:"accountId,omitempty"`
+	// Stopped says that nobody waited for it: it was paused, cancelled or removed. See Stops.
+	Stopped bool `json:"stopped,omitempty"`
 	// Spread says that budgets put money aside for it month by month. What follows is about that alone.
 	Spread bool `json:"spread,omitempty"`
 	// Steady says that they put the same part aside in every month, as for a bill from before there was a history.
@@ -69,22 +71,21 @@ func (r Recurring) Versions() BillVersions {
 // the history, or two devices met.
 func (r Recurring) ended() BillVersions {
 	out := append(make(BillVersions, 0, len(r.History)+2), r.History...)
-	stopped := r.CancelledOn
-	if stopped.IsZero() || !r.RemovedOn.IsZero() && r.RemovedOn.Before(stopped) {
-		stopped = r.RemovedOn
-	}
-	on := dateutil.CalendarDayUTC(stopped)
-	if stopped.IsZero() || !r.Smooths() || r.Paused || len(out) > 0 && r.FirstDue.IsZero() || !out.begin(len(out)).Before(on) {
+	on := r.endedOn()
+	if on.IsZero() || r.Paused || r.Smooths() && len(out) > 0 && r.FirstDue.IsZero() || !out.begin(len(out)).Before(on) {
 		return out
 	}
 	running := r.version()
-	running.Spread, running.Until, running.Through, running.Unrecorded = true, on.AddDate(0, 0, -1), on, running.Steady
+	running.Stopped, running.Until = false, on.AddDate(0, 0, -1)
+	if r.Smooths() {
+		running.Spread, running.Through, running.Unrecorded = true, on, running.Steady
+	}
 	return append(out, running)
 }
 
 // version returns what the bill is now.
 func (r Recurring) version() BillVersion {
-	v := BillVersion{Amount: r.Amount, Cadence: r.Cadence, CategoryID: r.CategoryID, AccountID: r.AccountID, Spread: r.Smooths() && r.Active()}
+	v := BillVersion{Amount: r.Amount, Cadence: r.Cadence, CategoryID: r.CategoryID, AccountID: r.AccountID, Stopped: !r.Active(), Spread: r.Smooths() && r.Active()}
 	if r.Smooths() {
 		v.First, v.DueDay, v.Steady = dateutil.CalendarDayUTC(r.FirstDue), r.dayToKeep(), r.FirstDue.IsZero()
 		if v.Steady && !r.NextDue.IsZero() {
