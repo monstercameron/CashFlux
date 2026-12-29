@@ -1214,6 +1214,10 @@ type Budget struct {
 	// migration. See domain.BudgetDirection for why it is explicit rather than
 	// inferred from the tracked categories.
 	Direction BudgetDirection `json:"direction,omitempty"`
+	// DirectionHistory says which way the budget counted from each ISO calendar date,
+	// the first one also before it. Missing history means Direction for all days.
+	// Who looks at a day asks budgeting.DirectionOn.
+	DirectionHistory map[string]BudgetDirection `json:"directionHistory,omitempty"`
 	// RolloverCapPeriods caps how much unused budget a rollover budget may carry
 	// forward, as a multiple of the period limit: a neglected budget accumulates at
 	// most RolloverCapPeriods × limit of surplus, so a fictional cushion can't build

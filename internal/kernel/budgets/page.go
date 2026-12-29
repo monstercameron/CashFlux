@@ -189,7 +189,7 @@ func (p *picture) measureAll() {
 	for i, b := range shown {
 		own := p.figures
 		own.Period = periods[i]
-		p.views = append(p.views, p.measured(b, own))
+		p.views = append(p.views, p.measured(budgeting.WithDirectionOf(b, p.day), own))
 	}
 }
 

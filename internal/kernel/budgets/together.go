@@ -159,12 +159,20 @@ type endedPart struct {
 	noRate []string
 }
 
-// monthEndViews includes p.views plus any soft-removed budget that was still active during (after, until].
+// monthEndViews includes p.views plus any soft-removed budget that was still active during (after, until],
+// each evaluated with the direction it held at the end of that window.
 func (p picture) monthEndViews(after, until time.Time) []budgeting.ViewBudget {
-	out := slices.Clone(p.views)
+	day := lastDay(until)
+	out := make([]budgeting.ViewBudget, 0, len(p.views))
 	seen := make(map[string]bool, len(p.views))
 	for _, v := range p.views {
 		seen[v.Budget.ID] = true
+		if budgeting.DirectionOn(v.Budget, day) != v.Budget.Direction {
+			own := p.figures
+			own.Period, _ = p.figures.Period.For(v.Budget, until)
+			v = p.measured(budgeting.WithDirectionOf(v.Budget, day), own)
+		}
+		out = append(out, v)
 	}
 	for _, b := range p.all {
 		if seen[b.ID] || b.EndedOn.IsZero() || !dateutil.DayStart(b.EndedOn).After(after) {
@@ -178,7 +186,7 @@ func (p picture) monthEndViews(after, until time.Time) []budgeting.ViewBudget {
 		}
 		own := p.figures
 		own.Period, _ = p.figures.Period.For(b, until)
-		out = append(out, p.measured(b, own))
+		out = append(out, p.measured(budgeting.WithDirectionOf(b, day), own))
 	}
 	return out
 }

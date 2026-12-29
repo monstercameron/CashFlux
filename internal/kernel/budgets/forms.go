@@ -66,18 +66,20 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		period = domain.PeriodMonthly
 	}
 	amount := b.Limit
+	saving := b.IsSaving()
 	if budgeting.Unusable(b) == nil {
 		var err error
 		if amount, err = in.standing(b); err != nil {
 			return Form{}, err
 		}
 		period = budgeting.RhythmOn(b, in.of(b).day)
+		saving = budgeting.DirectionOn(b, in.of(b).day).IsSaving()
 	}
 	out := Form{
 		Draft: Draft{
 			ID: b.ID, Name: b.Name, FormulaName: b.VarName, OwnerID: b.OwnerID,
 			CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
-			Period: Period(period), Amount: amount, Day: in.day, Saving: b.IsSaving(), Method: Method(b.Methodology),
+			Period: Period(period), Amount: amount, Day: in.day, Saving: saving, Method: Method(b.Methodology),
 			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
 		},
@@ -126,9 +128,14 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	b := before
 	b.ID, b.Name, b.VarName = d.ID, strings.TrimSpace(d.Name), strings.TrimSpace(d.FormulaName)
 	b.Notes = strings.TrimSpace(d.Note)
-	b.Direction = domain.DirectionSpend
+	nextDir := domain.DirectionSpend
 	if d.Saving {
-		b.Direction = domain.DirectionSave
+		nextDir = domain.DirectionSave
+	}
+	if before.ID == "" {
+		b.Direction = nextDir
+	} else {
+		b = budgeting.ChangeDirection(b, nextDir, in.day)
 	}
 	category, badCategory := in.setCounted(tx, &problems, &b, d, before)
 	if b.Name == "" {

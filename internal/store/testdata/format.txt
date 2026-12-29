@@ -163,6 +163,7 @@
 2 budgets[].coveredAt time.Time
 2 budgets[].custom{} interface
 2 budgets[].direction string
+3 budgets[].directionHistory{} string
 2 budgets[].effectiveFrom time.Time
 3 budgets[].endedOn time.Time
 3 budgets[].gridHistory{}.payday time.Time

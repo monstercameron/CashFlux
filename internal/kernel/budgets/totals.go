@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -73,8 +72,8 @@ func (p picture) spending(page *Page) error {
 
 	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	unrated := p.unratedTxns
-	usableView, _ := split(p.inView(), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
-	usablePlan, _ := split(p.inPlan, func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	usableView, _ := split(withDirectionOn(p.inView(), p.day), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
+	usablePlan, _ := split(withDirectionOn(p.inPlan, p.day), func(b domain.Budget) bool { return budgeting.Unusable(b) == nil })
 	seen, counted := budgeting.CoverageOf(usableView, p.figures.Categories), budgeting.CoverageOf(usablePlan, p.figures.Categories)
 	for _, t := range unrated {
 		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
@@ -111,20 +110,7 @@ func (p picture) spending(page *Page) error {
 	if err != nil {
 		return err
 	}
-	var openBills []budgeting.OpenDebtBill
-	if page.Phase == Current {
-		for _, v := range p.views {
-			if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
-				continue
-			}
-			for _, item := range v.Committed.Items {
-				if item.Smoothed || !item.Amount.IsPositive() {
-					continue
-				}
-				openBills = append(openBills, budgeting.OpenDebtBill{RecurringID: item.RecurringID, Due: item.Due, Amount: item.Amount})
-			}
-		}
-	}
+	openBills := p.openDebtBills(page.Phase)
 	if rest, err = budgeting.WithoutCoveredDebtChargesWithOpen(rest, p.member, usablePlan, p.figures.Categories, p.figures.Recurring, openBills, p.ratedMonth, p.figures.Known(), p.from, until, p.rates); err != nil {
 		return err
 	}
@@ -147,7 +133,7 @@ func (p picture) passedOver(categoryID string) []PassedOver {
 		}
 		row := PassedOver{BudgetID: b.ID, Name: b.Name}
 		switch {
-		case b.IsSaving():
+		case budgeting.DirectionOn(b, p.day).IsSaving():
 			row.Why = SavesUp
 		case !p.started(b):
 			row.Why, row.From = StartsLater, dateutil.DayStart(b.EffectiveFrom)
@@ -391,99 +377,6 @@ func (p picture) carriedIn(r kernel.Reader) (kernel.Total, error) {
 		return kernel.Total{}, err
 	}
 	return kernel.Total{Amount: sum, Missing: p.missing(append(end.goes.Missing, released.Missing...))}, nil
-}
-
-// releasedCarry is what had stayed in budgets that no longer carry it into this month:
-// either they stopped carrying in this month or period, or they ended by this month's first day.
-func (p picture) releasedCarry(month time.Time) (kernel.Total, error) {
-	next := dateutil.AddMonths(month, 1)
-	sum := money.Zero(p.base)
-	var missing []string
-	for _, b := range p.all {
-		if b.IsSaving() || b.TrackingOnly || budgeting.Unusable(b) != nil {
-			continue
-		}
-		if !b.EffectiveFrom.IsZero() && !dateutil.DayStart(b.EffectiveFrom).Before(next) {
-			continue
-		}
-		endedNow := !b.EndedOn.IsZero() && dateutil.DayStart(b.EndedOn).Equal(month)
-		if !b.EndedOn.IsZero() && !endedNow {
-			continue
-		}
-		own := p.figures
-		own.ShowPrior, own.PeriodIndex = false, nil
-		own.Period, _ = p.figures.Period.For(b, p.to)
-		curStart, _ := budgeting.RangeOn(b, own.Period.Anchor, p.weekStart, p.payday)
-
-		var prev domain.Budget
-		var at time.Time
-		if until, was, ok := stoppedCarryIn(b, month, next, curStart, p.figures); ok {
-			prev, at = priorCarryBudget(b, until, was), until
-		} else if endedNow && p.figures.CarriesOn(b, curStart) {
-			prev, at = b, curStart
-		} else {
-			continue
-		}
-		prev.EndedOn = time.Time{} // evaluate what b carried before removal ended it
-		own.Period.Anchor = at
-		v := p.measured(prev, own)
-		if !v.Valid {
-			missing = append(missing, p.figures.Unrated(v)...)
-			continue
-		}
-		if !v.HasCarry || v.Carry.IsZero() {
-			continue
-		}
-		conv, err := p.rates.Convert(v.Carry, p.base)
-		if currency.NoRate(err) {
-			missing = append(missing, v.Carry.Currency)
-			continue
-		}
-		if err != nil {
-			return kernel.Total{}, err
-		}
-		if sum, err = sum.Add(conv); err != nil {
-			return kernel.Total{}, err
-		}
-	}
-	return kernel.Total{Amount: sum, Missing: p.missing(missing)}, nil
-}
-
-func stoppedCarryIn(b domain.Budget, month, next, curStart time.Time, figures budgeting.ViewInput) (time.Time, domain.CarriedOver, bool) {
-	if len(b.CarriedUntil) == 0 || figures.CarriesOn(b, curStart) {
-		return time.Time{}, domain.CarriedOver{}, false
-	}
-	var best time.Time
-	var bestWas domain.CarriedOver
-	var found bool
-	for key, was := range b.CarriedUntil {
-		day, err := time.Parse(time.DateOnly, key)
-		if err != nil || day.After(curStart) {
-			continue
-		}
-		if !day.Equal(curStart) && !dateutil.InRange(day, month, next) {
-			continue
-		}
-		if !found || day.After(best) {
-			best, bestWas, found = day, was, true
-		}
-	}
-	return best, bestWas, found
-}
-
-func priorCarryBudget(b domain.Budget, until time.Time, was domain.CarriedOver) domain.Budget {
-	key := until.Format(time.DateOnly)
-	prev := b
-	prev.Rollover = true
-	prev.RolloverStart = was.Since
-	prev.RolloverCapPeriods = was.CapPeriods
-	prev.CarriedUntil = make(map[string]domain.CarriedOver, len(b.CarriedUntil))
-	maps.Copy(prev.CarriedUntil, b.CarriedUntil)
-	maps.DeleteFunc(prev.CarriedUntil, func(k string, _ domain.CarriedOver) bool { return k >= key })
-	if len(prev.CarriedUntil) == 0 {
-		prev.CarriedUntil = nil
-	}
-	return prev
 }
 
 // unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.

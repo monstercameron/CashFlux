@@ -25,6 +25,14 @@ func Unusable(b domain.Budget) error {
 			return fmt.Errorf("budget %q: unsupported budget period %q on %s", b.ID, p, day)
 		}
 	}
+	for day, dir := range b.DirectionHistory {
+		if _, err := time.Parse(dateutil.Layout, day); err != nil {
+			return fmt.Errorf("budget %q: direction history date %q: %w", b.ID, day, err)
+		}
+		if dir != "" && dir != domain.DirectionSpend && dir != domain.DirectionSave {
+			return fmt.Errorf("budget %q: unsupported budget direction %q on %s", b.ID, dir, day)
+		}
+	}
 	for day, amount := range b.LimitHistory {
 		if _, err := time.Parse(dateutil.Layout, day); err != nil {
 			return fmt.Errorf("budget %q: limit history date %q: %w", b.ID, day, err)

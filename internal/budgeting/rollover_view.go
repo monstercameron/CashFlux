@@ -79,7 +79,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			continue
 		}
 		txnsByPeriod[ps] = append(txnsByPeriod[ps], t)
-		amount, ok, err := ContributionChecked(b, WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
+		amount, ok, err := ContributionChecked(WithDirectionOf(b, ps), WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
 		if err != nil {
 			return RolloverView{}, err
 		}
@@ -126,7 +126,8 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if spend.Currency == "" {
 			spend = money.Zero(b.Limit.Currency)
 		}
-		smoothingBudget := b
+		periodBudget := WithDirectionOf(b, start)
+		smoothingBudget := periodBudget
 		smoothingBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
 		offset, _, err := SmoothingLandingItemsWithKnown(smoothingBudget, in.Recurring, postedByPeriod[start], known, win.ActiveStart, end, in.Rates)
 		if err != nil {
@@ -139,8 +140,8 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			}
 		}
 		paidByTransfer := money.Zero(b.Limit.Currency)
-		if !b.IsSaving() {
-			commitBudget := b
+		if !periodBudget.IsSaving() {
+			commitBudget := periodBudget
 			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
 			paidByTransfer, err = in.Followed.paidByTransfer(commitBudget, start, func() (money.Money, error) {
 				return PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], known, win.ActiveStart, end, b.Limit.Currency, in.Rates)

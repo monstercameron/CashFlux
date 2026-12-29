@@ -78,15 +78,34 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	months := byMonth(all, year, now)
 	for _, b := range budgets {
 		row := buildAnnualRow(b, months, year, cur, rates, covers[b.ID])
-		if row.Error == nil && !b.IsSaving() {
-			var err error
-			if grid.GrandPlan, err = grid.GrandPlan.Add(row.PlanTotal); err != nil {
-				return AnnualGrid{}, err
-			}
+		if row.Error == nil {
+			var spendMonths int
 			for m := range row.Cells {
+				start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+				if DirectionOn(b, start).IsSaving() {
+					continue
+				}
+				spendMonths++
+				var err error
 				if grid.MonthPlanTotals[m], err = grid.MonthPlanTotals[m].Add(row.Cells[m].Plan); err != nil {
 					return AnnualGrid{}, err
 				}
+			}
+			var err error
+			if spendMonths == len(row.Cells) {
+				grid.GrandPlan, err = grid.GrandPlan.Add(row.PlanTotal)
+			} else {
+				for m := range row.Cells {
+					start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+					if !DirectionOn(b, start).IsSaving() {
+						if grid.GrandPlan, err = grid.GrandPlan.Add(row.Cells[m].Plan); err != nil {
+							break
+						}
+					}
+				}
+			}
+			if err != nil {
+				return AnnualGrid{}, err
 			}
 		}
 		grid.Rows = append(grid.Rows, row)
@@ -133,7 +152,8 @@ func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur stri
 			row.Error = err
 			break
 		}
-		st, err := EvaluateRollup(b, months[m], activeStart, end, rates, DefaultNearThreshold, cov)
+		bm := WithDirectionOf(b, start)
+		st, err := EvaluateRollup(bm, months[m], activeStart, end, rates, DefaultNearThreshold, cov)
 		if err != nil {
 			row.Error = fmt.Errorf("budget %q actual for %s: %w", b.ID, start.Format("2006-01"), err)
 			break
@@ -146,7 +166,7 @@ func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur stri
 		row.Cells[m] = AnnualGridCell{
 			Plan:   planBase,
 			Actual: actualBase,
-			Over:   !b.IsSaving() && !b.TrackingOnly && actualBase.Amount > planBase.Amount,
+			Over:   !bm.IsSaving() && !b.TrackingOnly && actualBase.Amount > planBase.Amount,
 		}
 		if row.ActualTotal, err = row.ActualTotal.Add(actualBase); err != nil {
 			row.Error = fmt.Errorf("budget %q actual total: %w", b.ID, err)
@@ -157,14 +177,16 @@ func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur stri
 }
 
 func addAnnualActuals(grid *AnnualGrid, budgets []domain.Budget, months [12]NettedLedger, cur string, rates currency.Rates, covers map[string]map[string]bool) error {
-	spendBudgets := make([]domain.Budget, 0, len(budgets))
-	for i, b := range budgets {
-		if !b.IsSaving() && i < len(grid.Rows) && grid.Rows[i].Error == nil {
-			spendBudgets = append(spendBudgets, b)
-		}
-	}
-	union := PrepareSpendUnionWithCovers(spendBudgets, covers)
 	for m := 0; m < 12; m++ {
+		start := time.Date(grid.Year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		spendBudgets := make([]domain.Budget, 0, len(budgets))
+		for i, b := range budgets {
+			bm := WithDirectionOf(b, start)
+			if !bm.IsSaving() && i < len(grid.Rows) && grid.Rows[i].Error == nil {
+				spendBudgets = append(spendBudgets, bm)
+			}
+		}
+		union := PrepareSpendUnionWithCovers(spendBudgets, covers)
 		monthActual := money.Zero(cur)
 		for i := range months[m] {
 			contrib, matched, _ := union.Contribution(WholeIn(months[m][i], rates, cur))
