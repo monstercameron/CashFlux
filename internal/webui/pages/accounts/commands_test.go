@@ -260,6 +260,33 @@ func TestPayACard(t *testing.T) {
 	}
 }
 
+// Moving money to or from a card in credit or across zero says so in words, never with a minus sign.
+func TestMoveMoneyPreviewForCardInCreditAndCrossingZero(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		owed     int64
+		from, to string
+		amount   string
+		want     string
+	}{
+		{"credit to more credit", -100_00, "checking", "sapphire", "50", "Sapphire Card: you have $150 in your favor instead of $100"},
+		{"owed across zero to credit", 100_00, "checking", "sapphire", "250", "Sapphire Card: you have $150 in your favor instead of owing $100"},
+		{"credit across zero to owed", -100_00, "sapphire", "checking", "250", "Sapphire Card: you owe $150 instead of having $100 in your favor"},
+		{"credit back to zero", -100_00, "sapphire", "checking", "100", "Sapphire Card: you have $0 in your favor instead of $100"},
+		{"zero to credit", 0, "checking", "sapphire", "50", "Sapphire Card: you have $50 in your favor instead of $0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, api := household(t, checking(), card("sapphire", "Sapphire Card", tc.owed))
+			s := open(t, app, api, "/accounts?open=transfer&account="+tc.from+"&to="+tc.to)
+			enter(s, "Amount", tc.amount)
+			s.WaitFor("preview", has(s, tc.want))
+			if has(s, "Sapphire Card: −")() || has(s, "becomes −")() {
+				t.Errorf("preview showed a minus sign on a debt: %s", s.Text())
+			}
+		})
+	}
+}
+
 func TestMoveBetweenCurrencies(t *testing.T) {
 	euro := asset("euro", "Girokonto", domain.TypeChecking, 0)
 	euro.Currency, euro.OpeningBalance = "EUR", money.New(90_00, "EUR")

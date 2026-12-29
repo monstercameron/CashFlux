@@ -327,12 +327,23 @@ func (f *transfer) rate(ctx context.Context) kit.Text {
 	})
 }
 
-// becomes says what one account holds before and after. What is owed is said in words, not with a
-// minus.
+// becomes says what one account holds before and after. What is owed or in your favor on a debt is
+// said in words, not with a minus.
 func becomes(ctx context.Context, side accounts.TransferSide) string {
 	key, before, after := "web.accounts.move.after", side.Before, side.After
-	if side.Owing {
-		key, before, after = "web.accounts.move.debt", absMoney(before), absMoney(after)
+	if side.Debt {
+		before, after = absMoney(before), absMoney(after)
+		beforeSide, afterSide := accounts.DebtSideOf(side.Before), accounts.DebtSideOf(side.After)
+		switch {
+		case side.Owing:
+			key = "web.accounts.move.debt"
+		case beforeSide == accounts.StillOwed && afterSide == accounts.PaidTooMuch:
+			key = "web.accounts.move.debt.toFavor"
+		case beforeSide == accounts.PaidTooMuch && afterSide == accounts.StillOwed:
+			key = "web.accounts.move.debt.toOwed"
+		default:
+			key = "web.accounts.move.debt.favor"
+		}
 	}
 	return i18n.T(ctx, key, design.Named("account", accountName(ctx, side.Account)), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
 }
