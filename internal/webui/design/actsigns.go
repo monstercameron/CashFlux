@@ -179,9 +179,10 @@ var actSigns = []labelSign{
 		"en": {"arrange", "tiles"},
 		"es": {"organizar", "ordenar recuadros", "colocar", "recuadros"},
 	}},
-	{sign{picture: picTransactions}, map[string][]string{
-		"en": {"move", "transfer", "exchange", "enter transfer", "make it a transfer", "transactions", "these transactions", "sell"},
-		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia", "convertirlo en transferencia", "movimientos", "estos movimientos", "vender"},
+	{sign{picture: picTransactions}, map[string][]string{"en": {"transactions", "these transactions"}, "es": {"movimientos", "estos movimientos"}}},
+	{sign{picture: picMove}, map[string][]string{
+		"en": {"move", "transfer", "exchange", "enter transfer", "make it a transfer", "sell"},
+		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia", "convertirlo en transferencia", "vender"},
 	}},
 	{sign{picture: picDebt}, map[string][]string{
 		"en": {"pay", "record", "buy", "cards", "work out another debt"},

@@ -75,7 +75,10 @@ func swung(degrees float64) signMove {
 	return signMove{[]signStep{{"25%", turn(1)}, {"50%", turn(-0.6)}, {"75%", turn(0.3)}}, signSteady, signSwings, signNow}
 }
 
-// The two arrows of money that comes and goes, which the bottom bar has as well.
+// The lines of a register with their amounts, which the bottom bar has as well.
+const registerLines, registerSums = "M4 6.5h9M4 12h9M4 17.5h9", "M17 6.5h3M17 12h3M17 17.5h3"
+
+// The two arrows of money that goes from one place to another.
 const goesOut, comesIn = "M4 7h13M14 4l3 3-3 3", "M20 17H7M10 14l-3 3 3 3"
 
 // The two pieces of the round budget.
@@ -83,8 +86,8 @@ const mostOfIt, slice = "M11 4.5a8 8 0 1 0 8.5 8.5H11z", "M14.5 3.5a7.5 7.5 0 0 
 
 // The pictures of the pages.
 var (
-	// One arrow goes out while the other comes in.
-	picTransactions = &picture{"transactions", []signPart{{path: goesOut, move: away("translateX(3px)", signBrisk, signNow)}, {path: comesIn, move: away("translateX(-3px)", signBrisk, afterStep)}}}
+	// The lines of the register are written, then their amounts.
+	picTransactions = &picture{"transactions", []signPart{{path: registerLines, move: drawn(signNow)}, {path: registerSums, move: drawn(afterBeat)}}}
 	// The wallet opens, and its clasp closes again.
 	picAccounts = &picture{"accounts", []signPart{
 		{path: "M18 9V5H6a2 2 0 0 0 0 4", x: 4, y: 9, move: away("translateY(-1.5px) rotate(-8deg)", signBrisk, signNow)},

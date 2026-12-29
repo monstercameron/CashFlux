@@ -19,6 +19,8 @@ import (
 
 // The pictures of ways to look at something, where Widgets has no glyph.
 var (
+	// One arrow goes out while the other comes in: money that goes from one place to another.
+	picMove = &picture{"move", []signPart{{path: goesOut, move: away("translateX(3px)", signBrisk, signNow)}, {path: comesIn, move: away("translateX(-3px)", signBrisk, afterStep)}}}
 	// The lines are written one after the other.
 	picList = &picture{"list", []signPart{{path: "M4 6.5v.1M4 12v.1M4 17.5v.1"}, {path: "M8 6.5h12", move: drawn(signNow)}, {path: "M8 12h12", move: drawn(afterStep)}, {path: "M8 17.5h12", move: drawn(afterBeat)}}}
 	// The columns grow down.

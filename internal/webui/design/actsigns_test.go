@@ -30,7 +30,7 @@ func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 		"Hide":                     {picture: picHidden},
 		"Hide from the menu":       {picture: picHidden},
 		"Always file it like this": {glyph: glyph.Branch},
-		"Make it a transfer":       {picture: picTransactions},
+		"Make it a transfer":       {picture: picMove},
 		"This was not a transfer":  {glyph: glyph.Close},
 		"Save as template":         {glyph: glyph.Copy},
 		"Take the category off":    {glyph: glyph.Close},
@@ -83,7 +83,7 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 		"Otra categoría":               picCategories,
 		"Dejar fuera de los informes":  picHidden,
 		"Ocultar":                      picHidden,
-		"Convertirlo en transferencia": picTransactions,
+		"Convertirlo en transferencia": picMove,
 		"No lo sé":                     picHelp,
 		"Fondo de emergencia":          picShield,
 		"Viaje":                        picTrip,
@@ -150,7 +150,7 @@ func TestAButtonHasTheSameSignInBothLanguages(t *testing.T) {
 		"3 more things to look at":  {"3 cosas más que mirar", moreSign},
 		"Studio":                    {"Estudio", sign{glyph: glyph.Edit}},
 		"Taxes":                     {"Impuestos", sign{glyph: glyph.File}},
-		"Sell":                      {"Vender", sign{picture: picTransactions}},
+		"Sell":                      {"Vender", sign{picture: picMove}},
 		"Cards":                     {"Tarjetas", sign{picture: picDebt}},
 		"Work out another debt":     {"Calcular otra deuda", sign{picture: picDebt}},
 		"Goals":                     {"Metas", sign{picture: picGoals}},
@@ -180,6 +180,20 @@ func TestAButtonHasTheSameSignInBothLanguages(t *testing.T) {
 			if got := actSign(label); got == nil || *got != c.want {
 				t.Errorf("%s: %q has another sign", language, label)
 			}
+		}
+	}
+}
+
+// Two arrows stood before Transactions in the menu and before "Move money" right beside it on Home, and meant
+// two things.
+func TestMovingMoneyHasASignOfItsOwn(t *testing.T) {
+	moves := actSign("Move money")
+	if moves == nil {
+		t.Fatal("moving money has no sign")
+	}
+	for address, page := range signs {
+		if page.picture == moves.picture {
+			t.Errorf("%s has the sign of moving money", address)
 		}
 	}
 }
