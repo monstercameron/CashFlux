@@ -30,7 +30,7 @@ for (const name of ["app.wasm", "wasm_exec.js"]) writeFileSync(join(work, name),
 const made = spawnSync("go", ["run", "./tools/webrelease", "-compress=false", "-wasm", join(work, "app.wasm"), "-loader", join(work, "wasm_exec.js"), "-id", "measured-1", "-out", folder], { encoding: "utf8", env: { ...process.env, GOOS: "", GOARCH: "" } });
 if (made.status !== 0) { console.log(`there is no release: ${made.stderr}`); process.exit(1); }
 
-const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 const programName = readdirSync(folder).find((name) => name.endsWith(".wasm")), program = readFileSync(join(folder, programName)), packed = gzipSync(program, { level: 6 });
 console.log(`program ${(program.length / 1e6).toFixed(1)} MB, with gzip ${(packed.length / 1e6).toFixed(1)} MB, ${cpus().length} processors: ${cpus()[0].model}`);
 let down = false, sent = 0;
@@ -39,7 +39,7 @@ const server = createServer((asked, answer) => {
   const { pathname } = new URL(asked.url, "http://localhost");
   let file = join(folder, pathname);
   if (!existsSync(file) || !statSync(file).isFile()) file = join(folder, "index.html");
-  const headers = { "Content-Type": types[extname(file)], "Cache-Control": "no-cache", ETag: `"${programName}"` };
+  const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache", ETag: `"${programName}"` };
   if (asked.headers["if-none-match"] === headers.ETag) return answer.writeHead(304, headers).end();
   if (!pathname.endsWith(".wasm")) return answer.writeHead(200, headers).end(readFileSync(file));
   sent++;
