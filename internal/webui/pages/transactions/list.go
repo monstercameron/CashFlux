@@ -196,6 +196,8 @@ func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 		return i18n.T(ctx, "web.transactions.by.amount")
 	case s.look.by == transactions.ByShop:
 		return i18n.T(ctx, "web.transactions.unnamed")
+	case s.look.by == transactions.ByDay:
+		return i18n.T(ctx, "web.transactions.group.noDay")
 	}
 	return i18n.T(ctx, "web.transactions.category.none")
 }

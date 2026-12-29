@@ -32,7 +32,7 @@ func (f *filter) sorted(hits []hit) ([]hit, error) {
 				p.value = 1
 			}
 		case SortDay:
-			p.value, p.known = h.Date.Unix(), true
+			p.value, p.known = h.Date.Unix(), !h.Date.IsZero()
 		case SortAmount:
 			var err error
 			if p.value, p.known, err = f.b.shownValue(h, f); err != nil {

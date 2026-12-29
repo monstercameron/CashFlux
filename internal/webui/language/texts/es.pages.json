@@ -9020,6 +9020,7 @@
 		"web.transactions.from": "De {account}",
 		"web.transactions.group.all": "Mostrar los {count}",
 		"web.transactions.group.later": "Más tarde",
+		"web.transactions.group.noDay": "Sin fecha",
 		"web.transactions.head.account": "Cuenta",
 		"web.transactions.head.amount": "Importe",
 		"web.transactions.head.balance": "Saldo después",
