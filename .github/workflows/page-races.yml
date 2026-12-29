@@ -39,12 +39,19 @@ jobs:
             --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | length")
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
 
+  # The tests of the whole app take about forty minutes for one round with the race detector, and each has
+  # three, so they are dealt out by name. The first job has the packages of the pages.
   races:
-    name: Data races
+    name: Data races, ${{ matrix.part }}
     needs: due
     if: needs.due.outputs.runs == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        part: ["pages", "1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -62,11 +69,25 @@ jobs:
         run: |
           grep -qP '^\toneThread\(\)$' internal/webui/webuitest/webuitest.go
           sed -i '/^\toneThread()$/d' internal/webui/webuitest/webuitest.go
+      - name: Choose the tests of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = pages ]; then
+            go list ./internal/webui/... | grep -v '/internal/webui$' > packages.txt
+            echo . > tests.txt
+          else
+            echo ./internal/webui > packages.txt
+            go test -race -list . ./internal/webui > all.txt
+            grep -E '^(Test|Example|Fuzz)' all.txt | awk -v n="${PART%/*}" -v of="${PART#*/}" 'NR % of == n - 1' | paste -sd'|' | sed 's/.*/^(&)$/' > tests.txt
+            [ "$(wc -c < tests.txt)" -gt 6 ]
+          fi
+          cat packages.txt tests.txt
       - name: Build the tests
-        run: go test -race -count=1 -run '^$' ./internal/webui/...
+        run: xargs go test -race -count=1 -run '^$' < packages.txt
       - name: Look for data races
         run: |
-          go test -race -count=3 -shuffle=on -timeout 40m ./internal/webui/... > races.txt 2>&1 || true
+          xargs go test -race -count=3 -shuffle=on -timeout 50m -run "$(cat tests.txt)" < packages.txt > races.txt 2>&1 || true
           races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
           echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
