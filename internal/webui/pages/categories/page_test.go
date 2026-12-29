@@ -263,7 +263,7 @@ func TestShares(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	s := open(t, page.Example(), "/categories?q=electric")
-	s.WaitFor("that nothing matches", has(s, "No category matches"))
+	s.WaitFor("that nothing matches", has(s, "No category is called “electric”"))
 	s.Press("button", "Clear search")
 	s.WaitFor("the list", has(s, "Salary"))
 	s = open(t, page.Example(), "/categories?q=repairs")
@@ -290,7 +290,7 @@ func TestSearchDoesNotUnfoldStaleUnfilteredRows(t *testing.T) {
 		t.Error("parent unfolded stale unfiltered rows while search was loading")
 	}
 	close(release)
-	s.WaitFor("no match", has(s, "No category matches"))
+	s.WaitFor("no match", has(s, "No category is called “zzz”"))
 }
 
 // What is in a category opens below it, and the address remembers it.
@@ -425,19 +425,19 @@ func TestWhatWentToACategory(t *testing.T) {
 		id, says string
 		record   func(*categories.Details)
 	}{
-		"with others in it": {"food", "$8,140 went to Food in the last 12 months, in 214 transactions. $120 is in Food itself.", nil},
-		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months, in 1 transaction.", nil},
+		"with others in it": {"food", "$8,140 went to Food in the last 12 months. $120 is in Food itself.", nil},
+		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months.", nil},
 		"more came back":    {"returns", "$40 more came back to Returns and deposits than was spent in the last 12 months.", nil},
 		"more given back": {"salary", "$48,000 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
 			d.Activity = categories.CameBack
 		}},
 		"long ago": {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
 		"never":    {"pets", "Nothing is filed in Pets yet.", nil},
-		"other came in": {"food", "$8,140 went to Food in the last 12 months, in 214 transactions. $120 is in Food itself. $65 came in.", func(d *categories.Details) {
+		"other came in": {"food", "$8,140 went to Food in the last 12 months. $120 is in Food itself. $65 came in.", func(d *categories.Details) {
 			other := kernel.Total{Amount: money.New(6500, "USD")}
 			d.Other = &other
 		}},
-		"other went out": {"salary", "$48,000 came from Salary in the last 12 months, in 12 transactions. $15 went out.", func(d *categories.Details) {
+		"other went out": {"salary", "$48,000 came from Salary in the last 12 months. $15 went out.", func(d *categories.Details) {
 			other := kernel.Total{Amount: money.New(1500, "USD")}
 			d.Other = &other
 		}},
@@ -576,6 +576,30 @@ func TestEditCategorySaysAppearsBeforePictures(t *testing.T) {
 	atGlyph := strings.Index(text, "Glyph")
 	if atSays < 0 || atGlyph < 0 || atSays > atGlyph {
 		t.Fatalf("expected Says (%d) before Glyph (%d) in form text:\n%s", atSays, atGlyph, text)
+	}
+}
+
+func TestDeleteUnusedRequiresPickWithCustomMessageAndBinIcon(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?open=unused")
+	s.WaitFor("unused form", has(s, "Delete unused categories"))
+	press(s, "Delete")
+	s.WaitFor("custom error", has(s, "Pick at least one category."))
+	if strings.Contains(s.Text(), "This field is required.") {
+		t.Errorf("still shows generic required message: %s", s.Text())
+	}
+	if len(s.QueryAll(`[role="dialog"] button[type="submit"] svg`)) == 0 {
+		t.Errorf("Delete submit button missing leading bin icon")
+	}
+}
+
+func TestViewerSeesSeeThemInsteadOfSortThem(t *testing.T) {
+	f := examples()
+	f.page = viewer
+	s := open(t, f, "/categories")
+	s.WaitFor("viewer link", has(s, "See them"))
+	if strings.Contains(s.Text(), "Sort them") {
+		t.Errorf("viewer still sees Sort them: %s", s.Text())
 	}
 }
 

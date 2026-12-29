@@ -249,7 +249,15 @@ func (p *page) clearing(ctx context.Context, unused []categories.Choice) h.Node 
 	return explained(ctx, kit.Msg("web.categories.unused.text"), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[cleared]{
 			Fields: func(m *validate.TypedForm[cleared]) []widgets.FormField[cleared] {
-				return []widgets.FormField[cleared]{design.ListInput(m, widgets.Field{Name: "ids", Label: kit.Msg("web.categories.unused.list"), Required: true},
+				return []widgets.FormField[cleared]{design.ListInput(m, widgets.Field{
+					Name: "ids", Label: kit.Msg("web.categories.unused.list"),
+					Validate: func(value string, _ func(string) string) kit.Text {
+						if strings.TrimSpace(value) == "" {
+							return kit.Msg("web.categories.unused.pick")
+						}
+						return kit.Text{}
+					},
+				},
 					func(c cleared) []string { return c.IDs }, func(c *cleared, v []string) { c.IDs = v }, asOptions(ctx, unused))}
 			},
 			Close:     p.close,

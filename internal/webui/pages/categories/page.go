@@ -159,7 +159,11 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 	switch now.Standing.Case {
 	case categories.SomeWithout:
 		out.Answer = append(out.Answer, counted("web.categories.answer.some", now.Standing.Without), design.Say("web.categories.answer.days"))
-		link("sort", pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord)))
+		sortKey := "sort"
+		if !now.CanEdit {
+			sortKey = "see"
+		}
+		out.Links = append(out.Links, widgets.Action{ID: "sort", Label: kit.Msg("web.categories.answer." + sortKey), Href: pageOf("/transactions", "category", "none", "from", now.Since.Format(dayWord), "to", now.Today.Format(dayWord))})
 	case categories.AllFiled:
 		out.Answer = append(out.Answer, design.Say("web.categories.answer.every"))
 	case categories.Waiting:

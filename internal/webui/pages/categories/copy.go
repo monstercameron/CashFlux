@@ -22,7 +22,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.search":         "Search categories",
 	"web.categories.by.amount":      "Largest first",
 	"web.categories.by.name":        "By name",
-	"web.categories.none.title":     "No category matches",
+	"web.categories.none.title":     "No category is called “{q}”",
 	"web.categories.none.clear":     "Clear search",
 	"web.categories.empty.title":    "Name what your money is for",
 	"web.categories.empty.text":     "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
@@ -41,6 +41,7 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.answer.days":    "This is about the last 12 months.",
 	"web.categories.answer.rate":    "Amounts in {currencies} are left out, because they have no exchange rate.",
 	"web.categories.answer.sort":    "Sort them",
+	"web.categories.answer.see":     "See them",
 	"web.categories.answer.reports": "See spending by category",
 	"web.categories.answer.addRate": "Add rate",
 	"web.categories.twin.top":       "“{name}” is there twice.",
@@ -121,6 +122,8 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.one.otherIn":    "{amount} came in.",
 	"web.categories.one.otherOut":   "{amount} went out.",
 	"web.categories.one.taxes":      "Taxes",
+	"web.categories.one.spent":      "{amount} went to {name} in the last 12 months.",
+	"web.categories.one.earned":     "{amount} came from {name} in the last 12 months.",
 	"web.categories.use.budget":     "Budget",
 	"web.categories.use.goal":       "Goal",
 	"web.categories.use.bill":       "Bill or repeating payment",
@@ -133,14 +136,6 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.use.essentials": "Essential in a usual month",
 	"web.categories.use.ignored":    "Left out when looking for subscriptions",
 }, Plurals: map[string]i18n.PluralForms{
-	"web.categories.one.spent": {
-		One:   "{amount} went to {name} in the last 12 months, in {count} transaction.",
-		Other: "{amount} went to {name} in the last 12 months, in {count} transactions.",
-	},
-	"web.categories.one.earned": {
-		One:   "{amount} came from {name} in the last 12 months, in {count} transaction.",
-		Other: "{amount} came from {name} in the last 12 months, in {count} transactions.",
-	},
 	"web.categories.use.rules": {
 		One:   "{count} rule",
 		Other: "{count} rules",
@@ -183,6 +178,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.merge.taxMore":         "Your tax-deductible spending this year goes up by {amount}.",
 	"web.categories.unused.text":           "No transaction, budget, rule or anything else uses these.",
 	"web.categories.unused.list":           "Categories",
+	"web.categories.unused.pick":           "Pick at least one category.",
 	"web.categories.unused.save":           "Delete",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.categories.form.withIncome":   {One: "{names} becomes income too.", Other: "{names} become income too."},

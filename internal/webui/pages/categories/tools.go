@@ -38,7 +38,10 @@ func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 
 func (p *page) noMatch(ctx context.Context) h.Node {
 	return design.NothingFound(ctx, widgets.EmptyOpts{
-		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.categories.none.title"),
+		Compact: true, HeadingLevel: 2,
+		Title: kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.categories.none.title", i18n.Str("q", p.loadedSearch.Get(t)))
+		}),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.categories.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, nil) }}},
 	})
 }

@@ -44,6 +44,7 @@ func TestAContrastThemeKeepsBarsAndWhatIsChosen(t *testing.T) {
 	for _, rule := range []string{
 		`:is(span,div):is(:empty,[role="meter"]){forced-color-adjust:none`,
 		`>button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText`,
+		`outline:var(--fw-border-width)solidCanvasText`,
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("no rule %s", rule)

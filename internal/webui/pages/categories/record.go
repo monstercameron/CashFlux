@@ -81,9 +81,9 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 	case d.Count == 0:
 		out = append(out, design.Say("web.categories.one.allBack", name))
 	case d.Kind == categories.Income:
-		out = append(out, design.SayCount("web.categories.one.earned", d.Count, amount, name))
+		out = append(out, design.Say("web.categories.one.earned", amount, name))
 	default:
-		out = append(out, design.SayCount("web.categories.one.spent", d.Count, amount, name))
+		out = append(out, design.Say("web.categories.one.spent", amount, name))
 	}
 	if d.Own != nil && !unknown(*d.Own) {
 		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.AmountText(d.Own.Amount)), name))

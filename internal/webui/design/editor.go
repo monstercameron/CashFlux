@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -215,6 +216,9 @@ func (e editor) draw(ctx context.Context) h.Node {
 		StickyActions: e.closes,
 		Busy:          leaving, // until it is gone, or a second press would save twice
 		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, kit.Msg("web.conflict.undecided").Getter(ctx), done),
+	}
+	if s := actSign(e.saveLabel.Getter(ctx)(rx.Untracked())); s != nil && s.glyph == glyph.Trash {
+		opts.SubmitLeading = signFor(ctx, e.saveLabel)
 	}
 	if e.says != nil {
 		e.saying(ctx, &opts, leaving)

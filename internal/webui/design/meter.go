@@ -33,7 +33,8 @@ const emptyTrack = "var(--cf-track)"
 
 var (
 	meterStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; height: var(--fw-space-xs); border-radius: var(--fw-radius-full); background: " + emptyTrack))
+		return css.Style(css.Decls("position: relative; height: var(--fw-space-xs); border-radius: var(--fw-radius-full); background: "+emptyTrack),
+			css.Media(forced, css.Decls("outline: var(--fw-border-width) solid CanvasText")))
 	}}
 	// The bar moves under a window as wide as the track, so that a change costs the browser no layout.
 	meterWindow = ds.Lazy{Build: func() css.Sheet {

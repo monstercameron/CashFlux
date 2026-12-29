@@ -2145,6 +2145,7 @@
 		"web.categories.answer.every": "Todos los movimientos de los últimos 12 meses tienen categoría.",
 		"web.categories.answer.rate": "Los importes en {currencies} no se incluyen, porque no tienen tipo de cambio.",
 		"web.categories.answer.reports": "Ver los gastos por categoría",
+		"web.categories.answer.see": "Verlos",
 		"web.categories.answer.sort": "Clasificarlos",
 		"web.categories.by.amount": "Los más grandes primero",
 		"web.categories.by.name": "Por nombre",
@@ -2303,7 +2304,7 @@
 		"web.categories.more.merge": "Unir categorías",
 		"web.categories.more.unused": "Eliminar categorías sin usar",
 		"web.categories.none.clear": "Borrar la búsqueda",
-		"web.categories.none.title": "Ninguna categoría coincide",
+		"web.categories.none.title": "Ninguna categoría se llama «{q}»",
 		"web.categories.one": "Categoría",
 		"web.categories.one.allBack": "Todo lo que se gastó en {name} en los últimos 12 meses volvió.",
 		"web.categories.one.allGave": "Todo lo que entró en {name} en los últimos 12 meses se devolvió.",
@@ -2315,6 +2316,8 @@
 		"web.categories.one.own": "{amount} en la propia {name}.",
 		"web.categories.one.otherIn": "Entraron {amount}.",
 		"web.categories.one.otherOut": "Salieron {amount}.",
+		"web.categories.one.earned": "{amount} vinieron de {name} en los últimos 12 meses.",
+		"web.categories.one.spent": "{amount} fueron a {name} en los últimos 12 meses.",
 		"web.categories.one.taxes": "Impuestos",
 		"web.categories.one.used": "La usan",
 		"web.categories.parts.in": "{name} en {parent}",
@@ -2363,6 +2366,7 @@
 		"web.categories.uneven.several": "{count} movimientos cuentan enteros en una sola categoría cada uno: sus partes no cuadran.",
 		"web.categories.uneven.several.total": "{count} movimientos cuentan enteros en una sola categoría cada uno, {amount} en total: sus partes no cuadran.",
 		"web.categories.unused.list": "Categorías",
+		"web.categories.unused.pick": "Elige al menos una categoría.",
 		"web.categories.unused.save": "Eliminar",
 		"web.categories.unused.text": "Ningún movimiento, presupuesto, regla ni otra cosa las usa.",
 		"web.categories.use.bill": "Factura o pago que se repite",
@@ -10180,14 +10184,6 @@
 		"web.categories.missing.clean": {
 			"one": "{count} referencia sin uso apunta a una categoría eliminada.",
 			"other": "{count} referencias sin uso apuntan a categorías eliminadas."
-		},
-		"web.categories.one.earned": {
-			"one": "{amount} vinieron de {name} en los últimos 12 meses, en {count} movimiento.",
-			"other": "{amount} vinieron de {name} en los últimos 12 meses, en {count} movimientos."
-		},
-		"web.categories.one.spent": {
-			"one": "{amount} fueron a {name} en los últimos 12 meses, en {count} movimiento.",
-			"other": "{amount} fueron a {name} en los últimos 12 meses, en {count} movimientos."
 		},
 		"web.categories.use.rules": {
 			"one": "{count} regla",
