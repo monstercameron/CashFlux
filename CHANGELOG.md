@@ -219,6 +219,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Budgets: what a budget has each day leaves out the bills that are still to be paid, and says so.
+- Budgets: a bill added today puts nothing aside in months before it was there.
+- Budgets: another price for such a bill changes no month that is over.
+- Budgets: a yearly bill that is spread over the months counts once, also when it is paid for another amount or in another month than it is due. Only what is more than the bill asked for counts as spent.
 - Transactions: the arrows for the year stay where they are when the answer above them gets shorter.
 - Transactions: "Next year" from 2025 shows the year 2026, not December 2026.
 - Everywhere: pressing the words beside a radio button or a check box chooses it again, not only the small circle.

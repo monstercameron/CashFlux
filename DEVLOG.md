@@ -4,6 +4,9 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Bills that are spread over the months
+A payment is found by its link to the bill, no longer by an amount within one percent (`423959011`, `d91b11c9f`, `898dcca44`). It is paid from what was put aside, up to what the bill asked for on that day. A random test with a pencil of its own found no difference in 320 histories, and Home, Transactions and the year say the same. The proofs describe only a payment in the month it is due and for the amount expected; they come next. Four tests elsewhere still expected shop names in changed spelling and made CI red (`9d010b731`). Next: bills that end. Cancelling, pausing or removing one must not touch months that are over.
+
 ## 2026-12-29: Transactions has had its last check
 Every repair of the last pass holds, and three more histories of loan interest agree with figures by hand. The two small faults that were left are about years, which only an address leads to: the current year is now written into the address of this page, because there no word means this month. What remains are the final checks on GitHub.
 
