@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 8, use
+
+Every one of the 16 kinds of account went through every action, on a laptop in English and on a phone in Spanish, and two devices were kept in step for seven days of entries. Three faults, all small and all repaired.
+
 ## 2026-12-29: The app's own CSV file can be read again
 
 Refusing the mistyped date 0001-01-01 on import also refused files CashFlux had written itself, for entries without a day. The quality gates on GitHub found it. The export now leaves the date empty, which the import always accepted; the refusal stays.
