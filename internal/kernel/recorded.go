@@ -172,6 +172,7 @@ var recordedValues = map[string]parts{
 	"cashflux:files:places":         allView, // what this device knows about where files are
 	"cashflux:visit:":               allView,
 	"cashflux:onboard-dismissed":    allView,
+	"cashflux:restored":             allView, // which backup was put in place of the household, for the question of sync
 	"cashflux:setup:":               allView, // which questions of the setup somebody has seen
 	"cashflux:import-draft:":        allView, // a review that is not finished
 	"cashflux:import-file:":         allView, // a file that a service can read, until its import is finished

@@ -19,6 +19,7 @@ var nameless = map[string]string{
 	"cashflux:notify:routes": "pages by the kind of alert", "cashflux:notify:delivered": "marks of what was said already",
 	"cashflux:notify:lastSeen": "a time", "cashflux:notify:answers": "what was done with alerts, by the id of the alert", "cashflux:wins-seen": "marks of what was said already",
 
+	"cashflux:restored": "which backup was put in place of the household, and when",
 	"cashflux:keep": "an amount", "cashflux:tax-plan": "amounts", "cashflux:planning:config": "amounts and days", "cashflux:retirement-plan": "amounts and years",
 	"cashflux:inflation-pct": "a percentage", "cashflux:benchmark-series": "percentages", "cashflux:debt:config": "an order and an amount",
 	"cashflux:rebalance-targets": "kinds of investments", "cashflux:bills:smartconfig": "amounts and a rhythm",
