@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Transactions, pass 1, answers and sums
+
+An independent little calculation now checks the figures of this page over random households in the ordinary tests, 500 of 500 agree (`TestRandomTransactionsAndPagesMatchPencil`). Tests that were missing are there, first of all that somebody who may only look sends no texts to the service. Four of the mistakes were one mistake: a number and the list behind it were worked out in two places. They come from one function now.
+
 ## 2026-12-29: Transactions, pass 1, filters and saved views
 
 Twelve faults repaired. Which payments belong to a bill is decided by one rule now, that of Bills, and a test compares both for every bill of the sample household and of random ones. The price: choosing the bill of a debt as filter takes up to 56 ms with 50,000 entries, less than showing all days. All five agents have looked: 48 different faults on the page, 31 of them ordinary.
