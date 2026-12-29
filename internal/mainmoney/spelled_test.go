@@ -176,13 +176,13 @@ func TestAnAnswerChangesTheWholeRecord(t *testing.T) {
 	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
 	assumed := usd(500_00)
 	b := domain.Budget{Limit: usd(500_00), Assumed: &assumed, TargetAmount: money.New(7, "EUR"), LimitHistory: map[string]int64{"a": 400_00}, PeriodBoosts: map[string]int64{"b": -10_00},
-		PeriodTopups: map[string]int64{"c": 5_00}, RecurringCover: &domain.RecurringCover{AmountMinor: 20_00}}
+		PeriodTopups: map[string]int64{"c": 5_00}, PeriodCovers: map[string]map[string]int64{"c": {"other": 5_00}}, RecurringCover: &domain.RecurringCover{AmountMinor: 20_00}}
 	got, err := mainmoney.Answer{Currency: "JPY", Then: "USD"}.Budget(b, nil)
 	if err != nil || got.Limit != money.New(500, "JPY") || got.Assumed != nil || got.TargetAmount != money.New(7, "EUR") || got.LimitHistory["a"] != 400 || got.PeriodBoosts["b"] != -10 ||
-		got.PeriodTopups["c"] != 5 || got.RecurringCover.AmountMinor != 20 {
+		got.PeriodTopups["c"] != 5 || got.PeriodCovers["c"]["other"] != 5 || got.RecurringCover.AmountMinor != 20 {
 		t.Errorf("%+v, %v", got, err)
 	}
-	if b.LimitHistory["a"] != 400_00 || b.RecurringCover.AmountMinor != 20_00 {
+	if b.LimitHistory["a"] != 400_00 || b.PeriodCovers["c"]["other"] != 5_00 || b.RecurringCover.AmountMinor != 20_00 {
 		t.Error("it changed the budget that it was given")
 	}
 	r, err := mainmoney.Answer{Currency: "KWD", Then: "USD"}.Bill(domain.Recurring{Amount: usd(-12_34), Assumed: &assumed, PastAmounts: []domain.PastAmount{{Amount: usd(-10_00)}}}, nil)

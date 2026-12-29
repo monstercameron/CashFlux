@@ -51,6 +51,7 @@ var left = map[string]string{
 	"domain.BalanceSnapshot.balanceMinor":                named,
 	"domain.Budget.limitHistory":                         inside,
 	"domain.Budget.periodBoosts":                         inside,
+	"domain.Budget.periodCovers":                         inside,
 	"domain.Budget.periodTopups":                         inside,
 	"domain.DebtMark.covers":                             account,
 	"domain.DebtMark.was":                                account,

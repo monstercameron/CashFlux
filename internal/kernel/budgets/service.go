@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -194,6 +195,9 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if err := Forget(tx, id); err != nil {
 			return err
 		}
+		if err := reverseCovers(tx, id, tx.Today()); err != nil {
+			return err
+		}
 		return kernel.LetGo(tx, kernel.Budgets.Table(), id, "")
 	})
 }
@@ -206,9 +210,51 @@ func (s service) RemoveWithHistory(ctx context.Context, id string, stamp kernel.
 		if err := Forget(tx, id); err != nil {
 			return err
 		}
+		if err := reverseCovers(tx, id, tx.Today()); err != nil {
+			return err
+		}
 		_, err := kernel.Delete(tx, kernel.Budgets, id)
 		return err
 	})
+}
+
+// reverseCovers undoes the running-month (and later) legs of non-permanent Cover moves that involved id,
+// keeping past months untouched and keeping the running month balanced.
+func reverseCovers(tx *kernel.Tx, id string, today time.Time) error {
+	month := dateutil.MonthStart(dateutil.DayStart(today))
+	all, err := kernel.List(tx, kernel.Budgets)
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.ID == id || !other.EndedOn.IsZero() || len(other.PeriodCovers) == 0 {
+			continue
+		}
+		changed := false
+		for _, key := range slices.Sorted(maps.Keys(other.PeriodCovers)) {
+			start, err := time.Parse(time.DateOnly, key)
+			if err != nil || start.Before(month) {
+				continue
+			}
+			delta := other.PeriodCovers[key][id]
+			if delta == 0 {
+				continue
+			}
+			if other, err = other.WithPeriodMoveChecked(start, -delta); err != nil {
+				return err
+			}
+			if other, err = other.WithPeriodCover(start, id, -delta); err != nil {
+				return err
+			}
+			changed = true
+		}
+		if changed {
+			if err := kernel.Put(tx, kernel.Budgets, other); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Forget takes a budget that is being deleted out of everything that refers to it.

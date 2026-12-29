@@ -103,6 +103,11 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if err != nil {
 				return nil, err
 			}
+			if !request.Permanent {
+				if from, err = from.WithPeriodCover(fromStart, to.ID, -amount.Amount); err != nil {
+					return nil, err
+				}
+			}
 			current[id], changed[id] = from, true
 			total, err = total.Add(amount)
 			if err != nil {
@@ -137,6 +142,13 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			to, err = coverAdjustment(to, start, end, total.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
+			}
+			if !request.Permanent {
+				for _, id := range ids {
+					if to, err = to.WithPeriodCover(start, id, request.Shares[id].Amount); err != nil {
+						return nil, err
+					}
+				}
 			}
 			if evaluated := EvaluateViewBudget(to, own); !evaluated.Valid {
 				return nil, fmt.Errorf("evaluate covered destination %q: %w", to.ID, evaluated.Error)

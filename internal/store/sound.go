@@ -99,7 +99,7 @@ func soundRecords(records reflect.Value) error {
 }
 
 // amounts are parts of the names of the fields that hold minor units without a currency.
-var amounts = []string{"Minor", "Amount", "Balance", "LimitHistory", "PeriodBoosts", "PeriodTopups", "Entered"}
+var amounts = []string{"Minor", "Amount", "Balance", "LimitHistory", "PeriodBoosts", "PeriodTopups", "PeriodCovers", "Entered"}
 
 // soundAmounts checks the amounts in a value and in everything it holds.
 func soundAmounts(name string, value reflect.Value) error {

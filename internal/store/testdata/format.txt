@@ -178,6 +178,7 @@
 2 budgets[].ownerId string
 2 budgets[].period string
 2 budgets[].periodBoosts{} int64
+3 budgets[].periodCovers{}{} int64
 3 budgets[].periodHistory{} string
 2 budgets[].periodNotes{} string
 2 budgets[].periodTopups{} int64

@@ -52,6 +52,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 		plan.LimitHistory, plan.PeriodBoosts, plan.PeriodNotes, plan.RolloverStart = old.LimitHistory, old.PeriodBoosts, old.PeriodNotes, old.RolloverStart
 		plan.PeriodTopups, plan.EffectiveFrom, plan.PeriodHistory = old.PeriodTopups, old.EffectiveFrom, old.PeriodHistory
 		plan.GridHistory, plan.CarriedUntil = old.GridHistory, old.CarriedUntil
+		plan.PeriodCovers = old.PeriodCovers
 		if plan.RecurringCover != nil && old.RecurringCover != nil {
 			rc := *plan.RecurringCover
 			rc.LastAppliedPeriod = old.RecurringCover.LastAppliedPeriod

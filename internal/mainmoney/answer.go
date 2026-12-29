@@ -128,6 +128,16 @@ func (a Answer) Budget(b domain.Budget, units currency.Units) (domain.Budget, er
 			return b, err
 		}
 	}
+	if len(b.PeriodCovers) > 0 {
+		covers := make(map[string]map[string]int64, len(b.PeriodCovers))
+		for k, inner := range b.PeriodCovers {
+			var err error
+			if covers[k], err = a.byKey(units, inner); err != nil {
+				return b, err
+			}
+		}
+		b.PeriodCovers = covers
+	}
 	if b.RecurringCover != nil {
 		cover := *b.RecurringCover
 		b.RecurringCover = &cover

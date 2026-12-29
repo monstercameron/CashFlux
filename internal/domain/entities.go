@@ -1182,6 +1182,10 @@ type Budget struct {
 	// Money moved between budgets or periods is never copied. Legacy boosts
 	// without this provenance remain effective, but are conservatively not copied.
 	PeriodTopups map[string]int64 `json:"periodTopups,omitempty"`
+	// PeriodCovers records one-period Cover moves keyed by period start date
+	// ("2006-01-02") and counterparty budget ID, holding the signed minor-unit
+	// delta applied to this budget. Additive; existing budgets load with nil.
+	PeriodCovers map[string]map[string]int64 `json:"periodCovers,omitempty"`
 	// PeriodNotes is a per-period journal keyed by the period's start date ("2006-01-02"):
 	// one short note explaining that period ("December was high because we hosted"). Distinct
 	// from Notes, which is the budget's standing note; these are anchored to a single period
@@ -1370,6 +1374,46 @@ func (b Budget) withPeriodAdjustment(periodStart time.Time, delta int64, copyabl
 		}
 		b.PeriodTopups = topups
 	}
+	return b, nil
+}
+
+// WithPeriodCover records one leg of a non-permanent Cover move against otherID.
+func (b Budget) WithPeriodCover(periodStart time.Time, otherID string, delta int64) (Budget, error) {
+	if otherID == "" || delta == 0 {
+		return b, nil
+	}
+	key := periodStart.Format("2006-01-02")
+	amount, err := money.Add(b.PeriodCovers[key][otherID], delta)
+	if err != nil {
+		return Budget{}, fmt.Errorf("budget %q period cover: %w", b.ID, err)
+	}
+	covers := make(map[string]map[string]int64, len(b.PeriodCovers)+1)
+	for k, inner := range b.PeriodCovers {
+		if k == key {
+			continue
+		}
+		copied := make(map[string]int64, len(inner))
+		for id, v := range inner {
+			copied[id] = v
+		}
+		covers[k] = copied
+	}
+	inner := make(map[string]int64, len(b.PeriodCovers[key])+1)
+	for id, v := range b.PeriodCovers[key] {
+		inner[id] = v
+	}
+	if amount == 0 {
+		delete(inner, otherID)
+	} else {
+		inner[otherID] = amount
+	}
+	if len(inner) > 0 {
+		covers[key] = inner
+	}
+	if len(covers) == 0 {
+		covers = nil
+	}
+	b.PeriodCovers = covers
 	return b, nil
 }
 

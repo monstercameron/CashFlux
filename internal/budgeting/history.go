@@ -263,6 +263,9 @@ func moveRecords(b domain.Budget, moved func(string) (string, error)) (domain.Bu
 	if b.PeriodTopups, err = rekeyAmounts(b.PeriodTopups, moved); err != nil {
 		return domain.Budget{}, err
 	}
+	if b.PeriodCovers, err = rekeyCovers(b.PeriodCovers, moved); err != nil {
+		return domain.Budget{}, err
+	}
 	if b.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
 		return domain.Budget{}, err
 	}
@@ -382,10 +385,44 @@ func withHistoryOf(b, next domain.Budget, periodChanged bool) domain.Budget {
 	b.Limit, b.LimitHistory, b.RolloverStart = next.Limit, copyAmounts(next.LimitHistory), next.RolloverStart
 	b.Period, b.PeriodHistory, b.GridHistory, b.CarriedUntil = next.Period, next.PeriodHistory, next.GridHistory, next.CarriedUntil
 	if periodChanged {
-		b.PeriodBoosts, b.PeriodTopups, b.PeriodNotes, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.PeriodNotes, next.RecurringCover
+		b.PeriodBoosts, b.PeriodTopups, b.PeriodCovers, b.PeriodNotes, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.PeriodCovers, next.PeriodNotes, next.RecurringCover
 		b.EffectiveFrom = next.EffectiveFrom
 	}
 	return b
+}
+
+func rekeyCovers(values map[string]map[string]int64, keyOf func(string) (string, error)) (map[string]map[string]int64, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]map[string]int64, len(values))
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		to, err := keyOf(k)
+		if err != nil {
+			return nil, err
+		}
+		if out[to] == nil {
+			out[to] = make(map[string]int64, len(values[k]))
+		}
+		for id, amt := range values[k] {
+			sum, err := money.Add(out[to][id], amt)
+			if err != nil {
+				return nil, err
+			}
+			if sum == 0 {
+				delete(out[to], id)
+			} else {
+				out[to][id] = sum
+			}
+		}
+		if len(out[to]) == 0 {
+			delete(out, to)
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 func copyAmounts(values map[string]int64) map[string]int64 {
