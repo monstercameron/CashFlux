@@ -68,7 +68,7 @@ func TestReview(t *testing.T) {
 	same(t, "transfers only", review(t, api, transactions.View{Review: transactions.TransfersOnly}).Count, 1)
 
 	drawer := filing(t, api, "cafe-3", everything)
-	same(t, "drawer", []any{drawer.Place, drawer.Of, drawer.NextID, len(drawer.Same), drawer.CanRule, len(drawer.Categories)}, []any{2, 9, "cafe-2", 1, true, 3})
+	same(t, "drawer", []any{drawer.Place, drawer.Of, drawer.NextID, len(drawer.Same), drawer.CanRule, len(drawer.Categories)}, []any{2, 8, "cafe-2", 1, true, 3})
 	same(t, "the last wraps", filing(t, api, "broken", everything).NextID, "whole-4")
 	same(t, "outside", filing(t, api, "cafe-3", transactions.View{}).Place, 0)
 	same(t, "money back", len(filing(t, api, "shoes-back", transactions.View{}).Categories), 4)
@@ -127,7 +127,7 @@ func TestFilingSingleItemHasNoNext(t *testing.T) {
 	same(t, "last wraps to first", last.NextID, ids[0])
 	done(t)(api.Snooze(t.Context(), refs(t, api, ids[:len(ids)-1]...)))
 	only := filing(t, api, ids[len(ids)-1], everything)
-	same(t, "single waiting item", []any{only.Place, only.Of, only.NextID}, []any{1, 1, ""})
+	same(t, "single waiting item", []any{only.Place, only.Of, only.NextID}, []any{0, 0, ""})
 	_ = f
 }
 

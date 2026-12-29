@@ -74,7 +74,9 @@ func (b *books) placeOrder(piles map[TierKind][]*pile) []string {
 		})
 		for _, p := range sorted {
 			for _, h := range p.hits {
-				order = append(order, h.ID)
+				if h.TakesCategory() { // a transfer without its other side has its own drawer
+					order = append(order, h.ID)
+				}
 			}
 		}
 	}
@@ -155,9 +157,6 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 			flat = append(flat, ReviewRow{Merchant: m, Tier: kind})
 			out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
 			out.Members = out.Members || m.ForOthers
-			if out.FirstID == "" {
-				out.FirstID = p.hits[0].ID
-			}
 		}
 		if tier.Count == 0 {
 			continue

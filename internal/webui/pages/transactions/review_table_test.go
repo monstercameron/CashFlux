@@ -446,3 +446,36 @@ func TestPhoneReviewCategorizedWaitingRowsNotUnderNoSuggestion(t *testing.T) {
 		t.Errorf("attention banner missing check tier wording: %s", sHome.Text())
 	}
 }
+
+func TestOneAtATimeSkipsUnpairedTransfers(t *testing.T) {
+	app := household(t)
+	lone := func(id string, d int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", TransferAccountID: "savings", Date: march(d), Payee: "Lone " + id, Desc: "Lone " + id, Amount: usd(-9_00)}
+	}
+	split := domain.Transaction{ID: "zparts", AccountID: "checking", Date: march(3), Payee: "Zoo", Desc: "Zoo", Amount: usd(-10_00),
+		Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-5_00)}, {CategoryID: "home", Amount: usd(-4_00)}}}
+	app.Broken("a transfer without its other side waits in Review", integrity.CheckSplitSum, integrity.CheckTransferOrphan)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, lone("a", 4), lone("b", 5), split)
+	s := real(t, app, "/transactions?review=waiting")
+	s.WaitFor("review", has(s, "One at a time"))
+	s.Press("button", "One at a time")
+	s.WaitFor("a drawer", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 })
+	s.Rest()
+	sawZoo := false
+	for range 5 {
+		var dialog strings.Builder
+		for _, el := range s.QueryAll("[role=dialog]") {
+			dialog.WriteString(el.Text())
+		}
+		text := dialog.String()
+		if !strings.Contains(text, "Not now") {
+			break
+		}
+		sawZoo = sawZoo || strings.Contains(text, "Zoo")
+		s.PressInDrawer("Not now")
+		s.Rest()
+	}
+	if !sawZoo {
+		t.Error("the split whose parts do not add up was never reached")
+	}
+}
