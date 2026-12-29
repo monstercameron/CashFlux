@@ -297,21 +297,26 @@ func (s service) Unmatch(ctx context.Context, match Match) (kernel.Receipt, erro
 	return s.do(ctx, "unmatch", func(tx *kernel.Tx) error { return billmatches.TakeApart(tx, match) })
 }
 
-// reopen follows deleted transactions and matches: a payment that is gone no longer pays anything,
-// and a due date without its payment is open again.
+// reopen follows deleted transactions, transactions left out of reports, and matches: a payment
+// that is gone or excluded no longer pays anything, and a due date without its payment is open again.
+// Only deletions call reopenBooked so toggling ExcludeFromReports never erases a booked occurrence.
 func reopen(tx *kernel.Tx) error {
 	deltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
 		return err
 	}
 	gone := map[string]bool{}
+	unusable := map[string]bool{}
 	hasRecurring := false
 	for _, d := range deltas {
 		if d.After == nil {
 			gone[d.ID] = true
+			unusable[d.ID] = true
 			if d.Before != nil && d.Before.Source == domain.TxnSourceRecurring {
 				hasRecurring = true
 			}
+		} else if !d.After.CountsInReports() && (d.Before == nil || d.Before.CountsInReports()) {
+			unusable[d.ID] = true
 		}
 	}
 	if hasRecurring {
@@ -319,7 +324,7 @@ func reopen(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	return ForgetPayments(tx, gone)
+	return ForgetPayments(tx, unusable)
 }
 
 // ForgetPayments deletes the matches of payments that are gone, and opens the due dates again that have
