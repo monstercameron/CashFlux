@@ -494,6 +494,9 @@ func (b *Book) canExtendDuePlan(beforePlan *duePlan, added domain.Transaction) (
 	if !way.itself || way.last {
 		return nil, false
 	}
+	if _, repeats := bills.RecurringIDFromAccount(way.bill.AccountID); !repeats {
+		return nil, false
+	}
 	if added.ID != way.id(0) {
 		return nil, false
 	}

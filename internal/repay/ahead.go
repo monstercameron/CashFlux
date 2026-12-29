@@ -129,7 +129,7 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		if err := ensurePlan(); err != nil {
 			return nil, err
 		}
-		_, way.itself = bills.RecurringIDFromAccount(bill.AccountID) // the payment of a bill names its due date, whoever books it
+		way.itself = true // paying a bill on Bills settles its due date on that day, whoever books it
 		if rows, plan, _, err = then.payingWithPlan(account, rows, way, pays.Amount, i, plan); err != nil {
 			return nil, err
 		}

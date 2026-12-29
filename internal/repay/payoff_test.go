@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // The vectors are from payOff in formal/lean/CashFlux/LoanPages.lean.
@@ -193,5 +194,67 @@ func TestOnTheirDaysPreservesAutopostDatesAndMissedOccurrences(t *testing.T) {
 		if last := left[len(left)-1].Amount; last != 6945 {
 			t.Fatalf("cached=%v: final bill = %d, want 6945", cached, last)
 		}
+	}
+}
+
+// Regression test (debt seed 262): simulating the payment of a debt's own overdue bill in
+// OnTheirDays must mark that due date settled on its payment day, so it does not consume the next
+// month's own bill when an earlier extra bill moved now.first() before today.
+func TestOnTheirDaysKeepsDebtOwnNextBillOpenWhenOverduePaidAfterExtraBillDay(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	apr := 3.0
+	debt := domain.Account{
+		ID: "debt", Name: "Debt", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OpeningBalance: money.New(-185710, "USD"),
+		InterestRateAPR: &apr, MinPayment: money.New(60000, "USD"), DueDayOfMonth: 8,
+		LiabilitySign: domain.LiabilityNegativeOwed,
+	}
+	chk := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	extra := domain.Recurring{
+		ID: "x", Label: "On top", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly,
+		NextDue: on(4, 4), AccountID: "checking", PaysAccountID: "debt", CreatedAt: on(4, 1), Autopost: true,
+	}
+	rows := []domain.Transaction{
+		{ID: "p1", AccountID: "debt", TransferAccountID: "checking", Date: on(3, 8), Amount: money.New(60000, "USD")},
+		{ID: InterestPrefix + "debt-2026-03", AccountID: "debt", Date: on(3, 8), Amount: money.New(-464, "USD")},
+		{ID: "p2", AccountID: "debt", TransferAccountID: "checking", Date: on(4, 1), Amount: money.New(60000, "USD")},
+		{ID: InterestPrefix + "debt-2026-04", AccountID: "debt", Date: on(4, 1), Amount: money.New(-315, "USD")},
+		{ID: transfer.RowID(bills.BookingID("x", on(6, 4)), "in"), AccountID: "debt", TransferAccountID: "checking", Date: on(5, 24), Amount: money.New(1659, "USD")},
+		{ID: InterestPrefix + "debt-2026-06", AccountID: "debt", Date: on(5, 24), Amount: money.New(-332, "USD")},
+	}
+	dealt := map[string]time.Time{
+		"recurring:x|2026-04-04": {},
+		"recurring:x|2026-05-04": {},
+		"recurring:x|2026-06-04": on(5, 24),
+	}
+	h := Household{
+		Accounts: []domain.Account{chk, debt},
+		Items:    []domain.Recurring{extra},
+		Rows: func(id string) []domain.Transaction {
+			if id == "debt" {
+				return rows
+			}
+			return nil
+		},
+		Stated: func(domain.Account) (int64, bool) { return -65162, true },
+		Today:  on(6, 5), Now: on(6, 5),
+		Dealt: func(billID string, due time.Time) (bool, error) {
+			_, ok := dealt[billID+"|"+due.Format(time.DateOnly)]
+			return ok, nil
+		},
+		DealtOn: func(billID string, due time.Time) (time.Time, error) {
+			return dealt[billID+"|"+due.Format(time.DateOnly)], nil
+		},
+	}.Remembering()
+	open := []bills.Bill{
+		{AccountID: "debt", Amount: money.New(60000, "USD"), DueDate: on(5, 8)},
+		{AccountID: "debt", Amount: money.New(60000, "USD"), DueDate: on(6, 8)},
+	}
+	left, err := h.OnTheirDays(debt, open, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left[0].Amount != 60000 || left[1].Amount != 5162 {
+		t.Fatalf("OnTheirDays = [%d, %d], want [60000, 5162]", left[0].Amount, left[1].Amount)
 	}
 }
