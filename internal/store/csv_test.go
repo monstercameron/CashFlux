@@ -578,17 +578,18 @@ func TestCSVRefusesAmbiguousAccountNamesMistypedYearsAndMinInt64Overflow(t *test
 		}
 	})
 
-	t.Run("mistyped_years_0_and_9999", func(t *testing.T) {
+	t.Run("mistyped_years_0_1_and_9999", func(t *testing.T) {
 		csv := "date,payee,amount,account\n" +
 			"0000-01-01,YearZero,-10.00,a3\n" +
+			"0001-01-01,YearOne,-10.00,a3\n" +
 			"9999-12-31,Year9999,-10.00,a3\n" +
 			"2026-06-01,GoodDay,-10.00,a3\n"
 		txns, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(csv), "USD", "", accts, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(txns) != 1 || len(skipped) != 2 {
-			t.Fatalf("txns=%d skipped=%d, want 1/2 (skipped=%+v)", len(txns), len(skipped), skipped)
+		if len(txns) != 1 || len(skipped) != 3 {
+			t.Fatalf("txns=%d skipped=%d, want 1/3 (skipped=%+v)", len(txns), len(skipped), skipped)
 		}
 	})
 

@@ -184,7 +184,7 @@ func (t csvTable) transaction(row csvRow) (domain.Transaction, error) {
 		if date, err = dateutil.ParseDate(written); err != nil {
 			return none, err
 		}
-		if dateutil.Mistyped(date) {
+		if date.IsZero() || dateutil.Mistyped(date) {
 			return none, fmt.Errorf("date %q is out of range (%d–%d); enter a valid 4-digit year", written, dateutil.FirstYear, dateutil.LastYear)
 		}
 	}
