@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -126,9 +127,13 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	return out
 }
 
-// percent writes a yearly rate. float: rates are stored as percentages, and this only shows one.
+// percent writes a yearly rate like every other rate. float: rates are stored as percentages, and this only shows one.
 func percent(rate float64) string {
-	return strconv.FormatFloat(rate, 'f', -1, 64) + design.PercentMark()
+	share, err := money.Percent(rate)
+	if err != nil { // no number, which no form accepts
+		return ""
+	}
+	return design.RateText(share)
 }
 
 // owners says whose an account is: one person's, everyone's, or how it is split.

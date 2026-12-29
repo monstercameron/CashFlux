@@ -155,3 +155,12 @@ func TestWhatIsFilledInCanBeChanged(t *testing.T) {
 		}
 	}
 }
+
+// A car that loses value was written with a hyphen for a minus, and a rate of a few digits more than anywhere else.
+func TestAYearlyRateIsWrittenLikeEveryOther(t *testing.T) {
+	falls := checking()
+	falls.ExpectedReturnAPR, falls.APY = -12.5, 4.123456
+	app, api := household(t, falls)
+	s := open(t, app, api, "/accounts?open=checking")
+	s.WaitFor("the rates", has(s, "−12.5%", "4.1235%"))
+}
