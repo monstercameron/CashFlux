@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -348,8 +349,12 @@ func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error {
 	if err != nil {
 		return err
 	}
+	cancelled, err := kernel.List(tx, kernel.Cancellations)
+	if err != nil {
+		return err
+	}
 	for _, link := range gone {
-		if err := goBack(tx, known, link); err != nil {
+		if err := goBack(tx, known, cancelled, link); err != nil {
 			return err
 		}
 	}
@@ -359,30 +364,40 @@ func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error {
 // goBack returns the next due date of an item to one whose match is gone, when it had already moved
 // on. It only does so within reach of matching and when everything after it is dealt with, so that
 // nothing long past is booked anew. It also goes back to one that is marked, because the mark can still be
-// taken back.
-func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
+// taken back. When the spread bill is already stopped, it lets go of the due date in history so set-aside
+// funds do not stay stuck.
+func goBack(tx *kernel.Tx, known dates, cancelled []domain.SubscriptionCancellation, link domain.TxnLink) error {
 	item, exists, err := kernel.Get(tx, kernel.Recurring, link.RecurringID)
-	if err != nil || !exists || !item.RemovedOn.IsZero() {
+	if err != nil || !exists {
 		return err
 	}
 	item = kernelread.ByDay(item)
 	due := dateutil.CalendarDayUTC(link.OccurrenceDate)
-	earliest := tx.Today().AddDate(0, 0, -matchBefore)
-	if !due.Before(item.NextDue) || due.Before(earliest) || len(item.DueDates(due, due)) == 0 {
-		return nil
-	}
 	if _, again := known.Matched[billmatch.Key(item.ID, due)]; again {
 		return nil
 	}
 	if booked, err := known.Booked(item.ID, due); err != nil || booked {
 		return err
 	}
-	back := item.DueOn(due)
-	next, err := known.Next(back.Advance())
-	if err != nil || next.NextDue.Before(item.NextDue) {
-		return err
+	marked := cancelwatch.Mark([]domain.Recurring{item}, cancelled)[0]
+	letGo := letGoStopped(&item, marked, due, tx.Today())
+	rewound := false
+	earliest := tx.Today().AddDate(0, 0, -matchBefore)
+	if item.RemovedOn.IsZero() && due.Before(item.NextDue) && !due.Before(earliest) && len(item.DueDates(due, due)) > 0 {
+		back := item.DueOn(due)
+		next, err := known.Next(back.Advance())
+		if err != nil {
+			return err
+		}
+		if !next.NextDue.Before(item.NextDue) {
+			item.NextDue = due
+			rewound = true
+		}
 	}
-	return kernel.Put(tx, kernel.Recurring, back)
+	if !letGo && !rewound {
+		return nil
+	}
+	return kernel.Put(tx, kernel.Recurring, item)
 }
 
 // dropMatches deletes the matches of deleted transactions.
