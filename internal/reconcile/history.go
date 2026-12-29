@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -51,6 +52,20 @@ func Through(history []domain.Reconciliation) (time.Time, bool) {
 	var best time.Time
 	for _, r := range history {
 		if t := r.Through(); t.After(best) {
+			best = t
+		}
+	}
+	return best, !best.IsZero()
+}
+
+// ThroughOnOrBefore returns the latest "reconciled through" date on or before day (by UTC calendar
+// day), and false when no reconciliation covers day or an earlier one.
+func ThroughOnOrBefore(history []domain.Reconciliation, day time.Time) (time.Time, bool) {
+	cutoff := dateutil.CalendarDayUTC(day)
+	var best time.Time
+	for _, r := range history {
+		t := r.Through()
+		if !dateutil.CalendarDayUTC(t).After(cutoff) && t.After(best) {
 			best = t
 		}
 	}
