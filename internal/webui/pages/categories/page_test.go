@@ -237,7 +237,7 @@ func TestShares(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	s := open(t, page.Example(), "/categories?q=electric")
-	s.WaitFor("that nothing matches", has(s, "Nothing matches"))
+	s.WaitFor("that nothing matches", has(s, "No category matches"))
 	s.Press("button", "Clear search")
 	s.WaitFor("the list", has(s, "Salary"))
 	s = open(t, page.Example(), "/categories?q=repairs")

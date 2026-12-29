@@ -22,7 +22,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.search":         "Search categories",
 	"web.categories.by.amount":      "Largest first",
 	"web.categories.by.name":        "By name",
-	"web.categories.none.title":     "Nothing matches",
+	"web.categories.none.title":     "No category matches",
 	"web.categories.none.clear":     "Clear search",
 	"web.categories.empty.title":    "Name what your money is for",
 	"web.categories.empty.text":     "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
