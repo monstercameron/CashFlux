@@ -488,3 +488,16 @@ func TestAnEditGivesADebtTheSignOfANewOne(t *testing.T) {
 		t.Fatalf("the sides are %v, want %v", sides, want)
 	}
 }
+
+// A debt of nothing opens as money that is owed, and an account with nothing in it does not.
+func TestAnEmptyDebtOpensAsOwed(t *testing.T) {
+	f, api := household(t)
+	card, spare := record(t, f, kernel.Accounts, "card"), record(t, f, kernel.Accounts, "spare")
+	card.OpeningBalance, spare.OpeningBalance = usd(0), usd(0)
+	kerneltest.Seed(t, f, kernel.Accounts, card, spare)
+	for id, owed := range map[string]bool{"card": true, "spare": false} {
+		if form, err := api.Form(t.Context(), id); err != nil || form.Opened != (accounts.Start{Amount: usd(0), Owed: owed}) {
+			t.Errorf("%s opens with %+v, %v", id, form.Opened, err)
+		}
+	}
+}

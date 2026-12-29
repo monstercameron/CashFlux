@@ -187,3 +187,27 @@ func TestEveryRenewalIsRemindedOf(t *testing.T) {
 		t.Errorf("a year later: open reminders %v", got)
 	}
 }
+
+// A document whose file is lost stays on the list, and is not offered to be opened.
+func TestADocumentWithoutItsFileCannotBeOpened(t *testing.T) {
+	f, api := household(t)
+	spare := record(t, f, kernel.Accounts, "spare")
+	files := map[string]domain.Artifact{
+		"here": {ID: "here", Bytes: []byte("%PDF")}, "elsewhere": {ID: "elsewhere", Size: 4}, "stored": {ID: "stored", BlobRef: &domain.BlobRef{}}, "empty": {ID: "empty"},
+	}
+	for id, file := range files {
+		spare.DocRefs = append(spare.DocRefs, domain.AccountDocRef{ArtifactID: id})
+		kerneltest.Seed(t, f, kernel.Artifacts, file)
+	}
+	spare.DocRefs = append(spare.DocRefs, domain.AccountDocRef{ArtifactID: "gone"})
+	kerneltest.Seed(t, f, kernel.Accounts, spare)
+	view, err := api.Documents(t.Context(), "spare")
+	if err != nil || len(view.Rows) != 5 {
+		t.Fatalf("got %+v, %v", view, err)
+	}
+	for _, row := range view.Rows {
+		if want := row.FileID != "empty" && row.FileID != "gone"; row.CanOpen != want {
+			t.Errorf("%s can be opened: %v", row.FileID, row.CanOpen)
+		}
+	}
+}

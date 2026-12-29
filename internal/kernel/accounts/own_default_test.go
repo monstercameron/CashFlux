@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
 // The account that somebody's own new transactions start with is their own choice: a person who could only look had
@@ -58,5 +59,29 @@ func TestOnlyAMemberIsOfferedAnOwnDefault(t *testing.T) {
 	got, err := api.Details(t.Context(), "savings", 1)
 	if err != nil || got.CanBeMine() || !got.CanBeEveryones() {
 		t.Errorf("for me %v, for everybody %v, %v", got.CanBeMine(), got.CanBeEveryones(), err)
+	}
+}
+
+// Nothing is paid from a house. An earlier version let people choose one all the same, and they can end that.
+func TestAHouseIsNoAccountToStartWithButCanStopBeingOne(t *testing.T) {
+	f, api := household(t)
+	seedActors(t, f)
+	f.Identity.Become(domain.RoleOwner)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
+	offered := func() bool {
+		got, err := api.Details(t.Context(), "house", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.CanBeMine()
+	}
+	if offered() {
+		t.Error("new transactions can start with a house")
+	}
+	me := record(t, f, kernel.Members, f.Actor().MemberID)
+	me.Prefs.DefaultAccountID = "house"
+	kerneltest.Seed(t, f, kernel.Members, me)
+	if !offered() {
+		t.Error("the choice of a house cannot be ended")
 	}
 }

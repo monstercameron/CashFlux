@@ -84,6 +84,7 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 	}
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "g", TargetAmount: usd(500_00), AccountID: "spare", AccountIDs: []string{"savings", "spare"}, Allocations: []domain.GoalAllocation{{AccountID: "spare"}, {AccountID: "savings"}}},
+		domain.Goal{ID: "among", TargetAmount: usd(500_00), AccountIDs: []string{"savings", "spare"}},
 		domain.Goal{ID: "other", TargetAmount: usd(500_00), AccountID: "savings"})
 	kerneltest.Seed(t, f, kernel.AccountGroups, domain.AccountGroup{ID: "g", Name: "G", AccountIDs: []string{"spare", "savings"}})
 	f.Store.Write(t, "appkv", reconcile.DraftKey("spare"), "12.00|2026-03-01")
@@ -131,6 +132,12 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	goal := record(t, f, kernel.Goals, "g")
 	if goal.AccountID != "" || !reflect.DeepEqual(goal.AccountIDs, []string{"savings"}) || len(goal.Allocations) != 1 {
 		t.Errorf("the goal became %+v", goal)
+	}
+	if among := record(t, f, kernel.Goals, "among"); !reflect.DeepEqual(among.AccountIDs, []string{"savings"}) {
+		t.Errorf("a goal that also saves in the account became %+v", among)
+	}
+	if off, on := record(t, f, kernel.Documents, "spare"), record(t, f, kernel.Documents, "savings"); off.AccountID != "" || on.AccountID != "savings" {
+		t.Errorf("the documents are of %q and %q", off.AccountID, on.AccountID)
 	}
 	if got := record(t, f, kernel.Members, "ben").Prefs.DefaultAccountID; got != "savings" {
 		t.Errorf("another member's default became %q", got)
@@ -230,10 +237,11 @@ func TestRemoveTakesTheAccountOutOfRules(t *testing.T) {
 func TestRemoveTakesTheAccountOutOfWorkflows(t *testing.T) {
 	f, api := household(t)
 	move := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "spare"}
+	back := workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "spare", TransferToAccountID: "checking"}
 	note := workflow.Action{Kind: workflow.ActionNotify}
 	kerneltest.Seed(t, f, kernel.Workflows,
 		workflow.Workflow{ID: "only", Enabled: true, Actions: []workflow.Action{move}},
-		workflow.Workflow{ID: "both", Enabled: true, Actions: []workflow.Action{note, move}},
+		workflow.Workflow{ID: "both", Enabled: true, Actions: []workflow.Action{note, move, back}},
 		workflow.Workflow{ID: "neither", Enabled: true, Actions: []workflow.Action{note}},
 	)
 	if _, err := api.Remove(t.Context(), "spare"); err != nil {

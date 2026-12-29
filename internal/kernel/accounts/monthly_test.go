@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -229,5 +230,26 @@ func TestARoundUpWithoutASizeGoesToAWholeUnit(t *testing.T) {
 		if moved, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || moved.Amount != money.New(tt.want, tt.code) {
 			t.Errorf("%s with units %v: moved %v, %v, want %d", tt.code, tt.units, moved.Amount, err, tt.want)
 		}
+	}
+}
+
+// A round-up moves the change of last month only. What the months before it had is told, and stays known until the next
+// one, also on another day of the same month.
+func TestMonthsThatARoundUpLeftOutAreKept(t *testing.T) {
+	f, api := automatic(t, strings.Replace(monthly, `"roundUpEnabled":true`, `"roundUpEnabled":true,"roundUpLastPeriod":"2026-03"`, 1)+"}")
+	for id, date := range map[string]time.Time{"march": day(31), "april": day(32), "may": day(62)} {
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: id, AccountID: "checking", Date: date, Amount: usd(-3_25), Desc: "Shop"})
+	}
+	f.Clock.Set(kerneltest.Now.AddDate(0, 2, 0))
+	moved, err := api.RunMonthlyRoundUp(t.Context(), "")
+	if err != nil || len(moved.LeftOut) != 1 || !moved.LeftOut[0].Equal(day(1)) {
+		t.Fatalf("left out %v, %v, want March", moved.LeftOut, err)
+	}
+	if kept := preferences(t, f); !strings.Contains(kept, `"roundUpLeftOut":"2026-03"`) {
+		t.Errorf("preferences %s", kept)
+	}
+	f.Clock.Set(kerneltest.Now.AddDate(0, 3, 0))
+	if _, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || strings.Contains(preferences(t, f), "2026-03") {
+		t.Errorf("a month later it is still told: %s, %v", preferences(t, f), err)
 	}
 }
