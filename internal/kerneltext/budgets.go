@@ -11,6 +11,8 @@ var budgets = texts{
 	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period.",
 	// %[1]s = budget name, %[2]s = start date.
 	"budgets.problem.startsLater": "“%s” already has a budget starting %s. Open it or start your budgets now.",
+	// %[1]s = budget name, %[2]s = start date.
+	"budgets.problem.notBegun": "“%s” only begins on %s, so it can get no money before that.",
 	// %s = the name of the other budget.
 	"budgets.problem.formulaName": "Formulas already use this name for “%s”. Choose another formula name.",
 	"budgets.problem.period":      "Choose how often the budget starts again.",

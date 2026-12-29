@@ -451,6 +451,7 @@ const (
 	ProblemCategory     = "budgets.problem.category"
 	ProblemDuplicate    = "budgets.problem.duplicate"
 	ProblemStartsLater  = "budgets.problem.startsLater"
+	ProblemNotBegun     = "budgets.problem.notBegun"
 	ProblemFormulaName  = "budgets.problem.formulaName"
 	ProblemPeriod       = "budgets.problem.period"
 	ProblemMethod       = "budgets.problem.method"

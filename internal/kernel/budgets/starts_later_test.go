@@ -4,6 +4,7 @@ package budgets_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -171,5 +172,39 @@ func TestGoalNeedsCoversSavingsAccountsBudgetsMissingRatesAndMembers(t *testing.
 	}
 	if len(p.Goals.Missing) != 1 || p.Goals.Missing[0] != "EUR" {
 		t.Errorf("Goals.Missing = %v, want [EUR]", p.Goals.Missing)
+	}
+}
+
+// A budget that begins in May gets no money for April, once or for good, from outside or from another budget, because no page would
+// show it. In the week in which it begins it does, also for a day before that.
+func TestNoMoneyBeforeABudgetBegins(t *testing.T) {
+	late := limit("late", 10000)
+	late.EffectiveFrom, late.RolloverStart = date(time.May, 6), date(time.May, 6)
+	weekly := late
+	weekly.ID, weekly.Period = "weekly", domain.PeriodWeekly
+	f, api := small(t, late, weekly, limit("food", 10000))
+	refused := func(what string, err error) {
+		t.Helper()
+		var invalid *kernel.InvalidError
+		if !errors.As(err, &invalid) || invalid.Problems[0].Code != budgets.ProblemNotBegun {
+			t.Errorf("%s: got %v, want %s", what, err, budgets.ProblemNotBegun)
+		}
+	}
+	before := f.Store.Dump()
+	for _, id := range []string{"late", "weekly"} {
+		for _, forGood := range []bool{false, true} {
+			_, err := api.Raise(t.Context(), budgets.Raise{ID: id, Stamp: stamps(t, api)[id], Day: date(time.April, 30), Amount: usd(500), ForGood: forGood})
+			refused(id+" is raised", err)
+			_, err = api.Cover(t.Context(), budgets.Cover{Day: date(time.April, 30), ForGood: forGood, Moves: []budgets.Move{{ToID: id, Stamp: stamps(t, api)[id], From: map[string]money.Money{"food": usd(500)}}}})
+			refused(id+" is covered", err)
+		}
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Error("a refused change left something behind")
+	}
+	for id, day := range map[string]time.Time{"late": date(time.May, 2), "weekly": date(time.May, 4)} {
+		if _, err := api.Raise(t.Context(), budgets.Raise{ID: id, Stamp: stamps(t, api)[id], Day: day, Amount: usd(500)}); err != nil {
+			t.Errorf("%s is not raised on %s: %v", id, day, err)
+		}
 	}
 }

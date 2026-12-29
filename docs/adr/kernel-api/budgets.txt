@@ -92,6 +92,7 @@ const ProblemMonths
 const ProblemName
 const ProblemNextShort
 const ProblemNoRoom
+const ProblemNotBegun
 const ProblemNothingLeft
 const ProblemOwner
 const ProblemPercent

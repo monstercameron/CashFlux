@@ -176,6 +176,7 @@
 		"budgets.problem.months": "Elige entre 1 y 12 meses.",
 		"budgets.problem.name": "Pon un nombre al presupuesto.",
 		"budgets.problem.nextShort": "«%s» no tiene tanto en el próximo periodo.",
+		"budgets.problem.notBegun": "«%s» no empieza hasta %s, así que antes no puede recibir dinero.",
 		"budgets.problem.noRoom": "La cuenta de la meta no tiene dinero que no esté ya apartado. Revisa primero tus metas.",
 		"budgets.problem.nothingLeft": "Aquí no queda nada que cambiar.",
 		"budgets.problem.owner": "Elige de quién es el presupuesto.",

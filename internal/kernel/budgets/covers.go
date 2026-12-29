@@ -105,6 +105,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 	if to.IsSaving() || to.TrackingOnly || (len(move.From) == 0) == move.FromNext.IsZero() {
 		problems.Add("", ProblemSource)
 	}
+	notBegun(&problems, to, in.Period)
 	if !move.FromNext.IsZero() {
 		switch {
 		case in.CarriesOn(to, in.Period.Own(to).Anchor) || in.PoolRollover || forGood:

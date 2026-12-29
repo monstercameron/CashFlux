@@ -228,6 +228,7 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 		} else if raise.Amount.ExceedsMax() {
 			problems.Add("amount", ProblemTooLarge)
 		}
+		notBegun(&problems, b, in.period())
 		if err := problems.Err(); err != nil {
 			return err
 		}
@@ -241,6 +242,14 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 		}
 		return kernel.Put(tx, kernel.Budgets, b)
 	})
+}
+
+// notBegun refuses money for a budget in a period that is over before the budget begins: no page would show it.
+func notBegun(problems *kernel.Problems, b domain.Budget, p budgeting.ViewPeriod) {
+	start, end := budgeting.RangeOn(b, p.Own(b).Anchor, p.WeekStart, p.PayCycleAnchor)
+	if _, active := budgeting.ActiveRange(b, start, end); !active {
+		problems.Add("", ProblemNotBegun, b.Name, dateutil.DayStart(b.EffectiveFrom))
+	}
 }
 
 func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, error) {
