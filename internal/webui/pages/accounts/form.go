@@ -62,7 +62,7 @@ func (p *page) adding(ctx context.Context, form accounts.Form) h.Node {
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			return p.area.Add(ctx, f.filledIn(d))
 		},
-		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.added"),
+		SaveLabel: kit.Msg("web.accounts.add"), Saved: kit.Msg("web.accounts.added"),
 	})
 }
 
@@ -81,7 +81,6 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 			f := accountForm{Form: newest}
 			return f.draft(), save(f), err
 		},
-		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.saved"),
 		Close: p.back(form.ID),
 	})
 }

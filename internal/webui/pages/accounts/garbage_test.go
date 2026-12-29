@@ -17,9 +17,9 @@ import (
 func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 	const noDay = "This is no day in the calendar. Write the year with four digits."
 	for _, c := range []struct{ address, field, typed, press, says string }{
-		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save account", "Use a number from 0 to 1000."},
-		{"?edit=sapphire", "Interest per year (%)", "-9999999999999999999", "Save account", "Use a number from 0 to 1000."},
-		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save account", "Enter a number."},
+		{"?edit=sapphire", "Interest per year (%)", "9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "-9999999999999999999", "Save changes", "Use a number from 0 to 1000."},
+		{"?edit=sapphire", "Interest per year (%)", "1e-500", "Save changes", "Enter a number."},
 		{"?open=transfer&account=checking&to=savings", "Day", "20266-03-04", "Move money", noDay},
 		{"?match=checking", "Last day", "20266-03-04", "Next", noDay},
 		{"?confirm=savings", "On", "0001-01-01", "Still right", noDay},
@@ -44,8 +44,8 @@ func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 	app, api := household(t, sapphire())
 	s := open(t, app, api, "/accounts?edit=sapphire")
 	s.Field("Interest per year (%)").Input("   ")
-	s.PressInDrawer("Save account")
-	s.WaitFor("the form to close", lacks(s, "Save account"))
+	s.PressInDrawer("Save changes")
+	s.WaitFor("the form to close", lacks(s, "Save changes"))
 	if rate := stored(t, app, "sapphire").InterestRateAPR; rate != nil {
 		t.Errorf("spaces are a rate of %v", *rate)
 	}

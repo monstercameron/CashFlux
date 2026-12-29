@@ -84,7 +84,7 @@ func TestEveryGroupIsListed(t *testing.T) {
 	s.WaitFor("the groups", has(s, "Past1 account1 archived", "Daily1 account"))
 	s.Press("button", "Add group")
 	enter(s, "Name", "Later")
-	s.Press("button", "Save group")
+	inDrawer(s, "Add group")
 	s.WaitFor("the empty group", has(s, "LaterNo accounts"))
 	inDrawer(s, "Edit") // the first one, which has only an archived account
 	s.Press("button", "Delete group")

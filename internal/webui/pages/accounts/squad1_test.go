@@ -123,7 +123,7 @@ func TestOversizedAmountsSayTooLarge(t *testing.T) {
 		s := open(t, app, api, "/accounts?open=new")
 		s.Field("Name").Input("Huge Account")
 		enter(s, "How much is in it now?", huge)
-		s.Press("button", "Save account")
+		inDrawer(s, "Add account")
 		s.WaitFor("too large message", has(s, want))
 	})
 

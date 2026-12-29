@@ -70,7 +70,7 @@ var oneWay = []struct {
 	{regexp.MustCompile(`(?i)\boverdue\b`), "late, or Was due {day}", nil},
 	{regexp.MustCompile(`(?i)balances? (is|are) (out of date|up to date)|(last|never|already) checked|needs an update`), "a balance is confirmed, or needs confirming", nil},
 	{regexp.MustCompile(`^Remove (budget|goal|event|group|bank|rule|field|rate|cost|purchase|\{mix\})$|^(Transaction|Account|Bill|Budget|Goal|To-do|Event|Category|Rule|Workflow|File|Document|Page|Tile|Figure|Merchant name|Field|Cost|Payment|Purchase|Rate|Name|Group|Bank|\{goal\}|\{mix\})s? removed(\.|,|$)|^(Categor|Compan)ies removed$`), "delete, for what is gone afterwards", nil},
-	{regexp.MustCompile(`^Save (budget|goal|event|holding|purchase|rule|to-do|tile|figure|workflow|field|group|account|bank)$|^(Budget|Goal|Event|Holding|Purchase|Rule|To-do|Tile|Figure|Workflow|Field|Group|Account|Bank) saved$`), "Save changes and Changes saved, or for a new one Add budget and Budget added", []string{"accounts", "studio"}},
+	{regexp.MustCompile(`^Save (budget|goal|event|holding|purchase|rule|to-do|tile|figure|workflow|field|group|account|bank)$|^(Budget|Goal|Event|Holding|Purchase|Rule|To-do|Tile|Figure|Workflow|Field|Group|Account|Bank) saved$`), "Save changes and Changes saved, or for a new one Add budget and Budget added", []string{"studio"}},
 	{regexp.MustCompile(`^Edit details$|^More options$|^More$`), "Edit, and More choices for the folded part of a form", []string{"accounts", "web.more", "web.table.more"}},
 	{regexp.MustCompile(`[a-z}]’[a-z]`), "a straight apostrophe, as in Everyone's", []string{"web.settings.currency.TOP"}},
 	{regexp.MustCompile(`^(Find|Search) an? [a-z]+$`), "Search accounts: Search, and the things that are searched", []string{"web.menu.search", "web.menu.find"}},

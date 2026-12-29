@@ -269,7 +269,7 @@ func TestEveryAddressOpens(t *testing.T) {
 		"?match=checking":                    "Balance on that day",
 		"?open=transfer&account=checking":    "Everyday Checking ($2,431.18)",
 		"?open=groups":                       "Add group",
-		"?open=groups&group=new":             "Save group",
+		"?open=groups&group=new":             "Add group×Name",
 		"?open=banks":                        "Add bank",
 		"?open=banks&bank=new":               "Support phone",
 		"?open=spare":                        "Add rule",

@@ -90,11 +90,10 @@ func (p *page) groupForm(ctx context.Context, form accounts.GroupForm) h.Node {
 	}
 	o := design.EditorOpts[accounts.GroupDraft]{
 		Initial: form.GroupDraft, Fields: groupFields(ctx, form.Choices), Close: p.back(groupsID),
-		SaveLabel: kit.Msg("web.accounts.group.save"), Saved: kit.Msg("web.accounts.group.saved"),
-		Save: p.area.AddGroup,
+		Save: p.area.AddGroup, SaveLabel: kit.Msg("web.accounts.group.add"), Saved: kit.Msg("web.accounts.group.added"),
 	}
 	if !adds {
-		o.Stored, o.Save = true, p.saveGroup(form)
+		o.Stored, o.Save, o.SaveLabel = true, p.saveGroup(form), kit.Text{}
 		o.RemoveLabel, o.Removed = kit.Msg("web.accounts.group.remove"), kit.Msg("web.accounts.group.removed")
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveGroup(ctx, form.ID) }
 	}

@@ -22,14 +22,14 @@ var forms = []struct {
 	address, press, does string
 	fill                 [][2]string
 }{
-	{"?open=new&kind=checking", "Save account", "accounts.add", [][2]string{{"Name", "Nest"}, {"How much is in it now?", "50"}}},
-	{"?edit=savings", "Save account", "accounts.edit", [][2]string{{"Name", "Nest"}}},
+	{"?open=new&kind=checking", "Add account", "accounts.add", [][2]string{{"Name", "Nest"}, {"How much is in it now?", "50"}}},
+	{"?edit=savings", "Save changes", "accounts.edit", [][2]string{{"Name", "Nest"}}},
 	{"?open=transfer&account=checking&to=savings", "Move money", "accounts.transfer", [][2]string{{"Amount", "5"}}},
 	{"?confirm=savings", "Save", "accounts.set-balance", [][2]string{{"Balance of Rainy Day Savings", "77"}}},
 	{"?open=confirm", "Save", "accounts.set-balance", [][2]string{{"Rainy Day Savings", "77"}}},
 	{"?open=confirm", "All are still right", "accounts.confirm-balances", nil},
-	{"?open=groups&group=new", "Save group", "accounts.add-group", [][2]string{{"Name", "Mine"}}},
-	{"?open=banks&bank=new", "Save bank", "accounts.add-institution", [][2]string{{"Name", "Mine"}}},
+	{"?open=groups&group=new", "Add group", "accounts.add-group", [][2]string{{"Name", "Mine"}}},
+	{"?open=banks&bank=new", "Add bank", "accounts.add-institution", [][2]string{{"Name", "Mine"}}},
 }
 
 // Whoever presses again while it saves gets one account, one transfer and one correction.

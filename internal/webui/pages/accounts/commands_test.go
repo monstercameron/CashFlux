@@ -26,13 +26,13 @@ func TestAddAccount(t *testing.T) {
 	app, api := household(t, checking())
 	s := open(t, app, api, "/accounts?open=new")
 	enter(s, "Name", "Holiday Fund")
-	s.Press("button", "Save account")
+	inDrawer(s, "Add account")
 	s.WaitFor("the refusal", has(s, "How much is in it now?"))
 	if n := len(kerneltest.All(t, app.Fixture, kernel.Accounts)); n != 1 {
 		t.Fatalf("%d accounts after a refused form", n)
 	}
 	enter(s, "How much is in it now?", "1,250.50")
-	s.Press("button", "Save account")
+	inDrawer(s, "Add account")
 	s.WaitFor("the message", has(s, "Account added"))
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("the total", has(s, "You have $3,681.68 in cash and savings."))
@@ -48,7 +48,7 @@ func TestAddDebt(t *testing.T) {
 	enter(s, "How much do you owe now?", "100")
 	enter(s, "Credit limit", "2000")
 	enter(s, "Interest per year (%)", "19.125")
-	s.Press("button", "Save account")
+	inDrawer(s, "Add account")
 	s.WaitFor("the debt", has(s, "owe $100 on cards"))
 	for _, a := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
 		if a.Name != "Blue Card" {
@@ -64,8 +64,8 @@ func TestEditAccount(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?edit=checking")
 	enter(s, "Name", "Shared Checking")
-	s.Press("button", "Save account")
-	s.WaitFor("the message", has(s, "Account saved"))
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the account", has(s, "Shared Checking holds $2,431.18."))
 	if got := stored(t, app, "checking"); got.OpeningBalance != usd(2_431_18) || got.Type != domain.TypeChecking {
 		t.Errorf("editing the name changed more: %+v", got)
@@ -81,9 +81,9 @@ func TestEditConflict(t *testing.T) {
 	theirs := checking()
 	theirs.Name = "Theirs"
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, theirs)
-	s.Press("button", "Save account")
+	s.Press("button", "Save changes")
 	s.Press("button", "Use mine")
-	s.WaitFor("the message", has(s, "Account saved"))
+	s.WaitFor("the message", has(s, "Changes saved"))
 	if got := stored(t, app, "checking").Name; got != "Mine" {
 		t.Errorf("the name is %q", got)
 	}

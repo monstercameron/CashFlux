@@ -98,7 +98,7 @@ func TestAccountsEditLoanDrawerAsksRateChoicePreviewsAndUndoes(t *testing.T) {
 	// Change rate to 9%: question appears; saving without choosing is refused.
 	s.Fill("Interest per year (%)", "9")
 	s.WaitFor("rate question", has(s, "Was the old rate wrong, or did the rate change?"))
-	s.Press("button", "Save account")
+	s.Press("button", "Save changes")
 	s.WaitFor("refusal", has(s, "Choose whether the old rate was wrong or the rate changed."))
 	if !reflect.DeepEqual(before, app.Store.Dump()) {
 		t.Fatal("refused save modified store")
@@ -110,8 +110,8 @@ func TestAccountsEditLoanDrawerAsksRateChoicePreviewsAndUndoes(t *testing.T) {
 	s.Fill("First day of the new rate", "2026-03-01")
 	s.WaitFor("1-month preview", has(s, "1 booked month changes. What you owe rises by"))
 
-	s.Press("button", "Save account")
-	s.WaitFor("saved toast", has(s, "Account saved"))
+	s.Press("button", "Save changes")
+	s.WaitFor("saved toast", has(s, "Changes saved"))
 
 	janID := repay.ShareID(repay.InterestPrefix, "loan-1", time.Date(2026, time.January, 15, 0, 0, 0, 0, time.UTC))
 	febID := repay.ShareID(repay.InterestPrefix, "loan-1", time.Date(2026, time.February, 15, 0, 0, 0, 0, time.UTC))
@@ -145,8 +145,8 @@ func TestAccountsEditCardAsksNoRateQuestion(t *testing.T) {
 	if strings.Contains(s.Text(), "Was the old rate wrong, or did the rate change?") {
 		t.Fatal("card asked loan rate-change question")
 	}
-	s.Press("button", "Save account")
-	s.WaitFor("saved toast", has(s, "Account saved"))
+	s.Press("button", "Save changes")
+	s.WaitFor("saved toast", has(s, "Changes saved"))
 	saved := readAcct(t, app.Kernel, "card-1")
 	if got, ok := saved.RateAPROn(time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)); !ok || got != 24 || len(saved.RateHistory) != 0 {
 		t.Fatalf("card after save = rate(%v, %v), history=%+v", got, ok, saved.RateHistory)

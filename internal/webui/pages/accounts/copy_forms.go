@@ -39,9 +39,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.never":         "Never remind me to confirm it",
 		"web.accounts.form.heir":          "Who inherits it",
 		"web.accounts.form.notes":         "Notes",
-		"web.accounts.form.save":          "Save account",
 		"web.accounts.added":              "Account added",
-		"web.accounts.saved":              "Account saved",
 
 		// Shared with the Loans drawer so both edit paths ask the exact same rate-change question.
 		"web.loans.form.rateNext":         "Saved already: starting {day}, the rate is {rate}.",
@@ -76,8 +74,7 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.group.name":      "Name",
 		"web.accounts.group.accounts":  "Accounts",
 		"web.accounts.group.elsewhere": "{account} (now in {group})",
-		"web.accounts.group.save":      "Save group",
-		"web.accounts.group.saved":     "Group saved",
+		"web.accounts.group.added":     "Group added",
 		"web.accounts.group.remove":    "Delete group",
 		"web.accounts.group.removed":   "Group deleted. Its accounts are still here.",
 
@@ -88,8 +85,7 @@ var smallCopy = i18n.Catalog{
 		"web.accounts.bank.site":    "Website",
 		"web.accounts.bank.phone":   "Support phone",
 		"web.accounts.bank.note":    "Note",
-		"web.accounts.bank.save":    "Save bank",
-		"web.accounts.bank.saved":   "Bank saved",
+		"web.accounts.bank.added":   "Bank added",
 		"web.accounts.bank.remove":  "Delete bank",
 		"web.accounts.bank.removed": "Bank deleted. Its accounts keep the name.",
 

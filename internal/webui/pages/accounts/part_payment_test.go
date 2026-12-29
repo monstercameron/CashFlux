@@ -34,7 +34,7 @@ func TestMoveMoneyWithOneAccountSaysWhatIsMissing(t *testing.T) {
 		t.Errorf("a form with %d fields is shown although there is no second account", len(fields))
 	}
 	inDrawer(s, "Add account")
-	s.WaitFor("the form for an account", has(s, "Save account"))
+	s.WaitFor("the form for an account", has(s, "How much is in it now?"))
 }
 
 // Without any account there is no "other" one to add.

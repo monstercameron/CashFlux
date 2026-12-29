@@ -64,8 +64,8 @@ func TestRemoveDocument(t *testing.T) {
 	if !has(s, "Ran out Mar 1")() {
 		t.Error("a policy that is over is not said to be")
 	}
-	inDrawer(s, "Remove")
-	s.WaitFor("the message", has(s, "Document removed"))
+	inDrawer(s, "Delete")
+	s.WaitFor("the message", has(s, "Document deleted"))
 	s.WaitFor("the list without it", lacks(s, "Car policy"))
 	if refs := stored(t, app, "checking").DocRefs; len(refs) != 0 {
 		t.Errorf("still filed: %+v", refs)
