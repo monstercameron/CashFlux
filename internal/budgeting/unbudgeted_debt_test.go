@@ -125,3 +125,50 @@ func TestWithoutCoveredDebtChargesOpenBillInRunningPeriod(t *testing.T) {
 		t.Fatalf("with open $400 bill, $450 interest left unbudgeted = %d, want 5000", gotBig.Total.Amount)
 	}
 }
+
+func TestWithoutCoveredDebtChargesExpenseAndSpreadLoanBill(t *testing.T) {
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	loan := domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"}
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+	cats := []domain.Category{{ID: "debt", Name: "Debt", Kind: domain.KindExpense}}
+	budget := domain.Budget{ID: "b1", Name: "Debt", CategoryID: "debt", Period: domain.PeriodMonthly, Limit: money.New(1000_00, "USD"), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	known := Known{Accounts: []domain.Account{chk, loan}, Categories: cats}
+	interest := domain.Transaction{ID: "int", AccountID: "loan", Amount: money.New(-100_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Interest"}
+
+	t.Run("ordinary expense naming the loan", func(t *testing.T) {
+		bill := domain.Recurring{ID: "bill", Label: "Loan payment", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: start.AddDate(0, 0, 9), AccountID: "chk", CategoryID: "debt", PaysAccountID: "loan", CreatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+		pay := domain.Transaction{ID: "pay", AccountID: "chk", CategoryID: "debt", BillAccountID: "loan", Amount: money.New(-400_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Loan payment"}
+		all := NettedLedger{pay, interest}
+		rest, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, all, start, end, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := WithoutCoveredDebtCharges(rest, "", []domain.Budget{budget}, cats, []domain.Recurring{bill}, all, known, start, end, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Total.Amount != 0 {
+			t.Fatalf("unbudgeted after ordinary expense payment = %d, want 0", got.Total.Amount)
+		}
+	})
+
+	t.Run("quarterly spread loan bill", func(t *testing.T) {
+		bill := domain.Recurring{ID: "bill", Label: "Loan payment", Amount: money.New(-400_00, "USD"), Cadence: domain.CadenceQuarterly, NextDue: start.AddDate(0, 0, 9), AccountID: "chk", CategoryID: "debt", PaysAccountID: "loan", CreatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), SmoothIntoBudgets: true}
+		payOut := domain.Transaction{ID: "po", AccountID: "chk", TransferAccountID: "loan", TransferGroupID: "p", Amount: money.New(-400_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Payment"}
+		payIn := domain.Transaction{ID: "pi", AccountID: "loan", TransferAccountID: "chk", TransferGroupID: "p", Amount: money.New(400_00, "USD"), Date: start.AddDate(0, 0, 9), Payee: "Payment"}
+		all := NettedLedger{payOut, payIn, interest}
+		rest, err := ComputeUnbudgetedOf("", []domain.Budget{budget}, cats, all, start, end, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := WithoutCoveredDebtCharges(rest, "", []domain.Budget{budget}, cats, []domain.Recurring{bill}, all, known, start, end, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Total.Amount != 0 {
+			t.Fatalf("unbudgeted after spread loan bill payment = %d, want 0", got.Total.Amount)
+		}
+	})
+}

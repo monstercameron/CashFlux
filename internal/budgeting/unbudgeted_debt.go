@@ -55,7 +55,7 @@ func WithoutCoveredDebtChargesWithOpen(rest Unbudgeted, memberID string, budgets
 	if err != nil || len(byDebtCat) == 0 {
 		return rest, err
 	}
-	paidByDebt, err := debtPaymentsInBudgets(spending, recurrings, open, byID, all, known, start, end, rates.Base, rates)
+	paidByDebt, err := debtPaymentsInBudgets(spending, cats, recurrings, open, byID, all, known, start, end, rates.Base, rates)
 	if err != nil || len(paidByDebt) == 0 {
 		return rest, err
 	}
@@ -135,21 +135,104 @@ func unbudgetedDebtCharges(memberID string, spending []domain.Budget, cats []dom
 	return out, nil
 }
 
-func debtPaymentsInBudgets(spending []domain.Budget, recurrings []domain.Recurring, open []OpenDebtBill, byID map[string]domain.Account, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]int64, error) {
+func debtPaymentsInBudgets(spending []domain.Budget, cats []domain.Category, recurrings []domain.Recurring, open []OpenDebtBill, byID map[string]domain.Account, all NettedLedger, known Known, start, end time.Time, base string, rates currency.Rates) (map[string]int64, error) {
 	paidByDebt := make(map[string]int64)
+	spreadByBill := make(map[string]bool)
 	for _, one := range asOneFrom(spending, recurrings, known.Accounts, start, end) {
 		bills, _, err := one.pay(recurrings, all, known, one.first, end, base, rates)
 		if err != nil {
 			return nil, err
 		}
 		for _, bill := range bills {
-			if bill.paid.debt.id == "" || bill.paid.byTransfer <= 0 {
+			if bill.paid.debt.id != "" && bill.paid.byTransfer > 0 {
+				paidByDebt[bill.paid.debt.id], err = money.Add(paidByDebt[bill.paid.debt.id], bill.paid.byTransfer)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+		// one.pay drops spread bills fully paid from what was set aside, so track them directly.
+		for _, r := range recurrings {
+			if r.EverSpread() && r.PaysAccountID != "" && one.countsEver(r) {
+				spreadByBill[r.ID] = true
+			}
+		}
+	}
+	if len(spreadByBill) > 0 {
+		payments := spreadPayments(all, known, start, end)
+		for _, r := range recurrings {
+			if !spreadByBill[r.ID] {
 				continue
 			}
-			paidByDebt[bill.paid.debt.id], err = money.Add(paidByDebt[bill.paid.debt.id], bill.paid.byTransfer)
-			if err != nil {
-				return nil, err
+			debtID := r.PaysAccountID
+			if _, isAcct := byID[debtID]; !isAcct {
+				continue
 			}
+			if len(payments[r.ID]) > 0 {
+				for _, pay := range payments[r.ID] {
+					amt, err := pay.Amount.AbsChecked()
+					if err != nil {
+						return nil, err
+					}
+					conv, err := rates.Convert(amt, base)
+					if currency.NoRate(err) {
+						continue
+					}
+					if err != nil {
+						return nil, err
+					}
+					if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], conv.Amount); err != nil {
+						return nil, err
+					}
+				}
+				continue
+			}
+			for _, t := range all {
+				if !t.IsTransfer() || !t.Amount.IsNegative() || t.TransferAccountID != debtID || !dateutil.InRange(t.Date, start, end) {
+					continue
+				}
+				amt, err := t.Amount.AbsChecked()
+				if err != nil {
+					return nil, err
+				}
+				conv, err := rates.Convert(amt, base)
+				if currency.NoRate(err) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				if paidByDebt[debtID], err = money.Add(paidByDebt[debtID], conv.Amount); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	// An ordinary expense that names the debt (BillAccountID) also counts as a budgeted payment for it.
+	counts := CoverageOf(spending, cats).Counts
+	for _, t := range all {
+		if t.IsTransfer() || !t.IsExpense() || !t.CountsInReports() || t.BillAccountID == "" || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		if _, isAcct := byID[t.BillAccountID]; !isAcct {
+			continue
+		}
+		if !counts(t, nil) {
+			continue
+		}
+		amt, err := t.Amount.AbsChecked()
+		if err != nil {
+			return nil, err
+		}
+		conv, err := rates.Convert(amt, base)
+		if currency.NoRate(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if paidByDebt[t.BillAccountID], err = money.Add(paidByDebt[t.BillAccountID], conv.Amount); err != nil {
+			return nil, err
 		}
 	}
 	if len(open) > 0 {
