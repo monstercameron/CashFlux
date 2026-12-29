@@ -8895,12 +8895,12 @@
 		"web.transactions.d.form.picture": "De una imagen",
 		"web.transactions.d.form.sheet": "De una hoja de cálculo",
 		"web.transactions.d.itself": "Elegida por",
-		"web.transactions.d.itself.show": "CashFlux, y nadie lo ha comprobado todavía",
+		"web.transactions.d.itself.show": "CashFlux, y nadie la ha comprobado todavía",
 		"web.transactions.d.matched": "Conciliado con el extracto que cierra {day}",
 		"web.transactions.d.missing": "Añadido a mano a una importación",
 		"web.transactions.d.readBy": "Leído por",
 		"web.transactions.d.rule": "Regla",
-		"web.transactions.d.rule.show": "Lo eligió una regla",
+		"web.transactions.d.rule.show": "La eligió una regla",
 		"web.transactions.d.smart.bank": "De un archivo del banco, leído con Smart+",
 		"web.transactions.d.smart.csv": "De un archivo CSV, leído con Smart+",
 		"web.transactions.d.smart.file": "De un archivo, leído con Smart+",
@@ -8913,7 +8913,7 @@
 		"web.transactions.days.since": "Desde {from}",
 		"web.transactions.days.until": "Hasta {to}",
 		"web.transactions.did.add": "Movimiento añadido",
-		"web.transactions.did.addRefund": "Movimiento añadido — enlázalo con la compra original",
+		"web.transactions.did.addRefund": "Movimiento añadido. Vincúlalo con la compra original.",
 		"web.transactions.did.count": "Vuelve a contar en los informes",
 		"web.transactions.did.edit": "Cambios guardados",
 		"web.transactions.did.filed": "Categoría guardada",
@@ -9228,7 +9228,7 @@
 		"web.transactions.strip.without": "sin {currencies}",
 		"web.transactions.sum.back": "{amount} de vuelta",
 		"web.transactions.sum.in": "{amount} de ingresos",
-		"web.transactions.sum.moved": "{amount} de traspasos",
+		"web.transactions.sum.moved": "{amount} movidos",
 		"web.transactions.sum.spent": "{amount} de gastos",
 		"web.transactions.table.usual": "Los movimientos que necesitan categoría aparecen primero.",
 		"web.transactions.tag": "Etiqueta",
@@ -12184,7 +12184,7 @@
 		},
 		"web.transactions.review.all": {
 			"one": "Usar {count}",
-			"other": "Usar los {count}"
+			"other": "Usar las {count}"
 		},
 		"web.transactions.review.all.title": {
 			"one": "Hay que mirar {count} movimiento de cualquier fecha.",

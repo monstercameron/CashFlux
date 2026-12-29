@@ -1196,7 +1196,7 @@
 		"transactions.problem.groupTransfer": "El dinero movido entre tus propias cuentas no puede formar parte de una compra. Quita primero la transferencia.",
 		"transactions.problem.grouped": "Uno de estos ya forma parte de otra compra. Sácalo primero de esa.",
 		"transactions.problem.linkCurrency": "El dinero volvió en otra moneda que la de la compra, así que los dos no se pueden vincular.",
-		"transactions.problem.linkTaken": "Esto ya está enlazado con otra cosa. Quita antes ese enlace.",
+		"transactions.problem.linkTaken": "Esto ya está vinculado con otra cosa. Desvincúlalo antes.",
 		"transactions.problem.linkWay": "Estos dos no van juntos, porque el dinero va en el sentido equivocado. Elige otro.",
 		"transactions.problem.member": "Esa persona ya no está en el hogar. Elige otra vez.",
 		"transactions.problem.noAmount": "En esta línea no hay ningún importe. Empieza con uno, como «12.50 Café».",
