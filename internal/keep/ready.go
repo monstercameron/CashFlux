@@ -120,12 +120,21 @@ func (p *Place) unchanged(names []string, now Contents) bool {
 }
 
 // await waits until this window may write, unless it saves nothing anyway. It comes before turn is taken,
-// because the page may have to look what another window has saved before it is drawn.
+// because the page may have to look what another window has saved before it is drawn. When the page that asked
+// is left meanwhile, nothing is wrong with the storage: the save comes a little later by itself.
 func (k *Keeper) await(ctx context.Context) error {
 	if !k.saves() {
 		return nil
 	}
 	err := k.place.await(ctx)
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		k.set(func() {
+			if k.stop == nil && k.changes > k.saved {
+				k.plan(pause)
+			}
+		})
+		return err
+	}
 	if err != nil {
 		k.o.Log.WarnContext(ctx, "the household is not saved yet", "err", err)
 		k.set(func() {

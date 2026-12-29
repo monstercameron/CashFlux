@@ -137,15 +137,15 @@ func TestAStartThatTakesTooLong(t *testing.T) {
 	w, s, err := starting(t, d, &key{})
 	ok(t, err)
 	w.change(t, "two")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
 	for what, act := range map[string]func(context.Context) error{
 		"Save": w.Save, "SaveAll": w.SaveAll,
 		"Alone": func(ctx context.Context) error {
 			return w.Alone(ctx, func() error { t.Error("it goes on"); return nil })
 		},
 	} {
-		if err := act(ctx); !errors.Is(err, context.Canceled) {
+		if err := act(ctx); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s = %v", what, err)
 		}
 	}
@@ -158,6 +158,29 @@ func TestAStartThatTakesTooLong(t *testing.T) {
 	w.is(t, settings.SavingStatus{})
 	d.holds(t, "journal one two")
 	d.restored(t, saved.DefaultWorkspace).holds(t, "journal one")
+}
+
+// Somebody who went to another page in the first seconds read "Your latest changes are not saved", because the page
+// that had asked for the save was gone while it waited. The change is saved as soon as the start is noted.
+func TestLeavingThePageBeforeTheStartIsNoTrouble(t *testing.T) {
+	d := aged(t)
+	w, s, err := starting(t, d, &key{})
+	ok(t, err)
+	w.change(t, "two")
+	ctx, leave := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.Save(ctx) }()
+	<-s.asked
+	leave()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Save = %v", err)
+	}
+	if got := w.Status(); got.State != settings.SavingQuiet || got.Trouble != "" {
+		t.Errorf("the person hears %+v", got)
+	}
+	s.note()
+	w.clock.ring(t)
+	d.holds(t, "journal one two")
 }
 
 func (d *disk) copies() int {
