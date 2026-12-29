@@ -72,7 +72,9 @@ func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 		}
 	}
 	press := func(key string) { slider.KeyDown(key); s.Flush() }
-	says("The card: $2,000.00, some of it") // the title speaks of what is owned
+	says("The house: $3,000.00, some of it") // the title speaks of what is owned, and of its largest part
+	press("End")
+	says("The card: $2,000.00, some of it")
 	press("Home")
 	says("The house: $3,000.00, some of it")
 	press("ArrowRight")

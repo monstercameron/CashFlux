@@ -40,7 +40,7 @@ type HeldOpts struct {
 
 // HeldPicture lays what people own and what they owe next to each other as two bars of one scale,
 // each taken apart into its accounts. Pressing a part chooses its account. At rest it reads out the
-// largest part of the second bar, because the title of the Showpiece speaks of the first.
+// largest part of the first bar, which the title of the Showpiece speaks of.
 func HeldPicture(o HeldOpts) Picture {
 	return Picture{parts: o.parts, rest: o.resting, draw: o.draw}
 }
@@ -73,7 +73,7 @@ func (o HeldOpts) parts(t *rx.Track) []PicturePart {
 
 func (o HeldOpts) resting(t *rx.Track) string {
 	if sides := o.sides(t); len(sides) > 0 {
-		return sides[len(sides)-1].Parts[0].ID
+		return sides[0].Parts[0].ID
 	}
 	return ""
 }

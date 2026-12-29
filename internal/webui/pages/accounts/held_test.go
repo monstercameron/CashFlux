@@ -22,13 +22,17 @@ func TestPictureOpensAnAccount(t *testing.T) {
 	const title = "Rainy Day Savings is 79% of what you own"
 	for _, want := range []string{
 		title, "You own $11,741.18", "You owe $612.40",
-		"Striped, because the balance needs confirming: Rainy Day Savings.", "Open Sapphire Card",
+		"Striped, because the balance needs confirming: Rainy Day Savings.", "Open Rainy Day Savings",
 		"Not in the picture, because there is no exchange rate: Iceland.",
 		"Not in the picture, because you keep it out of the totals: Boat.",
 	} {
 		s.WaitFor(want, has(s, want))
 	}
 	slider := s.Find("slider", title)
+	// At rest the picture had the card chosen, beside a title about the savings.
+	if got, _ := slider.Attr("aria-valuetext"); got != "Rainy Day Savings: $9,310.00, 79% of what you own, needs confirming" {
+		t.Errorf("at rest it says %q", got)
+	}
 	slider.KeyDown("End")
 	s.Flush()
 	if got, _ := slider.Attr("aria-valuetext"); got != "Sapphire Card: $612.40, 100% of what you owe" {

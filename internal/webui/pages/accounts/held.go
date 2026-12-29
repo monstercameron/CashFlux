@@ -81,9 +81,9 @@ func largest(ctx context.Context, s sheet) string {
 	return i18n.T(ctx, key+word+whose(s), design.Named("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
 }
 
-// readOut is the account the picture speaks of: the one that is pointed at, or the one it rests on.
+// readOut is the account the picture speaks of: the one that is pointed at, or the one its title is about.
 func readOut(s sheet, pointed string) accounts.Share {
-	all := slices.Concat(drawn(s.Owe), drawn(s.Own))
+	all := slices.Concat(drawn(s.Own), drawn(s.Owe))
 	if i := slices.IndexFunc(all, func(share accounts.Share) bool { return share.AccountID == pointed }); i >= 0 {
 		return all[i]
 	}
