@@ -23,10 +23,8 @@ func (b Book) onTheirDays(list []Due, moves []move) ([]Due, error) {
 		}
 	}
 	for _, m := range moves {
-		for _, row := range m.rows {
-			if row.AccountID == m.to && b.accounts[m.to].IsLiability() {
-				added[m.to] = append(added[m.to], row)
-			}
+		if b.accounts[m.to].IsLiability() {
+			added[m.to] = append(added[m.to], m.rows...)
 		}
 	}
 	if len(added) == 0 {

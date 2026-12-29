@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -20,17 +21,30 @@ import (
 // bills in the end is what is expected of it.
 //
 // account is the debt as it is saved, without what WithBills adds. open are its bills by day, each with all that it asks
-// for whatever was paid, and added the entries of the transfers in the books of the debt. A transfer of the day of a bill
-// is there before the bill is paid.
+// for whatever was paid, and added the entries of the transfers to the debt on both sides. On one day the app
+// first books the bills that it books by itself and then the transfers. What is left is paid by somebody after that.
 func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added []domain.Transaction) ([]money.Money, error) {
-	rows, out := slices.Concat(h.Rows(account.ID), added), make([]money.Money, len(open))
+	rows, out := h.Rows(account.ID), make([]money.Money, len(open))
+	h, added = h.sending(account, added)
+	ways, order := make([]planned, len(open)), make([]int, len(open))
 	for i, bill := range open {
-		way, err := h.planned(bill)
-		if err != nil {
+		out[i], order[i] = money.Zero(bill.Amount.Currency), i
+		var err error
+		if ways[i], err = h.planned(bill); err != nil {
 			return nil, err
 		}
-		then := h.on(later(way.day, dateutil.CalendarDayUTC(h.Today)), account, rows)
-		out[i] = money.Zero(bill.Amount.Currency)
+		ways[i].day = later(ways[i].day, dateutil.CalendarDayUTC(h.Today))
+	}
+	slices.SortStableFunc(order, func(x, y int) int {
+		return cmp.Or(ways[x].day.Compare(ways[y].day), first(ways[x].itself, ways[y].itself))
+	})
+	for _, i := range order {
+		bill, way := open[i], ways[i]
+		var err error
+		if rows, added, err = h.arrived(account, rows, added, way); err != nil {
+			return nil, err
+		}
+		then := h.on(way.day, account, rows)
 		if done, err := then.Settled(bill.AccountID, bill.Named()); err != nil {
 			return nil, err
 		} else if done {
@@ -53,6 +67,57 @@ func (h Household) OnTheirDays(account domain.Account, open []bills.Bill, added 
 		h = h.after(way).goneOn(way)
 	}
 	return out, nil
+}
+
+// sending is the household with what leaves other accounts for a debt, because a bill in their currency is paid with that. It
+// returns the entries of the debt itself apart, by day.
+func (h Household) sending(account domain.Account, added []domain.Transaction) (Household, []domain.Transaction) {
+	var arriving []domain.Transaction
+	leaving := map[string][]domain.Transaction{}
+	for _, row := range added {
+		if row.AccountID == account.ID {
+			arriving = append(arriving, row)
+		} else {
+			leaving[row.AccountID] = append(leaving[row.AccountID], row)
+		}
+	}
+	slices.SortStableFunc(arriving, func(x, y domain.Transaction) int { return x.Date.Compare(y.Date) })
+	known := h.Rows
+	h.Rows = func(id string) []domain.Transaction {
+		if len(leaving[id]) == 0 {
+			return known(id)
+		}
+		return slices.Concat(known(id), leaving[id])
+	}
+	return h, arriving
+}
+
+// first compares two things of which those that are true come first.
+func first(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case x:
+		return -1
+	}
+	return 1
+}
+
+// arrived books the transfers that are there before a bill is paid, each with the interest that is charged by its day.
+// It returns those that come later as well.
+func (h Household) arrived(account domain.Account, rows, added []domain.Transaction, way planned) (with, later []domain.Transaction, err error) {
+	for len(added) > 0 {
+		day := dateutil.CalendarDayUTC(added[0].Date)
+		if day.After(way.day) || way.itself && day.Equal(way.day) {
+			break
+		}
+		then := h.on(day, account, rows)
+		if rows, err = previewAdded(account, rows, added[:1], then.now(), &then, &then); err != nil {
+			return nil, nil, err
+		}
+		added = added[1:]
+	}
+	return rows, added, nil
 }
 
 // on is the household on a day to come, when these are the entries of one of its debts.
