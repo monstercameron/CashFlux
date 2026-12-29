@@ -9,6 +9,10 @@
 //	node tools/webpreview/check-speed.mjs /notifications /todo
 //	node tools/webpreview/check-speed.mjs --enforced --app speed-app --out speed-results
 //	node tools/webpreview/check-speed.mjs --all --txns 5000 --runs 3 --cycles 10
+//	node tools/webpreview/check-speed.mjs --all --pages "accounts todo"
+//
+// --pages takes all addresses in one argument, also as Git Bash on Windows changes them (pagelist.mjs).
+// Pages that are named come before --all.
 //
 // Measures:
 //   download   KB transferred (encodedDataLength) when navigating to the page after app boot
@@ -26,6 +30,7 @@ import { createRequire } from "node:module";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { pagesFrom } from "./pagelist.mjs";
 import { build, middle, serve, shown } from "./speed.mjs";
 
 const limitsPath = "tools/webpreview/limits.json";
@@ -68,11 +73,12 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--shard") opts.shard = args[++i];
   else if (a === "--mode") opts.mode = args[++i];
   else if (a === "--all") opts.all = true;
+  else if (a === "--pages") opts.pages.push(...pagesFrom(args[++i]));
   else if (a === "--enforced") opts.enforced = true;
   else if (a === "--fail") opts.fail = true;
   else if (a === "--list-enforced") opts.listEnforced = true;
   else if (a === "--help" || a === "-h") {
-    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--shard i/n] [--mode all|timing|memory] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
+    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--pages \"paths\"] [--all|--enforced|--list-enforced] [--shard i/n] [--mode all|timing|memory] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
     process.exit(0);
   } else if (a.startsWith("/")) {
     opts.pages.push(a);
@@ -119,6 +125,9 @@ if (opts.shard) {
   addresses = addresses.filter((_, i) => i % total === index);
   if (!addresses.length) {
     console.log(`Shard ${opts.shard} has no pages assigned; skipping.`);
+    // The summary tells a shard without work from one that failed by this file.
+    mkdirSync(opts.out, { recursive: true });
+    writeFileSync(join(opts.out, "numbers.json"), JSON.stringify({ opts, asked: [] }, null, 2));
     process.exit(0);
   }
 }
@@ -375,11 +384,13 @@ const calibrate = async (page, cdp, label, run, prevRate = 0, prevRawMs = 0) => 
   return entry;
 };
 
-const flush = () => {
+// flush writes what is known so far. "asked" are the pages this shard has to measure, so that the
+// summary can name those it did not get to.
+const flush = (verdict = {}) => {
   writeFileSync(
     join(opts.out, "numbers.json"),
     JSON.stringify(
-      { opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, errors },
+      { opts, asked: addresses, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, ...verdict, errors },
       null,
       2,
     ),
@@ -552,9 +563,6 @@ const report = [
 ].join("\n");
 
 say(report);
-writeFileSync(
-  join(opts.out, "numbers.json"),
-  JSON.stringify({ opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, over, warnings, errors }, null, 2),
-);
+flush({ over, warnings });
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
 if (failed || errors.length || over.length) process.exitCode = 1;

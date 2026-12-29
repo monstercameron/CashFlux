@@ -126,6 +126,9 @@ jobs:
       - name: Desktop window tests
         run: node --test desktop/links.test.js
 
+      - name: Page speed summary tests
+        run: node --test tools/webpreview/page-speed.test.mjs
+
   e2e:
     name: E2E deploy gate (@prod) ${{ matrix.shard }}/2
     needs: e2e-build

@@ -5,6 +5,8 @@ name: Page speed limits
 # open/close cycles for memory after 10 minutes of use. Timing runs first and uploads per-page
 # results immediately; memory runs afterwards in its own parallel-sharded job. Pages with
 # "fail": true in tools/webpreview/limits.json are enforced; all other pages are shown only.
+# A measuring step that fails leaves its job green, so that the summary can speak for all pages; a
+# shard that leaves no file fails, and the summary names every page without figures and fails too.
 on:
   pull_request:
     paths:
@@ -20,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       pages:
-        description: "Space-separated page paths (empty = all 35 pages)"
+        description: "Pages with spaces between, such as: accounts todo (empty = all 35 pages)"
         required: false
         default: ""
       household:
@@ -94,19 +96,14 @@ jobs:
           INPUT_TXNS: ${{ inputs.txns || '3000' }}
           INPUT_RUNS: ${{ inputs.runs || '3' }}
           SHARD: ${{ matrix.shard }}
-        run: |
-          if [ -n "$INPUT_PAGES" ]; then
-            # shellcheck disable=SC2086
-            node tools/webpreview/check-speed.mjs $INPUT_PAGES --mode timing --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --app speed-app --out "speed-results/timing-${SHARD}"
-          else
-            node tools/webpreview/check-speed.mjs --all --mode timing --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --app speed-app --out "speed-results/timing-${SHARD}"
-          fi
+        run: node tools/webpreview/check-speed.mjs --all --pages "$INPUT_PAGES" --mode timing --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --app speed-app --out "speed-results/timing-${SHARD}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: speed-shard-timing-${{ matrix.shard }}
           path: speed-results/timing-${{ matrix.shard }}
+          if-no-files-found: error
           retention-days: 7
 
   measure-memory:
@@ -156,19 +153,14 @@ jobs:
           INPUT_TXNS: ${{ inputs.txns || '3000' }}
           INPUT_CYCLES: ${{ inputs.cycles || '10' }}
           SHARD: ${{ matrix.shard }}
-        run: |
-          if [ -n "$INPUT_PAGES" ]; then
-            # shellcheck disable=SC2086
-            node tools/webpreview/check-speed.mjs $INPUT_PAGES --mode memory --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/memory-${SHARD}"
-          else
-            node tools/webpreview/check-speed.mjs --all --mode memory --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/memory-${SHARD}"
-          fi
+        run: node tools/webpreview/check-speed.mjs --all --pages "$INPUT_PAGES" --mode memory --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/memory-${SHARD}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: speed-shard-memory-${{ matrix.shard }}
           path: speed-results/memory-${{ matrix.shard }}
+          if-no-files-found: error
           retention-days: 7
 
   summary:
