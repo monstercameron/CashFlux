@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: What is no household is damaged, not empty
+The check looks for tables, because every version has written them. Counting a leftover generation as damage was tried and taken back: a
+passcode can be set before the first household. Names are cleaned in one place in the kernel and where whole households come in. When
+joining, both sides are cleaned, or a record that both have would become two. The tests showed that a file with one NUL was refused before
+any name was read.
+
 ## 2026-12-28: A balance that was said is kept as what it is
 A balance that somebody sets is saved as a statement about a day, and the corrections are worked out from it. That took away a family of
 faults at once: the order of entries, files, Undo and two devices no longer matters. For pending payments the model (`Settled.tla`) came with
