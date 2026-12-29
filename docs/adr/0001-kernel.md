@@ -40,7 +40,7 @@ Read `internal/kernel/doc.go` first. In short:
 
 **Observers** hear about a commit afterwards. Network calls, notifications and saving to disk go there.
 
-**Undo** comes with every command: pass the `Receipt` to `Kernel.Undo`. It refuses if any of the records changed since.
+**Undo** comes with every command: pass the `Receipt` to `Kernel.Undo`. It takes a change back while its receipt has the last word, and otherwise whenever Activity would take back that change and no other. In every other case it refuses and changes nothing (`formal/activity/HistoryFollows.tla`).
 
 ## Rules for an area
 
