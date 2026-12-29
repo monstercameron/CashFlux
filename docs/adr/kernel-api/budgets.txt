@@ -175,8 +175,11 @@ Add(ctx context.Context, draft Draft) (Added, error)
 // Edit replaces a budget's details. A changed amount counts from the draft's day on; earlier
 // periods keep theirs and amounts planned for later periods are replaced.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
-// Remove deletes a budget. Transactions stay.
+// Remove ends a budget with last month when past months still count it, or deletes it when
+// no month is over yet. Transactions stay.
 Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+// RemoveWithHistory deletes a budget together with its past months. Transactions stay.
+RemoveWithHistory(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 
 // Proposal works out a plan for a month. Its Plan is ready for SavePlan.
 Proposal(ctx context.Context, ask PlanAsk) (Proposal, error)
@@ -374,6 +377,9 @@ Stays, Goes, Addedkernel.Total
 Raises[]BudgetAmount
 // Received is what came in, and Income what the plan counted on.
 Received, Incomekernel.Total
+// Moved is set when the leftover of this closed month went to a goal and later spending
+// lowered what was actually left below the moved amount. Nothing is moved back automatically.
+Moved*MovedLeftover
 }
 type Concern struct {
 KindConcernKind
@@ -565,6 +571,8 @@ StateState
 Percentint
 // Missing lists the currencies without an exchange rate that leave the budget without figures.
 Missing[]string
+// Unusable reports that this version cannot read the budget's period, history date or limit.
+Unusablebool
 
 // Bills are still to be paid in the period, BillsDue their sum, PaidByTransfer what was already
 // paid by outgoing transfer, and Free what is left after both. A bill without an exchange rate
@@ -584,8 +592,9 @@ ProjectedOvermoney.Money
 Previous*Previous
 
 // JustStarted reports that it is too early in the period to judge, Covered that money was
-// moved in, and CarryStartAssumed that the first period carried over is a guess.
-JustStarted, Covered, CarryStartAssumedbool
+// moved in, CarryStartAssumed that the first period carried over is a guess, and Ended that
+// the budget was removed after this month ended.
+JustStarted, Covered, CarryStartAssumed, Endedbool
 }
 type Method string
 type Month struct {
@@ -610,6 +619,10 @@ type MoveLeftover struct {
 MemberIDstring
 Monthtime.Time
 Amountmoney.Money
+}
+type MovedLeftover struct {
+GoalID, GoalNamestring
+Moved, SpentMore, Leftmoney.Money
 }
 type NeedChange struct {
 CategoryIDstring
@@ -972,6 +985,9 @@ Goal*Choice
 OpenTasksint
 // CanRelease reports that Release would lower the amount to what is spent.
 CanReleasebool
+// HasPastMonth reports that Remove will end the budget with last month (preserving history),
+// so RemoveWithHistory can be offered beside it. Ended reports that the budget was already ended.
+HasPastMonth, Endedbool
 }
 type WhyNot string
 type Year struct {
