@@ -566,6 +566,19 @@ func TestKindClearsPartOf(t *testing.T) {
 	}
 }
 
+func TestEditCategorySaysAppearsBeforePictures(t *testing.T) {
+	f := examples()
+	f.editEffects = &categories.EditEffects{Double: []string{"Groceries", "Fuel"}}
+	s := open(t, f, "/categories?edit=gas")
+	s.WaitFor("warning sentence", has(s, "These budgets then count the same spending: Groceries, Fuel. Keep only one of them."))
+	text := s.Text()
+	atSays := strings.Index(text, "These budgets then count the same spending")
+	atGlyph := strings.Index(text, "Glyph")
+	if atSays < 0 || atGlyph < 0 || atSays > atGlyph {
+		t.Fatalf("expected Says (%d) before Glyph (%d) in form text:\n%s", atSays, atGlyph, text)
+	}
+}
+
 func TestMerge(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories")

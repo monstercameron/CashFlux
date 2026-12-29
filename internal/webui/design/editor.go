@@ -80,6 +80,8 @@ type EditorOpts[T any] struct {
 	// Says is what saving would do, in words under the fields. It is asked again when the draft has
 	// rested, read out, and left out when it fails.
 	Says func(context.Context, T) ([]Sentence, error)
+	// SaysAfter names the field that Says follows directly. Left empty, Says stands after all fields.
+	SaysAfter string
 	// InitialSays seeds Says on the first frame when the opener already computed the initial preview,
 	// preventing the buttons below from shifting after the drawer opens.
 	InitialSays []Sentence
@@ -126,7 +128,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, slow: o.Slow, headingLevel: o.HeadingLevel,
 		brought: o.Brought, goesOn: o.GoesOn, unsaid: o.Unsaid, remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
-		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
+		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, saysAfter: o.SaysAfter, history: o.History, actions: o.Actions,
 		startField: o.StartField, closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
 	if o.Says != nil {
@@ -154,7 +156,7 @@ type editor struct {
 	saysFirst, history, final, closes   bool
 	brought, goesOn                     bool
 	headingLevel                        int
-	startField                          string
+	startField, saysAfter               string
 	close, giveUp                       func()
 }
 
@@ -292,12 +294,21 @@ func (e editor) saying(ctx context.Context, opts *widgets.FormOpts[turn], leavin
 		}
 		return e.says(ctx)
 	})
-	opts.Fields = append(slices.Clone(fields), saysField(func(t *rx.Track) []Sentence {
+	note := saysField(func(t *rx.Track) []Sentence {
 		if invalid(t) {
 			return nil
 		}
 		return answer.said.Get(t)
-	}))
+	})
+	if e.saysAfter != "" {
+		if at := slices.IndexFunc(fields, func(f plainField) bool { return f.Name == e.saysAfter }); at >= 0 {
+			opts.Fields = slices.Insert(slices.Clone(fields), at+1, note)
+		} else {
+			opts.Fields = append(slices.Clone(fields), note)
+		}
+	} else {
+		opts.Fields = append(slices.Clone(fields), note)
+	}
 	if e.saysFirst {
 		opts.Busy = func(t *rx.Track) bool { return leaving(t) || !answer.settled.Get(t) }
 	}
