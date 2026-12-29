@@ -14,7 +14,7 @@ var drawerCopy = i18n.Catalog{
 		"web.debt.one.out":            "{debt} is not in your plan.",
 		"web.debt.one.done":           "{debt} is {done}.",
 		"web.debt.one.done.word":      "paid off",
-		"web.debt.one.favor":          "{debt} is {done}, and {amount} was paid on top.",
+		"web.debt.one.favor":          "{debt} is {done}, with {amount} in your favor.",
 		"web.debt.one.figures":        "The figures",
 		"web.debt.one.owed":           "Owed today",
 		"web.debt.one.why":            "Not in the plan",

@@ -60,7 +60,7 @@ var Copy = i18n.Catalog{
 		"web.credit.closes":            "Statement closes {day}",
 		"web.credit.toPay":             "Pay {amount} to reach 30%",
 		"web.credit.over":              "{excess} over the limit. Pay {amount} to reach 30%",
-		"web.credit.favor":             "{amount} paid too much",
+		"web.credit.favor":             "{amount} in your favor",
 		"web.credit.owes":              "You owe {amount}",
 		"web.credit.owes.member":       "{member} owes {amount}",
 		"web.credit.noLimit":           "No limit yet",

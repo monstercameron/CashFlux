@@ -129,3 +129,11 @@ func TestTheNextPaymentHasItsTaxes(t *testing.T) {
 	taxed := detailOverride{books: b, edit: func(d *debt.Detail) { d.Next.Includes = usd(200_00) }}
 	says(t, b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(taxed), page.Copy), "$490 by Jan 5", "Taxes and insurance in it", "$200.00")
 }
+
+func TestAnOverpaidDebtSaysInYourFavor(t *testing.T) {
+	b := household(t)
+	over := detailOverride{books: b, edit: func(d *debt.Detail) {
+		d.State, d.Favor = debt.InFavor, usd(1_308_65)
+	}}
+	says(t, b.app.Open(t, "/debt", "/debt?open=sapphire", page.Page(over), page.Copy), "Sapphire Card is paid off, with $1,308.65 in your favor.")
+}

@@ -141,7 +141,7 @@ func TestCards(t *testing.T) {
 		"102% used", "$5,120 of $5,000", "$120 over the limit. Pay $3,620 to reach 30%", "Statement closes Jan 14, 2026",
 		"At least $154 due Jan 8, 2026", "Next payment due Jan 5, 2026", "Paid Dec 12, due Wednesday",
 		"58% used", "Pay $3,360 to reach 30%", "Statement closes Friday",
-		"€1,000 of €4,000", "0% used", "$38.15 paid too much",
+		"€1,000 of €4,000", "0% used", "$38.15 in your favor",
 		"You owe $240", "Needs an exchange rate for CHF", "You owe $85", "No limit yet",
 	} {
 		if !strings.Contains(s.Text(), want) {
