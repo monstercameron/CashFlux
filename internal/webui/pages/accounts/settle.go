@@ -374,6 +374,12 @@ func (p *page) leadToAnswer(ctx context.Context) {
 // when the change is refused, because it can have taken the place of an earlier one that is the same.
 func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 	noCopy := &kernel.InvalidError{Problems: []kernel.Problem{{Field: "copy", Code: accounts.ProblemNoCopy}}}
+	if all, err := p.area.DebtRepairs(ctx, accounts.DebtQuery{Scope: accounts.OpenDebts, Unsynced: c.unsynced}); err != nil {
+		return kernel.Receipt{}, err
+	} else if !all.CanEdit {
+		// Let RepairDebt return the exact kernel refusal without creating a safety copy first.
+		return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Reading: c.Reading, Expected: &c.Expected, Unsynced: c.unsynced})
+	}
 	if p.device.Copies == nil {
 		return kernel.Receipt{}, noCopy
 	}

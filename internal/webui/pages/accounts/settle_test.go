@@ -556,3 +556,21 @@ func TestSettleDebtInCreditAndZeroWords(t *testing.T) {
 		s.WaitFor("as written from nothing to owed", has(s, "The balance changes from nothing owed to $200 owed."))
 	})
 }
+
+// If a person loses edit rights while the settle confirmation dialog is already open (before the page
+// hears about the role change), pressing "Settle this debt" must be refused without creating a safety copy.
+func TestViewerWithOpenSettleConfirmDoesNotWriteCopy(t *testing.T) {
+	copies := &shelf{}
+	app, _, s := debts(t, "/accounts?settle=card", page.Device{Copies: copies}, nil, fee())
+	s.Press("button", "Count them as written: $505 owed")
+	s.WaitFor("confirmation dialog", has(s, "Settle this debt"))
+	app.Identity.Become(domain.RoleViewer)
+	s.Press("button", "Settle this debt")
+	s.WaitFor("refusal", has(s, "You can look at this household's records, but not change them."))
+	if len(copies.whys) != 0 {
+		t.Fatalf("viewer created safety copies %v before RepairDebt refused", copies.whys)
+	}
+	if stored(t, app, "card").DebtRepair != nil {
+		t.Fatal("viewer settled the debt")
+	}
+}
