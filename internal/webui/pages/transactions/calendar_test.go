@@ -474,3 +474,34 @@ func TestCalendarEdgeDayAndMonthStripFilter(t *testing.T) {
 		t.Errorf("Nov 1 week total on October calendar missing $4,542:\n%s", s.Text())
 	}
 }
+
+func TestSpanishDayHeadingsAndFutureNoteHaveNoArticle(t *testing.T) {
+	before := design.Language()
+	design.SetLanguage("es")
+	defer design.SetLanguage(before)
+
+	es := i18n.Catalog{Messages: map[string]string{
+		"web.transactions.cal.day":        "{day}",
+		"web.transactions.note.later.day": "{day}, aún sin contar",
+	}}
+	esCopy := design.JoinCopy(Copy, es)
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar&day=2026-12-15", Page(Example()), esCopy)
+	s.WaitFor("day heading", func() bool { return strings.Contains(strings.ReplaceAll(s.Text(), "\u00a0", " "), "15 dic") })
+	if plain := strings.ReplaceAll(s.Text(), "\u00a0", " "); strings.Contains(plain, "El 15 dic") {
+		t.Errorf("calendar single-day heading prepended article: %s", s.Text())
+	}
+	jan5 := time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC)
+	var got string
+	draw := func(ctx context.Context) h.Node {
+		got = note(ctx, sheet{look: look{layout: listing, by: transactions.ByDay}, Today: dec(22)}, transactions.Row{Day: jan5, Mark: transactions.MarkLater})
+		return h.Div(h.T(got))
+	}
+	webuitest.New(t).Open(t, "/transactions", "/transactions", func(ctx context.Context, _ *router.Context) h.Node { return draw(ctx) }, esCopy)
+	plainGot := strings.ReplaceAll(got, "\u00a0", " ")
+	if strings.HasPrefix(plainGot, "El ") {
+		t.Errorf("future note prepended article: %q", got)
+	}
+	if !strings.Contains(plainGot, "5 ene 2027") {
+		t.Errorf("future note = %q, want 5 ene 2027", got)
+	}
+}

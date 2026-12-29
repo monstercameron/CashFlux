@@ -213,9 +213,9 @@ func (p *ledger) dayList(ctx context.Context, s rx.Getter[sheet], sel *daySelect
 			})
 		case !now.many:
 			day := days[0]
-			title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.Day(ctx, day, s(rx.Untracked()).Today)))
+			title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.DayStarts(ctx, day, s(rx.Untracked()).Today)))
 			return design.Rows(ctx, design.RowsOpts{
-				Title: kit.Lit(capital(title)),
+				Title: kit.Lit(title),
 				Total: func(t *rx.Track) *kernel.Total {
 					total := s(t).calendar.ChosenTotal
 					return &total

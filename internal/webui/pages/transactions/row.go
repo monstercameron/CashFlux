@@ -220,7 +220,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 	case transactions.MarkLater:
 		// By day they stand under one heading, and nothing else says when.
 		if s.look.layout == listing && s.look.by == transactions.ByDay && !s.look.flat() {
-			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
+			return i18n.T(ctx, key+".day", i18n.Str("day", design.DayStarts(ctx, row.Day, s.Today)))
 		}
 	case transactions.MarkPart:
 		if row.Of == nil {
