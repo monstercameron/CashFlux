@@ -99,6 +99,8 @@ const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (d Details) CanChooseDefault() bool
+func (d Draft) Debt() bool
+func (f Form) TypeOf(t domain.AccountType) TypeChoice
 func (f TransferForm) DefaultFromID(toID string, amount money.Money) string
 func (k ConcernKind) NeedsMoney() bool
 func Forget(tx *kernel.Tx, accountID string) error
@@ -579,6 +581,8 @@ CurrencyFixedbool
 // KindFixed is set once transactions are booked, which would read the other way round if the
 // account turned from something owned into a debt.
 KindFixedbool
+// Types are what the account can be, by kind.
+Types[]TypeChoice
 // Currencies are the ones to choose from: the household's own first, then the rest by code.
 Currencies[]string
 Owners[]Owner
@@ -972,6 +976,17 @@ type Transferred struct {
 kernel.Receipt
 OutIDstring
 InIDstring
+}
+type TypeChoice struct {
+Typedomain.AccountType
+Kindaccountkind.Kind
+// EitherSide means that the type does not say whether the account is owned or owed.
+EitherSidebool
+// Spent is set for money to spend, which does not grow in value. Valued is set for a home or a car, which is worth
+// something but holds no money that earns interest, is locked or is at a bank.
+Spent, Valuedbool
+// Limited is set for what can have a credit limit.
+Limitedbool
 }
 type View struct {
 // By is how the accounts are grouped. Empty is the way chosen last, or else the household's

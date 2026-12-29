@@ -106,6 +106,8 @@ type Form struct {
 	// KindFixed is set once transactions are booked, which would read the other way round if the
 	// account turned from something owned into a debt.
 	KindFixed bool
+	// Types are what the account can be, by kind.
+	Types []TypeChoice
 	// Currencies are the ones to choose from: the household's own first, then the rest by code.
 	Currencies   []string
 	Owners       []Owner
@@ -168,6 +170,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 		out.HasBookedInterest = account.IsInstallment() && repay.HasBookedInterest(accountID, recorded.Transactions)
 		out.PaidAtZero = repay.PaidAtZero(account, recorded.Transactions)
 	}
+	out.Types = typeChoices(out.Draft, out.KindFixed)
 	out.Currencies = currencyChoices(base, settings.FXRates, out.Currency)
 
 	members, err := kernel.List(r, kernel.Members)
