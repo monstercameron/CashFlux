@@ -55,3 +55,33 @@ func TestWhatAFieldCannotReadIsSaidInWords(t *testing.T) {
 		t.Errorf("spaces are a rate of %v", *rate)
 	}
 }
+
+func TestAnAmountThatIsTooLargeIsSaidInWords(t *testing.T) {
+	const want = "That amount is too large. Enter a smaller amount."
+	const huge = "92233720368547758.07"
+
+	t.Run("add account", func(t *testing.T) {
+		app, api := household(t, checking())
+		s := open(t, app, api, "/accounts?open=new")
+		s.Field("Name").Input("Huge Account")
+		enter(s, "How much is in it now?", huge)
+		inDrawer(s, "Add account")
+		s.WaitFor("too large message", has(s, want))
+	})
+
+	t.Run("move money", func(t *testing.T) {
+		app, api := household(t, checking(), savings())
+		s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings")
+		enter(s, "Amount", huge)
+		s.Press("button", "Move money")
+		s.WaitFor("too large message", has(s, want))
+	})
+
+	t.Run("update balances", func(t *testing.T) {
+		app, api := household(t, checking(), sapphire())
+		s := open(t, app, api, "/accounts?open=confirm")
+		enter(s, "Sapphire Card", huge)
+		s.Press("button", "Save Sapphire Card")
+		s.WaitFor("too large message", has(s, want))
+	})
+}

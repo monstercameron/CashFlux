@@ -49,3 +49,52 @@ func TestEditIsAButtonOfTheAccount(t *testing.T) {
 		}
 	}
 }
+
+// A warning stood below the picture and the buttons, where nobody saw it.
+func TestAWarningComesFirstInTheDrawer(t *testing.T) {
+	overdrawn, over := checking(), sapphire()
+	overdrawn.OpeningBalance, over.OpeningBalance, over.CreditLimit = usd(-1_820_00), usd(-12_000_00), usd(10_000_00)
+	app, api := household(t, overdrawn, savings(), over)
+	for id, warning := range map[string]string{
+		"checking": "Move at least $1,820 into Everyday Checking to cover it.",
+		"sapphire": "over its limit of $10,000",
+	} {
+		s := open(t, app, api, "/accounts?open="+id)
+		s.WaitFor("the account", has(s, warning, "Update balance", "Balance over time"))
+		rest := s.QueryAll(`[role="dialog"]`)[0].Text()
+		for _, next := range []string{warning, "Update balance", "Balance over time"} {
+			_, after, ok := strings.Cut(rest, next)
+			if !ok {
+				t.Errorf("%s: %q does not come next in %q", id, next, rest)
+			}
+			rest = after
+		}
+	}
+}
+
+// A warning offered "Move money" and "Pay", and the buttons of the account offered them once more.
+func TestNoButtonOfTheDrawerIsThereTwice(t *testing.T) {
+	overdrawn, over := checking(), sapphire()
+	overdrawn.OpeningBalance, over.OpeningBalance, over.CreditLimit = usd(-1_820_00), usd(-12_000_00), usd(10_000_00)
+	for name, c := range map[string]struct {
+		account domain.Account
+		button  string
+	}{
+		"overdrawn":       {overdrawn, "Move money"},
+		"over its limit":  {over, "Pay"},
+		"nothing to warn": {checking(), "Move money"},
+	} {
+		app, api := household(t, c.account, savings())
+		s := open(t, app, api, "/accounts?open="+c.account.ID)
+		s.WaitFor("the account", has(s, "Balance over time"))
+		times := map[string]int{}
+		for _, el := range s.QueryAll(`[role="dialog"] button, [role="dialog"] a`) {
+			times[strings.TrimSpace(el.Text())]++
+		}
+		for _, button := range []string{c.button, "Update balance", "Transactions"} {
+			if times[button] != 1 {
+				t.Errorf("%s: %q is there %d times", name, button, times[button])
+			}
+		}
+	}
+}

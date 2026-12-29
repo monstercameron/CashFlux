@@ -74,3 +74,29 @@ func TestARuleWithAnUnknownCadenceIsMonthly(t *testing.T) {
 		s.WaitFor("the rule", has(s, "in Everyday Checking and move the rest to Rainy Day Savings every month"))
 	}
 }
+
+// Leaving a suggestion out and deleting its rule looked as heavy as the transfer itself.
+func TestOnlyTheTransferIsTheMainButton(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=spare")
+	s.Press("button", "Add rule")
+	s.Field("Account").Change("checking")
+	enter(s, "Keep in it", "1,000")
+	s.Field("Move the rest to").Change("savings")
+	s.Press("button", "Add rule")
+	s.WaitFor("the suggestion", has(s, "Not this time"))
+	look := func(label string) string {
+		button := s.Find("button", label)
+		if button == nil {
+			t.Fatalf("no button %q", label)
+		}
+		class, _ := button.Attr("class")
+		return class
+	}
+	main := look("Move $1,431.18 from Everyday Checking to Rainy Day Savings")
+	for _, label := range []string{"Not this time: Everyday Checking to Rainy Day Savings", "Delete rule from Everyday Checking to Rainy Day Savings"} {
+		if look(label) == main {
+			t.Errorf("%q looks like the main button", label)
+		}
+	}
+}

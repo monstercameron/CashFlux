@@ -207,3 +207,30 @@ func TestAnEarlierBalanceSaysWhatCashFluxHad(t *testing.T) {
 	s.Field("On").Change("2026-03-10")
 	s.WaitFor("what was owed", has(s, "In CashFlux you owed $612.40 on Mar 10. You owe $12.40 less than CashFlux had."))
 }
+
+// What saving does was still said about the amount before.
+func TestAnUnreadableAmountTakesItsSentenceAway(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?confirm=checking")
+	enter(s, "Balance of Everyday Checking", "2,541.18")
+	s.WaitFor("preview shown", has(s, "That is $110 more than CashFlux had."))
+	enter(s, "Balance of Everyday Checking", "abc")
+	s.WaitFor("stale preview cleared", lacks(s, "That is $110 more than CashFlux had."))
+}
+
+func TestAConfirmedDebtIsSaidInTheMiddleOfASentence(t *testing.T) {
+	app, api := household(t, sapphire())
+	s := open(t, app, api, "/accounts?open=confirm")
+	s.Press("button", "Sapphire Card is still right")
+	s.WaitFor("lowercase you owe", has(s, "Sapphire Card: now you owe $612.40"))
+}
+
+func TestTheStepsOfAMatchCount(t *testing.T) {
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the second step", has(s, "Step 2 of 3: Tick 1 of 3 completed"))
+}
