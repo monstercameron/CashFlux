@@ -110,7 +110,7 @@ func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Ac
 		if now.month != "" {
 			key += ".month"
 		}
-		o := widgets.EmptyOpts{HeadingLevel: 2, Compact: true, Title: kit.Lit(i18n.T(ctx, key, i18n.Str("text", now.search), i18n.Str("month", now.month)))}
+		o := widgets.EmptyOpts{HeadingLevel: 2, Compact: true, Title: kit.Lit(i18n.T(ctx, key, design.Named("text", now.search), i18n.Str("month", now.month)))}
 		switch {
 		case now.elsewhere:
 			counted := all

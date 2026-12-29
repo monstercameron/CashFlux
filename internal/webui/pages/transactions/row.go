@@ -82,7 +82,7 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		if row.Arrives {
 			from, to = row.Other, row.Account
 		}
-		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", from), i18n.Str("to", to))
+		out.Title = i18n.T(ctx, "web.transactions.between", design.Named("from", from), design.Named("to", to))
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
@@ -243,7 +243,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 	case transactions.MarkHigh:
 		return i18n.T(ctx, key, design.Count("count", row.Times))
 	case transactions.MarkFound:
-		return i18n.T(ctx, key, i18n.Str("text", row.Matched))
+		return i18n.T(ctx, key, design.Named("text", row.Matched))
 	}
 	return i18n.T(ctx, key)
 }

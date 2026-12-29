@@ -190,7 +190,7 @@ func (p *ledger) watchAutoAdvance(ctx context.Context, id string, saved, moved *
 
 // because says where a suggestion comes from.
 func because(ctx context.Context, prefix string, use transactions.Suggestion) string {
-	category, text := design.Named("category", use.Category), i18n.Str("text", use.Text)
+	category, text := design.Named("category", use.Category), design.Named("text", use.Text)
 	if use.Why == transactions.WhyBefore {
 		return design.Plural(ctx, prefix+string(use.Why), use.Count, category)
 	}
