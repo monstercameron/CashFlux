@@ -103,7 +103,10 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 			}
 		}
 		if old.Name != next.Name && uniqueCategoryName(b.all, old.Name) {
-			return renameWorkflowCategoryConditions(tx, old.Name, next.Name)
+			if err := renameWorkflowCategoryConditions(tx, old.Name, next.Name); err != nil {
+				return err
+			}
+			return pinTileCategoryFilters(tx, old.Name, old.ID)
 		}
 		return nil
 	})

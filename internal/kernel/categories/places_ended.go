@@ -3,8 +3,12 @@
 package categories
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/categoryids"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -314,6 +318,47 @@ func renameWorkflowCategoryConditions(tx *kernel.Tx, oldName, newName string) er
 		}
 		w.Condition = cond
 		if err := kernel.Put(tx, kernel.Workflows, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pinTileCategoryFilters rewrites recorded Placement and CustomPage filters that reference oldName
+// by name ("cat:<oldName>") to the stable category id ("cat:<id>") so renames and later merges
+// keep those tiles linked.
+func pinTileCategoryFilters(tx *kernel.Tx, oldName, id string) error {
+	if err := pinIn(tx, kernel.Placements, oldName, id, recordedTile); err != nil {
+		return err
+	}
+	return pinIn(tx, kernel.CustomPages, oldName, id, func(domain.CustomPage) bool { return true })
+}
+
+func pinIn[T any](tx *kernel.Tx, col kernel.Collection[T], oldName, id string, keep func(T) bool) error {
+	all, err := kernel.List(tx, col)
+	if err != nil {
+		return err
+	}
+	for _, v := range all {
+		if !keep(v) {
+			continue
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("categories: read a record: %w", err)
+		}
+		done, err := categoryids.PinFilter(raw, oldName, id)
+		if err != nil || bytes.Equal(raw, done) {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		var next T
+		if err := json.Unmarshal(done, &next); err != nil {
+			return fmt.Errorf("categories: update a filter: %w", err)
+		}
+		if err := kernel.Put(tx, col, next); err != nil {
 			return err
 		}
 	}
