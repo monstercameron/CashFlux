@@ -84,7 +84,7 @@ func (f *filter) savedViews() (views []SavedView, activeID string, err error) {
 	for _, s := range saved {
 		out, err := f.b.savedView(s)
 		if err != nil {
-			return nil, "", err
+			continue // nobody can read it, and it must not close the page
 		}
 		if activeID == "" && reflect.DeepEqual(now, f.b.normal(out.View)) {
 			activeID = s.ID
@@ -131,7 +131,7 @@ func (b *books) savedAnswers(viewIDs []string, memberID string) (map[string]Save
 		}
 		view, err := b.savedView(s)
 		if err != nil {
-			return nil, err
+			continue // nobody can read it, and it must not close Home tiles either
 		}
 		if memberID != "" && len(view.View.MemberIDs) == 0 {
 			view.View.MemberIDs, view.Limit = []string{memberID}, nil
