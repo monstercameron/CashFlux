@@ -45,13 +45,8 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 			out.Attention = append(out.Attention, attention(ctx, s, need))
 		}
 	}
-	for _, stretch := range s.Ahead {
-		if stretch.Kind != recurring.StretchLate {
-			continue
-		}
-		for _, due := range stretch.Dues[:min(len(stretch.Dues), firstLate)] {
-			out.Attention = append(out.Attention, p.lateAttention(ctx, s, due))
-		}
+	for _, due := range s.Overdue[:min(len(s.Overdue), firstLate)] {
+		out.Attention = append(out.Attention, p.lateAttention(ctx, s, due))
 	}
 	if line, some := absentAttention(ctx, s); some {
 		out.Attention = append(out.Attention, line)
