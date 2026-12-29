@@ -229,6 +229,28 @@ func TestAnswerCountsAndAllReasonsTable(t *testing.T) {
 			ans:  transactions.Answer{Case: transactions.Uncounted, Count: 2, Uncounted: 2, LeftOut: 1, Later: 1, Also: transactions.AlsoLeftOut, AlsoCount: 1},
 			want: "2 transactions match. 1 of them is listed but left out of your reports. 1 of them is dated later and not counted yet.",
 		},
+		{
+			name: "month money back with missing spending rate",
+			ans:  transactions.Answer{Case: transactions.CameBackKnown, Span: transactions.SoFar, From: march1, Back: usd(20_00), Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
+			want: "So far in March, $20 came back. That leaves out amounts in CHF, which have no exchange rate.",
+		},
+		{
+			name: "search money back with missing spending rate",
+			ans:  transactions.Answer{Case: transactions.FoundBackKnown, Count: 2, Back: usd(20_00), Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
+			want: "2 transactions match. $20 came back. That leaves out amounts in CHF, which have no exchange rate.",
+		},
+		{
+			name:  "event money back with missing spending rate",
+			about: event,
+			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 2, Back: usd(20_00), Spent: kernel.Total{Amount: money.Zero("USD"), Missing: []string{"CHF"}}, Also: transactions.AlsoNoRate, Missing: []string{"CHF"}},
+			want:  "2 transactions belong to Trip. $20 came back. That leaves out amounts in CHF, which have no exchange rate.",
+		},
+		{
+			name:  "event money back with known rates",
+			about: event,
+			ans:   transactions.Answer{Case: transactions.OneEvent, Count: 2, Back: usd(20_00)},
+			want:  "2 transactions belong to Trip. More came back than you spent, $20 in all.",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

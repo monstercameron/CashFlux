@@ -18,6 +18,7 @@ var sayings = map[transactions.Case]string{
 	transactions.OnlySpent: "out", transactions.FoundSpent: "out", transactions.OneBudget: "out", transactions.OneEvent: "out",
 	transactions.OnlyIn: "in", transactions.OnlyInKnown: "in", transactions.FoundIn: "in",
 	transactions.CameBack: "back", transactions.FoundBack: "back",
+	transactions.CameBackKnown: "back-only", transactions.FoundBackKnown: "back-only",
 	transactions.OnlyMoved: "moved", transactions.OneAccount: "flow",
 }
 
@@ -33,6 +34,8 @@ func comesTo(a transactions.Answer) *design.Sentence {
 	key := sayings[a.Case]
 	if a.Case == transactions.OneBudget || a.Case == transactions.OneEvent {
 		switch {
+		case !a.Back.Amount.IsZero() && len(a.Spent.Missing) > 0:
+			key = "back-only"
 		case !a.Back.Amount.IsZero():
 			key = "back"
 		case a.Spent.Amount.IsZero() && len(a.Spent.Missing) > 0:

@@ -19,6 +19,7 @@ const ByCategory
 const ByDay
 const ByShop
 const CameBack
+const CameBackKnown
 const Cleared
 const ConcernLimit
 const ConcernNoRate
@@ -35,6 +36,7 @@ const FormSpreadsheet
 const FormTable
 const Found
 const FoundBack
+const FoundBackKnown
 const FoundBoth
 const FoundIn
 const FoundSpent

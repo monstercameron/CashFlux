@@ -68,7 +68,7 @@ func sumText(ctx context.Context, sum transactions.Answer) string {
 		add("spent", sum.Spent)
 	case transactions.OnlyIn, transactions.OnlyInKnown, transactions.FoundIn:
 		add("in", sum.In)
-	case transactions.CameBack, transactions.FoundBack:
+	case transactions.CameBack, transactions.CameBackKnown, transactions.FoundBack, transactions.FoundBackKnown:
 		add("back", sum.Back)
 	case transactions.OnlyMoved:
 		add("moved", sum.Moved)

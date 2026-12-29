@@ -80,6 +80,8 @@ const (
 	OnlyInKnown Case = "in-only"
 	// CameBack means that more came back for purchases than was spent, and nothing else came in.
 	CameBack Case = "back"
+	// CameBackKnown means that money came back and spending is unknown for want of an exchange rate.
+	CameBackKnown Case = "back-only"
 	// OnlyMoved means that there were transfers and nothing else that counts.
 	OnlyMoved Case = "moved"
 	// Uncounted means that transactions are listed but none counts.
@@ -90,11 +92,12 @@ const (
 	OneBudget Case = "budget"
 	OneEvent  Case = "event"
 	// Found is any other filter or a search. Found.. says what came of it.
-	Found      Case = "found"
-	FoundBoth  Case = "found-both"
-	FoundSpent Case = "found-out"
-	FoundIn    Case = "found-in"
-	FoundBack  Case = "found-back"
+	Found          Case = "found"
+	FoundBoth      Case = "found-both"
+	FoundSpent     Case = "found-out"
+	FoundIn        Case = "found-in"
+	FoundBack      Case = "found-back"
+	FoundBackKnown Case = "found-back-only"
 )
 
 // Span says how to name the days of an answer.

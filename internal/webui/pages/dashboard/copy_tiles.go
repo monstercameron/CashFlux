@@ -151,6 +151,7 @@ var tilePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.view.in":             {One: "{in} came in with {number} transaction.", Other: "{in} came in with {number} transactions."},
 	"web.dashboard.view.both":           {One: "You spent {spent} and {in} came in, in {number} transaction.", Other: "You spent {spent} and {in} came in, in {number} transactions."},
 	"web.dashboard.view.back":           {One: "More came back than you spent, {back} in {number} transaction.", Other: "More came back than you spent, {back} in {number} transactions."},
+	"web.dashboard.view.back-only":      {One: "{back} came back in {number} transaction.", Other: "{back} came back in {number} transactions."},
 	"web.dashboard.view.moved":          {One: "You moved {moved} between your own accounts, in {number} transaction.", Other: "You moved {moved} between your own accounts, in {number} transactions."},
 	"web.dashboard.view.flow":           {One: "{in} went in and {out} went out, in {number} transaction.", Other: "{in} went in and {out} went out, in {number} transactions."},
 	"web.dashboard.view.found":          {One: "{number} transaction matches.", Other: "{number} transactions match."},

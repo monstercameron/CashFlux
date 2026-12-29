@@ -64,19 +64,23 @@ func (f *filter) answer(hits []hit) (Answer, error) {
 
 // pick chooses the case for what was spent and what came in.
 func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
-	hasSpent, hasIn := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero()
+	hasSpent, hasIn, known := !a.Spent.Amount.IsZero(), !a.In.Amount.IsZero(), len(a.Spent.Missing) == 0
 	switch {
 	case hasSpent && hasIn:
 		return both
 	case hasSpent:
 		return spent
 	case hasIn:
-		if in == OnlyIn && len(a.Spent.Missing) > 0 {
+		if in == OnlyIn && !known {
 			return OnlyInKnown
 		}
 		return in
-	case !a.Back.Amount.IsZero():
+	case !a.Back.Amount.IsZero() && known:
 		return back
+	case !a.Back.Amount.IsZero() && back == CameBack:
+		return CameBackKnown
+	case !a.Back.Amount.IsZero():
+		return FoundBackKnown
 	case !a.Moved.Amount.IsZero() && len(a.Spent.Missing) == 0 && len(a.In.Missing) == 0:
 		return moved
 	default:

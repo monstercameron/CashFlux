@@ -42,6 +42,13 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.answer.back.until": "Until {to}, more came back than you spent, {back} in all.",
 	"web.transactions.answer.back.all":   "In all, more came back than you spent, {back} in all.",
 
+	"web.transactions.answer.back-only.now":   "So far in {month}, {back} came back.",
+	"web.transactions.answer.back-only.month": "In {month}, {back} came back.",
+	"web.transactions.answer.back-only.range": "From {from} to {to}, {back} came back.",
+	"web.transactions.answer.back-only.day":   "{day}, {back} came back.",
+	"web.transactions.answer.back-only.until": "Until {to}, {back} came back.",
+	"web.transactions.answer.back-only.all":   "In all, {back} came back.",
+
 	"web.transactions.answer.moved.now":   "So far in {month}, you only moved money between your own accounts, {moved} in all.",
 	"web.transactions.answer.moved.month": "In {month}, you only moved money between your own accounts, {moved} in all.",
 	"web.transactions.answer.moved.range": "From {from} to {to}, you only moved money between your own accounts, {moved} in all.",
@@ -67,6 +74,7 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "More came back than you spent, {back} in all.",
 		Other: "More came back than you spent, {back} in all.",
 	},
+	"web.transactions.found-back-only": {One: "{back} came back.", Other: "{back} came back."},
 	"web.transactions.answer.budget": {
 		One:   "{count} transaction counts toward {name}, {spent} in all.",
 		Other: "{count} transactions count toward {name}, {spent} in all.",
@@ -82,6 +90,10 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.answer.event.back": {
 		One:   "{count} transaction belongs to {name}. More came back than you spent, {back} in all.",
 		Other: "{count} transactions belong to {name}. More came back than you spent, {back} in all.",
+	},
+	"web.transactions.answer.event.back-only": {
+		One:   "{count} transaction belongs to {name}. {back} came back.",
+		Other: "{count} transactions belong to {name}. {back} came back.",
 	},
 	"web.transactions.answer.event.noRate": {
 		One:   "{count} transaction belongs to {name}.",

@@ -8802,6 +8802,12 @@
 		"web.transactions.also.rate": "No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.transactions.amount": "Importe",
 		"web.transactions.answer.aside": "{amount} de ello se pagaron con lo que habías apartado.",
+		"web.transactions.answer.back-only.all": "En total te devolvieron {back}.",
+		"web.transactions.answer.back-only.day": "{day} te devolvieron {back}.",
+		"web.transactions.answer.back-only.month": "En {month} te devolvieron {back}.",
+		"web.transactions.answer.back-only.now": "En lo que va de {month} te devolvieron {back}.",
+		"web.transactions.answer.back-only.range": "Entre {from} y {to} te devolvieron {back}.",
+		"web.transactions.answer.back-only.until": "Hasta {to} te devolvieron {back}.",
 		"web.transactions.answer.back.all": "En total volvió más de lo que gastaste: {back}.",
 		"web.transactions.answer.back.day": "{day} volvió más de lo que gastaste: {back} en total.",
 		"web.transactions.answer.back.month": "En {month} volvió más de lo que gastaste: {back} en total.",
@@ -10335,6 +10341,10 @@
 		"web.dashboard.view.back": {
 			"one": "Volvió más de lo que gastaste, {back} en {number} movimiento.",
 			"other": "Volvió más de lo que gastaste, {back} en {number} movimientos."
+		},
+		"web.dashboard.view.back-only": {
+			"one": "Te devolvieron {back} en {number} movimiento.",
+			"other": "Te devolvieron {back} en {number} movimientos."
 		},
 		"web.dashboard.view.both": {
 			"one": "Gastaste {spent} y entraron {in}, en {number} movimiento.",
@@ -12092,6 +12102,10 @@
 			"one": "{count} movimiento pertenece a {name}. Volvió más de lo que gastaste, {back} en total.",
 			"other": "{count} movimientos pertenecen a {name}. Volvió más de lo que gastaste, {back} en total."
 		},
+		"web.transactions.answer.event.back-only": {
+			"one": "{count} movimiento pertenece a {name}. Te devolvieron {back}.",
+			"other": "{count} movimientos pertenecen a {name}. Te devolvieron {back}."
+		},
 		"web.transactions.answer.event.noRate": {
 			"one": "{count} movimiento pertenece a {name}.",
 			"other": "{count} movimientos pertenecen a {name}."
@@ -12163,6 +12177,10 @@
 		"web.transactions.found-back": {
 			"one": "Volvió más de lo que gastaste, {back} en total.",
 			"other": "Volvió más de lo que gastaste, {back} en total."
+		},
+		"web.transactions.found-back-only": {
+			"one": "Te devolvieron {back}.",
+			"other": "Te devolvieron {back}."
 		},
 		"web.transactions.found-both": {
 			"one": "Salieron {spent} y entraron {in}.",

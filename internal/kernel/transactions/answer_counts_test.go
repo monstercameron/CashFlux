@@ -160,3 +160,22 @@ func TestAnswerBreaksOutLeftOutAndLater(t *testing.T) {
 		t.Errorf("account Answer = LeftOut:%d Later:%d, want 0 / 2", acct.LeftOut, acct.Later)
 	}
 }
+
+func TestMoneyBackBesideUnratedSpendingUsesKnownCases(t *testing.T) {
+	f, api := household(t)
+	jan := func(d int) time.Time { return time.Date(2026, time.January, d, 0, 0, 0, 0, time.UTC) }
+	unrated := spent("jan-chf", "Mix", "fun", jan(5), 50_00)
+	unrated.AccountID, unrated.Amount.Currency = "swiss", "CHF"
+	back := spent("jan-back", "Mix", "fun", jan(6), -20_00)
+	back.MoneyBack = true
+	kerneltest.Seed(t, f, kernel.Transactions, unrated, back)
+
+	month := page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Month, From: jan(1)}}).Answer
+	if month.Case != transactions.CameBackKnown {
+		t.Errorf("month Case = %q, want %q", month.Case, transactions.CameBackKnown)
+	}
+	found := page(t, api, transactions.View{Search: "Mix", Time: transactions.Time{Kind: transactions.AllDays}}).Answer
+	if found.Case != transactions.FoundBackKnown {
+		t.Errorf("found Case = %q, want %q", found.Case, transactions.FoundBackKnown)
+	}
+}
