@@ -104,7 +104,6 @@ var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.kind.cards":    "Cards",
 	"web.accounts.kind.loans":    "Loans",
 
-	"web.accounts.parts.two":      "{first} and {second}",
 	"web.accounts.sep":            ", ",
 	"web.accounts.parts.noRate":   "{amounts}, no exchange rate",
 	"web.accounts.about":          "about {amount}",

@@ -4,10 +4,7 @@ package accounts
 
 import (
 	"context"
-	"strings"
 	"time"
-
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -27,10 +24,10 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	answer, missing := standing(ctx, s)
 	if len(missing) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", listed(ctx, missing))))
+		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	if len(s.Opening.Unknown) > 0 {
-		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
+		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", design.Listed(ctx, s.Opening.Unknown))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
 	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
@@ -60,7 +57,7 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	}
 	switch o.Case {
 	case accounts.NoRates:
-		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", listed(ctx, rateless(o))))}, nil
+		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", design.Listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
 		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
@@ -182,7 +179,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	case accounts.NoRate:
 		out.Action = act("act.rate")
 		out.Action.Href = "/settings?view=currencies"
-		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", design.CountText(c.Count)), design.Word("currencies", listed(ctx, c.Missing)))
+		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", design.CountText(c.Count)), design.Word("currencies", design.Listed(ctx, c.Missing)))
 	case accounts.Overbooked:
 		out.Action = act("act.goals")
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
@@ -208,17 +205,4 @@ func cover(accountID string, amount money.Money) panel {
 		at.amount = money.FormatMinor(size.Amount, currency.Decimals(size.Currency))
 	}
 	return at
-}
-
-// listed writes names one after another: "Rent, Food and Power".
-func listed(ctx context.Context, texts []string) string {
-	names := make([]string, len(texts))
-	for i, text := range texts {
-		names[i] = design.Isolated(text)
-	}
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	last := len(names) - 1
-	return design.Joined(i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.accounts.sep"))), i18n.Str("second", names[last])), names[last])
 }

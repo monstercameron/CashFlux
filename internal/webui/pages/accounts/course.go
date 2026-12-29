@@ -50,7 +50,7 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 					says += " " + i18n.T(ctx, "web.accounts.chart.dotted", i18n.Str("day", design.Day(ctx, next[len(next)-1].Day, p.today())))
 				}
 				if len(d.AheadMissing) > 0 {
-					says += " " + i18n.T(ctx, "web.accounts.chart.noRate", i18n.Str("currencies", listed(ctx, d.AheadMissing)))
+					says += " " + i18n.T(ctx, "web.accounts.chart.noRate", i18n.Str("currencies", design.Listed(ctx, d.AheadMissing)))
 				}
 				return says
 			})

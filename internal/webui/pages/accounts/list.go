@@ -285,9 +285,9 @@ func subtotal(ctx context.Context, group accounts.Group) (*kernel.Total, string)
 	case len(group.Parts) == 0:
 		return nil, ""
 	case group.Total == nil:
-		return nil, i18n.T(ctx, "web.accounts.parts.noRate", i18n.Str("amounts", listed(ctx, held)))
+		return nil, i18n.T(ctx, "web.accounts.parts.noRate", i18n.Str("amounts", design.Listed(ctx, held)))
 	case len(group.Parts) > 1:
-		return group.Total, listed(ctx, held)
+		return group.Total, design.Listed(ctx, held)
 	case group.Parts[0].Currency != group.Total.Amount.Currency:
 		return &kernel.Total{Amount: group.Parts[0]}, about(ctx, group.Total.Amount)
 	}

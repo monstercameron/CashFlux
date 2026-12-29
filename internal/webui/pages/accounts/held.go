@@ -123,14 +123,14 @@ func legend(ctx context.Context, s sheet) []design.Sentence {
 	case len(doubtful) > maxNamed:
 		out = append(out, design.Say("web.accounts.held.doubts"))
 	case len(doubtful) > 0:
-		out = append(out, design.Say("web.accounts.held.doubt", design.Word("accounts", listed(ctx, doubtful))))
+		out = append(out, design.Say("web.accounts.held.doubt", design.Word("accounts", design.Listed(ctx, doubtful))))
 	}
 	for _, missing := range []struct {
 		key   string
 		names []string
 	}{{"noRate", rateless}, {"leftOut", s.Opening.LeftOut}} {
 		if len(missing.names) > 0 {
-			out = append(out, design.Say("web.accounts.held."+missing.key, design.Word("accounts", listed(ctx, missing.names))))
+			out = append(out, design.Say("web.accounts.held."+missing.key, design.Word("accounts", design.Listed(ctx, missing.names))))
 		}
 	}
 	return out

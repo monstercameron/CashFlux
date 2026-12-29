@@ -372,7 +372,6 @@
 		"web.accounts.own": "Tienes",
 		"web.accounts.own.member": "Lo que hay",
 		"web.accounts.parts.noRate": "{amounts}, sin tipo de cambio",
-		"web.accounts.parts.two": "{first} y {second}",
 		"web.accounts.pay": "Pagar",
 		"web.accounts.remove": "Eliminar cuenta",
 		"web.accounts.remove.done": "Cuenta eliminada",

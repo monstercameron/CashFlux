@@ -68,7 +68,7 @@ func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool)
 		for i, row := range same {
 			names[i] = row.Account
 		}
-		out.Text = design.SayCount(key, len(same), design.Word("accounts", listed(ctx, names)))
+		out.Text = design.SayCount(key, len(same), design.Word("accounts", design.Listed(ctx, names)))
 	}
 	label := "web.accounts.act.settle"
 	if !canEdit {
