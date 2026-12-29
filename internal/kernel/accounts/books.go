@@ -41,9 +41,9 @@ type books struct {
 	cachedShort map[string]Concern
 	cachedRooms map[string]goalplan.Room
 	cachedBills map[string]debtBills
-	// cachedOutlooks and cachedAside are what an opened account shows of everything that was read for the page.
+	cachedAside map[string][]Aside
+	// cachedOutlooks are only there for an account that is opened, see readOutlooks.
 	cachedOutlooks map[string]outlook
-	cachedAside    map[string][]Aside
 }
 
 // readBooks loads every record needed by queries that inspect live transactions or dues directly.

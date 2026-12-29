@@ -173,6 +173,11 @@ func (s service) Details(ctx context.Context, accountID string, months int) (Det
 		if err != nil {
 			return Details{}, err
 		}
+		if b.cachedOutlooks = map[string]outlook{}; transfer.CanSend(account) {
+			if b.cachedOutlooks, err = readOutlooks(r, s.k.Now(), s.k.Today()); err != nil {
+				return Details{}, err
+			}
+		}
 		own, err := readOwnEntries(r, account.ID)
 		if err != nil {
 			return Details{}, err

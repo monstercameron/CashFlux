@@ -52,6 +52,26 @@ func readPageBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	return &b, nil
 }
 
+// readOutlooks is where the balances of all accounts in use go. The page does not show it and opens without: it looks three
+// times as far ahead. The first account that is opened works it out, for the others too.
+func readOutlooks(r kernel.Reader, now, today time.Time) (map[string]outlook, error) {
+	return kernel.Cached(r, "accounts.outlooks", dateutil.DayZoneKey(now), pageBaseDeps, maps.Clone, func() (map[string]outlook, error) {
+		b := books{r: r, now: now, today: today}
+		var err error
+		if b.holdings, err = readHoldings(r, today); err != nil {
+			return nil, err
+		}
+		if b.dues, err = b.readDues(r, now); err != nil {
+			return nil, err
+		}
+		out := map[string]outlook{}
+		for _, account := range b.accountList {
+			out[account.ID] = b.outlookOf(account)
+		}
+		return out, nil
+	})
+}
+
 func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 	b, err := readBooks(r, now, today)
 	if err != nil {
@@ -63,13 +83,9 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 			rooms[account.ID] = room
 		}
 	}
-	// The concerns look at fewer days than the outlook, and get the first part of what is worked out for it.
-	outlooks, aside := map[string]outlook{}, map[string][]Aside{}
+	aside := map[string][]Aside{}
 	for _, account := range b.accountList {
 		aside[account.ID] = b.asideIn(account)
-		if !account.Archived {
-			outlooks[account.ID] = b.outlookOf(account)
-		}
 	}
 	short := map[string]Concern{}
 	for _, account := range b.inUse {
@@ -86,7 +102,7 @@ func buildPageBase(r kernel.Reader, now, today time.Time) (books, error) {
 		return books{}, err
 	}
 	b.cachedPasts, b.cachedShort, b.cachedRooms, b.cachedBills = b.pasts(b.accountList), short, rooms, bills
-	b.cachedOutlooks, b.cachedAside = outlooks, aside
+	b.cachedAside = aside
 	b.r, b.dues = nil, dues.Book{}
 	b.accountList, b.transactions, b.goals, b.earmarks = nil, nil, nil, nil
 	return *b, nil
@@ -112,8 +128,7 @@ func clonePageBase(in books) books {
 	out.strays = maps.Clone(in.strays)
 	out.cachedShort = maps.Clone(in.cachedShort)
 	out.cachedRooms = maps.Clone(in.cachedRooms)
-	out.cachedOutlooks = maps.Clone(in.cachedOutlooks) // outlook.tell and Details copy the lists in these two
-	out.cachedAside = maps.Clone(in.cachedAside)
+	out.cachedAside = maps.Clone(in.cachedAside) // Details copies the lists
 	out.sweeps.Suggestions = slices.Clone(in.sweeps.Suggestions)
 	out.sweeps.Overdrawn = slices.Clone(in.sweeps.Overdrawn)
 	out.sweeps.Rules = slices.Clone(in.sweeps.Rules)

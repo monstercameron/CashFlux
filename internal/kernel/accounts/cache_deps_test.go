@@ -82,6 +82,11 @@ func TestPageBaseCacheDepsAndZoneKey(t *testing.T) {
 	if len(calls) != 1 || calls[0].Name != "accounts.pageBase" || calls[0].Hit {
 		t.Fatalf("expected 1 cold accounts.pageBase call, got %+v", calls)
 	}
+	if _, calls, err = kernel.CheckCachedDeps(ctx, f.Kernel, func(r kernel.Reader) (map[string]outlook, error) {
+		return readOutlooks(r, f.Clock.Now(), f.Today())
+	}); err != nil || len(calls) != 1 || calls[0].Name != "accounts.outlooks" || calls[0].Hit {
+		t.Fatalf("expected 1 cold accounts.outlooks call, got %+v, %v", calls, err)
+	}
 
 	// Verify exact parity between cached Page and uncached readBooks across views.
 	for _, view := range []View{

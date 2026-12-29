@@ -87,19 +87,19 @@ func BenchmarkFirstOpen(b *testing.B) {
 }
 
 // Which payment is for which due date was worked out again for every account that was tapped, from a copy of every
-// transaction of the household. The page had done it already.
-func TestAnAccountOpensFromWhatThePageRead(t *testing.T) {
+// transaction of the household. Now the first one that is opened does it for all.
+func TestTheNextAccountOpensFromWhatWasRead(t *testing.T) {
 	_, api := longKept(t)
 	open := func() {
 		if _, err := api.Details(t.Context(), "a03", 6); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := api.Page(t.Context(), accounts.View{}); err != nil {
+	if _, err := api.Details(t.Context(), "a04", 6); err != nil {
 		t.Fatal(err)
 	}
 	if made := testing.AllocsPerRun(5, open); made > 1000 { // it was 7,000, and is about 160
-		t.Errorf("opening an account after the page made %.0f things", made)
+		t.Errorf("opening another account made %.0f things", made)
 	}
 }
 
