@@ -48,17 +48,31 @@ func Word(name, text string) Part { return Part{Name: name, Text: Isolated(text)
 func Named(name, text string) i18n.Arg { return i18n.Str(name, Isolated(text)) }
 
 // Isolated keeps a name in Hebrew or Arabic from turning around what stands beside it: "عمل: $2,500" was drawn
-// with the amount before the name and its sign at the wrong end. The marks around the name cannot be seen.
-// A list whose names are isolated already stays as it is.
+// with the amount before the name and its sign at the wrong end. So does a mark for the direction that nobody sees and
+// that comes along with copied text. The marks around the name cannot be seen.
+// A list whose names are isolated already stays as it is, but nothing in it stays open.
 func Isolated(text string) string {
 	const isolate, end = "\u2068", "\u2069"
 	turns := func(r rune) bool {
-		return unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
+		return r >= '\u202a' && r <= '\u202e' || r == '\u2066' || r == '\u2067' ||
+			unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko)
 	}
-	if strings.Contains(text, isolate) || !strings.ContainsFunc(text, turns) {
-		return text
+	if !strings.Contains(text, isolate) {
+		if !strings.ContainsFunc(text, turns) {
+			return text
+		}
+		text = isolate + text
 	}
-	return isolate + text + end
+	open := 0
+	for _, r := range text {
+		switch {
+		case r >= '\u2066' && r <= '\u2068':
+			open++
+		case r == '\u2069' && open > 0:
+			open--
+		}
+	}
+	return text + strings.Repeat(end, open)
 }
 
 // Link is a part that leads somewhere, such as "Goals" in "Choose its account on {place}.". href is as in
