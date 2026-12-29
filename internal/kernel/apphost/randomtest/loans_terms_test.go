@@ -461,19 +461,36 @@ func (h *termsHome) dealtWith(today time.Time) {
 			continue
 		}
 		before := h.rows()
+		nonShares := func(rows []domain.Transaction) int {
+			n := 0
+			for _, r := range rows {
+				if !repay.IsShare("loan", r.ID) {
+					n++
+				}
+			}
+			return n
+		}
 		paid, err := h.h.Recurring.Pay(ctx, recurring.Payment{ID: "bill", Due: due})
 		if err != nil && strings.Contains(err.Error(), recurring.ProblemNotDue) {
 			continue // the bill went on to the next one
 		}
 		h.must(err)
+		if !paid.Already || len(h.rows()) != len(before) {
+			h.fail("%s is done, and Pay booked something: %+v", due.Format(time.DateOnly), paid)
+		}
 		marked, err := h.h.Recurring.MarkPaid(ctx, "recurring:bill", due)
 		h.must(err)
-		if !paid.Already || len(h.rows()) != len(before) {
-			h.fail("%s is done, and Pay or Mark as paid booked something: %+v", due.Format(time.DateOnly), paid)
+		// MarkPaid records a self-healing mark without booking a payment; under due-date interest
+		// it may rebook loan shares if the mark shifts existing payments onto another due date.
+		if nonShares(h.rows()) != nonShares(before) {
+			h.fail("%s is done, and Mark as paid booked a payment", due.Format(time.DateOnly))
 		}
 		if len(marked.Changes) > 0 {
 			_, err = h.h.Kernel.Undo(ctx, marked)
 			h.must(err)
+			if len(h.rows()) != len(before) {
+				h.fail("%s: Undo of Mark as paid did not restore rows (%d vs %d)", due.Format(time.DateOnly), len(h.rows()), len(before))
+			}
 		}
 	}
 }

@@ -157,31 +157,9 @@ func (s service) MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt
 			if err := there(tx, bill.ID); err != nil {
 				return err
 			}
-		}
-		payable, err := kernelread.Payable(tx, tx.Now())
-		if err != nil {
-			return err
-		}
-		changed := false
-		for _, bill := range bills {
-			named, err := kernelread.NamedDay(tx, bill.ID, bill.Due)
-			if err != nil {
-				return err
-			}
-			done, err := payable.Settled(bill.ID, named)
-			if err != nil {
-				return err
-			}
-			if done {
-				continue
-			}
 			if err := mark(tx, bill.ID, bill.Due, tx.Now()); err != nil {
 				return err
 			}
-			changed = true
-		}
-		if !changed {
-			return nil
 		}
 		return match(tx) // an older due date that was open can have held up a payment for a later one
 	})
