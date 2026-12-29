@@ -204,11 +204,11 @@ func TestRecordedDay(t *testing.T) {
 	west := time.FixedZone("west", -5*60*60)
 	now := time.Date(2026, 3, 18, 21, 0, 0, 0, west)
 	for name, tt := range map[string]struct{ at, want time.Time }{
-		"nothing":                          {},
-		"a day":                            {time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
-		"last evening":                     {time.Date(2026, 3, 18, 1, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
-		"now":                              {now, time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
-		"at noon, seen there":              {time.Date(2026, 3, 18, 17, 0, 0, 0, time.UTC), time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
+		"nothing":                            {},
+		"a day":                              {time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
+		"last evening":                       {time.Date(2026, 3, 18, 1, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
+		"now":                                {now, time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
+		"at noon, seen there":                {time.Date(2026, 3, 18, 17, 0, 0, 0, time.UTC), time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
 		"local moment at exact UTC midnight": {time.Date(2026, 3, 18, 19, 0, 0, 0, west), time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
 	} {
 		if got := RecordedDay(tt.at, now); !got.Equal(tt.want) || got.Location() != time.UTC {
