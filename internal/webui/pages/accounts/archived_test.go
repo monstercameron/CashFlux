@@ -123,3 +123,22 @@ func TestArchivedInvestmentDoesNotOfferHoldings(t *testing.T) {
 		})
 	}
 }
+
+// Debt leaves out archived accounts, so an archived credit card, loan or other debt must not offer
+// "See how to pay it off" (which opens Debt to "This no longer exists"). Restoring it brings the link back.
+func TestArchivedDebtDoesNotOfferPayoffLink(t *testing.T) {
+	for _, kind := range []domain.AccountType{domain.TypeCreditCard, domain.TypeLineOfCredit, domain.TypeLoan, domain.TypePersonalLoan, domain.TypeMortgage, domain.TypeOther} {
+		t.Run(string(kind), func(t *testing.T) {
+			archived := card("debt", "Old Debt", 500_00)
+			archived.Type, archived.Archived = kind, true
+			app, api := household(t, checking(), archived)
+			s := open(t, app, api, "/accounts?open=debt")
+			s.WaitFor("the archived drawer", has(s, "It is archived"))
+			if has(s, "See how to pay it off")() {
+				t.Errorf("archived %s drawer still offers See how to pay it off", kind)
+			}
+			inDrawer(s, "Restore")
+			s.WaitFor("restored with payoff link", has(s, "See how to pay it off"))
+		})
+	}
+}
