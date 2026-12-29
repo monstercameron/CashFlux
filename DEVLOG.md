@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 3: use
+Four faults, the worst on the most ordinary way into the app, and two passes had missed it: the form of a new account asked for the balance
+of today, and the kernel stored it as the one before the first transaction, so importing the file of the bank made it wrong. Changing that
+for every caller broke tests in documents, joining and activity that rightly mean the older one, so the form now says which it is
+(`Start.Now`). A correction keeps the balance, not a moved starting balance: that would change the account with every import, and so get in
+the way of Undo and of two devices. Households that already have such a balance are not changed; "Update balance" puts them right. Which due
+date a payment is for is asked of `repay` by the form as well; there were two answers to one question.
+
 ## 2026-12-28: Accounts, pass 2: code and speed
 Most of the kernel's time went into finding, for every month of every debt, the bill that stands for its payment; a household remembers it
 now (`repay`, `placeOf`). The speed household "many" has forty accounts, and the speed check lists the questions to the kernel with their
