@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Accounts, pass 2: taste says yes
+
+The taste agent walked through the page and its drawers and forms, on laptop and phone, light and dark, in English and Spanish, beside Transactions and
+Budgets. Its verdict: Accounts belongs to the app. Lines to tick (`design.Ticks`), forms that lead on (`EditorOpts.GoesOn`) and days that begin a line
+(`design.DayStarts`) are shared parts now; the first leans on the inner markup of Widgets until Widgets #371 is solved.
+
+Two faults went to "use": a bank typed on an account is missing in "Banks", and a form opened from Debt ends on Accounts.
+
 ## 2026-12-28: Spare money, Goals and the look ahead share one list
 
 What is still to come has one function now (`dues.Book.coming`): bills, card payments, transfers entered for later, scheduled workflows and the
