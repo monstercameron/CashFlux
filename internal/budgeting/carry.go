@@ -127,7 +127,11 @@ func CapCarry(b, was domain.Budget, day time.Time, weekStart time.Weekday, payAn
 	if periods := capBefore(was, start); periods != b.RolloverCapPeriods {
 		return carriedLike(b, start, periods, time.Time{})
 	}
+	prev, had := b.CarriedUntil[start.Format(time.DateOnly)]
 	b.CarriedUntil = carriedBefore(b, start) // as it was before a change in this period
+	if had && !prev.Since.IsZero() && prev.Since.Before(dateutil.DayStart(b.RolloverStart)) {
+		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: prev.Since, CapPeriods: prev.CapPeriods}
+	}
 	return withoutEmptyCarry(b)
 }
 
@@ -141,18 +145,23 @@ func capBefore(was domain.Budget, start time.Time) int {
 }
 
 // carriedLike writes down that a budget carried money over for some periods until start, if it did before that
-// or if a multi-month period already had finished months before effectiveMonth.
+// or if a multi-month period already had finished months before effectiveMonth. When RestartCarry already
+// stored an earlier chain at start, keep that chain so same-period edits never erase past periods.
 func carriedLike(b domain.Budget, start time.Time, periods int, effectiveMonth time.Time) domain.Budget {
+	prev, had := b.CarriedUntil[start.Format(time.DateOnly)]
 	b.CarriedUntil = carriedBefore(b, start)
 	rs := dateutil.DayStart(b.RolloverStart)
-	if rs.Before(start) || (!effectiveMonth.IsZero() && start.Before(effectiveMonth) && !rs.After(start)) {
+	if had && !prev.Since.IsZero() && prev.Since.Before(rs) {
+		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: prev.Since, CapPeriods: prev.CapPeriods, EffectiveMonth: effectiveMonth}
+	} else if rs.Before(start) || (!effectiveMonth.IsZero() && start.Before(effectiveMonth) && !rs.After(start)) {
 		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: b.RolloverStart, CapPeriods: periods, EffectiveMonth: effectiveMonth}
 	}
 	return withoutEmptyCarry(b)
 }
 
 // resumeCarry returns the day from which a budget carries over that begins to on the first day of a period. When it stopped only in
-// this period, it goes on as if it had not, and only another number of periods is written down.
+// this period, it goes on as if it had not, and only another number of periods is written down. When RestartCarry had already moved
+// RolloverStart to start (e.g. save -> spend -> StopCarry -> StartCarry in the same period), it keeps the restarted chain at start.
 func resumeCarry(b domain.Budget, start time.Time) (domain.Budget, time.Time) {
 	was, stopped := b.CarriedUntil[start.Format(time.DateOnly)]
 	if !stopped {
@@ -167,6 +176,11 @@ func resumeCarry(b domain.Budget, start time.Time) (domain.Budget, time.Time) {
 			released = nil
 		}
 		b.ReleasedCarry = released
+	}
+	if !was.Since.IsZero() && was.Since.Before(dateutil.DayStart(b.RolloverStart)) {
+		b.CarriedUntil = carriedBefore(b, start)
+		b.CarriedUntil[start.Format(time.DateOnly)] = domain.CarriedOver{Since: was.Since, CapPeriods: was.CapPeriods}
+		return withoutEmptyCarry(b), start
 	}
 	if b.RolloverStart = was.Since; was.CapPeriods != b.RolloverCapPeriods {
 		return carriedLike(b, start, was.CapPeriods, time.Time{}), was.Since
