@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -304,7 +305,7 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *mon
 		}
 	}
 	var aside *money.Money
-	if len(posted) > 0 && !within.from.IsZero() && !within.to.IsZero() {
+	if len(posted) > 0 && !within.from.IsZero() && !within.to.IsZero() && sum.Amount > 0 {
 		recurrings, err := kernelread.RecurringWithRemoved(b.r)
 		if err != nil {
 			return kernel.Total{}, nil, err
@@ -318,16 +319,58 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, *mon
 			return kernel.Total{}, nil, err
 		}
 		known := budgeting.Known{Accounts: b.accounts, Categories: categories, Matched: matched}
-		offset, _, err := budgeting.SmoothingLandingItemsWithKnown(scope.Budget, recurrings, posted, known, within.from, within.to.AddDate(0, 0, 1), b.rates)
+		_, items, err := budgeting.SmoothingLandingItemsWithKnown(scope.Budget, recurrings, posted, known, within.from, within.to.AddDate(0, 0, 1), b.rates)
 		if err != nil && !currency.NoRate(err) {
 			return kernel.Total{}, nil, err
 		}
-		if err == nil && offset > 0 {
-			m := money.New(offset, to)
-			aside = &m
+		if err == nil {
+			if paid := b.paidFromAside(scope, posted, matched.ByTxn, items, sum.Amount, to); paid > 0 {
+				m := money.New(paid, to)
+				aside = &m
+			}
 		}
 	}
 	return kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(missing))}, aside, nil
+}
+
+// paidFromAside caps each non-Freed landing item at what was actually paid for that bill in posted,
+// so Transactions never claims more was paid from set-aside than the payments themselves (F5).
+func (b *books) paidFromAside(scope *budgetScope, posted []domain.Transaction, byTxn map[string]bills.DueRef, items []budgeting.CommittedItem, totalSpent int64, to string) int64 {
+	paidByBill := map[string]int64{}
+	var matchedTotal int64
+	for _, t := range posted {
+		ref, ok := byTxn[t.ID]
+		if !ok {
+			continue
+		}
+		amount, ok, err := budgeting.ContributionChecked(scope.Budget, budgeting.WholeIn(t, b.rates, to), scope.tracks)
+		if err != nil || !ok {
+			continue
+		}
+		converted, err := b.rates.Convert(amount, to)
+		if err != nil || converted.Amount <= 0 {
+			continue
+		}
+		paidByBill[ref.RecurringID] += converted.Amount
+		matchedTotal += converted.Amount
+	}
+	unmatchedPool := max(totalSpent-matchedTotal, 0)
+	var out int64
+	for _, item := range items {
+		if item.Freed || item.Amount.Amount <= 0 {
+			continue
+		}
+		var capAmt int64
+		if paid, hasMatch := paidByBill[item.RecurringID]; hasMatch {
+			capAmt = min(item.Amount.Amount, paid)
+			paidByBill[item.RecurringID] = paid - capAmt
+		} else {
+			capAmt = min(item.Amount.Amount, unmatchedPool)
+			unmatchedPool -= capAmt
+		}
+		out += capAmt
+	}
+	return min(out, totalSpent)
 }
 
 // oneEvent answers what an event cost: spending less everything that came in for it.
