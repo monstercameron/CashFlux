@@ -139,6 +139,9 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `dl > [data-inline="true"]`, css.Decls("flex-wrap: wrap; row-gap: 0")),
 		// With large text on a phone the title of a drawer breaks between words, not inside them.
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
+		// The longest name that somebody can give would fill the drawer. The heading keeps all of it for a screen
+		// reader, and a record or its form says it again below. A question is shown whole.
+		css.Global(css.LayerWhen, `[role="dialog"] h2:first-child`, css.Decls("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden")),
 		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
 		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), chartRoomRules(), turnRules(), formSigns(), tickRules(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), fingerRules(), dockRules(), messageRules(), safeAreaRules(), fillRules(), matrixRules(), chartTileRules())...), theme.Globals()...), paperCSS(theme)...)

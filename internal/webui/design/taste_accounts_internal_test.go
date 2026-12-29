@@ -65,3 +65,10 @@ func TestARecordThatIsGoneWasDeleted(t *testing.T) {
 		t.Errorf("a drawer says %q", got)
 	}
 }
+
+// An account with the longest name filled its drawer with the name.
+func TestAHeadingOfADrawerIsShort(t *testing.T) {
+	if all := globalText(t); !strings.Contains(all, `[role="dialog"]h2:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden`) {
+		t.Error("a long name fills the drawer")
+	}
+}
