@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-29: Accounts, pass 4: numbers
+One fault: the currency of a new account was changed before the first import, and the balance typed for today was forgotten. 42 conditions of
+the money rules were changed one at a time; 31 were noticed, five more have a test now, and six cannot matter. The nine repairs of the night
+were worked out by hand in 27 small households and held. Six laws hold in random households: the order of entries, accounts and devices, a
+main currency at rate 1, splitting, adding and undoing, groups against totals, and the same word on every page. Eight households in the
+browser print what stands on paper. Left for pass 5: finishing a match can change the balance of a new account that got older payments later.
+
 ## 2026-12-29: Accounts, pass 3: look and language
 Nine faults and nine small decisions. A press can remove its own button, and focus or finger then rests on a neighbour. `design` now remembers
 the last press for half a second and ignores a second one that would hit something else; any other key in between counts as a new choice.
