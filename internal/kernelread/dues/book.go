@@ -457,6 +457,15 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 			return out, nil
 		}
 	}
+	out, err := b.aheadWith(to, nil)
+	if err == nil {
+		b.ahead[to] = out
+	}
+	return out, err
+}
+
+// aheadWith is Ahead once these moves are made, which are not in the list themselves.
+func (b Book) aheadWith(to time.Time, moves []move) ([]Due, error) {
 	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to, b.Rates)
 	if err != nil {
 		return nil, err
@@ -484,12 +493,11 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if err != nil {
 		return nil, err
 	}
-	if out, err = b.onTheirDays(out, nil); err != nil {
+	if out, err = b.onTheirDays(out, moves); err != nil {
 		return nil, err
 	}
 	out = append(append(out, incomes...), entered...)
 	byDay(out)
-	b.ahead[to] = out
 	return out, nil
 }
 

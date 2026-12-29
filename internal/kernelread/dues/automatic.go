@@ -32,10 +32,13 @@ type move struct {
 	turn     turn
 }
 
-// automatic remembers the moves up to a day.
+// automatic remembers the moves up to a day, and with them what is coming up to a day.
 type automatic struct {
 	until time.Time
 	moves []move
+
+	comingUntil time.Time
+	coming      []Due
 }
 
 // coming is Ahead with what the app moves by itself, for the course of one account and for what is free in it.
@@ -44,16 +47,35 @@ type automatic struct {
 // round-up as far as its purchases are there. Three things are not in it, because nobody can say what they will move:
 // a workflow with a condition or another start, change that is not spent yet, and the monthly transfer of spare money,
 // which only takes what all of this leaves.
+//
+// What comes by a day does not depend on what comes later. So a question about fewer days than the last one gets the
+// first part of what was worked out then.
 func (b Book) coming(to time.Time) ([]Due, error) {
-	all, err := b.Ahead(to)
+	if to.After(b.auto.comingUntil) {
+		all, err := b.everything(to)
+		if err != nil {
+			return nil, err
+		}
+		b.auto.coming, b.auto.comingUntil = all, to
+	}
+	n := slices.IndexFunc(b.auto.coming, func(d Due) bool { return d.Day.After(to) })
+	if n < 0 {
+		n = len(b.auto.coming)
+	}
+	return b.auto.coming[:n:n], nil
+}
+
+// everything works out coming.
+func (b Book) everything(to time.Time) ([]Due, error) {
+	moves, err := b.automatically(to)
 	if err != nil {
 		return nil, err
 	}
-	moves, err := b.automatically(to)
-	if err != nil || len(moves) == 0 {
-		return all, err
+	if len(moves) == 0 {
+		return b.Ahead(to)
 	}
-	if all, err = b.onTheirDays(all, moves); err != nil {
+	all, err := b.aheadWith(to, moves)
+	if err != nil {
 		return nil, err
 	}
 	var lines []Due
@@ -70,7 +92,7 @@ func (b Book) coming(to time.Time) ([]Due, error) {
 			lines = append(lines, line)
 		}
 	}
-	all = append(slices.Clone(all), lines...)
+	all = append(all, lines...)
 	byDay(all)
 	return all, nil
 }
@@ -108,11 +130,8 @@ func (b Book) automatically(to time.Time) ([]move, error) {
 // paid the debt off. Each that is left out can bring a later bill back, so they are looked at one day after another.
 func (b Book) started(moves []move, until time.Time) ([]move, error) {
 	for slices.ContainsFunc(moves, func(m move) bool { return m.turn.billID != "" }) {
-		all, err := b.Ahead(until)
+		all, err := b.aheadWith(until, moves)
 		if err != nil {
-			return nil, err
-		}
-		if all, err = b.onTheirDays(all, moves); err != nil {
 			return nil, err
 		}
 		gone := slices.IndexFunc(moves, func(m move) bool {

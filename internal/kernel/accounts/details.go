@@ -279,6 +279,12 @@ func (b *books) details(account domain.Account, own []domain.Transaction, months
 	out := Details{Archived: account.Archived, Debt: account.IsLiability()}
 	var err error
 	if !account.Archived {
+		// The concerns look at fewer days than the course, and get the first part of what is worked out for it.
+		if transfer.CanSend(account) {
+			if _, _, err = b.ahead(account, dues.CourseDays); err != nil {
+				return Details{}, err
+			}
+		}
 		if out.Concerns, err = b.concerns([]domain.Account{account}); err != nil {
 			return Details{}, err
 		}
