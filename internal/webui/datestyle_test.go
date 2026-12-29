@@ -245,7 +245,7 @@ func TestEveryPageWritesDaysInTheChosenStyle(t *testing.T) {
 					if !now.fresh {
 						break
 					}
-					if said, want := s.said(), c.open(t, addresses[i], now.tongue).said(); said != want {
+					if said, want := s.said(), c.saysNow(t, addresses[i], now.tongue); said != want {
 						t.Errorf("%s, open when %s and style %s were chosen:\n%s", addresses[i], now.tongue, now.style, differs(said, want))
 					}
 				}

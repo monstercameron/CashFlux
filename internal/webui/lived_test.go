@@ -38,7 +38,7 @@ func atNoon(t *testing.T) *lived {
 }
 
 func (c *lived) says(t *testing.T, address string) string {
-	return strings.Join(strings.Fields(strings.ReplaceAll(oneLine(c.open(t, address, "en").said()), " | ", " ")), " ")
+	return strings.Join(strings.Fields(strings.ReplaceAll(oneLine(c.saysNow(t, address, "en")), " | ", " ")), " ")
 }
 
 func mustSay(t *testing.T, where, text, want string) {
@@ -361,6 +361,34 @@ func sameTexts(build func() *i18n.Bundle) *i18n.Bundle {
 func (c *lived) open(tb testing.TB, address, tongue string) *livedScreen {
 	tb.Helper()
 	return c.openOn(tb, address, tongue, func(*testkit.Env) {})
+}
+
+// visit collects what has to be put away at its end, which comes before the end of the test.
+type visit struct {
+	testing.TB
+	ends []func()
+}
+
+func (v *visit) Cleanup(end func()) { v.ends = append(v.ends, end) }
+
+// briefly closes the windows that do opens as soon as it is done. One that stays open until the end of the test
+// draws every later change as well: the windows that were only compared with once took 15 GB together.
+func briefly(tb testing.TB, do func(testing.TB)) {
+	tb.Helper()
+	v := &visit{TB: tb}
+	defer func() {
+		for _, end := range slices.Backward(v.ends) {
+			end()
+		}
+	}()
+	do(v)
+}
+
+// saysNow is what a window says that is opened now.
+func (c *lived) saysNow(tb testing.TB, address, tongue string) (said string) {
+	tb.Helper()
+	briefly(tb, func(tb testing.TB) { said = c.open(tb, address, tongue).said() })
+	return said
 }
 
 // openOn is open on a device that set prepares.

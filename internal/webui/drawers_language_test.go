@@ -76,11 +76,15 @@ func TestEveryDrawerSpeaksTheNewLanguage(t *testing.T) {
 					if tongue != "en" && len(one.steps) > 0 { // the steps press what is written in English
 						continue
 					}
-					fresh := one.books.open(t, one.address, tongue)
-					for _, step := range one.steps {
-						step(fresh)
-					}
-					if was, want := one.screen.said()+one.screen.holds(), fresh.said()+fresh.holds(); was != want {
+					var want string
+					briefly(t, func(tb testing.TB) {
+						fresh := one.books.open(tb, one.address, tongue)
+						for _, step := range one.steps {
+							step(fresh)
+						}
+						want = fresh.said() + fresh.holds()
+					})
+					if was := one.screen.said() + one.screen.holds(); was != want {
 						t.Errorf("%s, open while the language became %s:\n%s", one, tongue, differs(was, want))
 					}
 				}

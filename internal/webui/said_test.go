@@ -70,7 +70,7 @@ func TestAnAmountToFilterByIsInTheMainCurrencyOfNow(t *testing.T) {
 	for address, s := range open {
 		s.settle()
 		mustSay(t, address, s.said(), "transactions match")
-		if was, want := s.said(), c.open(t, address, "en").said(); was != want {
+		if was, want := s.said(), c.saysNow(t, address, "en"); was != want {
 			t.Errorf("%s, open while the main currency became the yen:\n%s", address, differs(was, want))
 		}
 	}

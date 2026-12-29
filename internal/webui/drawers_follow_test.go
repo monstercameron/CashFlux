@@ -390,10 +390,14 @@ func TestEveryDrawerSaysWhatTheBooksSayNow(t *testing.T) {
 					}
 					for _, one := range open {
 						one.screen.settle()
-						fresh := one.open(t, one.books)
-						if was, want := one.screen.said()+one.screen.holds(), fresh.said()+fresh.holds(); was != want && !(one.steady && sameSet(was, want)) {
+						var want string
+						briefly(t, func(tb testing.TB) {
+							fresh := one.open(tb, one.books)
+							want = fresh.said() + fresh.holds()
+						})
+						if was := one.screen.said() + one.screen.holds(); was != want && !(one.steady && sameSet(was, want)) {
 							t.Errorf("%s, open while %s changed:\n%s", one, what.name, differs(was, want))
-							one.screen = fresh
+							one.screen = one.open(t, one.books)
 						}
 					}
 				}

@@ -41,7 +41,7 @@ func TestOpenPagesFollowTheDay(t *testing.T) {
 				for _, address := range addresses {
 					s := open[address]
 					s.settle()
-					was, want := s.said(), c.open(t, address, "en").said()
+					was, want := s.said(), c.saysNow(t, address, "en")
 					if was != want {
 						t.Errorf("%s, open on %s:\n%s", address, next.Format(time.DateOnly), differs(was, want))
 					}
