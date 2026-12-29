@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 const (
@@ -38,7 +39,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
-		out.CanPay = out.CanEdit
+		out.CanPay = out.CanEdit && slices.ContainsFunc(debts.InUse, func(a domain.Account) bool {
+			return !a.IsLiability() && transfer.CanReceive(a)
+		})
 		if view.MemberID != "" && view.MemberID != sharedOnly {
 			member, err := kernel.Require(r, kernel.Members, view.MemberID)
 			if err != nil {

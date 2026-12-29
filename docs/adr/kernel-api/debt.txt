@@ -147,6 +147,8 @@ StateState
 Gonebool
 // CanEdit is false for a member who may only look.
 CanEditbool
+// CanPay is true when the member may edit and another account in use can fund a payment or move.
+CanPaybool
 // CanPlan says whether SetInPlan would be accepted.
 CanPlanbool
 // IsLoan and IsCard say which other view knows more about it.
@@ -320,6 +322,10 @@ type Page struct {
 Todaytime.Time
 // CanEdit is false for a member who may only look.
 CanEditbool
+// CanPay is true when the member may edit and there is a non-liability account in use to pay from.
+CanPaybool
+// CanMove is true when the member may edit and at least two accounts in use can transfer.
+CanMovebool
 // Trying is true when the view names another extra or order than the saved ones. Everything but
 // Answer and Concerns is then about the plan that is tried.
 Tryingbool

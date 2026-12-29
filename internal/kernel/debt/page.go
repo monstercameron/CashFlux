@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 const (
@@ -87,8 +88,30 @@ func (b *books) view(view View) (extra int64, by payoff.Strategy) {
 	return extra, strategy(view.By, b.saved.Strategy)
 }
 
+func (b *books) canPay() bool {
+	return b.canMove() && slices.ContainsFunc(b.InUse, func(a domain.Account) bool {
+		return !a.IsLiability() && transfer.CanReceive(a)
+	})
+}
+
+func (b *books) canMove() bool {
+	if !b.canEdit {
+		return false
+	}
+	count := 0
+	for _, a := range b.InUse {
+		if transfer.CanReceive(a) {
+			count++
+			if count >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (b *books) pageWithBase(view View, base pageBaseCache) (Page, error) {
-	out := Page{Today: b.Today, CanEdit: b.canEdit, Answer: base.answer, Concerns: base.concerns}
+	out := Page{Today: b.Today, CanEdit: b.canEdit, CanPay: b.canPay(), CanMove: b.canMove(), Answer: base.answer, Concerns: base.concerns}
 	b.alone = base.alone
 	for _, late := range b.late {
 		if slices.ContainsFunc(b.all, func(d kernelread.PlannedDebt) bool { return d.Account.ID == late.DebtID }) {

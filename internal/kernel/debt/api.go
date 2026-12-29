@@ -117,6 +117,10 @@ type Page struct {
 	Today time.Time
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// CanPay is true when the member may edit and there is a non-liability account in use to pay from.
+	CanPay bool
+	// CanMove is true when the member may edit and at least two accounts in use can transfer.
+	CanMove bool
 	// Trying is true when the view names another extra or order than the saved ones. Everything but
 	// Answer and Concerns is then about the plan that is tried.
 	Trying bool
@@ -470,6 +474,8 @@ type Detail struct {
 	Gone  bool
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// CanPay is true when the member may edit and another account in use can fund a payment or move.
+	CanPay bool
 	// CanPlan says whether SetInPlan would be accepted.
 	CanPlan bool
 	// IsLoan and IsCard say which other view knows more about it.

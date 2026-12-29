@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
@@ -67,5 +68,24 @@ func TestLateCardKeepsOverdueDueDate(t *testing.T) {
 				t.Errorf("Payments.Judged = %d, want %d", got.Payments.Judged, tc.wantJudged)
 			}
 		})
+	}
+}
+
+func TestCanPayFalseWithoutFundingAccount(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(on(2026, 12, 29).Add(12 * time.Hour))
+	solo := with(card("solo", 400_00, 1000_00), func(a *domain.Account) {
+		a.DueDayOfMonth = 15
+		a.MinPayment = usd(50_00)
+		apr := 20.0
+		a.InterestRateAPR = &apr
+	})
+	kerneltest.Seed(t, f, kernel.Accounts, solo)
+	got := page(t, credit.New(f.Kernel), "")
+	if !got.CanEdit {
+		t.Fatalf("CanEdit = false, want true")
+	}
+	if got.CanPay {
+		t.Fatalf("CanPay = true with no funding account, want false")
 	}
 }

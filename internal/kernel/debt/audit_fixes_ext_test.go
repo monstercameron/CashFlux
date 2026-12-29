@@ -94,3 +94,25 @@ func TestRoadDaysAreStrictlyIncreasingWhenPaymentIsLate(t *testing.T) {
 		}
 	}
 }
+
+func TestCanPayAndCanMoveWithoutFundingAccount(t *testing.T) {
+	soloChecking := domain.Account{ID: "solo", Name: "Solo Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(-35_00)}
+	_, api1 := household(t, soloChecking)
+	p1 := page(t, api1, debt.View{})
+	if !p1.CanEdit || p1.CanPay || p1.CanMove {
+		t.Fatalf("solo checking: CanEdit=%v CanPay=%v CanMove=%v, want true/false/false", p1.CanEdit, p1.CanPay, p1.CanMove)
+	}
+	if d1 := detail(t, api1, "solo", debt.View{}); d1.CanPay {
+		t.Fatalf("solo checking detail CanPay=true, want false")
+	}
+
+	soloCard := owes("solo-card", 400_00, 20, 50_00, 15)
+	_, api2 := household(t, soloCard)
+	p2 := page(t, api2, debt.View{})
+	if !p2.CanEdit || p2.CanPay || p2.CanMove {
+		t.Fatalf("solo card: CanEdit=%v CanPay=%v CanMove=%v, want true/false/false", p2.CanEdit, p2.CanPay, p2.CanMove)
+	}
+	if d2 := detail(t, api2, "solo-card", debt.View{}); d2.CanPay {
+		t.Fatalf("solo card detail CanPay=true, want false")
+	}
+}
