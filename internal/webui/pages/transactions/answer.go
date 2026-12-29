@@ -100,8 +100,11 @@ func holding(a transactions.Answer, name, in, out design.Part) design.Sentence {
 		return design.Say("web.transactions.answer.flow", name, in, out)
 	}
 	key := "web.transactions.answer.holds"
-	if a.Owed {
+	switch {
+	case a.Owed:
 		key = "web.transactions.answer.owes"
+	case a.Favor:
+		key = "web.transactions.answer.favor"
 	}
 	return design.Say(key, name, design.Figure("balance", design.AmountText(*a.Balance), design.Plain), in, out)
 }

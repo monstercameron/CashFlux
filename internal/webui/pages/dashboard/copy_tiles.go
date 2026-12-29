@@ -13,6 +13,7 @@ var tileMessages = map[string]string{
 	"web.dashboard.view.gone":       "This saved view was deleted in Transactions.",
 	"web.dashboard.view.holds":      "The account holds {balance}. In this time {in} went in and {out} went out.",
 	"web.dashboard.view.owes":       "You owe {balance} on this account. In this time {in} went in and {out} went out.",
+	"web.dashboard.view.favor":      "You have {balance} in your favor on this account. In this time {in} went in and {out} went out.",
 	"web.dashboard.view.parts":      "Of split payments, only the matching parts are counted.",
 	"web.dashboard.view.days.now":   "{month} so far",
 	"web.dashboard.view.days.month": "{month}",

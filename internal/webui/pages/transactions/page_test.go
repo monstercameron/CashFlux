@@ -194,6 +194,7 @@ func TestAnswer(t *testing.T) {
 		"all dates": {transactions.Answer{Case: transactions.OnlySpent, Span: transactions.Always, Spent: total(5000)}, nil, []string{"In all, you spent $50."}},
 		"account":   {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"Lisbon holds $1,200. In this time $7 went in and $3 went out.", "About this account"}},
 		"debt":      {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Owed: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You owe $1,200 on Lisbon."}},
+		"favor":     {transactions.Answer{Case: transactions.OneAccount, Balance: &balance, Favor: true, In: total(700), Out: total(300)}, about(transactions.AboutAccount), []string{"You have $1,200 in your favor on Lisbon. In this time $7 went in and $3 went out."}},
 		"budget":    {transactions.Answer{Case: transactions.OneBudget, Count: 1, Spent: total(300)}, about(transactions.AboutBudget), []string{"1 transaction counts toward Lisbon, $3 in all.", "About this budget"}},
 		"event":     {transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: total(300)}, about(transactions.AboutEvent), []string{"2 transactions belong to Lisbon, $3 in all."}},
 		"found one": {transactions.Answer{Case: transactions.FoundSpent, Count: 1, Spent: total(300)}, nil, []string{"1 transaction matches.", "You spent $3 on it."}},

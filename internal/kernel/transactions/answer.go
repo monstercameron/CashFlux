@@ -243,8 +243,13 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 		return true
 	}
 	balance := money.New(reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), account.Currency)
-	if account.IsLiability() && balance.IsNegative() {
-		balance, out.Owed = balance.Abs(), true
+	if account.IsLiability() {
+		switch {
+		case balance.IsNegative():
+			balance, out.Owed = balance.Abs(), true
+		case balance.IsPositive():
+			out.Favor = true
+		}
 	}
 	out.Balance = &balance
 	return true

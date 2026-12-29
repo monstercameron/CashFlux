@@ -352,9 +352,10 @@ Countint
 // negative when more came back than was spent.
 Spent, In, Out, Moved, Backkernel.Total
 // Balance is what the account holds today, for OneAccount, or nil when it cannot be worked out.
-// It is above zero for a debt too; Owed then says that it is owed.
+// It is above zero for a debt too; Owed says it is owed and Favor says more was paid than owed.
 Balance*money.Money
 Owedbool
+Favorbool
 // Also is the one more thing worth saying, the first that applies in the order of its kinds.
 // AlsoCount goes with AlsoLeftOut and AlsoLater, Missing with AlsoNoRate.
 AlsoAlso

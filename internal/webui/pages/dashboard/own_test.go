@@ -186,3 +186,19 @@ func TestATileFromStudio(t *testing.T) {
 	s.Press("button", "Add What we have")
 	s.WaitFor("the tile to return", has(s, "drawn us:worth for []"))
 }
+
+func TestAPinnedAccountInFavor(t *testing.T) {
+	h := household(t)
+	card := domain.Account{
+		ID: "visa", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(6000),
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, card)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "pay", AccountID: "visa", Date: on(3, 10), Payee: "Payment", Amount: usd(2000)},
+	)
+	must(t)(transactions.New(h.Kernel).SaveView(t.Context(), "visa", "Visa card", transactions.View{AccountIDs: []string{"visa"}}))
+	must(t)(h.api.PinView(t.Context(), "us:visa", "visa", "Visa card"))
+	s := h.openOwn(t, "/")
+	s.WaitFor("in favor wording", has(s, "You have $80 in your favor on this account. In this time $20 went in and $0 went out."))
+}

@@ -162,7 +162,7 @@ func TestAnswers(t *testing.T) {
 	same(t, "balance on a row", *checking.Groups[1].Rows[0].Balance, *a.Balance)
 	same(t, "balances", checking.Balances, true)
 	card := page(t, api, transactions.View{AccountIDs: []string{"card"}})
-	same(t, "card", []any{*card.Answer.Balance, card.Answer.Owed}, []any{usd(60_00), false})
+	same(t, "card", []any{*card.Answer.Balance, card.Answer.Owed, card.Answer.Favor}, []any{usd(60_00), false, true})
 
 	parts := page(t, api, transactions.View{CategoryIDs: []string{"groceries"}})
 	same(t, "part", []any{parts.Groups[1].Rows[0].Amount, *parts.Groups[1].Rows[0].Of, parts.Groups[1].Rows[0].Mark},
