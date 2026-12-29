@@ -38,14 +38,10 @@ func (m *match) ticking(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			notice := func(t *rx.Track) string {
 				now := m.now(t)
-				switch {
-				case now.Matches:
-					return m.afterChange(ctx, now.AfterFinish())
-				case now.KeepingCorrections:
-					return m.afterChange(ctx, now.AfterAdjusting())
-				default:
+				if !now.Matches {
 					return ""
 				}
+				return m.afterChange(ctx, now.AfterFinish())
 			}
 			return h.If(func(t *rx.Track) bool { return notice(t) != "" }, func(context.Context) h.Node { return quiet(notice) })
 		},

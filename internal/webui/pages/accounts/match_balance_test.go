@@ -58,15 +58,33 @@ func TestMatchOnStartNowOffersTicksKeepsBalanceAndWarnsOnUntick(t *testing.T) {
 		t.Errorf("unexpected balance-change warning when balance stays $500: %s", s.Text())
 	}
 
-	// Untick Employer (+$1,000): the form immediately says what is left and what today's balance becomes.
+	// Untick Employer (+$1,000): Step 2 shows what is still to explain without claiming a balance
+	// that only holds if the person chooses Add correction on Step 3.
 	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[0])
-	s.WaitFor("difference and balance change", has(s,
-		"$1,000 still to explain. The statement has more than you ticked.",
-		"After this the account holds $1,500, because 1 transaction is not on this statement.",
-	))
+	s.WaitFor("difference on step 2", has(s, "$1,000 still to explain. The statement has more than you ticked."))
+	if has(s, "After this")() {
+		t.Errorf("step 2 claimed a resulting balance before a Step 3 choice was made: %s", s.Text())
+	}
 
-	// Re-tick Employer, go to Step 3, and finish: balance stays $500.
-	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[0])
+	// Step 3 states the resulting balance under Add correction only, not under Finish anyway.
+	s.Press("button", "It does not add up")
+	s.WaitFor("step 3 correction warning", has(s,
+		"Book $1,000 so that it matches. After this the account holds $1,500, because 1 transaction is not on this statement.",
+		"Keep a note that $1,000 is unexplained.",
+	))
+	if has(s, "Keep a note that $1,000 is unexplained. After this")() {
+		t.Errorf("Finish anyway claimed a balance change when balance stays $500: %s", s.Text())
+	}
+
+	// Go back, re-tick Employer, go to Step 3, and finish: balance stays $500.
+	s.Press("button", "Back")
+	s.WaitFor("back on step 2", has(s, "$1,000 still to explain."))
+	for _, opt := range s.QueryAll(`#ticks [role="option"]`) {
+		if has := opt.Text(); len(has) >= 8 && has[:8] == "Employer" {
+			s.User.Click(opt)
+			break
+		}
+	}
 	s.WaitFor("matches again", has(s, "Bank matches the statement of"))
 	s.Press("button", "Next")
 	s.Press("button", "Finish")
