@@ -331,3 +331,97 @@ func TestDeleteCategoryOfRemovedSpreadBill(t *testing.T) {
 		t.Fatalf("after redo nov = %+v, want gone $180.00 set aside $100.00", l)
 	}
 }
+
+// Deleting a parent category with an ended budget and a removed spread bill on the parent keeps the
+// bill counted in the ended budget alongside surviving subcategories.
+func TestDeleteParentWithRemovedBillAndEndedBudget(t *testing.T) {
+	w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
+	seedInto(w, kernel.Categories, spendCat("car", "Car", ""), spendCat("fuel", "Fuel", "car"))
+	seedInto(w, kernel.Transactions, catTx("fuel1", catTestDay(2026, 11, 3), "fuel", -80_00))
+	seedInto(w, kernel.Budgets, domain.Budget{
+		ID: "b", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly,
+		Limit: catTestUSD(200_00), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+		EffectiveFrom: catTestDay(2026, 9, 1),
+	})
+	seedInto(w, kernel.Recurring, domain.Recurring{
+		ID: "y", Label: "Insurance", Amount: catTestUSD(-1200_00), Cadence: domain.CadenceYearly,
+		NextDue: catTestDay(2027, 5, 1), AccountID: "chk", CategoryID: "car", SmoothIntoBudgets: true,
+	})
+	if _, err := w.h.Recurring.Remove(t.Context(), "y"); err != nil {
+		t.Fatal(err)
+	}
+	dec := catTestDay(2026, 12, 1)
+	decLine := w.budgetLine("b", dec)
+	if _, err := w.h.Budgets.Remove(t.Context(), decLine.ID, decLine.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	nov := catTestDay(2026, 11, 1)
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("before delete nov = %+v, want $180.00", l)
+	}
+	rem, err := w.removeCategory("car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after delete nov = %+v, want $180.00", l)
+	}
+	if _, err := w.h.Kernel.Undo(t.Context(), rem.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after undo nov = %+v, want $180.00", l)
+	}
+}
+
+// Deleting a subcategory with a removed spread bill and an ended budget of its own keeps the bill
+// counted in both its ended budget and the running parent budget above it.
+func TestDeleteSubcategoryWithRemovedBillAndTwoBudgets(t *testing.T) {
+	w := newCatMergeWorld(t, catTestDay(2026, 12, 20))
+	seedInto(w, kernel.Categories, spendCat("car", "Car", ""), spendCat("ins", "Insurance", "car"))
+	seedInto(w, kernel.Transactions, catTx("fuel1", catTestDay(2026, 11, 3), "car", -80_00))
+	seedInto(w, kernel.Budgets,
+		domain.Budget{
+			ID: "b", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly,
+			Limit: catTestUSD(200_00), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+			EffectiveFrom: catTestDay(2026, 9, 1),
+		},
+		domain.Budget{
+			ID: "i", Name: "Ins", CategoryID: "ins", Period: domain.PeriodMonthly,
+			Limit: catTestUSD(100_00), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+			EffectiveFrom: catTestDay(2026, 9, 1),
+		},
+	)
+	seedInto(w, kernel.Recurring, domain.Recurring{
+		ID: "y", Label: "Insurance", Amount: catTestUSD(-1200_00), Cadence: domain.CadenceYearly,
+		NextDue: catTestDay(2027, 5, 1), AccountID: "chk", CategoryID: "ins", SmoothIntoBudgets: true,
+	})
+	if _, err := w.h.Recurring.Remove(t.Context(), "y"); err != nil {
+		t.Fatal(err)
+	}
+	dec := catTestDay(2026, 12, 1)
+	decLine := w.budgetLine("i", dec)
+	if _, err := w.h.Budgets.Remove(t.Context(), decLine.ID, decLine.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	nov := catTestDay(2026, 11, 1)
+	rem, err := w.removeCategory("ins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after delete parent nov = %+v, want $180.00", l)
+	}
+	if l := w.budgetLine("i", nov); l == nil || l.Gone() != catTestUSD(100_00) {
+		t.Fatalf("after delete child nov = %+v, want $100.00", l)
+	}
+	if _, err := w.h.Kernel.Undo(t.Context(), rem.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.budgetLine("b", nov); l == nil || l.Gone() != catTestUSD(180_00) {
+		t.Fatalf("after undo parent nov = %+v, want $180.00", l)
+	}
+	if l := w.budgetLine("i", nov); l == nil || l.Gone() != catTestUSD(100_00) {
+		t.Fatalf("after undo child nov = %+v, want $100.00", l)
+	}
+}

@@ -41,17 +41,44 @@ func (p budgetRecords) moves(b *books, from, to string) ([]write, error) {
 	if to != "" {
 		return movesOf(b, all, from, to, func(tx *kernel.Tx, next domain.Budget) error { return kernel.Put(tx, p.from, next) })
 	}
+	removedBill, err := hasRemovedBill(b, from)
+	if err != nil {
+		return nil, err
+	}
+	keepOnFrom := false
+	var ancestors map[string]bool
+	if removedBill {
+		if ancestors, err = survivingAncestors(b, from); err != nil {
+			return nil, err
+		}
+		if len(ancestors) > 0 {
+			if keepOnFrom, err = budgetTracksDirectly(b, from); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var live []domain.Budget
 	var out []write
 	for _, v := range all {
 		if v.EndedOn.IsZero() {
+			if keepOnFrom && !v.TracksCategory(from) {
+				if next, changed := keepAncestorBudgetRemovedBill(v, from, ancestors); changed {
+					out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+					continue
+				}
+			}
 			live = append(live, v)
 			continue
 		}
 		if !v.TracksCategory(from) {
+			if keepOnFrom {
+				if next, changed := keepAncestorBudgetRemovedBill(v, from, ancestors); changed {
+					out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+				}
+			}
 			continue
 		}
-		next, changed, err := keepEndedBudgetCategories(b, v, from)
+		next, changed, err := keepEndedBudgetCategories(b, v, from, removedBill)
 		if err != nil {
 			return nil, err
 		}
@@ -68,7 +95,8 @@ func (p budgetRecords) moves(b *books, from, to string) ([]write, error) {
 
 // keepEndedBudgetCategories replaces from with its surviving subcategories in an ended budget so that
 // deleting a parent category never changes any past month of that budget and Redo finds no dangling link.
-func keepEndedBudgetCategories(b *books, v domain.Budget, from string) (domain.Budget, bool, error) {
+// When from still owns a removed bill, from stays in the list so the bill's spread amounts remain counted.
+func keepEndedBudgetCategories(b *books, v domain.Budget, from string, keepSelf bool) (domain.Budget, bool, error) {
 	children, err := survivingChildren(b, from)
 	if err != nil || len(children) == 0 {
 		return v, false, err
@@ -81,6 +109,9 @@ func keepEndedBudgetCategories(b *books, v domain.Budget, from string) (domain.B
 	}
 	for _, id := range v.TrackedCategoryIDs() {
 		if id == from {
+			if keepSelf {
+				add(from)
+			}
 			for _, child := range children {
 				add(child)
 			}
@@ -88,7 +119,7 @@ func keepEndedBudgetCategories(b *books, v domain.Budget, from string) (domain.B
 			add(id)
 		}
 	}
-	if v.CategoryID == from {
+	if v.CategoryID == from && !keepSelf {
 		v.CategoryID = children[0]
 	}
 	if len(v.CategoryIDs) == 0 && len(ids) == 1 && v.CategoryID == ids[0] {
@@ -96,6 +127,45 @@ func keepEndedBudgetCategories(b *books, v domain.Budget, from string) (domain.B
 	}
 	v.CategoryIDs = ids
 	return v, true, nil
+}
+
+// keepAncestorBudgetRemovedBill adds a deleted child category to any ancestor budget when a removed
+// bill stays on that child (because another budget tracks the child directly).
+func keepAncestorBudgetRemovedBill(v domain.Budget, from string, ancestors map[string]bool) (domain.Budget, bool) {
+	tracked := v.TrackedCategoryIDs()
+	if !slices.ContainsFunc(tracked, func(id string) bool { return ancestors[id] }) {
+		return v, false
+	}
+	v.CategoryIDs = append(slices.Clone(tracked), from)
+	return v, true
+}
+
+func hasRemovedBill(b *books, id string) (bool, error) {
+	all, err := kernel.List(b.r, kernel.Recurring)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range all {
+		if v.RemovedOn.IsZero() {
+			continue
+		}
+		if v.CategoryID == id || slices.ContainsFunc(v.History, func(h domain.BillVersion) bool { return h.CategoryID == id }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func survivingAncestors(b *books, from string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for p := b.parent[from]; p != ""; p = b.parent[p] {
+		if _, ok, err := kernel.Get(b.r, kernel.Categories, p); err != nil {
+			return nil, err
+		} else if ok {
+			out[p] = true
+		}
+	}
+	return out, nil
 }
 
 // survivingChildren returns the topmost categories shown below from that still exist in b.r.
